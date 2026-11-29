@@ -27,6 +27,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/users"
+	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
 // maxUploadBytes caps an asset upload (25 MiB).
@@ -44,7 +45,9 @@ type Deps struct {
 	Users       auth.UserStore
 	ClaimGrants bool
 	// UserAdmin backs the admin-only user routes; nil answers them 501.
-	UserAdmin     users.Admin
+	UserAdmin users.Admin
+	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
+	Webhooks      *webhooks.Service
 	Settings      settings.Store // per-tenant content profile
 	PreviewSecret string         // signs preview tokens; empty disables preview
 	// Assets resolves asset ids in live-preview envelopes, exactly as delivery
@@ -66,6 +69,7 @@ type Handlers struct {
 	video         media.VideoProvider
 	settings      settings.Store
 	userAdmin     users.Admin
+	webhooks      *webhooks.Service
 	previewSecret []byte
 	assets        delivery.AssetResolver
 	log           *slog.Logger
@@ -110,6 +114,13 @@ func (h *Handlers) Routes() []Route {
 		{"POST /api/v1/users/{id}/disable", admin, h.disableUser},
 		{"POST /api/v1/users/{id}/enable", admin, h.enableUser},
 		{"DELETE /api/v1/users/{id}", admin, h.eraseUser},
+		// Webhook targets. Admin only, including the reads: a target's URL can
+		// carry a deploy hook's token.
+		{"GET /api/v1/webhooks", admin, h.listWebhooks},
+		{"POST /api/v1/webhooks", admin, h.createWebhook},
+		{"GET /api/v1/webhooks/{id}", admin, h.getWebhook},
+		{"PUT /api/v1/webhooks/{id}", admin, h.updateWebhook},
+		{"DELETE /api/v1/webhooks/{id}", admin, h.deleteWebhook},
 		// Documents — tenant-scoped authoring.
 		{"GET /api/v1/documents", viewer, h.listDocuments},
 		{"GET /api/v1/documents/{id}", viewer, h.getDocument},
@@ -151,7 +162,7 @@ func (h *Handlers) Routes() []Route {
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, webhooks: d.Webhooks, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale

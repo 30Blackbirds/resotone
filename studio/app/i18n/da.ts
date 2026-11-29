@@ -283,4 +283,50 @@ export const da: Record<string, string> = {
   'The URL name, generated automatically from the title.': 'URL-navnet — genereres automatisk fra titlen.',
   'Creating…': 'Opretter…',
   'Create and open editor': 'Opret og åbn editor',
+
+  // Webhooks
+  Webhooks: 'Webhooks',
+  'Send a request to an address you choose when content changes, for example to rebuild a site.':
+    'Send en forespørgsel til en adresse, du vælger, når indhold ændres, for eksempel for at genopbygge et site.',
+  'Manage webhooks': 'Administrér webhooks',
+  Unpublished: 'Afpubliceret',
+  Deleted: 'Slettet',
+  'Delete the webhook "{name}"? Nothing more is sent to it.': 'Slet webhooken "{name}"? Der sendes ikke mere til den.',
+  'A webhook sends a request to an address you choose when content is published, unpublished or deleted, for example to rebuild a site.':
+    'En webhook sender en forespørgsel til en adresse, du vælger, når indhold udgives, afpubliceres eller slettes, for eksempel for at genopbygge et site.',
+  'Could not load webhooks. Only an administrator can manage them.':
+    'Kunne ikke hente webhooks. Kun en administrator kan administrere dem.',
+  'The server has no key for secrets (RESONANS_WEBHOOK_KEY), so a webhook cannot have a signing secret or a header value.':
+    'Serveren har ingen nøgle til hemmeligheder (RESONANS_WEBHOOK_KEY), så en webhook kan ikke have en signeringsnøgle eller en header-værdi.',
+  'No webhooks yet.': 'Ingen webhooks endnu.',
+  Off: 'Slået fra',
+  'All content types': 'Alle indholdstyper',
+  'Empty body': 'Tom body',
+  'JSON body': 'JSON-body',
+  Signed: 'Signeret',
+  Edit: 'Redigér',
+  'Add webhook': 'Tilføj webhook',
+  'This space has the maximum number of webhooks.': 'Dette space har det maksimale antal webhooks.',
+  'Edit webhook': 'Redigér webhook',
+  'New webhook': 'Ny webhook',
+  Address: 'Adresse',
+  'https only. Some deploy hooks carry their token in the address, so treat it as a secret.':
+    'Kun https. Nogle deploy hooks har deres token i adressen, så behandl den som en hemmelighed.',
+  Enabled: 'Aktiv',
+  Events: 'Hændelser',
+  'None selected means every content type.': 'Ingen valgt betyder alle indholdstyper.',
+  'Request body': 'Forespørgslens body',
+  'JSON: what changed, without the content': 'JSON: hvad der blev ændret, uden indholdet',
+  'Empty, for deploy hooks that ignore the body': 'Tom, til deploy hooks der ignorerer body',
+  'Signing secret': 'Signeringsnøgle',
+  'Stored {hint}. Leave empty to keep it.': 'Gemt {hint}. Lad feltet stå tomt for at beholde den.',
+  'Optional, at least 16 characters': 'Valgfri, mindst 16 tegn',
+  'Used to sign each request so the receiver can check where it came from. It is not shown again after saving.':
+    'Bruges til at signere hver forespørgsel, så modtageren kan kontrollere, hvor den kom fra. Den vises ikke igen, når den er gemt.',
+  'Remove the stored secret': 'Fjern den gemte nøgle',
+  'Extra header name': 'Navn på ekstra header',
+  'Extra header value': 'Værdi for ekstra header',
+  'For hooks that need a token in a header. The value is not shown again after saving. Clear the name to remove the header.':
+    'Til hooks der kræver et token i en header. Værdien vises ikke igen, når den er gemt. Ryd navnet for at fjerne headeren.',
+  'Save webhook': 'Gem webhook',
 }
