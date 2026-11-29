@@ -39,10 +39,29 @@ function setI18n(loc: string, v: string) {
   set(o)
 }
 
-// `array` (non-block, e.g. feature_grid.features) still uses a JSON editor.
+// `array` of strings (`items: string`): chips + add box, or a multi-select when
+// the field declares `options`. Object arrays (non-block) still use a JSON editor.
+const isStringList = computed(() => props.field.type === 'array' && props.field.items === 'string')
+const list = computed<string[]>(() => (Array.isArray(props.modelValue) ? (props.modelValue as string[]) : []))
+const newItem = ref('')
+function addItem() {
+  const v = newItem.value.trim()
+  if (!v) return
+  set([...list.value, v])
+  newItem.value = ''
+}
+function removeItem(i: number) {
+  set(list.value.filter((_, j) => j !== i))
+}
+function toggleOption(o: string, on: boolean) {
+  const rest = list.value.filter((x) => x !== o)
+  // keep the declared option order so saves are stable
+  set((props.field.options ?? []).filter((x) => (x === o ? on : rest.includes(x))))
+}
+
 const jsonText = ref('')
 watchEffect(() => {
-  if (props.field.type === 'array') {
+  if (props.field.type === 'array' && !isStringList.value) {
     jsonText.value = JSON.stringify(props.modelValue ?? [], null, 2)
   }
 })
@@ -210,7 +229,30 @@ const urlInvalid = computed(() => {
       @update:model-value="(v: unknown) => set(v)"
     />
 
-    <!-- array (non-block): JSON fallback until a repeater UI lands -->
+    <!-- array of strings: multi-select when options are declared, else chips -->
+    <template v-else-if="isStringList && field.options?.length">
+      <label v-for="o in field.options" :key="o" style="display: flex; gap: 8px; align-items: center">
+        <input type="checkbox" :checked="list.includes(o)" @change="toggleOption(o, ($event.target as HTMLInputElement).checked)" />
+        <span>{{ o }}</span>
+      </label>
+    </template>
+    <template v-else-if="isStringList">
+      <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px">
+        <span v-for="(item, i) in list" :key="i" class="rz-chip">
+          {{ item }}
+          <button type="button" :aria-label="t('Remove')" style="margin-left: 4px" @click="removeItem(i)">×</button>
+        </span>
+      </div>
+      <input
+        v-model="newItem"
+        class="rz-input"
+        :placeholder="t('Add and press Enter')"
+        @keydown.enter.prevent="addItem"
+        @blur="addItem"
+      />
+    </template>
+
+    <!-- array of objects (non-block): JSON fallback until a repeater UI lands -->
     <template v-else-if="field.type === 'array'">
       <textarea class="rz-textarea" style="min-height: 160px; font-family: ui-monospace, monospace" v-model="jsonText" @blur="commitJson" />
       <p v-if="jsonError" class="rz-field__hint" style="color: var(--rz-danger)">{{ jsonError }}</p>

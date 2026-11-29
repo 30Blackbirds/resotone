@@ -138,6 +138,9 @@ func validateArray(r *Registry, f Field, v any, path string) error {
 	if !ok {
 		return fmt.Errorf("%w: field %s must be an array", ErrInvalid, path)
 	}
+	if f.Items == TypeString {
+		return validateStringItems(f, arr, path)
+	}
 	for i, el := range arr {
 		obj, ok := el.(map[string]any)
 		if !ok {
@@ -214,4 +217,28 @@ func containsString(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// validateStringItems checks an `items: string` array. Items must be strings
+// (empty allowed only when no options). With `options` it behaves as a
+// multi-select: every item must be one of the options and none may repeat.
+func validateStringItems(f Field, arr []any, path string) error {
+	seen := make(map[string]bool, len(arr))
+	for i, el := range arr {
+		str, ok := el.(string)
+		if !ok {
+			return fmt.Errorf("%w: %s[%d] must be a string", ErrInvalid, path, i)
+		}
+		if len(f.Options) == 0 {
+			continue
+		}
+		if !containsString(f.Options, str) {
+			return fmt.Errorf("%w: %s[%d] must be one of %s", ErrInvalid, path, i, strings.Join(f.Options, ", "))
+		}
+		if seen[str] {
+			return fmt.Errorf("%w: %s[%d] repeats %q", ErrInvalid, path, i, str)
+		}
+		seen[str] = true
+	}
+	return nil
 }
