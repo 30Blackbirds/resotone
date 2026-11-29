@@ -4,8 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
+	"time"
 )
+
+// maxURLLength bounds a url field; browsers and proxies cap far lower anyway.
+const maxURLLength = 2048
 
 // ErrInvalid is the base error for a body that does not satisfy its schema.
 // ErrUnknownType is returned when the doc-type is not in the registry. httpapi
@@ -75,6 +80,24 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 	case TypeString, TypeText:
 		if _, ok := v.(string); !ok {
 			return fmt.Errorf("%w: field %s must be a string", ErrInvalid, path)
+		}
+	case TypeDateTime:
+		str, ok := v.(string)
+		if !ok {
+			return fmt.Errorf("%w: field %s must be an RFC 3339 datetime string", ErrInvalid, path)
+		}
+		if _, err := time.Parse(time.RFC3339, str); err != nil {
+			return fmt.Errorf("%w: field %s must be an RFC 3339 datetime (e.g. 2026-01-31T09:30:00Z)", ErrInvalid, path)
+		}
+	case TypeURL:
+		str, ok := v.(string)
+		if !ok || !validHTTPURL(str) {
+			return fmt.Errorf("%w: field %s must be an absolute http or https URL", ErrInvalid, path)
+		}
+	case TypeEnum:
+		str, ok := v.(string)
+		if !ok || !containsString(f.Options, str) {
+			return fmt.Errorf("%w: field %s must be one of %s", ErrInvalid, path, strings.Join(f.Options, ", "))
 		}
 	case TypeRichText:
 		// Lenient: rich text may be a string or structured (portable-text-like).
@@ -172,4 +195,36 @@ func validateBlocks(r *Registry, f Field, v any, path string) error {
 // isI18nScalar reports whether i18n translation applies to a field type.
 func isI18nScalar(t FieldType) bool {
 	return t == TypeString || t == TypeText || t == TypeRichText
+}
+
+// validHTTPURL accepts only absolute http/https URLs with a host and no
+// embedded credentials. Control characters and whitespace are rejected so a
+// value cannot smuggle a second URL or header through a later consumer. The
+// URL is parsed, never fetched.
+func validHTTPURL(s string) bool {
+	if s == "" || len(s) > maxURLLength {
+		return false
+	}
+	for _, r := range s {
+		if r <= ' ' || r == 0x7f {
+			return false
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	return u.Hostname() != "" && u.User == nil
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

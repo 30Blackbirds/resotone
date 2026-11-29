@@ -578,8 +578,14 @@ A document body is JSONB, validated against its schema on write: required fields
 fields, the block allowlist, per-field shape, nested blocks and arrays. `title`, `slug`
 and `status` are columns, not body fields.
 
-Field types: `string · text · richtext · number · boolean · asset · reference · blocks ·
-array`.
+Field types: `string · text · richtext · number · boolean · datetime · url · enum · asset ·
+reference · blocks · array`.
+
+- `datetime` — an RFC 3339 string, e.g. `2026-01-31T09:30:00Z` or `2026-01-31T10:30:00+01:00`.
+- `url` — an absolute `http` or `https` URL with a host, no credentials, no whitespace, at most
+  2048 bytes. It is validated, never fetched.
+- `enum` — one of the strings listed under `options` in the type YAML (required, distinct,
+  non-empty): `{ name: kind, type: enum, options: [album, single, ep] }`.
 
 `GET /api/v1/schema` serves the registry so an editor can generate its own forms and
 block palette from it.

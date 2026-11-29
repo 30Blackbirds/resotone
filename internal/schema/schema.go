@@ -35,6 +35,9 @@ const (
 	TypeReference FieldType = "reference" // reference to another document (Ref = target type)
 	TypeBlocks    FieldType = "blocks"    // ordered block array (Allow = permitted block types)
 	TypeArray     FieldType = "array"     // repeated object (Of = element sub-fields)
+	TypeDateTime  FieldType = "datetime"  // RFC 3339 timestamp string
+	TypeURL       FieldType = "url"       // absolute http/https URL string
+	TypeEnum      FieldType = "enum"      // string restricted to Options
 )
 
 // Field describes one field of a doc-type or block.
@@ -50,6 +53,7 @@ type Field struct {
 	Allow    []string  `yaml:"allow" json:"allow,omitempty"`       // blocks: permitted block type names
 	Ref      string    `yaml:"ref" json:"ref,omitempty"`           // reference: target doc-type
 	Of       []Field   `yaml:"of" json:"of,omitempty"`             // array: element sub-fields
+	Options  []string  `yaml:"options" json:"options,omitempty"`   // enum: allowed values
 }
 
 // ListConfig declares which columns the editor's document list shows for a type.
@@ -204,11 +208,33 @@ func (r *Registry) checkFields(owner string, fields []Field) error {
 			if _, ok := r.docTypes[f.Ref]; !ok {
 				return fmt.Errorf("schema: %s.%s references unknown doc-type %q", owner, f.Name, f.Ref)
 			}
+		case TypeEnum:
+			if err := checkEnumOptions(owner, f); err != nil {
+				return err
+			}
 		case TypeArray:
 			if err := r.checkFields(owner+"."+f.Name+"[]", f.Of); err != nil {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// checkEnumOptions requires a non-empty list of distinct, non-empty values.
+func checkEnumOptions(owner string, f Field) error {
+	if len(f.Options) == 0 {
+		return fmt.Errorf("schema: %s.%s (enum) has no options", owner, f.Name)
+	}
+	seen := make(map[string]bool, len(f.Options))
+	for _, o := range f.Options {
+		if o == "" {
+			return fmt.Errorf("schema: %s.%s (enum) has an empty option", owner, f.Name)
+		}
+		if seen[o] {
+			return fmt.Errorf("schema: %s.%s (enum) repeats option %q", owner, f.Name, o)
+		}
+		seen[o] = true
 	}
 	return nil
 }
