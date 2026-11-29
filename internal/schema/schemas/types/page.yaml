@@ -2,7 +2,7 @@ type: page
 fields:
   - name: body
     type: blocks
-    allow: [rich_text, image, hero, section_header, feature_grid, cta, quote, callout, iframe_embed, video_embed, columns]
+    allow: [rich_text, image, hero, section_header, feature_grid, cta, quote, callout, iframe_embed, video_embed, media_embed, columns]
   - { name: seoTitle, type: string, i18n: true }
   - { name: seoDescription, type: string, i18n: true }
 list:

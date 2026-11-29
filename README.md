@@ -623,9 +623,38 @@ asset · reference · blocks · array`.
   are saved; nothing rewrites stored documents on its own. String arrays and blocks have no keys.
 - A `reference` inside an array item is validated and delivered like a top-level one
   (`{ref:{id,type}}`), and an `asset` is resolved the same way.
+- `mediaEmbed` — a player from Bandcamp, YouTube, Vimeo, SoundCloud, Tidal or Qobuz. Write a pasted
+  URL or an `<iframe>` embed snippet (or send the stored object back); it is stored and delivered as
+  `{provider, id, url, options}`. See [Media embeds](#media-embeds). Also available as the
+  `media_embed` block (`embed` + optional `title`) in `post`, `page` and `lesson` bodies.
 
 `GET /api/v1/schema` serves the registry so an editor can generate its own forms and
 block palette from it.
+
+### Media embeds
+
+A `mediaEmbed` value is recognised from the pasted text alone. **The URL is never fetched.** Rules
+for every provider: `https` only; no credentials, no port, no whitespace or control characters; the
+host must equal one of the hosts below exactly (no suffix matching, so `youtube.com.evil.example`
+matches nothing); the id must have the provider's shape. From an `<iframe>` snippet only the first
+iframe's `src` is read, and it goes through the same rules; no HTML is stored. On every save the
+object is rebuilt from `url`, so `provider`, `id` and `options` cannot be set by hand. Anything
+else, including Spotify and Apple Music, is a 400. Input is at most 4096 bytes.
+
+| Provider | Accepted hosts | Accepted forms | `id` | `options` | Canonical `url` |
+| --- | --- | --- | --- | --- | --- |
+| `bandcamp` | `bandcamp.com` | `/EmbeddedPlayer/album=N/…`, `/EmbeddedPlayer/track=N/…` (the `src` of the embed code) | digits; the album when both are given | `type` `album`\|`track`; `track` (featured track of an album player); `size` `large`\|`small`; `bgcol`, `linkcol` (6 hex); `tracklist` `true`\|`false`; `artwork` `small`\|`big`\|`none`. Other parameters are dropped | `https://bandcamp.com/EmbeddedPlayer/album=N/…` |
+| `youtube` | `www.youtube.com`, `youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtu.be`, `www.youtube-nocookie.com` | `/watch?v=ID`, `youtu.be/ID`, `/embed/ID`, `/shorts/ID`, `/live/ID` | 11 characters `A-Z a-z 0-9 _ -` | `start` (whole seconds, from `t=` or `start=`) | `https://www.youtube.com/watch?v=ID[&t=N]` |
+| `vimeo` | `vimeo.com`, `www.vimeo.com`, `player.vimeo.com` | `/ID`, `/ID/HASH`, `player.vimeo.com/video/ID[?h=HASH]` | digits | `hash` (unlisted videos) | `https://vimeo.com/ID[/HASH]` |
+| `soundcloud` | `soundcloud.com`, `www.soundcloud.com`, `m.soundcloud.com` | `/USER/TRACK`, `/USER/sets/SET` | the canonical URL (SoundCloud URLs carry no stable id) | `type` `track`\|`playlist` | `https://soundcloud.com/USER/TRACK` |
+| `tidal` | `tidal.com`, `www.tidal.com`, `listen.tidal.com`, `embed.tidal.com` | `[/browse]/{track,album,playlist,video}/ID`; on `embed.tidal.com` `/{tracks,albums,playlists,videos}/ID` | digits; a UUID for a playlist | `type` | `https://tidal.com/browse/TYPE/ID` |
+| `qobuz` | `open.qobuz.com`, `play.qobuz.com`, `widget.qobuz.com`, `www.qobuz.com` | `/{album,track,playlist}/ID`; on `www.qobuz.com` `/LOCALE/album/SLUG/ID` | album: lower-case letters and digits; track, playlist: digits | `type` | `https://open.qobuz.com/TYPE/ID` |
+
+Not accepted, on purpose: a Bandcamp page URL (`artist.bandcamp.com/album/…` has no embed id, and
+the page is not fetched; the error says to paste the embed code; use a `url` field for a buy link);
+a bare YouTube id without a URL; YouTube playlists and channels; SoundCloud short links
+(`on.soundcloud.com`), widget and API URLs, and private-share links; artist pages on any provider.
+The accepted and rejected forms are the tables in `internal/mediaembed/mediaembed_test.go`.
 
 ### HTTP surfaces
 

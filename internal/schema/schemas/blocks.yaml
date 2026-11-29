@@ -15,6 +15,14 @@ blocks:
       - { name: videoId, type: string, required: true }
       - { name: title, type: string, i18n: true }
 
+  # A player from an allow-listed provider (Bandcamp, YouTube, Vimeo, SoundCloud,
+  # Tidal, Qobuz). Written as a pasted URL or embed snippet; stored and delivered
+  # as embed: {provider,id,url,options}. The consumer renders the player.
+  - name: media_embed
+    fields:
+      - { name: embed, type: mediaEmbed, required: true }
+      - { name: title, type: string, i18n: true }
+
   - name: image
     fields:
       - { name: asset, type: asset, required: true }
@@ -105,4 +113,4 @@ blocks:
         of:
           - name: content
             type: blocks
-            allow: [rich_text, image, callout, code, download, iframe_embed, video_embed, quiz, cta]
+            allow: [rich_text, image, callout, code, download, iframe_embed, video_embed, media_embed, quiz, cta]

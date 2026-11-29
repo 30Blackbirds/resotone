@@ -160,6 +160,16 @@ func sanitizeValue(w *walk, r *Registry, f Field, v any, inBlock, htmlFormat boo
 			}
 		}
 		return w.sanitizeRich(v, isHTML, path)
+	case TypeMediaEmbed:
+		// Replace what was written (a pasted URL, a snippet, or a stored
+		// object) with the normalised object. A stored object is rebuilt from
+		// its url alone, so provider, id and options can never be set by hand.
+		// A value that does not normalise is left as it is: on a save it was
+		// already refused by ValidateDocument, and the backfill must not blank
+		// a stored field.
+		if e, err := normalizeEmbed(v); err == nil {
+			return e, nil
+		}
 	case TypeArray:
 		if arr, ok := v.([]any); ok {
 			for i, el := range arr {
