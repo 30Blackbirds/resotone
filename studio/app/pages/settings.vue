@@ -131,6 +131,12 @@ async function savePreview() {
       <button class="rz-btn rz-btn--primary" :disabled="previewSaving" @click="savePreview">{{ t('Save preview URL') }}</button>
       <span class="rz-field__hint">{{ previewMsg }}</span>
     </div>
+
+    <h2 style="margin: 32px 0 6px; font-size: 18px">{{ t('Webhooks') }}</h2>
+    <p class="rz-field__hint" style="margin: 0 0 12px">
+      {{ t('Send a request to an address you choose when content changes, for example to rebuild a site.') }}
+    </p>
+    <NuxtLink to="/webhooks" class="rz-btn">{{ t('Manage webhooks') }}</NuxtLink>
   </div>
 </template>
 

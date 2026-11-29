@@ -17,6 +17,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/users"
+	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
 // errStoreDown stands for a store failure the API cannot classify. Its text
@@ -130,6 +131,25 @@ func (failingUsers) SetDisabled(context.Context, uuid.UUID, uuid.UUID, bool) err
 }
 func (failingUsers) Erase(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
+type failingWebhooks struct{}
+
+func (failingWebhooks) List(context.Context, uuid.UUID) ([]webhooks.Target, error) {
+	return nil, errStoreDown
+}
+
+func (failingWebhooks) Get(context.Context, uuid.UUID, uuid.UUID) (webhooks.Target, error) {
+	return webhooks.Target{}, errStoreDown
+}
+
+func (failingWebhooks) Insert(context.Context, webhooks.Target) (webhooks.Target, error) {
+	return webhooks.Target{}, errStoreDown
+}
+
+func (failingWebhooks) Replace(context.Context, webhooks.Target) (webhooks.Target, error) {
+	return webhooks.Target{}, errStoreDown
+}
+func (failingWebhooks) Delete(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
+
 // Every route that reads or writes a store, with every store failing: each one
 // answers 500 «internal error», the cause is in the log, and the body never
 // carries it. Not 200 with an empty list, which an editor would read as "you
@@ -155,6 +175,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Video:         fakeVideo{},
 		Settings:      failingSettings{},
 		UserAdmin:     failingUsers{},
+		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
 		Verifier:      fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin}},
@@ -168,6 +189,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/documents/{id}":    `{"title":"x"}`,
 		"PATCH /api/v1/documents/{id}":  `{"title":"x"}`,
 		"POST /api/v1/preview/envelope": `{"type":"post","body":{}}`,
+		"POST /api/v1/webhooks":         `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
 	}
 	checked := 0
 	for _, rt := range (&Handlers{}).Routes() {
@@ -206,8 +228,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 29 {
-		t.Fatalf("checked %d store routes, want 29 (34 routes, 5 not walked here)", checked)
+	if checked != 34 {
+		t.Fatalf("checked %d store routes, want 34 (39 routes, 5 not walked here)", checked)
 	}
 }
 

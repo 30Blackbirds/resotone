@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
 // localePattern is the shape of a language tag: en, da, pt-BR, zh-Hant.
@@ -110,6 +111,12 @@ type Config struct {
 	// PreviewSecret signs short-lived preview tokens (editor draft-preview). Empty
 	// disables the preview endpoints. In production it should be set (SOPS).
 	PreviewSecret string
+
+	// WebhookKey encrypts the secrets of webhook targets (signing secret, extra
+	// header value) before they are stored. Empty = a target cannot hold either;
+	// a set key shorter than webhooks.MinKeyLen refuses to boot. Changing it
+	// makes the stored ones unreadable. RESONANS_WEBHOOK_KEY.
+	WebhookKey string
 
 	// DeliveryToken authenticates the trusted delivery path (server-side Nuxt
 	// consumers). When set, the /delivery endpoints require it and read the
@@ -212,6 +219,7 @@ func Load() (*Config, error) {
 		// one positively declared value can waive a security property.
 		AllowInsecureJWKS: strings.TrimSpace(os.Getenv("RESONANS_ALLOW_INSECURE_JWKS")) == "1",
 		PreviewSecret:     getenvOptional("RESONANS_PREVIEW_SECRET"),
+		WebhookKey:        getenvOptional("RESONANS_WEBHOOK_KEY"),
 
 		StorageEndpoint: getenvOptional("BUNNY_STORAGE_ENDPOINT"),
 		StorageZone:     getenvOptional("BUNNY_STORAGE_ZONE"),
@@ -243,6 +251,13 @@ func Load() (*Config, error) {
 
 	if !localePattern.MatchString(cfg.DefaultLocale) {
 		return nil, fmt.Errorf("RESONANS_DEFAULT_LOCALE: %q is not a language tag like en or pt-BR", cfg.DefaultLocale)
+	}
+
+	// A short key is refused, not stretched: it is the only thing between a
+	// copy of the database and every deploy hook token stored in it. The
+	// message names the length and never the value.
+	if n := len(cfg.WebhookKey); n > 0 && n < webhooks.MinKeyLen {
+		return nil, fmt.Errorf("RESONANS_WEBHOOK_KEY: must be at least %d characters, got %d", webhooks.MinKeyLen, n)
 	}
 
 	if err := cfg.loadTenantMode(); err != nil {

@@ -33,6 +33,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/seed"
 	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/users"
+	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
 // version and revision are stamped via -ldflags at build time. revision is the
@@ -248,6 +249,25 @@ func Run(ctx context.Context) error {
 			"detail", "RESONANS_ROLE_CLAIM_GRANTS=1 — a role claim from the identity provider can raise a user's role above the one assigned in Resotone")
 	}
 
+	// --- Webhook targets ---
+	var webhookStore webhooks.Store
+	if pool != nil {
+		webhookStore = webhooks.NewPostgresStore(pool)
+	} else {
+		webhookStore = webhooks.NewMemoryStore()
+	}
+	var webhookSealer *webhooks.Sealer // nil = a target cannot hold a secret
+	if cfg.WebhookKey != "" {
+		if webhookSealer, err = webhooks.NewSealer(cfg.WebhookKey); err != nil {
+			return fmt.Errorf("RESONANS_WEBHOOK_KEY: %w", err)
+		}
+	} else {
+		logger.Info("webhook_secrets_unavailable",
+			"detail", "RESONANS_WEBHOOK_KEY is not set: a webhook target cannot hold a signing secret or a header value")
+	}
+	webhookSvc := webhooks.NewService(webhookStore, webhookSealer)
+	webhookSvc.KnownType = func(name string) bool { _, ok := registry.DocType(name); return ok }
+
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
 		DefaultLocale: cfg.DefaultLocale,
@@ -258,6 +278,7 @@ func Run(ctx context.Context) error {
 		Verifier:      verifier,
 		Users:         userStore,
 		UserAdmin:     userAdmin,
+		Webhooks:      webhookSvc,
 		ClaimGrants:   cfg.RoleClaimGrants,
 		Settings:      settingsStore,
 		PreviewSecret: cfg.PreviewSecret,
