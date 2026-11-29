@@ -18,7 +18,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 34 {
+	if len(routes) != 37 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -33,8 +33,10 @@ func TestEveryRouteHasARole(t *testing.T) {
 		// Reads are viewer. Anything that is not a GET needs more. The one
 		// deliberate exception: the user routes are admin only even to read,
 		// because they carry personal data (names, emails, subjects).
+		// API keys are the second: admin only, read included, so that a key
+		// (never an admin) cannot list or make keys.
 		isRead := strings.HasPrefix(rt.Pattern, "GET ")
-		isUsers := strings.Contains(rt.Pattern, " /api/v1/users")
+		isUsers := strings.Contains(rt.Pattern, " /api/v1/users") || strings.Contains(rt.Pattern, " /api/v1/api-keys")
 		if isUsers && rt.MinRole != auth.RoleAdmin {
 			t.Errorf("%s must be admin only, got %v", rt.Pattern, rt.MinRole)
 		}
@@ -176,10 +178,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 34 routes (TestEveryRouteHasARole); 3 are
+		// The route table has 37 routes (TestEveryRouteHasARole); 3 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 31 {
-			t.Fatalf("%s: checked %d routes, want 31", tc.name, checked)
+		if checked != 34 {
+			t.Fatalf("%s: checked %d routes, want 34", tc.name, checked)
 		}
 	}
 }

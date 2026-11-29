@@ -130,6 +130,24 @@ func (failingUsers) SetDisabled(context.Context, uuid.UUID, uuid.UUID, bool) err
 }
 func (failingUsers) Erase(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
+type failingKeys struct{}
+
+func (failingKeys) VerifyKey(context.Context, string) (auth.Actor, error) {
+	return auth.Actor{}, errStoreDown
+}
+
+func (failingKeys) CreateKey(context.Context, uuid.UUID, users.NewAPIKey) (users.APIKey, string, error) {
+	return users.APIKey{}, "", errStoreDown
+}
+
+func (failingKeys) ListKeys(context.Context, uuid.UUID) ([]users.APIKey, error) {
+	return nil, errStoreDown
+}
+
+func (failingKeys) RevokeKey(context.Context, uuid.UUID, uuid.UUID) (users.APIKey, error) {
+	return users.APIKey{}, errStoreDown
+}
+
 // Every route that reads or writes a store, with every store failing: each one
 // answers 500 «internal error», the cause is in the log, and the body never
 // carries it. Not 200 with an empty list, which an editor would read as "you
@@ -155,6 +173,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Video:         fakeVideo{},
 		Settings:      failingSettings{},
 		UserAdmin:     failingUsers{},
+		Keys:          failingKeys{},
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
 		Verifier:      fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin}},
@@ -167,6 +186,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"POST /api/v1/documents":        `{"type":"post","slug":"x","title":"x","body":{}}`,
 		"PUT /api/v1/documents/{id}":    `{"title":"x"}`,
 		"PATCH /api/v1/documents/{id}":  `{"title":"x"}`,
+		"POST /api/v1/api-keys":         `{"name":"x","role":"viewer"}`,
 		"POST /api/v1/preview/envelope": `{"type":"post","body":{}}`,
 	}
 	checked := 0
@@ -206,8 +226,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 29 {
-		t.Fatalf("checked %d store routes, want 29 (34 routes, 5 not walked here)", checked)
+	if checked != 32 {
+		t.Fatalf("checked %d store routes, want 32 (37 routes, 5 not walked here)", checked)
 	}
 }
 

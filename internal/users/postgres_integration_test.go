@@ -249,3 +249,10 @@ func TestGrantRoleRefusesWhatItCannotGrant(t *testing.T) {
 		}
 	}
 }
+
+// API keys on a real Postgres, as the app role (row level security applies),
+// with the cases the in-memory store passes.
+func TestPostgresAPIKeys(t *testing.T) {
+	app, _ := stores(t)
+	runKeyCases(t, app)
+}

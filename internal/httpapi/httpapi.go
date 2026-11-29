@@ -44,7 +44,10 @@ type Deps struct {
 	Users       auth.UserStore
 	ClaimGrants bool
 	// UserAdmin backs the admin-only user routes; nil answers them 501.
-	UserAdmin     users.Admin
+	UserAdmin users.Admin
+	// Keys stores and verifies API keys; nil turns them off: the key routes
+	// answer 501 and a request presenting a key is not accepted as one.
+	Keys          users.KeyAdmin
 	Settings      settings.Store // per-tenant content profile
 	PreviewSecret string         // signs preview tokens; empty disables preview
 	// Assets resolves asset ids in live-preview envelopes, exactly as delivery
@@ -66,6 +69,7 @@ type Handlers struct {
 	video         media.VideoProvider
 	settings      settings.Store
 	userAdmin     users.Admin
+	keys          users.KeyAdmin
 	previewSecret []byte
 	assets        delivery.AssetResolver
 	log           *slog.Logger
@@ -110,6 +114,11 @@ func (h *Handlers) Routes() []Route {
 		{"POST /api/v1/users/{id}/disable", admin, h.disableUser},
 		{"POST /api/v1/users/{id}/enable", admin, h.enableUser},
 		{"DELETE /api/v1/users/{id}", admin, h.eraseUser},
+		// API keys for non-interactive clients. Admin only, and a key is never
+		// admin, so these are reachable by people alone.
+		{"GET /api/v1/api-keys", admin, h.listAPIKeys},
+		{"POST /api/v1/api-keys", admin, h.createAPIKey},
+		{"DELETE /api/v1/api-keys/{id}", admin, h.revokeAPIKey},
 		// Documents — tenant-scoped authoring.
 		{"GET /api/v1/documents", viewer, h.listDocuments},
 		{"GET /api/v1/documents/{id}", viewer, h.getDocument},
@@ -151,7 +160,7 @@ func (h *Handlers) Routes() []Route {
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale
@@ -161,7 +170,11 @@ func NewRouter(d Deps) http.Handler {
 	for _, rt := range h.Routes() {
 		mux.HandleFunc(rt.Pattern, auth.RequireRole(rt.MinRole, rt.handler))
 	}
-	return auth.NewMiddleware(d.Verifier, auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants})(mux)
+	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants}
+	if d.Keys != nil { // a nil KeyAdmin must stay a nil interface in Options
+		opts.Keys = d.Keys
+	}
+	return auth.NewMiddleware(d.Verifier, opts)(mux)
 }
 
 // previewToken issues a short-lived signed token granting draft-read for one
