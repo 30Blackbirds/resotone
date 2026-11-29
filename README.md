@@ -318,7 +318,7 @@ request, whatever role they hold.
 | `viewer` | Read documents, versions, schema, assets and settings. |
 | `editor` | + create and edit drafts, upload assets, preview. |
 | `publisher` | + publish, delete and restore, roll back to an earlier version. |
-| `admin` | + change tenant settings, and manage the tenant's users and roles. |
+| `admin` | + change tenant settings, and manage the tenant's users, roles and webhook targets. |
 
 The four roles are Resotone's own; the provider does not define them. Roles are assigned
 **inside Resotone**, by an admin of the same tenant through the API below. A person who
@@ -724,6 +724,47 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `DELETE` `POST` | `/api/v1/assets/{id}` · `/api/v1/assets/{id}/restore` |
 | `GET` | `/api/v1/video/embed?id=` · `/api/v1/video/resolve?id=` |
 | `POST` | `/api/v1/preview-token` · `/api/v1/preview/envelope` |
+| `GET` `POST` | `/api/v1/webhooks` |
+| `GET` `PUT` `DELETE` | `/api/v1/webhooks/{id}` |
+
+#### Webhook targets
+
+A webhook target is an address a tenant wants a request sent to when its content changes.
+**This release stores the targets; it does not send to them yet.** The routes are admin only,
+reads included, because a deploy hook's address often carries its token.
+
+```json
+{
+  "name": "Site rebuild",
+  "url": "https://hooks.example.org/build",
+  "enabled": true,
+  "events": ["published", "unpublished", "deleted"],
+  "contentTypes": ["post"],
+  "bodyMode": "json",
+  "secret": "at least 16 characters",
+  "headerName": "Authorization",
+  "headerValue": "Bearer ..."
+}
+```
+
+- `url`: absolute `https`, with a host, without credentials and without a fragment.
+- `events`: at least one of the three. `contentTypes`: empty or left out means every type.
+- `bodyMode`: `json`, or `empty` for deploy hooks that ignore the body.
+- `secret` (for signing) and `headerValue` (one extra request header, for hooks that want a
+  token) are **write-only**. They are encrypted before they are stored (AES-256-GCM, key from
+  `RESONANS_WEBHOOK_KEY`) and no response returns them: a target shows `hasSecret`,
+  `secretHint` and `headerHint`, which are the last four characters, or nothing for a value
+  shorter than 16.
+- On `PUT`, every field is replaced by the body, except that a `secret` or `headerValue` left
+  out stays as stored. `"secret": ""` removes the secret; an empty `headerName` removes the
+  header. Renaming the header needs its value again.
+- Without `RESONANS_WEBHOOK_KEY` a target with a `secret` or `headerValue` is a 409; targets
+  without them work. The key must be at least 32 characters, and a shorter one stops the boot.
+  With a different key the stored values cannot be read and have to be entered again.
+- A tenant can have 20 targets. Header names the sender sets itself (`Host`, `Content-Type`,
+  `Idempotency-Key`, `X-Resotone-*` and the like) are refused.
+
+The Studio has the same under Settings → Webhooks.
 
 #### Changing part of a document
 

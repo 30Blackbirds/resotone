@@ -75,6 +75,8 @@ services:
       # would trust an unauthenticated tenant header.
       RESONANS_DELIVERY_TOKEN: ${RESONANS_DELIVERY_TOKEN:?set RESONANS_DELIVERY_TOKEN in .env}
       RESONANS_PREVIEW_SECRET: ${RESONANS_PREVIEW_SECRET:-}
+      # Encrypts webhook targets' secrets at rest. Optional; see .env.example.
+      RESONANS_WEBHOOK_KEY: ${RESONANS_WEBHOOK_KEY:-}
       # Editor login (ADR 0001). Issuer, JWKS and audience must all be set or
       # the server refuses to start — see .env.example for what to point them at.
       RESONANS_JWT_ISSUER: ${RESONANS_JWT_ISSUER:?set RESONANS_JWT_ISSUER in .env}
