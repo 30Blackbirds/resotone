@@ -80,6 +80,18 @@ components:
         minimum: 1
         maximum: 200
         default: 200
+    Fields:
+      name: fields
+      in: query
+      required: false
+      description: 'Comma-separated field names of the type, to limit `data` and `components` to them,
+        for example `title,excerpt,coverImage`. A dotted path selects inside the items of an array of
+        objects (`links.label`); `*` selects every field. A name the schema does not declare is a 400.
+        On the list, `fields` turns each item from the summary into the document envelope, so a list
+        can carry bodies. See docs/api/delivery-query.md.'
+      schema:
+        type: string
+        maxLength: 1024
     CatalogFilter:
       name: filter
       in: query
@@ -256,8 +268,11 @@ components:
       properties:
         items:
           type: array
+          description: Summaries, or with `fields` the documents' envelopes cut to those fields.
           items:
-            $ref: '#/components/schemas/CatalogItem'
+            oneOf:
+            - $ref: '#/components/schemas/CatalogItem'
+            - $ref: '#/components/schemas/Envelope'
         truncated:
           type: boolean
           description: True when another page follows, the same as `nextCursor` being present. Kept for
@@ -864,6 +879,7 @@ paths:
       - deliveryToken: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
+      - $ref: '#/components/parameters/Fields'
       responses:
         '200':
           description: OK
@@ -881,6 +897,8 @@ paths:
         '304':
           description: Not modified. A tag in the request's If-None-Match equals the current ETag
             by weak comparison.
+        '400':
+          $ref: '#/components/responses/DeliveryBadRequest'
         '401':
           $ref: '#/components/responses/DeliveryUnauthorized'
         '403':
@@ -960,6 +978,7 @@ paths:
       - $ref: '#/components/parameters/CatalogSort'
       - $ref: '#/components/parameters/CatalogOffset'
       - $ref: '#/components/parameters/CatalogTotal'
+      - $ref: '#/components/parameters/Fields'
       responses:
         '200':
           description: OK
@@ -996,6 +1015,7 @@ paths:
       - deliveryToken: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
+      - $ref: '#/components/parameters/Fields'
       responses:
         '200':
           description: OK
@@ -1013,6 +1033,8 @@ paths:
         '304':
           description: Not modified. A tag in the request's If-None-Match equals the current ETag
             by weak comparison.
+        '400':
+          $ref: '#/components/responses/DeliveryBadRequest'
         '401':
           $ref: '#/components/responses/DeliveryUnauthorized'
         '403':

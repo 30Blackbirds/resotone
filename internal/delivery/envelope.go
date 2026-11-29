@@ -38,6 +38,13 @@ type Envelope struct {
 // BuildEnvelope turns a published Document into the delivery envelope for a
 // locale. Unknown doc-types (not in the registry) yield a passthrough data map.
 func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, assets AssetResolver) Envelope {
+	return buildEnvelope(ctx, tenantID, doc, reg, locale, defaultLocale, assets, nil)
+}
+
+// buildEnvelope is BuildEnvelope limited to the fields sel selects (nil: all).
+// A field that is not selected is not resolved either, so a narrow selection
+// does not pay for the assets of the fields it left out.
+func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, assets AssetResolver, sel *projection) Envelope {
 	env := Envelope{
 		ID: doc.ID.String(), Type: doc.Type, Slug: doc.Slug,
 		Locale: locale, Version: doc.Version, PublishedAt: doc.PublishedAt,
@@ -59,18 +66,18 @@ func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 	rc := &resolveCtx{ctx: ctx, tenantID: tenantID, reg: reg, locale: locale, def: defaultLocale, assets: assets}
 	for _, f := range dt.Fields {
 		v, ok := body[f.Name]
-		if !ok || v == nil {
+		if !ok || v == nil || !sel.keeps(f.Name) {
 			continue
 		}
 		if f.Type == schema.TypeBlocks {
 			env.Components = rc.resolveBlocks(v)
 			continue
 		}
-		env.Data[f.Name] = rc.resolveValue(f, v)
+		env.Data[f.Name] = sel.child(f.Name).prune(rc.resolveValue(f, v))
 	}
 	// The document title is a metadata column (not a body field); surface it in
 	// data so consumers rendering only `data` have it.
-	if _, exists := env.Data["title"]; !exists {
+	if _, exists := env.Data["title"]; !exists && sel.keeps("title") {
 		env.Data["title"] = doc.Title
 	}
 	// Quiz docs: derive the answer key. correctOptionIds is INCLUDED in delivery
