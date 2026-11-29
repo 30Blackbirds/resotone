@@ -109,6 +109,10 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 		if !ok || !containsString(f.Options, str) {
 			return fmt.Errorf("%w: field %s must be one of %s", ErrInvalid, path, strings.Join(f.Options, ", "))
 		}
+	case TypeMediaEmbed:
+		if _, err := normalizeEmbed(v); err != nil {
+			return fmt.Errorf("%w: field %s: %w", ErrInvalid, path, err)
+		}
 	case TypeRichText:
 		// Lenient: rich text may be a string or structured (portable-text-like).
 	case TypeNumber:

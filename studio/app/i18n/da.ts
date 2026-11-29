@@ -69,6 +69,10 @@ export const da: Record<string, string> = {
   'Not an allowed URL for this field': 'Ikke en tilladt URL for dette felt',
   'This type has a single document.': 'Denne type har ét dokument.',
   'Create it': 'Opret det',
+  'Paste a link or embed code': 'Indsæt et link eller en embed-kode',
+  'Not a recognised media link. Supported: Bandcamp, YouTube, Vimeo, SoundCloud, Tidal, Qobuz.':
+    'Ikke et genkendt medie-link. Understøttet: Bandcamp, YouTube, Vimeo, SoundCloud, Tidal, Qobuz.',
+  'For Bandcamp, paste the embed code from Share / Embed.': 'For Bandcamp: indsæt embed-koden fra Share / Embed.',
   'Unknown field type: {type}': 'Ukendt felt-type: {type}',
   'No blocks yet.': 'Ingen blokke endnu.',
   'unknown block, not in the schema': 'ukendt blok — ikke i schemaet',

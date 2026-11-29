@@ -90,6 +90,38 @@ function setDatetime(v: string) {
   set(v && !Number.isNaN(d.getTime()) ? d.toISOString() : '')
 }
 
+// mediaEmbed: the editor pastes a URL (or an embed snippet); the server
+// recognises the provider, normalises and stores {provider,id,url,options}.
+// The hint below is a client-side guess from the host; the server decides.
+const EMBED_HOSTS: Record<string, string> = {
+  'bandcamp.com': 'Bandcamp',
+  'www.youtube.com': 'YouTube', 'youtube.com': 'YouTube', 'm.youtube.com': 'YouTube',
+  'music.youtube.com': 'YouTube', 'youtu.be': 'YouTube', 'www.youtube-nocookie.com': 'YouTube',
+  'vimeo.com': 'Vimeo', 'www.vimeo.com': 'Vimeo', 'player.vimeo.com': 'Vimeo',
+  'soundcloud.com': 'SoundCloud', 'www.soundcloud.com': 'SoundCloud', 'm.soundcloud.com': 'SoundCloud',
+  'tidal.com': 'Tidal', 'www.tidal.com': 'Tidal', 'listen.tidal.com': 'Tidal', 'embed.tidal.com': 'Tidal',
+  'open.qobuz.com': 'Qobuz', 'play.qobuz.com': 'Qobuz', 'widget.qobuz.com': 'Qobuz', 'www.qobuz.com': 'Qobuz',
+}
+const embedText = computed(() => {
+  const v = props.modelValue as { url?: string } | string | undefined
+  if (typeof v === 'string') return v
+  return v?.url ?? ''
+})
+const embedProvider = computed(() => {
+  let text = embedText.value.trim()
+  if (!text) return ''
+  if (text.startsWith('<')) {
+    // An embed snippet: only its src is used, and only to read the host.
+    text = /\ssrc\s*=\s*["']([^"']+)["']/i.exec(text)?.[1] ?? ''
+  }
+  try {
+    const u = new URL(text)
+    return u.protocol === 'https:' ? (EMBED_HOSTS[u.hostname.toLowerCase()] ?? '') : ''
+  } catch {
+    return ''
+  }
+})
+
 // url: client-side hint only; the server is the authority (schemes + hosts).
 const urlInvalid = computed(() => {
   if (!scalar.value) return false
@@ -193,6 +225,21 @@ const urlInvalid = computed(() => {
       <p v-if="urlInvalid" class="rz-field__hint" style="color: var(--rz-danger)">
         {{ t('Not an allowed URL for this field') }}
       </p>
+    </template>
+    <template v-else-if="field.type === 'mediaEmbed'">
+      <input
+        class="rz-input"
+        :placeholder="t('Paste a link or embed code')"
+        :value="embedText"
+        @input="set(($event.target as HTMLInputElement).value || undefined)"
+      />
+      <p v-if="embedProvider" class="rz-field__hint">
+        <span class="rz-chip">{{ embedProvider }}</span>
+      </p>
+      <p v-else-if="embedText" class="rz-field__hint" style="color: var(--rz-danger)">
+        {{ t('Not a recognised media link. Supported: Bandcamp, YouTube, Vimeo, SoundCloud, Tidal, Qobuz.') }}
+      </p>
+      <p class="rz-field__hint">{{ t('For Bandcamp, paste the embed code from Share / Embed.') }}</p>
     </template>
     <select
       v-else-if="field.type === 'enum'"

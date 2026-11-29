@@ -39,6 +39,10 @@ const (
 	TypeDateTime  FieldType = "datetime"  // RFC 3339 timestamp string
 	TypeURL       FieldType = "url"       // absolute http/https URL string
 	TypeEnum      FieldType = "enum"      // string restricted to Options
+	// TypeMediaEmbed is a media link from an allow-listed provider. Written as
+	// a pasted URL or iframe snippet, stored and delivered as
+	// {provider,id,url,options} (internal/mediaembed).
+	TypeMediaEmbed FieldType = "mediaEmbed"
 )
 
 // Field describes one field of a doc-type or block.
@@ -256,6 +260,10 @@ func (r *Registry) checkFields(owner string, fields []Field) error {
 		case TypeURL:
 			if err := checkURLConstraints(owner, f); err != nil {
 				return err
+			}
+		case TypeMediaEmbed:
+			if f.I18n {
+				return fmt.Errorf("schema: %s.%s (mediaEmbed) cannot be i18n", owner, f.Name)
 			}
 		case TypeEnum:
 			if err := checkEnumOptions(owner, f); err != nil {

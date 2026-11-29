@@ -12,6 +12,7 @@ export type FieldType =
   | 'datetime'
   | 'url'
   | 'enum'
+  | 'mediaEmbed'
   | 'asset'
   | 'reference'
   | 'blocks'
