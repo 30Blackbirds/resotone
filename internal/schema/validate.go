@@ -123,7 +123,9 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 		if _, ok := v.(bool); !ok {
 			return fmt.Errorf("%w: field %s must be a boolean", ErrInvalid, path)
 		}
-	case TypeAsset, TypeReference:
+	case TypeAsset:
+		return validateAsset(v, path)
+	case TypeReference:
 		if _, ok := v.(string); !ok {
 			return fmt.Errorf("%w: field %s must be a %s reference (string id)", ErrInvalid, path, f.Type)
 		}
@@ -246,6 +248,47 @@ func validateStringItems(f Field, arr []any, path string) error {
 			return fmt.Errorf("%w: %s[%d] repeats %q", ErrInvalid, path, i, str)
 		}
 		seen[str] = true
+	}
+	return nil
+}
+
+// maxAltLength bounds an alt text; screen readers read it in full.
+const maxAltLength = 1000
+
+// validateAsset accepts an asset id string, or {asset: id, alt: text} when the
+// field carries its own alt text. alt is a string, or a locale-keyed object of
+// strings; nothing else may be in the object.
+func validateAsset(v any, path string) error {
+	if _, ok := v.(string); ok {
+		return nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: field %s must be a asset reference (string id, or {asset, alt})", ErrInvalid, path)
+	}
+	for k := range obj {
+		if k != "asset" && k != "alt" {
+			return fmt.Errorf("%w: field %s must be a asset reference (string id, or {asset, alt}): unknown key %q", ErrInvalid, path, k)
+		}
+	}
+	if id, ok := obj["asset"].(string); !ok || id == "" {
+		return fmt.Errorf("%w: field %s must be a asset reference (string id, or {asset, alt}): asset id missing", ErrInvalid, path)
+	}
+	switch alt := obj["alt"].(type) {
+	case nil:
+	case string:
+		if len(alt) > maxAltLength {
+			return fmt.Errorf("%w: field %s.alt is longer than %d bytes", ErrInvalid, path, maxAltLength)
+		}
+	case map[string]any:
+		for loc, t := range alt {
+			str, ok := t.(string)
+			if !ok || len(str) > maxAltLength {
+				return fmt.Errorf("%w: field %s.alt.%s must be a string of at most %d bytes", ErrInvalid, path, loc, maxAltLength)
+			}
+		}
+	default:
+		return fmt.Errorf("%w: field %s.alt must be a string or a locale-keyed object", ErrInvalid, path)
 	}
 	return nil
 }

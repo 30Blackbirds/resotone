@@ -77,6 +77,31 @@ function commitJson() {
 
 const scalar = computed(() => String(props.modelValue ?? ''))
 
+// asset: the value is the asset id, or {asset, alt} when the field carries its
+// own alt text. The alt box is offered for document-level fields only (an image
+// block has its own translated alt field next to the asset).
+const assetId = computed(() => {
+  const v = props.modelValue as { asset?: string } | string | undefined
+  return typeof v === 'string' ? v : (v?.asset ?? '')
+})
+const assetAlt = computed(() => {
+  const v = props.modelValue as { alt?: unknown } | string | undefined
+  return typeof v === 'object' && v && typeof v.alt === 'string' ? v.alt : ''
+})
+// A translated alt (set through the API) is kept as it is, not edited here.
+const assetAltLocked = computed(() => {
+  const v = props.modelValue as { alt?: unknown } | string | undefined
+  return typeof v === 'object' && !!v && typeof v.alt === 'object' && v.alt !== null
+})
+const showAssetAlt = computed(() => props.field.type === 'asset' && !props.path?.includes('.'))
+function setAsset(id: string, alt: string) {
+  if (assetAltLocked.value) {
+    set({ ...(props.modelValue as object), asset: id })
+    return
+  }
+  set(alt ? { asset: id, alt } : id)
+}
+
 // datetime: the form uses a local `datetime-local` input; the stored value is
 // RFC 3339 (UTC). An unparseable stored value shows as empty rather than throwing.
 const datetimeLocal = computed(() => {
@@ -258,10 +283,26 @@ const urlInvalid = computed(() => {
       />
       <span>{{ field.name }}</span>
     </label>
+    <template v-else-if="field.type === 'asset'">
+      <input
+        class="rz-input"
+        :placeholder="t('asset id')"
+        :value="assetId"
+        @input="setAsset(($event.target as HTMLInputElement).value, assetAlt)"
+      />
+      <input
+        v-if="showAssetAlt && !assetAltLocked"
+        class="rz-input"
+        style="margin-top: 6px"
+        :placeholder="t('Alt text (describe the image)')"
+        :value="assetAlt"
+        @input="setAsset(assetId, ($event.target as HTMLInputElement).value)"
+      />
+    </template>
     <input
-      v-else-if="field.type === 'asset' || field.type === 'reference'"
+      v-else-if="field.type === 'reference'"
       class="rz-input"
-      :placeholder="field.type === 'reference' ? t('{ref} id', { ref: field.ref ?? '' }) : t('asset id')"
+      :placeholder="t('{ref} id', { ref: field.ref ?? '' })"
       :value="scalar"
       @input="set(($event.target as HTMLInputElement).value)"
     />

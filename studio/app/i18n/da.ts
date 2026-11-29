@@ -73,6 +73,7 @@ export const da: Record<string, string> = {
   'Not a recognised media link. Supported: Bandcamp, YouTube, Vimeo, SoundCloud, Tidal, Qobuz.':
     'Ikke et genkendt medie-link. Understøttet: Bandcamp, YouTube, Vimeo, SoundCloud, Tidal, Qobuz.',
   'For Bandcamp, paste the embed code from Share / Embed.': 'For Bandcamp: indsæt embed-koden fra Share / Embed.',
+  'Alt text (describe the image)': 'Alt-tekst (beskriv billedet)',
   'Unknown field type: {type}': 'Ukendt felt-type: {type}',
   'No blocks yet.': 'Ingen blokke endnu.',
   'unknown block, not in the schema': 'ukendt blok — ikke i schemaet',
