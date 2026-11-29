@@ -472,7 +472,8 @@ paths:
     post:
       summary: Create a draft
       description: 'The body is validated against its type: required fields, unknown fields, the block
-        allowlist , nested blocks and arrays. `title`, `slug` and `status` are columns, not body fields.'
+        allowlist , nested blocks and arrays. `title`, `slug` and `status` are columns, not body fields. For a singleton
+        type the slug is fixed (omit it or send the fixed one) and a second document is a 409.'
       security:
       - editorJWT: []
       responses:
@@ -791,6 +792,23 @@ paths:
           description: No database, so no user store
     parameters:
     - $ref: '#/components/parameters/UserID'
+  /api/v1/singleton/{type}:
+    get:
+      summary: The one document of a singleton type, draft or published
+      description: A singleton type (`singleton` in its schema) has exactly one document per tenant,
+        at the fixed slug the schema serves. This returns it without an id or slug. 404 when the
+        type is not a singleton or its document has not been created (or is in the bin).
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+    parameters:
+    - $ref: '#/components/parameters/DocType'
   /api/v1/settings:
     get:
       summary: Per-tenant content settings
@@ -965,6 +983,43 @@ paths:
           $ref: '#/components/responses/DeliveryUnauthorized'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
+  /delivery/v1/singleton/{type}:
+    get:
+      summary: The one published document of a singleton type
+      security:
+      - deliveryToken: []
+      parameters:
+      - $ref: '#/components/parameters/ScopeOrgID'
+      - $ref: '#/components/parameters/Fields'
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag:
+              description: Weak. A hash of the body sent, the locale and the server's default
+                locale, so it changes with anything the body shows, including an asset put in or
+                taken out of the bin.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+        '304':
+          description: Not modified. A tag in the request's If-None-Match equals the current ETag
+            by weak comparison.
+        '400':
+          $ref: '#/components/responses/DeliveryBadRequest'
+        '401':
+          $ref: '#/components/responses/DeliveryUnauthorized'
+        '403':
+          $ref: '#/components/responses/DeliveryForbidden'
+        '404':
+          $ref: '#/components/responses/DeliveryNotFound'
+        '500':
+          $ref: '#/components/responses/DeliveryServerError'
+    parameters:
+    - $ref: '#/components/parameters/DocType'
   /delivery/v1/{type}:
     get:
       summary: Published documents of a type, one page at a time

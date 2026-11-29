@@ -72,6 +72,31 @@ type DocType struct {
 	Type   string     `yaml:"type" json:"type"`
 	Fields []Field    `yaml:"fields" json:"fields"`
 	List   ListConfig `yaml:"list" json:"list"`
+	// Singleton: the type has exactly one document per tenant, at a fixed slug
+	// (SingletonSlug). Site settings, an about page.
+	Singleton bool `yaml:"singleton" json:"singleton,omitempty"`
+	// Slug is the singleton's fixed slug, served so an editor need not derive it.
+	Slug string `yaml:"-" json:"slug,omitempty"`
+}
+
+// SingletonSlug is the fixed slug of a singleton type's one document: the type
+// name lower-cased, with every run of other characters turned into one hyphen
+// (siteSettings -> sitesettings, about_page -> about-page).
+func SingletonSlug(docType string) string {
+	var b strings.Builder
+	hyphen := false
+	for _, r := range strings.ToLower(docType) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			if hyphen && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			hyphen = false
+			b.WriteRune(r)
+			continue
+		}
+		hyphen = true
+	}
+	return b.String()
 }
 
 // BlockType is a reusable content block (rich-text, video-embed, hero, ...).
@@ -168,6 +193,16 @@ func Load(fsys fs.FS) (*Registry, error) {
 		}
 		if _, dup := r.docTypes[dt.Type]; dup {
 			return nil, fmt.Errorf("schema: duplicate doc-type %q", dt.Type)
+		}
+		if dt.Type == "singleton" {
+			// /delivery/v1/singleton/{type} would shadow this type's documents.
+			return nil, fmt.Errorf("schema: %q is a reserved doc-type name", dt.Type)
+		}
+		if dt.Singleton {
+			dt.Slug = SingletonSlug(dt.Type)
+			if dt.Slug == "" {
+				return nil, fmt.Errorf("schema: singleton %q has no usable slug (name needs a letter or digit)", dt.Type)
+			}
 		}
 		r.docTypes[dt.Type] = dt
 	}

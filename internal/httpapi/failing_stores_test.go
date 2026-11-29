@@ -141,6 +141,11 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"GET /api/v1/video/embed":    "a provider URL, no store",
 		"GET /api/v1/video/resolve":  "a provider call, no store",
 		"POST /api/v1/preview-token": "signs a token, reads nothing",
+		// NOT store-free in general: with the shipped registry no type is a
+		// singleton, so this route answers 404 before it reaches the store. Its
+		// store failure is measured with a singleton type in
+		// TestSingletonStoreFailureIsA500WithoutDetail.
+		"GET /api/v1/singleton/{type}": "no shipped singleton type; covered by its own cell",
 	}
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
@@ -201,7 +206,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 	}
 	if checked != 28 {
-		t.Fatalf("checked %d store routes, want 28 (32 routes, 4 store-free)", checked)
+		t.Fatalf("checked %d store routes, want 28 (33 routes, 5 not walked here)", checked)
 	}
 }
 

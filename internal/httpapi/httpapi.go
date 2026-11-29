@@ -114,6 +114,9 @@ func (h *Handlers) Routes() []Route {
 		{"GET /api/v1/documents", viewer, h.listDocuments},
 		{"GET /api/v1/documents/{id}", viewer, h.getDocument},
 		{"GET /api/v1/content/{type}/{slug}", viewer, h.getPublished},
+		// The one document of a singleton type, draft or published, without an
+		// id or slug.
+		{"GET /api/v1/singleton/{type}", viewer, h.getSingleton},
 		{"POST /api/v1/documents", editor, h.createDocument},
 		{"PUT /api/v1/documents/{id}", editor, h.updateDocument},
 		// Publishing puts content in front of the public: publisher.
@@ -762,6 +765,21 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, errBody("doc-type disabled for this tenant: "+in.Type))
 		return
 	}
+	// A singleton type has one document at a fixed slug. The slug is set here,
+	// so the store's unique (tenant, dataset, type, slug) rule is what refuses a
+	// second document, also when two creates race.
+	dt, known := h.registry.DocType(in.Type)
+	singleton := known && dt.Singleton
+	if singleton {
+		if in.Slug != "" && in.Slug != dt.Slug {
+			writeJSON(w, http.StatusBadRequest, errBody("singleton type "+in.Type+" has the fixed slug "+dt.Slug))
+			return
+		}
+		in.Slug = dt.Slug
+		if in.Title == "" {
+			in.Title = in.Type
+		}
+	}
 	body := in.Body
 	if len(body) == 0 {
 		body = []byte("{}")
@@ -774,11 +792,36 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Body = body
 	d, err := h.store.Create(r.Context(), tid, in)
+	if singleton && errors.Is(err, content.ErrSlugConflict) {
+		writeJSON(w, http.StatusConflict, errBody("singleton type "+in.Type+" already has its document; update that one"))
+		return
+	}
 	if err != nil {
 		h.writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, d)
+}
+
+// getSingleton returns the one document of a singleton type whatever its
+// status. 404 when the type is not a singleton or its document does not exist
+// yet (or is in the bin).
+func (h *Handlers) getSingleton(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	dt, known := h.registry.DocType(r.PathValue("type"))
+	if !known || !dt.Singleton {
+		writeJSON(w, http.StatusNotFound, errBody("not a singleton type"))
+		return
+	}
+	d, err := h.store.GetBySlug(r.Context(), tid, dt.Type, dt.Slug)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
@@ -794,6 +837,21 @@ func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
 	var in content.UpdateInput
 	if !decodeJSON(w, r, &in) {
 		return
+	}
+	// A document cannot be moved INTO a singleton type: its slug would not be
+	// the fixed one, and the type could end up with two documents.
+	if in.Type != nil {
+		if dt, known := h.registry.DocType(*in.Type); known && dt.Singleton {
+			existing, err := h.store.Get(r.Context(), tid, id)
+			if err != nil {
+				h.writeErr(w, err)
+				return
+			}
+			if existing.Type != *in.Type {
+				writeJSON(w, http.StatusBadRequest, errBody("cannot change a document's type to the singleton type "+*in.Type))
+				return
+			}
+		}
 	}
 	// A replaced body must satisfy the document's doc-type schema.
 	if in.Body != nil {

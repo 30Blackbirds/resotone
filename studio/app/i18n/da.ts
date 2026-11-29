@@ -67,6 +67,8 @@ export const da: Record<string, string> = {
   Remove: 'Fjern',
   'Add and press Enter': 'Tilføj og tryk Enter',
   'Not an allowed URL for this field': 'Ikke en tilladt URL for dette felt',
+  'This type has a single document.': 'Denne type har ét dokument.',
+  'Create it': 'Opret det',
   'Unknown field type: {type}': 'Ukendt felt-type: {type}',
   'No blocks yet.': 'Ingen blokke endnu.',
   'unknown block, not in the schema': 'ukendt blok — ikke i schemaet',
