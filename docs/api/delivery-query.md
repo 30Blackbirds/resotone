@@ -11,6 +11,7 @@ was.
 | `offset` | `0`–`100000` | skip this many documents of the filtered, sorted list |
 | `total` | `true` | add `total`: how many documents the filter selects |
 | `fields` | `title,excerpt,links.label` or `*` | return each item as the document envelope, cut to these fields |
+| `expand` | `category,items.product` | add the referenced documents to the response (needs `fields` on a list) |
 | `limit` | `1`–`200` | page size, as before (default 200) |
 | `cursor` | the `nextCursor` of the previous page | as before; see "Paging" |
 | `locale` | e.g. `da` | as before; also the language `filter` and `sort` read i18n fields in |
@@ -154,6 +155,50 @@ fields=*                             every field: the whole document
 * The single-document routes (`/delivery/v1/{type}/{slug}`, `/delivery/v1/by-id/{type}/{id}`)
   take the same `fields`. Without it they answer as before, with the same ETag.
 
+## `expand`
+
+A reference field is delivered as `{"ref": {"type": "category", "id": "…"}}`. `expand` names the
+references to resolve; each then also carries the referenced document, as the envelope its own
+route returns:
+
+```json
+"category": {
+  "ref": { "type": "category", "id": "0b7c…" },
+  "document": { "id": "0b7c…", "type": "category", "slug": "news", "locale": "da",
+                "version": 3, "publishedAt": "…", "data": { "title": "News", "label": "News" } }
+}
+```
+
+`ref` stays as it was, so code that reads it keeps working.
+
+```text
+expand=category                          a reference field of the document
+expand=links.target                      a reference inside the items of an array of objects
+expand=category.parent                   a reference of the expanded document (category is expanded too)
+expand=productBoxes.product.offers.shop  array -> reference -> array -> reference
+expand=category,links.target             several paths
+```
+
+* A path names fields: arrays of objects are passed through, every reference on the path is
+  expanded, and the path ends at a reference. A name the schema does not declare, a field that
+  is not a reference, or a path that ends at a list is a `400`.
+* **Depth:** a path follows at most **4** references. A fifth is a `400`.
+* **Cycles:** a document is not expanded inside itself. Where a chain of references returns to a
+  document already being expanded, that reference keeps only its `ref`.
+* **Size:** one request expands at most **500** distinct documents, counted over every item of a
+  list. A request that needs more is a `400`, never a partly expanded response; lower `limit`,
+  add a `filter`, or expand less. A document referred to from many places is read once.
+* **What is expanded:** only a published, not-deleted document of the type the field declares,
+  in the caller's tenant. A reference to a draft, to a deleted document, to another type or to
+  another tenant's document keeps only its `ref`, exactly as if it had not been expanded.
+* **With `fields`:** a path into an expanded reference selects among that document's fields:
+  `expand=category&fields=title,category.label`. A reference that `fields` leaves out is not
+  expanded. Selecting inside a reference that is not in `expand` is a `400`.
+* **On a list** `expand` needs `fields`, because a summary item holds no references.
+* **On `course`**, an `expand` that contains `modules` keeps its older meaning: `modules` is
+  replaced by the module and lesson tree. Other types, and other fields, use the rules above.
+* A reference inside a blocks field (`components`) is not expanded.
+
 ## Examples
 
 ```text
@@ -172,6 +217,9 @@ filter=cover not defined
 # the second page of 20
 sort=-publishedAt  limit=20  offset=20  total=true
 
+# a post with its category and, per product box, the product, its offers and each offer's shop
+expand=category,productBoxes.product.offers.shop
+
 # a blog index in one request: the fields the cards show, newest first
 filter=lang == "da"  sort=-publishedAt  fields=title,excerpt,coverImage,category
 ```
@@ -182,4 +230,5 @@ filter=lang == "da"  sort=-publishedAt  fields=title,excerpt,coverImage,category
   published document is visible at once.
 * It does not search inside rich text or blocks, and `contains` is a substring test, not a
   full-text search.
-* It does not expand references in the response; use the reference id as before.
+* `expand` reads the referenced documents one by one (each at most once per request). It is
+  meant for a build, not for a hot path.

@@ -428,6 +428,9 @@ func TestDeliveryResponsesMatchTheSpec(t *testing.T) {
 		{"catalog, an unknown field name", "/delivery/v1/{type}", "/delivery/v1/course?fields=nope", true, true, nil, 400},
 		{"document, with fields", documentRoute, documentURL + "?fields=title", true, true, nil, 200},
 		{"document, an unknown field name", documentRoute, documentURL + "?fields=nope", true, true, nil, 400},
+		{"document, an expand that is not a reference", documentRoute, documentURL + "?expand=subject", true, true, nil, 400},
+		{"catalog, expand without fields", "/delivery/v1/{type}", "/delivery/v1/module?expand=course", true, true, nil, 400},
+		{"catalog, expanded", "/delivery/v1/{type}", "/delivery/v1/module?fields=course&expand=course", true, true, nil, 200},
 	}
 	for _, c := range calls {
 		t.Run(c.name, func(t *testing.T) { expectDocumented(t, doc, h, c) })

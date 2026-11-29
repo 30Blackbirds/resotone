@@ -161,9 +161,24 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	var sel *projection
+	var (
+		sel  *projection
+		tree *expandTree
+	)
+	if q.Has("expand") {
+		// A list item without ?fields is a summary, which holds no references
+		// to expand; asking for both is how a list carries expanded documents.
+		if !q.Has("fields") {
+			writeJSON(w, http.StatusBadRequest, errBody("expand on a list needs fields: a summary item has no references to expand"))
+			return
+		}
+		if tree, msg = parseExpand(h.registry, typ, q.Get("expand")); msg != "" {
+			writeJSON(w, http.StatusBadRequest, errBody(msg))
+			return
+		}
+	}
 	if q.Has("fields") {
-		if sel, msg = parseFields(h.registry, typ, q.Get("fields")); msg != "" {
+		if sel, msg = parseFields(h.registry, typ, q.Get("fields"), tree); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errBody(msg))
 			return
 		}
@@ -213,8 +228,16 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		// With ?fields an item is the document's envelope cut to those fields,
 		// so a list can carry bodies; without it, the summary it always was.
 		items := make([]Envelope, 0, len(docs))
+		x := h.newExpander(r.Context(), tid, locale)
 		for _, d := range docs {
-			items = append(items, buildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets, sel))
+			env := buildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets, sel)
+			if tree != nil {
+				x.expandEnvelope(env, tree, sel)
+			}
+			items = append(items, env)
+		}
+		if h.expandFailed(w, x) {
+			return
 		}
 		resp["items"] = items
 	} else {
@@ -226,10 +249,10 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		resp["items"] = items
 	}
 	key := []string{locale, h.defaultLocale, q.Get("limit"), q.Get("cursor")}
-	if q.Has("filter") || q.Has("sort") || q.Has("offset") || q.Has("total") || q.Has("fields") {
+	if q.Has("filter") || q.Has("sort") || q.Has("offset") || q.Has("total") || q.Has("fields") || q.Has("expand") {
 		// Only a request that uses the newer parameters carries them in its
 		// ETag, so a consumer that does not keeps the tag it always had.
-		key = append(key, q.Get("filter"), q.Get("sort"), q.Get("offset"), q.Get("total"), q.Get("fields"))
+		key = append(key, q.Get("filter"), q.Get("sort"), q.Get("offset"), q.Get("total"), q.Get("fields"), q.Get("expand"))
 	}
 	h.writeRevalidated(w, r, resp, key...)
 }
@@ -399,23 +422,59 @@ func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {
 // has one ETag and one body whichever key fetched it.
 func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uuid.UUID, d content.Document) {
 	locale := h.locale(r)
-	var sel *projection
+	q := r.URL.Query()
 	key := []string{locale, h.defaultLocale}
-	if q := r.URL.Query(); q.Has("fields") {
-		var msg string
-		if sel, msg = parseFields(h.registry, d.Type, q.Get("fields")); msg != "" {
+	// ?expand=modules on a course is the older course tree (module and lesson
+	// metadata in one call). It keeps that meaning; any other expand names
+	// reference fields to resolve.
+	courseTree := d.Type == "course" && strings.Contains(q.Get("expand"), "modules")
+	var (
+		sel  *projection
+		tree *expandTree
+		msg  string
+	)
+	if q.Has("expand") && !courseTree {
+		if tree, msg = parseExpand(h.registry, d.Type, q.Get("expand")); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errBody(msg))
 			return
 		}
-		key = append(key, q.Get("fields"))
+		key = append(key, "expand:"+q.Get("expand"))
+	}
+	if q.Has("fields") {
+		if sel, msg = parseFields(h.registry, d.Type, q.Get("fields"), tree); msg != "" {
+			writeJSON(w, http.StatusBadRequest, errBody(msg))
+			return
+		}
+		key = append(key, "fields:"+q.Get("fields"))
 	}
 	env := buildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets, sel)
-	// ?expand=modules.lessons: replace a course's module refs with a nested tree
-	// (module → lesson metadata) resolved in one call (no N+1 in SSR).
-	if d.Type == "course" && strings.Contains(r.URL.Query().Get("expand"), "modules") {
+	if courseTree {
 		h.expandCourseTree(r.Context(), tid, env, locale)
 	}
+	if tree != nil {
+		x := h.newExpander(r.Context(), tid, locale)
+		x.expandEnvelope(env, tree, sel)
+		if h.expandFailed(w, x) {
+			return
+		}
+	}
 	h.writeRevalidated(w, r, env, key...)
+}
+
+// expandFailed answers for an expansion that could not finish, and reports
+// whether it did: 400 when the request asked for more documents than one
+// request may expand, otherwise the store's failure.
+func (h *Handlers) expandFailed(w http.ResponseWriter, x *expander) bool {
+	switch {
+	case x.err == nil:
+		return false
+	case errors.Is(x.err, errExpandBudget):
+		writeJSON(w, http.StatusBadRequest, errBody(fmt.Sprintf(
+			"expand: the request would expand more than %d documents; narrow the list (limit, filter) or expand less", maxExpandDocs)))
+	default:
+		h.writeErr(w, x.err)
+	}
+	return true
 }
 
 // expandCourseTree replaces course.data.modules (an array of module refs) with
