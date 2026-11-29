@@ -3,7 +3,7 @@
 // active profile of the space, not in the nav), then title + auto slug (step 2) →
 // the editor.
 const { t } = useT()
-const { schema, createDocument } = useResonans()
+const { schema, createDocument, listDocuments } = useResonans()
 const { activeId } = useSpaces()
 const cfgPub = useRuntimeConfig().public
 // With no space context (no active space and no dev tenant) the API would answer
@@ -32,8 +32,21 @@ const slugTouched = ref(false)
 const busy = ref(false)
 const err = ref('')
 
-function choose(t: string) {
-  chosen.value = t
+async function choose(typ: string) {
+  // A singleton type has one document at a fixed slug: open it, or create it
+  // straight away; there is no title or slug to choose.
+  const dt = sch.value?.docTypes.find((d) => d.type === typ)
+  if (dt?.singleton) {
+    try {
+      const existing = (await listDocuments(typ))[0]
+      const d = existing ?? (await createDocument({ type: typ, slug: dt.slug ?? '', title: typ }))
+      navigateTo(`/${d.type}/${d.id}`)
+    } catch (e) {
+      err.value = t('Could not create: {message}', { message: (e as Error).message })
+    }
+    return
+  }
+  chosen.value = typ
   step.value = 2
 }
 
@@ -90,6 +103,7 @@ async function submit() {
           <span class="cn__desc">{{ TYPE_META[dt.type]?.desc || t('{n} fields', { n: dt.fields.length }) }}</span>
         </button>
       </div>
+      <p v-if="err" class="rz-field__hint" style="color: var(--rz-danger); margin-top: 8px">{{ err }}</p>
     </template>
 
     <!-- Step 2: title + slug -->

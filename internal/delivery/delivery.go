@@ -91,6 +91,10 @@ func NewRouter(d Deps) http.Handler {
 	// refuses /{type}/by-id/{id} next to /preview/{type}/{slug}, since both
 	// match /preview/by-id/x and neither is more specific.
 	mux.HandleFunc("GET /delivery/v1/by-id/{type}/{id}", h.getPublishedByID)
+	// The one published document of a singleton type, without an id or slug.
+	// "singleton" is a reserved doc-type name (schema.Load), so this literal
+	// segment cannot hide a real type's documents.
+	mux.HandleFunc("GET /delivery/v1/singleton/{type}", h.getSingleton)
 
 	return auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(mux)
 }
@@ -346,6 +350,26 @@ func (h *Handlers) getPublished(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.store.GetPublished(r.Context(), tid, r.PathValue("type"), r.PathValue("slug"))
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	h.writeDocument(w, r, tid, d)
+}
+
+// getSingleton serves a singleton type's one published document. 404 when the
+// type is not a singleton or its document is not published.
+func (h *Handlers) getSingleton(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	dt, known := h.registry.DocType(r.PathValue("type"))
+	if !known || !dt.Singleton {
+		writeJSON(w, http.StatusNotFound, errBody("not found"))
+		return
+	}
+	d, err := h.store.GetPublished(r.Context(), tid, dt.Type, dt.Slug)
 	if err != nil {
 		h.writeErr(w, err)
 		return

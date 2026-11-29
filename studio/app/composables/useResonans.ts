@@ -37,6 +37,9 @@ export interface DocType {
   type: string
   fields: Field[]
   list?: { columns?: string[] }
+  // A singleton type has exactly one document, at the fixed `slug`.
+  singleton?: boolean
+  slug?: string
 }
 
 export interface BlockType {

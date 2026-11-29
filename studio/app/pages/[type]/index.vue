@@ -5,13 +5,33 @@
 const { t } = useT()
 const route = useRoute()
 const type = computed(() => route.params.type as string)
-const { listDocuments, createDocument } = useResonans()
+const { listDocuments, createDocument, schema } = useResonans()
+
+// A singleton type has one document: this page opens it, or offers to create it
+// (no slug to choose), instead of showing a list.
+const { data: sch } = await useAsyncData('type-index-schema', () => schema())
+const docType = computed(() => sch.value?.docTypes.find((d) => d.type === type.value))
+const isSingleton = computed(() => !!docType.value?.singleton)
 
 const { data: docs, refresh, error } = await useAsyncData(
   () => `docs-${type.value}`,
   () => listDocuments(type.value),
   { watch: [type] },
 )
+
+watchEffect(() => {
+  const only = docs.value?.[0]
+  if (isSingleton.value && only) navigateTo(`/${type.value}/${only.id}`, { replace: true })
+})
+
+async function createSingleton() {
+  try {
+    const d = await createDocument({ type: type.value, slug: docType.value?.slug ?? '', title: type.value })
+    await navigateTo(`/${type.value}/${d.id}`)
+  } catch (e) {
+    globalThis.alert(t('Could not create: {message}', { message: (e as Error).message }))
+  }
+}
 
 async function create() {
   const slug = globalThis.prompt(t('New {type}: slug?', { type: type.value }))
@@ -30,12 +50,16 @@ async function create() {
   <div>
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px">
       <h1 style="text-transform: capitalize; margin: 0">{{ type }}</h1>
-      <button class="rz-btn rz-btn--primary" @click="create">{{ t('New {type}', { type }) }}</button>
+      <button v-if="!isSingleton" class="rz-btn rz-btn--primary" @click="create">{{ t('New {type}', { type }) }}</button>
     </div>
 
     <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">{{ (error as Error).message }}</p>
 
-    <table v-if="docs?.length" style="width: 100%; border-collapse: collapse">
+    <div v-if="isSingleton">
+      <p class="rz-field__hint">{{ t('This type has a single document.') }}</p>
+      <button v-if="!docs?.length" class="rz-btn rz-btn--primary" @click="createSingleton">{{ t('Create it') }}</button>
+    </div>
+    <table v-else-if="docs?.length" style="width: 100%; border-collapse: collapse">
       <thead>
         <tr style="text-align: left; border-bottom: 1px solid var(--rz-border)">
           <th style="padding: 8px">{{ t('Title') }}</th>

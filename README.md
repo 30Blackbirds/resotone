@@ -578,6 +578,16 @@ A document body is JSONB, validated against its schema on write: required fields
 fields, the block allowlist, per-field shape, nested blocks and arrays. `title`, `slug`
 and `status` are columns, not body fields.
 
+**Singleton types.** `singleton: true` at the top of a type's YAML means the type has exactly one
+document per tenant (site settings, an about page). Its slug is fixed: the type name lower-cased,
+other characters turned into single hyphens (`siteSettings` → `sitesettings`), and served as `slug`
+in `GET /api/v1/schema`. Creating it needs no slug or title; another slug is a 400, a second
+document is a 409, and a document of another type cannot be changed into a singleton type. Read
+it without an id or slug: `GET /delivery/v1/singleton/{type}` (published, same envelope and ETag
+as `/delivery/v1/{type}/{slug}`) and `GET /api/v1/singleton/{type}` (editor, draft or published).
+Both are 404 for a type that is not a singleton. `singleton` is a reserved type name. Studio opens
+the document directly instead of a list.
+
 Field types: `string · text · richtext · number · boolean · date · datetime · url · enum ·
 asset · reference · blocks · array`.
 
