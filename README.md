@@ -578,8 +578,24 @@ A document body is JSONB, validated against its schema on write: required fields
 fields, the block allowlist, per-field shape, nested blocks and arrays. `title`, `slug`
 and `status` are columns, not body fields.
 
-Field types: `string · text · richtext · number · boolean · asset · reference · blocks ·
-array`.
+Field types: `string · text · richtext · number · boolean · date · datetime · url · enum ·
+asset · reference · blocks · array`.
+
+- `date` — a calendar date `YYYY-MM-DD` (`2026-01-31`); impossible dates such as `2026-02-30` are rejected.
+- `datetime` — an RFC 3339 string, e.g. `2026-01-31T09:30:00Z` or `2026-01-31T10:30:00+01:00`.
+- `url` — an absolute URL with no credentials, no whitespace or control characters, at most 2048
+  bytes. It is validated, never fetched. By default `http` and `https` are accepted. Optional:
+  `schemes: [https, mailto]` (any of `http`, `https`, `mailto`; `mailto` takes one plain address) and
+  `hosts: [example.com, "*.example.com"]` (exact host, or a wildcard that needs at least one label
+  and a dot boundary: `*.bandcamp.com` matches `a.bandcamp.com`, not `evilbandcamp.com` or
+  `bandcamp.com`; for `mailto` the host is the address domain). Matching is case-insensitive.
+- `enum` — one of the strings listed under `options` in the type YAML (required, distinct,
+  non-empty): `{ name: kind, type: enum, options: [album, single, ep] }`.
+- `string` options: `pattern` (an RE2 regular expression, matched against the whole value; checked
+  when the schema loads) and `format: email` (at most 254 bytes, one `@`, a printable-ASCII local
+  part without whitespace or `<>()[]\,;:"`, a domain of two or more letters-digits-hyphen labels;
+  no quoted or internationalised addresses, and the domain is not looked up). Neither applies to
+  `i18n` fields.
 
 `GET /api/v1/schema` serves the registry so an editor can generate its own forms and
 block palette from it.

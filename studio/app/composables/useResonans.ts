@@ -8,6 +8,10 @@ export type FieldType =
   | 'richtext'
   | 'number'
   | 'boolean'
+  | 'date'
+  | 'datetime'
+  | 'url'
+  | 'enum'
   | 'asset'
   | 'reference'
   | 'blocks'
@@ -21,6 +25,11 @@ export interface Field {
   allow?: string[]
   ref?: string
   of?: Field[]
+  options?: string[]
+  schemes?: string[]
+  hosts?: string[]
+  pattern?: string
+  format?: string
 }
 
 export interface DocType {

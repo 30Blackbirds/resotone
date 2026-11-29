@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ErrInvalid is the base error for a body that does not satisfy its schema.
@@ -73,8 +74,40 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 
 	switch f.Type {
 	case TypeString, TypeText:
-		if _, ok := v.(string); !ok {
+		str, ok := v.(string)
+		if !ok {
 			return fmt.Errorf("%w: field %s must be a string", ErrInvalid, path)
+		}
+		if f.Type == TypeString {
+			if err := validateStringConstraints(f, str, path); err != nil {
+				return err
+			}
+		}
+	case TypeDate:
+		str, ok := v.(string)
+		if !ok {
+			return fmt.Errorf("%w: field %s must be a YYYY-MM-DD date string", ErrInvalid, path)
+		}
+		if _, err := time.Parse(time.DateOnly, str); err != nil {
+			return fmt.Errorf("%w: field %s must be a valid calendar date (YYYY-MM-DD)", ErrInvalid, path)
+		}
+	case TypeDateTime:
+		str, ok := v.(string)
+		if !ok {
+			return fmt.Errorf("%w: field %s must be an RFC 3339 datetime string", ErrInvalid, path)
+		}
+		if _, err := time.Parse(time.RFC3339, str); err != nil {
+			return fmt.Errorf("%w: field %s must be an RFC 3339 datetime (e.g. 2026-01-31T09:30:00Z)", ErrInvalid, path)
+		}
+	case TypeURL:
+		str, ok := v.(string)
+		if !ok || !validURL(f, str) {
+			return fmt.Errorf("%w: field %s must be an absolute URL (%s)", ErrInvalid, path, describeURLRule(f))
+		}
+	case TypeEnum:
+		str, ok := v.(string)
+		if !ok || !containsString(f.Options, str) {
+			return fmt.Errorf("%w: field %s must be one of %s", ErrInvalid, path, strings.Join(f.Options, ", "))
 		}
 	case TypeRichText:
 		// Lenient: rich text may be a string or structured (portable-text-like).
@@ -172,4 +205,13 @@ func validateBlocks(r *Registry, f Field, v any, path string) error {
 // isI18nScalar reports whether i18n translation applies to a field type.
 func isI18nScalar(t FieldType) bool {
 	return t == TypeString || t == TypeText || t == TypeRichText
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

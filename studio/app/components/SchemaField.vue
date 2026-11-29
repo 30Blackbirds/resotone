@@ -57,6 +57,31 @@ function commitJson() {
 }
 
 const scalar = computed(() => String(props.modelValue ?? ''))
+
+// datetime: the form uses a local `datetime-local` input; the stored value is
+// RFC 3339 (UTC). An unparseable stored value shows as empty rather than throwing.
+const datetimeLocal = computed(() => {
+  const d = new Date(scalar.value)
+  if (!scalar.value || Number.isNaN(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+})
+function setDatetime(v: string) {
+  const d = new Date(v)
+  set(v && !Number.isNaN(d.getTime()) ? d.toISOString() : '')
+}
+
+// url: client-side hint only; the server is the authority (schemes + hosts).
+const urlInvalid = computed(() => {
+  if (!scalar.value) return false
+  try {
+    const u = new URL(scalar.value)
+    const schemes = props.field.schemes?.length ? props.field.schemes : ['http', 'https']
+    return !schemes.includes(u.protocol.replace(':', ''))
+  } catch {
+    return true
+  }
+})
 </script>
 
 <template>
@@ -107,6 +132,7 @@ const scalar = computed(() => String(props.modelValue ?? ''))
     <input
       v-else-if="field.type === 'string'"
       class="rz-input"
+      :type="field.format === 'email' ? 'email' : 'text'"
       :value="scalar"
       @input="set(($event.target as HTMLInputElement).value)"
     />
@@ -123,6 +149,41 @@ const scalar = computed(() => String(props.modelValue ?? ''))
       :value="scalar"
       @input="set(Number(($event.target as HTMLInputElement).value))"
     />
+    <input
+      v-else-if="field.type === 'date'"
+      class="rz-input"
+      type="date"
+      :value="scalar"
+      @input="set(($event.target as HTMLInputElement).value || undefined)"
+    />
+    <input
+      v-else-if="field.type === 'datetime'"
+      class="rz-input"
+      type="datetime-local"
+      :value="datetimeLocal"
+      @input="setDatetime(($event.target as HTMLInputElement).value)"
+    />
+    <template v-else-if="field.type === 'url'">
+      <input
+        class="rz-input"
+        type="url"
+        placeholder="https://"
+        :value="scalar"
+        @input="set(($event.target as HTMLInputElement).value)"
+      />
+      <p v-if="urlInvalid" class="rz-field__hint" style="color: var(--rz-danger)">
+        {{ t('Not an allowed URL for this field') }}
+      </p>
+    </template>
+    <select
+      v-else-if="field.type === 'enum'"
+      class="rz-input"
+      :value="scalar"
+      @change="set(($event.target as HTMLSelectElement).value || undefined)"
+    >
+      <option value="">—</option>
+      <option v-for="o in field.options ?? []" :key="o" :value="o">{{ o }}</option>
+    </select>
     <label v-else-if="field.type === 'boolean'" style="display: flex; gap: 8px; align-items: center">
       <input
         type="checkbox"
