@@ -54,7 +54,8 @@ type Field struct {
 	Allow    []string  `yaml:"allow" json:"allow,omitempty"`       // blocks: permitted block type names
 	Ref      string    `yaml:"ref" json:"ref,omitempty"`           // reference: target doc-type
 	Of       []Field   `yaml:"of" json:"of,omitempty"`             // array: element sub-fields
-	Options  []string  `yaml:"options" json:"options,omitempty"`   // enum: allowed values
+	Items    FieldType `yaml:"items" json:"items,omitempty"`       // array: scalar element kind ("string") instead of Of
+	Options  []string  `yaml:"options" json:"options,omitempty"`   // enum: allowed values; array of strings: allowed items
 	Schemes  []string  `yaml:"schemes" json:"schemes,omitempty"`   // url: allowed schemes (default http, https)
 	Hosts    []string  `yaml:"hosts" json:"hosts,omitempty"`       // url: exact host or "*.example.com"
 	Pattern  string    `yaml:"pattern" json:"pattern,omitempty"`   // string: anchored RE2 the value must match
@@ -226,6 +227,9 @@ func (r *Registry) checkFields(owner string, fields []Field) error {
 				return err
 			}
 		case TypeArray:
+			if err := checkArrayShape(owner, f); err != nil {
+				return err
+			}
 			if err := r.checkFields(owner+"."+f.Name+"[]", f.Of); err != nil {
 				return err
 			}
@@ -248,6 +252,30 @@ func checkEnumOptions(owner string, f Field) error {
 			return fmt.Errorf("schema: %s.%s (enum) repeats option %q", owner, f.Name, o)
 		}
 		seen[o] = true
+	}
+	return nil
+}
+
+// checkArrayShape validates the element declaration of an array field: either
+// `of` (objects) or `items: string` (scalars, optionally limited to `options`).
+func checkArrayShape(owner string, f Field) error {
+	if f.Items == "" {
+		if len(f.Options) > 0 {
+			return fmt.Errorf("schema: %s.%s (array) has options but no items: string", owner, f.Name)
+		}
+		return nil
+	}
+	if f.Items != TypeString {
+		return fmt.Errorf("schema: %s.%s (array) items must be string, got %q", owner, f.Name, f.Items)
+	}
+	if len(f.Of) > 0 {
+		return fmt.Errorf("schema: %s.%s (array) cannot have both items and of", owner, f.Name)
+	}
+	if f.I18n {
+		return fmt.Errorf("schema: %s.%s (array) items are not supported on i18n fields", owner, f.Name)
+	}
+	if len(f.Options) > 0 {
+		return checkEnumOptions(owner, f)
 	}
 	return nil
 }

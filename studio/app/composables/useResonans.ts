@@ -25,6 +25,7 @@ export interface Field {
   allow?: string[]
   ref?: string
   of?: Field[]
+  items?: FieldType
   options?: string[]
   schemes?: string[]
   hosts?: string[]

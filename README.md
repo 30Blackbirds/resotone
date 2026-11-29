@@ -597,6 +597,13 @@ asset · reference · blocks · array`.
   no quoted or internationalised addresses, and the domain is not looked up). Neither applies to
   `i18n` fields.
 
+- `array` — a list. With `of:` (sub-fields) each element is an object; with `items: string` each
+  element is a string (`{ name: tags, type: array, items: string }`). Add `options: [a, b]` to limit
+  the items to those values with no repeats; Studio then shows a multi-select. Arrays nest: an
+  object array may contain string arrays (`timeline[].tech[]`), and an `asset` field next to an
+  `alt` string inside the elements gives an image with its own alt text (`gallery[]` = `{asset, alt}`).
+  Errors name the element, e.g. `project.timeline[0].tech[1]`.
+
 `GET /api/v1/schema` serves the registry so an editor can generate its own forms and
 block palette from it.
 

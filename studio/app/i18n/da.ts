@@ -64,6 +64,8 @@ export const da: Record<string, string> = {
   'asset id': 'asset id',
   'Array field. A repeater UI will follow in a later increment.':
     'Array-felt — repeater-UI sekvenseres som følge-increment.',
+  Remove: 'Fjern',
+  'Add and press Enter': 'Tilføj og tryk Enter',
   'Not an allowed URL for this field': 'Ikke en tilladt URL for dette felt',
   'Unknown field type: {type}': 'Ukendt felt-type: {type}',
   'No blocks yet.': 'Ingen blokke endnu.',
