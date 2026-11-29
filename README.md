@@ -667,6 +667,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `GET` | `/api/v1/documents?type=&status=&deleted=` · `/api/v1/documents/{id}` |
 | `GET` | `/api/v1/content/{type}/{slug}` |
 | `POST` `PUT` | `/api/v1/documents` · `/api/v1/documents/{id}` |
+| `PATCH` | `/api/v1/documents/{id}` |
 | `POST` | `/api/v1/documents/{id}/publish` |
 | `DELETE` `POST` | `/api/v1/documents/{id}` · `/api/v1/documents/{id}/restore` |
 | `GET` | `/api/v1/documents/{id}/versions` |
@@ -675,6 +676,52 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `DELETE` `POST` | `/api/v1/assets/{id}` · `/api/v1/assets/{id}/restore` |
 | `GET` | `/api/v1/video/embed?id=` · `/api/v1/video/resolve?id=` |
 | `POST` | `/api/v1/preview-token` · `/api/v1/preview/envelope` |
+
+#### Changing part of a document
+
+`PUT` replaces the whole body. `PATCH /api/v1/documents/{id}` changes part of it: a list of
+operations, applied in order, and written only if all of them apply and the result is a valid
+document (the same validation and sanitising as a `PUT`).
+
+```json
+{
+  "ifVersion": 7,
+  "title": "New title",
+  "ops": [
+    { "op": "set",    "path": "order", "value": 3 },
+    { "op": "set",    "path": "headline.en", "value": "First" },
+    { "op": "unset",  "path": "summary" },
+    { "op": "insert", "path": "links", "value": { "label": "Docs" }, "after": "a1b2c3d4e5f6" },
+    { "op": "set",    "path": "links[a1b2c3d4e5f6].label", "value": "Home" },
+    { "op": "remove", "path": "links[0f9e8d7c6b5a]" },
+    { "op": "insert", "path": "tags", "value": "go" },
+    { "op": "remove", "path": "tags", "value": "old" }
+  ]
+}
+```
+
+| Operation | What it does |
+| --- | --- |
+| `set` `path` `value` | Sets a field, or a key inside it (`headline.en` sets one locale and leaves the others). On `field[key]` it replaces that item, which keeps its `_key`. |
+| `unset` `path` | Removes a field or a key inside it. Removing what is not there is not an error. |
+| `insert` `path` `value` | Adds an item to a list: at the end, or with `"position": "start"`, or `"before"` / `"after"` the `_key` of another item. A new object item gets its `_key` from the server unless the value carries one. |
+| `remove` `path[key]` | Removes the item of a list of objects that has this `_key`. |
+| `remove` `path` `value` | Removes every element equal to `value` from a list of strings. |
+
+A path is field names joined by `.`; `name[key]` selects the item of a list whose `_key` is
+`key`, and a path may continue into it (`timeline[k1].tech`). A path that names an item that
+does not exist is a `400`, as is an operation that does not fit (inserting into a field that
+is not a list, replacing an item with a string). A patch holds at most 50 operations, and
+`title` alone is a valid patch.
+
+**Two writers.** A patch is applied to the document as it is when the patch arrives, and is
+written only if the document has not changed in between; if it has, the patch is applied
+again to the newer document, so two patches to different fields both land. Send `ifVersion`
+(the `version` you read) to refuse the patch instead when anything has changed since: the
+answer is then `409` and nothing is written. `PUT` takes the same `ifVersion`.
+
+The answer is the document after the change. A patch to a published document is live at
+once, like a `PUT`.
 
 **Delivery API** — `/delivery/v1`, published content only, for your own server-side
 front-ends. The caller authenticates with `RESONANS_DELIVERY_TOKEN` and passes the tenant

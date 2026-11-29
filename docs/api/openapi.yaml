@@ -526,9 +526,65 @@ paths:
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
+    patch:
+      summary: Change part of a document
+      description: 'Applies a list of operations to the body: `set` and `unset` a field or a key inside
+        it (`headline.en`), `insert` an item into a list (`position`, `before` or `after` a `_key`),
+        `set` or `remove` one list item addressed as `field[_key]`, or `remove` a `value` from a list
+        of strings. `title` replaces the document title. The result passes the same validation and
+        sanitising as a replace. With `ifVersion` the patch is refused (409) unless the document is at
+        that version; without it the patch is applied to the current document, again if another write
+        lands in between. See README, "Changing part of a document".'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ifVersion:
+                  type: integer
+                title:
+                  type: string
+                ops:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [op, path]
+                    additionalProperties: false
+                    properties:
+                      op:
+                        type: string
+                        enum: [set, unset, insert, remove]
+                      path:
+                        type: string
+                      value: {}
+                      position:
+                        type: string
+                        enum: [start, end]
+                      before:
+                        type: string
+                      after:
+                        type: string
+      responses:
+        '200':
+          description: OK. The document after the change.
+        '400':
+          description: An operation cannot be applied, or the result is not a valid document
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: The document is in the bin, or changed since `ifVersion`
     put:
       summary: Replace a document
-      description: Same validation as create.
+      description: Same validation as create. An optional `ifVersion` refuses the write (409) unless
+        the document is at that version.
       security:
       - editorJWT: []
       responses:
@@ -538,6 +594,8 @@ paths:
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
+        '409':
+          description: The document is in the bin, or changed since `ifVersion`
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/publish:

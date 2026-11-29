@@ -259,13 +259,13 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 			  body       = coalesce($4, body),
 			  version    = version + 1,
 			  updated_at = now()
-			where id = $1 and deleted_at is null
+			where id = $1 and deleted_at is null and ($5::int is null or version = $5)
 			returning `+documentColumns,
-			id, in.Type, in.Title, body)
+			id, in.Type, in.Title, body, in.IfVersion)
 		var scanErr error
 		d, scanErr = scanDocRow(row)
 		if errors.Is(scanErr, ErrNotFound) {
-			return classifyMiss(ctx, tx, id)
+			return classifyUpdateMiss(ctx, tx, id, in.IfVersion)
 		}
 		return scanErr
 	})
@@ -397,6 +397,25 @@ func classifyMiss(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 		// state this code knows, so it must not be reported as one it does.
 		return fmt.Errorf("content: update matched no row for a live document %s", id)
 	}
+}
+
+// classifyUpdateMiss is classifyMiss for a conditional update: a live document
+// that did not match was at another version than the caller named.
+func classifyUpdateMiss(ctx context.Context, tx pgx.Tx, id uuid.UUID, ifVersion *int) error {
+	if ifVersion == nil {
+		return classifyMiss(ctx, tx, id)
+	}
+	var deleted *time.Time
+	err := tx.QueryRow(ctx, "select deleted_at from resonans_app.documents where id = $1", id).Scan(&deleted)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return ErrNotFound
+	case err != nil:
+		return fmt.Errorf("content: classify miss: %w", err)
+	case deleted != nil:
+		return ErrDeleted
+	}
+	return ErrVersionConflict
 }
 
 // SoftDelete puts a document in the bin. `version` is deliberately NOT bumped:

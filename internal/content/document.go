@@ -45,6 +45,10 @@ var (
 	// ErrNotDeleted is the restore of a document that was never deleted — a
 	// no-op dressed as an action, which hides a mistaken id.
 	ErrNotDeleted = errors.New("content: document is not deleted")
+	// ErrVersionConflict is an update that named the version it was based on
+	// (UpdateInput.IfVersion) when the document has moved past it. The caller
+	// reads the document again and decides; nothing was written.
+	ErrVersionConflict = errors.New("content: document changed since the given version")
 )
 
 // slugPattern is the only slug shape stored. Frontends build links as
@@ -202,6 +206,10 @@ type UpdateInput struct {
 	Type  *string
 	Title *string
 	Body  *json.RawMessage
+	// IfVersion, when set, makes the update conditional: it is applied only if
+	// the document is still at this version, and is ErrVersionConflict
+	// otherwise. The check and the write are one statement.
+	IfVersion *int
 }
 
 // Validate rejects an update whose provided body is not valid JSON.
