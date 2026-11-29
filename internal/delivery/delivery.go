@@ -156,6 +156,14 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody(msg))
 		return
 	}
+	q := r.URL.Query()
+	var sel *projection
+	if q.Has("fields") {
+		if sel, msg = parseFields(h.registry, typ, q.Get("fields")); msg != "" {
+			writeJSON(w, http.StatusBadRequest, errBody(msg))
+			return
+		}
+	}
 	locale := h.locale(r)
 	f := content.ListFilter{
 		Type:   typ,
@@ -197,18 +205,27 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 	// `truncated` predates nextCursor and says the same thing: another page
 	// follows. It stays for consumers that read it.
 	resp["truncated"] = more
-	items := make([]map[string]any, 0, len(docs))
-	for _, d := range docs {
-		env := BuildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets)
-		items = append(items, summarize(d, env))
+	if q.Has("fields") {
+		// With ?fields an item is the document's envelope cut to those fields,
+		// so a list can carry bodies; without it, the summary it always was.
+		items := make([]Envelope, 0, len(docs))
+		for _, d := range docs {
+			items = append(items, buildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets, sel))
+		}
+		resp["items"] = items
+	} else {
+		items := make([]map[string]any, 0, len(docs))
+		for _, d := range docs {
+			env := BuildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets)
+			items = append(items, summarize(d, env))
+		}
+		resp["items"] = items
 	}
-	resp["items"] = items
-	q := r.URL.Query()
 	key := []string{locale, h.defaultLocale, q.Get("limit"), q.Get("cursor")}
-	if q.Has("filter") || q.Has("sort") || q.Has("offset") || q.Has("total") {
+	if q.Has("filter") || q.Has("sort") || q.Has("offset") || q.Has("total") || q.Has("fields") {
 		// Only a request that uses the newer parameters carries them in its
 		// ETag, so a consumer that does not keeps the tag it always had.
-		key = append(key, q.Get("filter"), q.Get("sort"), q.Get("offset"), q.Get("total"))
+		key = append(key, q.Get("filter"), q.Get("sort"), q.Get("offset"), q.Get("total"), q.Get("fields"))
 	}
 	h.writeRevalidated(w, r, resp, key...)
 }
@@ -358,13 +375,23 @@ func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {
 // has one ETag and one body whichever key fetched it.
 func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uuid.UUID, d content.Document) {
 	locale := h.locale(r)
-	env := BuildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets)
+	var sel *projection
+	key := []string{locale, h.defaultLocale}
+	if q := r.URL.Query(); q.Has("fields") {
+		var msg string
+		if sel, msg = parseFields(h.registry, d.Type, q.Get("fields")); msg != "" {
+			writeJSON(w, http.StatusBadRequest, errBody(msg))
+			return
+		}
+		key = append(key, q.Get("fields"))
+	}
+	env := buildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets, sel)
 	// ?expand=modules.lessons: replace a course's module refs with a nested tree
 	// (module → lesson metadata) resolved in one call (no N+1 in SSR).
 	if d.Type == "course" && strings.Contains(r.URL.Query().Get("expand"), "modules") {
 		h.expandCourseTree(r.Context(), tid, env, locale)
 	}
-	h.writeRevalidated(w, r, env, locale, h.defaultLocale)
+	h.writeRevalidated(w, r, env, key...)
 }
 
 // expandCourseTree replaces course.data.modules (an array of module refs) with

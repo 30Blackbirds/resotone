@@ -641,7 +641,9 @@ from a browser.
 
 The list takes `filter`, `sort`, `offset` and `total` next to `limit` and `cursor`, for example
 `/delivery/v1/post?filter=category.slug == "news"&sort=-publishedAt&limit=20&total=true`
-(URL-encoded). Syntax, rules and examples: [docs/api/delivery-query.md](docs/api/delivery-query.md).
+(URL-encoded). `fields=title,excerpt` on the list or on a single document returns only those
+fields, and makes a list item carry the document's body instead of a summary. Syntax, rules
+and examples: [docs/api/delivery-query.md](docs/api/delivery-query.md).
 
 **API reference** — `/docs/v1/` renders the OpenAPI document, which is served at
 `/docs/v1/openapi.yaml` and kept in [docs/api/openapi.yaml](docs/api/openapi.yaml). It lists

@@ -10,6 +10,7 @@ was.
 | `sort` | `field,-field:nullsfirst,…` | order the list; replaces the default order |
 | `offset` | `0`–`100000` | skip this many documents of the filtered, sorted list |
 | `total` | `true` | add `total`: how many documents the filter selects |
+| `fields` | `title,excerpt,links.label` or `*` | return each item as the document envelope, cut to these fields |
 | `limit` | `1`–`200` | page size, as before (default 200) |
 | `cursor` | the `nextCursor` of the previous page | as before; see "Paging" |
 | `locale` | e.g. `da` | as before; also the language `filter` and `sort` read i18n fields in |
@@ -128,6 +129,31 @@ publish date last.
 `offset` skips rows the database still reads, so it is capped at 100000. Narrow the list with
 a filter before paging deep.
 
+## `fields`
+
+Without `fields`, a list item is a summary (`id`, `slug`, `type`, `title`, `updatedAt`, and a
+few optional properties), and a site that needs more fetches each document. With `fields`, an
+item is **the document's envelope** — `id`, `type`, `slug`, `locale`, `version`, `publishedAt`,
+`data`, `components` — exactly as `GET /delivery/v1/{type}/{slug}` returns it, with `data` and
+`components` limited to the fields named. One request then carries what the page needs.
+
+```text
+fields=title,excerpt,coverImage      three fields in data
+fields=title,body                    body is the type's blocks field, so components is included
+fields=links.label,links.url         inside each item of an array of objects
+fields=*                             every field: the whole document
+```
+
+* A name is a top-level field of the type, or `title`. `id`, `type`, `slug`, `locale`,
+  `version` and `publishedAt` are always present and are not selected.
+* A dotted path selects inside the items of an array of objects; the items keep their `_key`
+  and `_type`. Naming the whole field and a path into it keeps the whole field.
+* A name the schema does not declare is a `400`. At most 50 names, 1024 bytes.
+* A field that is not selected is not resolved either, so a narrow selection is cheaper than
+  a full one. `localeFallback` then speaks only for the fields returned.
+* The single-document routes (`/delivery/v1/{type}/{slug}`, `/delivery/v1/by-id/{type}/{id}`)
+  take the same `fields`. Without it they answer as before, with the same ETag.
+
 ## Examples
 
 ```text
@@ -145,6 +171,9 @@ filter=cover not defined
 
 # the second page of 20
 sort=-publishedAt  limit=20  offset=20  total=true
+
+# a blog index in one request: the fields the cards show, newest first
+filter=lang == "da"  sort=-publishedAt  fields=title,excerpt,coverImage,category
 ```
 
 ## What this does not do

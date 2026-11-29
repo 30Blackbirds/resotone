@@ -421,6 +421,13 @@ func TestDeliveryResponsesMatchTheSpec(t *testing.T) {
 		{"preview", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=" + good, true, true, nil, 200},
 		{"preview, bad token", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=x.y", true, true, nil, 401},
 		{"preview, token for another document", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=" + other, true, true, nil, 403},
+		// New cases go below: the cells after this table name some calls by index.
+		{"catalog, filtered, sorted, counted", "/delivery/v1/{type}", "/delivery/v1/course?filter=slug%20%3D%3D%20%22intro%22&sort=-slug&limit=1&total=true", true, true, nil, 200},
+		{"catalog, a filter on an unknown field", "/delivery/v1/{type}", "/delivery/v1/course?filter=nope%20%3D%3D%201", true, true, nil, 400},
+		{"catalog, with fields", "/delivery/v1/{type}", "/delivery/v1/course?fields=title,modules", true, true, nil, 200},
+		{"catalog, an unknown field name", "/delivery/v1/{type}", "/delivery/v1/course?fields=nope", true, true, nil, 400},
+		{"document, with fields", documentRoute, documentURL + "?fields=title", true, true, nil, 200},
+		{"document, an unknown field name", documentRoute, documentURL + "?fields=nope", true, true, nil, 400},
 	}
 	for _, c := range calls {
 		t.Run(c.name, func(t *testing.T) { expectDocumented(t, doc, h, c) })
