@@ -142,12 +142,7 @@ func (rc *resolveCtx) resolveValue(f schema.Field, v any) any {
 	}
 	switch f.Type {
 	case schema.TypeAsset:
-		if id, ok := v.(string); ok && rc.assets != nil {
-			if a, ok := rc.assets.ResolveAsset(rc.ctx, rc.tenantID, id); ok {
-				return a
-			}
-		}
-		return v
+		return rc.resolveAsset(v)
 	case schema.TypeReference:
 		if id, ok := v.(string); ok {
 			return map[string]any{"ref": map[string]any{"type": f.Ref, "id": id}}
@@ -158,6 +153,44 @@ func (rc *resolveCtx) resolveValue(f schema.Field, v any) any {
 	default:
 		return v
 	}
+}
+
+// resolveAsset expands an asset field. The stored value is the asset id, or
+// {asset: id, alt: text} when the field carries its own alt text. The delivered
+// object is the resolved asset (url, width, height, sizeBytes) plus `id`, and
+// `alt` when one is set (an i18n alt is resolved to the request's locale). An
+// asset that does not resolve (unknown, or in the bin) is passed through as
+// stored, as before.
+func (rc *resolveCtx) resolveAsset(v any) any {
+	id, isID := v.(string)
+	var alt any
+	if obj, ok := v.(map[string]any); ok {
+		id, isID = obj["asset"].(string)
+		alt = obj["alt"]
+	}
+	if !isID || rc.assets == nil {
+		return v
+	}
+	a, ok := rc.assets.ResolveAsset(rc.ctx, rc.tenantID, id)
+	if !ok {
+		return v
+	}
+	out := make(map[string]any, len(a)+2)
+	for k, val := range a {
+		out[k] = val
+	}
+	out["id"] = id
+	switch t := alt.(type) {
+	case string:
+		if t != "" {
+			out["alt"] = t
+		}
+	case map[string]any:
+		if s, ok := rc.resolveI18n(t).(string); ok && s != "" {
+			out["alt"] = s
+		}
+	}
+	return out
 }
 
 // resolveI18n picks the requested locale, falling back to the default (and

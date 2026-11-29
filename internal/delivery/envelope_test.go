@@ -181,3 +181,66 @@ fields:
 		t.Errorf("asset in array item not resolved: %v", g["asset"])
 	}
 }
+
+// A doc-level image field delivers the asset id, and the alt set on the field,
+// next to url/width/height/sizeBytes. A bare id still works and only gains `id`.
+func TestBuildEnvelopeImageFieldAltAndID(t *testing.T) {
+	build := func(cover string, locale string) (map[string]any, Envelope) {
+		doc := content.Document{
+			ID: uuid.New(), Type: "post", Slug: "p", Title: "P", Version: 1,
+			Body: json.RawMessage(`{"coverImage":` + cover + `}`),
+		}
+		env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), locale, "da", fakeAssets{})
+		m, _ := env.Data["coverImage"].(map[string]any)
+		return m, env
+	}
+	// Bare id: everything delivered before is still there, plus id; no alt key.
+	m, _ := build(`"asset-1"`, "da")
+	if m["url"] != "https://cdn.test/x.jpg" || m["width"] != 800 || m["height"] != 600 || m["id"] != "asset-1" {
+		t.Fatalf("bare id = %v", m)
+	}
+	if _, has := m["alt"]; has || len(m) != 4 {
+		t.Fatalf("bare id gained unexpected keys: %v", m)
+	}
+	// {asset, alt}.
+	m, _ = build(`{"asset":"asset-1","alt":"A red door"}`, "da")
+	if m["alt"] != "A red door" || m["id"] != "asset-1" || m["url"] != "https://cdn.test/x.jpg" {
+		t.Fatalf("with alt = %v", m)
+	}
+	if _, leaked := m["asset"]; leaked {
+		t.Fatalf("the stored wrapper leaked into delivery: %v", m)
+	}
+	// i18n alt: requested locale, then the default with the fallback flag.
+	m, env := build(`{"asset":"asset-1","alt":{"da":"Rod dor","en":"Red door"}}`, "en")
+	if m["alt"] != "Red door" || env.LocaleFallback {
+		t.Fatalf("i18n alt en = %v fallback=%v", m, env.LocaleFallback)
+	}
+	m, env = build(`{"asset":"asset-1","alt":{"da":"Rod dor"}}`, "en")
+	if m["alt"] != "Rod dor" || !env.LocaleFallback {
+		t.Fatalf("i18n alt fallback = %v fallback=%v", m, env.LocaleFallback)
+	}
+	// Empty alt: no key.
+	m, _ = build(`{"asset":"asset-1","alt":""}`, "da")
+	if _, has := m["alt"]; has {
+		t.Fatalf("empty alt delivered: %v", m)
+	}
+	// An asset that does not resolve is passed through as stored, as before.
+	doc := content.Document{ID: uuid.New(), Type: "post", Slug: "p", Title: "P", Body: json.RawMessage(`{"coverImage":"gone"}`)}
+	env = BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", fakeAssets{})
+	if env.Data["coverImage"] != "gone" {
+		t.Fatalf("unresolved asset = %v, want the stored id", env.Data["coverImage"])
+	}
+	// The resolver's own map is not mutated (it may be shared or cached).
+	shared := map[string]any{"url": "u"}
+	rc := &resolveCtx{ctx: context.Background(), assets: sharedAssets{shared}}
+	rc.resolveAsset("x")
+	if len(shared) != 1 {
+		t.Fatalf("resolver map was mutated: %v", shared)
+	}
+}
+
+type sharedAssets struct{ m map[string]any }
+
+func (s sharedAssets) ResolveAsset(context.Context, uuid.UUID, string) (map[string]any, bool) {
+	return s.m, true
+}
