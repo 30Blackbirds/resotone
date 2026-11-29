@@ -71,12 +71,13 @@ function setDatetime(v: string) {
   set(v && !Number.isNaN(d.getTime()) ? d.toISOString() : '')
 }
 
-// url: client-side hint only; the server is the authority.
+// url: client-side hint only; the server is the authority (schemes + hosts).
 const urlInvalid = computed(() => {
   if (!scalar.value) return false
   try {
     const u = new URL(scalar.value)
-    return u.protocol !== 'http:' && u.protocol !== 'https:'
+    const schemes = props.field.schemes?.length ? props.field.schemes : ['http', 'https']
+    return !schemes.includes(u.protocol.replace(':', ''))
   } catch {
     return true
   }
@@ -131,6 +132,7 @@ const urlInvalid = computed(() => {
     <input
       v-else-if="field.type === 'string'"
       class="rz-input"
+      :type="field.format === 'email' ? 'email' : 'text'"
       :value="scalar"
       @input="set(($event.target as HTMLInputElement).value)"
     />
@@ -148,6 +150,13 @@ const urlInvalid = computed(() => {
       @input="set(Number(($event.target as HTMLInputElement).value))"
     />
     <input
+      v-else-if="field.type === 'date'"
+      class="rz-input"
+      type="date"
+      :value="scalar"
+      @input="set(($event.target as HTMLInputElement).value || undefined)"
+    />
+    <input
       v-else-if="field.type === 'datetime'"
       class="rz-input"
       type="datetime-local"
@@ -163,7 +172,7 @@ const urlInvalid = computed(() => {
         @input="set(($event.target as HTMLInputElement).value)"
       />
       <p v-if="urlInvalid" class="rz-field__hint" style="color: var(--rz-danger)">
-        {{ t('Must be an absolute http or https URL') }}
+        {{ t('Not an allowed URL for this field') }}
       </p>
     </template>
     <select

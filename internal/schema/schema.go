@@ -35,6 +35,7 @@ const (
 	TypeReference FieldType = "reference" // reference to another document (Ref = target type)
 	TypeBlocks    FieldType = "blocks"    // ordered block array (Allow = permitted block types)
 	TypeArray     FieldType = "array"     // repeated object (Of = element sub-fields)
+	TypeDate      FieldType = "date"      // calendar date string, YYYY-MM-DD
 	TypeDateTime  FieldType = "datetime"  // RFC 3339 timestamp string
 	TypeURL       FieldType = "url"       // absolute http/https URL string
 	TypeEnum      FieldType = "enum"      // string restricted to Options
@@ -54,6 +55,10 @@ type Field struct {
 	Ref      string    `yaml:"ref" json:"ref,omitempty"`           // reference: target doc-type
 	Of       []Field   `yaml:"of" json:"of,omitempty"`             // array: element sub-fields
 	Options  []string  `yaml:"options" json:"options,omitempty"`   // enum: allowed values
+	Schemes  []string  `yaml:"schemes" json:"schemes,omitempty"`   // url: allowed schemes (default http, https)
+	Hosts    []string  `yaml:"hosts" json:"hosts,omitempty"`       // url: exact host or "*.example.com"
+	Pattern  string    `yaml:"pattern" json:"pattern,omitempty"`   // string: anchored RE2 the value must match
+	Format   string    `yaml:"format" json:"format,omitempty"`     // string: named format ("email")
 }
 
 // ListConfig declares which columns the editor's document list shows for a type.
@@ -207,6 +212,14 @@ func (r *Registry) checkFields(owner string, fields []Field) error {
 			}
 			if _, ok := r.docTypes[f.Ref]; !ok {
 				return fmt.Errorf("schema: %s.%s references unknown doc-type %q", owner, f.Name, f.Ref)
+			}
+		case TypeString:
+			if err := checkStringConstraints(owner, f); err != nil {
+				return err
+			}
+		case TypeURL:
+			if err := checkURLConstraints(owner, f); err != nil {
+				return err
 			}
 		case TypeEnum:
 			if err := checkEnumOptions(owner, f); err != nil {

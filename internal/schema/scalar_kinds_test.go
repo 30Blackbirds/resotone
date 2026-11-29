@@ -150,3 +150,132 @@ func TestEnumOptionsAreServed(t *testing.T) {
 		t.Fatalf("schema JSON lacks options: %s", b)
 	}
 }
+
+func constraintReg(t *testing.T, fields string) *Registry {
+	t.Helper()
+	fsys := fstest.MapFS{
+		"blocks.yaml":  {Data: []byte("blocks: []\n")},
+		"types/t.yaml": {Data: []byte("type: t\nfields:\n" + fields)},
+	}
+	r, err := Load(fsys)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return r
+}
+
+func checkField(t *testing.T, r *Registry, name string, v any, wantOK bool) {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{name: v})
+	err := ValidateDocument(r, "t", b)
+	if wantOK && err != nil {
+		t.Errorf("%s=%v rejected: %v", name, v, err)
+	}
+	if !wantOK && !errors.Is(err, ErrInvalid) {
+		t.Errorf("%s=%v accepted, want ErrInvalid (got %v)", name, v, err)
+	}
+}
+
+func TestDate(t *testing.T) {
+	r := constraintReg(t, "  - { name: d, type: date }\n")
+	for _, g := range []string{"2026-01-31", "2024-02-29", "0001-01-01"} {
+		checkField(t, r, "d", g, true)
+	}
+	for _, v := range []any{
+		"2026-1-31", "2026-01-31T00:00:00Z", "2026-02-30", "2025-02-29", "2026-13-01", "31-01-2026",
+		"2026/01/31", " 2026-01-31", "", 20260131, true,
+	} {
+		checkField(t, r, "d", v, false)
+	}
+}
+
+func TestURLSchemesAndHosts(t *testing.T) {
+	r := constraintReg(t, `  - { name: https_only, type: url, schemes: [https] }
+  - { name: mail, type: url, schemes: [mailto] }
+  - { name: bc, type: url, schemes: [https], hosts: ["*.bandcamp.com", bandcamp.com] }
+  - { name: exact, type: url, hosts: [example.com] }
+  - { name: mailhost, type: url, schemes: [mailto], hosts: [example.com] }
+`)
+	checkField(t, r, "https_only", "https://example.com/x", true)
+	checkField(t, r, "https_only", "http://example.com/x", false)
+	checkField(t, r, "mail", "mailto:a@example.com", true)
+	checkField(t, r, "mail", "mailto:a@example.com?subject=hi", true)
+	for _, v := range []string{"https://example.com", "mailto:", "mailto:nobody", "mailto:a@b.dk,c@d.dk", "mailto:a b@example.com", "mailto://a@example.com"} {
+		checkField(t, r, "mail", v, false)
+	}
+	for _, g := range []string{"https://artist.bandcamp.com/album/x", "https://bandcamp.com/", "https://A.Bandcamp.COM/x", "https://a.b.bandcamp.com/"} {
+		checkField(t, r, "bc", g, true)
+	}
+	for _, v := range []string{
+		"https://evilbandcamp.com/", "https://bandcamp.com.evil.example/", "https://artist.bandcamp.com.evil.example/",
+		"https://bandcamp.evil.com/", "https://notbandcamp.com", "https://.bandcamp.com/", "http://artist.bandcamp.com/",
+		"https://evil.example/?x=.bandcamp.com", "https://evil.example/.bandcamp.com", "https://artist.bandcamp.com@evil.example/",
+	} {
+		checkField(t, r, "bc", v, false)
+	}
+	checkField(t, r, "exact", "https://example.com", true)
+	checkField(t, r, "exact", "https://www.example.com", false)
+	checkField(t, r, "mailhost", "mailto:a@example.com", true)
+	checkField(t, r, "mailhost", "mailto:a@other.example", false)
+}
+
+func TestURLConstraintsAreCheckedAtLoad(t *testing.T) {
+	for name, field := range map[string]string{
+		"unknown scheme":  "{ name: u, type: url, schemes: [ftp] }",
+		"javascript":      "{ name: u, type: url, schemes: [javascript] }",
+		"upper host":      "{ name: u, type: url, hosts: [Example.com] }",
+		"bare wildcard":   "{ name: u, type: url, hosts: ['*'] }",
+		"wildcard no dot": "{ name: u, type: url, hosts: ['*.com'] }",
+		"mid wildcard":    "{ name: u, type: url, hosts: ['a.*.com'] }",
+		"host with path":  "{ name: u, type: url, hosts: ['example.com/x'] }",
+	} {
+		fsys := fstest.MapFS{
+			"blocks.yaml":  {Data: []byte("blocks: []\n")},
+			"types/t.yaml": {Data: []byte("type: t\nfields:\n  - " + field + "\n")},
+		}
+		if _, err := Load(fsys); err == nil {
+			t.Errorf("%s: Load accepted it", name)
+		}
+	}
+}
+
+func TestStringPatternAndEmail(t *testing.T) {
+	r := constraintReg(t, `  - { name: yt, type: string, pattern: "[A-Za-z0-9_-]{11}" }
+  - { name: anchored, type: string, pattern: "^ab$" }
+  - { name: mail, type: string, format: email }
+`)
+	checkField(t, r, "yt", "dQw4w9WgXcQ", true)
+	for _, v := range []any{"dQw4w9WgXc", "dQw4w9WgXcQ1", "xdQw4w9WgXcQ", "dQw4w9WgXc!", "dQw4w9WgXcQ\n", "", 12345678901} {
+		checkField(t, r, "yt", v, false) // unanchored YAML pattern is still full-match
+	}
+	checkField(t, r, "anchored", "ab", true)
+	checkField(t, r, "anchored", "abc", false)
+	for _, g := range []string{"a@example.com", "first.last+tag@sub.example.co.uk", "A_B-c@x-y.io"} {
+		checkField(t, r, "mail", g, true)
+	}
+	for _, v := range []any{
+		"", "a", "a@", "@example.com", "a@example", "a@@example.com", "a@b@example.com", "a b@example.com",
+		"a@exa mple.com", "a@-example.com", "a@example-.com", "a@example..com", "a@.example.com", ".a@example.com",
+		"a.@example.com", "a..b@example.com", `"a"@example.com`, "<a@example.com>", "a@example.com\n",
+		"ü@example.com", "a@exämple.com", strings.Repeat("a", 65) + "@example.com",
+		"a@" + strings.Repeat("a", 64) + ".com", 5,
+	} {
+		checkField(t, r, "mail", v, false)
+	}
+}
+
+func TestPatternAndFormatAreCheckedAtLoad(t *testing.T) {
+	for name, field := range map[string]string{
+		"bad regex":      "{ name: s, type: string, pattern: '[a-' }",
+		"unknown format": "{ name: s, type: string, format: phone }",
+		"i18n pattern":   "{ name: s, type: string, i18n: true, pattern: 'a' }",
+	} {
+		fsys := fstest.MapFS{
+			"blocks.yaml":  {Data: []byte("blocks: []\n")},
+			"types/t.yaml": {Data: []byte("type: t\nfields:\n  - " + field + "\n")},
+		}
+		if _, err := Load(fsys); err == nil {
+			t.Errorf("%s: Load accepted it", name)
+		}
+	}
+}

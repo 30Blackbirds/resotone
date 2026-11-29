@@ -4,13 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 )
-
-// maxURLLength bounds a url field; browsers and proxies cap far lower anyway.
-const maxURLLength = 2048
 
 // ErrInvalid is the base error for a body that does not satisfy its schema.
 // ErrUnknownType is returned when the doc-type is not in the registry. httpapi
@@ -78,8 +74,22 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 
 	switch f.Type {
 	case TypeString, TypeText:
-		if _, ok := v.(string); !ok {
+		str, ok := v.(string)
+		if !ok {
 			return fmt.Errorf("%w: field %s must be a string", ErrInvalid, path)
+		}
+		if f.Type == TypeString {
+			if err := validateStringConstraints(f, str, path); err != nil {
+				return err
+			}
+		}
+	case TypeDate:
+		str, ok := v.(string)
+		if !ok {
+			return fmt.Errorf("%w: field %s must be a YYYY-MM-DD date string", ErrInvalid, path)
+		}
+		if _, err := time.Parse(time.DateOnly, str); err != nil {
+			return fmt.Errorf("%w: field %s must be a valid calendar date (YYYY-MM-DD)", ErrInvalid, path)
 		}
 	case TypeDateTime:
 		str, ok := v.(string)
@@ -91,8 +101,8 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 		}
 	case TypeURL:
 		str, ok := v.(string)
-		if !ok || !validHTTPURL(str) {
-			return fmt.Errorf("%w: field %s must be an absolute http or https URL", ErrInvalid, path)
+		if !ok || !validURL(f, str) {
+			return fmt.Errorf("%w: field %s must be an absolute URL (%s)", ErrInvalid, path, describeURLRule(f))
 		}
 	case TypeEnum:
 		str, ok := v.(string)
@@ -195,29 +205,6 @@ func validateBlocks(r *Registry, f Field, v any, path string) error {
 // isI18nScalar reports whether i18n translation applies to a field type.
 func isI18nScalar(t FieldType) bool {
 	return t == TypeString || t == TypeText || t == TypeRichText
-}
-
-// validHTTPURL accepts only absolute http/https URLs with a host and no
-// embedded credentials. Control characters and whitespace are rejected so a
-// value cannot smuggle a second URL or header through a later consumer. The
-// URL is parsed, never fetched.
-func validHTTPURL(s string) bool {
-	if s == "" || len(s) > maxURLLength {
-		return false
-	}
-	for _, r := range s {
-		if r <= ' ' || r == 0x7f {
-			return false
-		}
-	}
-	u, err := url.Parse(s)
-	if err != nil {
-		return false
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return false
-	}
-	return u.Hostname() != "" && u.User == nil
 }
 
 func containsString(list []string, s string) bool {
