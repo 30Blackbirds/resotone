@@ -27,6 +27,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/preview"
+	"github.com/30blackbirds/resotone/internal/query"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -149,13 +150,25 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 	// rises to the top (publishedAt = what the reader sees). The store sorts and
 	// pages, so a page is a slice of that order and not of the stored one. One
 	// document more than the page tells whether another page follows.
-	docs, err := h.store.List(r.Context(), tid, content.ListFilter{
-		Type:   r.PathValue("type"),
+	typ := r.PathValue("type")
+	lq, msg := h.listParams(r, typ)
+	if msg != "" {
+		writeJSON(w, http.StatusBadRequest, errBody(msg))
+		return
+	}
+	locale := h.locale(r)
+	f := content.ListFilter{
+		Type:   typ,
 		Status: content.StatusPublished,
 		Order:  content.OrderPublished,
 		After:  after,
 		Limit:  limit + 1,
-	})
+		Where:  lq.where,
+		Sort:   lq.sort,
+		Offset: lq.offset,
+		Locale: query.Locale{Want: locale, Default: h.defaultLocale},
+	}
+	docs, err := h.store.List(r.Context(), tid, f)
 	if err != nil {
 		h.writeErr(w, err)
 		return
@@ -164,10 +177,22 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 	if more {
 		docs = docs[:limit]
 	}
-	locale := h.locale(r)
 	resp := map[string]any{}
-	if more {
+	switch {
+	case more && lq.positional():
+		// A sorted or offset list is paged by position: the next page starts
+		// where this one ends.
+		resp["nextOffset"] = lq.offset + limit
+	case more:
 		resp["nextCursor"] = encodeCursor(docs[len(docs)-1])
+	}
+	if lq.total {
+		n, err := h.store.Count(r.Context(), tid, f)
+		if err != nil {
+			h.writeErr(w, err)
+			return
+		}
+		resp["total"] = n
 	}
 	// `truncated` predates nextCursor and says the same thing: another page
 	// follows. It stays for consumers that read it.
@@ -179,7 +204,13 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 	}
 	resp["items"] = items
 	q := r.URL.Query()
-	h.writeRevalidated(w, r, resp, locale, h.defaultLocale, q.Get("limit"), q.Get("cursor"))
+	key := []string{locale, h.defaultLocale, q.Get("limit"), q.Get("cursor")}
+	if q.Has("filter") || q.Has("sort") || q.Has("offset") || q.Has("total") {
+		// Only a request that uses the newer parameters carries them in its
+		// ETag, so a consumer that does not keeps the tag it always had.
+		key = append(key, q.Get("filter"), q.Get("sort"), q.Get("offset"), q.Get("total"))
+	}
+	h.writeRevalidated(w, r, resp, key...)
 }
 
 // writeRevalidated answers with v, or 304 when the request already holds its

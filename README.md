@@ -639,6 +639,10 @@ from a browser.
 | `GET` | `/delivery/v1/by-id/{type}/{id}` |
 | `GET` | `/delivery/v1/preview/{type}/{slug}` |
 
+The list takes `filter`, `sort`, `offset` and `total` next to `limit` and `cursor`, for example
+`/delivery/v1/post?filter=category.slug == "news"&sort=-publishedAt&limit=20&total=true`
+(URL-encoded). Syntax, rules and examples: [docs/api/delivery-query.md](docs/api/delivery-query.md).
+
 **API reference** — `/docs/v1/` renders the OpenAPI document, which is served at
 `/docs/v1/openapi.yaml` and kept in [docs/api/openapi.yaml](docs/api/openapi.yaml). It lists
 every route above. The delivery API's responses carry schemas, and a test checks the

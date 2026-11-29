@@ -16,12 +16,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/persistence"
+	"github.com/30blackbirds/resotone/internal/query"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
 
@@ -302,3 +304,33 @@ func TestPostgresListOrderPublishedPages(t *testing.T) {
 }
 
 func durPtr(d time.Duration) *time.Duration { return &d }
+
+// The filter and sort language on a real Postgres, with the cases the in-memory
+// store passes: two implementations of one language agree only if one set of
+// cases runs on both. It also runs the injection attempts and proves afterwards
+// that the table is still there.
+func TestPostgresQuery(t *testing.T) {
+	app, migrator := stores(t)
+	fx := seedQueryCorpus(t, app)
+	t.Run("filter", func(t *testing.T) { runFilterCases(t, app, fx) })
+	t.Run("sort", func(t *testing.T) { runSortCases(t, app, fx) })
+	t.Run("tenant", func(t *testing.T) { runTenantCases(t, app, fx) })
+	t.Run("reference subquery is tenant-scoped without RLS", func(t *testing.T) {
+		// The migrator bypasses RLS, so only the subquery's own tenant condition
+		// keeps b1 (tenant B, holding tenant A's category id) from matching.
+		lf := ListFilter{
+			Type: "article", Status: StatusPublished, Locale: query.Locale{Want: "da", Default: "da"},
+			Where: boundFilter(t, fx.reg, `category.label == "News"`),
+		}
+		docs, err := migrator.List(context.Background(), fx.tenant, lf)
+		if err != nil || !slices.Equal(slugsOf(docs), []string{"a1"}) {
+			t.Fatalf("got %v, %v; want only a1", slugsOf(docs), err)
+		}
+	})
+	t.Run("still there", func(t *testing.T) {
+		n, err := app.Count(context.Background(), fx.tenant, ListFilter{Type: "article", Status: StatusPublished})
+		if err != nil || n != 4 {
+			t.Fatalf("after the injection cases the tenant has %d published articles, %v; want 4", n, err)
+		}
+	})
+}

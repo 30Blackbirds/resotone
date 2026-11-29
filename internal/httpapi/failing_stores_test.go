@@ -29,6 +29,10 @@ func (failingContent) List(context.Context, uuid.UUID, content.ListFilter) ([]co
 	return nil, errStoreDown
 }
 
+func (failingContent) Count(context.Context, uuid.UUID, content.ListFilter) (int, error) {
+	return 0, errStoreDown
+}
+
 func (failingContent) Get(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }

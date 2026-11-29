@@ -80,6 +80,47 @@ components:
         minimum: 1
         maximum: 200
         default: 200
+    CatalogFilter:
+      name: filter
+      in: query
+      required: false
+      description: 'A condition on the documents to list, for example `kind == "news" and category.slug
+        == "release"`. Operators: `==` `!=` `<` `<=` `>` `>=` `in [..]` `not in [..]` `prefix` `contains`
+        `defined` `not defined`; combine with `and`, `or`, `not` and parentheses. A path may pass through
+        a reference or an array of objects (`category.slug`, `links.label`). A field the schema does not
+        declare, an operator the field does not take or a value of the wrong kind is a 400. Syntax and
+        rules: docs/api/delivery-query.md.'
+      schema:
+        type: string
+        maxLength: 2048
+    CatalogSort:
+      name: sort
+      in: query
+      required: false
+      description: 'Comma-separated top-level fields, `-` before a field for descending, `:nullsfirst`
+        after it to put documents without a value first. A document without a value sorts last
+        whichever way the field is ordered. Ties break on id. Replaces the default order
+        (most recently published first), and cannot be combined with `cursor`; page it with `offset`.'
+      schema:
+        type: string
+        maxLength: 256
+    CatalogOffset:
+      name: offset
+      in: query
+      required: false
+      description: Documents to skip, 0 to 100000, in the filtered and sorted list. With `offset` the
+        response carries `nextOffset` instead of `nextCursor`. Cannot be combined with `cursor`.
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 100000
+    CatalogTotal:
+      name: total
+      in: query
+      required: false
+      description: '`true` adds `total`, the number of documents the filter selects, not only this page.'
+      schema:
+        type: boolean
     Deleted:
       name: deleted
       in: query
@@ -225,7 +266,15 @@ components:
           type: string
           description: Present when another page follows. Pass it as `cursor` to get that page. Pages
             run from the most recently published document; a document without a publish date comes
-            last, and ties are broken by id.
+            last, and ties are broken by id. Absent when the request used `sort` or `offset`.
+        nextOffset:
+          type: integer
+          description: Present when another page follows a request that used `sort` or `offset`. Pass it
+            as `offset`, with the same filter and sort, to get that page.
+        total:
+          type: integer
+          description: Present only when the request sent `total=true`. How many documents the filter
+            selects, ignoring `limit`, `offset` and `cursor`.
     DeliverySchema:
       type: object
       required: [docTypes, blocks]
@@ -907,6 +956,10 @@ paths:
       - $ref: '#/components/parameters/ScopeOrgID'
       - $ref: '#/components/parameters/CatalogLimit'
       - $ref: '#/components/parameters/CatalogCursor'
+      - $ref: '#/components/parameters/CatalogFilter'
+      - $ref: '#/components/parameters/CatalogSort'
+      - $ref: '#/components/parameters/CatalogOffset'
+      - $ref: '#/components/parameters/CatalogTotal'
       responses:
         '200':
           description: OK

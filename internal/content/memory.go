@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/query"
 )
 
 // MemoryStore is an in-memory Store for dev/test only. It is NOT persistent, so
@@ -36,14 +38,70 @@ func (s *MemoryStore) List(_ context.Context, tenantID uuid.UUID, f ListFilter) 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	out := s.selectDocs(tenantID, f)
+	if f.Sort != nil {
+		env := s.queryEnv(tenantID, f)
+		sort.Slice(out, func(i, j int) bool { return f.Sort.Less(queryDoc(out[i]), queryDoc(out[j]), env) })
+	} else {
+		sort.Slice(out, func(i, j int) bool { return before(out[i], out[j], f.Order) })
+	}
+	return f.page(out), nil
+}
+
+// Count is the number of documents f selects, ignoring its cursor, offset and limit.
+func (s *MemoryStore) Count(_ context.Context, tenantID uuid.UUID, f ListFilter) (int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.selectDocs(tenantID, f)), nil
+}
+
+// selectDocs is the tenant's documents that pass f's type, status, bin and
+// filter conditions, in no order. The caller holds the lock.
+func (s *MemoryStore) selectDocs(tenantID uuid.UUID, f ListFilter) []Document {
+	var env query.Env
+	if f.Where != nil {
+		env = s.queryEnv(tenantID, f)
+	}
 	out := make([]Document, 0)
 	for _, d := range s.byID {
-		if d.TenantID == tenantID && f.matches(d) {
-			out = append(out, cloneDoc(d))
+		if d.TenantID != tenantID || !f.matches(d) {
+			continue
 		}
+		if f.Where != nil && !f.Where.Match(queryDoc(d), env) {
+			continue
+		}
+		out = append(out, cloneDoc(d))
 	}
-	sort.Slice(out, func(i, j int) bool { return before(out[i], out[j], f.Order) })
-	return f.page(out), nil
+	return out
+}
+
+// queryEnv resolves a reference the way the SQL does: only a published,
+// not-deleted document of the declared type in the same tenant. The caller
+// holds the lock.
+func (s *MemoryStore) queryEnv(tenantID uuid.UUID, f ListFilter) query.Env {
+	return query.Env{Loc: f.Locale, Lookup: func(typ, id string) (query.Doc, bool) {
+		u, err := uuid.Parse(id)
+		if err != nil {
+			return query.Doc{}, false
+		}
+		d, ok := s.byID[u]
+		if !ok || d.TenantID != tenantID || d.Type != typ || d.Dataset != DefaultDataset ||
+			d.Status != StatusPublished || d.DeletedAt != nil {
+			return query.Doc{}, false
+		}
+		return queryDoc(d), true
+	}}
+}
+
+// queryDoc is d as the filter evaluator reads it.
+func queryDoc(d Document) query.Doc {
+	var body map[string]any
+	_ = json.Unmarshal(d.Body, &body)
+	return query.Doc{
+		ID: d.ID.String(), Slug: d.Slug, Title: d.Title,
+		PublishedAt: d.PublishedAt, UpdatedAt: &d.UpdatedAt, CreatedAt: &d.CreatedAt,
+		Body: body,
+	}
 }
 
 // matches reports whether d passes f's type, status and bin filters.
@@ -68,9 +126,15 @@ func (f ListFilter) matches(d Document) bool {
 
 // page cuts sorted documents to the ones after f.After, at most f.Limit of them.
 func (f ListFilter) page(sorted []Document) []Document {
-	if f.After != nil {
+	if f.After != nil && f.Sort == nil {
 		start := sort.Search(len(sorted), func(i int) bool { return startsAfter(sorted[i], *f.After, f.Order) })
 		sorted = sorted[start:]
+	}
+	if f.Offset > 0 {
+		if f.Offset >= len(sorted) {
+			return sorted[:0]
+		}
+		sorted = sorted[f.Offset:]
 	}
 	if f.Limit > 0 && len(sorted) > f.Limit {
 		sorted = sorted[:f.Limit]

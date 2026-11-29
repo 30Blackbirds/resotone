@@ -1,0 +1,4 @@
+type: category
+fields:
+  - { name: label, type: string }
+  - { name: parent, type: reference, ref: category }
