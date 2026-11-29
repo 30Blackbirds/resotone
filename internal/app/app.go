@@ -250,23 +250,10 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Webhook targets ---
-	var webhookStore webhooks.Store
-	if pool != nil {
-		webhookStore = webhooks.NewPostgresStore(pool)
-	} else {
-		webhookStore = webhooks.NewMemoryStore()
+	webhookSvc, err := newWebhookService(cfg.WebhookKey, pool, registry, logger)
+	if err != nil {
+		return err
 	}
-	var webhookSealer *webhooks.Sealer // nil = a target cannot hold a secret
-	if cfg.WebhookKey != "" {
-		if webhookSealer, err = webhooks.NewSealer(cfg.WebhookKey); err != nil {
-			return fmt.Errorf("RESONANS_WEBHOOK_KEY: %w", err)
-		}
-	} else {
-		logger.Info("webhook_secrets_unavailable",
-			"detail", "RESONANS_WEBHOOK_KEY is not set: a webhook target cannot hold a signing secret or a header value")
-	}
-	webhookSvc := webhooks.NewService(webhookStore, webhookSealer)
-	webhookSvc.KnownType = func(name string) bool { _, ok := registry.DocType(name); return ok }
 
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
@@ -636,3 +623,27 @@ func Version() string { return version }
 // Revision returns the build-stamped git sha, or "unknown" when the binary was
 // not built through the release pipeline.
 func Revision() string { return revision }
+
+// newWebhookService wires the webhook targets: the Postgres store with a
+// database, the in-memory one without, and a sealer only when the operator set
+// a key. Without a key a target cannot hold a secret; the service refuses one
+// rather than storing it readable.
+func newWebhookService(key string, pool *pgxpool.Pool, registry *schema.Registry, logger *slog.Logger) (*webhooks.Service, error) {
+	var store webhooks.Store = webhooks.NewMemoryStore()
+	if pool != nil {
+		store = webhooks.NewPostgresStore(pool)
+	}
+	var sealer *webhooks.Sealer
+	if key == "" {
+		logger.Info("webhook_secrets_unavailable",
+			"detail", "RESONANS_WEBHOOK_KEY is not set: a webhook target cannot hold a signing secret or a header value")
+	} else {
+		var err error
+		if sealer, err = webhooks.NewSealer(key); err != nil {
+			return nil, fmt.Errorf("RESONANS_WEBHOOK_KEY: %w", err)
+		}
+	}
+	svc := webhooks.NewService(store, sealer)
+	svc.KnownType = func(name string) bool { _, ok := registry.DocType(name); return ok }
+	return svc, nil
+}
