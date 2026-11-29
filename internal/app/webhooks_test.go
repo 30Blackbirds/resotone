@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
@@ -25,7 +26,7 @@ func TestNewWebhookService(t *testing.T) {
 	withSecret := webhooks.Input{Name: "n", URL: "https://hooks.example.org/x", Events: []string{webhooks.EventPublished}, Secret: &secret}
 
 	t.Run("without a key a secret is refused, not stored readable", func(t *testing.T) {
-		svc, err := newWebhookService("", nil, registry, logger)
+		svc, err := newWebhookService("", nil, content.NewMemoryStore(), registry, logger)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +39,7 @@ func TestNewWebhookService(t *testing.T) {
 	})
 
 	t.Run("with a key a secret is stored, and content types come from the registry", func(t *testing.T) {
-		svc, err := newWebhookService(strings.Repeat("k", webhooks.MinKeyLen), nil, registry, logger)
+		svc, err := newWebhookService(strings.Repeat("k", webhooks.MinKeyLen), nil, content.NewMemoryStore(), registry, logger)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,9 +60,36 @@ func TestNewWebhookService(t *testing.T) {
 	})
 
 	t.Run("a short key is an error naming the variable, not the value", func(t *testing.T) {
-		_, err := newWebhookService("too-short-key", nil, registry, logger)
+		_, err := newWebhookService("too-short-key", nil, content.NewMemoryStore(), registry, logger)
 		if err == nil || !strings.Contains(err.Error(), "RESONANS_WEBHOOK_KEY") || strings.Contains(err.Error(), "too-short-key") {
 			t.Fatalf("err = %v", err)
+		}
+	})
+
+	t.Run("the content store reports its changes to the queue", func(t *testing.T) {
+		docs := content.NewMemoryStore()
+		svc, err := newWebhookService("", nil, docs, registry, logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tenant := uuid.New()
+		target, err := svc.Create(ctx, tenant, webhooks.Input{Name: "n", URL: "https://hooks.example.org/x", Events: []string{webhooks.EventPublished}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := docs.Create(ctx, tenant, content.CreateInput{Type: "post", Slug: "a", Title: "A"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows, _ := svc.Log(ctx, tenant, target.ID, 0); len(rows) != 0 {
+			t.Fatalf("a draft queued %d deliveries", len(rows))
+		}
+		if _, err := docs.Publish(ctx, tenant, doc.ID); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := svc.Log(ctx, tenant, target.ID, 0)
+		if err != nil || len(rows) != 1 || rows[0].State != webhooks.StatePending || rows[0].Event.Type != webhooks.EventPublished {
+			t.Fatalf("after a publish the log is %+v, %v; want one pending published row", rows, err)
 		}
 	})
 }
