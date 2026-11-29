@@ -35,6 +35,14 @@ components:
       scheme: bearer
       description: RESONANS_DELIVERY_TOKEN. Server-to-server only.
   parameters:
+    WebhookID:
+      name: id
+      in: path
+      required: true
+      description: The webhook target's id.
+      schema:
+        type: string
+        format: uuid
     UserID:
       name: id
       in: path
@@ -207,6 +215,65 @@ components:
       schema:
         type: integer
   schemas:
+    WebhookTarget:
+      type: object
+      description: A webhook target. The signing secret and the header value are never returned; only whether one is stored and the end of it.
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        url: {type: string, format: uri}
+        enabled: {type: boolean}
+        events:
+          type: array
+          items: {type: string, enum: [published, unpublished, deleted]}
+        contentTypes:
+          type: array
+          description: Empty means every content type.
+          items: {type: string}
+        bodyMode: {type: string, enum: [json, empty]}
+        hasSecret: {type: boolean}
+        secretHint: {type: string, description: 'The last four characters of the secret, or empty for one shorter than 16.'}
+        headerName: {type: string, description: Empty means no extra header.}
+        headerHint: {type: string, description: 'The last four characters of the header value, or empty for one shorter than 16.'}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    WebhookInput:
+      type: object
+      required: [name, url, events]
+      additionalProperties: false
+      properties:
+        name: {type: string, maxLength: 100}
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Absolute https URL with a host, without credentials and without a fragment.
+        enabled: {type: boolean, description: 'Left out: true on create, unchanged on update.'}
+        events:
+          type: array
+          minItems: 1
+          items: {type: string, enum: [published, unpublished, deleted]}
+        contentTypes:
+          type: array
+          maxItems: 50
+          description: Content type names. Empty or left out means every type.
+          items: {type: string}
+        bodyMode: {type: string, enum: [json, empty], default: json}
+        secret:
+          type: string
+          writeOnly: true
+          minLength: 16
+          maxLength: 256
+          description: 'Signing secret. Left out: keep the stored one. Empty string: remove it.'
+        headerName:
+          type: string
+          maxLength: 64
+          description: 'Name of one extra request header. Letters, digits, - and _. Empty or left out: no extra header, and a stored value is removed. Headers the sender sets itself are refused.'
+        headerValue:
+          type: string
+          writeOnly: true
+          maxLength: 4096
+          description: 'Value of the extra header, printable ASCII. Left out: keep the stored value, which requires an unchanged headerName.'
     Error:
       type: object
       required: [error]
@@ -709,6 +776,148 @@ paths:
           description: Not found for this tenant
     parameters:
     - $ref: '#/components/parameters/DocType'
+  /api/v1/webhooks:
+    get:
+      summary: "List the tenant's webhook targets"
+      description: "Admin only, because a target's URL can carry a deploy hook's token. Another tenant's targets never appear. Also answers which events exist, whether the server can store secrets, and the maximum number of targets."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  webhooks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WebhookTarget'
+                  events:
+                    type: array
+                    items: {type: string}
+                  canStoreSecrets: {type: boolean}
+                  maxWebhooks: {type: integer}
+        '400':
+          description: Bad id or body; the message names the field
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: The tenant has the maximum number of webhooks, or the server has no RESONANS_WEBHOOK_KEY to store a secret with
+        '501':
+          description: Webhooks are not wired on this server
+    post:
+      summary: "Create a webhook target"
+      description: "Admin only. The secret and the header value are stored encrypted and are not returned, here or later."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookTarget'
+        '400':
+          description: Bad id or body; the message names the field
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: The tenant has the maximum number of webhooks, or the server has no RESONANS_WEBHOOK_KEY to store a secret with
+        '501':
+          description: Webhooks are not wired on this server
+  /api/v1/webhooks/{id}:
+    get:
+      summary: "One webhook target"
+      description: "Admin only."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookTarget'
+        '400':
+          description: Bad id or body; the message names the field
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: The tenant has the maximum number of webhooks, or the server has no RESONANS_WEBHOOK_KEY to store a secret with
+        '501':
+          description: Webhooks are not wired on this server
+    put:
+      summary: "Replace a webhook target"
+      description: "Admin only. Every field is replaced by the body, except a secret or a header value the body leaves out, which stay as stored."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookTarget'
+        '400':
+          description: Bad id or body; the message names the field
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: The tenant has the maximum number of webhooks, or the server has no RESONANS_WEBHOOK_KEY to store a secret with
+        '501':
+          description: Webhooks are not wired on this server
+    delete:
+      summary: "Delete a webhook target"
+      description: "Admin only."
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Bad id or body; the message names the field
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: The tenant has the maximum number of webhooks, or the server has no RESONANS_WEBHOOK_KEY to store a secret with
+        '501':
+          description: Webhooks are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/WebhookID'
   /api/v1/users:
     get:
       summary: "List the tenant's users"

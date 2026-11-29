@@ -390,3 +390,32 @@ func TestDefaultLocale(t *testing.T) {
 		})
 	}
 }
+
+func TestWebhookKeyMustBeLongEnoughOrAbsent(t *testing.T) {
+	t.Run("unset is allowed", func(t *testing.T) {
+		t.Setenv("RESONANS_WEBHOOK_KEY", "")
+		cfg, err := Load()
+		if err != nil || cfg.WebhookKey != "" {
+			t.Fatalf("cfg.WebhookKey = %q, err %v", cfg.WebhookKey, err)
+		}
+	})
+	t.Run("32 characters is accepted", func(t *testing.T) {
+		key := strings.Repeat("k", 32)
+		t.Setenv("RESONANS_WEBHOOK_KEY", key)
+		cfg, err := Load()
+		if err != nil || cfg.WebhookKey != key {
+			t.Fatalf("err %v", err)
+		}
+	})
+	t.Run("31 characters refuses to boot and the error does not hold the key", func(t *testing.T) {
+		key := strings.Repeat("s3cret", 5) + "x"
+		t.Setenv("RESONANS_WEBHOOK_KEY", key)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "RESONANS_WEBHOOK_KEY") {
+			t.Fatalf("err = %v; want a refusal naming the variable", err)
+		}
+		if strings.Contains(err.Error(), "s3cret") {
+			t.Fatalf("the error holds the key: %v", err)
+		}
+	})
+}
