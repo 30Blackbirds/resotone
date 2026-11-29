@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/query"
 )
 
 // uniqueViolation is the Postgres SQLSTATE for a unique-constraint breach.
@@ -79,8 +81,9 @@ func (s *PostgresStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilt
 	return out, nil
 }
 
-// listQuery is the SQL and arguments for List(f).
-func listQuery(f ListFilter) (string, []any) {
+// listConds is the WHERE conditions of List(f) and Count(f), without the
+// cursor, and their arguments.
+func listConds(f ListFilter) ([]string, *query.Builder) {
 	var (
 		conds = []string{"dataset = '" + DefaultDataset + "'"}
 		args  []any
@@ -102,22 +105,55 @@ func listQuery(f ListFilter) (string, []any) {
 		conds = append(conds, "deleted_at is not null")
 	case DeletedInclude:
 	}
+	b := query.NewBuilder(args)
+	if f.Where != nil {
+		conds = append(conds, f.Where.SQL(b, f.Locale))
+	}
+	return conds, b
+}
+
+const documentsFrom = " from resonans_app.documents " + query.DocAlias + " where "
+
+// listQuery is the SQL and arguments for List(f).
+func listQuery(f ListFilter) (string, []any) {
+	conds, b := listConds(f)
 	order := "created_at desc, id asc"
-	if f.Order == OrderPublished {
+	switch {
+	case f.Sort != nil:
+		order = f.Sort.SQL(b, f.Locale)
+	case f.Order == OrderPublished:
 		order = "published_at desc nulls last, id asc"
 	}
-	if f.After != nil {
+	args := b.Args()
+	if f.After != nil && f.Sort == nil {
 		var cond string
 		cond, args = afterCond(f.Order, *f.After, args)
 		conds = append(conds, cond)
 	}
-	q := "select " + documentColumns + " from resonans_app.documents where " +
-		strings.Join(conds, " and ") + " order by " + order
+	q := "select " + documentColumns + documentsFrom + strings.Join(conds, " and ") + " order by " + order
 	if f.Limit > 0 {
 		args = append(args, f.Limit)
 		q += fmt.Sprintf(" limit $%d", len(args))
 	}
+	if f.Offset > 0 {
+		args = append(args, f.Offset)
+		q += fmt.Sprintf(" offset $%d", len(args))
+	}
 	return q, args
+}
+
+// Count is the number of documents f selects, ignoring its cursor, offset and limit.
+func (s *PostgresStore) Count(ctx context.Context, tenantID uuid.UUID, f ListFilter) (int, error) {
+	conds, b := listConds(f)
+	q := "select count(*)" + documentsFrom + strings.Join(conds, " and ")
+	var n int
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, q, b.Args()...).Scan(&n); err != nil {
+			return fmt.Errorf("content: count: %w", err)
+		}
+		return nil
+	})
+	return n, err
 }
 
 // afterCond is the condition for the rows after cursor c in order o, with its

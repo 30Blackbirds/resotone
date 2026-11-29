@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/query"
 )
 
 // DefaultDataset is the content space used until dataset-switching lands (Fase 1+).
@@ -95,6 +97,16 @@ type ListFilter struct {
 	After *ListCursor
 	// Limit caps the documents returned; 0 returns all of them.
 	Limit int
+
+	// Where, when set, keeps only the documents that pass this filter. Locale
+	// is the language it reads i18n fields in.
+	Where  *query.Filter
+	Locale query.Locale
+	// Sort, when set, replaces Order; ties break on id. After does not apply to
+	// it (a cursor is a position in Order); Offset does.
+	Sort *query.Sort
+	// Offset skips this many documents of the sorted, filtered list.
+	Offset int
 }
 
 // ListOrder is the order of a List. The zero value is the editor's.
@@ -217,6 +229,9 @@ type Version struct {
 // pass a tenant sourced from request input.
 type Store interface {
 	List(ctx context.Context, tenantID uuid.UUID, f ListFilter) ([]Document, error)
+	// Count is how many documents List would return without After, Offset and
+	// Limit: the size of the whole filtered list.
+	Count(ctx context.Context, tenantID uuid.UUID, f ListFilter) (int, error)
 	Get(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
 	// GetPublished returns the published document for (type, slug) in the
 	// tenant's default dataset — the read path consumed by our Nuxt sites.

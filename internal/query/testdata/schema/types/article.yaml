@@ -1,0 +1,18 @@
+type: article
+fields:
+  - { name: headline, type: string, i18n: true }
+  - { name: lang, type: string }
+  - { name: kind, type: enum, options: [news, guide] }
+  - { name: order, type: number }
+  - { name: featured, type: boolean }
+  - { name: day, type: date }
+  - { name: at, type: datetime }
+  - { name: tags, type: array, items: string }
+  - { name: category, type: reference, ref: category }
+  - name: links
+    type: array
+    of:
+      - { name: label, type: string }
+      - { name: target, type: reference, ref: category }
+  - { name: notes, type: richtext, i18n: true }
+  - { name: cover, type: asset }
