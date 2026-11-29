@@ -204,7 +204,7 @@ func TestFieldsRejected(t *testing.T) {
 		{"unknown", "nope", "unknown field"},
 		{"unknown item field", "links.nope", "unknown field"},
 		{"path into a scalar", "kind.x", "no fields below"},
-		{"path into a reference", "category.label", "no fields below"},
+		{"path into a reference that is not expanded", "category.label", "add it to expand"},
 		{"path into a string list", "tags.x", "no fields below"},
 		{"empty", "", "empty name"},
 		{"stray comma", "kind,,order", "empty name"},

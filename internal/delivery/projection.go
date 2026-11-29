@@ -42,7 +42,10 @@ func (p *projection) child(name string) *projection {
 // every field. Each name is looked up in the schema; a name it does not declare
 // is a message for a 400, since a misspelled field would otherwise answer as a
 // document that has no such value.
-func parseFields(reg *schema.Registry, typ, raw string) (*projection, string) {
+//
+// A path may also continue into a reference that the request expands (exp, from
+// ?expand): it then selects among the fields of the expanded document.
+func parseFields(reg *schema.Registry, typ, raw string, exp *expandTree) (*projection, string) {
 	if len(raw) > maxFieldsBytes {
 		return nil, fmt.Sprintf("fields: longer than %d bytes", maxFieldsBytes)
 	}
@@ -63,7 +66,7 @@ func parseFields(reg *schema.Registry, typ, raw string) (*projection, string) {
 		if path == "*" {
 			return &projection{}, ""
 		}
-		if msg := root.add(dt.Fields, strings.Split(path, "."), typ, true); msg != "" {
+		if msg := root.add(reg, dt.Fields, strings.Split(path, "."), fmt.Sprintf("type %q", typ), true, exp); msg != "" {
 			return nil, msg
 		}
 	}
@@ -71,7 +74,7 @@ func parseFields(reg *schema.Registry, typ, raw string) (*projection, string) {
 }
 
 // add selects path below p, checking each segment against fields.
-func (p *projection) add(fields []schema.Field, path []string, owner string, top bool) string {
+func (p *projection) add(reg *schema.Registry, fields []schema.Field, path []string, owner string, top bool, exp *expandTree) string {
 	name := path[0]
 	f, ok := findField(fields, name)
 	switch {
@@ -89,7 +92,20 @@ func (p *projection) add(fields []schema.Field, path []string, owner string, top
 		p.fields[name] = nil // the whole field; wins over a narrower selection
 		return ""
 	}
-	if f.Type != schema.TypeArray || len(f.Of) == 0 {
+	// What lies below the field: the items of an array of objects, or the
+	// document a reference names when the request expands it.
+	var below []schema.Field
+	belowOwner, belowTop := "the items of "+name, false
+	switch {
+	case f.Type == schema.TypeArray && len(f.Of) > 0:
+		below = f.Of
+	case f.Type == schema.TypeReference:
+		target, known := reg.DocType(f.Ref)
+		if sub := exp.child(name); sub == nil || !sub.here || !known {
+			return fmt.Sprintf("fields: %s is a reference; add it to expand to select inside it", name)
+		}
+		below, belowOwner, belowTop = target.Fields, fmt.Sprintf("type %q (the target of %s)", f.Ref, name), true
+	default:
 		return fmt.Sprintf("fields: %s is a %s field and has no fields below it", name, f.Type)
 	}
 	if seen && existing == nil {
@@ -99,7 +115,7 @@ func (p *projection) add(fields []schema.Field, path []string, owner string, top
 		existing = &projection{fields: map[string]*projection{}}
 		p.fields[name] = existing
 	}
-	return existing.add(f.Of, path[1:], "the items of "+name, false)
+	return existing.add(reg, below, path[1:], belowOwner, belowTop, exp.child(name))
 }
 
 func findField(fields []schema.Field, name string) (schema.Field, bool) {

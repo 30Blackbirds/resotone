@@ -80,6 +80,21 @@ components:
         minimum: 1
         maximum: 200
         default: 200
+    Expand:
+      name: expand
+      in: query
+      required: false
+      description: 'Comma-separated paths to reference fields to resolve, for example
+        `category,items.product.offers.shop`. Each reference on the path gets the referenced document
+        as `document` next to its `ref`. A path follows at most 4 references; one request expands at
+        most 500 documents (more is a 400). Only a published, not-deleted document of the declared
+        type in the same tenant is expanded; any other reference keeps only its `ref`. A name the
+        schema does not declare, or that is not a reference, is a 400. On the list, `expand` needs
+        `fields`. On `course`, an `expand` containing `modules` keeps its older meaning (the module and
+        lesson tree). See docs/api/delivery-query.md.'
+      schema:
+        type: string
+        maxLength: 512
     Fields:
       name: fields
       in: query
@@ -880,6 +895,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
       - $ref: '#/components/parameters/Fields'
+      - $ref: '#/components/parameters/Expand'
       responses:
         '200':
           description: OK
@@ -979,6 +995,7 @@ paths:
       - $ref: '#/components/parameters/CatalogOffset'
       - $ref: '#/components/parameters/CatalogTotal'
       - $ref: '#/components/parameters/Fields'
+      - $ref: '#/components/parameters/Expand'
       responses:
         '200':
           description: OK
@@ -1016,6 +1033,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
       - $ref: '#/components/parameters/Fields'
+      - $ref: '#/components/parameters/Expand'
       responses:
         '200':
           description: OK
