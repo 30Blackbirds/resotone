@@ -119,6 +119,8 @@ func (h *Handlers) Routes() []Route {
 		{"GET /api/v1/singleton/{type}", viewer, h.getSingleton},
 		{"POST /api/v1/documents", editor, h.createDocument},
 		{"PUT /api/v1/documents/{id}", editor, h.updateDocument},
+		// A partial change: one field, one key inside it, one array item by _key.
+		{"PATCH /api/v1/documents/{id}", editor, h.patchDocument},
 		// Publishing puts content in front of the public: publisher.
 		{"POST /api/v1/documents/{id}/publish", publisher, h.publishDocument},
 		// Soft delete (Allan 2026-09-20): the bin, not an erasure. DELETE puts the
@@ -947,6 +949,8 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, errBody("document is deleted; restore it first"))
 	case errors.Is(err, content.ErrNotDeleted):
 		writeJSON(w, http.StatusConflict, errBody("document is not deleted"))
+	case errors.Is(err, content.ErrVersionConflict):
+		writeJSON(w, http.StatusConflict, errBody("document changed since that version; read it again"))
 	case errors.Is(err, content.ErrInvalidSlug):
 		writeJSON(w, http.StatusBadRequest, errBody("invalid slug: lowercase a-z, 0-9 and single hyphens (1-200 chars)"))
 	case errors.Is(err, content.ErrInvalid):

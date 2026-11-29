@@ -334,3 +334,36 @@ func TestPostgresQuery(t *testing.T) {
 		}
 	})
 }
+
+// A conditional update is one statement: it writes only at the version named,
+// and says which of "gone", "in the bin" and "moved on" a miss was.
+func TestPostgresUpdateIfVersion(t *testing.T) {
+	ctx := context.Background()
+	app, _ := stores(t)
+	tenant, other := uuid.New(), uuid.New()
+	d := pgDraft(t, app, tenant, "page", "cond")
+	v := func(n int) *int { return &n }
+
+	got, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("second"), IfVersion: v(d.Version)})
+	if err != nil || got.Version != d.Version+1 || got.Title != "second" {
+		t.Fatalf("at the current version: %+v, %v", got, err)
+	}
+	if _, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("third"), IfVersion: v(d.Version)}); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("at a stale version: %v, want ErrVersionConflict", err)
+	}
+	if now, _ := app.Get(ctx, tenant, d.ID); now.Title != "second" || now.Version != got.Version {
+		t.Fatalf("the stale update was written: %+v", now)
+	}
+	if _, err := app.Update(ctx, other, d.ID, UpdateInput{Title: strPtr("x"), IfVersion: v(got.Version)}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another tenant, right version: %v, want ErrNotFound", err)
+	}
+	if _, err := app.Update(ctx, tenant, uuid.New(), UpdateInput{Title: strPtr("x"), IfVersion: v(1)}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown id: %v, want ErrNotFound", err)
+	}
+	if _, err := app.SoftDelete(ctx, tenant, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("x"), IfVersion: v(got.Version)}); !errors.Is(err, ErrDeleted) {
+		t.Fatalf("in the bin: %v, want ErrDeleted", err)
+	}
+}

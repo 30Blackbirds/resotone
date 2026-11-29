@@ -222,6 +222,9 @@ func (s *MemoryStore) Update(_ context.Context, tenantID, id uuid.UUID, in Updat
 	if d.DeletedAt != nil {
 		return Document{}, ErrDeleted
 	}
+	if in.IfVersion != nil && d.Version != *in.IfVersion {
+		return Document{}, ErrVersionConflict
+	}
 	if in.Type != nil {
 		d.Type = *in.Type
 	}

@@ -290,3 +290,20 @@ func slugs(docs []Document) string {
 	}
 	return strings.Join(out, ",")
 }
+
+func TestMemoryUpdateIfVersion(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemoryStore()
+	tenant := uuid.New()
+	d, err := s.Create(ctx, tenant, CreateInput{Type: "page", Slug: "cond", Title: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, title := d.Version, "second"
+	if _, err := s.Update(ctx, tenant, d.ID, UpdateInput{Title: &title, IfVersion: &stale}); err != nil {
+		t.Fatalf("at the current version: %v", err)
+	}
+	if _, err := s.Update(ctx, tenant, d.ID, UpdateInput{Title: &title, IfVersion: &stale}); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("at a stale version: %v, want ErrVersionConflict", err)
+	}
+}
