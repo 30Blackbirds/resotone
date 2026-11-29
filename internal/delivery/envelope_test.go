@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"testing/fstest"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/schema"
 )
 
 type fakeAssets struct{}
@@ -127,5 +129,55 @@ func TestBuildEnvelopeUnknownBlockPassthrough(t *testing.T) {
 	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", fakeAssets{})
 	if len(env.Components) != 1 || env.Components[0]["_type"] != "future_block" {
 		t.Fatalf("unknown block should pass through raw: %+v", env.Components)
+	}
+}
+
+// Array items carry their `_key` in delivery, and a reference or an image inside
+// an item is shaped exactly like a top-level one ({ref:{id,type}} / resolved asset).
+func TestBuildEnvelopeArrayItemKeysReferencesAndImages(t *testing.T) {
+	fsys := fstest.MapFS{
+		"blocks.yaml":        {Data: []byte("blocks: []\n")},
+		"types/product.yaml": {Data: []byte("type: product\nfields:\n  - { name: name, type: string }\n")},
+		"types/project.yaml": {Data: []byte(`type: project
+fields:
+  - name: productBoxes
+    type: array
+    of:
+      - { name: product, type: reference, ref: product }
+      - { name: note, type: string }
+  - name: gallery
+    type: array
+    of:
+      - { name: asset, type: asset }
+      - { name: alt, type: string }
+`)},
+	}
+	r, err := schema.Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := content.Document{
+		ID: uuid.New(), Type: "project", Slug: "p", Title: "P", Version: 1,
+		Body: json.RawMessage(`{
+			"productBoxes":[{"_key":"k1","product":"prod-1","note":"n"}],
+			"gallery":[{"_key":"g1","asset":"asset-1","alt":"Front"}]
+		}`),
+	}
+	env := BuildEnvelope(context.Background(), uuid.New(), doc, r, "da", "da", fakeAssets{})
+
+	box := env.Data["productBoxes"].([]any)[0].(map[string]any)
+	if box["_key"] != "k1" {
+		t.Errorf("_key not delivered: %v", box)
+	}
+	ref := box["product"].(map[string]any)["ref"].(map[string]any)
+	if ref["id"] != "prod-1" || ref["type"] != "product" {
+		t.Errorf("reference in array item = %v, want {ref:{id,type}}", box["product"])
+	}
+	g := env.Data["gallery"].([]any)[0].(map[string]any)
+	if g["_key"] != "g1" || g["alt"] != "Front" {
+		t.Errorf("gallery item = %v", g)
+	}
+	if a, _ := g["asset"].(map[string]any); a["url"] != "https://cdn.test/x.jpg" {
+		t.Errorf("asset in array item not resolved: %v", g["asset"])
 	}
 }

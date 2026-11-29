@@ -101,6 +101,11 @@ func SanitizeDocument(r *Registry, docType string, body json.RawMessage) (json.R
 	if err := sanitizeFields(&walk{}, r, dt.Fields, obj, false, false, docType); err != nil {
 		return nil, err
 	}
+	// Assign keys last, and only here: SanitizeDocument runs after
+	// ValidateDocument on every write, so duplicate or malformed client keys
+	// were already rejected. The backfill (RepairDocument) does not use this
+	// path and so never rewrites a stored document just to add keys.
+	assignKeys(r, dt.Fields, obj)
 	out, err := json.Marshal(obj)
 	if err != nil {
 		return nil, fmt.Errorf("schema: marshal sanitized body: %w", err)

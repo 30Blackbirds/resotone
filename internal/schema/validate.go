@@ -141,6 +141,9 @@ func validateArray(r *Registry, f Field, v any, path string) error {
 	if f.Items == TypeString {
 		return validateStringItems(f, arr, path)
 	}
+	if err := validateItemKeys(arr, path); err != nil {
+		return err
+	}
 	for i, el := range arr {
 		obj, ok := el.(map[string]any)
 		if !ok {

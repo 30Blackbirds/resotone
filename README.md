@@ -604,6 +604,16 @@ asset · reference · blocks · array`.
   `alt` string inside the elements gives an image with its own alt text (`gallery[]` = `{asset, alt}`).
   Errors name the element, e.g. `project.timeline[0].tech[1]`.
 
+- **`_key` on array items.** Every object item of an object array, at any depth (also inside block
+  fields), gets a server-generated `_key` (12 hex characters) when it is saved without one. A `_key`
+  the client sends back is kept, so reordering or editing an item does not change it. Keys must be
+  1-64 characters of `A-Z a-z 0-9 _ -` and unique within their own array (the same key may appear in
+  two different arrays); a bad or repeated key is a 400. Delivery returns `_key` on each item.
+  Documents stored before this keep validating without keys and receive them the next time they
+  are saved; nothing rewrites stored documents on its own. String arrays and blocks have no keys.
+- A `reference` inside an array item is validated and delivered like a top-level one
+  (`{ref:{id,type}}`), and an `asset` is resolved the same way.
+
 `GET /api/v1/schema` serves the registry so an editor can generate its own forms and
 block palette from it.
 
