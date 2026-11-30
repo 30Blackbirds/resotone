@@ -15,7 +15,7 @@
 # password. Neither may be reachable from another machine.
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: resotone
       POSTGRES_PASSWORD: resotone
