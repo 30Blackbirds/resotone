@@ -1,13 +1,13 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -184,13 +184,11 @@ func (c *variantConfig) serveVariant(w http.ResponseWriter, r *http.Request, key
 }
 
 func (c *variantConfig) write(w http.ResponseWriter, r *http.Request, out imagevariant.Format, body []byte) {
-	h := w.Header()
-	h.Set("Content-Type", out.ContentType())
-	h.Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(body)
-	}
+	// Content-Type is set, so ServeContent does not sniff; it sets the
+	// length, leaves the body out of a HEAD, and is the same path the
+	// original bytes take.
+	w.Header().Set("Content-Type", out.ContentType())
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 }
 
 // fail answers an error. An error must not inherit the success headers already

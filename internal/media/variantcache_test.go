@@ -506,3 +506,72 @@ func TestAssetRouteWaiterThatLeavesFreesItsQueuePlace(t *testing.T) {
 		t.Errorf("first request: %d", rec.Code)
 	}
 }
+
+// The disk is not the cache's alone: an operator may delete files or leave
+// others there. The cache treats what it cannot read as a miss, writes
+// nothing it cannot place, and ignores names it would not have written.
+func TestDiskVariantCacheCopesWithHandEdits(t *testing.T) {
+	dir := t.TempDir()
+	c, err := NewDiskVariantCache(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := variantCacheID("tenant-a/gone.png", "w=1")
+	c.put(gone, []byte("variant"))
+	c.put(gone, []byte("variant")) // a second store of one id is one entry
+	if s := c.Stats(); s.Entries != 1 || s.Stores != 1 {
+		t.Errorf("stats after a repeated put %+v", s)
+	}
+	if err := os.Remove(filepath.Join(dir, gone[:2], gone)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.get(gone); ok {
+		t.Error("a deleted file was a hit")
+	}
+	if s := c.Stats(); s.Entries != 0 || s.Bytes != 0 || s.Misses != 1 {
+		t.Errorf("the index kept a deleted file: %+v", s)
+	}
+
+	// A plain file where the source's directory would go: the write fails
+	// and nothing is indexed.
+	blocked := variantCacheID("tenant-a/blocked.png", "w=1")
+	if err := os.MkdirAll(filepath.Join(dir, blocked[:2]), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, blocked[:2], blocked[:32]), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.put(blocked, []byte("variant"))
+	if _, ok := c.get(blocked); ok {
+		t.Error("a variant that could not be written was a hit")
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Names of the right depth but not the cache's own are left alone.
+	for _, p := range []string{
+		"zz/" + strings.Repeat("z", 32) + "/" + strings.Repeat("0", 32), // not hex
+		"ab/" + strings.Repeat("0", 32) + "/" + strings.Repeat("0", 32), // prefix does not match
+		"00/" + strings.Repeat("0", 32) + "/short",
+	} {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err = NewDiskVariantCache(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if s := c.Stats(); s.Entries != 0 {
+		t.Errorf("indexed %d files the cache did not write", s.Entries)
+	}
+	if err := NewMemoryVariantCache(1).Close(); err != nil {
+		t.Errorf("closing a memory cache: %v", err)
+	}
+}
