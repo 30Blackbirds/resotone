@@ -33,7 +33,9 @@
 # still be able to read what the new toolchain emits.
 # --platform=$BUILDPLATFORM: this stage runs natively and cross-compiles for the
 # target, so an arm64 image needs no emulation. CGO is off, so nothing below links
-# target libraries. The runtime stage only copies files, so nothing executes for the
+# target libraries. `-tags nodynamic` keeps it that way: without it the WebP and
+# AVIF encoders' optional system-library loader makes the Linux binary dynamically
+# linked even with CGO off (internal/imagevariant explains and tests this). The runtime stage only copies files, so nothing executes for the
 # target at all.
 FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS build
 ARG VERSION=dev
@@ -46,7 +48,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -tags nodynamic \
     -ldflags="-s -w -X github.com/30blackbirds/resotone/internal/app.version=${VERSION} -X github.com/30blackbirds/resotone/internal/app.revision=${REVISION}" \
     -o /out/resotone ./cmd/resotone
 
@@ -117,6 +119,9 @@ COPY --from=build /out/resotone /app/resotone
 # The renderer, pre-gzipped. internal/apiref serves it with Content-Encoding:
 # gzip, so these bytes are never decompressed on our side at all.
 COPY --from=apidocs /out/renderer.js.gz /app/apidocs/renderer.js.gz
+# Licence notices of the image pipeline's bundled libraries (libwebp, libavif,
+# aom, dav1d, wazero). Their licences ask for them to travel with binary copies.
+COPY THIRD_PARTY_NOTICES /app/THIRD_PARTY_NOTICES
 # Migrations bundled as immutable deploy artifacts (also run at boot from embed).
 COPY --from=build /src/migrations /app/migrations
 USER nonroot:nonroot

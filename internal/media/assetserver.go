@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"net/http"
 	"time"
+
+	"github.com/30blackbirds/resotone/internal/imagevariant"
 )
 
 // AssetPath is the route prefix under which Resotone serves its own asset bytes.
@@ -18,8 +20,22 @@ const AssetPath = "/_assets/"
 //
 // With Bunny configured this route is not mounted — the CDN serves the bytes —
 // so the handler only ever fronts a backend that can read them back.
-func AssetHandler(b ByteServer) http.Handler {
+//
+// A request with transform parameters (w, h, fit, fm, q, up; see
+// internal/imagevariant) gets a resized or re-encoded variant instead of the
+// original. A request without them is served exactly as before, byte for byte,
+// whatever else its query string holds.
+func AssetHandler(b ByteServer, opts ...AssetOption) http.Handler {
+	variants := newVariantConfig(opts)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Validate the parameters before touching storage: a malformed request
+		// costs a parse, not a file open.
+		params, transform, perr := imagevariant.Parse(r.URL.Query())
+		if perr != nil {
+			http.Error(w, perr.Error(), http.StatusBadRequest)
+			return
+		}
+
 		f, _, err := b.Open(r.PathValue("key"))
 		if err != nil {
 			// A malformed key and a missing object answer alike: telling a
@@ -52,6 +68,10 @@ func AssetHandler(b ByteServer) http.Handler {
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			http.Error(w, "asset unavailable", http.StatusInternalServerError)
+			return
+		}
+		if transform {
+			variants.serveVariant(w, r, r.PathValue("key"), f, mime, params)
 			return
 		}
 
