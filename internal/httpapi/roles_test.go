@@ -19,7 +19,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 43 {
+	if len(routes) != 44 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -181,10 +181,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 43 routes (TestEveryRouteHasARole); 3 are
+		// The route table has 44 routes (TestEveryRouteHasARole); 3 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 40 {
-			t.Fatalf("%s: checked %d routes, want 40", tc.name, checked)
+		if checked != 41 {
+			t.Fatalf("%s: checked %d routes, want 41", tc.name, checked)
 		}
 	}
 }

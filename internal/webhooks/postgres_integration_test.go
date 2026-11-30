@@ -243,4 +243,13 @@ func TestPostgresTargetLimitAndConstraints(t *testing.T) {
 	if _, err := admin.Exec(ctx, `insert into resonans_app.webhook_targets (id, tenant_id, name, url, events) values (gen_random_uuid(), gen_random_uuid(), 'n', 'https://x.example/', '{published}')`); err != nil {
 		t.Fatalf("control: a valid row was refused: %v", err)
 	}
+	// Every body mode the application knows is one the table accepts.
+	for _, mode := range BodyModes {
+		in := validInput()
+		in.BodyMode = mode
+		got, err := s.Create(ctx, uuid.New(), in)
+		if err != nil || got.BodyMode != mode {
+			t.Errorf("body mode %q: %q, %v", mode, got.BodyMode, err)
+		}
+	}
 }

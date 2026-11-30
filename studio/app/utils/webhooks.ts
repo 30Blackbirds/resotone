@@ -1,6 +1,8 @@
 // Webhook targets: the form's state and the request body built from it. Kept
 // out of the page so the write-only rules can be tested without a browser.
 
+export type WebhookBodyMode = 'json' | 'empty' | 'github_dispatch'
+
 export interface WebhookTarget {
   id: string
   name: string
@@ -8,7 +10,7 @@ export interface WebhookTarget {
   enabled: boolean
   events: string[]
   contentTypes: string[]
-  bodyMode: 'json' | 'empty'
+  bodyMode: WebhookBodyMode
   hasSecret: boolean
   secretHint: string
   headerName: string
@@ -31,7 +33,7 @@ export interface WebhookForm {
   enabled: boolean
   events: string[]
   contentTypes: string[]
-  bodyMode: 'json' | 'empty'
+  bodyMode: WebhookBodyMode
   // Typed by the admin; never filled from the server, which does not return them.
   secret: string
   removeSecret: boolean

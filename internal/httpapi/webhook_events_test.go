@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -239,6 +240,64 @@ func TestWebhookDeliveryLogRoute(t *testing.T) {
 	foreign.ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "deliveries") {
 		t.Errorf("another tenant's admin reads the log: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestWebhookTestRoute(t *testing.T) {
+	userID := uuid.MustParse("00000000-0000-0000-0000-0000000000aa")
+	rig := newEventRig(t, auth.Actor{Sub: "subject", Tenant: tenantA, Role: auth.RoleAdmin, UserID: userID})
+	target := createWebhookVia(t, rig, `{"name":"Rebuild","url":"https://hooks.example.org/build","events":["deleted"],"enabled":false}`)
+	path := "/api/v1/webhooks/" + target.ID.String() + "/test"
+
+	w := rig.call(t, "POST", path, "")
+	if w.Code != http.StatusAccepted || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("test = %d %s", w.Code, w.Body.String())
+	}
+	var row webhooks.Delivery
+	if err := json.Unmarshal(w.Body.Bytes(), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.State != webhooks.StatePending || row.Event.Type != webhooks.EventTest || row.TargetID != target.ID {
+		t.Fatalf("answer = %+v", row)
+	}
+	if strings.Contains(w.Body.String(), "hooks.example.org") {
+		t.Errorf("the answer holds the target's url: %s", w.Body.String())
+	}
+	// It is in the queue, for this target, asked for by the user id.
+	jobs, err := rig.queue.Claim(context.Background(), uuid.MustParse(tenantA), 10, time.Minute)
+	if err != nil || len(jobs) != 1 || jobs[0].DeliveryID != row.ID || jobs[0].Event.Editor != userID.String() {
+		t.Fatalf("queued = %+v, %v", jobs, err)
+	}
+	// Pressed again while it waits: 409, nothing more queued.
+	if w := rig.call(t, "POST", path, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "still waiting") {
+		t.Fatalf("second test = %d %s", w.Code, w.Body.String())
+	}
+	for path, code := range map[string]int{
+		"/api/v1/webhooks/nope/test":                                 400,
+		"/api/v1/webhooks/00000000-0000-0000-0000-0000000000ee/test": 404,
+	} {
+		if w := rig.call(t, "POST", path, ""); w.Code != code {
+			t.Errorf("%s = %d, want %d", path, w.Code, code)
+		}
+	}
+	// Admin only, and only the owner's tenant; neither queues anything.
+	for _, actor := range []auth.Actor{
+		{Sub: "u", Tenant: tenantA, Role: auth.RolePublisher},
+		{Sub: "u", Tenant: tenantA, Role: auth.RoleEditor},
+		{Sub: "u", Tenant: tenantB, Role: auth.RoleAdmin},
+	} {
+		h := NewRouter(Deps{Webhooks: rig.svc, Verifier: fixedVerifier{actor}})
+		req := httptest.NewRequest("POST", path, nil)
+		req.Header.Set("Authorization", "Bearer x")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
+			t.Errorf("%v in %s sent a test: %d", actor.Role, actor.Tenant, w.Code)
+		}
+	}
+	rows, _ := rig.svc.Log(context.Background(), uuid.MustParse(tenantA), target.ID, 0)
+	if len(rows) != 1 {
+		t.Fatalf("after the refused requests the log has %d rows, want the 1", len(rows))
 	}
 }
 

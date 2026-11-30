@@ -248,6 +248,44 @@ func runQueueCases(t *testing.T, q queueUnderTest) {
 		}
 	})
 
+	t.Run("SendTest queues one test at a time and answers with its log row", func(t *testing.T) {
+		tenant, other := uuid.New(), uuid.New()
+		target := mustTarget(t, q.svc, tenant, func(in *Input) { in.Enabled = ptr(false); in.Events = []string{EventDeleted} })
+		row, err := q.svc.SendTest(ctx, tenant, target.ID, "user-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.State != StatePending || row.Attempts != 0 || row.Event.Type != EventTest || row.TargetID != target.ID ||
+			row.Event.DocumentID != nil || row.ID == uuid.Nil {
+			t.Fatalf("answer = %+v", row)
+		}
+		// A second press while the first waits: refused, and nothing is added.
+		if _, err := q.svc.SendTest(ctx, tenant, target.ID, "user-1"); !errors.Is(err, ErrTestPending) {
+			t.Fatalf("second test = %v; want ErrTestPending", err)
+		}
+		if rows, _ := q.svc.Log(ctx, tenant, target.ID, 0); len(rows) != 1 {
+			t.Fatalf("the refused test left %d rows, want 1", len(rows))
+		}
+		// Another tenant, or an unknown target: not found, nothing queued.
+		if _, err := q.svc.SendTest(ctx, other, target.ID, "x"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("another tenant's test = %v", err)
+		}
+		if _, err := q.svc.SendTest(ctx, tenant, uuid.New(), "x"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("test of an unknown target = %v", err)
+		}
+		// Once the first is done, the next is accepted. The editor travels.
+		jobs, _ := q.Claim(ctx, tenant, 10, time.Minute)
+		if len(jobs) != 1 || jobs[0].Event.Editor != "user-1" || jobs[0].Event.Type != EventTest {
+			t.Fatalf("claimed = %+v", jobs)
+		}
+		if err := q.Finish(ctx, tenant, jobs[0].DeliveryID, Result{State: StateFailed, Error: "http 500"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.svc.SendTest(ctx, tenant, target.ID, "user-1"); err != nil {
+			t.Fatalf("a test after the first finished: %v", err)
+		}
+	})
+
 	t.Run("deleting a target removes its deliveries", func(t *testing.T) {
 		tenant := uuid.New()
 		target := mustTarget(t, q.svc, tenant, nil)

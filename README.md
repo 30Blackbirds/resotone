@@ -727,8 +727,12 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `GET` `POST` | `/api/v1/webhooks` |
 | `GET` `PUT` `DELETE` | `/api/v1/webhooks/{id}` |
 | `GET` | `/api/v1/webhooks/{id}/deliveries?limit=` |
+| `POST` | `/api/v1/webhooks/{id}/test` |
 
 #### Webhook targets
+
+Everything about webhooks in one place, with worked examples for a Vercel deploy hook and a
+GitHub `repository_dispatch`: [docs/webhooks.md](docs/webhooks.md). The short version follows.
 
 A webhook target is an address a tenant wants a request sent to when its content changes.
 The routes are admin only, reads included, because a deploy hook's address often carries its
@@ -751,7 +755,8 @@ token.
 - `url`: absolute `https`, with a host, without credentials and without a fragment, and not
   an address the server may not send to ([Where a webhook may be sent](#where-a-webhook-may-be-sent)).
 - `events`: at least one of the three. `contentTypes`: empty or left out means every type.
-- `bodyMode`: `json`, or `empty` for deploy hooks that ignore the body.
+- `bodyMode`: `json`, `empty` for deploy hooks that ignore the body, or `github_dispatch`
+  for GitHub's `repository_dispatch` endpoint.
 - `secret` (for signing) and `headerValue` (one extra request header, for hooks that want a
   token) are **write-only**. They are encrypted before they are stored (AES-256-GCM, key from
   `RESONANS_WEBHOOK_KEY`) and no response returns them: a target shows `hasSecret`,
@@ -766,7 +771,9 @@ token.
 - A tenant can have 20 targets. Header names the sender sets itself (`Host`, `Content-Type`,
   `Idempotency-Key`, `X-Resotone-*` and the like) are refused.
 
-The Studio has the same under Settings → Webhooks, with each target's delivery log.
+The Studio has the same under Settings → Webhooks, with each target's delivery log and a
+**Send test** button. `POST /api/v1/webhooks/{id}/test` queues an event of type `test` for one
+target, enabled or not; it is sent like any other event and its outcome is in the log.
 
 **Events.** An event is a change to what the delivery API serves. Nothing a draft does is one.
 
@@ -800,7 +807,8 @@ It says what changed and holds none of the content: read the document through th
 `locales` are the languages the document has text in, `version` is the document's version
 after the change, and `editor` is the user's id in Resotone (the token subject where there is
 no user record), never a name or an email. With `bodyMode: "empty"` the body is empty and the
-headers still say everything below.
+headers still say everything below. With `bodyMode: "github_dispatch"` the payload is wrapped
+as `{"event_type": "resotone_<type>", "client_payload": {...}}`.
 
 | Header | Value |
 | --- | --- |

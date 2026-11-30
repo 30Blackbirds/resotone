@@ -5,7 +5,7 @@
 import { deliveryResult, emptyForm, formFrom, toInput, type WebhookDelivery, type WebhookForm, type WebhookTarget } from '~/utils/webhooks'
 
 const { t } = useT()
-const { listWebhooks, createWebhook, updateWebhook, deleteWebhook, listWebhookDeliveries, getSettings } = useResonans()
+const { listWebhooks, createWebhook, updateWebhook, deleteWebhook, testWebhook, listWebhookDeliveries, getSettings } = useResonans()
 
 const { data, error, refresh } = await useAsyncData('webhooks', () => listWebhooks())
 const { data: profile } = await useAsyncData('webhooks-types', () => getSettings().catch(() => null))
@@ -85,6 +85,28 @@ async function showLog(w: WebhookTarget) {
   await loadLog()
 }
 
+// A test goes through the same queue as a real event, so its outcome arrives
+// in the log a moment later: open the log, and read it again after the
+// dispatcher has had time to send.
+const testing = ref('')
+async function sendTest(w: WebhookTarget) {
+  if (testing.value) return
+  testing.value = w.id
+  msg.value = ''
+  try {
+    await testWebhook(w.id)
+    logFor.value = w.id
+    await loadLog()
+    setTimeout(() => {
+      if (logFor.value === w.id) loadLog()
+    }, 2500)
+  } catch (e) {
+    msg.value = message(e)
+  } finally {
+    testing.value = ''
+  }
+}
+
 async function loadLog() {
   logMsg.value = ''
   try {
@@ -142,10 +164,11 @@ async function remove(w: WebhookTarget) {
           <div class="rz-field__hint">
             {{ w.events.map(eventLabel).join(', ') }} ·
             {{ w.contentTypes.length ? w.contentTypes.join(', ') : t('All content types') }} ·
-            {{ w.bodyMode === 'empty' ? t('Empty body') : t('JSON body') }}
+            {{ w.bodyMode === 'empty' ? t('Empty body') : w.bodyMode === 'github_dispatch' ? t('GitHub repository_dispatch') : t('JSON body') }}
             <template v-if="w.hasSecret"> · {{ t('Signed') }}</template>
           </div>
         </div>
+        <button class="rz-btn rz-btn--sm" type="button" :disabled="testing === w.id" @click="sendTest(w)">{{ t('Send test') }}</button>
         <button class="rz-btn rz-btn--sm" type="button" @click="showLog(w)">{{ t('Log') }}</button>
         <button class="rz-btn rz-btn--sm" type="button" @click="edit(w)">{{ t('Edit') }}</button>
         <button class="rz-btn rz-btn--sm" type="button" @click="remove(w)">{{ t('Delete') }}</button>
@@ -222,6 +245,7 @@ async function remove(w: WebhookTarget) {
         <select id="wh-body" v-model="form.bodyMode" class="rz-select">
           <option value="json">{{ t('JSON: what changed, without the content') }}</option>
           <option value="empty">{{ t('Empty, for deploy hooks that ignore the body') }}</option>
+          <option value="github_dispatch">{{ t('GitHub repository_dispatch') }}</option>
         </select>
 
         <label class="rz-field__label" for="wh-secret">{{ t('Signing secret') }}</label>

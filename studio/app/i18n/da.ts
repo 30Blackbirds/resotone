@@ -344,4 +344,6 @@ export const da: Record<string, string> = {
   Test: 'Test',
   'next try {time}': 'næste forsøg {time}',
   'The last 50 rows. Rows are kept for 30 days.': 'De seneste 50 rækker. Rækker gemmes i 30 dage.',
+  'Send test': 'Send test',
+  'GitHub repository_dispatch': 'GitHub repository_dispatch',
 }

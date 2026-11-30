@@ -116,6 +116,31 @@ func TestInvalidInputIsRefusedAndNothingIsStored(t *testing.T) {
 	}
 }
 
+func TestBodyModes(t *testing.T) {
+	for _, mode := range []string{"", BodyJSON, BodyEmpty, BodyGitHubDispatch} {
+		s := newService(t)
+		in := validInput()
+		in.BodyMode = mode
+		got, err := s.Create(context.Background(), uuid.New(), in)
+		want := mode
+		if want == "" {
+			want = BodyJSON
+		}
+		if err != nil || got.BodyMode != want {
+			t.Errorf("bodyMode %q: %q, %v", mode, got.BodyMode, err)
+		}
+	}
+}
+
+func TestSendTestWithoutAQueue(t *testing.T) {
+	s := newService(t)
+	tenant := uuid.New()
+	target, _ := s.Create(context.Background(), tenant, validInput())
+	if _, err := s.SendTest(context.Background(), tenant, target.ID, "u"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("= %v; want an error that is not ErrNotFound", err)
+	}
+}
+
 func TestAcceptedURLs(t *testing.T) {
 	for _, u := range []string{
 		"https://api.vercel.example/v1/integrations/deploy/prj_x/abc",
