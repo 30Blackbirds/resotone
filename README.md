@@ -363,6 +363,44 @@ caller's own, taken from the verified token; see the OpenAPI reference at `/docs
 
 Without a database (the in-memory development mode) these answer `501`.
 
+#### API keys for scripts and agents
+
+A script, a build job or an agent cannot log in through a browser. An administrator gives it
+an **API key** instead: a credential that belongs to one tenant and carries one role.
+
+| Route | Does |
+| --- | --- |
+| `POST /api/v1/api-keys` | Create a key: `{"name": "build job", "role": "editor", "expiresAt": "2027-01-01T00:00:00Z"}` (`expiresAt` optional). The answer holds `key`, **once**. |
+| `GET /api/v1/api-keys` | The tenant's keys: name, role, created, last used, expiry, revoked. Never the key. |
+| `DELETE /api/v1/api-keys/{id}` | Revoke a key. It stops working at once and stays in the list as revoked. |
+
+The client sends the key as it would a token:
+
+```bash
+curl -X PATCH "$RESOTONE/api/v1/documents/$ID" \
+  -H "Authorization: Bearer $RESOTONE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"ops": [{"op": "set", "path": "order", "value": 3}]}'
+```
+
+What to know before you hand one out:
+
+- **The key is shown once.** Resotone stores only a hash of it. If it is lost, revoke it and
+  make another. Keep it where you keep other secrets, never in a repository.
+- **A key holds `viewer`, `editor` or `publisher`, never `admin`.** It can therefore not manage
+  users or keys, whoever holds it. An `editor` key creates and changes documents; a
+  `publisher` key can also publish, delete and roll back.
+- **An edit to a published document is live at once**, with a key as with a person. Give a key
+  `editor` only if that is acceptable for the content it can reach: an editor key cannot
+  publish a new document, but it can change one that is already published.
+- **A key is its tenant.** It names the tenant it was created in and works nowhere else. It is
+  not a user: it creates no user record, and the audit log names it by its id.
+- **A leaked key works until you revoke it** (or until `expiresAt`). Set an expiry for
+  anything temporary, and check `lastUsedAt` in the list for keys nobody uses.
+- A tenant holds at most 100 keys that are not revoked.
+
+The three routes are admin only, reads included. Creating and revoking are written to the
+log with the administrator's user id, the key's id and its role, never the key or its name.
+
 #### The provider's role claim is optional
 
 Earlier versions took the role only from the token. That still works, as an **opt-in**:
@@ -540,8 +578,11 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 | `status`, `created_at`, `last_login_at` | `users` | Resotone | Disable a user; the first login; the latest login, rewritten at most every 15 minutes. |
 | `role`, `assigned_at` | `user_roles` | an admin, or `admin grant` | What the user may do. |
 | `deleted_at` | `users` | Resotone | Marks an erased user. |
+| `created_by` | `api_keys` | Resotone | The id of the administrator who created an API key. Kept when that user is erased: it is the user's id in Resotone, and names no one once the user's row is pseudonymised. |
 
-There are no passwords, credentials or tokens in these tables. Beyond them:
+There are no passwords or provider tokens in these tables. `api_keys` holds a SHA-256 of each
+API key's secret, never the key, and a key's `name` is free text an administrator chose. Beyond
+them:
 
 - **Content carries no author.** Documents, versions and assets record no user, so
   nothing in your content points back to a person.
@@ -674,6 +715,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `GET` | `/api/v1/content/{type}/{slug}` |
 | `POST` `PUT` | `/api/v1/documents` · `/api/v1/documents/{id}` |
 | `PATCH` | `/api/v1/documents/{id}` |
+| `GET` `POST` `DELETE` | `/api/v1/api-keys` · `/api/v1/api-keys` · `/api/v1/api-keys/{id}` |
 | `POST` | `/api/v1/documents/{id}/publish` |
 | `DELETE` `POST` | `/api/v1/documents/{id}` · `/api/v1/documents/{id}/restore` |
 | `GET` | `/api/v1/documents/{id}/versions` |

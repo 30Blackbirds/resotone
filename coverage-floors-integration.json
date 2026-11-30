@@ -18,7 +18,7 @@
     "github.com/30blackbirds/resotone/internal/media": 92,
     "github.com/30blackbirds/resotone/internal/persistence": 64,
     "github.com/30blackbirds/resotone/internal/settings": 95,
-    "github.com/30blackbirds/resotone/internal/users": 84,
+    "github.com/30blackbirds/resotone/internal/users": 88,
     "github.com/30blackbirds/resotone/internal/webhooks": 93
   }
 }

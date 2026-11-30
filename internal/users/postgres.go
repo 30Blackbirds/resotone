@@ -102,8 +102,9 @@ func (s *PostgresStore) Login(ctx context.Context, id auth.Identity) (auth.UserR
 // MemoryStore is the in-process store for runs without a database. It forgets
 // everything on restart.
 type MemoryStore struct {
-	mu    sync.Mutex
-	users map[key]*memUser
+	mu      sync.Mutex
+	users   map[key]*memUser
+	apiKeys *memKeys // made on first use; see apikeys.go
 }
 
 type key struct {

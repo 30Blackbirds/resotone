@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -50,6 +52,10 @@ type Options struct {
 	// store the actor keeps the role the token claim gave it — that is for tests
 	// of the verifier only; app.Run always passes a store.
 	Users UserStore
+	// Keys verifies API keys. With it, a bearer token that has the API key
+	// prefix is an API key and nothing else: it is never handed to the JWT
+	// verifier, and a key that does not verify is a 401.
+	Keys KeyVerifier
 	// ClaimGrants lets a role claim that is higher than the local assignment, or
 	// that has no local assignment at all, raise the role. Off by default.
 	ClaimGrants bool
@@ -60,6 +66,12 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 	logger := opts.Logger
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if opts.Keys != nil {
+				if m := bearerRe.FindStringSubmatch(r.Header.Get("Authorization")); m != nil && strings.HasPrefix(m[1], APIKeyPrefix) {
+					serveAPIKey(w, r, next, opts, m[1])
+					return
+				}
+			}
 			if verifier == nil {
 				// Dev/test: optional X-Dev-Tenant header.
 				// The dev actor is admin: dev auth is already the explicit,
@@ -101,6 +113,50 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// APIKeyPrefix starts every API key. It is what tells a key from a JWT, which
+// begins with base64 of a JSON object and cannot contain an underscore there.
+const APIKeyPrefix = "rsk_"
+
+// ErrInvalidKey is an API key that does not authenticate: malformed, unknown,
+// of another tenant, revoked or expired. The caller is told none of which.
+var ErrInvalidKey = errors.New("auth: invalid API key")
+
+// KeyVerifier checks an API key and returns the actor it stands for: the key's
+// tenant and role, and no user. Any reason a key does not authenticate is
+// ErrInvalidKey; another error means the check itself could not be made.
+type KeyVerifier interface {
+	VerifyKey(ctx context.Context, key string) (Actor, error)
+}
+
+// serveAPIKey authenticates a request that presented an API key.
+func serveAPIKey(w http.ResponseWriter, r *http.Request, next http.Handler, opts Options, key string) {
+	actor, err := opts.Keys.VerifyKey(r.Context(), key)
+	switch {
+	case errors.Is(err, ErrInvalidKey):
+		if opts.Logger != nil {
+			// Never the key, and not the reason: a log line is not a place to
+			// keep a credential, and "revoked" is information about a key.
+			opts.Logger.Warn("api_key_refused")
+		}
+		unauthorized(w, "invalid token")
+		return
+	case err != nil:
+		if opts.Logger != nil {
+			opts.Logger.Error("api_key_store_failed", "err", err)
+		}
+		writeJSONError(w, http.StatusServiceUnavailable, "key store unavailable")
+		return
+	}
+	// A key is never an administrator, whatever its verifier returned: the
+	// routes that manage users and keys are for people.
+	if actor.Role.AtLeast(RoleAdmin) {
+		actor.Role = RolePublisher
+	}
+	ctx := WithActor(r.Context(), actor)
+	setSpanActor(ctx, actor)
+	next.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // resolveUser finds or creates the user record, refuses a disabled user and

@@ -238,11 +238,13 @@ func Run(ctx context.Context) error {
 	// --- Users: Resotone's own record of who may do what ---
 	var userStore auth.UserStore
 	var userAdmin users.Admin // nil without a database: the user routes answer 501
+	var keyAdmin users.KeyAdmin
 	if pool != nil {
 		pgUsers := users.NewPostgresStore(pool)
-		userStore, userAdmin = pgUsers, pgUsers
+		userStore, userAdmin, keyAdmin = pgUsers, pgUsers, pgUsers
 	} else {
-		userStore = users.NewMemoryStore()
+		mem := users.NewMemoryStore()
+		userStore, keyAdmin = mem, mem
 	}
 	if cfg.RoleClaimGrants {
 		logger.Warn("role_claim_grants_enabled",
@@ -265,6 +267,7 @@ func Run(ctx context.Context) error {
 		Verifier:      verifier,
 		Users:         userStore,
 		UserAdmin:     userAdmin,
+		Keys:          keyAdmin,
 		Webhooks:      webhookSvc,
 		ClaimGrants:   cfg.RoleClaimGrants,
 		Settings:      settingsStore,

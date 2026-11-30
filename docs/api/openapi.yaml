@@ -29,7 +29,9 @@ components:
       description: An access token from your OpenID Connect provider, verified against its JWKS (issuer,
         audience, RS256/ES256/EdDSA only). The tenant is RESONANS_TENANT_CLAIM (default `org`) unless
         single-tenant mode fixes it. The role is assigned in Resotone; RESONANS_ROLE_CLAIM (default `resonans_role`)
-        is an optional input, used only with RESONANS_ROLE_CLAIM_GRANTS=1.
+        is an optional input, used only with RESONANS_ROLE_CLAIM_GRANTS=1. An API key (it starts
+        with `rsk_`) is accepted in the same header and carries its own tenant and one of the roles
+        viewer, editor and publisher, and is created under /api/v1/api-keys.
     deliveryToken:
       type: http
       scheme: bearer
@@ -470,6 +472,87 @@ paths:
           description: OK
     parameters:
     - $ref: '#/components/parameters/AssetKey'
+  /api/v1/api-keys:
+    get:
+      summary: The tenant's API keys
+      description: Admin only. Name, role, creation, last use, expiry and revocation of every key,
+        revoked ones included. Never the key itself.
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an administrator (an API key never is)
+        '501':
+          description: API keys are not configured
+    post:
+      summary: Create an API key
+      description: Admin only. The answer carries `key`, once; only a hash is stored. A key belongs to
+        the caller's tenant and holds viewer, editor or publisher, never admin. A tenant holds at most
+        100 keys that are not revoked.
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, role]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                role:
+                  type: string
+                  enum: [viewer, editor, publisher]
+                expiresAt:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Created. The only response that ever holds the key.
+        '400':
+          description: The name, role or expiry cannot be used
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an administrator (an API key never is)
+        '409':
+          description: The tenant already holds the most keys it can
+        '501':
+          description: API keys are not configured
+  /api/v1/api-keys/{id}:
+    delete:
+      summary: Revoke an API key
+      description: Admin only. The key stops authenticating at once and stays in the list as revoked.
+        Revoking a revoked key changes nothing.
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK. The key's record, with `revokedAt`.
+        '400':
+          description: The id is not a uuid
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an administrator (an API key never is)
+        '404':
+          description: No such key in this tenant
+        '501':
+          description: API keys are not configured
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   /api/v1/assets:
     get:
       summary: List assets
