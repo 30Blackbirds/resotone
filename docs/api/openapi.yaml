@@ -232,7 +232,7 @@ components:
           type: array
           description: Empty means every content type.
           items: {type: string}
-        bodyMode: {type: string, enum: [json, empty]}
+        bodyMode: {type: string, enum: [json, empty, github_dispatch]}
         hasSecret: {type: boolean}
         secretHint: {type: string, description: 'The last four characters of the secret, or empty for one shorter than 16.'}
         headerName: {type: string, description: Empty means no extra header.}
@@ -285,7 +285,7 @@ components:
           maxItems: 50
           description: Content type names. Empty or left out means every type.
           items: {type: string}
-        bodyMode: {type: string, enum: [json, empty], default: json}
+        bodyMode: {type: string, enum: [json, empty, github_dispatch], default: json, description: 'json: the payload. empty: no body. github_dispatch: the payload wrapped as GitHub repository_dispatch requires.'}
         secret:
           type: string
           writeOnly: true
@@ -1022,6 +1022,33 @@ paths:
           description: No such webhook in this tenant
         '409':
           description: The tenant has the maximum number of webhooks, or the server has no RESONANS_WEBHOOK_KEY to store a secret with
+        '501':
+          description: Webhooks are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/WebhookID'
+  /api/v1/webhooks/{id}/test:
+    post:
+      summary: "Send a test event to one webhook target"
+      description: "Admin only. Queues an event of type `test` for this target, enabled or not and whatever it subscribes to. It is sent like any other event: same signing, same address rules, same retries. The answer is its row of the delivery log; read the log for the outcome. One at a time: 409 while the previous test is still waiting."
+      security:
+      - editorJWT: []
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '400':
+          description: Bad id
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: The previous test event for this webhook is still waiting to be sent
         '501':
           description: Webhooks are not wired on this server
     parameters:

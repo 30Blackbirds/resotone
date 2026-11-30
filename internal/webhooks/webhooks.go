@@ -41,7 +41,14 @@ const (
 	BodyJSON = "json"
 	// BodyEmpty sends a POST with no body, for deploy hooks that ignore it.
 	BodyEmpty = "empty"
+	// BodyGitHubDispatch wraps the event as GitHub's repository_dispatch
+	// endpoint requires: {"event_type": "resotone_<type>", "client_payload":
+	// <the JSON payload>}.
+	BodyGitHubDispatch = "github_dispatch"
 )
+
+// BodyModes is every body mode.
+var BodyModes = []string{BodyJSON, BodyEmpty, BodyGitHubDispatch}
 
 // Limits. They bound one tenant's rows and one request's size; none is tunable.
 const (
@@ -169,6 +176,52 @@ func (s *Service) Log(ctx context.Context, tenant, target uuid.UUID, limit int) 
 	return s.queue.Log(ctx, tenant, target, limit)
 }
 
+// TestEnqueuer is a queue that can take a test event for one target.
+type TestEnqueuer interface {
+	EnqueueTest(ctx context.Context, ev Event, target uuid.UUID) error
+}
+
+// ErrTestPending is a test asked for while the target's previous test is still
+// waiting to be sent. One at a time: a test that cannot be delivered is retried
+// for half an hour, and a button pressed again must not stack requests.
+var ErrTestPending = errors.New("webhooks: a test event for this target is still waiting")
+
+// SendTest queues a test event for one target, enabled or not and whatever it
+// subscribes to. It goes through the same queue, signing and address rules as
+// a real event; the outcome is in the delivery log. editor is who asked.
+func (s *Service) SendTest(ctx context.Context, tenant, target uuid.UUID, editor string) (Delivery, error) {
+	if _, err := s.store.Get(ctx, tenant, target); err != nil {
+		return Delivery{}, err
+	}
+	enq, ok := s.queue.(TestEnqueuer)
+	if !ok {
+		return Delivery{}, errors.New("webhooks: this server has no queue to send a test through")
+	}
+	recent, err := s.queue.Log(ctx, tenant, target, MaxLog)
+	if err != nil {
+		return Delivery{}, err
+	}
+	for _, d := range recent {
+		if d.Event.Type == EventTest && d.State == StatePending {
+			return Delivery{}, ErrTestPending
+		}
+	}
+	ev := Event{ID: uuid.New(), TenantID: tenant, Type: EventTest, Editor: editor}
+	if err := enq.EnqueueTest(ctx, ev, target); err != nil {
+		return Delivery{}, err
+	}
+	after, err := s.queue.Log(ctx, tenant, target, MaxLog)
+	if err != nil {
+		return Delivery{}, err
+	}
+	for _, d := range after {
+		if d.Event.ID == ev.ID {
+			return d, nil
+		}
+	}
+	return Delivery{}, errors.New("webhooks: the test event was queued but is not in the log")
+}
+
 // CanStoreSecrets reports whether the server has a key.
 func (s *Service) CanStoreSecrets() bool { return s.sealer != nil }
 
@@ -230,8 +283,8 @@ func (s *Service) apply(t *Target, in Input) error {
 	if mode == "" {
 		mode = BodyJSON
 	}
-	if mode != BodyJSON && mode != BodyEmpty {
-		return invalid("bodyMode must be %q or %q", BodyJSON, BodyEmpty)
+	if !slices.Contains(BodyModes, mode) {
+		return invalid("bodyMode must be one of %s", strings.Join(BodyModes, ", "))
 	}
 	if err := s.applySecret(t, in.Secret); err != nil {
 		return err

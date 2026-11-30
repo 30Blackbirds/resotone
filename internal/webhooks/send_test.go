@@ -124,6 +124,50 @@ func TestBuildRequestJSON(t *testing.T) {
 	}
 }
 
+// The github_dispatch mode: the body GitHub's repository_dispatch endpoint
+// requires, with the same payload inside and the same signature rule outside.
+func TestBuildRequestGitHubDispatch(t *testing.T) {
+	job := testJob()
+	job.Target.BodyMode = BodyGitHubDispatch
+	job.Target.HeaderName = "Authorization"
+	now := time.Unix(1767323045, 0)
+	req, err := BuildRequest(context.Background(), job, "an-example-signing-value", "Bearer abc", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(req.Body)
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || string(got["event_type"]) != `"resotone_published"` {
+		t.Fatalf("body = %s; want exactly event_type and client_payload", body)
+	}
+	plain, _ := json.Marshal(PayloadFor(job.Event))
+	if string(got["client_payload"]) != string(plain) {
+		t.Fatalf("client_payload = %s; want the json mode's payload %s", got["client_payload"], plain)
+	}
+	// GitHub refuses a client_payload with more than ten top-level keys.
+	var keys map[string]any
+	_ = json.Unmarshal(got["client_payload"], &keys)
+	if len(keys) > 10 {
+		t.Fatalf("client_payload has %d top-level keys; GitHub allows 10", len(keys))
+	}
+	if req.Header.Get("Content-Type") != "application/json" || req.Header.Get("Authorization") != "Bearer abc" ||
+		req.Header.Get("User-Agent") == "" {
+		t.Errorf("headers = %v", req.Header)
+	}
+	if req.Header.Get(HeaderSignature) != Sign("an-example-signing-value", 1767323045, body) {
+		t.Error("the signature is not over the bytes sent")
+	}
+	job.Event.Type = EventTest
+	req, _ = BuildRequest(context.Background(), job, "", "", now)
+	body, _ = io.ReadAll(req.Body)
+	if !strings.Contains(string(body), `"event_type":"resotone_test"`) {
+		t.Errorf("test event body = %s", body)
+	}
+}
+
 func TestBuildRequestEmptyBodyAndUnsigned(t *testing.T) {
 	job := testJob()
 	job.Target.BodyMode = BodyEmpty

@@ -1,0 +1,384 @@
+# Webhooks
+
+A webhook tells another system that content changed, so it can act: rebuild a static site,
+start a workflow, clear a cache. Resotone sends a small request that says **what** changed.
+It never sends the content. The receiver reads the document through the delivery API, which
+is the only place that decides what is published.
+
+- [Set one up](#set-one-up)
+- [Events](#events)
+- [The request](#the-request)
+- [Verifying a request](#verifying-a-request)
+- [Delivery and retries](#delivery-and-retries)
+- [Where a webhook may be sent](#where-a-webhook-may-be-sent)
+- [Example: a Vercel deploy hook](#example-a-vercel-deploy-hook)
+- [Example: GitHub repository_dispatch](#example-github-repository_dispatch)
+- [Sending a test event](#sending-a-test-event)
+- [Preview from a site](#preview-from-a-site)
+- [What is not there](#what-is-not-there)
+
+## Set one up
+
+A webhook target belongs to one tenant and is managed by its administrators, in the Studio
+under **Settings → Webhooks** or through the editor API (`/api/v1/webhooks`, described in the
+[API reference](api/openapi.yaml)).
+
+```json
+{
+  "name": "Site rebuild",
+  "url": "https://hooks.example.org/build",
+  "enabled": true,
+  "events": ["published", "unpublished", "deleted"],
+  "contentTypes": ["post"],
+  "bodyMode": "json",
+  "secret": "at least 16 characters",
+  "headerName": "Authorization",
+  "headerValue": "Bearer ..."
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `url` | Where the request goes. `https`, a host, no credentials, no fragment. See [Where a webhook may be sent](#where-a-webhook-may-be-sent). |
+| `events` | At least one of `published`, `unpublished`, `deleted`. |
+| `contentTypes` | Only events for these types. Empty or left out: every type. |
+| `bodyMode` | `json` (default), `empty`, or `github_dispatch`. See [The request](#the-request). |
+| `secret` | Optional. Signs every request. Write-only. |
+| `headerName`, `headerValue` | Optional. One extra request header, for a hook that wants a token. The value is write-only. |
+
+The `secret` and the `headerValue` are encrypted before they are stored and are never
+returned: a target shows `hasSecret` and a hint of the last four characters. Storing either
+needs `RESONANS_WEBHOOK_KEY` on the server. A deploy hook's `url` often carries its token, so
+targets are readable by administrators only, and the URL is never written to the log.
+
+A tenant can have 20 targets.
+
+## Events
+
+An event is a change to **what the delivery API serves**. Nothing a draft does is an event.
+
+| Event | When |
+| --- | --- |
+| `published` | A document is published. A published document is edited (`PUT` or `PATCH`): an edit of a published document is live at once, so it is a publication. A published document is restored from the bin. |
+| `unpublished` | A published document goes back to a draft (rollback). |
+| `deleted` | A published document is put in the bin. |
+| `test` | An administrator [sent a test](#sending-a-test-event). A target cannot subscribe to it. |
+
+Creating, editing, deleting or restoring a draft sends nothing.
+
+The event is stored in the same database transaction as the change. A change that happened
+has its event, and an event exists only for a change that happened.
+
+## The request
+
+`POST` to the target's `url`.
+
+### Headers
+
+| Header | Value |
+| --- | --- |
+| `X-Resotone-Event` | The event type. |
+| `X-Resotone-Event-Id` | The event's id. The same for every target that gets this event. |
+| `X-Resotone-Delivery` | The delivery's id: this event for this target. The same on every attempt. |
+| `Idempotency-Key` | The delivery id again, under the name receivers look for. |
+| `X-Resotone-Timestamp` | Unix seconds when this attempt was sent. |
+| `X-Resotone-Signature` | Only for a target with a `secret`. See [Verifying a request](#verifying-a-request). |
+| `User-Agent` | `Resotone-Webhook/1` |
+| `Content-Type` | `application/json`, when there is a body. |
+
+plus the target's own extra header, if it has one. It can never replace one of the above.
+
+### Body: `json`
+
+```json
+{
+  "id": "4b8f6c1e-0d0a-4a52-9a53-0f2a3a1f4c11",
+  "type": "published",
+  "tenant": "11111111-1111-1111-1111-111111111111",
+  "contentType": "post",
+  "documentId": "0d9c2a7b-5c1e-4f6b-8a55-2c1f9d6d3e10",
+  "slug": "hello",
+  "locales": ["da", "en"],
+  "version": 7,
+  "editor": "5f0e2c9a-7b1d-4c3e-9f10-6a2b8c4d1e77",
+  "occurredAt": "2026-01-02T03:04:05Z"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The event's id (`X-Resotone-Event-Id`). |
+| `type` | `published`, `unpublished`, `deleted` or `test`. |
+| `tenant` | The tenant the document belongs to. |
+| `contentType`, `documentId`, `slug` | The document. `documentId` is `null` for a test. |
+| `locales` | The languages the document has text in after the change. Not a list of what this change touched. |
+| `version` | The document's version after the change. |
+| `editor` | Who made the change: the user's id in Resotone, or the token's subject where there is no user record. Never a name or an email. |
+| `occurredAt` | When the change happened. |
+
+These ten fields are the whole payload. There is no title, no body and no field value in it.
+Treat it as a hint about where to look, and read the document through the delivery API
+(`GET /delivery/v1/by-id/{type}/{id}`, or by slug). For `unpublished` and `deleted` that read
+answers 404, which is the fact you are being told.
+
+### Body: `empty`
+
+No body at all, for deploy hooks that ignore it or refuse one. The headers are the same, and
+a request with a secret is still signed.
+
+### Body: `github_dispatch`
+
+The same payload, wrapped the way GitHub's `repository_dispatch` endpoint requires:
+
+```json
+{
+  "event_type": "resotone_published",
+  "client_payload": { "id": "4b8f6c1e-...", "type": "published", "...": "the ten fields above" }
+}
+```
+
+`event_type` is `resotone_` followed by the event type.
+
+## Verifying a request
+
+A target with a `secret` gets
+
+```
+X-Resotone-Signature: v1=<64 hex characters>
+```
+
+which is HMAC-SHA256, keyed with the secret, over
+
+```
+<X-Resotone-Timestamp value> "." <the exact body bytes>
+```
+
+For an empty body there is nothing after the dot. To verify:
+
+1. Read the **raw** body bytes, before any JSON parsing.
+2. Compute the signature from the timestamp header and those bytes.
+3. Compare with the header in constant time.
+4. Refuse a timestamp more than a few minutes from your clock. Without this step a captured
+   request can be sent to you again later.
+5. Remember the `Idempotency-Key` values you have handled, and do nothing for one you have
+   seen. Delivery is at least once.
+
+Node.js:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+// rawBody: a Buffer of the bytes received. headers: lower-cased header names.
+export function verify(secret, headers, rawBody, toleranceSeconds = 300) {
+  const timestamp = headers['x-resotone-timestamp'] ?? ''
+  const given = headers['x-resotone-signature'] ?? ''
+  if (!/^\d+$/.test(timestamp)) return false
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > toleranceSeconds) return false
+  const mac = createHmac('sha256', secret).update(timestamp).update('.').update(rawBody)
+  const expected = Buffer.from('v1=' + mac.digest('hex'))
+  const actual = Buffer.from(given)
+  return expected.length === actual.length && timingSafeEqual(expected, actual)
+}
+```
+
+Go: `webhooks.Verify` in `internal/webhooks/send.go` is the same check.
+
+To check an implementation, this input must give this output:
+
+| | |
+| --- | --- |
+| secret | `an-example-signing-value` |
+| timestamp | `1767323045` |
+| body | `{"id":"x"}` |
+| signature | `v1=a4aca206f45aef250c6d29efa3ca88646d8e30a73ec143ad733417b1b5e82e70` |
+
+```bash
+printf '%s' '1767323045.{"id":"x"}' | openssl dgst -sha256 -hmac 'an-example-signing-value'
+```
+
+A signature proves the request came from someone who holds the secret, and that the body
+and timestamp were not changed. It is still only a notification: what is published is what
+the delivery API answers.
+
+## Delivery and retries
+
+| | |
+| --- | --- |
+| Guarantee | At least once. Never exactly once: use the `Idempotency-Key`. |
+| Success | A `2xx` answer. |
+| Failure | Anything else: another status (a `3xx` included, no redirect is followed), no answer within 10 seconds, a connection error, a refused address. |
+| Retries | After 15 s, 30 s, 1 min, 2 min, 4 min, 8 min and 15 min, each give or take a fifth. 8 attempts in all, over roughly half an hour, then the delivery is `failed` and is not tried again. |
+| Concurrency | At most 4 requests in flight for the whole server. |
+| Order | None. Two events for one document can arrive in either order; compare `version`. |
+| Response | Read up to 64 KiB and discarded. Nothing a target answers is stored or acted on. |
+| Latency | The queue is read once a second, so a delivery normally leaves within about a second of the change. |
+
+A target that is disabled after an event was recorded is not sent that event. Deleting a
+target removes its pending deliveries and its log.
+
+The **delivery log** of a target (`GET /api/v1/webhooks/{id}/deliveries`, or the Log button in
+the Studio) has one row per event for that target: state (`pending`, `succeeded`, `failed`),
+attempts, the last status code, the last error, and timestamps. It holds no request or
+response body and never the target's URL. Rows are kept for 30 days.
+
+The server that changes the content also sends the webhooks. When it is down nothing is
+sent, and nothing is lost: pending deliveries are in the database and are sent when it is
+back. A request that was in flight when the server stopped is sent again.
+
+## Where a webhook may be sent
+
+A target is written by a tenant's administrator, who is not the operator of the network the
+server runs in. So the server sends a webhook to a public address over https, and to nothing
+else: not to itself, its database, a neighbour on a private network, or a cloud metadata
+endpoint.
+
+| Rule | What is refused |
+| --- | --- |
+| Scheme | Anything but `https`. |
+| Credentials | A URL with `user:password@`. Use the extra header for a token. |
+| Address | Loopback (`127.0.0.0/8`, `::1`), private (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`), link-local (`169.254.0.0/16`, which holds the cloud metadata endpoints, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), multicast, unspecified, reserved, documentation and benchmarking ranges, and any IPv6 address outside `2000::/3`. An IPv4 address inside an IPv6 one (`::ffff:a.b.c.d`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`) is judged by the IPv4 address. |
+| Redirects | None is followed. A `3xx` answer is a failed attempt. |
+| Proxy | None is used, whatever `HTTPS_PROXY` says. |
+| Response | Headers above 16 KiB fail the attempt. |
+
+The address rule is applied to the address the connection actually goes to, at the moment it
+connects, on every attempt. The host name is not resolved once and trusted afterwards, so a
+name that answers a public address to a check and a private one to the connection gains
+nothing. A URL whose host is written as an address is also refused when the target is saved.
+A refused attempt is in the delivery log as `address not allowed: <rule>`.
+
+There is no allow-list of hosts and no restriction on the port.
+
+For local development only, `RESONANS_WEBHOOK_ALLOW_PRIVATE=1` admits every address and plain
+`http`, so a hook can reach a receiver on your own machine. Only the exact value `1` turns it
+on, every boot logs a warning while it is on, and the server refuses to start with it in
+production.
+
+## Example: a Vercel deploy hook
+
+A deploy hook is a URL that starts a build when it receives a `POST`. Create one in the
+Vercel project (Settings → Git → Deploy Hooks) and use it as the target:
+
+```json
+{
+  "name": "Rebuild the site",
+  "url": "https://api.vercel.com/v1/integrations/deploy/prj_XXXXXXXX/YYYYYYYY",
+  "events": ["published", "unpublished", "deleted"],
+  "bodyMode": "empty"
+}
+```
+
+- The URL **is** the credential. No secret and no header are needed, and whoever can read
+  the target can start a build, which is why only administrators can.
+- `bodyMode: "empty"`: the hook does not read a body.
+- The build reads the content through the delivery API, so it publishes what is published
+  when it runs, whatever the event said.
+- Several changes in a short time start several builds. Resotone does not combine them; a
+  deploy hook normally cancels or queues the earlier ones on its side.
+
+## Example: GitHub repository_dispatch
+
+To start a workflow in a repository instead of deploying directly, for example a workflow
+that only fetches the content and opens a pull request:
+
+```json
+{
+  "name": "Start the content workflow",
+  "url": "https://api.github.com/repos/OWNER/REPO/dispatches",
+  "events": ["published", "unpublished", "deleted"],
+  "bodyMode": "github_dispatch",
+  "headerName": "Authorization",
+  "headerValue": "Bearer <a fine-grained token for that one repository>"
+}
+```
+
+- `bodyMode: "github_dispatch"` sends `{"event_type": "resotone_published", "client_payload": {...}}`,
+  which is the body that endpoint requires.
+- The token goes in the extra header. Give it access to that one repository and only what
+  the endpoint asks for (for a fine-grained token: repository permission **Contents**, read
+  and write).
+- GitHub answers `204` when it accepts the dispatch. `401`, `403`, `404` and `422` are in
+  the delivery log as `http <status>`.
+
+The workflow:
+
+```yaml
+on:
+  repository_dispatch:
+    types: [resotone_published, resotone_unpublished, resotone_deleted]
+
+jobs:
+  content:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The payload says where to look. It is not the content, and it is not
+      # trusted as the content: read the document from the delivery API.
+      - name: Fetch what is published now
+        env:
+          RESOTONE_URL: ${{ vars.RESOTONE_URL }}
+          RESOTONE_TENANT: ${{ vars.RESOTONE_TENANT }}
+          RESOTONE_DELIVERY_TOKEN: ${{ secrets.RESOTONE_DELIVERY_TOKEN }}
+          CONTENT_TYPE: ${{ github.event.client_payload.contentType }}
+          DOCUMENT_ID: ${{ github.event.client_payload.documentId }}
+        run: |
+          curl --fail-with-body -sS \
+            -H "Authorization: Bearer $RESOTONE_DELIVERY_TOKEN" \
+            -H "X-Scope-OrgID: $RESOTONE_TENANT" \
+            "$RESOTONE_URL/delivery/v1/by-id/$CONTENT_TYPE/$DOCUMENT_ID" -o document.json
+```
+
+Two things to know about this route:
+
+- **GitHub does not pass the request headers to the workflow.** The signature cannot be
+  checked there. What authenticates the call is the token, to GitHub; what protects the
+  site is that the workflow reads from the delivery API with its own credentials and never
+  builds from `client_payload`. Pass payload values to a script through `env:`, as above,
+  not by pasting `${{ ... }}` into the script.
+- A `repository_dispatch` runs the workflow file on the repository's default branch.
+
+If you need the signature checked, put a small receiver of your own in front: it verifies
+the request as [above](#verifying-a-request) and then calls GitHub.
+
+## Sending a test event
+
+**Send test** in the Studio, or
+
+```
+POST /api/v1/webhooks/{id}/test
+```
+
+queues an event of type `test` for that one target, whether it is enabled or not and
+whatever it subscribes to. It is sent like any other event: same headers, same signing, same
+address rules, same retries. The answer (`202`) is its row of the delivery log; read the log
+a moment later for the outcome. One test at a time per target: while one is still waiting to
+be delivered the next is refused with `409`.
+
+A test has `"type": "test"`, `"documentId": null` and an empty `slug`. With
+`github_dispatch` its `event_type` is `resotone_test`: list it in the workflow's `types` if
+a test should start it, and leave it out if not.
+
+## Preview from a site
+
+Webhooks are about published content. Showing a **draft** on a site is a different
+mechanism that already exists, and a site opts into it by itself:
+
+1. An editor asks for a preview token: `POST /api/v1/preview-token` with
+   `{"type": "post", "slug": "hello"}`. It is valid for 15 minutes and for that one document.
+2. The site reads the draft with it:
+   `GET /delivery/v1/preview/{type}/{slug}?token=<token>`, sent with the delivery token like
+   the other delivery routes. The answer has the same shape as a published document and is
+   `no-store`.
+3. A wrong document or a changed token is refused.
+
+The Studio does this for you when a preview URL is set under Settings: it opens the site's
+preview page with `{token}` filled in. The server needs `RESONANS_PREVIEW_SECRET`. A preview
+token is for a person looking at a draft; do not use it in a build.
+
+## What is not there
+
+- No ordering, and no combining of several changes into one request.
+- No per-target retry settings, and no manual "send again" for a failed delivery.
+- No event for drafts, assets, users or settings.
+- No signature a GitHub workflow can check (see above).
+- No rate limit per target beyond the 4 requests in flight for the whole server.

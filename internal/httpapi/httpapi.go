@@ -131,6 +131,7 @@ func (h *Handlers) Routes() []Route {
 		{"PUT /api/v1/webhooks/{id}", admin, h.updateWebhook},
 		{"DELETE /api/v1/webhooks/{id}", admin, h.deleteWebhook},
 		{"GET /api/v1/webhooks/{id}/deliveries", admin, h.listWebhookDeliveries},
+		{"POST /api/v1/webhooks/{id}/test", admin, h.testWebhook},
 		// Documents — tenant-scoped authoring.
 		{"GET /api/v1/documents", viewer, h.listDocuments},
 		{"GET /api/v1/documents/{id}", viewer, h.getDocument},

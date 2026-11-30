@@ -74,6 +74,36 @@ func PayloadFor(ev Event) Payload {
 	return p
 }
 
+// GitHubDispatch is the body for GitHub's repository_dispatch endpoint. The
+// event type is prefixed, so a workflow can listen for Resotone's events only;
+// the payload has ten keys, which is the most client_payload may hold at its
+// top level.
+type GitHubDispatch struct {
+	EventType     string  `json:"event_type"`
+	ClientPayload Payload `json:"client_payload"`
+}
+
+// GitHubEventPrefix starts every event_type sent in the github_dispatch mode.
+const GitHubEventPrefix = "resotone_"
+
+// bodyFor is the exact bytes sent for job, and signed.
+func bodyFor(job Job) ([]byte, error) {
+	var v any
+	switch job.Target.BodyMode {
+	case BodyEmpty:
+		return nil, nil
+	case BodyGitHubDispatch:
+		v = GitHubDispatch{EventType: GitHubEventPrefix + job.Event.Type, ClientPayload: PayloadFor(job.Event)}
+	default:
+		v = PayloadFor(job.Event)
+	}
+	body, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("webhooks: payload: %w", err)
+	}
+	return body, nil
+}
+
 // Sign is the signature of a request: HMAC-SHA256, keyed with the target's
 // secret, over the timestamp header's value, a dot, and the exact body bytes
 // (nothing after the dot for an empty body), hex encoded and prefixed "v1=".
@@ -98,12 +128,9 @@ func Verify(secret, signature string, timestamp int64, body []byte, now time.Tim
 // BuildRequest is the request for one attempt of job. secret and headerValue
 // are the target's opened values, "" for none.
 func BuildRequest(ctx context.Context, job Job, secret, headerValue string, now time.Time) (*http.Request, error) {
-	var body []byte
-	if job.Target.BodyMode != BodyEmpty {
-		var err error
-		if body, err = json.Marshal(PayloadFor(job.Event)); err != nil {
-			return nil, fmt.Errorf("webhooks: payload: %w", err)
-		}
+	body, err := bodyFor(job)
+	if err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, job.Target.URL, bytes.NewReader(body))
 	if err != nil {

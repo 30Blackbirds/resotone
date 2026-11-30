@@ -215,6 +215,7 @@ export function useResonans() {
         headers: { 'Content-Type': 'application/json' },
       }),
     deleteWebhook: (id: string) => req(`/api/v1/webhooks/${id}`, { method: 'DELETE' }),
+    testWebhook: (id: string) => req<WebhookDelivery>(`/api/v1/webhooks/${id}/test`, { method: 'POST' }),
     listWebhookDeliveries: (id: string) =>
       req<{ deliveries: WebhookDelivery[] }>(`/api/v1/webhooks/${id}/deliveries?limit=50`).then((r) => r.deliveries),
     getSettings: () =>

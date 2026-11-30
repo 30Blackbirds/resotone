@@ -54,6 +54,8 @@ func (h *Handlers) webhookError(w http.ResponseWriter, r *http.Request, err erro
 		writeJSON(w, http.StatusBadRequest, errBody(strings.TrimPrefix(err.Error(), webhooks.ErrInvalid.Error()+": ")))
 	case errors.Is(err, webhooks.ErrTooMany):
 		writeJSON(w, http.StatusConflict, errBody("this tenant has the maximum number of webhooks"))
+	case errors.Is(err, webhooks.ErrTestPending):
+		writeJSON(w, http.StatusConflict, errBody("a test event for this webhook is still waiting to be sent; see its delivery log"))
 	case errors.Is(err, webhooks.ErrNoKey):
 		writeJSON(w, http.StatusConflict, errBody("the server has no RESONANS_WEBHOOK_KEY, so it cannot store a secret or a header value"))
 	default:
@@ -182,6 +184,35 @@ func (h *Handlers) listWebhookDeliveries(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"deliveries": list})
 }
 
+// testWebhook queues a test event for one target. 202: it is sent by the
+// dispatcher like any other event, and the answer is its row of the delivery
+// log, where the outcome appears.
+func (h *Handlers) testWebhook(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.webhookTarget(w, r)
+	if !ok {
+		return
+	}
+	d, err := h.webhooks.SendTest(r.Context(), tenant, id, editorOf(r))
+	if err != nil {
+		h.webhookError(w, r, err)
+		return
+	}
+	h.auditWebhook(r, "webhook_test_sent", id)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusAccepted, d)
+}
+
+// editorOf is who makes the request, as an event names them: Resotone's user
+// id, or the token's subject where there is no user record. Never a name or an
+// email.
+func editorOf(r *http.Request) string {
+	actor, _ := auth.ActorFromContext(r.Context())
+	if actor.UserID != uuid.Nil {
+		return actor.UserID.String()
+	}
+	return actor.Sub
+}
+
 // withChange tells the store who makes the writes of this request and how to
 // read a document's languages, for the events it records. The editor is
 // Resotone's user id, or the token's subject where there is no user record:
@@ -192,13 +223,8 @@ func (h *Handlers) withChange(next http.HandlerFunc) http.HandlerFunc {
 			next(w, r)
 			return
 		}
-		actor, _ := auth.ActorFromContext(r.Context())
-		editor := actor.Sub
-		if actor.UserID != uuid.Nil {
-			editor = actor.UserID.String()
-		}
 		ctx := content.WithChange(r.Context(), content.Change{
-			Editor:  editor,
+			Editor:  editorOf(r),
 			Locales: func(d content.Document) []string { return documentLocales(h.registry, d) },
 		})
 		next(w, r.WithContext(ctx))
