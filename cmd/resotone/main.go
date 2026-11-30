@@ -6,6 +6,7 @@
 //	resotone healthcheck  probe /healthz on PORT and exit 0/1 (distroless
 //	                      HEALTHCHECK — no curl/wget in the image)
 //	resotone admin grant  make a user an administrator of a tenant (first admin)
+//	resotone mcp          serve the MCP tools on stdin/stdout (see docs/mcp.md)
 //	resotone version      print the build version
 package main
 
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/30blackbirds/resotone/internal/app"
+	"github.com/30blackbirds/resotone/internal/mcpserver"
 )
 
 func main() {
@@ -37,6 +39,8 @@ func main() {
 			os.Exit(runSeed())
 		case "sanitize-backfill":
 			os.Exit(runSanitizeBackfill(os.Args[2:]))
+		case "mcp":
+			os.Exit(runMCP())
 		case "slug-audit":
 			os.Exit(runSlugAudit())
 		case "help", "-h", "--help":
@@ -199,7 +203,33 @@ Usage:
                         clean stored rich text in documents + document_versions
                         (dry-run unless --apply; as migrator role)
   resotone slug-audit   list stored slugs that create now rejects (read-only; as migrator role)
+  resotone mcp          serve the MCP tools on stdin/stdout (env: RESOTONE_URL, RESOTONE_API_KEY; docs/mcp.md)
   resotone healthcheck  probe /healthz on $PORT and exit 0 (ok) / 1 (fail)
   resotone version      print the build version
   resotone help         show this message`)
+}
+
+// runMCP serves the MCP tools over stdio. stdout carries protocol messages
+// only; the log goes to stderr and never holds a key, an argument or a result.
+func runMCP() int {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	client, err := mcpserver.NewClient(mcpserver.Config{
+		BaseURL:       os.Getenv("RESOTONE_URL"),
+		APIKey:        os.Getenv("RESOTONE_API_KEY"),
+		Tenant:        os.Getenv("RESOTONE_TENANT_ID"),
+		DeliveryToken: os.Getenv("RESOTONE_DELIVERY_TOKEN"),
+		UploadDir:     os.Getenv("RESOTONE_UPLOAD_DIR"),
+		Version:       app.Version(),
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "mcp:", err)
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := mcpserver.New(client, log).Serve(ctx, os.Stdin, os.Stdout); err != nil && ctx.Err() == nil {
+		log.Error("mcp stopped", "error", err)
+		return 1
+	}
+	return 0
 }

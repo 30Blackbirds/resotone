@@ -72,6 +72,7 @@
     "github.com/30blackbirds/resotone/internal/delivery": 92,
     "github.com/30blackbirds/resotone/internal/httpapi": 93,
     "github.com/30blackbirds/resotone/internal/imagevariant": 96,
+    "github.com/30blackbirds/resotone/internal/mcpserver": 86,
     "github.com/30blackbirds/resotone/internal/media": 80,
     "github.com/30blackbirds/resotone/internal/mediaembed": 98,
     "github.com/30blackbirds/resotone/internal/observability": 0,
