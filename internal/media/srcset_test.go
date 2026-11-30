@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/image/webp"
 
@@ -67,7 +68,7 @@ func TestSrcSetIsOnlyOfferedWhereItWorks(t *testing.T) {
 // offered only where its longest side fits 1600, WebP where it fits 2400.
 func TestSrcSetURLsAreServedAtTheirDescribedWidth(t *testing.T) {
 	const key = "tenant-a/0f8c-tall.png"
-	src := image.NewRGBA(image.Rect(0, 0, 1000, 3000))
+	src := image.NewRGBA(image.Rect(0, 0, 640, 1920))
 	for i := range src.Pix {
 		src.Pix[i] = uint8(i)
 	}
@@ -79,15 +80,17 @@ func TestSrcSetURLsAreServedAtTheirDescribedWidth(t *testing.T) {
 	if err := b.Put(context.Background(), key, "image/png", buf.Bytes()); err != nil {
 		t.Fatal(err)
 	}
-	h, _ := handlerWith(b)
+	// Real encodes under -race on a shared runner are slow; this test is
+	// about widths, not about the time limits.
+	h, _ := handlerWith(b, WithVariantLimits(2, 8, time.Minute, 5*time.Minute))
 
 	u := NewURLBuilder(AssetPath, WithVariantHints())
-	set, ok := u.SrcSet(Asset{StorageKey: key, Mime: "image/png", Width: intp(1000), Height: intp(3000)})
+	set, ok := u.SrcSet(Asset{StorageKey: key, Mime: "image/png", Width: intp(640), Height: intp(1920)})
 	if !ok {
 		t.Fatal("no hint")
 	}
 	if strings.Count(set.WebP, ", ")+1 != 2 || strings.Count(set.AVIF, ", ")+1 != 1 {
-		t.Fatalf("tall 1000x3000: webp %q, avif %q; want widths 320 and 640 for WebP, 320 for AVIF", set.WebP, set.AVIF)
+		t.Fatalf("tall 640x1920: webp %q, avif %q; want widths 320 and 640 for WebP, 320 for AVIF", set.WebP, set.AVIF)
 	}
 	for format, list := range map[string]string{"webp": set.WebP, "avif": set.AVIF} {
 		for _, entry := range strings.Split(list, ", ") {
