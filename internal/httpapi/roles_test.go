@@ -19,7 +19,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 40 {
+	if len(routes) != 43 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -31,12 +31,14 @@ func TestEveryRouteHasARole(t *testing.T) {
 			t.Errorf("%s registered twice", rt.Pattern)
 		}
 		seen[rt.Pattern] = true
-		// Reads are viewer. Anything that is not a GET needs more. The two
+		// Reads are viewer. Anything that is not a GET needs more. The three
 		// deliberate exceptions are admin only even to read: the user routes
-		// carry personal data (names, emails, subjects), and a webhook target's
-		// URL can carry a deploy hook's token.
+		// carry personal data (names, emails, subjects), a webhook target's
+		// URL can carry a deploy hook's token, and API keys so that a key
+		// (never an admin) cannot list or make keys.
 		isRead := strings.HasPrefix(rt.Pattern, "GET ")
-		isAdminOnly := strings.Contains(rt.Pattern, " /api/v1/users") || strings.Contains(rt.Pattern, " /api/v1/webhooks")
+		isAdminOnly := strings.Contains(rt.Pattern, " /api/v1/users") || strings.Contains(rt.Pattern, " /api/v1/webhooks") ||
+			strings.Contains(rt.Pattern, " /api/v1/api-keys")
 		if isAdminOnly && rt.MinRole != auth.RoleAdmin {
 			t.Errorf("%s must be admin only, got %v", rt.Pattern, rt.MinRole)
 		}
@@ -179,10 +181,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 40 routes (TestEveryRouteHasARole); 3 are
+		// The route table has 43 routes (TestEveryRouteHasARole); 3 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 37 {
-			t.Fatalf("%s: checked %d routes, want 37", tc.name, checked)
+		if checked != 40 {
+			t.Fatalf("%s: checked %d routes, want 40", tc.name, checked)
 		}
 	}
 }

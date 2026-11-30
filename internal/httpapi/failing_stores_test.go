@@ -131,6 +131,24 @@ func (failingUsers) SetDisabled(context.Context, uuid.UUID, uuid.UUID, bool) err
 }
 func (failingUsers) Erase(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
+type failingKeys struct{}
+
+func (failingKeys) VerifyKey(context.Context, string) (auth.Actor, error) {
+	return auth.Actor{}, errStoreDown
+}
+
+func (failingKeys) CreateKey(context.Context, uuid.UUID, users.NewAPIKey) (users.APIKey, string, error) {
+	return users.APIKey{}, "", errStoreDown
+}
+
+func (failingKeys) ListKeys(context.Context, uuid.UUID) ([]users.APIKey, error) {
+	return nil, errStoreDown
+}
+
+func (failingKeys) RevokeKey(context.Context, uuid.UUID, uuid.UUID) (users.APIKey, error) {
+	return users.APIKey{}, errStoreDown
+}
+
 type failingWebhooks struct{}
 
 func (failingWebhooks) List(context.Context, uuid.UUID) ([]webhooks.Target, error) {
@@ -175,6 +193,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Video:         fakeVideo{},
 		Settings:      failingSettings{},
 		UserAdmin:     failingUsers{},
+		Keys:          failingKeys{},
 		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
@@ -188,6 +207,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"POST /api/v1/documents":        `{"type":"post","slug":"x","title":"x","body":{}}`,
 		"PUT /api/v1/documents/{id}":    `{"title":"x"}`,
 		"PATCH /api/v1/documents/{id}":  `{"title":"x"}`,
+		"POST /api/v1/api-keys":         `{"name":"x","role":"viewer"}`,
 		"POST /api/v1/preview/envelope": `{"type":"post","body":{}}`,
 		"POST /api/v1/webhooks":         `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
 	}
@@ -228,8 +248,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 35 {
-		t.Fatalf("checked %d store routes, want 35 (40 routes, 5 not walked here)", checked)
+	if checked != 38 {
+		t.Fatalf("checked %d store routes, want 38 (43 routes, 5 not walked here)", checked)
 	}
 }
 
