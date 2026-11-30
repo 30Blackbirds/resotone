@@ -145,6 +145,7 @@ func (h *Handlers) Routes() []Route {
 		{"PATCH /api/v1/documents/{id}", editor, h.patchDocument},
 		// Publishing puts content in front of the public: publisher.
 		{"POST /api/v1/documents/{id}/publish", publisher, h.publishDocument},
+		{"POST /api/v1/documents/{id}/unpublish", publisher, h.unpublishDocument},
 		// Soft delete (Allan 2026-09-20): the bin, not an erasure. DELETE puts the
 		// document away; restore takes it back. Both change what is published.
 		{"DELETE /api/v1/documents/{id}", publisher, h.deleteDocument},
@@ -955,6 +956,27 @@ func (h *Handlers) publishDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.store.Publish(r.Context(), tid, id)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+// unpublishDocument takes a published document back to a draft, content as it
+// is. Rollback cannot do this: it restores a snapshot, and snapshots are only
+// taken at publish, so it would drop edits made since.
+func (h *Handlers) unpublishDocument(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
+		return
+	}
+	d, err := h.store.Unpublish(r.Context(), tid, id)
 	if err != nil {
 		h.writeErr(w, err)
 		return

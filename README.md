@@ -717,6 +717,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `PATCH` | `/api/v1/documents/{id}` |
 | `GET` `POST` `DELETE` | `/api/v1/api-keys` · `/api/v1/api-keys` · `/api/v1/api-keys/{id}` |
 | `POST` | `/api/v1/documents/{id}/publish` |
+| `POST` | `/api/v1/documents/{id}/unpublish` |
 | `DELETE` `POST` | `/api/v1/documents/{id}` · `/api/v1/documents/{id}/restore` |
 | `GET` | `/api/v1/documents/{id}/versions` |
 | `POST` | `/api/v1/documents/{id}/rollback/{version}` |

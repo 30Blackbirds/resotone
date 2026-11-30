@@ -62,6 +62,10 @@ func (failingContent) ListVersions(context.Context, uuid.UUID, uuid.UUID) ([]con
 	return nil, errStoreDown
 }
 
+func (failingContent) Unpublish(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
+	return content.Document{}, errStoreDown
+}
+
 func (failingContent) Rollback(context.Context, uuid.UUID, uuid.UUID, int) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }
@@ -248,8 +252,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 39 {
-		t.Fatalf("checked %d store routes, want 39 (44 routes, 5 not walked here)", checked)
+	if checked != 40 {
+		t.Fatalf("checked %d store routes, want 40 (45 routes, 5 not walked here)", checked)
 	}
 }
 
