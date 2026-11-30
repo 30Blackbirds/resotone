@@ -452,3 +452,31 @@ func TestWebhookAllowPrivateIsADevelopmentOptIn(t *testing.T) {
 		}
 	})
 }
+
+func TestVariantCacheSize(t *testing.T) {
+	t.Run("unset is a gigabyte", func(t *testing.T) {
+		t.Setenv("RESONANS_VARIANT_CACHE_MB", "")
+		cfg, err := Load()
+		if err != nil || cfg.VariantCacheMB != 1024 {
+			t.Fatalf("VariantCacheMB = %d, err %v", cfg.VariantCacheMB, err)
+		}
+	})
+	for v, want := range map[string]int{"0": 0, "256": 256, " 64 ": 64} {
+		t.Run("accepts "+v, func(t *testing.T) {
+			t.Setenv("RESONANS_VARIANT_CACHE_MB", v)
+			cfg, err := Load()
+			if err != nil || cfg.VariantCacheMB != want {
+				t.Fatalf("VariantCacheMB = %d, err %v; want %d", cfg.VariantCacheMB, err, want)
+			}
+		})
+	}
+	// A typo must not fall back to the default: the operator meant a bound.
+	for _, bad := range []string{"-1", "1GB", "1.5", "lots"} {
+		t.Run("refuses "+bad, func(t *testing.T) {
+			t.Setenv("RESONANS_VARIANT_CACHE_MB", bad)
+			if _, err := Load(); err == nil {
+				t.Errorf("Load accepted %q", bad)
+			}
+		})
+	}
+}

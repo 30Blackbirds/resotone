@@ -318,7 +318,11 @@ func Run(ctx context.Context) error {
 	// on purpose NOT: with a pull-zone configured the CDN answers these URLs and
 	// mounting an origin route would only invite traffic past it.
 	if server, ok := backend.(media.ByteServer); ok {
-		mux.Handle("GET "+media.AssetPath+"{key...}", media.AssetHandler(server))
+		cache, err := newVariantCache(cfg, backendName, logger)
+		if err != nil {
+			return err
+		}
+		mux.Handle("GET "+media.AssetPath+"{key...}", media.AssetHandler(server, media.WithVariantCache(cache)))
 		logger.Info("asset_route_mounted", "path", media.AssetPath)
 	}
 	// Visual-editing bridge script (public, no tenant data).

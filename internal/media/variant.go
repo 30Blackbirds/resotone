@@ -1,15 +1,15 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/30blackbirds/resotone/internal/imagevariant"
@@ -53,6 +53,11 @@ type variantConfig struct {
 	// transform is imagevariant.Transform, replaceable so a test can make a
 	// transform slow without a slow image.
 	transform func([]byte, string, imagevariant.Params, imagevariant.Format) ([]byte, error)
+	// cache keeps computed variants; nil computes every request.
+	cache *VariantCache
+
+	mu      sync.Mutex
+	flights map[string]*flight
 }
 
 // WithVariantLimits sets the number of concurrent transforms, how many may
@@ -71,6 +76,12 @@ func WithVariantLimits(workers, queue int, wait, deadline time.Duration) AssetOp
 	}
 }
 
+// WithVariantCache keeps computed variants in cache and serves them from it.
+// A nil cache leaves caching off.
+func WithVariantCache(cache *VariantCache) AssetOption {
+	return func(c *variantConfig) { c.cache = cache }
+}
+
 func withTransform(f func([]byte, string, imagevariant.Params, imagevariant.Format) ([]byte, error)) AssetOption {
 	return func(c *variantConfig) { c.transform = f }
 }
@@ -82,6 +93,7 @@ func newVariantConfig(opts []AssetOption) *variantConfig {
 		wait:      defaultVariantWait,
 		deadline:  defaultVariantDeadline,
 		transform: imagevariant.Transform,
+		flights:   map[string]*flight{},
 	}
 	for _, o := range opts {
 		o(c)
@@ -122,19 +134,35 @@ func (c *variantConfig) serveVariant(w http.ResponseWriter, r *http.Request, key
 		return
 	}
 
-	data, err := io.ReadAll(io.LimitReader(f, MaxTransformSourceBytes+1))
-	if err != nil {
-		c.fail(w, "asset unavailable", http.StatusInternalServerError)
-		return
-	}
-	if len(data) > MaxTransformSourceBytes {
-		c.fail(w, "this asset is too large to transform", http.StatusUnprocessableEntity)
-		return
+	id := variantCacheID(key, p.Canonical(out))
+	if c.cache != nil {
+		if body, ok := c.cache.get(id); ok {
+			h.Set("X-Cache", "HIT")
+			c.write(w, r, out, body)
+			return
+		}
+		h.Set("X-Cache", "MISS")
 	}
 
-	body, err := c.run(r.Context(), data, mime, p, out)
+	load := func() ([]byte, error) {
+		data, err := io.ReadAll(io.LimitReader(f, MaxTransformSourceBytes+1))
+		if err != nil {
+			return nil, errSourceUnreadable
+		}
+		if len(data) > MaxTransformSourceBytes {
+			return nil, errSourceTooLarge
+		}
+		return data, nil
+	}
+	body, err := c.produce(r.Context(), id, load, mime, p, out)
 	switch {
 	case err == nil:
+	case errors.Is(err, errSourceUnreadable):
+		c.fail(w, "asset unavailable", http.StatusInternalServerError)
+		return
+	case errors.Is(err, errSourceTooLarge):
+		c.fail(w, "this asset is too large to transform", http.StatusUnprocessableEntity)
+		return
 	case errors.Is(err, imagevariant.ErrBusy), errors.Is(err, errDeadline):
 		w.Header().Set("Retry-After", "5")
 		c.fail(w, "image transforms are busy, try again shortly", http.StatusServiceUnavailable)
@@ -152,12 +180,15 @@ func (c *variantConfig) serveVariant(w http.ResponseWriter, r *http.Request, key
 		return
 	}
 
-	h.Set("Content-Type", out.ContentType())
-	h.Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(body)
-	}
+	c.write(w, r, out, body)
+}
+
+func (c *variantConfig) write(w http.ResponseWriter, r *http.Request, out imagevariant.Format, body []byte) {
+	// Content-Type is set, so ServeContent does not sniff; it sets the
+	// length, leaves the body out of a HEAD, and is the same path the
+	// original bytes take.
+	w.Header().Set("Content-Type", out.ContentType())
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 }
 
 // fail answers an error. An error must not inherit the success headers already
@@ -170,66 +201,11 @@ func (c *variantConfig) fail(w http.ResponseWriter, msg string, status int) {
 	http.Error(w, msg, status)
 }
 
-var errDeadline = errors.New("image transform did not finish in time")
-
-// run takes a worker, transforms, and gives the worker back when the transform
-// has finished — which can be after this request has stopped waiting for it.
-func (c *variantConfig) run(ctx context.Context, data []byte, mime string, p imagevariant.Params, out imagevariant.Format) ([]byte, error) {
-	// Always the AVIF gate first, then a general worker: one fixed order, so
-	// two requests can never each hold the slot the other waits for.
-	waitCtx, cancelWait := context.WithTimeout(ctx, c.wait)
-	defer cancelWait()
-	gates := []*imagevariant.Limiter{c.limiter}
-	if out == imagevariant.FormatAVIF {
-		gates = []*imagevariant.Limiter{c.avif, c.limiter}
-	}
-	var held []func()
-	release := func() {
-		for i := len(held) - 1; i >= 0; i-- {
-			held[i]()
-		}
-	}
-	for _, g := range gates {
-		r, err := g.Acquire(waitCtx)
-		if err != nil {
-			release()
-			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-				return nil, imagevariant.ErrBusy
-			}
-			return nil, err
-		}
-		held = append(held, r)
-	}
-
-	type result struct {
-		body []byte
-		err  error
-	}
-	done := make(chan result, 1) // buffered: the worker never blocks on a gone reader
-	go func() {
-		defer release()
-		defer func() {
-			// A panic inside a decoder fed with hostile bytes must cost one
-			// request, not the process.
-			if v := recover(); v != nil {
-				done <- result{err: fmt.Errorf("image transform panicked: %v", v)}
-			}
-		}()
-		body, err := c.transform(data, mime, p, out)
-		done <- result{body, err}
-	}()
-
-	timer := time.NewTimer(c.deadline)
-	defer timer.Stop()
-	select {
-	case res := <-done:
-		return res.body, res.err
-	case <-timer.C:
-		return nil, errDeadline
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
+var (
+	errDeadline         = errors.New("image transform did not finish in time")
+	errSourceUnreadable = errors.New("asset source could not be read")
+	errSourceTooLarge   = errors.New("asset source is too large to transform")
+)
 
 // etagMatches implements the weak comparison If-None-Match uses: any listed
 // tag, with or without a W/ prefix, or "*".
