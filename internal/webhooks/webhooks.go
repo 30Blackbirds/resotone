@@ -21,13 +21,15 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/content"
 )
 
 // The events a target can ask for.
 const (
-	EventPublished   = "published"
-	EventUnpublished = "unpublished"
-	EventDeleted     = "deleted"
+	EventPublished   = content.EventPublished
+	EventUnpublished = content.EventUnpublished
+	EventDeleted     = content.EventDeleted
 )
 
 // Events is every event, in the order they are listed to a caller.
@@ -132,6 +134,7 @@ type Store interface {
 type Service struct {
 	store  Store
 	sealer *Sealer // nil = no key: a secret or header value is refused
+	queue  Queue   // nil = no delivery log
 	// KnownType reports whether a content type exists. nil accepts any name.
 	KnownType func(string) bool
 }
@@ -139,6 +142,27 @@ type Service struct {
 // NewService wires a store and an optional sealer.
 func NewService(store Store, sealer *Sealer) *Service {
 	return &Service{store: store, sealer: sealer}
+}
+
+// SetQueue gives the service the delivery log. Without one, Log is empty.
+func (s *Service) SetQueue(q Queue) { s.queue = q }
+
+// MaxLog is the most log rows one request returns.
+const MaxLog = 200
+
+// Log lists the target's deliveries, newest first. An unknown target, or
+// another tenant's, is ErrNotFound rather than an empty log.
+func (s *Service) Log(ctx context.Context, tenant, target uuid.UUID, limit int) ([]Delivery, error) {
+	if _, err := s.store.Get(ctx, tenant, target); err != nil {
+		return nil, err
+	}
+	if s.queue == nil {
+		return []Delivery{}, nil
+	}
+	if limit <= 0 || limit > MaxLog {
+		limit = MaxLog
+	}
+	return s.queue.Log(ctx, tenant, target, limit)
 }
 
 // CanStoreSecrets reports whether the server has a key.

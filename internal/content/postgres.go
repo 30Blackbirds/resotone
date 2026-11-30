@@ -26,7 +26,8 @@ const documentColumns = `id, tenant_id, dataset, type, slug, title, body, status
 // to the caller's tenant. The GUC is transaction-local and never leaks to other
 // pooled connections.
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	outbox Outbox // nil = changes are not reported
 }
 
 // NewPostgresStore wraps a pgx pool as a content Store.
@@ -267,7 +268,15 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 		if errors.Is(scanErr, ErrNotFound) {
 			return classifyUpdateMiss(ctx, tx, id, in.IfVersion)
 		}
-		return scanErr
+		if scanErr != nil {
+			return scanErr
+		}
+		// An edit of a published document is served at once, so it is a
+		// publication as far as a listener is concerned.
+		if d.Status == StatusPublished {
+			return s.emit(ctx, tx, EventPublished, d)
+		}
+		return nil
 	})
 	return d, err
 }
@@ -296,7 +305,10 @@ func (s *PostgresStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Do
 			insert into resonans_app.document_versions (tenant_id, document_id, version, title, body, status)
 			values ($1, $2, $3, $4, $5, $6)`,
 			tenantID, d.ID, d.Version, d.Title, []byte(d.Body), d.Status)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.emit(ctx, tx, EventPublished, d)
 	})
 	return d, err
 }
@@ -338,6 +350,15 @@ func (s *PostgresStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID,
 			}
 			return fmt.Errorf("content: read version: %w", err)
 		}
+		// What the document was before, locked so a concurrent publish cannot
+		// slip between this read and the update below.
+		var wasPublished bool
+		err := tx.QueryRow(ctx,
+			`select status = 'published' and deleted_at is null from resonans_app.documents where id = $1 for update`,
+			docID).Scan(&wasPublished)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("content: read status: %w", err)
+		}
 		// Restore the snapshot as a new draft.
 		row2 := tx.QueryRow(ctx, `
 			update resonans_app.documents set
@@ -346,7 +367,13 @@ func (s *PostgresStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID,
 			returning `+documentColumns, docID, title, body)
 		var scanErr error
 		d, scanErr = scanDocRow(row2)
-		return scanErr
+		if scanErr != nil {
+			return scanErr
+		}
+		if wasPublished {
+			return s.emit(ctx, tx, EventUnpublished, d)
+		}
+		return nil
 	})
 	return d, err
 }
@@ -435,7 +462,13 @@ func (s *PostgresStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) 
 		if errors.Is(scanErr, ErrNotFound) {
 			return classifyMiss(ctx, tx, id)
 		}
-		return scanErr
+		if scanErr != nil {
+			return scanErr
+		}
+		if d.Status == StatusPublished {
+			return s.emit(ctx, tx, EventDeleted, d)
+		}
+		return nil
 	})
 	return d, err
 }
@@ -467,7 +500,13 @@ func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Do
 			}
 			return ErrNotDeleted
 		}
-		return scanErr
+		if scanErr != nil {
+			return scanErr
+		}
+		if d.Status == StatusPublished {
+			return s.emit(ctx, tx, EventPublished, d)
+		}
+		return nil
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError

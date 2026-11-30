@@ -726,12 +726,15 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `POST` | `/api/v1/preview-token` · `/api/v1/preview/envelope` |
 | `GET` `POST` | `/api/v1/webhooks` |
 | `GET` `PUT` `DELETE` | `/api/v1/webhooks/{id}` |
+| `GET` | `/api/v1/webhooks/{id}/deliveries?limit=` |
 
 #### Webhook targets
 
 A webhook target is an address a tenant wants a request sent to when its content changes.
-**This release stores the targets; it does not send to them yet.** The routes are admin only,
-reads included, because a deploy hook's address often carries its token.
+The routes are admin only, reads included, because a deploy hook's address often carries its
+token. **This release records events and queues a delivery per target, and does not send
+yet:** sending is switched on together with the rules for which addresses a target may
+resolve to. What is queued until then is sent then.
 
 ```json
 {
@@ -764,7 +767,62 @@ reads included, because a deploy hook's address often carries its token.
 - A tenant can have 20 targets. Header names the sender sets itself (`Host`, `Content-Type`,
   `Idempotency-Key`, `X-Resotone-*` and the like) are refused.
 
-The Studio has the same under Settings → Webhooks.
+The Studio has the same under Settings → Webhooks, with each target's delivery log.
+
+**Events.** An event is a change to what the delivery API serves. Nothing a draft does is one.
+
+| Event | When |
+| --- | --- |
+| `published` | A document is published; a published document is edited (`PUT`, `PATCH`: the edit is live at once); a published document is restored from the bin. |
+| `unpublished` | A published document goes back to a draft (rollback). |
+| `deleted` | A published document is put in the bin. |
+
+The event is written in the same database transaction as the change, with one pending
+delivery per target that asked for it, so neither exists without the other.
+
+**Request.** `POST` to the target's `url`. With `bodyMode: "json"` the body is:
+
+```json
+{
+  "id": "4b8f6c1e-...",
+  "type": "published",
+  "tenant": "11111111-...",
+  "contentType": "post",
+  "documentId": "0d9c2a7b-...",
+  "slug": "hello",
+  "locales": ["da", "en"],
+  "version": 7,
+  "editor": "5f0e...",
+  "occurredAt": "2026-01-02T03:04:05Z"
+}
+```
+
+It says what changed and holds none of the content: read the document through the API.
+`locales` are the languages the document has text in, `version` is the document's version
+after the change, and `editor` is the user's id in Resotone (the token subject where there is
+no user record), never a name or an email. With `bodyMode: "empty"` the body is empty and the
+headers still say everything below.
+
+| Header | Value |
+| --- | --- |
+| `X-Resotone-Event` | The event type. |
+| `X-Resotone-Event-Id` | The event's id: the same for every target. |
+| `X-Resotone-Delivery`, `Idempotency-Key` | The delivery's id: the same for every attempt of this event to this target. |
+| `X-Resotone-Timestamp` | Unix seconds when this attempt was sent. |
+| `X-Resotone-Signature` | Only for a target with a `secret`: `v1=` + hex of HMAC-SHA256, keyed with the secret, over the timestamp, a `.`, and the exact body bytes (nothing after the `.` for an empty body). |
+
+To verify: recompute the signature from the timestamp header and the raw body, compare in
+constant time, and refuse a timestamp more than a few minutes from now. `webhooks.Verify` in
+`internal/webhooks/send.go` is that check.
+
+**Delivery** is at least once, never exactly once: use the idempotency key. A 2xx answer is a
+success; anything else, a redirect included (none is followed), is retried after 15 s, 30 s,
+1, 2, 4, 8 and 15 minutes (each give or take a fifth), 8 attempts in all, then the delivery is
+`failed`. A request times out after 10 seconds, the response body is discarded, and at most 4
+requests are in flight at once. There is no ordering between deliveries. A target disabled
+after an event is not sent to. `GET /api/v1/webhooks/{id}/deliveries` is the log: state,
+attempts, last status code, last error, timestamps. It never holds the target's address or a
+body, and rows are kept for 30 days.
 
 #### Changing part of a document
 
