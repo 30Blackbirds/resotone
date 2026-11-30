@@ -250,10 +250,31 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Webhook targets ---
-	webhookSvc, err := newWebhookService(cfg.WebhookKey, pool, store, registry, logger)
+	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, registry, logger)
 	if err != nil {
 		return err
 	}
+	webhookGuard := webhooks.Guard{AllowPrivate: cfg.WebhookAllowPrivate}
+	webhookSvc.Guard = webhookGuard
+	if cfg.WebhookAllowPrivate {
+		logger.Warn("webhook_private_targets_allowed",
+			"detail", "RESONANS_WEBHOOK_ALLOW_PRIVATE=1 — webhook targets may point at private and loopback addresses and use plain http (development only)")
+	}
+	// The dispatcher runs in this process and stops with it: a request in
+	// flight at shutdown finishes or times out, and whatever it could not
+	// record is sent again by the next process when its lease runs out.
+	dispatcher := webhooks.NewDispatcher(webhookQueue, webhookSvc,
+		webhooks.NewGuardedSender(webhookGuard, webhooks.DefaultTimeout), webhooks.DefaultPolicy(), logger)
+	dispatchCtx, stopDispatcher := context.WithCancel(ctx)
+	dispatcherDone := make(chan struct{})
+	go func() {
+		defer close(dispatcherDone)
+		dispatcher.Run(dispatchCtx)
+	}()
+	defer func() {
+		stopDispatcher()
+		<-dispatcherDone
+	}()
 
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
@@ -629,9 +650,9 @@ func Revision() string { return revision }
 // only when the operator set a key. Without a key a target cannot hold a
 // secret; the service refuses one rather than storing it readable.
 //
-// The content store is told to record its changes in the queue. Nothing is
-// sent from here: this only makes events and pending deliveries exist.
-func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, registry *schema.Registry, logger *slog.Logger) (*webhooks.Service, error) {
+// The content store is told to record its changes in the queue, which is
+// returned for the dispatcher. Nothing is sent from here.
+func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, registry *schema.Registry, logger *slog.Logger) (*webhooks.Service, webhooks.Queue, error) {
 	var sealer *webhooks.Sealer
 	if key == "" {
 		logger.Info("webhook_secrets_unavailable",
@@ -639,7 +660,7 @@ func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, regis
 	} else {
 		var err error
 		if sealer, err = webhooks.NewSealer(key); err != nil {
-			return nil, fmt.Errorf("RESONANS_WEBHOOK_KEY: %w", err)
+			return nil, nil, fmt.Errorf("RESONANS_WEBHOOK_KEY: %w", err)
 		}
 	}
 	var (
@@ -663,5 +684,5 @@ func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, regis
 	svc := webhooks.NewService(store, sealer)
 	svc.SetQueue(queue)
 	svc.KnownType = func(name string) bool { _, ok := registry.DocType(name); return ok }
-	return svc, nil
+	return svc, queue, nil
 }

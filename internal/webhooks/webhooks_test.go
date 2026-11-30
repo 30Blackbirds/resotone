@@ -120,7 +120,8 @@ func TestAcceptedURLs(t *testing.T) {
 	for _, u := range []string{
 		"https://api.vercel.example/v1/integrations/deploy/prj_x/abc",
 		"https://hooks.example.org:8443/a?b=c&d=e",
-		"https://[2001:db8::1]/hook",
+		"https://[2606:4700:4700::1111]/hook",
+		"https://1.1.1.1/hook",
 	} {
 		if err := ValidateURL(u); err != nil {
 			t.Errorf("%s: %v", u, err)

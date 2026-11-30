@@ -118,6 +118,13 @@ type Config struct {
 	// makes the stored ones unreadable. RESONANS_WEBHOOK_KEY.
 	WebhookKey string
 
+	// WebhookAllowPrivate lets webhook targets point at private and loopback
+	// addresses and use plain http. For local development only: it is the
+	// difference between "the server can call a deploy hook" and "the server
+	// can be pointed at its own network". Refused in production.
+	// RESONANS_WEBHOOK_ALLOW_PRIVATE=1.
+	WebhookAllowPrivate bool
+
 	// DeliveryToken authenticates the trusted delivery path (server-side Nuxt
 	// consumers). When set, the /delivery endpoints require it and read the
 	// tenant from X-Scope-OrgID. In production it MUST be set or boot fails
@@ -220,6 +227,9 @@ func Load() (*Config, error) {
 		AllowInsecureJWKS: strings.TrimSpace(os.Getenv("RESONANS_ALLOW_INSECURE_JWKS")) == "1",
 		PreviewSecret:     getenvOptional("RESONANS_PREVIEW_SECRET"),
 		WebhookKey:        getenvOptional("RESONANS_WEBHOOK_KEY"),
+		// The single value "1", like the other waivers: nothing else turns a
+		// guard off.
+		WebhookAllowPrivate: strings.TrimSpace(os.Getenv("RESONANS_WEBHOOK_ALLOW_PRIVATE")) == "1",
 
 		StorageEndpoint: getenvOptional("BUNNY_STORAGE_ENDPOINT"),
 		StorageZone:     getenvOptional("BUNNY_STORAGE_ZONE"),
@@ -258,6 +268,10 @@ func Load() (*Config, error) {
 	// message names the length and never the value.
 	if n := len(cfg.WebhookKey); n > 0 && n < webhooks.MinKeyLen {
 		return nil, fmt.Errorf("RESONANS_WEBHOOK_KEY: must be at least %d characters, got %d", webhooks.MinKeyLen, n)
+	}
+
+	if cfg.WebhookAllowPrivate && cfg.IsProduction() {
+		return nil, errors.New("RESONANS_WEBHOOK_ALLOW_PRIVATE: not allowed in production — it lets any tenant administrator make this server send requests into its own network")
 	}
 
 	if err := cfg.loadTenantMode(); err != nil {
