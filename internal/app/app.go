@@ -250,7 +250,7 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Webhook targets ---
-	webhookSvc, err := newWebhookService(cfg.WebhookKey, pool, registry, logger)
+	webhookSvc, err := newWebhookService(cfg.WebhookKey, pool, store, registry, logger)
 	if err != nil {
 		return err
 	}
@@ -624,15 +624,14 @@ func Version() string { return version }
 // not built through the release pipeline.
 func Revision() string { return revision }
 
-// newWebhookService wires the webhook targets: the Postgres store with a
-// database, the in-memory one without, and a sealer only when the operator set
-// a key. Without a key a target cannot hold a secret; the service refuses one
-// rather than storing it readable.
-func newWebhookService(key string, pool *pgxpool.Pool, registry *schema.Registry, logger *slog.Logger) (*webhooks.Service, error) {
-	var store webhooks.Store = webhooks.NewMemoryStore()
-	if pool != nil {
-		store = webhooks.NewPostgresStore(pool)
-	}
+// newWebhookService wires the webhook targets and the outbox: the Postgres
+// store and queue with a database, the in-memory ones without, and a sealer
+// only when the operator set a key. Without a key a target cannot hold a
+// secret; the service refuses one rather than storing it readable.
+//
+// The content store is told to record its changes in the queue. Nothing is
+// sent from here: this only makes events and pending deliveries exist.
+func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, registry *schema.Registry, logger *slog.Logger) (*webhooks.Service, error) {
 	var sealer *webhooks.Sealer
 	if key == "" {
 		logger.Info("webhook_secrets_unavailable",
@@ -643,7 +642,26 @@ func newWebhookService(key string, pool *pgxpool.Pool, registry *schema.Registry
 			return nil, fmt.Errorf("RESONANS_WEBHOOK_KEY: %w", err)
 		}
 	}
+	var (
+		store webhooks.Store
+		queue webhooks.Queue
+	)
+	if pool != nil {
+		pgQueue := webhooks.NewPostgresQueue(pool)
+		store, queue = webhooks.NewPostgresStore(pool), pgQueue
+		if pg, ok := docs.(*content.PostgresStore); ok {
+			pg.SetOutbox(pgQueue)
+		}
+	} else {
+		memStore := webhooks.NewMemoryStore()
+		memQueue := webhooks.NewMemoryQueue(memStore)
+		store, queue = memStore, memQueue
+		if mem, ok := docs.(*content.MemoryStore); ok {
+			mem.SetOutbox(memQueue.Record)
+		}
+	}
 	svc := webhooks.NewService(store, sealer)
+	svc.SetQueue(queue)
 	svc.KnownType = func(name string) bool { _, ok := registry.DocType(name); return ok }
 	return svc, nil
 }

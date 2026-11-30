@@ -121,6 +121,7 @@ func (h *Handlers) Routes() []Route {
 		{"GET /api/v1/webhooks/{id}", admin, h.getWebhook},
 		{"PUT /api/v1/webhooks/{id}", admin, h.updateWebhook},
 		{"DELETE /api/v1/webhooks/{id}", admin, h.deleteWebhook},
+		{"GET /api/v1/webhooks/{id}/deliveries", admin, h.listWebhookDeliveries},
 		// Documents — tenant-scoped authoring.
 		{"GET /api/v1/documents", viewer, h.listDocuments},
 		{"GET /api/v1/documents/{id}", viewer, h.getDocument},
@@ -170,7 +171,7 @@ func NewRouter(d Deps) http.Handler {
 
 	mux := http.NewServeMux()
 	for _, rt := range h.Routes() {
-		mux.HandleFunc(rt.Pattern, auth.RequireRole(rt.MinRole, rt.handler))
+		mux.HandleFunc(rt.Pattern, auth.RequireRole(rt.MinRole, h.withChange(rt.handler)))
 	}
 	return auth.NewMiddleware(d.Verifier, auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants})(mux)
 }

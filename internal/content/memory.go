@@ -21,6 +21,7 @@ type MemoryStore struct {
 	versions []Version
 	now      func() time.Time
 	newUUID  func() uuid.UUID
+	outbox   func(context.Context, Event) // nil = changes are not reported
 }
 
 // NewMemoryStore constructs an empty in-memory store.
@@ -208,7 +209,7 @@ func (s *MemoryStore) Create(_ context.Context, tenantID uuid.UUID, in CreateInp
 	return cloneDoc(d), nil
 }
 
-func (s *MemoryStore) Update(_ context.Context, tenantID, id uuid.UUID, in UpdateInput) (Document, error) {
+func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in UpdateInput) (Document, error) {
 	if err := in.Validate(); err != nil {
 		return Document{}, err
 	}
@@ -237,10 +238,13 @@ func (s *MemoryStore) Update(_ context.Context, tenantID, id uuid.UUID, in Updat
 	d.Version++
 	d.UpdatedAt = s.now().UTC()
 	s.byID[id] = d
+	if d.Status == StatusPublished {
+		s.emit(ctx, EventPublished, d)
+	}
 	return cloneDoc(d), nil
 }
 
-func (s *MemoryStore) Publish(_ context.Context, tenantID, id uuid.UUID) (Document, error) {
+func (s *MemoryStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -261,6 +265,7 @@ func (s *MemoryStore) Publish(_ context.Context, tenantID, id uuid.UUID) (Docume
 		ID: s.newUUID(), DocumentID: d.ID, Version: d.Version, Title: d.Title,
 		Body: append(json.RawMessage(nil), d.Body...), Status: d.Status, CreatedAt: now,
 	})
+	s.emit(ctx, EventPublished, d)
 	return cloneDoc(d), nil
 }
 
@@ -281,7 +286,7 @@ func (s *MemoryStore) ListVersions(_ context.Context, tenantID, docID uuid.UUID)
 	return out, nil
 }
 
-func (s *MemoryStore) Rollback(_ context.Context, tenantID, docID uuid.UUID, version int) (Document, error) {
+func (s *MemoryStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID, version int) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, ok := s.byID[docID]
@@ -301,12 +306,16 @@ func (s *MemoryStore) Rollback(_ context.Context, tenantID, docID uuid.UUID, ver
 	if snap == nil {
 		return Document{}, ErrNotFound
 	}
+	wasPublished := d.Status == StatusPublished
 	d.Title = snap.Title
 	d.Body = append(json.RawMessage(nil), snap.Body...)
 	d.Status = StatusDraft
 	d.Version++
 	d.UpdatedAt = s.now().UTC()
 	s.byID[docID] = d
+	if wasPublished {
+		s.emit(ctx, EventUnpublished, d)
+	}
 	return cloneDoc(d), nil
 }
 
@@ -326,7 +335,7 @@ func cloneDoc(d Document) Document {
 // stay; only `DeletedAt` changes. Version is NOT bumped: deleting is not an
 // edit of the content, and bumping it would make the ETag change for a
 // document nobody can read any more.
-func (s *MemoryStore) SoftDelete(_ context.Context, tenantID, id uuid.UUID) (Document, error) {
+func (s *MemoryStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -341,6 +350,9 @@ func (s *MemoryStore) SoftDelete(_ context.Context, tenantID, id uuid.UUID) (Doc
 	d.DeletedAt = &now
 	d.UpdatedAt = now
 	s.byID[id] = d
+	if d.Status == StatusPublished {
+		s.emit(ctx, EventDeleted, d)
+	}
 	return cloneDoc(d), nil
 }
 
@@ -348,7 +360,7 @@ func (s *MemoryStore) SoftDelete(_ context.Context, tenantID, id uuid.UUID) (Doc
 // taken its slug in the meantime, in which case the LIVE one keeps it and the
 // restore fails. Silently renaming either document would be worse: one of them
 // would stop answering on the URL its readers use.
-func (s *MemoryStore) Restore(_ context.Context, tenantID, id uuid.UUID) (Document, error) {
+func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -369,5 +381,8 @@ func (s *MemoryStore) Restore(_ context.Context, tenantID, id uuid.UUID) (Docume
 	d.DeletedAt = nil
 	d.UpdatedAt = now
 	s.byID[id] = d
+	if d.Status == StatusPublished {
+		s.emit(ctx, EventPublished, d)
+	}
 	return cloneDoc(d), nil
 }

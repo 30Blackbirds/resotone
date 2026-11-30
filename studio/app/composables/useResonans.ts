@@ -2,7 +2,7 @@
 // is schema-driven: it fetches the registry and renders nav + forms from it, so
 // there are no hardcoded content types here.
 
-import type { WebhookList, WebhookTarget } from '~/utils/webhooks'
+import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
 
 export type FieldType =
   | 'string'
@@ -215,6 +215,8 @@ export function useResonans() {
         headers: { 'Content-Type': 'application/json' },
       }),
     deleteWebhook: (id: string) => req(`/api/v1/webhooks/${id}`, { method: 'DELETE' }),
+    listWebhookDeliveries: (id: string) =>
+      req<{ deliveries: WebhookDelivery[] }>(`/api/v1/webhooks/${id}/deliveries?limit=50`).then((r) => r.deliveries),
     getSettings: () =>
       req<{ enabledTypes: string[]; allTypes: string[] }>('/api/v1/settings'),
     putSettings: (enabledTypes: string[]) =>

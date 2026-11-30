@@ -237,6 +237,31 @@ components:
         headerHint: {type: string, description: 'The last four characters of the header value, or empty for one shorter than 16.'}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+    WebhookDelivery:
+      type: object
+      description: One event for one target.
+      properties:
+        id: {type: string, format: uuid, description: Sent as the Idempotency-Key header.}
+        webhookId: {type: string, format: uuid}
+        state: {type: string, enum: [pending, succeeded, failed]}
+        attempts: {type: integer}
+        nextAttemptAt: {type: string, format: date-time, description: Only while pending.}
+        lastStatus: {type: integer, description: HTTP status of the last attempt. Absent when no response arrived.}
+        lastError: {type: string, description: Why the last attempt failed. Empty on success.}
+        lastDurationMs: {type: integer}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        completedAt: {type: string, format: date-time}
+        event:
+          type: object
+          properties:
+            id: {type: string, format: uuid}
+            type: {type: string, enum: [published, unpublished, deleted, test]}
+            contentType: {type: string}
+            documentId: {type: string, format: uuid}
+            slug: {type: string}
+            version: {type: integer}
+            occurredAt: {type: string, format: date-time}
     WebhookInput:
       type: object
       required: [name, url, events]
@@ -914,6 +939,45 @@ paths:
           description: No such webhook in this tenant
         '409':
           description: The tenant has the maximum number of webhooks, or the server has no RESONANS_WEBHOOK_KEY to store a secret with
+        '501':
+          description: Webhooks are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/WebhookID'
+  /api/v1/webhooks/{id}/deliveries:
+    get:
+      summary: "The delivery log of one webhook target"
+      description: "Admin only. One row per event sent, or waiting to be sent, to this target, newest first. Rows are kept for 30 days. The log holds no request or response body and never the target's URL."
+      security:
+      - editorJWT: []
+      parameters:
+      - name: limit
+        in: query
+        description: How many rows, 1 to 200. Default 50.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deliveries:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WebhookDelivery'
+        '400':
+          description: Bad id or limit
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin
+        '404':
+          description: No such webhook in this tenant
         '501':
           description: Webhooks are not wired on this server
     parameters:

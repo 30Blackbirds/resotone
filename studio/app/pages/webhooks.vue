@@ -2,10 +2,10 @@
 // Webhooks: where this space sends a request when its content changes. The
 // signing secret and the header value are write-only: the server stores them
 // encrypted and returns only whether one is set and the end of it.
-import { emptyForm, formFrom, toInput, type WebhookForm, type WebhookTarget } from '~/utils/webhooks'
+import { deliveryResult, emptyForm, formFrom, toInput, type WebhookDelivery, type WebhookForm, type WebhookTarget } from '~/utils/webhooks'
 
 const { t } = useT()
-const { listWebhooks, createWebhook, updateWebhook, deleteWebhook, getSettings } = useResonans()
+const { listWebhooks, createWebhook, updateWebhook, deleteWebhook, listWebhookDeliveries, getSettings } = useResonans()
 
 const { data, error, refresh } = await useAsyncData('webhooks', () => listWebhooks())
 const { data: profile } = await useAsyncData('webhooks-types', () => getSettings().catch(() => null))
@@ -28,6 +28,7 @@ const EVENT_LABELS: Record<string, string> = {
   published: t('Published'),
   unpublished: t('Unpublished'),
   deleted: t('Deleted'),
+  test: t('Test'),
 }
 const eventLabel = (e: string) => EVENT_LABELS[e] ?? e
 
@@ -70,12 +71,44 @@ async function save() {
   }
 }
 
+// The delivery log of one target at a time.
+const logFor = ref('')
+const log = ref<WebhookDelivery[]>([])
+const logMsg = ref('')
+
+async function showLog(w: WebhookTarget) {
+  if (logFor.value === w.id) {
+    logFor.value = ''
+    return
+  }
+  logFor.value = w.id
+  await loadLog()
+}
+
+async function loadLog() {
+  logMsg.value = ''
+  try {
+    log.value = await listWebhookDeliveries(logFor.value)
+  } catch (e) {
+    log.value = []
+    logMsg.value = message(e)
+  }
+}
+
+const STATE_LABELS: Record<string, string> = {
+  pending: t('Waiting'),
+  succeeded: t('Delivered'),
+  failed: t('Failed'),
+}
+const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '')
+
 async function remove(w: WebhookTarget) {
   if (!confirm(t('Delete the webhook "{name}"? Nothing more is sent to it.', { name: w.name }))) return
   msg.value = ''
   try {
     await deleteWebhook(w.id)
     if (form.value?.id === w.id) form.value = null
+    if (logFor.value === w.id) logFor.value = ''
     await refresh()
   } catch (e) {
     msg.value = message(e)
@@ -113,8 +146,45 @@ async function remove(w: WebhookTarget) {
             <template v-if="w.hasSecret"> · {{ t('Signed') }}</template>
           </div>
         </div>
+        <button class="rz-btn rz-btn--sm" type="button" @click="showLog(w)">{{ t('Log') }}</button>
         <button class="rz-btn rz-btn--sm" type="button" @click="edit(w)">{{ t('Edit') }}</button>
         <button class="rz-btn rz-btn--sm" type="button" @click="remove(w)">{{ t('Delete') }}</button>
+        <div v-if="logFor === w.id" class="wh__log">
+          <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 6px">
+            <strong>{{ t('Delivery log') }}</strong>
+            <button class="rz-btn rz-btn--sm" type="button" @click="loadLog">{{ t('Refresh') }}</button>
+            <span class="rz-field__hint">{{ logMsg }}</span>
+          </div>
+          <p v-if="!log.length" class="rz-field__hint">{{ t('Nothing has been sent to this webhook yet.') }}</p>
+          <table v-else class="wh__table">
+            <thead>
+              <tr>
+                <th>{{ t('When') }}</th>
+                <th>{{ t('Event') }}</th>
+                <th>{{ t('Document') }}</th>
+                <th>{{ t('State') }}</th>
+                <th>{{ t('Attempts') }}</th>
+                <th>{{ t('Result') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="d in log" :key="d.id">
+                <td>{{ when(d.event.occurredAt) }}</td>
+                <td>{{ eventLabel(d.event.type) }}</td>
+                <td>{{ d.event.contentType }} {{ d.event.slug }}</td>
+                <td>
+                  {{ STATE_LABELS[d.state] ?? d.state }}
+                  <span v-if="d.state === 'pending' && d.attempts > 0" class="rz-field__hint">
+                    {{ t('next try {time}', { time: when(d.nextAttemptAt) }) }}
+                  </span>
+                </td>
+                <td>{{ d.attempts }}</td>
+                <td>{{ deliveryResult(d) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="rz-field__hint">{{ t('The last 50 rows. Rows are kept for 30 days.') }}</p>
+        </div>
       </div>
 
       <div style="display: flex; gap: 10px; align-items: center; margin-top: 14px">
@@ -196,6 +266,7 @@ async function remove(w: WebhookTarget) {
 <style scoped>
 .wh__row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   padding: 12px 14px;
@@ -203,6 +274,23 @@ async function remove(w: WebhookTarget) {
   border-radius: var(--rz-radius-md, 9px);
   background: var(--rz-surface);
   margin-bottom: 10px;
+}
+.wh__log {
+  flex-basis: 100%;
+  border-top: 1px solid var(--rz-border);
+  padding-top: 10px;
+  overflow-x: auto;
+}
+.wh__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.wh__table th,
+.wh__table td {
+  text-align: left;
+  padding: 4px 8px 4px 0;
+  vertical-align: top;
 }
 .wh__url {
   font-family: var(--rz-font-mono, ui-monospace, monospace);

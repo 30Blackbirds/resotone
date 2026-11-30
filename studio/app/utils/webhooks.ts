@@ -91,3 +91,32 @@ export function toInput(f: WebhookForm): Record<string, unknown> {
   if (f.headerName.trim() !== '' && f.headerValue !== '') body.headerValue = f.headerValue
   return body
 }
+
+export interface WebhookDelivery {
+  id: string
+  webhookId: string
+  state: 'pending' | 'succeeded' | 'failed'
+  attempts: number
+  nextAttemptAt?: string
+  lastStatus?: number
+  lastError: string
+  lastDurationMs?: number
+  createdAt: string
+  updatedAt: string
+  completedAt?: string
+  event: {
+    id: string
+    type: string
+    contentType: string
+    documentId?: string
+    slug: string
+    version: number
+    occurredAt: string
+  }
+}
+
+/** One line for the result column of the delivery log. */
+export function deliveryResult(d: WebhookDelivery): string {
+  if (d.lastStatus != null) return d.lastError && !d.lastError.startsWith('http ') ? `${d.lastStatus} ${d.lastError}` : String(d.lastStatus)
+  return d.lastError
+}

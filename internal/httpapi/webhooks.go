@@ -1,13 +1,18 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
@@ -151,4 +156,116 @@ func (h *Handlers) deleteWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auditWebhook(r, "webhook_deleted", id)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// listWebhookDeliveries is the delivery log of one target, newest first.
+func (h *Handlers) listWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.webhookTarget(w, r)
+	if !ok {
+		return
+	}
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > webhooks.MaxLog {
+			writeJSON(w, http.StatusBadRequest, errBody("limit must be 1 to "+strconv.Itoa(webhooks.MaxLog)))
+			return
+		}
+		limit = n
+	}
+	list, err := h.webhooks.Log(r.Context(), tenant, id, limit)
+	if err != nil {
+		h.webhookError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"deliveries": list})
+}
+
+// withChange tells the store who makes the writes of this request and how to
+// read a document's languages, for the events it records. The editor is
+// Resotone's user id, or the token's subject where there is no user record:
+// never a name or an email.
+func (h *Handlers) withChange(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			next(w, r)
+			return
+		}
+		actor, _ := auth.ActorFromContext(r.Context())
+		editor := actor.Sub
+		if actor.UserID != uuid.Nil {
+			editor = actor.UserID.String()
+		}
+		ctx := content.WithChange(r.Context(), content.Change{
+			Editor:  editor,
+			Locales: func(d content.Document) []string { return documentLocales(h.registry, d) },
+		})
+		next(w, r.WithContext(ctx))
+	}
+}
+
+// documentLocales lists the languages d has text in: the keys of its
+// translated fields, in its blocks and list items too, sorted.
+func documentLocales(reg *schema.Registry, d content.Document) []string {
+	out := []string{}
+	if reg == nil {
+		return out
+	}
+	dt, ok := reg.DocType(d.Type)
+	if !ok {
+		return out
+	}
+	var body map[string]any
+	if err := json.Unmarshal(d.Body, &body); err != nil {
+		return out
+	}
+	seen := map[string]bool{}
+	collectLocales(reg, dt.Fields, body, seen, 0)
+	for l := range seen {
+		out = append(out, l)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func collectLocales(reg *schema.Registry, fields []schema.Field, obj map[string]any, seen map[string]bool, depth int) {
+	if depth > 8 {
+		return
+	}
+	for _, f := range fields {
+		v, ok := obj[f.Name]
+		if !ok || v == nil {
+			continue
+		}
+		if f.I18n {
+			if m, ok := v.(map[string]any); ok {
+				for locale, text := range m {
+					if text != nil && text != "" {
+						seen[locale] = true
+					}
+				}
+			}
+			continue
+		}
+		items, ok := v.([]any)
+		if !ok {
+			continue
+		}
+		for _, item := range items {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			switch {
+			case f.Type == schema.TypeBlocks:
+				name, _ := m["_type"].(string)
+				if blk, ok := reg.Block(name); ok {
+					collectLocales(reg, blk.Fields, m, seen, depth+1)
+				}
+			case len(f.Of) > 0:
+				collectLocales(reg, f.Of, m, seen, depth+1)
+			}
+		}
+	}
 }

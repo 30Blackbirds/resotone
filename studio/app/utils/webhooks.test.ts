@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyForm, formFrom, toInput, type WebhookTarget } from './webhooks'
+import { deliveryResult, emptyForm, formFrom, toInput, type WebhookDelivery, type WebhookTarget } from './webhooks'
 
 const stored: WebhookTarget = {
   id: 'a',
@@ -67,5 +67,17 @@ describe('formFrom', () => {
 
   it('starts a new target enabled, with every event', () => {
     expect(emptyForm()).toMatchObject({ id: '', enabled: true, events: ['published', 'unpublished', 'deleted'] })
+  })
+})
+
+describe('deliveryResult', () => {
+  const base = { lastError: '' } as WebhookDelivery
+  it('shows the status code, once', () => {
+    expect(deliveryResult({ ...base, lastStatus: 204 })).toBe('204')
+    expect(deliveryResult({ ...base, lastStatus: 503, lastError: 'http 503' })).toBe('503')
+  })
+  it('shows the error when no response arrived, and nothing before the first attempt', () => {
+    expect(deliveryResult({ ...base, lastError: 'timeout' })).toBe('timeout')
+    expect(deliveryResult(base)).toBe('')
   })
 })

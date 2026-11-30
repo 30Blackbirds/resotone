@@ -1,0 +1,102 @@
+package content
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// The changes a store reports. Each one is a change to what the delivery API
+// serves, never an edit of a draft:
+//
+//   - published: a document was published, a published document was edited
+//     (an edit of a published document is live at once), or a published
+//     document was restored from the bin.
+//   - unpublished: a published document went back to a draft (rollback).
+//   - deleted: a published document was put in the bin.
+const (
+	EventPublished   = "published"
+	EventUnpublished = "unpublished"
+	EventDeleted     = "deleted"
+)
+
+// Event is one such change. It names the document and holds none of its
+// content: whoever is told re-reads the document through the API.
+type Event struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	Type       string
+	DocType    string
+	DocumentID uuid.UUID
+	Slug       string
+	// Version is the document's version after the change.
+	Version int
+	// Locales are the languages the document has text in after the change.
+	Locales []string
+	// Editor identifies who made the change: Resotone's user id, or the token's
+	// subject where there is no user record. Never a name or an email.
+	Editor string
+}
+
+// Change is what a caller knows about a write that the store does not: who
+// makes it, and how to read a document's languages (that needs the schema).
+type Change struct {
+	Editor  string
+	Locales func(Document) []string
+}
+
+type changeKey struct{}
+
+// WithChange attaches c to ctx for the store calls made with it.
+func WithChange(ctx context.Context, c Change) context.Context {
+	return context.WithValue(ctx, changeKey{}, c)
+}
+
+func changeFrom(ctx context.Context) Change {
+	c, _ := ctx.Value(changeKey{}).(Change)
+	return c
+}
+
+// newEvent builds the event for d after a change of the given type.
+func newEvent(ctx context.Context, typ string, d Document) Event {
+	c := changeFrom(ctx)
+	ev := Event{
+		ID: uuid.New(), TenantID: d.TenantID, Type: typ, DocType: d.Type,
+		DocumentID: d.ID, Slug: d.Slug, Version: d.Version, Editor: c.Editor, Locales: []string{},
+	}
+	if c.Locales != nil {
+		if l := c.Locales(d); l != nil {
+			ev.Locales = l
+		}
+	}
+	return ev
+}
+
+// Outbox receives the events of a PostgresStore INSIDE the transaction that
+// makes the change, so the event is stored if and only if the change is. An
+// error from Record rolls the change back.
+type Outbox interface {
+	Record(ctx context.Context, tx pgx.Tx, ev Event) error
+}
+
+// SetOutbox makes the store report its changes to o. Call it before the store
+// is used; nil (the default) reports nothing.
+func (s *PostgresStore) SetOutbox(o Outbox) { s.outbox = o }
+
+func (s *PostgresStore) emit(ctx context.Context, tx pgx.Tx, typ string, d Document) error {
+	if s.outbox == nil {
+		return nil
+	}
+	return s.outbox.Record(ctx, tx, newEvent(ctx, typ, d))
+}
+
+// SetOutbox makes the in-memory store report its changes to fn, called with
+// the store's lock held: fn must not call the store. nil reports nothing.
+func (s *MemoryStore) SetOutbox(fn func(context.Context, Event)) { s.outbox = fn }
+
+func (s *MemoryStore) emit(ctx context.Context, typ string, d Document) {
+	if s.outbox != nil {
+		s.outbox(ctx, newEvent(ctx, typ, d))
+	}
+}
