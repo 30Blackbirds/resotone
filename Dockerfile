@@ -119,6 +119,9 @@ COPY --from=build /out/resotone /app/resotone
 # The renderer, pre-gzipped. internal/apiref serves it with Content-Encoding:
 # gzip, so these bytes are never decompressed on our side at all.
 COPY --from=apidocs /out/renderer.js.gz /app/apidocs/renderer.js.gz
+# Licence notices of the image pipeline's bundled libraries (libwebp, libavif,
+# aom, dav1d, wazero). Their licences ask for them to travel with binary copies.
+COPY THIRD_PARTY_NOTICES /app/THIRD_PARTY_NOTICES
 # Migrations bundled as immutable deploy artifacts (also run at boot from embed).
 COPY --from=build /src/migrations /app/migrations
 USER nonroot:nonroot

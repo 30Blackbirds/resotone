@@ -1000,6 +1000,15 @@ with `Retry-After`, and variants are not yet cached on disk, so put a cache in f
 site requests them at runtime. A URL without these parameters serves the original, as
 before.
 
+**Give the container at least 1 GB of memory** when images are transformed. AVIF is the
+expensive format: one AVIF variant peaked at 0.4–0.5 GB of RSS (1200–1600 px wide, from
+a 12-megapixel JPEG), so at most one runs at a time and an AVIF is never wider or taller
+than 1600 px. A burst of 20 mixed requests peaked at 583 MB. Those numbers are from
+arm64; the `Tenant isolation` CI job logs the same measurements on linux/amd64 for every
+pull request (search its log for `TIMING`). The licence notices of the bundled image
+libraries are in `THIRD_PARTY_NOTICES`, which the image carries at
+`/app/THIRD_PARTY_NOTICES`.
+
 Video is an optional plugin (`RESONANS_VIDEO_PROVIDER=vimeo`) resolving embeds and oEmbed
 metadata over public endpoints, with no token.
 
