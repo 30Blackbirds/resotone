@@ -81,3 +81,14 @@ func TestNewVariantCacheFollowsTheBackend(t *testing.T) {
 		}
 	})
 }
+
+func TestURLBuilderHintsOnlyWhereResotoneServesTheBytes(t *testing.T) {
+	w := 1200
+	img := media.Asset{StorageKey: "t/k.jpg", Mime: "image/jpeg", Width: &w}
+	if _, ok := newURLBuilder("https://cms.example/_assets", media.NewMemoryBackend()).SrcSet(img); !ok {
+		t.Error("no hint with Resotone serving the bytes")
+	}
+	if _, ok := newURLBuilder("https://cdn.example", media.NewBunnyBackend("storage.example", "zone", "key")).SrcSet(img); ok {
+		t.Error("a hint behind Bunny, whose optimizer does not take these parameters")
+	}
+}

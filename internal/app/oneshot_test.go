@@ -101,6 +101,33 @@ func TestMediaAssetResolver(t *testing.T) {
 	}
 }
 
+// With Resotone serving the bytes, a resizable image also carries a srcset
+// hint per format; a file does not.
+func TestMediaAssetResolverAddsTheSrcSetHint(t *testing.T) {
+	ctx := context.Background()
+	store := media.NewMemoryStore()
+	svc := media.NewService(store, media.NewMemoryBackend(), media.NewURLBuilder("https://cms.example/_assets", media.WithVariantHints()))
+	r := &mediaAssetResolver{media: svc}
+	tenant := uuid.New()
+	w, h := 800, 600
+	img, err := store.Create(ctx, tenant, media.Asset{Kind: media.KindImage, StorageKey: "t/i.jpg", Mime: "image/jpeg", Width: &w, Height: &h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := store.Create(ctx, tenant, media.Asset{Kind: media.KindFile, StorageKey: "t/f.pdf", Mime: "application/pdf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := r.ResolveAsset(ctx, tenant, img.ID.String())
+	set, ok := got["srcset"].(media.SrcSet)
+	if !ok || set.WebP != "https://cms.example/_assets/t/i.jpg?w=320&fm=webp 320w, https://cms.example/_assets/t/i.jpg?w=640&fm=webp 640w" || set.AVIF == "" {
+		t.Errorf("image srcset = %#v", got["srcset"])
+	}
+	if got, _ := r.ResolveAsset(ctx, tenant, file.ID.String()); got["srcset"] != nil {
+		t.Errorf("a file got a srcset: %v", got["srcset"])
+	}
+}
+
 // admin grant checks its arguments before it connects anywhere: a typo in the
 // tenant must not reach the database as another tenant, and nothing is granted
 // to an empty subject.

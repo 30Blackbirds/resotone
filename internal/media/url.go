@@ -10,12 +10,17 @@ import (
 // Optimizer transform parameters (resizing happens at the edge — Resotone just
 // stores the original + emits transform URLs).
 type URLBuilder struct {
-	cdnBase string // Bunny pull-zone base, e.g. https://cdn.example.com
+	cdnBase  string // Bunny pull-zone base, e.g. https://cdn.example.com
+	variants bool   // the base reaches Resotone's own asset route; see SrcSet
 }
 
 // NewURLBuilder constructs a URL builder for the given CDN base.
-func NewURLBuilder(cdnBase string) *URLBuilder {
-	return &URLBuilder{cdnBase: strings.TrimRight(cdnBase, "/")}
+func NewURLBuilder(cdnBase string, opts ...URLOption) *URLBuilder {
+	u := &URLBuilder{cdnBase: strings.TrimRight(cdnBase, "/")}
+	for _, o := range opts {
+		o(u)
+	}
+	return u
 }
 
 // Transform requests an on-the-fly rendition (Bunny Optimizer). Zero fields are

@@ -215,7 +215,7 @@ func Run(ctx context.Context) error {
 		backend = media.NewMemoryBackend()
 	}
 	logger.Info("storage_backend", "backend", backend.Name(), "cdnBase", cfg.CDNBase)
-	mediaSvc := media.NewService(mediaStore, backend, media.NewURLBuilder(cfg.CDNBase))
+	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend))
 
 	var videoProvider media.VideoProvider
 	if cfg.VideoProvider != "" {
@@ -624,6 +624,9 @@ func (m *mediaAssetResolver) ResolveAsset(ctx context.Context, tenantID uuid.UUI
 	}
 	if a.SizeBytes > 0 {
 		out["sizeBytes"] = a.SizeBytes
+	}
+	if set, ok := m.media.SrcSet(a); ok {
+		out["srcset"] = set
 	}
 	return out, true
 }
