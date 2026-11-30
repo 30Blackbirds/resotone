@@ -26,7 +26,10 @@ const AssetPath = "/_assets/"
 // original. A request without them is served exactly as before, byte for byte,
 // whatever else its query string holds.
 func AssetHandler(b ByteServer, opts ...AssetOption) http.Handler {
-	variants := newVariantConfig(opts)
+	return assetHandler(b, newVariantConfig(opts))
+}
+
+func assetHandler(b ByteServer, variants *variantConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Validate the parameters before touching storage: a malformed request
 		// costs a parse, not a file open.

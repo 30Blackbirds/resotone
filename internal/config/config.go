@@ -150,6 +150,16 @@ type Config struct {
 	// origin serving image bytes.
 	StorageDir string
 
+	// VariantCacheDir is where computed image variants are kept
+	// (RESONANS_VARIANT_CACHE_DIR). Empty means <StorageDir>/.variants with the
+	// disk backend, which survives a restart on the volume the operator
+	// already provides, and memory with the in-memory backend. Unused with
+	// Bunny, where the asset route is not mounted.
+	VariantCacheDir string
+	// VariantCacheMB caps the variant cache (RESONANS_VARIANT_CACHE_MB,
+	// default 1024). 0 turns the cache off.
+	VariantCacheMB int
+
 	// SourceURL is where this build's Corresponding Source can be obtained.
 	// AGPL-3.0 §13 obliges whoever OFFERS Resotone to users over a network to
 	// give those users its source — so a self-hoster who modified the code has
@@ -170,6 +180,10 @@ type Config struct {
 func (c *Config) StorageConfigured() bool {
 	return c.StorageEndpoint != "" && c.StorageZone != "" && c.StorageKey != ""
 }
+
+// defaultVariantCacheMB bounds the variant cache when nothing else is set.
+// At 10-60 KB per web-sized variant it holds tens of thousands of them.
+const defaultVariantCacheMB = 1024
 
 func getenv(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
@@ -236,6 +250,7 @@ func Load() (*Config, error) {
 		StorageKey:      getenvOptional("BUNNY_STORAGE_KEY"),
 		CDNBase:         getenvOptional("BUNNY_CDN_BASE"),
 		StorageDir:      getenvOptional("RESONANS_STORAGE_DIR"),
+		VariantCacheDir: getenvOptional("RESONANS_VARIANT_CACHE_DIR"),
 		VideoProvider:   getenvOptional("RESONANS_VIDEO_PROVIDER"),
 
 		SourceURL: getenv("RESONANS_SOURCE_URL", "https://github.com/30blackbirds/resotone"),
@@ -258,6 +273,17 @@ func Load() (*Config, error) {
 	cfg.RoleMap = roleMap
 	cfg.RoleClaimGrants = strings.TrimSpace(os.Getenv("RESONANS_ROLE_CLAIM_GRANTS")) == "1"
 	cfg.AllowUnverifiedEmail = strings.TrimSpace(os.Getenv("RESONANS_REQUIRE_EMAIL_VERIFIED")) == "0"
+
+	// Parsed strictly: a cap that silently fell back to its default on a typo
+	// would fill a volume the operator meant to bound.
+	cfg.VariantCacheMB = defaultVariantCacheMB
+	if v := getenvOptional("RESONANS_VARIANT_CACHE_MB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("RESONANS_VARIANT_CACHE_MB: must be a whole number of megabytes, 0 or more, got %q", v)
+		}
+		cfg.VariantCacheMB = n
+	}
 
 	if !localePattern.MatchString(cfg.DefaultLocale) {
 		return nil, fmt.Errorf("RESONANS_DEFAULT_LOCALE: %q is not a language tag like en or pt-BR", cfg.DefaultLocale)

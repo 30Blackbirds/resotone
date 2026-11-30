@@ -517,6 +517,14 @@ paths:
       responses:
         '200':
           description: OK. A variant carries an ETag and the same immutable caching as the original.
+          headers:
+            X-Cache:
+              description: '`HIT` when the variant came from the server''s variant cache,
+                `MISS` when it was computed for this request. Absent on originals and when
+                the cache is off.'
+              schema:
+                type: string
+                enum: [HIT, MISS]
         '304':
           description: The If-None-Match tag names this variant. Answered without transforming.
         '400':

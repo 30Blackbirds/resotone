@@ -136,6 +136,15 @@ func safeKey(key string) (string, error) {
 	if clean == "" || clean != key {
 		return "", ErrBadKey
 	}
+	// A segment starting with a dot is never an upload: the service names
+	// objects <tenant>/<uuid>-<name>. Dot names are the backend's own (an
+	// upload's temp file, the variant cache), and must not be reachable as if
+	// they were one.
+	for _, seg := range strings.Split(clean, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return "", ErrBadKey
+		}
+	}
 	return clean, nil
 }
 
