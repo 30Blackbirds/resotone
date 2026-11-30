@@ -465,11 +465,71 @@ paths:
       summary: Asset bytes
       description: Only mounted when Resotone serves the bytes itself. The Content-Type is re-derived
         from the  bytes with the same allowlist the upload used, so a file that reached the volume by
-        another  route still cannot be served.
+        another  route still cannot be served. Without any of the transform parameters below the
+        original bytes are served unchanged. With one of them, a JPEG, PNG, GIF or WebP asset is
+        resized, cropped or re-encoded; each parameter takes only the listed values, so the number of
+        variants an asset can have is bounded. A variant has no metadata (EXIF orientation is applied
+        first), is never larger than the source unless `up=1`, and is never wider or taller than 2400
+        pixels. An animated GIF yields its first frame.
       security: []
+      parameters:
+      - name: w
+        in: query
+        description: Width in pixels.
+        schema:
+          type: integer
+          enum: [160, 240, 320, 400, 480, 520, 560, 640, 720, 800, 900, 960, 1080, 1200, 1280, 1400, 1600, 1920, 2400]
+      - name: h
+        in: query
+        description: Height in pixels, same values as `w`.
+        schema:
+          type: integer
+          enum: [160, 240, 320, 400, 480, 520, 560, 640, 720, 800, 900, 960, 1080, 1200, 1280, 1400, 1600, 1920, 2400]
+      - name: fit
+        in: query
+        description: '`inside` (default) keeps the aspect ratio within the box; `cover` fills `w`×`h`
+          and crops around the center; `contain` fits within `w`×`h` and pads with transparency.
+          `cover` and `contain` need both `w` and `h`.'
+        schema:
+          type: string
+          enum: [inside, cover, contain]
+      - name: fm
+        in: query
+        description: 'Output format. `auto` picks AVIF, then WebP, by the Accept header, and answers
+          with `Vary: Accept`; a wildcard does not count as support. Without `fm` the source format
+          is kept (a GIF becomes PNG).'
+        schema:
+          type: string
+          enum: [auto, avif, webp, jpeg, png]
+      - name: q
+        in: query
+        description: Quality of a lossy result. Defaults are 80 for JPEG and WebP and 60 for AVIF.
+          Not allowed when the result is PNG.
+        schema:
+          type: integer
+          enum: [30, 40, 50, 60, 70, 75, 80, 85, 90]
+      - name: up
+        in: query
+        description: '`1` allows the result to be larger than the source.'
+        schema:
+          type: string
+          enum: ['1']
       responses:
         '200':
-          description: OK
+          description: OK. A variant carries an ETag and the same immutable caching as the original.
+        '304':
+          description: The If-None-Match tag names this variant. Answered without transforming.
+        '400':
+          description: A transform parameter is unknown in value, repeated, or does not fit the others
+        '404':
+          description: No such asset
+        '415':
+          description: Transform parameters on an asset that is not a transformable image
+        '422':
+          description: The image is too large (over 50 million pixels or 32 MiB) or cannot be decoded
+        '503':
+          description: 'All transform workers are busy, or the transform overran. Comes with
+            Retry-After and `Cache-Control: no-store`.'
     parameters:
     - $ref: '#/components/parameters/AssetKey'
   /api/v1/api-keys:

@@ -991,6 +991,15 @@ type from the bytes with the same allowlist on the way out, so a file that reach
 volume by some other route still cannot be served. The disk backend confines itself with
 `os.Root`, so the root is enforced by the kernel rather than by string checks.
 
+`/_assets` also resizes, crops and re-encodes images itself, with no image service:
+`/_assets/<key>?w=640&fm=auto` gives a 640 pixel wide AVIF or WebP, whichever the browser
+accepts. The parameters (`w`, `h`, `fit`, `fm`, `q`, `up`) take only listed values, so
+the number of variants per image is bounded; the full list is in the API reference. At
+most two transforms run at once and eight more may wait; past that the route answers 503
+with `Retry-After`, and variants are not yet cached on disk, so put a cache in front if a
+site requests them at runtime. A URL without these parameters serves the original, as
+before.
+
 Video is an optional plugin (`RESONANS_VIDEO_PROVIDER=vimeo`) resolving embeds and oEmbed
 metadata over public endpoints, with no token.
 
