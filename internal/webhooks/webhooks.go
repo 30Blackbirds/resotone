@@ -135,6 +135,10 @@ type Service struct {
 	store  Store
 	sealer *Sealer // nil = no key: a secret or header value is refused
 	queue  Queue   // nil = no delivery log
+	// Guard is the address rule a target's url is checked against when it is
+	// written. The same rule is applied again, to the address actually
+	// connected to, every time a request is sent.
+	Guard Guard
 	// KnownType reports whether a content type exists. nil accepts any name.
 	KnownType func(string) bool
 }
@@ -211,7 +215,7 @@ func (s *Service) apply(t *Target, in Input) error {
 	if name == "" || len(name) > maxNameLen {
 		return invalid("name is required, at most %d characters", maxNameLen)
 	}
-	if err := ValidateURL(in.URL); err != nil {
+	if err := validateURL(in.URL, s.Guard); err != nil {
 		return err
 	}
 	events, err := normalizeEvents(in.Events)
@@ -327,10 +331,15 @@ func hint(v string) string {
 	return "…" + string(r[len(r)-4:])
 }
 
-// ValidateURL checks a target URL: absolute https, a host, no credentials and
-// no fragment. Which addresses the host may resolve to is decided when a
-// request is sent, not here: a name can resolve differently later.
-func ValidateURL(raw string) error {
+// ValidateURL checks a target URL against the production rule: absolute
+// https, a host, no credentials, no fragment, and not an address that is
+// private, loopback, link-local or otherwise not public.
+func ValidateURL(raw string) error { return validateURL(raw, Guard{}) }
+
+// validateURL is ValidateURL under a given guard. A host written as a NAME is
+// not resolved here: what it resolves to is decided when a request is sent,
+// because a name can resolve differently later.
+func validateURL(raw string, guard Guard) error {
 	if raw == "" || len(raw) > maxURLLen {
 		return invalid("url is required, at most %d characters", maxURLLen)
 	}
@@ -341,7 +350,7 @@ func ValidateURL(raw string) error {
 	if err != nil {
 		return invalid("url is not a valid URL")
 	}
-	if u.Scheme != "https" {
+	if u.Scheme != "https" && (u.Scheme != "http" || !guard.AllowPrivate) {
 		return invalid("url must be https")
 	}
 	if u.Hostname() == "" || u.Opaque != "" {
@@ -352,6 +361,10 @@ func ValidateURL(raw string) error {
 	}
 	if u.Fragment != "" || strings.Contains(raw, "#") {
 		return invalid("url must not have a fragment")
+	}
+	if err := guard.CheckURL(u); err != nil {
+		return invalid("url points at an address a webhook may not be sent to (%s)",
+			strings.TrimPrefix(err.Error(), ErrAddress.Error()+": "))
 	}
 	return nil
 }

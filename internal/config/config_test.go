@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -416,6 +417,38 @@ func TestWebhookKeyMustBeLongEnoughOrAbsent(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), "s3cret") {
 			t.Fatalf("the error holds the key: %v", err)
+		}
+	})
+}
+
+func TestWebhookAllowPrivateIsADevelopmentOptIn(t *testing.T) {
+	for _, v := range []string{"", "0", "true", "yes", "on", " 2 "} {
+		t.Run("off for "+strconv.Quote(v), func(t *testing.T) {
+			t.Setenv("RESONANS_WEBHOOK_ALLOW_PRIVATE", v)
+			cfg, err := Load()
+			if err != nil || cfg.WebhookAllowPrivate {
+				t.Fatalf("WebhookAllowPrivate = %v, err %v; only the value 1 turns it on", cfg != nil && cfg.WebhookAllowPrivate, err)
+			}
+		})
+	}
+	t.Run("1 turns it on outside production", func(t *testing.T) {
+		t.Setenv("RESONANS_WEBHOOK_ALLOW_PRIVATE", "1")
+		cfg, err := Load()
+		if err != nil || !cfg.WebhookAllowPrivate {
+			t.Fatalf("err %v", err)
+		}
+	})
+	t.Run("production refuses to boot with it", func(t *testing.T) {
+		t.Setenv("NODE_ENV", "production")
+		t.Setenv("PUBLIC_URL", "https://cms.example.org")
+		t.Setenv("RESONANS_WEBHOOK_ALLOW_PRIVATE", "")
+		if _, err := Load(); err != nil {
+			t.Fatalf("control: production does not boot without the setting either: %v", err)
+		}
+		t.Setenv("RESONANS_WEBHOOK_ALLOW_PRIVATE", "1")
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "RESONANS_WEBHOOK_ALLOW_PRIVATE") {
+			t.Fatalf("err = %v; want a refusal naming the variable", err)
 		}
 	})
 }

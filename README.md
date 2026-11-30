@@ -732,9 +732,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 
 A webhook target is an address a tenant wants a request sent to when its content changes.
 The routes are admin only, reads included, because a deploy hook's address often carries its
-token. **This release records events and queues a delivery per target, and does not send
-yet:** sending is switched on together with the rules for which addresses a target may
-resolve to. What is queued until then is sent then.
+token.
 
 ```json
 {
@@ -750,7 +748,8 @@ resolve to. What is queued until then is sent then.
 }
 ```
 
-- `url`: absolute `https`, with a host, without credentials and without a fragment.
+- `url`: absolute `https`, with a host, without credentials and without a fragment, and not
+  an address the server may not send to ([Where a webhook may be sent](#where-a-webhook-may-be-sent)).
 - `events`: at least one of the three. `contentTypes`: empty or left out means every type.
 - `bodyMode`: `json`, or `empty` for deploy hooks that ignore the body.
 - `secret` (for signing) and `headerValue` (one extra request header, for hooks that want a
@@ -823,6 +822,36 @@ requests are in flight at once. There is no ordering between deliveries. A targe
 after an event is not sent to. `GET /api/v1/webhooks/{id}/deliveries` is the log: state,
 attempts, last status code, last error, timestamps. It never holds the target's address or a
 body, and rows are kept for 30 days.
+
+##### Where a webhook may be sent
+
+A target is written by a tenant's administrator, who is not the operator of the network the
+server runs in. So the server sends a webhook to a public address over https and to nothing
+else: not to itself, its database, a neighbour on a private network, or a cloud metadata
+endpoint.
+
+| Rule | What is refused |
+| --- | --- |
+| Scheme | Anything but `https`. |
+| Credentials | A URL with `user:password@`. Use the extra header for a token. |
+| Address | Loopback (`127.0.0.0/8`, `::1`), private (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`), link-local (`169.254.0.0/16`, which holds the cloud metadata endpoints, and `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), multicast, unspecified, reserved, documentation and benchmarking ranges, and any IPv6 address outside `2000::/3`. An IPv4 address inside an IPv6 one (`::ffff:a.b.c.d`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`) is judged by the IPv4 address. |
+| Redirects | None is followed. A `3xx` answer is a failed attempt, so a public target cannot forward the request inward. |
+| Proxy | None is used, whatever `HTTPS_PROXY` says: through a proxy the address rule would judge the proxy. |
+| Response | Headers above 16 KiB fail the attempt; the body is read up to 64 KiB and discarded. |
+
+The address rule is applied **to the address the connection actually goes to, at the moment it
+connects**, for every attempt. The host name is not resolved once and trusted afterwards, so a
+name that answers a public address to a check and a private one to the connection gains
+nothing. A URL whose host is written as an address is also refused when the target is saved,
+with a 400 that says why. A refused attempt is in the delivery log as
+`address not allowed: <rule>`, and is retried like any other failure.
+
+There is no allow-list of hosts and no restriction on the port.
+
+For local development only, `RESONANS_WEBHOOK_ALLOW_PRIVATE=1` admits every address and plain
+`http`, so a hook can reach a receiver on your own machine. It is off unless set to exactly
+`1`, every boot logs a warning while it is on, and **the server refuses to start with it in
+production**.
 
 #### Changing part of a document
 
