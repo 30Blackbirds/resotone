@@ -51,6 +51,8 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -tags nodynamic \
     -ldflags="-s -w -X github.com/30blackbirds/resotone/internal/app.version=${VERSION} -X github.com/30blackbirds/resotone/internal/app.revision=${REVISION}" \
     -o /out/resotone ./cmd/resotone
+# An empty directory for the asset volume; the runtime stage has no shell to make it.
+RUN mkdir -p /out/assets
 
 # ─── API-reference renderer ──────────────────────────────────────────────────
 # Fetched HERE rather than vendored into git. Measured 2026-10-02: the bundle is
@@ -124,6 +126,11 @@ COPY --from=apidocs /out/renderer.js.gz /app/apidocs/renderer.js.gz
 COPY THIRD_PARTY_NOTICES /app/THIRD_PARTY_NOTICES
 # Migrations bundled as immutable deploy artifacts (also run at boot from embed).
 COPY --from=build /src/migrations /app/migrations
+# The asset directory compose.yml mounts a volume on (RESONANS_STORAGE_DIR), owned
+# by nonroot. Docker copies this ownership into an empty named volume the first
+# time it is mounted. Without it a fresh volume is root-owned and every upload
+# fails. A bind-mounted host directory keeps its own owner.
+COPY --from=build --chown=65532:65532 /out/assets /var/lib/resotone/assets
 USER nonroot:nonroot
 # Content-API port. A reverse proxy forwards to this. Deploy contract — do not
 # change it without changing the deployment that forwards here; compose.yml in
