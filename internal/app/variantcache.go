@@ -49,3 +49,14 @@ func newVariantCache(cfg *config.Config, backend string, logger *slog.Logger) (*
 	logger.Info("variant_cache", "mode", "disk", "maxMB", cfg.VariantCacheMB, "entries", s.Entries, "bytes", s.Bytes)
 	return cache, nil
 }
+
+// newURLBuilder builds asset URLs on cdnBase. Resotone serves the bytes itself
+// whenever the backend can read them back, so then the URLs reach the
+// transform route and delivered images can carry a srcset hint. Bunny's bytes
+// are served by its CDN, whose optimizer takes other parameters.
+func newURLBuilder(cdnBase string, backend media.StorageBackend) *media.URLBuilder {
+	if _, own := backend.(media.ByteServer); own {
+		return media.NewURLBuilder(cdnBase, media.WithVariantHints())
+	}
+	return media.NewURLBuilder(cdnBase)
+}

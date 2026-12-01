@@ -13,8 +13,8 @@ import (
 )
 
 // AssetResolver expands a stored asset id to the delivery asset shape
-// (`{url, width?, height?}`) so Nitro renders ready URLs (Bunny CDN). Wired from
-// the media service in app.go.
+// (`{url, width?, height?, sizeBytes?, srcset?}`) so Nitro renders ready URLs.
+// Wired from the media service in app.go.
 type AssetResolver interface {
 	ResolveAsset(ctx context.Context, tenantID uuid.UUID, assetID string) (map[string]any, bool)
 }

@@ -90,6 +90,9 @@ func (s *Service) Restore(ctx context.Context, tenantID, id uuid.UUID) (Asset, e
 // URL builds the CDN URL for an asset with an optional transform.
 func (s *Service) URL(a Asset, t Transform) string { return s.url.AssetURL(a, t) }
 
+// SrcSet returns the responsive-image hint for an asset; see URLBuilder.SrcSet.
+func (s *Service) SrcSet(a Asset) (SrcSet, bool) { return s.url.SrcSet(a) }
+
 // storageKey produces a unique, tenant-prefixed object key whose extension is
 // the one for the DETECTED type. CDNs commonly pick Content-Type from the key's
 // extension, so the client's extension must not survive: "x.html" holding PNG

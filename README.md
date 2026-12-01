@@ -671,7 +671,9 @@ asset · reference · blocks · array`.
 - `asset` — an asset id, or `{ "asset": "<id>", "alt": "…" }` when the field carries its own alt
   text (`alt` is a string, or a locale-keyed object such as `{"da": "…", "en": "…"}`, at most 1000
   bytes each). Delivery returns the resolved asset `{url, width, height, sizeBytes}` plus `id`, and
-  `alt` when one is set (a translated alt is resolved to the request's locale, with the usual
+  `alt` when one is set. When Resotone serves the asset bytes itself (disk or in-memory backend)
+  an image it can resize also gets `srcset: {avif, webp}`, ready `srcset` values for a `<picture>`
+  element (see [docs/images.md](docs/images.md)) (a translated alt is resolved to the request's locale, with the usual
   fallback). `id` is also added to the asset of an image block. An asset that does not resolve is
   passed through as stored.
 
