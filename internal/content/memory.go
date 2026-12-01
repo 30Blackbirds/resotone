@@ -286,6 +286,27 @@ func (s *MemoryStore) ListVersions(_ context.Context, tenantID, docID uuid.UUID)
 	return out, nil
 }
 
+func (s *MemoryStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.byID[id]
+	if !ok || d.TenantID != tenantID {
+		return Document{}, ErrNotFound
+	}
+	if d.DeletedAt != nil {
+		return Document{}, ErrDeleted
+	}
+	wasPublished := d.Status == StatusPublished
+	d.Status = StatusDraft
+	d.Version++
+	d.UpdatedAt = s.now().UTC()
+	s.byID[id] = d
+	if wasPublished {
+		s.emit(ctx, EventUnpublished, d)
+	}
+	return cloneDoc(d), nil
+}
+
 func (s *MemoryStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID, version int) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

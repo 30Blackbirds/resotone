@@ -855,6 +855,24 @@ paths:
           description: Not found for this tenant
     parameters:
     - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/unpublish:
+    post:
+      summary: Take a published document back to a draft
+      description: The content is unchanged and the document leaves the delivery API at once. A
+        draft stays a draft. A document in the bin is a 409.
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: In the bin
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/restore:
     post:
       summary: Bring a document back out of the bin

@@ -336,6 +336,38 @@ func (s *PostgresStore) ListVersions(ctx context.Context, tenantID, docID uuid.U
 	return out, err
 }
 
+func (s *PostgresStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+	var d Document
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		// Locked, so a concurrent publish cannot slip between this read and the update.
+		var wasPublished bool
+		err := tx.QueryRow(ctx,
+			`select status = 'published' from resonans_app.documents where id = $1 and deleted_at is null for update`,
+			id).Scan(&wasPublished)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return classifyMiss(ctx, tx, id)
+		}
+		if err != nil {
+			return fmt.Errorf("content: read status: %w", err)
+		}
+		row := tx.QueryRow(ctx, `
+			update resonans_app.documents set
+			  status = 'draft', version = version + 1, updated_at = now()
+			where id = $1 and deleted_at is null
+			returning `+documentColumns, id)
+		var scanErr error
+		d, scanErr = scanDocRow(row)
+		if scanErr != nil {
+			return scanErr
+		}
+		if wasPublished {
+			return s.emit(ctx, tx, EventUnpublished, d)
+		}
+		return nil
+	})
+	return d, err
+}
+
 func (s *PostgresStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID, version int) (Document, error) {
 	var d Document
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {

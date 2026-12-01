@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -111,6 +112,47 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 		t.Fatal(err)
 	}
 	expect("rollback of a draft")
+
+	// Unpublish: what delivery served stops being served, content unchanged.
+	if _, err := s.Publish(ctx, tenant, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	expect("publish before unpublish", EventPublished)
+	before, err := s.Get(ctx, tenant, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := s.Unpublish(ctx, tenant, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if down.Status != StatusDraft || down.Version != before.Version+1 || string(down.Body) != string(before.Body) || down.Title != before.Title {
+		t.Fatalf("unpublish returned %s v%d body %s; want a draft at v%d with the same content", down.Status, down.Version, down.Body, before.Version+1)
+	}
+	expect("unpublish of a published document", EventUnpublished)
+	if _, err := s.Unpublish(ctx, tenant, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	expect("unpublish of a draft")
+	if _, err := s.Unpublish(ctx, uuid.New(), d.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another tenant's unpublish = %v, want ErrNotFound", err)
+	}
+	expect("another tenant's unpublish")
+	if _, err := s.Unpublish(ctx, tenant, uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unpublish of an unknown document = %v, want ErrNotFound", err)
+	}
+	binned, err := s.Create(ctx, tenant, CreateInput{Type: "post", Slug: "binned", Title: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SoftDelete(ctx, tenant, binned.ID); err != nil {
+		t.Fatal(err)
+	}
+	log.take()
+	if _, err := s.Unpublish(ctx, tenant, binned.ID); !errors.Is(err, ErrDeleted) {
+		t.Fatalf("unpublish of a binned document = %v, want ErrDeleted", err)
+	}
+	expect("unpublish of a binned document")
 
 	// Another tenant's attempt changes nothing and reports nothing.
 	if _, err := s.Publish(ctx, uuid.New(), d.ID); err == nil {

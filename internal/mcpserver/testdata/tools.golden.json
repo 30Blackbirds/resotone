@@ -1,0 +1,431 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Describe the content types of this Resotone site: fields and their kinds, required fields, enum options, which fields reference which type, array item shapes, and which types are singletons (one document at a fixed slug). Call this first, before querying or writing, so field names and kinds are right. Give `type` for one type, omit it for all.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "A content type name, e.g. post. Omit to get every type.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "schema_get"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List documents of one content type, with filter, multi-field sort, paging, field selection and reference expansion. By default it reads PUBLISHED documents (what the website serves) through the delivery API and needs RESOTONE_DELIVERY_TOKEN and RESOTONE_TENANT_ID. Use scope \"all\" to list drafts and published documents alike with the editor API; that mode only filters by `status` and cannot filter, sort, expand or select fields. Returns items and, with total, the size of the whole filtered list; a nextOffset means more follow. Nothing is changed. Filter expression, e.g. `lang == \"da\" and category.slug == \"news\"`. Operators: == != \u003c \u003c= \u003e \u003e=, `in [\"a\",\"b\"]`, `not in [...]`, `prefix \"x\"`, `contains \"x\"`, `defined`, `not defined`, `== null`, and `and`, `or`, `not`, parentheses. Fields: the type's fields, id, slug, title, publishedAt, updatedAt, createdAt; through a reference (`category.slug`) or an array (`links.label`).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "expand": {
+          "description": "Reference fields to replace with the referenced document, e.g. [\"category\",\"productBoxes.product.offers.shop\"]. Up to 4 references deep; implies fields [\"*\"] unless fields is given.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fields": {
+          "description": "Fields to return in each item, e.g. [\"title\",\"excerpt\",\"links.label\"]; [\"*\"] for whole documents. Omit for a short summary per item.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "filter": {
+          "description": "Filter expression, e.g. `lang == \"da\" and category.slug == \"news\"`. Operators: == != \u003c \u003c= \u003e \u003e=, `in [\"a\",\"b\"]`, `not in [...]`, `prefix \"x\"`, `contains \"x\"`, `defined`, `not defined`, `== null`, and `and`, `or`, `not`, parentheses. Fields: the type's fields, id, slug, title, publishedAt, updatedAt, createdAt; through a reference (`category.slug`) or an array (`links.label`).",
+          "type": "string"
+        },
+        "limit": {
+          "description": "Page size, 1-200. Default 20.",
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "locale": {
+          "description": "Language for localized fields, e.g. da.",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Skip this many documents of the filtered, sorted list. Max 100000.",
+          "maximum": 100000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scope": {
+          "description": "published (default) reads what the site serves; all lists drafts too and needs no delivery token.",
+          "enum": [
+            "published",
+            "all"
+          ],
+          "type": "string"
+        },
+        "sort": {
+          "description": "Sort keys, first is most significant: a field name, `-field` for descending, `field:nullsfirst` to put missing values first (default last). At most 4. Example: [\"-order\",\"title\"]. Default: newest published first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "description": "Only with scope all: restrict to draft or published documents.",
+          "enum": [
+            "draft",
+            "published"
+          ],
+          "type": "string"
+        },
+        "total": {
+          "description": "Include the size of the whole filtered list. Default true.",
+          "type": "boolean"
+        },
+        "type": {
+          "description": "Content type name, e.g. post.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "name": "query"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Fetch one document with its whole body, its status (draft or published) and its version. Three ways: by `id`; by `type` and `slug`; or by `type` alone for a singleton type (one document at a fixed slug, e.g. site settings). Use the returned `version` as ifVersion when you patch. Drafts are included. Nothing is changed.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Document id (UUID).",
+          "type": "string"
+        },
+        "slug": {
+          "description": "Document slug, e.g. hello-world. Needs type.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Content type name. With slug, finds that document; alone, the type must be a singleton.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "get"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Count the published documents of a content type, optionally only those matching a filter. Needs RESOTONE_DELIVERY_TOKEN and RESOTONE_TENANT_ID on the server. Nothing is changed. Filter expression, e.g. `lang == \"da\" and category.slug == \"news\"`. Operators: == != \u003c \u003c= \u003e \u003e=, `in [\"a\",\"b\"]`, `not in [...]`, `prefix \"x\"`, `contains \"x\"`, `defined`, `not defined`, `== null`, and `and`, `or`, `not`, parentheses. Fields: the type's fields, id, slug, title, publishedAt, updatedAt, createdAt; through a reference (`category.slug`) or an array (`links.label`).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "filter": {
+          "description": "Filter expression, e.g. `lang == \"da\" and category.slug == \"news\"`. Operators: == != \u003c \u003c= \u003e \u003e=, `in [\"a\",\"b\"]`, `not in [...]`, `prefix \"x\"`, `contains \"x\"`, `defined`, `not defined`, `== null`, and `and`, `or`, `not`, parentheses. Fields: the type's fields, id, slug, title, publishedAt, updatedAt, createdAt; through a reference (`category.slug`) or an array (`links.label`).",
+          "type": "string"
+        },
+        "locale": {
+          "description": "Language for localized fields, e.g. da.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Content type name, e.g. post.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "name": "count"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a new DRAFT document of a content type. It is not visible on the website until publish is called. `body` holds the type's fields (see schema_get); `title` and `slug` are separate arguments, not body fields. A singleton type takes no slug and allows one document only. Needs the editor role. Returns the document with its id and version.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "description": "The type's fields as an object. Omit for an empty body.",
+          "type": "object"
+        },
+        "slug": {
+          "description": "Lowercase a-z, 0-9 and single hyphens; unique within the type. Omit for a singleton type.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Document title.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Content type name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "type"
+      ],
+      "type": "object"
+    },
+    "name": "create"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Change single fields of a document without replacing the rest. `set` maps a path to a new value; a path reaches into a nested object (`headline.en`) or into one array item by its _key (`links[k3f9].label`), so one key inside an object is set while its siblings stay. `unset` removes fields. Missing objects on the way are created. The result is validated against the type like a full replace. Editing a published document is live on the website at once; editing a draft changes only the draft. Needs the editor role. Returns the document after the change, with its new version.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Document id (UUID).",
+          "type": "string"
+        },
+        "ifVersion": {
+          "description": "The `version` from get. The change is refused with a conflict if the document has changed since; omit only when a concurrent edit of the same field does not matter.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "set": {
+          "additionalProperties": {
+            "description": "Any JSON value."
+          },
+          "description": "Path to value, e.g. {\"headline.en\": \"Hello\", \"seo.title\": \"Hi\"}. At most 50 changes together with unset.",
+          "type": "object"
+        },
+        "title": {
+          "description": "Replace the document title.",
+          "type": "string"
+        },
+        "unset": {
+          "description": "Paths to remove, e.g. [\"subtitle\"].",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "patch_fields"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Insert one item into a list field of a document, at the start, at the end (default), or before or after an existing item named by its `_key`. An item that is an object gets a generated `_key` if it has none; the key is returned in `insertedKey` so you can address the item later with array_patch. Editing a published document is live on the website at once; editing a draft changes only the draft. Needs the editor role. Returns the document after the change, with its new version.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "description": "Put the item after the item with this _key.",
+          "type": "string"
+        },
+        "before": {
+          "description": "Put the item before the item with this _key.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Document id (UUID).",
+          "type": "string"
+        },
+        "ifVersion": {
+          "description": "The `version` from get. The change is refused with a conflict if the document has changed since; omit only when a concurrent edit of the same field does not matter.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The list field, e.g. links or sections.items (a nested path may pass through an item as `sections[k3f9].items`).",
+          "type": "string"
+        },
+        "position": {
+          "description": "Where to put it when before and after are not given. Default end.",
+          "enum": [
+            "start",
+            "end"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "description": "The item: an object for a list of objects, a string or number for a plain list."
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "value"
+      ],
+      "type": "object"
+    },
+    "name": "array_insert"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Replace or remove ONE item of a list field, addressed by its `_key` (not by position, so it is safe when the list changes). action `set` replaces the whole item with `value` (the item keeps its _key); to change only one key inside an item use patch_fields with a path like `links[k3f9].label`. action `remove` deletes the item. Editing a published document is live on the website at once; editing a draft changes only the draft. Needs the editor role. Returns the document after the change, with its new version.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "description": "set replaces the item, remove deletes it.",
+          "enum": [
+            "set",
+            "remove"
+          ],
+          "type": "string"
+        },
+        "id": {
+          "description": "Document id (UUID).",
+          "type": "string"
+        },
+        "ifVersion": {
+          "description": "The `version` from get. The change is refused with a conflict if the document has changed since; omit only when a concurrent edit of the same field does not matter.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "key": {
+          "description": "The _key of the item, as shown by get.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The list field, e.g. links.",
+          "type": "string"
+        },
+        "value": {
+          "description": "For set: the new item as an object.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "action",
+        "id",
+        "key",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "array_patch"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Publish a document: it goes LIVE on the website at once, with its current content. Publishing again after edits is not needed for a document that is already published. Needs the publisher role. Returns the document with its new version.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Document id (UUID).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "publish"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Take a published document off the website: it becomes a draft again with its content unchanged. Effective at once. Needs the publisher role. Returns the document with its new version.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Document id (UUID).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "unpublish"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Move a document to the bin: it disappears from the website at once if it was published. The bin keeps it, so it can be restored in the editor, but you cannot restore it with these tools. Needs the publisher role. Returns the document with its deletedAt time.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Document id (UUID).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "delete"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Upload an image or other allowed file as an asset, for use in an asset field. The file is read from the directory the operator made available to this server (RESOTONE_UPLOAD_DIR); a path outside it is refused. The server decides the file type from its bytes and refuses types it does not allow. Needs the editor role. Returns the asset with its id (put that id in the asset field) and its url.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "File path, relative to the upload directory or absolute inside it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "upload_asset"
+  }
+]

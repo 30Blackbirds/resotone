@@ -253,6 +253,9 @@ type Store interface {
 
 	// ListVersions returns a document's snapshots, newest first.
 	ListVersions(ctx context.Context, tenantID, docID uuid.UUID) ([]Version, error)
+	// Unpublish takes a published document back to a draft with its content
+	// unchanged (an unpublished event is sent only if it was published).
+	Unpublish(ctx context.Context, tenantID, docID uuid.UUID) (Document, error)
 	// Rollback restores a prior version's content as a new draft.
 	Rollback(ctx context.Context, tenantID, docID uuid.UUID, version int) (Document, error)
 
