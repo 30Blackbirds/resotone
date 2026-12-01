@@ -480,3 +480,23 @@ func TestVariantCacheSize(t *testing.T) {
 		})
 	}
 }
+
+func TestSchemaPacks(t *testing.T) {
+	t.Setenv("NODE_ENV", "development")
+	t.Setenv("RESONANS_SCHEMA_PACKS", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.SchemaPacks) != 0 {
+		t.Errorf("default SchemaPacks = %v, want none", cfg.SchemaPacks)
+	}
+	t.Setenv("RESONANS_SCHEMA_PACKS", " demo, ,other ")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(cfg.SchemaPacks, "|"); got != "demo|other" {
+		t.Errorf("SchemaPacks = %q, want demo|other", got)
+	}
+}

@@ -98,6 +98,7 @@ services:
       RESONANS_SOURCE_URL: ${RESONANS_SOURCE_URL:-}
       # The language delivered when a request names none. See .env.example.
       RESONANS_DEFAULT_LOCALE: ${RESONANS_DEFAULT_LOCALE:-da}
+      RESONANS_SCHEMA_PACKS: ${RESONANS_SCHEMA_PACKS:-}
     volumes:
       - assets_data:/var/lib/resotone/assets
     ports:

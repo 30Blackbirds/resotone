@@ -1,0 +1,19 @@
+# Demo pack (RESONANS_SCHEMA_PACKS=demo): a record by one band.
+type: album
+fields:
+  - { name: artist, type: reference, ref: band, required: true }
+  - { name: description, type: text, i18n: true }
+  - { name: year, type: number }
+  - { name: label, type: string }
+  - { name: genre, type: string }
+  - name: tracks
+    type: array
+    of:
+      - { name: number, type: number }
+      - { name: title, type: string }
+      - { name: durationSec, type: number }
+      - { name: bpm, type: number }
+      - { name: key, type: string }
+      - { name: isrc, type: string }
+list:
+  columns: [title, year, label, status, updatedAt]

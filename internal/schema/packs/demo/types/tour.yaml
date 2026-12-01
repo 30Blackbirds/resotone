@@ -1,0 +1,15 @@
+# Demo pack (RESONANS_SCHEMA_PACKS=demo): a run of shows by one band.
+type: tour
+fields:
+  - { name: artist, type: reference, ref: band, required: true }
+  - { name: description, type: text, i18n: true }
+  - name: dates
+    type: array
+    of:
+      - { name: date, type: date }
+      - { name: venue, type: string }
+      - { name: city, type: string }
+      - { name: country, type: string }
+      - { name: ticketPrice, type: number }
+list:
+  columns: [title, status, updatedAt]
