@@ -72,6 +72,11 @@ type Config struct {
 	// Deploy contract: RESONANS_DEFAULT_LOCALE.
 	DefaultLocale string
 
+	// SchemaPacks names the optional embedded doc-type packs to register
+	// (RESONANS_SCHEMA_PACKS, comma-separated, e.g. "demo"). Empty, the default,
+	// registers none, so the served types are exactly the built-in ones.
+	SchemaPacks []string
+
 	// TenantClaim and RoleClaim name the token claims that carry the tenant and
 	// the role (RESONANS_TENANT_CLAIM, default "org"; RESONANS_ROLE_CLAIM,
 	// default "resonans_role"). RoleMap maps provider values to roles
@@ -256,6 +261,7 @@ func Load() (*Config, error) {
 		SourceURL: getenv("RESONANS_SOURCE_URL", "https://github.com/30blackbirds/resotone"),
 
 		DefaultLocale: getenv("RESONANS_DEFAULT_LOCALE", "da"),
+		SchemaPacks:   splitList(os.Getenv("RESONANS_SCHEMA_PACKS")),
 
 		OTelServiceName:      getenv("OTEL_SERVICE_NAME", "resotone"),
 		OTelServiceNamespace: getenv("OTEL_SERVICE_NAMESPACE", "resotone"),
@@ -491,4 +497,16 @@ func (c *Config) DeliveryDevAuth() (bool, error) {
 // ListenAddr returns the host:port the HTTP server binds to.
 func (c *Config) ListenAddr() string {
 	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+}
+
+// splitList splits a comma-separated value, trimming blanks and dropping empty
+// items.
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

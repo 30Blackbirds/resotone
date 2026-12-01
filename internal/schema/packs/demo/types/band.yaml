@@ -1,0 +1,15 @@
+# Demo pack (RESONANS_SCHEMA_PACKS=demo): a music act. The title is the band name.
+type: band
+fields:
+  - { name: bio, type: text, i18n: true }
+  - { name: genre, type: string }
+  - { name: formedYear, type: number }
+  - { name: origin, type: string }
+  - name: members
+    type: array
+    of:
+      - { name: name, type: string }
+      - { name: stageName, type: string }
+      - { name: instrument, type: string }
+list:
+  columns: [title, genre, origin, status, updatedAt]

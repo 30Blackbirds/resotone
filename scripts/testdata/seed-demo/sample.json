@@ -1,0 +1,42 @@
+{
+  "bands": [
+    {
+      "name": "Fortissimo Rav",
+      "genre": "Fjord Folk",
+      "formedYear": 1982,
+      "origin": { "city": "Roskilde", "country": "Danmark" },
+      "members": [
+        { "name": "Test Person", "stageName": "The Drummer", "instrument": "Trommer" },
+        { "name": "Another Person", "stageName": "Lil' Bass", "instrument": "Bas" }
+      ]
+    },
+    {
+      "name": "Æble Ørken",
+      "genre": "Dream Pop",
+      "formedYear": 2004,
+      "origin": { "city": "Aarhus", "country": "Danmark" },
+      "members": []
+    }
+  ],
+  "albums": [
+    {
+      "title": "Sølv",
+      "artist": "Fortissimo Rav",
+      "year": 1977,
+      "label": "Refræn Lydværk",
+      "genre": "Fjord Folk",
+      "tracks": [
+        { "number": 1, "title": "Natbus", "durationSec": 326, "bpm": 133, "key": "F mol", "timeSignature": "4/4", "isrc": "DK-TOI-77-20098" }
+      ]
+    }
+  ],
+  "tours": [
+    {
+      "name": "Feedback Kobber Live",
+      "artist": "Fortissimo Rav",
+      "dates": [
+        { "date": "2027-03-05", "venue": "Vinyl Scene", "city": "Aarhus", "country": "Danmark", "ticketPrice": 160 }
+      ]
+    }
+  ]
+}

@@ -155,7 +155,7 @@ type blockFile struct {
 // Load parses the block library (blocks.yaml) and every doc-type (types/*.yaml)
 // from fsys, then checks referential consistency (block allowlists + reference
 // targets resolve). It fails fast on any inconsistency.
-func Load(fsys fs.FS) (*Registry, error) {
+func Load(fsys fs.FS, packs ...fs.FS) (*Registry, error) {
 	r := &Registry{docTypes: map[string]DocType{}, blocks: map[string]BlockType{}}
 
 	raw, err := fs.ReadFile(fsys, "blocks.yaml")
@@ -176,45 +176,57 @@ func Load(fsys fs.FS) (*Registry, error) {
 		r.blocks[b.Name] = b
 	}
 
-	entries, err := fs.ReadDir(fsys, "types")
-	if err != nil {
-		return nil, fmt.Errorf("schema: read types dir: %w", err)
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
-			continue
+	// The base schema first, then each pack. A pack only adds doc-types: a name
+	// that is already taken is a duplicate, not an override.
+	for _, src := range append([]fs.FS{fsys}, packs...) {
+		if err := r.loadTypes(src); err != nil {
+			return nil, err
 		}
-		raw, err := fs.ReadFile(fsys, "types/"+e.Name())
-		if err != nil {
-			return nil, fmt.Errorf("schema: read %s: %w", e.Name(), err)
-		}
-		var dt DocType
-		if err := yaml.Unmarshal(raw, &dt); err != nil {
-			return nil, fmt.Errorf("schema: parse %s: %w", e.Name(), err)
-		}
-		if dt.Type == "" {
-			return nil, fmt.Errorf("schema: %s has empty type", e.Name())
-		}
-		if _, dup := r.docTypes[dt.Type]; dup {
-			return nil, fmt.Errorf("schema: duplicate doc-type %q", dt.Type)
-		}
-		if dt.Type == "singleton" {
-			// /delivery/v1/singleton/{type} would shadow this type's documents.
-			return nil, fmt.Errorf("schema: %q is a reserved doc-type name", dt.Type)
-		}
-		if dt.Singleton {
-			dt.Slug = SingletonSlug(dt.Type)
-			if dt.Slug == "" {
-				return nil, fmt.Errorf("schema: singleton %q has no usable slug (name needs a letter or digit)", dt.Type)
-			}
-		}
-		r.docTypes[dt.Type] = dt
 	}
 
 	if err := r.checkConsistency(); err != nil {
 		return nil, err
 	}
 	return r, nil
+}
+
+// loadTypes reads every types/*.yaml of src into the registry.
+func (r *Registry) loadTypes(src fs.FS) error {
+	entries, err := fs.ReadDir(src, "types")
+	if err != nil {
+		return fmt.Errorf("schema: read types dir: %w", err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
+			continue
+		}
+		raw, err := fs.ReadFile(src, "types/"+e.Name())
+		if err != nil {
+			return fmt.Errorf("schema: read %s: %w", e.Name(), err)
+		}
+		var dt DocType
+		if err := yaml.Unmarshal(raw, &dt); err != nil {
+			return fmt.Errorf("schema: parse %s: %w", e.Name(), err)
+		}
+		if dt.Type == "" {
+			return fmt.Errorf("schema: %s has empty type", e.Name())
+		}
+		if _, dup := r.docTypes[dt.Type]; dup {
+			return fmt.Errorf("schema: duplicate doc-type %q", dt.Type)
+		}
+		if dt.Type == "singleton" {
+			// /delivery/v1/singleton/{type} would shadow this type's documents.
+			return fmt.Errorf("schema: %q is a reserved doc-type name", dt.Type)
+		}
+		if dt.Singleton {
+			dt.Slug = SingletonSlug(dt.Type)
+			if dt.Slug == "" {
+				return fmt.Errorf("schema: singleton %q has no usable slug (name needs a letter or digit)", dt.Type)
+			}
+		}
+		r.docTypes[dt.Type] = dt
+	}
+	return nil
 }
 
 // checkConsistency verifies that every blocks-field allowlist names known blocks

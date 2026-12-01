@@ -183,7 +183,7 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Schema-registry (kode-defineret content-model, Fase 1) ---
-	registry, err := schema.DefaultRegistry()
+	registry, err := schema.RegistryWithPacks(cfg.SchemaPacks)
 	if err != nil {
 		return fmt.Errorf("load schema registry: %w", err)
 	}
@@ -418,7 +418,7 @@ func Seed(ctx context.Context) error {
 		return fmt.Errorf("connect db: %w", err)
 	}
 	defer pool.Close()
-	reg, err := schema.DefaultRegistry()
+	reg, err := schema.RegistryWithPacks(cfg.SchemaPacks)
 	if err != nil {
 		return fmt.Errorf("load schema: %w", err)
 	}
@@ -525,7 +525,7 @@ func SanitizeBackfill(ctx context.Context, apply bool) error {
 	if cfg.DatabaseURL == "" {
 		return errors.New("DATABASE_URL is required for sanitize-backfill")
 	}
-	registry, err := schema.DefaultRegistry()
+	registry, err := schema.RegistryWithPacks(cfg.SchemaPacks)
 	if err != nil {
 		return fmt.Errorf("schema: %w", err)
 	}
