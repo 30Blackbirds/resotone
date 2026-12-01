@@ -37,13 +37,105 @@ Give the agent the lowest role that does its job:
 
 ## Add it to an agent
 
-Claude Code:
+Every client below starts `resotone mcp` as a local process, so the `resotone` binary
+must be on the machine the agent runs on (or give its full path as `command`). Create
+the API key first, with the lowest role the agent needs.
+
+### Claude Code
 
 ```bash
-claude mcp add resotone --env RESOTONE_URL=https://cms.example.com --env RESOTONE_API_KEY=rsk_... -- resotone mcp
+claude mcp add resotone --scope user \
+  --env RESOTONE_URL=https://cms.example.com \
+  --env RESOTONE_API_KEY=rsk_... \
+  -- resotone mcp
+claude mcp list        # the server should show as connected
 ```
 
-Or in an MCP configuration file (`.mcp.json`, Claude Desktop and others use this shape):
+`--scope user` keeps the key in your own Claude Code settings. To share the server with a
+team, put it in the project's `.mcp.json` instead and read the key from the environment,
+so the file holds no secret:
+
+```json
+{
+  "mcpServers": {
+    "resotone": {
+      "command": "resotone",
+      "args": ["mcp"],
+      "env": {
+        "RESOTONE_URL": "https://cms.example.com",
+        "RESOTONE_API_KEY": "${RESOTONE_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+Claude Code asks you to approve a project server the first time it sees it. A session that
+cannot answer that prompt (a scripted run, a background session) does not load the server
+and the tools are simply missing; approve it once interactively, or use `--scope user`.
+
+The tools are named `mcp__resotone__<tool>`, for example `mcp__resotone__query`. In a
+non-interactive run (`-p`) only the tools you allow can be called, so allow just the
+reading tools to make the run read-only:
+
+```bash
+claude -p "List the draft posts" \
+  --allowedTools "mcp__resotone__schema_get,mcp__resotone__get,mcp__resotone__query,mcp__resotone__count"
+```
+
+### Claude Desktop
+
+Add the same `mcpServers` block as above to `claude_desktop_config.json` (on macOS
+`~/Library/Application Support/Claude/`, on Windows `%APPDATA%\Claude\`), with the key
+written out (do not assume `${...}` is expanded there), then restart the app. Keep that
+file private.
+
+### Other agents
+
+Any client that can start a stdio MCP server works. Clients that take the `mcpServers`
+shape as above (Cursor in `.cursor/mcp.json` or `~/.cursor/mcp.json`, Gemini CLI in
+`~/.gemini/settings.json`, Windsurf) need the same block. Two use their own shape:
+
+VS Code, `.vscode/mcp.json`:
+
+```json
+{
+  "inputs": [
+    { "id": "resotone-key", "type": "promptString", "description": "Resotone API key", "password": true }
+  ],
+  "servers": {
+    "resotone": {
+      "type": "stdio",
+      "command": "resotone",
+      "args": ["mcp"],
+      "env": {
+        "RESOTONE_URL": "https://cms.example.com",
+        "RESOTONE_API_KEY": "${input:resotone-key}"
+      }
+    }
+  }
+}
+```
+
+Codex CLI, `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.resotone]
+command = "resotone"
+args = ["mcp"]
+env = { RESOTONE_URL = "https://cms.example.com", RESOTONE_API_KEY = "rsk_..." }
+```
+
+Client configuration formats change; if one of these no longer matches, the client's own
+MCP documentation wins. What stays the same is the command (`resotone mcp`) and the
+environment variables above.
+
+Web chat apps that only accept a remote MCP server URL cannot use this version, because
+there is no HTTP transport yet (see [What to know](#what-to-know)).
+
+### The generic shape
+
+The block most clients accept:
 
 ```json
 {
@@ -60,8 +152,9 @@ Or in an MCP configuration file (`.mcp.json`, Claude Desktop and others use this
 }
 ```
 
-Keep the key out of files that are committed; most agents can read it from the
-environment instead.
+Keep the key out of files that are committed. Tell the agent it is working on live content:
+the tool descriptions say so too, but an instruction such as "never publish or delete
+without asking" in the agent's own rules is cheap insurance.
 
 ## Tools
 
