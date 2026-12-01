@@ -146,3 +146,38 @@ part of this change.
   the `503` with `Retry-After` that a busy server sends, and a proxy should respect it.
 - Keep `ETag` and `If-None-Match`. Resotone answers a revalidation with `304` without
   decoding the image.
+
+## What can be uploaded
+
+`POST /api/v1/assets` judges a file's type from its bytes, never from its name or the
+`Content-Type` the client sends. The stored type and the key's extension follow from that.
+
+| Type | Variants | Notes |
+| --- | --- | --- |
+| JPEG, PNG, WebP | yes | A JPEG's EXIF orientation is applied, and the recorded `width` and `height` are the displayed size. |
+| AVIF (still) | yes | AVIF image sequences (`avis`) are refused. The rotation property of an AVIF is applied to variants, but not to the recorded size. |
+| GIF | yes, first frame only | No `srcset` hint, so an animation is not stopped by accident. |
+| PDF, ZIP, MP3 | no | Served as uploaded. |
+
+The file may be up to 25 MiB. A larger one is answered with `413` and
+`{"error": "the file is larger than 25 MiB"}`. Any other type is answered with `415` and
+the list of accepted types.
+
+### SVG is refused
+
+An SVG is a document, not a picture: it can carry `<script>`, event handlers such as
+`onload`, `<foreignObject>` with HTML inside, and links to other resources. Opened from the
+asset origin, it runs with that origin's rights. Its bytes sniff as `text/xml` or `text/plain`,
+so no reliable type check can tell a safe SVG from a hostile one. Resotone refuses every SVG,
+whatever it contains.
+
+For logos and icons, export a PNG or WebP at twice the displayed size, or keep the SVG in the
+site's own code.
+
+A future path to accepting SVG would need all of these, and is not implemented:
+
+- an allow-list sanitizer that rebuilds the file from known-safe elements and attributes,
+  rather than removing known-bad ones;
+- serving SVG with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`
+  and `Content-Disposition: attachment` when it is opened directly;
+- an opt-in per instance, off by default.

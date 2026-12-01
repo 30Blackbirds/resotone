@@ -651,6 +651,11 @@ paths:
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
+        '413':
+          description: The file is larger than 25 MiB.
+        '415':
+          description: 'Not an accepted type, judged from the bytes. The body lists the accepted types:
+            PNG, JPEG, GIF, WebP, still AVIF, PDF, ZIP and MP3. SVG is refused (see docs/images.md).'
   /api/v1/assets/{id}:
     delete:
       summary: Move an asset to the bin

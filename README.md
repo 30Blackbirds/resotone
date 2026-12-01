@@ -987,9 +987,10 @@ is. With `bunny` the URLs point at the CDN, which a server fetches the same way 
 does.
 
 Uploads are typed from their **content**, never from the filename or the client's
-`Content-Type`, against a short allowlist (PNG, JPEG, GIF, WebP, PDF, ZIP, MP3). No
-`text/*` type is accepted, because an SVG or HTML file carrying a script sniffs as
-`text/plain` and would then execute on the origin serving it. `/_assets` re-derives the
+`Content-Type`, against a short allowlist (PNG, JPEG, GIF, WebP, still AVIF, PDF, ZIP,
+MP3), up to 25 MiB. No `text/*` type is accepted, because an SVG or HTML file carrying a
+script sniffs as `text/plain` and would then execute on the origin serving it.
+[docs/images.md](docs/images.md#what-can-be-uploaded) has the details and the SVG policy. `/_assets` re-derives the
 type from the bytes with the same allowlist on the way out, so a file that reached the
 volume by some other route still cannot be served. The disk backend confines itself with
 `os.Root`, so the root is enforced by the kernel rather than by string checks.
