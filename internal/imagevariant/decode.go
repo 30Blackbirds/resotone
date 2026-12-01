@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"image/png"
 
+	"github.com/gen2brain/avif"
 	"golang.org/x/image/webp"
 )
 
@@ -41,6 +42,8 @@ func SourceFormat(mediaType string) (f Format, ok bool) {
 		return FormatPNG, true
 	case "image/webp":
 		return FormatWebP, true
+	case "image/avif":
+		return FormatAVIF, true
 	default:
 		return "", false
 	}
@@ -74,6 +77,11 @@ func decode(data []byte, mediaType string) (image.Image, error) {
 			}
 			return webpToRGB(img), nil
 		}
+	case "image/avif":
+		config = func() (image.Config, error) { return avif.DecodeConfig(r()) }
+		// AutoRotate applies the file's own rotation and mirror (irot,
+		// imir), as jpegOrientation does for a JPEG's EXIF tag.
+		full = func() (image.Image, error) { return avif.Decode(r(), avif.Options{AutoRotate: true}) }
 	default:
 		return nil, ErrNotImage
 	}

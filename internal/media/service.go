@@ -1,15 +1,12 @@
 package media
 
 import (
-	"bytes"
 	"context"
-	"image"
-	_ "image/gif"  // register decoders so DecodeConfig reads dimensions (header only)
-	_ "image/jpeg" //
-	_ "image/png"  //
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/imagevariant"
 )
 
 // Service orchestrates asset upload: it writes bytes to the storage backend and
@@ -29,7 +26,8 @@ func NewService(store Store, backend StorageBackend, url *URLBuilder) *Service {
 // type and the storage key's extension come from the CONTENT (DetectType), not
 // from the client: the claimed MIME type (the unnamed parameter) is ignored, so a
 // PNG-looking name on an HTML file, or an HTML name on PNG bytes, cannot make a
-// CDN serve markup. For images it detects width/height from the header.
+// CDN serve markup. For images it records the displayed width/height, read from
+// the header (imagevariant.DisplaySize).
 func (s *Service) Upload(ctx context.Context, tenantID uuid.UUID, filename, _ string, data []byte) (Asset, error) {
 	mime, ext, err := DetectType(data)
 	if err != nil {
@@ -43,8 +41,7 @@ func (s *Service) Upload(ctx context.Context, tenantID uuid.UUID, filename, _ st
 	}
 	if strings.HasPrefix(mime, "image/") {
 		a.Kind = KindImage
-		if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
-			w, h := cfg.Width, cfg.Height
+		if w, h, ok := imagevariant.DisplaySize(data, mime); ok {
 			a.Width, a.Height = &w, &h
 		}
 	}

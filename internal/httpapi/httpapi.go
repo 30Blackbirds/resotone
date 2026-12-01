@@ -30,8 +30,16 @@ import (
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
-// maxUploadBytes caps an asset upload (25 MiB).
-const maxUploadBytes = 25 << 20
+// maxUploadBytes caps the file in an asset upload (25 MiB). The request body
+// may be uploadFormSlack larger, so a file of exactly the cap fits with its
+// multipart headers and boundaries around it.
+const (
+	maxUploadBytes  = 25 << 20
+	uploadFormSlack = 64 << 10
+)
+
+// tooLargeMessage is the 413 body for an upload over the cap.
+var tooLargeMessage = "the file is larger than " + strconv.Itoa(maxUploadBytes>>20) + " MiB"
 
 // Deps are the collaborators the API needs.
 type Deps struct {
@@ -400,16 +408,25 @@ func (h *Handlers) uploadAsset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+uploadFormSlack)
 	file, header, err := r.FormFile("file")
+	if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, errBody(tooLargeMessage))
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody("expected multipart form field 'file'"))
 		return
 	}
 	defer func() { _ = file.Close() }()
-	data, err := io.ReadAll(file)
+	// One byte past the cap is enough to know the file is too large.
+	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody("could not read upload"))
+		return
+	}
+	if len(data) > maxUploadBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, errBody(tooLargeMessage))
 		return
 	}
 	// The client's Content-Type is passed along but not trusted: the media
