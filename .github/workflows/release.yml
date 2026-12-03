@@ -261,7 +261,7 @@ jobs:
       # bumping the action moves the tool that produces the document we attest.
       # #115 moved it from Syft v1.42.3 to v1.54.0 - twelve minor versions - and
       # the diff showed only a commit SHA.
-      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.ref.outputs.image }}
           format: spdx-json
@@ -557,7 +557,7 @@ jobs:
       # bumping the action moves the tool that produces the document we attest.
       # #115 moved it from Syft v1.42.3 to v1.54.0 - twelve minor versions - and
       # the diff showed only a commit SHA.
-      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.ref.outputs.image }}
           format: spdx-json
