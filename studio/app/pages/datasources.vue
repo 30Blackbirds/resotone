@@ -7,7 +7,7 @@ const { t } = useT()
 
 <template>
   <div style="max-width: 620px">
-    <h1 style="margin: 0 0 6px; font-size: 26px; font-weight: 800">{{ t('Datasources') }}</h1>
+    <h1 style="margin: 0 0 6px; font-size: 32px; font-weight: 600">{{ t('Datasources') }}</h1>
     <p class="rz-field__hint" style="margin: 0 0 20px">
       {{ t('Shared key/value lists to reuse across content.') }}
     </p>
@@ -24,9 +24,9 @@ const { t } = useT()
 <style scoped>
 .ds__placeholder {
   text-align: center;
-  border: 1px dashed var(--rz-border, #e6e2da);
+  border: 1px dashed var(--rz-border, #dee2e6);
   border-radius: 12px;
   padding: 44px 20px;
-  background: var(--rz-surface, #f4f2ee);
+  background: var(--rz-surface, #f8f9fa);
 }
 </style>

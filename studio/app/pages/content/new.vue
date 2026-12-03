@@ -85,7 +85,7 @@ async function submit() {
 <template>
   <div style="max-width: 640px">
     <NuxtLink to="/content" class="cn__back">← {{ t('Back to Content') }}</NuxtLink>
-    <h1 style="margin: 10px 0 4px; font-size: 26px; font-weight: 800">{{ t('Create new') }}</h1>
+    <h1 style="margin: 10px 0 4px; font-size: 32px; font-weight: 600">{{ t('Create new') }}</h1>
 
     <!-- Step 1: choose a content type -->
     <template v-if="step === 1">
@@ -136,9 +136,7 @@ async function submit() {
 .cn__back {
   font-family: var(--rz-font-mono, ui-monospace, monospace);
   font-size: 11.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .cn__grid {
   display: grid;
@@ -152,7 +150,7 @@ async function submit() {
   align-items: flex-start;
   text-align: left;
   background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 10px;
   padding: 14px 15px;
   cursor: pointer;
@@ -160,7 +158,7 @@ async function submit() {
   color: inherit;
 }
 .cn__card:hover {
-  border-color: var(--rz-primary, #e94560);
+  border-color: var(--rz-primary, #dc3545);
   box-shadow: var(--rz-shadow-sm, 0 1px 2px rgba(26, 26, 46, 0.06));
 }
 .cn__ic {
@@ -171,13 +169,13 @@ async function submit() {
 }
 .cn__desc {
   font-size: 12px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   line-height: 1.45;
 }
 .cn__switch {
   background: none;
   border: 0;
-  color: var(--rz-primary, #e94560);
+  color: var(--rz-primary, #dc3545);
   cursor: pointer;
   font-family: inherit;
   font-size: inherit;

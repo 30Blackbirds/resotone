@@ -162,7 +162,6 @@ onBeforeUnmount(() => {
 <template>
   <div class="pv">
     <div class="pv__top">
-      <button type="button" class="pv__back" @click="emit('back')">‹ {{ t('Editor') }}</button>
       <span v-if="fallback" class="pv__badge pv__gbadge">⚠ {{ t('Generic preview') }}</span>
       <span v-else class="pv__badge">{{ t('Draft preview') }}</span>
       <span class="pv__status" :class="{ 'pv__status--on': connected }" :title="settings.previewOrigin">
@@ -212,7 +211,6 @@ onBeforeUnmount(() => {
     <p v-if="error" class="pv__error">{{ error }}</p>
     <div class="pv__grid" :class="{ 'pv__grid--full': fullscreen }">
       <div v-show="!fullscreen" class="pv__ed">
-        <p class="pv__edt">{{ t('Editor') }}</p>
         <slot name="editor" />
       </div>
       <div class="pv__render" :class="{ 'pv__render--generic': fallback }">
@@ -251,9 +249,6 @@ onBeforeUnmount(() => {
         />
       </div>
     </div>
-    <div class="pv__foot">
-      {{ t('Live draft render.') }} <b>{{ t('Click a block → highlight in preview · click in preview → select block in editor') }}</b>
-    </div>
   </div>
 </template>
 
@@ -264,16 +259,13 @@ onBeforeUnmount(() => {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  border: 1px solid var(--rz-border);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--rz-bg-subtle);
+  background: var(--rz-bg);
 }
 .pv__grid {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 290px 1fr;
+  grid-template-columns: minmax(360px, 460px) 1fr;
 }
 .pv__grid--full {
   grid-template-columns: 1fr;
@@ -296,7 +288,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: color-mix(in srgb, #ffc107 16%, transparent);
   border: 1px solid color-mix(in srgb, #ffc107 40%, transparent);
-  font-size: 11.5px;
+  font-size: 13px;
   color: #7a5b00;
   margin-bottom: 12px;
 }
@@ -308,20 +300,16 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .pv__ed {
-  border-right: 1px solid var(--rz-border);
-  background: color-mix(in srgb, var(--rz-bg-subtle) 97%, var(--rz-text));
-  padding: 12px;
+  padding: 8px 12px 48px 0;
   overflow: auto;
   min-height: 0;
 }
 .pv__edt {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 13px;
   color: var(--rz-text-muted);
   margin: 0 0 8px;
 }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .pv__grid {
     grid-template-columns: 1fr;
     grid-template-rows: auto 70vh;
@@ -335,10 +323,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--rz-border);
-  background: var(--rz-bg-subtle);
-  font-size: 12px;
+  padding: 0 0 8px;
+  font-size: 13px;
 }
 .pv__back {
   border: 0;
@@ -406,7 +392,7 @@ onBeforeUnmount(() => {
 }
 .pv__render {
   min-height: 0;
-  padding: 14px;
+  padding: 8px 0 24px 12px;
   display: flex;
   justify-content: center;
   overflow: auto;
@@ -415,23 +401,12 @@ onBeforeUnmount(() => {
   max-width: 100%;
   height: 100%;
   border: 1px solid var(--rz-border);
-  border-radius: 8px;
+  border-radius: 16px;
   background: var(--rz-bg);
   transition: width 120ms ease-out;
 }
 .pv__frame--generic {
   flex: 1;
   min-height: 0;
-}
-.pv__foot {
-  padding: 9px 12px;
-  border-top: 1px solid var(--rz-border);
-  background: var(--rz-bg-subtle);
-  font-size: 11px;
-  color: var(--rz-text-muted);
-}
-.pv__foot b {
-  color: var(--rz-text);
-  font-weight: 500;
 }
 </style>

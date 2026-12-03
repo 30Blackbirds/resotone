@@ -14,7 +14,7 @@ const filtered = computed(() =>
 <template>
   <div style="max-width: 880px">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
-      <h1 style="margin: 0; font-size: 26px; font-weight: 800">{{ t('Block Library') }}</h1>
+      <h1 style="margin: 0; font-size: 32px; font-weight: 600">{{ t('Block Library') }}</h1>
       <span class="rz-chip">{{ t('{n} blocks', { n: sch?.blocks.length || 0 }) }}</span>
     </div>
     <p class="rz-field__hint" style="margin: 0 0 16px">
@@ -43,15 +43,15 @@ const filtered = computed(() =>
 }
 .bl__card {
   background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 10px;
   padding: 14px 15px;
 }
 .bl__name {
   font-family: var(--rz-font-mono, ui-monospace, monospace);
   font-size: 13px;
-  font-weight: 700;
-  color: var(--rz-primary, #e94560);
+  font-weight: 600;
+  color: var(--rz-primary, #dc3545);
   margin-bottom: 10px;
 }
 .bl__fields {
@@ -67,7 +67,7 @@ const filtered = computed(() =>
 }
 .bl__field em {
   font-style: normal;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   font-size: 11px;
 }
 </style>

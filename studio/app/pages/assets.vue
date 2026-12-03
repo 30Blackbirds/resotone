@@ -39,7 +39,7 @@ function kb(n: number) {
 <template>
   <div style="max-width: 880px">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
-      <h1 style="margin: 0; font-size: 26px; font-weight: 800">{{ t('Assets') }}</h1>
+      <h1 style="margin: 0; font-size: 32px; font-weight: 600">{{ t('Assets') }}</h1>
       <div style="display: flex; gap: 10px; align-items: center">
         <span class="rz-field__hint">{{ msg }}</span>
         <button class="rz-btn rz-btn--primary" :disabled="busy" @click="fileInput?.click()">
@@ -81,7 +81,7 @@ function kb(n: number) {
 }
 .as__card {
   background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -99,7 +99,7 @@ function kb(n: number) {
 }
 .as__fileic {
   font-size: 26px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .as__meta {
   padding: 10px 12px;
@@ -113,21 +113,21 @@ function kb(n: number) {
 }
 .as__sub {
   font-size: 11px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   margin: 2px 0 6px;
 }
 .as__copy {
   font-size: 11px;
   background: none;
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 5px;
   padding: 2px 8px;
   cursor: pointer;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   font-family: inherit;
 }
 .as__copy:hover {
-  color: var(--rz-primary, #e94560);
-  border-color: var(--rz-primary, #e94560);
+  color: var(--rz-primary, #dc3545);
+  border-color: var(--rz-primary, #dc3545);
 }
 </style>

@@ -22,6 +22,14 @@ const { data: sch } = await useAsyncData('schema-edit', () => schema())
 const { data: doc, refresh } = await useAsyncData(() => `doc-${id.value}`, () => getDocument(id.value), { watch: [id] })
 
 const docType = computed(() => sch.value?.docTypes.find((d) => d.type === doc.value?.type))
+// The prototype's page: the block list leads, the other fields sit under
+// "Details" (open when the type has no blocks to lead with).
+const blockFields = computed(() => (docType.value?.fields || []).filter((f) => f.type === 'blocks'))
+const otherFields = computed(() => (docType.value?.fields || []).filter((f) => f.type !== 'blocks'))
+const typeLabel = (type: string) => {
+  const words = type.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
 const blocksField = computed(() => docType.value?.fields.find((f) => f.type === 'blocks')?.name)
 const body = ref<Record<string, unknown>>({})
 watch(doc, (d) => { body.value = d ? { ...d.body } : {} }, { immediate: true })
@@ -78,9 +86,10 @@ async function publish() {
 }
 
 // --- Visual mode ---
-const visual = computed(() => route.query.view === 'visual')
+// Block list + live preview is the default; ?view=form opts out.
+const visual = computed(() => route.query.view !== 'form')
 function setView(v: 'form' | 'visual') {
-  router.replace({ query: { ...route.query, view: v === 'visual' ? 'visual' : undefined } })
+  router.replace({ query: { ...route.query, view: v === 'visual' ? undefined : 'form' } })
 }
 
 const { data: previewSettings } = await useAsyncData('preview-settings', () =>
@@ -141,6 +150,9 @@ function onPreviewSelect(envPath: string) {
     const p = segs.slice(0, n).join('.')
     const el = fieldEl(p)
     if (el) {
+      // A collapsed block row opens when its element is picked in the preview.
+      const row = el.closest<HTMLElement>('.rz-be__block')?.querySelector<HTMLElement>('.rz-be__row')
+      if (row?.getAttribute('aria-expanded') === 'false') row.click()
       selected.value = p
       el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       el.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]')?.focus({ preventScroll: true })
@@ -175,27 +187,24 @@ watch(
 
 <template>
   <div v-if="doc" :class="{ 've-layout': visual }">
-    <div class="ve-head">
-      <div>
-        <NuxtLink :to="`/${doc.type}`" class="rz-field__hint">← {{ doc.type }}</NuxtLink>
-        <h1 style="margin: 4px 0">{{ doc.title }}</h1>
-        <span class="rz-chip">{{ doc.status }}</span>
-        <span class="rz-chip">{{ doc.slug }}</span>
-      </div>
-      <div style="display: flex; gap: 8px; align-items: center">
-        <fieldset class="ve-toggle" :aria-label="t('View')">
-          <button type="button" :class="{ on: !visual }" :aria-pressed="!visual" @click="setView('form')">{{ t('Form') }}</button>
-          <button type="button" :class="{ on: visual }" :aria-pressed="visual" @click="setView('visual')">{{ t('Visual') }}</button>
-        </fieldset>
-        <span class="rz-field__hint">{{ msg }}</span>
-        <button class="rz-btn" :disabled="saving" @click="save">{{ t('Save') }}</button>
-        <button class="rz-btn rz-btn--primary" @click="publish">{{ t('Publish') }}</button>
-        <button class="rz-btn rz-btn--danger" :disabled="deleting" :title="t('Move to the bin')" @click="remove">
-          {{ deleting ? t('Deleting…') : t('Delete') }}
-        </button>
-      </div>
-    </div>
-    <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 6px">
+    <header class="ve-head">
+      <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
+        <NuxtLink :to="`/${doc.type}`">{{ typeLabel(doc.type) }}</NuxtLink>
+        <span aria-hidden="true"> / </span>
+        <span class="ve-crumb__here">{{ doc.title }}</span>
+      </nav>
+      <span class="ve-msg" role="status">{{ msg }}</span>
+      <fieldset class="ve-toggle" :aria-label="t('View')">
+        <button type="button" :class="{ on: !visual }" :aria-pressed="!visual" @click="setView('form')">{{ t('Form') }}</button>
+        <button type="button" :class="{ on: visual }" :aria-pressed="visual" @click="setView('visual')">{{ t('Visual') }}</button>
+      </fieldset>
+      <button class="rz-btn rz-btn--danger" :disabled="deleting" :title="t('Move to the bin')" @click="remove">
+        {{ deleting ? t('Deleting…') : t('Delete') }}
+      </button>
+      <button class="rz-btn" :disabled="saving" @click="save">{{ t('Save') }}</button>
+      <button class="rz-btn rz-btn--primary" @click="publish">{{ t('Publish') }}</button>
+    </header>
+    <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 8px">
       {{ envelopeError }}
     </p>
 
@@ -215,8 +224,14 @@ watch(
         >
           <template #editor>
             <div ref="editorPane" class="ve-editor" @click="onEditorPick" @focusin="onEditorPick">
+              <div class="ve-title">
+                <span class="ve-tile" aria-hidden="true">{{ (doc.title || '?').slice(0, 1) }}</span>
+                <h1>{{ doc.title }}</h1>
+                <p class="ve-meta">{{ doc.status }} · {{ doc.slug }}</p>
+              </div>
+              <div class="ve-blocks">
               <SchemaField
-                v-for="f in docType?.fields || []"
+                v-for="f in blockFields"
                 :key="f.name"
                 :field="f"
                 :path="f.name"
@@ -224,13 +239,31 @@ watch(
                 :model-value="body[f.name]"
                 @update:model-value="(v: unknown) => (body[f.name] = v)"
               />
+              </div>
+              <details v-if="otherFields.length" class="ve-details" :open="!blockFields.length">
+                <summary>{{ t('Details') }}</summary>
+                <SchemaField
+                  v-for="f in otherFields"
+                  :key="f.name"
+                  :field="f"
+                  :path="f.name"
+                  :block-defs="sch?.blocks || []"
+                  :model-value="body[f.name]"
+                  @update:model-value="(v: unknown) => (body[f.name] = v)"
+                />
+              </details>
             </div>
           </template>
         </VisualPreview>
       </div>
     </template>
 
-    <div v-else style="max-width: 720px; margin-top: 16px">
+    <div v-else class="ve-form">
+      <div class="ve-title">
+        <span class="ve-tile" aria-hidden="true">{{ (doc.title || '?').slice(0, 1) }}</span>
+        <h1>{{ doc.title }}</h1>
+        <p class="ve-meta">{{ doc.status }} · {{ doc.slug }}</p>
+      </div>
       <SchemaField
         v-for="f in docType?.fields || []"
         :key="f.name"
@@ -249,11 +282,86 @@ watch(
 <style scoped>
 .ve-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
   gap: 12px;
   flex-wrap: wrap;
+  margin: -24px 0 8px;
+  min-height: 56px;
+}
+.ve-crumb {
+  flex: 1;
+  min-width: 0;
+  color: var(--rz-text-muted);
+  font-size: 15px;
+}
+.ve-crumb a {
+  color: var(--rz-text-muted);
+}
+.ve-crumb a:hover {
+  color: var(--rz-primary-dark);
+}
+.ve-crumb__here {
+  color: var(--rz-text);
+}
+.ve-msg {
+  color: var(--rz-text-muted);
+  font-size: 14px;
+}
+.ve-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+.ve-tile {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  background: var(--rz-gold);
+  color: var(--rz-navy);
+  font-family: var(--rz-font-display);
+  font-weight: 600;
+  font-size: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-transform: uppercase;
+}
+.ve-title h1 {
+  margin: 12px 0 0;
+  font-size: 40px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.ve-meta {
+  margin: 0;
+  color: var(--rz-text-muted);
+  font-size: 14px;
+}
+.ve-editor {
+  padding-left: 8px;
+}
+/* The block list leads without a field label, as in the prototype. */
+.ve-blocks > :deep(.rz-field > .rz-field__label) {
+  display: none;
+}
+.ve-details {
+  margin-top: 24px;
+  border-top: 1px solid var(--rz-border);
+  padding-top: 12px;
+}
+.ve-details > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  color: var(--rz-text);
+}
+.ve-form {
+  max-width: 720px;
+  margin-top: 16px;
 }
 .ve-toggle {
   display: flex;
@@ -280,7 +388,7 @@ watch(
 .ve-layout {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 48px);
+  height: calc(100vh - 56px);
 }
 .ve-canvas {
   flex: 1;
@@ -295,7 +403,7 @@ watch(
 .ve-editor :deep(.ve-on > .rz-field__label) {
   color: var(--rz-primary);
 }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .ve-layout {
     height: auto;
   }

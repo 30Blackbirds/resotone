@@ -26,7 +26,7 @@ async function open(id: string) {
 
 <template>
   <div style="max-width: 720px">
-    <h1 style="margin: 0 0 4px; font-size: 26px; font-weight: 800">{{ t('My organization') }}</h1>
+    <h1 style="margin: 0 0 4px; font-size: 32px; font-weight: 600">{{ t('My organization') }}</h1>
     <p class="rz-field__hint" style="margin: 0 0 22px">
       {{ spaces.length === 1 ? t('{n} space', { n: spaces.length }) : t('{n} spaces', { n: spaces.length }) }}
     </p>
@@ -65,8 +65,8 @@ async function open(id: string) {
 
 <style scoped>
 .org__create {
-  background: var(--rz-surface, #f4f2ee);
-  border: 1px solid var(--rz-border, #e6e2da);
+  background: var(--rz-surface, #f8f9fa);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 12px;
   padding: 16px 18px;
   margin-bottom: 24px;
@@ -82,7 +82,7 @@ async function open(id: string) {
   gap: 12px;
   padding: 12px 14px;
   background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 10px;
   cursor: pointer;
   font-family: inherit;
@@ -92,17 +92,17 @@ async function open(id: string) {
 }
 .org__row:hover {
   box-shadow: var(--rz-shadow-sm, 0 1px 2px rgba(26, 26, 46, 0.06));
-  border-color: var(--rz-primary, #e94560);
+  border-color: var(--rz-primary, #dc3545);
 }
 .org__avatar {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #e94560, #c4a35a);
-  color: #1a1a2e;
+  background: #c4a359;
+  color: #1b1a2e;
   display: grid;
   place-items: center;
-  font-weight: 800;
+  font-weight: 600;
   font-size: 13px;
 }
 .org__name {
@@ -112,10 +112,10 @@ async function open(id: string) {
 .org__id {
   font-family: var(--rz-font-mono, ui-monospace, monospace);
   font-size: 11px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .org__go {
-  color: var(--rz-primary, #e94560);
+  color: var(--rz-primary, #dc3545);
   font-size: 13px;
   font-weight: 600;
 }

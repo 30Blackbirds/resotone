@@ -140,8 +140,8 @@ async function remove(w: WebhookTarget) {
 
 <template>
   <div style="max-width: 720px">
-    <p style="margin: 4px 0 0"><NuxtLink to="/settings" style="color: var(--rz-primary)">← {{ t('Settings') }}</NuxtLink></p>
-    <h1 style="margin: 4px 0 6px">{{ t('Webhooks') }}</h1>
+    <SettingsTabs />
+    <h2 style="margin: 0 0 6px">{{ t('Webhooks') }}</h2>
     <p class="rz-field__hint" style="margin: 0 0 18px">
       {{ t('A webhook sends a request to an address you choose when content is published, unpublished or deleted, for example to rebuild a site.') }}
     </p>
