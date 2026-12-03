@@ -5,7 +5,7 @@
 const { t } = useT()
 const route = useRoute()
 const { active, leave } = useSpaces()
-const { schema } = useResonans()
+const { schema, listDocuments } = useResonans()
 
 // The doc-type panel shows only inside a space (not on landing/org/create).
 const SHELL_ROUTES = ['/', '/organization', '/spaces/new']
@@ -46,13 +46,61 @@ async function logOut() {
 
 // Content types are not nav items: they are a column in the Content list and a
 // choice when creating a document.
-const panelNav = [
-  { to: '/dashboard', label: `⌂ ${t('Dashboard')}` },
-  { to: '/content', label: t('Content') },
-  { to: '/blocks', label: t('Block Library') },
-  { to: '/assets', label: t('Assets') },
-  { to: '/datasources', label: t('Datasources') },
-]
+// One navy sidebar, as in the design prototype. Icons are 16px line icons
+// (stroke 1.5), drawn inline so no icon package is needed.
+const ICON = {
+  home: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10',
+  doc: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
+  image: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 8.5a1 1 0 1 0 0 .01 M21 15l-5-5L5 21',
+  blocks: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  db: 'M12 3c4.4 0 8 1.1 8 2.5S16.4 8 12 8 4 6.9 4 5.5 7.6 3 12 3z M4 5.5v13C4 19.9 7.6 21 12 21s8-1.1 8-2.5v-13 M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5',
+  sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  spaces: 'M3 3h18v18H3z',
+  org: 'M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M9 17h6',
+  hook: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7',
+  pen: 'M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01',
+}
+// The space's navigation, as in the design prototype: an overview and all
+// content, then every content type the space uses ("Collections"), then the
+// library and settings at the foot of the list.
+const typeLabel = (type: string) => {
+  const words = type.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+// "Pages" are the space's documents of type `page` (the prototype's page list),
+// shown only when the space uses that type.
+const hasPages = computed(() => !!sch.value?.docTypes.some((d) => d.type === 'page'))
+const { data: pageDocs, refresh: refreshPages } = await useAsyncData(
+  'nav-pages',
+  () => (hasPages.value ? listDocuments('page').catch(() => []) : Promise.resolve([])),
+  { watch: [hasPages] },
+)
+watch(() => route.path, (p) => { if (p.startsWith('/page/')) refreshPages() })
+const pagesNav = computed(() => [
+  { to: '/page', label: t('All pages'), icon: ICON.doc },
+  ...(pageDocs.value ?? []).slice(0, 8).map((d) => ({ to: `/page/${d.id}`, label: d.title || d.slug, icon: ICON.home })),
+])
+const collectionsNav = computed(() => [
+  { to: '/content', label: t('All content'), icon: ICON.doc },
+  ...(sch.value?.docTypes ?? [])
+    .filter((d) => d.type !== 'page')
+    .map((d) => ({ to: `/${d.type}`, label: typeLabel(d.type), icon: ICON.pen })),
+])
+const libraryNav = computed(() => [
+  { to: '/assets', label: t('Media'), icon: ICON.image },
+  { to: '/blocks', label: t('Blocks'), icon: ICON.blocks },
+  { to: '/datasources', label: t('Datasources'), icon: ICON.db },
+  { to: '/settings', label: t('Settings'), icon: ICON.sliders },
+])
+// Settings has tabs; every tab page keeps the Settings item lit.
+const SETTINGS_ROUTES = ['/settings', '/webhooks', '/members', '/tokens', '/profile']
+const navOn = (to: string) => {
+  if (to === '/settings') return SETTINGS_ROUTES.includes(route.path)
+  // A page document lights its own row, not "All pages" as well.
+  if (to === '/page') return route.path === '/page'
+  return route.path === to || route.path.startsWith(`${to}/`)
+}
 
 // --- Help & inspiration (drop-up) + Sentry feedback ---
 const showHelp = ref(false)
@@ -66,26 +114,50 @@ async function reportProblem() {
 
 <template>
   <div class="sb-shell">
-    <!-- Dark rail -->
-    <aside class="sb-rail" :class="{ 'sb-rail--slim': inSpace }">
-      <NuxtLink to="/" class="sb-rail__brand" title="resotone" @click="leave()">
-        <span class="sb-rail__mark">R</span> <span class="sb-rail__label">resotone</span>
+    <!-- One navy sidebar: brand, then the space's navigation, then help and account. -->
+    <aside class="sb-rail">
+      <NuxtLink v-if="!inSpace" to="/" class="sb-rail__brand" title="resotone" @click="leave()">
+        <span class="sb-rail__mark">R</span> <span>resotone</span>
       </NuxtLink>
 
-      <!-- Current-space chip: only in the slim rail, inside a space -->
-      <div v-if="inSpace && !auth.enabled.value" class="sb-rail__spacechip" :title="active?.name">
-        {{ (active?.name || '?').slice(0, 2).toUpperCase() }}
-      </div>
-      <div v-if="inSpace && !auth.enabled.value" class="sb-rail__sep" />
-
-      <nav v-if="!auth.enabled.value" class="sb-rail__nav">
-        <NuxtLink to="/" class="sb-rail__item" :class="{ on: route.path === '/' || inSpace }" :title="t('My Spaces')" @click="leave()">
-          <span class="sb-rail__ic">▢</span> <span class="sb-rail__label">{{ t('My Spaces') }}</span>
+      <nav v-if="!auth.enabled.value" class="sb-rail__nav" :aria-label="t('Workspace')">
+        <NuxtLink to="/" class="sb-rail__item" active-class="" exact-active-class="" :class="{ on: route.path === '/' }" @click="leave()">
+          <svg class="sb-rail__ic" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.spaces" /></svg>
+          <span>{{ t('My Spaces') }}</span>
         </NuxtLink>
-        <NuxtLink to="/organization" class="sb-rail__item" :class="{ on: route.path === '/organization' }" :title="t('My organization')">
-          <span class="sb-rail__ic">🏢</span> <span class="sb-rail__label">{{ t('My organization') }}</span>
+        <NuxtLink to="/organization" class="sb-rail__item" :class="{ on: route.path === '/organization' }">
+          <svg class="sb-rail__ic" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.org" /></svg>
+          <span>{{ t('My organization') }}</span>
         </NuxtLink>
       </nav>
+
+      <!-- Inside a space: the space, and what it holds. -->
+      <template v-if="inSpace">
+        <NuxtLink to="/dashboard" class="sb-rail__space" active-class="" exact-active-class="">
+          <span class="sb-rail__spaceavatar" aria-hidden="true">{{ (active?.name || '?').slice(0, 1) }}</span>
+          <span>{{ active?.name }}</span>
+        </NuxtLink>
+        <nav class="sb-rail__nav" :aria-label="active?.name">
+          <span v-if="hasPages" class="sb-rail__section">{{ t('Pages') }}</span>
+          <NuxtLink v-for="item in hasPages ? pagesNav : []" :key="item.to" :to="item.to" class="sb-rail__item" active-class="" exact-active-class="" :class="{ on: navOn(item.to) }">
+            <svg class="sb-rail__ic" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path :d="item.icon" /></svg>
+            <span>{{ item.label }}</span>
+          </NuxtLink>
+          <span class="sb-rail__section">{{ t('Collections') }}</span>
+          <NuxtLink v-for="item in collectionsNav" :key="item.to" :to="item.to" class="sb-rail__item" active-class="" exact-active-class="" :class="{ on: navOn(item.to) }">
+            <svg class="sb-rail__ic" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path :d="item.icon" /></svg>
+            <span>{{ item.label }}</span>
+          </NuxtLink>
+          <span class="sb-rail__gap" aria-hidden="true" />
+          <NuxtLink v-for="item in libraryNav" :key="item.to" :to="item.to" class="sb-rail__item" active-class="" exact-active-class="" :class="{ on: navOn(item.to) }">
+            <svg class="sb-rail__ic" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path :d="item.icon" /></svg>
+            <span>{{ item.label }}</span>
+          </NuxtLink>
+          <p v-if="error" class="sb-rail__error" role="alert">
+            {{ t('Could not load the schema. Is the backend running?') }}
+          </p>
+        </nav>
+      </template>
 
       <div class="sb-rail__bottom">
         <!-- Help & inspiration: drop-up menu -->
@@ -97,8 +169,9 @@ async function reportProblem() {
             <a class="sb-help__link" href="https://github.com/30Blackbirds/resotone/blob/main/CHANGELOG.md" target="_blank" rel="noopener">{{ t('Changelog') }}</a>
             <a class="sb-help__link" href="https://github.com/30Blackbirds/resotone/issues" target="_blank" rel="noopener">{{ t('Community') }}</a>
           </div>
-          <button type="button" class="sb-rail__item" :class="{ on: showHelp }" :title="t('Help & inspiration')" @click="showHelp = !showHelp">
-            <span class="sb-rail__ic">◎</span> <span class="sb-rail__label">{{ t('Help & inspiration') }}</span>
+          <button type="button" class="sb-rail__item" :class="{ on: showHelp }" @click="showHelp = !showHelp">
+            <svg class="sb-rail__ic" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path :d="ICON.help" /></svg>
+            <span>{{ t('Help & inspiration') }}</span>
           </button>
         </div>
 
@@ -116,43 +189,22 @@ async function reportProblem() {
           @click="logOut"
         >
           <span class="sb-rail__avatar">{{ initials }}</span>
-          <span class="sb-rail__label">{{ auth.user.value ? `${auth.user.value.email} · ${t('Log out')}` : t('Log in') }}</span>
+          <span>{{ auth.user.value ? `${auth.user.value.email} · ${t('Log out')}` : t('Log in') }}</span>
         </button>
         <div v-else class="sb-rail__item sb-rail__account" :title="t('My account (development mode, no login)')">
-          <span class="sb-rail__avatar">?</span> <span class="sb-rail__label">{{ t('My account') }}</span>
+          <span class="sb-rail__avatar">?</span> <span>{{ t('My account') }}</span>
         </div>
         <!-- After the v-if/v-else pair, never between: a v-else pairs with the
              nearest v-if before it. -->
-        <p v-if="logoutFailed" class="rz-field__hint" role="alert" style="padding: 0 12px">
+        <p v-if="logoutFailed" class="sb-rail__error" role="alert">
           {{ t('Logout failed. You are still logged in.') }}
         </p>
-      </div>
-    </aside>
-
-    <!-- Contextual doc-type panel (inside a space) -->
-    <aside v-if="inSpace" class="sb-panel">
-      <button v-if="!auth.enabled.value" type="button" class="sb-panel__back" @click="backToSpaces">← {{ t('Spaces') }}</button>
-      <div class="sb-panel__space">
-        <span class="sb-panel__spaceavatar">{{ (active?.name || '?').slice(0, 1) }}</span>
-        <strong>{{ active?.name }}</strong>
-      </div>
-      <nav class="sb-panel__nav">
-        <NuxtLink v-for="item in panelNav" :key="item.to" :to="item.to" class="sb-panel__item">
-          {{ item.label }}
-        </NuxtLink>
-        <p v-if="error" class="rz-field__hint" style="padding: 0 12px">
-          {{ t('Could not load the schema. Is the backend running?') }}
-        </p>
-      </nav>
-      <div class="sb-panel__foot">
-        <NuxtLink to="/settings" class="sb-panel__item">⚙ {{ t('Project settings') }}</NuxtLink>
       </div>
     </aside>
 
     <main class="sb-main">
       <NuxtPage />
     </main>
-
   </div>
 </template>
 
@@ -161,131 +213,149 @@ async function reportProblem() {
   display: flex;
   height: 100vh;
 }
-/* Rail */
 .sb-rail {
-  width: 232px;
+  width: 248px;
   flex: none;
-  background: var(--rz-rail-bg, #14161c); /* permanently dark: --rz-rail-* are theme-independent */
-  color: var(--rz-rail-text-muted, #8b8f9c);
+  background: var(--rz-rail-bg);
+  color: var(--rz-rail-text);
   display: flex;
   flex-direction: column;
-  padding: 14px 10px;
-  transition: width 0.15s ease;
-}
-/* Slim icon rail inside a space */
-.sb-rail--slim {
-  width: 60px;
-  padding: 14px 8px;
-  align-items: center;
-}
-.sb-rail--slim .sb-rail__label {
-  display: none;
-}
-.sb-rail--slim .sb-rail__brand {
-  padding: 6px 0 14px;
-}
-.sb-rail--slim .sb-rail__item {
-  justify-content: center;
-  padding: 9px 0;
-  width: 44px;
-}
-.sb-rail__spacechip {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #e94560, #c4a35a);
-  color: #1a1a2e;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  font-size: 12px;
-  box-shadow: 0 0 0 2px var(--rz-rail-active-bg, #242835);
-}
-.sb-rail__sep {
-  width: 28px;
-  height: 1px;
-  background: var(--rz-rail-border, #262a35);
-  margin: 12px 0;
-}
-.sb-rail--slim .sb-help__menu {
-  left: 52px;
-  right: auto;
-  bottom: 0;
-  width: 230px;
+  gap: 2px;
+  padding: 16px 12px;
+  overflow: auto;
 }
 .sb-rail__brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-weight: 800;
-  font-size: 16px;
-  color: var(--rz-rail-text, #e8e9ed);
-  padding: 6px 10px 18px;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-family: var(--rz-font-display);
+  font-weight: 600;
+  font-size: 17px;
+  color: var(--rz-rail-text);
 }
 .sb-rail__mark {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 7px;
-  background: linear-gradient(135deg, #e94560, #c4a35a);
+  background: var(--rz-gold);
+  color: var(--rz-navy);
   display: grid;
   place-items: center;
-  color: #1a1a2e;
-  font-weight: 800;
-  font-size: 14px;
+  font-size: 15px;
+}
+.sb-rail__space {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-family: var(--rz-font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--rz-rail-text);
+}
+.sb-rail__space:hover {
+  background: var(--rz-rail-raised);
+}
+.sb-rail__spaceavatar {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--rz-gold);
+  color: var(--rz-navy);
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  text-transform: uppercase;
+}
+.sb-rail__gap {
+  height: 16px;
 }
 .sb-rail__nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
+.sb-rail__section {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--rz-gold);
+  padding: 24px 12px 8px;
+}
 .sb-rail__item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 12px;
   border-radius: 8px;
-  font-size: 13.5px;
-  color: var(--rz-rail-text-muted, #8b8f9c);
+  font-size: 14.5px;
+  color: var(--rz-rail-text);
   background: none;
   border: 0;
   cursor: pointer;
   font-family: inherit;
   text-align: left;
   width: 100%;
+  transition: background-color 0.15s ease;
 }
 .sb-rail__item:hover {
-  background: var(--rz-rail-raised, #1b1e26);
-  color: var(--rz-rail-text, #e8e9ed);
+  background: var(--rz-rail-raised);
 }
-.sb-rail__item.on {
-  background: var(--rz-rail-active-bg, #242835);
-  color: var(--rz-rail-text, #e8e9ed);
+.sb-rail__item:focus-visible {
+  outline: 2px solid var(--rz-gold);
+  outline-offset: 2px;
+}
+/* The signature: a red marker on the selected item. */
+.sb-rail__item.on,
+.sb-rail__item.router-link-active {
+  background: var(--rz-rail-active-bg);
+  color: var(--rz-rail-text);
   font-weight: 600;
 }
 .sb-rail__ic {
-  width: 18px;
-  text-align: center;
-  opacity: 0.85;
+  flex: none;
+  opacity: 0.8;
 }
 .sb-rail__bottom {
   margin-top: auto;
+  padding-top: 16px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .sb-rail__avatar {
+  flex: none;
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #e94560, #c4a35a);
-  color: #1a1a2e;
+  background: var(--rz-gold);
+  color: var(--rz-navy);
   display: grid;
   place-items: center;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .sb-rail__account {
   cursor: default;
+}
+.sb-rail__account span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.sb-rail__account {
+  cursor: pointer;
+}
+.sb-rail__error {
+  margin: 4px 0 0;
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--rz-primary-border);
 }
 /* Help drop-up */
 .sb-help {
@@ -294,108 +364,42 @@ async function reportProblem() {
 .sb-help__menu {
   position: absolute;
   bottom: calc(100% + 8px);
-  left: 6px;
-  right: 6px;
-  background: var(--rz-raised, #fff);
-  color: var(--rz-text, #1a1a2e);
+  left: 0;
+  right: 0;
+  background: var(--rz-raised);
+  color: var(--rz-text);
   border-radius: 10px;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 14px 40px rgba(27, 26, 46, 0.35);
   padding: 8px 0;
   z-index: 40;
 }
 .sb-help__title {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 600;
   padding: 8px 14px 10px;
-  border-bottom: 1px solid var(--rz-border, #e6e2da);
+  border-bottom: 1px solid var(--rz-border);
   margin-bottom: 4px;
 }
 .sb-help__link {
   display: block;
   width: 100%;
   text-align: left;
-  padding: 8px 14px;
-  font-size: 13px;
-  color: var(--rz-text, #1a1a2e);
+  padding: 10px 14px;
+  font-size: 13.5px;
+  color: var(--rz-text);
   background: none;
   border: 0;
   cursor: pointer;
   font-family: inherit;
 }
 .sb-help__link:hover {
-  background: var(--rz-surface, #f4f2ee);
-  color: var(--rz-primary, #e94560);
-}
-/* Contextual panel */
-.sb-panel {
-  width: 208px;
-  flex: none;
-  background: var(--rz-bg-subtle, #f4f2ee);
-  border-right: 1px solid var(--rz-border, #e6e2da);
-  display: flex;
-  flex-direction: column;
-  padding: 12px 0;
-  overflow: auto;
-}
-.sb-panel__back {
-  background: none;
-  border: 0;
-  cursor: pointer;
-  font-family: var(--rz-font-mono, ui-monospace, monospace);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--rz-text-muted, #6b6b78);
-  text-align: left;
-  padding: 2px 14px 10px;
-}
-.sb-panel__back:hover {
-  color: var(--rz-text, #1a1a2e);
-}
-.sb-panel__space {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 4px 14px 12px;
-  border-bottom: 1px solid var(--rz-border, #e6e2da);
-  margin-bottom: 8px;
-}
-.sb-panel__spaceavatar {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #e94560, #c4a35a);
-  color: #1a1a2e;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  font-size: 12px;
-  text-transform: uppercase;
-}
-.sb-panel__nav {
-  display: flex;
-  flex-direction: column;
-}
-.sb-panel__item {
-  padding: 8px 16px;
-  text-transform: capitalize;
-  color: var(--rz-text-muted, #6b6b78);
-  font-size: 13.5px;
-}
-.sb-panel__item.router-link-active {
-  color: var(--rz-text, #1a1a2e);
-  background: var(--rz-surface, #fff);
-  border-left: 2px solid var(--rz-primary, #e94560);
-  font-weight: 600;
-}
-.sb-panel__foot {
-  margin-top: auto;
-  border-top: 1px solid var(--rz-border, #e6e2da);
-  padding-top: 8px;
+  background: var(--rz-primary-tint);
+  color: var(--rz-primary-tint-text);
 }
 .sb-main {
   flex: 1;
+  min-width: 0;
   overflow: auto;
-  padding: 22px 28px;
+  padding: 40px 40px 56px;
 }
 </style>

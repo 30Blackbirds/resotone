@@ -6,18 +6,27 @@
  * track (swappable theming). grundtone tokens map onto these variables.
  */
 :root {
+  /* Grundtone palette, red dominant: red is the action and the selection,
+     navy and gold carry the brand. White on --rz-primary is 4.53:1. */
   --rz-bg: #ffffff;
-  --rz-bg-subtle: #f6f7f9;
+  --rz-bg-subtle: #f8f9fa;
   --rz-surface: #ffffff;
-  --rz-border: #e3e6ea;
-  --rz-text: #1c2024;
-  --rz-text-muted: #6b7280;
-  --rz-primary: #3b5bdb;
+  --rz-border: #dee2e6;
+  --rz-border-strong: #ced4da;
+  --rz-text: #212529;
+  --rz-text-muted: #5c636a;
+  --rz-primary: #dc3545;
+  --rz-primary-dark: #b02a37;
+  --rz-primary-tint: #f8d7da;
+  --rz-primary-tint-text: #58151c;
+  --rz-primary-border: #f1aeb5;
   --rz-primary-contrast: #ffffff;
-  --rz-danger: #e03131;
-  --rz-success: #2f9e44;
+  --rz-navy: #1b1a2e;
+  --rz-gold: #c4a359;
+  --rz-danger: #b02a37;
+  --rz-success: #198754;
   --rz-raised: #ffffff;
-  --rz-surface-2: #f6f7f9;
+  --rz-surface-2: #f1f3f5;
   --rz-shadow-sm: 0 1px 2px rgba(26, 26, 46, 0.06);
   --rz-shadow-md: 0 4px 12px rgba(26, 26, 46, 0.1);
   --rz-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -25,28 +34,35 @@
   --rz-radius-md: 8px;
   --rz-radius-sm: 5px;
   --rz-space: 16px;
-  --rz-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --rz-font-display: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --rz-font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --rz-sidebar-w: 240px;
 
   /* Rail tokens: the outer rail is PERMANENTLY dark whatever the app theme, so
      it has its own tokens outside the light/dark ramps above. */
-  --rz-rail-bg: #14161c;
-  --rz-rail-raised: #1b1e26;
-  --rz-rail-text: #e8e9ed;
-  --rz-rail-text-muted: #8b8f9c;
-  --rz-rail-active-bg: #242835;
-  --rz-rail-border: #262a35;
+  --rz-rail-bg: #1b1a2e;
+  --rz-rail-raised: #2b2a45;
+  --rz-rail-text: #ffffff;
+  --rz-rail-text-muted: #d5d4e0;
+  --rz-rail-active-bg: #dc3545;
+  --rz-rail-border: #34334f;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+/* Light is the Studio's look, as in the design prototype. The dark ramp is
+   opt-in with <html data-theme="dark"> instead of following the OS. */
+@media all {
+  :root[data-theme='dark'] {
     --rz-bg: #16181c;
     --rz-bg-subtle: #1c1f24;
     --rz-surface: #1c1f24;
     --rz-border: #2a2f36;
+    --rz-border-strong: #3a4048;
     --rz-text: #e7e9ec;
-    --rz-text-muted: #9aa2ad;
-    --rz-primary: #5c7cfa;
+    --rz-text-muted: #aab1ba;
+    --rz-primary-tint: #4a1d22;
+    --rz-primary-tint-text: #f8d7da;
+    --rz-primary-border: #7a2c35;
+    --rz-danger: #f1aeb5;
     --rz-success: #51cf66;
     --rz-raised: #23272e;
     --rz-surface-2: #23272e;
@@ -75,6 +91,39 @@ a {
   text-decoration: none;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--rz-font-display);
+  color: var(--rz-navy);
+  letter-spacing: -0.01em;
+}
+@media all {
+  [data-theme='dark'] h1,
+  [data-theme='dark'] h2,
+  [data-theme='dark'] h3 {
+    color: var(--rz-text);
+  }
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--rz-navy);
+  outline-offset: 2px;
+}
+@media all {
+  [data-theme='dark'] a:focus-visible,
+  [data-theme='dark'] button:focus-visible,
+  [data-theme='dark'] input:focus-visible,
+  [data-theme='dark'] select:focus-visible,
+  [data-theme='dark'] textarea:focus-visible {
+    outline-color: var(--rz-gold);
+  }
+}
+
 button {
   font: inherit;
   cursor: pointer;
@@ -84,8 +133,14 @@ button {
   border: 1px solid var(--rz-border);
   background: var(--rz-surface);
   color: var(--rz-text);
-  border-radius: var(--rz-radius-sm);
-  padding: 7px 12px;
+  border-radius: var(--rz-radius);
+  padding: 8px 16px;
+  min-height: 40px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.rz-btn:hover {
+  background: var(--rz-surface-2);
 }
 
 .rz-btn--primary {
@@ -93,17 +148,27 @@ button {
   color: var(--rz-primary-contrast);
   border-color: var(--rz-primary);
 }
+.rz-btn--primary:hover {
+  background: var(--rz-primary-dark);
+  border-color: var(--rz-primary-dark);
+}
 
 .rz-input,
 .rz-textarea,
 .rz-select {
   width: 100%;
-  border: 1px solid var(--rz-border);
+  border: 1px solid var(--rz-border-strong);
   background: var(--rz-bg);
   color: var(--rz-text);
-  border-radius: var(--rz-radius-sm);
-  padding: 8px 10px;
+  border-radius: var(--rz-radius);
+  padding: 8px 12px;
+  min-height: 40px;
   font: inherit;
+}
+.rz-input:hover,
+.rz-textarea:hover,
+.rz-select:hover {
+  border-color: #adb5bd;
 }
 
 .rz-textarea {
@@ -135,4 +200,92 @@ button {
   border: 1px solid var(--rz-border);
   background: var(--rz-bg-subtle);
   color: var(--rz-text-muted);
+}
+
+/* Settings rows (prototype: Members, Access tokens): a tile, a name with a
+   quiet detail line, and the row's action at the end. */
+.rz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--rz-border);
+}
+.rz-row__tile {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--rz-surface-2);
+  color: var(--rz-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.rz-row__main {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rz-row__name {
+  font-weight: 600;
+}
+.rz-row__detail {
+  color: var(--rz-text-muted);
+  font-size: 14px;
+}
+.rz-sechead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.rz-sechead h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.rz-btn--revoke {
+  color: var(--rz-primary-dark);
+  border-color: var(--rz-primary-border);
+}
+.rz-secret {
+  background: var(--rz-navy);
+  color: #fff;
+  border-radius: 8px;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+.rz-secret__head {
+  font-weight: 600;
+  color: var(--rz-gold);
+}
+.rz-secret code {
+  flex: 1 1 240px;
+  font: 14px var(--rz-font-mono);
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--rz-rail-raised);
+  overflow-wrap: anywhere;
+}
+.rz-btn--gold {
+  background: var(--rz-gold);
+  color: var(--rz-navy);
+  border-color: var(--rz-gold);
+}
+.rz-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
