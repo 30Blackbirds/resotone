@@ -19,4 +19,6 @@ regexes = [
   '''KlangHaus_resonans_7e9bb7e1-ee71-479d-9904-a02be28f4d30''',
   # Appeared in earlier commits of the rename branch; history is scanned too.
   '''30blackbirds_resonans_7e9bb7e1-ee71-479d-9904-a02be28f4d30''',
+  # The current project key on sonar.30blackbirds.com; an identifier, not a credential.
+  '''30blackbirds_resotone''',
 ]
