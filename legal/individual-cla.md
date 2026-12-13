@@ -13,9 +13,8 @@ only by the version name above: a name can be edited in place, a commit cannot.
 **Resonans — Individual Contributor Licence Agreement**
 
 This agreement is between **you** ("You") and **Allan Asp Christensen**, a natural
-person, [ADDRESS: Allan to provide, or remove], trading as **30blackbirds**
-("30blackbirds", or "the counterparty"), and applies to any Contribution You submit to
-the **Resonans** project ("the Project").
+person, trading as **30blackbirds** ("30blackbirds", or "the counterparty"), and applies
+to any Contribution You submit to the **Resonans** project ("the Project").
 
 **1. Definitions.** "Contribution" means any work of authorship You submit to the
 Project, in any form and by any means, including code, documentation, designs, tests
