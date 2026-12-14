@@ -657,18 +657,10 @@ export function surfaceB(envs, allow) {
  * an expiry at most MAX_EXEMPTION_DAYS after it was added. On the day after expiry the finding
  * is red again, so the debt cannot go quiet. Text stays neutral (see Finding).
  */
-export const EXEMPTIONS = [
-  {
-    file: 'semantic-release.yml',
-    job: 'release',
-    rule: 'SH-A1',
-    secret: 'SEMANTIC_RELEASE_APP_PRIVATE_KEY',
-    task: '1amk32fnp6n',
-    owner: 'Allan',
-    added: '2026-11-12',
-    expires: '2026-11-26',
-  },
-]
+// Empty since #300, when the release job's App key moved into the `release` environment. The
+// shape of an entry: { file, job, rule, secret, task, owner, added, expires } (see the cells).
+/** @type {{file:string, job:string, rule:string, secret:string, task:string, owner:string, added:string, expires:string}[]} */
+export const EXEMPTIONS = []
 
 export const MAX_EXEMPTION_DAYS = 14
 
