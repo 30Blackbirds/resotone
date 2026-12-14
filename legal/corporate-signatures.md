@@ -4,7 +4,7 @@ This file is the **index** of companies that have signed the
 [Resonans Corporate Contributor Licence Agreement](corporate-cla.md), and of the persons
 each one covers (its Schedule). **The company signs, not the person**, so a person listed
 here has not signed the individual agreement and is not in [CLA.md](../CLA.md). The
-signed agreement itself is held by 30blackbirds; a maintainer checks it before merging a
+signed agreement itself is held by KlangHaus; a maintainer checks it before merging a
 change to this file.
 
 Each company is a `##` line — company · company number · signatory, role · date ·
@@ -38,7 +38,7 @@ error. A licence field that fails open would grant rights nobody gave.
 The form, indented here so the check does not read it as a signature (the check only
 reads lines that start at the left margin):
 
-    ## Example ApS · CVR 12345678 · Jane Doe, CEO · 2026-10-28 · ccla-2.0
+    ## Example ApS · CVR 12345678 · Jane Doe, CEO · 2026-10-28 · ccla-1.0
 
     | GitHub | User ID |
     |---|---|
