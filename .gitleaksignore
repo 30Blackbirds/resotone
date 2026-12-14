@@ -14,3 +14,15 @@
 # Commit 6557f21 on the branch of #303 sets the same public Sonar project key.
 6557f2186e9980b918920b21bae6490bf2cfdda0:sonar-project.properties:generic-api-key:4
 6557f2186e9980b918920b21bae6490bf2cfdda0:.github/workflows/sonar.yml:generic-api-key:166
+
+# Earlier Sonar project keys, before the 30blackbirds_resotone project. They are
+# public project identifiers, not secrets, and stay in history, which the scan
+# reads. Exact findings only: the same keys in any other commit still fail here.
+0864ef9a8f3b84fe510e2e78ae444f60ce4c4949:sonar-project.properties:generic-api-key:7
+0864ef9a8f3b84fe510e2e78ae444f60ce4c4949:.github/workflows/sonar.yml:generic-api-key:166
+db17104806e13cd9bd17c7453def5da026d390f1:sonar-project.properties:generic-api-key:7
+db17104806e13cd9bd17c7453def5da026d390f1:.github/workflows/sonar.yml:generic-api-key:166
+3f0f5d11f4814cb14029b37c307e194049adcf00:sonar-project.properties:generic-api-key:7
+3f0f5d11f4814cb14029b37c307e194049adcf00:.github/workflows/sonar.yml:generic-api-key:166
+98dc069e647dcaa14462f5f7b03ab110f1ec860d:sonar-project.properties:generic-api-key:7
+98dc069e647dcaa14462f5f7b03ab110f1ec860d:.github/workflows/sonar.yml:generic-api-key:166
