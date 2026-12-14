@@ -3,3 +3,10 @@
 # reference to an environment variable, not a credential. Exact like the Sonar
 # key allowlist in .gitleaks.toml: the same shape in any other commit still fails.
 02988ca0f8a386025b6495bc5bc6ff0cd7815333:scripts/print-sonar-findings.sh:curl-auth-user:20
+
+# Commit 969d749 on the branch of #288 sets the Sonar project key
+# `30blackbirds_resotone`, which generic-api-key flags. It is a public project
+# identifier, not a secret. The scan reads every ref, so other PRs fail on it.
+# Exact findings only: the same key in any other commit still fails here.
+969d7492e4b5914ba16f063f259f21606146e22c:sonar-project.properties:generic-api-key:5
+969d7492e4b5914ba16f063f259f21606146e22c:.github/workflows/sonar.yml:generic-api-key:166
