@@ -4,6 +4,9 @@
 // chips and a status filter, most recently updated first.
 import type { Document } from '~/composables/useResonans'
 
+// A call inside the template is not compiled to a component lookup, so the row
+// rendered as an unknown <nuxtlink> element with no href. Resolve it here.
+const NuxtLink = resolveComponent('NuxtLink')
 const { t, locale } = useT()
 const { schema, listDocuments, listDeletedDocuments, restoreDocument } = useResonans()
 const { activeId } = useSpaces()
@@ -126,7 +129,7 @@ function cap(s: string) {
       one action: restore.
     -->
     <component
-      :is="showBin ? 'div' : resolveComponent('NuxtLink')"
+      :is="showBin ? 'div' : NuxtLink"
       v-for="d in rows"
       :key="d.id"
       v-bind="showBin ? {} : { to: `/${d.type}/${d.id}` }"
@@ -169,8 +172,8 @@ function cap(s: string) {
 }
 .ct__head h1 {
   margin: 0;
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 32px;
+  font-weight: 600;
 }
 .ct__tools {
   display: flex;
@@ -183,22 +186,20 @@ function cap(s: string) {
   padding: 0 14px 8px;
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--rz-text-muted, #6b6b78);
-  border-bottom: 1px solid var(--rz-border, #e6e2da);
+  color: var(--rz-text-muted, #5c636a);
+  border-bottom: 1px solid var(--rz-border, #dee2e6);
 }
 .ct__row {
   display: flex;
   gap: 12px;
   align-items: center;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--rz-border, #e6e2da);
+  border-bottom: 1px solid var(--rz-border, #dee2e6);
   color: inherit;
   font-size: 14px;
 }
 .ct__row:hover {
-  background: var(--rz-surface, #f4f2ee);
+  background: var(--rz-surface, #f8f9fa);
 }
 .ct__name {
   flex: 1;
@@ -217,20 +218,20 @@ function cap(s: string) {
   font-style: normal;
   font-family: var(--rz-font-mono, ui-monospace, monospace);
   font-size: 11.5px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .ct__time {
   width: 130px;
   text-align: right;
   font-size: 12px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   font-family: var(--rz-font-mono, ui-monospace, monospace);
 }
 .ct__refresh {
   margin-left: 10px;
   background: none;
   border: 0;
-  color: var(--rz-primary, #e94560);
+  color: var(--rz-primary, #dc3545);
   cursor: pointer;
   font-family: inherit;
   font-size: 12px;

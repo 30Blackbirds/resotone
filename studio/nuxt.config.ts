@@ -6,7 +6,14 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
   ssr: false, // admin editor = SPA; no SSR needed
   devtools: { enabled: false },
-  css: ['~/assets/theme.css'],
+  css: [
+    '@fontsource/inter/400.css',
+    '@fontsource/inter/500.css',
+    '@fontsource/inter/600.css',
+    '@fontsource/space-grotesk/500.css',
+    '@fontsource/space-grotesk/600.css',
+    '~/assets/theme.css',
+  ],
   // The Studio frames tenant frontends (visual editing), but must never be
   // framed itself: a framed editor could be clickjacked into saving or publishing.
   routeRules: {

@@ -36,6 +36,26 @@ export interface Field {
   format?: string
 }
 
+export interface SpaceUser {
+  id: string
+  displayName: string
+  email?: string
+  status: string
+  role: string
+  createdAt: string
+  lastLoginAt?: string
+}
+
+export interface ApiKey {
+  id: string
+  name: string
+  role: string
+  createdAt: string
+  lastUsedAt?: string
+  expiresAt?: string
+  revokedAt?: string
+}
+
 export interface DocType {
   type: string
   fields: Field[]
@@ -218,6 +238,24 @@ export function useResonans() {
     testWebhook: (id: string) => req<WebhookDelivery>(`/api/v1/webhooks/${id}/test`, { method: 'POST' }),
     listWebhookDeliveries: (id: string) =>
       req<{ deliveries: WebhookDelivery[] }>(`/api/v1/webhooks/${id}/deliveries?limit=50`).then((r) => r.deliveries),
+    // People in this space and their roles (admin only: the list is personal data).
+    listUsers: () => req<{ users: SpaceUser[] }>('/api/v1/users').then((r) => r.users),
+    setUserRole: (id: string, role: string) =>
+      req<SpaceUser>(`/api/v1/users/${id}/role`, {
+        method: 'PUT',
+        body: { role },
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    // Access tokens for build jobs and agents (admin only). The key itself comes
+    // back once, from create, and is never stored by the server.
+    listApiKeys: () => req<{ apiKeys: ApiKey[] }>('/api/v1/api-keys').then((r) => r.apiKeys),
+    createApiKey: (input: { name: string; role: string; expiresAt?: string }) =>
+      req<ApiKey & { key: string }>('/api/v1/api-keys', {
+        method: 'POST',
+        body: input,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    revokeApiKey: (id: string) => req<ApiKey>(`/api/v1/api-keys/${id}`, { method: 'DELETE' }),
     getSettings: () =>
       req<{ enabledTypes: string[]; allTypes: string[] }>('/api/v1/settings'),
     putSettings: (enabledTypes: string[]) =>

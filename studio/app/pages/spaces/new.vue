@@ -60,9 +60,7 @@ async function submit() {
 .ns__back {
   font-family: var(--rz-font-mono, ui-monospace, monospace);
   font-size: 11.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .ns__inner {
   max-width: 480px;
@@ -71,17 +69,17 @@ async function submit() {
 }
 .ns__inner h1 {
   font-size: 28px;
-  font-weight: 800;
+  font-weight: 600;
   margin: 0 0 8px;
 }
 .ns__sub {
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   font-size: 14px;
   line-height: 1.55;
   margin: 0 0 26px;
 }
 .ns__illustration {
-  background: linear-gradient(135deg, color-mix(in srgb, #e94560 18%, var(--rz-surface, #f4f2ee)), color-mix(in srgb, #c4a35a 22%, var(--rz-surface, #f4f2ee)));
+  background: linear-gradient(135deg, color-mix(in srgb, #dc3545 18%, var(--rz-surface, #f8f9fa)), color-mix(in srgb, #c4a359 22%, var(--rz-surface, #f8f9fa)));
   border-radius: 14px;
   padding: 26px;
   margin-bottom: 26px;
@@ -99,7 +97,7 @@ async function submit() {
 .ns__cardhead {
   display: flex;
   justify-content: space-between;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 14px;
   margin-bottom: 12px;
 }
@@ -112,13 +110,13 @@ async function submit() {
   width: 22px;
   height: 22px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #e94560, #c4a35a);
+  background: #c4a359;
   border: 2px solid var(--rz-raised, #fff);
   margin-right: -6px;
 }
 .ns__avmore {
   font-size: 10px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   margin-left: 10px;
 }
 .ns__bars {

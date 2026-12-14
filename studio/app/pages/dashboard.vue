@@ -39,15 +39,15 @@ const tiles = computed(() => {
   if (!data.value) return []
   const d = data.value
   return [
-    { label: t('Documents'), value: d.total, sub: t('{n} published', { n: d.published }), ic: '▤', bg: '#eef2ff' },
-    { label: t('Content types'), value: `${d.enabledCount} / ${d.allCount}`, sub: t('active in the profile'), ic: '☰', bg: '#ecfdf5' },
-    { label: t('Block library'), value: d.blocks, sub: t('blocks available'), ic: '▦', bg: '#fef3e2' },
+    { label: t('Documents'), value: d.total, sub: t('{n} published', { n: d.published }), ic: '▤', bg: '#f1f3f5' },
+    { label: t('Content types'), value: `${d.enabledCount} / ${d.allCount}`, sub: t('active in the profile'), ic: '☰', bg: '#f1f3f5' },
+    { label: t('Block library'), value: d.blocks, sub: t('blocks available'), ic: '▦', bg: '#f1f3f5' },
     ...d.perType.filter((p) => p.count > 0).slice(0, 5).map((p) => ({
       label: p.type.charAt(0).toUpperCase() + p.type.slice(1),
       value: p.count,
       sub: t('documents'),
       ic: '▢',
-      bg: '#fdf2f4',
+      bg: '#f1f3f5',
     })),
   ]
 })
@@ -106,14 +106,14 @@ function fmt(iso?: string | null) {
 <style scoped>
 .db__head h1 {
   margin: 0;
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 32px;
+  font-weight: 600;
 }
 .db__plan {
   display: flex;
   align-items: center;
   gap: 28px;
-  background: #1a1a2e;
+  background: #1b1a2e;
   color: #fff;
   border-radius: 12px;
   padding: 16px 20px;
@@ -134,7 +134,7 @@ function fmt(iso?: string | null) {
 .db__upgrade {
   margin-left: auto;
   background: #fff;
-  color: #1a1a2e;
+  color: #1b1a2e;
   font-weight: 600;
   font-size: 13px;
   padding: 8px 16px;
@@ -151,7 +151,7 @@ function fmt(iso?: string | null) {
   gap: 12px;
   align-items: flex-start;
   background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 10px;
   padding: 14px;
 }
@@ -162,25 +162,25 @@ function fmt(iso?: string | null) {
   display: grid;
   place-items: center;
   font-size: 15px;
-  color: #1a1a2e;
+  color: #1b1a2e;
   flex: none;
 }
 .db__tilelabel {
   font-size: 12px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .db__tilevalue {
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.2;
 }
 .db__tilesub {
   font-size: 11px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .db__activity h2 {
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0 0 10px;
 }
 .db__row {
@@ -188,7 +188,7 @@ function fmt(iso?: string | null) {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 9px;
   margin-bottom: 6px;
   background: var(--rz-raised, #fff);
@@ -196,7 +196,7 @@ function fmt(iso?: string | null) {
   font-size: 13.5px;
 }
 .db__row:hover {
-  border-color: var(--rz-primary, #e94560);
+  border-color: var(--rz-primary, #dc3545);
 }
 .db__rowtitle {
   font-weight: 600;
@@ -207,7 +207,7 @@ function fmt(iso?: string | null) {
 }
 .db__rowtime {
   font-size: 11.5px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   font-family: var(--rz-font-mono, monospace);
 }
 </style>

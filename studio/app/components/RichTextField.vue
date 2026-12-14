@@ -100,7 +100,7 @@ const tools = [
 
 <style scoped>
 .rz-rte {
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: var(--rz-radius-md, 9px);
   overflow: hidden;
   background: var(--rz-raised, #fff);
@@ -111,8 +111,8 @@ const tools = [
   gap: 2px;
   align-items: center;
   padding: 5px 6px;
-  border-bottom: 1px solid var(--rz-border, #e6e2da);
-  background: var(--rz-surface, #f4f2ee);
+  border-bottom: 1px solid var(--rz-border, #dee2e6);
+  background: var(--rz-surface, #f8f9fa);
 }
 .rz-rte__btn {
   min-width: 26px;
@@ -121,18 +121,18 @@ const tools = [
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
-  color: var(--rz-text, #1a1a2e);
+  color: var(--rz-text, #1b1a2e);
   font-size: 12.5px;
   cursor: pointer;
 }
 .rz-rte__btn:hover {
   background: var(--rz-surface-2, #ece9e2);
-  border-color: var(--rz-border, #e6e2da);
+  border-color: var(--rz-border, #dee2e6);
 }
 .rz-rte__tag {
   margin-left: auto;
   font-size: 10px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   font-family: ui-monospace, monospace;
 }
 .rz-rte__area {
@@ -140,7 +140,7 @@ const tools = [
   padding: 12px 14px;
   font-size: 15px;
   line-height: 1.6;
-  color: var(--rz-text, #1a1a2e);
+  color: var(--rz-text, #1b1a2e);
   outline: none;
 }
 .rz-rte__area:empty::before {
@@ -149,21 +149,21 @@ const tools = [
 }
 .rz-rte__area :deep(h2) {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
   margin: 12px 0 6px;
 }
 .rz-rte__area :deep(h3) {
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 600;
   margin: 10px 0 5px;
 }
 .rz-rte__area :deep(blockquote) {
-  border-left: 3px solid var(--rz-primary, #e94560);
+  border-left: 3px solid var(--rz-primary, #dc3545);
   margin: 10px 0;
   padding-left: 12px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .rz-rte__area :deep(a) {
-  color: var(--rz-primary, #e94560);
+  color: var(--rz-primary, #dc3545);
 }
 </style>

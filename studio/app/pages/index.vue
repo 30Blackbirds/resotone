@@ -105,8 +105,8 @@ function since(iso: string) {
 }
 .sp__head h1 {
   margin: 0;
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 32px;
+  font-weight: 600;
 }
 .sp__tools {
   display: flex;
@@ -122,7 +122,7 @@ function since(iso: string) {
 .sp__label {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
   margin-bottom: 12px;
 }
 .sp__grid {
@@ -132,17 +132,16 @@ function since(iso: string) {
 }
 .sp__card {
   background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #e6e2da);
+  border: 1px solid var(--rz-border, #dee2e6);
   border-radius: 12px;
   padding: 14px;
   text-align: left;
   cursor: pointer;
   font-family: inherit;
   color: inherit;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
 .sp__card:hover {
-  transform: translateY(-2px);
   box-shadow: var(--rz-shadow-md, 0 8px 26px rgba(26, 26, 46, 0.1));
 }
 .sp__cardtop {
@@ -153,43 +152,43 @@ function since(iso: string) {
   font-size: 15px;
 }
 .sp__dots {
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .sp__cover {
   height: 64px;
   border-radius: 8px;
   margin-bottom: 12px;
 }
-.cov0 { background: linear-gradient(135deg, #2c2c50, #e94560); }
-.cov1 { background: linear-gradient(135deg, #1a1a2e, #c4a35a); }
-.cov2 { background: linear-gradient(135deg, #e94560, #c4a35a); }
-.cov3 { background: linear-gradient(135deg, #23233f, #3a3a5c); }
+.cov0 { background: #dc3545; }
+.cov1 { background: #c4a359; }
+.cov2 { background: #c4a359; }
+.cov3 { background: #1b1a2e; }
 .sp__cardfoot {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 11.5px;
-  color: var(--rz-text-muted, #6b6b78);
+  color: var(--rz-text-muted, #5c636a);
 }
 .sp__avatar {
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #e94560, #c4a35a);
-  color: #1a1a2e;
+  background: #c4a359;
+  color: #1b1a2e;
   display: grid;
   place-items: center;
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .sp__meta {
   flex: 1;
 }
 .sp__typebadge {
-  background: var(--rz-primary, #e94560);
+  background: var(--rz-primary, #dc3545);
   color: #fff;
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   border-radius: 999px;
   padding: 1px 7px;
 }

@@ -84,8 +84,8 @@ async function savePreview() {
 </script>
 
 <template>
-  <div style="max-width: 640px">
-    <h1 style="margin: 4px 0 6px">{{ t('Settings') }}</h1>
+  <div style="max-width: 680px">
+    <SettingsTabs />
     <p class="rz-field__hint" style="margin: 0 0 18px">
       {{ t('Content profile: choose which content types this space uses. Types you turn off disappear from the menu and cannot be created; existing content is not deleted.') }}
     </p>
