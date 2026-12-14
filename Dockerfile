@@ -1,10 +1,15 @@
 # Multi-stage build for the Resotone CMS (Go REST content-API), for a Docker
 # Compose deployment behind a reverse proxy (not Kubernetes).
-# Pinned to the exact patch in go.mod's `go` directive: CI runs tests on the
-# directive version, so a floating tag would ship a stdlib we never tested
-# against ([permissions]-fund 2026-08-14). Held at 1.25 because the
-# golangci-lint v2.5.0 pin in ci-go.yml is built with go1.25 and refuses a
-# 1.26 directive (målt på denne PR: exit code 3). Bump both together.
+# 🔴 THIS IMAGE DOES NOT BUILD WITH GO.MOD'S GO, and CI cannot see the gap.
+# go.mod's `go` directive is what CI tests and scans with (go-version-file).
+# The image builds with a newer 1.27 patch: #147 moved it to 1.27 and #207 to
+# the patch carrying the fixes. So CI's govulncheck scans go.mod's stdlib, not
+# the one we ship, and a stdlib fix in go.mod is NOT a fix in the image until
+# the tag below moves too. Measured 2026-12-13 (#292): go.mod's go1.26.12 was
+# clean while a binary built on go1.27.4 carried GO-2026-7037, 7038, 7039,
+# 7049, 7051 and 7052, all fixed in go1.27.5. When a stdlib advisory lands,
+# check this version as well: build ./cmd/resotone with it and run
+# `govulncheck -mode=binary` on the result (#207 and #292 show the method).
 # 🔴 PINNED AS `tag@digest`, AND THE TAG IS LOAD-BEARING — not decoration.
 #
 # A tag is a promise about an object; only the digest IS the object. So the
@@ -18,8 +23,11 @@
 # tag leaves `latest` as the only thing to track.
 #
 # 🔴 So a lifting mechanism is not enough; it has to lift toward the RIGHT
-# object. With the tag present, Dependabot lifts WITHIN `1.26.11-alpine` and the
-# digest still fixes the bytes. #114 was closed rather than merged.
+# object. With the tag present, Dependabot lifts the tag and the digest still
+# fixes the bytes. #114 was closed rather than merged. It also lifts ACROSS
+# minors (#147: 1.26.11 -> 1.27.0), and a new minor's early patches can lack a
+# fix an older line already had (#207), so judge a lift by vuln.go.dev, not by
+# the bigger number.
 #
 # Digests resolved 2026-10-10 by this repository's own registry requests, each
 # with an invented tag returning 404 and no digest as the control. The Scalar
@@ -28,16 +36,17 @@
 # 🔴 AND A MANIFEST DIGEST IS NOT CONTENT. It changes with the config too. When
 # a lift arrives, compare LAYERS — not the manifest digest, and not the diff.
 #
-# 🔴 REVISIT when the go directive leaves 1.26: the digest, the tag in this
-# comment and go.mod must move together, and the pinned gosec in ci-go.yml must
-# still be able to read what the new toolchain emits.
+# 🔴 BOTH STAGES (build, apidocs) MOVE TOGETHER, tag and digest. When go.mod's
+# directive reaches 1.27, the image and go.mod can be aligned again; then the
+# pinned gosec, golangci-lint and govulncheck in ci-go.yml must still be able
+# to read what that toolchain emits.
 # --platform=$BUILDPLATFORM: this stage runs natively and cross-compiles for the
 # target, so an arm64 image needs no emulation. CGO is off, so nothing below links
 # target libraries. `-tags nodynamic` keeps it that way: without it the WebP and
 # AVIF encoders' optional system-library loader makes the Linux binary dynamically
 # linked even with CGO off (internal/imagevariant explains and tests this). The runtime stage only copies files, so nothing executes for the
 # target at all.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 ARG VERSION=dev
 # REVISION = full git sha. Stamped into the binary so /healthz can report which
 # build is running — the OCI label alone is invisible to a running process.
@@ -84,7 +93,7 @@ RUN mkdir -p /out/assets
 # decompressed size (4 381 105). Both are verified in the build: the digest by
 # sha256sum, which logs `/tmp/renderer.js: OK`, and the archive by `gzip -t`.
 # Downloads a JavaScript bundle: the same bytes for every target.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS apidocs
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS apidocs
 ARG SCALAR_VERSION=1.72.4
 ARG SCALAR_SHA256=f5ac0c3504a7ca77ca9fa96a6bb7c8f98b42c271864df35583f6ed9e6da40c23
 # 🔴 THE PIN'S FORMAT IS ASSERTED BEFORE IT IS USED, and that is not belt and

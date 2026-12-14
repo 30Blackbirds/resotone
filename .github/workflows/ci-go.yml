@@ -24,7 +24,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -88,7 +88,7 @@ jobs:
       # regression just removed. The assertion below is what catches it. Read
       # such a PR by the image digest in action.yml, never by the version tag.
       - name: gosec
-        uses: securego/gosec@244f1f6f4d1d0d14f89e79a73dab1219eabb5228 # master 2026-10-09 -> image sha256:a6cd2f30
+        uses: securego/gosec@d33c626dee2cdb3ecf02a6944cd2c48b98ac4abb # master 2026-10-09 -> image sha256:a6cd2f30
         with:
           args: -fmt=json -out=gosec-report.json -stdout ./...
 
@@ -114,7 +114,14 @@ jobs:
           python3 -c 'import json,sys; d=json.load(open("gosec-report.json")); st=d.get("Stats") or {}; f=int(st.get("files") or 0); l=int(st.get("lines") or 0); n=len(d.get("Issues") or []); print(f"gosec parsed files={f} lines={l} issues={n}"); sys.exit(0) if f>0 and l>0 else sys.exit(f"gosec scanned NOTHING (files={f} lines={l}): Issues=0 on an unparsed tree is not a clean result")'
 
       # govulncheck scans the stdlib of the Go that RUNS it, so it must run on
-      # go.mod's directive — the toolchain the image is built with.
+      # go.mod's directive — the toolchain CI tests with.
+      #
+      # 🔴 THAT IS NOT THE IMAGE'S TOOLCHAIN. The Dockerfile builds on a newer
+      # 1.27 patch (#147, #207), so this step cannot see a stdlib advisory
+      # that only the image's Go carries. Measured in #292: go.mod's go1.26.12
+      # was clean here while a binary built on the image's go1.27.4 carried 6
+      # stdlib advisories. When a stdlib advisory lands, check the image too:
+      # the Dockerfile header says how (`govulncheck -mode=binary`).
       #
       # 🔴 NOT golang/govulncheck-action: it has no version input and runs
       # `go install ...@latest`. v1.8.0 requires go >= 1.26, and the check went
@@ -239,7 +246,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
