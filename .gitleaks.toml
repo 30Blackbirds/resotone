@@ -4,7 +4,7 @@ useDefault = true
 # Exceptions are dangerous because they are silent, so this one is ONE exact
 # value: not a file, not a pattern.
 #
-# `generic-api-key` fires on the SonarQube project key because its UUID has
+# `generic-api-key` may fire on the SonarQube project key because its value has
 # high entropy. The key is a public project address on our own Sonar instance;
 # access needs SONAR_TOKEN, which lives in GitHub Secrets and never in the
 # repository. An identifier is not a disclosure.
@@ -16,7 +16,5 @@ useDefault = true
 [allowlist]
 description = "SonarQube projectKey: a public identifier, not a credential"
 regexes = [
-  '''KlangHaus_resonans_7e9bb7e1-ee71-479d-9904-a02be28f4d30''',
-  # Appeared in earlier commits of the rename branch; history is scanned too.
-  '''30blackbirds_resonans_7e9bb7e1-ee71-479d-9904-a02be28f4d30''',
+  '''30blackbirds_resotone''',
 ]
