@@ -1,0 +1,24 @@
+{
+ "author": {
+  "login": "jane-doe",
+  "id": 555004
+ },
+ "changed_files": [
+  "legal/corporate-signatures.md"
+ ],
+ "base_index": "# Contributor Licence Agreement \u2014 signatures\n\nThis file is the **index** of who has accepted the\n[Resonans Individual Contributor Licence Agreement](legal/individual-cla.md).\n**It is not the evidence.** The evidence is the pull request each contributor opened\n**from their own GitHub account** to add their own line, and the commit they authored in it.\nA line someone else added proves nothing, so the `CLA` check refuses a line whose user ID\nis not the pull request author's.\n\nHow to sign, and what signing means: [CONTRIBUTING.md \u2192 Licensing of contributions](CONTRIBUTING.md#licensing-of-contributions).\nRead clause 8 there before you sign: **this record is public and permanent.**\n\nOne line per contributor, appended at the end. Existing lines are never edited or removed;\na correction is a new line (see clause 8).\n\n| GitHub | User ID | Date | CLA version |\n|---|---|---|---|\n| @alice | 1234567 | 2026-10-20 | cla-1.0 (a1b2c3d) |\n",
+ "head_index": "# Contributor Licence Agreement \u2014 signatures\n\nThis file is the **index** of who has accepted the\n[Resonans Individual Contributor Licence Agreement](legal/individual-cla.md).\n**It is not the evidence.** The evidence is the pull request each contributor opened\n**from their own GitHub account** to add their own line, and the commit they authored in it.\nA line someone else added proves nothing, so the `CLA` check refuses a line whose user ID\nis not the pull request author's.\n\nHow to sign, and what signing means: [CONTRIBUTING.md \u2192 Licensing of contributions](CONTRIBUTING.md#licensing-of-contributions).\nRead clause 8 there before you sign: **this record is public and permanent.**\n\nOne line per contributor, appended at the end. Existing lines are never edited or removed;\na correction is a new line (see clause 8).\n\n| GitHub | User ID | Date | CLA version |\n|---|---|---|---|\n| @alice | 1234567 | 2026-10-20 | cla-1.0 (a1b2c3d) |\n",
+ "version": "cla-1.0",
+ "version_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+ "today": "2026-10-28",
+ "exemptions": [
+  {
+   "login": "dependabot[bot]",
+   "id": 49699333,
+   "reason": "Machine-generated dependency updates: version bumps and lockfile changes, no human-authored content."
+  }
+ ],
+ "base_corporate": "# Corporate CLA signatures\n\nThe signed agreement itself is held by the former holder.\n\nThe form, indented here so the check does not read it as a signature:\n\n    ## Example ApS \u00b7 CVR 12345678 \u00b7 Jane Doe, CEO \u00b7 2026-10-28 \u00b7 ccla-1.0\n\n    | GitHub | User ID |\n    |---|---|\n    | @jane-doe | 1234567 |\n\nFirst company below this line.\n## Acme ApS \u00b7 CVR 12345678 \u00b7 Jane Doe, CEO \u00b7 2026-10-20 \u00b7 ccla-2.0\n\n| GitHub | User ID |\n|---|---|\n| @carol | 555003 |\n",
+ "head_corporate": "# Corporate CLA signatures\n\nThe signed agreement itself is held by the current holder.\n\nThe form, indented here so the check does not read it as a signature:\n\n    ## Example ApS \u00b7 CVR 12345678 \u00b7 Jane Doe, CEO \u00b7 2026-10-28 \u00b7 ccla-2.0\n\n    | GitHub | User ID |\n    |---|---|\n    | @jane-doe | 1234567 |\n\nFirst company below this line.\n## Acme ApS \u00b7 CVR 12345678 \u00b7 Jane Doe, CEO \u00b7 2026-10-20 \u00b7 ccla-2.0\n\n| GitHub | User ID |\n|---|---|\n| @carol | 555003 |\n",
+ "corporate_version": "ccla-2.0"
+}

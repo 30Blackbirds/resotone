@@ -15,9 +15,13 @@ Three kinds of pull request:
               (login and numeric ID), the current agreement version and the SHA of
               the commit that last changed the agreement, a date not in the future,
               and an ID that has not signed before.
-  CORPORATE   it changes legal/corporate-signatures.md, the Corporate CLA's
-              register. It must change ONLY that file, and only by inserting
-              lines: a company's signature line, or a person's row under one.
+  CORPORATE   it changes a signature line of legal/corporate-signatures.md,
+              the Corporate CLA's register: a line at the left margin that
+              starts with `## ` or `|`, the only lines the check reads. It must
+              change ONLY that file, only by inserting signature lines (a
+              company's line, or a person's row under one), and not the prose.
+              A change to the prose alone is not a signature: it is CODE, so
+              its author needs an agreement like any other contributor.
               The company signs, not the person, so the individual rule (the
               line names the author) cannot apply here. This check verifies the
               FORM only; that the signed agreement exists is a maintainer's
@@ -127,6 +131,23 @@ def corporate_cover_ends(text):
     return out
 
 
+def is_signature_line(line):
+    """A line the register's parsers read: a company line or a table row, at the
+    left margin. Every pattern above is anchored on `## ` or `|`, so a line that
+    starts with neither is prose and grants nothing."""
+    return line.startswith(("## ", "|"))
+
+
+def signature_lines(text):
+    return [l for l in text.splitlines() if is_signature_line(l)]
+
+
+def prose_lines(text):
+    """The prose, blank lines left out: a signature may add a blank line around
+    its own table without counting as a prose edit."""
+    return [l for l in text.splitlines() if l.strip() and not is_signature_line(l)]
+
+
 def inserted_lines(base, head):
     """The lines head adds to base, or None when head also changes or removes a
     base line: every base line must survive, in order."""
@@ -141,11 +162,18 @@ def inserted_lines(base, head):
 
 def check_corporate(pr):
     """A corporate-register pull request: insertions only, each a company line or
-    a person row under one, current ccla version, no date in the future."""
-    added = inserted_lines(pr["base_corporate"], pr["head_corporate"])
+    a person row under one, current ccla version, no date in the future. The
+    prose stays as it is: an edit to it is an ordinary contribution, in a pull
+    request of its own."""
+    if prose_lines(pr["base_corporate"]) != prose_lines(pr["head_corporate"]):
+        return BAD_SIGNATURE, (
+            f"a corporate signature does not change the prose of {CORPORATE}; "
+            "edit the prose in a separate pull request"
+        )
+    added = inserted_lines("\n".join(signature_lines(pr["base_corporate"])),
+                           "\n".join(signature_lines(pr["head_corporate"])))
     if added is None:
-        return BAD_SIGNATURE, f"{CORPORATE} may only grow: an existing line was changed or removed"
-    added = [l for l in added if l.strip()]
+        return BAD_SIGNATURE, f"{CORPORATE} may only grow: an existing signature line was changed or removed"
     seen, under_company, block, ended = set(), False, {}, set()
     for line in pr["head_corporate"].splitlines():
         c, m, e = COMPANY.match(line), PERSON.match(line), COVER_END.match(line)
@@ -212,7 +240,12 @@ def decide(pr):
     author = pr["author"]
     login, uid = author["login"], str(author["id"])
 
-    if CORPORATE in pr["changed_files"]:
+    # Only a change to a signature line makes this a corporate signature. A pull
+    # request that changes the prose alone leaves every line the check reads as
+    # it was, so it falls through to the code rule below.
+    if CORPORATE in pr["changed_files"] and (
+        signature_lines(pr["base_corporate"]) != signature_lines(pr["head_corporate"])
+    ):
         others = sorted(f for f in pr["changed_files"] if f != CORPORATE)
         if others:
             return BAD_SIGNATURE, f"a corporate signature changes only {CORPORATE}; this one also changes {others!r}"
@@ -354,6 +387,14 @@ def check_workflow(root="."):
     return broken
 
 
+def corporate_agreement_version(root="."):
+    cv = re.search(r"^Version:\s*(ccla-[0-9]+\.[0-9]+)\s*$",
+                   open(os.path.join(root, CORPORATE_AGREEMENT), encoding="utf-8").read(), re.M)
+    if not cv:
+        raise RuntimeError(f"{CORPORATE_AGREEMENT} has no 'Version: ccla-X.Y' line")
+    return cv.group(1)
+
+
 CORPORATE_EMPTY = "# Corporate CLA signatures\n\n"
 
 
@@ -394,7 +435,7 @@ def selftest(directory):
         lines = live.splitlines(keepends=True)
         first = next(i for i, l in enumerate(lines) if l.startswith(("## ", "|")))
         live_code, live_msg = check_corporate({"base_corporate": "".join(lines[:first]), "head_corporate": live,
-                                               "corporate_version": "ccla-1.0",
+                                               "corporate_version": corporate_agreement_version(),
                                                "today": datetime.datetime.now(datetime.timezone.utc).date()})
     else:
         live_code, live_msg = PASS, "no companies yet"
@@ -440,9 +481,7 @@ def gather(event, repo, token):
     if CORPORATE in changed:
         blob = api(f"repos/{repo}/contents/{CORPORATE}?ref={head_sha}", token)
         head_corporate = base64.b64decode(blob["content"]).decode("utf-8")
-    cv = re.search(r"^Version:\s*(ccla-[0-9]+\.[0-9]+)\s*$", open(CORPORATE_AGREEMENT, encoding="utf-8").read(), re.M)
-    if not cv:
-        raise RuntimeError(f"{CORPORATE_AGREEMENT} has no 'Version: ccla-X.Y' line")
+    corporate_version = corporate_agreement_version()
     agreement = open(AGREEMENT, encoding="utf-8").read()
     v = re.search(r"^Version:\s*(cla-[0-9]+\.[0-9]+)\s*$", agreement, re.M)
     if not v:
@@ -459,7 +498,7 @@ def gather(event, repo, token):
         "exemptions": exemptions,
         "base_corporate": base_corporate,
         "head_corporate": head_corporate,
-        "corporate_version": cv.group(1),
+        "corporate_version": corporate_version,
         "base_index": base_index,
         "head_index": head_index,
         "version": v.group(1),
