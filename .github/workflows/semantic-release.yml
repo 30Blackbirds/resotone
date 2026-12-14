@@ -65,6 +65,13 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    # 🔴 THE APP KEY IS GATED BY THIS ENVIRONMENT, not by the `on: push:
+    # branches: [main]` above: any branch can carry its own workflow that reads
+    # a repo-level secret. `release` has a deployment branch policy that allows
+    # `main` only (created 2026-12-14, #300), and SEMANTIC_RELEASE_APP_PRIVATE_KEY
+    # belongs there as an ENVIRONMENT secret. scripts/secret-hygiene.mjs fails
+    # (SH-A1) if this line goes.
+    environment: release
     outputs:
       # Empty when this run cut no release — the build job is skipped then.
       tag: ${{ steps.released.outputs.tag }}

@@ -18,13 +18,11 @@ import { fileURLToPath } from 'node:url'
 
 const GUARD = fileURLToPath(new URL('./secret-hygiene.mjs', import.meta.url))
 
-// A clean corpus for surface A: one gated secret, both allowlisted SONAR_* secrets consumed
-// on a pull_request-only workflow, so the allowlist's staleness check stays quiet, and the one
-// finding the live EXEMPTIONS list names, so that list is not stale here. When the exemption is
-// dropped, drop semantic-release.yml from this corpus too.
+// A clean corpus for surface A: one gated secret, and both allowlisted SONAR_* secrets consumed
+// on a pull_request-only workflow, so the allowlist's staleness check stays quiet. The live
+// EXEMPTIONS list is empty (#300); if it gains an entry, add the finding it names here, or
+// that list reads as stale (SH-X2) and the clean cell goes red.
 const WORKFLOWS = {
-  'semantic-release.yml':
-    'on:\n  push:\njobs:\n  release:\n    steps:\n      - with:\n          private-key: ${{ secrets.SEMANTIC_RELEASE_APP_PRIVATE_KEY }}\n',
   'deploy.yml':
     'on:\n  push:\njobs:\n  deploy:\n    environment: prod\n    env:\n      K: ${{ secrets.DEPLOY_KEY }}\n',
   'sonar.yml':
@@ -101,7 +99,6 @@ describe('secret-hygiene.mjs exit codes', () => {
   it('exits 0 on a clean corpus and a complete environment list', async () => {
     reply = { status: 200, body: GOOD }
     const r = await run('t')
-    assert.match(r.stdout, /^EXEMPT: semantic-release\.yml:7 SH-A1 secrets\.SEMANTIC_RELEASE_APP_PRIVATE_KEY — tracked in ClickUp /m)
     assert.match(r.stdout, /result: passed/)
     assert.equal(r.code, 0)
   })
