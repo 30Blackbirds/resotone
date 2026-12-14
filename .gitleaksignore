@@ -10,3 +10,7 @@
 # Exact findings only: the same key in any other commit still fails here.
 969d7492e4b5914ba16f063f259f21606146e22c:sonar-project.properties:generic-api-key:5
 969d7492e4b5914ba16f063f259f21606146e22c:.github/workflows/sonar.yml:generic-api-key:166
+
+# Commit 6557f21 on the branch of #303 sets the same public Sonar project key.
+6557f2186e9980b918920b21bae6490bf2cfdda0:sonar-project.properties:generic-api-key:4
+6557f2186e9980b918920b21bae6490bf2cfdda0:.github/workflows/sonar.yml:generic-api-key:166
