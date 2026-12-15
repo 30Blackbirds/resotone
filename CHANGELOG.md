@@ -1,3 +1,352 @@
+# [3.7.0](https://github.com/30blackbirds/resotone/compare/v3.6.6...v3.7.0) (2026-12-15)
+
+
+### Bug Fixes
+
+* **cla:** let the prose of the corporate register be edited ([#297](https://github.com/30blackbirds/resotone/issues/297)) ([fffe68e](https://github.com/30blackbirds/resotone/commit/fffe68e69df1eaddc34b8c6d9b3502af1bd39feb)), closes [#295](https://github.com/30blackbirds/resotone/issues/295)
+* **compose:** mount the postgres volume at /var/lib/postgresql for postgres 18 ([#219](https://github.com/30blackbirds/resotone/issues/219)) ([fac3201](https://github.com/30blackbirds/resotone/commit/fac3201add1643b25304f2eba3d413af1e1ed65f))
+* **deps:** patch net/http and mime/multipart advisories in CI and the image ([#292](https://github.com/30blackbirds/resotone/issues/292)) ([e503e2d](https://github.com/30blackbirds/resotone/commit/e503e2d44fad3d6e45d24aaeaeede119a9ce5c6c)), closes [#291](https://github.com/30blackbirds/resotone/issues/291) [#291](https://github.com/30blackbirds/resotone/issues/291) [#288](https://github.com/30blackbirds/resotone/issues/288)
+* **docker:** ship the asset directory owned by nonroot ([#276](https://github.com/30blackbirds/resotone/issues/276)) ([35576a1](https://github.com/30blackbirds/resotone/commit/35576a1a6ffd8bf7b928fd6eb0eadb81ba48c073)), closes [#275](https://github.com/30blackbirds/resotone/issues/275)
+* **studio:** verify the ID token signature against the provider's JWKS ([#230](https://github.com/30blackbirds/resotone/issues/230)) ([62015bc](https://github.com/30blackbirds/resotone/commit/62015bc5e23876b406e88f5c08b158321269531d))
+
+
+### chore
+
+* **deps:** bump postgres from 18-alpine to 19-alpine ([#269](https://github.com/30blackbirds/resotone/issues/269)) ([b878c75](https://github.com/30blackbirds/resotone/commit/b878c75e9f2d344b2b432e212a2dc9316480c16f))
+
+
+### Code Refactoring
+
+* **db:** rename the database roles to resotone_migrator and resotone_app ([#222](https://github.com/30blackbirds/resotone/issues/222)) ([94e8b05](https://github.com/30blackbirds/resotone/commit/94e8b0592173d986f2df25a30767b617d4c70440))
+
+
+### Continuous Integration
+
+* **release:** gate the App key in the release environment ([#301](https://github.com/30blackbirds/resotone/issues/301)) ([e2123d9](https://github.com/30blackbirds/resotone/commit/e2123d9386c2b950fcfe90572d01e092d9a3237e)), closes [#300](https://github.com/30blackbirds/resotone/issues/300)
+
+
+### Documentation
+
+* describe users, roles, standalone OIDC and personal data ([#229](https://github.com/30blackbirds/resotone/issues/229)) ([676cc5b](https://github.com/30blackbirds/resotone/commit/676cc5bf7a8be76c1095bfd7f9fabb9c10b07a26))
+
+
+### Features
+
+* **api:** add admin routes to manage users, roles and status ([#228](https://github.com/30blackbirds/resotone/issues/228)) ([77d2603](https://github.com/30blackbirds/resotone/commit/77d2603f0e8f9296d645ea3ab29aba5258c6471f))
+* **api:** patch part of a document, with an optional version check ([#252](https://github.com/30blackbirds/resotone/issues/252)) ([dffb00f](https://github.com/30blackbirds/resotone/commit/dffb00f6b60ebbad6c80f6f41e463ce99bf3a8e3)), closes [#249](https://github.com/30blackbirds/resotone/issues/249)
+* **auth:** add API keys for non-interactive clients of the editor API ([#255](https://github.com/30blackbirds/resotone/issues/255)) ([91a25f2](https://github.com/30blackbirds/resotone/commit/91a25f23cba370b547e80d8751f96f8f8262feb2)), closes [#253](https://github.com/30blackbirds/resotone/issues/253)
+* **auth:** resolve the role from Resotone's own users at login ([#224](https://github.com/30blackbirds/resotone/issues/224)) ([8201b73](https://github.com/30blackbirds/resotone/commit/8201b73fc80ab40c8f8029b791dcc79fe1c3cd5e))
+* **cmd:** add resotone admin grant to bootstrap the first admin ([#227](https://github.com/30blackbirds/resotone/issues/227)) ([1e4764e](https://github.com/30blackbirds/resotone/commit/1e4764ec5d3bffa27f4cd5102e327a888947d84c))
+* **db:** add tenant-scoped users and user_roles tables ([#223](https://github.com/30blackbirds/resotone/issues/223)) ([7a8d0c7](https://github.com/30blackbirds/resotone/commit/7a8d0c7943df9e25d118672a8129741b9ec603a6))
+* **delivery:** deliver asset id and field-level alt on image fields ([#251](https://github.com/30blackbirds/resotone/issues/251)) ([794f5f8](https://github.com/30blackbirds/resotone/commit/794f5f815e9caf065b362190e2f4c9839291eb73)), closes [#250](https://github.com/30blackbirds/resotone/issues/250)
+* **delivery:** expand any reference field with expand= ([#246](https://github.com/30blackbirds/resotone/issues/246)) ([5b30855](https://github.com/30blackbirds/resotone/commit/5b30855c0dc9da1c084af286cedb6627fd87198a)), closes [#243](https://github.com/30blackbirds/resotone/issues/243)
+* **delivery:** filter, sort, offset paging and total on the list ([#240](https://github.com/30blackbirds/resotone/issues/240)) ([b387d8b](https://github.com/30blackbirds/resotone/commit/b387d8bba43baf34cb0a2b11b22c783fe5569cf6)), closes [#238](https://github.com/30blackbirds/resotone/issues/238)
+* **delivery:** select fields with fields= on lists and documents ([#242](https://github.com/30blackbirds/resotone/issues/242)) ([8d998c0](https://github.com/30blackbirds/resotone/commit/8d998c02ebead229e151f2e961ee1c1087011ccd)), closes [#241](https://github.com/30blackbirds/resotone/issues/241)
+* **mcp:** add resotone mcp, an MCP server for agents over stdio ([#274](https://github.com/30blackbirds/resotone/issues/274)) ([247b9e2](https://github.com/30blackbirds/resotone/commit/247b9e291c9cc6be3f934cd340810262f43d5a9e)), closes [#273](https://github.com/30blackbirds/resotone/issues/273) [#273](https://github.com/30blackbirds/resotone/issues/273)
+* **media:** accept AVIF uploads, answer an oversized file with 413 ([#278](https://github.com/30blackbirds/resotone/issues/278)) ([414dde6](https://github.com/30blackbirds/resotone/commit/414dde65d1c50b69e005add6994bbe458d05c874)), closes [#277](https://github.com/30blackbirds/resotone/issues/277)
+* **media:** add a srcset hint to delivered images and document /media rewrites ([#272](https://github.com/30blackbirds/resotone/issues/272)) ([07e0dcc](https://github.com/30blackbirds/resotone/commit/07e0dcc1949181388dec8ba6fd960d7e4cb0d8e2)), closes [#271](https://github.com/30blackbirds/resotone/issues/271)
+* **media:** cache image variants on disk with a size cap ([#270](https://github.com/30blackbirds/resotone/issues/270)) ([ff4658b](https://github.com/30blackbirds/resotone/commit/ff4658b1f54a30c247b1d765154a200ed722992b)), closes [#266](https://github.com/30blackbirds/resotone/issues/266)
+* **media:** resize, crop and re-encode images on the public asset route ([#265](https://github.com/30blackbirds/resotone/issues/265)) ([ef9364c](https://github.com/30blackbirds/resotone/commit/ef9364c8b52c1a9a710119a800f9606c9a702782)), closes [#262](https://github.com/30blackbirds/resotone/issues/262)
+* **schema:** add an opt-in demo pack (band, album, tour) and a seed script ([#282](https://github.com/30blackbirds/resotone/issues/282)) ([2f39a83](https://github.com/30blackbirds/resotone/commit/2f39a833de2c910f07ece7315a8f1ca90554580e)), closes [#281](https://github.com/30blackbirds/resotone/issues/281)
+* **schema:** add date, datetime, url and enum field kinds ([#234](https://github.com/30blackbirds/resotone/issues/234)) ([732b602](https://github.com/30blackbirds/resotone/commit/732b60298704a7b428364eb3ae0994c4762a7534)), closes [#233](https://github.com/30blackbirds/resotone/issues/233)
+* **schema:** add mediaEmbed field kind and media_embed block ([#248](https://github.com/30blackbirds/resotone/issues/248)) ([2516419](https://github.com/30blackbirds/resotone/commit/25164191bb059df98b14a00a79fe1f48c5c505bc)), closes [#247](https://github.com/30blackbirds/resotone/issues/247)
+* **schema:** add singleton types with one document at a fixed slug ([#245](https://github.com/30blackbirds/resotone/issues/245)) ([5b2ef7f](https://github.com/30blackbirds/resotone/commit/5b2ef7f1b290f35a79aeaad14d8fcf4fc4effa8f)), closes [#244](https://github.com/30blackbirds/resotone/issues/244)
+* **schema:** allow arrays of strings, optionally limited to options ([#236](https://github.com/30blackbirds/resotone/issues/236)) ([f1eed24](https://github.com/30blackbirds/resotone/commit/f1eed244277f55439545ba7c66816446326873cf)), closes [#235](https://github.com/30blackbirds/resotone/issues/235)
+* **schema:** give array-of-object items a stable _key ([#239](https://github.com/30blackbirds/resotone/issues/239)) ([78bffec](https://github.com/30blackbirds/resotone/commit/78bffecce8f158e4dcf4c04bd4fb597cae456bff)), closes [#237](https://github.com/30blackbirds/resotone/issues/237)
+* **studio:** rebuild the shell, editor and settings to the design prototype ([#286](https://github.com/30blackbirds/resotone/issues/286)) ([df8fac4](https://github.com/30blackbirds/resotone/commit/df8fac405df138df54857883f7e9df3098bfdc6a)), closes [#285](https://github.com/30blackbirds/resotone/issues/285)
+* **webhooks:** add per-tenant webhook targets, admin only ([#257](https://github.com/30blackbirds/resotone/issues/257)) ([c21d2ae](https://github.com/30blackbirds/resotone/commit/c21d2aec354b32612fcd36b86e37fcb1d259a2c5)), closes [#254](https://github.com/30blackbirds/resotone/issues/254)
+* **webhooks:** record content change events and queue their delivery ([#259](https://github.com/30blackbirds/resotone/issues/259)) ([0a87558](https://github.com/30blackbirds/resotone/commit/0a8755808ece9c90d67501a76dc2f6f02ab302b4)), closes [#258](https://github.com/30blackbirds/resotone/issues/258)
+* **webhooks:** send a test event, add a repository_dispatch body, and document it ([#264](https://github.com/30blackbirds/resotone/issues/264)) ([9503922](https://github.com/30blackbirds/resotone/commit/950392260bc4d7cfca06f2f4c4a924efc810d360)), closes [#263](https://github.com/30blackbirds/resotone/issues/263)
+* **webhooks:** send only to public https addresses, and start sending ([#261](https://github.com/30blackbirds/resotone/issues/261)) ([36d65c8](https://github.com/30blackbirds/resotone/commit/36d65c82c1f418684a3ae9c63f6ca68573290e7d)), closes [#260](https://github.com/30blackbirds/resotone/issues/260)
+
+
+### ACTION REQUIRED
+
+* **deps:** PostgreSQL 19 does not start on a data directory written by PostgreSQL 18. Before pulling this compose.yml onto an existing deployment, dump the database with the 18 image (pg_dump or pg_dumpall), then start 19 on an empty volume and restore the dump, or run pg_upgrade. A fresh install needs nothing.
+* **release:** store SEMANTIC_RELEASE_APP_PRIVATE_KEY as an environment secret in the
+`release` environment. Neither the repository nor the organization exposes it today, so the
+App-token mint keeps falling back to GITHUB_TOKEN until it is there. Adding it at repository
+or organization level instead would let any branch's workflow read it again.
+* before upgrading, assign roles inside Resotone or set
+RESONANS_ROLE_CLAIM_GRANTS=1. Until then every user, including existing
+editors, has no role and gets 403. Assigning a first admin arrives in the
+next change.
+
+* test(app): let the RLS production cell use the claim opt-in
+
+The cell measures row level security with a viewer token and no stored
+assignment. Roles now come from Resotone's own users, so without the
+opt-in that token is 403 and 'another tenant lists 0' would pass without
+the policy being asked. Set RESONANS_ROLE_CLAIM_GRANTS=1 for the final
+part of the cell and require 200 with 0 documents for the other tenant.
+
+* feat(cmd): add `resotone admin grant` to bootstrap the first admin
+
+No role is assigned by default and only an admin can assign one, so the
+operator needs a way in that is not an open registration window. `resotone
+admin grant --issuer URL --sub SUB --tenant UUID` makes that identity an
+admin of the tenant, creating the user record first if they have not
+logged in yet. It runs against DATABASE_URL like the other one-shots, so
+whoever can run it already controls the install.
+
+Issuer defaults to RESONANS_JWT_ISSUER and tenant to RESONANS_TENANT_ID,
+so a single-tenant install passes only --sub. Idempotent: a repeat run
+changes nothing and says so (userCreated/roleChanged false). It never
+changes a user's status; a disabled user is reported, not re-enabled. The
+subject is personal data and is not logged.
+
+Tests: created-on-grant, idempotent repeat, login resolves the granted
+role, grant stays in its tenant and issuer, disabled stays disabled,
+refused inputs, and argument checks before any connection.
+
+* feat(api): add admin routes to manage users, roles and status
+
+Seven admin-only routes under /api/v1/users: list, get, export, assign a
+role, disable, enable and erase. The reads are admin-only too, since they
+carry personal data (subject, name, email); the route-table test now says
+so instead of treating every GET as viewer.
+
+The tenant is always the verified actor's, never a parameter or header; a
+user of another tenant answers exactly like a nonexistent id (404).
+Last-admin protection: demoting, disabling or erasing the tenant's last
+active admin is 409. The check locks every active admin's role row, so two
+admins demoting each other at once cannot leave none (without the lock the
+concurrent cell ends with zero admins). Disabled admins do not count.
+
+Erase pseudonymises: issuer, subject, name and email are replaced, the role
+is removed and the user is disabled for good; the row stays so references
+keep resolving. Idempotent. Logging in again at the provider creates a new
+user without a role. Admin actions are logged by user id only.
+
+Tests: unit (admin-only for every lower role with a positive control, the
+tenant comes only from the actor, role validation, error mapping, 501
+without a store) and integration against Postgres as a non-bypass role
+(cross-tenant list/get/role/disable/erase, end to end over HTTP;
+last-admin rules; concurrent demotions; erase leaves no trace of the
+person). OpenAPI documents the routes.
+
+* docs: describe users, roles, standalone OIDC and personal data
+
+Resotone now stores users and assigns roles itself, so every place that
+said it keeps no users is updated: the README feature list and its login
+section, .env.example, the OpenAPI description, the CLAUDE.md layout, and
+ADR 0001, whose section 5 is marked superseded with an amendment instead
+of being rewritten (the two remaining "no users" phrases are that history).
+
+New in the README: users and roles, the first admin command, the admin API,
+the precedence rule between the assignment in Resotone and the provider's
+role claim (with the opt-in and a table), what Resotone asks of any OIDC
+provider (checked against the code, including the limits: JWT access
+tokens only, top-level claims only, name and email often absent from the
+access token), and a personal-data section: every stored field, where it
+comes from, what is and is not logged or traced, disable versus erase,
+export and retention. Content carries no author, which the section states.
+* if you upgrade from a release that took the role only from
+the token, assign roles inside Resotone (`resotone admin grant`) or set
+RESONANS_ROLE_CLAIM_GRANTS=1 before upgrading; until then every editor
+gets 403.
+
+* test(app): run admin grant against a real database
+
+The integration job's coverage floor for internal/app fell to 90.0% against
+92 because AdminGrant was only exercised up to its argument checks. Run it
+end to end: the first admin is created without a prior login, a repeat is a
+no-op, the grant stays in its tenant, and issuer and tenant default from the
+single-tenant environment.
+
+* feat(auth): keep only a verified email; pin identity to the access token
+
+Resotone sends no email and verifies none, so it trusts the provider: the
+email claim is kept only when the token carries email_verified = true
+(boolean or the string true). A missing claim counts as unverified. Exactly
+RESONANS_REQUIRE_EMAIL_VERIFIED=0 turns the requirement off; the stored
+address is then unverified. Role assignment is by issuer and sub and never
+needs an email.
+
+Identity (issuer, sub, name, email, tenant) is read only from the verified
+access token. A comment says so and a test proves it: headers, query
+parameters, a body and a forwarded ID token naming another subject change
+nothing, and dev mode never consults the user store.
+
+Also rewords comments in internal/auth that referred to other services and
+internal decision labels; comments only.
+
+* docs: explain verified email and that identity comes from the access token
+
+* docs: put the role upgrade step first in the upgrade notes
+* **api:** before upgrading, assign roles inside Resotone or set
+RESONANS_ROLE_CLAIM_GRANTS=1. Until then every user, including existing
+editors, has no role and gets 403. Assigning a first admin arrives in the
+next change.
+
+* test(app): let the RLS production cell use the claim opt-in
+
+The cell measures row level security with a viewer token and no stored
+assignment. Roles now come from Resotone's own users, so without the
+opt-in that token is 403 and 'another tenant lists 0' would pass without
+the policy being asked. Set RESONANS_ROLE_CLAIM_GRANTS=1 for the final
+part of the cell and require 200 with 0 documents for the other tenant.
+
+* feat(cmd): add `resotone admin grant` to bootstrap the first admin
+
+No role is assigned by default and only an admin can assign one, so the
+operator needs a way in that is not an open registration window. `resotone
+admin grant --issuer URL --sub SUB --tenant UUID` makes that identity an
+admin of the tenant, creating the user record first if they have not
+logged in yet. It runs against DATABASE_URL like the other one-shots, so
+whoever can run it already controls the install.
+
+Issuer defaults to RESONANS_JWT_ISSUER and tenant to RESONANS_TENANT_ID,
+so a single-tenant install passes only --sub. Idempotent: a repeat run
+changes nothing and says so (userCreated/roleChanged false). It never
+changes a user's status; a disabled user is reported, not re-enabled. The
+subject is personal data and is not logged.
+
+Tests: created-on-grant, idempotent repeat, login resolves the granted
+role, grant stays in its tenant and issuer, disabled stays disabled,
+refused inputs, and argument checks before any connection.
+
+* feat(api): add admin routes to manage users, roles and status
+
+Seven admin-only routes under /api/v1/users: list, get, export, assign a
+role, disable, enable and erase. The reads are admin-only too, since they
+carry personal data (subject, name, email); the route-table test now says
+so instead of treating every GET as viewer.
+
+The tenant is always the verified actor's, never a parameter or header; a
+user of another tenant answers exactly like a nonexistent id (404).
+Last-admin protection: demoting, disabling or erasing the tenant's last
+active admin is 409. The check locks every active admin's role row, so two
+admins demoting each other at once cannot leave none (without the lock the
+concurrent cell ends with zero admins). Disabled admins do not count.
+
+Erase pseudonymises: issuer, subject, name and email are replaced, the role
+is removed and the user is disabled for good; the row stays so references
+keep resolving. Idempotent. Logging in again at the provider creates a new
+user without a role. Admin actions are logged by user id only.
+
+Tests: unit (admin-only for every lower role with a positive control, the
+tenant comes only from the actor, role validation, error mapping, 501
+without a store) and integration against Postgres as a non-bypass role
+(cross-tenant list/get/role/disable/erase, end to end over HTTP;
+last-admin rules; concurrent demotions; erase leaves no trace of the
+person). OpenAPI documents the routes.
+
+* test(app): run admin grant against a real database
+
+The integration job's coverage floor for internal/app fell to 90.0% against
+92 because AdminGrant was only exercised up to its argument checks. Run it
+end to end: the first admin is created without a prior login, a repeat is a
+no-op, the grant stays in its tenant, and issuer and tenant default from the
+single-tenant environment.
+
+* feat(auth): keep only a verified email; pin identity to the access token
+
+Resotone sends no email and verifies none, so it trusts the provider: the
+email claim is kept only when the token carries email_verified = true
+(boolean or the string true). A missing claim counts as unverified. Exactly
+RESONANS_REQUIRE_EMAIL_VERIFIED=0 turns the requirement off; the stored
+address is then unverified. Role assignment is by issuer and sub and never
+needs an email.
+
+Identity (issuer, sub, name, email, tenant) is read only from the verified
+access token. A comment says so and a test proves it: headers, query
+parameters, a body and a forwarded ID token naming another subject change
+nothing, and dev mode never consults the user store.
+
+Also rewords comments in internal/auth that referred to other services and
+internal decision labels; comments only.
+* **cmd:** before upgrading, assign roles inside Resotone or set
+RESONANS_ROLE_CLAIM_GRANTS=1. Until then every user, including existing
+editors, has no role and gets 403. Assigning a first admin arrives in the
+next change.
+
+* test(app): let the RLS production cell use the claim opt-in
+
+The cell measures row level security with a viewer token and no stored
+assignment. Roles now come from Resotone's own users, so without the
+opt-in that token is 403 and 'another tenant lists 0' would pass without
+the policy being asked. Set RESONANS_ROLE_CLAIM_GRANTS=1 for the final
+part of the cell and require 200 with 0 documents for the other tenant.
+
+* feat(cmd): add `resotone admin grant` to bootstrap the first admin
+
+No role is assigned by default and only an admin can assign one, so the
+operator needs a way in that is not an open registration window. `resotone
+admin grant --issuer URL --sub SUB --tenant UUID` makes that identity an
+admin of the tenant, creating the user record first if they have not
+logged in yet. It runs against DATABASE_URL like the other one-shots, so
+whoever can run it already controls the install.
+
+Issuer defaults to RESONANS_JWT_ISSUER and tenant to RESONANS_TENANT_ID,
+so a single-tenant install passes only --sub. Idempotent: a repeat run
+changes nothing and says so (userCreated/roleChanged false). It never
+changes a user's status; a disabled user is reported, not re-enabled. The
+subject is personal data and is not logged.
+
+Tests: created-on-grant, idempotent repeat, login resolves the granted
+role, grant stays in its tenant and issuer, disabled stays disabled,
+refused inputs, and argument checks before any connection.
+
+* test(app): run admin grant against a real database
+
+The integration job's coverage floor for internal/app fell to 90.0% against
+92 because AdminGrant was only exercised up to its argument checks. Run it
+end to end: the first admin is created without a prior login, a repeat is a
+no-op, the grant stays in its tenant, and issuer and tenant default from the
+single-tenant environment.
+
+* feat(auth): keep only a verified email; pin identity to the access token
+
+Resotone sends no email and verifies none, so it trusts the provider: the
+email claim is kept only when the token carries email_verified = true
+(boolean or the string true). A missing claim counts as unverified. Exactly
+RESONANS_REQUIRE_EMAIL_VERIFIED=0 turns the requirement off; the stored
+address is then unverified. Role assignment is by issuer and sub and never
+needs an email.
+
+Identity (issuer, sub, name, email, tenant) is read only from the verified
+access token. A comment says so and a test proves it: headers, query
+parameters, a body and a forwarded ID token naming another subject change
+nothing, and dev mode never consults the user store.
+
+Also rewords comments in internal/auth that referred to other services and
+internal decision labels; comments only.
+* **auth:** before upgrading, assign roles inside Resotone or set
+RESONANS_ROLE_CLAIM_GRANTS=1. Until then every user, including existing
+editors, has no role and gets 403. Assigning a first admin arrives in the
+next change.
+
+* test(app): let the RLS production cell use the claim opt-in
+
+The cell measures row level security with a viewer token and no stored
+assignment. Roles now come from Resotone's own users, so without the
+opt-in that token is 403 and 'another tenant lists 0' would pass without
+the policy being asked. Set RESONANS_ROLE_CLAIM_GRANTS=1 for the final
+part of the cell and require 200 with 0 documents for the other tenant.
+
+* feat(auth): keep only a verified email; pin identity to the access token
+
+Resotone sends no email and verifies none, so it trusts the provider: the
+email claim is kept only when the token carries email_verified = true
+(boolean or the string true). A missing claim counts as unverified. Exactly
+RESONANS_REQUIRE_EMAIL_VERIFIED=0 turns the requirement off; the stored
+address is then unverified. Role assignment is by issuer and sub and never
+needs an email.
+
+Identity (issuer, sub, name, email, tenant) is read only from the verified
+access token. A comment says so and a test proves it: headers, query
+parameters, a body and a forwarded ID token naming another subject change
+nothing, and dev mode never consults the user store.
+
+Also rewords comments in internal/auth that referred to other services and
+internal decision labels; comments only.
+* **db:** on an existing database, rename the roles once before starting this version:
+alter role resonans_migrator rename to resotone_migrator;
+alter role resonans_app rename to resotone_app;
+Then set both passwords again if a login fails, and point DATABASE_URL at the new names.
+See Upgrading in the README.
+
 ## [3.6.6](https://github.com/30blackbirds/resotone/compare/v3.6.5...v3.6.6) (2026-11-16)
 
 
