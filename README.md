@@ -448,6 +448,13 @@ So the assignment in Resotone is authoritative, and the claim can only ever **ad
 With the opt-in on, removing a role in Resotone does not remove access the provider still
 grants; take it away at the provider too.
 
+**Example: a provider with organizations.** A provider that puts the organization id
+in `org` and the person's roles in that organization in an array claim such as
+`org_role` can give each organization's owners the `admin` role in their tenant with
+`RESONANS_ROLE_CLAIM=org_role`, `RESONANS_ROLE_MAP=owner=admin` and
+`RESONANS_ROLE_CLAIM_GRANTS=1`. Other members still get their roles in Resotone, by
+invitation or from an admin.
+
 **Upgrading from a release that read the role only from the token:** until you assign
 roles in Resotone, or set `RESONANS_ROLE_CLAIM_GRANTS=1`, every existing editor has no
 role and gets `403`. Do one of the two before you upgrade; for the first, start with
@@ -506,6 +513,23 @@ Verified against the code, not assumed:
 - **The post-logout redirect URI must be exactly `<EDITOR_URL>/login`**, registered at the
   provider alongside the login redirect URI. Providers compare it character for
   character, so `<EDITOR_URL>/` or `<EDITOR_URL>/login/` is a different URI.
+
+### Working in more than one tenant
+
+In multi-tenant mode a token names one tenant, so a person who works in several logs in
+once per tenant. The provider decides which tenant a login is for: one with
+organizations typically lets the user pick an organization during login.
+
+- **Switch project.** When the provider's discovery document lists `select_account` in
+  `prompt_values_supported`, the editor shows **Switch project** under the account
+  button. It starts a new login with the standard `prompt=select_account`, and the
+  provider asks again which account or organization the new token is for. The editor
+  never chooses a tenant itself: the API serves the tenant in the new token.
+- **A provider that does not advertise it** gets no switch: a prompt it does not support
+  could fail the login. Logging out and in again then has the same effect, if the
+  provider lets the user choose at login.
+- **A refresh keeps the tenant** its grant was issued for, so a switch is always a new
+  login.
 
 Upgrading from before 3.2.2 to a provider with an `end_session_endpoint`: register the
 post-logout redirect URI first. Until it is registered, a provider that checks it refuses

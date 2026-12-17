@@ -174,6 +174,22 @@ export async function oidcConfig(s: OidcSettings): Promise<client.Configuration>
   return config
 }
 
+/** Whether the provider can ask the user to choose again at login: discovery
+ *  lists `select_account` in `prompt_values_supported` (OpenID Connect
+ *  Discovery 1.0). A provider with organizations or several accounts uses that
+ *  prompt to let the user pick which one the new token is for; the editor shows
+ *  "Switch project" only when it is advertised, since a provider that does not
+ *  support a prompt may answer the login with an error. False when discovery
+ *  fails: the switch is optional, and /auth/me must not fail for it. */
+export async function supportsSelectAccount(s: OidcSettings): Promise<boolean> {
+  try {
+    const supported = (await oidcConfig(s)).serverMetadata().prompt_values_supported
+    return Array.isArray(supported) && supported.includes('select_account')
+  } catch {
+    return false
+  }
+}
+
 export function redirectUri(s: OidcSettings): string {
   return `${s.editorUrl}/auth/callback`
 }
