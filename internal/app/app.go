@@ -239,9 +239,10 @@ func Run(ctx context.Context) error {
 	var userStore auth.UserStore
 	var userAdmin users.Admin // nil without a database: the user routes answer 501
 	var keyAdmin users.KeyAdmin
+	var invitations users.InvitationAdmin // nil without a database: the routes answer 501
 	if pool != nil {
 		pgUsers := users.NewPostgresStore(pool)
-		userStore, userAdmin, keyAdmin = pgUsers, pgUsers, pgUsers
+		userStore, userAdmin, keyAdmin, invitations = pgUsers, pgUsers, pgUsers, pgUsers
 	} else {
 		mem := users.NewMemoryStore()
 		userStore, keyAdmin = mem, mem
@@ -249,6 +250,17 @@ func Run(ctx context.Context) error {
 	if cfg.RoleClaimGrants {
 		logger.Warn("role_claim_grants_enabled",
 			"detail", "RESONANS_ROLE_CLAIM_GRANTS=1 — a role claim from the identity provider can raise a user's role above the one assigned in Resotone")
+	}
+
+	// The provider's UserInfo endpoint, asked for a verified email when an
+	// invitation could match and the access token carries none (ADR 0002).
+	var userInfo auth.EmailLookup
+	if verifier != nil {
+		userInfo = auth.NewUserInfo(auth.UserInfoConfig{
+			Issuer:    cfg.JWTIssuer,
+			Endpoint:  cfg.UserInfoURL,
+			AllowHTTP: !cfg.IsProduction() || cfg.AllowInsecureJWKS,
+		})
 	}
 
 	// --- Webhook targets ---
@@ -289,6 +301,8 @@ func Run(ctx context.Context) error {
 		Users:         userStore,
 		UserAdmin:     userAdmin,
 		Keys:          keyAdmin,
+		Invitations:   invitations,
+		UserInfo:      userInfo,
 		Webhooks:      webhookSvc,
 		ClaimGrants:   cfg.RoleClaimGrants,
 		Settings:      settingsStore,

@@ -15,6 +15,7 @@ func clearAuthEnv(t *testing.T) {
 		"NODE_ENV", "RESONANS_JWT_ISSUER", "RESONANS_JWKS_URL", "RESONANS_JWT_AUDIENCE",
 		"RESONANS_TENANT_CLAIM", "RESONANS_ROLE_CLAIM", "RESONANS_ROLE_MAP",
 		"RESONANS_TENANT_MODE", "RESONANS_TENANT_ID", "RESONANS_ROLE_CLAIM_GRANTS", "RESONANS_REQUIRE_EMAIL_VERIFIED",
+		"RESONANS_USERINFO_URL",
 	} {
 		t.Setenv(k, "")
 	}
@@ -146,5 +147,37 @@ func TestRequireEmailVerifiedIsOnUnlessExactlyZero(t *testing.T) {
 		if cfg.AllowUnverifiedEmail != want {
 			t.Errorf("RESONANS_REQUIRE_EMAIL_VERIFIED=%q -> AllowUnverifiedEmail %v, want %v", val, cfg.AllowUnverifiedEmail, want)
 		}
+	}
+}
+
+// The UserInfo endpoint is optional, read as given, and held to the same
+// https rule in production as the issuer: the request carries the user's token.
+func TestUserInfoURLIsOptionalAndHttpsInProduction(t *testing.T) {
+	clearAuthEnv(t)
+	withJWT(t)
+	t.Setenv("RESONANS_JWT_AUDIENCE", "resotone")
+	cfg, err := Load()
+	if err != nil || cfg.UserInfoURL != "" {
+		t.Fatalf("unset: %q, %v", cfg.UserInfoURL, err)
+	}
+	t.Setenv("RESONANS_USERINFO_URL", "https://id.example/userinfo")
+	if cfg, err = Load(); err != nil || cfg.UserInfoURL != "https://id.example/userinfo" {
+		t.Fatalf("set: %q, %v", cfg.UserInfoURL, err)
+	}
+
+	t.Setenv("NODE_ENV", "production")
+	t.Setenv("RESONANS_DELIVERY_TOKEN", "t")
+	t.Setenv("RESONANS_STORAGE_DIR", "/tmp/resotone-assets")
+	t.Setenv("DATABASE_URL", "postgres://x@localhost:5432/x")
+	if _, err := Load(); err != nil {
+		t.Fatalf("production with https: %v", err)
+	}
+	t.Setenv("RESONANS_USERINFO_URL", "http://idp.internal/userinfo")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "RESONANS_USERINFO_URL: must be https in production") {
+		t.Fatalf("production with http: err = %v", err)
+	}
+	t.Setenv("RESONANS_ALLOW_INSECURE_JWKS", "1")
+	if _, err := Load(); err != nil {
+		t.Fatalf("production with http and the waiver: %v", err)
 	}
 }

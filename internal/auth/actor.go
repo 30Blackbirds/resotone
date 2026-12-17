@@ -30,10 +30,14 @@ type Actor struct {
 	// user. Empty for dev and service actors.
 	Issuer string
 	// DisplayName and Email are the optional profile claims (name or
-	// preferred_username, and email). Informational only: never used to make an
-	// access decision.
+	// preferred_username, and email). Informational, with one exception: a
+	// verified Email can redeem an invitation (EmailVerified below).
 	DisplayName string
 	Email       string
+	// EmailVerified is true when the provider said it verified Email
+	// (email_verified). It is the one profile fact that is used for a decision:
+	// an invitation is matched only on a verified address (ADR 0002).
+	EmailVerified bool
 	// UserID is Resotone's own record of this user, set once the login resolver
 	// has found or created it. The zero value means no record (dev, service).
 	UserID uuid.UUID

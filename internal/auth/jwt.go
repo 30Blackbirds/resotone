@@ -180,35 +180,48 @@ func (v *jwksVerifier) Verify(ctx context.Context, token string) (Actor, error) 
 	if name == "" {
 		name = stringClaim(tok, "preferred_username")
 	}
+	email, verified := v.email(tok)
 	return Actor{
-		Sub:         sub,
-		Tenant:      tenant,
-		Role:        v.role(tok),
-		Issuer:      v.issuer,
-		DisplayName: truncate(name, maxProfileRunes),
-		Email:       truncate(v.email(tok), maxProfileRunes),
+		Sub:           sub,
+		Tenant:        tenant,
+		Role:          v.role(tok),
+		Issuer:        v.issuer,
+		DisplayName:   truncate(name, maxProfileRunes),
+		Email:         truncate(email, maxProfileRunes),
+		EmailVerified: verified && len([]rune(email)) <= maxProfileRunes,
 	}, nil
 }
 
 // email returns the email claim only when it may be kept: verified by the
-// provider (email_verified true, as a boolean or the string "true"), unless the
-// operator turned the requirement off. A missing email_verified is unverified.
-func (v *jwksVerifier) email(tok jwt.Token) string {
+// provider, unless the operator turned the requirement off. The second result
+// says whether the provider verified it.
+func (v *jwksVerifier) email(tok jwt.Token) (string, bool) {
 	addr := stringClaim(tok, "email")
-	if addr == "" || v.allowUnverifiedEmail {
-		return addr
+	if addr == "" {
+		return "", false
 	}
-	switch ev := func() any { x, _ := tok.Get("email_verified"); return x }(); t := ev.(type) {
+	verified := claimTrue(tok, "email_verified")
+	if verified || v.allowUnverifiedEmail {
+		return addr, verified
+	}
+	return "", false
+}
+
+// claimTrue reports whether a claim is true, as a boolean or the string "true".
+// A missing claim is false.
+func claimTrue(tok jwt.Token, name string) bool {
+	raw, _ := tok.Get(name)
+	return isTrue(raw)
+}
+
+func isTrue(raw any) bool {
+	switch t := raw.(type) {
 	case bool:
-		if t {
-			return addr
-		}
+		return t
 	case string:
-		if t == "true" {
-			return addr
-		}
+		return t == "true"
 	}
-	return ""
+	return false
 }
 
 // maxProfileRunes bounds the profile claims that are stored, so a provider (or a

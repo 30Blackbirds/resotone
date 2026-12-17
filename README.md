@@ -363,6 +363,31 @@ caller's own, taken from the verified token; see the OpenAPI reference at `/docs
 
 Without a database (the in-memory development mode) these answer `501`.
 
+#### Inviting people
+
+An admin can give someone a role **before** they first log in: invite their email address
+with a role, on the Members page or through the API. When someone logs in and the provider
+vouches for that address (`email_verified`), they get the role on that first request and the
+invitation is used up. Resotone sends no email: after inviting, copy the editor's login link
+and send it yourself. The link carries no secret; the address is what matches.
+
+The address comes from the access token when it carries `email` with `email_verified: true`.
+Many providers put it only in the ID token, so otherwise Resotone asks the provider's
+**UserInfo endpoint** with the user's own access token, read from the issuer's discovery
+document (or set `RESONANS_USERINFO_URL`). It asks only while the user has no role and the
+tenant has an open invitation. An answer about another `sub`, or one without
+`email_verified: true`, matches nothing. `RESONANS_REQUIRE_EMAIL_VERIFIED=0` never lets an
+unverified address redeem an invitation. If none of this works with your provider, people
+still get in the old way: they log in once, and an admin assigns their role.
+
+| Route | Does |
+| --- | --- |
+| `POST /api/v1/invitations` | Invite: `{"email": "eve@example.org", "role": "editor", "expiresInDays": 14}` (`expiresInDays` optional, 1–90, default 14). `409` when the address already has an open invitation, or a member already has it. |
+| `GET /api/v1/invitations` | Every invitation, newest first, with `status`: `pending`, `accepted`, `revoked` or `expired`. |
+| `DELETE /api/v1/invitations/{id}` | Revoke an open invitation. |
+
+Admin only, reads included. Why it works this way: [ADR 0002](docs/adr/0002-member-invitations.md).
+
 #### API keys for scripts and agents
 
 A script, a build job or an agent cannot log in through a browser. An administrator gives it
@@ -447,13 +472,15 @@ Verified against the code, not assumed:
   provider to put it at the top level, or assign roles in Resotone instead.
 - **Name and email are optional.** They are read from the access token's `name` (or
   `preferred_username`) and `email` claims, and many providers put them only in the ID
-  token. If absent the user is listed by `sub` alone. They never decide access.
+  token. If absent the user is listed by `sub` alone. They never decide access, with one
+  exception: a verified email can redeem an [invitation](#inviting-people).
 - **Email is trusted from the provider, never verified here.** Resotone sends no email
   and has no SMTP. It stores an address only when the access token also says
   `email_verified` is true; without that claim no email is stored. A provider that has no
   email verification can be accommodated with `RESONANS_REQUIRE_EMAIL_VERIFIED=0`, and
   then the stored address is **unverified**: treat it as a label, not as proof that the
-  person owns it. Roles never depend on it; they are assigned by issuer and `sub`.
+  person owns it. Roles are assigned by issuer and `sub`; the only way an address leads to a
+  role is an invitation, and only when the provider verified it.
 - **Identity comes only from the verified access token.** The user store is asked about
   the issuer, `sub`, name, email and tenant in the access token the API verified, and
   nothing else. Headers, parameters or a body naming someone else change nothing.
@@ -576,7 +603,8 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 | `display_name` | `users` | token claim `name`, else `preferred_username` (may be empty) | Show who is who to admins. |
 | `email` | `users` | token claim `email`, only with `email_verified` true unless `RESONANS_REQUIRE_EMAIL_VERIFIED=0` (optional) | Show who is who to admins. |
 | `status`, `created_at`, `last_login_at` | `users` | Resotone | Disable a user; the first login; the latest login, rewritten at most every 15 minutes. |
-| `role`, `assigned_at` | `user_roles` | an admin, or `admin grant` | What the user may do. |
+| `role`, `assigned_at` | `user_roles` | an admin, `admin grant`, or an invitation | What the user may do. |
+| `email`, `role`, `created_by`, `accepted_by`, dates | `invitations` | an admin | A role waiting for an address; kept after it is accepted or revoked, as the record of who let whom in. |
 | `deleted_at` | `users` | Resotone | Marks an erased user. |
 | `created_by` | `api_keys` | Resotone | The id of the administrator who created an API key. Kept when that user is erased: it is the user's id in Resotone, and names no one once the user's row is pseudonymised. |
 
@@ -718,6 +746,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `POST` `PUT` | `/api/v1/documents` · `/api/v1/documents/{id}` |
 | `PATCH` | `/api/v1/documents/{id}` |
 | `GET` `POST` `DELETE` | `/api/v1/api-keys` · `/api/v1/api-keys` · `/api/v1/api-keys/{id}` |
+| `GET` `POST` `DELETE` | `/api/v1/invitations` · `/api/v1/invitations` · `/api/v1/invitations/{id}` |
 | `POST` | `/api/v1/documents/{id}/publish` |
 | `POST` | `/api/v1/documents/{id}/unpublish` |
 | `DELETE` `POST` | `/api/v1/documents/{id}` · `/api/v1/documents/{id}/restore` |
@@ -1114,5 +1143,6 @@ authors rather than the company. See [NOTICE](NOTICE).
 
 - [CHANGELOG.md](CHANGELOG.md) · [SUPPORT.md](SUPPORT.md) · [SECURITY.md](SECURITY.md)
 - [ADR 0001: editor login with standard OIDC](docs/adr/0001-editor-login-with-standard-oidc.md)
+- [ADR 0002: members are invited by verified email address](docs/adr/0002-member-invitations.md)
 - [OpenAPI document](docs/api/openapi.yaml)
 - [Releases](https://github.com/30Blackbirds/resotone/releases)

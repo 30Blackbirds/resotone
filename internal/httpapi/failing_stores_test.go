@@ -153,6 +153,28 @@ func (failingKeys) RevokeKey(context.Context, uuid.UUID, uuid.UUID) (users.APIKe
 	return users.APIKey{}, errStoreDown
 }
 
+type failingInvitations struct{}
+
+func (failingInvitations) Redeem(context.Context, uuid.UUID, uuid.UUID, string) (auth.Role, error) {
+	return auth.RoleNone, errStoreDown
+}
+
+func (failingInvitations) HasOpen(context.Context, uuid.UUID) (bool, error) {
+	return false, errStoreDown
+}
+
+func (failingInvitations) CreateInvitation(context.Context, uuid.UUID, users.NewInvitation) (users.Invitation, error) {
+	return users.Invitation{}, errStoreDown
+}
+
+func (failingInvitations) ListInvitations(context.Context, uuid.UUID) ([]users.Invitation, error) {
+	return nil, errStoreDown
+}
+
+func (failingInvitations) RevokeInvitation(context.Context, uuid.UUID, uuid.UUID) (users.Invitation, error) {
+	return users.Invitation{}, errStoreDown
+}
+
 type failingWebhooks struct{}
 
 func (failingWebhooks) List(context.Context, uuid.UUID) ([]webhooks.Target, error) {
@@ -198,6 +220,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Settings:      failingSettings{},
 		UserAdmin:     failingUsers{},
 		Keys:          failingKeys{},
+		Invitations:   failingInvitations{},
 		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
@@ -212,6 +235,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/documents/{id}":    `{"title":"x"}`,
 		"PATCH /api/v1/documents/{id}":  `{"title":"x"}`,
 		"POST /api/v1/api-keys":         `{"name":"x","role":"viewer"}`,
+		"POST /api/v1/invitations":      `{"email":"a@b.example","role":"viewer"}`,
 		"POST /api/v1/preview/envelope": `{"type":"post","body":{}}`,
 		"POST /api/v1/webhooks":         `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
 	}
@@ -252,8 +276,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 40 {
-		t.Fatalf("checked %d store routes, want 40 (45 routes, 5 not walked here)", checked)
+	if checked != 43 {
+		t.Fatalf("checked %d store routes, want 43 (48 routes, 5 not walked here)", checked)
 	}
 }
 

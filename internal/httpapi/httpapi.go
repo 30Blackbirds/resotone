@@ -57,6 +57,12 @@ type Deps struct {
 	// Keys stores and verifies API keys; nil turns them off: the key routes
 	// answer 501 and a request presenting a key is not accepted as one.
 	Keys users.KeyAdmin
+	// Invitations backs the admin-only invitation routes and lets a new user
+	// redeem one at login; nil answers the routes 501.
+	Invitations users.InvitationAdmin
+	// UserInfo asks the provider for a verified address when the token has
+	// none (ADR 0002); nil matches invitations on the token's address only.
+	UserInfo auth.EmailLookup
 	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
 	Webhooks      *webhooks.Service
 	Settings      settings.Store // per-tenant content profile
@@ -81,6 +87,7 @@ type Handlers struct {
 	settings      settings.Store
 	userAdmin     users.Admin
 	keys          users.KeyAdmin
+	invitations   users.InvitationAdmin
 	webhooks      *webhooks.Service
 	previewSecret []byte
 	assets        delivery.AssetResolver
@@ -131,6 +138,11 @@ func (h *Handlers) Routes() []Route {
 		{"GET /api/v1/api-keys", admin, h.listAPIKeys},
 		{"POST /api/v1/api-keys", admin, h.createAPIKey},
 		{"DELETE /api/v1/api-keys/{id}", admin, h.revokeAPIKey},
+		// Invitations: a role waiting for a person's first login. Admin only,
+		// including the reads: the list holds email addresses.
+		{"GET /api/v1/invitations", admin, h.listInvitations},
+		{"POST /api/v1/invitations", admin, h.createInvitation},
+		{"DELETE /api/v1/invitations/{id}", admin, h.revokeInvitation},
 		// Webhook targets. Admin only, including the reads: a target's URL can
 		// carry a deploy hook's token.
 		{"GET /api/v1/webhooks", admin, h.listWebhooks},
@@ -182,7 +194,7 @@ func (h *Handlers) Routes() []Route {
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, webhooks: d.Webhooks, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale
@@ -195,6 +207,10 @@ func NewRouter(d Deps) http.Handler {
 	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants}
 	if d.Keys != nil { // a nil KeyAdmin must stay a nil interface in Options
 		opts.Keys = d.Keys
+	}
+	if d.Invitations != nil { // likewise
+		opts.Invitations = d.Invitations
+		opts.UserInfo = d.UserInfo
 	}
 	return auth.NewMiddleware(d.Verifier, opts)(mux)
 }
