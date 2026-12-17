@@ -46,6 +46,19 @@ export interface SpaceUser {
   lastLoginAt?: string
 }
 
+// An invitation: a role waiting for the first login of whoever the identity
+// provider verifies has this address (ADR 0002).
+export interface Invitation {
+  id: string
+  email: string
+  role: string
+  status: 'pending' | 'accepted' | 'revoked' | 'expired'
+  createdAt: string
+  expiresAt: string
+  acceptedAt?: string
+  revokedAt?: string
+}
+
 export interface ApiKey {
   id: string
   name: string
@@ -256,6 +269,16 @@ export function useResonans() {
         headers: { 'Content-Type': 'application/json' },
       }),
     revokeApiKey: (id: string) => req<ApiKey>(`/api/v1/api-keys/${id}`, { method: 'DELETE' }),
+    // Invitations (admin only): an address and a role, redeemed at first login.
+    listInvitations: () =>
+      req<{ invitations: Invitation[] }>('/api/v1/invitations').then((r) => r.invitations),
+    createInvitation: (input: { email: string; role: string; expiresInDays?: number }) =>
+      req<Invitation>('/api/v1/invitations', {
+        method: 'POST',
+        body: input,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    revokeInvitation: (id: string) => req<Invitation>(`/api/v1/invitations/${id}`, { method: 'DELETE' }),
     getSettings: () =>
       req<{ enabledTypes: string[]; allTypes: string[] }>('/api/v1/settings'),
     putSettings: (enabledTypes: string[]) =>
