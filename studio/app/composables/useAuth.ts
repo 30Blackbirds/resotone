@@ -18,6 +18,13 @@ export interface AuthUser {
   name?: string
 }
 
+/** What to call the signed-in user. A provider may send no name or address
+ *  at all (both are optional in OpenID Connect), so `sub` is the last resort;
+ *  the result is never "undefined". */
+export function userLabel(u: AuthUser | null | undefined): string {
+  return u?.name || u?.email || u?.sub || ''
+}
+
 export type AuthMode = 'unknown' | 'dev' | 'oidc'
 
 export function useAuth() {

@@ -5,6 +5,7 @@ import * as client from 'openid-client'
 // response parameter when the provider sends one (RFC 9207). It does not check
 // the ID token's signature for a token from the token endpoint, so verifyIdToken
 // does, against the provider's published keys, before any claim is used.
+// email and name are read from the ID token, or from UserInfo when it lacks them.
 export default defineEventHandler(async (event) => {
   const s = oidcSettings()
   if (!s) throw createError({ statusCode: 404 })
@@ -36,18 +37,19 @@ export default defineEventHandler(async (event) => {
     return sendRedirect(event, '/login?reason=refused', 302)
   }
 
-  let claims
+  let user
   try {
     if (!tokens.id_token) throw new Error('no ID token')
-    claims = await verifyIdToken(s, await oidcConfig(s), tokens.id_token, nonce)
+    const config = await oidcConfig(s)
+    const claims = await verifyIdToken(s, config, tokens.id_token, nonce)
+    // email and name may come only from UserInfo. Its answer for another
+    // subject refuses the login: the access token would act for someone else
+    // than the editor shows.
+    user = await editorUser(config, tokens.access_token, claims)
   } catch {
     return sendRedirect(event, '/login?reason=refused', 302)
   }
-  await saveTokens(event, s, tokens, {
-    sub: claims.sub,
-    email: typeof claims.email === 'string' ? claims.email : undefined,
-    name: typeof claims.name === 'string' ? claims.name : undefined,
-  })
+  await saveTokens(event, s, tokens, user)
   // Checked again here: a transaction stored before this rule existed was
   // checked by an older one.
   return sendRedirect(event, safeNext(next, s.editorUrl), 302)

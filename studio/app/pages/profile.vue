@@ -30,10 +30,10 @@ async function logOut() {
       </div>
       <template v-if="auth.enabled.value && user">
         <div class="rz-row">
-          <span class="rz-row__tile" aria-hidden="true">{{ (user.name || user.email || '?').slice(0, 1) }}</span>
+          <span class="rz-row__tile" aria-hidden="true">{{ (userLabel(user) || '?').slice(0, 1) }}</span>
           <div class="rz-row__main">
-            <span class="rz-row__name">{{ user.name || user.email }}</span>
-            <span class="rz-row__detail">{{ user.email }}</span>
+            <span class="rz-row__name">{{ userLabel(user) }}</span>
+            <span v-if="user.email && user.email !== userLabel(user)" class="rz-row__detail">{{ user.email }}</span>
           </div>
           <button type="button" class="rz-btn" :disabled="loggingOut" @click="logOut">{{ t('Log out') }}</button>
         </div>

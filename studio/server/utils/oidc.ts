@@ -122,6 +122,40 @@ export async function verifyIdToken(
   return payload as JWTPayload & { sub: string }
 }
 
+/** The UserInfo `sub` is not the ID token's: OIDC Core 5.3.4 forbids using
+ *  the response, and the access token may speak for someone else. */
+export class SubjectMismatchError extends Error {
+  constructor() {
+    super('UserInfo subject differs from the ID token subject')
+  }
+}
+
+const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+
+/** Who logged in, for display. OIDC Core lets a provider put `email` and
+ *  `name` in the ID token or only in the UserInfo response (5.4, 5.5), so the
+ *  ID token is read first and UserInfo fills what it lacks. A UserInfo request
+ *  that fails costs only the display claims: the login stands, shown by `sub`.
+ *  A UserInfo answer for another subject throws SubjectMismatchError. */
+export async function editorUser(
+  config: client.Configuration,
+  accessToken: string | undefined,
+  idClaims: JWTPayload & { sub: string },
+): Promise<EditorUser> {
+  const user: EditorUser = { sub: idClaims.sub, email: str(idClaims.email), name: str(idClaims.name) }
+  if ((user.email && user.name) || !accessToken || !config.serverMetadata().userinfo_endpoint) return user
+  let info: Record<string, unknown>
+  try {
+    // The subject is compared here rather than by openid-client, so a mismatch
+    // is told apart from an unreachable endpoint.
+    info = (await client.fetchUserInfo(config, accessToken, client.skipSubjectCheck)) as Record<string, unknown>
+  } catch {
+    return user
+  }
+  if (info.sub !== idClaims.sub) throw new SubjectMismatchError()
+  return { sub: user.sub, email: user.email ?? str(info.email), name: user.name ?? str(info.name) }
+}
+
 let discovered: { key: string; config: client.Configuration } | null = null
 
 /** Discovery, cached per process. A failed discovery is not cached, so the
