@@ -1,3 +1,10 @@
+## [3.7.1](https://github.com/30blackbirds/resotone/compare/v3.7.0...v3.7.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **studio:** read email and name from UserInfo when the ID token lacks them ([#308](https://github.com/30blackbirds/resotone/issues/308)) ([cba9c0d](https://github.com/30blackbirds/resotone/commit/cba9c0dfa5053a3b4153979cb5ff8cac2b3f9e84)), closes [#307](https://github.com/30blackbirds/resotone/issues/307)
+
 # [3.7.0](https://github.com/30blackbirds/resotone/compare/v3.6.6...v3.7.0) (2026-12-15)
 
 
