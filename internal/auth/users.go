@@ -30,6 +30,27 @@ type UserStore interface {
 	Login(ctx context.Context, id Identity) (UserRecord, error)
 }
 
+// Invitations lets an invitation an administrator made give a new user their
+// role at the first login, instead of the user waiting for an administrator.
+type Invitations interface {
+	// Redeem gives the user the role of the tenant's open, unexpired invitation
+	// for email, if there is one and the user holds no role yet, and uses the
+	// invitation up. email must be an address the provider verified. It returns
+	// the role the user holds afterwards: RoleNone when no invitation matched.
+	Redeem(ctx context.Context, tenant, user uuid.UUID, email string) (Role, error)
+	// HasOpen reports whether the tenant has any open, unexpired invitation. It
+	// is the cheap question asked before the provider is asked for an address.
+	HasOpen(ctx context.Context, tenant uuid.UUID) (bool, error)
+}
+
+// EmailLookup asks the identity provider for the verified email address of the
+// holder of an access token (OpenID Connect UserInfo). It is used when the token
+// itself carries no verified email. It returns "" when the provider names no
+// address, or does not say it verified it.
+type EmailLookup interface {
+	VerifiedEmail(ctx context.Context, accessToken, sub string) (string, error)
+}
+
 // ResolveRole is the one place the effective role is decided.
 //
 // The role Resotone itself assigned (local) is authoritative. The identity

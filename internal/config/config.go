@@ -93,6 +93,11 @@ type Config struct {
 	// false: an email is stored only with email_verified = true. Resotone sends
 	// no email itself and never verifies one; it trusts the provider.
 	AllowUnverifiedEmail bool
+	// UserInfoURL (RESONANS_USERINFO_URL) is the provider's OpenID Connect
+	// UserInfo endpoint. It is asked for a user's verified email when an
+	// invitation could match and the access token carries none (ADR 0002).
+	// Empty, the endpoint is read from the issuer's discovery document.
+	UserInfoURL string
 
 	// TenantID is single-tenant mode (RESONANS_TENANT_MODE=single +
 	// RESONANS_TENANT_ID): every editor works in this tenant and the tenant
@@ -279,6 +284,7 @@ func Load() (*Config, error) {
 	cfg.RoleMap = roleMap
 	cfg.RoleClaimGrants = strings.TrimSpace(os.Getenv("RESONANS_ROLE_CLAIM_GRANTS")) == "1"
 	cfg.AllowUnverifiedEmail = strings.TrimSpace(os.Getenv("RESONANS_REQUIRE_EMAIL_VERIFIED")) == "0"
+	cfg.UserInfoURL = getenvOptional("RESONANS_USERINFO_URL")
 
 	// Parsed strictly: a cap that silently fell back to its default on a typo
 	// would fill a volume the operator meant to bound.
@@ -381,6 +387,7 @@ func (c *Config) validateLoginTrust() error {
 		for _, f := range []struct{ name, raw string }{
 			{"RESONANS_JWKS_URL", c.JWKSURL},
 			{"RESONANS_JWT_ISSUER", c.JWTIssuer},
+			{"RESONANS_USERINFO_URL", c.UserInfoURL},
 		} {
 			if f.raw == "" {
 				continue

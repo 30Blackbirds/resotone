@@ -621,6 +621,95 @@ paths:
       schema:
         type: string
         format: uuid
+  /api/v1/invitations:
+    get:
+      summary: The tenant's invitations
+      description: Admin only. Address, role, status (pending, accepted, revoked or expired), creation,
+        expiry, and who accepted it, of every invitation, newest first. See ADR 0002.
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an administrator (an API key never is)
+        '501':
+          description: Invitations are not configured (no database)
+    post:
+      summary: Invite an email address with a role
+      description: Admin only. Whoever first logs in with this address, verified by the identity
+        provider (`email_verified`, from the access token or the provider's UserInfo endpoint), gets
+        the role. Resotone sends no email; pass the editor's address on yourself. The address is
+        stored lower-cased. A tenant holds at most 200 open invitations.
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 320
+                role:
+                  type: string
+                  enum: [viewer, editor, publisher, admin]
+                expiresInDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 90
+                  default: 14
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: The address, role or expiry cannot be used
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an administrator (an API key never is)
+        '409':
+          description: The address already has an open invitation, a member already has it, or the
+            tenant holds the most open invitations it can
+        '501':
+          description: Invitations are not configured (no database)
+  /api/v1/invitations/{id}:
+    delete:
+      summary: Revoke an invitation
+      description: Admin only. The invitation can no longer be redeemed and stays in the list as
+        revoked. Revoking a revoked invitation changes nothing; an accepted one cannot be revoked
+        (change the member's role instead).
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK. The invitation, with `revokedAt`.
+        '400':
+          description: The id is not a uuid
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an administrator (an API key never is)
+        '404':
+          description: No such invitation in this tenant
+        '409':
+          description: The invitation was already accepted
+        '501':
+          description: Invitations are not configured (no database)
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   /api/v1/assets:
     get:
       summary: List assets

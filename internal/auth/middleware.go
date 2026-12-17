@@ -56,6 +56,13 @@ type Options struct {
 	// prefix is an API key and nothing else: it is never handed to the JWT
 	// verifier, and a key that does not verify is a 401.
 	Keys KeyVerifier
+	// Invitations, when set, lets a user who holds no role redeem an open
+	// invitation for their verified email address (ADR 0002).
+	Invitations Invitations
+	// UserInfo, when set with Invitations, is asked for the verified email of a
+	// user who holds no role, whose token carries none, while the tenant has an
+	// open invitation.
+	UserInfo EmailLookup
 	// ClaimGrants lets a role claim that is higher than the local assignment, or
 	// that has no local assignment at all, raise the role. Off by default.
 	ClaimGrants bool
@@ -104,7 +111,7 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 			}
 			if opts.Users != nil {
 				var ok bool
-				if actor, ok = resolveUser(w, r, opts, actor); !ok {
+				if actor, ok = resolveUser(w, r, opts, actor, m[1]); !ok {
 					return
 				}
 			}
@@ -167,7 +174,7 @@ func serveAPIKey(w http.ResponseWriter, r *http.Request, next http.Handler, opts
 // caller adds to the request, and nothing the editor's server forwards from an ID
 // token, is read here: a header, query parameter or body naming another subject
 // changes nothing, because the store is only ever asked about this Actor.
-func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Actor) (Actor, bool) {
+func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Actor, token string) (Actor, bool) {
 	claim := actor.Role
 	actor.Role = RoleNone // nothing is granted until the rules below say so
 	tenant, err := uuid.Parse(actor.Tenant)
@@ -195,8 +202,62 @@ func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Act
 		return actor, false
 	}
 	actor.UserID = rec.ID
+	if rec.Role == RoleNone && opts.Invitations != nil {
+		rec.Role = redeemInvitation(r.Context(), opts, actor, tenant, rec.ID, token)
+	}
 	actor.Role = ResolveRole(rec.Role, claim, opts.ClaimGrants)
 	return actor, true
+}
+
+// redeemInvitation gives a user who holds no role the role of an open
+// invitation for their verified email address, and returns that role. Any
+// failure only leaves the user without a role, as they would be without
+// invitations: it is logged, and the request goes on to be refused 403.
+//
+// The address must be one the provider verified: from the access token when it
+// says email_verified, otherwise from UserInfo, which is asked only while the
+// tenant has an open invitation, so a user without a role does not cost a call
+// to the provider on every request of a tenant that invited nobody.
+func redeemInvitation(ctx context.Context, opts Options, actor Actor, tenant, user uuid.UUID, token string) Role {
+	logErr := func(event string, err error) {
+		if opts.Logger != nil {
+			opts.Logger.Warn(event, "tenant", actor.Tenant, "user", user.String(), "err", err)
+		}
+	}
+	email := ""
+	if actor.EmailVerified {
+		email = actor.Email
+	}
+	if email == "" {
+		if opts.UserInfo == nil {
+			return RoleNone
+		}
+		open, err := opts.Invitations.HasOpen(ctx, tenant)
+		if err != nil {
+			logErr("invitation_lookup_failed", err)
+			return RoleNone
+		}
+		if !open {
+			return RoleNone
+		}
+		if email, err = opts.UserInfo.VerifiedEmail(ctx, token, actor.Sub); err != nil {
+			logErr("userinfo_failed", err)
+			return RoleNone
+		}
+		if email == "" {
+			return RoleNone
+		}
+	}
+	role, err := opts.Invitations.Redeem(ctx, tenant, user, email)
+	if err != nil {
+		logErr("invitation_redeem_failed", err)
+		return RoleNone
+	}
+	if role != RoleNone && opts.Logger != nil {
+		// Ids and the role only: the log carries no address.
+		opts.Logger.Info("invitation_redeemed", "tenant", actor.Tenant, "user", user.String(), "role", role.String())
+	}
+	return role
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
