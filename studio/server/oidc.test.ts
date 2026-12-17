@@ -18,6 +18,8 @@ const client = vi.hoisted(() => ({
   buildAuthorizationUrl: vi.fn(() => new URL('https://idp.example/authorize')),
   authorizationCodeGrant: vi.fn(),
   refreshTokenGrant: vi.fn(),
+  fetchUserInfo: vi.fn(),
+  skipSubjectCheck: Symbol('skipSubjectCheck'),
 }))
 vi.mock('openid-client', () => client)
 
@@ -119,7 +121,9 @@ beforeEach(() => {
   // A new issuer per test defeats the per-process discovery cache.
   runtime.issuer = `https://idp.example/${Math.random()}`
   const { issuer } = runtime
-  client.discovery.mockResolvedValue({ serverMetadata: () => ({ issuer, jwks_uri: `${issuer}/jwks` }) })
+  client.discovery.mockResolvedValue({
+    serverMetadata: () => ({ issuer, jwks_uri: `${issuer}/jwks`, userinfo_endpoint: `${issuer}/userinfo` }),
+  })
 })
 
 // Real keys, so the signature check is exercised rather than mocked.
@@ -533,6 +537,79 @@ describe('GET /auth/callback', () => {
     await refused(await new SignJWT({ sub: 'u', nonce: 'n' }).setProtectedHeader({ alg: 'ES256', kid: 'k1' })
       .setIssuer(String(runtime.issuer)).setAudience('resotone-editor').setExpirationTime(Math.floor(Date.now() / 1000) - 3600)
       .sign(trusted.privateKey))
+  })
+})
+
+// OIDC Core lets a provider send email and name in the ID token or only from
+// UserInfo (5.4, 5.5). Either way the editor must know who logged in, and a
+// UserInfo answer about someone else must never be believed (5.3.4).
+describe('GET /auth/callback: profile claims', () => {
+  let before: typeof fetch
+  beforeEach(() => {
+    before = globalThis.fetch
+    vi.stubGlobal('fetch', async () => Response.json({ keys: [{ ...trusted.jwk, kid: 'k1', alg: 'ES256' }] }))
+  })
+  afterEach(() => {
+    vi.stubGlobal('fetch', before)
+  })
+  const login = async (claims: Record<string, unknown>) => {
+    client.authorizationCodeGrant.mockResolvedValue(tokens({ id_token: await idToken(claims) }))
+    const event = fakeEvent({
+      path: 'auth/callback?code=abc&state=the-state',
+      sessions: { resonans_login: { verifier: 'v', state: 'the-state', nonce: 'n', next: '/content' } },
+    })
+    return { event, to: redirects(await callback(event)) }
+  }
+
+  it('takes email and name from the ID token and does not ask UserInfo', async () => {
+    const { event, to } = await login({})
+    expect(to).toBe('/content')
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: 'a@example.org', name: 'A' })
+    expect(client.fetchUserInfo).not.toHaveBeenCalled()
+  })
+
+  it('fetches them from UserInfo with the access token when the ID token lacks them', async () => {
+    client.fetchUserInfo.mockResolvedValue({ sub: 'user-1', email: 'b@example.org', name: 'B' })
+    const { event, to } = await login({ email: undefined, name: undefined })
+    expect(to).toBe('/content')
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: 'b@example.org', name: 'B' })
+    expect(client.fetchUserInfo.mock.calls[0][1]).toBe('the-access-token')
+  })
+
+  it('keeps what the ID token has and fills only the missing claim from UserInfo', async () => {
+    client.fetchUserInfo.mockResolvedValue({ sub: 'user-1', email: 'other@example.org', name: 'B' })
+    const { event } = await login({ name: undefined })
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: 'a@example.org', name: 'B' })
+  })
+
+  it('still logs in, shown by sub, when UserInfo fails', async () => {
+    client.fetchUserInfo.mockRejectedValue(new Error('503'))
+    const { event, to } = await login({ email: undefined, name: undefined })
+    expect(to).toBe('/content')
+    expect(event.sessions.resonans_session).toMatchObject({ accessToken: 'the-access-token', user: { sub: 'user-1' } })
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: undefined, name: undefined })
+  })
+
+  it('does not ask UserInfo when the provider publishes no endpoint', async () => {
+    const { issuer } = runtime
+    client.discovery.mockResolvedValue({ serverMetadata: () => ({ issuer, jwks_uri: `${issuer}/jwks` }) })
+    const { event, to } = await login({ email: undefined, name: undefined })
+    expect(to).toBe('/content')
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: undefined, name: undefined })
+    expect(client.fetchUserInfo).not.toHaveBeenCalled()
+  })
+
+  it('refuses the login when UserInfo answers for another subject, and saves nothing', async () => {
+    client.fetchUserInfo.mockResolvedValue({ sub: 'user-2', email: 'mallory@example.org', name: 'M' })
+    const { event, to } = await login({ email: undefined, name: undefined })
+    expect(to).toBe('/login?reason=refused')
+    expect(event.sessions.resonans_session ?? {}).toEqual({})
+  })
+
+  it('refuses the login when the UserInfo answer has no subject', async () => {
+    client.fetchUserInfo.mockResolvedValue({ email: 'b@example.org' })
+    const { to } = await login({ email: undefined, name: undefined })
+    expect(to).toBe('/login?reason=refused')
   })
 })
 

@@ -23,11 +23,11 @@ function backToSpaces() {
 }
 
 const auth = useAuth()
-// Initials from the signed-in address; '?' when there is no session, so the
-// avatar never shows someone else's letters from a previous login.
+// Initials from the signed-in name, address or subject; '?' when there is no
+// session, so the avatar never shows someone else's letters from a previous login.
 const initials = computed(() => {
-  const mail = auth.user.value?.email || ''
-  return mail ? mail.slice(0, 2).toUpperCase() : '?'
+  const label = userLabel(auth.user.value)
+  return label ? label.slice(0, 2).toUpperCase() : '?'
 })
 // Set when logout failed: the server kept the session, so the editor is
 // still logged in, and says so rather than pretending otherwise.
@@ -184,12 +184,12 @@ async function reportProblem() {
         <button
           v-if="auth.enabled.value"
           class="sb-rail__item sb-rail__account"
-          :title="auth.user.value?.email || t('Not logged in')"
+          :title="userLabel(auth.user.value) || t('Not logged in')"
           type="button"
           @click="logOut"
         >
           <span class="sb-rail__avatar">{{ initials }}</span>
-          <span>{{ auth.user.value ? `${auth.user.value.email} · ${t('Log out')}` : t('Log in') }}</span>
+          <span>{{ auth.user.value ? `${userLabel(auth.user.value)} · ${t('Log out')}` : t('Log in') }}</span>
         </button>
         <div v-else class="sb-rail__item sb-rail__account" :title="t('My account (development mode, no login)')">
           <span class="sb-rail__avatar">?</span> <span>{{ t('My account') }}</span>
