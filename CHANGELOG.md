@@ -1,3 +1,10 @@
+# [3.8.0](https://github.com/30blackbirds/resotone/compare/v3.7.1...v3.8.0) (2026-12-17)
+
+
+### Features
+
+* invite members by email with a role ([#309](https://github.com/30blackbirds/resotone/issues/309)) ([40fe72d](https://github.com/30blackbirds/resotone/commit/40fe72d149cf361b17fba36f7b8fb828d78e9152))
+
 ## [3.7.1](https://github.com/30blackbirds/resotone/compare/v3.7.0...v3.7.1) (2026-12-17)
 
 
