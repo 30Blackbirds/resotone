@@ -1,0 +1,229 @@
+//go:build integration
+
+package orgs_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/httpapi"
+	"github.com/30blackbirds/resotone/internal/orgs"
+)
+
+type lookup struct {
+	email string
+	err   error
+	calls int
+}
+
+func (l *lookup) VerifiedEmail(context.Context, string, string) (string, error) {
+	l.calls++
+	return l.email, l.err
+}
+
+// A token without a verified address: the provider's UserInfo is asked, but
+// only while some invitation is open.
+func TestInvitationsByTheProvidersVerifiedAddress(t *testing.T) {
+	l := &lookup{email: "bo@example.test"}
+	e := newEnv(t, func(e *env) { e.userInfo = l })
+	e.ver.set("bo", identity{email: "bo@example.test", verified: false})
+	e.org("bo", "Bo's own") // a member of something: accepts from /me
+	before := l.calls
+	var me orgs.Me
+	e.must(http.StatusOK, "bo", "GET", "/api/v1/me", "", nil).json(t, &me)
+	if l.calls != before {
+		t.Errorf("UserInfo asked with no invitation open")
+	}
+	org := e.org("ada", "X")
+	var inv orgs.Invitation
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/organisations/"+org.String()+"/invitations", "", map[string]any{"email": "bo@example.test"}).json(t, &inv)
+	e.must(http.StatusOK, "bo", "GET", "/api/v1/me", "", nil).json(t, &me)
+	if len(me.Invitations) != 1 {
+		t.Fatalf("invitations by UserInfo address = %+v", me.Invitations)
+	}
+	l.err = errors.New("provider down")
+	e.must(http.StatusOK, "bo", "GET", "/api/v1/me", "", nil).json(t, &me)
+	if len(me.Invitations) != 0 {
+		t.Errorf("a failed UserInfo still matched %+v", me.Invitations)
+	}
+	e.must(http.StatusNotFound, "bo", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
+	l.err = nil
+	e.must(http.StatusOK, "bo", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
+}
+
+// With its database gone, every person route answers an error, never a
+// success or a leak.
+func TestPersonRoutesWithTheStoreDown(t *testing.T) {
+	e := newEnv(t)
+	e.person("ada")
+	dead, err := pgxpool.New(e.ctx, e.app.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead.Close()
+	e.api.Store = orgs.NewStore(dead)
+	id := uuid.NewString()
+	fivehundreds := 0
+	for _, rt := range (&httpapi.Handlers{}).PersonRoutes() {
+		method, path, _ := strings.Cut(rt.Pattern, " ")
+		for strings.Contains(path, "{") {
+			i, j := strings.Index(path, "{"), strings.Index(path, "}")
+			path = path[:i] + id + path[j+1:]
+		}
+		var body any
+		if method == "POST" || method == "PUT" || method == "PATCH" {
+			body = map[string]any{}
+		}
+		r := e.call("ada", method, path+"?confirm=x", "", body)
+		switch r.code {
+		case http.StatusInternalServerError:
+			fivehundreds++
+		case http.StatusBadRequest, http.StatusForbidden:
+		default:
+			t.Errorf("%s with the store down = %d %s", rt.Pattern, r.code, r.body)
+		}
+	}
+	if fivehundreds < 20 {
+		t.Errorf("only %d routes reached the store", fivehundreds)
+	}
+}
+
+// The operator's commands refuse what does not exist or does not fit.
+func TestOperatorRefusals(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.ctx
+	owner := auth.Identity{Issuer: issuer, Sub: "ops"}
+	org, _, err := e.store.OperatorCreateOrg(ctx, "Agency", "agency", &owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := e.store.OperatorCreateOrg(ctx, "Other", "other", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown := uuid.New()
+	check := func(name string, err, want error) {
+		t.Helper()
+		if !errors.Is(err, want) {
+			t.Errorf("%s = %v, want %v", name, err, want)
+		}
+	}
+	check("rename unknown", e.store.OperatorRenameOrg(ctx, unknown, "X", ""), orgs.ErrNotFound)
+	check("rename to a taken slug", e.store.OperatorRenameOrg(ctx, org, "", "other"), orgs.ErrConflict)
+	check("rename to a bad slug", e.store.OperatorRenameOrg(ctx, org, "", "-x"), orgs.ErrInvalid)
+	check("rename to a bad name", e.store.OperatorRenameOrg(ctx, org, " ", ""), orgs.ErrInvalid)
+	check("restore unknown org", e.store.OperatorRestoreOrg(ctx, unknown), orgs.ErrNotFound)
+	check("restore live org", e.store.OperatorRestoreOrg(ctx, org), orgs.ErrConflict)
+	check("restore unknown project", e.store.OperatorRestoreProject(ctx, unknown), orgs.ErrNotFound)
+	check("owner of unknown org", e.store.OperatorSetOwner(ctx, unknown, owner), orgs.ErrNotFound)
+	check("remove a non-member", e.store.OperatorRemoveMember(ctx, org, issuer, "nobody"), orgs.ErrNotFound)
+	_, _, err = e.store.OperatorCreateProject(ctx, unknown, uuid.Nil, "P", "")
+	check("project in unknown org", err, orgs.ErrNotFound)
+	_, _, err = e.store.OperatorCreateProject(ctx, org, uuid.Nil, "P", "-bad")
+	check("project with a bad slug", err, orgs.ErrInvalid)
+	_, _, err = e.store.OperatorCreateProject(ctx, org, uuid.Nil, "", "")
+	check("project without a name", err, orgs.ErrInvalid)
+	p, _, err := e.store.OperatorCreateProject(ctx, org, uuid.Nil, "Site", "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = e.store.OperatorCreateProject(ctx, other, p, "Site", "")
+	check("adopt a project of another organisation", err, orgs.ErrConflict)
+	_, err = e.store.OperatorMoveProject(ctx, unknown, other, false, false)
+	check("move unknown project", err, orgs.ErrNotFound)
+	_, err = e.store.OperatorMoveProject(ctx, p, unknown, false, false)
+	check("move to unknown org", err, orgs.ErrNotFound)
+	_, err = e.store.OperatorMoveProject(ctx, p, org, false, false)
+	check("move to its own org", err, orgs.ErrConflict)
+	mv, err := e.store.OperatorMoveProject(ctx, p, other, false, true)
+	if err != nil || !mv.DryRun || mv.To != other {
+		t.Errorf("dry run = %+v %v", mv, err)
+	}
+	_, err = e.store.OperatorGrant(ctx, unknown, owner)
+	check("grant in unknown project", err, orgs.ErrNotFound)
+	if _, err := e.store.OperatorErasePerson(ctx, issuer, ""); err == nil {
+		t.Error("erased an empty subject")
+	}
+	if _, _, err := e.store.OperatorCreateOrg(ctx, "", "", nil); !errors.Is(err, orgs.ErrInvalid) {
+		t.Errorf("org without a name = %v", err)
+	}
+	if _, _, err := e.store.OperatorCreateOrg(ctx, "X", "api", nil); !errors.Is(err, orgs.ErrInvalid) {
+		t.Errorf("org with a reserved slug = %v", err)
+	}
+	// A grant to a person blocked in the organisation is recorded and reported.
+	e.ver.set("ops", identity{})
+	blocked := e.join("ops", org, "blocked", "member")
+	e.must(http.StatusOK, "ops", "POST", "/api/v1/organisations/"+org.String()+"/members/"+blocked.String()+"/disable", "", nil)
+	res, err := e.store.OperatorGrant(ctx, p, auth.Identity{Issuer: issuer, Sub: "blocked"})
+	if err != nil || !res.Disabled || res.PersonCreated {
+		t.Errorf("grant to a blocked person = %+v %v", res, err)
+	}
+}
+
+// Invitation refusals.
+func TestInvitationRefusals(t *testing.T) {
+	e := newEnv(t)
+	org := e.org("ada", "X")
+	path := "/api/v1/organisations/" + org.String() + "/invitations"
+	var inv orgs.Invitation
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "bo@example.test"}).json(t, &inv)
+	// Somebody else's invitation is not found by them.
+	e.ver.set("cy", identity{email: "cy@example.test", verified: true})
+	e.org("cy", "Cy's")
+	e.must(http.StatusNotFound, "cy", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/decline", "", nil)
+	e.must(http.StatusNotFound, "cy", "POST", "/api/v1/me/invitations/"+uuid.NewString()+"/accept", "", nil)
+	// A member cannot see or revoke invitations.
+	e.join("ada", org, "di", "member")
+	e.must(http.StatusForbidden, "di", "GET", path, "", nil)
+	// Nor revoke one they did not send: to them it does not exist.
+	e.must(http.StatusNotFound, "di", "DELETE", path+"/"+inv.ID.String(), "", nil)
+	e.must(http.StatusNotFound, "ada", "DELETE", path+"/"+uuid.NewString(), "", nil)
+	// An expired invitation is closed by the next one, and grants nothing.
+	if _, err := e.admin.Exec(e.ctx, `update resonans_app.org_invitations set expires_at = now() - interval '1 day' where id = $1`, inv.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.ver.set("bo", identity{email: "bo@example.test", verified: true})
+	e.org("bo", "Bo's")
+	e.must(http.StatusConflict, "bo", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
+	var list struct{ Invitations []orgs.Invitation }
+	e.must(http.StatusOK, "ada", "GET", path+"?status=expired", "", nil).json(t, &list)
+	if len(list.Invitations) != 1 || list.Invitations[0].Status != "expired" {
+		t.Errorf("expired invitations = %+v", list.Invitations)
+	}
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "bo@example.test"})
+	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": "e@example.test", "orgRole": "boss"})
+	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": "e@example.test", "grants": []map[string]any{{"projectId": uuid.New(), "role": "owner"}}})
+}
+
+// The legacy project routes refuse like the old ones did.
+func TestLegacyRefusals(t *testing.T) {
+	e := newEnv(t)
+	org := e.org("ada", "X")
+	a := e.project("ada", org, "A")
+	pid := a.ID.String()
+	nobody := uuid.NewString()
+	e.must(http.StatusNotFound, "ada", "GET", "/api/v1/users/"+nobody, pid, nil)
+	e.must(http.StatusNotFound, "ada", "POST", "/api/v1/users/"+nobody+"/disable", pid, nil)
+	e.must(http.StatusNotFound, "ada", "DELETE", "/api/v1/users/"+nobody, pid, nil)
+	e.must(http.StatusBadRequest, "ada", "PUT", "/api/v1/users/"+nobody+"/role", pid, map[string]string{"role": "owner"})
+	bo := e.join("ada", org, "bo", "member")
+	e.grant("ada", a.ID, bo, "editor")
+	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "bo@example.test", "role": "viewer"})
+	e.must(http.StatusBadRequest, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "nope", "role": "viewer"})
+	// An organisation admin's access cannot be removed through the project: it
+	// holds no project role of its own to remove.
+	cy := e.join("ada", org, "cy", "admin")
+	e.must(http.StatusNotFound, "ada", "DELETE", "/api/v1/users/"+cy.String(), pid, nil)
+	// The legacy routes list project roles only; the organisation's routes show
+	// who has access through it.
+	e.must(http.StatusNotFound, "ada", "GET", "/api/v1/users/"+cy.String(), pid, nil)
+	// Leaving a project one only reaches through the organisation is refused.
+	e.must(http.StatusConflict, "cy", "DELETE", "/api/v1/projects/"+pid+"/members/me", "", nil)
+}
