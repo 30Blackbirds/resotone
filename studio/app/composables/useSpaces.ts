@@ -37,10 +37,22 @@ function load(): Space[] {
   }
 }
 
-// Logged in, the token decides the tenant, so there is one space and nothing to
-// pick. These pages only make sense in dev mode, where the tenant is a choice.
+// Logged in, the session decides the project: the token's own one, or the one
+// the editor picked from their projects (GET /api/v1/me), which every API call
+// then names in X-Resotone-Project. These pages only make sense in dev mode,
+// where the tenant is a free choice.
 export const DEV_ONLY_ROUTES = ['/', '/organization', '/spaces/new']
 const SESSION_SPACE: Space = { id: 'session', name: 'Content', createdAt: '' }
+const LS_PROJECT = 'resotone.activeProject'
+
+function loadProject(): Space | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(LS_PROJECT) || 'null') as Space | null
+    return p && typeof p.id === 'string' && typeof p.name === 'string' ? p : null
+  } catch {
+    return null
+  }
+}
 
 export function useSpaces() {
   const auth = useAuth()
@@ -56,15 +68,25 @@ export function useSpaces() {
     return stored
   })
   const storedActiveId = useState<string>('activeSpace', () => localStorage.getItem(LS_ACTIVE) || '')
-  const activeId = computed(() => (auth.enabled.value ? SESSION_SPACE.id : storedActiveId.value))
+  const project = useState<Space | null>('activeProject', loadProject)
+  const activeId = computed(() => (auth.enabled.value ? project.value?.id || SESSION_SPACE.id : storedActiveId.value))
+  // The project a signed-in editor picked, for the X-Resotone-Project header;
+  // empty means the token's own project.
+  const projectId = computed(() => (auth.enabled.value ? project.value?.id || '' : ''))
 
   function persist() {
     localStorage.setItem(LS_SPACES, JSON.stringify(spaces.value))
   }
 
   const active = computed(() =>
-    auth.enabled.value ? SESSION_SPACE : spaces.value.find((s) => s.id === activeId.value) || null,
+    auth.enabled.value ? project.value || SESSION_SPACE : spaces.value.find((s) => s.id === activeId.value) || null,
   )
+
+  function pickProject(p: { id: string; name: string } | null) {
+    project.value = p ? { id: p.id, name: p.name, createdAt: '' } : null
+    if (project.value) localStorage.setItem(LS_PROJECT, JSON.stringify(project.value))
+    else localStorage.removeItem(LS_PROJECT)
+  }
 
   function enter(id: string) {
     storedActiveId.value = id
@@ -81,5 +103,5 @@ export function useSpaces() {
     return s
   }
 
-  return { spaces, active, activeId, enter, leave, create }
+  return { spaces, active, activeId, projectId, pickProject, enter, leave, create }
 }

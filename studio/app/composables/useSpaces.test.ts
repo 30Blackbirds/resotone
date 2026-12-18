@@ -79,3 +79,37 @@ describe('dev mode', () => {
 it('names the routes only dev mode has', () => {
   expect(DEV_ONLY_ROUTES).toEqual(['/', '/organization', '/spaces/new'])
 })
+
+describe('a picked project, logged in', () => {
+  beforeEach(() => {
+    authEnabled.value = true
+  })
+
+  it('is the active space and the project to name', () => {
+    const spaces = useSpaces()
+    spaces.pickProject({ id: 'p-1', name: 'Site' })
+    expect(spaces.active.value?.name).toBe('Site')
+    expect(spaces.projectId.value).toBe('p-1')
+    expect(JSON.parse(localStorage.getItem('resotone.activeProject') || 'null')).toMatchObject({ id: 'p-1' })
+  })
+
+  it('goes back to the token project when cleared', () => {
+    const spaces = useSpaces()
+    spaces.pickProject({ id: 'p-1', name: 'Site' })
+    spaces.pickProject(null)
+    expect(spaces.projectId.value).toBe('')
+    expect(spaces.active.value?.name).toBe('Content')
+    expect(localStorage.getItem('resotone.activeProject')).toBeNull()
+  })
+
+  it('ignores a stored project that is not one', () => {
+    localStorage.setItem('resotone.activeProject', '{"nope":1}')
+    expect(useSpaces().projectId.value).toBe('')
+  })
+
+  it('names no project in dev mode', () => {
+    authEnabled.value = false
+    localStorage.setItem('resotone.activeProject', JSON.stringify({ id: 'p-1', name: 'Site' }))
+    expect(useSpaces().projectId.value).toBe('')
+  })
+})

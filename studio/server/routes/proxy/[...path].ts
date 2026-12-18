@@ -6,7 +6,9 @@
 //    and X-Dev-Tenant never reach the API. Only the headers below do. A header
 //    added to this list is a decision; a header that slips through a deny-list
 //    is an accident.
-const FORWARD_REQUEST = ['accept', 'content-type', 'if-none-match', 'if-match']
+// x-resotone-project names the project a request is for; the API answers 404
+// unless the signed-in person has a role in it, so forwarding it grants nothing.
+const FORWARD_REQUEST = ['accept', 'content-type', 'if-none-match', 'if-match', 'x-resotone-project']
 const FORWARD_RESPONSE = ['content-type', 'content-disposition', 'cache-control', 'etag', 'location']
 
 export default defineEventHandler(async (event) => {
