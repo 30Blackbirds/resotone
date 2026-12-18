@@ -106,6 +106,42 @@ func TestRLSCoverageAssertionFiresOnATableThatForgot(t *testing.T) {
 	}
 }
 
+// The same assertion covers the organisation model: a table keyed by org_id,
+// project_id or person_id, and the projects table itself, are named when they
+// lose RLS (I-19).
+func TestRLSCoverageAssertionCoversOrganisationTables(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	if _, err := Migrate(ctx, pool); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	sql := coverageSQL(t)
+	for _, col := range []string{"org_id", "project_id", "person_id"} {
+		canary := "rls_canary_" + col
+		if _, err := pool.Exec(ctx, `create table resonans_app.`+canary+` (`+col+` uuid not null)`); err != nil {
+			t.Fatalf("plant %s: %v", canary, err)
+		}
+		err := runCoverage(ctx, pool, sql)
+		_, _ = pool.Exec(ctx, `drop table resonans_app.`+canary)
+		if err == nil || !strings.Contains(err.Error(), canary) {
+			t.Errorf("a table keyed by %s without RLS: assertion = %v", col, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `alter table resonans_app.projects no force row level security`); err != nil {
+		t.Fatal(err)
+	}
+	err := runCoverage(ctx, pool, sql)
+	if _, ferr := pool.Exec(ctx, `alter table resonans_app.projects force row level security`); ferr != nil {
+		t.Fatal(ferr)
+	}
+	if err == nil || !strings.Contains(err.Error(), "resonans_app.projects") {
+		t.Errorf("projects without forced RLS: assertion = %v", err)
+	}
+	if err := runCoverage(ctx, pool, sql); err != nil {
+		t.Fatalf("assertion still fails after restoring projects: %v", err)
+	}
+}
+
 // TestRLSIsEnforcedForANonBypassingRole measures the half that holds once: a role
 // without BYPASSRLS sees only its own tenant, and a superuser sees everything.
 // The second half is the negative control — without it, "the app role saw one

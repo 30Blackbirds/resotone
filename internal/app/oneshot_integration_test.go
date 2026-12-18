@@ -23,6 +23,7 @@ import (
 	"github.com/lestrrat-go/jwx/v2/jwk"
 	"github.com/lestrrat-go/jwx/v2/jwt"
 
+	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
@@ -276,7 +277,13 @@ func TestRunRefusesARoleThatBypassesRLSInProduction(t *testing.T) {
 	if code, n := countFor(bearer(tenant.String())); code != http.StatusOK || n != want {
 		t.Errorf("app role, own tenant: %d with %d documents; want 200 and the %d seeded", code, n, want)
 	}
-	if code, n := countFor(bearer(uuid.NewString())); code != http.StatusOK || n != 0 {
+	// The other tenant is a project too: a claim grants nothing in a project
+	// that does not exist.
+	other := uuid.New()
+	if _, err := orgs.NewStore(pool).EnsureProject(ctx, other); err != nil {
+		t.Fatalf("create the other project: %v", err)
+	}
+	if code, n := countFor(bearer(other.String())); code != http.StatusOK || n != 0 {
 		t.Errorf("app role, another tenant: %d with %d documents, want 200 and 0", code, n)
 	}
 	if code, _ := fetch(t, http.MethodGet, base+"/api/v1/documents", nil); code != http.StatusUnauthorized {
@@ -415,7 +422,8 @@ func TestRoleClaimDoesNotGrantARoleWithoutOptIn(t *testing.T) {
 
 // `resotone admin grant` against a real database: the first admin is created
 // without ever having logged in, a repeat changes nothing, and the same
-// identity in another tenant is left alone.
+// identity in another project is left alone. A project that does not exist is
+// refused in multi-project mode and created in single-project mode.
 func TestAdminGrantMakesTheFirstAdminAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	pool, scopedDSN := testpg.PoolDSN(t)
@@ -428,41 +436,54 @@ func TestAdminGrantMakesTheFirstAdminAndIsIdempotent(t *testing.T) {
 	t.Setenv("RESONANS_JWKS_URL", "")
 	t.Setenv("RESONANS_TENANT_MODE", "")
 	t.Setenv("RESONANS_TENANT_ID", "")
-	tenant, other := uuid.New(), uuid.New()
+	project, other := uuid.New(), uuid.New()
 	const issuer = "https://idp.example"
 
+	if err := AdminGrant(ctx, issuer, "ada", project.String()); err == nil || !strings.Contains(err.Error(), "project-create") {
+		t.Fatalf("grant on a project that does not exist = %v", err)
+	}
+	if err := Admin(ctx, "org-create", AdminOptions{Name: "Agency", Slug: "agency"}); err != nil {
+		t.Fatalf("org-create: %v", err)
+	}
+	for _, id := range []uuid.UUID{project, other} {
+		if err := Admin(ctx, "project-create", AdminOptions{Org: "agency", Name: "Site", ID: id.String()}); err != nil {
+			t.Fatalf("project-create: %v", err)
+		}
+	}
 	for i := 0; i < 2; i++ {
-		if err := AdminGrant(ctx, issuer, "ada", tenant.String()); err != nil {
+		if err := AdminGrant(ctx, issuer, "ada", project.String()); err != nil {
 			t.Fatalf("AdminGrant run %d: %v", i+1, err)
 		}
 	}
-	count := func(tn uuid.UUID, q string) int {
+	count := func(p uuid.UUID, q string) int {
 		var n int
-		if err := pool.QueryRow(ctx, q, tn).Scan(&n); err != nil {
+		if err := pool.QueryRow(ctx, q, p).Scan(&n); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 		return n
 	}
-	if n := count(tenant, `select count(*) from resonans_app.users where tenant_id = $1 and issuer = 'https://idp.example' and sub = 'ada'`); n != 1 {
-		t.Errorf("%d user rows after two grants, want 1", n)
+	if n := count(project, `select count(*) from resonans_app.people where $1::uuid is not null and issuer = 'https://idp.example' and sub = 'ada'`); n != 1 {
+		t.Errorf("%d people after two grants, want 1", n)
 	}
-	if n := count(tenant, `select count(*) from resonans_app.user_roles where tenant_id = $1 and role = 'admin'`); n != 1 {
+	if n := count(project, `select count(*) from resonans_app.project_members where project_id = $1 and role = 'admin'`); n != 1 {
 		t.Errorf("%d admin rows after two grants, want 1", n)
 	}
-	if n := count(other, `select count(*) from resonans_app.user_roles where tenant_id = $1`); n != 0 {
-		t.Errorf("the grant reached another tenant: %d role rows", n)
+	if n := count(other, `select count(*) from resonans_app.project_members where project_id = $1`); n != 0 {
+		t.Errorf("the grant reached another project: %d role rows", n)
 	}
 
-	// Single-tenant defaults: issuer and tenant come from the environment.
+	// Single-tenant defaults: issuer and project come from the environment, and
+	// the project is created.
+	single := uuid.New()
 	t.Setenv("RESONANS_JWT_ISSUER", issuer)
 	t.Setenv("RESONANS_JWKS_URL", issuer+"/jwks")
 	t.Setenv("RESONANS_JWT_AUDIENCE", "resotone")
 	t.Setenv("RESONANS_TENANT_MODE", "single")
-	t.Setenv("RESONANS_TENANT_ID", other.String())
+	t.Setenv("RESONANS_TENANT_ID", single.String())
 	if err := AdminGrant(ctx, "", "bo", ""); err != nil {
 		t.Fatalf("AdminGrant with defaults: %v", err)
 	}
-	if n := count(other, `select count(*) from resonans_app.user_roles where tenant_id = $1 and role = 'admin'`); n != 1 {
-		t.Errorf("defaulted grant made %d admins in the single tenant, want 1", n)
+	if n := count(single, `select count(*) from resonans_app.project_members where project_id = $1 and role = 'admin'`); n != 1 {
+		t.Errorf("defaulted grant made %d admins in the single project, want 1", n)
 	}
 }
