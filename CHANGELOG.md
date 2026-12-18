@@ -1,3 +1,10 @@
+# [3.9.0](https://github.com/30blackbirds/resotone/compare/v3.8.0...v3.9.0) (2026-12-18)
+
+
+### Features
+
+* **studio:** switch project through the provider's account choice ([#310](https://github.com/30blackbirds/resotone/issues/310)) ([964fdbe](https://github.com/30blackbirds/resotone/commit/964fdbe3592649a52712c9de068ed5628df43b9a))
+
 # [3.8.0](https://github.com/30blackbirds/resotone/compare/v3.7.1...v3.8.0) (2026-12-17)
 
 
