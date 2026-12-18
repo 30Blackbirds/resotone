@@ -31,23 +31,50 @@ func TestEveryRouteHasARole(t *testing.T) {
 			t.Errorf("%s registered twice", rt.Pattern)
 		}
 		seen[rt.Pattern] = true
-		// Reads are viewer. Anything that is not a GET needs more. The three
-		// deliberate exceptions are admin only even to read: the user routes
-		// carry personal data (names, emails, subjects), a webhook target's
-		// URL can carry a deploy hook's token, API keys so that a key
-		// (never an admin) cannot list or make keys, and invitations, which
-		// hold email addresses.
+		// Reads are viewer. Anything that is not a GET needs more. The
+		// deliberate exceptions, even to read: the user and invitation routes
+		// carry personal data (names, emails, subjects) and need admin; a
+		// webhook target's URL can carry a deploy hook's token, and API keys
+		// must not be listed or made by a key (at most publisher), so those
+		// need developer, who shapes the site but manages no people.
 		isRead := strings.HasPrefix(rt.Pattern, "GET ")
-		isAdminOnly := strings.Contains(rt.Pattern, " /api/v1/users") || strings.Contains(rt.Pattern, " /api/v1/webhooks") ||
-			strings.Contains(rt.Pattern, " /api/v1/api-keys") || strings.Contains(rt.Pattern, " /api/v1/invitations")
+		isAdminOnly := strings.Contains(rt.Pattern, " /api/v1/users") || strings.Contains(rt.Pattern, " /api/v1/invitations")
+		isDeveloper := strings.Contains(rt.Pattern, " /api/v1/webhooks") || strings.Contains(rt.Pattern, " /api/v1/api-keys") ||
+			rt.Pattern == "PUT /api/v1/settings" || rt.Pattern == "PUT /api/v1/settings/preview"
 		if isAdminOnly && rt.MinRole != auth.RoleAdmin {
 			t.Errorf("%s must be admin only, got %v", rt.Pattern, rt.MinRole)
 		}
+		if isDeveloper && rt.MinRole != auth.RoleDeveloper {
+			t.Errorf("%s must be developer, got %v", rt.Pattern, rt.MinRole)
+		}
+		isAdminOnly = isAdminOnly || isDeveloper
 		if isRead && !isAdminOnly && rt.MinRole != auth.RoleViewer {
 			t.Errorf("%s is a read but needs %v", rt.Pattern, rt.MinRole)
 		}
 		if !isRead && rt.MinRole == auth.RoleViewer {
 			t.Errorf("%s writes but is open to viewer", rt.Pattern)
+		}
+	}
+}
+
+// The person routes need a person, not a project role: each checks the
+// caller's role in what it names. They must never carry a project role, which
+// would let a project role stand in for an organisation one.
+func TestPersonRoutesNeedNoProjectRole(t *testing.T) {
+	routes := (&Handlers{}).PersonRoutes()
+	if len(routes) != 31 {
+		t.Fatalf("person route table has %d routes; update this count when you add one", len(routes))
+	}
+	project := map[string]bool{}
+	for _, rt := range (&Handlers{}).Routes() {
+		project[rt.Pattern] = true
+	}
+	for _, rt := range routes {
+		if rt.MinRole != auth.RoleNone {
+			t.Errorf("%s carries project role %v", rt.Pattern, rt.MinRole)
+		}
+		if project[rt.Pattern] {
+			t.Errorf("%s is in both tables", rt.Pattern)
 		}
 	}
 }

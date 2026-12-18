@@ -23,6 +23,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/media"
+	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/preview"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
@@ -63,6 +64,11 @@ type Deps struct {
 	// UserInfo asks the provider for a verified address when the token has
 	// none (ADR 0002); nil matches invitations on the token's address only.
 	UserInfo auth.EmailLookup
+	// Orgs backs the routes about organisations, projects and the signed-in
+	// person; nil answers them 501.
+	Orgs *orgs.API
+	// FixedProject is single-tenant mode: the project header is ignored.
+	FixedProject bool
 	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
 	Webhooks      *webhooks.Service
 	Settings      settings.Store // per-tenant content profile
@@ -89,6 +95,7 @@ type Handlers struct {
 	keys          users.KeyAdmin
 	invitations   users.InvitationAdmin
 	webhooks      *webhooks.Service
+	orgs          *orgs.API
 	previewSecret []byte
 	assets        delivery.AssetResolver
 	log           *slog.Logger
@@ -109,6 +116,7 @@ func (h *Handlers) Routes() []Route {
 		viewer    = auth.RoleViewer
 		editor    = auth.RoleEditor
 		publisher = auth.RolePublisher
+		developer = auth.RoleDeveloper
 		admin     = auth.RoleAdmin
 	)
 	return []Route{
@@ -116,14 +124,14 @@ func (h *Handlers) Routes() []Route {
 		// doc-types (content profile).
 		{"GET /api/v1/schema", viewer, h.schemaAll},
 		{"GET /api/v1/schema/{type}", viewer, h.schemaOne},
-		// Per-tenant settings (content profile: enabled doc-types). Changing
-		// them changes what every editor in the tenant can create: admin.
+		// Per-project settings (content profile: enabled doc-types). Changing
+		// them shapes the site: developer and up.
 		{"GET /api/v1/settings", viewer, h.getSettings},
-		{"PUT /api/v1/settings", admin, h.putSettings},
-		// Visual editing: the tenant's frontend preview URL template. The URL
-		// is framed inside the editor, so who sets it is an admin decision.
+		{"PUT /api/v1/settings", developer, h.putSettings},
+		// Visual editing: the project's frontend preview URL template. The URL
+		// is framed inside the editor; setting it is a developer's decision.
 		{"GET /api/v1/settings/preview", viewer, h.getPreviewSettings},
-		{"PUT /api/v1/settings/preview", admin, h.putPreviewSettings},
+		{"PUT /api/v1/settings/preview", developer, h.putPreviewSettings},
 		// Users and roles. Admin only, including the reads: the list holds personal
 		// data. Every query is scoped to the caller's own tenant.
 		{"GET /api/v1/users", admin, h.listUsers},
@@ -133,25 +141,25 @@ func (h *Handlers) Routes() []Route {
 		{"POST /api/v1/users/{id}/disable", admin, h.disableUser},
 		{"POST /api/v1/users/{id}/enable", admin, h.enableUser},
 		{"DELETE /api/v1/users/{id}", admin, h.eraseUser},
-		// API keys for non-interactive clients. Admin only, and a key is never
-		// admin, so these are reachable by people alone.
-		{"GET /api/v1/api-keys", admin, h.listAPIKeys},
-		{"POST /api/v1/api-keys", admin, h.createAPIKey},
-		{"DELETE /api/v1/api-keys/{id}", admin, h.revokeAPIKey},
+		// API keys for non-interactive clients. Developer and up, and a key is
+		// at most publisher, so these are reachable by people alone.
+		{"GET /api/v1/api-keys", developer, h.listAPIKeys},
+		{"POST /api/v1/api-keys", developer, h.createAPIKey},
+		{"DELETE /api/v1/api-keys/{id}", developer, h.revokeAPIKey},
 		// Invitations: a role waiting for a person's first login. Admin only,
 		// including the reads: the list holds email addresses.
 		{"GET /api/v1/invitations", admin, h.listInvitations},
 		{"POST /api/v1/invitations", admin, h.createInvitation},
 		{"DELETE /api/v1/invitations/{id}", admin, h.revokeInvitation},
-		// Webhook targets. Admin only, including the reads: a target's URL can
-		// carry a deploy hook's token.
-		{"GET /api/v1/webhooks", admin, h.listWebhooks},
-		{"POST /api/v1/webhooks", admin, h.createWebhook},
-		{"GET /api/v1/webhooks/{id}", admin, h.getWebhook},
-		{"PUT /api/v1/webhooks/{id}", admin, h.updateWebhook},
-		{"DELETE /api/v1/webhooks/{id}", admin, h.deleteWebhook},
-		{"GET /api/v1/webhooks/{id}/deliveries", admin, h.listWebhookDeliveries},
-		{"POST /api/v1/webhooks/{id}/test", admin, h.testWebhook},
+		// Webhook targets. Developer and up, including the reads: a target's URL
+		// can carry a deploy hook's token.
+		{"GET /api/v1/webhooks", developer, h.listWebhooks},
+		{"POST /api/v1/webhooks", developer, h.createWebhook},
+		{"GET /api/v1/webhooks/{id}", developer, h.getWebhook},
+		{"PUT /api/v1/webhooks/{id}", developer, h.updateWebhook},
+		{"DELETE /api/v1/webhooks/{id}", developer, h.deleteWebhook},
+		{"GET /api/v1/webhooks/{id}/deliveries", developer, h.listWebhookDeliveries},
+		{"POST /api/v1/webhooks/{id}/test", developer, h.testWebhook},
 		// Documents — tenant-scoped authoring.
 		{"GET /api/v1/documents", viewer, h.listDocuments},
 		{"GET /api/v1/documents/{id}", viewer, h.getDocument},
@@ -190,11 +198,54 @@ func (h *Handlers) Routes() []Route {
 	}
 }
 
+// PersonRoutes are the routes about the signed-in person, organisations,
+// projects and memberships. They need a person, not a project role: each
+// handler checks the caller's role in the organisation or project it names,
+// inside the same transaction as the change. An API key and the dev header are
+// refused (auth.RequirePerson).
+func (h *Handlers) PersonRoutes() []Route {
+	const none = auth.RoleNone
+	o := h.orgs
+	return []Route{
+		{"GET /api/v1/me", none, o.Me},
+		{"POST /api/v1/me/invitations/{id}/accept", none, o.AcceptInvitation},
+		{"POST /api/v1/me/invitations/{id}/decline", none, o.DeclineInvitation},
+		{"GET /api/v1/organisations", none, o.ListOrganisations},
+		{"POST /api/v1/organisations", none, o.CreateOrganisation},
+		{"GET /api/v1/organisations/{orgId}", none, o.GetOrganisation},
+		{"PATCH /api/v1/organisations/{orgId}", none, o.UpdateOrganisation},
+		{"DELETE /api/v1/organisations/{orgId}", none, o.DeleteOrganisation},
+		{"POST /api/v1/organisations/{orgId}/restore", none, o.RestoreOrganisation},
+		{"GET /api/v1/organisations/{orgId}/members", none, o.ListMembers},
+		{"POST /api/v1/organisations/{orgId}/members", none, o.AddMember},
+		{"PUT /api/v1/organisations/{orgId}/members/{personId}", none, o.SetMemberRole},
+		{"DELETE /api/v1/organisations/{orgId}/members/{personId}", none, o.RemoveMember},
+		{"POST /api/v1/organisations/{orgId}/members/{personId}/disable", none, o.DisableMember},
+		{"POST /api/v1/organisations/{orgId}/members/{personId}/enable", none, o.EnableMember},
+		{"GET /api/v1/organisations/{orgId}/contacts", none, o.Contacts},
+		{"GET /api/v1/organisations/{orgId}/invitations", none, o.ListInvitations},
+		{"POST /api/v1/organisations/{orgId}/invitations", none, o.CreateInvitation},
+		{"DELETE /api/v1/organisations/{orgId}/invitations/{invId}", none, o.RevokeInvitation},
+		{"GET /api/v1/organisations/{orgId}/projects", none, o.ListOrgProjects},
+		{"POST /api/v1/organisations/{orgId}/projects", none, o.CreateProject},
+		{"GET /api/v1/projects", none, o.ListProjects},
+		{"GET /api/v1/projects/{projectId}", none, o.GetProject},
+		{"PATCH /api/v1/projects/{projectId}", none, o.UpdateProject},
+		{"DELETE /api/v1/projects/{projectId}", none, o.DeleteProject},
+		{"POST /api/v1/projects/{projectId}/restore", none, o.RestoreProject},
+		{"POST /api/v1/projects/{projectId}/move", none, o.MoveProject},
+		{"GET /api/v1/projects/{projectId}/members", none, o.ListProjectMembers},
+		{"PUT /api/v1/projects/{projectId}/members/{personId}", none, o.SetProjectMember},
+		{"DELETE /api/v1/projects/{projectId}/members/{personId}", none, o.RemoveProjectMember},
+		{"DELETE /api/v1/projects/{projectId}/members/me", none, o.LeaveProject},
+	}
+}
+
 // NewRouter builds the API handler: every route from the table, gated on its
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale
@@ -204,7 +255,10 @@ func NewRouter(d Deps) http.Handler {
 	for _, rt := range h.Routes() {
 		mux.HandleFunc(rt.Pattern, auth.RequireRole(rt.MinRole, h.withChange(rt.handler)))
 	}
-	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants}
+	for _, rt := range h.PersonRoutes() {
+		mux.HandleFunc(rt.Pattern, auth.RequirePerson(rt.handler))
+	}
+	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants, FixedProject: d.FixedProject}
 	if d.Keys != nil { // a nil KeyAdmin must stay a nil interface in Options
 		opts.Keys = d.Keys
 	}
