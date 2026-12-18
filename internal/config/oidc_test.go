@@ -15,7 +15,7 @@ func clearAuthEnv(t *testing.T) {
 		"NODE_ENV", "RESONANS_JWT_ISSUER", "RESONANS_JWKS_URL", "RESONANS_JWT_AUDIENCE",
 		"RESONANS_TENANT_CLAIM", "RESONANS_ROLE_CLAIM", "RESONANS_ROLE_MAP",
 		"RESONANS_TENANT_MODE", "RESONANS_TENANT_ID", "RESONANS_ROLE_CLAIM_GRANTS", "RESONANS_REQUIRE_EMAIL_VERIFIED",
-		"RESONANS_USERINFO_URL",
+		"RESONANS_USERINFO_URL", "RESONANS_ORG_CREATION",
 	} {
 		t.Setenv(k, "")
 	}
@@ -179,5 +179,21 @@ func TestUserInfoURLIsOptionalAndHttpsInProduction(t *testing.T) {
 	t.Setenv("RESONANS_ALLOW_INSECURE_JWKS", "1")
 	if _, err := Load(); err != nil {
 		t.Fatalf("production with http and the waiver: %v", err)
+	}
+}
+
+func TestOrgCreation(t *testing.T) {
+	clearAuthEnv(t)
+	cfg, err := Load()
+	if err != nil || cfg.OrgCreation != "open" {
+		t.Fatalf("default = %q, %v", cfg.OrgCreation, err)
+	}
+	t.Setenv("RESONANS_ORG_CREATION", "operator")
+	if cfg, err := Load(); err != nil || cfg.OrgCreation != "operator" {
+		t.Errorf("operator = %v, %v", cfg, err)
+	}
+	t.Setenv("RESONANS_ORG_CREATION", "anyone")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "RESONANS_ORG_CREATION") {
+		t.Errorf("a typo = %v, want a refusal naming the setting", err)
 	}
 }

@@ -5,7 +5,7 @@
 //	resotone              run the server (default)
 //	resotone healthcheck  probe /healthz on PORT and exit 0/1 (distroless
 //	                      HEALTHCHECK — no curl/wget in the image)
-//	resotone admin grant  make a user an administrator of a tenant (first admin)
+//	resotone admin ...    the operator's commands for people, organisations and projects
 //	resotone mcp          serve the MCP tools on stdin/stdout (see docs/mcp.md)
 //	resotone version      print the build version
 package main
@@ -18,7 +18,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -126,29 +128,39 @@ func runSeed() int {
 	return 0
 }
 
-// runAdmin handles `resotone admin grant`: make one user an administrator of a
-// tenant. This is how the first admin comes to exist; it needs the database, so
-// whoever can run it already controls the install.
+// runAdmin handles `resotone admin <command>`: the operator's commands for
+// people, organisations and projects. They need the database, so whoever can run
+// them already controls the install.
 func runAdmin(args []string) int {
-	if len(args) == 0 || args[0] != "grant" {
-		fmt.Fprintln(os.Stderr, "admin: the only subcommand is `grant` (see `resotone help`)")
+	if len(args) == 0 || !slices.Contains(app.AdminCommands, args[0]) {
+		fmt.Fprintf(os.Stderr, "admin: one of %s (see `resotone help`)\n", strings.Join(app.AdminCommands, ", "))
 		return 2
 	}
-	fs := flag.NewFlagSet("admin grant", flag.ContinueOnError)
-	issuer := fs.String("issuer", "", "the identity provider's issuer URL (default RESONANS_JWT_ISSUER)")
-	sub := fs.String("sub", "", "the `sub` claim in the person's token (required)")
-	tenant := fs.String("tenant", "", "tenant uuid (default RESONANS_TENANT_ID in single-tenant mode)")
+	cmd := args[0]
+	var o app.AdminOptions
+	fs := flag.NewFlagSet("admin "+cmd, flag.ContinueOnError)
+	fs.StringVar(&o.Issuer, "issuer", "", "the identity provider's issuer URL (default RESONANS_JWT_ISSUER)")
+	fs.StringVar(&o.Sub, "sub", "", "the `sub` claim in the person's token")
+	fs.StringVar(&o.Project, "project", "", "project uuid (grant: default RESONANS_TENANT_ID in single-tenant mode)")
+	fs.StringVar(&o.Project, "tenant", "", "the same as --project (the name before organisations)")
+	fs.StringVar(&o.Org, "org", "", "organisation id or slug")
+	fs.StringVar(&o.To, "to", "", "target organisation id or slug (project-move)")
+	fs.StringVar(&o.Name, "name", "", "display name")
+	fs.StringVar(&o.Slug, "slug", "", "address (slug)")
+	fs.StringVar(&o.ID, "id", "", "project-create: adopt this id (an existing tenant id)")
+	fs.BoolVar(&o.DryRun, "dry-run", false, "project-move: describe the move only")
+	fs.BoolVar(&o.AddMissing, "add-missing-members", false, "project-move: make project members who are not in the target organisation members there")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintf(os.Stderr, "admin grant: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(os.Stderr, "admin %s: unexpected argument %q\n", cmd, fs.Arg(0))
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := app.AdminGrant(ctx, *issuer, *sub, *tenant); err != nil {
-		slog.Error("admin grant failed", "error", err)
+	if err := app.Admin(ctx, cmd, o); err != nil {
+		slog.Error("admin failed", "command", cmd, "error", err)
 		return 1
 	}
 	return 0
@@ -195,9 +207,25 @@ func usage(w *os.File) {
 Usage:
   resotone              run the server
   resotone migrate      run pending DB migrations and exit (as migrator role)
-  resotone admin grant [--issuer URL] --sub SUB [--tenant UUID]
-                        make a user an administrator of a tenant: the first admin.
-                        Idempotent; creates the user record if they have not logged in
+  resotone admin grant [--issuer URL] --sub SUB [--project UUID]
+                        make a person an admin of a project and a member of its
+                        organisation: the first admin. Idempotent; creates the
+                        person if they have not signed in yet
+  resotone admin org-create --name NAME [--slug SLUG] [--sub SUB [--issuer URL]]
+                        create an organisation (idempotent by slug), with an owner
+  resotone admin org-rename --org ID|SLUG [--name NAME] [--slug SLUG]
+  resotone admin org-owner --org ID|SLUG --sub SUB [--issuer URL]
+                        make a person an owner (an organisation without one)
+  resotone admin org-restore --org ID|SLUG
+  resotone admin org-remove-member --org ID|SLUG --sub SUB [--issuer URL]
+                        remove a member, even the last owner (recovery)
+  resotone admin project-create --org ID|SLUG --name NAME [--slug SLUG] [--id UUID]
+                        create a project; --id adopts an existing tenant id
+                        (refused for an organisation's id)
+  resotone admin project-move --project UUID --to ID|SLUG [--add-missing-members] [--dry-run]
+  resotone admin project-restore --project UUID
+  resotone admin person-erase --sub SUB [--issuer URL]
+                        remove a person everywhere and erase their personal data
   resotone seed         insert the explainers demo dataset (RESONANS_SEED_TENANT) and exit
   resotone sanitize-backfill [--apply]
                         clean stored rich text in documents + document_versions
