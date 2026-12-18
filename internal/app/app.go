@@ -80,6 +80,21 @@ func Run(ctx context.Context) error {
 	}()
 	logger.Info("observability_initialized", "otel", cfg.OTelEnabled || observability.Enabled())
 
+	release := cfg.SentryRelease
+	if release == "" {
+		release = "resotone@" + version
+	}
+	errorCapture, err := observability.InitSentry(observability.SentryOptions{
+		DSN:         cfg.SentryDSN,
+		Environment: cfg.SentryEnvironment,
+		Release:     release,
+	})
+	if err != nil {
+		return fmt.Errorf("error capture setup: %w", err)
+	}
+	defer errorCapture.Flush(2 * time.Second)
+	logger.Info("error_capture_initialized", "sentry", errorCapture.Enabled())
+
 	// --- JWT verifier (Beslutning D + K) ---
 	// Dev auth is a positive opt-in (RESONANS_DEV_AUTH=1), never the absence of
 	// NODE_ENV=production: the check runs before anything is served.
@@ -377,7 +392,7 @@ func Run(ctx context.Context) error {
 		_, _ = w.Write([]byte(`{"status":"ready"}`))
 	})
 
-	root := otelhttp.NewHandler(mux, "resotone.http")
+	root := otelhttp.NewHandler(errorCapture.Middleware(mux), "resotone.http")
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr(),
 		Handler:           root,
@@ -397,6 +412,7 @@ func Run(ctx context.Context) error {
 		logger.Info("shutdown_signal_received")
 	case err := <-errCh:
 		logger.Error("fatal_error", "err", err)
+		errorCapture.CaptureError(err)
 		return err
 	}
 
