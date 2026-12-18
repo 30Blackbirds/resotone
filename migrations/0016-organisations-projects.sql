@@ -29,32 +29,23 @@
 --   app.operator          'on': the operator command line resolving an address
 --                         to an id (organisations and projects, names only)
 --
--- Every policy compares a row's own columns with a setting, or looks one level
--- into org_members / project_members / org_invitations, whose policies look into
--- nothing. That keeps the policies free of cycles (Postgres refuses a policy that
+-- Every policy compares a row's own columns with a setting, or looks into
+-- org_members / project_members / org_invitations / org_invitation_grants, which
+-- never look back into organisations, projects or people. That keeps the policies free of cycles (Postgres refuses a policy that
 -- reaches back into its own table through another one).
 --
--- An unset scope sees nothing. On top of that a RESTRICTIVE policy on every table
--- calls resonans_app.require_scope(), which raises when no scope at all is set, so
--- a query that forgot to set one fails loudly instead of returning an empty answer
--- that looks like "no data" -- the same failure the tenant tables give.
+-- An unset scope sees nothing. When no scope at all is set, the scope helpers and
+-- a RESTRICTIVE policy on every table call resonans_app.require_scope(), which
+-- raises, so a query that forgot to set one fails loudly instead of returning an
+-- empty answer that looks like "no data" -- the same failure the tenant tables
+-- give.
 --
 -- No grants here on purpose, as in 0010: the default privileges the setup scripts
 -- attach to the migrator give the app role select/insert/update/delete on every
 -- table it creates.
 
--- A setting as a uuid, or null when it is unset or empty. An invalid uuid raises,
--- which is the failure we want.
-create or replace function resonans_app.scope_uuid(setting text) returns uuid
-  language sql stable
-  as $$ select nullif(current_setting(setting, true), '')::uuid $$;
-
-create or replace function resonans_app.scope_text(setting text) returns text
-  language sql stable
-  as $$ select nullif(current_setting(setting, true), '') $$;
-
--- Raises unless at least one scope is set. Used by the restrictive policy on
--- every table of this file.
+-- Raises unless at least one scope is set. The scope helpers below call it, and
+-- so does a restrictive policy on every table of this file.
 create or replace function resonans_app.require_scope() returns boolean
   language plpgsql stable
   as $$
@@ -72,6 +63,21 @@ begin
   return true;
 end
 $$;
+
+-- A setting as a uuid, or null when it is unset or empty. An invalid uuid raises,
+-- which is the failure we want. Each helper first raises when no scope at all is
+-- set: a restrictive policy alone is not enough, because the planner turns
+-- `org_id = scope_uuid('app.org_id')` into an index condition, an unset scope
+-- then matches no row, and a per-row check never runs. Measured: an unscoped
+-- count(*) on org_members answered 0 instead of raising. The helper is in the
+-- index condition itself, so it runs once per scan, rows or not.
+create or replace function resonans_app.scope_uuid(setting text) returns uuid
+  language sql stable
+  as $$ select case when resonans_app.require_scope() then nullif(current_setting(setting, true), '')::uuid end $$;
+
+create or replace function resonans_app.scope_text(setting text) returns text
+  language sql stable
+  as $$ select case when resonans_app.require_scope() then nullif(current_setting(setting, true), '') end $$;
 
 -- ---------------------------------------------------------------------------
 -- Tables
@@ -276,25 +282,25 @@ alter table resonans_app.person_legacy_users    force row level security;
 
 -- Restrictive: no scope at all raises, on every table.
 create policy organisations_require_scope on resonans_app.organisations
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy organisation_slugs_require_scope on resonans_app.organisation_slugs
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy projects_require_scope on resonans_app.projects
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy project_slugs_require_scope on resonans_app.project_slugs
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy people_require_scope on resonans_app.people
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy org_members_require_scope on resonans_app.org_members
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy project_members_require_scope on resonans_app.project_members
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy org_invitations_require_scope on resonans_app.org_invitations
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy org_invitation_grants_require_scope on resonans_app.org_invitation_grants
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 create policy person_legacy_users_require_scope on resonans_app.person_legacy_users
-  as restrictive for all using (resonans_app.require_scope()) with check (resonans_app.require_scope());
+  as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()));
 
 -- org_members and project_members look into nothing: they are the leaves the
 -- other policies may look into.
@@ -328,6 +334,13 @@ create policy organisations_member on resonans_app.organisations
   using (exists (select 1 from resonans_app.org_members m
                  where m.org_id = organisations.id
                    and m.person_id = resonans_app.scope_uuid('app.person_id')));
+-- The invited person sees the name of an organisation that invited their
+-- verified address, so the invitation can say who it is from.
+create policy organisations_invited on resonans_app.organisations
+  for select
+  using (exists (select 1 from resonans_app.org_invitations i
+                 where i.org_id = organisations.id
+                   and i.email = resonans_app.scope_text('app.person_email')));
 create policy organisations_operator on resonans_app.organisations
   for select
   using (resonans_app.scope_text('app.operator') = 'on');
@@ -361,6 +374,14 @@ create policy projects_member on resonans_app.projects
                where om.org_id = projects.org_id
                  and om.person_id = resonans_app.scope_uuid('app.person_id')
                  and om.role in ('owner', 'admin')));
+-- Likewise the names of the projects an invitation to them grants a role in.
+create policy projects_invited on resonans_app.projects
+  for select
+  using (exists (select 1 from resonans_app.org_invitation_grants g
+                 where g.project_id = projects.id
+                   and exists (select 1 from resonans_app.org_invitations i
+                               where i.id = g.invitation_id
+                                 and i.email = resonans_app.scope_text('app.person_email'))));
 create policy projects_operator on resonans_app.projects
   for select
   using (resonans_app.scope_text('app.operator') = 'on');
