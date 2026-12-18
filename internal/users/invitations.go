@@ -111,7 +111,7 @@ func (in NewInvitation) normalize(now time.Time) (string, time.Time, error) {
 		return "", time.Time{}, fmt.Errorf("%w: email must be one email address", ErrInvitationInvalid)
 	}
 	if in.Role < auth.RoleViewer || in.Role > auth.RoleAdmin {
-		return "", time.Time{}, fmt.Errorf("%w: role must be viewer, editor, publisher or admin", ErrInvitationInvalid)
+		return "", time.Time{}, fmt.Errorf("%w: role must be viewer, editor, publisher, developer or admin", ErrInvitationInvalid)
 	}
 	days := in.Days
 	if days == 0 {
