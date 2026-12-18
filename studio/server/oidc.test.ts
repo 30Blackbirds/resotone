@@ -416,6 +416,21 @@ describe('GET /auth/login', () => {
     runtime.issuer = ''
     await expect(login(fakeEvent())).rejects.toMatchObject({ statusCode: 404 })
   })
+
+  it('asks the provider to let the user choose again only on switch=1', async () => {
+    await login(fakeEvent())
+    expect(client.buildAuthorizationUrl.mock.calls[0][1]).not.toHaveProperty('prompt')
+    await login(fakeEvent({ query: { switch: '1' } }))
+    expect(client.buildAuthorizationUrl.mock.calls[1][1]).toHaveProperty('prompt', 'select_account')
+    await login(fakeEvent({ query: { switch: 'yes' } }))
+    expect(client.buildAuthorizationUrl.mock.calls[2][1]).not.toHaveProperty('prompt')
+  })
+
+  it('keeps the destination check when switching', async () => {
+    const event = fakeEvent({ query: { switch: '1', next: '//evil.example' } })
+    await login(event)
+    expect(event.sessions.resonans_login.next).toBe('/')
+  })
 })
 
 describe('GET /auth/callback', () => {
@@ -621,8 +636,31 @@ describe('GET /auth/me', () => {
   it('returns the user and never a token', async () => {
     const event = fakeEvent({ sessions: { resonans_session: { accessToken: 'at', user: { sub: 'u' } } } })
     const answer = await me(event)
-    expect(answer).toEqual({ user: { sub: 'u' } })
+    expect(answer).toEqual({ user: { sub: 'u' }, canSwitch: false })
     expect(JSON.stringify(answer)).not.toContain('at"')
+  })
+
+  const loggedIn = () => fakeEvent({ sessions: { resonans_session: { accessToken: 'at', user: { sub: 'u' } } } })
+  const advertising = (prompts: unknown) => {
+    const { issuer } = runtime
+    client.discovery.mockResolvedValue({
+      serverMetadata: () => ({ issuer, jwks_uri: `${issuer}/jwks`, prompt_values_supported: prompts }),
+    })
+  }
+
+  it('offers the switch when the provider advertises prompt=select_account', async () => {
+    advertising(['login', 'consent', 'select_account'])
+    expect(await me(loggedIn())).toMatchObject({ canSwitch: true })
+  })
+
+  it('does not offer it when the provider does not advertise it', async () => {
+    advertising(['login', 'consent'])
+    expect(await me(loggedIn())).toMatchObject({ canSwitch: false })
+  })
+
+  it('answers without the switch when discovery fails', async () => {
+    client.discovery.mockRejectedValue(new Error('down'))
+    expect(await me(loggedIn())).toEqual({ user: { sub: 'u' }, canSwitch: false })
   })
 })
 

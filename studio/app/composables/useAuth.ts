@@ -31,15 +31,19 @@ export function useAuth() {
   const mode = useState<AuthMode>('auth-mode', () => 'unknown')
   const user = useState<AuthUser | null>('auth-user', () => null)
   const ready = useState<boolean>('auth-ready', () => false)
+  // Whether the provider lets the user choose again at login (the server reads
+  // its discovery document). With organizations, that is switching project.
+  const canSwitch = useState<boolean>('auth-can-switch', () => false)
   // `enabled` is the single source of truth for "is this a logged-in editor?"
   const enabled = computed(() => mode.value === 'oidc')
 
   /** Reads the current session. Null means "no session" (or dev mode). */
   async function refresh(): Promise<AuthUser | null> {
     try {
-      const r = await $fetch<{ user: AuthUser }>('/auth/me')
+      const r = await $fetch<{ user: AuthUser; canSwitch?: boolean }>('/auth/me')
       mode.value = 'oidc'
       user.value = r.user
+      canSwitch.value = r.canSwitch === true
     } catch (e: unknown) {
       const status = (e as { statusCode?: number; status?: number })?.statusCode ?? (e as { status?: number })?.status
       if (status === 404) mode.value = 'dev'
@@ -57,6 +61,13 @@ export function useAuth() {
     window.location.assign(`/auth/login?next=${encodeURIComponent(next)}`)
   }
 
+  /** Logs in again and lets the user choose which account or organization the
+   *  new session is for (`prompt=select_account` at the provider). The tenant
+   *  the API serves follows the new token; nothing here names one. */
+  function switchProject(next = '/'): void {
+    window.location.assign(`/auth/login?switch=1&next=${encodeURIComponent(next)}`)
+  }
+
   /** Ends the session, at the provider too. Resolves to true when the browser
    *  is being sent away, so the caller should not navigate itself. Throws when
    *  the server could not end it: then the editor is still logged in, and the
@@ -72,5 +83,5 @@ export function useAuth() {
     return true
   }
 
-  return { mode, enabled, user, ready, refresh, signIn, signOut }
+  return { mode, enabled, user, ready, canSwitch, refresh, signIn, switchProject, signOut }
 }

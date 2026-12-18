@@ -60,7 +60,7 @@ const accountRail = () => {
 }
 // Conditions in the rail that are not about the account. Fixed, so a new one
 // fails the test until someone decides what it should be here.
-const others = { showHelp: false }
+const others = { showHelp: false, showSwitch: false }
 const texts = (els: Element[]) => els.map((el) => el.textContent ?? '').join(' ')
 const devLabel = "t('My account (development mode, no login)')"
 const devText = "t('My account')"
@@ -77,6 +77,15 @@ describe('the account row', () => {
     const say = "t('Logout failed. You are still logged in.')"
     expect(texts(rendered(accountRail(), { ...others, 'auth.enabled.value': true, logoutFailed: false }))).not.toContain(say)
     expect(texts(rendered(accountRail(), { ...others, 'auth.enabled.value': true, logoutFailed: true }))).toContain(say)
+  })
+
+  it('shows "Switch project" only when showSwitch holds, and keeps the account button', () => {
+    const switchButton = (out: Element[]) => out.some((el) => el.getAttribute('@click') === 'auth.switchProject()')
+    const on = rendered(accountRail(), { ...others, showSwitch: true, 'auth.enabled.value': true, logoutFailed: false })
+    expect(switchButton(on)).toBe(true)
+    expect(on.some((el) => el.getAttribute('@click') === 'logOut')).toBe(true)
+    const off = rendered(accountRail(), { ...others, 'auth.enabled.value': true, logoutFailed: false })
+    expect(switchButton(off)).toBe(false)
   })
 
   // The control that shows the cells above can see the label at all.

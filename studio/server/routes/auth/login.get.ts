@@ -13,6 +13,10 @@ export default defineEventHandler(async (event) => {
   // Only a path on this editor may be the destination after login; anything
   // else is replaced by the start page (see safeNext).
   const next = safeNext(getQuery(event).next, s.editorUrl)
+  // `switch=1` asks the provider to let the user choose again (standard
+  // `prompt=select_account`): with organizations, that is which project the new
+  // token is for. The tenant still comes only from the verified token.
+  const switching = getQuery(event).switch === '1'
 
   const tx = await loginTransaction(event, s)
   await tx.update({ verifier, state, nonce, next })
@@ -26,6 +30,7 @@ export default defineEventHandler(async (event) => {
     nonce,
     // The token and refresh calls inherit the resource from the grant.
     ...(s.resource ? { resource: s.resource } : {}),
+    ...(switching ? { prompt: 'select_account' } : {}),
   })
   return sendRedirect(event, url.href, 302)
 })

@@ -29,6 +29,9 @@ const initials = computed(() => {
   const label = userLabel(auth.user.value)
   return label ? label.slice(0, 2).toUpperCase() : '?'
 })
+// "Switch project" logs in again with the provider's account/organization
+// choice. Only for a signed-in editor, and only when the provider offers it.
+const showSwitch = computed(() => auth.enabled.value && auth.canSwitch.value && !!auth.user.value)
 // Set when logout failed: the server kept the session, so the editor is
 // still logged in, and says so rather than pretending otherwise.
 const logoutFailed = ref(false)
@@ -181,6 +184,15 @@ async function reportProblem() {
           out; in dev mode (no auth service configured) it keeps the old static
           label rather than claiming an identity nobody proved.
         -->
+        <button
+          v-if="showSwitch"
+          class="sb-rail__item"
+          type="button"
+          :title="t('Log in again and choose another project')"
+          @click="auth.switchProject()"
+        >
+          <span>{{ t('Switch project') }}</span>
+        </button>
         <button
           v-if="auth.enabled.value"
           class="sb-rail__item sb-rail__account"
