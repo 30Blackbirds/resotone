@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Role is what a verified actor may do in a project (ADR 0001 §3). The five
@@ -100,10 +102,28 @@ func ParseRoleMap(s string) (map[string]Role, error) {
 func RequireRole(minRole Role, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := ActorFromContext(r.Context())
+		if ok && actor.ProjectUnknown {
+			writeJSONError(w, http.StatusNotFound, "unknown project")
+			return
+		}
 		if !ok || !actor.Role.AtLeast(minRole) {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":"requires role ` + minRole.String() + `"}`))
+			return
+		}
+		h(w, r)
+	}
+}
+
+// RequirePerson lets a request through only for a signed-in person: an actor
+// with a person record. An API key and the dev header have none, so the routes
+// that manage organisations, projects and people are refused to them.
+func RequirePerson(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := ActorFromContext(r.Context())
+		if !ok || actor.UserID == uuid.Nil {
+			writeJSONError(w, http.StatusForbidden, "requires a signed-in person")
 			return
 		}
 		h(w, r)

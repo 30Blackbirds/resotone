@@ -19,6 +19,10 @@ type Identity struct {
 type UserRecord struct {
 	ID       uuid.UUID
 	Disabled bool
+	// NoProject is set when the identity's project does not exist, or it or
+	// its organisation was deleted. Role is then RoleNone and a role claim
+	// grants nothing.
+	NoProject bool
 	// Role is the locally assigned role; RoleNone when none was assigned.
 	Role Role
 }
