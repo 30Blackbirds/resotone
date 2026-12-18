@@ -36,6 +36,30 @@ export interface Field {
   format?: string
 }
 
+// GET /api/v1/me: who is signed in, their organisations and the projects they
+// can open in each.
+export interface MeProject {
+  id: string
+  name: string
+  slug: string
+  role: string
+  via: 'direct' | 'organisation'
+}
+export interface MeOrganisation {
+  id: string
+  name: string
+  slug: string
+  role: string
+  status: string
+  projects: MeProject[]
+}
+export interface Me {
+  person: { id: string; displayName: string; email?: string }
+  orgs: MeOrganisation[]
+  invitations: { id: string; orgId: string; orgName: string }[]
+  truncated?: boolean
+}
+
 export interface SpaceUser {
   id: string
   displayName: string
@@ -123,7 +147,7 @@ export function useResonans() {
   const cfg = useRuntimeConfig()
   const base = (cfg.public.apiBase as string) || ''
   const devTenant = (cfg.public.devTenant as string) || ''
-  const { activeId } = useSpaces()
+  const { activeId, projectId } = useSpaces()
   const auth = useAuth()
 
   function headers(extra: Record<string, string> = {}): Record<string, string> {
@@ -133,7 +157,11 @@ export function useResonans() {
     // /proxy, which adds the bearer token there — this page never holds one,
     // and the proxy forwards no tenant header. With no OIDC configured we are
     // in dev mode and the tenant header is the only way in.
-    if (auth.enabled.value) return h
+    if (auth.enabled.value) {
+      // The one header that picks a project; the server checks the role in it.
+      if (projectId.value) h['X-Resotone-Project'] = projectId.value
+      return h
+    }
     // Tenant = the ACTIVE SPACE (space ≡ tenant), falling back to
     // the configured dev-tenant. Dev-mode only: in prod the session/JWT supplies
     // the tenant and this header is ignored server-side.
@@ -175,6 +203,7 @@ export function useResonans() {
   }
 
   return {
+    me: () => req<Me>('/api/v1/me'),
     schema: () => req<Schema>('/api/v1/schema'),
     // The bin is a separate axis from status, so it is a separate argument:
     // folding it into `status` would make "published" and "deleted" look like
