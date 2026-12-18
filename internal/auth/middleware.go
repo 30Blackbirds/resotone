@@ -22,6 +22,10 @@ const (
 	// production boot-fail unless a verifier is wired, so this header is never
 	// trusted in production (anti-spoof).
 	devTenantHeader = "X-Dev-Tenant"
+	// ProjectHeader names the project a signed-in person's request is about.
+	// It replaces the token's tenant claim for that request; the person's role
+	// there decides. An API key ignores it: a key belongs to one project.
+	ProjectHeader = "X-Resotone-Project"
 )
 
 // bearerRe matches "Bearer <token>" case-insensitively with surrounding space.
@@ -63,6 +67,9 @@ type Options struct {
 	// user who holds no role, whose token carries none, while the tenant has an
 	// open invitation.
 	UserInfo EmailLookup
+	// FixedProject is single-tenant mode: every request is about the one
+	// project, and the project header is ignored.
+	FixedProject bool
 	// ClaimGrants lets a role claim that is higher than the local assignment, or
 	// that has no local assignment at all, raise the role. Off by default.
 	ClaimGrants bool
@@ -177,11 +184,20 @@ func serveAPIKey(w http.ResponseWriter, r *http.Request, next http.Handler, opts
 func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Actor, token string) (Actor, bool) {
 	claim := actor.Role
 	actor.Role = RoleNone // nothing is granted until the rules below say so
+	fromHeader := false
+	if h := r.Header.Get(ProjectHeader); h != "" && !opts.FixedProject {
+		pid, err := uuid.Parse(h)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid "+ProjectHeader)
+			return actor, false
+		}
+		actor.Tenant, fromHeader = pid.String(), true
+	}
+	// No usable tenant still finds the person: the routes about the person
+	// themself need no project. The project routes answer 403 for it.
 	tenant, err := uuid.Parse(actor.Tenant)
 	if err != nil {
-		// No usable tenant: there is nowhere to look up a user or an assignment.
-		// The handlers already answer 403 for a tenantless actor.
-		return actor, true
+		tenant = uuid.Nil
 	}
 	rec, err := opts.Users.Login(r.Context(), Identity{
 		Tenant: tenant, Issuer: actor.Issuer, Sub: actor.Sub,
@@ -202,10 +218,26 @@ func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Act
 		return actor, false
 	}
 	actor.UserID = rec.ID
+	if tenant == uuid.Nil {
+		return actor, true
+	}
 	if rec.Role == RoleNone && opts.Invitations != nil {
 		rec.Role = redeemInvitation(r.Context(), opts, actor, tenant, rec.ID, token)
 	}
-	actor.Role = ResolveRole(rec.Role, claim, opts.ClaimGrants)
+	switch {
+	case rec.NoProject:
+		// A claim grants nothing in a project that does not exist.
+		actor.Role = rec.Role
+	case fromHeader:
+		// A claim speaks for the token's own project only, never for one the
+		// request picked.
+		actor.Role = rec.Role
+	default:
+		actor.Role = ResolveRole(rec.Role, claim, opts.ClaimGrants)
+	}
+	if fromHeader && actor.Role == RoleNone {
+		actor.ProjectUnknown = true
+	}
 	return actor, true
 }
 
