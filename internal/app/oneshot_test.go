@@ -143,8 +143,8 @@ func TestAdminGrantRefusesBadArgumentsBeforeConnecting(t *testing.T) {
 	for name, c := range map[string]struct{ issuer, sub, tenant, want string }{
 		"no issuer":      {"", "u1", good, "--issuer is required"},
 		"no sub":         {"https://idp.example", "  ", good, "--sub is required"},
-		"tenant typo":    {"https://idp.example", "u1", "acme", "--tenant must be a tenant uuid"},
-		"no tenant":      {"https://idp.example", "u1", "", "--tenant must be a tenant uuid"},
+		"tenant typo":    {"https://idp.example", "u1", "acme", "--project must be a project uuid"},
+		"no tenant":      {"https://idp.example", "u1", "", "--project must be a project uuid"},
 		"unreachable db": {"https://idp.example", "u1", good, "connect db"},
 	} {
 		if err := AdminGrant(ctx, c.issuer, c.sub, c.tenant); err == nil || !strings.Contains(err.Error(), c.want) {

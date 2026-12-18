@@ -88,6 +88,10 @@ type Config struct {
 	// claim raise a user's role above the one assigned inside Resotone. Off by
 	// default; only the exact value 1 turns it on.
 	RoleClaimGrants bool
+	// OrgCreation (RESONANS_ORG_CREATION) is who may create organisations:
+	// "open" (default) lets any signed-in person, "operator" only the
+	// operator command line (`resotone admin org-create`).
+	OrgCreation string
 	// AllowUnverifiedEmail (RESONANS_REQUIRE_EMAIL_VERIFIED=0) stores the email
 	// claim even when the token does not say the provider verified it. Default
 	// false: an email is stored only with email_verified = true. Resotone sends
@@ -296,6 +300,10 @@ func Load() (*Config, error) {
 	}
 	cfg.RoleMap = roleMap
 	cfg.RoleClaimGrants = strings.TrimSpace(os.Getenv("RESONANS_ROLE_CLAIM_GRANTS")) == "1"
+	cfg.OrgCreation = getenv("RESONANS_ORG_CREATION", "open")
+	if cfg.OrgCreation != "open" && cfg.OrgCreation != "operator" {
+		return nil, fmt.Errorf("RESONANS_ORG_CREATION must be open or operator, got %q", cfg.OrgCreation)
+	}
 	cfg.AllowUnverifiedEmail = strings.TrimSpace(os.Getenv("RESONANS_REQUIRE_EMAIL_VERIFIED")) == "0"
 	cfg.UserInfoURL = getenvOptional("RESONANS_USERINFO_URL")
 
