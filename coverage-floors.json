@@ -37,6 +37,11 @@
       "gate was blind to until this package existed. A floor of 0 is correct here and means",
       "'nothing to cover', not 'untested'."
     ],
+    "github.com/30blackbirds/resotone/internal/orgs": [
+      "3% is the pure policy (roles, slugs, names). The rest is the Postgres store and its",
+      "HTTP handlers, which only a database can reach: coverage-floors-integration.json holds",
+      "the real floor, measured by the `Tenant isolation` job."
+    ],
     "github.com/30blackbirds/resotone/migrations": [
       "Embedded .sql plus embed.go. The SQL is measured by applying it against a real",
       "postgres in the `Tenant isolation` check, which is the only measurement that means",
@@ -87,6 +92,7 @@
     "github.com/30blackbirds/resotone/migrations": 0,
     "github.com/30blackbirds/resotone/internal/deploycheck": 0,
     "github.com/30blackbirds/resotone/docs/api": 0,
-    "github.com/30blackbirds/resotone/internal/apiref": 91
+    "github.com/30blackbirds/resotone/internal/apiref": 91,
+    "github.com/30blackbirds/resotone/internal/orgs": 3
   }
 }
