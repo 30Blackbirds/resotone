@@ -500,3 +500,36 @@ func TestSchemaPacks(t *testing.T) {
 		t.Errorf("SchemaPacks = %q, want demo|other", got)
 	}
 }
+
+func TestSentryIsOffByDefaultAndFollowsNodeEnv(t *testing.T) {
+	t.Setenv("NODE_ENV", "test")
+	t.Setenv("SENTRY_DSN", "")
+	t.Setenv("SENTRY_ENVIRONMENT", "")
+	t.Setenv("SENTRY_RELEASE", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.SentryDSN != "" {
+		t.Errorf("SentryDSN = %q, want empty (off)", cfg.SentryDSN)
+	}
+	if cfg.SentryEnvironment != "test" {
+		t.Errorf("SentryEnvironment = %q, want the NODE_ENV value", cfg.SentryEnvironment)
+	}
+	if cfg.SentryRelease != "" {
+		t.Errorf("SentryRelease = %q, want empty", cfg.SentryRelease)
+	}
+}
+
+func TestSentryEnvironmentOverride(t *testing.T) {
+	t.Setenv("NODE_ENV", "development")
+	t.Setenv("SENTRY_ENVIRONMENT", "preview")
+	t.Setenv("SENTRY_RELEASE", "resotone-1.2.3")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.SentryEnvironment != "preview" || cfg.SentryRelease != "resotone-1.2.3" {
+		t.Errorf("got env=%q release=%q", cfg.SentryEnvironment, cfg.SentryRelease)
+	}
+}

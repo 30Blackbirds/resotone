@@ -184,6 +184,12 @@ type Config struct {
 	OTelServiceName      string
 	OTelServiceNamespace string
 	OTelEnabled          bool
+
+	// Optional error capture (Sentry). Empty SentryDSN = off. Environment
+	// defaults to NodeEnv; an empty release lets the server fill in its version.
+	SentryDSN         string
+	SentryEnvironment string
+	SentryRelease     string
 }
 
 // StorageConfigured reports whether Bunny Storage is fully configured.
@@ -271,6 +277,13 @@ func Load() (*Config, error) {
 		OTelServiceName:      getenv("OTEL_SERVICE_NAME", "resotone"),
 		OTelServiceNamespace: getenv("OTEL_SERVICE_NAMESPACE", "resotone"),
 		OTelEnabled:          getbool("OTEL_ENABLED", false),
+
+		SentryDSN:         getenvOptional("SENTRY_DSN"),
+		SentryEnvironment: getenvOptional("SENTRY_ENVIRONMENT"),
+		SentryRelease:     getenvOptional("SENTRY_RELEASE"),
+	}
+	if cfg.SentryEnvironment == "" {
+		cfg.SentryEnvironment = cfg.NodeEnv
 	}
 
 	if err := cfg.validateBasics(); err != nil {
