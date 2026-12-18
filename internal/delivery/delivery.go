@@ -53,7 +53,42 @@ type Deps struct {
 	TrustHeaderWithoutToken bool
 	PreviewSecret           string // verifies preview tokens; empty disables preview
 	DefaultLocale           string // "" means DefaultLocale
-	Logger                  *slog.Logger
+	// Projects answers whether a project was deleted; a deleted project's
+	// content is 404 everywhere. nil serves every project (no database).
+	Projects ProjectGate
+	Logger   *slog.Logger
+}
+
+// ProjectGate reports whether a project was deleted. A project without a
+// record is not deleted.
+type ProjectGate interface {
+	Deleted(ctx context.Context, project uuid.UUID) (bool, error)
+}
+
+// gate answers 404 for a request about a deleted project, before any handler.
+func gate(projects ProjectGate, logger *slog.Logger, next http.Handler) http.Handler {
+	if projects == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if actor, ok := auth.ActorFromContext(r.Context()); ok {
+			if project, err := uuid.Parse(actor.Tenant); err == nil {
+				deleted, err := projects.Deleted(r.Context(), project)
+				if err != nil {
+					if logger != nil {
+						logger.Error("delivery_project_lookup_failed", "err", err)
+					}
+					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "project lookup unavailable"})
+					return
+				}
+				if deleted {
+					writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Handlers holds the wired dependencies.
@@ -96,7 +131,7 @@ func NewRouter(d Deps) http.Handler {
 	// segment cannot hide a real type's documents.
 	mux.HandleFunc("GET /delivery/v1/singleton/{type}", h.getSingleton)
 
-	return auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(mux)
+	return auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(gate(d.Projects, d.Logger, mux))
 }
 
 // deliverySchema exposes the block library + per-doc-type allowlists so

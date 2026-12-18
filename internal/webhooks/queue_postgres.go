@@ -142,6 +142,10 @@ func (q *PostgresQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, 
 			with due as (
 			  select id from resonans_app.webhook_deliveries
 			  where tenant_id = $1 and state = 'pending' and next_attempt_at <= now()
+			    -- A deleted project sends nothing more. Deleting fails its
+			    -- pending deliveries; this covers one queued in the same moment.
+			    and not exists (select 1 from resonans_app.projects p
+			                    where p.id = $1 and p.deleted_at is not null)
 			  order by next_attempt_at
 			  limit $2
 			  for update skip locked
