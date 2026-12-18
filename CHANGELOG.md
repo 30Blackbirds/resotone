@@ -1,3 +1,10 @@
+# [3.10.0](https://github.com/30blackbirds/resotone/compare/v3.9.0...v3.10.0) (2026-12-18)
+
+
+### Features
+
+* **observability:** optional Sentry error capture for the server ([#312](https://github.com/30blackbirds/resotone/issues/312)) ([133d9ba](https://github.com/30blackbirds/resotone/commit/133d9ba7f080fe6264fc6a014713aece83763e58)), closes [#311](https://github.com/30blackbirds/resotone/issues/311)
+
 # [3.9.0](https://github.com/30blackbirds/resotone/compare/v3.8.0...v3.9.0) (2026-12-18)
 
 
