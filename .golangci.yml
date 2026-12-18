@@ -27,6 +27,12 @@ linters:
   settings:
     misspell:
       locale: US
+      # The product's own word, in the schema (resonans_app.organisations), the
+      # API (/api/v1/organisations) and the design documents. US spelling
+      # elsewhere.
+      ignore-rules:
+        - organisation
+        - organisations
 
 formatters:
   enable:
