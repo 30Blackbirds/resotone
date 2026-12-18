@@ -318,7 +318,8 @@ request, whatever role they hold.
 | `viewer` | Read documents, versions, schema, assets and settings. |
 | `editor` | + create and edit drafts, upload assets, preview. |
 | `publisher` | + publish, delete and restore, roll back to an earlier version. |
-| `admin` | + change tenant settings, and manage the tenant's users, roles and webhook targets. |
+| `developer` | + change the project's settings, and manage its API keys and webhook targets. |
+| `admin` | + manage the project's people and their roles. |
 
 The four roles are Resotone's own; the provider does not define them. Roles are assigned
 **inside Resotone**, by an admin of the same tenant through the API below. A person who
@@ -335,17 +336,19 @@ and no default role. The operator makes the first admin with a command that need
 to the database:
 
 ```bash
-docker compose run --rm api admin grant --issuer https://id.example.org --sub <their-sub> --tenant <tenant-uuid>
+docker compose run --rm api admin grant --issuer https://id.example.org --sub <their-sub> --project <project-uuid>
 ```
 
 `api` is the compose service, which already carries the database and issuer settings.
-`--sub` is the `sub` claim in that person's token. The user record is created if they
-have not logged in yet. `--issuer` defaults to `RESONANS_JWT_ISSUER`, and `--tenant` to
-`RESONANS_TENANT_ID` in single-tenant mode, so a one-organization install passes only
-`--sub`. Running it again changes nothing and says so in its log line
-(`userCreated: false, roleChanged: false`). It never re-enables a disabled user, and it
-does not write the subject to the log. Use it again at any time, for instance to recover
-a tenant whose admin has left.
+`--sub` is the `sub` claim in that person's token. The person is created if they have not
+logged in yet, and becomes an admin of the project and a member of its organisation.
+`--issuer` defaults to `RESONANS_JWT_ISSUER`, and `--project` (or its old name `--tenant`)
+to `RESONANS_TENANT_ID` in single-tenant mode, where the project is created if it is not
+there yet, so a one-project install passes only `--sub`. In multi-project mode the project
+must exist ([organisations and projects](#organisations-and-projects)). Running it again
+changes nothing. It never re-enables a disabled person, and it does not write the subject
+to the log. Use it again at any time, for instance to recover a project whose admin has
+left.
 
 #### Managing users (admin API)
 
@@ -460,6 +463,50 @@ roles in Resotone, or set `RESONANS_ROLE_CLAIM_GRANTS=1`, every existing editor 
 role and gets `403`. Do one of the two before you upgrade; for the first, start with
 [the first admin](#the-first-admin).
 
+### Organisations and projects
+
+A **project** is what earlier releases called a tenant: one site's content, settings, API
+keys and webhooks, isolated from every other project by row level security. Its id is the
+tenant id, so the delivery API, API keys and the `X-Scope-OrgID` header are unchanged. An
+**organisation** holds projects and people. A **person** is one identity (issuer and
+`sub`) across all of them.
+
+| In the organisation | Can |
+| --- | --- |
+| `member` | See the organisation, and the projects they hold a role in. |
+| `admin` | + every project, as its admin; invite people, change members between member and admin, create projects. |
+| `owner` | + make and remove owners, rename the address, delete the organisation, move projects. |
+
+An organisation always keeps one active owner: demoting, disabling or removing the last
+one is refused with `409`. Disabling someone in one organisation changes nothing in
+another.
+
+**Which project a request is for.** In this order: an API key's own project; in
+single-tenant mode, `RESONANS_TENANT_ID`; the `X-Resotone-Project` header; the token's
+tenant claim. A header naming a project the person has no role in gets the same `404
+unknown project` as a project that does not exist, and the provider's role claim only ever
+counts for the token's own project, never for one the header names. The editor sends the
+header when you pick a project under your account; it lists them from `GET /api/v1/me`.
+
+**Who creates organisations.** `RESONANS_ORG_CREATION=open` (the default) lets any signed-in
+person create one and become its owner. `operator` leaves it to the command line:
+
+```bash
+docker compose run --rm api admin org-create --name "Agency" --slug agency --sub <owner-sub>
+docker compose run --rm api admin project-create --org agency --name "Site" [--id <tenant-uuid>]
+```
+
+`project-create --id` adopts an existing tenant id, which is how content written before
+this release, or a tenant id your provider already issues, becomes a project. An
+organisation's id is never accepted as a project id. The other operator commands are
+`org-rename`, `org-owner`, `org-restore`, `org-remove-member`, `project-move`
+(`--dry-run`, `--add-missing-members`), `project-restore` and `person-erase`; `resotone
+help` lists their flags.
+
+The management routes (`/api/v1/me`, `/api/v1/organisations/...`, `/api/v1/projects/...`)
+are for signed-in people only; an API key gets `403`. They are listed in
+[docs/api/openapi.yaml](docs/api/openapi.yaml).
+
 ### Standalone: what Resotone asks of a provider
 
 Verified against the code, not assumed:
@@ -565,9 +612,20 @@ the logout, and editors stay logged in with a message saying so.
      ([the first admin](#the-first-admin)), who then assigns the others; or
    - set `RESONANS_ROLE_CLAIM_GRANTS=1` to keep taking roles from your provider's claim
      as before ([how the two combine](#the-providers-role-claim-is-optional)).
-5. After migrating a database you manage yourself, run
-   [deploy/assert-rls-coverage.sql](deploy/assert-rls-coverage.sql) again.
-6. Take a [backup](#backups) first. Releases are not guaranteed to be reversible.
+5. **Upgrading to organisations and projects.** `resotone migrate` turns every existing
+   tenant into a project of one new organisation, `Default organisation` (address
+   `default`), merges each person's per-tenant user records into one person, keeps every
+   role exactly as it was, and folds open invitations to the same address into one. With
+   exactly one tenant its active admins become the organisation's owners. **ACTION
+   REQUIRED with more than one tenant:** nobody becomes owner, because nobody owned all
+   tenants before; name one with
+   `docker compose run --rm api admin org-owner --org default --sub <their-sub>`, and move
+   projects into their own organisations with `admin org-create` and `admin project-move`.
+   The project admins keep working in their projects meanwhile.
+6. After migrating a database you manage yourself, run
+   [deploy/assert-rls-coverage.sql](deploy/assert-rls-coverage.sql) again. It now also
+   checks the organisation, project and person tables.
+7. Take a [backup](#backups) first. Releases are not guaranteed to be reversible.
 
 ## Reference
 
@@ -623,6 +681,9 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 
 | Field | Where | Source | Why |
 | --- | --- | --- | --- |
+| `sub`, `issuer`, `display_name`, `email`, `last_login_at` | `people` | as for `users` below, once per person rather than per tenant | Identify the person across organisations and projects. Earlier releases kept this in `users`, which this release keeps, read-only, for one release. |
+| `role`, `status` | `org_members`, `project_members` | an owner or admin, `admin` commands, or an invitation | What the person may do in an organisation and in each project. |
+| `email`, roles, `created_by`, `accepted_by`, dates | `org_invitations` | an organisation admin | An invitation to an address; kept after it closes, as the record of who let whom in. |
 | `sub` and `issuer` | `users` | the access token | Identify the user. |
 | `display_name` | `users` | token claim `name`, else `preferred_username` (may be empty) | Show who is who to admins. |
 | `email` | `users` | token claim `email`, only with `email_verified` true unless `RESONANS_REQUIRE_EMAIL_VERIFIED=0` (optional) | Show who is who to admins. |
