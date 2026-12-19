@@ -77,11 +77,30 @@ services:
       RESONANS_PREVIEW_SECRET: ${RESONANS_PREVIEW_SECRET:-}
       # Encrypts webhook targets' secrets at rest. Optional; see .env.example.
       RESONANS_WEBHOOK_KEY: ${RESONANS_WEBHOOK_KEY:-}
-      # Editor login (ADR 0001). Issuer, JWKS and audience must all be set or
-      # the server refuses to start — see .env.example for what to point them at.
-      RESONANS_JWT_ISSUER: ${RESONANS_JWT_ISSUER:?set RESONANS_JWT_ISSUER in .env}
-      RESONANS_JWKS_URL: ${RESONANS_JWKS_URL:?set RESONANS_JWKS_URL in .env}
-      RESONANS_JWT_AUDIENCE: ${RESONANS_JWT_AUDIENCE:?set RESONANS_JWT_AUDIENCE in .env}
+      # Sign-in with Resotone's own accounts (ADR 0003). Always on; mail makes
+      # confirmation, sign-in links, password resets and invitations work.
+      # See .env.example for each.
+      RESONANS_EDITOR_URL: ${EDITOR_URL:-http://localhost:8080}
+      RESONANS_INSTALLATION_NAME: ${RESONANS_INSTALLATION_NAME:-}
+      RESONANS_SUPPORT_EMAIL: ${RESONANS_SUPPORT_EMAIL:-}
+      RESONANS_SELF_REGISTRATION: ${RESONANS_SELF_REGISTRATION:-}
+      RESONANS_SMTP_HOST: ${RESONANS_SMTP_HOST:-}
+      RESONANS_SMTP_PORT: ${RESONANS_SMTP_PORT:-}
+      RESONANS_SMTP_SECURITY: ${RESONANS_SMTP_SECURITY:-}
+      RESONANS_SMTP_USER: ${RESONANS_SMTP_USER:-}
+      RESONANS_SMTP_PASSWORD: ${RESONANS_SMTP_PASSWORD:-}
+      RESONANS_MAIL_FROM: ${RESONANS_MAIL_FROM:-}
+      RESONANS_MAIL_FROM_NAME: ${RESONANS_MAIL_FROM_NAME:-}
+      RESONANS_LIMIT_SIGNIN_ACCOUNT: ${RESONANS_LIMIT_SIGNIN_ACCOUNT:-}
+      RESONANS_LIMIT_SIGNIN_SOURCE: ${RESONANS_LIMIT_SIGNIN_SOURCE:-}
+      RESONANS_LIMIT_MAIL: ${RESONANS_LIMIT_MAIL:-}
+      RESONANS_TRUSTED_PROXIES: ${RESONANS_TRUSTED_PROXIES:-}
+      # Optional single sign-on (ADR 0001). Set issuer, JWKS and audience
+      # together or the server refuses to start; see .env.example.
+      RESONANS_JWT_ISSUER: ${RESONANS_JWT_ISSUER:-}
+      RESONANS_JWKS_URL: ${RESONANS_JWKS_URL:-}
+      RESONANS_JWT_AUDIENCE: ${RESONANS_JWT_AUDIENCE:-}
+      RESONANS_SSO_NAME: ${RESONANS_SSO_NAME:-}
       # Exactly 1 waives the https requirement above. See .env.example.
       RESONANS_ALLOW_INSECURE_JWKS: ${RESONANS_ALLOW_INSECURE_JWKS:-}
       RESONANS_ROLE_CLAIM: ${RESONANS_ROLE_CLAIM:-resonans_role}
@@ -115,15 +134,19 @@ services:
     build: ./studio
     restart: unless-stopped
     environment:
-      # The editor's server is the OIDC client (ADR 0001): it talks to the
-      # provider and to the API itself, so the browser never holds a token.
-      # Positive opt-in. Without an issuer there is no login at all, which is
-      # why compose requires it: a CMS whose editor opens for anyone is not a
-      # default we get to pick for you.
-      NUXT_OIDC_ISSUER: ${RESONANS_JWT_ISSUER:?set RESONANS_JWT_ISSUER in .env}
-      NUXT_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID in .env}
-      NUXT_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set OIDC_CLIENT_SECRET in .env}
-      NUXT_OIDC_SESSION_SECRET: ${EDITOR_SESSION_SECRET:?set EDITOR_SESSION_SECRET in .env}
+      # The editor's server signs people in and talks to the API itself, so
+      # the browser never holds a token: it gets a sealed HttpOnly cookie.
+      # As the editor's BROWSER reaches it — mailed links and the single
+      # sign-on redirect URI are built from it.
+      NUXT_EDITOR_URL: ${EDITOR_URL:-http://localhost:8080}
+      # Inside this network: the editor's server calls the API directly.
+      NUXT_EDITOR_API_URL: http://api:3000
+      NUXT_EDITOR_SESSION_SECRET: ${EDITOR_SESSION_SECRET:?set EDITOR_SESSION_SECRET in .env}
+      # Optional single sign-on (ADR 0001): the editor's server is the OIDC
+      # client. Empty issuer = Resotone's own accounts only.
+      NUXT_OIDC_ISSUER: ${RESONANS_JWT_ISSUER:-}
+      NUXT_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      NUXT_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       # Only for providers that issue a JWT for a resource-bound grant alone.
       NUXT_OIDC_RESOURCE: ${OIDC_RESOURCE:-}
       # Add the scope your provider needs for the role claim, e.g. `groups`.
@@ -133,10 +156,6 @@ services:
       # Exactly 1: logout fails, and you stay logged in, if the provider stops
       # advertising an end_session_endpoint.
       NUXT_OIDC_REQUIRE_PROVIDER_LOGOUT: ${OIDC_REQUIRE_PROVIDER_LOGOUT:-}
-      # As the editor's BROWSER reaches it — the redirect URI is built from it.
-      NUXT_OIDC_EDITOR_URL: ${EDITOR_URL:-http://localhost:8080}
-      # Inside this network: the editor's server calls the API directly.
-      NUXT_OIDC_API_URL: http://api:3000
       # The interface language: en or da.
       NUXT_PUBLIC_EDITOR_LOCALE: ${EDITOR_LOCALE:-en}
       # Optional error reporting from the editor's browser to your own Sentry
