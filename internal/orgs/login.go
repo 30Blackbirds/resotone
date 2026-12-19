@@ -96,24 +96,38 @@ func (s *Store) Login(ctx context.Context, id auth.Identity) (auth.UserRecord, e
 // projectLive reports whether a project exists and is not deleted, it or its
 // organisation. Any error reads as not live.
 func (t *txn) projectLive(project uuid.UUID) bool {
+	state, err := t.projectState(project)
+	return err == nil && state == ProjectLive
+}
+
+// projectState reads a project's state under its own scope.
+func (t *txn) projectState(project uuid.UUID) (ProjectState, error) {
 	if err := t.scope("app.tenant_id", project.String()); err != nil {
-		return false
+		return ProjectMissing, err
 	}
 	var org uuid.UUID
 	var deleted bool
-	if err := t.QueryRow(t.ctx, `select org_id, deleted_at is not null from resonans_app.projects where id = $1`,
-		project).Scan(&org, &deleted); err != nil || deleted {
-		return false
+	err := t.QueryRow(t.ctx, `select org_id, deleted_at is not null from resonans_app.projects where id = $1`,
+		project).Scan(&org, &deleted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ProjectMissing, nil
+	}
+	if err != nil {
+		return ProjectMissing, fmt.Errorf("orgs: project state: %w", err)
+	}
+	if deleted {
+		return ProjectDeleted, nil
 	}
 	if err := t.scope("app.org_id", org.String()); err != nil {
-		return false
+		return ProjectMissing, err
 	}
-	var orgDeleted bool
-	if err := t.QueryRow(t.ctx, `select deleted_at is not null from resonans_app.organisations where id = $1`,
-		org).Scan(&orgDeleted); err != nil {
-		return false
+	if deleted, err = t.orgDeleted(org); err != nil {
+		return ProjectMissing, err
 	}
-	return !orgDeleted
+	if deleted {
+		return ProjectDeleted, nil
+	}
+	return ProjectLive, nil
 }
 
 // ProjectState is whether a project may be served: it exists and is live, it
@@ -131,26 +145,11 @@ const (
 // deleted project; a project without a row (content written before this
 // release, or under the dev header) is served as before.
 func (s *Store) State(ctx context.Context, project uuid.UUID) (ProjectState, error) {
-	state := ProjectMissing
+	var state ProjectState
 	err := s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.tenant_id", project.String()); err != nil {
-			return err
-		}
-		var org uuid.UUID
-		var deleted bool
-		err := t.QueryRow(t.ctx, `select org_id, deleted_at is not null from resonans_app.projects where id = $1`,
-			project).Scan(&org, &deleted)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("orgs: project state: %w", err)
-		}
-		state = ProjectLive
-		if deleted || !t.projectLive(project) {
-			state = ProjectDeleted
-		}
-		return nil
+		var err error
+		state, err = t.projectState(project)
+		return err
 	})
 	return state, err
 }

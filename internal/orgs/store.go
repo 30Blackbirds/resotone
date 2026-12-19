@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,18 +80,36 @@ type txn struct {
 	ctx context.Context
 }
 
-// scope sets the given settings (name, value pairs) and clears the rest.
+// scope sets the given settings (name, value pairs) and clears the rest, in
+// one round trip. A name that is not one of scopes is a mistake in the caller
+// and is refused, so a typo cannot leave a setting unset.
 func (t *txn) scope(kv ...string) error {
-	set := map[string]string{}
-	for i := 0; i+1 < len(kv); i += 2 {
-		set[kv[i]] = kv[i+1]
+	set, err := scopeValues(kv)
+	if err != nil {
+		return err
 	}
-	for _, name := range scopes {
-		if _, err := t.Exec(t.ctx, "select set_config($1, $2, true)", name, set[name]); err != nil {
-			return fmt.Errorf("orgs: set %s: %w", name, err)
-		}
+	if _, err := t.Exec(t.ctx, `select set_config(n, v, true) from unnest($1::text[], $2::text[]) as s(n, v)`,
+		scopes, set); err != nil {
+		return fmt.Errorf("orgs: set scope: %w", err)
 	}
 	return nil
+}
+
+// scopeValues is the value of every setting in scopes, in its order: the one
+// kv gives it, or "".
+func scopeValues(kv []string) ([]string, error) {
+	if len(kv)%2 != 0 {
+		return nil, fmt.Errorf("orgs: scope: odd number of arguments")
+	}
+	out := make([]string, len(scopes))
+	for i := 0; i < len(kv); i += 2 {
+		j := slices.Index(scopes, kv[i])
+		if j < 0 {
+			return nil, fmt.Errorf("orgs: scope: unknown setting %q", kv[i])
+		}
+		out[j] = kv[i+1]
+	}
+	return out, nil
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(t *txn) error) error {

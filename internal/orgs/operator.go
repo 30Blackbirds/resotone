@@ -123,6 +123,30 @@ func (s *Store) OperatorCreateOrg(ctx context.Context, name, slug string, owner 
 
 // orgExists locks the organisation's row (deleted or not), or is ErrNotFound.
 // The caller has set the organisation's scope.
+// orgDeleted reports whether org was deleted, under a scope that sees it; an
+// organisation that does not exist is ErrNotFound.
+func (t *txn) orgDeleted(org uuid.UUID) (bool, error) {
+	var deleted bool
+	err := t.QueryRow(t.ctx, `select deleted_at is not null from resonans_app.organisations where id = $1`, org).Scan(&deleted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("orgs: read organisation: %w", err)
+	}
+	return deleted, nil
+}
+
+// liveOrg is ErrNotFound for an organisation that does not exist or was
+// deleted.
+func (t *txn) liveOrg(org uuid.UUID) error {
+	deleted, err := t.orgDeleted(org)
+	if err == nil && deleted {
+		return ErrNotFound
+	}
+	return err
+}
+
 func (t *txn) orgExists(org uuid.UUID) error {
 	var id uuid.UUID
 	err := t.QueryRow(t.ctx, `select id from resonans_app.organisations where id = $1 for update`, org).Scan(&id)
@@ -277,12 +301,8 @@ func (s *Store) OperatorCreateProject(ctx context.Context, org uuid.UUID, id uui
 		if err := t.scope("app.org_id", org.String()); err != nil {
 			return err
 		}
-		var orgOK bool
-		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.organisations where id = $1 and deleted_at is null)`, org).Scan(&orgOK); err != nil {
-			return fmt.Errorf("orgs: read organisation: %w", err)
-		}
-		if !orgOK {
-			return ErrNotFound
+		if err := t.liveOrg(org); err != nil {
+			return err
 		}
 		if err := t.insertProject(id, org, name, slug, derived, nil); err != nil {
 			return err
@@ -352,12 +372,8 @@ func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, 
 		if err := t.scope("app.org_id", to.String()); err != nil {
 			return err
 		}
-		var toOK bool
-		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.organisations where id = $1 and deleted_at is null)`, to).Scan(&toOK); err != nil {
-			return fmt.Errorf("orgs: read organisation: %w", err)
-		}
-		if !toOK {
-			return ErrNotFound
+		if err := t.liveOrg(to); err != nil {
+			return err
 		}
 		toMembers, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 order by person_id`, to)
 		if err != nil {

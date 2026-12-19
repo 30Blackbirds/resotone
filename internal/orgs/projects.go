@@ -316,9 +316,9 @@ func (s *Store) RestoreProject(ctx context.Context, caller, project uuid.UUID) (
 		if a.orgRole < OrgOwner {
 			return forbidden("restoring a project requires organisation role owner")
 		}
-		var orgDeleted bool
-		if err := t.QueryRow(t.ctx, `select deleted_at is not null from resonans_app.organisations where id = $1`, a.org).Scan(&orgDeleted); err != nil {
-			return fmt.Errorf("orgs: read organisation: %w", err)
+		orgDeleted, err := t.orgDeleted(a.org)
+		if err != nil {
+			return err
 		}
 		if orgDeleted {
 			return conflict("the organisation is deleted; restore it first")

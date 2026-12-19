@@ -287,9 +287,9 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 	if in.Status != "pending" || in.Email != email {
 		return acc, conflict("the invitation is %s", in.Status)
 	}
-	var orgDeleted bool
-	if err := t.QueryRow(t.ctx, `select deleted_at is not null from resonans_app.organisations where id = $1`, org).Scan(&orgDeleted); err != nil {
-		return acc, fmt.Errorf("orgs: read organisation: %w", err)
+	orgDeleted, err := t.orgDeleted(org)
+	if err != nil {
+		return acc, err
 	}
 	if orgDeleted {
 		return acc, conflict("the organisation was deleted")
