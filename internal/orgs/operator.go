@@ -399,16 +399,12 @@ func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, 
 func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string) (bool, error) {
 	found := false
 	err := s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.identity_issuer", issuer, "app.identity_sub", sub); err != nil {
-			return err
-		}
-		var pid uuid.UUID
-		err := t.QueryRow(t.ctx, `select id from resonans_app.people where issuer = $1 and sub = $2`, issuer, sub).Scan(&pid)
-		if errors.Is(err, pgx.ErrNoRows) {
+		pid, err := t.personByIdentity(issuer, sub)
+		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("orgs: find person: %w", err)
+			return err
 		}
 		found = true
 		if err := t.scope("app.person_id", pid.String()); err != nil {
@@ -435,17 +431,28 @@ func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string) (bo
 // OperatorRemoveMember removes a member, an owner too and even the last one: the
 // recovery path for an organisation whose only owner is gone. The organisation
 // is left without an owner until OperatorSetOwner names one.
+// personByIdentity finds the person of an identity under its own scope, or is
+// ErrNotFound.
+func (t *txn) personByIdentity(issuer, sub string) (uuid.UUID, error) {
+	if err := t.scope("app.identity_issuer", issuer, "app.identity_sub", sub); err != nil {
+		return uuid.Nil, err
+	}
+	var pid uuid.UUID
+	err := t.QueryRow(t.ctx, `select id from resonans_app.people where issuer = $1 and sub = $2`, issuer, sub).Scan(&pid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("orgs: find person: %w", err)
+	}
+	return pid, nil
+}
+
 func (s *Store) OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string) error {
 	return s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.identity_issuer", issuer, "app.identity_sub", sub); err != nil {
+		pid, err := t.personByIdentity(issuer, sub)
+		if err != nil {
 			return err
-		}
-		var pid uuid.UUID
-		if err := t.QueryRow(t.ctx, `select id from resonans_app.people where issuer = $1 and sub = $2`, issuer, sub).Scan(&pid); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			return fmt.Errorf("orgs: find person: %w", err)
 		}
 		if err := t.scope("app.org_id", org.String()); err != nil {
 			return err
@@ -471,13 +478,10 @@ type GrantResult struct {
 func (s *Store) OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Identity) (GrantResult, error) {
 	var res GrantResult
 	err := s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.identity_issuer", id.Issuer, "app.identity_sub", id.Sub); err != nil {
+		_, err := t.personByIdentity(id.Issuer, id.Sub)
+		existed := err == nil
+		if err != nil && !errors.Is(err, ErrNotFound) {
 			return err
-		}
-		var existed bool
-		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.people where issuer = $1 and sub = $2)`,
-			id.Issuer, id.Sub).Scan(&existed); err != nil {
-			return fmt.Errorf("orgs: find person: %w", err)
 		}
 		pid, err := t.personAt(auth.Identity{Issuer: id.Issuer, Sub: id.Sub}, false)
 		if err != nil {
