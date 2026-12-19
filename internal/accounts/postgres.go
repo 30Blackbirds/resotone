@@ -75,7 +75,7 @@ func isUnique(err error) bool {
 func (s *PostgresStore) CreateAccount(ctx context.Context, a Account, now time.Time) error {
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `insert into resonans_app.people (id, issuer, sub, display_name, email, created_at)
-			values ($1, $2, $1::text, $3, $4, $5)`, a.ID, Issuer, a.Name, a.Email, now); err != nil {
+			values ($1, $2, $3, $4, $5, $6)`, a.ID, Issuer, a.ID.String(), a.Name, a.Email, now); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `insert into resonans_app.accounts (person_id, email, password_hash, confirmed_at, created_at, updated_at)

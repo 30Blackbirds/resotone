@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -67,7 +68,7 @@ func secretSetting(p *problems, name string) string {
 	case v != "" && file != "":
 		p.fail(name, "set either %s or %s_FILE, not both", name, name)
 	case file != "":
-		b, err := os.ReadFile(file) //nolint:gosec // the operator names the file
+		b, err := os.ReadFile(filepath.Clean(file))
 		if err != nil {
 			p.fail(name+"_FILE", "cannot read the file: %v", errors.Unwrap(err))
 			return ""

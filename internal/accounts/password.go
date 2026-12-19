@@ -44,19 +44,14 @@ func passwordRule(pw string) error {
 }
 
 // HashPassword is pw's argon2id hash in the PHC string format.
-func HashPassword(pw string) (string, error) {
-	return hashWith(pw, defaultParams)
-}
-
-func hashWith(pw string, p argonParams) (string, error) {
+func HashPassword(pw string) string {
+	p := defaultParams
 	salt := make([]byte, p.saltLen)
-	if _, err := rand.Read(salt); err != nil {
-		return "", fmt.Errorf("accounts: salt: %w", err)
-	}
+	_, _ = rand.Read(salt) // never returns an error since Go 1.24: it crashes the program instead
 	key := argon2.IDKey([]byte(pw), salt, p.time, p.memory, p.threads, p.keyLen)
 	enc := base64.RawStdEncoding
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, p.memory, p.time, p.threads,
-		enc.EncodeToString(salt), enc.EncodeToString(key)), nil
+		enc.EncodeToString(salt), enc.EncodeToString(key))
 }
 
 var errBadHash = errors.New("accounts: not an argon2id hash")
@@ -91,10 +86,4 @@ func CheckPassword(encoded, pw string) (bool, error) {
 
 // dummyHash is checked against when there is no account, so a sign-in for an
 // unknown address takes as long as one for a known address.
-var dummyHash = func() string {
-	h, err := HashPassword("resotone-no-such-account")
-	if err != nil {
-		panic(err)
-	}
-	return h
-}()
+var dummyHash = HashPassword("resotone-no-such-account")

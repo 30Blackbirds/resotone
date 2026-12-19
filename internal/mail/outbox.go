@@ -77,7 +77,7 @@ func (o *Outbox) claim(ctx context.Context, n int) ([]pending, error) {
 			where id in (select id from resonans_app.mail_outbox
 			             where sent_at is null and failed_at is null and next_attempt_at <= $1
 			               and (lease_until is null or lease_until <= $1)
-			             order by next_attempt_at limit $3 for update skip locked)
+			             order by next_attempt_at, created_at limit $3 for update skip locked)
 			returning id, attempts, kind, to_addr, subject, body`, now, now.Add(lease), n)
 		if err != nil {
 			return fmt.Errorf("mail: claim: %w", err)

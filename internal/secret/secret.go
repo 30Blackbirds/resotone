@@ -18,9 +18,7 @@ const Len = 43
 // New is a fresh token and its hash.
 func New() (string, []byte) {
 	var b [32]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(err) // crypto/rand does not fail on supported platforms
-	}
+	_, _ = rand.Read(b[:]) // never returns an error since Go 1.24: it crashes the program instead
 	raw := base64.RawURLEncoding.EncodeToString(b[:])
 	return raw, Hash(raw)
 }

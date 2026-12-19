@@ -310,10 +310,7 @@ func (s *Service) CreateAccount(ctx context.Context, source string, in NewAccoun
 		return Created{}, err
 	}
 	// Hashed before the lookup, so both answers take as long.
-	hash, err := HashPassword(in.Password)
-	if err != nil {
-		return Created{}, err
-	}
+	hash := HashPassword(in.Password)
 	a := Account{ID: uuid.New(), Email: email, Name: name, PasswordHash: hash}
 	switch err := s.store.CreateAccount(ctx, a, s.clock.Now()); {
 	case errors.Is(err, errEmailTaken):
@@ -353,10 +350,7 @@ func (s *Service) createInvited(ctx context.Context, source, name string, in New
 	if inv.Status != "pending" {
 		return Created{}, invitationStatus(inv.Status)
 	}
-	pw, err := HashPassword(in.Password)
-	if err != nil {
-		return Created{}, err
-	}
+	pw := HashPassword(in.Password)
 	now := s.clock.Now()
 	a := Account{ID: uuid.New(), Email: inv.Email, Name: name, PasswordHash: pw, ConfirmedAt: &now}
 	switch err := s.store.CreateAccount(ctx, a, now); {
@@ -615,10 +609,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 	if err != nil {
 		return err
 	}
-	hash, err := HashPassword(password)
-	if err != nil {
-		return err
-	}
+	hash := HashPassword(password)
 	now := s.clock.Now()
 	if err := s.store.SetPassword(ctx, l.Person, hash, now); err != nil {
 		return err
@@ -722,10 +713,7 @@ func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session [
 		fields = append(fields, "name")
 	}
 	if c.NewPassword != nil {
-		hash, err := HashPassword(*c.NewPassword)
-		if err != nil {
-			return Changed{}, err
-		}
+		hash := HashPassword(*c.NewPassword)
 		if err := s.store.SetPassword(ctx, person, hash, now); err != nil {
 			return Changed{}, err
 		}

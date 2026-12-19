@@ -3,6 +3,7 @@ package rls
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -42,7 +43,7 @@ func TestSet(t *testing.T) {
 	if err := Set(context.Background(), tx, "app.auth", "on"); err != nil {
 		t.Fatal(err)
 	}
-	if v := tx.args[1].([]string); v[len(v)-1] != "on" || v[0] != "" {
+	if v := tx.args[1].([]string); v[slices.Index(Settings, "app.auth")] != "on" || v[0] != "" {
 		t.Errorf("values = %v", v)
 	}
 	if err := Set(context.Background(), tx, "app.nope", "x"); err == nil {

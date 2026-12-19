@@ -30,7 +30,7 @@ type Execer interface {
 
 // Set sets the given settings (name, value pairs) for the rest of the
 // transaction and clears the others. A name that is not in Settings is a
-// mistake in the caller and is refused, so a misspelt name cannot leave a
+// mistake in the caller and is refused, so a misspelled name cannot leave a
 // setting empty.
 func Set(ctx context.Context, tx Execer, kv ...string) error {
 	values, err := Values(kv)

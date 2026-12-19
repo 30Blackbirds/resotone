@@ -122,6 +122,10 @@ begin
     execute format('drop policy if exists %I on resonans_app.%I', t || '_auth', t);
     execute format('create policy %I on resonans_app.%I for all using (resonans_app.auth_scope()) with check (resonans_app.auth_scope())',
                    t || '_auth', t);
+    -- As on every other table: no scope at all raises, rather than reading as empty.
+    execute format('drop policy if exists %I on resonans_app.%I', t || '_require_scope', t);
+    execute format('create policy %I on resonans_app.%I as restrictive for all using ((select resonans_app.require_scope())) with check ((select resonans_app.require_scope()))',
+                   t || '_require_scope', t);
   end loop;
 end
 $$;
