@@ -299,10 +299,13 @@ it stores users and assigns roles itself. The decisions are in
 
 - **Creating an account** asks for a name, an email address and a password of at least 12
   characters. The account is confirmed by a mailed link (24 hours) before it can sign in.
+  Until then, signing up again with the address replaces the name and password and mails
+  a new link.
   `RESONANS_SELF_REGISTRATION=off` lets only invited people create one.
 - **Signing in** takes the password, or a mailed sign-in link that works once for 15
   minutes. **Forgot password** mails a link that works once for an hour. Both answer the
-  same whether an account uses the address or not.
+  same whether an account uses the address or not. A new password or a confirmed new
+  address ends every link mailed before it, and a reset also ends every session.
 - **My account** (from the profile page) changes the name, the address (confirmed by a link
   sent to the new address) and the password. Changing the address or the password asks for
   the current password.

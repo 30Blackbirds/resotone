@@ -60,17 +60,28 @@ func TestMemoryLimiter(t *testing.T) {
 	r := Rule{Limit: 2, Window: time.Minute}
 	now := time.Unix(1000, 0)
 	key := throttleKey("account", "A@x")
-	if d, _ := l.Peek(t.Context(), key, r, now); d != 0 {
-		t.Errorf("peek on nothing = %v", d)
+	if err := l.Give(t.Context(), key, r, now); err != nil {
+		t.Errorf("give on nothing = %v", err)
 	}
 	for i := range 2 {
 		if d, _ := l.Take(t.Context(), key, r, now); d != 0 {
 			t.Errorf("take %d = %v", i+1, d)
 		}
 	}
-	if d, _ := l.Peek(t.Context(), key, r, now.Add(10*time.Second)); d != 50*time.Second {
-		t.Errorf("peek at the limit = %v, want 50s", d)
+	// One given back makes room for one more; giving below zero does not.
+	_ = l.Give(t.Context(), key, r, now)
+	_ = l.Give(t.Context(), key, r, now)
+	_ = l.Give(t.Context(), key, r, now)
+	for i := range 2 {
+		if d, _ := l.Take(t.Context(), key, r, now.Add(5*time.Second)); d != 0 {
+			t.Errorf("take %d after giving back = %v", i+1, d)
+		}
 	}
+	if d, _ := l.Take(t.Context(), key, r, now.Add(10*time.Second)); d != 50*time.Second {
+		t.Errorf("take over the limit = %v, want 50s", d)
+	}
+	// Giving back in a window that ended changes nothing.
+	_ = l.Give(t.Context(), key, r, now.Add(time.Minute))
 	if d, _ := l.Take(t.Context(), throttleKey("account", "a@X"), r, now.Add(59*time.Second+900*time.Millisecond)); d != time.Second {
 		t.Errorf("take over the limit = %v, want the 1s floor (keys ignore case)", d)
 	}

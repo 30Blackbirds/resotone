@@ -110,33 +110,99 @@ func (s *PostgresStore) IssueLink(ctx context.Context, l Link, now time.Time) er
 
 // UseLink spends a link.
 func (s *PostgresStore) UseLink(ctx context.Context, hash []byte, purposes []Purpose, now time.Time) (Link, error) {
+	var l Link
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		l, err = useLink(ctx, tx, hash, purposes, now)
+		return err
+	})
+	return l, err
+}
+
+// useLink spends a link in tx.
+func useLink(ctx context.Context, tx pgx.Tx, hash []byte, purposes []Purpose, now time.Time) (Link, error) {
 	l := Link{Hash: hash}
+	var (
+		purpose string
+		used    *time.Time
+	)
+	err := tx.QueryRow(ctx, `select person_id, purpose, email, expires_at, used_at from resonans_app.auth_links
+		where token_hash = $1 and purpose = any($2) for update`, hash, purposeNames(purposes)).
+		Scan(&l.Person, &purpose, &l.Email, &l.Expires, &used)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return l, errNoLink
+	}
+	if err != nil {
+		return l, fmt.Errorf("accounts: read link: %w", err)
+	}
+	l.Purpose = Purpose(purpose)
+	if used != nil || !now.Before(l.Expires) {
+		return l, errLinkUsed
+	}
+	if _, err := tx.Exec(ctx, `update resonans_app.auth_links set used_at = $2 where token_hash = $1`, hash, now); err != nil {
+		return l, fmt.Errorf("accounts: use link: %w", err)
+	}
+	return l, nil
+}
+
+func purposeNames(purposes []Purpose) []string {
 	ps := make([]string, len(purposes))
 	for i, p := range purposes {
 		ps[i] = string(p)
 	}
+	return ps
+}
+
+// endLinks ends every unused link of a person: a new password or address
+// makes each one mailed before it useless.
+func endLinks(ctx context.Context, tx pgx.Tx, person uuid.UUID, now time.Time) error {
+	_, err := tx.Exec(ctx, `update resonans_app.auth_links set used_at = $2
+		where person_id = $1 and used_at is null`, person, now)
+	if err != nil {
+		return fmt.Errorf("accounts: end links: %w", err)
+	}
+	return nil
+}
+
+// setPassword replaces the password in tx and ends what a new password ends.
+func setPassword(ctx context.Context, tx pgx.Tx, c PasswordChange, now time.Time) error {
+	if _, err := tx.Exec(ctx, `update resonans_app.accounts set password_hash = $2, updated_at = $3
+		where person_id = $1`, c.Person, c.Hash, now); err != nil {
+		return fmt.Errorf("accounts: set password: %w", err)
+	}
+	if err := endLinks(ctx, tx, c.Person, now); err != nil {
+		return err
+	}
+	if !c.EndSessions {
+		return nil
+	}
+	keep := c.Keep
+	if keep == nil {
+		keep = []byte{}
+	}
+	if _, err := tx.Exec(ctx, `update resonans_app.auth_sessions set ended_at = $3
+		where person_id = $1 and token_hash <> $2 and ended_at is null`, c.Person, keep, now); err != nil {
+		return fmt.Errorf("accounts: end sessions: %w", err)
+	}
+	return nil
+}
+
+// ResetPassword spends a reset link and sets the password, in one transaction.
+func (s *PostgresStore) ResetPassword(ctx context.Context, hash []byte, password func() string, now time.Time) (Link, error) {
+	var l Link
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		var (
-			purpose string
-			used    *time.Time
-		)
-		err := tx.QueryRow(ctx, `select person_id, purpose, email, expires_at, used_at from resonans_app.auth_links
-			where token_hash = $1 and purpose = any($2) for update`, hash, ps).
-			Scan(&l.Person, &purpose, &l.Email, &l.Expires, &used)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errNoLink
+		var err error
+		if l, err = useLink(ctx, tx, hash, []Purpose{PurposeReset}, now); err != nil {
+			return err
 		}
-		if err != nil {
-			return fmt.Errorf("accounts: read link: %w", err)
-		}
-		l.Purpose = Purpose(purpose)
-		if used != nil || !now.Before(l.Expires) {
+		a, err := scanAccount(tx.QueryRow(ctx, `select `+accountCols+accountFrom+` where a.person_id = $1`, l.Person))
+		if errors.Is(err, errNoAccount) || (err == nil && (a.Erased || a.Email != l.Email)) {
 			return errLinkUsed
 		}
-		if _, err := tx.Exec(ctx, `update resonans_app.auth_links set used_at = $2 where token_hash = $1`, hash, now); err != nil {
-			return fmt.Errorf("accounts: use link: %w", err)
+		if err != nil {
+			return err
 		}
-		return nil
+		return setPassword(ctx, tx, PasswordChange{Person: l.Person, Hash: password(), EndSessions: true}, now)
 	})
 	return l, err
 }
@@ -158,10 +224,9 @@ func (s *PostgresStore) Confirm(ctx context.Context, person uuid.UUID, now time.
 		where person_id = $1`, person, now)
 }
 
-// SetPassword replaces the password hash.
-func (s *PostgresStore) SetPassword(ctx context.Context, person uuid.UUID, hash string, now time.Time) error {
-	return s.exec(ctx, "set password", `update resonans_app.accounts set password_hash = $2, updated_at = $3
-		where person_id = $1`, person, hash, now)
+// SetPassword replaces the password and ends what a new password ends.
+func (s *PostgresStore) SetPassword(ctx context.Context, c PasswordChange, now time.Time) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error { return setPassword(ctx, tx, c, now) })
 }
 
 // SetName changes the person's name.
@@ -184,8 +249,10 @@ func (s *PostgresStore) SetEmail(ctx context.Context, person uuid.UUID, email st
 			updated_at = $3 where person_id = $1`, person, email, now); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `update resonans_app.people set email = $2 where id = $1`, person, email)
-		return err
+		if _, err := tx.Exec(ctx, `update resonans_app.people set email = $2 where id = $1`, person, email); err != nil {
+			return err
+		}
+		return endLinks(ctx, tx, person, now)
 	})
 	if isUnique(err) {
 		return errEmailTaken
@@ -231,15 +298,6 @@ func (s *PostgresStore) EndSession(ctx context.Context, hash []byte, now time.Ti
 		where token_hash = $1 and ended_at is null`, hash, now)
 }
 
-// EndSessions ends a person's sessions but one.
-func (s *PostgresStore) EndSessions(ctx context.Context, person uuid.UUID, keep []byte, now time.Time) error {
-	if keep == nil {
-		keep = []byte{}
-	}
-	return s.exec(ctx, "end sessions", `update resonans_app.auth_sessions set ended_at = $3
-		where person_id = $1 and token_hash <> $2 and ended_at is null`, person, keep, now)
-}
-
 // Take counts one event against key.
 func (s *PostgresStore) Take(ctx context.Context, key []byte, r Rule, now time.Time) (time.Duration, error) {
 	var (
@@ -259,25 +317,8 @@ func (s *PostgresStore) Take(ctx context.Context, key []byte, r Rule, now time.T
 	return wait(count, start, r, now), nil
 }
 
-// Peek says whether one more event against key would be refused.
-func (s *PostgresStore) Peek(ctx context.Context, key []byte, r Rule, now time.Time) (time.Duration, error) {
-	var (
-		count int
-		start time.Time
-	)
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `select count, window_start from resonans_app.auth_throttle where key = $1`, key).Scan(&count, &start)
-		if errors.Is(err, pgx.ErrNoRows) {
-			count, start = 0, now
-			return nil
-		}
-		return err
-	})
-	if err != nil {
-		return 0, fmt.Errorf("accounts: throttle: %w", err)
-	}
-	if !now.Before(start.Add(r.Window)) {
-		count, start = 0, now
-	}
-	return wait(count+1, start, r, now), nil
+// Give takes one event back from key's current window.
+func (s *PostgresStore) Give(ctx context.Context, key []byte, r Rule, now time.Time) error {
+	return s.exec(ctx, "throttle", `update resonans_app.auth_throttle set count = count - 1
+		where key = $1 and count > 0 and window_start + $3 > $2`, key, now, r.Window)
 }

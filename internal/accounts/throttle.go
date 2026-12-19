@@ -35,7 +35,7 @@ func (r Rule) String() string { return strconv.Itoa(r.Limit) + "/" + r.Window.St
 
 // Limits are the operator's rate limits (US-R004, decision on C-2).
 type Limits struct {
-	// Account is failed password checks per account address.
+	// Account is wrong passwords per account address.
 	Account Rule
 	// Source is requests to the sign-in routes per source address.
 	Source Rule
@@ -53,10 +53,12 @@ var DefaultLimits = Limits{
 }
 
 // Limiter counts events per key. Take counts one and says how long to wait
-// when the rule is now exceeded; Peek says the same without counting.
+// when the rule is now exceeded. Give takes one back from the current window:
+// a password check counts before it runs, so concurrent guesses cannot all
+// slip under the limit, and a right password gives its count back.
 type Limiter interface {
 	Take(ctx context.Context, key []byte, r Rule, now time.Time) (time.Duration, error)
-	Peek(ctx context.Context, key []byte, r Rule, now time.Time) (time.Duration, error)
+	Give(ctx context.Context, key []byte, r Rule, now time.Time) error
 }
 
 // throttleKey is what a limiter stores for a counted value: a hash, so the
@@ -111,10 +113,15 @@ func (l *MemoryLimiter) Take(_ context.Context, key []byte, r Rule, now time.Tim
 	return wait(w.count, w.start, r, now), nil
 }
 
-// Peek says whether one more event would be refused.
-func (l *MemoryLimiter) Peek(_ context.Context, key []byte, r Rule, now time.Time) (time.Duration, error) {
+// Give takes one event back from the current window.
+func (l *MemoryLimiter) Give(_ context.Context, key []byte, r Rule, now time.Time) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	w := l.current(key, r, now)
-	return wait(w.count+1, w.start, r, now), nil
+	w, ok := l.m[string(key)]
+	if !ok || !now.Before(w.start.Add(r.Window)) || w.count == 0 {
+		return nil
+	}
+	w.count--
+	l.m[string(key)] = w
+	return nil
 }

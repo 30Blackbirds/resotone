@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -580,5 +581,218 @@ func TestDefaults(t *testing.T) {
 	s := New(Deps{})
 	if s.cfg.Installation != "Resotone" || s.cfg.Limits != DefaultLimits || s.clock == nil || s.log == nil {
 		t.Errorf("defaults = %+v", s.cfg)
+	}
+}
+
+// A sign-up whose confirmation mail failed can be tried again: the account is
+// still pending, takes the new name and password, and gets a link.
+func TestSignUpAgainWhilePending(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.mail.fail = errors.New("queue down")
+	_, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "m@example.org", Password: goodPassword})
+	wantStatus(t, err, http.StatusServiceUnavailable)
+	f.mail.fail = nil
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "Maja", Email: "m@example.org", Password: "the second password"}); err != nil {
+		t.Fatal(err)
+	}
+	m := f.mail.last()
+	if m.Kind != "confirm" {
+		t.Fatalf("mail = %+v, want a confirmation", m)
+	}
+	c, err := f.s.Confirm(ctx, tokenIn(m.Body))
+	if err != nil || c.SignedIn == nil || c.SignedIn.Person.Name != "Maja" {
+		t.Fatalf("confirm = %+v, %v", c, err)
+	}
+	if _, err := f.s.SignIn(ctx, "s", "m@example.org", goodPassword); !errors.Is(err, ErrCredentials) {
+		t.Errorf("the first password still works: %v", err)
+	}
+	if _, err := f.s.SignIn(ctx, "s", "m@example.org", "the second password"); err != nil {
+		t.Errorf("the second password does not work: %v", err)
+	}
+	// Once confirmed, a sign-up changes nothing.
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "X", Email: "m@example.org", Password: "a third password!"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SignIn(ctx, "s", "m@example.org", "the second password"); err != nil {
+		t.Errorf("a sign-up for a confirmed account changed its password: %v", err)
+	}
+}
+
+// A new password, by reset or by change, and a confirmed new address end every
+// link mailed before them.
+func TestNewPasswordEndsLinks(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	signed := f.signUp(t, "m@example.org")
+	str := func(s string) *string { return &s }
+	linkFor := func(ask func() error) string {
+		t.Helper()
+		if err := ask(); err != nil {
+			t.Fatal(err)
+		}
+		return tokenIn(f.mail.last().Body)
+	}
+	signIn := func() error { return f.s.RequestSignInLink(ctx, "s", "m@example.org") }
+	forgot := func() error { return f.s.ForgotPassword(ctx, "s", "m@example.org") }
+
+	// A reset ends a sign-in link.
+	link, reset := linkFor(signIn), linkFor(forgot)
+	if err := f.s.ResetPassword(ctx, reset, "a brand new password"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.s.RedeemSignInLink(ctx, link)
+	wantStatus(t, err, http.StatusGone)
+
+	// A changed password ends a reset link and a sign-in link. (An hour on,
+	// so the mail limit of 5 an hour per address does not refuse.)
+	f.clock.advance(time.Hour)
+	link, reset = linkFor(signIn), linkFor(forgot)
+	move := linkFor(func() error {
+		_, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Email: str("pending@example.org"), CurrentPassword: "a brand new password"})
+		return err
+	})
+	if _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{NewPassword: str("a changed password"), CurrentPassword: "a brand new password"}); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, f.s.ResetPassword(ctx, reset, "the attacker's password"), http.StatusGone)
+	_, err = f.s.RedeemSignInLink(ctx, link)
+	wantStatus(t, err, http.StatusGone)
+	_, err = f.s.Confirm(ctx, move)
+	wantStatus(t, err, http.StatusGone)
+
+	// A confirmed address change ends a reset link sent to the old address.
+	f.clock.advance(time.Hour)
+	reset = linkFor(forgot)
+	if _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Email: str("new@example.org"), CurrentPassword: "a changed password"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Confirm(ctx, tokenIn(f.mail.last().Body)); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, f.s.ResetPassword(ctx, reset, "the attacker's password"), http.StatusGone)
+
+	// A reset link sent to an address the account no longer has does not
+	// work, even if it was never ended.
+	stale, _ := newToken()
+	if err := f.store.IssueLink(ctx, Link{Person: signed.Person.ID, Purpose: PurposeReset, Hash: HashToken(stale), Email: "m@example.org", Expires: f.clock.Now().Add(time.Hour)}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, f.s.ResetPassword(ctx, stale, "the attacker's password"), http.StatusGone)
+	if _, err := f.s.SignIn(ctx, "s", "new@example.org", "a changed password"); err != nil {
+		t.Errorf("the password changed: %v", err)
+	}
+	wantStatus(t, f.s.ResetPassword(ctx, "not a token", "a brand new password"), http.StatusBadRequest)
+}
+
+// An address change that cannot be mailed stores nothing else either, so the
+// same request can be sent again.
+func TestUpdateAccountMailsBeforeItStores(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	signed := f.signUp(t, "m@example.org")
+	str := func(s string) *string { return &s }
+	change := Change{Name: str("Maja J"), Email: str("new@example.org"), NewPassword: str("a fresh password"), CurrentPassword: goodPassword}
+	f.mail.fail = errors.New("queue down")
+	_, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, change)
+	wantStatus(t, err, http.StatusServiceUnavailable)
+	me, _ := f.s.Account(ctx, signed.Person.ID)
+	if me.Name != "Maja Jensen" {
+		t.Errorf("the name changed although the mail failed: %q", me.Name)
+	}
+	f.mail.fail = nil
+	out, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, change)
+	if err != nil || out.Name != "Maja J" || out.PendingEmail != "new@example.org" {
+		t.Fatalf("retry = %+v, %v", out, err)
+	}
+	if _, err := f.s.SignIn(ctx, "s", "m@example.org", "a fresh password"); err != nil {
+		t.Errorf("the new password does not work: %v", err)
+	}
+}
+
+// Password checks count before they run, so concurrent guesses cannot all get
+// in under the limit; a right password gives its count back.
+func TestSignInLimitHoldsUnderConcurrency(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.signUp(t, "m@example.org")
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		guesses int
+	)
+	for range 30 {
+		wg.Go(func() {
+			_, err := f.s.SignIn(ctx, "s", "m@example.org", "wrong password!")
+			if errors.Is(err, ErrCredentials) {
+				mu.Lock()
+				guesses++
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if guesses != 10 {
+		t.Errorf("%d wrong passwords were checked, want the limit of 10", guesses)
+	}
+
+	g := newFixture(t)
+	g.signUp(t, "m@example.org")
+	for range 9 {
+		_, _ = g.s.SignIn(ctx, "s", "m@example.org", "wrong password!")
+	}
+	for i := range 5 {
+		if _, err := g.s.SignIn(ctx, "s", "m@example.org", goodPassword); err != nil {
+			t.Fatalf("right password %d after 9 wrong ones = %v", i+1, err)
+		}
+	}
+	if _, err := g.s.SignIn(ctx, "s", "m@example.org", "wrong password!"); !errors.Is(err, ErrCredentials) {
+		t.Errorf("the 10th wrong password = %v, want it checked", err)
+	}
+	_, err := g.s.SignIn(ctx, "s", "m@example.org", goodPassword)
+	wantStatus(t, err, http.StatusTooManyRequests)
+}
+
+// A store or limiter that fails part way through a request fails the request.
+func TestFailuresPartWay(t *testing.T) {
+	ctx := context.Background()
+	boom := errors.New("database down")
+	str := func(s string) *string { return &s }
+	pending := func(f *fixture) {
+		t.Helper()
+		f.mail.fail = errors.New("queue down")
+		_, _ = f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "p@example.org", Password: goodPassword})
+		f.mail.fail = nil
+	}
+	for _, op := range []string{"AccountByEmail", "update", "SetPassword"} {
+		f := newFixture(t)
+		pending(f)
+		f.store.failOn = map[string]error{op: boom}
+		if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "p@example.org", Password: goodPassword}); !errors.Is(err, boom) {
+			t.Errorf("sign-up again with %s down = %v", op, err)
+		}
+	}
+
+	f := newFixture(t)
+	signed := f.signUp(t, "m@example.org")
+	if err := f.s.ForgotPassword(ctx, "s", "m@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	token := tokenIn(f.mail.last().Body)
+	f.store.failOn = map[string]error{"ResetPassword": boom, "SetPassword": boom}
+	if err := f.s.ResetPassword(ctx, token, "a brand new password"); !errors.Is(err, boom) {
+		t.Errorf("reset with the store down = %v", err)
+	}
+	if _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{NewPassword: str("a fresh password"), CurrentPassword: goodPassword}); !errors.Is(err, boom) {
+		t.Errorf("password change with the store down = %v", err)
+	}
+
+	g := newFixture(t, func(d *Deps) { d.Limiter = givelessLimiter{NewMemoryLimiter()} })
+	g.signUp(t, "m@example.org")
+	if _, err := g.s.SignIn(ctx, "s", "m@example.org", goodPassword); err == nil {
+		t.Error("a sign-in whose count could not be given back succeeded")
+	}
+	if err := New(Deps{}).ResetPassword(ctx, "x", "a brand new password"); !errors.Is(err, ErrNoDatabase) {
+		t.Errorf("reset without a database = %v", err)
 	}
 }

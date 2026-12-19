@@ -314,11 +314,16 @@ func (s *Service) CreateAccount(ctx context.Context, source string, in NewAccoun
 	a := Account{ID: uuid.New(), Email: email, Name: name, PasswordHash: hash}
 	switch err := s.store.CreateAccount(ctx, a, s.clock.Now()); {
 	case errors.Is(err, errEmailTaken):
-		return Created{}, s.send(ctx, s.alreadyMail(email))
+		id, pending, err := s.signUpAgain(ctx, a)
+		if err != nil || !pending {
+			return Created{}, err
+		}
+		a.ID = id
 	case err != nil:
 		return Created{}, err
+	default:
+		s.log.InfoContext(ctx, "account.created")
 	}
-	s.log.InfoContext(ctx, "account.created")
 	token, err := s.issue(ctx, a.ID, PurposeConfirm, email)
 	if err != nil {
 		return Created{}, err
@@ -328,6 +333,30 @@ func (s *Service) CreateAccount(ctx context.Context, source string, in NewAccoun
 	}
 	s.log.InfoContext(ctx, "account.confirm_sent")
 	return Created{}, nil
+}
+
+// signUpAgain answers a sign-up for an address that has an account. An
+// account nobody confirmed yet is still pending: it takes the new name and
+// password, and pending is true so a new confirmation link goes out. That is
+// also what a retry after a failed confirmation mail needs. A confirmed
+// account gets a mail that says it exists, and nothing changes.
+func (s *Service) signUpAgain(ctx context.Context, a Account) (uuid.UUID, bool, error) {
+	old, err := s.store.AccountByEmail(ctx, a.Email)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if old.ConfirmedAt != nil || old.Erased {
+		return uuid.Nil, false, s.send(ctx, s.alreadyMail(a.Email))
+	}
+	now := s.clock.Now()
+	if err := s.store.SetName(ctx, old.ID, a.Name, now); err != nil {
+		return uuid.Nil, false, err
+	}
+	if err := s.store.SetPassword(ctx, PasswordChange{Person: old.ID, Hash: a.PasswordHash}, now); err != nil {
+		return uuid.Nil, false, err
+	}
+	s.log.InfoContext(ctx, "account.signup_repeated")
+	return old.ID, true, nil
 }
 
 // createInvited creates a confirmed account for an invitation's address,
@@ -435,13 +464,18 @@ func (s *Service) use(ctx context.Context, token string, purposes ...Purpose) (L
 		return Link{}, ErrLinkInvalid
 	}
 	l, err := s.store.UseLink(ctx, HashToken(token), purposes, s.clock.Now())
+	return l, linkError(err)
+}
+
+// linkError is the API's answer to the store's refusal of a link.
+func linkError(err error) error {
 	switch {
 	case errors.Is(err, errNoLink):
-		return l, ErrLinkInvalid
+		return ErrLinkInvalid
 	case errors.Is(err, errLinkUsed):
-		return l, ErrLinkExpired
+		return ErrLinkExpired
 	}
-	return l, err
+	return err
 }
 
 // Confirmed is what a confirmation link did.
@@ -497,15 +531,6 @@ func (s *Service) SignIn(ctx context.Context, source, email, password string) (S
 		return SignedIn{}, err
 	}
 	email, _ = users.NormalizeEmail(email)
-	key := throttleKey("account", email)
-	after, err := s.limiter.Peek(ctx, key, s.cfg.Limits.Account, s.clock.Now())
-	if err != nil {
-		return SignedIn{}, err
-	}
-	if after > 0 {
-		s.log.InfoContext(ctx, "auth.throttled")
-		return SignedIn{}, throttled(after)
-	}
 	a, err := s.store.AccountByEmail(ctx, email)
 	if err != nil && !errors.Is(err, errNoAccount) {
 		return SignedIn{}, err
@@ -514,14 +539,11 @@ func (s *Service) SignIn(ctx context.Context, source, email, password string) (S
 	if err != nil {
 		hash = dummyHash
 	}
-	ok, cerr := CheckPassword(hash, password)
+	ok, cerr := s.checkPassword(ctx, email, hash, password)
 	if cerr != nil {
 		return SignedIn{}, cerr
 	}
 	if err != nil || !ok || a.Erased {
-		if err := s.take(ctx, key, s.cfg.Limits.Account); err != nil {
-			return SignedIn{}, err
-		}
 		s.log.InfoContext(ctx, "auth.signin.failed")
 		return SignedIn{}, ErrCredentials
 	}
@@ -600,22 +622,23 @@ func (s *Service) RedeemSignInLink(ctx context.Context, token string) (SignedIn,
 }
 
 // ResetPassword is US-R007's second half: a new password, and every session
-// ends. It does not confirm an unconfirmed address.
+// and every other unused link ends, in one transaction. A link sent
+// to an address the account no longer has does not work. It does not confirm
+// an unconfirmed address.
 func (s *Service) ResetPassword(ctx context.Context, token, password string) error {
+	if err := s.ready(); err != nil {
+		return err
+	}
 	if err := passwordRule(password); err != nil {
 		return err
 	}
-	l, err := s.use(ctx, token, PurposeReset)
-	if err != nil {
-		return err
+	if !wellFormed(token) {
+		return ErrLinkInvalid
 	}
-	hash := HashPassword(password)
-	now := s.clock.Now()
-	if err := s.store.SetPassword(ctx, l.Person, hash, now); err != nil {
-		return err
-	}
-	if err := s.store.EndSessions(ctx, l.Person, nil, now); err != nil {
-		return err
+	// The hash is made only for a link that works.
+	hash := func() string { return HashPassword(password) }
+	if _, err := s.store.ResetPassword(ctx, HashToken(token), hash, s.clock.Now()); err != nil {
+		return linkError(err)
 	}
 	s.log.InfoContext(ctx, "account.password_reset")
 	return nil
@@ -710,27 +733,9 @@ func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session [
 			return Changed{}, err
 		}
 	}
-	now := s.clock.Now()
-	if name != "" && name != a.Name {
-		if err := s.store.SetName(ctx, person, name, now); err != nil {
-			return Changed{}, err
-		}
-		a.Name = name
-		fields = append(fields, "name")
-	}
-	if c.NewPassword != nil {
-		hash := HashPassword(*c.NewPassword)
-		if err := s.store.SetPassword(ctx, person, hash, now); err != nil {
-			return Changed{}, err
-		}
-		fields = append(fields, "password")
-		if c.SignOutOthers {
-			if err := s.store.EndSessions(ctx, person, session, now); err != nil {
-				return Changed{}, err
-			}
-		}
-	}
-	out := Changed{Me: Me{Provider: Issuer, Name: a.Name, Email: a.Email}}
+	// The address change goes first: its limit and its mail are what can
+	// still refuse, and nothing is stored before they pass.
+	out := Changed{}
 	if email != "" {
 		if err := s.mailGate(ctx, email); err != nil {
 			return Changed{}, err
@@ -744,6 +749,22 @@ func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session [
 		}
 		out.PendingEmail = email
 	}
+	now := s.clock.Now()
+	if name != "" && name != a.Name {
+		if err := s.store.SetName(ctx, person, name, now); err != nil {
+			return Changed{}, err
+		}
+		a.Name = name
+		fields = append(fields, "name")
+	}
+	if c.NewPassword != nil {
+		change := PasswordChange{Person: person, Hash: HashPassword(*c.NewPassword), EndSessions: c.SignOutOthers, Keep: session}
+		if err := s.store.SetPassword(ctx, change, now); err != nil {
+			return Changed{}, err
+		}
+		fields = append(fields, "password")
+	}
+	out.Me = Me{Provider: Issuer, Name: a.Name, Email: a.Email}
 	if len(fields) > 0 {
 		s.log.InfoContext(ctx, "account.updated", "fields", strings.Join(fields, ","))
 	}
@@ -752,25 +773,29 @@ func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session [
 
 // checkCurrent checks the current password, counted like a sign-in.
 func (s *Service) checkCurrent(ctx context.Context, a Account, pw string) error {
-	key := throttleKey("account", a.Email)
-	after, err := s.limiter.Peek(ctx, key, s.cfg.Limits.Account, s.clock.Now())
-	if err != nil {
-		return err
-	}
-	if after > 0 {
-		return throttled(after)
-	}
-	ok, err := CheckPassword(a.PasswordHash, pw)
+	ok, err := s.checkPassword(ctx, a.Email, a.PasswordHash, pw)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		if err := s.take(ctx, key, s.cfg.Limits.Account); err != nil {
-			return err
-		}
 		return ErrCurrentPassword
 	}
 	return nil
+}
+
+// checkPassword checks pw against hash under the account limit for email.
+// The check counts before it runs, so concurrent guesses cannot all get in
+// under the limit; a right password gives its count back.
+func (s *Service) checkPassword(ctx context.Context, email, hash, pw string) (bool, error) {
+	key, rule := throttleKey("account", email), s.cfg.Limits.Account
+	if err := s.take(ctx, key, rule); err != nil {
+		return false, err
+	}
+	ok, err := CheckPassword(hash, pw)
+	if err != nil || !ok {
+		return false, err
+	}
+	return true, s.limiter.Give(ctx, key, rule, s.clock.Now())
 }
 
 // MailInvitation sends an invitation's link (orgs.InvitationLinks). Without

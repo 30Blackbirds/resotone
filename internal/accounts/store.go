@@ -57,6 +57,15 @@ type Link struct {
 	Expires time.Time
 }
 
+// PasswordChange is a new password hash for a person.
+type PasswordChange struct {
+	Person uuid.UUID
+	Hash   string
+	// EndSessions ends every session of the person but Keep.
+	EndSessions bool
+	Keep        []byte
+}
+
 // Session is one signed-in session, by its hash.
 type Session struct {
 	Hash    []byte
@@ -88,17 +97,26 @@ type Store interface {
 	// one of purposes: errNoLink when there is none, errLinkUsed when it was
 	// used or expired.
 	UseLink(ctx context.Context, hash []byte, purposes []Purpose, now time.Time) (Link, error)
+	// ResetPassword spends a reset link and, in the same transaction, sets
+	// the password to what password returns, ends every session and ends
+	// every other unused link of the person. errNoLink when there is no
+	// such link; errLinkUsed when it was used or expired, or was sent to an
+	// address the account no longer has, or the person was erased. password
+	// runs only for a link that works.
+	ResetPassword(ctx context.Context, hash []byte, password func() string, now time.Time) (Link, error)
 	Confirm(ctx context.Context, person uuid.UUID, now time.Time) error
-	SetPassword(ctx context.Context, person uuid.UUID, hash string, now time.Time) error
+	// SetPassword replaces the password and ends every unused link of the
+	// person, so none mailed before the change still works. With
+	// change.EndSessions it also ends every session but change.Keep.
+	SetPassword(ctx context.Context, change PasswordChange, now time.Time) error
 	SetName(ctx context.Context, person uuid.UUID, name string, now time.Time) error
 	// SetEmail changes the address, which is confirmed by the link that
-	// asked for it. errEmailTaken when another account has it.
+	// asked for it, and ends the person's unused links: they went to the old
+	// address. errEmailTaken when another account has it.
 	SetEmail(ctx context.Context, person uuid.UUID, email string, now time.Time) error
 	StartSession(ctx context.Context, s Session, now time.Time) error
 	// SessionAccount is the live session with hash and its account; errNoSession
 	// when it is unknown, ended or expired.
 	SessionAccount(ctx context.Context, hash []byte, now time.Time) (Session, Account, error)
 	EndSession(ctx context.Context, hash []byte, now time.Time) error
-	// EndSessions ends every session of person except the one with keep.
-	EndSessions(ctx context.Context, person uuid.UUID, keep []byte, now time.Time) error
 }

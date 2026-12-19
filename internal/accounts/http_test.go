@@ -123,9 +123,10 @@ func TestHTTPLinksAndRefusals(t *testing.T) {
 			signIn = tokenIn(m.Body)
 		}
 	}
+	// The reset ended the sign-in link mailed before it.
 	r = call(t, a.RedeemEmailLink, "POST", `{"token":"`+signIn+`"}`, nil)
-	if r.code != http.StatusOK || r.body["token"] == nil {
-		t.Errorf("redeem = %d %v", r.code, r.body)
+	if r.code != http.StatusGone || r.body["code"] != "link_expired" {
+		t.Errorf("redeem after a reset = %d %v", r.code, r.body)
 	}
 	r = call(t, a.SignIn, "POST", `{"email":"m@example.org","password":"nope nope nope"}`, nil)
 	if r.code != http.StatusUnauthorized || r.body["code"] != "credentials" {

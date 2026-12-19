@@ -35,7 +35,9 @@ reset a forgotten password, and accept an invitation by creating an account on t
    mail is sent or given up, the mail's text in the outbox). A link works once
    and for a fixed time: sign-in 15 minutes, reset one hour, the others 24 hours. Links carry
    the token in the URL's `#fragment`, so it reaches neither a server log nor a `Referer`;
-   the editor reads it and clears it from the address bar.
+   the editor reads it and clears it from the address bar. A new password or a confirmed
+   new address ends every unused link of the account, in the same transaction as the
+   change; a reset also ends every session there.
 4. **Sessions are opaque tokens**, hashed the same way, lasting eight hours. The editor's
    server keeps the token in its sealed `HttpOnly` cookie, as it does single sign-on's
    tokens: the browser never holds one. Signing out deletes the session.
@@ -46,7 +48,8 @@ reset a forgotten password, and accept an invitation by creating an account on t
    link" answer the same whether an account exists or not. Creating an account with a taken
    address is refused with one generic sentence.
 7. **Rate limits** on failed sign-ins per account and per source address, and on mails per
-   address. A refusal is `429` with `Retry-After`. The source address comes from
+   address. A password check counts before it runs, so concurrent guesses cannot all get
+   in under the limit, and a right password gives its count back. A refusal is `429` with `Retry-After`. The source address comes from
    `X-Forwarded-For` only through proxies the operator trusts.
 8. **Single sign-on stays, as an option.** With `RESONANS_JWT_*` and the editor's
    `NUXT_OIDC_*` set, the sign-in screen also offers "Continue with …" (ADR 0001).

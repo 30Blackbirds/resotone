@@ -21,6 +21,17 @@ type memStore struct {
 	links    []*memLink
 	sessions []*memSession
 	fail     error // returned by every call when set
+	// failOn is returned by the calls it names, for a failure part way
+	// through a request.
+	failOn map[string]error
+}
+
+// err is the failure a call named op returns, or nil; m.mu held.
+func (m *memStore) err(op string) error {
+	if m.fail != nil {
+		return m.fail
+	}
+	return m.failOn[op]
 }
 
 type memLink struct {
@@ -38,8 +49,8 @@ func newMemStore() *memStore { return &memStore{accounts: map[uuid.UUID]Account{
 func (m *memStore) AccountByEmail(_ context.Context, email string) (Account, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.fail != nil {
-		return Account{}, m.fail
+	if err := m.err("AccountByEmail"); err != nil {
+		return Account{}, err
 	}
 	for _, a := range m.accounts {
 		if a.Email == email {
@@ -116,6 +127,9 @@ func (m *memStore) update(person uuid.UUID, fn func(*Account) error) error {
 	if m.fail != nil {
 		return m.fail
 	}
+	if err := m.failOn["update"]; err != nil {
+		return err
+	}
 	a, ok := m.accounts[person]
 	if !ok {
 		return errNoAccount
@@ -136,8 +150,61 @@ func (m *memStore) Confirm(_ context.Context, person uuid.UUID, now time.Time) e
 	})
 }
 
-func (m *memStore) SetPassword(_ context.Context, person uuid.UUID, hash string, _ time.Time) error {
-	return m.update(person, func(a *Account) error { a.PasswordHash = hash; return nil })
+func (m *memStore) SetPassword(_ context.Context, c PasswordChange, _ time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.err("SetPassword"); err != nil {
+		return err
+	}
+	return m.setPassword(c)
+}
+
+// setPassword is SetPassword with m.mu held.
+func (m *memStore) setPassword(c PasswordChange) error {
+	a, ok := m.accounts[c.Person]
+	if !ok {
+		return errNoAccount
+	}
+	a.PasswordHash = c.Hash
+	m.accounts[c.Person] = a
+	m.endLinks(c.Person)
+	if c.EndSessions {
+		for _, s := range m.sessions {
+			if s.Person == c.Person && !bytes.Equal(s.Hash, c.Keep) {
+				s.ended = true
+			}
+		}
+	}
+	return nil
+}
+
+// endLinks ends every unused link of person; m.mu held.
+func (m *memStore) endLinks(person uuid.UUID) {
+	for _, l := range m.links {
+		if l.Person == person {
+			l.used = true
+		}
+	}
+}
+
+func (m *memStore) ResetPassword(_ context.Context, hash []byte, password func() string, now time.Time) (Link, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.err("ResetPassword"); err != nil {
+		return Link{}, err
+	}
+	for _, l := range m.links {
+		if !bytes.Equal(l.Hash, hash) || l.Purpose != PurposeReset {
+			continue
+		}
+		a, ok := m.accounts[l.Person]
+		if l.used || !now.Before(l.Expires) || !ok || a.Erased || a.Email != l.Email {
+			return l.Link, errLinkUsed
+		}
+		l.used = true
+		return l.Link, m.setPassword(PasswordChange{Person: l.Person, Hash: password(), EndSessions: true})
+	}
+	return Link{}, errNoLink
 }
 
 func (m *memStore) SetName(_ context.Context, person uuid.UUID, name string, _ time.Time) error {
@@ -153,13 +220,19 @@ func (m *memStore) SetEmail(_ context.Context, person uuid.UUID, email string, n
 		}
 	}
 	m.mu.Unlock()
-	return m.update(person, func(a *Account) error {
+	if err := m.update(person, func(a *Account) error {
 		a.Email = email
 		if a.ConfirmedAt == nil {
 			a.ConfirmedAt = &now
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.endLinks(person)
+	return nil
 }
 
 func (m *memStore) StartSession(_ context.Context, s Session, _ time.Time) error {
@@ -198,20 +271,6 @@ func (m *memStore) EndSession(_ context.Context, hash []byte, _ time.Time) error
 	}
 	for _, s := range m.sessions {
 		if bytes.Equal(s.Hash, hash) {
-			s.ended = true
-		}
-	}
-	return nil
-}
-
-func (m *memStore) EndSessions(_ context.Context, person uuid.UUID, keep []byte, _ time.Time) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.fail != nil {
-		return m.fail
-	}
-	for _, s := range m.sessions {
-		if s.Person == person && !bytes.Equal(s.Hash, keep) {
 			s.ended = true
 		}
 	}
@@ -320,4 +379,11 @@ func (f *invitations) AcceptLink(_ context.Context, person uuid.UUID, email stri
 	}
 	f.acceptBy = person
 	return orgs.Acceptance{OrgID: f.inv.OrgID, OrgRole: f.inv.OrgRole}, nil
+}
+
+// givelessLimiter is a MemoryLimiter whose Give fails.
+type givelessLimiter struct{ *MemoryLimiter }
+
+func (givelessLimiter) Give(context.Context, []byte, Rule, time.Time) error {
+	return errors.New("limiter down")
 }

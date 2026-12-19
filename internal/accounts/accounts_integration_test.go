@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/rls"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/secret"
 	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
@@ -236,6 +238,63 @@ func TestChangeAddress(t *testing.T) {
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": "another long password"})
 }
 
+// A new password and a new address end the links mailed before them, in the
+// same transaction as the change; a reset link for an address the account no
+// longer has does not work.
+func TestChangesEndOlderLinks(t *testing.T) {
+	e := newEnv(t, true)
+	s := e.account("m@example.org")
+	forgot := func(addr string) string {
+		t.Helper()
+		e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": addr})
+		_, token := e.lastMail(addr)
+		return token
+	}
+	reset := func(want int, token, pw string) {
+		t.Helper()
+		e.must(want, "", "POST", "/api/v1/auth/password/reset", map[string]string{"token": token, "password": pw})
+	}
+
+	// A reset ends the sessions and a sign-in link mailed before it.
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "m@example.org"})
+	_, link := e.lastMail("m@example.org")
+	reset(http.StatusNoContent, forgot("m@example.org"), "a second long password")
+	e.must(http.StatusUnauthorized, s, "GET", "/api/v1/me", nil)
+	e.must(http.StatusGone, "", "POST", "/api/v1/auth/email-link/redeem", map[string]string{"token": link})
+
+	// A changed password ends a reset link; signOutOthers keeps the caller.
+	s = e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": "a second long password"}).body["token"].(string)
+	other := e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": "a second long password"}).body["token"].(string)
+	stale := forgot("m@example.org")
+	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{
+		"currentPassword": "a second long password", "newPassword": "a third long password", "signOutOthers": true,
+	})
+	reset(http.StatusGone, stale, "the attacker's password")
+	e.must(http.StatusUnauthorized, other, "GET", "/api/v1/me", nil)
+	e.must(http.StatusOK, s, "GET", "/api/v1/me", nil)
+
+	// A confirmed address change ends a reset link sent to the old address.
+	e.clock.advance(time.Hour)
+	stale = forgot("m@example.org")
+	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "new@example.org", "currentPassword": "a third long password"})
+	_, token := e.lastMail("new@example.org")
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	reset(http.StatusGone, stale, "the attacker's password")
+
+	// A link that was never ended but went to the old address does not work.
+	var person uuid.UUID
+	if err := e.admin.QueryRow(e.ctx, `select person_id from resonans_app.accounts where email = 'new@example.org'`).Scan(&person); err != nil {
+		t.Fatal(err)
+	}
+	raw, hash := secret.New()
+	if err := e.store.IssueLink(e.ctx, accounts.Link{Person: person, Purpose: accounts.PurposeReset, Hash: hash, Email: "m@example.org", Expires: e.clock.Now().Add(time.Hour)}, e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	reset(http.StatusGone, raw, "the attacker's password")
+	reset(http.StatusBadRequest, "not a token", "the attacker's password")
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": "a third long password"})
+}
+
 // Expiry is measured with the service's clock, in the database too.
 func TestLinksExpire(t *testing.T) {
 	e := newEnv(t, true)
@@ -272,17 +331,26 @@ func TestThrottleInPostgres(t *testing.T) {
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": password})
 	rule := accounts.Rule{Limit: 1, Window: time.Minute}
 	key := []byte("k")
-	if d, err := e.store.Peek(e.ctx, key, rule, e.clock.Now()); d != 0 || err != nil {
-		t.Errorf("peek on nothing = %v, %v", d, err)
+	if err := e.store.Give(e.ctx, key, rule, e.clock.Now()); err != nil {
+		t.Errorf("give on nothing = %v", err)
 	}
 	if d, _ := e.store.Take(e.ctx, key, rule, e.clock.Now()); d != 0 {
 		t.Errorf("first take = %v", d)
 	}
-	if d, _ := e.store.Peek(e.ctx, key, rule, e.clock.Now()); d <= 0 {
-		t.Errorf("peek at the limit = %v", d)
+	if err := e.store.Give(e.ctx, key, rule, e.clock.Now()); err != nil {
+		t.Errorf("give = %v", err)
 	}
-	if d, _ := e.store.Peek(e.ctx, key, rule, e.clock.Now().Add(time.Minute)); d != 0 {
-		t.Errorf("peek in a new window = %v", d)
+	_ = e.store.Give(e.ctx, key, rule, e.clock.Now())
+	if d, _ := e.store.Take(e.ctx, key, rule, e.clock.Now()); d != 0 {
+		t.Errorf("take after giving back = %v", d)
+	}
+	if d, _ := e.store.Take(e.ctx, key, rule, e.clock.Now()); d <= 0 {
+		t.Errorf("take over the limit = %v", d)
+	}
+	// Giving back once the window ended changes nothing.
+	_ = e.store.Give(e.ctx, key, rule, e.clock.Now().Add(time.Minute))
+	if d, _ := e.store.Take(e.ctx, key, rule, e.clock.Now().Add(time.Minute)); d != 0 {
+		t.Errorf("take in a new window = %v", d)
 	}
 }
 
