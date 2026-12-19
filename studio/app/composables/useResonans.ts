@@ -53,6 +53,33 @@ export interface MeOrganisation {
   status: string
   projects: MeProject[]
 }
+/** A Resotone account as its owner sees it. provider is 'resotone' for an
+ *  account made here; anything else is managed by a sign-in provider. */
+export interface Account {
+  provider: string
+  name: string
+  email: string
+  /** A new address waiting for its confirmation link. */
+  pendingEmail?: string
+}
+
+/** A change to one's own account. The current password is always required. */
+export interface AccountChange {
+  name?: string
+  email?: string
+  currentPassword: string
+  newPassword?: string
+  signOutOthers: boolean
+}
+
+/** What accepting an invitation gave. */
+export interface Acceptance {
+  orgId: string
+  orgRole: string
+  granted: { projectId: string; projectName?: string; role: string }[]
+  skipped: { projectId: string; projectName?: string; role: string }[]
+}
+
 export interface Me {
   person: { id: string; displayName: string; email?: string }
   orgs: MeOrganisation[]
@@ -204,6 +231,12 @@ export function useResonans() {
 
   return {
     me: () => req<Me>('/api/v1/me'),
+    // The signed-in person's own Resotone account (US-R010, US-R011).
+    myAccount: () => req<Account>('/api/v1/me/account'),
+    changeAccount: (change: AccountChange) => req<Account>('/api/v1/me/account', { method: 'PATCH', body: change }),
+    // Accepts an invitation by its link, as the signed-in person.
+    acceptInvitation: (token: string) =>
+      req<Acceptance>(`/api/v1/invitation-links/${encodeURIComponent(token)}/accept`, { method: 'POST' }),
     schema: () => req<Schema>('/api/v1/schema'),
     // The bin is a separate axis from status, so it is a separate argument:
     // folding it into `status` would make "published" and "deleted" look like

@@ -1,11 +1,12 @@
-// Editor login (ADR 0001). The editor's own server is the OpenID Connect
-// client; this composable only asks it who is logged in and sends the browser
+// Editor login. The editor's own server holds the session: a Resotone account
+// (useAccounts) or single sign-on, where it is the OpenID Connect client (ADR
+// 0001). This composable only asks it who is logged in and sends the browser
 // to /auth/login or /auth/logout. It never sees a token.
 //
 // 🔴 THE MODE COMES FROM THE SERVER, NOT FROM A BUILD FLAG.
-//    GET /auth/me answers 404 when no OIDC issuer is configured (dev mode: no
-//    login, tenant from X-Dev-Tenant, exactly as before), 401 when OIDC is on
-//    and nobody is logged in, 200 with the user otherwise. The server decides
+//    GET /auth/me answers 404 when sign-in is not configured (dev mode: no
+//    login, tenant from X-Dev-Tenant, exactly as before), 401 when sign-in is
+//    on and nobody is logged in, 200 with the user otherwise. The server decides
 //    both sides — whether to require a login and how the API is reached — so
 //    the page cannot drift into trusting a header the server no longer reads.
 //
@@ -25,7 +26,9 @@ export function userLabel(u: AuthUser | null | undefined): string {
   return u?.name || u?.email || u?.sub || ''
 }
 
-export type AuthMode = 'unknown' | 'dev' | 'oidc'
+export type AuthMode = 'unknown' | 'dev' | 'login'
+/** How the session was made: a Resotone account, or single sign-on. */
+export type SessionKind = 'account' | 'sso'
 
 export function useAuth() {
   const mode = useState<AuthMode>('auth-mode', () => 'unknown')
@@ -34,25 +37,37 @@ export function useAuth() {
   // Whether the provider lets the user choose again at login (the server reads
   // its discovery document). With organizations, that is switching project.
   const canSwitch = useState<boolean>('auth-can-switch', () => false)
+  const kind = useState<SessionKind | null>('auth-kind', () => null)
   // `enabled` is the single source of truth for "is this a logged-in editor?"
-  const enabled = computed(() => mode.value === 'oidc')
+  const enabled = computed(() => mode.value === 'login')
 
   /** Reads the current session. Null means "no session" (or dev mode). */
   async function refresh(): Promise<AuthUser | null> {
     try {
-      const r = await $fetch<{ user: AuthUser; canSwitch?: boolean }>('/auth/me')
-      mode.value = 'oidc'
+      const r = await $fetch<{ user: AuthUser; kind?: SessionKind; canSwitch?: boolean }>('/auth/me')
+      mode.value = 'login'
       user.value = r.user
+      kind.value = r.kind ?? 'sso'
       canSwitch.value = r.canSwitch === true
     } catch (e: unknown) {
       const status = (e as { statusCode?: number; status?: number })?.statusCode ?? (e as { status?: number })?.status
       if (status === 404) mode.value = 'dev'
-      else if (status === 401) mode.value = 'oidc'
+      else if (status === 401) mode.value = 'login'
       else throw e
       user.value = null
+      kind.value = null
     }
     ready.value = true
     return user.value
+  }
+
+  /** A Resotone account has just signed in through the editor's server. */
+  function signedIn(u: AuthUser): void {
+    mode.value = 'login'
+    user.value = u
+    kind.value = 'account'
+    canSwitch.value = false
+    ready.value = true
   }
 
   /** Leaves the page for the provider's login. `next` must be a path here;
@@ -73,15 +88,16 @@ export function useAuth() {
    *  the server could not end it: then the editor is still logged in, and the
    *  user stays shown as such. */
   async function signOut(): Promise<boolean> {
-    if (mode.value !== 'oidc') {
+    if (mode.value !== 'login') {
       user.value = null
       return false
     }
     const r = await $fetch<{ redirect: string }>('/auth/logout', { method: 'POST' })
     user.value = null
+    kind.value = null
     window.location.assign(r.redirect)
     return true
   }
 
-  return { mode, enabled, user, ready, canSwitch, refresh, signIn, switchProject, signOut }
+  return { mode, enabled, user, kind, ready, canSwitch, refresh, signedIn, signIn, switchProject, signOut }
 }
