@@ -1,7 +1,23 @@
 // The project picker's choices. Kept out of the component so the rules can be
 // tested without a browser.
-import type { SelectOption, SelectOptionGroup } from '@grundtone/vue'
 import type { Me } from '~/composables/useResonans'
+
+/** One choice in the picker: a <option>. */
+export interface SelectOption {
+  value: string
+  label: string
+}
+
+/** An organisation's projects: an <optgroup>. */
+export interface SelectOptionGroup {
+  label: string
+  options: SelectOption[]
+}
+
+/** Tells a group from a single option. */
+export function isGroup(o: SelectOption | SelectOptionGroup): o is SelectOptionGroup {
+  return 'options' in o
+}
 
 /** A project the signed-in person can open. */
 export interface ProjectChoice {

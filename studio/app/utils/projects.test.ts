@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Me, MeOrganisation } from '~/composables/useResonans'
-import { pickedProject, projectChoices, projectOptions } from './projects'
+import { isGroup, pickedProject, projectChoices, projectOptions } from './projects'
 
 const org = (name: string, ...projects: string[]): MeOrganisation => ({
   id: `o-${name}`,
@@ -56,5 +56,13 @@ describe('pickedProject', () => {
   it('is null for the token project and for a value that is not offered', () => {
     expect(pickedProject(m, '')).toBeNull()
     expect(pickedProject(m, 'p-elsewhere')).toBeNull()
+  })
+})
+
+describe('isGroup', () => {
+  it('tells an organisation group from the default option', () => {
+    const [first, ...groups] = projectOptions(me(org('A', 'One')), 'Default')
+    expect(first && isGroup(first)).toBe(false)
+    expect(groups.every(isGroup)).toBe(true)
   })
 })
