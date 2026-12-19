@@ -527,8 +527,15 @@ func (s *Store) OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Id
 // has no row (written before this release) keeps working.
 type LiveKeys struct {
 	users.KeyAdmin
-	Projects *Store
+	Projects DeletedProjects
 }
+
+// DeletedProjects answers whether a project was deleted; *Store is one.
+type DeletedProjects interface {
+	Deleted(ctx context.Context, project uuid.UUID) (bool, error)
+}
+
+var _ DeletedProjects = (*Store)(nil)
 
 // VerifyKey verifies the key, then its project.
 func (k LiveKeys) VerifyKey(ctx context.Context, key string) (auth.Actor, error) {
@@ -540,11 +547,11 @@ func (k LiveKeys) VerifyKey(ctx context.Context, key string) (auth.Actor, error)
 	if err != nil {
 		return auth.Actor{}, auth.ErrInvalidKey
 	}
-	state, err := k.Projects.State(ctx, project)
+	deleted, err := k.Projects.Deleted(ctx, project)
 	if err != nil {
 		return auth.Actor{}, err
 	}
-	if state == ProjectDeleted {
+	if deleted {
 		return auth.Actor{}, auth.ErrInvalidKey
 	}
 	return actor, nil
