@@ -97,14 +97,14 @@ type Store interface {
 	// one of purposes: errNoLink when there is none, errLinkUsed when it was
 	// used or expired.
 	UseLink(ctx context.Context, hash []byte, purposes []Purpose, now time.Time) (Link, error)
-	// ResetPassword spends a reset link and, in the same transaction, sets
-	// the password to what password returns, ends every session and ends
-	// every other unused link of the person. errNoLink when there is no
+	// SetPasswordByLink spends a reset or confirmation link of purpose and,
+	// in the same transaction, sets the password to what password returns,
+	// ends every session and every other unused link of the person, and for
+	// a confirmation link confirms the address. errNoLink when there is no
 	// such link; errLinkUsed when it was used or expired, or was sent to an
 	// address the account no longer has, or the person was erased. password
 	// runs only for a link that works.
-	ResetPassword(ctx context.Context, hash []byte, password func() string, now time.Time) (Link, error)
-	Confirm(ctx context.Context, person uuid.UUID, now time.Time) error
+	SetPasswordByLink(ctx context.Context, hash []byte, purpose Purpose, password func() string, now time.Time) (Link, error)
 	// SetPassword replaces the password and ends every unused link of the
 	// person, so none mailed before the change still works. With
 	// change.EndSessions it also ends every session but change.Keep.

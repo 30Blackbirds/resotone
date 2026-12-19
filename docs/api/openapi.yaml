@@ -931,8 +931,37 @@ paths:
           description: 'The email could not be queued; try again'
   /api/v1/auth/confirm:
     post:
-      summary: 'Confirm an address'
-      description: 'Spends a confirmation link (24 hours, once). A new account''s link confirms it and signs it in (`signedIn`); an address change link moves the account to the new address.'
+      summary: 'Confirm a new account'
+      description: 'Spends a new account''s confirmation link (24 hours, once) with the password the person chooses there, which becomes the account''s password: a password set by whoever signed up with the address never works. In the same transaction it confirms the address and ends every other link and session of the account. Signs the person in (`signedIn`).'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  description: The token from the mailed link.
+                password:
+                  type: string
+                  minLength: 12
+      responses:
+        '200':
+          description: 'Confirmed and signed in'
+        '400':
+          description: 'The link is not valid, or the password is too short (`field`)'
+        '410':
+          description: 'The link expired or was used'
+        '501':
+          description: 'Accounts are not configured (no database)'
+  /api/v1/auth/email/confirm:
+    post:
+      summary: 'Confirm a new address'
+      description: 'Spends an address change link (24 hours, once): the account moves to the new address, and every link sent to the old one ends.'
       security: []
       requestBody:
         $ref: '#/components/requestBodies/LinkToken'
@@ -1043,7 +1072,7 @@ paths:
   /api/v1/auth/password/reset:
     post:
       summary: 'Choose a new password'
-      description: 'Spends a reset link, sets the password and ends every session of the account. It does not confirm an unconfirmed address.'
+      description: 'Spends a reset link and, in one transaction, sets the password and ends every session and every other link of the account. A link sent to an address the account no longer has does not work. It does not confirm an unconfirmed address.'
       security: []
       requestBody:
         required: true

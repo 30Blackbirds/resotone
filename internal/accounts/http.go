@@ -108,7 +108,9 @@ type signInBody struct {
 	Password string `json:"password"`
 }
 
-type resetBody struct {
+// passwordLinkBody is a reset or confirmation link and the password chosen
+// with it.
+type passwordLinkBody struct {
 	Token    string `json:"token"`
 	Password string `json:"password"`
 }
@@ -146,10 +148,18 @@ func (a *API) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Confirm answers POST /api/v1/auth/confirm (US-R002, US-R011).
+// Confirm answers POST /api/v1/auth/confirm (US-R002): the link and the
+// password the person chooses.
 func (a *API) Confirm(w http.ResponseWriter, r *http.Request) {
+	handle(a, w, r, http.StatusOK, func(ctx context.Context, s *Service, _ string, in passwordLinkBody) (any, error) {
+		return s.ConfirmAccount(ctx, in.Token, in.Password)
+	})
+}
+
+// ConfirmEmail answers POST /api/v1/auth/email/confirm (US-R011).
+func (a *API) ConfirmEmail(w http.ResponseWriter, r *http.Request) {
 	handle(a, w, r, http.StatusOK, func(ctx context.Context, s *Service, _ string, in tokenBody) (any, error) {
-		return s.Confirm(ctx, in.Token)
+		return s.ConfirmEmail(ctx, in.Token)
 	})
 }
 
@@ -194,7 +204,7 @@ func (a *API) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in resetBody
+	var in passwordLinkBody
 	if !read(w, r, &in) {
 		return
 	}

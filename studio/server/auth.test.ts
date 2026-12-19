@@ -1011,6 +1011,7 @@ describe('accounts only', () => {
   it('maps each action to its API route', async () => {
     const routes: Record<string, string> = {
       confirm: 'auth/confirm',
+      'confirm-email': 'auth/email/confirm',
       'resend-confirmation': 'auth/confirm/resend',
       'email-link': 'auth/email-link',
       'redeem-link': 'auth/email-link/redeem',

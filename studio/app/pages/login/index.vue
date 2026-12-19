@@ -66,7 +66,7 @@ const signupTo = computed(() => (next.value === '/' ? '/signup' : `/signup?next=
 <template>
   <AuthCheckEmail
     v-if="linkSent"
-    :message="t('We sent a sign-in link to {email}. It works for 15 minutes.', { email: linkTo })"
+    :message="t('We sent a sign-in link to {email}. It works for 15 minutes. If the address is not confirmed yet, the link confirms it and you choose your password.', { email: linkTo })"
     @back="linkSent = false"
   />
   <AuthFrame v-else :heading="t('Sign in')" :lead="t('to Resotone')">

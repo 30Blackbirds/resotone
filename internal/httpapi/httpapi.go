@@ -267,6 +267,7 @@ func (h *Handlers) PublicRoutes() []Route {
 		{"POST /api/v1/auth/accounts", none, ac.CreateAccount},
 		{"POST /api/v1/auth/confirm", none, ac.Confirm},
 		{"POST /api/v1/auth/confirm/resend", none, ac.ResendConfirmation},
+		{"POST /api/v1/auth/email/confirm", none, ac.ConfirmEmail},
 		{"POST /api/v1/auth/sign-in", none, ac.SignIn},
 		{"POST /api/v1/auth/email-link", none, ac.EmailLink},
 		{"POST /api/v1/auth/email-link/redeem", none, ac.RedeemEmailLink},

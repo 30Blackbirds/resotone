@@ -23,6 +23,7 @@ export type AccountAction =
   | 'sign-in'
   | 'sign-up'
   | 'confirm'
+  | 'confirm-email'
   | 'resend-confirmation'
   | 'email-link'
   | 'redeem-link'

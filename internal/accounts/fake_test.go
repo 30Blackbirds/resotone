@@ -63,8 +63,8 @@ func (m *memStore) AccountByEmail(_ context.Context, email string) (Account, err
 func (m *memStore) AccountByID(_ context.Context, id uuid.UUID) (Account, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.fail != nil {
-		return Account{}, m.fail
+	if err := m.err("AccountByID"); err != nil {
+		return Account{}, err
 	}
 	a, ok := m.accounts[id]
 	if !ok {
@@ -141,15 +141,6 @@ func (m *memStore) update(person uuid.UUID, fn func(*Account) error) error {
 	return nil
 }
 
-func (m *memStore) Confirm(_ context.Context, person uuid.UUID, now time.Time) error {
-	return m.update(person, func(a *Account) error {
-		if a.ConfirmedAt == nil {
-			a.ConfirmedAt = &now
-		}
-		return nil
-	})
-}
-
 func (m *memStore) SetPassword(_ context.Context, c PasswordChange, _ time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -187,14 +178,14 @@ func (m *memStore) endLinks(person uuid.UUID) {
 	}
 }
 
-func (m *memStore) ResetPassword(_ context.Context, hash []byte, password func() string, now time.Time) (Link, error) {
+func (m *memStore) SetPasswordByLink(_ context.Context, hash []byte, purpose Purpose, password func() string, now time.Time) (Link, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.err("ResetPassword"); err != nil {
+	if err := m.err("SetPasswordByLink"); err != nil {
 		return Link{}, err
 	}
 	for _, l := range m.links {
-		if !bytes.Equal(l.Hash, hash) || l.Purpose != PurposeReset {
+		if !bytes.Equal(l.Hash, hash) || l.Purpose != purpose {
 			continue
 		}
 		a, ok := m.accounts[l.Person]
@@ -202,7 +193,17 @@ func (m *memStore) ResetPassword(_ context.Context, hash []byte, password func()
 			return l.Link, errLinkUsed
 		}
 		l.used = true
-		return l.Link, m.setPassword(PasswordChange{Person: l.Person, Hash: password(), EndSessions: true})
+		if err := m.setPassword(PasswordChange{Person: l.Person, Hash: password(), EndSessions: true}); err != nil {
+			return l.Link, err
+		}
+		if purpose == PurposeConfirm {
+			a = m.accounts[l.Person]
+			if a.ConfirmedAt == nil {
+				a.ConfirmedAt = &now
+			}
+			m.accounts[l.Person] = a
+		}
+		return l.Link, nil
 	}
 	return Link{}, errNoLink
 }

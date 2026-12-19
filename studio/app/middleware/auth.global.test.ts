@@ -37,7 +37,7 @@ beforeEach(() => {
 describe('auth guard', () => {
   it('never redirects from a sign-in screen, which is where it sends people', async () => {
     enabled.value = true
-    for (const path of ['/login', '/signup', '/confirm', '/invite']) expect(await go(path, { bare: true })).toBeUndefined()
+    for (const path of ['/login', '/signup', '/confirm', '/confirm-email', '/invite']) expect(await go(path, { bare: true })).toBeUndefined()
     expect(refresh).not.toHaveBeenCalled()
   })
 

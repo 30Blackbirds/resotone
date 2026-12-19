@@ -27,7 +27,7 @@ async function sendAgain() {
 <template>
   <AuthCheckEmail
     v-if="sentTo"
-    :message="t('We sent a link to confirm your address. It works for 24 hours.')"
+    :message="t('We sent a link to confirm your address. Open it to choose your password. It works for 24 hours.')"
     can-resend
     :resending="resend.busy.value"
     @back="navigateTo('/login')"

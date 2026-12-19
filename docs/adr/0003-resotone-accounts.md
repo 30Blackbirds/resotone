@@ -49,10 +49,19 @@ reset a forgotten password, and accept an invitation by creating an account on t
    address is refused with one generic sentence.
 7. **Rate limits** on failed sign-ins per account and per source address, and on mails per
    address. A password check counts before it runs, so concurrent guesses cannot all get
-   in under the limit, and a right password gives its count back. A refusal is `429` with `Retry-After`. The source address comes from
-   `X-Forwarded-For` only through proxies the operator trusts.
+   in under the limit, and a right password gives its count back. A refusal is `429` with
+   `Retry-After`. The source address comes from `X-Forwarded-For` only through proxies the
+   operator trusts.
 8. **Single sign-on stays, as an option.** With `RESONANS_JWT_*` and the editor's
    `NUXT_OIDC_*` set, the sign-in screen also offers "Continue with …" (ADR 0001).
+9. **Confirming chooses the password** (decided 2026-12-19). Anyone can sign up with an
+   address they do not own, with a password they know; if the owner later confirms that
+   account, by the sign-up mail or by asking for a sign-in link, the other person could
+   sign in (pre-account hijacking). So the confirmation page asks for a password, and that
+   one becomes the account's: the password given at sign-up is never usable, before or
+   after. Confirming ends every other link and session of the account in the same
+   transaction. An address change has its own link and page (`/confirm-email`) and asks
+   for no password: the account behind it is already confirmed.
 
 ## Consequences
 

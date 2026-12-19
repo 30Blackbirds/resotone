@@ -298,9 +298,10 @@ it stores users and assigns roles itself. The decisions are in
 ### Accounts and mail
 
 - **Creating an account** asks for a name, an email address and a password of at least 12
-  characters. The account is confirmed by a mailed link (24 hours) before it can sign in.
-  Until then, signing up again with the address replaces the name and password and mails
-  a new link.
+  characters. The account is confirmed by a mailed link (24 hours) before it can sign in,
+  and the person chooses the account's password again when confirming: only that password
+  works, so someone who signed up with another person's address never gets in. Until then,
+  signing up again with the address replaces the name and mails a new link.
   `RESONANS_SELF_REGISTRATION=off` lets only invited people create one.
 - **Signing in** takes the password, or a mailed sign-in link that works once for 15
   minutes. **Forgot password** mails a link that works once for an hour. Both answer the

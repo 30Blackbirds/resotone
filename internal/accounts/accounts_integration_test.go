@@ -161,7 +161,7 @@ func (e *env) account(email string) string {
 	if kind != "confirm" {
 		e.t.Fatalf("mail kind = %s", kind)
 	}
-	r := e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	r := e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token, "password": password})
 	return r.body["signedIn"].(map[string]any)["token"].(string)
 }
 
@@ -224,14 +224,14 @@ func TestChangeAddress(t *testing.T) {
 	if kind != "email_change" {
 		t.Fatalf("mail kind = %s", kind)
 	}
-	e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
 	if r := e.must(http.StatusOK, s, "GET", "/api/v1/me", nil); !strings.Contains(r.raw, "new@example.org") {
 		t.Errorf("the person's address did not change: %s", r.raw)
 	}
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": password})
 	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "taken@example.org", "currentPassword": password})
 	_, token = e.lastMail("taken@example.org")
-	e.must(http.StatusConflict, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	e.must(http.StatusConflict, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
 	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{
 		"currentPassword": password, "newPassword": "another long password", "signOutOthers": true,
 	})
@@ -278,7 +278,7 @@ func TestChangesEndOlderLinks(t *testing.T) {
 	stale = forgot("m@example.org")
 	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "new@example.org", "currentPassword": "a third long password"})
 	_, token := e.lastMail("new@example.org")
-	e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
 	reset(http.StatusGone, stale, "the attacker's password")
 
 	// A link that was never ended but went to the old address does not work.
@@ -293,6 +293,44 @@ func TestChangesEndOlderLinks(t *testing.T) {
 	reset(http.StatusGone, raw, "the attacker's password")
 	reset(http.StatusBadRequest, "not a token", "the attacker's password")
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": "a third long password"})
+}
+
+// Someone who signs up with another person's address never gets in: the
+// owner chooses the password when confirming, by whichever link, and every
+// other link of the account ends in the same transaction.
+func TestConfirmingChoosesThePassword(t *testing.T) {
+	e := newEnv(t, true)
+	signUp := func(pw string) {
+		t.Helper()
+		e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "x", "email": "owner@example.org", "password": pw})
+	}
+	signIn := func(want int, pw string) {
+		t.Helper()
+		e.must(want, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "owner@example.org", "password": pw})
+	}
+	signUp("the attacker's password")
+	signIn(http.StatusForbidden, "the attacker's password")
+	// The owner signs up too, and the attacker again before the owner confirms.
+	signUp(password)
+	_, first := e.lastMail("owner@example.org")
+	signUp("the attacker's password")
+	e.must(http.StatusGone, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": first, "password": password})
+	// The owner asks for a sign-in link and gets a confirmation link.
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "owner@example.org"})
+	kind, token := e.lastMail("owner@example.org")
+	if kind != "confirm" {
+		t.Fatalf("mail kind = %s, want confirm", kind)
+	}
+	e.must(http.StatusBadRequest, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	e.must(http.StatusBadRequest, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token, "password": password})
+	signIn(http.StatusUnauthorized, "the attacker's password")
+	signIn(http.StatusOK, password)
+	var open int
+	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.auth_links l join resonans_app.accounts a on a.person_id = l.person_id
+		where a.email = 'owner@example.org' and l.used_at is null`).Scan(&open); err != nil || open != 0 {
+		t.Errorf("%d links still open after confirming, %v", open, err)
+	}
 }
 
 // Expiry is measured with the service's clock, in the database too.

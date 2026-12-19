@@ -10,10 +10,11 @@ import (
 // The paths in Studio a mailed link opens. The token is in the fragment, so
 // it never reaches a server log or a Referer header.
 const (
-	pathConfirm = "/confirm"
-	pathSignIn  = "/login/link"
-	pathReset   = "/reset-password"
-	pathInvite  = "/invite"
+	pathConfirm      = "/confirm"
+	pathConfirmEmail = "/confirm-email"
+	pathSignIn       = "/login/link"
+	pathReset        = "/reset-password"
+	pathInvite       = "/invite"
 )
 
 // link is the address of a Studio page with token in its fragment.
@@ -39,7 +40,7 @@ func (s *Service) letter(kind, to, subject string, paras ...string) mail.Message
 
 func (s *Service) confirmMail(to, token string) mail.Message {
 	return s.letter("confirm", to, "Confirm your email address",
-		"Open this link to confirm your address and finish creating your account. It works for 24 hours.",
+		"Open this link to confirm your address and choose your password. It works for 24 hours.",
 		s.link(pathConfirm, token),
 		"If you did not create an account, ignore this mail.")
 }
@@ -71,7 +72,7 @@ func (s *Service) emailChangeMail(to, token string) mail.Message {
 	return s.letter("email_change", to, "Confirm your new email address",
 		"Open this link to make this your account's address. It works for 24 hours. "+
 			"Until then your old address stays in use.",
-		s.link(pathConfirm, token),
+		s.link(pathConfirmEmail, token),
 		"If you did not ask for it, ignore this mail.")
 }
 

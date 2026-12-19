@@ -187,12 +187,13 @@ func setPassword(ctx context.Context, tx pgx.Tx, c PasswordChange, now time.Time
 	return nil
 }
 
-// ResetPassword spends a reset link and sets the password, in one transaction.
-func (s *PostgresStore) ResetPassword(ctx context.Context, hash []byte, password func() string, now time.Time) (Link, error) {
+// SetPasswordByLink spends a reset or confirmation link and sets the
+// password, in one transaction.
+func (s *PostgresStore) SetPasswordByLink(ctx context.Context, hash []byte, purpose Purpose, password func() string, now time.Time) (Link, error) {
 	var l Link
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		if l, err = useLink(ctx, tx, hash, []Purpose{PurposeReset}, now); err != nil {
+		if l, err = useLink(ctx, tx, hash, []Purpose{purpose}, now); err != nil {
 			return err
 		}
 		a, err := scanAccount(tx.QueryRow(ctx, `select `+accountCols+accountFrom+` where a.person_id = $1`, l.Person))
@@ -202,7 +203,17 @@ func (s *PostgresStore) ResetPassword(ctx context.Context, hash []byte, password
 		if err != nil {
 			return err
 		}
-		return setPassword(ctx, tx, PasswordChange{Person: l.Person, Hash: password(), EndSessions: true}, now)
+		if err := setPassword(ctx, tx, PasswordChange{Person: l.Person, Hash: password(), EndSessions: true}, now); err != nil {
+			return err
+		}
+		if purpose != PurposeConfirm {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `update resonans_app.accounts set confirmed_at = coalesce(confirmed_at, $2), updated_at = $2
+			where person_id = $1`, l.Person, now); err != nil {
+			return fmt.Errorf("accounts: confirm: %w", err)
+		}
+		return nil
 	})
 	return l, err
 }
@@ -216,12 +227,6 @@ func (s *PostgresStore) exec(ctx context.Context, what, sql string, args ...any)
 		return fmt.Errorf("accounts: %s: %w", what, err)
 	}
 	return nil
-}
-
-// Confirm marks the account's address confirmed.
-func (s *PostgresStore) Confirm(ctx context.Context, person uuid.UUID, now time.Time) error {
-	return s.exec(ctx, "confirm", `update resonans_app.accounts set confirmed_at = coalesce(confirmed_at, $2), updated_at = $2
-		where person_id = $1`, person, now)
 }
 
 // SetPassword replaces the password and ends what a new password ends.

@@ -57,9 +57,18 @@ func TestHTTPSignUpToSignOut(t *testing.T) {
 	if r.code != http.StatusAccepted || r.body["status"] != "check_email" || r.hdr.Get("Cache-Control") != "no-store" {
 		t.Fatalf("create = %d %v", r.code, r.body)
 	}
-	r = call(t, a.Confirm, "POST", `{"token":"`+tokenIn(f.mail.last().Body)+`"}`, nil)
+	confirm := tokenIn(f.mail.last().Body)
+	r = call(t, a.Confirm, "POST", `{"token":"`+confirm+`"}`, nil)
+	if r.code != http.StatusBadRequest || r.body["field"] != "password" {
+		t.Fatalf("confirm without a password = %d %v", r.code, r.body)
+	}
+	r = call(t, a.Confirm, "POST", `{"token":"`+confirm+`","password":"`+goodPassword+`"}`, nil)
 	if r.code != http.StatusOK || r.body["purpose"] != "confirm" {
 		t.Fatalf("confirm = %d %v", r.code, r.body)
+	}
+	r = call(t, a.ConfirmEmail, "POST", `{"token":"`+confirm+`"}`, nil)
+	if r.code != http.StatusBadRequest || r.body["code"] != "link_invalid" {
+		t.Errorf("a confirmation link as an address change = %d %v", r.code, r.body)
 	}
 	r = call(t, a.SignIn, "POST", `{"email":"m@example.org","password":"`+goodPassword+`"}`, nil)
 	token, _ := r.body["token"].(string)
@@ -230,7 +239,7 @@ func TestHTTPEdges(t *testing.T) {
 func TestHTTPNotConfigured(t *testing.T) {
 	var a *API
 	for name, h := range map[string]http.HandlerFunc{
-		"create": a.CreateAccount, "confirm": a.Confirm, "resend": a.ResendConfirmation, "sign-in": a.SignIn,
+		"create": a.CreateAccount, "confirm": a.Confirm, "confirm email": a.ConfirmEmail, "resend": a.ResendConfirmation, "sign-in": a.SignIn,
 		"link": a.EmailLink, "redeem": a.RedeemEmailLink, "forgot": a.ForgotPassword, "reset": a.ResetPassword,
 		"sign-out": a.SignOut,
 	} {

@@ -336,10 +336,11 @@ func (s *Service) CreateAccount(ctx context.Context, source string, in NewAccoun
 }
 
 // signUpAgain answers a sign-up for an address that has an account. An
-// account nobody confirmed yet is still pending: it takes the new name and
-// password, and pending is true so a new confirmation link goes out. That is
-// also what a retry after a failed confirmation mail needs. A confirmed
-// account gets a mail that says it exists, and nothing changes.
+// account nobody confirmed yet is still pending: it takes the new name, and
+// pending is true so a new confirmation link goes out (its password is the
+// one chosen when confirming). That is also what a retry after a failed
+// confirmation mail needs. A confirmed account gets a mail that says it
+// exists, and nothing changes.
 func (s *Service) signUpAgain(ctx context.Context, a Account) (uuid.UUID, bool, error) {
 	old, err := s.store.AccountByEmail(ctx, a.Email)
 	if err != nil {
@@ -348,11 +349,7 @@ func (s *Service) signUpAgain(ctx context.Context, a Account) (uuid.UUID, bool, 
 	if old.ConfirmedAt != nil || old.Erased {
 		return uuid.Nil, false, s.send(ctx, s.alreadyMail(a.Email))
 	}
-	now := s.clock.Now()
-	if err := s.store.SetName(ctx, old.ID, a.Name, now); err != nil {
-		return uuid.Nil, false, err
-	}
-	if err := s.store.SetPassword(ctx, PasswordChange{Person: old.ID, Hash: a.PasswordHash}, now); err != nil {
+	if err := s.store.SetName(ctx, old.ID, a.Name, s.clock.Now()); err != nil {
 		return uuid.Nil, false, err
 	}
 	s.log.InfoContext(ctx, "account.signup_repeated")
@@ -485,41 +482,44 @@ type Confirmed struct {
 	SignedIn *SignedIn `json:"signedIn,omitempty"`
 }
 
-// Confirm spends a confirmation link (US-R002) or an address change link
-// (US-R011). Confirming a new account signs it in: the link proves the
-// mailbox, as a sign-in link does.
-func (s *Service) Confirm(ctx context.Context, token string) (Confirmed, error) {
-	l, err := s.use(ctx, token, PurposeConfirm, PurposeEmailChange)
+// ConfirmAccount spends a new account's confirmation link (US-R002) with the
+// password the person chooses there, which becomes the account's password:
+// whoever signed up with the address cannot have chosen it, so a password
+// someone else set before the owner confirmed never works. Every other link
+// and session of the account ends in the same transaction. Confirming signs
+// the person in: the link proves the mailbox, as a sign-in link does.
+func (s *Service) ConfirmAccount(ctx context.Context, token, password string) (Confirmed, error) {
+	l, err := s.setPasswordByLink(ctx, token, password, PurposeConfirm)
 	if err != nil {
-		return Confirmed{}, err
-	}
-	now := s.clock.Now()
-	if l.Purpose == PurposeEmailChange {
-		switch err := s.store.SetEmail(ctx, l.Person, l.Email, now); {
-		case errors.Is(err, errEmailTaken):
-			return Confirmed{}, ErrEmailTaken
-		case err != nil:
-			return Confirmed{}, err
-		}
-		s.log.InfoContext(ctx, "account.updated", "fields", "email")
-		return Confirmed{Purpose: l.Purpose}, nil
-	}
-	if err := s.store.Confirm(ctx, l.Person, now); err != nil {
 		return Confirmed{}, err
 	}
 	a, err := s.store.AccountByID(ctx, l.Person)
 	if err != nil {
 		return Confirmed{}, err
 	}
-	if a.Erased {
-		return Confirmed{}, ErrLinkExpired
-	}
 	s.log.InfoContext(ctx, "account.confirmed")
 	signed, err := s.startSession(ctx, a, "confirm")
 	if err != nil {
 		return Confirmed{}, err
 	}
-	return Confirmed{Purpose: l.Purpose, SignedIn: &signed}, nil
+	return Confirmed{Purpose: PurposeConfirm, SignedIn: &signed}, nil
+}
+
+// ConfirmEmail spends an address change link (US-R011): the account moves to
+// the new address, and the links sent to the old one end.
+func (s *Service) ConfirmEmail(ctx context.Context, token string) (Confirmed, error) {
+	l, err := s.use(ctx, token, PurposeEmailChange)
+	if err != nil {
+		return Confirmed{}, err
+	}
+	switch err := s.store.SetEmail(ctx, l.Person, l.Email, s.clock.Now()); {
+	case errors.Is(err, errEmailTaken):
+		return Confirmed{}, ErrEmailTaken
+	case err != nil:
+		return Confirmed{}, err
+	}
+	s.log.InfoContext(ctx, "account.updated", "fields", "email")
+	return Confirmed{Purpose: PurposeEmailChange}, nil
 }
 
 // SignIn is US-R003 with US-R004's limits.
@@ -622,26 +622,32 @@ func (s *Service) RedeemSignInLink(ctx context.Context, token string) (SignedIn,
 }
 
 // ResetPassword is US-R007's second half: a new password, and every session
-// and every other unused link ends, in one transaction. A link sent
-// to an address the account no longer has does not work. It does not confirm
-// an unconfirmed address.
+// and every other unused link ends, in one transaction. A link sent to an
+// address the account no longer has does not work. It does not confirm an
+// unconfirmed address.
 func (s *Service) ResetPassword(ctx context.Context, token, password string) error {
-	if err := s.ready(); err != nil {
+	if _, err := s.setPasswordByLink(ctx, token, password, PurposeReset); err != nil {
 		return err
-	}
-	if err := passwordRule(password); err != nil {
-		return err
-	}
-	if !wellFormed(token) {
-		return ErrLinkInvalid
-	}
-	// The hash is made only for a link that works.
-	hash := func() string { return HashPassword(password) }
-	if _, err := s.store.ResetPassword(ctx, HashToken(token), hash, s.clock.Now()); err != nil {
-		return linkError(err)
 	}
 	s.log.InfoContext(ctx, "account.password_reset")
 	return nil
+}
+
+// setPasswordByLink spends a reset or confirmation link and sets password.
+func (s *Service) setPasswordByLink(ctx context.Context, token, password string, purpose Purpose) (Link, error) {
+	if err := s.ready(); err != nil {
+		return Link{}, err
+	}
+	if err := passwordRule(password); err != nil {
+		return Link{}, err
+	}
+	if !wellFormed(token) {
+		return Link{}, ErrLinkInvalid
+	}
+	// The hash is made only for a link that works.
+	hash := func() string { return HashPassword(password) }
+	l, err := s.store.SetPasswordByLink(ctx, HashToken(token), purpose, hash, s.clock.Now())
+	return l, linkError(err)
 }
 
 // --- my account ----------------------------------------------------------------

@@ -5,6 +5,7 @@ const ACTIONS: Record<string, { path: string; signIn?: boolean }> = {
   'sign-in': { path: 'auth/sign-in', signIn: true },
   'sign-up': { path: 'auth/accounts', signIn: true },
   confirm: { path: 'auth/confirm', signIn: true },
+  'confirm-email': { path: 'auth/email/confirm' },
   'resend-confirmation': { path: 'auth/confirm/resend' },
   'email-link': { path: 'auth/email-link' },
   'redeem-link': { path: 'auth/email-link/redeem', signIn: true },
