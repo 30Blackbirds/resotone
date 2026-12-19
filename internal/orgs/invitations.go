@@ -67,6 +67,121 @@ func normalizeEmail(s string) (string, bool) { return users.NormalizeEmail(s) }
 const invCols = `i.id, i.org_id, i.email, i.org_role, i.created_at, i.created_by, i.expires_at,
 	i.accepted_at, i.accepted_by, i.revoked_at, i.declined_at, i.closed_at`
 
+// openInvitation holds for an invitation nobody has answered or closed; with
+// `i.expires_at > now()` it can still be accepted.
+const openInvitation = `i.accepted_at is null and i.revoked_at is null and i.declined_at is null and i.closed_at is null`
+
+// The refusals both invitation routes share; the project route maps them to
+// its own errors.
+var (
+	errAlreadyMember      = conflict("a member already has this address")
+	errTooManyInvitations = conflict("an organisation can have at most %d open invitations", MaxOpenInvitationsPerOrg)
+	errAlreadyInvited     = conflict("already invited")
+	errAlreadyAccepted    = conflict("the invitation was already accepted")
+)
+
+// invitationDays is a new invitation's lifetime in days: the default for 0.
+func invitationDays(days int) (int, error) {
+	if days == 0 {
+		return DefaultInvitationDays, nil
+	}
+	if days < 1 || days > MaxInvitationDays {
+		return 0, invalid("expiresInDays must be 1-%d", MaxInvitationDays)
+	}
+	return days, nil
+}
+
+// newInvitation stores an invitation to email in org with grants, under the
+// scope the caller set. It refuses an address a member of org already has and
+// an invitation past the organisation's cap, and closes the address's expired
+// invitations first so they neither count nor block the new one.
+func (t *txn) newInvitation(org uuid.UUID, email string, role OrgRole, by *uuid.UUID, days int, grants []Grant) (Invitation, error) {
+	var member bool
+	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members m
+		join resonans_app.people p on p.id = m.person_id where m.org_id = $1 and lower(p.email) = $2)`,
+		org, email).Scan(&member); err != nil {
+		return Invitation{}, fmt.Errorf("orgs: member check: %w", err)
+	}
+	if member {
+		return Invitation{}, errAlreadyMember
+	}
+	if _, err := t.Exec(t.ctx, `update resonans_app.org_invitations i set closed_at = now()
+		where i.org_id = $1 and i.email = $2 and `+openInvitation+` and i.expires_at <= now()`, org, email); err != nil {
+		return Invitation{}, fmt.Errorf("orgs: close expired: %w", err)
+	}
+	var open int
+	if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.org_invitations i
+		where i.org_id = $1 and `+openInvitation+` and i.expires_at > now()`, org).Scan(&open); err != nil {
+		return Invitation{}, fmt.Errorf("orgs: count invitations: %w", err)
+	}
+	if open >= MaxOpenInvitationsPerOrg {
+		return Invitation{}, errTooManyInvitations
+	}
+	in, err := scanInvitation(t.QueryRow(t.ctx, `insert into resonans_app.org_invitations as i
+		(org_id, email, org_role, created_by, expires_at) values ($1, $2, $3, $4, now() + make_interval(days => $5))
+		returning `+invCols, org, email, role.String(), by, days), time.Now())
+	if isUnique(err) {
+		return Invitation{}, errAlreadyInvited
+	}
+	if err != nil {
+		return Invitation{}, fmt.Errorf("orgs: insert invitation: %w", err)
+	}
+	for _, g := range grants {
+		if _, err := t.Exec(t.ctx, `insert into resonans_app.org_invitation_grants (invitation_id, org_id, project_id, role)
+			values ($1, $2, $3, $4)`, in.ID, org, g.ProjectID, g.Role); err != nil {
+			return Invitation{}, fmt.Errorf("orgs: insert grant: %w", err)
+		}
+	}
+	return in, t.fill(&in)
+}
+
+// lockInvitation locks the one invitation where matches, or is ErrNotFound.
+func (t *txn) lockInvitation(where string, args ...any) (Invitation, error) {
+	in, err := scanInvitation(t.QueryRow(t.ctx, `select `+invCols+` from resonans_app.org_invitations i
+		where `+where+` for update`, args...), time.Now())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return in, ErrNotFound
+	}
+	if err != nil {
+		return in, fmt.Errorf("orgs: lock invitation: %w", err)
+	}
+	return in, nil
+}
+
+// revoke closes a locked invitation: a pending one is revoked, an accepted one
+// is errAlreadyAccepted, and one already closed is returned as it is.
+func (t *txn) revoke(in Invitation) (Invitation, error) {
+	switch in.Status {
+	case "accepted":
+		return in, errAlreadyAccepted
+	case "pending":
+		var err error
+		in, err = scanInvitation(t.QueryRow(t.ctx, `update resonans_app.org_invitations i set revoked_at = now()
+			where i.id = $1 returning `+invCols, in.ID), time.Now())
+		if err != nil {
+			return in, fmt.Errorf("orgs: revoke: %w", err)
+		}
+	}
+	return in, t.fill(&in)
+}
+
+// invitationOrg finds the organisation of an invitation to email, and scopes
+// the transaction to it, so the invitation can be locked.
+func (t *txn) invitationOrg(id uuid.UUID, email string, also ...string) (uuid.UUID, error) {
+	if err := t.scope("app.person_email", email); err != nil {
+		return uuid.Nil, err
+	}
+	var org uuid.UUID
+	if err := t.QueryRow(t.ctx, `select org_id from resonans_app.org_invitations where id = $1 and email = $2`,
+		id, email).Scan(&org); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, ErrNotFound
+		}
+		return uuid.Nil, fmt.Errorf("orgs: find invitation: %w", err)
+	}
+	return org, t.scope(append([]string{"app.org_id", org.String()}, also...)...)
+}
+
 func scanInvitation(row pgx.Row, now time.Time) (Invitation, error) {
 	var in Invitation
 	var closed *time.Time
@@ -127,10 +242,9 @@ func (t *txn) openInvitationsFor(email string) ([]uuid.UUID, error) {
 		return nil, err
 	}
 	rows, err := t.Query(t.ctx, `
-		select id from resonans_app.org_invitations
-		where email = $1 and accepted_at is null and revoked_at is null and declined_at is null
-		  and closed_at is null and expires_at > now()
-		order by created_at, id`, email)
+		select i.id from resonans_app.org_invitations i
+		where i.email = $1 and `+openInvitation+` and i.expires_at > now()
+		order by i.created_at, i.id`, email)
 	if err != nil {
 		return nil, fmt.Errorf("orgs: open invitations: %w", err)
 	}
@@ -156,18 +270,8 @@ func (t *txn) fill(in *Invitation) error {
 // in the organisation, and never lowers a role the person already holds.
 func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 	var acc Acceptance
-	if err := t.scope("app.person_email", email, "app.person_id", person.String()); err != nil {
-		return acc, err
-	}
-	var org uuid.UUID
-	if err := t.QueryRow(t.ctx, `select org_id from resonans_app.org_invitations where id = $1 and email = $2`,
-		id, email).Scan(&org); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return acc, ErrNotFound
-		}
-		return acc, fmt.Errorf("orgs: find invitation: %w", err)
-	}
-	if err := t.scope("app.org_id", org.String(), "app.person_id", person.String()); err != nil {
+	org, err := t.invitationOrg(id, email, "app.person_id", person.String())
+	if err != nil {
 		return acc, err
 	}
 	var status string
@@ -177,10 +281,9 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 	if status != "active" {
 		return acc, forbidden("account erased")
 	}
-	in, err := scanInvitation(t.QueryRow(t.ctx, `select `+invCols+` from resonans_app.org_invitations i
-		where i.id = $1 for update`, id), time.Now())
+	in, err := t.lockInvitation(`i.id = $1`, id)
 	if err != nil {
-		return acc, fmt.Errorf("orgs: lock invitation: %w", err)
+		return acc, err
 	}
 	if in.Status != "pending" || in.Email != email {
 		return acc, conflict("the invitation is %s", in.Status)
@@ -282,23 +385,12 @@ func (s *Store) DeclineInvitation(ctx context.Context, email string, id uuid.UUI
 		return ErrNotFound
 	}
 	return s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.person_email", email); err != nil {
+		if _, err := t.invitationOrg(id, email); err != nil {
 			return err
 		}
-		var org uuid.UUID
-		if err := t.QueryRow(t.ctx, `select org_id from resonans_app.org_invitations where id = $1 and email = $2`,
-			id, email).Scan(&org); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			return fmt.Errorf("orgs: find invitation: %w", err)
-		}
-		if err := t.scope("app.org_id", org.String()); err != nil {
-			return err
-		}
-		in, err := scanInvitation(t.QueryRow(t.ctx, `select `+invCols+` from resonans_app.org_invitations i where i.id = $1 for update`, id), time.Now())
+		in, err := t.lockInvitation(`i.id = $1`, id)
 		if err != nil {
-			return fmt.Errorf("orgs: lock invitation: %w", err)
+			return err
 		}
 		if in.Status != "pending" {
 			return conflict("the invitation is %s", in.Status)
@@ -316,8 +408,7 @@ func (t *txn) myInvitations(email string) ([]Invitation, error) {
 	}
 	rows, err := t.Query(t.ctx, `select `+invCols+`, coalesce(o.name, '') from resonans_app.org_invitations i
 		left join resonans_app.organisations o on o.id = i.org_id and o.deleted_at is null
-		where i.email = $1 and i.accepted_at is null and i.revoked_at is null and i.declined_at is null
-		  and i.closed_at is null and i.expires_at > now()
+		where i.email = $1 and `+openInvitation+` and i.expires_at > now()
 		order by i.created_at`, email)
 	if err != nil {
 		return nil, fmt.Errorf("orgs: my invitations: %w", err)
@@ -361,15 +452,12 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 	if !ok {
 		return Invitation{}, invalid("orgRole must be member, admin or owner")
 	}
-	days := in.Days
-	if days == 0 {
-		days = DefaultInvitationDays
-	}
-	if days < 1 || days > MaxInvitationDays {
-		return Invitation{}, invalid("expiresInDays must be 1-%d", MaxInvitationDays)
+	days, err := invitationDays(in.Days)
+	if err != nil {
+		return Invitation{}, err
 	}
 	var out Invitation
-	err := s.inTx(ctx, func(t *txn) error {
+	err = s.inTx(ctx, func(t *txn) error {
 		m, err := t.requireOrg(org, caller, OrgMember, false)
 		if err != nil {
 			return err
@@ -404,45 +492,8 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 		if err := t.scope("app.org_id", org.String(), "app.person_id", caller.String()); err != nil {
 			return err
 		}
-		var member bool
-		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members m
-			join resonans_app.people p on p.id = m.person_id where m.org_id = $1 and lower(p.email) = $2)`,
-			org, email).Scan(&member); err != nil {
-			return fmt.Errorf("orgs: member check: %w", err)
-		}
-		if member {
-			return conflict("a member already has this address")
-		}
-		if _, err := t.Exec(t.ctx, `update resonans_app.org_invitations set closed_at = now()
-			where org_id = $1 and email = $2 and accepted_at is null and revoked_at is null
-			  and declined_at is null and closed_at is null and expires_at <= now()`, org, email); err != nil {
-			return fmt.Errorf("orgs: close expired: %w", err)
-		}
-		var open int
-		if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.org_invitations where org_id = $1
-			and accepted_at is null and revoked_at is null and declined_at is null and closed_at is null and expires_at > now()`,
-			org).Scan(&open); err != nil {
-			return fmt.Errorf("orgs: count invitations: %w", err)
-		}
-		if open >= MaxOpenInvitationsPerOrg {
-			return conflict("an organisation can have at most %d open invitations", MaxOpenInvitationsPerOrg)
-		}
-		out, err = scanInvitation(t.QueryRow(t.ctx, `insert into resonans_app.org_invitations as i
-			(org_id, email, org_role, created_by, expires_at) values ($1, $2, $3, $4, now() + make_interval(days => $5))
-			returning `+invCols, org, email, orgRole.String(), caller, days), time.Now())
-		if isUnique(err) {
-			return conflict("already invited")
-		}
-		if err != nil {
-			return fmt.Errorf("orgs: insert invitation: %w", err)
-		}
-		for _, g := range in.Grants {
-			if _, err := t.Exec(t.ctx, `insert into resonans_app.org_invitation_grants (invitation_id, org_id, project_id, role)
-				values ($1, $2, $3, $4)`, out.ID, org, g.ProjectID, g.Role); err != nil {
-				return fmt.Errorf("orgs: insert grant: %w", err)
-			}
-		}
-		return t.fill(&out)
+		out, err = t.newInvitation(org, email, orgRole, &caller, days, in.Grants)
+		return err
 	})
 	return out, err
 }
@@ -485,29 +536,15 @@ func (s *Store) RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID)
 		if err != nil {
 			return err
 		}
-		out, err = scanInvitation(t.QueryRow(t.ctx, `select `+invCols+` from resonans_app.org_invitations i
-			where i.id = $1 and i.org_id = $2 for update`, id, org), time.Now())
-		if errors.Is(err, pgx.ErrNoRows) {
+		in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2`, id, org)
+		if err != nil {
+			return err
+		}
+		if m.role < OrgAdmin && (in.CreatedBy == nil || *in.CreatedBy != caller) {
 			return ErrNotFound
 		}
-		if err != nil {
-			return fmt.Errorf("orgs: lock invitation: %w", err)
-		}
-		if m.role < OrgAdmin && (out.CreatedBy == nil || *out.CreatedBy != caller) {
-			return ErrNotFound
-		}
-		switch out.Status {
-		case "accepted":
-			return conflict("the invitation was already accepted")
-		case "revoked", "declined", "expired":
-			return t.fill(&out)
-		}
-		out, err = scanInvitation(t.QueryRow(t.ctx, `update resonans_app.org_invitations i set revoked_at = now()
-			where i.id = $1 returning `+invCols, id), time.Now())
-		if err != nil {
-			return fmt.Errorf("orgs: revoke: %w", err)
-		}
-		return t.fill(&out)
+		out, err = t.revoke(in)
+		return err
 	})
 	return out, err
 }

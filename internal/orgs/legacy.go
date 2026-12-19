@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -215,66 +214,46 @@ func (l *Legacy) CreateInvitation(ctx context.Context, project uuid.UUID, in use
 	if in.Role < auth.RoleViewer || in.Role > auth.RoleAdmin {
 		return users.Invitation{}, fmt.Errorf("%w: role must be viewer, editor, publisher, developer or admin", users.ErrInvitationInvalid)
 	}
-	days := in.Days
-	if days == 0 {
-		days = DefaultInvitationDays
+	days, err := invitationDays(in.Days)
+	if err != nil {
+		return users.Invitation{}, fmt.Errorf("%w: %s", users.ErrInvitationInvalid, Message(err))
 	}
-	if days < 1 || days > MaxInvitationDays {
-		return users.Invitation{}, fmt.Errorf("%w: expiresInDays must be 1-%d", users.ErrInvitationInvalid, MaxInvitationDays)
+	var by *uuid.UUID
+	if in.CreatedBy != uuid.Nil {
+		by = &in.CreatedBy
 	}
 	var out users.Invitation
-	err := l.s.inTx(ctx, func(t *txn) error {
+	err = l.s.inTx(ctx, func(t *txn) error {
 		org, err := t.projectOrg(project)
 		if err != nil {
 			return err
 		}
-		var member bool
-		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members m
-			join resonans_app.people p on p.id = m.person_id where m.org_id = $1 and lower(p.email) = $2)`,
-			org, email).Scan(&member); err != nil {
-			return fmt.Errorf("orgs: member check: %w", err)
-		}
-		if member {
-			return users.ErrAlreadyMember
-		}
-		if _, err := t.Exec(t.ctx, `update resonans_app.org_invitations set closed_at = now()
-			where org_id = $1 and email = $2 and accepted_at is null and revoked_at is null
-			  and declined_at is null and closed_at is null and expires_at <= now()`, org, email); err != nil {
-			return fmt.Errorf("orgs: close expired: %w", err)
-		}
-		var open int
-		if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.org_invitations where org_id = $1
-			and accepted_at is null and revoked_at is null and declined_at is null and closed_at is null and expires_at > now()`,
-			org).Scan(&open); err != nil {
-			return fmt.Errorf("orgs: count invitations: %w", err)
-		}
-		if open >= MaxOpenInvitationsPerOrg {
-			return users.ErrTooManyInvitations
-		}
-		var by *uuid.UUID
-		if in.CreatedBy != uuid.Nil {
-			by = &in.CreatedBy
-		}
-		inv, err := scanInvitation(t.QueryRow(t.ctx, `insert into resonans_app.org_invitations as i
-			(org_id, email, org_role, created_by, expires_at) values ($1, $2, 'member', $3, now() + make_interval(days => $4))
-			returning `+invCols, org, email, by, days), time.Now())
-		if isUnique(err) {
-			return users.ErrInvitationExists
-		}
+		inv, err := t.newInvitation(org, email, OrgMember, by, days, []Grant{{ProjectID: project, Role: in.Role.String()}})
 		if err != nil {
-			return fmt.Errorf("orgs: insert invitation: %w", err)
-		}
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.org_invitation_grants (invitation_id, org_id, project_id, role)
-			values ($1, $2, $3, $4)`, inv.ID, org, project, in.Role.String()); err != nil {
-			return fmt.Errorf("orgs: insert grant: %w", err)
-		}
-		if err := t.fill(&inv); err != nil {
-			return err
+			return legacyInvitationError(err)
 		}
 		out = legacyInvitation(inv, project)
 		return nil
 	})
 	return out, err
+}
+
+// legacyInvitationError is the project route's error for a refusal the
+// organisation's route shares with it.
+func legacyInvitationError(err error) error {
+	switch {
+	case errors.Is(err, errAlreadyMember):
+		return users.ErrAlreadyMember
+	case errors.Is(err, errTooManyInvitations):
+		return users.ErrTooManyInvitations
+	case errors.Is(err, errAlreadyInvited):
+		return users.ErrInvitationExists
+	case errors.Is(err, errAlreadyAccepted):
+		return users.ErrInvitationClosed
+	case errors.Is(err, ErrNotFound):
+		return users.ErrInvitationNotFound
+	}
+	return err
 }
 
 // ListInvitations, on the project's route, lists the invitations with a grant
@@ -311,24 +290,13 @@ func (l *Legacy) RevokeInvitation(ctx context.Context, project, id uuid.UUID) (u
 		if err != nil {
 			return err
 		}
-		invs, err := t.invitationsWhere(`i.id = $1 and i.org_id = $2 and exists (select 1 from resonans_app.org_invitation_grants g
+		in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2 and exists (select 1 from resonans_app.org_invitation_grants g
 			where g.invitation_id = i.id and g.project_id = $3)`, id, org, project)
+		if err == nil {
+			in, err = t.revoke(in)
+		}
 		if err != nil {
-			return err
-		}
-		if len(invs) == 0 {
-			return users.ErrInvitationNotFound
-		}
-		in := invs[0]
-		switch in.Status {
-		case "accepted":
-			return users.ErrInvitationClosed
-		case "pending":
-			if _, err := t.Exec(t.ctx, `update resonans_app.org_invitations set revoked_at = now() where id = $1`, id); err != nil {
-				return fmt.Errorf("orgs: revoke: %w", err)
-			}
-			now := time.Now()
-			in.Status, in.RevokedAt = "revoked", &now
+			return legacyInvitationError(err)
 		}
 		out = legacyInvitation(in, project)
 		return nil

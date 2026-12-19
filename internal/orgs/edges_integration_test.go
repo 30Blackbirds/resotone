@@ -227,3 +227,71 @@ func TestLegacyRefusals(t *testing.T) {
 	// Leaving a project one only reaches through the organisation is refused.
 	e.must(http.StatusConflict, "cy", "DELETE", "/api/v1/projects/"+pid+"/members/me", "", nil)
 }
+
+// Both invitation routes refuse an address a member already has, and the
+// invitation past the organisation's cap; a refused one is not stored.
+func TestInvitationLimitsOnBothRoutes(t *testing.T) {
+	e := newEnv(t)
+	org := e.org("ada", "X")
+	a := e.project("ada", org, "A")
+	pid := a.ID.String()
+	path := "/api/v1/organisations/" + org.String() + "/invitations"
+	e.join("ada", org, "bo", "member")
+
+	e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": "BO@example.test"})
+	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "bo@example.test", "role": "viewer"})
+	e.must(http.StatusBadRequest, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "z@example.test", "role": "viewer", "expiresInDays": orgs.MaxInvitationDays + 1})
+
+	// Fill the organisation to its cap of open invitations as the database
+	// owner; an expired one does not count.
+	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.org_invitations (org_id, email, org_role, expires_at)
+		select $1, 'cap' || g || '@example.test', 'member', now() + interval '1 day' from generate_series(1, $2) g`,
+		org, orgs.MaxOpenInvitationsPerOrg-1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.org_invitations (org_id, email, org_role, expires_at)
+		values ($1, 'old@example.test', 'member', now() - interval '1 day')`, org); err != nil {
+		t.Fatal(err)
+	}
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "last@example.test"})
+	e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": "one-more@example.test"})
+	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "one-more@example.test", "role": "viewer"})
+	var n int
+	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.org_invitations where email = 'one-more@example.test'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("refused invitations stored = %d, %v", n, err)
+	}
+}
+
+// Revoking on the project route: a pending invitation is revoked once, an
+// accepted one cannot be, and an invitation without a grant on the project is
+// not found there.
+func TestLegacyRevoke(t *testing.T) {
+	e := newEnv(t)
+	org := e.org("ada", "X")
+	a := e.project("ada", org, "A")
+	b := e.project("ada", org, "B")
+	var inv struct {
+		ID     uuid.UUID `json:"id"`
+		Status string    `json:"status"`
+	}
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", a.ID.String(), map[string]any{"email": "cy@example.test", "role": "editor"}).json(t, &inv)
+	e.must(http.StatusNotFound, "ada", "DELETE", "/api/v1/invitations/"+inv.ID.String(), b.ID.String(), nil)
+	e.must(http.StatusOK, "ada", "DELETE", "/api/v1/invitations/"+inv.ID.String(), a.ID.String(), nil).json(t, &inv)
+	if inv.Status != "revoked" {
+		t.Errorf("revoked = %+v", inv)
+	}
+	e.must(http.StatusOK, "ada", "DELETE", "/api/v1/invitations/"+inv.ID.String(), a.ID.String(), nil).json(t, &inv)
+	if inv.Status != "revoked" {
+		t.Errorf("revoked twice = %+v", inv)
+	}
+
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", a.ID.String(), map[string]any{"email": "di@example.test", "role": "editor"}).json(t, &inv)
+	e.ver.set("di", identity{email: "di@example.test", verified: true})
+	e.org("di", "Di's")
+	e.must(http.StatusOK, "di", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
+	e.must(http.StatusConflict, "ada", "DELETE", "/api/v1/invitations/"+inv.ID.String(), a.ID.String(), nil)
+	var revoked int
+	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.org_invitations where id = $1 and revoked_at is not null`, inv.ID).Scan(&revoked); err != nil || revoked != 0 {
+		t.Errorf("an accepted invitation was revoked: %d, %v", revoked, err)
+	}
+}
