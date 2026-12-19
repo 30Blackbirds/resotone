@@ -700,6 +700,12 @@ func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session [
 		if err := passwordRule(*c.NewPassword); err != nil {
 			return Changed{}, err
 		}
+	}
+	// The password and the address are what sign-in rests on, so changing
+	// either asks for the current password: a session left open on someone
+	// else's screen must not be enough to take the account over. The name
+	// alone does not.
+	if c.NewPassword != nil || email != "" {
 		if err := s.checkCurrent(ctx, a, c.CurrentPassword); err != nil {
 			return Changed{}, err
 		}

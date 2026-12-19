@@ -214,7 +214,7 @@ func TestChangeAddress(t *testing.T) {
 	e := newEnv(t, true)
 	s := e.account("old@example.org")
 	e.account("taken@example.org")
-	r := e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "new@example.org"})
+	r := e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "new@example.org", "currentPassword": password})
 	if r.body["pendingEmail"] != "new@example.org" {
 		t.Fatalf("change = %s", r.raw)
 	}
@@ -227,7 +227,7 @@ func TestChangeAddress(t *testing.T) {
 		t.Errorf("the person's address did not change: %s", r.raw)
 	}
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": password})
-	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "taken@example.org"})
+	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "taken@example.org", "currentPassword": password})
 	_, token = e.lastMail("taken@example.org")
 	e.must(http.StatusConflict, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
 	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{

@@ -410,7 +410,12 @@ func TestUpdateAccount(t *testing.T) {
 	_, err = f.s.UpdateAccount(ctx, id, keep, Change{Name: str("")})
 	wantStatus(t, err, http.StatusBadRequest)
 
-	out, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str("New@Example.org")})
+	// A new address, like a new password, needs the current password.
+	_, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str("new@example.org")})
+	wantStatus(t, err, http.StatusForbidden)
+	_, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str("new@example.org"), CurrentPassword: "wrong one!"})
+	wantStatus(t, err, http.StatusForbidden)
+	out, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str("New@Example.org"), CurrentPassword: goodPassword})
 	if err != nil || out.PendingEmail != "new@example.org" || out.Email != "m@example.org" {
 		t.Fatalf("change address = %+v, %v", out, err)
 	}
@@ -427,12 +432,12 @@ func TestUpdateAccount(t *testing.T) {
 	}
 	// The same address again changes nothing and sends nothing.
 	n := f.mail.count()
-	if _, err := f.s.UpdateAccount(ctx, id, keep, Change{Email: str("new@example.org")}); err != nil || f.mail.count() != n {
+	if _, err := f.s.UpdateAccount(ctx, id, keep, Change{Email: str("new@example.org"), CurrentPassword: goodPassword}); err != nil || f.mail.count() != n {
 		t.Errorf("same address = %v, %d mails", err, f.mail.count()-n)
 	}
 	// An address another account took meanwhile is refused at confirmation.
 	f.signUp(t, "taken@example.org")
-	if _, err := f.s.UpdateAccount(ctx, id, keep, Change{Email: str("taken@example.org")}); err != nil {
+	if _, err := f.s.UpdateAccount(ctx, id, keep, Change{Email: str("taken@example.org"), CurrentPassword: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = f.s.Confirm(ctx, tokenIn(f.mail.last().Body))
