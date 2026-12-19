@@ -1,3 +1,32 @@
+# [3.11.0](https://github.com/30blackbirds/resotone/compare/v3.10.0...v3.11.0) (2026-12-19)
+
+
+### Bug Fixes
+
+* **orgs:** fail closed on an unscoped query, and let invitees read names ([5b877cd](https://github.com/30blackbirds/resotone/commit/5b877cdcbccf5ff2a9e9f3df2e0fbf758b5c4143)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+
+
+### Features
+
+* **api:** routes for organisations, projects, members and invitations ([d5033b0](https://github.com/30blackbirds/resotone/commit/d5033b02633b003239f1b526e41b1c7c57ee7a17)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **app:** wire organisations into the server and the admin commands ([7ed1d09](https://github.com/30blackbirds/resotone/commit/7ed1d09d2a4ffd3d91717d70865525995e1fea96)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **auth:** add the developer project role between publisher and admin ([e6c046b](https://github.com/30blackbirds/resotone/commit/e6c046be03efff1188fa6d9c7cd6117a31e07b1d)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **auth:** pick the project per request with X-Resotone-Project ([a2861f6](https://github.com/30blackbirds/resotone/commit/a2861f6112b9079c6765e149da3e1cba58d254f6)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **delivery:** serve nothing and dispatch nothing for a deleted project ([7de0e8f](https://github.com/30blackbirds/resotone/commit/7de0e8feab6ff4548a4abc7ebe7ac314df182579)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **orgs:** schema for organisations, projects, people and memberships ([b4e46db](https://github.com/30blackbirds/resotone/commit/b4e46dbc2ca148f0a3f610e9d239748f1dde088a)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **orgs:** store for organisations, projects, people and invitations ([5f89f0e](https://github.com/30blackbirds/resotone/commit/5f89f0ee4334b84e15b8c4a61502afe180e61cda)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **orgs:** upgrade existing tenants into a default organisation ([8bbab1a](https://github.com/30blackbirds/resotone/commit/8bbab1a7bba8d8a30178724ece5b1a3a4e0518eb)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **studio:** build the project picker on grundtone ([2a0b470](https://github.com/30blackbirds/resotone/commit/2a0b4703a4268d6f0d88453f8b8eb902db6d7f7e)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+* **studio:** pick a project from your organisations ([aec790d](https://github.com/30blackbirds/resotone/commit/aec790df8e6188479a7fab174a791fc02b8acfb8)), closes [#313](https://github.com/30blackbirds/resotone/issues/313)
+
+
+### ACTION REQUIRED
+
+* **orgs:** run `resotone migrate` before starting this release. An
+installation with more than one tenant gets no organisation owner from
+the upgrade; name one with `resotone admin org-owner` afterwards, or
+nobody can manage the organisation.
+
 # [3.10.0](https://github.com/30blackbirds/resotone/compare/v3.9.0...v3.10.0) (2026-12-18)
 
 
