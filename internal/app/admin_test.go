@@ -186,3 +186,21 @@ func TestAdminCommandDispatch(t *testing.T) {
 		}
 	}
 }
+
+// A command run without its check refuses a bad id instead of panicking, and
+// an unknown command is refused by both phases.
+func TestAdminRunRefusesUncheckedFlags(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := &config.Config{}
+	for _, cmd := range []string{"grant", "project-move", "project-restore"} {
+		if err := runAdmin(context.Background(), &fakeOperator{}, cmd, AdminOptions{Project: "nope"}, cfg, logger); err == nil {
+			t.Errorf("%s ran with a bad project", cmd)
+		}
+	}
+	if err := runAdmin(context.Background(), &fakeOperator{}, "project-create", AdminOptions{Org: "o", ID: "nope"}, cfg, logger); err == nil {
+		t.Error("project-create ran with a bad id")
+	}
+	if err := runAdmin(context.Background(), &fakeOperator{}, "nope", AdminOptions{}, cfg, logger); err == nil {
+		t.Error("an unknown command ran")
+	}
+}
