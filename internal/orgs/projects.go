@@ -126,12 +126,12 @@ func (t *txn) claimProjectSlug(org, project uuid.UUID, slug string) (bool, error
 	return mine, err
 }
 
-// pickProjectSlug claims slug in org, or, when derived, the first free
-// candidate after it.
-func (t *txn) pickProjectSlug(org, project uuid.UUID, slug string, derived bool) (string, error) {
+// pickSlug claims slug, or, when derived, the first free candidate after it.
+// taken ends the refusal of a slug that was asked for.
+func pickSlug(slug string, derived bool, taken string, claim func(string) (bool, error)) (string, error) {
 	for n := 1; n <= 50; n++ {
 		candidate := SlugCandidate(slug, n)
-		ok, err := t.claimProjectSlug(org, project, candidate)
+		ok, err := claim(candidate)
 		if err != nil {
 			return "", err
 		}
@@ -139,10 +139,47 @@ func (t *txn) pickProjectSlug(org, project uuid.UUID, slug string, derived bool)
 			return candidate, nil
 		}
 		if !derived {
-			return "", conflict("slug %q is taken in this organisation", slug)
+			return "", conflict("slug %q is taken%s", slug, taken)
 		}
 	}
 	return "", conflict("no free slug for %q", slug)
+}
+
+// pickProjectSlug claims slug in org, or, when derived, the first free
+// candidate after it.
+func (t *txn) pickProjectSlug(org, project uuid.UUID, slug string, derived bool) (string, error) {
+	return pickSlug(slug, derived, " in this organisation", func(c string) (bool, error) {
+		return t.claimProjectSlug(org, project, c)
+	})
+}
+
+// projectSlugInput is the slug a new project asks for: the one given, checked,
+// or one derived from its name (derived).
+func projectSlugInput(name, slug string) (string, bool, error) {
+	if slug != "" {
+		return slug, false, CheckProjectSlug(slug)
+	}
+	if slug = SlugFromName(name); slug == "" {
+		slug = "project"
+	}
+	return slug, true, nil
+}
+
+// insertProject stores a new project in org and gives it a free slug. by is
+// nil for the operator.
+func (t *txn) insertProject(id, org uuid.UUID, name, slug string, derived bool, by *uuid.UUID) error {
+	if _, err := t.Exec(t.ctx, `insert into resonans_app.projects (id, org_id, name, slug, created_by, updated_by)
+		values ($1, $2, $3, '', $4, $4)`, id, org, name, by); err != nil {
+		return fmt.Errorf("orgs: insert project: %w", err)
+	}
+	chosen, err := t.pickProjectSlug(org, id, slug, derived)
+	if err != nil {
+		return err
+	}
+	if _, err := t.Exec(t.ctx, `update resonans_app.projects set slug = $2 where id = $1`, id, chosen); err != nil {
+		return fmt.Errorf("orgs: set slug: %w", err)
+	}
+	return nil
 }
 
 // NewProject is what a project is created with.
@@ -163,12 +200,8 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 	if err != nil {
 		return Project{}, err
 	}
-	slug, derived := in.Slug, in.Slug == ""
-	if derived {
-		if slug = SlugFromName(name); slug == "" {
-			slug = "project"
-		}
-	} else if err := CheckProjectSlug(slug); err != nil {
+	slug, derived, err := projectSlugInput(name, in.Slug)
+	if err != nil {
 		return Project{}, err
 	}
 	var out Project
@@ -180,16 +213,8 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 			return err
 		}
 		id := uuid.New()
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.projects (id, org_id, name, slug, created_by, updated_by)
-			values ($1, $2, $3, '', $4, $4)`, id, org, name, caller); err != nil {
-			return fmt.Errorf("orgs: insert project: %w", err)
-		}
-		chosen, err := t.pickProjectSlug(org, id, slug, derived)
-		if err != nil {
+		if err := t.insertProject(id, org, name, slug, derived, &caller); err != nil {
 			return err
-		}
-		if _, err := t.Exec(t.ctx, `update resonans_app.projects set slug = $2 where id = $1`, id, chosen); err != nil {
-			return fmt.Errorf("orgs: set slug: %w", err)
 		}
 		if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
 			values ($1, $2, $3, 'admin', 'creator', $3, $3)`, id, org, caller); err != nil {

@@ -175,24 +175,20 @@ func (s *Store) OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug
 			if err != nil {
 				return err
 			}
-			if _, err := t.Exec(t.ctx, `update resonans_app.organisations set name = $2, version = version + 1, updated_at = now() where id = $1`, org, n); err != nil {
+			if _, err := t.Exec(t.ctx, `update resonans_app.organisations set name = $2 where id = $1`, org, n); err != nil {
 				return fmt.Errorf("orgs: rename: %w", err)
 			}
 		}
 		if slug != "" {
-			if err := CheckOrgSlug(slug); err != nil {
+			if err := t.changeOrgSlug(org, slug); err != nil {
 				return err
 			}
-			ok, err := t.claimOrgSlug(org, slug)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return conflict("slug %q is taken", slug)
-			}
-			if _, err := t.Exec(t.ctx, `update resonans_app.organisations set slug = $2, version = version + 1, updated_at = now() where id = $1`, org, slug); err != nil {
-				return fmt.Errorf("orgs: change slug: %w", err)
-			}
+		}
+		if name == "" && slug == "" {
+			return nil
+		}
+		if _, err := t.Exec(t.ctx, `update resonans_app.organisations set version = version + 1, updated_at = now() where id = $1`, org); err != nil {
+			return fmt.Errorf("orgs: bump version: %w", err)
 		}
 		return nil
 	})
@@ -254,12 +250,8 @@ func (s *Store) OperatorCreateProject(ctx context.Context, org uuid.UUID, id uui
 	if err != nil {
 		return uuid.Nil, false, err
 	}
-	derived := slug == ""
-	if derived {
-		if slug = SlugFromName(name); slug == "" {
-			slug = "project"
-		}
-	} else if err := CheckProjectSlug(slug); err != nil {
+	slug, derived, err := projectSlugInput(name, slug)
+	if err != nil {
 		return uuid.Nil, false, err
 	}
 	created := false
@@ -292,15 +284,8 @@ func (s *Store) OperatorCreateProject(ctx context.Context, org uuid.UUID, id uui
 		if !orgOK {
 			return ErrNotFound
 		}
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.projects (id, org_id, name, slug) values ($1, $2, $3, '')`, id, org, name); err != nil {
-			return fmt.Errorf("orgs: insert project: %w", err)
-		}
-		chosen, err := t.pickProjectSlug(org, id, slug, derived)
-		if err != nil {
+		if err := t.insertProject(id, org, name, slug, derived, nil); err != nil {
 			return err
-		}
-		if _, err := t.Exec(t.ctx, `update resonans_app.projects set slug = $2 where id = $1`, id, chosen); err != nil {
-			return fmt.Errorf("orgs: set slug: %w", err)
 		}
 		created = true
 		return nil

@@ -213,3 +213,36 @@ func TestStanding(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectSlugInput(t *testing.T) {
+	if s, derived, err := projectSlugInput("Marketing site", ""); s != "marketing-site" || !derived || err != nil {
+		t.Errorf("derived = %q, %v, %v", s, derived, err)
+	}
+	if s, derived, err := projectSlugInput("!!!", ""); s != "project" || !derived || err != nil {
+		t.Errorf("nameless = %q, %v, %v", s, derived, err)
+	}
+	if s, derived, err := projectSlugInput("X", "blog"); s != "blog" || derived || err != nil {
+		t.Errorf("given = %q, %v, %v", s, derived, err)
+	}
+	if _, _, err := projectSlugInput("X", "Not A Slug"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("bad slug = %v", err)
+	}
+}
+
+func TestPickSlug(t *testing.T) {
+	free := map[string]bool{"a-3": true}
+	claim := func(c string) (bool, error) { return free[c], nil }
+	if s, err := pickSlug("a", true, "", claim); s != "a-3" || err != nil {
+		t.Errorf("derived = %q, %v", s, err)
+	}
+	if _, err := pickSlug("a", false, " here", claim); err == nil || Message(err) != `slug "a" is taken here` {
+		t.Errorf("asked for = %v", err)
+	}
+	if _, err := pickSlug("b", true, "", claim); !errors.Is(err, ErrConflict) {
+		t.Errorf("none free = %v", err)
+	}
+	boom := errors.New("boom")
+	if _, err := pickSlug("a", true, "", func(string) (bool, error) { return false, boom }); !errors.Is(err, boom) {
+		t.Errorf("claim error = %v", err)
+	}
+}

@@ -11,7 +11,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 )
 
-// claimSlug reserves an organisation address for org. It is the address
+// claimOrgSlug reserves an organisation address for org. It is the address
 // table's primary key that refuses an address any organisation ever had, so the
 // answer does not depend on which rows the scope can see. An address the
 // organisation itself had before is given back to it.
@@ -28,6 +28,25 @@ func (t *txn) claimOrgSlug(org uuid.UUID, slug string) (bool, error) {
 	err = t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.organisation_slugs where slug = $1 and org_id = $2)`,
 		slug, org).Scan(&mine)
 	return mine, err
+}
+
+// changeOrgSlug moves org to a new address it asked for; the old one stays
+// reserved to it.
+func (t *txn) changeOrgSlug(org uuid.UUID, slug string) error {
+	if err := CheckOrgSlug(slug); err != nil {
+		return err
+	}
+	ok, err := t.claimOrgSlug(org, slug)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return conflict("slug %q is taken", slug)
+	}
+	if _, err := t.Exec(t.ctx, `update resonans_app.organisations set slug = $2 where id = $1`, org, slug); err != nil {
+		return fmt.Errorf("orgs: change slug: %w", err)
+	}
+	return nil
 }
 
 // CreateOrganisation creates an organisation with the caller as its owner. The
@@ -63,21 +82,9 @@ func (s *Store) CreateOrganisation(ctx context.Context, caller uuid.UUID, name, 
 			values ($1, $2, '', $3, $3)`, id, name, caller); err != nil {
 			return fmt.Errorf("orgs: insert organisation: %w", err)
 		}
-		chosen := ""
-		for n := 1; n <= 50 && chosen == ""; n++ {
-			candidate := SlugCandidate(slug, n)
-			ok, err := t.claimOrgSlug(id, candidate)
-			if err != nil {
-				return err
-			}
-			if ok {
-				chosen = candidate
-			} else if !derived {
-				return conflict("slug %q is taken", slug)
-			}
-		}
-		if chosen == "" {
-			return conflict("no free slug for %q", slug)
+		chosen, err := pickSlug(slug, derived, "", func(c string) (bool, error) { return t.claimOrgSlug(id, c) })
+		if err != nil {
+			return err
 		}
 		if _, err := t.Exec(t.ctx, `update resonans_app.organisations set slug = $2 where id = $1`, id, chosen); err != nil {
 			return fmt.Errorf("orgs: set slug: %w", err)
@@ -86,7 +93,6 @@ func (s *Store) CreateOrganisation(ctx context.Context, caller uuid.UUID, name, 
 			values ($1, $2, 'owner', 'creator', $2, $2)`, id, caller); err != nil {
 			return fmt.Errorf("orgs: insert owner: %w", err)
 		}
-		var err error
 		out, err = t.organisation(id, "owner")
 		return err
 	})
@@ -200,18 +206,8 @@ func (s *Store) UpdateOrganisation(ctx context.Context, caller, org uuid.UUID, p
 			if m.role < OrgOwner {
 				return forbidden("changing the slug requires organisation role owner")
 			}
-			if err := CheckOrgSlug(*p.Slug); err != nil {
+			if err := t.changeOrgSlug(org, *p.Slug); err != nil {
 				return err
-			}
-			ok, err := t.claimOrgSlug(org, *p.Slug)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return conflict("slug %q is taken", *p.Slug)
-			}
-			if _, err := t.Exec(t.ctx, `update resonans_app.organisations set slug = $2 where id = $1`, org, *p.Slug); err != nil {
-				return fmt.Errorf("orgs: change slug: %w", err)
 			}
 		}
 		if _, err := t.Exec(t.ctx, `update resonans_app.organisations set version = version + 1, updated_at = now(), updated_by = $2
