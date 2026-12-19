@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/secret"
 )
 
 // Org creation modes (RESONANS_ORG_CREATION).
@@ -32,7 +33,25 @@ type API struct {
 	// UserInfo asks the provider for a verified address when the token
 	// carries none; nil uses the token's address only.
 	UserInfo auth.EmailLookup
-	Logger   *slog.Logger
+	// Links delivers a new invitation's link; nil delivers none and returns
+	// none, as before accounts existed.
+	Links  InvitationLinks
+	Logger *slog.Logger
+}
+
+// InvitationLinks delivers an invitation's link: by mail when the
+// installation can send mail. It returns the link's address, which the inviter
+// is shown to pass on when no mail was sent (decision on C-13).
+type InvitationLinks interface {
+	MailInvitation(ctx context.Context, in Invitation, token, inviter string) (link string, mailed bool, err error)
+}
+
+// createdInvitation is a new invitation and how its link was delivered.
+type createdInvitation struct {
+	Invitation
+	Mailed bool `json:"mailed"`
+	// Link is set only when no mail was sent: the inviter passes it on.
+	Link string `json:"link,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -43,24 +62,38 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func errBody(msg string) map[string]string { return map[string]string{"error": msg} }
 
-// fail answers an error from the store with its status.
-func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
+// Status is the HTTP status of one of the store's refusals, or 0 for an
+// error that is not one.
+func Status(err error) int {
 	switch {
 	case errors.Is(err, ErrNotFound):
-		writeJSON(w, http.StatusNotFound, errBody("not found"))
+		return http.StatusNotFound
 	case errors.Is(err, ErrForbidden):
-		writeJSON(w, http.StatusForbidden, errBody(Message(err)))
+		return http.StatusForbidden
 	case errors.Is(err, ErrInvalid):
-		writeJSON(w, http.StatusBadRequest, errBody(Message(err)))
+		return http.StatusBadRequest
 	case errors.Is(err, ErrConflict):
-		writeJSON(w, http.StatusConflict, errBody(Message(err)))
+		return http.StatusConflict
 	case errors.Is(err, ErrPrecondition):
-		writeJSON(w, http.StatusPreconditionFailed, errBody("the resource changed; reload and try again"))
-	default:
+		return http.StatusPreconditionFailed
+	}
+	return 0
+}
+
+// fail answers an error from the store with its status.
+func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
+	switch status := Status(err); status {
+	case 0:
 		if a.Logger != nil {
 			a.Logger.Error("orgs_store_failed", "path", r.URL.Path, "err", err)
 		}
 		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+	case http.StatusNotFound:
+		writeJSON(w, status, errBody("not found"))
+	case http.StatusPreconditionFailed:
+		writeJSON(w, status, errBody("the resource changed; reload and try again"))
+	default:
+		writeJSON(w, status, errBody(Message(err)))
 	}
 }
 
@@ -478,7 +511,118 @@ func (a *API) CreateInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit(r, "invitation_created", "org", org.String(), "invitation", out.ID.String(), "grants", len(out.Grants))
-	writeJSON(w, http.StatusCreated, out)
+	res := createdInvitation{Invitation: out}
+	if a.Links != nil {
+		actor, _ := auth.ActorFromContext(r.Context())
+		link, mailed, err := a.Links.MailInvitation(r.Context(), out, out.Link, actor.DisplayName)
+		if err != nil && a.Logger != nil {
+			// The invitation stands; the inviter gets the link to pass on.
+			a.Logger.Error("invitation_mail_failed", "invitation", out.ID.String(), "err", err)
+		}
+		res.Mailed = mailed
+		if !mailed {
+			res.Link = link
+		}
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
+// linkToken reads the {token} of an invitation link route and checks the API
+// is configured. It answers 404 for a token that cannot be one.
+func (a *API) linkToken(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if a == nil || a.Store == nil {
+		writeJSON(w, http.StatusNotImplemented, errBody("organisations are not configured"))
+		return nil, false
+	}
+	raw := r.PathValue("token")
+	if !secret.WellFormed(raw) {
+		writeJSON(w, http.StatusNotFound, errBody("not found"))
+		return nil, false
+	}
+	return secret.Hash(raw), true
+}
+
+// linkStatus answers a link route whose invitation is not open: an invitation that is no longer
+// open is 410 when it expired and 409 otherwise (US-R008).
+func (a *API) linkStatus(w http.ResponseWriter, in Invitation) bool {
+	switch in.Status {
+	case "pending":
+		return true
+	case "expired":
+		writeJSON(w, http.StatusGone, map[string]string{"error": "the invitation has expired", "status": in.Status})
+	default:
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "the invitation was " + in.Status, "status": in.Status})
+	}
+	return false
+}
+
+// LinkInvitation answers GET /api/v1/invitation-links/{token}: what the link
+// invites to. No sign-in: the link is the right to read it.
+func (a *API) LinkInvitation(w http.ResponseWriter, r *http.Request) {
+	hash, ok := a.linkToken(w, r)
+	if !ok {
+		return
+	}
+	in, err := a.Store.LinkInvitation(r.Context(), hash)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if a.Logger != nil {
+		a.Logger.InfoContext(r.Context(), "invitation.viewed", "status", in.Status)
+	}
+	writeJSON(w, http.StatusOK, in)
+}
+
+// AcceptLink answers POST /api/v1/invitation-links/{token}/accept for a signed-in
+// person whose verified address is the invited one.
+func (a *API) AcceptLink(w http.ResponseWriter, r *http.Request) {
+	caller, ok := a.begin(w, r)
+	if !ok {
+		return
+	}
+	hash, ok := a.linkToken(w, r)
+	if !ok {
+		return
+	}
+	in, err := a.Store.LinkInvitation(r.Context(), hash)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if !a.linkStatus(w, in) {
+		return
+	}
+	acc, err := a.Store.AcceptLink(r.Context(), caller, a.verifiedEmail(r.Context(), r), hash)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.audit(r, "invitation_accepted", "invitation", in.ID.String(), "org", acc.OrgID.String())
+	writeJSON(w, http.StatusOK, acc)
+}
+
+// DeclineLink answers POST /api/v1/invitation-links/{token}/decline. No sign-in:
+// holding the link is the right to decline it (US-R009).
+func (a *API) DeclineLink(w http.ResponseWriter, r *http.Request) {
+	hash, ok := a.linkToken(w, r)
+	if !ok {
+		return
+	}
+	in, err := a.Store.LinkInvitation(r.Context(), hash)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if !a.linkStatus(w, in) {
+		return
+	}
+	if err := a.Store.DeclineLink(r.Context(), hash); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.audit(r, "invitation_declined", "invitation", in.ID.String())
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // RevokeInvitation answers DELETE /api/v1/organisations/{orgId}/invitations/{invId}.
