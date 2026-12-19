@@ -1,0 +1,8 @@
+/*
+ * Grundtone, the design system the Studio is built on. Its components and
+ * tokens sit in the `grundtone` cascade layer, so every unlayered rule in
+ * theme.css and in the components wins over them, and its tokens take the
+ * Studio's values from the --rz-* variables in theme.css (one source). New UI
+ * uses grundtone components (GT*) rather than hand-made controls.
+ */
+@import '@grundtone/vue/css' layer(grundtone);

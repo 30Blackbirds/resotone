@@ -12,6 +12,8 @@ export default defineNuxtConfig({
     '@fontsource/inter/600.css',
     '@fontsource/space-grotesk/500.css',
     '@fontsource/space-grotesk/600.css',
+    // Grundtone first, in its own cascade layer; theme.css maps its tokens.
+    '~/assets/grundtone.css',
     '~/assets/theme.css',
   ],
   // The Studio frames tenant frontends (visual editing), but must never be

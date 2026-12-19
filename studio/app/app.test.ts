@@ -60,7 +60,7 @@ const accountRail = () => {
 }
 // Conditions in the rail that are not about the account. Fixed, so a new one
 // fails the test until someone decides what it should be here.
-const others = { showHelp: false, showSwitch: false, 'projectChoices.length': false }
+const others = { showHelp: false, showSwitch: false, hasProjects: false }
 const texts = (els: Element[]) => els.map((el) => el.textContent ?? '').join(' ')
 const devLabel = "t('My account (development mode, no login)')"
 const devText = "t('My account')"
@@ -89,8 +89,8 @@ describe('the account row', () => {
   })
 
   it('shows the project picker only with projects to pick, and keeps the account button', () => {
-    const picker = (out: Element[]) => out.some((el) => el.getAttribute('@change') === 'onPickProject')
-    const on = rendered(accountRail(), { ...others, 'projectChoices.length': true, 'auth.enabled.value': true, logoutFailed: false })
+    const picker = (out: Element[]) => out.some((el) => el.tagName === 'PROJECTPICKER')
+    const on = rendered(accountRail(), { ...others, hasProjects: true, 'auth.enabled.value': true, logoutFailed: false })
     expect(picker(on)).toBe(true)
     expect(on.some((el) => el.getAttribute('@click') === 'logOut')).toBe(true)
     expect(picker(rendered(accountRail(), { ...others, 'auth.enabled.value': true, logoutFailed: false }))).toBe(false)

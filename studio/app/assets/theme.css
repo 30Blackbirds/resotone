@@ -3,7 +3,8 @@
  * properties, so a brand (grundtone, or any external org's design system) can
  * be swapped in by overriding this file / injecting variables — without
  * touching a single component. Product-grade requirement for the external-CMS
- * track (swappable theming). grundtone tokens map onto these variables.
+ * track (swappable theming). Grundtone's tokens are mapped onto these variables
+ * at the end of the :root block below.
  */
 :root {
   /* Grundtone palette, red dominant: red is the action and the selection,
@@ -46,6 +47,30 @@
   --rz-rail-text-muted: #d5d4e0;
   --rz-rail-active-bg: #dc3545;
   --rz-rail-border: #34334f;
+
+  /* Grundtone's tokens (assets/grundtone.css) take their values from the
+     variables above, so grundtone components look like the rest of the Studio
+     in light and dark without a second palette. */
+  --color-primary: var(--rz-primary);
+  --color-primary-dark: var(--rz-primary-dark);
+  --color-primary-light: var(--rz-primary-tint);
+  --color-on-primary: var(--rz-primary-contrast);
+  --color-background: var(--rz-bg);
+  --color-background-alt: var(--rz-bg-subtle);
+  --color-surface: var(--rz-surface);
+  --color-surface-alt: var(--rz-surface-2);
+  --color-surface-raised: var(--rz-raised);
+  --color-text: var(--rz-text);
+  --color-text-secondary: var(--rz-text-muted);
+  --color-border-light: var(--rz-border);
+  --color-border-medium: var(--rz-border-strong);
+  --color-error: var(--rz-danger);
+  --color-success: var(--rz-success);
+  --color-focus: var(--rz-primary);
+  --font-family-base: var(--rz-font);
+  --font-family-heading: var(--rz-font-display);
+  --font-family-mono: var(--rz-font-mono);
+  --radius-md: var(--rz-radius-sm);
 }
 
 /* Light is the Studio's look, as in the design prototype. The dark ramp is
