@@ -241,7 +241,7 @@ jobs:
       # installs cosign v2.5.2) — measured by dereferencing the annotated tag, not
       # read from its name. Pinning freezes today's behaviour; moving to cosign
       # 2.6.x is the fleet's separate, verifier-before-signer change.
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: cosign sign
         # --recursive signs each platform's manifest as well as the index, so an image
         # pinned by its platform digest verifies too.
@@ -537,7 +537,7 @@ jobs:
       # installs cosign v2.5.2) — measured by dereferencing the annotated tag, not
       # read from its name. Pinning freezes today's behaviour; moving to cosign
       # 2.6.x is the fleet's separate, verifier-before-signer change.
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: cosign sign
         # --recursive signs each platform's manifest as well as the index, so an image
         # pinned by its platform digest verifies too.
