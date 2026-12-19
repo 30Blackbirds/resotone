@@ -16,7 +16,7 @@ import (
 )
 
 // Accounts are the settings of Resotone's own sign-in and mail (US-R380,
-// US-R381, US-R387). Every one is documented in docs/configuration.md.
+// US-R381, US-R387). Every one is documented in .env.example.
 type Accounts struct {
 	// Installation is the name in mails and on the sign-in screens
 	// (RESONANS_INSTALLATION_NAME, default "Resotone").

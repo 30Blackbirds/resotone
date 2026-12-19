@@ -72,7 +72,7 @@ To remove it and its data, run the same command with `down -v` in place of `up -
 
 ```bash
 cp .env.example .env
-$EDITOR .env          # fill in the passwords and point the login settings at your provider
+$EDITOR .env          # fill in the passwords, the session secret and your mail server
 docker compose up -d --build
 ```
 
@@ -98,9 +98,9 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
   your own front-ends, with locales, ETags and preview. OpenAPI reference at `/docs/v1/`.
 - **Multi-tenant from the first commit**, enforced by Postgres row level security rather
   than by remembering a `where` clause ([tenant isolation](#tenant-isolation)).
-- **Standard OpenID Connect login**, four roles and a single-tenant mode. Resotone keeps
-  its own small user table and assigns roles itself; it stores no passwords and sends no
-  email ([login and roles](#login-and-roles), [personal data](#personal-data)).
+- **Its own accounts, with optional OpenID Connect single sign-on**, four roles and a
+  single-tenant mode. Resotone keeps its own small user table and assigns roles itself
+  ([login and roles](#login-and-roles), [personal data](#personal-data)).
 - **Refuses to boot into an unsafe state.** No authentication, no database or no durable
   asset storage configured: the server exits instead of starting degraded.
 - **No CDN required.** Assets go on a volume and are served by the app; put a CDN in front
@@ -214,7 +214,10 @@ them with the reasoning. The ones that decide whether the server starts at all:
 | Variable | Required in production | What it does |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Postgres DSN. Unset in production the server exits: the in-memory store loses content *and* does not enforce tenant isolation. |
-| `RESONANS_JWT_ISSUER` + `RESONANS_JWKS_URL` | yes, both, and **https** | Editor login. Either one missing and the server exits rather than exposing the editor API to an unauthenticated header. In production both must be `https`, because the JWKS is the trust anchor — over plain http anyone on the path can substitute the signing keys. `RESONANS_ALLOW_INSECURE_JWKS=1` waives it deliberately, and every boot then logs the URL. |
+| `EDITOR_URL` → `RESONANS_EDITOR_URL`, `NUXT_EDITOR_URL` | yes, **https** with mail | Where the editor is, as browsers reach it. Mailed links point there, so with mail on the server exits in production unless it is `https`. |
+| `EDITOR_SESSION_SECRET` → `NUXT_EDITOR_SESSION_SECRET` | yes | Seals the editor's session cookie. At least 32 characters, or the editor refuses every sign-in. |
+| `RESONANS_SMTP_HOST` + `RESONANS_MAIL_FROM` | for mail | Without a mail server Resotone sends none: people sign in with a password only, nobody can create an account or reset a password, and an invitation's link is shown to its sender. Once a host is set, every mail setting must be right or the server exits. See [Accounts and mail](#accounts-and-mail). |
+| `RESONANS_JWT_ISSUER` + `RESONANS_JWKS_URL` | only for single sign-on; both, and **https** | Optional single sign-on. Either one missing and the server exits rather than exposing the editor API to an unauthenticated header. In production both must be `https`, because the JWKS is the trust anchor — over plain http anyone on the path can substitute the signing keys. `RESONANS_ALLOW_INSECURE_JWKS=1` waives it deliberately, and every boot then logs the URL. |
 | `RESONANS_JWT_AUDIENCE` | yes, with the two above | The `aud` your provider puts in Resotone's access tokens. Without it the server exits: it would otherwise accept a token minted for any other service at the same provider. |
 | `RESONANS_TENANT_MODE` + `RESONANS_TENANT_ID` | for one organisation | `single` with a UUID serves one tenant and never reads a tenant claim. Default `multi` reads the tenant from `RESONANS_TENANT_CLAIM` (`org`). |
 | `RESONANS_DELIVERY_TOKEN` | yes | Authenticates the trusted read surface. Unset or blank, the server exits: without it `/delivery` would trust a tenant header from anyone. Only `RESONANS_DEV_AUTH=1` outside production starts it without one. |
@@ -283,12 +286,41 @@ from [Configuration](#configuration) to be usable.)
 
 ## Login and roles
 
-Resotone works with **any standards-compliant OpenID Connect provider** — Keycloak,
-Authentik, Zitadel, Authelia, Dex, BetterAuth's OIDC provider, or a central login of your
-own — and does not depend on any one of them. The provider proves who someone is.
-Resotone keeps its own record of that person and decides **what they may do**: it stores
-users and assigns roles itself, and never sees or stores a password. The decision and the
-alternatives are in [ADR 0001](docs/adr/0001-editor-login-with-standard-oidc.md).
+People sign in to the editor with a **Resotone account**: an email address and a password,
+or a link mailed to them. Resotone can also offer **single sign-on** through any
+standards-compliant OpenID Connect provider — Keycloak, Authentik, Zitadel, Authelia, Dex,
+BetterAuth's OIDC provider, or a central login of your own — next to its own accounts.
+Either way Resotone keeps its own record of each person and decides **what they may do**:
+it stores users and assigns roles itself. The decisions are in
+[ADR 0003](docs/adr/0003-resotone-accounts.md) (accounts) and
+[ADR 0001](docs/adr/0001-editor-login-with-standard-oidc.md) (single sign-on).
+
+### Accounts and mail
+
+- **Creating an account** asks for a name, an email address and a password of at least 12
+  characters. The account is confirmed by a mailed link (24 hours) before it can sign in.
+  `RESONANS_SELF_REGISTRATION=off` lets only invited people create one.
+- **Signing in** takes the password, or a mailed sign-in link that works once for 15
+  minutes. **Forgot password** mails a link that works once for an hour. Both answer the
+  same whether an account uses the address or not.
+- **My account** (from the profile page) changes the name, the address (confirmed by a link
+  sent to the new address) and the password. Changing the address or the password asks for
+  the current password.
+- **Invitations** open a page that shows who invited you, to which organisation and
+  projects, with which role. Accept by signing in or by creating an account there; the
+  invited address needs no separate confirmation.
+- **Passwords** are stored as argon2id hashes. Sessions and links are random tokens of
+  which the database keeps only a SHA-256. The one exception is a mail still waiting to be
+  sent: the outbox keeps its text, link included, until the mail is sent or given up, then
+  clears it. Sessions last eight hours; signing out ends the session at the API.
+- **Rate limits:** 10 failed sign-ins per account and 100 per source address per 15
+  minutes, 5 mails per address per hour. Change them with `RESONANS_LIMIT_*`. Behind a
+  reverse proxy, `RESONANS_TRUSTED_PROXIES` says whose `X-Forwarded-For` to believe.
+- **Mail** is plain text over SMTP (`RESONANS_SMTP_*`, `RESONANS_MAIL_FROM`). The
+  installation's name (`RESONANS_INSTALLATION_NAME`) and an optional support address
+  (`RESONANS_SUPPORT_EMAIL`) appear in mails and on the sign-in screens.
+
+### Single sign-on (optional)
 
 1. Register the editor at your provider as a **confidential** client using the
    authorization code flow with PKCE, redirect URI `<EDITOR_URL>/auth/callback`. If the
@@ -298,7 +330,8 @@ alternatives are in [ADR 0001](docs/adr/0001-editor-login-with-standard-oidc.md)
    stops advertising it.
 2. Make the provider issue **JWT access tokens** with an audience
    (`RESONANS_JWT_AUDIENCE`, e.g. `resotone`) and, in multi-tenant mode, the tenant id.
-3. Fill in the login block of [.env.example](.env.example).
+3. Fill in the single sign-on block of [.env.example](.env.example). `RESONANS_SSO_NAME`
+   names the button: "Continue with <name>".
 4. [Make the first admin](#the-first-admin), who then assigns everyone else's role.
 
 The editor's server is the OIDC client. It keeps the tokens and gives the browser only a
@@ -371,8 +404,8 @@ Without a database (the in-memory development mode) these answer `501`.
 An admin can give someone a role **before** they first log in: invite their email address
 with a role, on the Members page or through the API. When someone logs in and the provider
 vouches for that address (`email_verified`), they get the role on that first request and the
-invitation is used up. Resotone sends no email: after inviting, copy the editor's login link
-and send it yourself. The link carries no secret; the address is what matches.
+invitation is used up. With a mail server configured, Resotone mails the invitation; without
+one, copy the invitation's link and send it yourself. The link carries no secret; the address is what matches.
 
 The address comes from the access token when it carries `email` with `email_verified: true`.
 Many providers put it only in the ID token, so otherwise Resotone asks the provider's
@@ -528,8 +561,8 @@ Verified against the code, not assumed:
   `preferred_username`) and `email` claims, and many providers put them only in the ID
   token. If absent the user is listed by `sub` alone. They never decide access, with one
   exception: a verified email can redeem an [invitation](#inviting-people).
-- **Email is trusted from the provider, never verified here.** Resotone sends no email
-  and has no SMTP. It stores an address only when the access token also says
+- **With single sign-on, email is trusted from the provider, never verified here.** It
+  stores an address only when the access token also says
   `email_verified` is true; without that claim no email is stored. A provider that has no
   email verification can be accommodated with `RESONANS_REQUIRE_EMAIL_VERIFIED=0`, and
   then the stored address is **unverified**: treat it as a label, not as proof that the
@@ -693,7 +726,13 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 | `deleted_at` | `users` | Resotone | Marks an erased user. |
 | `created_by` | `api_keys` | Resotone | The id of the administrator who created an API key. Kept when that user is erased: it is the user's id in Resotone, and names no one once the user's row is pseudonymised. |
 
-There are no passwords or provider tokens in these tables. `api_keys` holds a SHA-256 of each
+| `email`, `password_hash` (argon2id), `confirmed_at`, dates | `accounts` | the person | A Resotone account: sign in, and the address its mails go to. |
+| `email`, `token_hash` (SHA-256), purpose, dates | `auth_links` | Resotone | A mailed link to confirm an address, sign in, reset a password or change the address. |
+| `token_hash` (SHA-256), method, dates | `auth_sessions` | Resotone | A signed-in session; ended at sign-out. |
+| `to_addr`, `subject`, `body`, dates | `mail_outbox` | Resotone | A mail to send. The body, which may hold a link, is cleared once the mail is sent or given up. |
+| a SHA-256 of an address or source, counts | `auth_throttle` | Resotone | Rate limits. Holds no address in clear. |
+
+There are no passwords in clear and no provider tokens in these tables. `api_keys` holds a SHA-256 of each
 API key's secret, never the key, and a key's `name` is free text an administrator chose. Beyond
 them:
 
@@ -1229,5 +1268,6 @@ authors rather than the company. See [NOTICE](NOTICE).
 - [CHANGELOG.md](CHANGELOG.md) · [SUPPORT.md](SUPPORT.md) · [SECURITY.md](SECURITY.md)
 - [ADR 0001: editor login with standard OIDC](docs/adr/0001-editor-login-with-standard-oidc.md)
 - [ADR 0002: members are invited by verified email address](docs/adr/0002-member-invitations.md)
+- [ADR 0003: Resotone has its own accounts; single sign-on is optional](docs/adr/0003-resotone-accounts.md)
 - [OpenAPI document](docs/api/openapi.yaml)
 - [Releases](https://github.com/30Blackbirds/resotone/releases)
