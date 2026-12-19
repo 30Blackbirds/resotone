@@ -87,6 +87,25 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, boo
 	return id, true
 }
 
+// withID is begin and the path's id called name: a handler's opening for a
+// route about one resource.
+func (a *API) withID(w http.ResponseWriter, r *http.Request, name string) (caller, id uuid.UUID, ok bool) {
+	if caller, ok = a.begin(w, r); !ok {
+		return uuid.Nil, uuid.Nil, false
+	}
+	id, ok = pathID(w, r, name)
+	return caller, id, ok
+}
+
+// withIDs is withID for a route about a resource inside another.
+func (a *API) withIDs(w http.ResponseWriter, r *http.Request, outer, inner string) (caller, outerID, innerID uuid.UUID, ok bool) {
+	if caller, outerID, ok = a.withID(w, r, outer); !ok {
+		return uuid.Nil, uuid.Nil, uuid.Nil, false
+	}
+	innerID, ok = pathID(w, r, inner)
+	return caller, outerID, innerID, ok
+}
+
 const maxBody = 64 << 10
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -177,11 +196,7 @@ func (a *API) Me(w http.ResponseWriter, r *http.Request) {
 
 // AcceptInvitation answers POST /api/v1/me/invitations/{id}/accept.
 func (a *API) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	id, ok := pathID(w, r, "id")
+	caller, id, ok := a.withID(w, r, "id")
 	if !ok {
 		return
 	}
@@ -254,11 +269,7 @@ func (a *API) CreateOrganisation(w http.ResponseWriter, r *http.Request) {
 
 // GetOrganisation answers GET /api/v1/organisations/{orgId}.
 func (a *API) GetOrganisation(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -273,11 +284,7 @@ func (a *API) GetOrganisation(w http.ResponseWriter, r *http.Request) {
 
 // UpdateOrganisation answers PATCH /api/v1/organisations/{orgId}.
 func (a *API) UpdateOrganisation(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -302,11 +309,7 @@ func (a *API) UpdateOrganisation(w http.ResponseWriter, r *http.Request) {
 
 // DeleteOrganisation answers DELETE /api/v1/organisations/{orgId}?confirm=<slug>.
 func (a *API) DeleteOrganisation(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -320,11 +323,7 @@ func (a *API) DeleteOrganisation(w http.ResponseWriter, r *http.Request) {
 
 // RestoreOrganisation answers POST /api/v1/organisations/{orgId}/restore.
 func (a *API) RestoreOrganisation(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -339,11 +338,7 @@ func (a *API) RestoreOrganisation(w http.ResponseWriter, r *http.Request) {
 
 // ListMembers answers GET /api/v1/organisations/{orgId}/members.
 func (a *API) ListMembers(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -358,11 +353,7 @@ func (a *API) ListMembers(w http.ResponseWriter, r *http.Request) {
 
 // Contacts answers GET /api/v1/organisations/{orgId}/contacts.
 func (a *API) Contacts(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -376,11 +367,7 @@ func (a *API) Contacts(w http.ResponseWriter, r *http.Request) {
 
 // AddMember answers POST /api/v1/organisations/{orgId}/members.
 func (a *API) AddMember(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -406,15 +393,7 @@ func (a *API) AddMember(w http.ResponseWriter, r *http.Request) {
 
 // SetMemberRole answers PUT /api/v1/organisations/{orgId}/members/{personId}.
 func (a *API) SetMemberRole(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
-	if !ok {
-		return
-	}
-	person, ok := pathID(w, r, "personId")
+	caller, org, person, ok := a.withIDs(w, r, "orgId", "personId")
 	if !ok {
 		return
 	}
@@ -435,15 +414,7 @@ func (a *API) SetMemberRole(w http.ResponseWriter, r *http.Request) {
 
 // RemoveMember answers DELETE /api/v1/organisations/{orgId}/members/{personId}[?erase=true].
 func (a *API) RemoveMember(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
-	if !ok {
-		return
-	}
-	person, ok := pathID(w, r, "personId")
+	caller, org, person, ok := a.withIDs(w, r, "orgId", "personId")
 	if !ok {
 		return
 	}
@@ -463,15 +434,7 @@ func (a *API) DisableMember(w http.ResponseWriter, r *http.Request) { a.setDisab
 func (a *API) EnableMember(w http.ResponseWriter, r *http.Request) { a.setDisabled(w, r, false) }
 
 func (a *API) setDisabled(w http.ResponseWriter, r *http.Request, disabled bool) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
-	if !ok {
-		return
-	}
-	person, ok := pathID(w, r, "personId")
+	caller, org, person, ok := a.withIDs(w, r, "orgId", "personId")
 	if !ok {
 		return
 	}
@@ -486,11 +449,7 @@ func (a *API) setDisabled(w http.ResponseWriter, r *http.Request, disabled bool)
 
 // ListInvitations answers GET /api/v1/organisations/{orgId}/invitations.
 func (a *API) ListInvitations(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -505,11 +464,7 @@ func (a *API) ListInvitations(w http.ResponseWriter, r *http.Request) {
 
 // CreateInvitation answers POST /api/v1/organisations/{orgId}/invitations.
 func (a *API) CreateInvitation(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -528,15 +483,7 @@ func (a *API) CreateInvitation(w http.ResponseWriter, r *http.Request) {
 
 // RevokeInvitation answers DELETE /api/v1/organisations/{orgId}/invitations/{invId}.
 func (a *API) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
-	if !ok {
-		return
-	}
-	id, ok := pathID(w, r, "invId")
+	caller, org, id, ok := a.withIDs(w, r, "orgId", "invId")
 	if !ok {
 		return
 	}
@@ -551,11 +498,7 @@ func (a *API) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
 
 // ListOrgProjects answers GET /api/v1/organisations/{orgId}/projects[?deleted=only].
 func (a *API) ListOrgProjects(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -569,11 +512,7 @@ func (a *API) ListOrgProjects(w http.ResponseWriter, r *http.Request) {
 
 // CreateProject answers POST /api/v1/organisations/{orgId}/projects.
 func (a *API) CreateProject(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	org, ok := pathID(w, r, "orgId")
+	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
@@ -607,11 +546,7 @@ func (a *API) ListProjects(w http.ResponseWriter, r *http.Request) {
 
 // GetProject answers GET /api/v1/projects/{projectId}[?counts=1].
 func (a *API) GetProject(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
+	caller, project, ok := a.withID(w, r, "projectId")
 	if !ok {
 		return
 	}
@@ -626,11 +561,7 @@ func (a *API) GetProject(w http.ResponseWriter, r *http.Request) {
 
 // UpdateProject answers PATCH /api/v1/projects/{projectId}.
 func (a *API) UpdateProject(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
+	caller, project, ok := a.withID(w, r, "projectId")
 	if !ok {
 		return
 	}
@@ -655,11 +586,7 @@ func (a *API) UpdateProject(w http.ResponseWriter, r *http.Request) {
 
 // DeleteProject answers DELETE /api/v1/projects/{projectId}?confirm=<slug>.
 func (a *API) DeleteProject(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
+	caller, project, ok := a.withID(w, r, "projectId")
 	if !ok {
 		return
 	}
@@ -673,11 +600,7 @@ func (a *API) DeleteProject(w http.ResponseWriter, r *http.Request) {
 
 // RestoreProject answers POST /api/v1/projects/{projectId}/restore.
 func (a *API) RestoreProject(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
+	caller, project, ok := a.withID(w, r, "projectId")
 	if !ok {
 		return
 	}
@@ -692,11 +615,7 @@ func (a *API) RestoreProject(w http.ResponseWriter, r *http.Request) {
 
 // MoveProject answers POST /api/v1/projects/{projectId}/move[?dryRun=true].
 func (a *API) MoveProject(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
+	caller, project, ok := a.withID(w, r, "projectId")
 	if !ok {
 		return
 	}
@@ -721,11 +640,7 @@ func (a *API) MoveProject(w http.ResponseWriter, r *http.Request) {
 
 // ListProjectMembers answers GET /api/v1/projects/{projectId}/members.
 func (a *API) ListProjectMembers(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
+	caller, project, ok := a.withID(w, r, "projectId")
 	if !ok {
 		return
 	}
@@ -740,15 +655,7 @@ func (a *API) ListProjectMembers(w http.ResponseWriter, r *http.Request) {
 
 // SetProjectMember answers PUT /api/v1/projects/{projectId}/members/{personId}.
 func (a *API) SetProjectMember(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
-	if !ok {
-		return
-	}
-	person, ok := pathID(w, r, "personId")
+	caller, project, person, ok := a.withIDs(w, r, "projectId", "personId")
 	if !ok {
 		return
 	}
@@ -769,15 +676,7 @@ func (a *API) SetProjectMember(w http.ResponseWriter, r *http.Request) {
 
 // RemoveProjectMember answers DELETE /api/v1/projects/{projectId}/members/{personId}.
 func (a *API) RemoveProjectMember(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
-	if !ok {
-		return
-	}
-	person, ok := pathID(w, r, "personId")
+	caller, project, person, ok := a.withIDs(w, r, "projectId", "personId")
 	if !ok {
 		return
 	}
@@ -786,11 +685,7 @@ func (a *API) RemoveProjectMember(w http.ResponseWriter, r *http.Request) {
 
 // LeaveProject answers DELETE /api/v1/projects/{projectId}/members/me.
 func (a *API) LeaveProject(w http.ResponseWriter, r *http.Request) {
-	caller, ok := a.begin(w, r)
-	if !ok {
-		return
-	}
-	project, ok := pathID(w, r, "projectId")
+	caller, project, ok := a.withID(w, r, "projectId")
 	if !ok {
 		return
 	}
