@@ -16,6 +16,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/httpapi"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/secret"
 )
 
 type lookup struct {
@@ -72,8 +73,13 @@ func TestPersonRoutesWithTheStoreDown(t *testing.T) {
 	e.api.Store = orgs.NewStore(dead)
 	id := uuid.NewString()
 	fivehundreds := 0
+	token, _ := secret.New()
 	for _, rt := range (&httpapi.Handlers{}).PersonRoutes() {
 		method, path, _ := strings.Cut(rt.Pattern, " ")
+		if strings.Contains(path, "/me/account") || strings.HasPrefix(path, "/api/v1/auth/") {
+			continue // the accounts routes do not use this store; internal/accounts has their cell
+		}
+		path = strings.ReplaceAll(path, "{token}", token)
 		for strings.Contains(path, "{") {
 			i, j := strings.Index(path, "{"), strings.Index(path, "}")
 			path = path[:i] + id + path[j+1:]

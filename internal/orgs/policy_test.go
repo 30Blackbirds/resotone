@@ -246,22 +246,3 @@ func TestPickSlug(t *testing.T) {
 		t.Errorf("claim error = %v", err)
 	}
 }
-
-func TestScopeValues(t *testing.T) {
-	got, err := scopeValues([]string{"app.org_id", "o", "app.tenant_id", "p"})
-	if err != nil || len(got) != len(scopes) {
-		t.Fatalf("scopeValues = %v, %v", got, err)
-	}
-	for i, name := range scopes {
-		want := map[string]string{"app.org_id": "o", "app.tenant_id": "p"}[name]
-		if got[i] != want {
-			t.Errorf("%s = %q, want %q", name, got[i], want)
-		}
-	}
-	if _, err := scopeValues([]string{"app.org"}); err == nil {
-		t.Error("an odd list was accepted")
-	}
-	if _, err := scopeValues([]string{"app.orgid", "o"}); err == nil {
-		t.Error("an unknown setting was accepted")
-	}
-}

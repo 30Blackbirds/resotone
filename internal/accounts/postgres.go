@@ -1,0 +1,283 @@
+package accounts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/rls"
+)
+
+// PostgresStore is the Store and the Limiter on the accounts tables, under
+// the app.auth row security scope.
+type PostgresStore struct{ pool *pgxpool.Pool }
+
+// NewPostgresStore returns the store on pool.
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
+
+func (s *PostgresStore) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := rls.Set(ctx, tx, "app.auth", "on"); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+const accountCols = `a.person_id, a.email, p.display_name, a.password_hash, a.confirmed_at, p.status = 'erased'`
+
+const accountFrom = ` from resonans_app.accounts a join resonans_app.people p on p.id = a.person_id`
+
+func scanAccount(row pgx.Row) (Account, error) {
+	var a Account
+	err := row.Scan(&a.ID, &a.Email, &a.Name, &a.PasswordHash, &a.ConfirmedAt, &a.Erased)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, errNoAccount
+	}
+	if err != nil {
+		return a, fmt.Errorf("accounts: read account: %w", err)
+	}
+	return a, nil
+}
+
+func (s *PostgresStore) account(ctx context.Context, where string, arg any) (Account, error) {
+	var a Account
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		a, err = scanAccount(tx.QueryRow(ctx, `select `+accountCols+accountFrom+` where `+where, arg))
+		return err
+	})
+	return a, err
+}
+
+// AccountByEmail finds the account with this (lower case) address.
+func (s *PostgresStore) AccountByEmail(ctx context.Context, email string) (Account, error) {
+	return s.account(ctx, `a.email = $1`, email)
+}
+
+// AccountByID finds the account of a person.
+func (s *PostgresStore) AccountByID(ctx context.Context, id uuid.UUID) (Account, error) {
+	return s.account(ctx, `a.person_id = $1`, id)
+}
+
+func isUnique(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23505"
+}
+
+// CreateAccount stores the person and the account.
+func (s *PostgresStore) CreateAccount(ctx context.Context, a Account, now time.Time) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `insert into resonans_app.people (id, issuer, sub, display_name, email, created_at)
+			values ($1, $2, $3, $4, $5, $6)`, a.ID, Issuer, a.ID.String(), a.Name, a.Email, now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `insert into resonans_app.accounts (person_id, email, password_hash, confirmed_at, created_at, updated_at)
+			values ($1, $2, $3, $4, $5, $5)`, a.ID, a.Email, a.PasswordHash, a.ConfirmedAt, now)
+		return err
+	})
+	if isUnique(err) {
+		return errEmailTaken
+	}
+	if err != nil {
+		return fmt.Errorf("accounts: create: %w", err)
+	}
+	return nil
+}
+
+// IssueLink stores a link and ends the person's earlier ones of its purpose.
+func (s *PostgresStore) IssueLink(ctx context.Context, l Link, now time.Time) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `update resonans_app.auth_links set used_at = $3
+			where person_id = $1 and purpose = $2 and used_at is null`, l.Person, string(l.Purpose), now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `insert into resonans_app.auth_links (person_id, purpose, token_hash, email, created_at, expires_at)
+			values ($1, $2, $3, $4, $5, $6)`, l.Person, string(l.Purpose), l.Hash, l.Email, now, l.Expires)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("accounts: issue link: %w", err)
+	}
+	return nil
+}
+
+// UseLink spends a link.
+func (s *PostgresStore) UseLink(ctx context.Context, hash []byte, purposes []Purpose, now time.Time) (Link, error) {
+	l := Link{Hash: hash}
+	ps := make([]string, len(purposes))
+	for i, p := range purposes {
+		ps[i] = string(p)
+	}
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var (
+			purpose string
+			used    *time.Time
+		)
+		err := tx.QueryRow(ctx, `select person_id, purpose, email, expires_at, used_at from resonans_app.auth_links
+			where token_hash = $1 and purpose = any($2) for update`, hash, ps).
+			Scan(&l.Person, &purpose, &l.Email, &l.Expires, &used)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNoLink
+		}
+		if err != nil {
+			return fmt.Errorf("accounts: read link: %w", err)
+		}
+		l.Purpose = Purpose(purpose)
+		if used != nil || !now.Before(l.Expires) {
+			return errLinkUsed
+		}
+		if _, err := tx.Exec(ctx, `update resonans_app.auth_links set used_at = $2 where token_hash = $1`, hash, now); err != nil {
+			return fmt.Errorf("accounts: use link: %w", err)
+		}
+		return nil
+	})
+	return l, err
+}
+
+func (s *PostgresStore) exec(ctx context.Context, what, sql string, args ...any) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, sql, args...)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("accounts: %s: %w", what, err)
+	}
+	return nil
+}
+
+// Confirm marks the account's address confirmed.
+func (s *PostgresStore) Confirm(ctx context.Context, person uuid.UUID, now time.Time) error {
+	return s.exec(ctx, "confirm", `update resonans_app.accounts set confirmed_at = coalesce(confirmed_at, $2), updated_at = $2
+		where person_id = $1`, person, now)
+}
+
+// SetPassword replaces the password hash.
+func (s *PostgresStore) SetPassword(ctx context.Context, person uuid.UUID, hash string, now time.Time) error {
+	return s.exec(ctx, "set password", `update resonans_app.accounts set password_hash = $2, updated_at = $3
+		where person_id = $1`, person, hash, now)
+}
+
+// SetName changes the person's name.
+func (s *PostgresStore) SetName(ctx context.Context, person uuid.UUID, name string, now time.Time) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `update resonans_app.people set display_name = $2 where id = $1`, person, name); err != nil {
+			return fmt.Errorf("accounts: set name: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `update resonans_app.accounts set updated_at = $2 where person_id = $1`, person, now); err != nil {
+			return fmt.Errorf("accounts: set name: %w", err)
+		}
+		return nil
+	})
+}
+
+// SetEmail changes the account's and the person's address.
+func (s *PostgresStore) SetEmail(ctx context.Context, person uuid.UUID, email string, now time.Time) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `update resonans_app.accounts set email = $2, confirmed_at = coalesce(confirmed_at, $3),
+			updated_at = $3 where person_id = $1`, person, email, now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `update resonans_app.people set email = $2 where id = $1`, person, email)
+		return err
+	})
+	if isUnique(err) {
+		return errEmailTaken
+	}
+	if err != nil {
+		return fmt.Errorf("accounts: set email: %w", err)
+	}
+	return nil
+}
+
+// StartSession stores a session.
+func (s *PostgresStore) StartSession(ctx context.Context, ss Session, now time.Time) error {
+	return s.exec(ctx, "start session", `insert into resonans_app.auth_sessions (person_id, token_hash, method, created_at, expires_at)
+		values ($1, $2, $3, $4, $5)`, ss.Person, ss.Hash, ss.Method, now, ss.Expires)
+}
+
+// SessionAccount finds a live session and its account.
+func (s *PostgresStore) SessionAccount(ctx context.Context, hash []byte, now time.Time) (Session, Account, error) {
+	ss := Session{Hash: hash}
+	var a Account
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select s.person_id, s.method, s.expires_at from resonans_app.auth_sessions s
+			where s.token_hash = $1 and s.ended_at is null and s.expires_at > $2`, hash, now).
+			Scan(&ss.Person, &ss.Method, &ss.Expires)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNoSession
+		}
+		if err != nil {
+			return fmt.Errorf("accounts: read session: %w", err)
+		}
+		a, err = scanAccount(tx.QueryRow(ctx, `select `+accountCols+accountFrom+` where a.person_id = $1`, ss.Person))
+		if errors.Is(err, errNoAccount) {
+			return errNoSession
+		}
+		return err
+	})
+	return ss, a, err
+}
+
+// EndSession ends one session.
+func (s *PostgresStore) EndSession(ctx context.Context, hash []byte, now time.Time) error {
+	return s.exec(ctx, "end session", `update resonans_app.auth_sessions set ended_at = $2
+		where token_hash = $1 and ended_at is null`, hash, now)
+}
+
+// EndSessions ends a person's sessions but one.
+func (s *PostgresStore) EndSessions(ctx context.Context, person uuid.UUID, keep []byte, now time.Time) error {
+	if keep == nil {
+		keep = []byte{}
+	}
+	return s.exec(ctx, "end sessions", `update resonans_app.auth_sessions set ended_at = $3
+		where person_id = $1 and token_hash <> $2 and ended_at is null`, person, keep, now)
+}
+
+// Take counts one event against key.
+func (s *PostgresStore) Take(ctx context.Context, key []byte, r Rule, now time.Time) (time.Duration, error) {
+	var (
+		count int
+		start time.Time
+	)
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `insert into resonans_app.auth_throttle as t (key, window_start, count) values ($1, $2, 1)
+			on conflict (key) do update set
+			  window_start = case when t.window_start + $3 <= $2 then $2 else t.window_start end,
+			  count        = case when t.window_start + $3 <= $2 then 1 else t.count + 1 end
+			returning count, window_start`, key, now, r.Window).Scan(&count, &start)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("accounts: throttle: %w", err)
+	}
+	return wait(count, start, r, now), nil
+}
+
+// Peek says whether one more event against key would be refused.
+func (s *PostgresStore) Peek(ctx context.Context, key []byte, r Rule, now time.Time) (time.Duration, error) {
+	var (
+		count int
+		start time.Time
+	)
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select count, window_start from resonans_app.auth_throttle where key = $1`, key).Scan(&count, &start)
+		if errors.Is(err, pgx.ErrNoRows) {
+			count, start = 0, now
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("accounts: throttle: %w", err)
+	}
+	if !now.Before(start.Add(r.Window)) {
+		count, start = 0, now
+	}
+	return wait(count+1, start, r, now), nil
+}

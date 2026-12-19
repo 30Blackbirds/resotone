@@ -73,6 +73,27 @@ type Options struct {
 	// ClaimGrants lets a role claim that is higher than the local assignment, or
 	// that has no local assignment at all, raise the role. Off by default.
 	ClaimGrants bool
+	// Sessions verifies Resotone's own session tokens. With it, a bearer token
+	// that has the SessionPrefix is a session and nothing else, as with keys.
+	Sessions SessionVerifier
+	// DevHeader is the dev opt-in (RESONANS_DEV_AUTH=1): without a verifier,
+	// X-Dev-Tenant names the tenant. With Sessions set and DevHeader off, a
+	// request with neither a session nor a key is refused, because then
+	// "no verifier" means "only Resotone's own accounts", not "dev".
+	DevHeader bool
+}
+
+// SessionPrefix starts every session token of Resotone's own accounts.
+const SessionPrefix = "rss_"
+
+// ErrInvalidSession is a session token that signs nobody in: malformed,
+// unknown, ended or expired. Another error means the check could not be made.
+var ErrInvalidSession = errors.New("auth: invalid session")
+
+// SessionVerifier checks a session token and returns its person as an actor
+// (issuer, sub, name and a verified address); the role is resolved after.
+type SessionVerifier interface {
+	VerifySession(ctx context.Context, token string) (Actor, error)
 }
 
 // NewMiddleware is Middleware with the user store and the claim policy.
@@ -80,11 +101,18 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 	logger := opts.Logger
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if opts.Keys != nil {
-				if m := bearerRe.FindStringSubmatch(r.Header.Get("Authorization")); m != nil && strings.HasPrefix(m[1], APIKeyPrefix) {
-					serveAPIKey(w, r, next, opts, m[1])
-					return
-				}
+			bearer := bearerRe.FindStringSubmatch(r.Header.Get("Authorization"))
+			if opts.Keys != nil && bearer != nil && strings.HasPrefix(bearer[1], APIKeyPrefix) {
+				serveAPIKey(w, r, next, opts, bearer[1])
+				return
+			}
+			if opts.Sessions != nil && bearer != nil && strings.HasPrefix(bearer[1], SessionPrefix) {
+				serveSession(w, r, next, opts, bearer[1])
+				return
+			}
+			if verifier == nil && opts.Sessions != nil && !opts.DevHeader {
+				unauthorized(w, "missing bearer token")
+				return
 			}
 			if verifier == nil {
 				// Dev/test: optional X-Dev-Tenant header.
@@ -103,12 +131,11 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 				return
 			}
 
-			m := bearerRe.FindStringSubmatch(r.Header.Get("Authorization"))
-			if m == nil {
+			if bearer == nil {
 				unauthorized(w, "missing bearer token")
 				return
 			}
-			actor, err := verifier.Verify(r.Context(), m[1])
+			actor, err := verifier.Verify(r.Context(), bearer[1])
 			if err != nil {
 				if logger != nil {
 					logger.Warn("jwt_verify_failed", "err", err)
@@ -118,7 +145,7 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 			}
 			if opts.Users != nil {
 				var ok bool
-				if actor, ok = resolveUser(w, r, opts, actor, m[1]); !ok {
+				if actor, ok = resolveUser(w, r, opts, actor, bearer[1]); !ok {
 					return
 				}
 			}
@@ -167,6 +194,36 @@ func serveAPIKey(w http.ResponseWriter, r *http.Request, next http.Handler, opts
 	// routes that manage users and keys are for people.
 	if actor.Role.AtLeast(RoleAdmin) {
 		actor.Role = RolePublisher
+	}
+	ctx := WithActor(r.Context(), actor)
+	setSpanActor(ctx, actor)
+	next.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// serveSession authenticates a request that presented a session token. The
+// session's person goes through the same resolution as a verified token: the
+// person record, the project header and the role.
+func serveSession(w http.ResponseWriter, r *http.Request, next http.Handler, opts Options, token string) {
+	actor, err := opts.Sessions.VerifySession(r.Context(), token)
+	switch {
+	case errors.Is(err, ErrInvalidSession):
+		if opts.Logger != nil {
+			opts.Logger.Warn("session_refused") // never the token
+		}
+		unauthorized(w, "invalid token")
+		return
+	case err != nil:
+		if opts.Logger != nil {
+			opts.Logger.Error("session_store_failed", "err", err)
+		}
+		writeJSONError(w, http.StatusServiceUnavailable, "session store unavailable")
+		return
+	}
+	if opts.Users != nil {
+		var ok bool
+		if actor, ok = resolveUser(w, r, opts, actor, token); !ok {
+			return
+		}
 	}
 	ctx := WithActor(r.Context(), actor)
 	setSpanActor(ctx, actor)

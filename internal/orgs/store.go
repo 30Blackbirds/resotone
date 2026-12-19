@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/rls"
 )
 
 // Organisation is one organisation as a member sees it.
@@ -67,50 +67,14 @@ func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool, now: time.Now}
 }
 
-// scopes are every row security setting this package uses. Each scope change
-// clears all of them first, so a transaction never carries a scope it did not
-// mean to.
-var scopes = []string{
-	"app.tenant_id", "app.org_id", "app.person_id", "app.identity_issuer",
-	"app.identity_sub", "app.person_email", "app.invitation_probe", "app.operator",
-}
-
 type txn struct {
 	pgx.Tx
 	ctx context.Context
 }
 
-// scope sets the given settings (name, value pairs) and clears the rest, in
-// one round trip. A name that is not one of scopes is a mistake in the caller
-// and is refused, so a typo cannot leave a setting unset.
-func (t *txn) scope(kv ...string) error {
-	set, err := scopeValues(kv)
-	if err != nil {
-		return err
-	}
-	if _, err := t.Exec(t.ctx, `select set_config(n, v, true) from unnest($1::text[], $2::text[]) as s(n, v)`,
-		scopes, set); err != nil {
-		return fmt.Errorf("orgs: set scope: %w", err)
-	}
-	return nil
-}
-
-// scopeValues is the value of every setting in scopes, in its order: the one
-// kv gives it, or "".
-func scopeValues(kv []string) ([]string, error) {
-	if len(kv)%2 != 0 {
-		return nil, fmt.Errorf("orgs: scope: odd number of arguments")
-	}
-	out := make([]string, len(scopes))
-	for i := 0; i < len(kv); i += 2 {
-		j := slices.Index(scopes, kv[i])
-		if j < 0 {
-			return nil, fmt.Errorf("orgs: scope: unknown setting %q", kv[i])
-		}
-		out[j] = kv[i+1]
-	}
-	return out, nil
-}
+// scope sets the given settings (name, value pairs) and clears the rest; see
+// rls.Set.
+func (t *txn) scope(kv ...string) error { return rls.Set(t.ctx, t.Tx, kv...) }
 
 func (s *Store) inTx(ctx context.Context, fn func(t *txn) error) error {
 	tx, err := s.pool.Begin(ctx)

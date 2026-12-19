@@ -8,8 +8,11 @@
 //    allowed"; the whole staging incident (KH-1071) was a service answering 500
 //    while everything downstream kept looking normal. The editor is sent to
 //    /login, which states that the service could not be reached.
+//
+// The sign-in screens (page meta `bare`) need no session, so they are never
+// redirected: they are where the redirect goes.
 export default defineNuxtRouteMiddleware(async (to) => {
-  if (to.path === '/login') return
+  if (to.meta?.bare) return
   const { enabled, user, ready, refresh } = useAuth()
 
   if (!ready.value) {

@@ -17,12 +17,32 @@
 // NUXT_OIDC_REQUIRE_PROVIDER_LOGOUT=1 says the provider must end it. Then a
 // missing endpoint is an error too: a discovery document that lost it would
 // otherwise turn every logout into a local one without anyone noticing.
+//
+// A Resotone account's session is ended at the API in the same spirit: only
+// once the API says it is over (or already was) is the cookie cleared.
 export default defineEventHandler(async (event) => {
-  const s = oidcSettings()
-  if (!s) throw createError({ statusCode: 404 })
-  assertSameOrigin(event, s)
+  const e = editorSettings()
+  if (!e) throw createError({ statusCode: 404 })
+  assertSameOrigin(event, e)
 
-  const session = await editorSession(event, s)
+  const session = await editorSession(event, e)
+  if (session.data.kind === 'account') {
+    const token = session.data.accessToken
+    if (token) {
+      const res = await callApi(event, e, 'POST', 'auth/sign-out', undefined, token)
+      if (res.status !== 204 && res.status !== 401) {
+        throw createError({ statusCode: 502, statusMessage: 'the session could not be ended; you are still logged in' })
+      }
+    }
+    await session.clear()
+    return { redirect: '/login' }
+  }
+  const s = oidcSettings()
+  if (!s) {
+    // A single sign-on session left from a configuration that has none now.
+    await session.clear()
+    return { redirect: '/login' }
+  }
   const endpoint = (await oidcConfig(s)).serverMetadata().end_session_endpoint
   if (!session.data.accessToken) {
     await session.clear()

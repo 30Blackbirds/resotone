@@ -1,4 +1,4 @@
-// The editor's only way to the Resotone API when OIDC is on: /proxy/api/v1/…
+// The editor's only way to the Resotone API when sign-in is on: /proxy/api/v1/…
 // is forwarded to the API with the session's bearer token added here.
 //
 // 🔴 WHAT IS FORWARDED IS A LIST, NOT "EVERYTHING BUT".
@@ -12,7 +12,7 @@ const FORWARD_REQUEST = ['accept', 'content-type', 'if-none-match', 'if-match', 
 const FORWARD_RESPONSE = ['content-type', 'content-disposition', 'cache-control', 'etag', 'location']
 
 export default defineEventHandler(async (event) => {
-  const s = oidcSettings()
+  const s = editorSettings()
   if (!s) throw createError({ statusCode: 404 })
   assertSameOrigin(event, s)
 

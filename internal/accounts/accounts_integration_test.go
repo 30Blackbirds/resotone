@@ -1,0 +1,425 @@
+//go:build integration
+
+package accounts_test
+
+// The whole editor API (httpapi.NewRouter with the real auth middleware) over
+// a real Postgres, as a role without bypassrls, with Resotone's own accounts
+// as the only sign-in: no OpenID Connect verifier and no dev header. Mails are
+// read back from the outbox.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/accounts"
+	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/httpapi"
+	"github.com/30blackbirds/resotone/internal/mail"
+	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/persistence"
+	"github.com/30blackbirds/resotone/internal/rls"
+	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
+	"github.com/30blackbirds/resotone/internal/testpg"
+)
+
+const password = "correct horse battery"
+
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+type env struct {
+	t     *testing.T
+	ctx   context.Context
+	admin *pgxpool.Pool
+	app   *pgxpool.Pool
+	store *accounts.PostgresStore
+	clock *clock
+	h     http.Handler
+}
+
+func newEnv(t *testing.T, mailOn bool) *env {
+	t.Helper()
+	ctx := context.Background()
+	pool, dsn := testpg.PoolDSN(t)
+	if _, err := persistence.Migrate(ctx, pool); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	app := testpg.AppPool(t, pool, dsn, "accounts_it_app")
+	e := &env{t: t, ctx: ctx, admin: pool, app: app, store: accounts.NewPostgresStore(app), clock: &clock{now: time.Now().UTC()}}
+	orgStore := orgs.NewStore(app)
+	deps := accounts.Deps{
+		Store: e.store, Limiter: e.store, Clock: e.clock, Invitations: orgStore,
+		Settings: accounts.Settings{Installation: "IT", EditorURL: "https://studio.example.test", SelfRegistration: true},
+	}
+	if mailOn {
+		deps.Mail = mail.NewOutbox(app, e.clock.Now)
+	}
+	svc := accounts.New(deps)
+	log := slog.New(slog.NewTextHandler(testWriter{t}, nil))
+	reg, err := schema.DefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = httpapi.NewRouter(httpapi.Deps{
+		Store:    content.NewPostgresStore(app),
+		Registry: reg,
+		Users:    orgStore,
+		Orgs:     &orgs.API{Store: orgStore, Creation: orgs.CreationOpen, Links: svc, Logger: log},
+		Accounts: &accounts.API{Service: svc, Logger: log},
+		Settings: settings.NewPostgresStore(app),
+		Logger:   log,
+	})
+	return e
+}
+
+type resp struct {
+	code int
+	body map[string]any
+	raw  string
+}
+
+func (e *env) call(token, method, path string, body any, hdr ...string) resp {
+	e.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req := httptest.NewRequest(method, path, rd)
+	req.RemoteAddr = "198.51.100.7:4000"
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	out := resp{code: rec.Code, raw: rec.Body.String()}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
+	return out
+}
+
+func (e *env) must(want int, token, method, path string, body any, hdr ...string) resp {
+	e.t.Helper()
+	r := e.call(token, method, path, body, hdr...)
+	if r.code != want {
+		e.t.Fatalf("%s %s = %d %s, want %d", method, path, r.code, r.raw, want)
+	}
+	return r
+}
+
+// lastMail is the newest queued mail to addr: its kind and the token of its link.
+func (e *env) lastMail(addr string) (string, string) {
+	e.t.Helper()
+	var kind, body string
+	if err := e.admin.QueryRow(e.ctx, `select kind, body from resonans_app.mail_outbox where to_addr = $1
+		order by created_at desc, id desc limit 1`, addr).Scan(&kind, &body); err != nil {
+		e.t.Fatalf("no mail to %s: %v", addr, err)
+	}
+	token := ""
+	if i := strings.IndexByte(body, '#'); i >= 0 {
+		token = strings.Fields(body[i+1:])[0]
+	}
+	return kind, token
+}
+
+// account creates and confirms an account and returns its session token.
+func (e *env) account(email string) string {
+	e.t.Helper()
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": strings.Split(email, "@")[0], "email": email, "password": password})
+	kind, token := e.lastMail(email)
+	if kind != "confirm" {
+		e.t.Fatalf("mail kind = %s", kind)
+	}
+	r := e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	return r.body["signedIn"].(map[string]any)["token"].(string)
+}
+
+func TestAccountsThroughTheAPI(t *testing.T) {
+	e := newEnv(t, true)
+	cfg := e.must(http.StatusOK, "", "GET", "/api/v1/auth/config", nil)
+	if cfg.body["email"] != true || cfg.body["selfRegistration"] != true || cfg.body["sso"] != false {
+		t.Fatalf("config = %s", cfg.raw)
+	}
+	session := e.account("maja@example.org")
+	me := e.must(http.StatusOK, session, "GET", "/api/v1/me", nil)
+	if !strings.Contains(me.raw, `"maja@example.org"`) {
+		t.Errorf("/me = %s", me.raw)
+	}
+	// A session is a person: it can create an organisation.
+	e.must(http.StatusCreated, session, "POST", "/api/v1/organisations", map[string]string{"name": "Maja's"})
+	acc := e.must(http.StatusOK, session, "GET", "/api/v1/me/account", nil)
+	if acc.body["provider"] != "resotone" || acc.body["email"] != "maja@example.org" {
+		t.Errorf("account = %s", acc.raw)
+	}
+	e.must(http.StatusOK, session, "PATCH", "/api/v1/me/account", map[string]any{"name": "Maja Jensen"})
+	if r := e.must(http.StatusOK, session, "GET", "/api/v1/me", nil); !strings.Contains(r.raw, "Maja Jensen") {
+		t.Errorf("the new name is not the person's: %s", r.raw)
+	}
+
+	// Without OpenID Connect and the dev opt-in, nothing but a session or a key signs in.
+	e.must(http.StatusUnauthorized, "", "GET", "/api/v1/me", nil, "X-Dev-Tenant", "00000000-0000-0000-0000-000000000001")
+	e.must(http.StatusUnauthorized, accounts.SessionPrefix+"forged", "GET", "/api/v1/me", nil)
+
+	other := e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "MAJA@example.org", "password": password})
+	second := other.body["token"].(string)
+	e.must(http.StatusNoContent, second, "POST", "/api/v1/auth/sign-out", nil)
+	e.must(http.StatusUnauthorized, second, "GET", "/api/v1/me", nil)
+	e.must(http.StatusOK, session, "GET", "/api/v1/me", nil)
+
+	// Same answer for a known and an unknown address.
+	known := e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": "maja@example.org"})
+	unknown := e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": "nobody@example.org"})
+	if known.raw != unknown.raw {
+		t.Errorf("forgot answers differ: %s / %s", known.raw, unknown.raw)
+	}
+	_, reset := e.lastMail("maja@example.org")
+	e.must(http.StatusNoContent, "", "POST", "/api/v1/auth/password/reset", map[string]string{"token": reset, "password": "a whole new password"})
+	e.must(http.StatusUnauthorized, session, "GET", "/api/v1/me", nil) // every session ended
+	e.must(http.StatusUnauthorized, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "maja@example.org", "password": password})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "maja@example.org", "password": "a whole new password"})
+}
+
+// US-R011 in Postgres: a new address is confirmed from a mail to it, and an
+// address another account holds is refused at confirmation.
+func TestChangeAddress(t *testing.T) {
+	e := newEnv(t, true)
+	s := e.account("old@example.org")
+	e.account("taken@example.org")
+	r := e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "new@example.org", "currentPassword": password})
+	if r.body["pendingEmail"] != "new@example.org" {
+		t.Fatalf("change = %s", r.raw)
+	}
+	kind, token := e.lastMail("new@example.org")
+	if kind != "email_change" {
+		t.Fatalf("mail kind = %s", kind)
+	}
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	if r := e.must(http.StatusOK, s, "GET", "/api/v1/me", nil); !strings.Contains(r.raw, "new@example.org") {
+		t.Errorf("the person's address did not change: %s", r.raw)
+	}
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": password})
+	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "taken@example.org", "currentPassword": password})
+	_, token = e.lastMail("taken@example.org")
+	e.must(http.StatusConflict, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
+	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{
+		"currentPassword": password, "newPassword": "another long password", "signOutOthers": true,
+	})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": "another long password"})
+}
+
+// Expiry is measured with the service's clock, in the database too.
+func TestLinksExpire(t *testing.T) {
+	e := newEnv(t, true)
+	e.account("m@example.org")
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "m@example.org"})
+	_, token := e.lastMail("m@example.org")
+	e.clock.advance(16 * time.Minute)
+	r := e.must(http.StatusGone, "", "POST", "/api/v1/auth/email-link/redeem", map[string]string{"token": token})
+	if r.body["code"] != "link_expired" {
+		t.Errorf("expired link = %s", r.raw)
+	}
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "m@example.org"})
+	_, token = e.lastMail("m@example.org")
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/email-link/redeem", map[string]string{"token": token})
+	e.must(http.StatusGone, "", "POST", "/api/v1/auth/email-link/redeem", map[string]string{"token": token})
+	e.clock.advance(accounts.SessionLifetime)
+}
+
+func TestThrottleInPostgres(t *testing.T) {
+	e := newEnv(t, true)
+	e.account("m@example.org")
+	for range 10 {
+		e.must(http.StatusUnauthorized, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": "not the password"})
+	}
+	r := e.call("", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": password})
+	if r.code != http.StatusTooManyRequests {
+		t.Fatalf("11th = %d %s", r.code, r.raw)
+	}
+	var n int
+	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.auth_throttle where key = convert_to('m@example.org', 'utf8')`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("the throttle table holds an address: %d, %v", n, err)
+	}
+	e.clock.advance(15 * time.Minute)
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": password})
+	rule := accounts.Rule{Limit: 1, Window: time.Minute}
+	key := []byte("k")
+	if d, err := e.store.Peek(e.ctx, key, rule, e.clock.Now()); d != 0 || err != nil {
+		t.Errorf("peek on nothing = %v, %v", d, err)
+	}
+	if d, _ := e.store.Take(e.ctx, key, rule, e.clock.Now()); d != 0 {
+		t.Errorf("first take = %v", d)
+	}
+	if d, _ := e.store.Peek(e.ctx, key, rule, e.clock.Now()); d <= 0 {
+		t.Errorf("peek at the limit = %v", d)
+	}
+	if d, _ := e.store.Peek(e.ctx, key, rule, e.clock.Now().Add(time.Minute)); d != 0 {
+		t.Errorf("peek in a new window = %v", d)
+	}
+}
+
+// US-R008/R009: an invitation is mailed with a link; the link shows what it
+// invites to without signing in; a person without an account joins from it.
+func TestInvitationLinks(t *testing.T) {
+	e := newEnv(t, true)
+	owner := e.account("owner@example.org")
+	var org struct{ ID string }
+	b, _ := json.Marshal(e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations", map[string]string{"name": "Acme"}).body)
+	_ = json.Unmarshal(b, &org)
+	p := e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/projects", map[string]string{"name": "Site"})
+	project := p.body["id"].(string)
+
+	inv := e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/invitations",
+		map[string]any{"email": "ivy@example.org", "grants": []map[string]string{{"projectId": project, "role": "editor"}}})
+	if inv.body["mailed"] != true || inv.body["link"] != nil {
+		t.Fatalf("invitation = %s", inv.raw)
+	}
+	kind, token := e.lastMail("ivy@example.org")
+	if kind != "invitation" {
+		t.Fatalf("mail kind = %s", kind)
+	}
+	view := e.must(http.StatusOK, "", "GET", "/api/v1/invitation-links/"+token, nil)
+	if view.body["orgName"] != "Acme" || view.body["inviterName"] != "owner" || view.body["status"] != "pending" ||
+		!strings.Contains(view.raw, `"projectName":"Site"`) || !strings.Contains(view.raw, `"role":"editor"`) {
+		t.Errorf("link view = %s", view.raw)
+	}
+	e.must(http.StatusNotFound, "", "GET", "/api/v1/invitation-links/not-a-token", nil)
+
+	// Someone else, signed in, cannot accept it.
+	other := e.account("other@example.org")
+	e.must(http.StatusForbidden, other, "POST", "/api/v1/invitation-links/"+token+"/accept", nil)
+
+	created := e.must(http.StatusCreated, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "Ivy", "password": password, "invitation": token})
+	ivy := created.body["signedIn"].(map[string]any)["token"].(string)
+	if r := e.must(http.StatusOK, ivy, "GET", "/api/v1/projects/"+project, nil); !strings.Contains(r.raw, `"Site"`) {
+		t.Errorf("project = %s", r.raw)
+	}
+	if v := e.must(http.StatusOK, "", "GET", "/api/v1/invitation-links/"+token, nil); v.body["status"] != "accepted" {
+		t.Errorf("after accept = %s", v.raw)
+	}
+	e.must(http.StatusConflict, "", "POST", "/api/v1/invitation-links/"+token+"/decline", nil)
+	e.must(http.StatusConflict, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "Ivy", "password": password, "invitation": token})
+
+	// Declined by the link holder; the inviter sees it closed.
+	e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/invitations", map[string]any{"email": "dan@example.org"})
+	_, dan := e.lastMail("dan@example.org")
+	e.must(http.StatusNoContent, "", "POST", "/api/v1/invitation-links/"+dan+"/decline", nil)
+	if v := e.must(http.StatusOK, "", "GET", "/api/v1/invitation-links/"+dan, nil); v.body["status"] != "declined" {
+		t.Errorf("after decline = %s", v.raw)
+	}
+
+	// An account holder signs in and accepts by link.
+	e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/invitations", map[string]any{"email": "other@example.org"})
+	_, otherToken := e.lastMail("other@example.org")
+	e.must(http.StatusOK, other, "POST", "/api/v1/invitation-links/"+otherToken+"/accept", nil)
+	e.must(http.StatusConflict, other, "POST", "/api/v1/invitation-links/"+otherToken+"/accept", nil)
+}
+
+// Without mail the inviter gets the link to pass on (C-13), and the routes
+// that need mail say so.
+func TestWithoutMail(t *testing.T) {
+	e := newEnv(t, false)
+	cfg := e.must(http.StatusOK, "", "GET", "/api/v1/auth/config", nil)
+	if cfg.body["email"] != false || cfg.body["selfRegistration"] != false {
+		t.Fatalf("config = %s", cfg.raw)
+	}
+	e.must(http.StatusForbidden, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "M", "email": "m@example.org", "password": password})
+	e.must(http.StatusNotImplemented, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "m@example.org"})
+}
+
+// The accounts tables are invisible outside the accounts scope, and raise
+// without any scope.
+func TestAccountsTablesAreScoped(t *testing.T) {
+	e := newEnv(t, true)
+	e.account("m@example.org")
+	for _, table := range []string{"accounts", "auth_links", "auth_sessions", "auth_throttle", "mail_outbox"} {
+		err := pgx.BeginFunc(e.ctx, e.app, func(tx pgx.Tx) error {
+			if err := rls.Set(e.ctx, tx, "app.tenant_id", "00000000-0000-0000-0000-000000000001"); err != nil {
+				return err
+			}
+			var n int
+			if err := tx.QueryRow(e.ctx, `select count(*) from resonans_app.`+table).Scan(&n); err != nil {
+				return err
+			}
+			if n != 0 {
+				t.Errorf("%s: %d rows visible under a project scope", table, n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = pgx.BeginFunc(e.ctx, e.app, func(tx pgx.Tx) error {
+			_, err := tx.Exec(e.ctx, `select 1 from resonans_app.`+table)
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "no row security scope") {
+			t.Errorf("%s without a scope = %v", table, err)
+		}
+	}
+	// The scope shows only Resotone's own people.
+	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.people (issuer, sub) values ('https://idp.test', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	err := pgx.BeginFunc(e.ctx, e.app, func(tx pgx.Tx) error {
+		if err := rls.Set(e.ctx, tx, "app.auth", "on"); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(e.ctx, `select count(*) from resonans_app.people where issuer <> 'resotone'`).Scan(&n); err != nil {
+			return err
+		}
+		if n != 0 {
+			t.Errorf("%d people of another issuer visible to the accounts scope", n)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = pgx.BeginFunc(e.ctx, e.app, func(tx pgx.Tx) error {
+		if err := rls.Set(e.ctx, tx, "app.auth", "on"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(e.ctx, `insert into resonans_app.people (issuer, sub) values ('https://idp.test', 'y')`)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "row-level security") {
+		t.Errorf("the accounts scope created a person of another issuer: %v", err)
+	}
+}
+
+type testWriter struct{ t *testing.T }
+
+func (w testWriter) Write(p []byte) (int, error) {
+	w.t.Log(strings.TrimSpace(string(p)))
+	return len(p), nil
+}

@@ -2,6 +2,7 @@ package orgs
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/30blackbirds/resotone/internal/secret"
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
@@ -41,6 +43,11 @@ type Invitation struct {
 	AcceptedBy *uuid.UUID `json:"acceptedBy,omitempty"`
 	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
 	DeclinedAt *time.Time `json:"declinedAt,omitempty"`
+	// InviterName is who sent it, shown to the invited person on the link's page.
+	InviterName string `json:"inviterName,omitempty"`
+	// Link is the token of the invitation's link. It exists only in the answer
+	// to the request that created the invitation; the database keeps its hash.
+	Link string `json:"-"`
 }
 
 // NewInvitation is what an inviter chooses.
@@ -116,9 +123,10 @@ func (t *txn) newInvitation(org uuid.UUID, email string, role OrgRole, by *uuid.
 	if open >= MaxOpenInvitationsPerOrg {
 		return Invitation{}, errTooManyInvitations
 	}
+	link, linkHash := secret.New()
 	in, err := scanInvitation(t.QueryRow(t.ctx, `insert into resonans_app.org_invitations as i
-		(org_id, email, org_role, created_by, expires_at) values ($1, $2, $3, $4, now() + make_interval(days => $5))
-		returning `+invCols, org, email, role.String(), by, days), time.Now())
+		(org_id, email, org_role, created_by, expires_at, link_hash) values ($1, $2, $3, $4, now() + make_interval(days => $5), $6)
+		returning `+invCols, org, email, role.String(), by, days, linkHash), time.Now())
 	if isUnique(err) {
 		return Invitation{}, errAlreadyInvited
 	}
@@ -131,6 +139,7 @@ func (t *txn) newInvitation(org uuid.UUID, email string, role OrgRole, by *uuid.
 			return Invitation{}, fmt.Errorf("orgs: insert grant: %w", err)
 		}
 	}
+	in.Link = link
 	return in, t.fill(&in)
 }
 
@@ -545,4 +554,88 @@ func (s *Store) RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID)
 		return err
 	})
 	return out, err
+}
+
+// linkScope scopes the transaction to the one invitation whose link has hash.
+func (t *txn) linkScope(hash []byte, also ...string) error {
+	return t.scope(append([]string{"app.invitation_link", hex.EncodeToString(hash)}, also...)...)
+}
+
+// byLink is the invitation whose link has hash, locked when lock is set.
+func (t *txn) byLink(hash []byte, lock bool) (Invitation, error) {
+	if err := t.linkScope(hash); err != nil {
+		return Invitation{}, err
+	}
+	if lock {
+		return t.lockInvitation(`i.link_hash = $1`, hash)
+	}
+	in, err := scanInvitation(t.QueryRow(t.ctx, `select `+invCols+` from resonans_app.org_invitations i
+		where i.link_hash = $1`, hash), time.Now())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return in, ErrNotFound
+	}
+	if err != nil {
+		return in, fmt.Errorf("orgs: read invitation: %w", err)
+	}
+	return in, nil
+}
+
+// LinkInvitation is what an invitation link shows (US-R008): the
+// organisation, the grants and their projects, who sent it and its state.
+func (s *Store) LinkInvitation(ctx context.Context, hash []byte) (Invitation, error) {
+	var in Invitation
+	err := s.inTx(ctx, func(t *txn) error {
+		var err error
+		if in, err = t.byLink(hash, false); err != nil {
+			return err
+		}
+		if err := t.QueryRow(t.ctx, `select coalesce((select name from resonans_app.organisations where id = $1 and deleted_at is null), ''),
+			coalesce((select display_name from resonans_app.people where id = $2), '')`,
+			in.OrgID, in.CreatedBy).Scan(&in.OrgName, &in.InviterName); err != nil {
+			return fmt.Errorf("orgs: read invitation names: %w", err)
+		}
+		if in.Status == "pending" && in.OrgName == "" {
+			in.Status = "revoked" // the organisation was deleted
+		}
+		return t.fill(&in)
+	})
+	return in, err
+}
+
+// AcceptLink accepts the invitation whose link has hash for person, whose
+// verified address is email. The address must be the invited one.
+func (s *Store) AcceptLink(ctx context.Context, person uuid.UUID, email string, hash []byte) (Acceptance, error) {
+	email, ok := normalizeEmail(email)
+	if !ok {
+		return Acceptance{}, forbidden("the invitation is for another address")
+	}
+	var acc Acceptance
+	err := s.inTx(ctx, func(t *txn) error {
+		in, err := t.byLink(hash, false)
+		if err != nil {
+			return err
+		}
+		if in.Email != email {
+			return forbidden("the invitation is for another address")
+		}
+		acc, err = t.accept(in.ID, person, email)
+		return err
+	})
+	return acc, err
+}
+
+// DeclineLink closes the invitation whose link has hash (US-R009). Holding
+// the link is the right to decline it.
+func (s *Store) DeclineLink(ctx context.Context, hash []byte) error {
+	return s.inTx(ctx, func(t *txn) error {
+		in, err := t.byLink(hash, true)
+		if err != nil {
+			return err
+		}
+		if in.Status != "pending" {
+			return conflict("the invitation is %s", in.Status)
+		}
+		_, err = t.Exec(t.ctx, `update resonans_app.org_invitations set declined_at = now() where id = $1`, in.ID)
+		return err
+	})
 }

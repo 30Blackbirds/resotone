@@ -86,7 +86,10 @@ body,
   font-size: 14px;
 }
 
-a {
+/* Not grundtone's own links (GTButton variant="link" rendered as a link):
+   they are styled in grundtone's cascade layer, which an unlayered rule here
+   would override. :where() keeps this at the specificity of a bare `a`. */
+a:not(:where(.gt-btn)) {
   color: inherit;
   text-decoration: none;
 }

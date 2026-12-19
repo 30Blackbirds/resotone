@@ -22,8 +22,9 @@ vi.stubGlobal('DEV_ONLY_ROUTES', ['/', '/organization', '/spaces/new'])
 const guard = (await import('./auth.global')).default as unknown as (to: {
   path: string
   fullPath: string
+  meta: Record<string, unknown>
 }) => Promise<unknown>
-const go = (path: string) => guard({ path, fullPath: path })
+const go = (path: string, meta: Record<string, unknown> = {}) => guard({ path, fullPath: path, meta })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -34,9 +35,10 @@ beforeEach(() => {
 })
 
 describe('auth guard', () => {
-  it('never redirects from the login page itself', async () => {
+  it('never redirects from a sign-in screen, which is where it sends people', async () => {
     enabled.value = true
-    expect(await go('/login')).toBeUndefined()
+    for (const path of ['/login', '/signup', '/confirm', '/invite']) expect(await go(path, { bare: true })).toBeUndefined()
+    expect(refresh).not.toHaveBeenCalled()
   })
 
   it('leaves dev mode alone, on every route', async () => {

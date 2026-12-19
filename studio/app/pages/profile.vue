@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Profile: who the Studio thinks you are. The name and address come from your
-// sign-in provider, so they are changed there, not here.
+// Profile: who the Studio thinks you are. A Resotone account is changed on
+// /account; one from a sign-in provider is changed there, not here.
 const { t } = useT()
 const auth = useAuth()
 const user = computed(() => auth.user.value)
@@ -38,7 +38,10 @@ async function logOut() {
           <button type="button" class="rz-btn" :disabled="loggingOut" @click="logOut">{{ t('Log out') }}</button>
         </div>
         <p v-if="failed" class="rz-field__hint" style="color: var(--rz-danger)">{{ t('Logout failed. You are still logged in.') }}</p>
-        <p class="rz-field__hint" style="margin-top: 16px">
+        <p v-if="auth.kind.value === 'account'" class="rz-field__hint" style="margin-top: 16px">
+          <NuxtLink to="/account">{{ t('Change your name, address or password') }}</NuxtLink>
+        </p>
+        <p v-else class="rz-field__hint" style="margin-top: 16px">
           {{ t('Your name and address come from your sign-in provider. Change them there.') }}
         </p>
       </template>

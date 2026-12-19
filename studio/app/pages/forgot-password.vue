@@ -1,0 +1,55 @@
+<script setup lang="ts">
+// Forgot password: a link to choose a new one goes to the address, if an
+// account uses it. The answer is the same either way, so this screen cannot be
+// used to find out who has an account.
+import { GTAlert, GTButton, GTInput } from '@grundtone/vue'
+
+definePageMeta({ bare: true })
+
+const { t } = useT()
+const form = useAccountForm()
+const email = ref('')
+const sentTo = ref('')
+
+async function send() {
+  const a = await form.submit('forgot-password', { email: email.value.trim() })
+  if (a?.ok) sentTo.value = email.value.trim()
+}
+</script>
+
+<template>
+  <AuthCheckEmail
+    v-if="sentTo"
+    :message="t('If an account uses {email}, we sent it a link to choose a new password. It works for 1 hour.', { email: sentTo })"
+    @back="navigateTo('/login')"
+  />
+  <AuthFrame v-else :heading="t('Forgot password')" :lead="t('We email you a link to choose a new one')">
+    <form class="fp" novalidate @submit.prevent="send">
+      <GTInput
+        v-model="email"
+        :label="t('Email')"
+        type="email"
+        name="email"
+        autocomplete="email"
+        required
+        block
+        :error-text="form.fieldError('email')"
+      />
+      <GTAlert v-if="form.formError.value" variant="error" class="fp__alert" role="alert">{{ form.formError.value }}</GTAlert>
+      <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ t('Send link') }}</GTButton>
+    </form>
+    <template #foot>
+      <GTButton variant="link" :as="routerLink" to="/login">{{ t('Back to sign in') }}</GTButton>
+    </template>
+  </AuthFrame>
+</template>
+
+<style scoped>
+.fp {
+  display: grid;
+  gap: 16px;
+}
+.fp__alert {
+  margin: 0;
+}
+</style>
