@@ -489,6 +489,19 @@ type ProjectMember struct {
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
 }
 
+// projectMember reads one member of a project after a change, or is
+// ErrNotFound.
+func (t *txn) projectMember(org, project, person uuid.UUID) (ProjectMember, error) {
+	ms, err := t.projectMembers(org, project, person)
+	if err != nil {
+		return ProjectMember{}, err
+	}
+	if len(ms) != 1 {
+		return ProjectMember{}, ErrNotFound
+	}
+	return ms[0], nil
+}
+
 // ListProjectMembers lists who holds a role in a project: the explicit
 // members, and the organisation's owners and admins through their role there.
 // Project admins: the list holds personal data.
@@ -578,10 +591,7 @@ func (s *Store) SetProjectMember(ctx context.Context, caller, project, person uu
 			where project_members.role <> excluded.role`, project, a.org, person, r.String(), caller); err != nil {
 			return fmt.Errorf("orgs: set project role: %w", err)
 		}
-		ms, err := t.projectMembers(a.org, project, person)
-		if err == nil && len(ms) == 1 {
-			out = ms[0]
-		}
+		out, err = t.projectMember(a.org, project, person)
 		return err
 	})
 	return out, err

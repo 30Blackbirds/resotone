@@ -65,6 +65,18 @@ func (s *Store) ListMembers(ctx context.Context, caller, org uuid.UUID) (MemberL
 	return out, err
 }
 
+// member reads one member of org after a change, or is ErrNotFound.
+func (t *txn) member(org, person uuid.UUID) (Member, error) {
+	ms, err := t.members(org, person)
+	if err != nil {
+		return Member{}, err
+	}
+	if len(ms) != 1 {
+		return Member{}, ErrNotFound
+	}
+	return ms[0], nil
+}
+
 // members reads an organisation's members (or one, when person is set) under
 // the organisation's scope.
 func (t *txn) members(org, person uuid.UUID) ([]Member, error) {
@@ -212,10 +224,7 @@ func (s *Store) AddMember(ctx context.Context, caller, org, person uuid.UUID, ro
 			return fmt.Errorf("orgs: add member: %w", err)
 		}
 		created = true
-		ms, err := t.members(org, person)
-		if err == nil && len(ms) == 1 {
-			out = ms[0]
-		}
+		out, err = t.member(org, person)
 		return err
 	})
 	return out, created, err
@@ -289,10 +298,7 @@ func (s *Store) SetMemberRole(ctx context.Context, caller, org, person uuid.UUID
 				return fmt.Errorf("orgs: set role: %w", err)
 			}
 		}
-		ms, err := t.members(org, person)
-		if err == nil && len(ms) == 1 {
-			out = ms[0]
-		}
+		out, err = t.member(org, person)
 		return err
 	})
 	return out, err
@@ -330,10 +336,7 @@ func (s *Store) SetMemberDisabled(ctx context.Context, caller, org, person uuid.
 				return fmt.Errorf("orgs: set status: %w", err)
 			}
 		}
-		ms, err := t.members(org, person)
-		if err == nil && len(ms) == 1 {
-			out = ms[0]
-		}
+		out, err = t.member(org, person)
 		return err
 	})
 	return out, err
