@@ -61,7 +61,7 @@ async function save() {
       <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ t('Save password') }}</GTButton>
     </form>
     <template #foot>
-      <AuthLinkButton to="/forgot-password">{{ t('Ask for a new link') }}</AuthLinkButton>
+      <GTButton variant="link" :as="routerLink" to="/forgot-password">{{ t('Ask for a new link') }}</GTButton>
     </template>
   </AuthFrame>
 </template>

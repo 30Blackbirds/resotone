@@ -39,7 +39,7 @@ async function send() {
       <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ t('Send link') }}</GTButton>
     </form>
     <template #foot>
-      <AuthLinkButton to="/login">{{ t('Back to sign in') }}</AuthLinkButton>
+      <GTButton variant="link" :as="routerLink" to="/login">{{ t('Back to sign in') }}</GTButton>
     </template>
   </AuthFrame>
 </template>

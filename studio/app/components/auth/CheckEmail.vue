@@ -13,7 +13,7 @@ const { t } = useT()
     <GTButton variant="outlined" block @click="$emit('back')">{{ t('Back to sign in') }}</GTButton>
     <template v-if="canResend" #foot>
       {{ t('No email?') }}
-      <AuthLinkButton :disabled="resending" @click="$emit('resend')">{{ t('Send again') }}</AuthLinkButton>
+      <GTButton variant="link" :disabled="resending" @click="$emit('resend')">{{ t('Send again') }}</GTButton>
     </template>
   </AuthFrame>
 </template>

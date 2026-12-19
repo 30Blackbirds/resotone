@@ -5,7 +5,7 @@
 //
 // The token is kept in this tab's sessionStorage while the person signs in, so
 // a single sign-on round trip (which loses the #fragment) comes back to it.
-import { GTAlert, GTButton, GTSummaryItem, GTSummaryList, useToast } from '@grundtone/vue'
+import { GTAlert, GTAvatar, GTButton, GTDivider, GTSummaryItem, GTSummaryList, useToast } from '@grundtone/vue'
 
 definePageMeta({ bare: true })
 
@@ -141,7 +141,7 @@ async function created() {
 
   <AuthFrame v-else :heading="t('Join {org}', { org })" :lead="lead">
     <div class="iv__org">
-      <AuthInitialsAvatar :name="org" />
+      <GTAvatar :name="org" size="sm" decorative />
       <div>
         <div class="iv__name">{{ org }}</div>
         <div class="iv__email">{{ invitation.email }}</div>
@@ -167,21 +167,21 @@ async function created() {
       <template v-else-if="step === 'sign-in'">
         <AuthSignInForm :email="invitation.email" lock-email :submit-label="t('Sign in and accept')" @signed-in="accept" />
         <p v-if="config?.accounts" class="iv__switch">
-          {{ t('New here?') }} <AuthLinkButton @click="step = 'sign-up'">{{ t('Create an account') }}</AuthLinkButton>
+          {{ t('New here?') }} <GTButton variant="link" @click="step = 'sign-up'">{{ t('Create an account') }}</GTButton>
         </p>
       </template>
 
       <template v-else-if="step === 'sign-up'">
         <AuthSignUpForm :invitation="token" :email="invitation.email" @signed-in="created" />
         <p class="iv__switch">
-          {{ t('Already have an account?') }} <AuthLinkButton @click="step = 'sign-in'">{{ t('Sign in') }}</AuthLinkButton>
+          {{ t('Already have an account?') }} <GTButton variant="link" @click="step = 'sign-in'">{{ t('Sign in') }}</GTButton>
         </p>
       </template>
 
       <template v-else>
         <GTButton v-if="config?.accounts" variant="primary" block @click="step = 'sign-in'">{{ t('Accept and sign in') }}</GTButton>
         <template v-if="config?.sso">
-          <AuthDivider v-if="config?.accounts" :label="t('or')" />
+          <GTDivider v-if="config?.accounts" spacing="md" :label="t('or')" />
           <GTButton :variant="config?.accounts ? 'outlined' : 'primary'" block @click="singleSignOn">
             {{ config?.ssoName ? t('Continue with {name}', { name: config.ssoName }) : t('Continue with single sign-on') }}
           </GTButton>
@@ -190,7 +190,7 @@ async function created() {
     </template>
 
     <template v-if="pending" #foot>
-      {{ t('Not you?') }} <AuthLinkButton :disabled="busy" @click="decline">{{ t('Decline') }}</AuthLinkButton>
+      {{ t('Not you?') }} <GTButton variant="link" :disabled="busy" @click="decline">{{ t('Decline') }}</GTButton>
     </template>
   </AuthFrame>
 </template>

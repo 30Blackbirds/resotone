@@ -4,7 +4,7 @@
 // single sign-on when the editor's server is configured for it, and "Create
 // an account" when people may register themselves. In dev mode the guard never
 // sends anyone here, and the page says so.
-import { GTAlert, GTButton } from '@grundtone/vue'
+import { GTAlert, GTButton, GTDivider } from '@grundtone/vue'
 import type { AuthUser } from '~/composables/useAuth'
 
 definePageMeta({ bare: true })
@@ -87,7 +87,7 @@ const signupTo = computed(() => (next.value === '/' ? '/signup' : `/signup?next=
       <template v-if="accounts">
         <AuthSignInForm @signed-in="signedIn" @update:email="emailField = $event" />
         <template v-if="config?.email">
-          <AuthDivider :label="t('or')" />
+          <GTDivider spacing="md" :label="t('or')" />
           <GTButton variant="outlined" block :loading="link.busy.value" @click="emailLink">
             {{ t('Email me a sign-in link') }}
           </GTButton>
@@ -96,7 +96,7 @@ const signupTo = computed(() => (next.value === '/' ? '/signup' : `/signup?next=
       </template>
 
       <template v-if="showSso">
-        <AuthDivider v-if="accounts && !config?.email" :label="t('or')" />
+        <GTDivider v-if="accounts && !config?.email" spacing="md" :label="t('or')" />
         <div v-else-if="accounts" class="lg__gap" />
         <GTButton :variant="accounts ? 'outlined' : 'primary'" block @click="signIn(next)">
           {{ config?.ssoName ? t('Continue with {name}', { name: config.ssoName }) : t('Continue with single sign-on') }}
@@ -105,7 +105,7 @@ const signupTo = computed(() => (next.value === '/' ? '/signup' : `/signup?next=
     </template>
 
     <template v-if="config?.selfRegistration" #foot>
-      {{ t('New here?') }} <AuthLinkButton :to="signupTo">{{ t('Create an account') }}</AuthLinkButton>
+      {{ t('New here?') }} <GTButton variant="link" :as="routerLink" :to="signupTo">{{ t('Create an account') }}</GTButton>
     </template>
   </AuthFrame>
 </template>

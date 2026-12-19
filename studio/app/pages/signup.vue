@@ -2,7 +2,7 @@
 // Create an account. Open only when the installation lets people register
 // themselves (it can send mail and allows it). With mail the address is
 // confirmed first; the screen then says where the link went.
-import { GTAlert, useToast } from '@grundtone/vue'
+import { GTAlert, GTButton, useToast } from '@grundtone/vue'
 
 definePageMeta({ bare: true })
 
@@ -38,7 +38,7 @@ async function sendAgain() {
     </GTAlert>
     <AuthSignUpForm v-else @signed-in="navigateTo(next)" @check-email="sentTo = $event" />
     <template #foot>
-      {{ t('Already have an account?') }} <AuthLinkButton to="/login">{{ t('Sign in') }}</AuthLinkButton>
+      {{ t('Already have an account?') }} <GTButton variant="link" :as="routerLink" to="/login">{{ t('Sign in') }}</GTButton>
     </template>
   </AuthFrame>
 </template>
