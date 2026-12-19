@@ -34,6 +34,10 @@ const invitation = ref<Invitation | null>(null)
 const failed = ref('')
 const step = ref<'view' | 'sign-in' | 'sign-up' | 'declined'>('view')
 const busy = ref(false)
+// Whether someone was signed in when the page opened. Signing in or creating
+// the account below changes auth.user, and must not swap the form away
+// before it has said what happened.
+const signedInAtStart = ref(false)
 
 const roleLabel = (role: string) =>
   ({ viewer: t('a reader'), editor: t('an editor'), publisher: t('a publisher'), admin: t('an admin') })[role] ?? role
@@ -46,7 +50,7 @@ onMounted(async () => {
   }
   sessionStorage.setItem(KEY, token.value)
   try {
-    await auth.refresh()
+    signedInAtStart.value = !!(await auth.refresh())
   } catch {
     // Not knowing who is signed in only means offering sign-in.
   }
@@ -153,9 +157,9 @@ async function created() {
     <GTAlert v-if="failed" variant="error" role="alert" class="iv__alert">{{ failed }}</GTAlert>
 
     <template v-if="pending">
-      <template v-if="auth.user.value">
+      <template v-if="signedInAtStart">
         <GTAlert v-if="otherPerson" variant="warning" class="iv__alert">
-          {{ t('You are signed in as {email}. This invitation is for {invited}.', { email: auth.user.value.email ?? '', invited: invitation.email }) }}
+          {{ t('You are signed in as {email}. This invitation is for {invited}.', { email: auth.user.value?.email ?? '', invited: invitation.email }) }}
         </GTAlert>
         <GTButton variant="primary" block :loading="busy" @click="accept">{{ t('Accept') }}</GTButton>
       </template>
