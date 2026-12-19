@@ -95,6 +95,11 @@ func Run(ctx context.Context) error {
 	}
 	defer errorCapture.Flush(2 * time.Second)
 	logger.Info("error_capture_initialized", "sentry", errorCapture.Enabled())
+	// Optional settings that were wrong and fell back to their default, one
+	// line each (US-R387). A wrong required setting never gets here.
+	for _, w := range cfg.Warnings {
+		logger.Warn("config_setting_ignored", "detail", w)
+	}
 
 	// --- JWT verifier (Beslutning D + K) ---
 	// Dev auth is a positive opt-in (RESONANS_DEV_AUTH=1), never the absence of
@@ -112,7 +117,7 @@ func Run(ctx context.Context) error {
 		// Named event, so an environment can be MEASURED for dev auth in its logs.
 		logger.Warn("dev_auth_active", "surface", "editor", "header", "X-Dev-Tenant",
 			"detail", "RESONANS_DEV_AUTH=1 and no JWT config — JWT auth DISABLED (dev/test only)")
-	} else {
+	} else if cfg.AuthEnabled() {
 		if cfg.DevAuth {
 			logger.Warn("RESONANS_DEV_AUTH=1 ignored for the editor API: JWT is configured, X-Dev-Tenant is not read")
 		}
@@ -302,6 +307,13 @@ func Run(ctx context.Context) error {
 		orgAPI = &orgs.API{Store: orgStore, Creation: cfg.OrgCreation, UserInfo: userInfo, Logger: logger}
 	}
 
+	// --- Resotone's own accounts and mail (redesign PR 2) ---
+	accountsAPI, stopMail := newAccounts(ctx, cfg, pool, orgStore, verifier != nil, logger)
+	defer stopMail()
+	if orgAPI != nil && accountsAPI != nil {
+		orgAPI.Links = accountsAPI.Service
+	}
+
 	// --- Webhook targets ---
 	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, registry, logger)
 	if err != nil {
@@ -343,6 +355,8 @@ func Run(ctx context.Context) error {
 		Invitations:   invitations,
 		UserInfo:      userInfo,
 		Orgs:          orgAPI,
+		Accounts:      accountsAPI,
+		DevHeader:     editorDevAuth,
 		FixedProject:  cfg.TenantID != "",
 		Webhooks:      webhookSvc,
 		ClaimGrants:   cfg.RoleClaimGrants,
