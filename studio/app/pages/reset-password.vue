@@ -2,6 +2,7 @@
 // Choose a new password, from the mailed link (/reset-password#<token>). Every
 // session of the account ends when it is saved, so the next step is signing in.
 import { GTAlert, GTButton, GTPasswordInput, useToast } from '@grundtone/vue'
+import { NuxtLink } from '#components'
 
 definePageMeta({ bare: true })
 
@@ -61,7 +62,7 @@ async function save() {
       <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ t('Save password') }}</GTButton>
     </form>
     <template #foot>
-      <GTButton variant="link" :as="routerLink" to="/forgot-password">{{ t('Ask for a new link') }}</GTButton>
+      <GTButton variant="link" :as="NuxtLink" to="/forgot-password">{{ t('Ask for a new link') }}</GTButton>
     </template>
   </AuthFrame>
 </template>

@@ -5,6 +5,7 @@
 // an account" when people may register themselves. In dev mode the guard never
 // sends anyone here, and the page says so.
 import { GTAlert, GTButton, GTDivider } from '@grundtone/vue'
+import { NuxtLink } from '#components'
 import type { AuthUser } from '~/composables/useAuth'
 
 definePageMeta({ bare: true })
@@ -105,7 +106,7 @@ const signupTo = computed(() => (next.value === '/' ? '/signup' : `/signup?next=
     </template>
 
     <template v-if="config?.selfRegistration" #foot>
-      {{ t('New here?') }} <GTButton variant="link" :as="routerLink" :to="signupTo">{{ t('Create an account') }}</GTButton>
+      {{ t('New here?') }} <GTButton variant="link" :as="NuxtLink" :to="signupTo">{{ t('Create an account') }}</GTButton>
     </template>
   </AuthFrame>
 </template>

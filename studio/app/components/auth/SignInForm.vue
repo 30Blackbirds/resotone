@@ -3,6 +3,7 @@
 // refusal shows above the button; "confirm your address first" offers to send
 // the confirmation link again, since that is the only way forward.
 import { GTAlert, GTButton, GTInput, GTPasswordInput, useToast } from '@grundtone/vue'
+import { NuxtLink } from '#components'
 import type { AuthUser } from '~/composables/useAuth'
 
 const props = defineProps<{ email?: string; lockEmail?: boolean; submitLabel?: string }>()
@@ -53,7 +54,7 @@ async function sendAgain() {
         :hide-label="t('Hide')"
         :error-text="form.fieldError('password')"
       />
-      <GTButton v-if="config?.email" variant="link" :as="routerLink" class="sif__forgot" to="/forgot-password">{{ t('Forgot password') }}</GTButton>
+      <GTButton v-if="config?.email" variant="link" :as="NuxtLink" class="sif__forgot" to="/forgot-password">{{ t('Forgot password') }}</GTButton>
     </div>
     <GTAlert v-if="form.formError.value" variant="error" class="sif__alert" role="alert">
       {{ form.formError.value }}

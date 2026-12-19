@@ -3,6 +3,7 @@
 // account uses it. The answer is the same either way, so this screen cannot be
 // used to find out who has an account.
 import { GTAlert, GTButton, GTInput } from '@grundtone/vue'
+import { NuxtLink } from '#components'
 
 definePageMeta({ bare: true })
 
@@ -39,7 +40,7 @@ async function send() {
       <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ t('Send link') }}</GTButton>
     </form>
     <template #foot>
-      <GTButton variant="link" :as="routerLink" to="/login">{{ t('Back to sign in') }}</GTButton>
+      <GTButton variant="link" :as="NuxtLink" to="/login">{{ t('Back to sign in') }}</GTButton>
     </template>
   </AuthFrame>
 </template>

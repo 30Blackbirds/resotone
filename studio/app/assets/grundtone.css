@@ -38,6 +38,8 @@
   --radius-sm: var(--rz-radius-sm);
   --radius-md: var(--rz-radius-md);
   --radius-lg: var(--rz-radius);
+  --border-width-medium: var(--rz-border-width-medium);
+  --shadow-hard: var(--rz-shadow-hard);
 }
 
 /* Grundtone's base sets a line height on body and on bare headings. The
