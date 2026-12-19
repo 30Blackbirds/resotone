@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/google/uuid"
 )
 
 func TestOrgRoles(t *testing.T) {
@@ -166,5 +167,29 @@ func TestNilAPIAnswers501(t *testing.T) {
 		if rec.Code != http.StatusNotImplemented {
 			t.Errorf("%s = %d, want 501", name, rec.Code)
 		}
+	}
+}
+
+func TestMovePlan(t *testing.T) {
+	id := func(n byte) uuid.UUID { return uuid.UUID{15: n} }
+	ann, bea, cid, dov, eli := id(1), id(2), id(3), id(4), id(5)
+	var mv Move
+	// ann and bea hold project roles; ann is not in the target organisation.
+	// cid administers the source only, dov the target only, eli both, and bea
+	// is also an admin in the target, which her explicit role makes moot.
+	mv.plan([]uuid.UUID{ann, bea}, []uuid.UUID{cid, eli}, []uuid.UUID{bea, dov, eli}, []uuid.UUID{bea, dov, eli})
+	if fmt.Sprint(mv.Missing) != fmt.Sprint([]uuid.UUID{ann}) {
+		t.Errorf("missing = %v", mv.Missing)
+	}
+	if fmt.Sprint(mv.Gains) != fmt.Sprint([]uuid.UUID{dov}) {
+		t.Errorf("gains = %v", mv.Gains)
+	}
+	if fmt.Sprint(mv.Loses) != fmt.Sprint([]uuid.UUID{cid}) {
+		t.Errorf("loses = %v", mv.Loses)
+	}
+	var none Move
+	none.plan(nil, nil, nil, nil)
+	if none.Missing != nil || none.Gains != nil || none.Loses != nil {
+		t.Errorf("a move of nobody = %+v", none)
 	}
 }

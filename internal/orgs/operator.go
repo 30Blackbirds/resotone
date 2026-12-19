@@ -357,6 +357,13 @@ func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, 
 		if err != nil {
 			return err
 		}
+		if err := t.scope("app.org_id", mv.From.String()); err != nil {
+			return err
+		}
+		fromAdmins, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`, mv.From)
+		if err != nil {
+			return err
+		}
 		if err := t.scope("app.org_id", to.String()); err != nil {
 			return err
 		}
@@ -367,40 +374,21 @@ func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, 
 		if !toOK {
 			return ErrNotFound
 		}
-		toMembers, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1`, to)
+		toMembers, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 order by person_id`, to)
 		if err != nil {
 			return err
 		}
-		have := map[uuid.UUID]bool{}
-		for _, p := range toMembers {
-			have[p] = true
+		toAdmins, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`, to)
+		if err != nil {
+			return err
 		}
-		for _, p := range explicit {
-			if !have[p] {
-				mv.Missing = append(mv.Missing, p)
-			}
-		}
+		mv.plan(explicit, fromAdmins, toMembers, toAdmins)
 		if dryRun {
 			return nil
 		}
-		if len(mv.Missing) > 0 && !addMissing {
-			return conflict("%d project member(s) are not members of the target organisation; pass --add-missing-members", len(mv.Missing))
-		}
-		for _, p := range mv.Missing {
-			if _, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source) values ($1, $2, 'member', 'operator')`, to, p); err != nil {
-				return fmt.Errorf("orgs: add missing member: %w", err)
-			}
-			mv.AddedMembers = append(mv.AddedMembers, p)
-		}
-		if mv.Slug, err = t.pickProjectSlug(to, project, mv.Slug, true); err != nil {
-			return err
-		}
-		if err := t.scope("app.tenant_id", project.String(), "app.org_id", to.String()); err != nil {
-			return err
-		}
-		_, err = t.Exec(t.ctx, `update resonans_app.projects set org_id = $2, slug = $3, version = version + 1, updated_at = now() where id = $1`,
-			project, to, mv.Slug)
-		return err
+		return t.relocate(&mv, project, relocation{
+			addMissing: addMissing, hint: "pass --add-missing-members", source: "operator",
+		})
 	})
 	return mv, err
 }

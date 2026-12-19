@@ -180,12 +180,8 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 		if _, err := t.requireOrg(org, caller, OrgAdmin, false); err != nil {
 			return err
 		}
-		var n int
-		if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.projects where org_id = $1`, org).Scan(&n); err != nil {
-			return fmt.Errorf("orgs: count projects: %w", err)
-		}
-		if n >= MaxProjectsPerOrg {
-			return conflict("an organisation can hold at most %d projects", MaxProjectsPerOrg)
+		if err := t.projectCap(org); err != nil {
+			return err
 		}
 		id := uuid.New()
 		if _, err := t.Exec(t.ctx, `insert into resonans_app.projects (id, org_id, name, slug, created_by, updated_by)
@@ -377,62 +373,100 @@ func (s *Store) MoveProject(ctx context.Context, caller, project, to uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		in := func(set []uuid.UUID, id uuid.UUID) bool {
-			for _, x := range set {
-				if x == id {
-					return true
-				}
-			}
-			return false
-		}
-		for _, p := range explicit {
-			if !in(toMembers, p) {
-				mv.Missing = append(mv.Missing, p)
-			}
-		}
-		for _, p := range toAdmins {
-			if !in(fromAdmins, p) && !in(explicit, p) {
-				mv.Gains = append(mv.Gains, p)
-			}
-		}
-		for _, p := range fromAdmins {
-			if !in(toAdmins, p) && !in(explicit, p) {
-				mv.Loses = append(mv.Loses, p)
-			}
-		}
+		mv.plan(explicit, fromAdmins, toMembers, toAdmins)
 		if dryRun {
 			return nil
 		}
-		if len(mv.Missing) > 0 && !addMissing {
-			return conflict("%d project member(s) are not members of the target organisation; pass addMissingMembers to add them as members", len(mv.Missing))
-		}
-		for _, p := range mv.Missing {
-			if _, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source, created_by, updated_by)
-				values ($1, $2, 'member', 'operator', $3, $3)`, to, p, caller); err != nil {
-				return fmt.Errorf("orgs: add missing member: %w", err)
-			}
-			mv.AddedMembers = append(mv.AddedMembers, p)
-		}
-		var n int
-		if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.projects where org_id = $1`, to).Scan(&n); err != nil {
-			return fmt.Errorf("orgs: count projects: %w", err)
-		}
-		if n >= MaxProjectsPerOrg {
-			return conflict("an organisation can hold at most %d projects", MaxProjectsPerOrg)
-		}
-		if mv.Slug, err = t.pickProjectSlug(to, project, a.slug, true); err != nil {
-			return err
-		}
-		if err := t.scope("app.tenant_id", project.String(), "app.org_id", to.String()); err != nil {
-			return err
-		}
-		if _, err := t.Exec(t.ctx, `update resonans_app.projects set org_id = $2, slug = $3, updated_at = now(), updated_by = $4,
-			version = version + 1 where id = $1`, project, to, mv.Slug, caller); err != nil {
-			return fmt.Errorf("orgs: move: %w", err)
-		}
-		return nil
+		return t.relocate(&mv, project, relocation{
+			addMissing: addMissing, hint: "pass addMissingMembers to add them as members",
+			source: "manual", by: &caller, capped: true,
+		})
 	})
 	return mv, err
+}
+
+// plan fills in who a move concerns: the explicit project members who are not
+// in the target organisation (Missing), and the organisation admins who gain or
+// lose implicit admin of the project. Each list is in the order of its source.
+func (mv *Move) plan(explicit, fromAdmins, toMembers, toAdmins []uuid.UUID) {
+	set := func(ids []uuid.UUID) map[uuid.UUID]bool {
+		m := make(map[uuid.UUID]bool, len(ids))
+		for _, id := range ids {
+			m[id] = true
+		}
+		return m
+	}
+	isExplicit, inTo, fromAdmin, toAdmin := set(explicit), set(toMembers), set(fromAdmins), set(toAdmins)
+	for _, p := range explicit {
+		if !inTo[p] {
+			mv.Missing = append(mv.Missing, p)
+		}
+	}
+	for _, p := range toAdmins {
+		if !fromAdmin[p] && !isExplicit[p] {
+			mv.Gains = append(mv.Gains, p)
+		}
+	}
+	for _, p := range fromAdmins {
+		if !toAdmin[p] && !isExplicit[p] {
+			mv.Loses = append(mv.Loses, p)
+		}
+	}
+}
+
+// relocation is how a planned move is carried out.
+type relocation struct {
+	addMissing bool       // make the Missing members plain members of the target
+	hint       string     // how to ask for that, in the refusal without it
+	source     string     // org_members.source for the members added
+	by         *uuid.UUID // the person moving it; nil for the operator
+	capped     bool       // refuse a target already at MaxProjectsPerOrg (not for the operator)
+}
+
+// relocate moves a planned project into mv.To: it adds the missing members or
+// refuses, takes a free slug in the target, and rescopes to the target before
+// the update, which row security checks against the new organisation.
+func (t *txn) relocate(mv *Move, project uuid.UUID, r relocation) error {
+	if len(mv.Missing) > 0 && !r.addMissing {
+		return conflict("%d project member(s) are not members of the target organisation; %s", len(mv.Missing), r.hint)
+	}
+	for _, p := range mv.Missing {
+		if _, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source, created_by, updated_by)
+			values ($1, $2, 'member', $3, $4, $4)`, mv.To, p, r.source, r.by); err != nil {
+			return fmt.Errorf("orgs: add missing member: %w", err)
+		}
+		mv.AddedMembers = append(mv.AddedMembers, p)
+	}
+	if r.capped {
+		if err := t.projectCap(mv.To); err != nil {
+			return err
+		}
+	}
+	var err error
+	if mv.Slug, err = t.pickProjectSlug(mv.To, project, mv.Slug, true); err != nil {
+		return err
+	}
+	if err := t.scope("app.tenant_id", project.String(), "app.org_id", mv.To.String()); err != nil {
+		return err
+	}
+	if _, err := t.Exec(t.ctx, `update resonans_app.projects set org_id = $2, slug = $3, updated_at = now(), updated_by = $4,
+		version = version + 1 where id = $1`, project, mv.To, mv.Slug, r.by); err != nil {
+		return fmt.Errorf("orgs: move: %w", err)
+	}
+	return nil
+}
+
+// projectCap refuses a new project in an organisation that already holds
+// MaxProjectsPerOrg, deleted ones included.
+func (t *txn) projectCap(org uuid.UUID) error {
+	var n int
+	if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.projects where org_id = $1`, org).Scan(&n); err != nil {
+		return fmt.Errorf("orgs: count projects: %w", err)
+	}
+	if n >= MaxProjectsPerOrg {
+		return conflict("an organisation can hold at most %d projects", MaxProjectsPerOrg)
+	}
+	return nil
 }
 
 func (t *txn) idsWhere(q string, args ...any) ([]uuid.UUID, error) {

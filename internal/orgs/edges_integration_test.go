@@ -5,6 +5,7 @@ package orgs_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -293,5 +294,68 @@ func TestLegacyRevoke(t *testing.T) {
 	var revoked int
 	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.org_invitations where id = $1 and revoked_at is not null`, inv.ID).Scan(&revoked); err != nil || revoked != 0 {
 		t.Errorf("an accepted invitation was revoked: %d, %v", revoked, err)
+	}
+}
+
+// A move says who loses implicit access, adds missing members as plain
+// members by the mover's hand, and stops at the target's project cap; the
+// operator's move reports the same plan and is not capped.
+func TestMoveLosesAndCap(t *testing.T) {
+	e := newEnv(t)
+	x := e.org("ada", "X")
+	y := e.org("ada", "Y")
+	a := e.project("ada", x, "A")
+	bo := e.join("ada", x, "bo", "admin")
+	cy := e.join("ada", x, "cy", "member")
+	e.grant("ada", a.ID, cy, "editor")
+	mvPath := "/api/v1/projects/" + a.ID.String() + "/move"
+
+	var mv orgs.Move
+	e.must(http.StatusOK, "ada", "POST", mvPath+"?dryRun=true", "", map[string]any{"orgId": y}).json(t, &mv)
+	if len(mv.Loses) != 1 || mv.Loses[0] != bo || len(mv.Missing) != 1 || mv.Missing[0] != cy {
+		t.Errorf("dry run = %+v", mv)
+	}
+	op, err := e.store.OperatorMoveProject(e.ctx, a.ID, y, false, true)
+	if err != nil || fmt.Sprint(op.Loses, op.Missing) != fmt.Sprint(mv.Loses, mv.Missing) {
+		t.Errorf("operator dry run = %+v, %v; want the plan %+v", op, err, mv)
+	}
+
+	// Fill y to its cap as the database owner.
+	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.projects (id, org_id, name, slug)
+		select gen_random_uuid(), $1, 'P' || g, 'p' || g from generate_series(1, $2) g`, y, orgs.MaxProjectsPerOrg); err != nil {
+		t.Fatal(err)
+	}
+	r := e.must(http.StatusConflict, "ada", "POST", mvPath, "", map[string]any{"orgId": y, "addMissingMembers": true})
+	if !strings.Contains(r.errMsg(), "at most") {
+		t.Errorf("cap message = %q", r.errMsg())
+	}
+	var members int
+	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.org_members where org_id = $1 and person_id = $2`, y, cy).Scan(&members); err != nil || members != 0 {
+		t.Errorf("a refused move added members: %d, %v", members, err)
+	}
+
+	// The operator is not capped; the members it adds say so.
+	if _, err := e.store.OperatorMoveProject(e.ctx, a.ID, y, true, false); err != nil {
+		t.Fatalf("operator move: %v", err)
+	}
+	var source string
+	if err := e.admin.QueryRow(e.ctx, `select source from resonans_app.org_members where org_id = $1 and person_id = $2`, y, cy).Scan(&source); err != nil || source != "operator" {
+		t.Errorf("added member source = %q, %v", source, err)
+	}
+}
+
+// A person's move adds the missing members as added by them, not the operator.
+func TestMoveAddsMembersByTheMover(t *testing.T) {
+	e := newEnv(t)
+	x := e.org("ada", "X")
+	y := e.org("ada", "Y")
+	a := e.project("ada", x, "A")
+	cy := e.join("ada", x, "cy", "member")
+	e.grant("ada", a.ID, cy, "editor")
+	e.must(http.StatusOK, "ada", "POST", "/api/v1/projects/"+a.ID.String()+"/move", "", map[string]any{"orgId": y, "addMissingMembers": true})
+	var source string
+	var by *uuid.UUID
+	if err := e.admin.QueryRow(e.ctx, `select source, created_by from resonans_app.org_members where org_id = $1 and person_id = $2`, y, cy).Scan(&source, &by); err != nil || source != "manual" || by == nil {
+		t.Errorf("added member = %q by %v, %v", source, by, err)
 	}
 }
