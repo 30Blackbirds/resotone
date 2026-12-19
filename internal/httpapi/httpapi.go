@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/accounts"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
@@ -67,6 +69,13 @@ type Deps struct {
 	// Orgs backs the routes about organisations, projects and the signed-in
 	// person; nil answers them 501.
 	Orgs *orgs.API
+	// Accounts backs Resotone's own sign-in: the public auth routes, the
+	// account routes, and session tokens. nil answers the routes 501 and
+	// accepts no session token.
+	Accounts *accounts.API
+	// DevHeader is the dev opt-in: X-Dev-Tenant is read when there is no
+	// verifier. Without it and with Accounts, only sessions and keys sign in.
+	DevHeader bool
 	// FixedProject is single-tenant mode: the project header is ignored.
 	FixedProject bool
 	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
@@ -96,6 +105,7 @@ type Handlers struct {
 	invitations   users.InvitationAdmin
 	webhooks      *webhooks.Service
 	orgs          *orgs.API
+	accounts      *accounts.API
 	previewSecret []byte
 	assets        delivery.AssetResolver
 	log           *slog.Logger
@@ -205,9 +215,13 @@ func (h *Handlers) Routes() []Route {
 // refused (auth.RequirePerson).
 func (h *Handlers) PersonRoutes() []Route {
 	const none = auth.RoleNone
-	o := h.orgs
+	o, ac := h.orgs, h.accounts
 	return []Route{
 		{"GET /api/v1/me", none, o.Me},
+		{"GET /api/v1/me/account", none, ac.Account},
+		{"PATCH /api/v1/me/account", none, ac.UpdateAccount},
+		{"POST /api/v1/auth/sign-out", none, ac.SignOut},
+		{"POST /api/v1/invitation-links/{token}/accept", none, o.AcceptLink},
 		{"POST /api/v1/me/invitations/{id}/accept", none, o.AcceptInvitation},
 		{"POST /api/v1/me/invitations/{id}/decline", none, o.DeclineInvitation},
 		{"GET /api/v1/organisations", none, o.ListOrganisations},
@@ -241,11 +255,33 @@ func (h *Handlers) PersonRoutes() []Route {
 	}
 }
 
+// PublicRoutes are the routes outside the auth middleware, which anyone may
+// call, signed in or not: signing in, creating an account, the links mailed
+// for both, and what an invitation link invites to. Their role is none; each
+// handler limits its own rate (US-R004).
+func (h *Handlers) PublicRoutes() []Route {
+	const none = auth.RoleNone
+	ac, o := h.accounts, h.orgs
+	return []Route{
+		{"GET /api/v1/auth/config", none, ac.Config},
+		{"POST /api/v1/auth/accounts", none, ac.CreateAccount},
+		{"POST /api/v1/auth/confirm", none, ac.Confirm},
+		{"POST /api/v1/auth/confirm/resend", none, ac.ResendConfirmation},
+		{"POST /api/v1/auth/sign-in", none, ac.SignIn},
+		{"POST /api/v1/auth/email-link", none, ac.EmailLink},
+		{"POST /api/v1/auth/email-link/redeem", none, ac.RedeemEmailLink},
+		{"POST /api/v1/auth/password/forgot", none, ac.ForgotPassword},
+		{"POST /api/v1/auth/password/reset", none, ac.ResetPassword},
+		{"GET /api/v1/invitation-links/{token}", none, o.LinkInvitation},
+		{"POST /api/v1/invitation-links/{token}/decline", none, o.DeclineLink},
+	}
+}
+
 // NewRouter builds the API handler: every route from the table, gated on its
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale
@@ -258,7 +294,10 @@ func NewRouter(d Deps) http.Handler {
 	for _, rt := range h.PersonRoutes() {
 		mux.HandleFunc(rt.Pattern, auth.RequirePerson(rt.handler))
 	}
-	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants, FixedProject: d.FixedProject}
+	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants, FixedProject: d.FixedProject, DevHeader: d.DevHeader}
+	if d.Accounts != nil && d.Accounts.Service != nil { // likewise a nil interface without accounts
+		opts.Sessions = d.Accounts
+	}
 	if d.Keys != nil { // a nil KeyAdmin must stay a nil interface in Options
 		opts.Keys = d.Keys
 	}
@@ -266,7 +305,12 @@ func NewRouter(d Deps) http.Handler {
 		opts.Invitations = d.Invitations
 		opts.UserInfo = d.UserInfo
 	}
-	return auth.NewMiddleware(d.Verifier, opts)(mux)
+	outer := http.NewServeMux()
+	for _, rt := range h.PublicRoutes() {
+		outer.HandleFunc(rt.Pattern, rt.handler)
+	}
+	outer.Handle("/", auth.NewMiddleware(d.Verifier, opts)(mux))
+	return outer
 }
 
 // previewToken issues a short-lived signed token granting draft-read for one
