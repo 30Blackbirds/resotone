@@ -7,6 +7,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/30blackbirds/resotone/internal/auth"
 )
 
 // claimSlug reserves an organisation address for org. It is the address
@@ -386,16 +388,11 @@ func (t *txn) myProjects(caller uuid.UUID, limit int) ([]Project, bool, error) {
 			continue
 		}
 		org, _ := ParseOrgRole(omRole)
-		explicit := parseRoleOrNone(pmRole)
-		eff := EffectiveProjectRole(explicit, org)
-		if eff == 0 {
+		eff, via := Standing(parseRoleOrNone(pmRole), org)
+		if eff == auth.RoleNone {
 			continue
 		}
-		p.Role = eff.String()
-		p.Via = "direct"
-		if eff > explicit {
-			p.Via = "organisation"
-		}
+		p.Role, p.Via = eff.String(), via
 		out = append(out, p)
 	}
 	rows.Close()

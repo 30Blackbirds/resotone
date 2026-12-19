@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/auth"
 )
 
 func TestOrgRoles(t *testing.T) {
@@ -191,5 +192,24 @@ func TestMovePlan(t *testing.T) {
 	none.plan(nil, nil, nil, nil)
 	if none.Missing != nil || none.Gains != nil || none.Loses != nil {
 		t.Errorf("a move of nobody = %+v", none)
+	}
+}
+
+func TestStanding(t *testing.T) {
+	for _, c := range []struct {
+		explicit auth.Role
+		org      OrgRole
+		want     auth.Role
+		via      string
+	}{
+		{auth.RoleNone, OrgMember, auth.RoleNone, ViaDirect},
+		{auth.RoleEditor, OrgMember, auth.RoleEditor, ViaDirect},
+		{auth.RoleNone, OrgAdmin, auth.RoleAdmin, ViaOrganisation},
+		{auth.RoleEditor, OrgOwner, auth.RoleAdmin, ViaOrganisation},
+		{auth.RoleAdmin, OrgAdmin, auth.RoleAdmin, ViaDirect},
+	} {
+		if got, via := Standing(c.explicit, c.org); got != c.want || via != c.via {
+			t.Errorf("Standing(%s, %s) = %s, %s; want %s, %s", c.explicit, c.org, got, via, c.want, c.via)
+		}
 	}
 }

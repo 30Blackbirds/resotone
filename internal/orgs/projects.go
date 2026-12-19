@@ -80,11 +80,7 @@ func (s *Store) GetProject(ctx context.Context, caller, project uuid.UUID, count
 		if err != nil {
 			return fmt.Errorf("orgs: read project: %w", err)
 		}
-		out.Role = a.role
-		out.Via = "direct"
-		if a.explicit != a.role {
-			out.Via = "organisation"
-		}
+		out.Role, out.Via = a.role.String(), a.via
 		if counts {
 			c, err := t.counts(project)
 			if err != nil {
@@ -200,7 +196,7 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 			return fmt.Errorf("orgs: insert creator: %w", err)
 		}
 		out, err = scanProject(t.QueryRow(t.ctx, `select `+projectCols+` from resonans_app.projects p where p.id = $1`, id))
-		out.Role, out.Via = "admin", "direct"
+		out.Role, out.Via = auth.RoleAdmin.String(), ViaDirect
 		return err
 	})
 	return out, err
@@ -222,7 +218,7 @@ func (s *Store) UpdateProject(ctx context.Context, caller, project uuid.UUID, p 
 		if err != nil {
 			return err
 		}
-		if a.role != auth.RoleAdmin.String() {
+		if !a.role.AtLeast(auth.RoleAdmin) {
 			return forbidden("requires role admin")
 		}
 		if p.Version != nil && *p.Version != a.version {
@@ -250,7 +246,7 @@ func (s *Store) UpdateProject(ctx context.Context, caller, project uuid.UUID, p 
 		}
 		out, err = scanProject(t.QueryRow(t.ctx, `update resonans_app.projects p set version = version + 1, updated_at = now(), updated_by = $2
 			where p.id = $1 returning `+projectCols, project, caller))
-		out.Role = a.role
+		out.Role = a.role.String()
 		return err
 	})
 	return out, err
@@ -307,7 +303,7 @@ func (s *Store) RestoreProject(ctx context.Context, caller, project uuid.UUID) (
 		}
 		out, err = scanProject(t.QueryRow(t.ctx, `update resonans_app.projects p set deleted_at = null, updated_at = now(),
 			updated_by = $2, version = version + 1 where p.id = $1 returning `+projectCols, project, caller))
-		out.Role = a.role
+		out.Role = a.role.String()
 		return err
 	})
 	return out, err
@@ -503,7 +499,7 @@ func (s *Store) ListProjectMembers(ctx context.Context, caller, project uuid.UUI
 		if err != nil {
 			return err
 		}
-		if a.role != auth.RoleAdmin.String() {
+		if !a.role.AtLeast(auth.RoleAdmin) {
 			return forbidden("requires role admin")
 		}
 		out, err = t.projectMembers(a.org, project, uuid.Nil)
@@ -538,12 +534,8 @@ func (t *txn) projectMembers(org, project, person uuid.UUID) ([]ProjectMember, e
 			m.Status = "disabled"
 		}
 		org, _ := ParseOrgRole(omRole)
-		explicit := parseRoleOrNone(pmRole)
-		eff := EffectiveProjectRole(explicit, org)
-		m.Role, m.Via = eff.String(), "direct"
-		if eff > explicit {
-			m.Via = "organisation"
-		}
+		eff, via := Standing(parseRoleOrNone(pmRole), org)
+		m.Role, m.Via = eff.String(), via
 		out = append(out, m)
 	}
 	rows.Close()
@@ -564,8 +556,7 @@ func (s *Store) SetProjectMember(ctx context.Context, caller, project, person uu
 		if err != nil {
 			return err
 		}
-		eff, _ := auth.ParseRole(a.role)
-		if !CanGrantProjectRole(eff, r) {
+		if !CanGrantProjectRole(a.role, r) {
 			return forbidden("cannot give role %s", r)
 		}
 		var omStatus *string
@@ -578,7 +569,7 @@ func (s *Store) SetProjectMember(ctx context.Context, caller, project, person uu
 		if omStatus == nil {
 			return conflict("not an organisation member")
 		}
-		if cur := parseRoleOrNone(pmRole); cur > eff {
+		if cur := parseRoleOrNone(pmRole); cur > a.role {
 			return forbidden("cannot change the role of someone above you")
 		}
 		if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
@@ -605,7 +596,7 @@ func (s *Store) RemoveProjectMember(ctx context.Context, caller, project, person
 		if err != nil {
 			return err
 		}
-		eff, _ := auth.ParseRole(a.role)
+		eff := a.role
 		var omRole, pmRole *string
 		if err := t.QueryRow(t.ctx, `select (select role from resonans_app.org_members where org_id = $1 and person_id = $3),
 			(select role from resonans_app.project_members where project_id = $2 and person_id = $3)`,

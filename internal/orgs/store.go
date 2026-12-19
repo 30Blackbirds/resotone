@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/auth"
 )
 
 // Organisation is one organisation as a member sees it.
@@ -172,8 +174,8 @@ type projectAccess struct {
 	deleted  bool
 	version  int
 	orgRole  OrgRole
-	explicit string // the project membership's role, "" without one
-	role     string // effective role name
+	role     auth.Role // effective role
+	via      string    // ViaDirect or ViaOrganisation
 	disabled bool
 }
 
@@ -214,18 +216,13 @@ func (t *txn) requireProject(project, person uuid.UUID, allowDeleted bool) (proj
 		return a, ErrNotFound
 	}
 	a.orgRole, _ = ParseOrgRole(*orgRole)
-	explicit := parseRoleOrNone(projRole)
-	if projRole != nil {
-		a.explicit = *projRole
-	}
-	eff := EffectiveProjectRole(explicit, a.orgRole)
-	if eff == 0 {
+	a.role, a.via = Standing(parseRoleOrNone(projRole), a.orgRole)
+	if a.role == auth.RoleNone {
 		return a, ErrNotFound
 	}
 	if (a.deleted || orgDeleted != nil) && !allowDeleted {
 		return a, ErrNotFound
 	}
-	a.role = eff.String()
 	a.disabled = *orgStatus == "disabled" || (projStatus != nil && *projStatus == "disabled")
 	if a.disabled {
 		return a, forbidden("account disabled")

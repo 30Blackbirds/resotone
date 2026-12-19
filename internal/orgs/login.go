@@ -87,7 +87,7 @@ func (s *Store) Login(ctx context.Context, id auth.Identity) (auth.UserRecord, e
 		case err != nil:
 			return err
 		}
-		rec.Role, _ = auth.ParseRole(a.role)
+		rec.Role = a.role
 		return nil
 	})
 	return rec, err
@@ -209,7 +209,7 @@ func (s *Store) Redeem(ctx context.Context, project, person uuid.UUID, email str
 		}
 		a, err := t.requireProject(project, person, false)
 		if err == nil {
-			role, _ = auth.ParseRole(a.role)
+			role = a.role
 		}
 		return nil
 	})

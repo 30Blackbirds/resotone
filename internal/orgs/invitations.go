@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
@@ -484,8 +483,7 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 			if err != nil || a.org != org {
 				return invalid("project %s is not a live project of this organisation", g.ProjectID)
 			}
-			eff, _ := auth.ParseRole(a.role)
-			if !CanGrantProjectRole(eff, role) {
+			if !CanGrantProjectRole(a.role, role) {
 				return forbidden("cannot grant %s on project %s", role, g.ProjectID)
 			}
 		}

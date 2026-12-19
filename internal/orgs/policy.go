@@ -79,6 +79,22 @@ func EffectiveProjectRole(explicit auth.Role, org OrgRole) auth.Role {
 	return explicit
 }
 
+// How a person holds their effective role in a project (Project.Via,
+// ProjectMember.Via).
+const (
+	ViaDirect       = "direct"       // their own project membership
+	ViaOrganisation = "organisation" // owner or admin of the organisation, above any membership
+)
+
+// Standing is EffectiveProjectRole with how it is held.
+func Standing(explicit auth.Role, org OrgRole) (auth.Role, string) {
+	eff := EffectiveProjectRole(explicit, org)
+	if eff > explicit {
+		return eff, ViaOrganisation
+	}
+	return eff, ViaDirect
+}
+
 // ParseProjectRole is auth.ParseRole without "none": the five roles one can hold
 // in a project.
 func ParseProjectRole(s string) (auth.Role, bool) {
