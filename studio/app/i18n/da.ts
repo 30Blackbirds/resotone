@@ -412,6 +412,7 @@ export const da: Record<string, string> = {
   'At least {min} characters': 'Mindst {min} tegn',
   'Create account': 'Opret konto',
   'Wrong email or password.': 'Forkert e-mail eller adgangskode.',
+  'Forgot your password? Ask {address} for help.': 'Har du glemt din adgangskode? Bed {address} om hjælp.',
   'Confirm your email address first. We can send the link again.': 'Bekræft først din e-mailadresse. Vi kan sende linket igen.',
   'This link has expired or was already used. Ask for a new one.': 'Linket er udløbet eller allerede brugt. Bed om et nyt.',
   'This address cannot be used.': 'Den adresse kan ikke bruges.',

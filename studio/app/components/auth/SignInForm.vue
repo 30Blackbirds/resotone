@@ -60,6 +60,10 @@ async function sendAgain() {
       <template v-if="form.answer.value?.code === 'unconfirmed' && config?.email">
         <AuthLinkButton :disabled="resend.busy.value" @click="sendAgain">{{ t('Send the link again') }}</AuthLinkButton>
       </template>
+      <!-- Without mail there is no reset link to offer (US-R381). -->
+      <p v-if="form.answer.value?.code === 'credentials' && config && !config.email && config.supportAddress" class="sif__help">
+        {{ t('Forgot your password? Ask {address} for help.', { address: config.supportAddress }) }}
+      </p>
     </GTAlert>
     <GTAlert v-if="resend.error.value" variant="error" class="sif__alert" role="alert">{{ resend.error.value }}</GTAlert>
     <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ submitLabel || t('Sign in') }}</GTButton>
@@ -81,5 +85,8 @@ async function sendAgain() {
 }
 .sif__alert {
   margin: 0;
+}
+.sif__help {
+  margin: 4px 0 0;
 }
 </style>
