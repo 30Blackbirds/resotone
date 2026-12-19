@@ -1,0 +1,206 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/config"
+	"github.com/30blackbirds/resotone/internal/orgs"
+)
+
+// Every operator command checks its flags before it connects anywhere.
+func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
+	t.Setenv("NODE_ENV", "development")
+	t.Setenv("DATABASE_URL", "postgres://nobody@127.0.0.1:1/none?sslmode=disable")
+	t.Setenv("RESONANS_JWT_ISSUER", "")
+	t.Setenv("RESONANS_JWKS_URL", "")
+	t.Setenv("RESONANS_TENANT_ID", "")
+	t.Setenv("RESONANS_TENANT_MODE", "")
+	ctx := context.Background()
+	p := uuid.NewString()
+	const iss = "https://idp.example"
+	for _, c := range []struct {
+		cmd  string
+		o    AdminOptions
+		want string
+	}{
+		{"nope", AdminOptions{}, "unknown admin command"},
+		{"org-create", AdminOptions{}, "--name is required"},
+		{"org-create", AdminOptions{Name: "A", Sub: "x"}, "--issuer is required with --sub"},
+		{"org-create", AdminOptions{Name: "A"}, "connect db"},
+		{"org-rename", AdminOptions{}, "--org is required"},
+		{"org-rename", AdminOptions{Org: "a"}, "--name or --slug is required"},
+		{"org-rename", AdminOptions{Org: "a", Name: "B"}, "connect db"},
+		{"org-owner", AdminOptions{Org: "a"}, "--issuer is required"},
+		{"org-owner", AdminOptions{Org: "a", Issuer: iss}, "--sub is required"},
+		{"org-owner", AdminOptions{}, "--org is required"},
+		{"org-remove-member", AdminOptions{Org: "a", Issuer: iss, Sub: "s"}, "connect db"},
+		{"org-restore", AdminOptions{}, "--org is required"},
+		{"org-restore", AdminOptions{Org: "a"}, "connect db"},
+		{"project-create", AdminOptions{}, "--org is required"},
+		{"project-create", AdminOptions{Org: "a"}, "--name is required"},
+		{"project-create", AdminOptions{Org: "a", Name: "P", ID: "x"}, "--id must be a uuid"},
+		{"project-create", AdminOptions{Org: "a", Name: "P", ID: p}, "connect db"},
+		{"project-move", AdminOptions{}, "--project must be a project uuid"},
+		{"project-move", AdminOptions{Project: p}, "--to is required"},
+		{"project-move", AdminOptions{Project: p, To: "b"}, "connect db"},
+		{"project-restore", AdminOptions{Project: "x"}, "--project must be a project uuid"},
+		{"project-restore", AdminOptions{Project: p}, "connect db"},
+		{"person-erase", AdminOptions{Issuer: iss}, "--sub is required"},
+		{"person-erase", AdminOptions{Issuer: iss, Sub: "s"}, "connect db"},
+	} {
+		if err := Admin(ctx, c.cmd, c.o); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s %+v = %v, want %q", c.cmd, c.o, err, c.want)
+		}
+	}
+}
+
+// In single-tenant mode, grant defaults to the configured project.
+func TestAdminGrantDefaultsToTheSingleProject(t *testing.T) {
+	single := uuid.NewString()
+	o := AdminOptions{Issuer: "https://idp.example", Sub: "s"}
+	if err := checkAdmin("grant", &o, &config.Config{TenantID: single}); err != nil || o.Project != single {
+		t.Errorf("grant defaults: %v, project %q", err, o.Project)
+	}
+}
+
+func TestAdminCommandsAreListed(t *testing.T) {
+	for _, c := range AdminCommands {
+		if err := checkAdmin(c, &AdminOptions{}, &config.Config{}); err != nil && strings.Contains(err.Error(), "unknown admin command") {
+			t.Errorf("%s is listed but not handled", c)
+		}
+	}
+}
+
+func TestProjectGateKeepsANilStoreNil(t *testing.T) {
+	if projectGate(nil) != nil {
+		t.Error("a nil store became a non-nil gate")
+	}
+}
+
+// fakeOperator records the calls and fails the ones named in fail.
+type fakeOperator struct {
+	calls []string
+	fail  string
+}
+
+func (f *fakeOperator) do(name string) error {
+	f.calls = append(f.calls, name)
+	if f.fail == name {
+		return errors.New(name + " failed")
+	}
+	return nil
+}
+
+func (f *fakeOperator) OrgRef(context.Context, string) (uuid.UUID, error) {
+	return uuid.New(), f.do("OrgRef")
+}
+
+func (f *fakeOperator) EnsureProject(context.Context, uuid.UUID) (bool, error) {
+	return true, f.do("EnsureProject")
+}
+
+func (f *fakeOperator) OperatorGrant(context.Context, uuid.UUID, auth.Identity) (orgs.GrantResult, error) {
+	return orgs.GrantResult{PersonID: uuid.New(), Disabled: true}, f.do("Grant")
+}
+
+func (f *fakeOperator) OperatorCreateOrg(context.Context, string, string, *auth.Identity) (uuid.UUID, bool, error) {
+	return uuid.New(), true, f.do("CreateOrg")
+}
+
+func (f *fakeOperator) OperatorRenameOrg(context.Context, uuid.UUID, string, string) error {
+	return f.do("RenameOrg")
+}
+
+func (f *fakeOperator) OperatorSetOwner(context.Context, uuid.UUID, auth.Identity) error {
+	return f.do("SetOwner")
+}
+
+func (f *fakeOperator) OperatorRestoreOrg(context.Context, uuid.UUID) error {
+	return f.do("RestoreOrg")
+}
+
+func (f *fakeOperator) OperatorRemoveMember(context.Context, uuid.UUID, string, string) error {
+	return f.do("RemoveMember")
+}
+
+func (f *fakeOperator) OperatorCreateProject(context.Context, uuid.UUID, uuid.UUID, string, string) (uuid.UUID, bool, error) {
+	return uuid.New(), true, f.do("CreateProject")
+}
+
+func (f *fakeOperator) OperatorMoveProject(context.Context, uuid.UUID, uuid.UUID, bool, bool) (orgs.Move, error) {
+	return orgs.Move{}, f.do("MoveProject")
+}
+
+func (f *fakeOperator) OperatorRestoreProject(context.Context, uuid.UUID) error {
+	return f.do("RestoreProject")
+}
+
+func (f *fakeOperator) OperatorErasePerson(context.Context, string, string) (bool, error) {
+	return true, f.do("ErasePerson")
+}
+
+// Each command calls what it should, and stops at the first failure.
+func TestAdminCommandDispatch(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	single := uuid.NewString()
+	cfg := &config.Config{TenantID: single}
+	full := AdminOptions{
+		Issuer: "https://idp.example", Sub: "s", Project: single, Org: "acme", To: "other",
+		Name: "N", Slug: "n", ID: uuid.NewString(),
+	}
+	for _, c := range []struct {
+		cmd   string
+		calls []string
+	}{
+		{"grant", []string{"EnsureProject", "Grant"}},
+		{"org-create", []string{"CreateOrg"}},
+		{"org-rename", []string{"OrgRef", "RenameOrg"}},
+		{"org-owner", []string{"OrgRef", "SetOwner"}},
+		{"org-restore", []string{"OrgRef", "RestoreOrg"}},
+		{"org-remove-member", []string{"OrgRef", "RemoveMember"}},
+		{"project-create", []string{"OrgRef", "CreateProject"}},
+		{"project-move", []string{"OrgRef", "MoveProject"}},
+		{"project-restore", []string{"RestoreProject"}},
+		{"person-erase", []string{"ErasePerson"}},
+	} {
+		f := &fakeOperator{}
+		if err := runAdmin(context.Background(), f, c.cmd, full, cfg, logger); err != nil {
+			t.Errorf("%s: %v", c.cmd, err)
+		}
+		if strings.Join(f.calls, ",") != strings.Join(c.calls, ",") {
+			t.Errorf("%s called %v, want %v", c.cmd, f.calls, c.calls)
+		}
+		for _, step := range c.calls {
+			f := &fakeOperator{fail: step}
+			if err := runAdmin(context.Background(), f, c.cmd, full, cfg, logger); err == nil {
+				t.Errorf("%s: a failing %s was not reported", c.cmd, step)
+			}
+		}
+	}
+}
+
+// A command run without its check refuses a bad id instead of panicking, and
+// an unknown command is refused by both phases.
+func TestAdminRunRefusesUncheckedFlags(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := &config.Config{}
+	for _, cmd := range []string{"grant", "project-move", "project-restore"} {
+		if err := runAdmin(context.Background(), &fakeOperator{}, cmd, AdminOptions{Project: "nope"}, cfg, logger); err == nil {
+			t.Errorf("%s ran with a bad project", cmd)
+		}
+	}
+	if err := runAdmin(context.Background(), &fakeOperator{}, "project-create", AdminOptions{Org: "o", ID: "nope"}, cfg, logger); err == nil {
+		t.Error("project-create ran with a bad id")
+	}
+	if err := runAdmin(context.Background(), &fakeOperator{}, "nope", AdminOptions{}, cfg, logger); err == nil {
+		t.Error("an unknown command ran")
+	}
+}

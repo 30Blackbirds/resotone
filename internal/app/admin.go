@@ -1,0 +1,360 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/config"
+	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/persistence"
+)
+
+// AdminOptions are the flags of `resotone admin <command>`. Each command reads
+// the ones it needs.
+type AdminOptions struct {
+	Issuer, Sub        string // a person, by identity
+	Project            string // a project id (grant also reads RESONANS_TENANT_ID)
+	Org, To            string // an organisation, by id or slug
+	Name, Slug, ID     string
+	DryRun, AddMissing bool
+}
+
+// AdminCommands are the operator's commands, for usage text and dispatch.
+var AdminCommands = adminNames()
+
+func adminNames() []string {
+	out := make([]string, len(adminCommands))
+	for i, c := range adminCommands {
+		out[i] = c.name
+	}
+	return out
+}
+
+// AdminGrant makes the person (issuer, sub) an admin of a project and a member
+// of its organisation: the operator's way to a first admin, since no role is
+// ever assigned by default and nobody else can assign one before an admin
+// exists. Idempotent. Run it as `resotone admin grant`.
+//
+// issuer defaults to RESONANS_JWT_ISSUER and the project to RESONANS_TENANT_ID
+// (single-tenant mode, where the project is created if it is not there yet), so
+// a one-project install passes only --sub.
+func AdminGrant(ctx context.Context, issuer, sub, project string) error {
+	return Admin(ctx, "grant", AdminOptions{Issuer: issuer, Sub: sub, Project: project})
+}
+
+// Admin runs one operator command against DATABASE_URL.
+func Admin(ctx context.Context, cmd string, o AdminOptions) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	logger := newStdoutLogger(cfg.LogLevel, cfg.OTelServiceName, cfg.NodeEnv)
+	logNodeEnv(logger, cfg.NodeEnv, cfg.NodeEnvDefaulted)
+	if o.Issuer == "" {
+		o.Issuer = cfg.JWTIssuer
+	}
+	if err := checkAdmin(cmd, &o, cfg); err != nil {
+		return err
+	}
+	if cfg.DatabaseURL == "" {
+		return fmt.Errorf("DATABASE_URL is required for admin %s", cmd)
+	}
+	pool, err := persistence.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("connect db: %w", err)
+	}
+	defer pool.Close()
+	if err := runAdmin(ctx, orgs.NewStore(pool), cmd, o, cfg, logger); err != nil {
+		return fmt.Errorf("admin %s: %w", cmd, err)
+	}
+	return nil
+}
+
+// adminCommand is one operator command: check validates its flags before
+// anything connects, run does it.
+type adminCommand struct {
+	name  string
+	check func(o *AdminOptions, cfg *config.Config) error
+	run   func(ctx context.Context, r adminRun) error
+}
+
+// adminRun is what a command runs with.
+type adminRun struct {
+	s      operator
+	o      AdminOptions
+	person auth.Identity
+	cfg    *config.Config
+	log    *slog.Logger
+}
+
+// project is --project as a uuid.
+func (r adminRun) project() (uuid.UUID, error) {
+	id, err := uuid.Parse(strings.TrimSpace(r.o.Project))
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("--project must be a project uuid: %w", err)
+	}
+	return id, nil
+}
+
+// inOrg is a command about the organisation --org names.
+func inOrg(run func(ctx context.Context, r adminRun, org uuid.UUID) error) func(context.Context, adminRun) error {
+	return func(ctx context.Context, r adminRun) error {
+		org, err := r.s.OrgRef(ctx, r.o.Org)
+		if err != nil {
+			return err
+		}
+		return run(ctx, r, org)
+	}
+}
+
+func needPerson(o *AdminOptions) error {
+	if o.Issuer == "" {
+		return errors.New("--issuer is required (or set RESONANS_JWT_ISSUER)")
+	}
+	if strings.TrimSpace(o.Sub) == "" {
+		return errors.New("--sub is required: the `sub` claim the provider puts in this person's token")
+	}
+	return nil
+}
+
+func needOrg(o *AdminOptions) error {
+	if strings.TrimSpace(o.Org) == "" {
+		return errors.New("--org is required: the organisation's id or slug")
+	}
+	return nil
+}
+
+func needProject(o *AdminOptions) error {
+	_, err := adminRun{o: *o}.project()
+	return err
+}
+
+// all runs checks in order and stops at the first that fails.
+func all(checks ...func(o *AdminOptions) error) func(*AdminOptions, *config.Config) error {
+	return func(o *AdminOptions, _ *config.Config) error {
+		for _, c := range checks {
+			if err := c(o); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+func needName(o *AdminOptions) error {
+	if strings.TrimSpace(o.Name) == "" {
+		return errors.New("--name is required")
+	}
+	return nil
+}
+
+var adminCommands = []adminCommand{
+	{"grant", checkGrant, runGrant},
+	{"org-create", all(needName, func(o *AdminOptions) error {
+		if o.Sub != "" && o.Issuer == "" {
+			return errors.New("--issuer is required with --sub (or set RESONANS_JWT_ISSUER)")
+		}
+		return nil
+	}), func(ctx context.Context, r adminRun) error {
+		var owner *auth.Identity
+		if r.person.Sub != "" {
+			owner = &r.person
+		}
+		id, created, err := r.s.OperatorCreateOrg(ctx, r.o.Name, r.o.Slug, owner)
+		if err != nil {
+			return err
+		}
+		r.log.Info("organisation_created", "org", id, "created", created, "owner", owner != nil)
+		fmt.Println(id)
+		return nil
+	}},
+	{"org-rename", all(needOrg, func(o *AdminOptions) error {
+		if o.Name == "" && o.Slug == "" {
+			return errors.New("--name or --slug is required")
+		}
+		return nil
+	}), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
+		if err := r.s.OperatorRenameOrg(ctx, org, r.o.Name, r.o.Slug); err != nil {
+			return err
+		}
+		r.log.Info("organisation_renamed", "org", org)
+		return nil
+	})},
+	{"org-owner", all(needOrg, needPerson), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
+		if err := r.s.OperatorSetOwner(ctx, org, r.person); err != nil {
+			return err
+		}
+		r.log.Info("organisation_owner_set", "org", org)
+		return nil
+	})},
+	{"org-restore", all(needOrg), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
+		if err := r.s.OperatorRestoreOrg(ctx, org); err != nil {
+			return err
+		}
+		r.log.Info("organisation_restored", "org", org)
+		return nil
+	})},
+	{"org-remove-member", all(needOrg, needPerson), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
+		if err := r.s.OperatorRemoveMember(ctx, org, r.person.Issuer, r.person.Sub); err != nil {
+			return err
+		}
+		r.log.Warn("organisation_member_removed_by_operator", "org", org,
+			"detail", "an owner removed this way may leave the organisation without one; name one with `resotone admin org-owner`")
+		return nil
+	})},
+	{"project-create", all(needOrg, needName, func(o *AdminOptions) error {
+		if o.ID != "" {
+			if _, err := uuid.Parse(o.ID); err != nil {
+				return fmt.Errorf("--id must be a uuid: %w", err)
+			}
+		}
+		return nil
+	}), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
+		var id uuid.UUID
+		if r.o.ID != "" {
+			var err error
+			if id, err = uuid.Parse(r.o.ID); err != nil {
+				return fmt.Errorf("--id must be a uuid: %w", err)
+			}
+		}
+		pid, created, err := r.s.OperatorCreateProject(ctx, org, id, r.o.Name, r.o.Slug)
+		if err != nil {
+			return err
+		}
+		r.log.Info("project_created", "org", org, "project", pid, "created", created)
+		fmt.Println(pid)
+		return nil
+	})},
+	{"project-move", all(needProject, func(o *AdminOptions) error {
+		if strings.TrimSpace(o.To) == "" {
+			return errors.New("--to is required: the target organisation's id or slug")
+		}
+		return nil
+	}), func(ctx context.Context, r adminRun) error {
+		project, err := r.project()
+		if err != nil {
+			return err
+		}
+		to, err := r.s.OrgRef(ctx, r.o.To)
+		if err != nil {
+			return err
+		}
+		mv, err := r.s.OperatorMoveProject(ctx, project, to, r.o.AddMissing, r.o.DryRun)
+		if err != nil {
+			return err
+		}
+		r.log.Info("project_moved", "project", mv.ProjectID, "from", mv.From, "to", mv.To, "slug", mv.Slug,
+			"dryRun", mv.DryRun, "missingMembers", len(mv.Missing), "addedMembers", len(mv.AddedMembers))
+		return nil
+	}},
+	{"project-restore", all(needProject), func(ctx context.Context, r adminRun) error {
+		project, err := r.project()
+		if err != nil {
+			return err
+		}
+		if err := r.s.OperatorRestoreProject(ctx, project); err != nil {
+			return err
+		}
+		r.log.Info("project_restored", "project", project)
+		return nil
+	}},
+	{"person-erase", all(needPerson), func(ctx context.Context, r adminRun) error {
+		found, err := r.s.OperatorErasePerson(ctx, r.person.Issuer, r.person.Sub)
+		if err != nil {
+			return err
+		}
+		r.log.Info("person_erased", "found", found)
+		return nil
+	}},
+}
+
+// checkGrant defaults the project to RESONANS_TENANT_ID, for a one-project
+// install.
+func checkGrant(o *AdminOptions, cfg *config.Config) error {
+	if o.Project == "" {
+		o.Project = cfg.TenantID
+	}
+	if err := needPerson(o); err != nil {
+		return err
+	}
+	if _, err := uuid.Parse(strings.TrimSpace(o.Project)); err != nil {
+		return fmt.Errorf("--project must be a project uuid (or set RESONANS_TENANT_ID in single-tenant mode): %w", err)
+	}
+	return nil
+}
+
+func runGrant(ctx context.Context, r adminRun) error {
+	project, err := r.project()
+	if err != nil {
+		return err
+	}
+	if r.cfg.TenantID != "" && project.String() == r.cfg.TenantID {
+		if _, err := r.s.EnsureProject(ctx, project); err != nil {
+			return err
+		}
+	}
+	res, err := r.s.OperatorGrant(ctx, project, r.person)
+	if err != nil {
+		return err
+	}
+	// The subject is personal data and stays out of the log.
+	r.log.Info("admin_granted", "project", project, "person", res.PersonID, "personCreated", res.PersonCreated)
+	if res.Disabled {
+		r.log.Warn("admin_grant_person_disabled", "person", res.PersonID,
+			"detail", "the role is recorded, but this person is blocked in the project or its organisation and cannot use it until unblocked")
+	}
+	return nil
+}
+
+func adminCommandNamed(cmd string) (adminCommand, error) {
+	for _, c := range adminCommands {
+		if c.name == cmd {
+			return c, nil
+		}
+	}
+	return adminCommand{}, fmt.Errorf("unknown admin command %q (one of %s)", cmd, strings.Join(AdminCommands, ", "))
+}
+
+// checkAdmin validates the flags before anything connects.
+func checkAdmin(cmd string, o *AdminOptions, cfg *config.Config) error {
+	c, err := adminCommandNamed(cmd)
+	if err != nil {
+		return err
+	}
+	return c.check(o, cfg)
+}
+
+// operator is the part of orgs.Store the operator's commands use.
+type operator interface {
+	OrgRef(ctx context.Context, ref string) (uuid.UUID, error)
+	EnsureProject(ctx context.Context, id uuid.UUID) (bool, error)
+	OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Identity) (orgs.GrantResult, error)
+	OperatorCreateOrg(ctx context.Context, name, slug string, owner *auth.Identity) (uuid.UUID, bool, error)
+	OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) error
+	OperatorSetOwner(ctx context.Context, org uuid.UUID, id auth.Identity) error
+	OperatorRestoreOrg(ctx context.Context, org uuid.UUID) error
+	OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string) error
+	OperatorCreateProject(ctx context.Context, org, id uuid.UUID, name, slug string) (uuid.UUID, bool, error)
+	OperatorMoveProject(ctx context.Context, project, to uuid.UUID, addMissing, dryRun bool) (orgs.Move, error)
+	OperatorRestoreProject(ctx context.Context, project uuid.UUID) error
+	OperatorErasePerson(ctx context.Context, issuer, sub string) (bool, error)
+}
+
+var _ operator = (*orgs.Store)(nil)
+
+func runAdmin(ctx context.Context, s operator, cmd string, o AdminOptions, cfg *config.Config, logger *slog.Logger) error {
+	c, err := adminCommandNamed(cmd)
+	if err != nil {
+		return err
+	}
+	return c.run(ctx, adminRun{
+		s: s, o: o, cfg: cfg, log: logger,
+		person: auth.Identity{Issuer: o.Issuer, Sub: strings.TrimSpace(o.Sub)},
+	})
+}

@@ -1,0 +1,250 @@
+package orgs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/auth"
+)
+
+// Organisation is one organisation as a member sees it.
+type Organisation struct {
+	ID           uuid.UUID  `json:"id"`
+	Name         string     `json:"name"`
+	Slug         string     `json:"slug"`
+	Role         string     `json:"role"`
+	ProjectCount int        `json:"projectCount"`
+	MemberCount  int        `json:"memberCount"`
+	Version      int        `json:"version"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	DeletedAt    *time.Time `json:"deletedAt,omitempty"`
+}
+
+// Project is one project as a person with a role in it sees it.
+type Project struct {
+	ID        uuid.UUID      `json:"id"`
+	OrgID     uuid.UUID      `json:"orgId"`
+	Name      string         `json:"name"`
+	Slug      string         `json:"slug"`
+	Role      string         `json:"role,omitempty"`
+	Via       string         `json:"via,omitempty"` // "direct" or "organisation"
+	Version   int            `json:"version"`
+	CreatedAt time.Time      `json:"createdAt"`
+	DeletedAt *time.Time     `json:"deletedAt,omitempty"`
+	Counts    *ProjectCounts `json:"counts,omitempty"`
+}
+
+// ProjectCounts are the sizes shown before a delete or a move.
+type ProjectCounts struct {
+	Documents int `json:"documents"`
+	Assets    int `json:"assets"`
+	Members   int `json:"members"`
+	APIKeys   int `json:"apiKeys"`
+	Webhooks  int `json:"webhooks"`
+}
+
+// Store is the Postgres store of organisations, projects, people and
+// memberships. Every method runs in one transaction and sets the row security
+// scope it needs; the caller's role is checked inside the same transaction as
+// the change, so a role removed a moment ago cannot be used.
+type Store struct {
+	pool *pgxpool.Pool
+	now  func() time.Time
+	// Single is the fixed project of single-tenant mode, or uuid.Nil.
+	Single uuid.UUID
+}
+
+// NewStore returns a store over pool.
+func NewStore(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool, now: time.Now}
+}
+
+// scopes are every row security setting this package uses. Each scope change
+// clears all of them first, so a transaction never carries a scope it did not
+// mean to.
+var scopes = []string{
+	"app.tenant_id", "app.org_id", "app.person_id", "app.identity_issuer",
+	"app.identity_sub", "app.person_email", "app.invitation_probe", "app.operator",
+}
+
+type txn struct {
+	pgx.Tx
+	ctx context.Context
+}
+
+// scope sets the given settings (name, value pairs) and clears the rest, in
+// one round trip. A name that is not one of scopes is a mistake in the caller
+// and is refused, so a typo cannot leave a setting unset.
+func (t *txn) scope(kv ...string) error {
+	set, err := scopeValues(kv)
+	if err != nil {
+		return err
+	}
+	if _, err := t.Exec(t.ctx, `select set_config(n, v, true) from unnest($1::text[], $2::text[]) as s(n, v)`,
+		scopes, set); err != nil {
+		return fmt.Errorf("orgs: set scope: %w", err)
+	}
+	return nil
+}
+
+// scopeValues is the value of every setting in scopes, in its order: the one
+// kv gives it, or "".
+func scopeValues(kv []string) ([]string, error) {
+	if len(kv)%2 != 0 {
+		return nil, fmt.Errorf("orgs: scope: odd number of arguments")
+	}
+	out := make([]string, len(scopes))
+	for i := 0; i < len(kv); i += 2 {
+		j := slices.Index(scopes, kv[i])
+		if j < 0 {
+			return nil, fmt.Errorf("orgs: scope: unknown setting %q", kv[i])
+		}
+		out[j] = kv[i+1]
+	}
+	return out, nil
+}
+
+func (s *Store) inTx(ctx context.Context, fn func(t *txn) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("orgs: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(&txn{Tx: tx, ctx: ctx}); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("orgs: commit: %w", err)
+	}
+	return nil
+}
+
+func isUnique(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23505"
+}
+
+func isFK(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23503"
+}
+
+// orgMembership is the caller's membership row in one organisation.
+type orgMembership struct {
+	role     OrgRole
+	disabled bool
+	orgSlug  string
+	deleted  bool
+	version  int
+}
+
+// requireOrg sets the organisation scope (with the caller as person) and reads
+// the caller's membership, locked, together with the organisation. A person
+// who is not a member gets ErrNotFound: they are not told the organisation
+// exists. A disabled member is refused. A deleted organisation is ErrNotFound
+// unless allowDeleted (its owners restore it).
+func (t *txn) requireOrg(org, person uuid.UUID, min OrgRole, allowDeleted bool) (orgMembership, error) {
+	if err := t.scope("app.org_id", org.String(), "app.person_id", person.String()); err != nil {
+		return orgMembership{}, err
+	}
+	var m orgMembership
+	var role, status string
+	var deletedAt *time.Time
+	err := t.QueryRow(t.ctx, `
+		select m.role, m.status, o.slug, o.deleted_at, o.version
+		from resonans_app.org_members m
+		join resonans_app.organisations o on o.id = m.org_id
+		where m.org_id = $1 and m.person_id = $2
+		for update of m`, org, person).Scan(&role, &status, &m.orgSlug, &deletedAt, &m.version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return m, ErrNotFound
+	}
+	if err != nil {
+		return m, fmt.Errorf("orgs: read membership: %w", err)
+	}
+	m.role, _ = ParseOrgRole(role)
+	m.disabled = status == "disabled"
+	m.deleted = deletedAt != nil
+	if m.deleted && !allowDeleted {
+		return m, ErrNotFound
+	}
+	if m.disabled {
+		return m, forbidden("account disabled")
+	}
+	if !m.role.AtLeast(min) {
+		return m, forbidden("requires organisation role %s", min)
+	}
+	return m, nil
+}
+
+// projectAccess is the caller's standing in one project.
+type projectAccess struct {
+	org      uuid.UUID
+	slug     string
+	name     string
+	deleted  bool
+	version  int
+	orgRole  OrgRole
+	role     auth.Role // effective role
+	via      string    // ViaDirect or ViaOrganisation
+	disabled bool
+}
+
+// requireProject sets the project and organisation scope and reads the
+// caller's standing there. A project the caller holds no role in, a deleted
+// one (unless allowDeleted), or one that does not exist, is ErrNotFound.
+func (t *txn) requireProject(project, person uuid.UUID, allowDeleted bool) (projectAccess, error) {
+	var a projectAccess
+	if err := t.scope("app.tenant_id", project.String(), "app.person_id", person.String()); err != nil {
+		return a, err
+	}
+	var deletedAt *time.Time
+	err := t.QueryRow(t.ctx, `select org_id, slug, name, deleted_at, version from resonans_app.projects where id = $1`,
+		project).Scan(&a.org, &a.slug, &a.name, &deletedAt, &a.version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, ErrNotFound
+	}
+	if err != nil {
+		return a, fmt.Errorf("orgs: read project: %w", err)
+	}
+	a.deleted = deletedAt != nil
+	if err := t.scope("app.tenant_id", project.String(), "app.org_id", a.org.String(), "app.person_id", person.String()); err != nil {
+		return a, err
+	}
+	var orgRole, orgStatus, projRole, projStatus *string
+	var orgDeleted *time.Time
+	err = t.QueryRow(t.ctx, `
+		select (select role from resonans_app.org_members where org_id = $1 and person_id = $3),
+		       (select status from resonans_app.org_members where org_id = $1 and person_id = $3),
+		       (select role from resonans_app.project_members where project_id = $2 and person_id = $3),
+		       (select status from resonans_app.project_members where project_id = $2 and person_id = $3),
+		       (select deleted_at from resonans_app.organisations where id = $1)`,
+		a.org, project, person).Scan(&orgRole, &orgStatus, &projRole, &projStatus, &orgDeleted)
+	if err != nil {
+		return a, fmt.Errorf("orgs: read access: %w", err)
+	}
+	if orgRole == nil {
+		return a, ErrNotFound
+	}
+	a.orgRole, _ = ParseOrgRole(*orgRole)
+	a.role, a.via = Standing(parseRoleOrNone(projRole), a.orgRole)
+	if a.role == auth.RoleNone {
+		return a, ErrNotFound
+	}
+	if (a.deleted || orgDeleted != nil) && !allowDeleted {
+		return a, ErrNotFound
+	}
+	a.disabled = *orgStatus == "disabled" || (projStatus != nil && *projStatus == "disabled")
+	if a.disabled {
+		return a, forbidden("account disabled")
+	}
+	return a, nil
+}

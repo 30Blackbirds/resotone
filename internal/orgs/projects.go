@@ -1,0 +1,658 @@
+package orgs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/30blackbirds/resotone/internal/auth"
+)
+
+const projectCols = `p.id, p.org_id, p.name, p.slug, p.version, p.created_at, p.deleted_at`
+
+func scanProject(r pgx.Row) (Project, error) {
+	var p Project
+	err := r.Scan(&p.ID, &p.OrgID, &p.Name, &p.Slug, &p.Version, &p.CreatedAt, &p.DeletedAt)
+	return p, err
+}
+
+// ListProjects lists every live project the caller can open, in every
+// organisation.
+func (s *Store) ListProjects(ctx context.Context, caller uuid.UUID) ([]Project, error) {
+	var out []Project
+	err := s.inTx(ctx, func(t *txn) error {
+		var err error
+		out, _, err = t.myProjects(caller, 0)
+		return err
+	})
+	return out, err
+}
+
+// ListOrgProjects lists an organisation's projects the caller can open: all of
+// them for an admin, the ones they hold a role in for a member. With deleted,
+// an owner gets the deleted ones instead.
+func (s *Store) ListOrgProjects(ctx context.Context, caller, org uuid.UUID, deleted bool) ([]Project, error) {
+	out := []Project{}
+	err := s.inTx(ctx, func(t *txn) error {
+		m, err := t.requireOrg(org, caller, OrgMember, false)
+		if err != nil {
+			return err
+		}
+		if deleted {
+			if m.role < OrgOwner {
+				return forbidden("listing deleted projects requires organisation role owner")
+			}
+			rows, err := t.Query(t.ctx, `select `+projectCols+` from resonans_app.projects p
+				where p.org_id = $1 and p.deleted_at is not null order by p.deleted_at desc`, org)
+			if err != nil {
+				return fmt.Errorf("orgs: deleted projects: %w", err)
+			}
+			out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
+			return err
+		}
+		mine, _, err := t.myProjects(caller, 0)
+		if err != nil {
+			return err
+		}
+		for _, p := range mine {
+			if p.OrgID == org {
+				out = append(out, p)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// GetProject reads one project the caller can open, with the counts when asked.
+func (s *Store) GetProject(ctx context.Context, caller, project uuid.UUID, counts bool) (Project, error) {
+	var out Project
+	err := s.inTx(ctx, func(t *txn) error {
+		a, err := t.requireProject(project, caller, false)
+		if err != nil {
+			return err
+		}
+		out, err = scanProject(t.QueryRow(t.ctx, `select `+projectCols+` from resonans_app.projects p where p.id = $1`, project))
+		if err != nil {
+			return fmt.Errorf("orgs: read project: %w", err)
+		}
+		out.Role, out.Via = a.role.String(), a.via
+		if counts {
+			c, err := t.counts(project)
+			if err != nil {
+				return err
+			}
+			out.Counts = &c
+		}
+		return nil
+	})
+	return out, err
+}
+
+// counts sizes a project, under its own scope.
+func (t *txn) counts(project uuid.UUID) (ProjectCounts, error) {
+	var c ProjectCounts
+	err := t.QueryRow(t.ctx, `select
+		(select count(*) from resonans_app.documents where tenant_id = $1 and deleted_at is null),
+		(select count(*) from resonans_app.assets where tenant_id = $1 and deleted_at is null),
+		(select count(*) from resonans_app.project_members where project_id = $1),
+		(select count(*) from resonans_app.api_keys where tenant_id = $1 and revoked_at is null),
+		(select count(*) from resonans_app.webhook_targets where tenant_id = $1)`, project).Scan(
+		&c.Documents, &c.Assets, &c.Members, &c.APIKeys, &c.Webhooks)
+	if err != nil {
+		return c, fmt.Errorf("orgs: counts: %w", err)
+	}
+	return c, nil
+}
+
+// claimProjectSlug reserves a project address inside an organisation; an
+// address the project itself had there before is given back to it.
+func (t *txn) claimProjectSlug(org, project uuid.UUID, slug string) (bool, error) {
+	tag, err := t.Exec(t.ctx, `insert into resonans_app.project_slugs (org_id, slug, project_id) values ($1, $2, $3)
+		on conflict (org_id, slug) do nothing`, org, slug, project)
+	if err != nil {
+		return false, fmt.Errorf("orgs: reserve slug: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
+	var mine bool
+	err = t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.project_slugs where org_id = $1 and slug = $2 and project_id = $3)`,
+		org, slug, project).Scan(&mine)
+	return mine, err
+}
+
+// pickSlug claims slug, or, when derived, the first free candidate after it.
+// taken ends the refusal of a slug that was asked for.
+func pickSlug(slug string, derived bool, taken string, claim func(string) (bool, error)) (string, error) {
+	for n := 1; n <= 50; n++ {
+		candidate := SlugCandidate(slug, n)
+		ok, err := claim(candidate)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return candidate, nil
+		}
+		if !derived {
+			return "", conflict("slug %q is taken%s", slug, taken)
+		}
+	}
+	return "", conflict("no free slug for %q", slug)
+}
+
+// pickProjectSlug claims slug in org, or, when derived, the first free
+// candidate after it.
+func (t *txn) pickProjectSlug(org, project uuid.UUID, slug string, derived bool) (string, error) {
+	return pickSlug(slug, derived, " in this organisation", func(c string) (bool, error) {
+		return t.claimProjectSlug(org, project, c)
+	})
+}
+
+// projectSlugInput is the slug a new project asks for: the one given, checked,
+// or one derived from its name (derived).
+func projectSlugInput(name, slug string) (string, bool, error) {
+	if slug != "" {
+		return slug, false, CheckProjectSlug(slug)
+	}
+	if slug = SlugFromName(name); slug == "" {
+		slug = "project"
+	}
+	return slug, true, nil
+}
+
+// insertProject stores a new project in org and gives it a free slug. by is
+// nil for the operator.
+func (t *txn) insertProject(id, org uuid.UUID, name, slug string, derived bool, by *uuid.UUID) error {
+	if _, err := t.Exec(t.ctx, `insert into resonans_app.projects (id, org_id, name, slug, created_by, updated_by)
+		values ($1, $2, $3, '', $4, $4)`, id, org, name, by); err != nil {
+		return fmt.Errorf("orgs: insert project: %w", err)
+	}
+	chosen, err := t.pickProjectSlug(org, id, slug, derived)
+	if err != nil {
+		return err
+	}
+	if _, err := t.Exec(t.ctx, `update resonans_app.projects set slug = $2 where id = $1`, id, chosen); err != nil {
+		return fmt.Errorf("orgs: set slug: %w", err)
+	}
+	return nil
+}
+
+// NewProject is what a project is created with.
+type NewProject struct {
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+// CreateProject creates a project in an organisation. Organisation admins. The
+// id is minted here and becomes the project's tenant id; the creator also gets
+// an explicit admin role, so the project stays theirs if their organisation role
+// changes.
+func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in NewProject) (Project, error) {
+	if s.Single != uuid.Nil {
+		return Project{}, conflict("this installation runs one project (single-tenant mode)")
+	}
+	name, err := NormalizeName(in.Name)
+	if err != nil {
+		return Project{}, err
+	}
+	slug, derived, err := projectSlugInput(name, in.Slug)
+	if err != nil {
+		return Project{}, err
+	}
+	var out Project
+	err = s.inTx(ctx, func(t *txn) error {
+		if _, err := t.requireOrg(org, caller, OrgAdmin, false); err != nil {
+			return err
+		}
+		if err := t.projectCap(org); err != nil {
+			return err
+		}
+		id := uuid.New()
+		if err := t.insertProject(id, org, name, slug, derived, &caller); err != nil {
+			return err
+		}
+		if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
+			values ($1, $2, $3, 'admin', 'creator', $3, $3)`, id, org, caller); err != nil {
+			return fmt.Errorf("orgs: insert creator: %w", err)
+		}
+		out, err = scanProject(t.QueryRow(t.ctx, `select `+projectCols+` from resonans_app.projects p where p.id = $1`, id))
+		out.Role, out.Via = auth.RoleAdmin.String(), ViaDirect
+		return err
+	})
+	return out, err
+}
+
+// ProjectPatch is a change to a project; a nil field is left alone.
+type ProjectPatch struct {
+	Name    *string `json:"name"`
+	Slug    *string `json:"slug"`
+	Version *int    `json:"-"`
+}
+
+// UpdateProject renames a project or changes its address. Project admins. The
+// old address stays reserved to the project in its organisation.
+func (s *Store) UpdateProject(ctx context.Context, caller, project uuid.UUID, p ProjectPatch) (Project, error) {
+	var out Project
+	err := s.inTx(ctx, func(t *txn) error {
+		a, err := t.requireProject(project, caller, false)
+		if err != nil {
+			return err
+		}
+		if !a.role.AtLeast(auth.RoleAdmin) {
+			return forbidden("requires role admin")
+		}
+		if p.Version != nil && *p.Version != a.version {
+			return ErrPrecondition
+		}
+		if p.Name != nil {
+			name, err := NormalizeName(*p.Name)
+			if err != nil {
+				return err
+			}
+			if _, err := t.Exec(t.ctx, `update resonans_app.projects set name = $2 where id = $1`, project, name); err != nil {
+				return fmt.Errorf("orgs: rename project: %w", err)
+			}
+		}
+		if p.Slug != nil && *p.Slug != a.slug {
+			if err := CheckProjectSlug(*p.Slug); err != nil {
+				return err
+			}
+			if _, err := t.pickProjectSlug(a.org, project, *p.Slug, false); err != nil {
+				return err
+			}
+			if _, err := t.Exec(t.ctx, `update resonans_app.projects set slug = $2 where id = $1`, project, *p.Slug); err != nil {
+				return fmt.Errorf("orgs: change slug: %w", err)
+			}
+		}
+		out, err = scanProject(t.QueryRow(t.ctx, `update resonans_app.projects p set version = version + 1, updated_at = now(), updated_by = $2
+			where p.id = $1 returning `+projectCols, project, caller))
+		out.Role = a.role.String()
+		return err
+	})
+	return out, err
+}
+
+// DeleteProject soft-deletes a project: it disappears from every list, its API
+// keys stop verifying, delivery answers 404 for it and its pending webhook
+// deliveries are failed. Organisation owners, with the slug typed back.
+func (s *Store) DeleteProject(ctx context.Context, caller, project uuid.UUID, confirm string) error {
+	return s.inTx(ctx, func(t *txn) error {
+		a, err := t.requireProject(project, caller, false)
+		if err != nil {
+			return err
+		}
+		if a.orgRole < OrgOwner {
+			return forbidden("deleting a project requires organisation role owner")
+		}
+		if confirm != a.slug {
+			return invalid("confirm must be the project's slug")
+		}
+		if _, err := t.Exec(t.ctx, `update resonans_app.projects set deleted_at = now(), updated_at = now(), updated_by = $2,
+			version = version + 1 where id = $1`, project, caller); err != nil {
+			return fmt.Errorf("orgs: delete project: %w", err)
+		}
+		if _, err := t.Exec(t.ctx, `update resonans_app.webhook_deliveries set state = 'failed', last_error = 'project deleted',
+			completed_at = now(), updated_at = now() where tenant_id = $1 and state = 'pending'`, project); err != nil {
+			return fmt.Errorf("orgs: fail deliveries: %w", err)
+		}
+		return nil
+	})
+}
+
+// RestoreProject brings a deleted project back. Organisation owners; not while
+// the organisation itself is deleted.
+func (s *Store) RestoreProject(ctx context.Context, caller, project uuid.UUID) (Project, error) {
+	var out Project
+	err := s.inTx(ctx, func(t *txn) error {
+		a, err := t.requireProject(project, caller, true)
+		if err != nil {
+			return err
+		}
+		if a.orgRole < OrgOwner {
+			return forbidden("restoring a project requires organisation role owner")
+		}
+		orgDeleted, err := t.orgDeleted(a.org)
+		if err != nil {
+			return err
+		}
+		if orgDeleted {
+			return conflict("the organisation is deleted; restore it first")
+		}
+		if !a.deleted {
+			return conflict("the project is not deleted")
+		}
+		out, err = scanProject(t.QueryRow(t.ctx, `update resonans_app.projects p set deleted_at = null, updated_at = now(),
+			updated_by = $2, version = version + 1 where p.id = $1 returning `+projectCols, project, caller))
+		out.Role = a.role.String()
+		return err
+	})
+	return out, err
+}
+
+// Move is a project move, done or (DryRun) only described.
+type Move struct {
+	ProjectID uuid.UUID `json:"projectId"`
+	From      uuid.UUID `json:"fromOrgId"`
+	To        uuid.UUID `json:"toOrgId"`
+	Slug      string    `json:"slug"`
+	DryRun    bool      `json:"dryRun"`
+	// Gains are people who become project admins through their role in the
+	// target organisation; Loses are those whose admin access came from the
+	// source organisation and ends.
+	Gains []uuid.UUID `json:"gains"`
+	Loses []uuid.UUID `json:"loses"`
+	// Missing are project members who are not members of the target
+	// organisation; AddedMembers those the move made members there.
+	Missing      []uuid.UUID `json:"missing"`
+	AddedMembers []uuid.UUID `json:"addedMembers"`
+}
+
+// MoveProject moves a project to another organisation. The caller must own both.
+// Project members who are not in the target organisation stop the move (409)
+// unless addMissing makes them plain members there.
+func (s *Store) MoveProject(ctx context.Context, caller, project, to uuid.UUID, addMissing, dryRun bool) (Move, error) {
+	mv := Move{
+		ProjectID: project, To: to, DryRun: dryRun, Gains: []uuid.UUID{}, Loses: []uuid.UUID{},
+		Missing: []uuid.UUID{}, AddedMembers: []uuid.UUID{},
+	}
+	err := s.inTx(ctx, func(t *txn) error {
+		a, err := t.requireProject(project, caller, false)
+		if err != nil {
+			return err
+		}
+		mv.From, mv.Slug = a.org, a.slug
+		if a.orgRole < OrgOwner {
+			return forbidden("moving a project requires organisation role owner in both organisations")
+		}
+		if a.org == to {
+			return conflict("the project is already in that organisation")
+		}
+		explicit, err := t.idsWhere(`select person_id from resonans_app.project_members where project_id = $1 order by person_id`, project)
+		if err != nil {
+			return err
+		}
+		fromAdmins, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`, a.org)
+		if err != nil {
+			return err
+		}
+		if _, err := t.requireOrg(to, caller, OrgOwner, false); err != nil {
+			if errors.Is(err, ErrForbidden) {
+				return forbidden("moving a project requires organisation role owner in both organisations")
+			}
+			return err
+		}
+		toMembers, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 order by person_id`, to)
+		if err != nil {
+			return err
+		}
+		toAdmins, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`, to)
+		if err != nil {
+			return err
+		}
+		mv.plan(explicit, fromAdmins, toMembers, toAdmins)
+		if dryRun {
+			return nil
+		}
+		return t.relocate(&mv, project, relocation{
+			addMissing: addMissing, hint: "pass addMissingMembers to add them as members",
+			source: "manual", by: &caller, capped: true,
+		})
+	})
+	return mv, err
+}
+
+// plan fills in who a move concerns: the explicit project members who are not
+// in the target organisation (Missing), and the organisation admins who gain or
+// lose implicit admin of the project. Each list is in the order of its source.
+func (mv *Move) plan(explicit, fromAdmins, toMembers, toAdmins []uuid.UUID) {
+	set := func(ids []uuid.UUID) map[uuid.UUID]bool {
+		m := make(map[uuid.UUID]bool, len(ids))
+		for _, id := range ids {
+			m[id] = true
+		}
+		return m
+	}
+	isExplicit, inTo, fromAdmin, toAdmin := set(explicit), set(toMembers), set(fromAdmins), set(toAdmins)
+	for _, p := range explicit {
+		if !inTo[p] {
+			mv.Missing = append(mv.Missing, p)
+		}
+	}
+	for _, p := range toAdmins {
+		if !fromAdmin[p] && !isExplicit[p] {
+			mv.Gains = append(mv.Gains, p)
+		}
+	}
+	for _, p := range fromAdmins {
+		if !toAdmin[p] && !isExplicit[p] {
+			mv.Loses = append(mv.Loses, p)
+		}
+	}
+}
+
+// relocation is how a planned move is carried out.
+type relocation struct {
+	addMissing bool       // make the Missing members plain members of the target
+	hint       string     // how to ask for that, in the refusal without it
+	source     string     // org_members.source for the members added
+	by         *uuid.UUID // the person moving it; nil for the operator
+	capped     bool       // refuse a target already at MaxProjectsPerOrg (not for the operator)
+}
+
+// relocate moves a planned project into mv.To: it adds the missing members or
+// refuses, takes a free slug in the target, and rescopes to the target before
+// the update, which row security checks against the new organisation.
+func (t *txn) relocate(mv *Move, project uuid.UUID, r relocation) error {
+	if len(mv.Missing) > 0 && !r.addMissing {
+		return conflict("%d project member(s) are not members of the target organisation; %s", len(mv.Missing), r.hint)
+	}
+	for _, p := range mv.Missing {
+		if _, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source, created_by, updated_by)
+			values ($1, $2, 'member', $3, $4, $4)`, mv.To, p, r.source, r.by); err != nil {
+			return fmt.Errorf("orgs: add missing member: %w", err)
+		}
+		mv.AddedMembers = append(mv.AddedMembers, p)
+	}
+	if r.capped {
+		if err := t.projectCap(mv.To); err != nil {
+			return err
+		}
+	}
+	var err error
+	if mv.Slug, err = t.pickProjectSlug(mv.To, project, mv.Slug, true); err != nil {
+		return err
+	}
+	if err := t.scope("app.tenant_id", project.String(), "app.org_id", mv.To.String()); err != nil {
+		return err
+	}
+	if _, err := t.Exec(t.ctx, `update resonans_app.projects set org_id = $2, slug = $3, updated_at = now(), updated_by = $4,
+		version = version + 1 where id = $1`, project, mv.To, mv.Slug, r.by); err != nil {
+		return fmt.Errorf("orgs: move: %w", err)
+	}
+	return nil
+}
+
+// projectCap refuses a new project in an organisation that already holds
+// MaxProjectsPerOrg, deleted ones included.
+func (t *txn) projectCap(org uuid.UUID) error {
+	var n int
+	if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.projects where org_id = $1`, org).Scan(&n); err != nil {
+		return fmt.Errorf("orgs: count projects: %w", err)
+	}
+	if n >= MaxProjectsPerOrg {
+		return conflict("an organisation can hold at most %d projects", MaxProjectsPerOrg)
+	}
+	return nil
+}
+
+func (t *txn) idsWhere(q string, args ...any) ([]uuid.UUID, error) {
+	rows, err := t.Query(t.ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("orgs: ids: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("orgs: ids: %w", err)
+	}
+	return ids, nil
+}
+
+// ProjectMember is one person's explicit role in a project.
+type ProjectMember struct {
+	PersonID    uuid.UUID  `json:"personId"`
+	DisplayName string     `json:"displayName"`
+	Email       string     `json:"email,omitempty"`
+	Role        string     `json:"role"`
+	Status      string     `json:"status"`
+	Source      string     `json:"source"`
+	Via         string     `json:"via"`
+	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+}
+
+// projectMember reads one member of a project after a change, or is
+// ErrNotFound.
+func (t *txn) projectMember(org, project, person uuid.UUID) (ProjectMember, error) {
+	ms, err := t.projectMembers(org, project, person)
+	if err != nil {
+		return ProjectMember{}, err
+	}
+	if len(ms) != 1 {
+		return ProjectMember{}, ErrNotFound
+	}
+	return ms[0], nil
+}
+
+// ListProjectMembers lists who holds a role in a project: the explicit
+// members, and the organisation's owners and admins through their role there.
+// Project admins: the list holds personal data.
+func (s *Store) ListProjectMembers(ctx context.Context, caller, project uuid.UUID) ([]ProjectMember, error) {
+	var out []ProjectMember
+	err := s.inTx(ctx, func(t *txn) error {
+		a, err := t.requireProject(project, caller, false)
+		if err != nil {
+			return err
+		}
+		if !a.role.AtLeast(auth.RoleAdmin) {
+			return forbidden("requires role admin")
+		}
+		out, err = t.projectMembers(a.org, project, uuid.Nil)
+		return err
+	})
+	return out, err
+}
+
+func (t *txn) projectMembers(org, project, person uuid.UUID) ([]ProjectMember, error) {
+	rows, err := t.Query(t.ctx, `
+		select om.person_id, p.display_name, coalesce(p.email, ''), pm.role, coalesce(pm.status, om.status),
+		       coalesce(pm.source, om.source), om.role, om.status, p.last_login_at
+		from resonans_app.org_members om
+		join resonans_app.people p on p.id = om.person_id
+		left join resonans_app.project_members pm on pm.project_id = $2 and pm.person_id = om.person_id
+		where om.org_id = $1 and (pm.person_id is not null or om.role in ('owner', 'admin'))
+		  and ($3 = '00000000-0000-0000-0000-000000000000'::uuid or om.person_id = $3)
+		order by p.display_name, om.person_id`, org, project, person)
+	if err != nil {
+		return nil, fmt.Errorf("orgs: project members: %w", err)
+	}
+	out := []ProjectMember{}
+	for rows.Next() {
+		var m ProjectMember
+		var pmRole *string
+		var omRole, omStatus string
+		if err := rows.Scan(&m.PersonID, &m.DisplayName, &m.Email, &pmRole, &m.Status, &m.Source, &omRole, &omStatus, &m.LastLoginAt); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("orgs: scan project member: %w", err)
+		}
+		if omStatus == "disabled" {
+			m.Status = "disabled"
+		}
+		org, _ := ParseOrgRole(omRole)
+		eff, via := Standing(parseRoleOrNone(pmRole), org)
+		m.Role, m.Via = eff.String(), via
+		out = append(out, m)
+	}
+	rows.Close()
+	return out, rows.Err()
+}
+
+// SetProjectMember gives a member of the project's organisation a role in the
+// project, or changes it. Nobody gives a role above their own, or changes the
+// role of someone above them; a developer manages no people.
+func (s *Store) SetProjectMember(ctx context.Context, caller, project, person uuid.UUID, role string) (ProjectMember, error) {
+	r, ok := ParseProjectRole(role)
+	if !ok {
+		return ProjectMember{}, invalid("role must be viewer, editor, publisher, developer or admin")
+	}
+	var out ProjectMember
+	err := s.inTx(ctx, func(t *txn) error {
+		a, err := t.requireProject(project, caller, false)
+		if err != nil {
+			return err
+		}
+		if !CanGrantProjectRole(a.role, r) {
+			return forbidden("cannot give role %s", r)
+		}
+		var omStatus *string
+		var pmRole *string
+		if err := t.QueryRow(t.ctx, `select (select status from resonans_app.org_members where org_id = $1 and person_id = $3),
+			(select role from resonans_app.project_members where project_id = $2 and person_id = $3)`,
+			a.org, project, person).Scan(&omStatus, &pmRole); err != nil {
+			return fmt.Errorf("orgs: read target: %w", err)
+		}
+		if omStatus == nil {
+			return conflict("not an organisation member")
+		}
+		if cur := parseRoleOrNone(pmRole); cur > a.role {
+			return forbidden("cannot change the role of someone above you")
+		}
+		if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
+			values ($1, $2, $3, $4, 'manual', $5, $5)
+			on conflict (project_id, person_id) do update set role = excluded.role, updated_at = now(), updated_by = $5
+			where project_members.role <> excluded.role`, project, a.org, person, r.String(), caller); err != nil {
+			return fmt.Errorf("orgs: set project role: %w", err)
+		}
+		out, err = t.projectMember(a.org, project, person)
+		return err
+	})
+	return out, err
+}
+
+// RemoveProjectMember takes a person's explicit role in a project away. Access
+// that comes from their organisation role cannot be removed here (409). With
+// person == caller it is leaving, which any role may do.
+func (s *Store) RemoveProjectMember(ctx context.Context, caller, project, person uuid.UUID) error {
+	return s.inTx(ctx, func(t *txn) error {
+		a, err := t.requireProject(project, caller, false)
+		if err != nil {
+			return err
+		}
+		eff := a.role
+		var omRole, pmRole *string
+		if err := t.QueryRow(t.ctx, `select (select role from resonans_app.org_members where org_id = $1 and person_id = $3),
+			(select role from resonans_app.project_members where project_id = $2 and person_id = $3)`,
+			a.org, project, person).Scan(&omRole, &pmRole); err != nil {
+			return fmt.Errorf("orgs: read target: %w", err)
+		}
+		if person != caller {
+			if !eff.AtLeast(auth.RoleAdmin) {
+				return forbidden("requires role admin")
+			}
+			if parseRoleOrNone(pmRole) > eff {
+				return forbidden("cannot remove someone above you")
+			}
+		}
+		if pmRole == nil {
+			if omRole != nil && (*omRole == "owner" || *omRole == "admin") {
+				return conflict("access comes from the organisation role")
+			}
+			return ErrNotFound
+		}
+		_, err = t.Exec(t.ctx, `delete from resonans_app.project_members where project_id = $1 and person_id = $2`, project, person)
+		return err
+	})
+}

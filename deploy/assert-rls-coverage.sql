@@ -1,5 +1,6 @@
--- Every table that carries a tenant_id must have row level security ENABLED and
--- FORCED. Run this against your database after migrating.
+-- Every table that carries a tenant_id, org_id, project_id or person_id, and the
+-- organisations, projects and people tables themselves, must have row level
+-- security ENABLED and FORCED. Run this against your database after migrating.
 --
 -- Why it is not optional. Resotone's tenant isolation is two halves: the server
 -- connects as a role that cannot bypass RLS, and every tenant table carries a
@@ -25,31 +26,35 @@ begin
   -- `public`, and Resotone keeps its tables in `resonans_app` — so against a
   -- real database it found nothing. Naming no schema is the version that cannot
   -- be pointed at the wrong one.
-  select count(*) into total
+  select count(distinct c.oid) into total
   from pg_class c
   join pg_attribute a on a.attrelid = c.oid
   join pg_namespace n on n.oid = c.relnamespace
-  where c.relkind = 'r' and a.attname = 'tenant_id' and not a.attisdropped
+  where c.relkind = 'r' and not a.attisdropped
+    and (a.attname in ('tenant_id', 'org_id', 'project_id', 'person_id')
+         or (a.attnum = 1 and c.relname in ('organisations', 'projects', 'people')))
     and n.nspname not in ('pg_catalog', 'information_schema')
     and n.nspname not like 'pg_toast%' and n.nspname not like 'pg_temp%';
 
   if total = 0 then
-    raise exception 'found no table with a tenant_id column in any user schema — this assertion is looking at the wrong database, which is not the same as passing';
+    raise exception 'found no table with a tenant_id column (or organisations, projects, people) in any user schema — this assertion is looking at the wrong database, which is not the same as passing';
   end if;
 
-  select string_agg(n.nspname || '.' || c.relname, ', ' order by n.nspname, c.relname) into unguarded
+  select string_agg(distinct n.nspname || '.' || c.relname, ', ') into unguarded
   from pg_class c
   join pg_attribute a on a.attrelid = c.oid
   join pg_namespace n on n.oid = c.relnamespace
-  where c.relkind = 'r' and a.attname = 'tenant_id' and not a.attisdropped
+  where c.relkind = 'r' and not a.attisdropped
+    and (a.attname in ('tenant_id', 'org_id', 'project_id', 'person_id')
+         or (a.attnum = 1 and c.relname in ('organisations', 'projects', 'people')))
     and n.nspname not in ('pg_catalog', 'information_schema')
     and n.nspname not like 'pg_toast%' and n.nspname not like 'pg_temp%'
     and not (c.relrowsecurity and c.relforcerowsecurity);
 
   if unguarded is not null then
-    raise exception 'tenant tables without enable+force row level security: %', unguarded;
+    raise exception 'tenant, organisation or person tables without enable+force row level security: %', unguarded;
   end if;
 
-  raise notice 'row level security enabled and forced on all % tenant tables', total;
+  raise notice 'row level security enabled and forced on all % tenant, organisation and person tables', total;
 end
 $check$;

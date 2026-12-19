@@ -89,7 +89,7 @@ func (h *Handlers) createInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	role, known := auth.ParseRole(in.Role)
 	if !known {
-		writeJSON(w, http.StatusBadRequest, errBody("role must be one of viewer, editor, publisher, admin"))
+		writeJSON(w, http.StatusBadRequest, errBody("role must be one of viewer, editor, publisher, developer, admin"))
 		return
 	}
 	actor, _ := auth.ActorFromContext(r.Context())

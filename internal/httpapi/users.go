@@ -120,7 +120,7 @@ func (h *Handlers) putUserRole(w http.ResponseWriter, r *http.Request) {
 	}
 	role, known := auth.ParseRole(in.Role)
 	if !known {
-		writeJSON(w, http.StatusBadRequest, errBody("role must be one of viewer, editor, publisher, admin"))
+		writeJSON(w, http.StatusBadRequest, errBody("role must be one of viewer, editor, publisher, developer, admin"))
 		return
 	}
 	if err := h.userAdmin.SetRole(r.Context(), tenant, id, role); err != nil {

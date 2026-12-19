@@ -28,6 +28,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/httpapi"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/observability"
+	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/seed"
@@ -255,9 +256,27 @@ func Run(ctx context.Context) error {
 	var userAdmin users.Admin // nil without a database: the user routes answer 501
 	var keyAdmin users.KeyAdmin
 	var invitations users.InvitationAdmin // nil without a database: the routes answer 501
+	// Organisations, projects and people (redesign PR 1). Roles come from the
+	// memberships; the per-tenant user tables of earlier releases are kept,
+	// read-only, for one release. API keys stay where they are, but verify only
+	// while their project is live.
+	var orgStore *orgs.Store
 	if pool != nil {
-		pgUsers := users.NewPostgresStore(pool)
-		userStore, userAdmin, keyAdmin, invitations = pgUsers, pgUsers, pgUsers, pgUsers
+		orgStore = orgs.NewStore(pool)
+		if cfg.TenantID != "" {
+			single := uuid.MustParse(cfg.TenantID)
+			orgStore.Single = single
+			created, err := orgStore.EnsureProject(ctx, single)
+			if err != nil {
+				return fmt.Errorf("single-tenant project: %w", err)
+			}
+			if created {
+				logger.Info("single_tenant_project_created", "project", cfg.TenantID)
+			}
+		}
+		legacy := orgStore.Legacy()
+		keys := orgs.LiveKeys{KeyAdmin: users.NewPostgresStore(pool), Projects: orgStore}
+		userStore, userAdmin, keyAdmin, invitations = orgStore, legacy, keys, legacy
 	} else {
 		mem := users.NewMemoryStore()
 		userStore, keyAdmin = mem, mem
@@ -276,6 +295,11 @@ func Run(ctx context.Context) error {
 			Endpoint:  cfg.UserInfoURL,
 			AllowHTTP: !cfg.IsProduction() || cfg.AllowInsecureJWKS,
 		})
+	}
+
+	var orgAPI *orgs.API // nil without a database: the routes answer 501
+	if orgStore != nil {
+		orgAPI = &orgs.API{Store: orgStore, Creation: cfg.OrgCreation, UserInfo: userInfo, Logger: logger}
 	}
 
 	// --- Webhook targets ---
@@ -318,6 +342,8 @@ func Run(ctx context.Context) error {
 		Keys:          keyAdmin,
 		Invitations:   invitations,
 		UserInfo:      userInfo,
+		Orgs:          orgAPI,
+		FixedProject:  cfg.TenantID != "",
 		Webhooks:      webhookSvc,
 		ClaimGrants:   cfg.RoleClaimGrants,
 		Settings:      settingsStore,
@@ -336,6 +362,7 @@ func Run(ctx context.Context) error {
 		TrustHeaderWithoutToken: deliveryDevAuth,
 		PreviewSecret:           cfg.PreviewSecret,
 		DefaultLocale:           cfg.DefaultLocale,
+		Projects:                projectGate(orgStore),
 		Logger:                  logger,
 	})
 
@@ -455,6 +482,10 @@ func Seed(ctx context.Context) error {
 	if err := seed.Run(ctx, content.NewPostgresStore(pool), media.NewPostgresStore(pool), reg, tenantID); err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
+	// The demo content belongs to a project, so people can be given roles in it.
+	if _, err := orgs.NewStore(pool).EnsureProject(ctx, tenantID); err != nil {
+		return fmt.Errorf("seed project: %w", err)
+	}
 	newStdoutLogger(cfg.LogLevel, cfg.OTelServiceName, cfg.NodeEnv).Info("seed_complete", "tenant", tenantID)
 	return nil
 }
@@ -486,58 +517,6 @@ func Migrate(ctx context.Context) error {
 	}
 	newStdoutLogger(cfg.LogLevel, cfg.OTelServiceName, cfg.NodeEnv).
 		Info("migrations_complete", "applied", applied)
-	return nil
-}
-
-// AdminGrant makes the user (issuer, sub) an administrator of a tenant: the
-// operator's way to a first admin, since no role is ever assigned by default and
-// nobody else can assign one before an admin exists. Idempotent. Run it as
-// `resotone admin grant`; it uses DATABASE_URL like the other one-shots.
-//
-// issuer defaults to RESONANS_JWT_ISSUER and tenant to RESONANS_TENANT_ID
-// (single-tenant mode), so a one-organization install passes only --sub.
-func AdminGrant(ctx context.Context, issuer, sub, tenant string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
-	}
-	logger := newStdoutLogger(cfg.LogLevel, cfg.OTelServiceName, cfg.NodeEnv)
-	logNodeEnv(logger, cfg.NodeEnv, cfg.NodeEnvDefaulted)
-	if issuer == "" {
-		issuer = cfg.JWTIssuer
-	}
-	if tenant == "" {
-		tenant = cfg.TenantID
-	}
-	if issuer == "" {
-		return errors.New("--issuer is required (or set RESONANS_JWT_ISSUER)")
-	}
-	if strings.TrimSpace(sub) == "" {
-		return errors.New("--sub is required: the `sub` claim the provider puts in this person's token")
-	}
-	tenantID, err := uuid.Parse(strings.TrimSpace(tenant))
-	if err != nil {
-		return fmt.Errorf("--tenant must be a tenant uuid (or set RESONANS_TENANT_ID in single-tenant mode): %w", err)
-	}
-	if cfg.DatabaseURL == "" {
-		return errors.New("DATABASE_URL is required for admin grant")
-	}
-	pool, err := persistence.NewPool(ctx, cfg.DatabaseURL)
-	if err != nil {
-		return fmt.Errorf("connect db: %w", err)
-	}
-	defer pool.Close()
-	res, err := users.NewPostgresStore(pool).GrantRole(ctx, tenantID, issuer, sub, auth.RoleAdmin)
-	if err != nil {
-		return fmt.Errorf("admin grant: %w", err)
-	}
-	// The subject is personal data and stays out of the log.
-	logger.Info("admin_granted", "tenant", tenantID, "user", res.UserID,
-		"userCreated", res.UserCreated, "roleChanged", res.RoleChanged)
-	if res.Disabled {
-		logger.Warn("admin_grant_user_disabled", "user", res.UserID,
-			"detail", "the role is recorded, but this user is disabled and cannot log in until enabled")
-	}
 	return nil
 }
 
@@ -629,6 +608,14 @@ func checkDBRole(logger *slog.Logger, production bool, role string, bypassesRLS 
 		logger.Info("db_role", "role", role, "bypassesRLS", false)
 	}
 	return nil
+}
+
+// projectGate keeps a nil store a nil interface in delivery.Deps.
+func projectGate(s *orgs.Store) delivery.ProjectGate {
+	if s == nil {
+		return nil
+	}
+	return s
 }
 
 // mediaAssetResolver adapts the media service to delivery.AssetResolver: it

@@ -144,8 +144,12 @@ func TestLoginWithoutUsableTenantGetsNoRole(t *testing.T) {
 			t.Errorf("%s tenant: role %v, reached %v; want none", name, seen.Role, ok)
 		}
 	}
-	if len(store.calls) != 0 {
-		t.Errorf("store consulted %d times without a tenant", len(store.calls))
+	// The person is still found, for the routes about the person themself, but
+	// with no project to look a role up in.
+	for _, c := range store.calls {
+		if c.Tenant != uuid.Nil {
+			t.Errorf("store asked about tenant %s without a usable one", c.Tenant)
+		}
 	}
 }
 

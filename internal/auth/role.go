@@ -4,10 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
-// Role is what a verified actor may do in its tenant (ADR 0001 §3). The four
+// Role is what a verified actor may do in a project (ADR 0001 §3). The five
 // roles are ordered: each one includes everything the one below it can do.
+// Developer sits between publisher and admin: it shapes the site (settings,
+// preview URL, webhooks, API keys) but does not manage people.
 //
 // RoleNone is the zero value on purpose. An Actor built without a role — a
 // token whose role claim is missing or unrecognized, or a code path that forgot
@@ -19,6 +23,7 @@ const (
 	RoleViewer
 	RoleEditor
 	RolePublisher
+	RoleDeveloper
 	RoleAdmin
 )
 
@@ -27,6 +32,7 @@ var roleNames = map[Role]string{
 	RoleViewer:    "viewer",
 	RoleEditor:    "editor",
 	RolePublisher: "publisher",
+	RoleDeveloper: "developer",
 	RoleAdmin:     "admin",
 }
 
@@ -43,7 +49,7 @@ func (r Role) AtLeast(minRole Role) bool {
 	return r != RoleNone && minRole != RoleNone && r >= minRole
 }
 
-// ParseRole maps a role name to its Role. Only the four names are accepted;
+// ParseRole maps a role name to its Role. Only the five names are accepted;
 // "none" is not a role a token can claim.
 func ParseRole(s string) (Role, bool) {
 	switch strings.TrimSpace(s) {
@@ -53,6 +59,8 @@ func ParseRole(s string) (Role, bool) {
 		return RoleEditor, true
 	case "publisher":
 		return RolePublisher, true
+	case "developer":
+		return RoleDeveloper, true
 	case "admin":
 		return RoleAdmin, true
 	}
@@ -78,7 +86,7 @@ func ParseRoleMap(s string) (map[string]Role, error) {
 		}
 		role, known := ParseRole(v)
 		if !known {
-			return nil, fmt.Errorf("role map: %q maps to unknown role %q (want viewer|editor|publisher|admin)", k, v)
+			return nil, fmt.Errorf("role map: %q maps to unknown role %q (want viewer|editor|publisher|developer|admin)", k, v)
 		}
 		if _, dup := m[k]; dup {
 			return nil, fmt.Errorf("role map: %q is mapped twice", k)
@@ -94,10 +102,28 @@ func ParseRoleMap(s string) (map[string]Role, error) {
 func RequireRole(minRole Role, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := ActorFromContext(r.Context())
+		if ok && actor.ProjectUnknown {
+			writeJSONError(w, http.StatusNotFound, "unknown project")
+			return
+		}
 		if !ok || !actor.Role.AtLeast(minRole) {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":"requires role ` + minRole.String() + `"}`))
+			return
+		}
+		h(w, r)
+	}
+}
+
+// RequirePerson lets a request through only for a signed-in person: an actor
+// with a person record. An API key and the dev header have none, so the routes
+// that manage organisations, projects and people are refused to them.
+func RequirePerson(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := ActorFromContext(r.Context())
+		if !ok || actor.UserID == uuid.Nil {
+			writeJSONError(w, http.StatusForbidden, "requires a signed-in person")
 			return
 		}
 		h(w, r)

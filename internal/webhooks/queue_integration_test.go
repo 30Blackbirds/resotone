@@ -276,3 +276,31 @@ func TestDispatcherPolicyIsSelectOnly(t *testing.T) {
 		t.Error("tenant B queued a delivery of tenant A's event")
 	}
 }
+
+// I-12: the dispatcher claims nothing for a project that has been deleted.
+func TestPostgresClaimSkipsADeletedProject(t *testing.T) {
+	ctx := context.Background()
+	q, _, admin := pgQueue(t)
+	tenant := uuid.New()
+	mustTarget(t, q.svc, tenant, nil)
+	q.record(t, changeEvent(tenant, EventPublished, "post"))
+	org := uuid.New()
+	for _, stmt := range []string{
+		`insert into resonans_app.organisations (id, name, slug) select $1::uuid, 'O', 'o-' || left($1::uuid::text, 8) where $2::uuid is not null`,
+		`insert into resonans_app.projects (id, org_id, name, slug, deleted_at) values ($2, $1, 'P', 'p', now())`,
+	} {
+		if _, err := admin.Exec(ctx, stmt, org, tenant); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if jobs, err := q.Claim(ctx, tenant, 10, time.Minute); err != nil || len(jobs) != 0 {
+		t.Fatalf("claim for a deleted project = %d jobs, %v", len(jobs), err)
+	}
+	// Control: the same delivery is claimed once the project is live again.
+	if _, err := admin.Exec(ctx, `update resonans_app.projects set deleted_at = null where id = $1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, err := q.Claim(ctx, tenant, 10, time.Minute); err != nil || len(jobs) != 1 {
+		t.Fatalf("claim for the restored project = %d jobs, %v", len(jobs), err)
+	}
+}

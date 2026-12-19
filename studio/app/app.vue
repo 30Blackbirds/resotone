@@ -5,7 +5,7 @@
 const { t } = useT()
 const route = useRoute()
 const { active, leave } = useSpaces()
-const { schema, listDocuments } = useResonans()
+const { schema, listDocuments, me } = useResonans()
 
 // The doc-type panel shows only inside a space (not on landing/org/create).
 const SHELL_ROUTES = ['/', '/organization', '/spaces/new']
@@ -23,6 +23,11 @@ function backToSpaces() {
 }
 
 const auth = useAuth()
+// Signed in: the projects this person can open, for the project picker.
+const { data: meData } = await useAsyncData('me', () =>
+  auth.enabled.value && auth.user.value ? me().catch(() => null) : Promise.resolve(null),
+)
+const hasProjects = computed(() => projectChoices(meData.value).length > 0)
 // Initials from the signed-in name, address or subject; '?' when there is no
 // session, so the avatar never shows someone else's letters from a previous login.
 const initials = computed(() => {
@@ -184,6 +189,7 @@ async function reportProblem() {
           out; in dev mode (no auth service configured) it keeps the old static
           label rather than claiming an identity nobody proved.
         -->
+        <ProjectPicker v-if="hasProjects" class="sb-rail__project" :me="meData"></ProjectPicker>
         <button
           v-if="showSwitch"
           class="sb-rail__item"
@@ -354,6 +360,9 @@ async function reportProblem() {
 }
 .sb-rail__account {
   cursor: default;
+}
+.sb-rail__project {
+  padding: 4px 12px;
 }
 .sb-rail__account span:last-child {
   overflow: hidden;

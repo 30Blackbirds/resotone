@@ -3,11 +3,17 @@ info:
   title: Resotone
   version: '1'
   summary: A self-hosted, multi-tenant headless CMS
-  description: 'Two surfaces. /api/v1 is the editor API: the tenant comes from the verified tenant claim
-    of a JWT (or the configured tenant in single-tenant mode), never from a body or a header. Every route
-    also needs a role (viewer, editor, publisher, admin), assigned inside Resotone to the user the token
-    identifies; too low a role is 403 with `requires role <name>`, a user with no role or a disabled user
-    gets 403 on every route, and the provider''s role claim counts only if the operator opted in. /delivery/v1 is a trusted server-to-server read surface for
+  description: 'Two surfaces. /api/v1 is the editor API. A project (what earlier versions called a tenant)
+    belongs to an organisation; a person holds a role in an organisation (member, admin, owner) and in
+    projects (viewer, editor, publisher, developer, admin). Organisation owners and admins are admins of
+    every project in it. The project of a request is, in order: an API key''s own project; the configured
+    project in single-tenant mode; the X-Resotone-Project header; the verified tenant claim of the JWT.
+    A header that is not a uuid is 400; a project that does not exist, was deleted, or in which the person
+    holds no role is 404 `unknown project`, the same answer for each. Every project route needs a role;
+    too low a role is 403 with `requires role <name>`, a disabled membership is 403, and the provider''s
+    role claim counts only if the operator opted in, and only for the token''s own project. The routes
+    about organisations, projects and the person themself (/api/v1/me, /api/v1/organisations,
+    /api/v1/projects) need a signed-in person; an API key is refused there. /delivery/v1 is a trusted server-to-server read surface for
     your own front-ends: the caller authenticates with a service token and passes the tenant in X-Scope-OrgID,
     which is trusted ONLY because the token matched. Never call /delivery from a browser.
 
@@ -37,6 +43,15 @@ components:
       scheme: bearer
       description: RESONANS_DELIVERY_TOKEN. Server-to-server only.
   parameters:
+    ProjectHeader:
+      name: X-Resotone-Project
+      in: header
+      required: false
+      description: The project this request is about, for a signed-in person. Ignored for an API key and in
+        single-tenant mode.
+      schema:
+        type: string
+        format: uuid
     WebhookID:
       name: id
       in: path
@@ -543,7 +558,7 @@ paths:
   /api/v1/api-keys:
     get:
       summary: The tenant's API keys
-      description: Admin only. Name, role, creation, last use, expiry and revocation of every key,
+      description: Developer and up (a project admin included). Name, role, creation, last use, expiry and revocation of every key,
         revoked ones included. Never the key itself.
       security:
       - editorJWT: []
@@ -558,7 +573,7 @@ paths:
           description: API keys are not configured
     post:
       summary: Create an API key
-      description: Admin only. The answer carries `key`, once; only a hash is stored. A key belongs to
+      description: Developer and up (a project admin included). The answer carries `key`, once; only a hash is stored. A key belongs to
         the caller's tenant and holds viewer, editor or publisher, never admin. A tenant holds at most
         100 keys that are not revoked.
       security:
@@ -597,7 +612,7 @@ paths:
   /api/v1/api-keys/{id}:
     delete:
       summary: Revoke an API key
-      description: Admin only. The key stops authenticating at once and stays in the list as revoked.
+      description: Developer and up (a project admin included). The key stops authenticating at once and stays in the list as revoked.
         Revoking a revoked key changes nothing.
       security:
       - editorJWT: []
@@ -639,8 +654,9 @@ paths:
           description: Invitations are not configured (no database)
     post:
       summary: Invite an email address with a role
-      description: Admin only. Whoever first logs in with this address, verified by the identity
-        provider (`email_verified`, from the access token or the provider's UserInfo endpoint), gets
+      description: Admin only. Invites the address to the project's organisation as a member, with this
+        role in this project (see POST /api/v1/organisations/{orgId}/invitations for the general form).
+        Whoever first logs in with this address, verified by the identity provider (`email_verified`, from the access token or the provider's UserInfo endpoint), gets
         the role. Resotone sends no email; pass the editor's address on yourself. The address is
         stored lower-cased. A tenant holds at most 200 open invitations.
       security:
@@ -660,7 +676,7 @@ paths:
                   maxLength: 320
                 role:
                   type: string
-                  enum: [viewer, editor, publisher, admin]
+                  enum: [viewer, editor, publisher, developer, admin]
                 expiresInDays:
                   type: integer
                   minimum: 1
@@ -705,6 +721,925 @@ paths:
           description: Invitations are not configured (no database)
     parameters:
     - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/me:
+    get:
+      summary: 'The signed-in person'
+      description: 'You, every organisation you belong to with your role there, the projects you can open in each (`via` is `direct` for a project role, `organisation` when your organisation role gives it), and the open invitations to your provider-verified address. At most 200 projects; `truncated` says there are more (GET /api/v1/projects lists them all). Never cached.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '501':
+          description: 'Organisations are not configured (no database)'
+  /api/v1/me/invitations/{id}/accept:
+    post:
+      summary: 'Accept an invitation'
+      description: 'Accepts an open invitation to your provider-verified address: the organisation role and every grant whose project is still live in that organisation. Roles are only ever raised. Grants on a project that was deleted or moved are reported in `skipped`.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK. What was granted and what was skipped.'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'No open invitation with this id to your verified address'
+        '409':
+          description: 'The invitation is no longer open, the organisation was deleted, or you belong to the most organisations a person can (20)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/me/invitations/{id}/decline:
+    post:
+      summary: 'Decline an invitation'
+      description: 'Closes an open invitation to your provider-verified address.'
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: 'Declined'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'No such invitation to your verified address'
+        '409':
+          description: 'The invitation is no longer open'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations:
+    get:
+      summary: 'Your organisations'
+      description: 'The organisations you are an active member of, with your role, the number of live projects and of members. With `deleted=only`, the deleted organisations you own instead.'
+      security:
+      - editorJWT: []
+      parameters:
+      - name: deleted
+        in: query
+        required: false
+        description: '`only` lists the deleted organisations you own'
+        schema:
+          type: string
+          enum: [only]
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    post:
+      summary: 'Create an organisation'
+      description: 'You become its owner. The id is minted by the server. Without a slug one is derived from the name. A slug any organisation ever had is never given out again. Refused with 403 when the operator set RESONANS_ORG_CREATION=operator.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  description: '1-100 characters, trimmed'
+                slug:
+                  type: string
+                  description: 'Optional; derived from the name when absent'
+      responses:
+        '201':
+          description: 'Created'
+        '400':
+          description: 'The name or slug cannot be used (name 1-100 characters; slug 2-40 of a-z, 0-9 and -, not reserved)'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '409':
+          description: 'The slug is taken, or you belong to the most organisations a person can (20)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+  /api/v1/organisations/{orgId}:
+    get:
+      summary: 'One organisation'
+      description: 'Members only. Carries an ETag for If-Match.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    patch:
+      summary: 'Rename an organisation or change its slug'
+      description: 'The name needs admin, the slug needs owner. The old slug stays reserved to this organisation. If-Match with the ETag refuses a stale change.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+      responses:
+        '200':
+          description: 'OK'
+        '400':
+          description: 'The name or slug cannot be used'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The slug is taken'
+        '412':
+          description: 'The organisation changed since the ETag you sent'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    delete:
+      summary: 'Delete an organisation'
+      description: 'Owner only, with the slug typed back as `confirm`. Only an organisation without projects can be deleted; it is soft-deleted and its owners can restore it.'
+      security:
+      - editorJWT: []
+      parameters:
+      - name: confirm
+        in: query
+        required: false
+        description: 'The organisation''s slug'
+        schema:
+          type: string
+      responses:
+        '204':
+          description: 'Deleted'
+        '400':
+          description: '`confirm` is not the slug'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The organisation still has projects'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/restore:
+    post:
+      summary: 'Restore a deleted organisation'
+      description: 'Owner only.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The organisation is not deleted'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/members:
+    get:
+      summary: 'Members of an organisation'
+      description: 'An admin gets every member with name, address, role, status, source, last sign-in and project roles; a member gets only `memberCount`. Never cached.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    post:
+      summary: 'Add a person to an organisation'
+      description: 'Admins. The person must already share an organisation with you. An admin gives member or admin; an owner any role. Adding a member with the same role again changes nothing (200).'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [personId, role]
+              additionalProperties: false
+              properties:
+                personId:
+                  type: string
+                  format: uuid
+                role:
+                  type: string
+                  enum: [member, admin, owner]
+      responses:
+        '200':
+          description: 'Already a member with that role'
+        '201':
+          description: 'Added'
+        '400':
+          description: 'The role cannot be used'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'Already a member with another role (change the role instead), or the person belongs to the most organisations a person can'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/members/{personId}:
+    put:
+      summary: 'Change a member''s organisation role'
+      description: 'An admin moves people between member and admin; an owner changes any role. The same role changes nothing. The last active owner cannot be demoted.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              additionalProperties: false
+              properties:
+                role:
+                  type: string
+                  enum: [member, admin, owner]
+      responses:
+        '200':
+          description: 'OK'
+        '400':
+          description: 'The role cannot be used'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'last owner'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    delete:
+      summary: 'Remove a member'
+      description: 'Removes the organisation membership and every project role in the organisation, in one transaction. Anyone may leave (their own id), except the last owner; admins remove members and admins, owners anyone. With `erase=true` the person''s name, address and identity are erased too, but only once they belong to no organisation at all (`personalDataErased`). The answer lists what stays in place.'
+      security:
+      - editorJWT: []
+      parameters:
+      - name: erase
+        in: query
+        required: false
+        description: '`true` also erases the person''s personal data when nothing else holds it'
+        schema:
+          type: string
+          enum: ['true']
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'last owner'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: personId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/members/{personId}/disable:
+    post:
+      summary: 'Block a member'
+      description: 'Blocks the person in this organisation and every project in it, and nowhere else. Admins; blocking an owner takes an owner; the last active owner cannot be blocked.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'last owner'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: personId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/members/{personId}/enable:
+    post:
+      summary: 'Unblock a member'
+      description: 'Admins; an owner is unblocked only by an owner.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: personId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/contacts:
+    get:
+      summary: 'Who to ask'
+      description: 'The names of the active owners and admins, for any member.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/invitations:
+    get:
+      summary: 'Invitations of an organisation'
+      description: 'Admins. Every invitation with its status (pending, accepted, revoked, declined, expired) and grants, newest first. Never cached.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    post:
+      summary: 'Invite an address'
+      description: 'Whoever signs in with this address, verified by the identity provider, can accept it. An admin invites with any organisation role up to their own (owner only by an owner) and grants up to their role in each project; a project admin who is an organisation member invites only as member, with grants on projects they administer. Resotone sends no email.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                orgRole:
+                  type: string
+                  enum: [member, admin, owner]
+                  description: 'Default member'
+                grants:
+                  type: array
+                  items:
+                    type: object
+                    required: [projectId, role]
+                    properties:
+                      projectId:
+                        type: string
+                        format: uuid
+                      role:
+                        type: string
+                        enum: [viewer, editor, publisher, developer, admin]
+                  description: 'Project roles given on acceptance'
+                expiresInDays:
+                  type: integer
+                  description: '1-90, default 14'
+      responses:
+        '201':
+          description: 'Created'
+        '400':
+          description: 'The address, role, grant or expiry cannot be used'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'already invited, a member already has this address, or the organisation has the most open invitations it can (200)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/invitations/{invId}:
+    delete:
+      summary: 'Revoke an invitation'
+      description: 'Admins, or the person who sent it. Revoking a closed invitation changes nothing; an accepted one cannot be revoked.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The invitation was already accepted'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: invId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/organisations/{orgId}/projects:
+    get:
+      summary: 'Projects of an organisation'
+      description: 'The projects you can open in it. With `deleted=only`, an owner gets the deleted ones.'
+      security:
+      - editorJWT: []
+      parameters:
+      - name: deleted
+        in: query
+        required: false
+        description: '`only` lists the deleted projects (owners)'
+        schema:
+          type: string
+          enum: [only]
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    post:
+      summary: 'Create a project'
+      description: 'Organisation admins. The id is minted by the server and is the project''s tenant id. You also get an explicit admin role in it. The slug is unique inside the organisation and stays reserved after a change.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+      responses:
+        '201':
+          description: 'Created'
+        '400':
+          description: 'The name or slug cannot be used'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The slug is taken in this organisation, the organisation holds the most projects it can (200), or the installation runs one project (single-tenant mode)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/projects:
+    get:
+      summary: 'Your projects'
+      description: 'Every live project you can open, in every organisation.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '501':
+          description: 'Organisations are not configured (no database)'
+  /api/v1/projects/{projectId}:
+    get:
+      summary: 'One project'
+      description: 'Anyone with a role in it. `counts=1` adds the numbers of documents, assets, members, API keys and webhooks. Carries an ETag for If-Match.'
+      security:
+      - editorJWT: []
+      parameters:
+      - name: counts
+        in: query
+        required: false
+        description: '`1` adds the counts'
+        schema:
+          type: string
+          enum: ['1']
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    patch:
+      summary: 'Rename a project or change its slug'
+      description: 'Project admins. If-Match with the ETag refuses a stale change.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+      responses:
+        '200':
+          description: 'OK'
+        '400':
+          description: 'The name or slug cannot be used'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The slug is taken in this organisation'
+        '412':
+          description: 'The project changed since the ETag you sent'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    delete:
+      summary: 'Delete a project'
+      description: 'Organisation owners, with the slug typed back as `confirm`. Soft delete: the project leaves every list, its API keys stop verifying, delivery answers 404 for it and pending webhook deliveries fail with `project deleted`. Owners can restore it.'
+      security:
+      - editorJWT: []
+      parameters:
+      - name: confirm
+        in: query
+        required: false
+        description: 'The project''s slug'
+        schema:
+          type: string
+      responses:
+        '204':
+          description: 'Deleted'
+        '400':
+          description: '`confirm` is not the slug'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/projects/{projectId}/restore:
+    post:
+      summary: 'Restore a deleted project'
+      description: 'Organisation owners; not while the organisation is deleted.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The project is not deleted, or its organisation is'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/projects/{projectId}/move:
+    post:
+      summary: 'Move a project to another organisation'
+      description: 'You must own both organisations. The answer lists who gains and who loses admin access through their organisation role. Project members who are not in the target organisation stop the move unless `addMissingMembers` makes them plain members there. `dryRun=true` only describes the move.'
+      security:
+      - editorJWT: []
+      parameters:
+      - name: dryRun
+        in: query
+        required: false
+        description: '`true` describes the move without making it'
+        schema:
+          type: string
+          enum: ['true']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orgId]
+              additionalProperties: false
+              properties:
+                orgId:
+                  type: string
+                  format: uuid
+                addMissingMembers:
+                  type: boolean
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'Members are missing from the target organisation, the target holds the most projects it can, or the project is already there'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/projects/{projectId}/members:
+    get:
+      summary: 'Who holds a role in a project'
+      description: 'Project admins. Explicit members and the organisation''s owners and admins (`via: organisation`). Never cached.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/projects/{projectId}/members/{personId}:
+    put:
+      summary: 'Give a role in a project'
+      description: 'Project admins, never above their own role, and never to change the role of someone above them. The person must be a member of the project''s organisation.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              additionalProperties: false
+              properties:
+                role:
+                  type: string
+                  enum: [viewer, editor, publisher, developer, admin]
+      responses:
+        '200':
+          description: 'OK'
+        '400':
+          description: 'The role cannot be used'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'not an organisation member'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    delete:
+      summary: 'Take a project role away'
+      description: 'Project admins. Access that comes from an organisation role cannot be taken away here.'
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: 'Removed'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'access comes from the organisation role'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: personId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/projects/{projectId}/members/me:
+    delete:
+      summary: 'Leave a project'
+      description: 'Any role. Access that comes from an organisation role is left by leaving the organisation.'
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: 'Left'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'access comes from the organisation role'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - name: projectId
       in: path
       required: true
       schema:
@@ -1067,7 +2002,7 @@ paths:
   /api/v1/webhooks:
     get:
       summary: "List the tenant's webhook targets"
-      description: "Admin only, because a target's URL can carry a deploy hook's token. Another tenant's targets never appear. Also answers which events exist, whether the server can store secrets, and the maximum number of targets."
+      description: "Developer and up, because a target's URL can carry a deploy hook's token. Another tenant's targets never appear. Also answers which events exist, whether the server can store secrets, and the maximum number of targets."
       security:
       - editorJWT: []
       responses:
@@ -1101,7 +2036,7 @@ paths:
           description: Webhooks are not wired on this server
     post:
       summary: "Create a webhook target"
-      description: "Admin only. The secret and the header value are stored encrypted and are not returned, here or later."
+      description: "Developer and up. The secret and the header value are stored encrypted and are not returned, here or later."
       security:
       - editorJWT: []
       requestBody:
@@ -1132,7 +2067,7 @@ paths:
   /api/v1/webhooks/{id}:
     get:
       summary: "One webhook target"
-      description: "Admin only."
+      description: "Developer and up."
       security:
       - editorJWT: []
       responses:
@@ -1156,7 +2091,7 @@ paths:
           description: Webhooks are not wired on this server
     put:
       summary: "Replace a webhook target"
-      description: "Admin only. Every field is replaced by the body, except a secret or a header value the body leaves out, which stay as stored."
+      description: "Developer and up. Every field is replaced by the body, except a secret or a header value the body leaves out, which stay as stored."
       security:
       - editorJWT: []
       requestBody:
@@ -1186,7 +2121,7 @@ paths:
           description: Webhooks are not wired on this server
     delete:
       summary: "Delete a webhook target"
-      description: "Admin only."
+      description: "Developer and up."
       security:
       - editorJWT: []
       responses:
@@ -1209,7 +2144,7 @@ paths:
   /api/v1/webhooks/{id}/test:
     post:
       summary: "Send a test event to one webhook target"
-      description: "Admin only. Queues an event of type `test` for this target, enabled or not and whatever it subscribes to. It is sent like any other event: same signing, same address rules, same retries. The answer is its row of the delivery log; read the log for the outcome. One at a time: 409 while the previous test is still waiting."
+      description: "Developer and up. Queues an event of type `test` for this target, enabled or not and whatever it subscribes to. It is sent like any other event: same signing, same address rules, same retries. The answer is its row of the delivery log; read the log for the outcome. One at a time: 409 while the previous test is still waiting."
       security:
       - editorJWT: []
       responses:
@@ -1236,7 +2171,7 @@ paths:
   /api/v1/webhooks/{id}/deliveries:
     get:
       summary: "The delivery log of one webhook target"
-      description: "Admin only. One row per event sent, or waiting to be sent, to this target, newest first. Rows are kept for 30 days. The log holds no request or response body and never the target's URL."
+      description: "Developer and up. One row per event sent, or waiting to be sent, to this target, newest first. Rows are kept for 30 days. The log holds no request or response body and never the target's URL."
       security:
       - editorJWT: []
       parameters:
@@ -1275,7 +2210,7 @@ paths:
   /api/v1/users:
     get:
       summary: "List the tenant's users"
-      description: "Admin only. Holds personal data (subject, name, email). Another tenant's users never appear."
+      description: "Admin only. The people with an explicit role in this project. Holds personal data (subject, name, email). Another project's people never appear."
       security:
       - editorJWT: []
       responses:
@@ -1316,7 +2251,7 @@ paths:
           description: No database, so no user store
     delete:
       summary: "Erase a user's data"
-      description: "Admin only. Pseudonymises the user (issuer, subject, name and email replaced, role removed, disabled for good) and keeps the row. 409 for the last active admin. Idempotent."
+      description: "Admin only. Takes the person's explicit role in this project away; their personal data is erased through the organisation (DELETE /api/v1/organisations/{orgId}/members/{personId}?erase=true). 404 when they hold no explicit role here."
       security:
       - editorJWT: []
       responses:
@@ -1362,7 +2297,7 @@ paths:
   /api/v1/users/{id}/role:
     put:
       summary: "Assign a role"
-      description: "Admin only. Body {\"role\": \"viewer|editor|publisher|admin\"}. Demoting the last active admin is a 409."
+      description: "Admin only. Body {\"role\": \"viewer|editor|publisher|developer|admin\"}. The person must be a member of the project's organisation (404 otherwise). Organisation owners and admins administer every project, so there is no last-admin guard here."
       security:
       - editorJWT: []
       responses:
@@ -1385,7 +2320,7 @@ paths:
   /api/v1/users/{id}/disable:
     post:
       summary: "Disable a user"
-      description: "Admin only. A disabled user gets 403 on every request. Disabling the last active admin is a 409."
+      description: "Admin only. Blocks the person in this project only; a disabled person gets 403 on every request about it."
       security:
       - editorJWT: []
       responses:

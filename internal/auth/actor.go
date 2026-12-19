@@ -41,6 +41,12 @@ type Actor struct {
 	// UserID is Resotone's own record of this user, set once the login resolver
 	// has found or created it. The zero value means no record (dev, service).
 	UserID uuid.UUID
+	// ProjectUnknown is set when the request named its project in the
+	// X-Resotone-Project header and that project does not exist, was deleted,
+	// or the person holds no role in it. Every project route answers 404
+	// "unknown project", the same for each reason, so the header cannot be used
+	// to learn which projects exist.
+	ProjectUnknown bool
 }
 
 // HasTenant reports whether a non-empty tenant was present on the JWT.

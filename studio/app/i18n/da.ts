@@ -19,6 +19,8 @@ export const da: Record<string, string> = {
   'Log in': 'Log ind',
   'Log out': 'Log ud',
   'Switch project': 'Skift projekt',
+  Project: 'Projekt',
+  'Default project': 'Standardprojekt',
   'Log in again and choose another project': 'Log ind igen og vælg et andet projekt',
   'Logout failed. You are still logged in.': 'Log ud mislykkedes. Du er stadig logget ind.',
   'My account (development mode, no login)': 'Min konto (udviklingstilstand — intet login)',
