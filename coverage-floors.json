@@ -90,6 +90,7 @@
     "github.com/30blackbirds/resotone/internal/deploycheck": 0,
     "github.com/30blackbirds/resotone/internal/httpapi": 93,
     "github.com/30blackbirds/resotone/internal/imagevariant": 96,
+    "github.com/30blackbirds/resotone/internal/lists": 68,
     "github.com/30blackbirds/resotone/internal/mail": 52,
     "github.com/30blackbirds/resotone/internal/mcpserver": 86,
     "github.com/30blackbirds/resotone/internal/media": 80,
@@ -104,6 +105,7 @@
     "github.com/30blackbirds/resotone/internal/secret": 100,
     "github.com/30blackbirds/resotone/internal/seed": 98,
     "github.com/30blackbirds/resotone/internal/settings": 44,
+    "github.com/30blackbirds/resotone/internal/tags": 63,
     "github.com/30blackbirds/resotone/internal/users": 26,
     "github.com/30blackbirds/resotone/internal/webhooks": 72,
     "github.com/30blackbirds/resotone/migrations": 0
