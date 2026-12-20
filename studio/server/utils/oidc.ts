@@ -17,16 +17,21 @@ import type { H3Event } from 'h3'
 import * as client from 'openid-client'
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
 
-export interface OidcSettings {
-  issuer: string
-  clientId: string
-  clientSecret: string
-  scopes: string
+/** What the editor's server needs in either sign-in mode: Resotone's own
+ *  accounts, single sign-on, or both. */
+export interface EditorSettings {
   /** Externally visible origin of the editor, e.g. https://cms.example.com. */
   editorUrl: string
   /** Where the Resotone API answers from this server, e.g. http://resotone:3000. */
   apiUrl: string
   sessionSecret: string
+}
+
+export interface OidcSettings extends EditorSettings {
+  issuer: string
+  clientId: string
+  clientSecret: string
+  scopes: string
   allowInsecure: boolean
   /** Logout must end the provider session: without an end_session_endpoint it
    *  fails instead of ending only the editor's session. */
@@ -43,21 +48,14 @@ export interface OidcSettings {
  *  OIDC is half-configured: an issuer without the rest is a deployment
  *  mistake, and falling back to dev mode would open the editor. */
 export function oidcSettings(): OidcSettings | null {
-  // Nuxt parses NUXT_* environment values (destr): "1" arrives as the NUMBER
-  // 1, and a numeric-looking secret would too. Every value is read back as a
-  // string, so the waiver below compares like with like — measured: without
-  // this, NUXT_OIDC_ALLOW_INSECURE=1 never matched '1'.
-  const raw = useRuntimeConfig().oidc as Record<string, unknown>
-  const str = (k: string) => (raw[k] === undefined || raw[k] === null ? '' : String(raw[k]))
+  const str = setting('oidc')
   if (!str('issuer')) return null
   const s: OidcSettings = {
+    ...editorFields(),
     issuer: str('issuer'),
     clientId: str('clientId'),
     clientSecret: str('clientSecret'),
     scopes: str('scopes') || 'openid profile email',
-    editorUrl: str('editorUrl').replace(/\/$/, ''),
-    apiUrl: str('apiUrl').replace(/\/$/, ''),
-    sessionSecret: str('sessionSecret'),
     // Exactly "1", like the server's own waivers: "true" and "" stay closed.
     allowInsecure: str('allowInsecure') === '1',
     requireProviderLogout: str('requireProviderLogout') === '1',
@@ -68,9 +66,53 @@ export function oidcSettings(): OidcSettings | null {
   if (missing.length) {
     throw createError({ statusCode: 500, statusMessage: `OIDC issuer is set but ${missing.join(', ')} is not` })
   }
-  if (s.sessionSecret.length < 32) {
-    throw createError({ statusCode: 500, statusMessage: 'NUXT_OIDC_SESSION_SECRET must be at least 32 characters' })
+  checkSecret(s)
+  return s
+}
+
+/** One block of the runtime config, every value read back as a string. Nuxt
+ *  parses NUXT_* environment values (destr): "1" arrives as the NUMBER 1, and a
+ *  numeric-looking secret would too, so waivers compare like with like —
+ *  measured: without this, NUXT_OIDC_ALLOW_INSECURE=1 never matched '1'. */
+function setting(block: 'oidc' | 'editor') {
+  const raw = ((useRuntimeConfig() as Record<string, unknown>)[block] ?? {}) as Record<string, unknown>
+  return (k: string) => (raw[k] === undefined || raw[k] === null ? '' : String(raw[k]))
+}
+
+/** The editor's own settings: NUXT_EDITOR_URL, NUXT_EDITOR_API_URL and
+ *  NUXT_EDITOR_SESSION_SECRET, or, as before accounts existed, their
+ *  NUXT_OIDC_ names, which keep working. */
+function editorFields(): EditorSettings {
+  const editor = setting('editor')
+  const oidc = setting('oidc')
+  return {
+    editorUrl: (editor('url') || oidc('editorUrl')).replace(/\/$/, ''),
+    apiUrl: (editor('apiUrl') || oidc('apiUrl')).replace(/\/$/, ''),
+    sessionSecret: editor('sessionSecret') || oidc('sessionSecret'),
   }
+}
+
+function checkSecret(s: EditorSettings) {
+  if (s.sessionSecret.length < 32) {
+    throw createError({ statusCode: 500, statusMessage: 'NUXT_EDITOR_SESSION_SECRET must be at least 32 characters' })
+  }
+}
+
+/** 🔴 THE LOGIN SWITCH, AND IT IS A POSITIVE OPT-IN. The editor's server signs
+ *  people in when it is told where the API is (NUXT_EDITOR_API_URL), or when
+ *  single sign-on is configured; then every editor call goes through /proxy
+ *  with the session's token. Neither = dev mode (null): no sign-in, tenant
+ *  from X-Dev-Tenant. Half a configuration is refused, never dev mode. */
+export function editorSettings(): EditorSettings | null {
+  const o = oidcSettings()
+  if (o) return o
+  const s = editorFields()
+  if (!s.apiUrl) return null
+  const missing = (['editorUrl', 'sessionSecret'] as const).filter((k) => !s[k])
+  if (missing.length) {
+    throw createError({ statusCode: 500, statusMessage: `the editor's API address is set but ${missing.join(', ')} is not` })
+  }
+  checkSecret(s)
   return s
 }
 
@@ -227,6 +269,9 @@ export interface EditorUser {
 }
 
 export interface EditorSession {
+  /** 'account' is a Resotone account: accessToken is its session token, with
+   *  no refresh. Absent is a single sign-on session. */
+  kind?: 'account'
   user?: EditorUser
   accessToken?: string
   refreshToken?: string
@@ -248,12 +293,12 @@ interface LoginTransaction {
 // message that says why, rather than silently losing the cookie.
 const MAX_SEALED = 3800
 
-function secure(s: OidcSettings): boolean {
+function secure(s: EditorSettings): boolean {
   return s.editorUrl.startsWith('https://')
 }
 
 /** The editor session: Strict, so no cross-site request ever carries it. */
-export function sessionConfig(s: OidcSettings) {
+export function sessionConfig(s: EditorSettings) {
   return {
     name: 'resonans_session',
     password: s.sessionSecret,
@@ -275,7 +320,7 @@ function loginConfig(s: OidcSettings) {
   }
 }
 
-export async function editorSession(event: H3Event, s: OidcSettings) {
+export async function editorSession(event: H3Event, s: EditorSettings) {
   return useSession<EditorSession>(event, sessionConfig(s))
 }
 
@@ -307,7 +352,7 @@ export async function saveTokens(event: H3Event, s: OidcSettings, tokens: client
 
 /** A usable access token, refreshed when it is within 30 s of expiry. Null
  *  means "log in again"; the session is cleared so the next answer is honest. */
-export async function accessToken(event: H3Event, s: OidcSettings): Promise<string | null> {
+export async function accessToken(event: H3Event, s: EditorSettings): Promise<string | null> {
   const session = await editorSession(event, s)
   const { accessToken: at, refreshToken: rt, expiresAt } = session.data
   if (!at) return null
@@ -317,9 +362,16 @@ export async function accessToken(event: H3Event, s: OidcSettings): Promise<stri
     await session.clear()
     return null
   }
+  // Only a single sign-on session has a refresh token; one left over from a
+  // configuration that no longer has single sign-on cannot be refreshed.
+  const o = oidcSettings()
+  if (!o) {
+    await session.clear()
+    return null
+  }
   try {
-    const tokens = await client.refreshTokenGrant(await oidcConfig(s), rt)
-    await saveTokens(event, s, tokens)
+    const tokens = await client.refreshTokenGrant(await oidcConfig(o), rt)
+    await saveTokens(event, o, tokens)
     return tokens.access_token
   } catch {
     await session.clear()
@@ -330,7 +382,7 @@ export async function accessToken(event: H3Event, s: OidcSettings): Promise<stri
 /** State-changing requests must come from the editor's own origin. The
  *  session cookie is SameSite=Strict already; this is the second lock, and it
  *  fails closed when the browser sends neither header. */
-export function assertSameOrigin(event: H3Event, s: OidcSettings) {
+export function assertSameOrigin(event: H3Event, s: EditorSettings) {
   const method = event.method
   if (method === 'GET' || method === 'HEAD') return
   const origin = getRequestHeader(event, 'origin')

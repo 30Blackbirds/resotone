@@ -37,12 +37,45 @@ components:
         single-tenant mode fixes it. The role is assigned in Resotone; RESONANS_ROLE_CLAIM (default `resonans_role`)
         is an optional input, used only with RESONANS_ROLE_CLAIM_GRANTS=1. An API key (it starts
         with `rsk_`) is accepted in the same header and carries its own tenant and one of the roles
-        viewer, editor and publisher, and is created under /api/v1/api-keys.
+        viewer, editor and publisher, and is created under /api/v1/api-keys. A session token of an
+        account made in Resotone (it starts with `rss_`, from POST /api/v1/auth/sign-in) is accepted
+        in the same header too; Studio's server holds it, never the browser.
     deliveryToken:
       type: http
       scheme: bearer
       description: RESONANS_DELIVERY_TOKEN. Server-to-server only.
+  requestBodies:
+    Email:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email]
+            additionalProperties: false
+            properties:
+              email:
+                type: string
+    LinkToken:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token]
+            additionalProperties: false
+            properties:
+              token:
+                type: string
+                description: The token from the mailed link.
   parameters:
+    InvitationToken:
+      name: token
+      in: path
+      required: true
+      description: The token from the invitation link.
+      schema:
+        type: string
     ProjectHeader:
       name: X-Resotone-Project
       in: header
@@ -793,6 +826,347 @@ paths:
       schema:
         type: string
         format: uuid
+  /api/v1/me/account:
+    get:
+      summary: 'My account'
+      description: 'Your name and address. `provider` is `resotone` for an account made here; for a person who signs in through single sign-on it is `sso`, and the name and address belong to the provider.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not a signed-in person (an API key or the dev header)'
+        '501':
+          description: 'Accounts are not configured (no database)'
+    patch:
+      summary: 'Change my account'
+      description: 'Changes the fields that are set. A new address gets a confirmation link and replaces the old one only when it is confirmed (`pendingEmail`). A new password needs the current one; `signOutOthers` ends every other session. Only for an account made here.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                currentPassword:
+                  type: string
+                newPassword:
+                  type: string
+                signOutOthers:
+                  type: boolean
+      responses:
+        '200':
+          description: 'OK. The account, and `pendingEmail` when a confirmation went to a new address.'
+        '400':
+          description: 'A field is invalid (`field` names it)'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'The current password is wrong, or not a signed-in person'
+        '409':
+          description: 'The account belongs to a single sign-on provider'
+        '429':
+          description: 'Too many attempts (Retry-After)'
+        '501':
+          description: 'No database, or a new address on an installation that cannot send email'
+  /api/v1/auth/config:
+    get:
+      summary: 'What sign-in offers'
+      description: 'Public: whether accounts, email, self-registration and single sign-on are available, the installation name, a support address and the password rule. Holds no secret.'
+      security: []
+      responses:
+        '200':
+          description: 'OK'
+  /api/v1/auth/accounts:
+    post:
+      summary: 'Create an account'
+      description: 'Without `invitation`: the same 202 for every address; a new account gets a confirmation link, an address that has one gets a mail saying so. With an invitation link''s `invitation` token: the account takes the invited address, is confirmed by the link, accepts the invitation and is signed in (201). Rate limited per source and per address.'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, password]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                password:
+                  type: string
+                  minLength: 12
+                invitation:
+                  type: string
+      responses:
+        '201':
+          description: 'Created from an invitation: `signedIn` (the session) and `acceptance`'
+        '202':
+          description: 'Check your email'
+        '400':
+          description: 'A field is invalid (`field` names it), or the invitation link is not valid'
+        '403':
+          description: 'Self-registration is off'
+        '409':
+          description: 'The invitation is no longer open, or its address already has an account'
+        '410':
+          description: 'The invitation has expired'
+        '429':
+          description: 'Too many attempts (Retry-After)'
+        '501':
+          description: 'Accounts are not configured (no database)'
+        '503':
+          description: 'The email could not be queued; try again'
+  /api/v1/auth/confirm:
+    post:
+      summary: 'Confirm a new account'
+      description: 'Spends a new account''s confirmation link (24 hours, once) with the password the person chooses there, which becomes the account''s password: a password set by whoever signed up with the address never works. In the same transaction it confirms the address and ends every other link and session of the account. Signs the person in (`signedIn`).'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  description: The token from the mailed link.
+                password:
+                  type: string
+                  minLength: 12
+      responses:
+        '200':
+          description: 'Confirmed and signed in'
+        '400':
+          description: 'The link is not valid, or the password is too short (`field`)'
+        '410':
+          description: 'The link expired or was used'
+        '501':
+          description: 'Accounts are not configured (no database)'
+  /api/v1/auth/email/confirm:
+    post:
+      summary: 'Confirm a new address'
+      description: 'Spends an address change link (24 hours, once): the account moves to the new address, and every link sent to the old one ends.'
+      security: []
+      requestBody:
+        $ref: '#/components/requestBodies/LinkToken'
+      responses:
+        '200':
+          description: 'Confirmed'
+        '400':
+          description: 'The link is not valid'
+        '409':
+          description: 'The new address has an account by now'
+        '410':
+          description: 'The link expired or was used'
+        '501':
+          description: 'Accounts are not configured (no database)'
+  /api/v1/auth/confirm/resend:
+    post:
+      summary: 'Send the confirmation link again'
+      description: 'The same 202 for every address. An unconfirmed account gets a new link, which ends the earlier one.'
+      security: []
+      requestBody:
+        $ref: '#/components/requestBodies/Email'
+      responses:
+        '202':
+          description: 'Check your email'
+        '400':
+          description: 'Not one email address'
+        '429':
+          description: 'Too many attempts (Retry-After)'
+        '501':
+          description: 'No database, or the installation cannot send email'
+  /api/v1/auth/sign-in:
+    post:
+      summary: 'Sign in with a password'
+      description: 'Starts a session. The token is for a server (Studio keeps it in its sealed cookie) and is sent as a bearer token; it lasts 8 hours. Every wrong address or password gets the same 401. Ten wrong passwords for one address in 15 minutes, or 100 requests from one source, give 429 until the window ends (configurable).'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: 'Signed in: `token`, `expiresAt` and `person`'
+        '401':
+          description: 'Wrong email or password'
+        '403':
+          description: 'The address is not confirmed yet (`code` is `unconfirmed`)'
+        '429':
+          description: 'Too many attempts (Retry-After)'
+        '501':
+          description: 'Accounts are not configured (no database)'
+  /api/v1/auth/email-link:
+    post:
+      summary: 'Email me a sign-in link'
+      description: 'The same 202 for every address. A confirmed account gets a link that signs in once within 15 minutes; an unconfirmed one gets its confirmation link again.'
+      security: []
+      requestBody:
+        $ref: '#/components/requestBodies/Email'
+      responses:
+        '202':
+          description: 'Check your email'
+        '400':
+          description: 'Not one email address'
+        '429':
+          description: 'Too many attempts (Retry-After)'
+        '501':
+          description: 'No database, or the installation cannot send email'
+  /api/v1/auth/email-link/redeem:
+    post:
+      summary: 'Sign in with an emailed link'
+      description: 'Spends a sign-in link and starts a session, as a password sign-in does.'
+      security: []
+      requestBody:
+        $ref: '#/components/requestBodies/LinkToken'
+      responses:
+        '200':
+          description: 'Signed in: `token`, `expiresAt` and `person`'
+        '400':
+          description: 'The link is not valid'
+        '410':
+          description: 'The link expired or was used'
+        '501':
+          description: 'Accounts are not configured (no database)'
+  /api/v1/auth/password/forgot:
+    post:
+      summary: 'Forgot my password'
+      description: 'The same 202 for every address. An account gets a link to choose a new password, which works once within 1 hour.'
+      security: []
+      requestBody:
+        $ref: '#/components/requestBodies/Email'
+      responses:
+        '202':
+          description: 'Check your email'
+        '400':
+          description: 'Not one email address'
+        '429':
+          description: 'Too many attempts (Retry-After)'
+        '501':
+          description: 'No database, or the installation cannot send email'
+  /api/v1/auth/password/reset:
+    post:
+      summary: 'Choose a new password'
+      description: 'Spends a reset link and, in one transaction, sets the password and ends every session and every other link of the account. A link sent to an address the account no longer has does not work. It does not confirm an unconfirmed address.'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+                  minLength: 12
+      responses:
+        '204':
+          description: 'Password changed'
+        '400':
+          description: 'The password is too short, or the link is not valid'
+        '410':
+          description: 'The link expired or was used'
+        '501':
+          description: 'Accounts are not configured (no database)'
+  /api/v1/auth/sign-out:
+    post:
+      summary: 'Sign out'
+      description: 'Ends the session the request was made with, and no other. A person signed in through single sign-on has no session here; Studio ends theirs at the provider.'
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: 'Signed out'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'Not a signed-in person (an API key or the dev header)'
+        '501':
+          description: 'Accounts are not configured (no database)'
+  /api/v1/invitation-links/{token}:
+    get:
+      summary: 'What an invitation link invites to'
+      description: 'Public: the link is the right to read it. The organisation, the invited address, the organisation role, the project grants, who sent it (`inviterName`) and its `status`.'
+      security: []
+      responses:
+        '200':
+          description: 'OK'
+        '404':
+          description: 'No invitation has this link'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - $ref: '#/components/parameters/InvitationToken'
+  /api/v1/invitation-links/{token}/accept:
+    post:
+      summary: 'Accept an invitation link'
+      description: 'For a signed-in person whose verified address is the invited one: the organisation role and every grant whose project is still live. A person without an account creates one with the link instead (POST /api/v1/auth/accounts with `invitation`).'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK. What was granted and what was skipped.'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'The invitation is for another address, or not a signed-in person'
+        '404':
+          description: 'No invitation has this link'
+        '409':
+          description: 'The invitation was accepted, declined or withdrawn'
+        '410':
+          description: 'The invitation has expired'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - $ref: '#/components/parameters/InvitationToken'
+  /api/v1/invitation-links/{token}/decline:
+    post:
+      summary: 'Decline an invitation link'
+      description: 'Public: holding the link is the right to decline it. Closes the invitation; it cannot be accepted after.'
+      security: []
+      responses:
+        '204':
+          description: 'Declined'
+        '404':
+          description: 'No invitation has this link'
+        '409':
+          description: 'The invitation was accepted, declined or withdrawn'
+        '410':
+          description: 'The invitation has expired'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    parameters:
+    - $ref: '#/components/parameters/InvitationToken'
   /api/v1/organisations:
     get:
       summary: 'Your organisations'
@@ -1198,7 +1572,7 @@ paths:
           description: 'Organisations are not configured (no database)'
     post:
       summary: 'Invite an address'
-      description: 'Whoever signs in with this address, verified by the identity provider, can accept it. An admin invites with any organisation role up to their own (owner only by an owner) and grants up to their role in each project; a project admin who is an organisation member invites only as member, with grants on projects they administer. Resotone sends no email.'
+      description: 'Whoever signs in with this address, verified by the identity provider, can accept it. An admin invites with any organisation role up to their own (owner only by an owner) and grants up to their role in each project; a project admin who is an organisation member invites only as member, with grants on projects they administer. The invitation has a link (GET /api/v1/invitation-links/{token}); it is mailed when the installation can send email (`mailed`), and otherwise returned once as `link` for the inviter to pass on.'
       security:
       - editorJWT: []
       requestBody:

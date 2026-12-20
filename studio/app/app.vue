@@ -2,18 +2,23 @@
 // Studio shell: a persistent dark rail (My Spaces / My organization on top; Help
 // & inspiration and My account at the bottom) + a contextual light panel with the
 // doc-type nav ONLY when inside a space.
+import { GTToastContainer } from '@grundtone/vue'
+
 const { t } = useT()
 const route = useRoute()
 const { active, leave } = useSpaces()
 const { schema, listDocuments, me } = useResonans()
 
 // The doc-type panel shows only inside a space (not on landing/org/create).
-const SHELL_ROUTES = ['/', '/organization', '/spaces/new']
-const inSpace = computed(
-  () => !!active.value && !SHELL_ROUTES.includes(route.path) && route.path !== '/login',
-)
+const SHELL_ROUTES = ['/', '/organization', '/spaces/new', '/account']
+const inSpace = computed(() => !!active.value && !SHELL_ROUTES.includes(route.path))
+// The sign-in screens (page meta `bare`) stand alone, without the shell, and
+// ask the API for nothing: nobody is signed in yet.
+const bare = computed(() => route.meta.bare === true)
 
-const { data: sch, error, refresh } = await useAsyncData('schema', () => schema())
+const { data: sch, error, refresh } = await useAsyncData('schema', () => (bare.value ? Promise.resolve(null) : schema()))
+// Leaving a sign-in screen for the editor: now there is a session to ask with.
+watch(bare, (b) => { if (!b) refresh() })
 // Space-switch → the schema (and its content-profile filtering) must refetch.
 watch(() => active.value?.id, () => refresh())
 
@@ -24,9 +29,11 @@ function backToSpaces() {
 
 const auth = useAuth()
 // Signed in: the projects this person can open, for the project picker.
-const { data: meData } = await useAsyncData('me', () =>
+const { data: meData, refresh: refreshMe } = await useAsyncData('me', () =>
   auth.enabled.value && auth.user.value ? me().catch(() => null) : Promise.resolve(null),
 )
+// An account signs in without leaving the page, so the projects follow the user.
+watch(() => auth.user.value?.sub, () => refreshMe())
 const hasProjects = computed(() => projectChoices(meData.value).length > 0)
 // Initials from the signed-in name, address or subject; '?' when there is no
 // session, so the avatar never shows someone else's letters from a previous login.
@@ -121,7 +128,9 @@ async function reportProblem() {
 </script>
 
 <template>
-  <div class="sb-shell">
+  <GTToastContainer position="bottom-right" />
+  <NuxtPage v-if="bare" />
+  <div v-else class="sb-shell">
     <!-- One navy sidebar: brand, then the space's navigation, then help and account. -->
     <aside class="sb-rail">
       <NuxtLink v-if="!inSpace" to="/" class="sb-rail__brand" title="resotone" @click="leave()">

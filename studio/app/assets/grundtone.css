@@ -1,0 +1,65 @@
+/*
+ * Grundtone, the design system, under the Studio's own theme.
+ *
+ * Its stylesheet goes in a cascade layer, so every unlayered rule of the
+ * Studio wins over it: grundtone styles its own components and changes
+ * nothing that was already styled. Its tokens are then pointed at the
+ * --rz-* variables in theme.css, so there is one source of colour, type and
+ * radius, and a theme that overrides --rz-* restyles grundtone too.
+ */
+@import '@grundtone/vue/css' layer(grundtone);
+
+:root {
+  --color-primary: var(--rz-primary);
+  --color-primary-dark: var(--rz-primary-dark);
+  --color-primary-light: var(--rz-primary-tint);
+  --color-on-primary: var(--rz-primary-contrast);
+  --color-secondary: var(--rz-surface-2);
+  --color-secondary-dark: var(--rz-border);
+  --color-error: var(--rz-danger);
+  --color-error-dark: var(--rz-danger);
+  --color-error-light: var(--rz-primary-tint);
+  --color-success: var(--rz-success);
+  --color-background: var(--rz-bg);
+  --color-background-alt: var(--rz-bg-subtle);
+  --color-surface: var(--rz-surface);
+  --color-surface-alt: var(--rz-surface-2);
+  --color-surface-raised: var(--rz-raised);
+  --color-text: var(--rz-text);
+  --color-text-secondary: var(--rz-text-muted);
+  --color-border-light: var(--rz-border);
+  --color-border-medium: var(--rz-border-strong);
+  --color-border-strong: var(--rz-border-strong);
+  --color-focus: var(--rz-primary);
+  --color-focus-ring: color-mix(in srgb, var(--rz-primary) 25%, transparent);
+  --font-family-base: var(--rz-font);
+  --font-family-heading: var(--rz-font-display);
+  --font-family-mono: var(--rz-font-mono);
+  --radius-sm: var(--rz-radius-sm);
+  --radius-md: var(--rz-radius-md);
+  --radius-lg: var(--rz-radius);
+  --border-width-medium: var(--rz-border-width-medium);
+  --shadow-hard: var(--rz-shadow-hard);
+}
+
+/* Grundtone's base sets a line height on body and on bare headings. The
+   Studio's shell was laid out on the browser's normal line height and stays as
+   it is until M5, so both keep it here. Grundtone's own headings carry a class
+   and keep grundtone's line height. */
+body,
+:is(h1, h2, h3, h4, h5, h6):not([class]) {
+  line-height: normal;
+}
+
+/* Grundtone's base also resets bare form controls (font, colour, margin,
+   padding, border, background). The shell's unstyled checkboxes and file
+   inputs keep the browser's look until M5; grundtone's own controls carry a
+   class and are untouched. */
+:is(input, textarea, button):not([class]) {
+  font: revert;
+  color: revert;
+  margin: revert;
+  padding: revert;
+  border: revert;
+  background: revert;
+}

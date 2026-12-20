@@ -1,5 +1,5 @@
-// The login server's rules, without a provider: the real login against a real
-// provider is scripts/quickstart_smoke.sh. These pin what that run cannot provoke:
+// The sign-in server's rules, without a provider or an API: the real login
+// against a real provider is scripts/quickstart_smoke.sh. These pin what that run cannot provoke:
 // half a configuration, an open redirect, a reused login, a token over the cookie
 // budget, a header slipping through the proxy.
 //
@@ -56,6 +56,7 @@ const settings = {
   resource: '',
 }
 let runtime: Record<string, unknown>
+let editorRuntime: Record<string, unknown>
 let sealedLength: number
 
 function session(event: FakeEvent, cfg: { name: string }) {
@@ -75,7 +76,7 @@ function session(event: FakeEvent, cfg: { name: string }) {
 
 const redirects = (v: unknown) => (v as { redirect: string }).redirect
 
-vi.stubGlobal('useRuntimeConfig', () => ({ oidc: runtime }))
+vi.stubGlobal('useRuntimeConfig', () => ({ oidc: runtime, editor: editorRuntime }))
 vi.stubGlobal('createError', (e: { statusCode: number; statusMessage?: string }) => new HttpError(e.statusCode, e.statusMessage))
 vi.stubGlobal('useSession', async (event: FakeEvent, cfg: { name: string }) => session(event, cfg))
 vi.stubGlobal('sealSession', async () => 'x'.repeat(sealedLength))
@@ -86,6 +87,8 @@ vi.stubGlobal('sendRedirect', (_: FakeEvent, url: string) => ({ redirect: url })
 vi.stubGlobal('getRequestURL', (event: FakeEvent) => new URL(`http://internal-host/${event.path}`))
 vi.stubGlobal('getRouterParam', (event: FakeEvent) => event.path.split('?')[0])
 vi.stubGlobal('readRawBody', async (event: FakeEvent) => event.body)
+vi.stubGlobal('readBody', async (event: FakeEvent) => JSON.parse(new TextDecoder().decode(event.body)))
+vi.stubGlobal('getRequestIP', () => '10.0.0.5')
 vi.stubGlobal('setResponseStatus', (event: FakeEvent, status: number) => {
   event.response.status = status
 })
@@ -95,11 +98,18 @@ vi.stubGlobal('setResponseHeader', (event: FakeEvent, k: string, v: string) => {
 
 const oidc = await import('./utils/oidc')
 for (const [name, fn] of Object.entries(oidc)) vi.stubGlobal(name, fn)
+const accounts = await import('./utils/accounts')
+for (const [name, fn] of Object.entries(accounts)) vi.stubGlobal(name, fn)
 const login = (await import('./routes/auth/login.get')).default as unknown as (e: FakeEvent) => Promise<unknown>
 const callback = (await import('./routes/auth/callback.get')).default as unknown as (e: FakeEvent) => Promise<unknown>
 const me = (await import('./routes/auth/me.get')).default as unknown as (e: FakeEvent) => Promise<unknown>
 const logout = (await import('./routes/auth/logout.post')).default as unknown as (e: FakeEvent) => Promise<unknown>
 const proxy = (await import('./routes/proxy/[...path]')).default as unknown as (e: FakeEvent) => Promise<Uint8Array>
+type Handler = (e: FakeEvent) => Promise<unknown>
+const accountAction = (await import('./routes/auth/account/[action].post')).default as unknown as Handler
+const accountConfig = (await import('./routes/auth/account/config.get')).default as unknown as Handler
+const invitation = (await import('./routes/auth/invitation/[token].get')).default as unknown as Handler
+const decline = (await import('./routes/auth/invitation/[token]/decline.post')).default as unknown as Handler
 
 const s = () => oidc.oidcSettings()!
 
@@ -116,6 +126,7 @@ function tokens(over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   runtime = { ...settings }
+  editorRuntime = {}
   sealedLength = 100
   vi.clearAllMocks()
   // A new issuer per test defeats the per-process discovery cache.
@@ -636,7 +647,7 @@ describe('GET /auth/me', () => {
   it('returns the user and never a token', async () => {
     const event = fakeEvent({ sessions: { resonans_session: { accessToken: 'at', user: { sub: 'u' } } } })
     const answer = await me(event)
-    expect(answer).toEqual({ user: { sub: 'u' }, canSwitch: false })
+    expect(answer).toEqual({ user: { sub: 'u' }, kind: 'sso', canSwitch: false })
     expect(JSON.stringify(answer)).not.toContain('at"')
   })
 
@@ -660,7 +671,7 @@ describe('GET /auth/me', () => {
 
   it('answers without the switch when discovery fails', async () => {
     client.discovery.mockRejectedValue(new Error('down'))
-    expect(await me(loggedIn())).toEqual({ user: { sub: 'u' }, canSwitch: false })
+    expect(await me(loggedIn())).toEqual({ user: { sub: 'u' }, kind: 'sso', canSwitch: false })
   })
 })
 
@@ -886,5 +897,241 @@ describe('/proxy', () => {
     expect(new TextDecoder().decode(upstream.mock.calls[0][1].body)).toBe('{"a":1}')
     await call({ body: bytes })
     expect(upstream.mock.calls[1][1].body).toBeUndefined()
+  })
+})
+
+// Resotone's own accounts, with no single sign-on: only the editor's settings.
+describe('accounts only', () => {
+  const api = vi.fn()
+  let fetchBefore: typeof fetch
+  beforeEach(() => {
+    runtime = {}
+    editorRuntime = { url: 'https://cms.example/', apiUrl: 'http://api:3000/', sessionSecret: 'y'.repeat(32) }
+    fetchBefore = globalThis.fetch
+    vi.stubGlobal('fetch', api)
+    api.mockReset()
+  })
+  afterEach(() => {
+    vi.stubGlobal('fetch', fetchBefore)
+  })
+  const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    api.mockResolvedValue(new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } }))
+  const signedIn = { token: 'rss_secret', expiresAt: '2030-01-01T00:00:00Z', person: { id: 'p1', name: 'Maja', email: 'm@example.org' } }
+  const post = (action: string, body: unknown, over: Partial<FakeEvent> = {}) =>
+    accountAction(
+      fakeEvent({
+        method: 'POST',
+        path: action,
+        headers: { origin: 'https://cms.example', 'x-forwarded-for': '203.0.113.9' },
+        body: new TextEncoder().encode(JSON.stringify(body)),
+        ...over,
+      }),
+    )
+
+  describe('editorSettings', () => {
+    it('is on with the API address, and dev mode without one', () => {
+      expect(oidc.editorSettings()).toEqual({ editorUrl: 'https://cms.example', apiUrl: 'http://api:3000', sessionSecret: 'y'.repeat(32) })
+      editorRuntime = {}
+      expect(oidc.editorSettings()).toBeNull()
+    })
+
+    it.each(['url', 'sessionSecret'])('refuses the API address without %s', (key) => {
+      editorRuntime[key] = ''
+      expect(() => oidc.editorSettings()).toThrow(key === 'url' ? 'editorUrl' : key)
+    })
+
+    it('refuses a short session secret', () => {
+      editorRuntime.sessionSecret = 'short'
+      expect(() => oidc.editorSettings()).toThrow('at least 32')
+    })
+
+    it('reads the earlier NUXT_OIDC_ names when the new ones are not set', () => {
+      editorRuntime = {}
+      runtime = { apiUrl: 'http://api:3000', editorUrl: 'https://cms.example', sessionSecret: 'z'.repeat(32) }
+      expect(oidc.editorSettings()?.sessionSecret).toBe('z'.repeat(32))
+    })
+
+    it('is the single sign-on settings when an issuer is set', () => {
+      runtime = { ...settings }
+      expect(oidc.editorSettings()).toMatchObject({ issuer: 'https://idp.example', apiUrl: 'http://api:3000' })
+    })
+  })
+
+  it('signs in: the token goes into the cookie, the page gets the person', async () => {
+    json(200, signedIn)
+    const event = fakeEvent({
+      method: 'POST',
+      path: 'sign-in',
+      headers: { origin: 'https://cms.example', 'x-forwarded-for': '203.0.113.9' },
+      body: new TextEncoder().encode(JSON.stringify({ email: 'm@example.org', password: 'pw' })),
+      sessions: { resonans_session: { accessToken: 'old', refreshToken: 'old-rt' } },
+    })
+    const answer = await accountAction(event)
+    expect(answer).toEqual({ user: { sub: 'p1', name: 'Maja', email: 'm@example.org' } })
+    expect(JSON.stringify(answer)).not.toContain('rss_')
+    expect(event.sessions.resonans_session).toEqual({
+      kind: 'account',
+      user: { sub: 'p1', name: 'Maja', email: 'm@example.org' },
+      accessToken: 'rss_secret',
+      expiresAt: Date.parse('2030-01-01T00:00:00Z') / 1000,
+    })
+    const [url, init] = api.mock.calls[0]
+    expect(url).toBe('http://api:3000/api/v1/auth/sign-in')
+    expect(init).toMatchObject({ method: 'POST', redirect: 'manual' })
+    expect(init.headers).toEqual({ accept: 'application/json', 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9, 10.0.0.5' })
+    expect(JSON.parse(init.body)).toEqual({ email: 'm@example.org', password: 'pw' })
+  })
+
+  it('starts a session from an answer that carries it under signedIn', async () => {
+    json(201, { signedIn, acceptance: { orgId: 'o1' } })
+    expect(await post('sign-up', { name: 'M', password: 'p', invitation: 't' })).toEqual({
+      acceptance: { orgId: 'o1' },
+      user: { sub: 'p1', name: 'Maja', email: 'm@example.org' },
+    })
+  })
+
+  it('passes a refusal through with its status and Retry-After, and starts nothing', async () => {
+    json(429, { error: 'too many', code: 'throttled' }, { 'retry-after': '60' })
+    const event = fakeEvent({
+      method: 'POST',
+      path: 'sign-in',
+      headers: { origin: 'https://cms.example' },
+      body: new TextEncoder().encode('{}'),
+    })
+    expect(await accountAction(event)).toEqual({ error: 'too many', code: 'throttled' })
+    expect(event.response).toMatchObject({ status: 429, headers: { 'retry-after': 60 } })
+    expect(event.sessions.resonans_session ?? {}).toEqual({})
+  })
+
+  it('never signs in from an action that does not, and never hands out a token', async () => {
+    json(200, signedIn)
+    expect(await post('forgot-password', { email: 'm@example.org' })).toEqual({})
+  })
+
+  it('maps each action to its API route', async () => {
+    const routes: Record<string, string> = {
+      confirm: 'auth/confirm',
+      'confirm-email': 'auth/email/confirm',
+      'resend-confirmation': 'auth/confirm/resend',
+      'email-link': 'auth/email-link',
+      'redeem-link': 'auth/email-link/redeem',
+      'forgot-password': 'auth/password/forgot',
+      'reset-password': 'auth/password/reset',
+    }
+    for (const [action, path] of Object.entries(routes)) {
+      json(204, null)
+      await post(action, {})
+      expect(api.mock.lastCall?.[0]).toBe(`http://api:3000/api/v1/${path}`)
+    }
+  })
+
+  it('refuses an unknown action, a cross-origin post and a body that is not an object', async () => {
+    await expect(post('sign-out', {})).rejects.toMatchObject({ statusCode: 404 })
+    await expect(post('sign-in', {}, { headers: { origin: 'https://evil.example' } })).rejects.toMatchObject({ statusCode: 403 })
+    await expect(post('sign-in', [1])).rejects.toMatchObject({ statusCode: 400 })
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('says the API could not be reached rather than refusing', async () => {
+    api.mockRejectedValue(new Error('ECONNREFUSED'))
+    await expect(post('sign-in', {})).rejects.toMatchObject({ statusCode: 502 })
+  })
+
+  it('reads a non-JSON answer as empty', async () => {
+    api.mockResolvedValue(new Response('<html>', { status: 500 }))
+    expect(await post('sign-in', {})).toEqual({})
+  })
+
+  it('offers single sign-on in the config only when this server can start it', async () => {
+    json(200, { accounts: true, email: true, sso: true })
+    expect(await accountConfig(fakeEvent())).toEqual({ accounts: true, email: true, sso: false })
+    api.mockResolvedValue(new Response('', { status: 500 }))
+    await expect(accountConfig(fakeEvent())).rejects.toMatchObject({ statusCode: 502 })
+  })
+
+  it('shows and declines an invitation by a well-formed token only', async () => {
+    const token = 'a'.repeat(43)
+    json(200, { orgName: 'Acme' })
+    expect(await invitation(fakeEvent({ path: token }))).toEqual({ orgName: 'Acme' })
+    expect(api.mock.lastCall?.[0]).toBe(`http://api:3000/api/v1/invitation-links/${token}`)
+    await expect(invitation(fakeEvent({ path: '../auth/config' }))).rejects.toMatchObject({ statusCode: 404 })
+    json(204, null)
+    const event = fakeEvent({ method: 'POST', path: token, headers: { origin: 'https://cms.example' } })
+    expect(await decline(event)).toEqual({})
+    expect(event.response.status).toBe(204)
+    await expect(decline(fakeEvent({ method: 'POST', path: 'x', headers: { origin: 'https://cms.example' } }))).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  const account = () => ({ resonans_session: { kind: 'account', accessToken: 'rss_secret', expiresAt: 4102444800, user: { sub: 'p1' } } })
+
+  it('/auth/me answers for an account session, with no switch, and the name and address as they are now', async () => {
+    json(200, { provider: 'resotone', name: 'Maja', email: 'm@example.org' })
+    const event = fakeEvent({ sessions: account() })
+    expect(await me(event)).toEqual({ user: { sub: 'p1', name: 'Maja', email: 'm@example.org' }, kind: 'account', canSwitch: false })
+    expect(api.mock.calls[0][0]).toBe('http://api:3000/api/v1/me/account')
+    expect(api.mock.calls[0][1].headers.authorization).toBe('Bearer rss_secret')
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'p1', name: 'Maja', email: 'm@example.org' })
+  })
+
+  it('/auth/me keeps the stored person when the API cannot say', async () => {
+    json(503, { error: 'down' })
+    expect(await me(fakeEvent({ sessions: account() }))).toEqual({ user: { sub: 'p1' }, kind: 'account', canSwitch: false })
+  })
+
+  it('/auth/me ends an account session the API no longer knows', async () => {
+    json(401, { error: 'invalid token' })
+    const event = fakeEvent({ sessions: account() })
+    await expect(me(event)).rejects.toMatchObject({ statusCode: 401 })
+    expect(event.sessions.resonans_session).toEqual({})
+  })
+
+  it('/proxy sends the account session as the bearer', async () => {
+    json(200, {})
+    await proxy(fakeEvent({ path: 'api/v1/me', sessions: account() }))
+    expect(api.mock.calls[0][1].headers.authorization).toBe('Bearer rss_secret')
+  })
+
+  it('an expired account session is no session', async () => {
+    const event = fakeEvent({ sessions: { resonans_session: { ...account().resonans_session, expiresAt: 1 } } })
+    await expect(me(event)).rejects.toMatchObject({ statusCode: 401 })
+    expect(event.sessions.resonans_session).toEqual({})
+  })
+
+  describe('logout', () => {
+    const out = (sessions = account()) => fakeEvent({ method: 'POST', headers: { origin: 'https://cms.example' }, sessions })
+
+    it('ends the session at the API, then here', async () => {
+      json(204, null)
+      const event = out()
+      expect(await logout(event)).toEqual({ redirect: '/login' })
+      expect(api.mock.calls[0][0]).toBe('http://api:3000/api/v1/auth/sign-out')
+      expect(api.mock.calls[0][1].headers.authorization).toBe('Bearer rss_secret')
+      expect(event.sessions.resonans_session).toEqual({})
+    })
+
+    it('treats a session the API no longer knows as ended', async () => {
+      json(401, { error: 'invalid token' })
+      expect(await logout(out())).toEqual({ redirect: '/login' })
+    })
+
+    it('keeps the session when the API could not end it', async () => {
+      json(503, { error: 'down' })
+      const event = out()
+      await expect(logout(event)).rejects.toMatchObject({ statusCode: 502 })
+      expect(event.sessions.resonans_session.accessToken).toBe('rss_secret')
+    })
+
+    it('clears a single sign-on session left from a configuration without it', async () => {
+      const event = out({ resonans_session: { accessToken: 'at', idToken: 'id' } } as never)
+      expect(await logout(event)).toEqual({ redirect: '/login' })
+      expect(event.sessions.resonans_session).toEqual({})
+      expect(api).not.toHaveBeenCalled()
+    })
+  })
+
+  it('cannot refresh a leftover single sign-on session without single sign-on', async () => {
+    const event = fakeEvent({ sessions: { resonans_session: { accessToken: 'at', refreshToken: 'rt', expiresAt: 1, user: { sub: 'u' } } } })
+    await expect(me(event)).rejects.toMatchObject({ statusCode: 401 })
+    expect(client.refreshTokenGrant).not.toHaveBeenCalled()
   })
 })

@@ -189,6 +189,12 @@ type Config struct {
 	OTelServiceNamespace string
 	OTelEnabled          bool
 
+	// Accounts are Resotone's own sign-in and mail settings.
+	Accounts Accounts
+	// Warnings are settings that were wrong but optional: the default was used.
+	// app.Run logs each one at start-up (US-R387).
+	Warnings []string
+
 	// Optional error capture (Sentry). Empty SentryDSN = off. Environment
 	// defaults to NodeEnv; an empty release lets the server fill in its version.
 	SentryDSN         string
@@ -359,6 +365,12 @@ func Load() (*Config, error) {
 		cfg.CDNBase = strings.TrimRight(cfg.PublicURL, "/") + "/_assets"
 	}
 
+	if p := cfg.loadAccounts(); len(p.errs) > 0 {
+		return nil, errors.Join(p.errs...)
+	} else {
+		cfg.Warnings = append(cfg.Warnings, p.warnings...)
+	}
+
 	return cfg, nil
 }
 
@@ -462,11 +474,15 @@ func (c *Config) IsProduction() bool { return c.NodeEnv == "production" }
 // and JWKS URL present).
 func (c *Config) AuthEnabled() bool { return c.JWTIssuer != "" && c.JWKSURL != "" }
 
+// AccountsEnabled reports whether Resotone's own accounts sign people in: they
+// need the database, and are on whenever there is one.
+func (c *Config) AccountsEnabled() bool { return c.DatabaseURL != "" }
+
 // ErrNoEditorAuth and ErrNoDeliveryAuth name the refusal to start with an
 // unauthenticated surface that nobody opted into.
 var (
 	ErrNoAudience     = errors.New("RESONANS_JWT_AUDIENCE not set while JWT auth is configured — refusing to start: without an audience the editor API accepts any token the issuer minted, for any service")
-	ErrNoEditorAuth   = errors.New("RESONANS_JWT_ISSUER + RESONANS_JWKS_URL not set and RESONANS_DEV_AUTH is not 1 — refusing to start with unauthenticated editor endpoints (X-Dev-Tenant)")
+	ErrNoEditorAuth   = errors.New("no DATABASE_URL (for Resotone's own accounts), no RESONANS_JWT_ISSUER + RESONANS_JWKS_URL, and RESONANS_DEV_AUTH is not 1 — refusing to start with unauthenticated editor endpoints (X-Dev-Tenant)")
 	ErrNoDeliveryAuth = errors.New("RESONANS_DELIVERY_TOKEN not set and RESONANS_DEV_AUTH is not 1 — refusing to start with an unauthenticated content-delivery surface (X-Scope-OrgID)")
 	ErrDevAuthInProd  = errors.New("RESONANS_DEV_AUTH=1 with NODE_ENV=production — refusing to start: dev auth is never allowed in production")
 	ErrNoStorage      = errors.New("neither BUNNY_STORAGE_* nor RESONANS_STORAGE_DIR set with NODE_ENV=production — refusing to start: the in-memory asset backend loses every upload on restart")
@@ -502,6 +518,9 @@ func (c *Config) EditorDevAuth() (bool, error) {
 		return false, nil
 	}
 	if !c.DevAuth {
+		if c.AccountsEnabled() {
+			return false, nil // sessions and keys only
+		}
 		return false, ErrNoEditorAuth
 	}
 	return true, nil

@@ -80,6 +80,7 @@ type env struct {
 	claims   bool
 	creation string
 	userInfo auth.EmailLookup
+	links    orgs.InvitationLinks
 }
 
 func newEnv(t *testing.T, opts ...func(*env)) *env {
@@ -100,7 +101,7 @@ func newEnv(t *testing.T, opts ...func(*env)) *env {
 
 func (e *env) rebuild() {
 	e.store = orgs.NewStore(e.app)
-	e.api = &orgs.API{Store: e.store, Creation: e.creation, UserInfo: e.userInfo, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	e.api = &orgs.API{Store: e.store, Creation: e.creation, UserInfo: e.userInfo, Links: e.links, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	reg, err := schema.DefaultRegistry()
 	if err != nil {
 		e.t.Fatalf("registry: %v", err)

@@ -12,9 +12,11 @@
     "Check the job's log with: python3 scripts/coverage_gate.py --floors coverage-floors-integration.json --decide"
   ],
   "floors": {
+    "github.com/30blackbirds/resotone/internal/accounts": 91,
     "github.com/30blackbirds/resotone/internal/app": 92,
     "github.com/30blackbirds/resotone/internal/backfill": 92,
     "github.com/30blackbirds/resotone/internal/content": 92,
+    "github.com/30blackbirds/resotone/internal/mail": 89,
     "github.com/30blackbirds/resotone/internal/media": 92,
     "github.com/30blackbirds/resotone/internal/orgs": 82,
     "github.com/30blackbirds/resotone/internal/persistence": 64,

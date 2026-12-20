@@ -12,6 +12,7 @@ export default defineNuxtConfig({
     '@fontsource/inter/600.css',
     '@fontsource/space-grotesk/500.css',
     '@fontsource/space-grotesk/600.css',
+    '~/assets/grundtone.css',
     '~/assets/theme.css',
   ],
   // The Studio frames tenant frontends (visual editing), but must never be
@@ -21,6 +22,9 @@ export default defineNuxtConfig({
       headers: {
         'Content-Security-Policy': "frame-ancestors 'none'",
         'X-Frame-Options': 'DENY',
+        // Mailed links carry their token in the #fragment, which is never sent
+        // anywhere; no referrer keeps even the page address to this site.
+        'Referrer-Policy': 'no-referrer',
       },
     },
   },
@@ -36,24 +40,37 @@ export default defineNuxtConfig({
     },
   },
   runtimeConfig: {
-    // 🔴 THE LOGIN SWITCH, AND IT IS A POSITIVE OPT-IN (ADR 0001).
-    // Server-only: none of this reaches the page. Empty issuer = dev mode (no
-    // login, X-Dev-Tenant). Set = the editor's server is an OIDC client and
-    // every editor call goes through /proxy with the session's token. Set from
-    // the environment as NUXT_OIDC_<KEY>, e.g. NUXT_OIDC_ISSUER. Half a
-    // configuration (an issuer without the rest) is refused at the first
-    // request rather than falling back to dev mode.
+    // 🔴 THE LOGIN SWITCH, AND IT IS A POSITIVE OPT-IN.
+    // Server-only: none of this reaches the page. With neither an API address
+    // nor an OIDC issuer, dev mode (no login, X-Dev-Tenant). With the API
+    // address, the editor signs people in with Resotone's own accounts and
+    // every editor call goes through /proxy with the session's token; with an
+    // issuer too, single sign-on is offered as well (ADR 0001). Half a
+    // configuration is refused at the first request rather than falling back
+    // to dev mode.
+    //
+    // Set from the environment as NUXT_EDITOR_URL, NUXT_EDITOR_API_URL and
+    // NUXT_EDITOR_SESSION_SECRET. The NUXT_OIDC_EDITOR_URL, _API_URL and
+    // _SESSION_SECRET names from before accounts existed still work.
+    editor: {
+      // The editor's public origin, e.g. https://cms.example.com.
+      url: '',
+      // Where this server reaches the Resotone API (e.g. http://resotone:3000).
+      apiUrl: '',
+      // Seals the session cookie. At least 32 characters; generate with
+      // `openssl rand -base64 32`.
+      sessionSecret: '',
+    },
+    // Single sign-on, set as NUXT_OIDC_<KEY>, e.g. NUXT_OIDC_ISSUER.
     oidc: {
       issuer: '',
       clientId: '',
       clientSecret: '',
       scopes: 'openid profile email',
-      // The editor's public origin; the redirect URI is <editorUrl>/auth/callback.
+      // Earlier names for editor.url, editor.apiUrl and editor.sessionSecret.
+      // The redirect URI is <editor url>/auth/callback.
       editorUrl: '',
-      // Where this server reaches the Resotone API (e.g. http://resotone:3000).
       apiUrl: '',
-      // Seals the session cookie. At least 32 characters; generate with
-      // `openssl rand -base64 32`.
       sessionSecret: '',
       // "1" allows plain-http discovery and token calls. Local provider only.
       allowInsecure: '',

@@ -6,6 +6,8 @@
 - **Amended 2026-11-18:** §5 below no longer holds. Resotone now stores its own users and
   assigns roles itself; the provider's role claim is an optional input (see the amendment
   at §5). Everything else here stands.
+- **Amended 2026-12-19:** OpenID Connect is no longer the only way in. Resotone has its own
+  accounts, and single sign-on as described here is an option next to them (ADR 0003).
 - **Decided by:** Allan (direction, 2026-10-22); this record written by [resotone]
 - **Scope:** Resotone's editor UI (the code in `studio/`) and the editor API (`/api/v1`).
   The delivery API, preview tokens and `RESONANS_DEV_AUTH` are unchanged.
