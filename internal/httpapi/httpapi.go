@@ -11,7 +11,6 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -40,9 +39,6 @@ const (
 	maxUploadBytes  = 25 << 20
 	uploadFormSlack = 64 << 10
 )
-
-// tooLargeMessage is the 413 body for an upload over the cap.
-var tooLargeMessage = "the file is larger than " + strconv.Itoa(maxUploadBytes>>20) + " MiB"
 
 // Deps are the collaborators the API needs.
 type Deps struct {
@@ -188,12 +184,22 @@ func (h *Handlers) Routes() []Route {
 		// document away; restore takes it back. Both change what is published.
 		{"DELETE /api/v1/documents/{id}", publisher, h.deleteDocument},
 		{"POST /api/v1/documents/{id}/restore", publisher, h.restoreDocument},
-		// Media assets — tenant-scoped.
+		// The media library (redesign PR 9). A Viewer browses, searches and
+		// downloads; an Editor changes anything, a delete included: a file that
+		// a document uses is refused, and a delete is the bin, never an erasure.
 		{"POST /api/v1/assets", editor, h.uploadAsset},
 		{"GET /api/v1/assets", viewer, h.listAssets},
 		{"GET /api/v1/assets/{id}", viewer, h.getAsset},
-		{"DELETE /api/v1/assets/{id}", publisher, h.deleteAsset},
-		{"POST /api/v1/assets/{id}/restore", publisher, h.restoreAsset},
+		{"PATCH /api/v1/assets/{id}", editor, h.patchAsset},
+		{"PUT /api/v1/assets/{id}/content", editor, h.replaceAsset},
+		{"GET /api/v1/assets/{id}/usage", viewer, h.assetUsage},
+		{"GET /api/v1/assets/{id}/original", viewer, h.downloadAsset},
+		{"DELETE /api/v1/assets/{id}", editor, h.deleteAsset},
+		{"POST /api/v1/assets/{id}/restore", editor, h.restoreAsset},
+		{"GET /api/v1/asset-folders", viewer, h.listAssetFolders},
+		{"POST /api/v1/asset-folders", editor, h.createAssetFolder},
+		{"PATCH /api/v1/asset-folders/{id}", editor, h.renameAssetFolder},
+		{"DELETE /api/v1/asset-folders/{id}", editor, h.deleteAssetFolder},
 		// Video plugin (opt-in).
 		{"GET /api/v1/video/embed", viewer, h.videoEmbed},
 		{"GET /api/v1/video/resolve", viewer, h.videoResolve},
@@ -507,167 +513,6 @@ func (h *Handlers) rollbackDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
-}
-
-type assetResponse struct {
-	media.Asset
-	URL string `json:"url"`
-}
-
-func (h *Handlers) assetWithURL(a media.Asset) assetResponse {
-	return assetResponse{Asset: a, URL: h.media.URL(a, media.Transform{})}
-}
-
-func (h *Handlers) uploadAsset(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+uploadFormSlack)
-	file, header, err := r.FormFile("file")
-	if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
-		writeJSON(w, http.StatusRequestEntityTooLarge, errBody(tooLargeMessage))
-		return
-	}
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("expected multipart form field 'file'"))
-		return
-	}
-	defer func() { _ = file.Close() }()
-	// One byte past the cap is enough to know the file is too large.
-	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("could not read upload"))
-		return
-	}
-	if len(data) > maxUploadBytes {
-		writeJSON(w, http.StatusRequestEntityTooLarge, errBody(tooLargeMessage))
-		return
-	}
-	// The client's Content-Type is passed along but not trusted: the media
-	// service decides the type from the bytes (KH-1011).
-	a, err := h.media.Upload(r.Context(), tid, header.Filename, header.Header.Get("Content-Type"), data)
-	if errors.Is(err, media.ErrUnsupportedType) {
-		writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{
-			"error":   "unsupported file type (judged from the file content, not its name)",
-			"allowed": media.AllowedTypes(),
-		})
-		return
-	}
-	if err != nil {
-		if h.log != nil {
-			h.log.Error("asset_upload_error", "err", err)
-		}
-		writeJSON(w, http.StatusInternalServerError, errBody("upload failed"))
-		return
-	}
-	writeJSON(w, http.StatusCreated, h.assetWithURL(a))
-}
-
-func (h *Handlers) listAssets(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	// Same rule as documents: anything other than the two known values — a typo
-	// included — lists live assets only. The failure direction that matters is
-	// never showing deleted content by accident.
-	var f media.ListFilter
-	switch r.URL.Query().Get("deleted") {
-	case "only":
-		f.Deleted = media.DeletedOnly
-	case "include":
-		f.Deleted = media.DeletedInclude
-	}
-	assets, err := h.media.List(r.Context(), tid, f)
-	if err != nil {
-		// Through writeMediaErr like every other media route: it answers the
-		// same 500, and it is the one that LOGS the cause. Writing the 500
-		// here directly left a failing asset library with no trace.
-		h.writeMediaErr(w, err)
-		return
-	}
-	out := make([]assetResponse, 0, len(assets))
-	for _, a := range assets {
-		out = append(out, h.assetWithURL(a))
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"assets": out})
-}
-
-func (h *Handlers) getAsset(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	a, err := h.media.Get(r.Context(), tid, id)
-	if err != nil {
-		h.writeMediaErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, h.assetWithURL(a))
-}
-
-// deleteAsset moves an asset to the bin. The bytes stay in storage, which is
-// what makes the undo real — see media.Service.SoftDelete for the non-goals.
-func (h *Handlers) deleteAsset(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	a, err := h.media.SoftDelete(r.Context(), tid, id)
-	if err != nil {
-		h.writeMediaErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, h.assetWithURL(a))
-}
-
-// restoreAsset brings one back out of the bin.
-func (h *Handlers) restoreAsset(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	a, err := h.media.Restore(r.Context(), tid, id)
-	if err != nil {
-		h.writeMediaErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, h.assetWithURL(a))
-}
-
-// writeMediaErr maps asset errors to status codes. Deleted is 409, not 404: an
-// editor who deleted a file and then cannot find it needs to know it is one
-// click from coming back, and "never existed" is a different answer.
-func (h *Handlers) writeMediaErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, media.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, errBody("not found"))
-	case errors.Is(err, media.ErrDeleted):
-		writeJSON(w, http.StatusConflict, errBody("asset is deleted; restore it first"))
-	case errors.Is(err, media.ErrNotDeleted):
-		writeJSON(w, http.StatusConflict, errBody("asset is not deleted"))
-	default:
-		if h.log != nil {
-			h.log.Error("media_store_error", "err", err)
-		}
-		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
-	}
 }
 
 func (h *Handlers) videoEmbed(w http.ResponseWriter, r *http.Request) {

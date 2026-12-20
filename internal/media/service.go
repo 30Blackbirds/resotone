@@ -2,6 +2,9 @@ package media
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"strings"
 
 	"github.com/google/uuid"
@@ -9,47 +12,168 @@ import (
 	"github.com/30blackbirds/resotone/internal/imagevariant"
 )
 
-// Service orchestrates asset upload: it writes bytes to the storage backend and
-// records metadata in the store, and resolves assets to CDN URLs.
+// Service orchestrates the media library: it writes bytes to the storage
+// backend, records metadata in the store, checks the project's rules, keeps
+// folders, answers where a file is used, and resolves assets to URLs.
 type Service struct {
 	store   Store
+	folders FolderStore
+	usage   UsageFinder
 	backend StorageBackend
 	url     *URLBuilder
+	rules   RulesSource
+	// stored is told about every file whose bytes changed (upload, replace),
+	// so image versions can be made at once. Nil does nothing.
+	stored func(Asset)
 }
 
-// NewService wires the asset service.
-func NewService(store Store, backend StorageBackend, url *URLBuilder) *Service {
-	return &Service{store: store, backend: backend, url: url}
+// ServiceOption adjusts a Service.
+type ServiceOption func(*Service)
+
+// WithUsage sets how the service learns where files are used. Without one,
+// every file counts as unused and a delete is never refused for use.
+func WithUsage(u UsageFinder) ServiceOption { return func(s *Service) { s.usage = u } }
+
+// WithRules sets the project rules. Without one, DefaultRules(DefaultMaxBytes).
+func WithRules(r RulesSource) ServiceOption { return func(s *Service) { s.rules = r } }
+
+// WithStoredHook is told about each asset whose bytes were stored.
+func WithStoredHook(f func(Asset)) ServiceOption { return func(s *Service) { s.stored = f } }
+
+// DefaultMaxBytes is the installation's largest file (25 MiB): what the upload
+// route reads at most.
+const DefaultMaxBytes = 25 << 20
+
+// NewService wires the asset service. The store keeps folders too when it
+// implements FolderStore (both shipped stores do).
+func NewService(store Store, backend StorageBackend, url *URLBuilder, opts ...ServiceOption) *Service {
+	s := &Service{store: store, backend: backend, url: url, rules: DefaultRules(DefaultMaxBytes)}
+	if fs, ok := store.(FolderStore); ok {
+		s.folders = fs
+	}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
-// Upload stores the bytes and records the asset for the tenant. The stored MIME
-// type and the storage key's extension come from the CONTENT (DetectType), not
-// from the client: the claimed MIME type (the unnamed parameter) is ignored, so a
-// PNG-looking name on an HTML file, or an HTML name on PNG bytes, cannot make a
-// CDN serve markup. For images it records the displayed width/height, read from
-// the header (imagevariant.DisplaySize).
+// UploadInput is one file to store.
+type UploadInput struct {
+	Filename string
+	Data     []byte
+	// Folder puts the file in a folder; nil is the top level.
+	Folder *uuid.UUID
+}
+
+// Upload stores the bytes and records the asset for the tenant at the top
+// level. See Add.
 func (s *Service) Upload(ctx context.Context, tenantID uuid.UUID, filename, _ string, data []byte) (Asset, error) {
-	mime, ext, err := DetectType(data)
+	return s.Add(ctx, tenantID, UploadInput{Filename: filename, Data: data})
+}
+
+// Add stores a file. The stored MIME type and the storage key's extension come
+// from the CONTENT (DetectType), never from the client, so a PNG-looking name
+// on an HTML file, or an HTML name on PNG bytes, cannot make a CDN serve
+// markup. The project's rules are checked on the sniffed type. For images it
+// records the displayed width/height, read from the header
+// (imagevariant.DisplaySize). The bytes are written before the record, so a
+// failed write leaves no record pointing at nothing.
+func (s *Service) Add(ctx context.Context, tenantID uuid.UUID, in UploadInput) (Asset, error) {
+	name, err := CleanName(in.Filename, MaxFilenameLen, "the file name")
+	if err != nil {
+		name = "file"
+	}
+	if in.Folder != nil {
+		if err := s.checkFolder(ctx, tenantID, *in.Folder); err != nil {
+			return Asset{}, err
+		}
+	}
+	c, err := s.storeBytes(ctx, tenantID, name, in.Data)
 	if err != nil {
 		return Asset{}, err
 	}
 	a := Asset{
-		Kind:      KindFile,
-		Filename:  filename,
-		Mime:      mime,
-		SizeBytes: int64(len(data)),
+		Kind: c.Kind, StorageKey: c.StorageKey, Mime: c.Mime, SizeBytes: c.SizeBytes,
+		Width: c.Width, Height: c.Height, Filename: name, FolderID: in.Folder, Tags: []string{},
 	}
-	if strings.HasPrefix(mime, "image/") {
-		a.Kind = KindImage
-		if w, h, ok := imagevariant.DisplaySize(data, mime); ok {
-			a.Width, a.Height = &w, &h
-		}
-	}
-	a.StorageKey = storageKey(tenantID, filename, ext)
-	if err := s.backend.Put(ctx, a.StorageKey, mime, data); err != nil {
+	out, err := s.store.Create(ctx, tenantID, a)
+	if err != nil {
 		return Asset{}, err
 	}
-	return s.store.Create(ctx, tenantID, a)
+	s.notifyStored(out)
+	return out, nil
+}
+
+// Replace gives a file new bytes. The id, name, alt text, focus point,
+// copyright, tags and folder stay, so every document that uses it shows the
+// new file without being published again. The new file must be of the same
+// kind (an image replaces an image) and follow the project's rules. The old
+// bytes are left in storage, as a delete leaves them.
+func (s *Service) Replace(ctx context.Context, tenantID, id uuid.UUID, filename string, data []byte) (Asset, error) {
+	cur, err := s.store.Get(ctx, tenantID, id)
+	if err != nil {
+		return Asset{}, err
+	}
+	mime, _, err := DetectType(data)
+	if err != nil {
+		return Asset{}, err
+	}
+	if KindOf(mime) != KindOf(cur.Mime) {
+		return Asset{}, ErrKindMismatch
+	}
+	name, err := CleanName(filename, MaxFilenameLen, "the file name")
+	if err != nil {
+		name = cur.Filename
+	}
+	c, err := s.storeBytes(ctx, tenantID, name, data)
+	if err != nil {
+		return Asset{}, err
+	}
+	out, err := s.store.SetContent(ctx, tenantID, id, c)
+	if err != nil {
+		return Asset{}, err
+	}
+	s.notifyStored(out)
+	return out, nil
+}
+
+// storeBytes sniffs the type, checks the rules and writes the bytes under a
+// new key.
+func (s *Service) storeBytes(ctx context.Context, tenantID uuid.UUID, filename string, data []byte) (Content, error) {
+	mime, ext, err := DetectType(data)
+	if err != nil {
+		return Content{}, err
+	}
+	rules, err := s.rules.Rules(ctx, tenantID)
+	if err != nil {
+		return Content{}, err
+	}
+	if err := rules.Check(int64(len(data)), mime); err != nil {
+		return Content{}, err
+	}
+	c := Content{Kind: KindFile, Mime: mime, SizeBytes: int64(len(data))}
+	if strings.HasPrefix(mime, "image/") {
+		c.Kind = KindImage
+		if w, h, ok := imagevariant.DisplaySize(data, mime); ok {
+			c.Width, c.Height = &w, &h
+		}
+	}
+	c.StorageKey = storageKey(tenantID, filename, ext)
+	if err := s.backend.Put(ctx, c.StorageKey, mime, data); err != nil {
+		return Content{}, err
+	}
+	return c, nil
+}
+
+func (s *Service) notifyStored(a Asset) {
+	if s.stored != nil {
+		s.stored(a)
+	}
+}
+
+// Rules returns the project's rules for files.
+func (s *Service) Rules(ctx context.Context, tenantID uuid.UUID) (Rules, error) {
+	return s.rules.Rules(ctx, tenantID)
 }
 
 // Get returns an asset by id, tenant-scoped.
@@ -57,25 +181,71 @@ func (s *Service) Get(ctx context.Context, tenantID, id uuid.UUID) (Asset, error
 	return s.store.Get(ctx, tenantID, id)
 }
 
-// List returns the tenant's assets, live only unless the filter says otherwise.
-func (s *Service) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) ([]Asset, error) {
+// List returns one page of the tenant's assets, live only unless the filter
+// says otherwise.
+func (s *Service) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (Page, error) {
+	f.Query = NormalizeSearch(f.Query)
 	return s.store.List(ctx, tenantID, f)
 }
 
-// SoftDelete moves an asset to the bin.
+// Update changes a file's details. Moving it to a folder that does not exist
+// is ErrFolderNotFound.
+func (s *Service) Update(ctx context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error) {
+	cur, err := s.store.Get(ctx, tenantID, id)
+	if err != nil {
+		return Asset{}, err
+	}
+	p, err = CleanPatch(cur, p)
+	if err != nil {
+		return Asset{}, err
+	}
+	if p.FolderSet && p.Folder != nil {
+		if err := s.checkFolder(ctx, tenantID, *p.Folder); err != nil {
+			return Asset{}, err
+		}
+	}
+	return s.store.Update(ctx, tenantID, id, p)
+}
+
+func (s *Service) checkFolder(ctx context.Context, tenantID, id uuid.UUID) error {
+	fs, err := s.Folders(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	for _, f := range fs {
+		if f.ID == id {
+			return nil
+		}
+	}
+	return ErrFolderNotFound
+}
+
+// Uses lists the documents that use a live file.
+func (s *Service) Uses(ctx context.Context, tenantID, id uuid.UUID) ([]Use, error) {
+	if _, err := s.store.Get(ctx, tenantID, id); err != nil {
+		return nil, err
+	}
+	if s.usage == nil {
+		return []Use{}, nil
+	}
+	return s.usage.Uses(ctx, tenantID, id)
+}
+
+// Delete moves an unused file to the bin. A file that a document uses is
+// refused with *InUseError naming the documents: a page never loses a picture
+// by surprise.
 //
 // The stored BYTES are deliberately untouched, which is what makes the undo
 // real. Two named non-goals follow from that and are not oversights:
 // retracting bytes from a CDN, and a hard delete for an actual erasure request.
-//
-// A third one is worth stating because its cheap version is a trap: this does
-// NOT check whether any document references the asset. The reference is a bare
-// string id inside a JSONB body, so the only cheap query is
-// `body::text like '%<uuid>%'` — an unindexed full scan that can also match a
-// coincidence. A plausible-but-wrong reference count is worse than none, because
-// an editor would act on it. A real answer needs an index, which is its own
-// change.
-func (s *Service) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
+func (s *Service) Delete(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
+	uses, err := s.Uses(ctx, tenantID, id)
+	if err != nil {
+		return Asset{}, err
+	}
+	if len(uses) > 0 {
+		return Asset{}, &InUseError{Uses: uses}
+	}
 	return s.store.SoftDelete(ctx, tenantID, id)
 }
 
@@ -84,8 +254,75 @@ func (s *Service) Restore(ctx context.Context, tenantID, id uuid.UUID) (Asset, e
 	return s.store.Restore(ctx, tenantID, id)
 }
 
+// Folders lists the project's folders.
+func (s *Service) Folders(ctx context.Context, tenantID uuid.UUID) ([]Folder, error) {
+	if s.folders == nil {
+		return []Folder{}, nil
+	}
+	return s.folders.ListFolders(ctx, tenantID)
+}
+
+// CreateFolder makes a folder; a name already used is ErrFolderNameTaken.
+func (s *Service) CreateFolder(ctx context.Context, tenantID uuid.UUID, name string) (Folder, error) {
+	name, err := CleanName(name, MaxFolderNameLen, "the folder name")
+	if err != nil {
+		return Folder{}, err
+	}
+	if s.folders == nil {
+		return Folder{}, ErrNoFolders
+	}
+	return s.folders.CreateFolder(ctx, tenantID, name)
+}
+
+// RenameFolder renames a folder. No file moves and no URL changes.
+func (s *Service) RenameFolder(ctx context.Context, tenantID, id uuid.UUID, name string) (Folder, error) {
+	name, err := CleanName(name, MaxFolderNameLen, "the folder name")
+	if err != nil {
+		return Folder{}, err
+	}
+	if s.folders == nil {
+		return Folder{}, ErrFolderNotFound
+	}
+	return s.folders.RenameFolder(ctx, tenantID, id, name)
+}
+
+// DeleteFolder deletes an empty folder; see FolderStore.DeleteFolder.
+func (s *Service) DeleteFolder(ctx context.Context, tenantID, id uuid.UUID) error {
+	if s.folders == nil {
+		return ErrFolderNotFound
+	}
+	return s.folders.DeleteFolder(ctx, tenantID, id)
+}
+
+// ErrNoFolders is returned when the store cannot keep folders.
+var ErrNoFolders = errors.New("media: this store has no folders")
+
+// ErrNotServable is returned by Open when the backend cannot read bytes back
+// (Bunny Storage): the caller sends the person to the file's URL instead.
+var ErrNotServable = errors.New("media: the backend cannot serve bytes")
+
+// Open returns a live asset and its original bytes, for a download.
+func (s *Service) Open(ctx context.Context, tenantID, id uuid.UUID) (Asset, io.ReadSeekCloser, error) {
+	a, err := s.store.Get(ctx, tenantID, id)
+	if err != nil {
+		return Asset{}, nil, err
+	}
+	server, ok := s.backend.(ByteServer)
+	if !ok {
+		return a, nil, ErrNotServable
+	}
+	f, _, err := server.Open(a.StorageKey)
+	if err != nil {
+		return Asset{}, nil, fmt.Errorf("media: open original: %w", err)
+	}
+	return a, f, nil
+}
+
 // URL builds the CDN URL for an asset with an optional transform.
 func (s *Service) URL(a Asset, t Transform) string { return s.url.AssetURL(a, t) }
+
+// PreviewURL is a small picture for a library tile; see URLBuilder.PreviewURL.
+func (s *Service) PreviewURL(a Asset) string { return s.url.PreviewURL(a) }
 
 // SrcSet returns the responsive-image hint for an asset; see URLBuilder.SrcSet.
 func (s *Service) SrcSet(a Asset) (SrcSet, bool) { return s.url.SrcSet(a) }

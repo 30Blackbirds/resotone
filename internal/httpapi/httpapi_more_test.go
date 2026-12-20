@@ -211,7 +211,7 @@ func TestWriteMediaErrMapping(t *testing.T) {
 		var logBuf bytes.Buffer
 		h := &Handlers{log: slog.New(slog.NewTextHandler(&logBuf, nil))}
 		rec := httptest.NewRecorder()
-		h.writeMediaErr(rec, c.err)
+		h.writeMediaErr(rec, httptest.NewRequest(http.MethodGet, "/", nil), c.err)
 		if rec.Code != c.code || !strings.Contains(rec.Body.String(), c.msg) {
 			t.Errorf("%v → %d %s; want %d %q", c.err, rec.Code, rec.Body, c.code, c.msg)
 		}
