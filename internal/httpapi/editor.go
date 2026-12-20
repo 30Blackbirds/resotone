@@ -452,6 +452,14 @@ func ScheduleCheck(reg *schema.Registry, defaultLocale string) content.ScheduleC
 	}
 }
 
+// ScheduleContext is the context the schedule runner publishes with: it reads
+// a document's languages for the webhook event the same way a request does.
+func ScheduleContext(ctx context.Context, reg *schema.Registry) context.Context {
+	return content.WithChange(ctx, content.Change{
+		Locales: func(d content.Document) []string { return documentLocales(reg, d) },
+	})
+}
+
 // duplicateDocument copies a document's draft as a new draft "<title> copy"
 // with a free slug (US-R126).
 func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {

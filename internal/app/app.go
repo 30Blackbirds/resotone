@@ -341,6 +341,21 @@ func Run(ctx context.Context) error {
 		<-dispatcherDone
 	}()
 
+	// Scheduled publishes (US-R133) run in this process like the dispatcher;
+	// the store makes each one run once across processes.
+	if ed, ok := store.(content.Editorial); ok {
+		scheduleCtx, stopSchedules := context.WithCancel(httpapi.ScheduleContext(ctx, registry))
+		schedulesDone := make(chan struct{})
+		go func() {
+			defer close(schedulesDone)
+			content.RunSchedules(scheduleCtx, ed, httpapi.ScheduleCheck(registry, cfg.DefaultLocale), content.ScheduleInterval, logger)
+		}()
+		defer func() {
+			stopSchedules()
+			<-schedulesDone
+		}()
+	}
+
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
 		DefaultLocale: cfg.DefaultLocale,
