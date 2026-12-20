@@ -76,6 +76,11 @@ type ruleCheck struct {
 	opt      RuleOptions
 	problems []Problem
 	depth    int
+	// within holds the components being checked on the current path. A
+	// missing single component is implied only when it is not one of them, so
+	// a component that contains itself is not implied ever deeper, which no
+	// document could satisfy.
+	within map[string]int
 }
 
 // maxRuleDepth stops a component that contains itself from recursing forever
@@ -102,14 +107,20 @@ func (c *ruleCheck) fields(fields []Field, obj map[string]any, prefix string) {
 	for _, f := range fields {
 		path := join(prefix, f.Name)
 		v := obj[f.Name]
-		if f.Type == TypeComponent && v == nil {
+		if f.Type == TypeComponent && v == nil && c.within[f.Component] == 0 {
 			// Always exactly one: a document that predates the field holds an
 			// empty one, so the rules of an empty component apply (US-R233).
-			v = map[string]any{"_type": f.Component}
+			c.value(f, map[string]any{"_type": f.Component}, path)
+			continue
 		}
 		if c.empty(f, v) {
-			if f.Required {
+			switch {
+			case f.Required:
 				c.add(path, f.Name, "required", "is required")
+			case f.Type == TypeBlocks && f.MinItems != nil && *f.MinItems > 0:
+				// An empty list is not filled in, yet it is short of the
+				// fewest the field takes.
+				c.blocks(f, []any{}, path)
 			}
 			continue
 		}
@@ -314,7 +325,8 @@ func (c *ruleCheck) asset(f Field, v any, path string) {
 		return
 	}
 	kinds := f.AssetKinds
-	if len(kinds) > 0 && !containsString(kinds, kind) {
+	// An unknown kind ("") is a file the server cannot classify: no rule fires.
+	if kind != "" && len(kinds) > 0 && !containsString(kinds, kind) {
 		c.add(path, f.Name, "assetKind", "takes only %s", strings.Join(kinds, ", "))
 	}
 	// The project rule is a floor; a field can only add to it (US-R229).
@@ -388,6 +400,14 @@ func RefsOf(f Field) []string {
 }
 
 func (c *ruleCheck) reference(f Field, v any, path string) {
+	if arr, ok := v.([]any); ok && f.Multiple {
+		one := f
+		one.Multiple = false
+		for i, el := range arr {
+			c.reference(one, el, fmt.Sprintf("%s[%d]", path, i))
+		}
+		return
+	}
 	id, ok := v.(string)
 	if !ok || c.opt.Lookups == nil {
 		return
@@ -470,7 +490,12 @@ func (c *ruleCheck) nested(f Field, blk map[string]any, path string, allowed fun
 	case !allowed(bt):
 		c.add(path, f.Name, "notAllowed", "holds %q, which %s", bt, refusal)
 	default:
+		if c.within == nil {
+			c.within = map[string]int{}
+		}
+		c.within[bt]++
 		c.fields(def.Fields, blk, path)
+		c.within[bt]--
 	}
 }
 

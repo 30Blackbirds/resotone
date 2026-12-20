@@ -55,8 +55,15 @@ func KeepRemoved(r *Registry, docType string, stored, next json.RawMessage) json
 	dt, ok := r.DocType(docType)
 	if ok {
 		for _, f := range dt.Fields {
-			if f.Type == TypeBlocks && keepInBlocks(r, old[f.Name], cur[f.Name]) {
-				changed = true
+			switch f.Type {
+			case TypeBlocks:
+				if keepInBlocks(r, old[f.Name], cur[f.Name]) {
+					changed = true
+				}
+			case TypeComponent:
+				if keepInComponent(r, f.Component, old[f.Name], cur[f.Name]) {
+					changed = true
+				}
 			}
 		}
 	}
@@ -121,4 +128,25 @@ func keepInBlocks(r *Registry, oldV, curV any) bool {
 		}
 	}
 	return changed
+}
+
+// keepInComponent does keepFields for a single component field whose value
+// is of the same component before and after. A value without _type is of the
+// field's component.
+func keepInComponent(r *Registry, component string, oldV, curV any) bool {
+	prev, ok1 := oldV.(map[string]any)
+	m, ok2 := curV.(map[string]any)
+	if !ok1 || !ok2 {
+		return false
+	}
+	typeOf := func(o map[string]any) string {
+		if t, _ := o["_type"].(string); t != "" {
+			return t
+		}
+		return component
+	}
+	if typeOf(prev) != typeOf(m) {
+		return false
+	}
+	return keepFields(r, typeOf(m), prev, m)
 }

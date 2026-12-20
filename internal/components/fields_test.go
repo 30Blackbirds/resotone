@@ -382,8 +382,8 @@ func TestAddField(t *testing.T) {
 		t.Errorf("fields = %v, want %v", fieldNames(got), want)
 	}
 	for _, name := range []string{"title", "old"} {
-		if _, err := f.svc.AddField(f.ctx, f.project, post.ID, str(name)); !errors.Is(err, ErrNameTaken) {
-			t.Errorf("AddField(%s) = %v, want ErrNameTaken", name, err)
+		if _, err := f.svc.AddField(f.ctx, f.project, post.ID, str(name)); !errors.Is(err, ErrFieldTaken) {
+			t.Errorf("AddField(%s) = %v, want ErrFieldTaken", name, err)
 		}
 	}
 	if _, err := f.svc.AddField(f.ctx, f.project, post.ID, str("bad name")); err == nil {

@@ -25,6 +25,9 @@ var (
 	ErrStale = errors.New("components: the component changed since you read it")
 	// ErrKindChange: a component's kind is fixed after create (US-R205).
 	ErrKindChange = errors.New("components: the kind of a component cannot be changed")
+	// ErrFieldTaken: the component already has a field of that name, active
+	// or removed (a removed one is restored instead).
+	ErrFieldTaken = errors.New("components: the component already has a field of that name")
 	// ErrFieldNotFound: no field of that name (or not a removed one, on restore).
 	ErrFieldNotFound = errors.New("components: field not found")
 	// ErrFieldDropped: a save left out an existing field. Fields are deleted

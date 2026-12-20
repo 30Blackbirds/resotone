@@ -62,6 +62,8 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 		writeJSON(w, http.StatusNotFound, errBody("no such field"))
 	case errors.Is(err, components.ErrNameTaken):
 		writeJSON(w, http.StatusConflict, errBody("a component of that name already exists in this project"))
+	case errors.Is(err, components.ErrFieldTaken):
+		writeJSON(w, http.StatusConflict, errBody("the component already has a field of that name; restore it if it was removed"))
 	case errors.Is(err, components.ErrStale):
 		writeJSON(w, http.StatusConflict, errBody("the component changed since you read it; reload it and make your change again"))
 	case errors.Is(err, components.ErrKindChange):

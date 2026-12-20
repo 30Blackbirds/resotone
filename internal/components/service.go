@@ -644,7 +644,7 @@ func (s *Service) AddField(ctx context.Context, project, id uuid.UUID, f schema.
 	}
 	for _, existing := range c.Fields {
 		if existing.Name == f.Name {
-			return schema.Component{}, ErrNameTaken
+			return schema.Component{}, ErrFieldTaken
 		}
 	}
 	in.Fields = append(in.Fields, FieldInput{Field: f})

@@ -247,7 +247,7 @@ func rulesModel() *Registry {
 			{Name: "count", Type: TypeNumber, Required: true},
 			{Name: "tags", Type: TypeEnum, Multiple: true, Options: []string{"a"}, Required: true},
 			{Name: "hero", Type: TypeComponent, Component: "hero"},
-			{Name: "body", Type: TypeBlocks, Allow: []string{"hero", "quote"}, MinItems: intp(1), MaxItems: intp(2)},
+			{Name: "body", Type: TypeBlocks, Allow: []string{"hero", "quote"}, MaxItems: intp(2)},
 			{Name: "rows", Type: TypeArray, Of: []Field{{Name: "label", Type: TypeString, Required: true}}},
 		}},
 		{Name: "hero", Kind: KindNestable, Fields: []Field{
@@ -388,11 +388,39 @@ func TestCheckRulesSelfNestingStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ps) == 0 || len(ps) > maxRuleDepth+1 {
-		t.Fatalf("got %d problems, want 1..%d", len(ps), maxRuleDepth+1)
+	// The implied empty node is checked once: its own child is not implied
+	// again, so the one problem can be met by filling in the label.
+	if got := rulesOf(ps); !reflect.DeepEqual(got, []string{"node.label required"}) {
+		t.Fatalf("problems = %v; want [node.label required]", got)
 	}
-	if ps[0].Path != "node.label" || !strings.HasPrefix(ps[1].Path, "node.child.") {
-		t.Fatalf("first problems = %v", rulesOf(ps[:2]))
+	ps, err = CheckRules(r, "doc", json.RawMessage(`{"node":{"_type":"node","label":"x"}}`), RuleOptions{})
+	if err != nil || len(ps) != 0 {
+		t.Fatalf("filled in = %v, %v; want none", rulesOf(ps), err)
+	}
+}
+
+// A blocks field with a fewest count is short when it is empty or missing,
+// required or not.
+func TestCheckRulesMinItemsOnEmptyList(t *testing.T) {
+	r := Build([]Component{
+		{Name: "doc", Kind: KindContentType, Fields: []Field{
+			{Name: "body", Type: TypeBlocks, Allow: []string{"x"}, MinItems: intp(1)},
+			{Name: "free", Type: TypeBlocks, Allow: []string{"x"}, MinItems: intp(0)},
+		}},
+		{Name: "x", Kind: KindNestable},
+	})
+	for _, body := range []string{`{}`, `{"body":[]}`} {
+		ps, err := CheckRules(r, "doc", json.RawMessage(body), RuleOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rulesOf(ps); !reflect.DeepEqual(got, []string{"body minItems"}) {
+			t.Errorf("%s: problems = %v; want [body minItems]", body, got)
+		}
+	}
+	ps, _ := CheckRules(r, "doc", json.RawMessage(`{"body":[{"_type":"x"}]}`), RuleOptions{})
+	if len(ps) != 0 {
+		t.Errorf("one block = %v; want none", rulesOf(ps))
 	}
 }
 

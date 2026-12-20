@@ -140,7 +140,7 @@ func TestValidateDocumentRefusesWrongShapes(t *testing.T) {
 		{"number given a string", `{"count":"2"}`, "sample.count must be a number"},
 		{"boolean given a string", `{"featured":"yes"}`, "sample.featured must be a boolean"},
 		{"asset given an object", `{"image":{"id":"a1"}}`, "sample.image must be a asset reference"},
-		{"reference given a number", `{"author":7}`, "sample.author must be a reference reference"},
+		{"reference given a number", `{"author":7}`, "sample.author must be a reference"},
 		{"array given an object", `{"links":{"label":"l"}}`, "sample.links must be an array"},
 		{"array element not an object", `{"links":["l"]}`, "sample.links[0] must be an object"},
 		{"array element missing a required field", `{"links":[{}]}`, `sample.links[0].label required`},

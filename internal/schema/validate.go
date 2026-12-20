@@ -127,9 +127,10 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 	case TypeComponent:
 		return validateComponentShape(r, v, path)
 	case TypeReference:
-		if _, ok := v.(string); !ok {
-			return fmt.Errorf("%w: field %s must be a %s reference (string id)", ErrInvalid, path, f.Type)
+		if f.Multiple {
+			return validateEach(v, path, validateRefID)
 		}
+		return validateRefID(v, path)
 	case TypeArray:
 		return validateArray(r, f, v, path)
 	case TypeBlocks:
@@ -389,4 +390,11 @@ func validateComponentShape(r *Registry, v any, path string) error {
 		return nil
 	}
 	return validateFields(r, bt, def.Fields, obj, path+":"+bt)
+}
+
+func validateRefID(v any, path string) error {
+	if _, ok := v.(string); !ok {
+		return fmt.Errorf("%w: field %s must be a reference (string id)", ErrInvalid, path)
+	}
+	return nil
 }
