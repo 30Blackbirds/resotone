@@ -52,17 +52,24 @@ func renameType(v any, from, to string) bool {
 	return changed
 }
 
-// renameKey moves the value of field from to field to in every object of the
-// component.
-func renameKey(v any, s scope, from, to string) bool {
+// renameKeys moves the values of the renamed fields (from, to pairs) to their
+// new names in every object of the component. All moves of an object happen
+// at once, so fields that swap names keep both values.
+func renameKeys(v any, s scope, renames [][2]string) bool {
 	changed := false
 	visitObjects(v, func(obj map[string]any, isRoot bool) {
 		if !s.owns(obj, isRoot) {
 			return
 		}
-		if val, ok := obj[from]; ok {
-			obj[to] = val
-			delete(obj, from)
+		moved := map[string]any{}
+		for _, r := range renames {
+			if val, ok := obj[r[0]]; ok {
+				moved[r[1]] = val
+				delete(obj, r[0])
+			}
+		}
+		for k, val := range moved {
+			obj[k] = val
 			changed = true
 		}
 	})

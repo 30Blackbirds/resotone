@@ -190,6 +190,8 @@ func (s *Service) Rename(ctx context.Context, project, id uuid.UUID, name string
 				return err
 			}
 		}
+		// A component may name itself (a section that holds sections).
+		c.Fields, _ = renameRefs(c.Fields, c.Kind, old, name)
 		c.Name = name
 		out, err = tx.Update(c, c.Version)
 		return err
@@ -367,15 +369,9 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 			sc := scope{name: c.Name, root: c.Kind.IsDocument(), nested: c.Kind.IsNestable()}
 			if err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
 				return rewrite(b.Raw, func(v any) bool {
-					changed := false
-					for _, r := range renames {
-						root := sc
-						root.root = sc.root && b.Type == c.Name
-						if renameKey(v, root, r[0], r[1]) {
-							changed = true
-						}
-					}
-					return changed
+					root := sc
+					root.root = sc.root && b.Type == c.Name
+					return renameKeys(v, root, renames)
 				})
 			}); err != nil {
 				return err
@@ -534,6 +530,25 @@ func preview(tx Tx, c schema.Component, from, to schema.Field) (TypePreview, err
 	return p, err
 }
 
+// documentsWithValues counts the documents, in the bin too, whose current
+// body holds a value of the field.
+func documentsWithValues(tx Tx, c schema.Component, field string) (int, error) {
+	docs := map[uuid.UUID]bool{}
+	err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+		if b.History || docs[b.DocumentID] {
+			return nil, false, nil
+		}
+		var v any
+		if err := json.Unmarshal(b.Raw, &v); err != nil {
+			return nil, false, nil //nolint:nilerr // a body that is not JSON holds no value of the field
+		}
+		sc := scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()}
+		eachValue(v, sc, field, func(any) { docs[b.DocumentID] = true })
+		return nil, false, nil
+	})
+	return len(docs), err
+}
+
 func isText(t schema.FieldType) bool { return t == schema.TypeString || t == schema.TypeText }
 
 // converts reports whether a stored value fits the new field as it is. Only
@@ -595,18 +610,21 @@ func (s *Service) toggleField(ctx context.Context, project, id uuid.UUID, field 
 			// A restored field goes back to the end of the active fields.
 			f := c.Fields[i]
 			c.Fields = slices.Delete(c.Fields, i, i+1)
-			active := len(c.ActiveFields())
-			c.Fields = slices.Insert(c.Fields, active, f)
+			at := 0
+			for j, o := range c.Fields {
+				if !o.Removed {
+					at = j + 1
+				}
+			}
+			c.Fields = slices.Insert(c.Fields, at, f)
 			if err := schema.CheckComponent(all, c); err != nil {
 				return err
 			}
 		}
 		if remove {
-			p, err := preview(tx, c, c.Fields[i], c.Fields[i])
-			if err != nil {
+			if held, err = documentsWithValues(tx, c, field); err != nil {
 				return err
 			}
-			held = p.Values
 		}
 		out, err = tx.Update(c, c.Version)
 		return err
