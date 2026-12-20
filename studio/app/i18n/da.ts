@@ -188,12 +188,6 @@ export const da: Record<string, string> = {
   'No documents yet. Create your first from the menu on the left.':
     'Ingen dokumenter endnu — opret dit første fra menuen til venstre.',
 
-  // Datasources
-  'Shared key/value lists to reuse across content.': 'Delte nøgle/værdi-lister til genbrug på tværs af indhold.',
-  'On the roadmap': 'På roadmappet',
-  'Datasources (such as categories, author lists, glossaries) will come as part of the product hardening. Until then, fixed values live as fields on the documents.':
-    'Datasources (fx kategorier, forfatter-lister, gloser) kommer som del af produkt-hærdningen. Indtil da bor faste værdier som felter på dokumenterne.',
-
   // Lists and tags
   'Only administrators can change lists and tags.': 'Kun administratorer kan ændre lister og tags.',
   'It is no longer there. Reload and try again.': 'Den findes ikke længere. Genindlæs og prøv igen.',
