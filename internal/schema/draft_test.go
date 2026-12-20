@@ -49,7 +49,8 @@ func TestValidateDraftAllowsEmptyRequired(t *testing.T) {
 	if dt, _ := r.DocType("page"); !dt.Fields[0].Required {
 		t.Error("draft view cleared the registry's own Required")
 	}
-	if ValidateDraft(r, "page", body) != nil || draftView(r) != draftView(r) {
+	first := draftView(r)
+	if ValidateDraft(r, "page", body) != nil || draftView(r) != first {
 		t.Error("draft view is not cached")
 	}
 }

@@ -649,7 +649,7 @@ func (s *PostgresStore) runSchedule(ctx context.Context, tenant, id uuid.UUID, n
 		err := tx.QueryRow(ctx, `select editor from resonans_app.document_schedules
 			where document_id = $1 and failed_at is null and publish_at <= $2 for update skip locked`, id, now).Scan(&editor)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // another process has it, or it was cancelled
+			return nil // another process has it, or it was canceled
 		}
 		if err != nil {
 			return err

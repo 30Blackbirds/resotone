@@ -208,7 +208,7 @@ type ScheduleRun struct {
 type scheduleOutcome int
 
 const (
-	// outcomeSkipped: another process has it, or it was cancelled meanwhile.
+	// outcomeSkipped: another process has it, or it was canceled meanwhile.
 	outcomeSkipped scheduleOutcome = iota
 	outcomePublished
 	outcomeFailed

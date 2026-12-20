@@ -21,7 +21,7 @@ type editorialStore interface {
 func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialStore) {
 	t.Helper()
 	cells := map[string]func(t *testing.T, s editorialStore){
-		"draft of a published document is not live":  contractDraftNotLive,
+		"draft of a published document is not live":   contractDraftNotLive,
 		"publish makes the draft live":                contractPublishDraft,
 		"already published does nothing":              contractAlreadyPublished,
 		"a stale version is a conflict":               contractVersionConflict,
