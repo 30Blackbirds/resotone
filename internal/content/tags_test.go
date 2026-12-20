@@ -35,7 +35,7 @@ func TestMemoryStoreTags(t *testing.T) {
 			t.Fatal(err)
 		}
 		if d.Tags == nil {
-			t.Fatal("a new document's tags are nil; they must serialise as []")
+			t.Fatal("a new document's tags are nil; they must serialize as []")
 		}
 		if _, err := s.Update(ctx, tenant, d.ID, UpdateInput{Tags: &tags}); err != nil {
 			t.Fatal(err)

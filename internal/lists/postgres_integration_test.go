@@ -204,7 +204,7 @@ func TestPostgresListsAreProjectScoped(t *testing.T) {
 	}
 }
 
-// Concurrent adds to one list serialise on its row: every add lands, each at
+// Concurrent adds to one list serialize on its row: every add lands, each at
 // its own position.
 func TestPostgresConcurrentAdds(t *testing.T) {
 	ctx := context.Background()
