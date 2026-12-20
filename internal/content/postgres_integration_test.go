@@ -139,20 +139,29 @@ func TestPostgresLifecycle(t *testing.T) {
 	if _, err := app.Publish(ctx, tenant, d.ID); err != nil {
 		t.Fatalf("second Publish: %v", err)
 	}
-	versions, err := app.ListVersions(ctx, tenant, d.ID)
-	if err != nil || len(versions) != 2 || versions[0].Version <= versions[1].Version {
-		t.Fatalf("ListVersions = %d versions (%v); want 2, newest first", len(versions), err)
+	var published []HistoryEntry
+	h, err := app.History(ctx, tenant, d.ID, HistoryPage{})
+	for _, e := range h {
+		if e.Action == ActionPublished {
+			published = append(published, e)
+		}
 	}
-	if versions[1].Title != "About us" || versions[0].Title != "About 30blackbirds" {
-		t.Fatalf("snapshot titles = %q, %q", versions[1].Title, versions[0].Title)
+	if err != nil || len(published) != 2 || published[0].Version <= published[1].Version {
+		t.Fatalf("History = %+v (%v); want two publishes, newest first", h, err)
+	}
+	if published[1].Title != "About us" || published[0].Title != "About 30blackbirds" {
+		t.Fatalf("snapshot titles = %q, %q", published[1].Title, published[0].Title)
 	}
 
-	r, err := app.Rollback(ctx, tenant, d.ID, versions[1].Version)
-	if err != nil || r.Title != "About us" || r.Status != StatusDraft || r.Version != 6 {
-		t.Fatalf("Rollback = title %q status %q version %d, %v; want the first snapshot as a v6 draft", r.Title, r.Status, r.Version, err)
+	r, err := app.RestoreVersion(ctx, tenant, d.ID, published[1].Version, nil)
+	if err != nil || r.Title != "About us" || r.Status != StatusChanged {
+		t.Fatalf("RestoreVersion = title %q status %q, %v; want the first snapshot as a pending draft", r.Title, r.Status, err)
 	}
-	if _, err := app.Rollback(ctx, tenant, d.ID, 999); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("Rollback to an unknown version err = %v, want ErrNotFound", err)
+	if live, _ := app.GetPublished(ctx, tenant, "page", "about"); live.Title != "About 30blackbirds" {
+		t.Fatalf("restore changed the live title to %q", live.Title)
+	}
+	if _, err := app.RestoreVersion(ctx, tenant, d.ID, 999, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("restore of an unknown version err = %v, want ErrNotFound", err)
 	}
 	if _, err := app.Update(ctx, tenant, uuid.New(), UpdateInput{Title: strPtr("x")}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Update of an unknown id err = %v, want ErrNotFound", err)
@@ -366,4 +375,13 @@ func TestPostgresUpdateIfVersion(t *testing.T) {
 	if _, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("x"), IfVersion: v(got.Version)}); !errors.Is(err, ErrDeleted) {
 		t.Fatalf("in the bin: %v, want ErrDeleted", err)
 	}
+}
+
+// The editorial contract as the app role: the draft, schedule and history
+// tables are isolated by their RLS policies alone.
+func TestPostgresEditorialContract(t *testing.T) {
+	runEditorialContract(t, func(t *testing.T) editorialStore {
+		app, _ := stores(t)
+		return app
+	})
 }

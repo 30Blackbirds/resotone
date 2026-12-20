@@ -230,6 +230,10 @@ type Version struct {
 	Body       json.RawMessage `json:"body"`
 	Status     string          `json:"status"`
 	CreatedAt  time.Time       `json:"createdAt"`
+	// Action, Editor and Slug say what the entry records (History, US-R137).
+	Action string `json:"action,omitempty"`
+	Editor string `json:"editor,omitempty"`
+	Slug   string `json:"slug,omitempty"`
 }
 
 // Store is the persistence contract. Every method is tenant-scoped: tenantID is

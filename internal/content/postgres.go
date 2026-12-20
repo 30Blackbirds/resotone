@@ -205,12 +205,19 @@ func (s *PostgresStore) GetPublished(ctx context.Context, tenantID uuid.UUID, ty
 	return d, err
 }
 
+// GetBySlug is the preview read: the editor's draft, found by its draft slug,
+// so a preview shows what was saved and not what is live.
 func (s *PostgresStore) GetBySlug(ctx context.Context, tenantID uuid.UUID, typ, slug string) (Document, error) {
 	var d Document
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row := tx.QueryRow(ctx,
-			"select "+documentColumns+" from resonans_app.documents "+
-				"where dataset = $1 and type = $2 and slug = $3 and deleted_at is null", DefaultDataset, typ, slug)
+		row := tx.QueryRow(ctx, `
+			select d.id, d.tenant_id, d.dataset, d.type, coalesce(dr.slug, d.slug), coalesce(dr.title, d.title),
+			       coalesce(dr.body, d.body), d.status, d.version, d.published_at, d.created_at,
+			       coalesce(dr.updated_at, d.updated_at), d.deleted_at
+			from resonans_app.documents d
+			left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
+			where d.dataset = $1 and d.type = $2 and coalesce(dr.slug, d.slug) = $3 and d.deleted_at is null`,
+			DefaultDataset, typ, slug)
 		var scanErr error
 		d, scanErr = scanDocRow(row)
 		return scanErr
@@ -231,7 +238,10 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 			tenantID, DefaultDataset, in.Type, in.Slug, in.Title, []byte(in.Body))
 		var scanErr error
 		d, scanErr = scanDocRow(row)
-		return scanErr
+		if scanErr != nil {
+			return scanErr
+		}
+		return recordHistory(ctx, tx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status)
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -281,36 +291,20 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 	return d, err
 }
 
+// Publish makes the document's draft live, even when it is live already
+// (the API's publish has always republished). It shares publishTx with the
+// editor's PublishDraft, so a pending draft is what goes live either way.
 func (s *PostgresStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	var d Document
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row := tx.QueryRow(ctx, `
-			update resonans_app.documents set
-			  status       = 'published',
-			  published_at = now(),
-			  version      = version + 1,
-			  updated_at   = now()
-			where id = $1 and deleted_at is null
-			returning `+documentColumns, id)
-		var scanErr error
-		d, scanErr = scanDocRow(row)
-		if errors.Is(scanErr, ErrNotFound) {
-			return classifyMiss(ctx, tx, id)
-		}
-		if scanErr != nil {
-			return scanErr
-		}
-		// Append a version snapshot (history + rollback).
-		_, err := tx.Exec(ctx, `
-			insert into resonans_app.document_versions (tenant_id, document_id, version, title, body, status)
-			values ($1, $2, $3, $4, $5, $6)`,
-			tenantID, d.ID, d.Version, d.Title, []byte(d.Body), d.Status)
+		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		return s.emit(ctx, tx, EventPublished, d)
+		d, err = s.publishTx(ctx, tx, st, ActionPublished, true)
+		return err
 	})
-	return d, err
+	return d, mapSlugViolation(err)
 }
 
 func (s *PostgresStore) ListVersions(ctx context.Context, tenantID, docID uuid.UUID) ([]Version, error) {
@@ -336,36 +330,20 @@ func (s *PostgresStore) ListVersions(ctx context.Context, tenantID, docID uuid.U
 	return out, err
 }
 
+// Unpublish takes a document back to a draft; a pending draft becomes its
+// content, so nothing the editor saved is lost. Unpublishing a draft is a
+// no-op that reports no event.
 func (s *PostgresStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	var d Document
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		// Locked, so a concurrent publish cannot slip between this read and the update.
-		var wasPublished bool
-		err := tx.QueryRow(ctx,
-			`select status = 'published' from resonans_app.documents where id = $1 and deleted_at is null for update`,
-			id).Scan(&wasPublished)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return classifyMiss(ctx, tx, id)
-		}
+		st, err := loadState(ctx, tx, id)
 		if err != nil {
-			return fmt.Errorf("content: read status: %w", err)
+			return err
 		}
-		row := tx.QueryRow(ctx, `
-			update resonans_app.documents set
-			  status = 'draft', version = version + 1, updated_at = now()
-			where id = $1 and deleted_at is null
-			returning `+documentColumns, id)
-		var scanErr error
-		d, scanErr = scanDocRow(row)
-		if scanErr != nil {
-			return scanErr
-		}
-		if wasPublished {
-			return s.emit(ctx, tx, EventUnpublished, d)
-		}
-		return nil
+		d, err = s.unpublishTx(ctx, tx, st)
+		return err
 	})
-	return d, err
+	return d, mapSlugViolation(err)
 }
 
 func (s *PostgresStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID, version int) (Document, error) {

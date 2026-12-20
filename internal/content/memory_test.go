@@ -191,8 +191,8 @@ func TestMemoryVersionsAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListVersions: %v", err)
 	}
-	if len(vs) != 2 {
-		t.Fatalf("versions = %d, want 2", len(vs))
+	if len(vs) != 3 { // created, published, published
+		t.Fatalf("versions = %d, want 3", len(vs))
 	}
 	if vs[0].Title != "Second" { // newest first
 		t.Errorf("newest version title = %q", vs[0].Title)
