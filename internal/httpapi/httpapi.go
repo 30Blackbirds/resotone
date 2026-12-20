@@ -966,6 +966,7 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 	if len(body) == 0 {
 		body = []byte("{}")
 	}
+	body = schema.ApplyDefaults(schema.FromContext(r.Context()), in.Type, body)
 	if !h.validateBody(w, r, in.Type, body) {
 		return
 	}
@@ -1042,10 +1043,11 @@ func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
 			h.writeErr(w, err)
 			return
 		}
-		if !h.validateBody(w, r, existing.Type, *in.Body) {
+		kept := schema.KeepRemoved(schema.FromContext(r.Context()), existing.Type, existing.Body, *in.Body)
+		if !h.validateBody(w, r, existing.Type, kept) {
 			return
 		}
-		clean, ok := h.sanitizeBody(w, r, existing.Type, *in.Body)
+		clean, ok := h.sanitizeBody(w, r, existing.Type, kept)
 		if !ok {
 			return
 		}
