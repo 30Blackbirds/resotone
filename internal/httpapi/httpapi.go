@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/media"
@@ -46,7 +48,9 @@ var tooLargeMessage = "the file is larger than " + strconv.Itoa(maxUploadBytes>>
 
 // Deps are the collaborators the API needs.
 type Deps struct {
-	Store    content.Store
+	Store content.Store
+	// Comments stores comments on documents; nil answers the comment routes 501.
+	Comments comments.Store
 	Registry *schema.Registry
 	Media    *media.Service
 	Video    media.VideoProvider // nil when no video plugin is configured
@@ -111,6 +115,7 @@ type Handlers struct {
 	// editorial is the store's editor side (drafts, history, schedules); nil
 	// when the store has none, and the editor routes answer 501.
 	editorial content.Editorial
+	comments  comments.Store
 	log       *slog.Logger
 }
 
@@ -202,7 +207,7 @@ func (h *Handlers) Routes() []Route {
 		// body, pushed by the editor into the preview iframe on every edit.
 		{"POST /api/v1/preview-token", editor, h.previewToken},
 		{"POST /api/v1/preview/envelope", editor, h.previewEnvelope},
-	}, h.editorRoutes()...)
+	}, slices.Concat(h.editorRoutes(), h.commentRoutes())...)
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -281,6 +286,7 @@ func (h *Handlers) PublicRoutes() []Route {
 func NewRouter(d Deps) http.Handler {
 	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.editorial, _ = d.Store.(content.Editorial)
+	h.comments = d.Comments
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale

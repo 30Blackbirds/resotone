@@ -22,6 +22,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/backfill"
 	"github.com/30blackbirds/resotone/internal/bridge"
+	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
@@ -153,8 +154,9 @@ func Run(ctx context.Context) error {
 
 	// --- Content store (Beslutning K — own content-DB, multi-tenant + RLS) ---
 	var (
-		store content.Store
-		pool  *pgxpool.Pool
+		store        content.Store
+		commentStore comments.Store
+		pool         *pgxpool.Pool
 	)
 	switch {
 	case cfg.DatabaseURL != "":
@@ -185,6 +187,7 @@ func Run(ctx context.Context) error {
 			}
 		}
 		store = content.NewPostgresStore(pool)
+		commentStore = comments.NewPostgresStore(pool)
 	case cfg.IsProduction():
 		// The in-memory store loses all content on restart AND does not enforce
 		// RLS — refuse to boot rather than degrade tenant isolation silently.
@@ -194,6 +197,7 @@ func Run(ctx context.Context) error {
 	default:
 		logger.Warn("DATABASE_URL not set — using in-memory content store (dev/test only)")
 		store = content.NewMemoryStore()
+		commentStore = comments.NewMemoryStore()
 	}
 
 	// --- Delivery service-auth (Beslutning: trusted service-to-service) ---
@@ -360,6 +364,7 @@ func Run(ctx context.Context) error {
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
 		DefaultLocale: cfg.DefaultLocale,
 		Store:         store,
+		Comments:      commentStore,
 		Registry:      registry,
 		Media:         mediaSvc,
 		Video:         videoProvider,

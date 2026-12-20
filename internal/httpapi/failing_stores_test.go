@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/users"
@@ -180,6 +181,28 @@ func (failingUsers) SetDisabled(context.Context, uuid.UUID, uuid.UUID, bool) err
 }
 func (failingUsers) Erase(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
+type failingComments struct{}
+
+func (failingComments) List(context.Context, uuid.UUID, uuid.UUID) ([]comments.Comment, error) {
+	return nil, errStoreDown
+}
+
+func (failingComments) Get(context.Context, uuid.UUID, uuid.UUID) (comments.Comment, error) {
+	return comments.Comment{}, errStoreDown
+}
+
+func (failingComments) Add(context.Context, uuid.UUID, comments.New) (comments.Comment, error) {
+	return comments.Comment{}, errStoreDown
+}
+
+func (failingComments) SetResolved(context.Context, uuid.UUID, uuid.UUID, bool, string) (comments.Comment, error) {
+	return comments.Comment{}, errStoreDown
+}
+
+func (failingComments) Mentioning(context.Context, uuid.UUID, uuid.UUID, int) ([]comments.Comment, error) {
+	return nil, errStoreDown
+}
+
 type failingKeys struct{}
 
 func (failingKeys) VerifyKey(context.Context, string) (auth.Actor, error) {
@@ -255,6 +278,9 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		// store failure is measured with a singleton type in
 		// TestSingletonStoreFailureIsA500WithoutDetail.
 		"GET /api/v1/singleton/{type}": "no shipped singleton type; covered by its own cell",
+		// This actor has no user record, so it is mentioned nowhere and the
+		// route answers before the store; comments_test covers the store path.
+		"GET /api/v1/comments/mentions": "no user record; covered in comments_test",
 	}
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
@@ -264,6 +290,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Video:         fakeVideo{},
 		Settings:      failingSettings{},
 		UserAdmin:     failingUsers{},
+		Comments:      failingComments{},
 		Keys:          failingKeys{},
 		Invitations:   failingInvitations{},
 		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
@@ -293,7 +320,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-			"{slug}", "hello", "{version}", "1").Replace(path)
+			"{slug}", "hello", "{version}", "1", "{commentId}", "00000000-0000-0000-0000-000000000002").Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
 		if rt.Pattern == "POST /api/v1/assets" {
@@ -323,8 +350,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 52 {
-		t.Fatalf("checked %d store routes, want 52 (57 routes, 5 not walked here)", checked)
+	if checked != 58 {
+		t.Fatalf("checked %d store routes, want 58 (64 routes, 6 not walked here)", checked)
 	}
 }
 
