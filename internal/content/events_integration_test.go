@@ -79,8 +79,8 @@ func TestPostgresChangeIsRolledBackWhenTheOutboxFails(t *testing.T) {
 	if _, err := app.SoftDelete(ctx, tenant, d.ID); !errors.Is(err, errOutbox) {
 		t.Fatalf("delete = %v", err)
 	}
-	if _, err := app.Rollback(ctx, tenant, d.ID, 2); !errors.Is(err, errOutbox) {
-		t.Fatalf("rollback = %v", err)
+	if _, err := app.Unpublish(ctx, tenant, d.ID); !errors.Is(err, errOutbox) {
+		t.Fatalf("unpublish = %v", err)
 	}
 	got, _ = app.Get(ctx, tenant, d.ID)
 	if got.Status != StatusPublished || got.Title == "x" || got.IsDeleted() {

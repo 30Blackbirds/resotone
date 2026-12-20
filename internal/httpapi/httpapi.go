@@ -466,47 +466,6 @@ func (h *Handlers) putPreviewSettings(w http.ResponseWriter, r *http.Request) {
 	h.getPreviewSettings(w, r)
 }
 
-func (h *Handlers) listVersions(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	vs, err := h.store.ListVersions(r.Context(), tid, id)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"versions": vs})
-}
-
-func (h *Handlers) rollbackDocument(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	version, err := strconv.Atoi(r.PathValue("version"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid version"))
-		return
-	}
-	d, err := h.store.Rollback(r.Context(), tid, id, version)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
-}
-
 type assetResponse struct {
 	media.Asset
 	URL string `json:"url"`
@@ -1087,45 +1046,6 @@ func (h *Handlers) restoreDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.store.Restore(r.Context(), tid, id)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
-}
-
-func (h *Handlers) publishDocument(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	d, err := h.store.Publish(r.Context(), tid, id)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
-}
-
-// unpublishDocument takes a published document back to a draft, content as it
-// is. Rollback cannot do this: it restores a snapshot, and snapshots are only
-// taken at publish, so it would drop edits made since.
-func (h *Handlers) unpublishDocument(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	d, err := h.store.Unpublish(r.Context(), tid, id)
 	if err != nil {
 		h.writeErr(w, err)
 		return

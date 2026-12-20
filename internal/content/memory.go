@@ -269,23 +269,6 @@ func (s *MemoryStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Docu
 	return s.mpublish(ctx, st, ActionPublished, true)
 }
 
-func (s *MemoryStore) ListVersions(_ context.Context, tenantID, docID uuid.UUID) ([]Version, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if d, ok := s.byID[docID]; !ok || d.TenantID != tenantID {
-		return []Version{}, nil
-	}
-	out := make([]Version, 0)
-	for i := len(s.versions) - 1; i >= 0; i-- {
-		if s.versions[i].DocumentID == docID {
-			v := s.versions[i]
-			v.Body = append(json.RawMessage(nil), v.Body...)
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-
 // Unpublish takes a document back to a draft; a pending draft becomes its content.
 func (s *MemoryStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
@@ -295,39 +278,6 @@ func (s *MemoryStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Do
 		return Document{}, err
 	}
 	return s.munpublish(ctx, st), nil
-}
-
-func (s *MemoryStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID, version int) (Document, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, ok := s.byID[docID]
-	if !ok || d.TenantID != tenantID {
-		return Document{}, ErrNotFound
-	}
-	if d.DeletedAt != nil {
-		return Document{}, ErrDeleted
-	}
-	var snap *Version
-	for i := range s.versions {
-		if s.versions[i].DocumentID == docID && s.versions[i].Version == version {
-			snap = &s.versions[i]
-			break
-		}
-	}
-	if snap == nil {
-		return Document{}, ErrNotFound
-	}
-	wasPublished := d.Status == StatusPublished
-	d.Title = snap.Title
-	d.Body = append(json.RawMessage(nil), snap.Body...)
-	d.Status = StatusDraft
-	d.Version++
-	d.UpdatedAt = s.now().UTC()
-	s.byID[docID] = d
-	if wasPublished {
-		s.emit(ctx, EventUnpublished, d)
-	}
-	return cloneDoc(d), nil
 }
 
 // cloneDoc deep-copies the mutable Body slice and PublishedAt pointer so callers

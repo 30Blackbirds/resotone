@@ -104,15 +104,6 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 	}
 	expect("restore of a published document", EventPublished)
 
-	if _, err := s.Rollback(ctx, tenant, d.ID, published.Version); err != nil {
-		t.Fatal(err)
-	}
-	expect("rollback of a published document", EventUnpublished)
-	if _, err := s.Rollback(ctx, tenant, d.ID, published.Version); err != nil {
-		t.Fatal(err)
-	}
-	expect("rollback of a draft")
-
 	// Unpublish: what delivery served stops being served, content unchanged.
 	if _, err := s.Publish(ctx, tenant, d.ID); err != nil {
 		t.Fatal(err)

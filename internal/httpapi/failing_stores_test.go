@@ -59,15 +59,7 @@ func (failingContent) Publish(context.Context, uuid.UUID, uuid.UUID) (content.Do
 	return content.Document{}, errStoreDown
 }
 
-func (failingContent) ListVersions(context.Context, uuid.UUID, uuid.UUID) ([]content.Version, error) {
-	return nil, errStoreDown
-}
-
 func (failingContent) Unpublish(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
-	return content.Document{}, errStoreDown
-}
-
-func (failingContent) Rollback(context.Context, uuid.UUID, uuid.UUID, int) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }
 

@@ -255,13 +255,9 @@ type Store interface {
 	Update(ctx context.Context, tenantID, id uuid.UUID, in UpdateInput) (Document, error)
 	Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
 
-	// ListVersions returns a document's snapshots, newest first.
-	ListVersions(ctx context.Context, tenantID, docID uuid.UUID) ([]Version, error)
 	// Unpublish takes a published document back to a draft with its content
 	// unchanged (an unpublished event is sent only if it was published).
 	Unpublish(ctx context.Context, tenantID, docID uuid.UUID) (Document, error)
-	// Rollback restores a prior version's content as a new draft.
-	Rollback(ctx context.Context, tenantID, docID uuid.UUID, version int) (Document, error)
 
 	// SoftDelete puts a document in the bin: the row, its versions and its
 	// history stay, and it disappears from listings, delivery and preview.
