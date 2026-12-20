@@ -9,9 +9,26 @@ const busy = ref(false)
 const msg = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 
+// New › Upload media and ⌘K › Upload media open Media and ask for the file
+// picker (US-R276); the click that chose them still counts as the person's,
+// so the browser shows the picker. The entry point goes with the upload.
+const shell = useShell()
+let entry: string = 'media'
+function takeUploadRequest() {
+  const req = shell.uploadRequest.value
+  if (!req || !fileInput.value) return
+  shell.uploadRequest.value = null
+  entry = req
+  fileInput.value.click()
+}
+watch(shell.uploadRequest, takeUploadRequest, { flush: 'post' })
+onMounted(takeUploadRequest)
+
 async function onPick(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
+  track('media.upload_started', { entry })
+  entry = 'media'
   busy.value = true
   msg.value = ''
   try {

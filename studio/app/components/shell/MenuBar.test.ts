@@ -1,0 +1,308 @@
+// The menu bar (US-R100, US-R102, US-R160-R163, US-R023, US-R042): what it
+// shows outside and inside a project, for each role and each mode.
+import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive, ref } from 'vue'
+import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
+import type { WorkspaceOrg, WorkspaceProject } from '~/utils/workspace'
+
+stubNuxt()
+
+const auth = {
+  enabled: ref(true),
+  user: ref<{ sub: string; name?: string } | null>({ sub: 'u1', name: 'Allan Christensen' }),
+  canSwitch: ref(false),
+  switchProject: vi.fn(),
+  signOut: vi.fn(async () => false),
+}
+vi.stubGlobal('useAuth', () => auth)
+vi.stubGlobal('userLabel', (u: { name?: string; sub?: string } | null) => u?.name || u?.sub || '')
+
+const orgs = ref<WorkspaceOrg[]>([
+  {
+    id: 'o1',
+    name: 'KlangHaus',
+    projects: [
+      { id: 'p1', name: 'Woody', orgId: 'o1', role: 'admin' },
+      { id: 'p2', name: 'Site', orgId: 'o1', role: 'viewer' },
+    ],
+  },
+  { id: 'o2', name: 'Explainers', projects: [] },
+])
+const project = ref<WorkspaceProject | null>(null)
+const ws = reactive({
+  orgs,
+  org: ref<WorkspaceOrg | null>(null),
+  project,
+  role: ref<string | null>(null),
+  projectOpen: ref(false),
+  canCreateOrg: ref(true),
+  switchOrg: vi.fn(),
+  openProject: vi.fn(),
+  allProjects: vi.fn(),
+})
+function open(p: WorkspaceProject | null) {
+  project.value = p
+  ws.org = p ? orgs.value.find((o) => o.id === p.orgId)! : orgs.value[0]!
+  ws.role = p?.role ?? null
+  ws.projectOpen = p !== null
+}
+// useWorkspace returns refs; reactive() above unwraps them, so hand out refs.
+vi.stubGlobal('useWorkspace', () => ({
+  orgs,
+  org: { get value() { return ws.org } },
+  project,
+  role: { get value() { return ws.role } },
+  projectOpen: { get value() { return ws.projectOpen } },
+  canCreateOrg: { get value() { return ws.canCreateOrg } },
+  switchOrg: ws.switchOrg,
+  openProject: ws.openProject,
+  allProjects: ws.allProjects,
+}))
+
+const installation = {
+  info: ref<Record<string, unknown> | null>({
+    name: 'Resotone',
+    version: '0.14.2',
+    publicUrl: 'https://cms.example.com',
+    defaultLocale: 'en',
+    supportAddress: 'support@example.com',
+    links: { documentation: 'https://docs.example.com', reportProblem: 'https://github.com/a/b/issues/new' },
+  }),
+  failed: ref(false),
+  load: vi.fn(async () => {}),
+}
+const INFO = installation.info.value
+vi.stubGlobal('useInstallation', () => installation)
+
+const { useShell } = await stubShell()
+const MenuBar = (await import('./MenuBar.vue')).default
+const MenuButton = (await import('./MenuButton.vue')).default
+const Keycap = (await import('./Keycap.vue')).default
+
+function make() {
+  return mount(MenuBar, {
+    global: {
+      plugins: [plugins],
+      components: { ShellMenuButton: MenuButton, ShellKeycap: Keycap },
+      stubs: { NuxtLink: { props: ['to'], template: '<a :href="to" v-bind="$attrs"><slot /></a>' } },
+    },
+    attachTo: document.body,
+  })
+}
+const texts = (w: ReturnType<typeof make>) => w.findAll('.rz-mi').map((b) => b.text())
+async function openMenu(w: ReturnType<typeof make>, label: string) {
+  const b = w.findAll('button[aria-haspopup="menu"]').find((x) => x.text().includes(label) || x.attributes('aria-label') === label)
+  if (!b) throw new Error(`no menu button ${label}`)
+  await b.trigger('click')
+  return w.findAll('[role="menu"] [role^="menuitem"]').map((i) => i.text())
+}
+
+beforeEach(() => {
+  resetNuxt()
+  document.body.innerHTML = ''
+  auth.enabled.value = true
+  auth.canSwitch.value = false
+  auth.signOut.mockReset().mockResolvedValue(false)
+  ws.canCreateOrg = true
+  installation.info.value = INFO
+  installation.failed.value = false
+  ws.switchOrg.mockClear()
+  ws.openProject.mockClear()
+  ws.allProjects.mockClear()
+  open(null)
+})
+
+describe('outside a project', () => {
+  it('names the organisation and its two pages, and no project tools', () => {
+    const w = make()
+    expect(w.text()).toContain('KlangHaus')
+    expect(texts(w)).toEqual(expect.arrayContaining(['Projects', 'Members']))
+    expect(w.find('[aria-label="Activity"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Media')
+    w.unmount()
+  })
+
+  it('marks the page that is open', () => {
+    route.path = '/organization'
+    const w = make()
+    expect(w.get('a.on').text()).toBe('Members')
+    w.unmount()
+  })
+
+  it('switches organisation from its menu, with project counts and a check', async () => {
+    const w = make()
+    const items = await openMenu(w, 'KlangHaus')
+    expect(items).toEqual(['KlangHaus2', 'Explainers0', 'New organisation'])
+    expect(w.get('[aria-checked="true"]').text()).toContain('KlangHaus')
+    await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
+    expect(ws.switchOrg).toHaveBeenCalledWith('o2')
+    w.unmount()
+  })
+
+  it('opens the New organisation dialog from the organisation menu', async () => {
+    const w = make()
+    await openMenu(w, 'KlangHaus')
+    await w.findAll('[role^="menuitem"]')[2]!.trigger('click')
+    expect(useShell().dialog.value).toBe('new-organisation')
+    w.unmount()
+  })
+
+  it('offers only a project and an organisation under New', async () => {
+    const w = make()
+    expect(await openMenu(w, 'New')).toEqual(['Project', 'Organisation'])
+    w.unmount()
+  })
+
+  it('leaves the API reference out of Help, and shows the version at the foot', async () => {
+    const w = make()
+    const help = await openMenu(w, 'Help and resources')
+    expect(help).toEqual(['Documentation', 'Keyboard shortcuts?', 'Report a problem', 'Contact support'])
+    expect(w.get('.rz-dmenu__foot').text()).toBe('Resotone v0.14.2 · self-hosted')
+    w.unmount()
+  })
+
+  it('says the version is not available when the installation could not be read', async () => {
+    installation.info.value = null
+    installation.failed.value = true
+    const w = make()
+    const help = await openMenu(w, 'Help and resources')
+    expect(help).toEqual(['Keyboard shortcuts?'])
+    expect(w.get('.rz-dmenu__foot').text()).toBe('Version not available')
+    w.unmount()
+  })
+})
+
+describe('inside a project', () => {
+  it('shows the sections and the tools an admin may use', () => {
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    expect(texts(w)).toEqual(expect.arrayContaining(['Media', 'Global settings', 'Components', 'Lists', 'Tags']))
+    expect(w.find('[aria-label="Activity"]').exists()).toBe(true)
+    expect(w.find('[aria-label="Project settings"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('gives a viewer no Project settings and no project items under New', async () => {
+    open(orgs.value[0]!.projects[1]!)
+    const w = make()
+    expect(w.find('[aria-label="Project settings"]').exists()).toBe(false)
+    expect(await openMenu(w, 'New')).toEqual(['Project', 'Organisation'])
+    w.unmount()
+  })
+
+  it('opens a section as an overlay and marks it', async () => {
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    await w.findAll('button.rz-mi').find((b) => b.text() === 'Lists')!.trigger('click')
+    expect(route.query.overlay).toBe('lists')
+    await w.vm.$nextTick()
+    expect(w.get('button.rz-mi.on').text()).toBe('Lists')
+    await w.get('[aria-label="Activity"]').trigger('click')
+    expect(route.query.overlay).toBe('activity')
+    w.unmount()
+  })
+
+  it('switches project, goes to all projects, and starts a new one', async () => {
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    expect(await openMenu(w, 'Woody')).toEqual(['Woody', 'Site', 'All projects', 'New project'])
+    const items = () => w.findAll('[role^="menuitem"]')
+    await items()[0]!.trigger('click')
+    expect(ws.openProject).not.toHaveBeenCalled()
+    await openMenu(w, 'Woody')
+    await items()[1]!.trigger('click')
+    expect(ws.openProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'p2' }))
+    await openMenu(w, 'Woody')
+    await items()[2]!.trigger('click')
+    expect(ws.allProjects).toHaveBeenCalled()
+    await openMenu(w, 'Woody')
+    await items()[3]!.trigger('click')
+    expect(useShell().dialog.value).toBe('new-project')
+    w.unmount()
+  })
+
+  it('offers the API reference for the project, and opens it and the shortcuts', async () => {
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    const help = await openMenu(w, 'Help and resources')
+    expect(help).toContain('API reference for Woody')
+    await w.findAll('[role^="menuitem"]').find((i) => i.text() === 'API reference for Woody')!.trigger('click')
+    expect(useShell().dialog.value).toBe('api')
+    await openMenu(w, 'Help and resources')
+    await w.findAll('[role^="menuitem"]').find((i) => i.text().startsWith('Keyboard'))!.trigger('click')
+    expect(useShell().dialog.value).toBe('shortcuts')
+    await openMenu(w, 'Help and resources')
+    await w.findAll('[role^="menuitem"]').find((i) => i.text() === 'Contact support')!.trigger('click')
+    expect(track).toHaveBeenCalledWith('help.support_opened', { link: 'support' })
+    w.unmount()
+  })
+
+  it('chooses a New item', async () => {
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    expect(await openMenu(w, 'New')).toEqual(['Document', 'Upload media', 'Component or content type', 'Project', 'Organisation'])
+    await w.findAll('[role^="menuitem"]')[0]!.trigger('click')
+    expect(navigateTo).toHaveBeenCalledWith('/content/new')
+    w.unmount()
+  })
+})
+
+describe('search', () => {
+  it('opens the palette', async () => {
+    const w = make()
+    await w.get('button[title="Search and go to"]').trigger('click')
+    expect(useShell().palette.value).toBe(true)
+    w.unmount()
+  })
+})
+
+describe('me', () => {
+  it('signed in: my name, My account and Log out, and never the development label', async () => {
+    const w = make()
+    expect(w.text()).not.toContain('Development mode')
+    expect(await openMenu(w, 'Allan Christensen')).toEqual(['My account', 'Log out'])
+    await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
+    await new Promise((r) => setTimeout(r))
+    expect(auth.signOut).toHaveBeenCalled()
+    expect(navigateTo).toHaveBeenCalledWith('/login')
+    w.unmount()
+  })
+
+  it('offers the provider\'s Switch project only when it can', async () => {
+    auth.canSwitch.value = true
+    const w = make()
+    expect(await openMenu(w, 'Allan Christensen')).toEqual(['My account', 'Switch project', 'Log out'])
+    await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
+    expect(auth.switchProject).toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('opens My account', async () => {
+    const w = make()
+    await openMenu(w, 'Allan Christensen')
+    await w.findAll('[role^="menuitem"]')[0]!.trigger('click')
+    expect(navigateTo).toHaveBeenCalledWith('/account')
+    w.unmount()
+  })
+
+  it('says when logging out failed, and only then', async () => {
+    auth.signOut.mockRejectedValue(new Error('down'))
+    const w = make()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    await openMenu(w, 'Allan Christensen')
+    await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
+    await new Promise((r) => setTimeout(r))
+    expect(w.get('[role="alert"]').text()).toBe('Logout failed. You are still logged in.')
+    w.unmount()
+  })
+
+  // The control: the label the cells above look for can be seen at all.
+  it('POSITIVE CONTROL: in dev mode, the development label and no account menu', () => {
+    auth.enabled.value = false
+    const w = make()
+    expect(w.text()).toContain('Development mode')
+    expect(w.findAll('button[aria-haspopup="menu"]').some((b) => b.text().includes('Allan'))).toBe(false)
+    w.unmount()
+  })
+})

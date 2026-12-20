@@ -1,10 +1,16 @@
 // Unit tests for code that must behave like a browser (the editor's sanitizer).
 // jsdom parses HTML with parse5, which implements the same HTML-standard parsing
 // algorithm browsers do — the property a sanitizer test depends on.
+//
+// Single-file components compile with @vitejs/plugin-vue, so the shell's
+// components are mounted with @vue/test-utils. Nuxt's auto-imports are not
+// there: a component test stubs the composables it uses as globals.
 import { fileURLToPath } from 'node:url'
+import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  plugins: [vue()],
   resolve: { alias: { '~': fileURLToPath(new URL('./app', import.meta.url)) } },
   test: {
     environment: 'jsdom',

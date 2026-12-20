@@ -1,0 +1,53 @@
+<script setup lang="ts">
+// The API reference for the open project (US-R161): its id to copy, an
+// example call to the delivery API, and the full reference.
+import { GTButton, GTCodeBlock, GTModal } from '@grundtone/vue'
+import { apiExample } from '~/utils/shell'
+
+const { t } = useT()
+const shell = useShell()
+const ws = useWorkspace()
+const installation = useInstallation()
+
+const open = computed(() => shell.dialog.value === 'api' && !!ws.project.value)
+const projectId = computed(() => ws.project.value?.id ?? '')
+const example = computed(() => (installation.info.value ? apiExample(installation.info.value, projectId.value) : ''))
+const reference = computed(() => `${(installation.info.value?.publicUrl || '').replace(/\/+$/, '')}/docs/v1/`)
+const close = () => (shell.dialog.value = null)
+</script>
+
+<template>
+  <GTModal :open="open" :title="t('API reference')" :close-label="t('Close')" @update:open="(v: boolean) => !v && close()">
+    <p class="rz-api__lead">
+      {{ t('Delivery API for {project}. Read-only, with the delivery token your site already uses.', { project: ws.project.value?.name || '' }) }}
+    </p>
+    <GTCodeBlock :code="projectId" :label="t('Project id')" copyable :copy-label="t('Copy')" :copied-label="t('Copied')" />
+    <GTCodeBlock
+      v-if="example"
+      class="rz-api__example"
+      :code="example"
+      language="bash"
+      :label="t('Example: the home page')"
+      copyable
+      :copy-label="t('Copy')"
+      :copied-label="t('Copied')"
+    />
+    <p v-else-if="installation.failed.value" class="rz-api__lead">{{ t('The example is not available right now.') }}</p>
+    <template #footer>
+      <GTButton variant="secondary" size="sm" @click="close">{{ t('Close') }}</GTButton>
+      <GTButton v-if="installation.info.value" as="a" :href="reference" target="_blank" rel="noopener noreferrer" variant="primary" size="sm">
+        {{ t('Full reference') }}
+      </GTButton>
+    </template>
+  </GTModal>
+</template>
+
+<style scoped>
+.rz-api__lead {
+  margin: 0 0 16px;
+  color: var(--rz-text-muted);
+}
+.rz-api__example {
+  margin-top: 16px;
+}
+</style>

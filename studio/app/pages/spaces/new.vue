@@ -13,7 +13,7 @@ async function submit() {
   busy.value = true
   const s = create(name.value)
   enter(s.id)
-  navigateTo('/dashboard')
+  navigateTo('/content')
 }
 </script>
 

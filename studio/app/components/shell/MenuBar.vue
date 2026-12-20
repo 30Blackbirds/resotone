@@ -1,0 +1,293 @@
+<script setup lang="ts">
+// The menu bar (US-R100): where I am on the left, what I can open in the
+// middle, and search, New, help and me on the right. Outside a project it
+// names the organisation and its two pages; inside, the organisation and
+// project as switchers and the project's sections, as the role allows.
+import { GTIcon } from '@grundtone/vue'
+import type { MenuEntry } from '~/components/shell/MenuButton.vue'
+import { desktopPages, helpItems, menuBarSections, newMenuItems, versionLine, type HelpItemId, type NewItemId } from '~/utils/shell'
+import { initials } from '~/utils/workspace'
+
+const { t } = useT()
+const route = useRoute()
+const auth = useAuth()
+const shell = useShell()
+const ws = useWorkspace()
+const installation = useInstallation()
+// Read again when a project opens: in development mode a request names no
+// tenant until one is open, and the server refuses it until then.
+watch(() => ws.project.value?.id, () => void installation.load(), { immediate: true })
+
+const ctx = computed(() => ({ role: ws.role.value, projectOpen: ws.projectOpen.value, canCreateOrg: ws.canCreateOrg.value }))
+const bar = computed(() => menuBarSections(t, ws.role.value))
+const pages = computed(() => desktopPages(t))
+
+// --- Organisation and project switchers (US-R023, US-R042) ---
+
+const orgItems = computed<MenuEntry[]>(() => [
+  ...ws.orgs.value.map((o) => ({
+    id: `org:${o.id}`,
+    label: o.name,
+    group: 'orgs',
+    checked: o.id === ws.org.value?.id,
+    hint: String(o.projects.length),
+  })),
+  ...(ws.canCreateOrg.value ? [{ id: 'new-organisation', label: t('New organisation'), icon: 'plus', group: 'new' }] : []),
+])
+
+const projectItems = computed<MenuEntry[]>(() => [
+  ...(ws.org.value?.projects ?? []).map((p) => ({
+    id: `project:${p.id}`,
+    label: p.name,
+    group: 'projects',
+    checked: p.id === ws.project.value?.id,
+  })),
+  { id: 'all-projects', label: t('All projects'), group: 'new' },
+  { id: 'new-project', label: t('New project'), icon: 'plus', group: 'new' },
+])
+
+function onOrg(e: MenuEntry) {
+  if (e.id === 'new-organisation') shell.openDialog('new-organisation')
+  else void ws.switchOrg(e.id.slice('org:'.length))
+}
+
+function onProject(e: MenuEntry) {
+  if (e.id === 'all-projects') void ws.allProjects()
+  else if (e.id === 'new-project') shell.newProject()
+  else {
+    const p = ws.org.value?.projects.find((x) => `project:${x.id}` === e.id)
+    if (p && p.id !== ws.project.value?.id) void ws.openProject(p)
+  }
+}
+
+// --- New, Help and me (US-R102, US-R160-R163) ---
+
+const newItems = computed(() => newMenuItems(t, ctx.value))
+const help = computed(() => helpItems(t, installation.info.value, ws.project.value))
+const version = computed(() => versionLine(t, installation.info.value, installation.failed.value))
+
+function onNew(e: MenuEntry) {
+  void shell.chooseNew(e.id as NewItemId)
+}
+
+const HELP_EVENTS = { documentation: 'help.link_opened', changelog: 'help.link_opened', report: 'help.report_opened', support: 'help.support_opened' } as const
+function onHelp(e: MenuEntry) {
+  const id = e.id as HelpItemId
+  if (id === 'api') shell.openDialog('api')
+  else if (id === 'shortcuts') shell.openDialog('shortcuts')
+  else track(HELP_EVENTS[id], { link: id })
+}
+
+const userName = computed(() => userLabel(auth.user.value) || t('Not logged in'))
+// "Switch project" logs in again with the provider's account chooser: only
+// for a token that names its project itself (the legacy claim, US-R058).
+const userItems = computed<MenuEntry[]>(() => [
+  { id: 'account', label: t('My account'), icon: 'user', group: 'me' },
+  ...(auth.canSwitch.value ? [{ id: 'switch', label: t('Switch project'), group: 'me' }] : []),
+  { id: 'log-out', label: t('Log out'), icon: 'log-out', group: 'out' },
+])
+function onUser(e: MenuEntry) {
+  if (e.id === 'account') void navigateTo('/account')
+  else if (e.id === 'switch') void auth.switchProject()
+  else void shell.logOut()
+}
+</script>
+
+<template>
+  <header class="rz-mbar">
+    <span class="rz-mbar__logo" aria-hidden="true">R</span>
+
+    <ShellMenuButton menu-id="org" :label="t('Organisations')" :heading="t('Organisations')" :items="orgItems" @select="onOrg">
+      <template #trigger>
+        <span class="rz-mbar__ini" aria-hidden="true">{{ initials(ws.org.value?.name || '') }}</span>
+        <span>{{ ws.org.value?.name || t('Choose an organisation') }}</span>
+        <GTIcon v-if="!ws.projectOpen.value" name="chevron-down" size="sm" />
+      </template>
+    </ShellMenuButton>
+    <template v-if="ws.project.value">
+      <span class="rz-mbar__sep" aria-hidden="true">/</span>
+      <ShellMenuButton
+        menu-id="project"
+        :label="t('Projects')"
+        :heading="t('Projects in {org}', { org: ws.org.value?.name || '' })"
+        :items="projectItems"
+        @select="onProject"
+      >
+        <template #trigger>
+          <span>{{ ws.project.value.name }}</span>
+          <GTIcon name="chevron-down" size="sm" />
+        </template>
+      </ShellMenuButton>
+    </template>
+
+    <span class="rz-mbar__vsep" aria-hidden="true" />
+
+    <nav class="rz-mbar__words" :aria-label="ws.projectOpen.value ? ws.project.value?.name : t('Organisation')">
+      <template v-if="ws.projectOpen.value">
+        <button
+          v-for="s in bar.words"
+          :key="s.id"
+          type="button"
+          class="rz-mi"
+          :class="{ on: shell.overlay.value === s.id }"
+          :aria-pressed="shell.overlay.value === s.id"
+          @click="shell.openSection(s.id)"
+        >
+          {{ s.label }}
+        </button>
+      </template>
+      <template v-else>
+        <NuxtLink
+          v-for="p in pages"
+          :key="p.path"
+          :to="p.path"
+          class="rz-mi"
+          active-class=""
+          exact-active-class=""
+          :class="{ on: route.path === p.path }"
+          :aria-current="route.path === p.path ? 'page' : undefined"
+        >
+          {{ p.label }}
+        </NuxtLink>
+      </template>
+    </nav>
+
+    <span class="rz-mbar__space" />
+
+    <button type="button" class="rz-mi" :title="t('Search and go to')" @click="shell.togglePalette()">
+      <GTIcon name="search" size="sm" />
+      <span class="rz-mbar__muted">{{ t('Search') }}</span>
+      <span class="rz-mbar__keys" aria-hidden="true"><ShellKeycap k="mod" /><ShellKeycap k="K" /></span>
+    </button>
+
+    <ShellMenuButton menu-id="new" :label="t('New')" :heading="t('New')" :items="newItems" align="end" @select="onNew">
+      <template #trigger>
+        <GTIcon name="plus" size="sm" />
+        <span>{{ t('New') }}</span>
+      </template>
+    </ShellMenuButton>
+
+    <button
+      v-for="s in bar.tools"
+      :key="s.id"
+      type="button"
+      class="rz-mi rz-mi--icon"
+      :class="{ on: shell.overlay.value === s.id }"
+      :aria-label="s.label"
+      :aria-pressed="shell.overlay.value === s.id"
+      :title="s.label"
+      @click="shell.openSection(s.id)"
+    >
+      <GTIcon :name="s.icon" size="sm" />
+    </button>
+
+    <ShellMenuButton menu-id="help" :label="t('Help and resources')" :heading="t('Help and resources')" :items="help" align="end" icon-only @select="onHelp">
+      <template #trigger>
+        <GTIcon name="circle-help" size="sm" />
+      </template>
+      <template v-if="version" #footer>{{ version }}</template>
+    </ShellMenuButton>
+
+    <span class="rz-mbar__vsep" aria-hidden="true" />
+
+    <ShellMenuButton v-if="auth.enabled.value" menu-id="user" :label="userName" :heading="userName" :items="userItems" align="end" @select="onUser">
+      <template #trigger>
+        <span class="rz-mbar__who" aria-hidden="true">{{ initials(userName) }}</span>
+        <span class="rz-mbar__name">{{ userName }}</span>
+        <GTIcon name="chevron-down" size="sm" />
+      </template>
+    </ShellMenuButton>
+    <span v-else class="rz-mbar__dev" :title="t('My account (development mode, no login)')">{{ t('Development mode') }}</span>
+  </header>
+  <p v-if="shell.logoutFailed.value" class="rz-mbar__error" role="alert">
+    {{ t('Logout failed. You are still logged in.') }}
+  </p>
+</template>
+
+<style scoped>
+.rz-mbar {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  background: var(--rz-surface);
+  border-bottom: 1px solid var(--rz-ink);
+  position: relative;
+  z-index: 30;
+}
+.rz-mbar__logo {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--rz-theme-ink);
+  color: var(--rz-selection);
+  display: grid;
+  place-items: center;
+  font: 600 12px var(--rz-font-mono);
+  margin-right: 8px;
+  flex: none;
+}
+.rz-mbar__ini,
+.rz-mbar__who {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid var(--rz-ink);
+  display: grid;
+  place-items: center;
+  font: 600 10px var(--rz-font-mono);
+  background: var(--rz-surface);
+  color: var(--rz-text);
+  flex: none;
+}
+.rz-mbar__who {
+  border-radius: 50%;
+}
+.rz-mbar__sep {
+  color: var(--rz-text-muted);
+}
+.rz-mbar__vsep {
+  width: 1px;
+  height: 20px;
+  background: var(--rz-border-strong);
+  margin: 0 4px;
+  flex: none;
+}
+.rz-mbar__words {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.rz-mbar__space {
+  flex: 1;
+}
+.rz-mbar__muted {
+  color: var(--rz-text-muted);
+}
+.rz-mbar__keys {
+  display: inline-flex;
+  gap: 2px;
+}
+.rz-mbar__name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rz-mbar__dev {
+  font-size: 13px;
+  color: var(--rz-text-muted);
+  padding: 0 8px;
+}
+.rz-mbar__error {
+  margin: 0;
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--rz-danger);
+  background: var(--rz-surface);
+  border-bottom: 1px solid var(--rz-border);
+}
+</style>
