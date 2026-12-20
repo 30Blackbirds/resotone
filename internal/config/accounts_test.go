@@ -19,7 +19,8 @@ func accountsEnv(t *testing.T) {
 		"RESONANS_SELF_REGISTRATION", "RESONANS_SSO_NAME", "RESONANS_LIMIT_SIGNIN_ACCOUNT", "RESONANS_LIMIT_SIGNIN_SOURCE",
 		"RESONANS_LIMIT_MAIL", "RESONANS_TRUSTED_PROXIES", "RESONANS_SMTP_HOST", "RESONANS_SMTP_PORT",
 		"RESONANS_SMTP_SECURITY", "RESONANS_SMTP_USER", "RESONANS_SMTP_PASSWORD", "RESONANS_SMTP_PASSWORD_FILE",
-		"RESONANS_MAIL_FROM", "RESONANS_MAIL_FROM_NAME",
+		"RESONANS_MAIL_FROM", "RESONANS_MAIL_FROM_NAME", "RESONANS_DOCS_URL", "RESONANS_CHANGELOG_URL", "RESONANS_ISSUES_URL",
+		"RESONANS_THEME_INK", "RESONANS_THEME_SELECTION", "RESONANS_THEME_SELECTION_SOFT", "RESONANS_THEME_ACCENT", "RESONANS_THEME_SUCCESS",
 	} {
 		t.Setenv(name, "")
 	}
@@ -134,5 +135,33 @@ func TestAccountsProblems(t *testing.T) {
 				t.Errorf("warnings = %v, want one about %s", cfg.Warnings, tc.warn)
 			}
 		})
+	}
+}
+
+// The installation settings Studio is told about: name and support address
+// from the accounts settings, Help links from the source address, and the theme.
+func TestInstallationSettings(t *testing.T) {
+	accountsEnv(t)
+	t.Setenv("RESONANS_SOURCE_URL", "https://github.com/example/resotone")
+	t.Setenv("RESONANS_SUPPORT_EMAIL", "help@example.test")
+	t.Setenv("RESONANS_DOCS_URL", "ftp://docs")
+	t.Setenv("RESONANS_THEME_SELECTION", "#4fd1c5")
+	t.Setenv("RESONANS_THEME_ACCENT", "coral")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := cfg.Installation
+	if in.Name != "Resotone" || in.SupportAddress != "help@example.test" || in.PublicURL != "http://localhost:3000" {
+		t.Errorf("installation = %+v", in)
+	}
+	if in.Links.Documentation != "" || in.Links.ReportProblem != "https://github.com/example/resotone/issues/new" {
+		t.Errorf("links = %+v", in.Links)
+	}
+	if in.Theme.Selection != "#4fd1c5" || in.Theme.Accent != "#e94560" {
+		t.Errorf("theme = %+v", in.Theme)
+	}
+	if len(cfg.Warnings) != 2 {
+		t.Errorf("warnings = %v, want the docs address and the accent", cfg.Warnings)
 	}
 }
