@@ -230,6 +230,9 @@ export function useResonans() {
   }
 
   return {
+    // The bare call, for clients of one area (useLists, useTags) that build
+    // their own methods on it rather than growing this list further.
+    request: req,
     me: () => req<Me>('/api/v1/me'),
     // The signed-in person's own Resotone account (US-R010, US-R011).
     myAccount: () => req<Account>('/api/v1/me/account'),
