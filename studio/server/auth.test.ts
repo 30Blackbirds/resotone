@@ -108,6 +108,7 @@ const proxy = (await import('./routes/proxy/[...path]')).default as unknown as (
 type Handler = (e: FakeEvent) => Promise<unknown>
 const accountAction = (await import('./routes/auth/account/[action].post')).default as unknown as Handler
 const accountConfig = (await import('./routes/auth/account/config.get')).default as unknown as Handler
+const theme = (await import('./routes/auth/theme.get')).default as unknown as Handler
 const invitation = (await import('./routes/auth/invitation/[token].get')).default as unknown as Handler
 const decline = (await import('./routes/auth/invitation/[token]/decline.post')).default as unknown as Handler
 
@@ -1047,6 +1048,15 @@ describe('accounts only', () => {
     expect(await accountConfig(fakeEvent())).toEqual({ accounts: true, email: true, sso: false })
     api.mockResolvedValue(new Response('', { status: 500 }))
     await expect(accountConfig(fakeEvent())).rejects.toMatchObject({ statusCode: 502 })
+  })
+
+  it('reads the installation theme from the API before anyone signs in (US-R384)', async () => {
+    json(200, { name: 'Acme', theme: { ink: '#000000' } })
+    expect(await theme(fakeEvent())).toEqual({ name: 'Acme', theme: { ink: '#000000' } })
+    expect(api.mock.lastCall?.[0]).toBe('http://api:3000/api/v1/installation/theme')
+    expect(api.mock.lastCall?.[1].headers.authorization).toBeUndefined()
+    api.mockResolvedValue(new Response('', { status: 500 }))
+    await expect(theme(fakeEvent())).rejects.toMatchObject({ statusCode: 502 })
   })
 
   it('shows and declines an invitation by a well-formed token only', async () => {

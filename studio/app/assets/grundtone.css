@@ -18,7 +18,7 @@
   --color-secondary-dark: var(--rz-border);
   --color-error: var(--rz-danger);
   --color-error-dark: var(--rz-danger);
-  --color-error-light: var(--rz-primary-tint);
+  --color-error-light: color-mix(in srgb, var(--rz-accent) 14%, var(--rz-surface));
   --color-success: var(--rz-success);
   --color-background: var(--rz-bg);
   --color-background-alt: var(--rz-bg-subtle);
@@ -30,8 +30,8 @@
   --color-border-light: var(--rz-border);
   --color-border-medium: var(--rz-border-strong);
   --color-border-strong: var(--rz-border-strong);
-  --color-focus: var(--rz-primary);
-  --color-focus-ring: color-mix(in srgb, var(--rz-primary) 25%, transparent);
+  --color-focus: var(--rz-focus);
+  --color-focus-ring: color-mix(in srgb, var(--rz-focus) 30%, transparent);
   --font-family-base: var(--rz-font);
   --font-family-heading: var(--rz-font-display);
   --font-family-mono: var(--rz-font-mono);
@@ -43,8 +43,8 @@
 }
 
 /* Grundtone's base sets a line height on body and on bare headings. The
-   Studio's shell was laid out on the browser's normal line height and stays as
-   it is until M5, so both keep it here. Grundtone's own headings carry a class
+   pages built before the redesign were laid out on the browser's normal line
+   height and keep it until each is rebuilt, so both keep it here. Grundtone's own headings carry a class
    and keep grundtone's line height. */
 body,
 :is(h1, h2, h3, h4, h5, h6):not([class]) {
@@ -52,8 +52,8 @@ body,
 }
 
 /* Grundtone's base also resets bare form controls (font, colour, margin,
-   padding, border, background). The shell's unstyled checkboxes and file
-   inputs keep the browser's look until M5; grundtone's own controls carry a
+   padding, border, background). The older pages' unstyled checkboxes and
+   file inputs keep the browser's look until each is rebuilt; grundtone's own controls carry a
    class and are untouched. */
 :is(input, textarea, button):not([class]) {
   font: revert;
@@ -62,4 +62,154 @@ body,
   padding: revert;
   border: revert;
   background: revert;
+}
+
+/*
+ * Windows (redesign §4.10). Every dialog (GTModal, and GTConfirmDialog on it)
+ * and every window card is a window on the desk: the ink line, the hard
+ * shadow, a striped title bar with the title in the middle and a close box
+ * at the left.
+ * TODO(grundtone): GTModal has no window variant, size or title bar slot, and
+ * GTCard's window variant has a plain title bar; asked of the grundtone line
+ * lead (2026-12-20). Delete this block when they ship.
+ */
+.gt-modal {
+  background: var(--rz-scrim);
+}
+.gt-modal__dialog {
+  max-width: 480px;
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--rz-ink);
+  border-radius: 8px;
+  box-shadow: var(--rz-shadow-hard);
+  animation: rz-rise 160ms var(--rz-ease);
+}
+.gt-modal__header,
+.gt-card--window > .gt-card__titlebar {
+  position: relative;
+  height: 28px;
+  min-height: 28px;
+  flex: none;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--rz-ink);
+  background: repeating-linear-gradient(180deg, var(--rz-surface) 0 2px, var(--rz-stripe) 2px 3px);
+}
+.gt-modal__header {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+.gt-card--window > .gt-card__titlebar {
+  justify-content: center;
+}
+.gt-modal__title,
+.gt-card--window > .gt-card__titlebar .gt-card__title {
+  padding: 0 8px;
+  background: var(--rz-surface);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 96px);
+}
+.gt-modal__title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.gt-modal__close {
+  position: relative;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rz-ink);
+  border-radius: 2px;
+  background: var(--rz-surface);
+  font-size: 0;
+  color: transparent;
+}
+.gt-modal__close:hover::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--rz-ink);
+}
+.gt-modal__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 24px 24px;
+}
+.gt-modal__footer {
+  padding: 0 24px 24px;
+}
+.gt-card--window {
+  border-color: var(--rz-ink);
+  border-radius: 8px;
+  overflow: hidden;
+}
+/* A window holds a page, not a description: grundtone's small, muted card
+   body would make it all grey. */
+.rz-win .gt-card__body {
+  font-size: inherit;
+  color: var(--rz-text);
+}
+.rz-win > .gt-card__content {
+  padding: 24px;
+}
+
+/* The overlay (US-R101): almost the whole screen under the menu bar, which
+   stays usable, the page showing at the margin, and an esc hint. */
+.gt-modal:has(.rz-overlay) {
+  /* Under the menu bar (z-index 30), so its menus open over the overlay;
+     dialogs keep grundtone's z-index, above both. */
+  z-index: 25;
+  top: 36px;
+  padding: 16px 24px 20px;
+  align-items: stretch;
+}
+.gt-modal:has(.rz-overlay) .gt-modal__dialog {
+  z-index: auto;
+  max-width: none;
+  max-height: none;
+}
+.gt-modal:has(.rz-overlay) .gt-modal__header::after {
+  content: 'esc';
+  position: absolute;
+  right: 8px;
+  padding: 0 4px;
+  background: var(--rz-surface);
+  font: 12px var(--rz-font-mono);
+  color: var(--rz-text-muted);
+}
+.gt-modal:has(.rz-overlay) .gt-modal__body {
+  padding: 0;
+  background: var(--rz-bg-subtle);
+}
+.rz-overlay__page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+}
+.rz-overlay__loading {
+  color: var(--rz-text-muted);
+}
+
+/* The command palette: high on the screen, wider than a dialog. */
+.gt-modal:has(.rz-pal) {
+  align-items: flex-start;
+  padding-top: 120px;
+}
+.gt-modal:has(.rz-pal) .gt-modal__dialog {
+  max-width: 600px;
+}
+.gt-modal:has(.rz-pal) .gt-modal__body {
+  padding: 0;
 }
