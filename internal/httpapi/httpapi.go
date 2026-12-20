@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/media"
@@ -46,11 +47,14 @@ var tooLargeMessage = "the file is larger than " + strconv.Itoa(maxUploadBytes>>
 
 // Deps are the collaborators the API needs.
 type Deps struct {
-	Store    content.Store
-	Registry *schema.Registry
-	Media    *media.Service
-	Video    media.VideoProvider // nil when no video plugin is configured
-	Verifier auth.Verifier       // nil in dev/test (X-Dev-Tenant header path)
+	Store content.Store
+	// Schemas yields each project's content model (its components).
+	Schemas schema.Source
+	// Components backs the component routes; nil answers them 501.
+	Components *components.Service
+	Media      *media.Service
+	Video      media.VideoProvider // nil when no video plugin is configured
+	Verifier   auth.Verifier       // nil in dev/test (X-Dev-Tenant header path)
 	// Users is Resotone's own user store; the role comes from it, not from the
 	// token. ClaimGrants is the operator's opt-in (RESONANS_ROLE_CLAIM_GRANTS=1).
 	Users       auth.UserStore
@@ -96,7 +100,8 @@ type Deps struct {
 type Handlers struct {
 	defaultLocale string
 	store         content.Store
-	registry      *schema.Registry
+	schemas       schema.Source
+	components    *components.Service
 	media         *media.Service
 	video         media.VideoProvider
 	settings      settings.Store
@@ -282,7 +287,7 @@ func (h *Handlers) PublicRoutes() []Route {
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale
@@ -290,7 +295,7 @@ func NewRouter(d Deps) http.Handler {
 
 	mux := http.NewServeMux()
 	for _, rt := range h.Routes() {
-		mux.HandleFunc(rt.Pattern, auth.RequireRole(rt.MinRole, h.withChange(rt.handler)))
+		mux.HandleFunc(rt.Pattern, auth.RequireRole(rt.MinRole, h.withRegistry(h.withChange(rt.handler))))
 	}
 	for _, rt := range h.PersonRoutes() {
 		mux.HandleFunc(rt.Pattern, auth.RequirePerson(rt.handler))
@@ -368,7 +373,7 @@ func (h *Handlers) previewEnvelope(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("type required"))
 		return
 	}
-	if _, ok := h.registry.DocType(in.Type); !ok {
+	if _, ok := schema.FromContext(r.Context()).DocType(in.Type); !ok {
 		writeJSON(w, http.StatusBadRequest, errBody("unknown doc-type: "+in.Type))
 		return
 	}
@@ -395,7 +400,7 @@ func (h *Handlers) previewEnvelope(w http.ResponseWriter, r *http.Request) {
 	// it carried the body as typed: `<img src=x onerror=…>` came back unchanged,
 	// so every frontend had to remember to clean it. Now the one server-side
 	// policy that cleans stored content cleans this too.
-	clean, ok := h.sanitizeBody(w, in.Type, body)
+	clean, ok := h.sanitizeBody(w, r, in.Type, body)
 	if !ok {
 		return
 	}
@@ -405,7 +410,7 @@ func (h *Handlers) previewEnvelope(w http.ResponseWriter, r *http.Request) {
 		locale = h.defaultLocale
 	}
 	doc := content.Document{TenantID: tid, Type: in.Type, Slug: in.Slug, Title: in.Title, Body: body, Status: content.StatusDraft}
-	env := delivery.BuildEnvelope(r.Context(), tid, doc, h.registry, locale, h.defaultLocale, h.assets)
+	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, env)
 }
@@ -724,7 +729,7 @@ func (h *Handlers) schemaAll(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	all := h.registry.DocTypes()
+	all := schema.FromContext(r.Context()).DocTypes()
 	docTypes := make([]schema.DocType, 0, len(all))
 	for _, dt := range all {
 		if settings.Enabled(enabled, dt.Type) {
@@ -733,7 +738,7 @@ func (h *Handlers) schemaAll(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"docTypes": docTypes,
-		"blocks":   h.registry.Blocks(),
+		"blocks":   schema.FromContext(r.Context()).Blocks(),
 	})
 }
 
@@ -761,7 +766,7 @@ func (h *Handlers) getSettings(w http.ResponseWriter, r *http.Request) {
 	if enabled == nil {
 		enabled = []string{} // JSON contract: always an array, never null
 	}
-	all := h.registry.DocTypes()
+	all := schema.FromContext(r.Context()).DocTypes()
 	allTypes := make([]string, 0, len(all))
 	for _, dt := range all {
 		allTypes = append(allTypes, dt.Type)
@@ -790,7 +795,7 @@ func (h *Handlers) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, t := range in.EnabledTypes {
-		if _, ok := h.registry.DocType(t); !ok {
+		if _, ok := schema.FromContext(r.Context()).DocType(t); !ok {
 			writeJSON(w, http.StatusBadRequest, errBody("unknown doc-type: "+t))
 			return
 		}
@@ -803,7 +808,7 @@ func (h *Handlers) putSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) schemaOne(w http.ResponseWriter, r *http.Request) {
-	dt, ok := h.registry.DocType(r.PathValue("type"))
+	dt, ok := schema.FromContext(r.Context()).DocType(r.PathValue("type"))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, errBody("unknown doc-type"))
 		return
@@ -815,8 +820,8 @@ func (h *Handlers) schemaOne(w http.ResponseWriter, r *http.Request) {
 // errors (unknown type / invalid body) map to 400.
 // sanitizeBody strips everything but formatting markup from rich-text fields
 // before a body is stored (defense in depth with the Studio's own sanitizing).
-func (h *Handlers) sanitizeBody(w http.ResponseWriter, docType string, body json.RawMessage) (json.RawMessage, bool) {
-	clean, err := schema.SanitizeDocument(h.registry, docType, body)
+func (h *Handlers) sanitizeBody(w http.ResponseWriter, r *http.Request, docType string, body json.RawMessage) (json.RawMessage, bool) {
+	clean, err := schema.SanitizeDocument(schema.FromContext(r.Context()), docType, body)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
 		return nil, false
@@ -824,8 +829,8 @@ func (h *Handlers) sanitizeBody(w http.ResponseWriter, docType string, body json
 	return clean, true
 }
 
-func (h *Handlers) validateBody(w http.ResponseWriter, docType string, body []byte) bool {
-	if err := schema.ValidateDocument(h.registry, docType, body); err != nil {
+func (h *Handlers) validateBody(w http.ResponseWriter, r *http.Request, docType string, body []byte) bool {
+	if err := schema.ValidateDocument(schema.FromContext(r.Context()), docType, body); err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
 		return false
 	}
@@ -929,7 +934,7 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 	// A singleton type has one document at a fixed slug. The slug is set here,
 	// so the store's unique (tenant, dataset, type, slug) rule is what refuses a
 	// second document, also when two creates race.
-	dt, known := h.registry.DocType(in.Type)
+	dt, known := schema.FromContext(r.Context()).DocType(in.Type)
 	singleton := known && dt.Singleton
 	if singleton {
 		if in.Slug != "" && in.Slug != dt.Slug {
@@ -945,10 +950,10 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 	if len(body) == 0 {
 		body = []byte("{}")
 	}
-	if !h.validateBody(w, in.Type, body) {
+	if !h.validateBody(w, r, in.Type, body) {
 		return
 	}
-	if body, ok = h.sanitizeBody(w, in.Type, body); !ok {
+	if body, ok = h.sanitizeBody(w, r, in.Type, body); !ok {
 		return
 	}
 	in.Body = body
@@ -972,7 +977,7 @@ func (h *Handlers) getSingleton(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	dt, known := h.registry.DocType(r.PathValue("type"))
+	dt, known := schema.FromContext(r.Context()).DocType(r.PathValue("type"))
 	if !known || !dt.Singleton {
 		writeJSON(w, http.StatusNotFound, errBody("not a singleton type"))
 		return
@@ -1002,7 +1007,7 @@ func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
 	// A document cannot be moved INTO a singleton type: its slug would not be
 	// the fixed one, and the type could end up with two documents.
 	if in.Type != nil {
-		if dt, known := h.registry.DocType(*in.Type); known && dt.Singleton {
+		if dt, known := schema.FromContext(r.Context()).DocType(*in.Type); known && dt.Singleton {
 			existing, err := h.store.Get(r.Context(), tid, id)
 			if err != nil {
 				h.writeErr(w, err)
@@ -1021,10 +1026,10 @@ func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
 			h.writeErr(w, err)
 			return
 		}
-		if !h.validateBody(w, existing.Type, *in.Body) {
+		if !h.validateBody(w, r, existing.Type, *in.Body) {
 			return
 		}
-		clean, ok := h.sanitizeBody(w, existing.Type, *in.Body)
+		clean, ok := h.sanitizeBody(w, r, existing.Type, *in.Body)
 		if !ok {
 			return
 		}

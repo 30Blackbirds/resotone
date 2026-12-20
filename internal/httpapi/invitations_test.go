@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
@@ -87,7 +89,7 @@ func newInviteFixture(t *testing.T, withStore bool) inviteFixture {
 	}}
 	store := &fakeInvites{byTenant: map[uuid.UUID][]users.Invitation{}}
 	deps := Deps{
-		Store: content.NewMemoryStore(), Registry: mustRegistry(t),
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)},
 		Verifier: v, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 	}
 	if withStore {

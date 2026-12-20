@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -49,13 +51,13 @@ func concrete(t *testing.T, pattern string) string {
 }
 
 func TestEveryDeliveryRouteRequiresTheServiceToken(t *testing.T) {
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatalf("registry: %v", err)
 	}
 	h := delivery.NewRouter(delivery.Deps{
 		Store:        content.NewMemoryStore(),
-		Registry:     reg,
+		Schemas:      schema.Static{R: reg},
 		ServiceToken: probeToken,
 	})
 

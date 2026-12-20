@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/preview"
@@ -26,8 +28,8 @@ func routerWith(t *testing.T, d Deps) http.Handler {
 	if d.Store == nil {
 		d.Store = content.NewMemoryStore()
 	}
-	if d.Registry == nil {
-		d.Registry = mustRegistry(t)
+	if d.Schemas == nil {
+		d.Schemas = schema.Static{R: mustRegistry(t)}
 	}
 	if d.Media == nil {
 		d.Media = media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
@@ -214,7 +216,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
 		Store:         failingContent{},
-		Registry:      mustRegistry(t),
+		Schemas:       schema.Static{R: mustRegistry(t)},
 		Media:         media.NewService(failingMedia{}, media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test")),
 		Video:         fakeVideo{},
 		Settings:      failingSettings{},

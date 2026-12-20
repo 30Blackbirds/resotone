@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
@@ -35,7 +37,7 @@ func TestDeliveryRefusesADeletedProject(t *testing.T) {
 		}
 	}
 	router := func(g ProjectGate) http.Handler {
-		return NewRouter(Deps{Store: s, Registry: reg(t), TrustHeaderWithoutToken: true, Projects: g})
+		return NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true, Projects: g})
 	}
 	h := router(fakeGate{deleted: map[uuid.UUID]bool{tenantB: true}})
 	if rec := get(h, "/delivery/v1/course", "", tenantA.String()); rec.Code != http.StatusOK {

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
@@ -64,7 +66,7 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 }
 
 func TestDeliverySchemaFlagsTheQuizAsServerSideOnly(t *testing.T) {
-	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: content.NewMemoryStore(), Registry: reg(t)})
+	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: content.NewMemoryStore(), Schemas: schema.Static{R: reg(t)}})
 	rec := get(h, "/delivery/v1/schema", "", tenantA.String())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("schema = %d, body=%s", rec.Code, rec.Body)
@@ -132,7 +134,7 @@ func TestDeliveryStoreFailureIsLoggedNotLeaked(t *testing.T) {
 		failGet:     true,
 	}
 	secret := "preview-secret"
-	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: stub, Registry: reg(t), PreviewSecret: secret, Logger: logger})
+	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: stub, Schemas: schema.Static{R: reg(t)}, PreviewSecret: secret, Logger: logger})
 	tok := preview.Sign([]byte(secret), preview.Claims{
 		Tenant: tenantA.String(), Type: "page", Slug: "x", Exp: time.Now().Add(time.Minute).Unix(),
 	})
@@ -173,12 +175,12 @@ func TestDeliveryPreviewRefusals(t *testing.T) {
 
 	// No secret configured: preview does not exist, even for a token that
 	// would verify under some secret.
-	off := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Registry: reg(t)})
+	off := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Schemas: schema.Static{R: reg(t)}})
 	if rec := get(off, "/delivery/v1/preview/page/d?token="+preview.Sign([]byte(secret), valid), "", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("preview with no secret = %d, want 404", rec.Code)
 	}
 
-	on := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Registry: reg(t), PreviewSecret: secret})
+	on := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Schemas: schema.Static{R: reg(t)}, PreviewSecret: secret})
 	if rec := get(on, "/delivery/v1/preview/page/d?token="+preview.Sign([]byte(secret), valid), "", ""); rec.Code != http.StatusOK {
 		t.Fatalf("control: a valid token = %d, want 200", rec.Code)
 	}
@@ -248,7 +250,7 @@ func publishedPosts(t *testing.T, n int) *content.MemoryStore {
 // Walking the pages with nextCursor yields the one-page catalog exactly: every
 // published post once, in the same order, and the last page says it is the last.
 func TestDeliveryCatalogPagesWalkTheWholeCatalog(t *testing.T) {
-	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Registry: reg(t), Store: publishedPosts(t, 5)})
+	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Schemas: schema.Static{R: reg(t)}, Store: publishedPosts(t, 5)})
 	code, whole := catalog(t, h, "")
 	if code != http.StatusOK || len(whole.Items) != 5 || whole.Truncated || whole.NextCursor != "" {
 		t.Fatalf("one page = %d, %d items, truncated=%v, cursor=%q; want 200, 5, false, none", code, len(whole.Items), whole.Truncated, whole.NextCursor)
@@ -283,7 +285,7 @@ func TestDeliveryCatalogDefaultPageIsTheOldCap(t *testing.T) {
 		n         int
 		truncated bool
 	}{{maxList, false}, {maxList + 1, true}} {
-		h := NewRouter(Deps{TrustHeaderWithoutToken: true, Registry: reg(t), Store: publishedPosts(t, c.n)})
+		h := NewRouter(Deps{TrustHeaderWithoutToken: true, Schemas: schema.Static{R: reg(t)}, Store: publishedPosts(t, c.n)})
 		_, p := catalog(t, h, "")
 		if len(p.Items) != maxList || p.Truncated != c.truncated || (p.NextCursor != "") != c.truncated {
 			t.Errorf("%d posts → %d items, truncated=%v, cursor=%q; want %d, %v", c.n, len(p.Items), p.Truncated, p.NextCursor, maxList, c.truncated)
@@ -303,7 +305,7 @@ func TestDeliveryCatalogDefaultPageIsTheOldCap(t *testing.T) {
 // A limit or cursor the API cannot honor is a 400, never a silent default: a
 // consumer whose cursor were ignored would read page one again and again.
 func TestDeliveryCatalogRefusesBadPageParams(t *testing.T) {
-	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Registry: reg(t), Store: publishedPosts(t, 3)})
+	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Schemas: schema.Static{R: reg(t)}, Store: publishedPosts(t, 3)})
 	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 	for _, q := range []string{
 		"?limit=0", "?limit=-1", "?limit=201", "?limit=abc", "?limit=1.5",
@@ -413,7 +415,7 @@ func TestDeliveryLastLocaleFallbackIsTheSameOnEveryRequest(t *testing.T) {
 	if _, err := s.Publish(ctx, tenantA, d.ID); err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Registry: reg(t), Store: s, DefaultLocale: "da"})
+	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Schemas: schema.Static{R: reg(t)}, Store: s, DefaultLocale: "da"})
 	bodies := map[string]int{}
 	for i := 0; i < 200; i++ {
 		rec := get(h, "/delivery/v1/post/x?locale=en", "", tenantA.String())

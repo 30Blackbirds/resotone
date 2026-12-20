@@ -223,9 +223,10 @@ func (h *Handlers) withChange(next http.HandlerFunc) http.HandlerFunc {
 			next(w, r)
 			return
 		}
+		reg := schema.FromContext(r.Context())
 		ctx := content.WithChange(r.Context(), content.Change{
 			Editor:  editorOf(r),
-			Locales: func(d content.Document) []string { return documentLocales(h.registry, d) },
+			Locales: func(d content.Document) []string { return documentLocales(reg, d) },
 		})
 		next(w, r.WithContext(ctx))
 	}

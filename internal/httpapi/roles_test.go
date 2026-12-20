@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
@@ -183,7 +185,7 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 	} {
 		h := NewRouter(Deps{
 			Store:     content.NewMemoryStore(),
-			Registry:  mustRegistry(t),
+			Schemas:   schema.Static{R: mustRegistry(t)},
 			Media:     mediaSvc,
 			Video:     media.NewVimeoProvider(),
 			Settings:  settings.NewMemoryStore(),

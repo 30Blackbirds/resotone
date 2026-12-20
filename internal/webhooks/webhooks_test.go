@@ -96,7 +96,7 @@ func TestInvalidInputIsRefusedAndNothingIsStored(t *testing.T) {
 	for name, breakIt := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := newService(t)
-			s.KnownType = func(n string) bool { return n == "post" }
+			s.KnownType = func(_ context.Context, _ uuid.UUID, n string) bool { return n == "post" }
 			tenant := uuid.New()
 			in := validInput()
 			breakIt(&in)
