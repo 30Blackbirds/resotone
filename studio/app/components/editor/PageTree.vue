@@ -1,0 +1,82 @@
+<script setup lang="ts">
+// The page tree (US-R110–R112): every document with its lamp, a search, a type
+// filter and the legend. Singleton types are not here: they live in Global
+// settings, and the server leaves them out.
+// TODO(grundtone): there is no tree or list-of-links-with-status component;
+// the rows are GTButton "unstyled" in a plain list until one exists.
+import { GTButton, GTSearchField, GTSelect, GTSpinner } from '@grundtone/vue'
+import { LEGEND } from '~/utils/editor/status'
+import type { TreeItem } from '~/utils/editor/types'
+
+const props = defineProps<{ currentId?: string; types: string[] }>()
+const emit = defineEmits<{ open: [item: TreeItem] }>()
+const { t } = useT()
+const { editor } = useResonans()
+
+const q = ref('')
+const type = ref('')
+const items = ref<TreeItem[]>([])
+const loading = ref(false)
+const failed = ref(false)
+
+let timer: ReturnType<typeof setTimeout> | undefined
+async function load() {
+  loading.value = true
+  failed.value = false
+  try {
+    items.value = await editor.tree({ q: q.value.trim(), type: type.value })
+  } catch {
+    failed.value = true
+  } finally {
+    loading.value = false
+  }
+}
+watch([q, type], () => {
+  clearTimeout(timer)
+  timer = setTimeout(load, 250)
+})
+onMounted(load)
+onBeforeUnmount(() => clearTimeout(timer))
+defineExpose({ reload: load })
+
+const typeOptions = computed(() => [
+  { value: '', label: t('All types') },
+  ...props.types.map((v) => ({ value: v, label: v })),
+])
+</script>
+
+<template>
+  <nav class="pt" :aria-label="t('Pages')">
+    <GTSearchField v-model="q" :label="t('Find a page')" :placeholder="t('Title or slug')" />
+    <GTSelect v-model="type" :label="t('Type')" :options="typeOptions" size="sm" />
+    <GTSpinner v-if="loading" size="sm" />
+    <p v-else-if="failed" class="pt__empty">{{ t('Could not load the pages') }}</p>
+    <p v-else-if="!items.length" class="pt__empty">{{ q || type ? t('No pages match') : t('No pages yet') }}</p>
+    <ul v-else class="pt__list">
+      <li v-for="it in items" :key="it.id">
+        <GTButton
+          variant="unstyled"
+          class="pt__row"
+          :aria-current="it.id === currentId ? 'page' : undefined"
+          @click="emit('open', it)"
+        >
+          <span class="pt__title">{{ it.title || t('Untitled') }}</span>
+          <EditorStatusLamp :status="it.status" :schedule="it.scheduledAt" />
+        </GTButton>
+      </li>
+    </ul>
+    <ul class="pt__legend" :aria-label="t('What the lamps mean')">
+      <li v-for="l in LEGEND" :key="l.label"><EditorStatusLamp :status="l.label === 'Published' ? 'published' : l.label === 'Changed' ? 'changed' : 'draft'" :schedule="l.label === 'Scheduled' ? 'x' : null" /></li>
+    </ul>
+  </nav>
+</template>
+
+<style scoped>
+.pt { display: flex; flex-direction: column; gap: 12px; }
+.pt__list, .pt__legend { list-style: none; margin: 0; padding: 0; }
+.pt__row { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 8px; border-radius: 8px; min-height: 44px; align-items: center; }
+.pt__row[aria-current='page'] { background: var(--rz-bg-subtle); font-weight: 600; }
+.pt__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.pt__legend { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--rz-border); padding-top: 8px; }
+.pt__empty { color: var(--rz-text-muted); margin: 0; }
+</style>

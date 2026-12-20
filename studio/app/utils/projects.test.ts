@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Me, MeOrganisation } from '~/composables/useResonans'
-import { isGroup, pickedProject, projectChoices, projectOptions } from './projects'
+import { isGroup, pickedProject, projectChoices, projectOptions, projectRole, roleAtLeast } from './projects'
 
 const org = (name: string, ...projects: string[]): MeOrganisation => ({
   id: `o-${name}`,
@@ -64,5 +64,22 @@ describe('isGroup', () => {
     const [first, ...groups] = projectOptions(me(org('A', 'One')), 'Default')
     expect(first && isGroup(first)).toBe(false)
     expect(groups.every(isGroup)).toBe(true)
+  })
+})
+
+describe('projectRole and roleAtLeast', () => {
+  const me = {
+    person: { id: 'p', displayName: 'P' },
+    invitations: [],
+    orgs: [{ id: 'o', name: 'O', slug: 'o', role: 'member', status: 'active', projects: [{ id: 'a', name: 'A', slug: 'a', role: 'editor', via: 'direct' as const }] }],
+  }
+  it('finds the role in a project and orders roles as the server does', () => {
+    expect(projectRole(me, 'a')).toBe('editor')
+    expect(projectRole(me, 'b')).toBe('')
+    expect(projectRole(null, 'a')).toBe('')
+    expect(roleAtLeast('editor', 'viewer')).toBe(true)
+    expect(roleAtLeast('editor', 'publisher')).toBe(false)
+    expect(roleAtLeast('admin', 'publisher')).toBe(true)
+    expect(roleAtLeast('', 'viewer')).toBe(false)
   })
 })

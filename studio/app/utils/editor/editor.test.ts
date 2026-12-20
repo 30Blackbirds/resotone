@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest'
+import { lampFor, LEGEND } from './status'
+import { UndoStack } from './undo'
+import {
+  threads, resolvedCount, initials, mentionedIds, mentionQuery, suggestMembers, insertMention,
+  relativeTime, componentLabel, componentKeys,
+} from './comments'
+import { apiError, describe as describeErr, missingFields, conflictOf } from './errors'
+import { toInstant, scheduleProblem, partsOf, scheduleLabel } from './schedule'
+import { actionLabel, canRestore, nextBefore } from './history'
+import { pretty, fileName } from './json'
+import { isDirty, draftPatch, stable } from './dirty'
+import { chosenAddress, chooseAddress, fillAddress } from './previewAddress'
+import type { Comment, HistoryEntry } from './types'
+
+const c = (id: string, extra: Partial<Comment> = {}): Comment => ({
+  id, documentId: 'd', componentKey: 'hero', text: id, author: 'u', authorName: 'U', mentions: [], createdAt: '2026-12-20T10:00:00Z', ...extra,
+})
+
+describe('status lamp', () => {
+  it('maps each status and lets a schedule win', () => {
+    expect(lampFor('draft')).toEqual({ variant: 'neutral', label: 'Draft' })
+    expect(lampFor('published').variant).toBe('success')
+    expect(lampFor('changed').label).toBe('Changed')
+    expect(lampFor('published', '2027-01-01T00:00:00Z').label).toBe('Scheduled')
+    expect(lampFor('draft', { failedAt: 'x' }).variant).toBe('error')
+    expect(lampFor('draft', null).label).toBe('Draft')
+    expect(LEGEND.map((l) => l.label)).toEqual(['Draft', 'Published', 'Changed', 'Scheduled'])
+  })
+})
+
+describe('undo', () => {
+  it('undoes, redoes and forgets the future on a new change', () => {
+    const u = new UndoStack<{ n: number }>(2)
+    expect(u.undo({ n: 0 })).toBeUndefined()
+    expect(u.redo({ n: 0 })).toBeUndefined()
+    u.record({ n: 0 })
+    u.record({ n: 0 }) // the same state twice is one step
+    u.record({ n: 1 })
+    u.record({ n: 2 }) // over the limit: the oldest goes
+    expect(u.undo({ n: 3 })).toEqual({ n: 2 })
+    expect(u.undo({ n: 2 })).toEqual({ n: 1 })
+    expect(u.canUndo).toBe(false)
+    expect(u.redo({ n: 1 })).toEqual({ n: 2 })
+    expect(u.canRedo).toBe(true)
+    u.record({ n: 9 })
+    expect(u.canRedo).toBe(false)
+    u.clear()
+    expect(u.canUndo).toBe(false)
+  })
+})
+
+describe('comments', () => {
+  const list = [c('a'), c('b', { parentId: 'a' }), c('x', { resolvedAt: 't' }), c('orphan', { parentId: 'gone' })]
+  it('threads replies and hides resolved', () => {
+    const open = threads(list)
+    expect(open.map((t) => t.comment.id)).toEqual(['a', 'orphan'])
+    expect(open[0]!.replies.map((r) => r.id)).toEqual(['b'])
+    expect(threads(list, true)).toHaveLength(3)
+    expect(resolvedCount(list)).toBe(1)
+  })
+  it('makes initials', () => {
+    expect(initials('Maja Jensen')).toBe('MJ')
+    expect(initials('anna')).toBe('A')
+    expect(initials('  ')).toBe('?')
+    expect(initials('Anna Maria Holm')).toBe('AH')
+  })
+  it('finds mentions, longest name first', () => {
+    const ms = [{ id: '1', name: 'Maja' }, { id: '2', name: 'Maja Jensen' }, { id: '3', name: '' }]
+    expect(mentionedIds('@Maja Jensen can you check?', ms)).toEqual(['2'])
+    expect(mentionedIds('@maja and @Maja Jensen', ms).sort()).toEqual(['1', '2'])
+    expect(mentionedIds('no one', ms)).toEqual([])
+  })
+  it('suggests and inserts mentions', () => {
+    expect(mentionQuery('hi @Ma')).toBe('Ma')
+    expect(mentionQuery('@')).toBe('')
+    expect(mentionQuery('mail a@b')).toBeNull()
+    expect(mentionQuery('hi')).toBeNull()
+    const ms = [{ id: '1', name: 'Maja Jensen' }, { id: '2', name: 'Bo' }]
+    expect(suggestMembers('jen', ms)).toEqual([ms[0]])
+    expect(suggestMembers('', ms)).toHaveLength(2)
+    expect(insertMention('hi @Ma', ms[0]!)).toBe('hi @Maja Jensen ')
+  })
+  it('says when, briefly', () => {
+    const now = new Date('2026-12-20T12:00:00Z')
+    expect(relativeTime('2026-12-20T11:59:30Z', now)).toBe('just now')
+    expect(relativeTime('2026-12-20T11:55:00Z', now)).toBe('5 min ago')
+    expect(relativeTime('2026-12-20T09:00:00Z', now)).toBe('3 h ago')
+    expect(relativeTime('2026-12-19T12:00:00Z', now)).toBe('1 day ago')
+    expect(relativeTime('2026-12-17T12:00:00Z', now)).toBe('3 days ago')
+    expect(relativeTime('2026-11-01T12:00:00Z', now)).toBe('2026-11-01')
+    expect(relativeTime('2027-01-01T00:00:00Z', now)).toBe('just now')
+  })
+  it('marks a deleted component', () => {
+    const keys = componentKeys({ body: [{ _key: 'hero', items: [{ _key: 'q1' }] }], x: 'y' })
+    expect([...keys].sort()).toEqual(['hero', 'q1'])
+    expect(componentLabel('q1', keys)).toEqual({ label: 'q1', deleted: false })
+    expect(componentLabel('old', keys).deleted).toBe(true)
+    expect(componentLabel('', keys).label).toBe('page')
+  })
+})
+
+describe('errors', () => {
+  it('reads the API error and says what happened', () => {
+    const conflict = apiError({ statusCode: 409, data: { code: 'version_conflict', error: 'x', version: 4, editor: 'u2', updatedAt: 't' } })
+    expect(describeErr('save', conflict)).toBe('Someone else saved this page while you edited it')
+    expect(conflictOf(conflict)).toEqual({ version: 4, editor: 'u2', updatedAt: 't' })
+    expect(conflictOf(apiError({ statusCode: 500 }))).toBeNull()
+
+    const req = apiError({ statusCode: 422, data: { code: 'required_field_empty', error: '2 fields need a value before publishing', fields: [{ path: 'a', field: 'a', label: 'A' }] } })
+    expect(describeErr('publish', req)).toBe('2 fields need a value before publishing')
+    expect(missingFields(req)).toHaveLength(1)
+    expect(missingFields(conflict)).toEqual([])
+
+    expect(describeErr('save', apiError(new Error('fetch failed')))).toBe('Could not save, your changes are kept')
+    expect(describeErr('publish', apiError(new Error('fetch failed')))).toBe('No connection, try again')
+    expect(describeErr('publish', apiError({ status: 403 }))).toBe('You do not have permission to do this')
+    expect(describeErr('save', apiError({ status: 500 }))).toBe('Could not save, your changes are kept')
+    expect(describeErr('publish', apiError({ status: 500 }))).toBe('Could not publish, try again')
+    expect(describeErr('comment', apiError({ status: 500 }))).toBe('Could not send the comment, try again')
+    expect(describeErr('other', apiError({ status: 500, data: { error: 'boom' } }))).toBe('boom')
+    expect(apiError(null).message).toBe('unknown error')
+  })
+})
+
+describe('schedule', () => {
+  const now = new Date(2026, 11, 20, 12, 0)
+  it('builds an instant and refuses past or impossible times', () => {
+    const at = toInstant({ day: '24', month: '12', year: '2026' }, '09:30')
+    expect(at?.getHours()).toBe(9)
+    expect(scheduleProblem(at, now)).toBe('')
+    expect(scheduleProblem(toInstant({ day: '1', month: '1', year: '2020' }, '10:00'), now)).toBe('Pick a time in the future')
+    expect(toInstant({ day: '31', month: '2', year: '2027' }, '10:00')).toBeNull()
+    expect(toInstant({ day: '1', month: '1', year: '2027' }, '25:00')).toBeNull()
+    expect(toInstant({ day: '1', month: '1', year: '2027' }, 'soon')).toBeNull()
+    expect(toInstant({ day: '', month: '1', year: '2027' }, '10:00')).toBeNull()
+    expect(scheduleProblem(null, now)).toBe('Enter a date and a time')
+    expect(partsOf(new Date(2027, 0, 2, 7, 5))).toEqual({ date: { day: '2', month: '1', year: '2027' }, time: '07:05' })
+    expect(scheduleLabel('2027-01-02T07:05:00Z')).toContain('2027')
+  })
+})
+
+describe('history', () => {
+  it('labels, restores and pages', () => {
+    expect(actionLabel('scheduled_publish')).toBe('Published on schedule')
+    expect(actionLabel('odd')).toBe('odd')
+    const e = (v: number): HistoryEntry => ({ version: v, action: 'saved', title: 't', createdAt: 'x' })
+    expect(canRestore(e(3), 3)).toBe(false)
+    expect(canRestore(e(2), 3)).toBe(true)
+    expect(nextBefore([e(5), e(4)], 2)).toBe(4)
+    expect(nextBefore([e(5)], 2)).toBeNull()
+  })
+})
+
+describe('json view', () => {
+  it('pretty-prints and names the file', () => {
+    expect(pretty({ a: 1 })).toBe('{\n  "a": 1\n}')
+    expect(fileName('night-songs', 'draft', 'da')).toBe('night-songs.draft.da.json')
+    expect(fileName('', 'published', 'en')).toBe('document.published.en.json')
+  })
+})
+
+describe('dirty', () => {
+  const saved = { title: 'T', slug: 's', body: { a: 1, b: { c: 2 } } }
+  it('ignores key order and sends only what changed', () => {
+    expect(isDirty(null, saved)).toBe(false)
+    expect(isDirty(saved, { title: 'T', slug: 's', body: { b: { c: 2 }, a: 1 } })).toBe(false)
+    expect(isDirty(saved, { ...saved, title: 'U' })).toBe(true)
+    expect(draftPatch(saved, { ...saved, slug: 'x', body: { a: 2 } })).toEqual({ slug: 'x', body: { a: 2 } })
+    expect(draftPatch(saved, { ...saved, title: 'U' })).toEqual({ title: 'U' })
+    expect(stable([{ b: 1, a: 2 }])).toBe('[{"a":2,"b":1}]')
+  })
+})
+
+describe('preview address', () => {
+  it('remembers the person\'s choice per project and fills the template', () => {
+    const mem = new Map<string, string>()
+    const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) } as Storage
+    const list = [{ name: 'Production', url: 'https://site.example/api/preview?path={path}' }, { name: 'Local', url: 'http://localhost:3000/api/preview?path={path}' }]
+    expect(chosenAddress([], 'p', store)).toBeNull()
+    expect(chosenAddress(list, 'p', store)?.name).toBe('Production')
+    chooseAddress('Local', 'p', store)
+    expect(chosenAddress(list, 'p', store)?.name).toBe('Local')
+    expect(chosenAddress(list, 'other', store)?.name).toBe('Production')
+    expect(fillAddress(list[1]!.url, { path: '/' })).toBe('http://localhost:3000/api/preview?path=%2F')
+    expect(fillAddress('https://s.example/p/{type}/{slug}?t={token}', { type: 'page', slug: 'a b', token: 'x.y' })).toBe('https://s.example/p/page/a%20b?t=x.y')
+    expect(fillAddress('{path}{type}', {})).toBe('%2F')
+  })
+})

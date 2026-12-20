@@ -46,3 +46,20 @@ export function projectOptions(
 export function pickedProject(me: Me | null | undefined, value: string): ProjectChoice | null {
   return projectChoices(me).find((p) => p.id === value) ?? null
 }
+
+/** The signed-in person's role in a project; "" when they hold none there. */
+export function projectRole(me: Me | null | undefined, projectId: string): string {
+  for (const o of me?.orgs ?? []) {
+    const p = o.projects.find((x) => x.id === projectId)
+    if (p) return p.role
+  }
+  return ''
+}
+
+const ROLES = ['viewer', 'editor', 'publisher', 'developer', 'admin']
+
+/** Whether `role` is at least `min` (the server's order, internal/auth). */
+export function roleAtLeast(role: string, min: string): boolean {
+  const have = ROLES.indexOf(role)
+  return have >= 0 && have >= ROLES.indexOf(min)
+}
