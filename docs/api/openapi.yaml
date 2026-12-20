@@ -449,9 +449,18 @@ components:
             selects, ignoring `limit`, `offset` and `cursor`.
     DeliverySchema:
       type: object
-      required: [docTypes, blocks]
+      required: [version, defaultLocale, components, docTypes, blocks]
       additionalProperties: false
       properties:
+        version:
+          type: string
+          description: Changes whenever the model does.
+        defaultLocale:
+          type: string
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelComponent'
         docTypes:
           type: object
           additionalProperties:
@@ -476,6 +485,25 @@ components:
             properties:
               fields:
                 type: array
+    ModelComponent:
+      type: object
+      required: [name, kind, fields]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [content_type, global, nestable, universal]
+        fields:
+          type: array
+          items:
+            type: object
+            required: [name, type]
+            properties:
+              name:
+                type: string
+              type:
+                type: string
   responses:
     DeliveryBadRequest:
       description: A query parameter has a value the API cannot honor
@@ -2913,7 +2941,9 @@ paths:
     - $ref: '#/components/parameters/Slug'
   /delivery/v1/schema:
     get:
-      summary: The registry, for a server-side consumer
+      summary: The project's content model, for a server-side consumer
+      description: Every component of the key's project with its active fields. Removed fields
+        are left out. The legacy docTypes and blocks maps carry the same model in the older shape.
       security:
       - deliveryToken: []
       parameters:
@@ -2921,14 +2951,24 @@ paths:
       responses:
         '200':
           description: OK
+          headers:
+            ETag:
+              description: Weak. A hash of the model, so it changes when a component does.
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeliverySchema'
+        '304':
+          description: Not modified. A tag in the request's If-None-Match equals the current ETag
+            by weak comparison.
         '401':
           $ref: '#/components/responses/DeliveryUnauthorized'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
+        '500':
+          $ref: '#/components/responses/DeliveryServerError'
   /delivery/v1/singleton/{type}:
     get:
       summary: The one published document of a singleton type

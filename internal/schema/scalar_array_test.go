@@ -44,7 +44,7 @@ fields:
 
 func arrValidate(t *testing.T, body string) error {
 	t.Helper()
-	return ValidateDocument(arrayReg(t), "project", json.RawMessage(body))
+	return validateAll(arrayReg(t), "project", json.RawMessage(body))
 }
 
 func TestStringArray(t *testing.T) {

@@ -132,9 +132,6 @@ func checkStringConstraints(owner string, f Field) error {
 	if f.Pattern == "" && f.Format == "" {
 		return nil
 	}
-	if f.I18n {
-		return fmt.Errorf("schema: %s.%s: pattern/format are not supported on i18n fields", owner, f.Name)
-	}
 	if f.Format != "" && f.Format != "email" {
 		return fmt.Errorf("schema: %s.%s has unknown format %q (want email)", owner, f.Name, f.Format)
 	}
@@ -142,19 +139,6 @@ func checkStringConstraints(owner string, f Field) error {
 		if _, err := compilePattern(f.Pattern); err != nil {
 			return fmt.Errorf("schema: %s.%s has an invalid pattern: %w", owner, f.Name, err)
 		}
-	}
-	return nil
-}
-
-func validateStringConstraints(f Field, s, path string) error {
-	if f.Pattern != "" {
-		re, err := compilePattern(f.Pattern)
-		if err != nil || !re.MatchString(s) {
-			return fmt.Errorf("%w: field %s does not match the required pattern %s", ErrInvalid, path, f.Pattern)
-		}
-	}
-	if f.Format == "email" && !validEmail(s) {
-		return fmt.Errorf("%w: field %s must be an email address", ErrInvalid, path)
 	}
 	return nil
 }

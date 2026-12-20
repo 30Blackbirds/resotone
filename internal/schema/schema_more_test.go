@@ -127,7 +127,7 @@ func TestValidateDocumentRefusesWrongShapes(t *testing.T) {
 	r := testRegistry(t)
 	valid := `{"title":"t","summary":{"da":"s"},"count":2,"featured":true,"image":"a1","author":"d1",
 		"links":[{"label":"l"}],"body":[{"_type":"note","_key":"k","text":"x"},{"_type":"rich_text","value":{"da":"<p>x</p>"},"format":"html"}]}`
-	if err := ValidateDocument(r, "sample", json.RawMessage(valid)); err != nil {
+	if err := validateAll(r, "sample", json.RawMessage(valid)); err != nil {
 		t.Fatalf("control: a valid document was refused: %v", err)
 	}
 	for _, c := range []struct {
@@ -143,24 +143,24 @@ func TestValidateDocumentRefusesWrongShapes(t *testing.T) {
 		{"reference given a number", `{"author":7}`, "sample.author must be a reference reference"},
 		{"array given an object", `{"links":{"label":"l"}}`, "sample.links must be an array"},
 		{"array element not an object", `{"links":["l"]}`, "sample.links[0] must be an object"},
-		{"array element missing a required field", `{"links":[{}]}`, `missing required field "label" at sample.links[0]`},
+		{"array element missing a required field", `{"links":[{}]}`, `sample.links[0].label required`},
 		{"blocks given an object", `{"body":{"_type":"note"}}`, "sample.body must be an array of blocks"},
 		{"block not an object", `{"body":["note"]}`, "sample.body[0] must be a block object"},
 		{"block without _type", `{"body":[{"text":"x"}]}`, "sample.body[0] missing _type"},
-		{"block not allowed here", `{"body":[{"_type":"banner"}]}`, `block "banner" not allowed here`},
+		{"block not allowed here", `{"body":[{"_type":"banner"}]}`, `body holds "banner", which is not allowed here`},
 		{"unknown field in a block", `{"body":[{"_type":"note","text":"x","color":"red"}]}`, `unknown field "color" at sample.body[0]:note`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			err := ValidateDocument(r, "sample", json.RawMessage(c.body))
+			err := validateAll(r, "sample", json.RawMessage(c.body))
 			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("ValidateDocument(%s) = %v; want ErrInvalid mentioning %q", c.body, err, c.want)
+				t.Fatalf("validateAll(%s) = %v; want ErrInvalid mentioning %q", c.body, err, c.want)
 			}
 		})
 	}
 	// A field whose declared type the validator does not know is refused, not
 	// waved through: built directly, since Load would not produce one.
 	odd := &Registry{docTypes: map[string]DocType{"odd": {Type: "odd", Fields: []Field{{Name: "x", Type: "rgb"}}}}, blocks: map[string]BlockType{}}
-	if err := ValidateDocument(odd, "odd", json.RawMessage(`{"x":"red"}`)); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), `unsupported type "rgb"`) {
+	if err := validateAll(odd, "odd", json.RawMessage(`{"x":"red"}`)); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), `unsupported type "rgb"`) {
 		t.Errorf("unsupported field type = %v", err)
 	}
 }
