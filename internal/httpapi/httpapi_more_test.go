@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/preview"
@@ -309,5 +310,33 @@ func TestPreviewSettings(t *testing.T) {
 	do(t, noSecret, http.MethodPut, "/api/v1/settings/preview", tenantA, map[string]any{"previewUrl": tpl})
 	if m := decodeMap(t, do(t, noSecret, http.MethodGet, "/api/v1/settings/preview", tenantA, nil)); m["previewReady"] != false || m["previewOrigin"] != "https://site.example" {
 		t.Errorf("no secret = %v; want an origin but not ready", m)
+	}
+}
+
+// 🔴 US-R375: a Viewer may ask for a preview token, the answer is not cached,
+// and the token is in no log line.
+func TestPreviewTokenIsNotLoggedAndViewersGetOne(t *testing.T) {
+	var logBuf bytes.Buffer
+	h := NewRouter(Deps{
+		Store: content.NewMemoryStore(), Registry: mustRegistry(t), PreviewSecret: previewSecret,
+		Logger:   slog.New(slog.NewJSONHandler(&logBuf, nil)),
+		Verifier: fixedVerifier{auth.Actor{Sub: "v", Tenant: tenantA, Role: auth.RoleViewer}},
+	})
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/preview-token", strings.NewReader(`{"type":"page","slug":"home"}`))
+	r.Header.Set("Authorization", "Bearer x")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("viewer preview-token = %d %s", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	tok := fmt.Sprint(decodeMap(t, rec)["token"])
+	if !strings.Contains(logBuf.String(), "preview.token.issued") {
+		t.Errorf("no issue event in %s", logBuf.String())
+	}
+	if strings.Contains(logBuf.String(), tok) || strings.Contains(logBuf.String(), strings.SplitN(tok, ".", 2)[1]) {
+		t.Error("the token is in the log")
 	}
 }

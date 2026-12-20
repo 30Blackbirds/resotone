@@ -205,7 +205,9 @@ func (h *Handlers) Routes() []Route {
 		{"GET /api/v1/video/resolve", viewer, h.videoResolve},
 		// Preview token issuance (Fase 5 preview) and live preview of an UNSAVED
 		// body, pushed by the editor into the preview iframe on every edit.
-		{"POST /api/v1/preview-token", editor, h.previewToken},
+		// A Viewer may see drafts in the editor, so may ask for the token that
+		// shows them on the site (US-R375). It writes nothing.
+		{"POST /api/v1/preview-token", viewer, h.previewToken},
 		{"POST /api/v1/preview/envelope", editor, h.previewEnvelope},
 	}, slices.Concat(h.editorRoutes(), h.commentRoutes())...)
 }
@@ -345,6 +347,11 @@ func (h *Handlers) previewToken(w http.ResponseWriter, r *http.Request) {
 	tok := preview.Sign(h.previewSecret, preview.Claims{
 		Tenant: tid.String(), Type: in.Type, Slug: in.Slug, Exp: exp.Unix(),
 	})
+	// 🔴 Never the token in a log line or a cache (US-R375).
+	if h.log != nil {
+		h.log.Info("preview.token.issued", "tenant", tid.String(), "type", in.Type)
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expiresInSeconds": 900})
 }
 

@@ -53,7 +53,8 @@ func TestEveryRouteHasARole(t *testing.T) {
 		}
 		// A Viewer may comment and reply (US-R124, C23); resolving checks for an
 		// Editor or the comment's author in the handler.
-		isComment := strings.Contains(rt.Pattern, "/comments")
+		// The preview token is a POST that writes nothing (US-R375).
+		isComment := strings.Contains(rt.Pattern, "/comments") || rt.Pattern == "POST /api/v1/preview-token"
 		if !isRead && !isComment && rt.MinRole == auth.RoleViewer {
 			t.Errorf("%s writes but is open to viewer", rt.Pattern)
 		}
