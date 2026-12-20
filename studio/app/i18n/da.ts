@@ -221,6 +221,8 @@ export const da: Record<string, string> = {
   'Could not delete: {message}': 'Kunne ikke slette: {message}',
   'unknown error': 'ukendt fejl',
   Published: 'Udgivet',
+  'Saved, not published': 'Gemt, ikke udgivet',
+  'Fix this before publishing': 'Ret dette før du udgiver',
   'The preview could not be updated: {message}': 'Preview kunne ikke opdateres: {message}',
   View: 'Visning',
   Form: 'Formular',

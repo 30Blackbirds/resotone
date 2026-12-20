@@ -2,6 +2,7 @@
 // is schema-driven: it fetches the registry and renders nav + forms from it, so
 // there are no hardcoded content types here.
 
+import type { FieldTypeInfo, ModelComponent, Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
 
 export type FieldType =
@@ -266,6 +267,12 @@ export function useResonans() {
       }),
     publishDocument: (id: string) =>
       req<Document>(`/api/v1/documents/${id}/publish`, { method: 'POST' }),
+    // What keeps a draft from being published: the rules of its component it
+    // breaks (US-R209). Saving is never blocked by them.
+    documentProblems: (id: string) =>
+      req<{ problems: Problem[] }>(`/api/v1/documents/${id}/problems`).then((r) => r.problems),
+    listComponents: () => req<{ components: ModelComponent[] }>('/api/v1/components').then((r) => r.components),
+    fieldTypes: () => req<{ fieldTypes: FieldTypeInfo[] }>('/api/v1/field-types').then((r) => r.fieldTypes),
     listAssets: () =>
       req<{ assets: { id: string; filename: string; kind: string; mime: string; sizeBytes: number; width?: number; height?: number; url: string }[] }>(
         '/api/v1/assets',
