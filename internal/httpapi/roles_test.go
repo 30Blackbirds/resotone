@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 48 {
+	if len(routes) != 61 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -178,6 +178,7 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 		"GET /api/v1/schema/{type}": true,
 		"GET /api/v1/video/embed":   true,
 		"GET /api/v1/video/resolve": true,
+		"GET /api/v1/field-types":   true,
 	}
 	for _, tc := range []struct{ name, tenant, want string }{
 		{"no org", "", `{"error":"no tenant in context"}`},
@@ -201,7 +202,7 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 			checked++
 			method, path, _ := strings.Cut(rt.Pattern, " ")
 			path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-				"{slug}", "hello", "{version}", "1").Replace(path)
+				"{slug}", "hello", "{version}", "1", "{field}", "x").Replace(path)
 			t.Run(tc.name+" "+rt.Pattern, func(t *testing.T) {
 				r := httptest.NewRequest(method, path, strings.NewReader("{}"))
 				r.Header.Set("Authorization", "Bearer x")
@@ -212,10 +213,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 48 routes (TestEveryRouteHasARole); 3 are
+		// The route table has 61 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 45 {
-			t.Fatalf("%s: checked %d routes, want 45", tc.name, checked)
+		if checked != 57 {
+			t.Fatalf("%s: checked %d routes, want 57", tc.name, checked)
 		}
 	}
 }

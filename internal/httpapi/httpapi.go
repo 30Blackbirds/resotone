@@ -139,6 +139,20 @@ func (h *Handlers) Routes() []Route {
 		// doc-types (content profile).
 		{"GET /api/v1/schema", viewer, h.schemaAll},
 		{"GET /api/v1/schema/{type}", viewer, h.schemaOne},
+		// The project's components: its content model. Everyone in the project
+		// reads them; changing them is an admin's decision (US-R200, US-R201).
+		{"GET /api/v1/components", viewer, h.listComponents},
+		{"POST /api/v1/components", admin, h.createComponent},
+		{"GET /api/v1/components/{id}", viewer, h.getComponent},
+		{"PUT /api/v1/components/{id}", admin, h.saveComponent},
+		{"PATCH /api/v1/components/{id}", admin, h.patchComponent},
+		{"DELETE /api/v1/components/{id}", admin, h.deleteComponent},
+		{"GET /api/v1/components/{id}/usage", viewer, h.componentUsage},
+		{"POST /api/v1/components/{id}/fields", admin, h.addComponentField},
+		{"DELETE /api/v1/components/{id}/fields/{field}", admin, h.removeComponentField},
+		{"POST /api/v1/components/{id}/fields/{field}/restore", admin, h.restoreComponentField},
+		{"POST /api/v1/components/{id}/fields/{field}/type-preview", admin, h.previewFieldType},
+		{"GET /api/v1/field-types", viewer, h.fieldTypes},
 		// Per-project settings (content profile: enabled doc-types). Changing
 		// them shapes the site: developer and up.
 		{"GET /api/v1/settings", viewer, h.getSettings},
@@ -188,6 +202,8 @@ func (h *Handlers) Routes() []Route {
 		{"PATCH /api/v1/documents/{id}", editor, h.patchDocument},
 		// Publishing puts content in front of the public: publisher.
 		{"POST /api/v1/documents/{id}/publish", publisher, h.publishDocument},
+		// What keeps a draft from being published (US-R209).
+		{"GET /api/v1/documents/{id}/problems", viewer, h.documentProblems},
 		{"POST /api/v1/documents/{id}/unpublish", publisher, h.unpublishDocument},
 		// Soft delete (Allan 2026-09-20): the bin, not an erasure. DELETE puts the
 		// document away; restore takes it back. Both change what is published.
@@ -1091,6 +1107,27 @@ func (h *Handlers) publishDocument(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
 		return
+	}
+	// The rules of the document's component block publishing, never saving
+	// (US-R244): a draft that breaks one is kept and the problems are listed.
+	draft, err := h.store.Get(r.Context(), tid, id)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	if !draft.IsDeleted() {
+		problems, err := h.problems(r, tid, draft)
+		if err != nil {
+			h.writeErr(w, err)
+			return
+		}
+		if len(problems) > 0 {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"error":    "the document breaks rules of its component; fix them, then publish",
+				"problems": problems,
+			})
+			return
+		}
 	}
 	d, err := h.store.Publish(r.Context(), tid, id)
 	if err != nil {

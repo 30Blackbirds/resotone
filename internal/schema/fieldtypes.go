@@ -184,3 +184,9 @@ func (c *ruleCheck) formatting(f Field, v any, path string) {
 }
 
 func sortStrings(s []string) { sort.Strings(s) }
+
+// AssetKindNames lists the asset kinds a field can be limited to.
+func AssetKindNames() []string { return append([]string(nil), assetKinds...) }
+
+// FormatNames lists the rich-text formats a field can allow.
+func FormatNames() []string { return append([]string(nil), richFormats...) }
