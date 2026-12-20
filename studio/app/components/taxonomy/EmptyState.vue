@@ -16,16 +16,16 @@ defineProps<{ title: string; text?: string }>()
 .es {
   display: grid;
   justify-items: center;
-  gap: 0.5rem;
-  padding: 2rem 1rem;
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-md);
   text-align: center;
 }
 .es__title {
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .es__text {
   margin: 0;
-  color: var(--rz-text-muted);
+  color: var(--color-text-secondary);
 }
 </style>

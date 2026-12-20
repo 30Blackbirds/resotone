@@ -18,7 +18,7 @@ const { locale } = useT()
 <style scoped>
 .tx {
   display: grid;
-  gap: 3rem;
-  max-width: 72rem;
+  gap: var(--space-2xl);
+  max-width: 7var(--space-xl) /* TODO(grundtone): no content-width token */;
 }
 </style>

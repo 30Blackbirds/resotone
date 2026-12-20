@@ -51,7 +51,7 @@ const columns = computed(() => [
   { key: 'label', label: t('Tag') },
   { key: 'name', label: t('Technical name') },
   { key: 'documents', label: t('Documents'), numeric: true },
-  { key: 'actions', label: t('Actions'), width: '3rem' },
+  { key: 'actions', label: t('Actions'), width: 'var(--space-2xl)' },
 ])
 
 const form = reactive({ open: false, editing: null as Tag | null, label: '', name: '', nameTouched: false, error: '', busy: false })
@@ -207,15 +207,17 @@ onMounted(load)
 </template>
 
 <style scoped>
+/* TODO(grundtone): no layout primitives (stack, cluster, header row with actions);
+   these few rules stand in until grundtone ships them. */
 .to,
 .to__form {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-md);
 }
 .to__head {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: var(--space-md);
   align-items: flex-start;
   justify-content: space-between;
 }
@@ -223,13 +225,13 @@ onMounted(load)
   margin: 0;
 }
 .to__lede {
-  margin: 0.25rem 0 0;
-  color: var(--rz-text-muted);
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text-secondary);
 }
 .to__wait {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-sm);
   align-items: center;
-  color: var(--rz-text-muted);
+  color: var(--color-text-secondary);
 }
 </style>

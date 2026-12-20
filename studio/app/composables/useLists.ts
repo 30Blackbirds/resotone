@@ -53,6 +53,7 @@ export function validListName(s: string): boolean {
   return LIST_NAME.test(s)
 }
 
+// TODO(grundtone): no slugify helper; move there when it ships.
 /** A technical name proposed from a label: lower case, ASCII, `sep` between
  *  words. Danish ae, oe and aa are spelled out rather than dropped. */
 export function suggestName(label: string, sep: '_' | '-' = '_'): string {

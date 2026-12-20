@@ -104,13 +104,13 @@ const listColumns = computed(() => [
   { key: 'label', label: t('List') },
   { key: 'name', label: t('Technical name') },
   { key: 'entries', label: t('Values'), numeric: true },
-  { key: 'actions', label: t('Actions'), width: '3rem' },
+  { key: 'actions', label: t('Actions'), width: 'var(--space-2xl)' },
 ])
 
 const entryColumns = computed(() => [
   { key: 'value', label: t('Value') },
   ...languages.value.map((l) => ({ key: `name_${l}`, label: t('Name ({lang})', { lang: l }) })),
-  { key: 'actions', label: t('Actions'), width: '3rem' },
+  { key: 'actions', label: t('Actions'), width: 'var(--space-2xl)' },
 ])
 
 const entryRows = computed(() =>
@@ -347,6 +347,7 @@ async function runImport() {
   }
 }
 
+// TODO(grundtone): no helper to save a Blob as a file; this stands in until it ships.
 async function runExport() {
   try {
     const blob = await api.exportCSV(current.value!.name)
@@ -447,6 +448,7 @@ onMounted(loadLists)
           </template>
         </GTTable>
 
+        <!-- TODO(grundtone): no pagination component; buttons stand in. -->
         <nav v-if="total > PAGE_SIZE" class="lo__pager" :aria-label="t('Pages')">
           <GTButton variant="outlined" size="sm" :disabled="offset === 0" @click="page(-1)">{{ t('Previous') }}</GTButton>
           <span>{{ t('{from}–{to} of {total}', { from: offset + 1, to: Math.min(offset + PAGE_SIZE, total), total }) }}</span>
@@ -541,14 +543,16 @@ onMounted(loadLists)
 </template>
 
 <style scoped>
+/* TODO(grundtone): no layout primitives (stack, cluster, header row with actions);
+   these few rules stand in until grundtone ships them. */
 .lo {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-md);
 }
 .lo__head {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: var(--space-md);
   align-items: flex-start;
   justify-content: space-between;
 }
@@ -556,25 +560,25 @@ onMounted(loadLists)
   margin: 0;
 }
 .lo__lede {
-  margin: 0.25rem 0 0;
-  color: var(--rz-text-muted);
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text-secondary);
 }
 .lo__body,
 .lo__list,
 .lo__form {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-md);
 }
 .lo__list {
-  padding-top: 1rem;
-  border-top: 1px solid var(--rz-border);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-border-light);
 }
 .lo__actions,
 .lo__pager,
 .lo__lang {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-sm);
   align-items: flex-end;
 }
 .lo__pager {
@@ -583,8 +587,8 @@ onMounted(loadLists)
 }
 .lo__wait {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-sm);
   align-items: center;
-  color: var(--rz-text-muted);
+  color: var(--color-text-secondary);
 }
 </style>
