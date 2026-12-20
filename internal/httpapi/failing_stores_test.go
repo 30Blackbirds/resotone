@@ -218,7 +218,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"GET /api/v1/video/embed":    "a provider URL, no store",
 		"GET /api/v1/video/resolve":  "a provider call, no store",
 		"POST /api/v1/preview-token": "signs a token, reads nothing",
-		"GET /api/v1/field-types":    "the field-type catalogue, no tenant data",
+		"GET /api/v1/field-types":    "the field-type catalog, no tenant data",
 		// NOT store-free in general: with the shipped registry no type is a
 		// singleton, so this route answers 404 before it reaches the store. Its
 		// store failure is measured with a singleton type in

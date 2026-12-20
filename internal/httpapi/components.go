@@ -306,7 +306,7 @@ func (h *Handlers) previewFieldType(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-// fieldTypes is the catalogue the field picker offers (US-R212).
+// fieldTypes is the catalog the field picker offers (US-R212).
 func (h *Handlers) fieldTypes(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"fieldTypes": schema.FieldTypes,
