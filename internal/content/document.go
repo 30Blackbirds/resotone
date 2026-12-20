@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,7 +50,43 @@ var (
 	// (UpdateInput.IfVersion) when the document has moved past it. The caller
 	// reads the document again and decides; nothing was written.
 	ErrVersionConflict = errors.New("content: document changed since the given version")
+	// ErrUnknownTag is a document given a tag its project does not have. The
+	// Postgres store gets it from a trigger, so no code path can store one.
+	ErrUnknownTag = errors.New("content: unknown tag")
+	// ErrInvalidTag wraps ErrInvalid: a tag name of the wrong shape.
+	ErrInvalidTag = fmt.Errorf("%w: a tag is lowercase a-z, 0-9, '-' and '_' (1-63 chars, not starting with '-' or '_')", ErrInvalid)
 )
+
+// tagPattern is the shape of a tag's technical name; migrations/0040 checks
+// the same pattern on the tags table.
+var tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+// ValidTagName reports whether s is a storable tag name.
+func ValidTagName(s string) bool { return tagPattern.MatchString(s) }
+
+// NormalizeTags checks every name and returns them sorted, without
+// duplicates and never nil, so two equal sets are stored the same way.
+func NormalizeTags(names []string) ([]string, error) {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if !ValidTagName(n) {
+			return nil, ErrInvalidTag
+		}
+		out = append(out, n)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// HasTags reports whether d carries every one of names.
+func (d Document) HasTags(names []string) bool {
+	for _, n := range names {
+		if !slices.Contains(d.Tags, n) {
+			return false
+		}
+	}
+	return true
+}
 
 // slugPattern is the only slug shape stored. Frontends build links as
 // "/" + slug: a slug starting with "/" or "\\" made "//host" — an off-site
@@ -77,6 +114,10 @@ type Document struct {
 	PublishedAt *time.Time      `json:"publishedAt,omitempty"`
 	CreatedAt   time.Time       `json:"createdAt"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
+	// Tags are the technical names of the project's tags on this document,
+	// sorted and unique. A tag change applies at once, like a slug: tags are
+	// how the document is found, not part of what is published.
+	Tags []string `json:"tags"`
 	// DeletedAt is nil for a live document. It is omitted from JSON when nil,
 	// so a client that does not know about the bin cannot mistake a live
 	// document for a deleted one — and a client that does know gets the fact
@@ -101,6 +142,9 @@ type ListFilter struct {
 	After *ListCursor
 	// Limit caps the documents returned; 0 returns all of them.
 	Limit int
+
+	// Tags keeps only the documents that carry every one of these tags.
+	Tags []string
 
 	// Where, when set, keeps only the documents that pass this filter. Locale
 	// is the language it reads i18n fields in.
@@ -206,6 +250,8 @@ type UpdateInput struct {
 	Type  *string
 	Title *string
 	Body  *json.RawMessage
+	// Tags, when set, replaces the document's tags.
+	Tags *[]string
 	// IfVersion, when set, makes the update conditional: it is applied only if
 	// the document is still at this version, and is ErrVersionConflict
 	// otherwise. The check and the write are one statement.
@@ -216,6 +262,13 @@ type UpdateInput struct {
 func (in *UpdateInput) Validate() error {
 	if in.Body != nil && !json.Valid(*in.Body) {
 		return ErrInvalid
+	}
+	if in.Tags != nil {
+		tags, err := NormalizeTags(*in.Tags)
+		if err != nil {
+			return err
+		}
+		in.Tags = &tags
 	}
 	return nil
 }

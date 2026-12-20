@@ -18,7 +18,19 @@ import (
 // uniqueViolation is the Postgres SQLSTATE for a unique-constraint breach.
 const uniqueViolation = "23505"
 
-const documentColumns = `id, tenant_id, dataset, type, slug, title, body, status, version, published_at, created_at, updated_at, deleted_at`
+// unknownTag is the constraint name migrations/0040's trigger raises with.
+const unknownTag = "documents_tags_known"
+
+// tagError turns the tag trigger's refusal into ErrUnknownTag.
+func tagError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == unknownTag {
+		return fmt.Errorf("%w: %s", ErrUnknownTag, strings.TrimPrefix(pgErr.Message, "unknown tag "))
+	}
+	return err
+}
+
+const documentColumns = `id, tenant_id, dataset, type, slug, title, body, status, version, published_at, created_at, updated_at, deleted_at, tags`
 
 // PostgresStore is the persistent, RLS-backed Store. Every operation runs in a
 // transaction that first sets the tenant GUC (set_config('app.tenant_id', …,
@@ -96,6 +108,10 @@ func listConds(f ListFilter) ([]string, *query.Builder) {
 	if f.Status != "" {
 		args = append(args, f.Status)
 		conds = append(conds, fmt.Sprintf("status = $%d", len(args)))
+	}
+	if len(f.Tags) > 0 {
+		args = append(args, f.Tags)
+		conds = append(conds, fmt.Sprintf("tags @> $%d::text[]", len(args)))
 	}
 	// The bin is its own axis, not a status: a deleted document keeps the
 	// status it had, so a status filter alone would list it again.
@@ -258,11 +274,12 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 			  type       = coalesce($2, type),
 			  title      = coalesce($3, title),
 			  body       = coalesce($4, body),
+			  tags       = coalesce($6, tags),
 			  version    = version + 1,
 			  updated_at = now()
 			where id = $1 and deleted_at is null and ($5::int is null or version = $5)
 			returning `+documentColumns,
-			id, in.Type, in.Title, body, in.IfVersion)
+			id, in.Type, in.Title, body, in.IfVersion, in.Tags)
 		var scanErr error
 		d, scanErr = scanDocRow(row)
 		if errors.Is(scanErr, ErrNotFound) {
@@ -278,7 +295,7 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 		}
 		return nil
 	})
-	return d, err
+	return d, tagError(err)
 }
 
 func (s *PostgresStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
@@ -418,7 +435,7 @@ func scanDoc(sc scanner) (Document, error) {
 	var d Document
 	if err := sc.Scan(
 		&d.ID, &d.TenantID, &d.Dataset, &d.Type, &d.Slug, &d.Title,
-		&d.Body, &d.Status, &d.Version, &d.PublishedAt, &d.CreatedAt, &d.UpdatedAt, &d.DeletedAt,
+		&d.Body, &d.Status, &d.Version, &d.PublishedAt, &d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Tags,
 	); err != nil {
 		return Document{}, err
 	}
