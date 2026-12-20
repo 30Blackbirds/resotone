@@ -77,7 +77,7 @@ describe('dev mode', () => {
 })
 
 it('names the routes only dev mode has', () => {
-  expect(DEV_ONLY_ROUTES).toEqual(['/', '/organization', '/spaces/new'])
+  expect(DEV_ONLY_ROUTES).toEqual(['/spaces/new'])
 })
 
 describe('a picked project, logged in', () => {

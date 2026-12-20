@@ -1,0 +1,86 @@
+// Where a person is (US-R023, US-R042), in one shape for both modes.
+import { describe, expect, it } from 'vitest'
+import type { Me } from '~/composables/useResonans'
+import { atLeast, currentOrg, DEV_ORG_ID, findProject, initials, workspaceFromMe, workspaceFromSpaces } from './workspace'
+
+describe('roles', () => {
+  it('orders viewer, editor, publisher, developer, admin', () => {
+    expect(atLeast('admin', 'viewer')).toBe(true)
+    expect(atLeast('editor', 'editor')).toBe(true)
+    expect(atLeast('editor', 'publisher')).toBe(false)
+    expect(atLeast('developer', 'publisher')).toBe(true)
+  })
+
+  it('lets an unknown or missing role do nothing', () => {
+    expect(atLeast('owner', 'viewer')).toBe(false)
+    expect(atLeast(null, 'viewer')).toBe(false)
+    expect(atLeast(undefined, 'viewer')).toBe(false)
+  })
+})
+
+describe('signed in', () => {
+  const me = {
+    orgs: [
+      { id: 'o1', name: 'KlangHaus', projects: [{ id: 'p1', name: 'Woody', role: 'editor' }, { id: 'p2', name: 'Odd', role: 'superuser' }] },
+      { id: 'o2', name: 'Explainers', projects: [] },
+    ],
+  } as unknown as Me
+
+  it('reads every organisation and its projects, with each role', () => {
+    const orgs = workspaceFromMe(me)
+    expect(orgs.map((o) => [o.id, o.projects.map((p) => [p.id, p.orgId, p.role])])).toEqual([
+      ['o1', [['p1', 'o1', 'editor'], ['p2', 'o1', null]]],
+      ['o2', []],
+    ])
+  })
+
+  it('has nothing before /me has answered', () => {
+    expect(workspaceFromMe(null)).toEqual([])
+    expect(workspaceFromMe({} as Me)).toEqual([])
+  })
+})
+
+describe('dev mode', () => {
+  it('makes the local spaces the projects of one organisation, all of them admin', () => {
+    const [org, ...rest] = workspaceFromSpaces([{ id: 's1', name: 'Marketing' }], 'Development')
+    expect(rest).toEqual([])
+    expect(org).toEqual({
+      id: DEV_ORG_ID,
+      name: 'Development',
+      projects: [{ id: 's1', name: 'Marketing', orgId: DEV_ORG_ID, role: 'admin' }],
+    })
+  })
+})
+
+describe('the open organisation', () => {
+  const orgs = [
+    { id: 'o1', name: 'A', projects: [{ id: 'p1', name: 'P1', orgId: 'o1', role: 'admin' as const }] },
+    { id: 'o2', name: 'B', projects: [{ id: 'p2', name: 'P2', orgId: 'o2', role: 'admin' as const }] },
+  ]
+
+  it('finds a project in any organisation', () => {
+    expect(findProject(orgs, 'p2')?.name).toBe('P2')
+    expect(findProject(orgs, 'nope')).toBeNull()
+    expect(findProject(orgs, null)).toBeNull()
+  })
+
+  it("is the open project's, then the remembered one, then the first", () => {
+    expect(currentOrg(orgs, 'p2', 'o1')?.id).toBe('o2')
+    expect(currentOrg(orgs, null, 'o2')?.id).toBe('o2')
+    expect(currentOrg(orgs, null, 'gone')?.id).toBe('o1')
+    expect(currentOrg([], null, null)).toBeNull()
+  })
+})
+
+describe('initials', () => {
+  it.each([
+    ['KlangHaus', 'KL'],
+    ['Woody Godspeed', 'WG'],
+    ['  \u00e5se  \u00f8ster ', '\u00c5\u00d8'],
+    ['30 Blackbirds', '3B'],
+    ['', '?'],
+    ['---', '?'],
+  ])('writes %j as %j', (name, want) => {
+    expect(initials(name)).toBe(want)
+  })
+})
