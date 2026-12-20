@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/lists"
+	"github.com/30blackbirds/resotone/internal/tags"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
@@ -222,22 +225,32 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Keys:          failingKeys{},
 		Invitations:   failingInvitations{},
 		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
+		Lists:         &lists.Service{Store: failingLists{}},
+		Tags:          &tags.Service{Store: failingTags{}},
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
 		Verifier:      fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin}},
 	})
 	// The smallest body each write needs to get past validation to its store.
 	bodies := map[string]string{
-		"PUT /api/v1/settings":          `{"enabledTypes":[]}`,
-		"PUT /api/v1/users/{id}/role":   `{"role":"editor"}`,
-		"PUT /api/v1/settings/preview":  `{"previewUrl":""}`,
-		"POST /api/v1/documents":        `{"type":"post","slug":"x","title":"x","body":{}}`,
-		"PUT /api/v1/documents/{id}":    `{"title":"x"}`,
-		"PATCH /api/v1/documents/{id}":  `{"title":"x"}`,
-		"POST /api/v1/api-keys":         `{"name":"x","role":"viewer"}`,
-		"POST /api/v1/invitations":      `{"email":"a@b.example","role":"viewer"}`,
-		"POST /api/v1/preview/envelope": `{"type":"post","body":{}}`,
-		"POST /api/v1/webhooks":         `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
+		"PUT /api/v1/settings":                           `{"enabledTypes":[]}`,
+		"PUT /api/v1/users/{id}/role":                    `{"role":"editor"}`,
+		"PUT /api/v1/settings/preview":                   `{"previewUrl":""}`,
+		"POST /api/v1/documents":                         `{"type":"post","slug":"x","title":"x","body":{}}`,
+		"PUT /api/v1/documents/{id}":                     `{"title":"x"}`,
+		"PATCH /api/v1/documents/{id}":                   `{"title":"x"}`,
+		"POST /api/v1/api-keys":                          `{"name":"x","role":"viewer"}`,
+		"POST /api/v1/invitations":                       `{"email":"a@b.example","role":"viewer"}`,
+		"POST /api/v1/preview/envelope":                  `{"type":"post","body":{}}`,
+		"POST /api/v1/webhooks":                          `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
+		"POST /api/v1/lists":                             `{"name":"genres"}`,
+		"PATCH /api/v1/lists/{list}":                     `{"label":"Genres"}`,
+		"POST /api/v1/lists/{list}/entries":              `{"entries":[{"value":"rock"}]}`,
+		"PATCH /api/v1/lists/{list}/entries/{value}":     `{"names":{"da":"Rock"}}`,
+		"POST /api/v1/lists/{list}/entries/{value}/move": `{"position":0}`,
+		"POST /api/v1/lists/{list}/import":               "value,da\nrock,Rock\n",
+		"POST /api/v1/tags":                              `{"name":"press"}`,
+		"PATCH /api/v1/tags/{tag}":                       `{"label":"Press"}`,
 	}
 	checked := 0
 	for _, rt := range (&Handlers{}).Routes() {
@@ -246,7 +259,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-			"{slug}", "hello", "{version}", "1").Replace(path)
+			"{slug}", "hello", "{version}", "1", "{list}", "genres", "{value}", "rock", "{tag}", "press").Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
 		if rt.Pattern == "POST /api/v1/assets" {
@@ -259,6 +272,9 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			}
 			r := httptest.NewRequest(method, path, strings.NewReader(body))
 			r.Header.Set("Authorization", "Bearer x")
+			if strings.HasSuffix(rt.Pattern, "/import") {
+				r.Header.Set("Content-Type", "text/csv")
+			}
 			w = httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 		}
@@ -276,8 +292,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 43 {
-		t.Fatalf("checked %d store routes, want 43 (48 routes, 5 not walked here)", checked)
+	if checked != 60 {
+		t.Fatalf("checked %d store routes, want 60 (65 routes, 5 not walked here)", checked)
 	}
 }
 

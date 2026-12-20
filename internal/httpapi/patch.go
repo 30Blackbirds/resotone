@@ -29,8 +29,10 @@ type patchRequest struct {
 	// IfVersion refuses the patch (409) unless the document is at this version.
 	IfVersion *int `json:"ifVersion"`
 	// Title replaces the document title (a column, not a body field).
-	Title *string   `json:"title"`
-	Ops   []patchOp `json:"ops"`
+	Title *string `json:"title"`
+	// Tags replaces the document's tags (US-R127).
+	Tags *[]string `json:"tags"`
+	Ops  []patchOp `json:"ops"`
 }
 
 // patchOp is one change to the document body.
@@ -312,9 +314,20 @@ func (h *Handlers) patchDocument(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if len(req.Ops) == 0 && req.Title == nil {
-		writeJSON(w, http.StatusBadRequest, errBody("a patch needs ops or a title"))
+	if len(req.Ops) == 0 && req.Title == nil && req.Tags == nil {
+		writeJSON(w, http.StatusBadRequest, errBody("a patch needs ops, a title or tags"))
 		return
+	}
+	if req.Tags != nil {
+		tags, err := content.NormalizeTags(*req.Tags)
+		if err != nil {
+			h.writeErr(w, err)
+			return
+		}
+		req.Tags = &tags
+		if !h.checkDocumentTags(w, r, tid, req.Tags) {
+			return
+		}
 	}
 	if len(req.Ops) > maxPatchOps {
 		writeJSON(w, http.StatusBadRequest, errBody(fmt.Sprintf("a patch holds at most %d ops", maxPatchOps)))
@@ -330,7 +343,7 @@ func (h *Handlers) patchDocument(w http.ResponseWriter, r *http.Request) {
 			h.writeErr(w, content.ErrVersionConflict)
 			return
 		}
-		in := content.UpdateInput{Title: req.Title, IfVersion: &existing.Version}
+		in := content.UpdateInput{Title: req.Title, Tags: req.Tags, IfVersion: &existing.Version}
 		if len(req.Ops) > 0 {
 			body := map[string]any{}
 			if err := json.Unmarshal(existing.Body, &body); err != nil {

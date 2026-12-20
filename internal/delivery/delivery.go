@@ -228,6 +228,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		Where:  lq.where,
 		Sort:   lq.sort,
 		Offset: lq.offset,
+		Tags:   lq.tags,
 		Locale: query.Locale{Want: locale, Default: h.defaultLocale},
 	}
 	docs, err := h.store.List(r.Context(), tid, f)
@@ -288,6 +289,9 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		// Only a request that uses the newer parameters carries them in its
 		// ETag, so a consumer that does not keeps the tag it always had.
 		key = append(key, q.Get("filter"), q.Get("sort"), q.Get("offset"), q.Get("total"), q.Get("fields"), q.Get("expand"))
+	}
+	if len(lq.tags) > 0 {
+		key = append(key, "tag="+strings.Join(lq.tags, ","))
 	}
 	h.writeRevalidated(w, r, resp, key...)
 }
@@ -596,6 +600,9 @@ func summarize(d content.Document, env Envelope) map[string]any {
 	s := map[string]any{
 		"id": env.ID, "slug": env.Slug, "type": env.Type,
 		"title": env.Data["title"], "updatedAt": d.UpdatedAt,
+	}
+	if len(d.Tags) > 0 {
+		s["tags"] = d.Tags
 	}
 	if v, ok := env.Data["summary"]; ok {
 		s["summary"] = v
