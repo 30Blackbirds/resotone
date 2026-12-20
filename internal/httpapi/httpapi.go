@@ -108,7 +108,10 @@ type Handlers struct {
 	accounts      *accounts.API
 	previewSecret []byte
 	assets        delivery.AssetResolver
-	log           *slog.Logger
+	// editorial is the store's editor side (drafts, history, schedules); nil
+	// when the store has none, and the editor routes answer 501.
+	editorial content.Editorial
+	log       *slog.Logger
 }
 
 // Route is one editor API route and the least role that may call it
@@ -129,7 +132,7 @@ func (h *Handlers) Routes() []Route {
 		developer = auth.RoleDeveloper
 		admin     = auth.RoleAdmin
 	)
-	return []Route{
+	return append([]Route{
 		// Schema (editor form/palette source) — filtered to the tenant's enabled
 		// doc-types (content profile).
 		{"GET /api/v1/schema", viewer, h.schemaAll},
@@ -181,12 +184,10 @@ func (h *Handlers) Routes() []Route {
 		{"PUT /api/v1/documents/{id}", editor, h.updateDocument},
 		// A partial change: one field, one key inside it, one array item by _key.
 		{"PATCH /api/v1/documents/{id}", editor, h.patchDocument},
-		// Publishing puts content in front of the public: publisher.
-		{"POST /api/v1/documents/{id}/publish", publisher, h.publishDocument},
-		{"POST /api/v1/documents/{id}/unpublish", publisher, h.unpublishDocument},
 		// Soft delete (Allan 2026-09-20): the bin, not an erasure. DELETE puts the
-		// document away; restore takes it back. Both change what is published.
-		{"DELETE /api/v1/documents/{id}", publisher, h.deleteDocument},
+		// document away; restore takes it back. An Editor may bin a draft; a
+		// published document takes a Publisher (US-R125, checked in the handler).
+		{"DELETE /api/v1/documents/{id}", editor, h.deleteDocument},
 		{"POST /api/v1/documents/{id}/restore", publisher, h.restoreDocument},
 		// Media assets — tenant-scoped.
 		{"POST /api/v1/assets", editor, h.uploadAsset},
@@ -197,15 +198,11 @@ func (h *Handlers) Routes() []Route {
 		// Video plugin (opt-in).
 		{"GET /api/v1/video/embed", viewer, h.videoEmbed},
 		{"GET /api/v1/video/resolve", viewer, h.videoResolve},
-		// Version history + rollback (Fase 5 workflow). A rollback can replace
-		// published content: publisher.
-		{"GET /api/v1/documents/{id}/versions", viewer, h.listVersions},
-		{"POST /api/v1/documents/{id}/rollback/{version}", publisher, h.rollbackDocument},
 		// Preview token issuance (Fase 5 preview) and live preview of an UNSAVED
 		// body, pushed by the editor into the preview iframe on every edit.
 		{"POST /api/v1/preview-token", editor, h.previewToken},
 		{"POST /api/v1/preview/envelope", editor, h.previewEnvelope},
-	}
+	}, h.editorRoutes()...)
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -283,6 +280,7 @@ func (h *Handlers) PublicRoutes() []Route {
 // request context).
 func NewRouter(d Deps) http.Handler {
 	h := &Handlers{store: d.Store, registry: d.Registry, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h.editorial, _ = d.Store.(content.Editorial)
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale
@@ -952,7 +950,14 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Body = body
-	d, err := h.store.Create(r.Context(), tid, in)
+	var d content.Document
+	if in.Slug == "" && !singleton {
+		// The editor's "New document" asks for a title only: the slug comes
+		// from it and is made unique (US-R111).
+		d, err = h.createUnique(r, tid, in, Slugify(in.Title))
+	} else {
+		d, err = h.store.Create(r.Context(), tid, in)
+	}
 	if singleton && errors.Is(err, content.ErrSlugConflict) {
 		writeJSON(w, http.StatusConflict, errBody("singleton type "+in.Type+" already has its document; update that one"))
 		return
@@ -1047,6 +1052,18 @@ func (h *Handlers) deleteDocument(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
 		return
+	}
+	// An Editor may bin a draft; a document visitors see takes a Publisher.
+	if actor, _ := auth.ActorFromContext(r.Context()); !actor.Role.AtLeast(auth.RolePublisher) {
+		cur, err := h.store.Get(r.Context(), tid, id)
+		if err != nil {
+			h.writeErr(w, err)
+			return
+		}
+		if cur.Status == content.StatusPublished && !cur.IsDeleted() {
+			writeJSON(w, http.StatusForbidden, errBody("requires role publisher to delete a published document"))
+			return
+		}
 	}
 	// The deleted document is returned, not an empty 204: the editor needs
 	// `deletedAt` to show "in the bin since …" and to offer the undo without a

@@ -95,7 +95,8 @@ func TestEditorActionsBecomeEvents(t *testing.T) {
 		{"a read", "GET", path, "", ""},
 		{"delete", "DELETE", path, "", "deleted"},
 		{"restore", "POST", path + "/restore", "", "published"},
-		{"rollback", "POST", path + "/rollback/3", "", "unpublished"},
+		{"restore a version", "POST", path + "/versions/3/restore", "", ""},
+		{"unpublish", "POST", path + "/unpublish", "", "unpublished"},
 	}
 	for _, s := range steps {
 		before := len(rig.events)

@@ -1,0 +1,522 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/google/uuid"
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/delivery"
+	"github.com/30blackbirds/resotone/internal/schema"
+)
+
+// The editor's routes (M6): the page tree, drafts that do not go live, and
+// publishing them. A route that changes a draft takes the version the editor
+// opened (baseVersion), so two people cannot overwrite each other (US-R141).
+
+// editorRoutes are the editor's entries of the route table.
+func (h *Handlers) editorRoutes() []Route {
+	const (
+		viewer    = auth.RoleViewer
+		editor    = auth.RoleEditor
+		publisher = auth.RolePublisher
+	)
+	return []Route{
+		{"GET /api/v1/documents/tree", viewer, h.documentTree},
+		{"GET /api/v1/documents/{id}/draft", viewer, h.getDraft},
+		{"PUT /api/v1/documents/{id}/draft", editor, h.saveDraft},
+		{"POST /api/v1/documents/{id}/publish", publisher, h.publishDraft},
+		{"POST /api/v1/documents/{id}/unpublish", publisher, h.unpublishDraft},
+		{"POST /api/v1/documents/{id}/discard", editor, h.discardDraft},
+		{"POST /api/v1/documents/{id}/duplicate", editor, h.duplicateDocument},
+		{"GET /api/v1/documents/{id}/versions", viewer, h.documentHistory},
+		{"POST /api/v1/documents/{id}/versions/{version}/restore", editor, h.restoreVersion},
+		{"GET /api/v1/documents/{id}/json", viewer, h.documentJSON},
+		{"GET /api/v1/documents/{id}/schedule", viewer, h.getSchedule},
+		{"POST /api/v1/documents/{id}/schedule", publisher, h.setSchedule},
+		{"DELETE /api/v1/documents/{id}/schedule", publisher, h.cancelSchedule},
+	}
+}
+
+// docID reads the {id} path value, answering 400 when it is not a UUID.
+func docID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+// editorTarget is the tenant and document id of an editor route, and whether
+// the editor store is wired.
+func (h *Handlers) editorTarget(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID, bool) {
+	if h.editorial == nil {
+		writeJSON(w, http.StatusNotImplemented, errBody("the editor is not available with this store"))
+		return uuid.Nil, uuid.Nil, false
+	}
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return uuid.Nil, uuid.Nil, false
+	}
+	id, ok := docID(w, r)
+	return tid, id, ok
+}
+
+// writeEditorErr adds the editor's own refusals to writeErr: each one says
+// what happened in a code the Studio can act on, and in words it can show.
+func (h *Handlers) writeEditorErr(w http.ResponseWriter, err error) {
+	var vc *content.VersionConflictError
+	var st *content.SlugTakenError
+	switch {
+	case errors.As(err, &vc):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"code": "version_conflict", "error": "someone saved a newer version",
+			"version": vc.Version, "editor": vc.Editor, "updatedAt": vc.UpdatedAt,
+		})
+	case errors.As(err, &st):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"code": "slug_taken", "error": "That slug is used by " + st.HolderTitle(), "title": st.HolderTitle(),
+		})
+	case errors.Is(err, content.ErrNothingToDiscard):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "nothing_to_discard", "error": "there are no unpublished changes"})
+	case errors.Is(err, content.ErrNotPublished):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "not_published", "error": "the document is not published"})
+	case errors.Is(err, content.ErrNoSchedule):
+		writeJSON(w, http.StatusNotFound, map[string]any{"code": "no_schedule", "error": "the document has no schedule"})
+	case errors.Is(err, content.ErrPastTime):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "past_time", "error": "Pick a time in the future"})
+	default:
+		h.writeErr(w, err)
+	}
+}
+
+// baseVersion is the optional {"baseVersion": n} of a publishing action.
+type baseVersionBody struct {
+	BaseVersion *int `json:"baseVersion"`
+}
+
+// decodeOptional decodes a body that may be empty.
+func decodeOptional(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if r.ContentLength == 0 {
+		return true
+	}
+	return decodeJSON(w, r, dst)
+}
+
+func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
+	if h.editorial == nil {
+		writeJSON(w, http.StatusNotImplemented, errBody("the editor is not available with this store"))
+		return
+	}
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type")}
+	items, err := h.editorial.Tree(r.Context(), tid, f)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	// Global settings never show in the tree (US-R110): a singleton type's
+	// document is edited in Global settings.
+	out := items[:0]
+	for _, it := range items {
+		if dt, ok := h.registry.DocType(it.Type); ok && dt.Singleton {
+			continue
+		}
+		out = append(out, it)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"documents": out})
+}
+
+func (h *Handlers) getDraft(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	d, err := h.editorial.Draft(r.Context(), tid, id)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+type draftBody struct {
+	Title       *string          `json:"title"`
+	Slug        *string          `json:"slug"`
+	Body        *json.RawMessage `json:"body"`
+	BaseVersion *int             `json:"baseVersion"`
+}
+
+// saveDraft stores the editor's draft (US-R130). Empty required fields and
+// broken field rules do not stop a draft (C9); a value of the wrong shape
+// does (422).
+func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	var in draftBody
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if in.Body != nil {
+		cur, err := h.editorial.Draft(r.Context(), tid, id)
+		if err != nil {
+			h.writeEditorErr(w, err)
+			return
+		}
+		if err := schema.ValidateDraft(h.registry, cur.Type, *in.Body); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": err.Error()})
+			return
+		}
+		clean, ok := h.sanitizeBody(w, cur.Type, *in.Body)
+		if !ok {
+			return
+		}
+		in.Body = &clean
+	}
+	d, err := h.editorial.SaveDraft(r.Context(), tid, id, content.DraftInput{
+		Title: in.Title, Slug: in.Slug, Body: in.Body, BaseVersion: in.BaseVersion,
+	})
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+// missingRequired is the publish check (US-R132): every required field that
+// is empty in the project's default language.
+func (h *Handlers) missingRequired(d content.EditorDocument) ([]schema.MissingField, error) {
+	if _, ok := h.registry.DocType(d.Type); !ok {
+		return nil, nil // a type the schema no longer knows has no rules to keep
+	}
+	return schema.MissingRequired(h.registry, d.Type, d.Body, h.defaultLocale)
+}
+
+// requiredError is the 422 a publish answers while fields are empty.
+func requiredError(missing []schema.MissingField) map[string]any {
+	msg := "1 field needs a value before publishing"
+	if len(missing) != 1 {
+		msg = strconv.Itoa(len(missing)) + " fields need a value before publishing"
+	}
+	return map[string]any{"code": "required_field_empty", "error": msg, "fields": missing}
+}
+
+// publishDraft makes the draft live (US-R131), unless a required field is
+// empty (US-R132) or nothing changed ("Already published").
+func (h *Handlers) publishDraft(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	var in baseVersionBody
+	if !decodeOptional(w, r, &in) {
+		return
+	}
+	cur, err := h.editorial.Draft(r.Context(), tid, id)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	missing, err := h.missingRequired(cur)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": err.Error()})
+		return
+	}
+	if len(missing) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, requiredError(missing))
+		return
+	}
+	d, err := h.editorial.PublishDraft(r.Context(), tid, id, in.BaseVersion, content.ActionPublished)
+	if errors.Is(err, content.ErrAlreadyPublished) {
+		writeJSON(w, http.StatusOK, map[string]any{"document": cur, "alreadyPublished": true})
+		return
+	}
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"document": d, "alreadyPublished": false})
+}
+
+func (h *Handlers) unpublishDraft(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	var in baseVersionBody
+	if !decodeOptional(w, r, &in) {
+		return
+	}
+	d, err := h.editorial.UnpublishDraft(r.Context(), tid, id, in.BaseVersion)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (h *Handlers) discardDraft(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	var in baseVersionBody
+	if !decodeOptional(w, r, &in) {
+		return
+	}
+	d, err := h.editorial.Discard(r.Context(), tid, id, in.BaseVersion)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (h *Handlers) documentHistory(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	var p content.HistoryPage
+	for name, dst := range map[string]*int{"before": &p.Before, "limit": &p.Limit} {
+		if v := r.URL.Query().Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				writeJSON(w, http.StatusBadRequest, errBody("invalid "+name))
+				return
+			}
+			*dst = n
+		}
+	}
+	entries, err := h.editorial.History(r.Context(), tid, id, p)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"versions": entries})
+}
+
+func (h *Handlers) restoreVersion(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody("invalid version"))
+		return
+	}
+	var in baseVersionBody
+	if !decodeOptional(w, r, &in) {
+		return
+	}
+	d, err := h.editorial.RestoreVersion(r.Context(), tid, id, version, in.BaseVersion)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+// documentJSON is the document as the delivery API returns it (US-R138):
+// state=draft (default) or published, in ?locale.
+func (h *Handlers) documentJSON(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	locale := r.URL.Query().Get("locale")
+	if locale == "" {
+		locale = h.defaultLocale
+	}
+	var doc content.Document
+	switch r.URL.Query().Get("state") {
+	case "", "draft":
+		d, err := h.editorial.Draft(r.Context(), tid, id)
+		if err != nil {
+			h.writeEditorErr(w, err)
+			return
+		}
+		doc = content.Document{
+			ID: d.ID, TenantID: tid, Dataset: content.DefaultDataset, Type: d.Type, Slug: d.Slug, Title: d.Title,
+			Body: d.Body, Status: content.StatusDraft, Version: d.Version, PublishedAt: d.PublishedAt,
+			CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
+		}
+	case "published":
+		d, err := h.store.Get(r.Context(), tid, id)
+		if err != nil {
+			h.writeErr(w, err)
+			return
+		}
+		if d.Status != content.StatusPublished || d.IsDeleted() {
+			writeJSON(w, http.StatusNotFound, map[string]any{"code": "not_published", "error": "Not published yet"})
+			return
+		}
+		doc = d
+	default:
+		writeJSON(w, http.StatusBadRequest, errBody("state must be draft or published"))
+		return
+	}
+	env := delivery.BuildEnvelope(r.Context(), tid, doc, h.registry, locale, h.defaultLocale, h.assets)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, env)
+}
+
+func (h *Handlers) getSchedule(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	sc, err := h.editorial.GetSchedule(r.Context(), tid, id)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sc)
+}
+
+// setSchedule schedules a publish (US-R133). The draft must be publishable
+// now; the runner checks it again when the time comes (C44).
+func (h *Handlers) setSchedule(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		PublishAt time.Time `json:"publishAt"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	cur, err := h.editorial.Draft(r.Context(), tid, id)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	if missing, err := h.missingRequired(cur); err == nil && len(missing) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, requiredError(missing))
+		return
+	}
+	sc, err := h.editorial.SetSchedule(r.Context(), tid, id, in.PublishAt)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, sc)
+}
+
+func (h *Handlers) cancelSchedule(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	if err := h.editorial.CancelSchedule(r.Context(), tid, id); err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ScheduleCheck is the check the schedule runner makes before a scheduled
+// publish: the same required fields as a publish by hand. The reason it gives
+// names a count, never content.
+func ScheduleCheck(reg *schema.Registry, defaultLocale string) content.ScheduleCheck {
+	h := &Handlers{registry: reg, defaultLocale: defaultLocale}
+	return func(_ context.Context, _ uuid.UUID, d content.EditorDocument) error {
+		missing, err := h.missingRequired(d)
+		if err != nil {
+			return errors.New("the document does not match its content type")
+		}
+		if len(missing) > 0 {
+			return errors.New(requiredError(missing)["error"].(string))
+		}
+		return nil
+	}
+}
+
+// duplicateDocument copies a document's draft as a new draft "<title> copy"
+// with a free slug (US-R126).
+func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	src, err := h.editorial.Draft(r.Context(), tid, id)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	if dt, ok := h.registry.DocType(src.Type); ok && dt.Singleton {
+		writeJSON(w, http.StatusConflict, errBody("a singleton type has one document"))
+		return
+	}
+	d, err := h.createUnique(r, tid, content.CreateInput{Type: src.Type, Title: src.Title + " copy", Body: src.Body}, src.Slug+"-copy")
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, d)
+}
+
+// maxSlugTries bounds the numbers tried to make a slug unique.
+const maxSlugTries = 50
+
+// createUnique creates in with base as its slug, or base-2, base-3 ... when
+// that is taken (US-R111).
+func (h *Handlers) createUnique(r *http.Request, tid uuid.UUID, in content.CreateInput, base string) (content.Document, error) {
+	if base == "" {
+		base = "untitled"
+	}
+	for i := 1; i <= maxSlugTries; i++ {
+		in.Slug = base
+		if i > 1 {
+			in.Slug = fmt.Sprintf("%s-%d", trimSlug(base, 195), i)
+		}
+		d, err := h.store.Create(r.Context(), tid, in)
+		if !errors.Is(err, content.ErrSlugConflict) {
+			return d, err
+		}
+	}
+	return content.Document{}, content.ErrSlugConflict
+}
+
+var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// Slugify makes a slug from a title: lower case, accents removed, every run of
+// other characters one dash (US-R111). It is what the Studio's slugify does.
+func Slugify(title string) string {
+	// Danish letters first, so "å" reads "aa" before accents are dropped.
+	s := strings.NewReplacer("æ", "ae", "ø", "oe", "å", "aa", "ß", "ss").Replace(strings.ToLower(title))
+	var b strings.Builder
+	for _, r := range norm.NFD.String(s) {
+		if !unicode.Is(unicode.Mn, r) {
+			b.WriteRune(r)
+		}
+	}
+	return trimSlug(strings.Trim(nonSlug.ReplaceAllString(b.String(), "-"), "-"), 200)
+}
+
+func trimSlug(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.TrimRight(s[:n], "-")
+}

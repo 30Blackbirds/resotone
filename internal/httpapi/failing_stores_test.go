@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -68,6 +69,58 @@ func (failingContent) Unpublish(context.Context, uuid.UUID, uuid.UUID) (content.
 
 func (failingContent) Rollback(context.Context, uuid.UUID, uuid.UUID, int) (content.Document, error) {
 	return content.Document{}, errStoreDown
+}
+
+func (failingContent) Draft(context.Context, uuid.UUID, uuid.UUID) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) SaveDraft(context.Context, uuid.UUID, uuid.UUID, content.DraftInput) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) PublishDraft(context.Context, uuid.UUID, uuid.UUID, *int, string) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) UnpublishDraft(context.Context, uuid.UUID, uuid.UUID, *int) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) Discard(context.Context, uuid.UUID, uuid.UUID, *int) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) RestoreVersion(context.Context, uuid.UUID, uuid.UUID, int, *int) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) History(context.Context, uuid.UUID, uuid.UUID, content.HistoryPage) ([]content.HistoryEntry, error) {
+	return nil, errStoreDown
+}
+
+func (failingContent) VersionBody(context.Context, uuid.UUID, uuid.UUID, int) (content.Version, error) {
+	return content.Version{}, errStoreDown
+}
+
+func (failingContent) Tree(context.Context, uuid.UUID, content.TreeFilter) ([]content.TreeItem, error) {
+	return nil, errStoreDown
+}
+
+func (failingContent) SetSchedule(context.Context, uuid.UUID, uuid.UUID, time.Time) (content.Schedule, error) {
+	return content.Schedule{}, errStoreDown
+}
+
+func (failingContent) GetSchedule(context.Context, uuid.UUID, uuid.UUID) (content.Schedule, error) {
+	return content.Schedule{}, errStoreDown
+}
+
+func (failingContent) CancelSchedule(context.Context, uuid.UUID, uuid.UUID) error {
+	return errStoreDown
+}
+
+func (failingContent) RunDueSchedules(context.Context, time.Time, content.ScheduleCheck) (content.ScheduleRun, error) {
+	return content.ScheduleRun{}, errStoreDown
 }
 
 func (failingContent) SoftDelete(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
@@ -228,16 +281,18 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 	})
 	// The smallest body each write needs to get past validation to its store.
 	bodies := map[string]string{
-		"PUT /api/v1/settings":          `{"enabledTypes":[]}`,
-		"PUT /api/v1/users/{id}/role":   `{"role":"editor"}`,
-		"PUT /api/v1/settings/preview":  `{"previewUrl":""}`,
-		"POST /api/v1/documents":        `{"type":"post","slug":"x","title":"x","body":{}}`,
-		"PUT /api/v1/documents/{id}":    `{"title":"x"}`,
-		"PATCH /api/v1/documents/{id}":  `{"title":"x"}`,
-		"POST /api/v1/api-keys":         `{"name":"x","role":"viewer"}`,
-		"POST /api/v1/invitations":      `{"email":"a@b.example","role":"viewer"}`,
-		"POST /api/v1/preview/envelope": `{"type":"post","body":{}}`,
-		"POST /api/v1/webhooks":         `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
+		"PUT /api/v1/settings":                 `{"enabledTypes":[]}`,
+		"PUT /api/v1/users/{id}/role":          `{"role":"editor"}`,
+		"PUT /api/v1/settings/preview":         `{"previewUrl":""}`,
+		"POST /api/v1/documents":               `{"type":"post","slug":"x","title":"x","body":{}}`,
+		"PUT /api/v1/documents/{id}":           `{"title":"x"}`,
+		"PATCH /api/v1/documents/{id}":         `{"title":"x"}`,
+		"POST /api/v1/api-keys":                `{"name":"x","role":"viewer"}`,
+		"POST /api/v1/invitations":             `{"email":"a@b.example","role":"viewer"}`,
+		"POST /api/v1/preview/envelope":        `{"type":"post","body":{}}`,
+		"PUT /api/v1/documents/{id}/draft":     `{"title":"x"}`,
+		"POST /api/v1/documents/{id}/schedule": `{"publishAt":"2099-01-01T00:00:00Z"}`,
+		"POST /api/v1/webhooks":                `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
 	}
 	checked := 0
 	for _, rt := range (&Handlers{}).Routes() {
@@ -276,8 +331,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 43 {
-		t.Fatalf("checked %d store routes, want 43 (48 routes, 5 not walked here)", checked)
+	if checked != 52 {
+		t.Fatalf("checked %d store routes, want 52 (57 routes, 5 not walked here)", checked)
 	}
 }
 
