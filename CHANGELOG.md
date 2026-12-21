@@ -1,3 +1,18 @@
+# [3.13.0](https://github.com/30blackbirds/resotone/compare/v3.12.0...v3.13.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **media:** spell æ, ø and å out as ae, oe and aa in tag names ([95dd948](https://github.com/30blackbirds/resotone/commit/95dd94860c955f381a52dd6c15a7da90943f898a))
+
+
+### Features
+
+* **media:** folders, file details, focus point, usage, replace and search ([6714f3b](https://github.com/30blackbirds/resotone/commit/6714f3badc2df1ead5811e8cf92907a6c29b0c70))
+* **media:** store file tags in the shared tag shape ([743396a](https://github.com/30blackbirds/resotone/commit/743396a7fad73d301d07947aa90a09dda1198869)), closes [#323](https://github.com/30blackbirds/resotone/issues/323)
+* **studio:** let the shell open the media library's file picker ([6fb2d6e](https://github.com/30blackbirds/resotone/commit/6fb2d6eb0fac0fb95baec600313e2940db6d4280))
+* **studio:** media library components and file picker API ([d45f9d0](https://github.com/30blackbirds/resotone/commit/d45f9d0769d23c1f12b77b3768799ff74b284f26))
+
 # [3.12.0](https://github.com/30blackbirds/resotone/compare/v3.11.0...v3.12.0) (2026-12-20)
 
 
