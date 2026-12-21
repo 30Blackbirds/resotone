@@ -60,7 +60,7 @@ func TestParseCSVRefuses(t *testing.T) {
 		{"ragged row", "value,da\n" + vegaValue + "\n", 2, "wrong number of fields"},
 		{"empty file", "", 0, "the file is empty"},
 		{"not UTF-8", "value\n\xff\xfe\n", 0, "not UTF-8"},
-		{"bad quote", "value\n\""+vegaValue+"\n", 2, "quote"},
+		{"bad quote", "value\n\"" + vegaValue + "\n", 2, "quote"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := ParseCSV(strings.NewReader(tc.in))
