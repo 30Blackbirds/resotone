@@ -70,8 +70,6 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 		writeJSON(w, http.StatusUnprocessableEntity, errBody("a component's kind cannot be changed after it is created"))
 	case errors.Is(err, components.ErrFieldDropped):
 		writeJSON(w, http.StatusUnprocessableEntity, errBody(err.Error()))
-	case errors.Is(err, schema.ErrNameRequired), errors.Is(err, schema.ErrNameInvalid), errors.Is(err, schema.ErrNameReserved):
-		writeJSON(w, http.StatusUnprocessableEntity, errBody(err.Error()))
 	default:
 		if h.log != nil {
 			h.log.Error("components_api_failed", "path", r.URL.Path, "err", err)
