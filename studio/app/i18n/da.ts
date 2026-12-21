@@ -63,7 +63,6 @@ export const da: Record<string, string> = {
 
   // Fields and blocks
   '{ref} id': '{ref} id',
-  'asset id': 'asset id',
   'Array field. A repeater UI will follow in a later increment.':
     'Array-felt — repeater-UI sekvenseres som følge-increment.',
   Remove: 'Fjern',
@@ -634,4 +633,5 @@ export const da: Record<string, string> = {
   'Edit text on the page': 'Redigér tekst på siden',
   'This site does not support editing on the page': 'Dette site understøtter ikke redigering på siden',
   'The site stopped answering. You can keep editing in the panel.': 'Sitet holdt op med at svare. Du kan fortsætte med at redigere i panelet.',
+  'No file chosen': 'Ingen fil valgt',
 }

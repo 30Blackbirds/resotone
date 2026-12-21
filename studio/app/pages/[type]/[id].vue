@@ -416,6 +416,8 @@ watch(
       @restore="(v: number) => ed.restore(v)"
     />
 
+    <!-- Hosts the media library for asset fields until the shell's Media overlay does. -->
+    <MediaPickerDialog :can-edit="canEdit" />
     <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
     <GTConfirmDialog
       :open="askDelete"
