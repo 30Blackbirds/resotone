@@ -78,3 +78,23 @@ func (u *URLBuilder) SrcSet(a Asset) (SrcSet, bool) {
 	}
 	return SrcSet{AVIF: strings.Join(avif, ", "), WebP: strings.Join(webp, ", ")}, true
 }
+
+// previewWidth is the width of a library tile's picture: the smallest step of
+// the srcset ladder, so a tile shares its cache entry with every page that
+// asks for that width.
+const previewWidth = 320
+
+// PreviewURL is a small picture of an image for a library tile: a WebP at
+// previewWidth when Resotone renders variants and the image is wider, else
+// the image itself. Anything but an image has none ("").
+func (u *URLBuilder) PreviewURL(a Asset) string {
+	if a.Kind != KindImage {
+		return ""
+	}
+	base := u.AssetURL(a, Transform{})
+	if _, ok := imagevariant.SourceFormat(a.Mime); !ok || !u.variants || a.Mime == "image/gif" ||
+		a.Width == nil || *a.Width <= previewWidth {
+		return base
+	}
+	return base + "?w=" + strconv.Itoa(previewWidth) + "&fm=webp"
+}

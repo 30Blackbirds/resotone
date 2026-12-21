@@ -91,9 +91,31 @@ func (failingMedia) Get(context.Context, uuid.UUID, uuid.UUID) (media.Asset, err
 	return media.Asset{}, errStoreDown
 }
 
-func (failingMedia) List(context.Context, uuid.UUID, media.ListFilter) ([]media.Asset, error) {
+func (failingMedia) List(context.Context, uuid.UUID, media.ListFilter) (media.Page, error) {
+	return media.Page{}, errStoreDown
+}
+
+func (failingMedia) Update(context.Context, uuid.UUID, uuid.UUID, media.Patch) (media.Asset, error) {
+	return media.Asset{}, errStoreDown
+}
+
+func (failingMedia) SetContent(context.Context, uuid.UUID, uuid.UUID, media.Content) (media.Asset, error) {
+	return media.Asset{}, errStoreDown
+}
+
+func (failingMedia) ListFolders(context.Context, uuid.UUID) ([]media.Folder, error) {
 	return nil, errStoreDown
 }
+
+func (failingMedia) CreateFolder(context.Context, uuid.UUID, string) (media.Folder, error) {
+	return media.Folder{}, errStoreDown
+}
+
+func (failingMedia) RenameFolder(context.Context, uuid.UUID, uuid.UUID, string) (media.Folder, error) {
+	return media.Folder{}, errStoreDown
+}
+
+func (failingMedia) DeleteFolder(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
 func (failingMedia) SoftDelete(context.Context, uuid.UUID, uuid.UUID) (media.Asset, error) {
 	return media.Asset{}, errStoreDown
@@ -251,6 +273,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"POST /api/v1/lists/{list}/import":               "value,da\nrock,Rock\n",
 		"POST /api/v1/tags":                              `{"name":"press"}`,
 		"PATCH /api/v1/tags/{tag}":                       `{"label":"Press"}`,
+		"POST /api/v1/asset-folders":                     `{"name":"x"}`,
+		"PATCH /api/v1/asset-folders/{id}":               `{"name":"x"}`,
 	}
 	checked := 0
 	for _, rt := range (&Handlers{}).Routes() {
@@ -262,9 +286,9 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			"{slug}", "hello", "{version}", "1", "{list}", "genres", "{value}", "rock", "{tag}", "press").Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
-		if rt.Pattern == "POST /api/v1/assets" {
-			// Upload is multipart; the bytes are stored, then the row fails.
-			w = uploadAssetAs(t, h, "doc.pdf", []byte("%PDF-1.4 hello"))
+		if isUpload(rt.Pattern) {
+			// Upload and replace are multipart; the store fails.
+			w = uploadAssetAs(t, h, method, path, "doc.pdf", []byte("%PDF-1.4 hello"))
 		} else {
 			body := bodies[rt.Pattern]
 			if body == "" {
@@ -280,7 +304,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		checked++
 		want := `{"error":"internal error"}`
-		if rt.Pattern == "POST /api/v1/assets" {
+		if isUpload(rt.Pattern) {
 			want = `{"error":"upload failed"}`
 		}
 		if got := strings.TrimSpace(w.Body.String()); w.Code != 500 || got != want {
@@ -292,14 +316,18 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 60 {
-		t.Fatalf("checked %d store routes, want 60 (65 routes, 5 not walked here)", checked)
+	if checked != 68 {
+		t.Fatalf("checked %d store routes, want 68 (73 routes, 5 not walked here)", checked)
 	}
+}
+
+func isUpload(pattern string) bool {
+	return pattern == "POST /api/v1/assets" || pattern == "PUT /api/v1/assets/{id}/content"
 }
 
 func uploadAssetAs(t *testing.T, h interface {
 	ServeHTTP(w http.ResponseWriter, r *http.Request)
-}, filename string, data []byte,
+}, method, path, filename string, data []byte,
 ) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
@@ -310,7 +338,7 @@ func uploadAssetAs(t *testing.T, h interface {
 	}
 	_, _ = part.Write(data)
 	_ = mw.Close()
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/assets", &buf)
+	r := httptest.NewRequest(method, path, &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 	r.Header.Set("Authorization", "Bearer x")
 	w := httptest.NewRecorder()

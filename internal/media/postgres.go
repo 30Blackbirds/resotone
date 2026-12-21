@@ -2,20 +2,30 @@ package media
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const assetColumns = `id, tenant_id, kind, storage_key, filename, mime, size_bytes, width, height, hotspot, created_at, deleted_at`
+const assetColumns = `id, tenant_id, kind, storage_key, filename, mime, size_bytes, width, height,
+	folder_id, alt, copyright, hotspot, tags, created_at, updated_at, deleted_at`
 
-// PostgresStore is the RLS-backed asset store. Every operation runs in a
-// tenant-scoped transaction (set_config('app.tenant_id', …, is_local)) so the
-// assets_tenant_isolation RLS policy scopes all rows. Same pattern as
-// content.PostgresStore.
+// usedClause is true when a document of the project holds the asset's id as a
+// JSON string anywhere in its body. Documents in the bin count (see Use). RLS
+// scopes the documents to the same project as the asset.
+const usedClause = `exists (select 1 from resonans_app.documents d
+	where jsonb_path_exists(d.body, '$.** ? (@ == $id)', jsonb_build_object('id', a.id::text)))`
+
+// PostgresStore is the RLS-backed asset and folder store. Every operation runs
+// in a tenant-scoped transaction (set_config('app.tenant_id', …, is_local)) so
+// the RLS policies scope all rows. Same pattern as content.PostgresStore.
 type PostgresStore struct {
 	pool *pgxpool.Pool
 }
@@ -25,7 +35,11 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-var _ Store = (*PostgresStore)(nil)
+var (
+	_ Store          = (*PostgresStore)(nil)
+	_ FolderStore    = (*PostgresStore)(nil)
+	_ DocumentSource = (*PostgresStore)(nil)
+)
 
 func (s *PostgresStore) inTx(ctx context.Context, tenantID uuid.UUID, fn func(pgx.Tx) error) error {
 	tx, err := s.pool.Begin(ctx)
@@ -49,19 +63,20 @@ func (s *PostgresStore) inTx(ctx context.Context, tenantID uuid.UUID, fn func(pg
 func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, a Asset) (Asset, error) {
 	var out Asset
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		hotspot := a.Hotspot
-		if len(hotspot) == 0 {
-			hotspot = []byte(`{}`)
+		if a.Tags == nil {
+			a.Tags = []string{}
 		}
 		row := tx.QueryRow(ctx, `
-			insert into resonans_app.assets
-			  (tenant_id, kind, storage_key, filename, mime, size_bytes, width, height, hotspot)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			insert into resonans_app.assets as a
+			  (tenant_id, kind, storage_key, filename, mime, size_bytes, width, height,
+			   folder_id, alt, copyright, hotspot, tags, search_text)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 			returning `+assetColumns,
-			tenantID, a.Kind, a.StorageKey, a.Filename, a.Mime, a.SizeBytes, a.Width, a.Height, []byte(hotspot))
+			tenantID, a.Kind, a.StorageKey, a.Filename, a.Mime, a.SizeBytes, a.Width, a.Height,
+			a.FolderID, a.Alt, a.Copyright, focusJSON(a.Focus), a.Tags, SearchText(a))
 		var scanErr error
 		out, scanErr = scanAsset(row)
-		return scanErr
+		return folderErr(scanErr)
 	})
 	return out, err
 }
@@ -69,31 +84,87 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, a Asset)
 func (s *PostgresStore) Get(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
 	var out Asset
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row := tx.QueryRow(ctx, "select "+assetColumns+" from resonans_app.assets where id = $1 and deleted_at is null", id)
-		var scanErr error
-		out, scanErr = scanAsset(row)
-		if errors.Is(scanErr, ErrNotFound) {
-			// Distinguish "in the bin" from "never existed", in the SAME
-			// transaction so RLS still scopes the lookup to this tenant.
-			return classifyAssetMiss(ctx, tx, id)
-		}
-		return scanErr
+		var err error
+		out, err = getLive(ctx, tx, id, "")
+		return err
 	})
 	return out, err
 }
 
-func (s *PostgresStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) ([]Asset, error) {
-	out := make([]Asset, 0)
+// getLive reads a live asset, telling "in the bin" from "not ours or never
+// existed" in the SAME transaction, so RLS still scopes the second look.
+func getLive(ctx context.Context, tx pgx.Tx, id uuid.UUID, lock string) (Asset, error) {
+	row := tx.QueryRow(ctx, "select "+assetColumns+" from resonans_app.assets a where id = $1 and deleted_at is null"+lock, id)
+	a, err := scanAsset(row)
+	if errors.Is(err, ErrNotFound) {
+		return Asset{}, classifyAssetMiss(ctx, tx, id)
+	}
+	return a, err
+}
+
+// where builds the filter of a listing. The cursor is left out, so the same
+// clause counts the total.
+func where(f ListFilter) (string, []any) {
+	var conds []string
+	var args []any
+	arg := func(v any) string {
+		args = append(args, v)
+		return "$" + strconv.Itoa(len(args))
+	}
+	switch f.Deleted {
+	case DeletedExclude:
+		conds = append(conds, "a.deleted_at is null")
+	case DeletedOnly:
+		conds = append(conds, "a.deleted_at is not null")
+	case DeletedInclude:
+	}
+	if f.Folder != nil {
+		conds = append(conds, "a.folder_id = "+arg(*f.Folder))
+	}
+	switch f.Kind {
+	case FilterImage, FilterVideo, FilterAudio:
+		conds = append(conds, "a.mime like "+arg(string(f.Kind)+"/%"))
+	case FilterDocument:
+		conds = append(conds, "a.mime not like 'image/%' and a.mime not like 'video/%' and a.mime not like 'audio/%'")
+	}
+	for _, w := range strings.Fields(f.Query) {
+		conds = append(conds, `coalesce(nullif(a.search_text, ''), lower(a.filename)) like `+arg("%"+likeEscape(w)+"%")+` escape '\'`)
+	}
+	if f.Unused {
+		conds = append(conds, "not "+usedClause)
+	}
+	if len(conds) == 0 {
+		return "", args
+	}
+	return " where " + strings.Join(conds, " and "), args
+}
+
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+func (s *PostgresStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (Page, error) {
+	page := Page{Assets: make([]Asset, 0)}
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		where := " where deleted_at is null"
-		switch f.Deleted {
-		case DeletedOnly:
-			where = " where deleted_at is not null"
-		case DeletedInclude:
-			where = ""
-		case DeletedExclude:
+		cond, args := where(f)
+		if err := tx.QueryRow(ctx, "select count(*) from resonans_app.assets a"+cond, args...).Scan(&page.Total); err != nil {
+			return fmt.Errorf("media: count: %w", err)
 		}
-		rows, err := tx.Query(ctx, "select "+assetColumns+" from resonans_app.assets"+where+" order by created_at desc, id asc")
+		if f.After != nil {
+			n := len(args)
+			args = append(args, f.After.CreatedAt, f.After.ID)
+			after := fmt.Sprintf("(a.created_at < $%d or (a.created_at = $%d and a.id > $%d))", n+1, n+1, n+2)
+			if cond == "" {
+				cond = " where " + after
+			} else {
+				cond += " and " + after
+			}
+		}
+		q := "select " + assetColumns + " from resonans_app.assets a" + cond + " order by a.created_at desc, a.id asc"
+		if f.Limit > 0 {
+			q += " limit " + strconv.Itoa(f.Limit+1)
+		}
+		rows, err := tx.Query(ctx, q, args...)
 		if err != nil {
 			return fmt.Errorf("media: list: %w", err)
 		}
@@ -103,14 +174,63 @@ func (s *PostgresStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilt
 			if err != nil {
 				return fmt.Errorf("media: list scan: %w", err)
 			}
-			out = append(out, a)
+			page.Assets = append(page.Assets, a)
 		}
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, err
+		return Page{}, err
 	}
-	return out, nil
+	if f.Limit > 0 && len(page.Assets) > f.Limit {
+		page.Assets = page.Assets[:f.Limit]
+		last := page.Assets[f.Limit-1]
+		page.Next = &Cursor{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	return page, nil
+}
+
+// Update applies the patch in Go (Patch.apply, shared with the memory store)
+// to the row read FOR UPDATE, so two patches of one file cannot interleave and
+// the last one wins per field.
+func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error) {
+	var out Asset
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		cur, err := getLive(ctx, tx, id, " for update")
+		if err != nil {
+			return err
+		}
+		a := p.apply(cur)
+		row := tx.QueryRow(ctx, `
+			update resonans_app.assets as a
+			   set filename = $2, alt = $3, copyright = $4, tags = $5, folder_id = $6,
+			       hotspot = $7, search_text = $8, updated_at = now()
+			 where id = $1
+			returning `+assetColumns,
+			id, a.Filename, a.Alt, a.Copyright, a.Tags, a.FolderID, focusJSON(a.Focus), SearchText(a))
+		out, err = scanAsset(row)
+		return folderErr(err)
+	})
+	return out, err
+}
+
+func (s *PostgresStore) SetContent(ctx context.Context, tenantID, id uuid.UUID, c Content) (Asset, error) {
+	var out Asset
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `
+			update resonans_app.assets as a
+			   set kind = $2, storage_key = $3, mime = $4, size_bytes = $5, width = $6, height = $7,
+			       updated_at = now()
+			 where id = $1 and deleted_at is null
+			returning `+assetColumns,
+			id, c.Kind, c.StorageKey, c.Mime, c.SizeBytes, c.Width, c.Height)
+		var scanErr error
+		out, scanErr = scanAsset(row)
+		if errors.Is(scanErr, ErrNotFound) {
+			return classifyAssetMiss(ctx, tx, id)
+		}
+		return scanErr
+	})
+	return out, err
 }
 
 // classifyAssetMiss answers why a lookup found nothing: the row is in the bin,
@@ -137,7 +257,7 @@ func (s *PostgresStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) 
 	var out Asset
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, `
-			update resonans_app.assets set deleted_at = now()
+			update resonans_app.assets as a set deleted_at = now()
 			where id = $1 and deleted_at is null
 			returning `+assetColumns, id)
 		var scanErr error
@@ -155,7 +275,7 @@ func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (As
 	var out Asset
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, `
-			update resonans_app.assets set deleted_at = null
+			update resonans_app.assets as a set deleted_at = null
 			where id = $1 and deleted_at is not null
 			returning `+assetColumns, id)
 		var scanErr error
@@ -178,20 +298,190 @@ func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (As
 	return out, err
 }
 
+const folderColumns = `f.id, f.tenant_id, f.name,
+	(select count(*) from resonans_app.assets a where a.folder_id = f.id and a.deleted_at is null),
+	f.created_at, f.updated_at`
+
+func (s *PostgresStore) ListFolders(ctx context.Context, tenantID uuid.UUID) ([]Folder, error) {
+	out := make([]Folder, 0)
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "select "+folderColumns+" from resonans_app.asset_folders f order by lower(f.name), f.id")
+		if err != nil {
+			return fmt.Errorf("media: list folders: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			f, err := scanFolder(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, f)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *PostgresStore) CreateFolder(ctx context.Context, tenantID uuid.UUID, name string) (Folder, error) {
+	var out Folder
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `insert into resonans_app.asset_folders as f (tenant_id, name) values ($1, $2)
+			returning `+folderColumns, tenantID, name)
+		var err error
+		out, err = scanFolder(row)
+		return nameErr(err)
+	})
+	return out, err
+}
+
+func (s *PostgresStore) RenameFolder(ctx context.Context, tenantID, id uuid.UUID, name string) (Folder, error) {
+	var out Folder
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `update resonans_app.asset_folders as f set name = $2, updated_at = now()
+			where id = $1 returning `+folderColumns, id, name)
+		var err error
+		out, err = scanFolder(row)
+		return nameErr(err)
+	})
+	return out, err
+}
+
+func (s *PostgresStore) DeleteFolder(ctx context.Context, tenantID, id uuid.UUID) error {
+	return s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		// The lock keeps a file from moving in between the count and the delete.
+		var n int
+		err := tx.QueryRow(ctx, `select (select count(*) from resonans_app.assets a
+				where a.folder_id = f.id and a.deleted_at is null)
+			from resonans_app.asset_folders f where f.id = $1 for update`, id).Scan(&n)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrFolderNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("media: count folder: %w", err)
+		}
+		if n > 0 {
+			return &FolderNotEmptyError{Count: n}
+		}
+		if _, err := tx.Exec(ctx, "update resonans_app.assets set folder_id = null where folder_id = $1", id); err != nil {
+			return fmt.Errorf("media: empty folder: %w", err)
+		}
+		if _, err := tx.Exec(ctx, "delete from resonans_app.asset_folders where id = $1", id); err != nil {
+			return folderErr(err)
+		}
+		return nil
+	})
+}
+
+// Candidates implements DocumentSource: the project's documents (bin
+// included) that hold one of the ids as a JSON string anywhere in the body.
+func (s *PostgresStore) Candidates(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) ([]DocumentRef, error) {
+	out := make([]DocumentRef, 0)
+	strs := make([]string, len(ids))
+	for i, id := range ids {
+		strs[i] = id.String()
+	}
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select d.id, d.type, d.title, d.slug, d.status, d.deleted_at is not null, d.body
+			  from resonans_app.documents d
+			 where exists (select 1 from unnest($1::text[]) as i(id)
+			               where jsonb_path_exists(d.body, '$.** ? (@ == $id)', jsonb_build_object('id', i.id)))`, strs)
+		if err != nil {
+			return fmt.Errorf("media: usage: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d DocumentRef
+			if err := rows.Scan(&d.ID, &d.Type, &d.Title, &d.Slug, &d.Status, &d.Deleted, &d.Body); err != nil {
+				return fmt.Errorf("media: usage scan: %w", err)
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 type scanner interface {
 	Scan(dest ...any) error
 }
 
 func scanAsset(sc scanner) (Asset, error) {
 	var a Asset
+	var focus []byte
 	if err := sc.Scan(
 		&a.ID, &a.TenantID, &a.Kind, &a.StorageKey, &a.Filename, &a.Mime,
-		&a.SizeBytes, &a.Width, &a.Height, &a.Hotspot, &a.CreatedAt, &a.DeletedAt,
+		&a.SizeBytes, &a.Width, &a.Height, &a.FolderID, &a.Alt, &a.Copyright,
+		&focus, &a.Tags, &a.CreatedAt, &a.UpdatedAt, &a.DeletedAt,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Asset{}, ErrNotFound
 		}
-		return Asset{}, fmt.Errorf("media: scan: %w", err)
+		return Asset{}, err
+	}
+	a.Focus = parseFocus(focus)
+	if a.Tags == nil {
+		a.Tags = []string{}
 	}
 	return a, nil
+}
+
+func scanFolder(sc scanner) (Folder, error) {
+	var f Folder
+	if err := sc.Scan(&f.ID, &f.TenantID, &f.Name, &f.Count, &f.CreatedAt, &f.UpdatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Folder{}, ErrFolderNotFound
+		}
+		return Folder{}, err
+	}
+	return f, nil
+}
+
+// focusJSON stores a focus point in the hotspot column; {} when unset.
+func focusJSON(f *Focus) []byte {
+	if f == nil {
+		return []byte(`{}`)
+	}
+	b, _ := json.Marshal(f) // two floats cannot fail to marshal
+	return b
+}
+
+// parseFocus reads the hotspot column; anything but {x, y} is no focus point.
+func parseFocus(b []byte) *Focus {
+	var raw map[string]float64
+	if json.Unmarshal(b, &raw) != nil {
+		return nil
+	}
+	x, okX := raw["x"]
+	y, okY := raw["y"]
+	if !okX || !okY {
+		return nil
+	}
+	f := Focus{X: x, Y: y}
+	if !f.Valid() {
+		return nil
+	}
+	return &f
+}
+
+// folderErr turns a foreign-key violation (a folder that is not this
+// project's, or no longer exists) into ErrFolderNotFound.
+func folderErr(err error) error {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23503" {
+		return ErrFolderNotFound
+	}
+	return err
+}
+
+// nameErr turns the unique name index into ErrFolderNameTaken.
+func nameErr(err error) error {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return ErrFolderNameTaken
+	}
+	return err
 }
