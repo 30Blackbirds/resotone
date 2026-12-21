@@ -5,7 +5,7 @@ const stories = `# Stories
 
 ## Epic
 
-### US-R001 - Create an account (UC-R04)
+### US-R001 - Create an account (UC-1)
 As a person, I want an account.
 - The form has three fields (E2E).
 - A short password is refused (assumed message) (E2E, API).
@@ -20,7 +20,7 @@ Scenario: not a criterion
 \`\`\`
 - After the block: not a criterion (E2E).
 
-### US-R002 - Confirm (UC-R05)
+### US-R002 - Confirm (UC-2)
 - First (E2E).
 
 **Operations**
