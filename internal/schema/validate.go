@@ -106,6 +106,14 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 		}
 	case TypeEnum:
 		str, ok := v.(string)
+		if f.List != "" {
+			// TODO: check membership through the components' lookups once
+			// they can read lists (agreed with M3, after both have merged).
+			if !ok || str == "" {
+				return fmt.Errorf("%w: field %s must be a value of the list %s", ErrInvalid, path, f.List)
+			}
+			break
+		}
 		if !ok || !containsString(f.Options, str) {
 			return fmt.Errorf("%w: field %s must be one of %s", ErrInvalid, path, strings.Join(f.Options, ", "))
 		}

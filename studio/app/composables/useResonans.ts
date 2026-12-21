@@ -30,6 +30,8 @@ export interface Field {
   of?: Field[]
   items?: FieldType
   options?: string[]
+  /** enum: the project list its values come from, instead of options */
+  list?: string
   schemes?: string[]
   hosts?: string[]
   pattern?: string
