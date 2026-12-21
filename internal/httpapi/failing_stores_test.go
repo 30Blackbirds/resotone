@@ -235,7 +235,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/documents/{id}":    `{"title":"x"}`,
 		"PATCH /api/v1/documents/{id}":  `{"title":"x"}`,
 		"POST /api/v1/api-keys":         `{"name":"x","role":"viewer"}`,
-		"POST /api/v1/invitations":      `{"email":"a@b.example","role":"viewer"}`,
+		"POST /api/v1/invitations":      `{"email":"` + aPerson.Email + `","role":"viewer"}`,
 		"POST /api/v1/preview/envelope": `{"type":"post","body":{}}`,
 		"POST /api/v1/webhooks":         `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
 	}

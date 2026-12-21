@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Me, MeOrganisation } from '~/composables/useResonans'
 import { isGroup, pickedProject, projectChoices, projectOptions } from './projects'
+import { person } from '../../test/fake'
 
 const org = (name: string, ...projects: string[]): MeOrganisation => ({
   id: `o-${name}`,
@@ -10,7 +11,7 @@ const org = (name: string, ...projects: string[]): MeOrganisation => ({
   status: 'active',
   projects: projects.map((p) => ({ id: `p-${p}`, name: p, slug: p.toLowerCase(), role: 'editor', via: 'direct' })),
 })
-const me = (...orgs: MeOrganisation[]): Me => ({ person: { id: 'x', displayName: 'X' }, orgs, invitations: [] })
+const me = (...orgs: MeOrganisation[]): Me => ({ person: { id: 'x', displayName: person(0).name }, orgs, invitations: [] })
 
 describe('projectChoices', () => {
   it('lists every project across organisations, in order', () => {

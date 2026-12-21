@@ -11,16 +11,16 @@ import (
 
 func TestNormalizeEmail(t *testing.T) {
 	for in, want := range map[string]string{
-		"ada@example.org":     "ada@example.org",
-		"  Ada@Example.ORG  ": "ada@example.org",
-		"a+tag@b.example":     "a+tag@b.example",
+		adaPerson.Email: adaPerson.Email,
+		"  " + strings.ToUpper(adaPerson.Email) + "  ": adaPerson.Email,
+		"a+tag@b.example": "a+tag@b.example",
 	} {
 		if got, ok := NormalizeEmail(in); !ok || got != want {
 			t.Errorf("NormalizeEmail(%q) = %q, %v; want %q", in, got, ok, want)
 		}
 	}
 	for _, in := range []string{
-		"", "   ", "ada", "Ada <ada@example.org>", "ada@example.org, eve@example.org",
+		"", "   ", "ada", adaPerson.Name + " <" + adaPerson.Email + ">", adaPerson.Email + ", " + evePerson.Email,
 		"@example.org", strings.Repeat("a", 320) + "@b.example",
 	} {
 		if got, ok := NormalizeEmail(in); ok {
@@ -31,19 +31,19 @@ func TestNormalizeEmail(t *testing.T) {
 
 func TestNewInvitationIsChecked(t *testing.T) {
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
-	email, exp, err := NewInvitation{Email: "Ada@Example.org", Role: auth.RoleEditor}.normalize(now)
-	if err != nil || email != "ada@example.org" || !exp.Equal(now.Add(DefaultInvitationDays*24*time.Hour)) {
+	email, exp, err := NewInvitation{Email: strings.ToUpper(adaPerson.Email), Role: auth.RoleEditor}.normalize(now)
+	if err != nil || email != adaPerson.Email || !exp.Equal(now.Add(DefaultInvitationDays*24*time.Hour)) {
 		t.Fatalf("default: %q %v %v", email, exp, err)
 	}
-	if _, exp, err := (NewInvitation{Email: "a@b.example", Role: auth.RoleAdmin, Days: MaxInvitationDays}).normalize(now); err != nil || !exp.Equal(now.Add(MaxInvitationDays*24*time.Hour)) {
+	if _, exp, err := (NewInvitation{Email: aPerson.Email, Role: auth.RoleAdmin, Days: MaxInvitationDays}).normalize(now); err != nil || !exp.Equal(now.Add(MaxInvitationDays*24*time.Hour)) {
 		t.Fatalf("max days: %v %v", exp, err)
 	}
 	for name, in := range map[string]NewInvitation{
 		"bad email":     {Email: "nope", Role: auth.RoleEditor},
-		"no role":       {Email: "a@b.example", Role: auth.RoleNone},
-		"odd role":      {Email: "a@b.example", Role: auth.RoleAdmin + 1},
-		"negative days": {Email: "a@b.example", Role: auth.RoleEditor, Days: -1},
-		"too long":      {Email: "a@b.example", Role: auth.RoleEditor, Days: MaxInvitationDays + 1},
+		"no role":       {Email: aPerson.Email, Role: auth.RoleNone},
+		"odd role":      {Email: aPerson.Email, Role: auth.RoleAdmin + 1},
+		"negative days": {Email: aPerson.Email, Role: auth.RoleEditor, Days: -1},
+		"too long":      {Email: aPerson.Email, Role: auth.RoleEditor, Days: MaxInvitationDays + 1},
 	} {
 		if _, _, err := in.normalize(now); !errors.Is(err, ErrInvitationInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvitationInvalid", name, err)

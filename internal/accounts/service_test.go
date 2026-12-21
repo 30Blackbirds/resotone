@@ -57,7 +57,7 @@ func wantStatus(t *testing.T, err error, want int) {
 func (f *fixture) signUp(t *testing.T, email string) SignedIn {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := f.s.CreateAccount(ctx, "198.51.100.1", NewAccount{Name: "Maja Jensen", Email: email, Password: goodPassword}); err != nil {
+	if _, err := f.s.CreateAccount(ctx, "198.51.100.1", NewAccount{Name: majaPerson.Name, Email: email, Password: goodPassword}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	m := f.mail.last()
@@ -74,18 +74,18 @@ func (f *fixture) signUp(t *testing.T, email string) SignedIn {
 func TestCreateConfirmAndSignIn(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	signed := f.signUp(t, "maja@example.org")
-	if !strings.HasPrefix(signed.Token, SessionPrefix) || signed.Person.Email != "maja@example.org" {
+	signed := f.signUp(t, majaPerson.Email)
+	if !strings.HasPrefix(signed.Token, SessionPrefix) || signed.Person.Email != majaPerson.Email {
 		t.Fatalf("signed = %+v", signed)
 	}
 	if !signed.Expires.Equal(f.clock.Now().Add(SessionLifetime)) {
 		t.Errorf("expires %v", signed.Expires)
 	}
 	v, err := f.s.VerifySession(ctx, signed.Token)
-	if err != nil || v.Email != "maja@example.org" || v.Name != "Maja Jensen" {
+	if err != nil || v.Email != majaPerson.Email || v.Name != majaPerson.Name {
 		t.Fatalf("verify = %+v, %v", v, err)
 	}
-	in, err := f.s.SignIn(ctx, "198.51.100.1", " Maja@Example.org ", goodPassword)
+	in, err := f.s.SignIn(ctx, "198.51.100.1", " "+strings.ToUpper(majaPerson.Email)+" ", goodPassword)
 	if err != nil || in.Person.ID != signed.Person.ID {
 		t.Fatalf("sign in = %+v, %v", in, err)
 	}
@@ -119,11 +119,11 @@ func TestCreateAccountRefusals(t *testing.T) {
 		in    NewAccount
 		field string
 	}{
-		{NewAccount{Name: "", Email: "a@example.org", Password: goodPassword}, "name"},
-		{NewAccount{Name: "A\nB", Email: "a@example.org", Password: goodPassword}, "name"},
-		{NewAccount{Name: "Maja", Email: "a@example.org", Password: "elevenchars"}, "password"},
-		{NewAccount{Name: "Maja", Email: "a@example.org", Password: strings.Repeat("x", MaxPasswordLen+1)}, "password"},
-		{NewAccount{Name: "Maja", Email: "not an address", Password: goodPassword}, "email"},
+		{NewAccount{Name: "", Email: aPerson.Email, Password: goodPassword}, "name"},
+		{NewAccount{Name: "A\nB", Email: aPerson.Email, Password: goodPassword}, "name"},
+		{NewAccount{Name: majaPerson.Name, Email: aPerson.Email, Password: "elevenchars"}, "password"},
+		{NewAccount{Name: majaPerson.Name, Email: aPerson.Email, Password: strings.Repeat("x", MaxPasswordLen+1)}, "password"},
+		{NewAccount{Name: majaPerson.Name, Email: "not an address", Password: goodPassword}, "email"},
 	} {
 		_, err := f.s.CreateAccount(ctx, "198.51.100.1", tc.in)
 		e, ok := AsError(err)
@@ -140,8 +140,8 @@ func TestCreateAccountRefusals(t *testing.T) {
 func TestCreateAccountForAKnownAddress(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	f.signUp(t, "maja@example.org")
-	out, err := f.s.CreateAccount(ctx, "198.51.100.1", NewAccount{Name: "Someone", Email: "maja@example.org", Password: goodPassword})
+	f.signUp(t, majaPerson.Email)
+	out, err := f.s.CreateAccount(ctx, "198.51.100.1", NewAccount{Name: otherPerson.Name, Email: majaPerson.Email, Password: goodPassword})
 	if err != nil || out.SignedIn != nil {
 		t.Fatalf("second sign-up = %+v, %v", out, err)
 	}
@@ -153,20 +153,20 @@ func TestCreateAccountForAKnownAddress(t *testing.T) {
 func TestSelfRegistrationNeedsMail(t *testing.T) {
 	ctx := context.Background()
 	off := newFixture(t, func(d *Deps) { d.Settings.SelfRegistration = false })
-	_, err := off.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "m@example.org", Password: goodPassword})
+	_, err := off.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword})
 	wantStatus(t, err, http.StatusForbidden)
 
 	noMail := newFixture(t, func(d *Deps) { d.Mail = nil })
-	_, err = noMail.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "m@example.org", Password: goodPassword})
+	_, err = noMail.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword})
 	wantStatus(t, err, http.StatusForbidden)
 	c := noMail.s.Capabilities()
 	if c.Email || c.SelfRegistration || !c.Accounts || c.MinPasswordLen != MinPasswordLen {
 		t.Errorf("capabilities without mail = %+v", c)
 	}
 	for name, err := range map[string]error{
-		"resend": noMail.s.ResendConfirmation(ctx, "s", "m@example.org"),
-		"link":   noMail.s.RequestSignInLink(ctx, "s", "m@example.org"),
-		"forgot": noMail.s.ForgotPassword(ctx, "s", "m@example.org"),
+		"resend": noMail.s.ResendConfirmation(ctx, "s", mPerson.Email),
+		"link":   noMail.s.RequestSignInLink(ctx, "s", mPerson.Email),
+		"forgot": noMail.s.ForgotPassword(ctx, "s", mPerson.Email),
 	} {
 		if !errors.Is(err, ErrNoMail) {
 			t.Errorf("%s without mail = %v", name, err)
@@ -182,7 +182,7 @@ func TestNoDatabase(t *testing.T) {
 	}
 	_, err := f.s.CreateAccount(ctx, "s", NewAccount{})
 	wantStatus(t, err, http.StatusNotImplemented)
-	_, err = f.s.SignIn(ctx, "s", "a@example.org", goodPassword)
+	_, err = f.s.SignIn(ctx, "s", aPerson.Email, goodPassword)
 	wantStatus(t, err, http.StatusNotImplemented)
 	_, err = f.s.ConfirmAccount(ctx, "x", goodPassword)
 	wantStatus(t, err, http.StatusNotImplemented)
@@ -201,26 +201,26 @@ func TestNoDatabase(t *testing.T) {
 func TestSignInRefusals(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "new@example.org", Password: goodPassword}); err != nil {
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: newcomerPerson.Email, Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	// Not confirmed: the right password says so, a wrong one does not.
-	_, err := f.s.SignIn(ctx, "s", "new@example.org", goodPassword)
+	_, err := f.s.SignIn(ctx, "s", newcomerPerson.Email, goodPassword)
 	if !errors.Is(err, ErrUnconfirmed) {
 		t.Errorf("unconfirmed sign-in = %v", err)
 	}
-	_, err = f.s.SignIn(ctx, "s", "new@example.org", "wrong password!")
+	_, err = f.s.SignIn(ctx, "s", newcomerPerson.Email, "wrong password!")
 	if !errors.Is(err, ErrCredentials) {
 		t.Errorf("wrong password = %v", err)
 	}
-	_, err = f.s.SignIn(ctx, "s", "nobody@example.org", goodPassword)
+	_, err = f.s.SignIn(ctx, "s", nobodyPerson.Email, goodPassword)
 	if !errors.Is(err, ErrCredentials) {
 		t.Errorf("unknown address = %v", err)
 	}
 	// An erased person never signs in.
-	signed := f.signUp(t, "erased@example.org")
+	signed := f.signUp(t, erasedPerson.Email)
 	_ = f.store.update(signed.Person.ID, func(a *Account) error { a.Erased = true; return nil })
-	_, err = f.s.SignIn(ctx, "s", "erased@example.org", goodPassword)
+	_, err = f.s.SignIn(ctx, "s", erasedPerson.Email, goodPassword)
 	if !errors.Is(err, ErrCredentials) {
 		t.Errorf("erased sign-in = %v", err)
 	}
@@ -234,19 +234,19 @@ func TestSignInRefusals(t *testing.T) {
 func TestSignInThrottle(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	f.signUp(t, "maja@example.org")
+	f.signUp(t, majaPerson.Email)
 	for i := range 10 {
-		if _, err := f.s.SignIn(ctx, "198.51.100.1", "maja@example.org", "wrong password!"); !errors.Is(err, ErrCredentials) {
+		if _, err := f.s.SignIn(ctx, "198.51.100.1", majaPerson.Email, "wrong password!"); !errors.Is(err, ErrCredentials) {
 			t.Fatalf("attempt %d = %v", i+1, err)
 		}
 	}
-	_, err := f.s.SignIn(ctx, "198.51.100.1", "maja@example.org", goodPassword)
+	_, err := f.s.SignIn(ctx, "198.51.100.1", majaPerson.Email, goodPassword)
 	e, ok := AsError(err)
 	if !ok || e.Status != http.StatusTooManyRequests || e.RetryAfter <= 0 || e.RetryAfter > 15*time.Minute {
 		t.Fatalf("11th attempt = %v", err)
 	}
 	f.clock.advance(15 * time.Minute)
-	if _, err := f.s.SignIn(ctx, "198.51.100.1", "maja@example.org", goodPassword); err != nil {
+	if _, err := f.s.SignIn(ctx, "198.51.100.1", majaPerson.Email, goodPassword); err != nil {
 		t.Fatalf("after the window = %v", err)
 	}
 }
@@ -257,11 +257,11 @@ func TestSourceThrottle(t *testing.T) {
 	})
 	ctx := context.Background()
 	for range 2 {
-		_, _ = f.s.SignIn(ctx, "203.0.113.9", "x@example.org", "whatever password")
+		_, _ = f.s.SignIn(ctx, "203.0.113.9", xPerson.Email, "whatever password")
 	}
-	_, err := f.s.SignIn(ctx, "203.0.113.9", "x@example.org", "whatever password")
+	_, err := f.s.SignIn(ctx, "203.0.113.9", xPerson.Email, "whatever password")
 	wantStatus(t, err, http.StatusTooManyRequests)
-	_, err = f.s.SignIn(ctx, "203.0.113.10", "x@example.org", "whatever password")
+	_, err = f.s.SignIn(ctx, "203.0.113.10", xPerson.Email, "whatever password")
 	wantStatus(t, err, http.StatusUnauthorized)
 }
 
@@ -269,11 +269,11 @@ func TestMailThrottle(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := range 5 {
-		if err := f.s.ForgotPassword(ctx, "s", "nobody@example.org"); err != nil {
+		if err := f.s.ForgotPassword(ctx, "s", nobodyPerson.Email); err != nil {
 			t.Fatalf("request %d = %v", i+1, err)
 		}
 	}
-	wantStatus(t, f.s.ForgotPassword(ctx, "s", "nobody@example.org"), http.StatusTooManyRequests)
+	wantStatus(t, f.s.ForgotPassword(ctx, "s", nobodyPerson.Email), http.StatusTooManyRequests)
 	if f.mail.count() != 0 {
 		t.Errorf("an unknown address got %d mails", f.mail.count())
 	}
@@ -284,11 +284,11 @@ func TestMailThrottle(t *testing.T) {
 func TestConfirmationLinks(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "m@example.org", Password: goodPassword}); err != nil {
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	first := tokenIn(f.mail.last().Body)
-	if err := f.s.ResendConfirmation(ctx, "s", "m@example.org"); err != nil {
+	if err := f.s.ResendConfirmation(ctx, "s", mPerson.Email); err != nil {
 		t.Fatal(err)
 	}
 	second := tokenIn(f.mail.last().Body)
@@ -304,12 +304,12 @@ func TestConfirmationLinks(t *testing.T) {
 	wantStatus(t, err, http.StatusGone)
 	// Resend for an address with no account, or a confirmed one, sends nothing.
 	n := f.mail.count()
-	if err := f.s.ResendConfirmation(ctx, "s", "nobody@example.org"); err != nil || f.mail.count() != n {
+	if err := f.s.ResendConfirmation(ctx, "s", nobodyPerson.Email); err != nil || f.mail.count() != n {
 		t.Errorf("resend to an unknown address = %v, %d mails", err, f.mail.count()-n)
 	}
-	f.signUp(t, "done@example.org")
+	f.signUp(t, donePerson.Email)
 	n = f.mail.count()
-	if err := f.s.ResendConfirmation(ctx, "s", "done@example.org"); err != nil || f.mail.count() != n {
+	if err := f.s.ResendConfirmation(ctx, "s", donePerson.Email); err != nil || f.mail.count() != n {
 		t.Errorf("resend to a confirmed account = %v, %d mails", err, f.mail.count()-n)
 	}
 	wantStatus(t, f.s.ResendConfirmation(ctx, "s", "not an address"), http.StatusBadRequest)
@@ -319,8 +319,8 @@ func TestConfirmationLinks(t *testing.T) {
 func TestSignInLink(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	f.signUp(t, "m@example.org")
-	if err := f.s.RequestSignInLink(ctx, "s", "m@example.org"); err != nil {
+	f.signUp(t, mPerson.Email)
+	if err := f.s.RequestSignInLink(ctx, "s", mPerson.Email); err != nil {
 		t.Fatal(err)
 	}
 	m := f.mail.last()
@@ -329,25 +329,25 @@ func TestSignInLink(t *testing.T) {
 	}
 	token := tokenIn(m.Body)
 	in, err := f.s.RedeemSignInLink(ctx, token)
-	if err != nil || in.Person.Email != "m@example.org" {
+	if err != nil || in.Person.Email != mPerson.Email {
 		t.Fatalf("redeem = %+v, %v", in, err)
 	}
 	_, err = f.s.RedeemSignInLink(ctx, token)
 	wantStatus(t, err, http.StatusGone)
-	if err := f.s.RequestSignInLink(ctx, "s", "m@example.org"); err != nil {
+	if err := f.s.RequestSignInLink(ctx, "s", mPerson.Email); err != nil {
 		t.Fatal(err)
 	}
 	f.clock.advance(15 * time.Minute)
 	_, err = f.s.RedeemSignInLink(ctx, tokenIn(f.mail.last().Body))
 	wantStatus(t, err, http.StatusGone)
 	// A confirmation link is not a sign-in link.
-	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "N", Email: "n@example.org", Password: goodPassword}); err != nil {
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "N", Email: nPerson.Email, Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = f.s.RedeemSignInLink(ctx, tokenIn(f.mail.last().Body))
 	wantStatus(t, err, http.StatusBadRequest)
 	// An unconfirmed account asking for a sign-in link gets its confirmation again.
-	if err := f.s.RequestSignInLink(ctx, "s", "n@example.org"); err != nil || f.mail.last().Kind != "confirm" {
+	if err := f.s.RequestSignInLink(ctx, "s", nPerson.Email); err != nil || f.mail.last().Kind != "confirm" {
 		t.Errorf("link for an unconfirmed account = %v, %s", err, f.mail.last().Kind)
 	}
 }
@@ -357,11 +357,11 @@ func TestSignInLink(t *testing.T) {
 func TestResetPassword(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	signed := f.signUp(t, "m@example.org")
-	if _, err := f.s.SignIn(ctx, "s", "m@example.org", goodPassword); err != nil {
+	signed := f.signUp(t, mPerson.Email)
+	if _, err := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.ForgotPassword(ctx, "s", "m@example.org"); err != nil {
+	if err := f.s.ForgotPassword(ctx, "s", mPerson.Email); err != nil {
 		t.Fatal(err)
 	}
 	token := tokenIn(f.mail.last().Body)
@@ -372,24 +372,24 @@ func TestResetPassword(t *testing.T) {
 	if n := f.store.live(signed.Person.ID); n != 0 {
 		t.Errorf("%d sessions survived the reset", n)
 	}
-	if _, err := f.s.SignIn(ctx, "s", "m@example.org", goodPassword); !errors.Is(err, ErrCredentials) {
+	if _, err := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword); !errors.Is(err, ErrCredentials) {
 		t.Errorf("the old password still works: %v", err)
 	}
-	if _, err := f.s.SignIn(ctx, "s", "m@example.org", "a brand new password"); err != nil {
+	if _, err := f.s.SignIn(ctx, "s", mPerson.Email, "a brand new password"); err != nil {
 		t.Errorf("the new password does not work: %v", err)
 	}
 	wantStatus(t, f.s.ResetPassword(ctx, token, "another new password"), http.StatusGone)
 
-	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "U", Email: "u@example.org", Password: goodPassword}); err != nil {
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "U", Email: uPerson.Email, Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.ForgotPassword(ctx, "s", "u@example.org"); err != nil {
+	if err := f.s.ForgotPassword(ctx, "s", uPerson.Email); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.s.ResetPassword(ctx, tokenIn(f.mail.last().Body), "a brand new password"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.SignIn(ctx, "s", "u@example.org", "a brand new password"); !errors.Is(err, ErrUnconfirmed) {
+	if _, err := f.s.SignIn(ctx, "s", uPerson.Email, "a brand new password"); !errors.Is(err, ErrUnconfirmed) {
 		t.Errorf("a reset confirmed the address: %v", err)
 	}
 }
@@ -398,31 +398,31 @@ func TestResetPassword(t *testing.T) {
 func TestUpdateAccount(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	signed := f.signUp(t, "m@example.org")
-	other, err := f.s.SignIn(ctx, "s", "m@example.org", goodPassword)
+	signed := f.signUp(t, mPerson.Email)
+	other, err := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
 	id, keep := signed.Person.ID, HashToken(signed.Token)
 	str := func(s string) *string { return &s }
 
-	out, err := f.s.UpdateAccount(ctx, id, keep, Change{Name: str("  Maja J  ")})
-	if err != nil || out.Name != "Maja J" || out.Provider != Issuer {
+	out, err := f.s.UpdateAccount(ctx, id, keep, Change{Name: str("  " + newcomerPerson.Name + "  ")})
+	if err != nil || out.Name != newcomerPerson.Name || out.Provider != Issuer {
 		t.Fatalf("rename = %+v, %v", out, err)
 	}
 	_, err = f.s.UpdateAccount(ctx, id, keep, Change{Name: str("")})
 	wantStatus(t, err, http.StatusBadRequest)
 
 	// A new address, like a new password, needs the current password.
-	_, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str("new@example.org")})
+	_, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str(newcomerPerson.Email)})
 	wantStatus(t, err, http.StatusForbidden)
-	_, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str("new@example.org"), CurrentPassword: "wrong one!"})
+	_, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str(newcomerPerson.Email), CurrentPassword: "wrong one!"})
 	wantStatus(t, err, http.StatusForbidden)
-	out, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str("New@Example.org"), CurrentPassword: goodPassword})
-	if err != nil || out.PendingEmail != "new@example.org" || out.Email != "m@example.org" {
+	out, err = f.s.UpdateAccount(ctx, id, keep, Change{Email: str(strings.ToUpper(newcomerPerson.Email)), CurrentPassword: goodPassword})
+	if err != nil || out.PendingEmail != newcomerPerson.Email || out.Email != mPerson.Email {
 		t.Fatalf("change address = %+v, %v", out, err)
 	}
-	if m := f.mail.last(); m.Kind != "email_change" || m.To != "new@example.org" {
+	if m := f.mail.last(); m.Kind != "email_change" || m.To != newcomerPerson.Email {
 		t.Fatalf("mail = %+v", m)
 	}
 	c, err := f.s.ConfirmEmail(ctx, tokenIn(f.mail.last().Body))
@@ -430,17 +430,17 @@ func TestUpdateAccount(t *testing.T) {
 		t.Fatalf("confirm change = %+v, %v", c, err)
 	}
 	me, _ := f.s.Account(ctx, id)
-	if me.Email != "new@example.org" {
+	if me.Email != newcomerPerson.Email {
 		t.Errorf("address after confirm = %s", me.Email)
 	}
 	// The same address again changes nothing and sends nothing.
 	n := f.mail.count()
-	if _, err := f.s.UpdateAccount(ctx, id, keep, Change{Email: str("new@example.org"), CurrentPassword: goodPassword}); err != nil || f.mail.count() != n {
+	if _, err := f.s.UpdateAccount(ctx, id, keep, Change{Email: str(newcomerPerson.Email), CurrentPassword: goodPassword}); err != nil || f.mail.count() != n {
 		t.Errorf("same address = %v, %d mails", err, f.mail.count()-n)
 	}
 	// An address another account took meanwhile is refused at confirmation.
-	f.signUp(t, "taken@example.org")
-	if _, err := f.s.UpdateAccount(ctx, id, keep, Change{Email: str("taken@example.org"), CurrentPassword: goodPassword}); err != nil {
+	f.signUp(t, takenPerson.Email)
+	if _, err := f.s.UpdateAccount(ctx, id, keep, Change{Email: str(takenPerson.Email), CurrentPassword: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = f.s.ConfirmEmail(ctx, tokenIn(f.mail.last().Body))
@@ -467,9 +467,9 @@ func TestUpdateAccount(t *testing.T) {
 
 func TestAddressChangeNeedsMail(t *testing.T) {
 	f := newFixture(t)
-	signed := f.signUp(t, "m@example.org")
+	signed := f.signUp(t, mPerson.Email)
 	f.s.queue = nil
-	e := "n@example.org"
+	e := nPerson.Email
 	_, err := f.s.UpdateAccount(context.Background(), signed.Person.ID, nil, Change{Email: &e})
 	if !errors.Is(err, ErrNoMail) {
 		t.Errorf("address change without mail = %v", err)
@@ -483,50 +483,50 @@ func TestCreateFromInvitation(t *testing.T) {
 	ctx := context.Background()
 	token, hash := newToken()
 	f.inv.hash = hash
-	f.inv.inv = orgs.Invitation{ID: uuid.New(), OrgID: uuid.New(), Email: "invited@example.org", OrgRole: "member", Status: "pending"}
-	out, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "Ivy", Email: "ignored@example.org", Password: goodPassword, Invitation: token})
+	f.inv.inv = orgs.Invitation{ID: uuid.New(), OrgID: uuid.New(), Email: invitedPerson.Email, OrgRole: "member", Status: "pending"}
+	out, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: ivyPerson.Name, Email: ignoredPerson.Email, Password: goodPassword, Invitation: token})
 	if err != nil || out.SignedIn == nil || out.Acceptance == nil {
 		t.Fatalf("create from invitation = %+v, %v", out, err)
 	}
-	if out.SignedIn.Person.Email != "invited@example.org" || f.inv.acceptBy != out.SignedIn.Person.ID {
+	if out.SignedIn.Person.Email != invitedPerson.Email || f.inv.acceptBy != out.SignedIn.Person.ID {
 		t.Errorf("signed in as %+v, accepted by %s", out.SignedIn.Person, f.inv.acceptBy)
 	}
 	// The address now has an account: the link holder is told to sign in.
-	_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: "Ivy", Password: goodPassword, Invitation: token})
+	_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: ivyPerson.Name, Password: goodPassword, Invitation: token})
 	wantStatus(t, err, http.StatusConflict)
 
 	other, _ := newToken()
-	_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: "Ivy", Password: goodPassword, Invitation: other})
+	_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: ivyPerson.Name, Password: goodPassword, Invitation: other})
 	wantStatus(t, err, http.StatusBadRequest)
-	_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: "Ivy", Password: goodPassword, Invitation: "garbage"})
+	_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: ivyPerson.Name, Password: goodPassword, Invitation: "garbage"})
 	wantStatus(t, err, http.StatusBadRequest)
 	for status, want := range map[string]int{"expired": http.StatusGone, "revoked": http.StatusConflict, "accepted": http.StatusConflict} {
 		f.inv.inv.Status = status
-		_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: "Ivy", Password: goodPassword, Invitation: token})
+		_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: ivyPerson.Name, Password: goodPassword, Invitation: token})
 		wantStatus(t, err, want)
 	}
 	f.inv.err = errors.New("database down")
-	if _, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: "Ivy", Password: goodPassword, Invitation: token}); status(err) != 0 || err == nil {
+	if _, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: ivyPerson.Name, Password: goodPassword, Invitation: token}); status(err) != 0 || err == nil {
 		t.Errorf("a store failure = %v", err)
 	}
 	f.inv.err = orgs.ErrConflict
-	_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: "Ivy", Password: goodPassword, Invitation: token})
+	_, err = f.s.CreateAccount(ctx, "s", NewAccount{Name: ivyPerson.Name, Password: goodPassword, Invitation: token})
 	wantStatus(t, err, http.StatusConflict)
 	noInv := newFixture(t, func(d *Deps) { d.Invitations = nil })
-	_, err = noInv.s.CreateAccount(ctx, "s", NewAccount{Name: "Ivy", Password: goodPassword, Invitation: token})
+	_, err = noInv.s.CreateAccount(ctx, "s", NewAccount{Name: ivyPerson.Name, Password: goodPassword, Invitation: token})
 	wantStatus(t, err, http.StatusBadRequest)
 }
 
 func TestMailInvitation(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	in := orgs.Invitation{Email: "x@example.org", OrgName: "Acme", ExpiresAt: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)}
-	link, mailed, err := f.s.MailInvitation(ctx, in, "tok", "Ada")
+	in := orgs.Invitation{Email: xPerson.Email, OrgName: acme.Name, ExpiresAt: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)}
+	link, mailed, err := f.s.MailInvitation(ctx, in, "tok", adaPerson.Name)
 	if err != nil || !mailed || link != "https://studio.example.test/invite#tok" {
 		t.Fatalf("mail invitation = %q, %v, %v", link, mailed, err)
 	}
 	m := f.mail.last()
-	if m.Kind != "invitation" || !strings.Contains(m.Body, "Ada invited you to join Acme.") || !strings.Contains(m.Body, "15 December 2026") {
+	if m.Kind != "invitation" || !strings.Contains(m.Body, adaPerson.Name+" invited you to join "+acme.Name+".") || !strings.Contains(m.Body, "15 December 2026") {
 		t.Errorf("mail = %+v", m)
 	}
 	in.OrgName = ""
@@ -547,26 +547,26 @@ func TestMailInvitation(t *testing.T) {
 func TestMailFailure(t *testing.T) {
 	f := newFixture(t)
 	f.mail.fail = errors.New("queue down")
-	_, err := f.s.CreateAccount(context.Background(), "s", NewAccount{Name: "M", Email: "m@example.org", Password: goodPassword})
+	_, err := f.s.CreateAccount(context.Background(), "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword})
 	wantStatus(t, err, http.StatusServiceUnavailable)
 }
 
 func TestStoreFailures(t *testing.T) {
 	f := newFixture(t)
-	signed := f.signUp(t, "m@example.org")
+	signed := f.signUp(t, mPerson.Email)
 	ctx := context.Background()
 	boom := errors.New("database down")
 	f.store.fail = boom
 	str := "x"
 	checks := map[string]error{
-		"sign in": func() error { _, err := f.s.SignIn(ctx, "s", "m@example.org", goodPassword); return err }(),
+		"sign in": func() error { _, err := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword); return err }(),
 		"verify":  func() error { _, err := f.s.VerifySession(ctx, signed.Token); return err }(),
 		"create": func() error {
-			_, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "N", Email: "n@example.org", Password: goodPassword})
+			_, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "N", Email: nPerson.Email, Password: goodPassword})
 			return err
 		}(),
-		"resend":        f.s.ResendConfirmation(ctx, "s", "m@example.org"),
-		"forgot":        f.s.ForgotPassword(ctx, "s", "m@example.org"),
+		"resend":        f.s.ResendConfirmation(ctx, "s", mPerson.Email),
+		"forgot":        f.s.ForgotPassword(ctx, "s", mPerson.Email),
 		"account":       func() error { _, err := f.s.Account(ctx, signed.Person.ID); return err }(),
 		"update":        func() error { _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Name: &str}); return err }(),
 		"signout":       f.s.SignOut(ctx, signed.Token),
@@ -594,10 +594,10 @@ func TestSignUpAgainWhilePending(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.mail.fail = errors.New("queue down")
-	_, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "m@example.org", Password: goodPassword})
+	_, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword})
 	wantStatus(t, err, http.StatusServiceUnavailable)
 	f.mail.fail = nil
-	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "Maja", Email: "m@example.org", Password: "the second password"}); err != nil {
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: majaPerson.Name, Email: mPerson.Email, Password: "the second password"}); err != nil {
 		t.Fatal(err)
 	}
 	m := f.mail.last()
@@ -605,20 +605,20 @@ func TestSignUpAgainWhilePending(t *testing.T) {
 		t.Fatalf("mail = %+v, want a confirmation", m)
 	}
 	c, err := f.s.ConfirmAccount(ctx, tokenIn(m.Body), "the second password")
-	if err != nil || c.SignedIn == nil || c.SignedIn.Person.Name != "Maja" {
+	if err != nil || c.SignedIn == nil || c.SignedIn.Person.Name != majaPerson.Name {
 		t.Fatalf("confirm = %+v, %v", c, err)
 	}
-	if _, err := f.s.SignIn(ctx, "s", "m@example.org", goodPassword); !errors.Is(err, ErrCredentials) {
+	if _, err := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword); !errors.Is(err, ErrCredentials) {
 		t.Errorf("the first password still works: %v", err)
 	}
-	if _, err := f.s.SignIn(ctx, "s", "m@example.org", "the second password"); err != nil {
+	if _, err := f.s.SignIn(ctx, "s", mPerson.Email, "the second password"); err != nil {
 		t.Errorf("the second password does not work: %v", err)
 	}
 	// Once confirmed, a sign-up changes nothing.
-	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "X", Email: "m@example.org", Password: "a third password!"}); err != nil {
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "X", Email: mPerson.Email, Password: "a third password!"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.SignIn(ctx, "s", "m@example.org", "the second password"); err != nil {
+	if _, err := f.s.SignIn(ctx, "s", mPerson.Email, "the second password"); err != nil {
 		t.Errorf("a sign-up for a confirmed account changed its password: %v", err)
 	}
 }
@@ -628,7 +628,7 @@ func TestSignUpAgainWhilePending(t *testing.T) {
 func TestNewPasswordEndsLinks(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	signed := f.signUp(t, "m@example.org")
+	signed := f.signUp(t, mPerson.Email)
 	str := func(s string) *string { return &s }
 	linkFor := func(ask func() error) string {
 		t.Helper()
@@ -637,8 +637,8 @@ func TestNewPasswordEndsLinks(t *testing.T) {
 		}
 		return tokenIn(f.mail.last().Body)
 	}
-	signIn := func() error { return f.s.RequestSignInLink(ctx, "s", "m@example.org") }
-	forgot := func() error { return f.s.ForgotPassword(ctx, "s", "m@example.org") }
+	signIn := func() error { return f.s.RequestSignInLink(ctx, "s", mPerson.Email) }
+	forgot := func() error { return f.s.ForgotPassword(ctx, "s", mPerson.Email) }
 
 	// A reset ends a sign-in link.
 	link, reset := linkFor(signIn), linkFor(forgot)
@@ -653,7 +653,7 @@ func TestNewPasswordEndsLinks(t *testing.T) {
 	f.clock.advance(time.Hour)
 	link, reset = linkFor(signIn), linkFor(forgot)
 	move := linkFor(func() error {
-		_, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Email: str("pending@example.org"), CurrentPassword: "a brand new password"})
+		_, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Email: str(pendingPerson.Email), CurrentPassword: "a brand new password"})
 		return err
 	})
 	if _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{NewPassword: str("a changed password"), CurrentPassword: "a brand new password"}); err != nil {
@@ -668,7 +668,7 @@ func TestNewPasswordEndsLinks(t *testing.T) {
 	// A confirmed address change ends a reset link sent to the old address.
 	f.clock.advance(time.Hour)
 	reset = linkFor(forgot)
-	if _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Email: str("new@example.org"), CurrentPassword: "a changed password"}); err != nil {
+	if _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Email: str(newcomerPerson.Email), CurrentPassword: "a changed password"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.s.ConfirmEmail(ctx, tokenIn(f.mail.last().Body)); err != nil {
@@ -679,11 +679,11 @@ func TestNewPasswordEndsLinks(t *testing.T) {
 	// A reset link sent to an address the account no longer has does not
 	// work, even if it was never ended.
 	stale, _ := newToken()
-	if err := f.store.IssueLink(ctx, Link{Person: signed.Person.ID, Purpose: PurposeReset, Hash: HashToken(stale), Email: "m@example.org", Expires: f.clock.Now().Add(time.Hour)}, f.clock.Now()); err != nil {
+	if err := f.store.IssueLink(ctx, Link{Person: signed.Person.ID, Purpose: PurposeReset, Hash: HashToken(stale), Email: mPerson.Email, Expires: f.clock.Now().Add(time.Hour)}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, f.s.ResetPassword(ctx, stale, "the attacker's password"), http.StatusGone)
-	if _, err := f.s.SignIn(ctx, "s", "new@example.org", "a changed password"); err != nil {
+	if _, err := f.s.SignIn(ctx, "s", newcomerPerson.Email, "a changed password"); err != nil {
 		t.Errorf("the password changed: %v", err)
 	}
 	wantStatus(t, f.s.ResetPassword(ctx, "not a token", "a brand new password"), http.StatusBadRequest)
@@ -694,22 +694,22 @@ func TestNewPasswordEndsLinks(t *testing.T) {
 func TestUpdateAccountMailsBeforeItStores(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	signed := f.signUp(t, "m@example.org")
+	signed := f.signUp(t, mPerson.Email)
 	str := func(s string) *string { return &s }
-	change := Change{Name: str("Maja J"), Email: str("new@example.org"), NewPassword: str("a fresh password"), CurrentPassword: goodPassword}
+	change := Change{Name: str(newcomerPerson.Name), Email: str(newcomerPerson.Email), NewPassword: str("a fresh password"), CurrentPassword: goodPassword}
 	f.mail.fail = errors.New("queue down")
 	_, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, change)
 	wantStatus(t, err, http.StatusServiceUnavailable)
 	me, _ := f.s.Account(ctx, signed.Person.ID)
-	if me.Name != "Maja Jensen" {
+	if me.Name != majaPerson.Name {
 		t.Errorf("the name changed although the mail failed: %q", me.Name)
 	}
 	f.mail.fail = nil
 	out, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, change)
-	if err != nil || out.Name != "Maja J" || out.PendingEmail != "new@example.org" {
+	if err != nil || out.Name != newcomerPerson.Name || out.PendingEmail != newcomerPerson.Email {
 		t.Fatalf("retry = %+v, %v", out, err)
 	}
-	if _, err := f.s.SignIn(ctx, "s", "m@example.org", "a fresh password"); err != nil {
+	if _, err := f.s.SignIn(ctx, "s", mPerson.Email, "a fresh password"); err != nil {
 		t.Errorf("the new password does not work: %v", err)
 	}
 }
@@ -719,7 +719,7 @@ func TestUpdateAccountMailsBeforeItStores(t *testing.T) {
 func TestSignInLimitHoldsUnderConcurrency(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	f.signUp(t, "m@example.org")
+	f.signUp(t, mPerson.Email)
 	var (
 		wg      sync.WaitGroup
 		mu      sync.Mutex
@@ -727,7 +727,7 @@ func TestSignInLimitHoldsUnderConcurrency(t *testing.T) {
 	)
 	for range 30 {
 		wg.Go(func() {
-			_, err := f.s.SignIn(ctx, "s", "m@example.org", "wrong password!")
+			_, err := f.s.SignIn(ctx, "s", mPerson.Email, "wrong password!")
 			if errors.Is(err, ErrCredentials) {
 				mu.Lock()
 				guesses++
@@ -741,19 +741,19 @@ func TestSignInLimitHoldsUnderConcurrency(t *testing.T) {
 	}
 
 	g := newFixture(t)
-	g.signUp(t, "m@example.org")
+	g.signUp(t, mPerson.Email)
 	for range 9 {
-		_, _ = g.s.SignIn(ctx, "s", "m@example.org", "wrong password!")
+		_, _ = g.s.SignIn(ctx, "s", mPerson.Email, "wrong password!")
 	}
 	for i := range 5 {
-		if _, err := g.s.SignIn(ctx, "s", "m@example.org", goodPassword); err != nil {
+		if _, err := g.s.SignIn(ctx, "s", mPerson.Email, goodPassword); err != nil {
 			t.Fatalf("right password %d after 9 wrong ones = %v", i+1, err)
 		}
 	}
-	if _, err := g.s.SignIn(ctx, "s", "m@example.org", "wrong password!"); !errors.Is(err, ErrCredentials) {
+	if _, err := g.s.SignIn(ctx, "s", mPerson.Email, "wrong password!"); !errors.Is(err, ErrCredentials) {
 		t.Errorf("the 10th wrong password = %v, want it checked", err)
 	}
-	_, err := g.s.SignIn(ctx, "s", "m@example.org", goodPassword)
+	_, err := g.s.SignIn(ctx, "s", mPerson.Email, goodPassword)
 	wantStatus(t, err, http.StatusTooManyRequests)
 }
 
@@ -765,21 +765,21 @@ func TestFailuresPartWay(t *testing.T) {
 	pending := func(f *fixture) {
 		t.Helper()
 		f.mail.fail = errors.New("queue down")
-		_, _ = f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "p@example.org", Password: goodPassword})
+		_, _ = f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: pPerson.Email, Password: goodPassword})
 		f.mail.fail = nil
 	}
 	for _, op := range []string{"AccountByEmail", "update"} {
 		f := newFixture(t)
 		pending(f)
 		f.store.failOn = map[string]error{op: boom}
-		if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: "p@example.org", Password: goodPassword}); !errors.Is(err, boom) {
+		if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: pPerson.Email, Password: goodPassword}); !errors.Is(err, boom) {
 			t.Errorf("sign-up again with %s down = %v", op, err)
 		}
 	}
 
 	f := newFixture(t)
-	signed := f.signUp(t, "m@example.org")
-	if err := f.s.ForgotPassword(ctx, "s", "m@example.org"); err != nil {
+	signed := f.signUp(t, mPerson.Email)
+	if err := f.s.ForgotPassword(ctx, "s", mPerson.Email); err != nil {
 		t.Fatal(err)
 	}
 	token := tokenIn(f.mail.last().Body)
@@ -793,12 +793,12 @@ func TestFailuresPartWay(t *testing.T) {
 
 	// The account read after a confirmation or a sign-in link.
 	h := newFixture(t)
-	if _, err := h.s.CreateAccount(ctx, "s", NewAccount{Name: "C", Email: "c@example.org", Password: goodPassword}); err != nil {
+	if _, err := h.s.CreateAccount(ctx, "s", NewAccount{Name: "C", Email: cPerson.Email, Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	confirm := tokenIn(h.mail.last().Body)
-	h.signUp(t, "l@example.org")
-	if err := h.s.RequestSignInLink(ctx, "s", "l@example.org"); err != nil {
+	h.signUp(t, lPerson.Email)
+	if err := h.s.RequestSignInLink(ctx, "s", lPerson.Email); err != nil {
 		t.Fatal(err)
 	}
 	link := tokenIn(h.mail.last().Body)
@@ -811,8 +811,8 @@ func TestFailuresPartWay(t *testing.T) {
 	}
 
 	g := newFixture(t, func(d *Deps) { d.Limiter = givelessLimiter{NewMemoryLimiter()} })
-	g.signUp(t, "m@example.org")
-	if _, err := g.s.SignIn(ctx, "s", "m@example.org", goodPassword); err == nil {
+	g.signUp(t, mPerson.Email)
+	if _, err := g.s.SignIn(ctx, "s", mPerson.Email, goodPassword); err == nil {
 		t.Error("a sign-in whose count could not be given back succeeded")
 	}
 	if err := New(Deps{}).ResetPassword(ctx, "x", "a brand new password"); !errors.Is(err, ErrNoDatabase) {
@@ -828,7 +828,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 	const theirs, mine = "the attacker's password", "the owner's own password"
 	attacker := func(f *fixture) {
 		t.Helper()
-		if _, err := f.s.CreateAccount(ctx, "203.0.113.9", NewAccount{Name: "Eve", Email: "owner@example.org", Password: theirs}); err != nil {
+		if _, err := f.s.CreateAccount(ctx, "203.0.113.9", NewAccount{Name: otherPerson.Name, Email: ownerPerson.Email, Password: theirs}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -842,10 +842,10 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 	}
 	owns := func(f *fixture) {
 		t.Helper()
-		if _, err := f.s.SignIn(ctx, "s", "owner@example.org", theirs); !errors.Is(err, ErrCredentials) {
+		if _, err := f.s.SignIn(ctx, "s", ownerPerson.Email, theirs); !errors.Is(err, ErrCredentials) {
 			t.Errorf("the attacker's password works after the owner confirmed: %v", err)
 		}
-		if _, err := f.s.SignIn(ctx, "s", "owner@example.org", mine); err != nil {
+		if _, err := f.s.SignIn(ctx, "s", ownerPerson.Email, mine); err != nil {
 			t.Errorf("the owner's password does not work: %v", err)
 		}
 	}
@@ -854,7 +854,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 		f := newFixture(t)
 		attacker(f)
 		// The stored password is never usable before confirmation.
-		if _, err := f.s.SignIn(ctx, "s", "owner@example.org", theirs); !errors.Is(err, ErrUnconfirmed) {
+		if _, err := f.s.SignIn(ctx, "s", ownerPerson.Email, theirs); !errors.Is(err, ErrUnconfirmed) {
 			t.Fatalf("sign-in before confirmation = %v", err)
 		}
 		confirm(f, tokenIn(f.mail.last().Body))
@@ -863,7 +863,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 
 	t.Run("the attacker signs up again between the owner's sign-up and confirmation", func(t *testing.T) {
 		f := newFixture(t)
-		if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "Owner", Email: "owner@example.org", Password: mine}); err != nil {
+		if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: ownerPerson.Name, Email: ownerPerson.Email, Password: mine}); err != nil {
 			t.Fatal(err)
 		}
 		first := tokenIn(f.mail.last().Body)
@@ -877,7 +877,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 	t.Run("the owner asks for a sign-in link for an unconfirmed address", func(t *testing.T) {
 		f := newFixture(t)
 		attacker(f)
-		if err := f.s.RequestSignInLink(ctx, "s", "owner@example.org"); err != nil {
+		if err := f.s.RequestSignInLink(ctx, "s", ownerPerson.Email); err != nil {
 			t.Fatal(err)
 		}
 		if m := f.mail.last(); m.Kind != "confirm" {
@@ -891,7 +891,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 		f := newFixture(t)
 		attacker(f)
 		token := tokenIn(f.mail.last().Body)
-		if err := f.s.ForgotPassword(ctx, "s", "owner@example.org"); err != nil {
+		if err := f.s.ForgotPassword(ctx, "s", ownerPerson.Email); err != nil {
 			t.Fatal(err)
 		}
 		reset := tokenIn(f.mail.last().Body)

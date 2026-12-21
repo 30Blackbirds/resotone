@@ -27,7 +27,7 @@ func stores(t *testing.T) (*PostgresStore, *pgxpool.Pool) {
 }
 
 func ident(tenant uuid.UUID, sub string) auth.Identity {
-	return auth.Identity{Tenant: tenant, Issuer: "https://idp.example", Sub: sub, DisplayName: "Ada", Email: "ada@example.org"}
+	return auth.Identity{Tenant: tenant, Issuer: "https://idp.example", Sub: sub, DisplayName: adaPerson.Name, Email: adaPerson.Email}
 }
 
 func TestLoginCreatesUserWithoutRoleAndIsIdempotent(t *testing.T) {
@@ -57,7 +57,7 @@ func TestLoginCreatesUserWithoutRoleAndIsIdempotent(t *testing.T) {
 	}
 	var name, email string
 	_ = admin.QueryRow(ctx, `select display_name, email from resonans_app.users`).Scan(&name, &email)
-	if name != "Ada" || email != "ada@example.org" {
+	if name != adaPerson.Name || email != adaPerson.Email {
 		t.Fatalf("stored profile %q %q", name, email)
 	}
 }
@@ -94,14 +94,14 @@ func TestLoginDoesNotTouchDisabledUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := ident(tenant, "ada")
-	changed.DisplayName = "Someone Else"
+	changed.DisplayName = evePerson.Name
 	if _, err := s.Login(ctx, changed); err != nil {
 		t.Fatal(err)
 	}
 	var name string
 	var stale bool
 	_ = admin.QueryRow(ctx, `select display_name, last_login_at < now() - interval '1 day' from resonans_app.users where id = $1`, rec.ID).Scan(&name, &stale)
-	if name != "Ada" || !stale {
+	if name != adaPerson.Name || !stale {
 		t.Fatalf("disabled user was updated: name=%q stale=%v", name, stale)
 	}
 }
@@ -186,8 +186,8 @@ func TestGrantRoleCreatesTheUserAndIsIdempotent(t *testing.T) {
 	}
 	var name string
 	_ = admin.QueryRow(ctx, `select display_name from resonans_app.users`).Scan(&name)
-	if name != "Ada" {
-		t.Errorf("display name after the first login = %q, want Ada", name)
+	if name != adaPerson.Name {
+		t.Errorf("display name after the first login = %q, want "+adaPerson.Name, name)
 	}
 }
 
