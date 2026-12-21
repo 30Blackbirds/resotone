@@ -12,6 +12,11 @@ import { pretty, fileName } from './json'
 import { isDirty, draftPatch, stable } from './dirty'
 import { chosenAddress, chooseAddress, fillAddress } from './previewAddress'
 import type { Comment, HistoryEntry } from './types'
+import { person } from '../../../test/fake'
+
+// Fake people (rockfaker, seed 42): Agnes Hedegaard and Rasmus Larsen.
+const agnes = person(10)
+const rasmus = person(11)
 
 const c = (id: string, extra: Partial<Comment> = {}): Comment => ({
   id, documentId: 'd', componentKey: 'hero', text: id, author: 'u', authorName: 'U', mentions: [], createdAt: '2026-12-20T10:00:00Z', ...extra,
@@ -60,26 +65,28 @@ describe('comments', () => {
     expect(resolvedCount(list)).toBe(1)
   })
   it('makes initials', () => {
-    expect(initials('Maja Jensen')).toBe('MJ')
+    expect(initials(agnes.name)).toBe('AH')
     expect(initials('anna')).toBe('A')
     expect(initials('  ')).toBe('?')
     expect(initials('Anna Maria Holm')).toBe('AH')
   })
   it('finds mentions, longest name first', () => {
-    const ms = [{ id: '1', name: 'Maja' }, { id: '2', name: 'Maja Jensen' }, { id: '3', name: '' }]
-    expect(mentionedIds('@Maja Jensen can you check?', ms)).toEqual(['2'])
-    expect(mentionedIds('@maja and @Maja Jensen', ms).sort()).toEqual(['1', '2'])
+    // One member's name is the start of another's.
+    const first = agnes.name.split(' ')[0]!
+    const ms = [{ id: '1', name: first }, { id: '2', name: agnes.name }, { id: '3', name: '' }]
+    expect(mentionedIds(`@${agnes.name} can you check?`, ms)).toEqual(['2'])
+    expect(mentionedIds(`@${first.toLowerCase()} and @${agnes.name}`, ms).sort()).toEqual(['1', '2'])
     expect(mentionedIds('no one', ms)).toEqual([])
   })
   it('suggests and inserts mentions', () => {
-    expect(mentionQuery('hi @Ma')).toBe('Ma')
+    expect(mentionQuery('hi @Ag')).toBe('Ag')
     expect(mentionQuery('@')).toBe('')
     expect(mentionQuery('mail a@b')).toBeNull()
     expect(mentionQuery('hi')).toBeNull()
-    const ms = [{ id: '1', name: 'Maja Jensen' }, { id: '2', name: 'Bo' }]
-    expect(suggestMembers('jen', ms)).toEqual([ms[0]])
+    const ms = [{ id: '1', name: agnes.name }, { id: '2', name: rasmus.name }]
+    expect(suggestMembers('hede', ms)).toEqual([ms[0]])
     expect(suggestMembers('', ms)).toHaveLength(2)
-    expect(insertMention('hi @Ma', ms[0]!)).toBe('hi @Maja Jensen ')
+    expect(insertMention('hi @Ag', ms[0]!)).toBe(`hi @${agnes.name} `)
   })
   it('says when, briefly', () => {
     const now = new Date('2026-12-20T12:00:00Z')
