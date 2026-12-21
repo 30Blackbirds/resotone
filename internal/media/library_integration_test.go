@@ -117,9 +117,11 @@ func TestPostgresDetailsAndContent(t *testing.T) {
 	f, _ := app.CreateFolder(ctx, tenant, "Team")
 	a := pgAsset(t, app, tenant, "portrait.png")
 	// A file carries the project's tags (0042), so the project has them first.
-	if _, err := migrator.pool.Exec(ctx, `insert into resonans_app.tags (tenant_id, name, label)
-		values ($1, 'event', 'event'), ($1, 'music', 'music')`, tenant); err != nil {
-		t.Fatal(err)
+	for _, g := range []string{genreTag, otherGenreTag} {
+		if _, err := migrator.pool.Exec(ctx, `insert into resonans_app.tags (tenant_id, name, label)
+			values ($1, $2, $3)`, tenant, TagName(g), g); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	first := strings.Fields(nordicPerson.Name)[0] // has æ, ø or å
@@ -134,7 +136,7 @@ func TestPostgresDetailsAndContent(t *testing.T) {
 	}
 	// A tag the project does not have is the trigger's refusal, named; not
 	// the folder-not-found another 23503 would mean.
-	unknown := []string{"event", "nope"}
+	unknown := []string{TagName(genreTag), "nope"}
 	var ute *UnknownTagError
 	if _, err := app.Update(ctx, tenant, a.ID, Patch{Tags: &unknown}); !errors.As(err, &ute) || ute.Tag != "nope" {
 		t.Fatalf("unknown tag = %v", err)
