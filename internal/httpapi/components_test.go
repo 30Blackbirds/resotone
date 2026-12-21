@@ -556,10 +556,11 @@ func TestPublishBlockedByRuleProblems(t *testing.T) {
 	rec := do(t, e.h, http.MethodPost, "/api/v1/documents/"+d.ID.String()+"/publish", tenantA, nil)
 	wantStatus(t, rec, http.StatusUnprocessableEntity, "publish with problems")
 	refusal := decodeInto[struct {
+		Code     string           `json:"code"`
 		Error    string           `json:"error"`
 		Problems []schema.Problem `json:"problems"`
 	}](t, rec)
-	if refusal.Error == "" || len(refusal.Problems) != 2 {
+	if refusal.Code != "rule_broken" || refusal.Error != "2 problem(s) need fixing before publishing" || len(refusal.Problems) != 2 {
 		t.Fatalf("publish refusal = %+v", refusal)
 	}
 	if rec := do(t, e.h, http.MethodGet, "/api/v1/content/article/a", tenantA, nil); rec.Code != http.StatusNotFound {

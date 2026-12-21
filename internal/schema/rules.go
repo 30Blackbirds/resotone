@@ -44,6 +44,10 @@ type RuleOptions struct {
 	// a floor that a field can only add to (US-R229).
 	ProjectRequiresAlt bool
 	Lookups            Lookups
+	// SkipRequired checks a draft: every rule but "fill this in" (required,
+	// and the fewest components of an empty list), so a half-written draft
+	// can be saved while a value that is there must still be right.
+	SkipRequired bool
 }
 
 // CheckRules reports every broken field rule of a document at once (US-R244),
@@ -115,6 +119,7 @@ func (c *ruleCheck) fields(fields []Field, obj map[string]any, prefix string) {
 		}
 		if c.empty(f, v) {
 			switch {
+			case c.opt.SkipRequired:
 			case f.Required:
 				c.add(path, f.Name, "required", "is required")
 			case f.Type == TypeBlocks && f.MinItems != nil && *f.MinItems > 0:
@@ -347,7 +352,7 @@ func (c *ruleCheck) link(f Field, v any, path string) {
 		return
 	}
 	if strings.TrimSpace(target) == "" {
-		if f.Required {
+		if f.Required && !c.opt.SkipRequired {
 			c.add(path, f.Name, "required", "is required")
 		}
 		return

@@ -11,6 +11,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -1125,7 +1126,8 @@ func (h *Handlers) publishDocument(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(problems) > 0 {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error":    "the document breaks rules of its component; fix them, then publish",
+				"code":     "rule_broken",
+				"error":    fmt.Sprintf("%d problem(s) need fixing before publishing", len(problems)),
 				"problems": problems,
 			})
 			return

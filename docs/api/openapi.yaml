@@ -2398,8 +2398,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [error, problems]
+                required: [code, error, problems]
                 properties:
+                  code:
+                    type: string
+                    enum: [rule_broken]
                   error:
                     type: string
                   problems:

@@ -77,3 +77,26 @@ func TestAssetOfUnknownKind(t *testing.T) {
 		t.Fatalf("problems = %v; want none", rulesOf(c.problems))
 	}
 }
+
+// A draft check skips only "fill this in": a value that is there is still
+// checked.
+func TestCheckRulesSkipRequired(t *testing.T) {
+	r := Build([]Component{
+		{Name: "doc", Kind: KindContentType, Fields: []Field{
+			{Name: "title", Type: TypeString, Required: true, MaxLength: intp(3)},
+			{Name: "body", Type: TypeBlocks, Allow: []string{"x"}, MinItems: intp(1)},
+			{Name: "link", Type: TypeLink, Required: true},
+			{Name: "hero", Type: TypeComponent, Component: "x"},
+		}},
+		{Name: "x", Kind: KindNestable, Fields: []Field{{Name: "heading", Type: TypeString, Required: true}}},
+	})
+	opt := RuleOptions{SkipRequired: true}
+	ps, err := CheckRules(r, "doc", json.RawMessage(`{"link":{"kind":"url","target":""}}`), opt)
+	if err != nil || len(ps) != 0 {
+		t.Fatalf("empty draft = %v, %v; want no problems", rulesOf(ps), err)
+	}
+	ps, _ = CheckRules(r, "doc", json.RawMessage(`{"title":"too long"}`), opt)
+	if got := rulesOf(ps); !reflect.DeepEqual(got, []string{"title maxLength"}) {
+		t.Fatalf("problems = %v; want [title maxLength]", got)
+	}
+}
