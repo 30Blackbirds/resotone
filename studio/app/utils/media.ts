@@ -166,11 +166,16 @@ function round4(v: number) {
 
 /**
  * A typed tag in the shared tag shape the server stores (^[a-z0-9][a-z0-9_-]*):
- * lower case without accents, spaces become "-", other characters dropped.
+ * lower case, the Danish letters as ae/oe/aa, other accents dropped, spaces
+ * become "-", other characters dropped.
  * Mirrors media.TagName, so the form shows what will be saved.
  */
 export function tagName(text: string): string {
   const folded = text
+    .toLowerCase()
+    .replace(/\u00e6/g, 'ae')
+    .replace(/\u00f8/g, 'oe')
+    .replace(/\u00e5/g, 'aa')
     .normalize('NFD')
     .replace(/\p{Mn}/gu, '')
     .toLowerCase()

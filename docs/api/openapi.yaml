@@ -2130,7 +2130,7 @@ paths:
     patch:
       summary: Change a file's details
       description: "JSON with any of `filename` (the display name; the URL does not change), `alt`, `copyright`,\
-        \ `tags` (stored in the shared tag shape: \"Summer 2027\" is `summer-2027`; at most 30),\
+        \ `tags` (stored in the shared tag shape: \"Summer 2027\" is `summer-2027`, æ/ø/å become ae/oe/aa; at most 30),\
         \ `folderId` (null moves it to the top level) and `focus` ({x, y}, each 0 to 1; null clears;\
         \ images only). A key left out is left as it is; the last save of a field wins. The details are\
         \ the file's, so every document that uses it delivers them without being published again. Editor."

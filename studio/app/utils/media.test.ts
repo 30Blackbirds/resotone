@@ -90,7 +90,7 @@ describe('alt and focus', () => {
 describe('details', () => {
   it('parses tags without empties or repeats', () => {
     expect(parseTags(' event, Music ,, event, music')).toEqual(['event', 'music'])
-    expect(parseTags('Summer 2027, S\u00f8 & Fjord!, --x, !!')).toEqual(['summer-2027', 'so-fjord', 'x'])
+    expect(parseTags('Summer 2027, S\u00f8 & Fjord!, \u00c5l Caf\u00e9, --x, !!')).toEqual(['summer-2027', 'soe-fjord', 'aal-cafe', 'x'])
     expect(parseTags('')).toEqual([])
   })
   it('sends only what changed', () => {

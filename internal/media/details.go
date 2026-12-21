@@ -152,8 +152,12 @@ func CleanTags(in []string) ([]string, error) {
 // maxTagInput bounds the text a tag is made from, before TagName shortens it.
 const maxTagInput = 200
 
+// danishTag spells the Danish letters out as Studio's name suggestion does, so
+// "Sø" is one tag, soe, whichever way it was typed. Other accents are dropped.
+var danishTag = strings.NewReplacer("æ", "ae", "ø", "oe", "å", "aa")
+
 // TagName turns typed text into the shape the project's shared tags use
-// (^[a-z0-9][a-z0-9_-]{0,62}$): lower case without accents, spaces become "-",
+// (^[a-z0-9][a-z0-9_-]{0,62}$): lower case, æ/ø/å as ae/oe/aa, other accents dropped, spaces become "-",
 // anything else outside [a-z0-9_-] is dropped, as is a leading or doubled "-"
 // or "_".
 // "Summer 2027" is "summer-2027". Kept in step with content.ValidTagName, so
@@ -161,7 +165,7 @@ const maxTagInput = 200
 func TagName(s string) string {
 	var b strings.Builder
 	var last rune
-	for _, r := range strings.Join(strings.Fields(NormalizeSearch(s)), "-") {
+	for _, r := range strings.Join(strings.Fields(NormalizeSearch(danishTag.Replace(strings.ToLower(s)))), "-") {
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
 		case r == '-' || r == '_':

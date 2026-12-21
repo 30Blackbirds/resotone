@@ -66,8 +66,8 @@ func TestCleanNameAndTags(t *testing.T) {
 			t.Errorf("CleanName(%q) = %v, want ErrInvalid", bad, err)
 		}
 	}
-	tags, err := CleanTags([]string{" press ", "Press", "", "live", "Summer 2027", "Sø & Fjord!", "--x", "!!"})
-	if err != nil || strings.Join(tags, ",") != "press,live,summer-2027,so-fjord,x" {
+	tags, err := CleanTags([]string{" press ", "Press", "", "live", "Summer 2027", "Sø & Fjord!", "Ål Café", "--x", "!!"})
+	if err != nil || strings.Join(tags, ",") != "press,live,summer-2027,soe-fjord,aal-cafe,x" {
 		t.Errorf("CleanTags = %v %v, want the shared tag shape, order kept, duplicates dropped", tags, err)
 	}
 	many := make([]string, MaxTags+1)
