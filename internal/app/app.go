@@ -22,6 +22,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/backfill"
 	"github.com/30blackbirds/resotone/internal/bridge"
+	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/content"
@@ -156,8 +157,9 @@ func Run(ctx context.Context) error {
 
 	// --- Content store (Beslutning K — own content-DB, multi-tenant + RLS) ---
 	var (
-		store content.Store
-		pool  *pgxpool.Pool
+		store        content.Store
+		commentStore comments.Store
+		pool         *pgxpool.Pool
 	)
 	switch {
 	case cfg.DatabaseURL != "":
@@ -188,6 +190,7 @@ func Run(ctx context.Context) error {
 			}
 		}
 		store = content.NewPostgresStore(pool)
+		commentStore = comments.NewPostgresStore(pool)
 	case cfg.IsProduction():
 		// The in-memory store loses all content on restart AND does not enforce
 		// RLS — refuse to boot rather than degrade tenant isolation silently.
@@ -197,6 +200,7 @@ func Run(ctx context.Context) error {
 	default:
 		logger.Warn("DATABASE_URL not set — using in-memory content store (dev/test only)")
 		store = content.NewMemoryStore()
+		commentStore = comments.NewMemoryStore()
 	}
 
 	// --- Delivery service-auth (Beslutning: trusted service-to-service) ---
@@ -367,10 +371,26 @@ func Run(ctx context.Context) error {
 
 	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
 
+	// Scheduled publishes (US-R133) run in this process like the dispatcher;
+	// the store makes each one run once across processes.
+	if ed, ok := store.(content.Editorial); ok {
+		scheduleCtx, stopSchedules := context.WithCancel(httpapi.ScheduleContext(ctx, registries))
+		schedulesDone := make(chan struct{})
+		go func() {
+			defer close(schedulesDone)
+			content.RunSchedules(scheduleCtx, ed, httpapi.ScheduleCheck(httpapi.Deps{Store: store, Schemas: registries, Media: mediaSvc, Lists: listSvc, DefaultLocale: cfg.DefaultLocale}), content.ScheduleInterval, logger)
+		}()
+		defer func() {
+			stopSchedules()
+			<-schedulesDone
+		}()
+	}
+
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
 		DefaultLocale: cfg.DefaultLocale,
 		Store:         store,
+		Comments:      commentStore,
 		Schemas:       registries,
 		Components:    componentSvc,
 		Media:         mediaSvc,
@@ -420,6 +440,7 @@ func Run(ctx context.Context) error {
 	}
 	// Visual-editing bridge script (public, no tenant data).
 	mux.Handle(bridge.Path, bridge.Handler())
+	mux.Handle(bridge.PathV2, bridge.HandlerV2())
 
 	// API reference: the OpenAPI document and a page that renders it. Public
 	// and no tenant data, like the bridge above -- an API description that

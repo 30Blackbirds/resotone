@@ -2625,9 +2625,11 @@ paths:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/publish:
     post:
-      summary: Publish a draft
-      description: Refused with 422 while the draft breaks a rule of its component; problems
-        lists each, as GET /api/v1/documents/{id}/problems does.
+      summary: Publish the draft
+      description: Optional baseVersion, as for saving. Refused with 422 and code rule_broken while
+        the draft breaks a rule of its component; problems lists each, as GET
+        /api/v1/documents/{id}/problems does. An up-to-date published document answers 200 with
+        alreadyPublished true. The answer is {document, alreadyPublished}.
       security:
       - editorJWT: []
       responses:
@@ -2690,21 +2692,280 @@ paths:
           description: Already in the bin, or already live
     parameters:
     - $ref: '#/components/parameters/DocumentID'
-  /api/v1/documents/{id}/rollback/{version}:
-    post:
-      summary: Roll back to an earlier version
+  /api/v1/documents/tree:
+    get:
+      summary: "The page tree"
+      description: "Every document with its status (draft, published, changed) and any scheduled publish. ?q searches title and slug, ?type filters. Singleton types are left out."
       security:
       - editorJWT: []
       responses:
         '200':
-          description: OK
+          description: "OK"
         '401':
-          description: No or invalid credentials
+          description: "No or invalid credentials"
+  /api/v1/documents/{id}/draft:
+    get:
+      summary: "The draft the editor works on"
+      description: "A published document with unpublished changes answers its draft, with status \"changed\" and liveSlug when the slug changed."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
         '404':
-          description: Not found for this tenant
+          description: "Not found for this tenant"
+    put:
+      summary: "Save the draft"
+      description: "Nothing goes live. A published document becomes \"changed\". Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken. Empty required fields are allowed; a value that breaks a field rule is a 422."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '400':
+          description: "Invalid input"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
+        '409':
+          description: "Version conflict, slug taken, or in the bin"
+        '422':
+          description: "A value breaks a field rule"
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/discard:
+    post:
+      summary: "Discard the unpublished changes"
+      description: "The document goes back to what is published. The discarded draft stays in the version history. 409 with code nothing_to_discard when there is no draft."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
+        '409':
+          description: "Nothing to discard"
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/duplicate:
+    post:
+      summary: "Duplicate a document"
+      description: "A new draft titled \"<title> copy\" with a free slug."
+      security:
+      - editorJWT: []
+      responses:
+        '201':
+          description: "Created"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/versions/{version}/restore:
+    post:
+      summary: "Make an earlier version the draft"
+      description: "The current slug is kept. Nothing goes live until the document is published."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
     parameters:
     - $ref: '#/components/parameters/DocumentID'
     - $ref: '#/components/parameters/Version'
+  /api/v1/documents/{id}/json:
+    get:
+      summary: "The delivery JSON of the draft or the published version"
+      description: "?state=draft (default) or published, ?locale. A never-published document answers 404 with code not_published for state=published."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '400':
+          description: "Unknown state"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/schedule:
+    get:
+      summary: "The scheduled publish"
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "No schedule, or not found for this tenant"
+    post:
+      summary: "Publish at a later time"
+      description: "Body {publishAt}. Scheduling again replaces the schedule. A time in the past is a 422 with code past_time; empty required fields are a 422 with code required_field_empty."
+      security:
+      - editorJWT: []
+      responses:
+        '201':
+          description: "Scheduled"
+        '400':
+          description: "Invalid input"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
+        '422':
+          description: "Past time or empty required fields"
+    delete:
+      summary: "Cancel the scheduled publish"
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: "Cancelled"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "No schedule, or not found for this tenant"
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/comments:
+    get:
+      summary: "Comments on a document"
+      description: "Oldest first; a reply follows the comment it answers. Each carries the author's current name."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
+    post:
+      summary: "Comment on a component"
+      description: "Body {componentKey, text, mentions[]}. Plain text, at most 5000 characters. A Viewer may comment. Every mention must be an active member of the project, or 422 with code unknown_member."
+      security:
+      - editorJWT: []
+      responses:
+        '201':
+          description: "Created"
+        '400':
+          description: "Empty or too long"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
+        '422':
+          description: "Unknown member mentioned"
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/comments/{commentId}/replies:
+    post:
+      summary: "Reply to a comment"
+      description: "Body {text, mentions[]}. A reply to a reply is stored under the top-level comment."
+      security:
+      - editorJWT: []
+      responses:
+        '201':
+          description: "Created"
+        '400':
+          description: "Empty or too long"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "No such comment"
+        '422':
+          description: "Unknown member mentioned"
+    parameters:
+    - name: commentId
+      in: path
+      required: true
+      description: "Comment identifier."
+      schema:
+        type: string
+        format: uuid
+  /api/v1/comments/{commentId}/resolve:
+    post:
+      summary: "Resolve a comment"
+      description: "An Editor or the comment's author."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Neither an editor nor the author"
+        '404':
+          description: "No such comment"
+    parameters:
+    - name: commentId
+      in: path
+      required: true
+      description: "Comment identifier."
+      schema:
+        type: string
+        format: uuid
+  /api/v1/comments/{commentId}/reopen:
+    post:
+      summary: "Reopen a resolved comment"
+      description: "An Editor or the comment's author."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Neither an editor nor the author"
+        '404':
+          description: "No such comment"
+    parameters:
+    - name: commentId
+      in: path
+      required: true
+      description: "Comment identifier."
+      schema:
+        type: string
+        format: uuid
+  /api/v1/comments/mentions:
+    get:
+      summary: "Comments that mention me"
+      description: "Newest first, ?limit up to 100. A request without a user record has none."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
+  /api/v1/members:
+    get:
+      summary: "Who can be mentioned"
+      description: "The project's active members, by id and name only."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
   /api/v1/documents/{id}/versions:
     get:
       summary: Version history
@@ -4069,6 +4330,15 @@ paths:
     get:
       summary: Visual-editing bridge script
       description: Public, carries no tenant data.
+      security: []
+      responses:
+        '200':
+          description: OK
+  /bridge/v2/resotone-bridge.js:
+    get:
+      summary: Visual-editing bridge script, protocol v2
+      description: Public, carries no tenant data. Adds selection by component key, text edited on
+        the page and a ping to v1, which stays at its own path.
       security: []
       responses:
         '200':

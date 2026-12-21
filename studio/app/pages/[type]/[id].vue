@@ -1,27 +1,40 @@
 <script setup lang="ts">
-// Generic schema-driven document editor: fetch the doc + its doc-type schema,
-// render one SchemaField per field, save (PUT) / publish. Same editor for every
-// content type — the "one editor, many domains" core.
+// The editor (M6): page tree | fields and live preview | Info, Comments,
+// History, JSON. Every edit is a draft (PUT /draft): nothing goes live until
+// Publish (US-R130). Same editor for every content type.
 //
-// Visual mode (prototype #4, docs/design/resotone/prototypes/preview-split-screen.html)
-// splits the canvas: the form in a 290px editor column, the tenant's frontend in
-// draft mode next to it, updated live from the unsaved body. Selection works
-// both ways: click an element in the preview → its block/field is selected in
-// the editor; click or focus a block/field in the editor → it is selected in
-// the preview.
-import { GTAlert, GTButton } from '@grundtone/vue'
-import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
-import { problemsFrom, problemText, type Problem } from '~/utils/components'
+// Visual mode (prototype #4) splits the canvas: the form in an editor column,
+// the tenant's frontend in draft mode next to it, updated live from the unsaved
+// body. Selection works both ways: click an element in the preview → its
+// block/field is selected in the editor, and the other way round.
+import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
+import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
+import { atLeast } from '~/utils/workspace'
+import { saveRefusal } from '~/utils/shell'
+import type { Comment, Member, TreeItem } from '~/utils/editor/types'
+import { problemText } from '~/utils/components'
 
 const { t } = useT()
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.params.id as string)
-const { schema, getDocument, updateDocument, publishDocument, documentProblems, deleteDocument, getPreviewSettings, previewEnvelope } =
-  useResonans()
+const { schema, deleteDocument, getPreviewSettings, previewEnvelope, editor, documentProblems } = useResonans()
+const ws = useWorkspace()
 
 const { data: sch } = await useAsyncData('schema-edit', () => schema())
-const { data: doc, refresh } = await useAsyncData(() => `doc-${id.value}`, () => getDocument(id.value), { watch: [id] })
+const members = ref<Member[]>([])
+onMounted(async () => { members.value = await editor.members().catch(() => []) })
+
+// In development mode there is no role, so everything is offered; the server
+// still decides (the same rule as the media library).
+const canEdit = computed(() => !ws.role.value || atLeast(ws.role.value, 'editor'))
+const canPublish = computed(() => !ws.role.value || atLeast(ws.role.value, 'publisher'))
+const myId = computed(() => ws.me.value?.person.id ?? '')
+const canResolve = (c: Comment) => canEdit.value || (!!myId.value && c.author === myId.value)
+
+const ed = useDraftEditor(editor, () => id.value)
+await useAsyncData(() => `draft-${id.value}`, () => ed.load().then(() => true), { watch: [id] })
+const doc = computed(() => ed.doc.value)
 
 const docType = computed(() => sch.value?.docTypes.find((d) => d.type === doc.value?.type))
 // The prototype's page: the block list leads, the other fields sit under
@@ -33,98 +46,113 @@ const typeLabel = (type: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 const blocksField = computed(() => docType.value?.fields.find((f) => f.type === 'blocks')?.name)
-const body = ref<Record<string, unknown>>({})
-watch(doc, (d) => { body.value = d ? { ...d.body } : {} }, { immediate: true })
+const body = computed(() => ed.current.value.body)
 
-const saving = ref(false)
-const msg = ref('')
-
-// 🔴 A REFUSED SAVE KEEPS WHAT WAS TYPED (US-R057). When access changed under
-// the editor (403: role lowered or removed; 404: project or page gone), the
-// form stays as it is and says why. Nothing redirects or reloads until the
-// person leaves; then the projects overview is one click away. Any other
-// failure, a 409 conflict included, is the message it always was.
-const refusal = ref('')
-function refused(e: unknown): boolean {
-  const status = errorStatus(e)
-  const why = saveRefusal(t, status)
-  if (!why) return false
-  refusal.value = why
-  msg.value = ''
-  track('editor.save_refused', { status: status ?? 0 })
-  return true
+// One undo step per burst of typing in a field, not one per key.
+let lastField = ''
+let lastAt = 0
+function setField(name: string, v: unknown) {
+  const now = Date.now()
+  if (name !== lastField || now - lastAt > 800) ed.beforeChange()
+  lastField = name
+  lastAt = now
+  ed.current.value = { ...ed.current.value, body: { ...ed.current.value.body, [name]: v } }
+}
+function setMeta(key: 'title' | 'slug', v: string) {
+  ed.beforeChange()
+  ed.current.value = { ...ed.current.value, [key]: v }
 }
 
-async function save() {
-  if (!doc.value) return
-  saving.value = true
-  msg.value = ''
-  try {
-    await updateDocument(doc.value.id, { body: body.value })
-    msg.value = t('Saved')
-    refusal.value = ''
-    await refresh()
-  } catch (e) {
-    if (!refused(e)) msg.value = t('Error: {message}', { message: (e as Error).message })
-  } finally {
-    saving.value = false
-  }
+// Leaving with unsaved changes warns first (US-R130).
+function onUnload(e: BeforeUnloadEvent) {
+  if (ed.dirty.value) e.preventDefault()
 }
+onMounted(() => window.addEventListener('beforeunload', onUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload))
+const leaveTo = ref<string | null>(null)
+let leaving = false
+onBeforeRouteLeave((to) => {
+  if (leaving || !ed.dirty.value) return true
+  leaveTo.value = to.fullPath
+  return false
+})
+function leaveAnyway() {
+  const to = leaveTo.value
+  leaveTo.value = null
+  leaving = true
+  if (to) router.push(to)
+}
+onBeforeRouteUpdate((to) => {
+  if (to.params.id === route.params.id || !ed.dirty.value) return true
+  leaveTo.value = to.fullPath
+  return false
+})
+
+const tree = ref<{ reload: () => void } | null>(null)
+watch(() => [doc.value?.status, doc.value?.title, doc.value?.schedule?.publishAt], () => tree.value?.reload())
 
 // 🔴 DELETING MOVES TO A BIN, IT DOES NOT ERASE. So this asks once and says what
 // actually happens: "can be restored" is the difference between a warning people
-// read and one they click past.
+// read and one they click past. A published page needs a Publisher (C26).
 const deleting = ref(false)
+const askDelete = ref(false)
+const canDelete = computed(() => (doc.value?.status === 'draft' ? canEdit.value : canPublish.value))
+const deleteError = ref('')
+const deleteTitle = computed(() => t('Move "{title}" to the bin?', { title: doc.value?.title ?? '' }))
 async function remove() {
   if (!doc.value || deleting.value) return
-  const ok = confirm(
-    `${t('Move "{title}" to the bin?', { title: doc.value.title })}\n\n${t('It disappears from the list and from your sites right away. You can restore it from the Bin filter in Content.')}`,
-  )
-  if (!ok) return
   deleting.value = true
   try {
     await deleteDocument(doc.value.id)
+    leaving = true
     await navigateTo('/content')
   } catch (e: unknown) {
-    msg.value = t('Could not delete: {message}', { message: (e as { message?: string })?.message ?? t('unknown error') })
+    deleteError.value = t('Could not delete: {message}', { message: (e as { message?: string })?.message ?? t('unknown error') })
   } finally {
     deleting.value = false
+    askDelete.value = false
   }
 }
 
-// The rules of the document's component that the saved draft breaks. They
-// block publishing only: the draft is saved either way (US-R244).
-const problems = ref<Problem[]>([])
-async function loadProblems() {
-  if (!doc.value) return
-  problems.value = await documentProblems(doc.value.id).catch(() => [])
-}
-watch(() => doc.value?.updatedAt, loadProblems, { immediate: true })
+// The rules the saved draft breaks, read again after every save, so the list
+// is there before anyone presses Publish (US-R209).
+watch(
+  () => ed.doc.value?.version,
+  async (v) => {
+    if (v === undefined || !doc.value) return
+    ed.problems.value = await documentProblems(doc.value.id).catch(() => ed.problems.value)
+  },
+)
 
-async function publish() {
-  if (!doc.value) return
-  try {
-    await updateDocument(doc.value.id, { body: body.value })
-    await publishDocument(doc.value.id)
-    problems.value = []
-    await refresh()
-    msg.value = t('Published')
-    refusal.value = ''
-  } catch (e) {
-    const found = problemsFrom(e)
-    if (found.length) {
-      problems.value = found
-      msg.value = t('Saved, not published')
-      await refresh()
-      return
-    }
-    if (!refused(e)) msg.value = t('Error: {message}', { message: (e as Error).message })
-  }
+// A problem names "body[2].heading"; the form selects "body.2.heading".
+function problemPath(path: string): string {
+  return path.replace(/\[(\d+)\]/g, '.$1')
 }
 
-// ⌘S and ⌘⇧P, and "Publish this page" in ⌘K (US-R104, US-R105). The page's
-// title names it under an overlay (US-R101).
-useEditorCommands().register({ save: () => void save(), publish: () => void publish() })
+async function duplicate() {
+  if (!doc.value) return
+  const copy = await editor.duplicate(doc.value.id)
+  await navigateTo(`/${copy.type}/${copy.id}`)
+}
+
+async function onSchedule(at: Date, done: (ok: boolean) => void) {
+  done(await ed.schedule(at))
+}
+
+// ⌘S, ⌘⇧P, ⌘Z and ⌘⇧Z, and "Publish this page" in ⌘K (US-R104, US-R105,
+// US-R118, US-R130): the shell owns the keys, and inside a text field the
+// browser's own undo of that field wins. The page's title names it under an
+// overlay (US-R101).
+useEditorCommands().register({
+  save: () => { if (canEdit.value) void ed.save() },
+  publish: () => { if (canPublish.value) void ed.publish() },
+  undo: () => ed.undo(),
+  redo: () => ed.redo(),
+})
+// 🔴 A REFUSED SAVE KEEPS WHAT WAS TYPED (US-R057): the form stays as it is
+// and says why; the projects overview is one click away.
+const refusal = computed(() => saveRefusal(t, ed.refused.value ?? undefined))
+watch(() => ed.refused.value, (status) => { if (status) track('editor.save_refused', { status }) })
 const shell = useShell()
 watch(() => doc.value?.title, (title) => (shell.pageTitle.value = title || ''), { immediate: true })
 onBeforeUnmount(() => (shell.pageTitle.value = ''))
@@ -155,8 +183,8 @@ function scheduleEnvelope() {
     try {
       const env = await previewEnvelope({
         type: doc.value!.type,
-        slug: doc.value!.slug,
-        title: doc.value!.title,
+        slug: ed.current.value.slug,
+        title: ed.current.value.title,
         locale: locale.value,
         body: body.value,
       })
@@ -169,13 +197,26 @@ function scheduleEnvelope() {
     }
   }, 250)
 }
-watch([body, visual, locale], scheduleEnvelope, { deep: true, immediate: true })
+watch([() => ed.current.value, visual, locale], scheduleEnvelope, { deep: true, immediate: true })
 onBeforeUnmount(() => clearTimeout(timer))
 
 // Selection, kept as a BODY path ("body.2.heading"). The editor marks the field
 // and its block; the preview gets the envelope path.
 const editorPane = ref<HTMLElement | null>(null)
 const selected = ref<string | null>(null)
+// The selected component: the innermost one with a _key on the selected
+// path, so a card in a grid is the card (US-R112). Comments are about it too.
+const selectedKey = computed(() => {
+  let node: unknown = body.value
+  let key = ''
+  for (const seg of selected.value?.split('.') ?? []) {
+    if (!node || typeof node !== 'object') break
+    node = (node as Record<string, unknown>)[seg]
+    const k = (node as { _key?: unknown } | null)?._key
+    if (typeof k === 'string') key = k
+  }
+  return key
+})
 const selectedInPreview = computed(() =>
   selected.value ? bodyToEnvelopePath(selected.value, blocksField.value) : null,
 )
@@ -205,6 +246,23 @@ function onPreviewSelect(envPath: string) {
   }
 }
 
+// A v2 bridge selects a component by its _key; one Studio does not know is
+// ignored (US-R112).
+function onPreviewSelectKey(key: string) {
+  const path = pathOfKey(body.value, key)
+  if (path) onPreviewSelect(bodyToEnvelopePath(path, blocksField.value) ?? '')
+}
+
+// Text typed on the page (US-R114): the field in the panel follows it.
+function onPreviewText(envPath: string, value: string) {
+  const path = envelopeToBodyPath(envPath, blocksField.value)
+  if (!path || !canEdit.value) return
+  const next = setText(body.value, path, value, locale.value)
+  if (!next) return
+  const root = path.split('.')[0]!
+  setField(root, next[root])
+}
+
 // Editor click or focus → innermost field (or block card) under it.
 function onEditorPick(e: Event) {
   const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-field-path]')
@@ -230,117 +288,184 @@ watch(
 </script>
 
 <template>
-  <div v-if="doc" :class="{ 've-layout': visual }">
-    <header class="ve-head">
-      <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
-        <NuxtLink :to="`/${doc.type}`">{{ typeLabel(doc.type) }}</NuxtLink>
-        <span aria-hidden="true"> / </span>
-        <span class="ve-crumb__here">{{ doc.title }}</span>
-      </nav>
-      <span class="ve-msg" role="status">{{ msg }}</span>
-      <fieldset class="ve-toggle" :aria-label="t('View')">
-        <button type="button" :class="{ on: !visual }" :aria-pressed="!visual" @click="setView('form')">{{ t('Form') }}</button>
-        <button type="button" :class="{ on: visual }" :aria-pressed="visual" @click="setView('visual')">{{ t('Visual') }}</button>
-      </fieldset>
-      <button class="rz-btn rz-btn--danger" :disabled="deleting" :title="t('Move to the bin')" @click="remove">
-        {{ deleting ? t('Deleting…') : t('Delete') }}
-      </button>
-      <button class="rz-btn" :disabled="saving" @click="save">{{ t('Save') }}</button>
-      <button class="rz-btn rz-btn--primary" @click="publish">{{ t('Publish') }}</button>
-    </header>
-    <GTAlert v-if="refusal" variant="warning" class="ve-refusal">
-      {{ refusal }}
-      <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
-    </GTAlert>
-    <GTAlert
-      v-if="problems.length"
-      variant="warning"
-      :heading="t('Fix this before publishing')"
-      class="ve-problems"
-    >
-      <ul>
-        <li v-for="(p, i) in problems" :key="i">{{ problemText(p, docType?.fields || []) }}</li>
-      </ul>
-    </GTAlert>
-    <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 8px">
-      {{ envelopeError }}
-    </p>
-
-    <template v-if="visual">
-      <div class="ve-canvas">
-        <VisualPreview
-          v-model:locale="locale"
-          :settings="previewSettings ?? { previewUrl: '', previewOrigin: '', previewReady: false }"
-          :type="doc.type"
-          :slug="doc.slug"
-          :envelope="envelope"
-          :selected="selectedInPreview"
-          :doc-fields="docType?.fields || []"
-          :block-defs="sch?.blocks || []"
-          @select="onPreviewSelect"
-          @back="setView('form')"
+  <div v-if="doc" class="ed">
+    <EditorPageTree
+      ref="tree"
+      class="ed__tree"
+      :current-id="doc.id"
+      :types="(sch?.docTypes || []).filter((d) => !d.singleton).map((d) => d.type)"
+      @open="(it: TreeItem) => navigateTo(`/${it.type}/${it.id}`)"
+    />
+    <div class="ed__main" :class="{ 've-layout': visual }">
+      <header class="ve-head">
+        <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
+          <NuxtLink :to="`/${doc.type}`">{{ typeLabel(doc.type) }}</NuxtLink>
+          <span aria-hidden="true"> / </span>
+          <span class="ve-crumb__here">{{ ed.current.value.title || t('Untitled') }}</span>
+        </nav>
+        <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
+        <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
+        <fieldset class="ve-toggle" :aria-label="t('View')">
+          <button type="button" :class="{ on: !visual }" :aria-pressed="!visual" @click="setView('form')">{{ t('Form') }}</button>
+          <button type="button" :class="{ on: visual }" :aria-pressed="visual" @click="setView('visual')">{{ t('Visual') }}</button>
+        </fieldset>
+        <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" :aria-label="t('Undo')" @click="ed.undo()">{{ t('Undo') }}</GTButton>
+        <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" :aria-label="t('Redo')" @click="ed.redo()">{{ t('Redo') }}</GTButton>
+        <GTButton v-if="canEdit" variant="outlined" size="sm" @click="duplicate">{{ t('Duplicate') }}</GTButton>
+        <GTButton v-if="canDelete" variant="negative" size="sm" :loading="deleting" :title="t('Move to the bin')" @click="askDelete = true">{{ t('Delete') }}</GTButton>
+        <GTButton
+          v-if="canEdit"
+          variant="secondary"
+          :disabled="!ed.dirty.value || !!ed.busy.value"
+          :loading="ed.busy.value === 'save'"
+          @click="ed.save()"
         >
-          <template #editor>
-            <div ref="editorPane" class="ve-editor" @click="onEditorPick" @focusin="onEditorPick">
-              <div class="ve-title">
-                <span class="ve-tile" aria-hidden="true">{{ (doc.title || '?').slice(0, 1) }}</span>
-                <h1>{{ doc.title }}</h1>
-                <p class="ve-meta">{{ doc.status }} · {{ doc.slug }}</p>
-              </div>
-              <div class="ve-blocks">
-              <SchemaField
-                v-for="f in blockFields"
-                :key="f.name"
-                :field="f"
-                :path="f.name"
-                :block-defs="sch?.blocks || []"
-                :model-value="body[f.name]"
-                @update:model-value="(v: unknown) => (body[f.name] = v)"
-              />
-              </div>
-              <details v-if="otherFields.length" class="ve-details" :open="!blockFields.length">
-                <summary>{{ t('Details') }}</summary>
-                <SchemaField
-                  v-for="f in otherFields"
-                  :key="f.name"
-                  :field="f"
-                  :path="f.name"
-                  :block-defs="sch?.blocks || []"
-                  :model-value="body[f.name]"
-                  @update:model-value="(v: unknown) => (body[f.name] = v)"
-                />
-              </details>
-            </div>
-          </template>
-        </VisualPreview>
-      </div>
-    </template>
+          {{ t('Save') }}
+        </GTButton>
+        <EditorPublishMenu
+          :doc="doc"
+          :dirty="ed.dirty.value"
+          :busy="ed.busy.value"
+          :can-publish="canPublish"
+          :can-edit="canEdit"
+          @publish="ed.publish()"
+          @schedule="onSchedule"
+          @cancel-schedule="ed.cancelSchedule()"
+          @unpublish="ed.unpublish()"
+          @discard="ed.discard()"
+        />
+      </header>
+      <GTAlert v-if="refusal" variant="warning">
+        {{ refusal }}
+        <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
+      </GTAlert>
+      <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
+        {{ t(ed.notice.value.text) }}
+      </GTAlert>
+      <!-- The rules the saved draft breaks block publishing only (US-R244). -->
+      <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
+        <ul class="ed__missing">
+          <li v-for="(p, i) in ed.problems.value" :key="i">
+            <GTButton v-if="p.path" variant="link" size="sm" @click="selected = problemPath(p.path)">{{ problemText(p, docType?.fields || []) }}</GTButton>
+            <span v-else>{{ problemText(p, docType?.fields || []) }}</span>
+          </li>
+        </ul>
+      </GTAlert>
+      <GTAlert v-if="deleteError" variant="error">{{ deleteError }}</GTAlert>
+      <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 8px">
+        {{ envelopeError }}
+      </p>
 
-    <div v-else class="ve-form">
-      <div class="ve-title">
-        <span class="ve-tile" aria-hidden="true">{{ (doc.title || '?').slice(0, 1) }}</span>
-        <h1>{{ doc.title }}</h1>
-        <p class="ve-meta">{{ doc.status }} · {{ doc.slug }}</p>
+      <template v-if="visual">
+        <div class="ve-canvas">
+          <VisualPreview
+            v-model:locale="locale"
+            :settings="previewSettings ?? { previewUrl: '', previewOrigin: '', previewReady: false }"
+            :type="doc.type"
+            :slug="ed.current.value.slug"
+            :envelope="envelope"
+            :selected="selectedInPreview"
+            :doc-fields="docType?.fields || []"
+            :block-defs="sch?.blocks || []"
+            :selected-key="selectedKey"
+            :can-edit="canEdit"
+            @select="onPreviewSelect"
+            @select-key="onPreviewSelectKey"
+            @text="onPreviewText"
+            @back="setView('form')"
+          >
+            <template #editor>
+              <div ref="editorPane" class="ve-editor" @click="onEditorPick" @focusin="onEditorPick">
+                <div class="ve-blocks">
+                  <SchemaField
+                    v-for="f in blockFields"
+                    :key="f.name"
+                    :field="f"
+                    :path="f.name"
+                    :block-defs="sch?.blocks || []"
+                    :model-value="body[f.name]"
+                    @update:model-value="(v: unknown) => setField(f.name, v)"
+                  />
+                </div>
+                <details v-if="otherFields.length" class="ve-details" :open="!blockFields.length">
+                  <summary>{{ t('Details') }}</summary>
+                  <SchemaField
+                    v-for="f in otherFields"
+                    :key="f.name"
+                    :field="f"
+                    :path="f.name"
+                    :block-defs="sch?.blocks || []"
+                    :model-value="body[f.name]"
+                    @update:model-value="(v: unknown) => setField(f.name, v)"
+                  />
+                </details>
+              </div>
+            </template>
+          </VisualPreview>
+        </div>
+      </template>
+
+      <div v-else ref="editorPane" class="ve-form" @click="onEditorPick" @focusin="onEditorPick">
+        <SchemaField
+          v-for="f in docType?.fields || []"
+          :key="f.name"
+          :field="f"
+          :path="f.name"
+          :block-defs="sch?.blocks || []"
+          :model-value="body[f.name]"
+          @update:model-value="(v: unknown) => setField(f.name, v)"
+        />
+        <p v-if="!docType" class="rz-field__hint">{{ t('Unknown document type "{type}": not in the schema.', { type: doc.type }) }}</p>
       </div>
-      <SchemaField
-        v-for="f in docType?.fields || []"
-        :key="f.name"
-        :field="f"
-        :path="f.name"
-        :block-defs="sch?.blocks || []"
-        :model-value="body[f.name]"
-        @update:model-value="(v: unknown) => (body[f.name] = v)"
-      />
-      <p v-if="!docType" class="rz-field__hint">{{ t('Unknown document type "{type}": not in the schema.', { type: doc.type }) }}</p>
     </div>
+    <EditorRail
+      :doc="doc"
+      :title="ed.current.value.title"
+      :slug="ed.current.value.slug"
+      :body="body"
+      :component-key="selectedKey"
+      :locale="locale"
+      :can-edit="canEdit"
+      :slug-locked="!!docType?.singleton"
+      :members="members"
+      :can-resolve="canResolve"
+      @update:title="(v: string) => setMeta('title', v)"
+      @update:slug="(v: string) => setMeta('slug', v)"
+      @restore="(v: number) => ed.restore(v)"
+    />
+
+    <!-- Hosts the media library for asset fields until the shell's Media overlay does. -->
+    <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
+    <GTConfirmDialog
+      :open="askDelete"
+      :title="deleteTitle"
+      :message="t('It disappears from the list and from your sites right away. You can restore it from the Bin filter in Content.')"
+      :confirm-label="t('Move to the bin')"
+      :cancel-label="t('Cancel')"
+      destructive
+      :loading="deleting"
+      @update:open="(v: boolean) => (askDelete = v)"
+      @confirm="remove"
+    />
+    <GTConfirmDialog
+      :open="!!leaveTo"
+      :title="t('Leave without saving?')"
+      :message="t('Your unsaved changes will be lost.')"
+      :confirm-label="t('Leave')"
+      :cancel-label="t('Stay')"
+      destructive
+      @update:open="(v: boolean) => { if (!v) leaveTo = null }"
+      @confirm="leaveAnyway"
+    />
   </div>
   <p v-else class="rz-field__hint">{{ t('Loading…') }}</p>
 </template>
 
 <style scoped>
-.ve-refusal {
-  margin: 0 0 12px;
-}
+.ed { display: flex; gap: 16px; min-height: calc(100vh - 56px); }
+.ed__tree { width: 240px; flex: none; border-right: 1px solid var(--rz-border); padding-right: 12px; overflow-y: auto; }
+.ed__main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ed__missing { margin: 8px 0 0; padding-left: 16px; }
 .ve-head {
   display: flex;
   align-items: center;
@@ -365,38 +490,6 @@ watch(
   color: var(--rz-text);
 }
 .ve-msg {
-  color: var(--rz-text-muted);
-  font-size: 14px;
-}
-.ve-title {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 16px;
-}
-.ve-tile {
-  width: 64px;
-  height: 64px;
-  border-radius: 16px;
-  background: var(--rz-gold);
-  color: var(--rz-navy);
-  font-family: var(--rz-font-display);
-  font-weight: 600;
-  font-size: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-transform: uppercase;
-}
-.ve-title h1 {
-  margin: 12px 0 0;
-  font-size: 40px;
-  line-height: 1.1;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-.ve-meta {
-  margin: 0;
   color: var(--rz-text-muted);
   font-size: 14px;
 }
@@ -471,16 +564,5 @@ watch(
   .ve-canvas {
     height: 90vh;
   }
-}
-</style>
-
-<style scoped>
-/* The only destructive action in the editor: it must not look like Save. */
-.rz-btn--danger {
-  color: #b3261e;
-  border-color: color-mix(in srgb, #b3261e 35%, var(--rz-border));
-}
-.rz-btn--danger:hover:not(:disabled) {
-  background: color-mix(in srgb, #b3261e 8%, transparent);
 }
 </style>

@@ -1,0 +1,409 @@
+package content
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+var _ Editorial = (*MemoryStore)(nil)
+
+type memSchedule struct {
+	tenant uuid.UUID
+	Schedule
+}
+
+// The m* helpers mirror the Postgres store's transaction steps; the caller
+// holds s.mu for writing.
+
+func (s *MemoryStore) mstate(tenantID, id uuid.UUID) (editState, error) {
+	d, ok := s.byID[id]
+	if !ok || d.TenantID != tenantID {
+		return editState{}, ErrNotFound
+	}
+	if d.DeletedAt != nil {
+		return editState{}, ErrDeleted
+	}
+	st := editState{doc: cloneDoc(d)}
+	if dr, ok := s.drafts[id]; ok {
+		dr.Body = append(json.RawMessage(nil), dr.Body...)
+		st.draft = &dr
+	}
+	return st, nil
+}
+
+func (s *MemoryStore) mcheckBase(st editState, base *int) error {
+	if base == nil || *base == st.doc.Version {
+		return nil
+	}
+	c := &VersionConflictError{Version: st.doc.Version, UpdatedAt: st.doc.UpdatedAt}
+	for i := len(s.versions) - 1; i >= 0; i-- {
+		if v := s.versions[i]; v.DocumentID == st.doc.ID {
+			c.Editor, c.UpdatedAt = v.Editor, v.CreatedAt
+			break
+		}
+	}
+	return c
+}
+
+func (s *MemoryStore) mhistory(ctx context.Context, d Document, action, title, slug string, body json.RawMessage, status string) {
+	s.versions = append(s.versions, Version{
+		ID: s.newUUID(), DocumentID: d.ID, Version: d.Version, Title: title, Slug: slug,
+		Body: append(json.RawMessage(nil), body...), Status: status, CreatedAt: s.now().UTC(),
+		Action: action, Editor: changeFrom(ctx).Editor,
+	})
+}
+
+func (s *MemoryStore) mslugFree(d Document, slug string) error {
+	for _, o := range s.byID {
+		if o.ID == d.ID || o.TenantID != d.TenantID || o.Dataset != d.Dataset || o.Type != d.Type || o.DeletedAt != nil {
+			continue
+		}
+		title := o.Title
+		dr, hasDraft := s.drafts[o.ID]
+		if hasDraft {
+			title = dr.Title
+		}
+		if o.Slug == slug || (hasDraft && dr.Slug == slug) {
+			return &SlugTakenError{By: slugHolder{ID: o.ID, Title: title}}
+		}
+	}
+	return nil
+}
+
+func (s *MemoryStore) mwriteDraft(ctx context.Context, st editState, title, slug string, body json.RawMessage, action string) error {
+	if _, cur, _ := st.current(); slug != cur {
+		if err := s.mslugFree(st.doc, slug); err != nil {
+			return err
+		}
+	}
+	d := s.byID[st.doc.ID]
+	now := s.now().UTC()
+	if d.Status == StatusPublished {
+		if sameContent(d, title, slug, body) {
+			delete(s.drafts, d.ID)
+		} else {
+			s.drafts[d.ID] = draftRow{
+				Title: title, Slug: slug, Body: append(json.RawMessage(nil), body...),
+				Editor: changeFrom(ctx).Editor, UpdatedAt: now,
+			}
+		}
+	} else {
+		d.Title, d.Slug, d.Body, d.UpdatedAt = title, slug, append(json.RawMessage(nil), body...), now
+	}
+	d.Version++
+	s.byID[d.ID] = d
+	s.mhistory(ctx, d, action, title, slug, body, editorStatus(d.Status, !sameContent(d, title, slug, body)))
+	return nil
+}
+
+func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string, force bool) (Document, error) {
+	if !force && st.doc.Status == StatusPublished && st.draft == nil {
+		return st.doc, ErrAlreadyPublished
+	}
+	title, slug, body := st.current()
+	if slug != st.doc.Slug {
+		for _, o := range s.byID {
+			if o.ID != st.doc.ID && o.TenantID == st.doc.TenantID && o.Type == st.doc.Type && o.Slug == slug && o.DeletedAt == nil {
+				return Document{}, ErrSlugConflict
+			}
+		}
+	}
+	d := s.byID[st.doc.ID]
+	now := s.now().UTC()
+	d.Title, d.Slug, d.Body = title, slug, append(json.RawMessage(nil), body...)
+	d.Status, d.PublishedAt, d.UpdatedAt = StatusPublished, &now, now
+	d.Version++
+	s.byID[d.ID] = d
+	delete(s.drafts, d.ID)
+	s.mhistory(ctx, d, action, d.Title, d.Slug, d.Body, d.Status)
+	s.emit(ctx, EventPublished, d)
+	return cloneDoc(d), nil
+}
+
+func (s *MemoryStore) munpublish(ctx context.Context, st editState) Document {
+	wasPublished := st.doc.Status == StatusPublished
+	title, slug, body := st.current()
+	d := s.byID[st.doc.ID]
+	d.Title, d.Slug, d.Body = title, slug, append(json.RawMessage(nil), body...)
+	d.Status = StatusDraft
+	d.Version++
+	d.UpdatedAt = s.now().UTC()
+	s.byID[d.ID] = d
+	delete(s.drafts, d.ID)
+	if wasPublished {
+		s.mhistory(ctx, d, ActionUnpublished, d.Title, d.Slug, d.Body, d.Status)
+		s.emit(ctx, EventUnpublished, d)
+	}
+	return cloneDoc(d)
+}
+
+func (s *MemoryStore) meditor(tenantID, id uuid.UUID) (EditorDocument, error) {
+	st, err := s.mstate(tenantID, id)
+	if err != nil {
+		return EditorDocument{}, err
+	}
+	var sc *Schedule
+	if m, ok := s.schedules[id]; ok {
+		c := m.Schedule
+		sc = &c
+	}
+	return st.editor(sc), nil
+}
+
+// editorOp runs one locked step against a live document and returns the
+// editor's view afterwards.
+func (s *MemoryStore) editorOp(tenantID, id uuid.UUID, base *int, op func(st editState) error) (EditorDocument, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.mstate(tenantID, id)
+	if err != nil {
+		return EditorDocument{}, err
+	}
+	if err := s.mcheckBase(st, base); err != nil {
+		return EditorDocument{}, err
+	}
+	if err := op(st); err != nil {
+		return EditorDocument{}, err
+	}
+	return s.meditor(tenantID, id)
+}
+
+// Draft implements Editorial.
+func (s *MemoryStore) Draft(_ context.Context, tenantID, id uuid.UUID) (EditorDocument, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.meditor(tenantID, id)
+}
+
+// SaveDraft implements Editorial.
+func (s *MemoryStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, in DraftInput) (EditorDocument, error) {
+	if err := in.Validate(); err != nil {
+		return EditorDocument{}, err
+	}
+	return s.editorOp(tenantID, id, in.BaseVersion, func(st editState) error {
+		title, slug, body := st.current()
+		if in.Title != nil {
+			title = *in.Title
+		}
+		if in.Slug != nil {
+			slug = *in.Slug
+		}
+		if in.Body != nil {
+			body = *in.Body
+		}
+		return s.mwriteDraft(ctx, st, title, slug, body, ActionSaved)
+	})
+}
+
+// PublishDraft implements Editorial.
+func (s *MemoryStore) PublishDraft(ctx context.Context, tenantID, id uuid.UUID, base *int, action string) (EditorDocument, error) {
+	return s.editorOp(tenantID, id, base, func(st editState) error {
+		_, err := s.mpublish(ctx, st, action, false)
+		return err
+	})
+}
+
+// UnpublishDraft implements Editorial.
+func (s *MemoryStore) UnpublishDraft(ctx context.Context, tenantID, id uuid.UUID, base *int) (EditorDocument, error) {
+	return s.editorOp(tenantID, id, base, func(st editState) error {
+		if st.doc.Status != StatusPublished {
+			return ErrNotPublished
+		}
+		s.munpublish(ctx, st)
+		return nil
+	})
+}
+
+// Discard implements Editorial.
+func (s *MemoryStore) Discard(ctx context.Context, tenantID, id uuid.UUID, base *int) (EditorDocument, error) {
+	return s.editorOp(tenantID, id, base, func(st editState) error {
+		if st.doc.Status != StatusPublished || st.draft == nil {
+			return ErrNothingToDiscard
+		}
+		delete(s.drafts, id)
+		d := s.byID[id]
+		d.Version++
+		s.byID[id] = d
+		s.mhistory(ctx, d, ActionDiscarded, st.draft.Title, st.draft.Slug, st.draft.Body, StatusChanged)
+		return nil
+	})
+}
+
+// RestoreVersion implements Editorial.
+func (s *MemoryStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UUID, version int, base *int) (EditorDocument, error) {
+	return s.editorOp(tenantID, id, base, func(st editState) error {
+		v, ok := s.mversion(id, version)
+		if !ok {
+			return ErrNotFound
+		}
+		_, slug, _ := st.current()
+		return s.mwriteDraft(ctx, st, v.Title, slug, v.Body, ActionRestored)
+	})
+}
+
+func (s *MemoryStore) mversion(id uuid.UUID, version int) (Version, bool) {
+	for _, v := range s.versions {
+		if v.DocumentID == id && v.Version == version {
+			v.Body = append(json.RawMessage(nil), v.Body...)
+			return v, true
+		}
+	}
+	return Version{}, false
+}
+
+// History implements Editorial.
+func (s *MemoryStore) History(_ context.Context, tenantID, id uuid.UUID, p HistoryPage) ([]HistoryEntry, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if d, ok := s.byID[id]; !ok || d.TenantID != tenantID {
+		return nil, ErrNotFound
+	}
+	out := make([]HistoryEntry, 0)
+	for i := len(s.versions) - 1; i >= 0 && len(out) < p.limit(); i-- {
+		v := s.versions[i]
+		if v.DocumentID != id || (p.Before != 0 && v.Version >= p.Before) {
+			continue
+		}
+		action := v.Action
+		if action == "" {
+			action = ActionPublished
+		}
+		out = append(out, HistoryEntry{Version: v.Version, Action: action, Editor: v.Editor, Title: v.Title, Slug: v.Slug, CreatedAt: v.CreatedAt})
+	}
+	return out, nil
+}
+
+// VersionBody implements Editorial.
+func (s *MemoryStore) VersionBody(_ context.Context, tenantID, id uuid.UUID, version int) (Version, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if d, ok := s.byID[id]; !ok || d.TenantID != tenantID {
+		return Version{}, ErrNotFound
+	}
+	v, ok := s.mversion(id, version)
+	if !ok {
+		return Version{}, ErrNotFound
+	}
+	return v, nil
+}
+
+// Tree implements Editorial.
+func (s *MemoryStore) Tree(_ context.Context, tenantID uuid.UUID, f TreeFilter) ([]TreeItem, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	q := strings.ToLower(strings.TrimSpace(f.Q))
+	var only map[uuid.UUID]bool
+	if f.IDs != nil {
+		only = make(map[uuid.UUID]bool, len(f.IDs))
+		for _, id := range f.IDs {
+			only[id] = true
+		}
+	}
+	out := make([]TreeItem, 0)
+	for _, d := range s.byID {
+		if d.TenantID != tenantID || d.DeletedAt != nil || (f.Type != "" && d.Type != f.Type) || (only != nil && !only[d.ID]) {
+			continue
+		}
+		it := TreeItem{ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug, Status: d.Status, UpdatedAt: d.UpdatedAt}
+		if dr, ok := s.drafts[d.ID]; ok {
+			it.Title, it.Slug, it.UpdatedAt = dr.Title, dr.Slug, dr.UpdatedAt
+			it.Status = editorStatus(d.Status, true)
+		}
+		if q != "" && !strings.Contains(strings.ToLower(it.Title), q) && !strings.Contains(strings.ToLower(it.Slug), q) {
+			continue
+		}
+		if sc, ok := s.schedules[d.ID]; ok {
+			at := sc.PublishAt
+			it.ScheduledAt = &at
+		}
+		out = append(out, it)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Slug != out[j].Slug {
+			return out[i].Slug < out[j].Slug
+		}
+		return out[i].ID.String() < out[j].ID.String()
+	})
+	return out, nil
+}
+
+// SetSchedule implements Editorial.
+func (s *MemoryStore) SetSchedule(ctx context.Context, tenantID, id uuid.UUID, at time.Time) (Schedule, error) {
+	if !at.After(s.now()) {
+		return Schedule{}, ErrPastTime
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.mstate(tenantID, id); err != nil {
+		return Schedule{}, err
+	}
+	sc := Schedule{PublishAt: at.UTC(), Editor: changeFrom(ctx).Editor, CreatedAt: s.now().UTC()}
+	s.schedules[id] = memSchedule{tenant: tenantID, Schedule: sc}
+	return sc, nil
+}
+
+// GetSchedule implements Editorial.
+func (s *MemoryStore) GetSchedule(_ context.Context, tenantID, id uuid.UUID) (Schedule, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	sc, ok := s.schedules[id]
+	if !ok || sc.tenant != tenantID {
+		return Schedule{}, ErrNoSchedule
+	}
+	return sc.Schedule, nil
+}
+
+// CancelSchedule implements Editorial.
+func (s *MemoryStore) CancelSchedule(_ context.Context, tenantID, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sc, ok := s.schedules[id]
+	if !ok || sc.tenant != tenantID {
+		return ErrNoSchedule
+	}
+	delete(s.schedules, id)
+	return nil
+}
+
+// RunDueSchedules implements Editorial.
+func (s *MemoryStore) RunDueSchedules(ctx context.Context, now time.Time, check ScheduleCheck) (ScheduleRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var run ScheduleRun
+	for id, sc := range s.schedules {
+		if sc.FailedAt != nil || sc.PublishAt.After(now) {
+			continue
+		}
+		ctx := WithChange(ctx, Change{Editor: sc.Editor, Locales: changeFrom(ctx).Locales})
+		st, err := s.mstate(sc.tenant, id)
+		if err != nil {
+			delete(s.schedules, id)
+			continue
+		}
+		reason := error(nil)
+		if check != nil {
+			reason = check(ctx, sc.tenant, st.editor(nil))
+		}
+		if reason == nil {
+			if _, err := s.mpublish(ctx, st, ActionScheduledPublish, false); err != nil && !errors.Is(err, ErrAlreadyPublished) {
+				reason = err
+			}
+		}
+		if reason != nil {
+			t := now.UTC()
+			sc.LastError, sc.FailedAt = reason.Error(), &t
+			s.schedules[id] = sc
+			run.add(outcomeFailed)
+			continue
+		}
+		delete(s.schedules, id)
+		run.add(outcomePublished)
+	}
+	return run, nil
+}

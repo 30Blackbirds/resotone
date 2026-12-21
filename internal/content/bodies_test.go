@@ -24,6 +24,11 @@ func TestVisitBodies_SeesLiveBinAndHistory(t *testing.T) {
 	if _, err := s.Publish(ctx, tenantB, other.ID); err != nil {
 		t.Fatal(err)
 	}
+	// Unpublished changes of the live page are a body of their own.
+	edited := json.RawMessage(`{"blocks":[{"_type":"hero"}]}`)
+	if _, err := s.SaveDraft(ctx, tenantA, live.ID, DraftInput{Body: &edited}); err != nil {
+		t.Fatal(err)
+	}
 
 	var seen []Body
 	err := s.VisitBodies(tenantA, func(b Body) (json.RawMessage, bool, error) {
@@ -33,18 +38,25 @@ func TestVisitBodies_SeesLiveBinAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VisitBodies: %v", err)
 	}
-	if len(seen) != 3 {
-		t.Fatalf("saw %d bodies, want 3 (live, bin, one history): %+v", len(seen), seen)
+	// History: the live page's "created", "published" and the saved draft,
+	// and the binned post's "created".
+	if len(seen) != 7 {
+		t.Fatalf("saw %d bodies, want 7 (live, bin, draft, four history): %+v", len(seen), seen)
 	}
-	var liveN, histN, binN int
+	var liveN, histN, binN, draftN int
 	for _, b := range seen {
 		switch {
 		case b.DocumentID == other.ID:
 			t.Fatalf("saw a body of another tenant")
 		case b.History:
 			histN++
-			if b.DocumentID != live.ID || b.Type != "page" || b.Deleted {
+			if (b.DocumentID != live.ID || b.Deleted) && (b.DocumentID != binned.ID || !b.Deleted) {
 				t.Errorf("history body = %+v", b)
+			}
+		case b.Draft:
+			draftN++
+			if b.DocumentID != live.ID || string(b.Raw) != string(edited) {
+				t.Errorf("draft body = %+v", b)
 			}
 		case b.Deleted:
 			binN++
@@ -58,8 +70,8 @@ func TestVisitBodies_SeesLiveBinAndHistory(t *testing.T) {
 			}
 		}
 	}
-	if liveN != 1 || histN != 1 || binN != 1 {
-		t.Errorf("live=%d history=%d bin=%d, want 1 each", liveN, histN, binN)
+	if liveN != 1 || histN != 4 || binN != 1 || draftN != 1 {
+		t.Errorf("live=%d history=%d bin=%d draft=%d, want 1, 4, 1, 1", liveN, histN, binN, draftN)
 	}
 }
 
@@ -90,12 +102,10 @@ func TestVisitBodies_StoresChangedBodies(t *testing.T) {
 	if string(got.Body) != `{"x":1}` {
 		t.Errorf("live body = %s, want rewritten", got.Body)
 	}
-	vs, err := s.ListVersions(ctx, tenantA, d.ID)
-	if err != nil || len(vs) != 1 {
-		t.Fatalf("versions = %v, %v", vs, err)
-	}
-	if string(vs[0].Body) != `{"x":1}` {
-		t.Errorf("history body = %s, want rewritten", vs[0].Body)
+	for _, v := range versionsOf(ctx, t, s, tenantA, d.ID) {
+		if string(v.Body) != `{"x":1}` {
+			t.Errorf("history body v%d = %s, want rewritten", v.Version, v.Body)
+		}
 	}
 	k, err := s.Get(ctx, tenantA, keep.ID)
 	if err != nil {
@@ -131,9 +141,10 @@ func TestVisitBodies_ErrorStoresNothing(t *testing.T) {
 			if string(got.Body) != `{"blocks":[]}` {
 				t.Errorf("live body = %s, want unchanged", got.Body)
 			}
-			vs, _ := s.ListVersions(ctx, tenantA, d.ID)
-			if len(vs) != 1 || string(vs[0].Body) != `{"blocks":[]}` {
-				t.Errorf("history = %+v, want unchanged", vs)
+			for _, v := range versionsOf(ctx, t, s, tenantA, d.ID) {
+				if string(v.Body) != `{"blocks":[]}` {
+					t.Errorf("history v%d = %s, want unchanged", v.Version, v.Body)
+				}
 			}
 		})
 	}
