@@ -15,8 +15,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/testpg"
+	"github.com/30blackbirds/resotone/migrations"
 )
 
 func pgSetup(t *testing.T) (*Service, *content.PostgresStore, *pgxpool.Pool) {
@@ -214,5 +216,103 @@ func TestPostgresTagDeleteRacesASave(t *testing.T) {
 	}
 	if got := pgTags(t, docs, tenant, id); got != "" {
 		t.Fatalf("document holds %q", got)
+	}
+}
+
+// Files carry the project's tags in Postgres too (0042): the trigger refuses a
+// tag the project does not have, renaming and deleting a tag reach files, and
+// files are counted.
+func TestPostgresFilesCarryProjectTags(t *testing.T) {
+	ctx := context.Background()
+	s, _, app := pgSetup(t)
+	files := media.NewPostgresStore(app)
+	tenant := uuid.New()
+	for _, n := range []string{"press", "live"} {
+		if _, err := s.Create(ctx, tenant, NewTag{Name: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := files.Create(ctx, tenant, media.Asset{Kind: media.KindFile, StorageKey: uuid.NewString(), Mime: "application/pdf", Filename: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(tags ...string) error {
+		_, err := files.Update(ctx, tenant, a.ID, media.Patch{Tags: &tags})
+		return err
+	}
+	var ute *media.UnknownTagError
+	if err := set("nope"); !errors.As(err, &ute) || ute.Tag != "nope" || !errors.Is(err, media.ErrInvalid) {
+		t.Fatalf("unknown tag = %v", err)
+	}
+	if err := set("press", "live"); err != nil {
+		t.Fatal(err)
+	}
+	if err := set("press", "live"); err != nil {
+		t.Fatalf("saving the same tags again: %v", err)
+	}
+	name := "news"
+	got, err := s.Update(ctx, tenant, "press", Patch{Name: &name})
+	if err != nil || got.Files != 1 {
+		t.Fatalf("rename = %+v, %v", got, err)
+	}
+	b, _ := files.Get(ctx, tenant, a.ID)
+	if strings.Join(b.Tags, ",") != "news,live" {
+		t.Fatalf("file tags after rename = %v; want news,live (order kept)", b.Tags)
+	}
+	if n, err := s.Delete(ctx, tenant, "live"); err != nil || n != 1 {
+		t.Fatalf("delete = %d, %v", n, err)
+	}
+	b, _ = files.Get(ctx, tenant, a.ID)
+	if strings.Join(b.Tags, ",") != "news" {
+		t.Fatalf("file tags after delete = %v", b.Tags)
+	}
+}
+
+// 0042 turns every tag a file already carries into a project tag, skips one
+// outside the name shape without failing, and can run again. A file keeping a
+// tag that could not become a project tag can still be saved.
+func TestPostgresFileTagsBecomeProjectTags(t *testing.T) {
+	ctx := context.Background()
+	pool, dsn := testpg.PoolDSN(t)
+	if _, err := persistence.Migrate(ctx, pool); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	tenant := uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A file from before 0042: its tags were never checked.
+	exec(`alter table resonans_app.assets disable trigger assets_tags_known`)
+	exec(`insert into resonans_app.assets (tenant_id, kind, storage_key, mime, size_bytes, filename, tags)
+		values ($1, 'file', $2, 'application/pdf', 1, 'x', array['summer-2027', 'Bad Tag'])`, tenant, uuid.NewString())
+	exec(`alter table resonans_app.assets enable trigger assets_tags_known`)
+	sql, err := migrations.FS.ReadFile("0042-asset-tags-known.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(string(sql))
+	exec(string(sql))
+
+	app := testpg.AppPool(t, pool, dsn, "tags_it_app")
+	s := &Service{Store: NewPostgresStore(app)}
+	got, err := s.List(ctx, tenant)
+	if err != nil || len(got) != 1 || got[0].Name != "summer-2027" || got[0].Label != "summer-2027" || got[0].Files != 1 {
+		t.Fatalf("project tags after 0042 = %+v, %v", got, err)
+	}
+	files := media.NewPostgresStore(app)
+	list, err := files.List(ctx, tenant, media.ListFilter{})
+	if err != nil || len(list.Assets) != 1 {
+		t.Fatalf("files = %+v, %v", list, err)
+	}
+	alt := "kept"
+	if _, err := files.Update(ctx, tenant, list.Assets[0].ID, media.Patch{Alt: &alt}); err != nil {
+		t.Fatalf("saving a file that keeps an old tag: %v", err)
+	}
+	keep := []string{"summer-2027"}
+	if _, err := files.Update(ctx, tenant, list.Assets[0].ID, media.Patch{Tags: &keep}); err != nil {
+		t.Fatalf("removing the old tag: %v", err)
 	}
 }

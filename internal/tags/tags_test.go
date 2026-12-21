@@ -181,7 +181,7 @@ func TestDeleteTakesTheTagOffDocuments(t *testing.T) {
 	if _, err := s.Delete(ctx, tenant, "press"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice = %v", err)
 	}
-	if !strings.Contains(log.String(), "documents=3") {
+	if !strings.Contains(log.String(), "taken_off=3") {
 		t.Errorf("log = %s", log.String())
 	}
 	// The documents survive: only the tag went.

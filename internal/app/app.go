@@ -354,7 +354,7 @@ func Run(ctx context.Context) error {
 		<-dispatcherDone
 	}()
 
-	listSvc, tagSvc := taxonomy(pool, store, logger)
+	listSvc, tagSvc := taxonomy(pool, store, mediaStore, logger)
 
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{

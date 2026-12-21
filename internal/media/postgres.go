@@ -471,6 +471,10 @@ func parseFocus(b []byte) *Focus {
 // project's, or no longer exists) into ErrFolderNotFound.
 func folderErr(err error) error {
 	var pg *pgconn.PgError
+	// The tag trigger raises 23503 too; it names itself, a folder key does not.
+	if errors.As(err, &pg) && pg.ConstraintName == unknownTagConstraint {
+		return &UnknownTagError{Tag: strings.TrimPrefix(pg.Message, "unknown tag ")}
+	}
 	if errors.As(err, &pg) && pg.Code == "23503" {
 		return ErrFolderNotFound
 	}

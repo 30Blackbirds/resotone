@@ -38,7 +38,9 @@ type Tag struct {
 	Name  string    `json:"name"`
 	Label string    `json:"label"`
 	// Documents is the number of live documents carrying the tag.
-	Documents int       `json:"documents"`
+	Documents int `json:"documents"`
+	// Files is the number of live files carrying the tag (US-R285).
+	Files     int       `json:"files"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -62,8 +64,8 @@ type Store interface {
 	Create(ctx context.Context, tenant uuid.UUID, in NewTag) (Tag, error)
 	// Update renames name, and the tag on every document when the name changes.
 	Update(ctx context.Context, tenant uuid.UUID, name string, p Patch) (Tag, error)
-	// Delete removes the tag and takes it off every document, returning how
-	// many documents carried it.
+	// Delete removes the tag and takes it off every document and file,
+	// returning how many documents and files carried it.
 	Delete(ctx context.Context, tenant uuid.UUID, name string) (int, error)
 	// Missing returns the names among names the tenant has no tag for.
 	Missing(ctx context.Context, tenant uuid.UUID, names []string) ([]string, error)
@@ -121,11 +123,11 @@ func (s *Service) Update(ctx context.Context, tenant uuid.UUID, name string, p P
 	return t, err
 }
 
-// Delete removes a tag from the project and from every document.
+// Delete removes a tag from the project and from every document and file.
 func (s *Service) Delete(ctx context.Context, tenant uuid.UUID, name string) (int, error) {
 	n, err := s.Store.Delete(ctx, tenant, name)
 	if err == nil {
-		s.event(ctx, "tag.deleted", tenant, "documents", n)
+		s.event(ctx, "tag.deleted", tenant, "taken_off", n)
 	}
 	return n, err
 }

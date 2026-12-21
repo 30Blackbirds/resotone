@@ -34,18 +34,20 @@ func (s *PostgresStore) inTx(ctx context.Context, tenant uuid.UUID, fn func(pgx.
 	})
 }
 
-// tagColumns selects a Tag with its live document count.
+// tagColumns selects a Tag with its live document and file counts.
 //
 // Every statement names the tenant as well as relying on row level security,
 // so a role that bypasses it (a superuser in development) still cannot reach
 // another project's tags or documents.
 const tagColumns = `t.id, t.name, t.label, t.created_at, t.updated_at,
 	(select count(*) from resonans_app.documents d
-	  where d.tenant_id = t.tenant_id and d.tags @> array[t.name] and d.deleted_at is null)`
+	  where d.tenant_id = t.tenant_id and d.tags @> array[t.name] and d.deleted_at is null),
+	(select count(*) from resonans_app.assets a
+	  where a.tenant_id = t.tenant_id and a.tags @> array[t.name] and a.deleted_at is null)`
 
 func scanTag(r pgx.Row) (Tag, error) {
 	var t Tag
-	err := r.Scan(&t.ID, &t.Name, &t.Label, &t.CreatedAt, &t.UpdatedAt, &t.Documents)
+	err := r.Scan(&t.ID, &t.Name, &t.Label, &t.CreatedAt, &t.UpdatedAt, &t.Documents, &t.Files)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Tag{}, ErrNotFound
 	}
@@ -106,9 +108,22 @@ func (s *PostgresStore) Update(ctx context.Context, tenant uuid.UUID, name strin
 			where tenant_id = $3 and tags @> array[$1]`, name, t.Name, tenant); err != nil {
 			return fmt.Errorf("tags: rename on documents: %w", err)
 		}
-		// The count was read before the documents were renamed.
-		return tx.QueryRow(ctx, `select count(*) from resonans_app.documents
-			where tenant_id = $2 and tags @> array[$1] and deleted_at is null`, t.Name, tenant).Scan(&t.Documents)
+		// Files keep the order their tags were given in.
+		if _, err := tx.Exec(ctx, `
+			update resonans_app.assets set tags = (
+			  select array_agg(x order by o) from (
+			    select x, min(o) as o from unnest(array_replace(tags, $1, $2)) with ordinality as u(x, o)
+			    group by x) as d)
+			where tenant_id = $3 and tags @> array[$1]`, name, t.Name, tenant); err != nil {
+			return fmt.Errorf("tags: rename on files: %w", err)
+		}
+		// The counts were read before the documents and files were renamed.
+		return tx.QueryRow(ctx, `select
+			(select count(*) from resonans_app.documents
+			  where tenant_id = $2 and tags @> array[$1] and deleted_at is null),
+			(select count(*) from resonans_app.assets
+			  where tenant_id = $2 and tags @> array[$1] and deleted_at is null)`,
+			t.Name, tenant).Scan(&t.Documents, &t.Files)
 	})
 	return t, conflict(err)
 }
@@ -130,6 +145,12 @@ func (s *PostgresStore) Delete(ctx context.Context, tenant uuid.UUID, name strin
 			return fmt.Errorf("tags: remove from documents: %w", err)
 		}
 		n = int(tag.RowsAffected())
+		tag, err = tx.Exec(ctx, `update resonans_app.assets set tags = array_remove(tags, $1)
+			where tenant_id = $2 and tags @> array[$1]`, name, tenant)
+		if err != nil {
+			return fmt.Errorf("tags: remove from files: %w", err)
+		}
+		n += int(tag.RowsAffected())
 		_, err = tx.Exec(ctx, `delete from resonans_app.tags where id = $1`, id)
 		return err
 	})

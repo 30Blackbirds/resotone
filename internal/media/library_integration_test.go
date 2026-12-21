@@ -111,10 +111,15 @@ func TestPostgresFoldersAreTheProjectsOwn(t *testing.T) {
 
 func TestPostgresDetailsAndContent(t *testing.T) {
 	ctx := context.Background()
-	app, _ := assetStores(t)
+	app, migrator := assetStores(t)
 	tenant := uuid.New()
 	f, _ := app.CreateFolder(ctx, tenant, "Team")
 	a := pgAsset(t, app, tenant, "portrait.png")
+	// A file carries the project's tags (0042), so the project has them first.
+	if _, err := migrator.pool.Exec(ctx, `insert into resonans_app.tags (tenant_id, name, label)
+		values ($1, 'event', 'event'), ($1, 'music', 'music')`, tenant); err != nil {
+		t.Fatal(err)
+	}
 
 	name, alt, cr := "Søren on stage", "A man with a guitar", "© Jane"
 	tags := []string{"event", "music"}

@@ -18,8 +18,10 @@ type MemoryStore struct {
 	byID    map[uuid.UUID]Asset
 	folders map[uuid.UUID]Folder
 	usage   UsageFinder
-	now     func() time.Time
-	newUUID func() uuid.UUID
+	// knownTag is the project's tag check (SetTagCheck); nil checks nothing.
+	knownTag func(tenant uuid.UUID, name string) bool
+	now      func() time.Time
+	newUUID  func() uuid.UUID
 }
 
 // NewMemoryStore constructs an empty in-memory asset store.
@@ -156,10 +158,13 @@ func (s *MemoryStore) Update(_ context.Context, tenantID, id uuid.UUID, p Patch)
 	if p.FolderSet && p.Folder != nil && !s.hasFolder(tenantID, *p.Folder) {
 		return Asset{}, ErrFolderNotFound
 	}
-	a = p.apply(a)
-	a.UpdatedAt = s.now().UTC()
-	s.byID[id] = a
-	return clone(a), nil
+	next := p.apply(a)
+	if err := s.checkTags(tenantID, a.Tags, next.Tags); err != nil {
+		return Asset{}, err
+	}
+	next.UpdatedAt = s.now().UTC()
+	s.byID[id] = next
+	return clone(next), nil
 }
 
 func (s *MemoryStore) SetContent(_ context.Context, tenantID, id uuid.UUID, c Content) (Asset, error) {
