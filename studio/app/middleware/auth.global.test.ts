@@ -17,7 +17,7 @@ const navigateTo = vi.fn((to: unknown) => to)
 vi.stubGlobal('defineNuxtRouteMiddleware', (fn: unknown) => fn)
 vi.stubGlobal('useAuth', () => ({ enabled: computed(() => enabled.value), user, ready, refresh }))
 vi.stubGlobal('navigateTo', navigateTo)
-vi.stubGlobal('DEV_ONLY_ROUTES', ['/', '/organization', '/spaces/new'])
+vi.stubGlobal('DEV_ONLY_ROUTES', ['/spaces/new'])
 
 const guard = (await import('./auth.global')).default as unknown as (to: {
   path: string
@@ -56,10 +56,16 @@ describe('auth guard', () => {
     expect(await go('/content')).toEqual({ path: '/login', query: { next: '/content' } })
   })
 
-  it.each(['/', '/organization', '/spaces/new'])('sends a logged-in editor from %s to the content', async (path) => {
+  it('sends a logged-in editor from the dev-only space form to the projects overview', async () => {
     enabled.value = true
     user.value = { sub: 'u' }
-    expect(await go(path)).toBe('/dashboard')
+    expect(await go('/spaces/new')).toBe('/')
+  })
+
+  it.each(['/', '/organization'])('lets a logged-in editor open %s, the overview pages of both modes', async (path) => {
+    enabled.value = true
+    user.value = { sub: 'u' }
+    expect(await go(path)).toBeUndefined()
   })
 
   it('lets a logged-in editor through elsewhere', async () => {

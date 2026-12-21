@@ -6,32 +6,63 @@
  * track (swappable theming). grundtone tokens map onto these variables.
  */
 :root {
-  /* Grundtone palette, red dominant: red is the action and the selection,
-     navy and gold carry the brand. White on --rz-primary is 4.53:1. */
+  /* The installation's theme (US-R384): five tokens, each with one meaning.
+     Studio sets them from GET /api/v1/installation/theme at start (plugins/
+     theme.client.ts); these are the defaults, Grundtone's brand. Everything
+     below is derived from them, so a theme never has to know the rest. */
+  --rz-theme-ink: #1b1a2e; /* outlines, text, the primary action */
+  --rz-theme-selection: #c4a359; /* selection only: menus, lists, tabs */
+  --rz-theme-selection-soft: #f3ead6; /* a quiet selection background */
+  --rz-theme-accent: #e94560; /* the selected component, "changed", focus, danger */
+  --rz-theme-success: #2f9e44; /* the "published" lamp */
+
+  --rz-ink: var(--rz-theme-ink);
+  --rz-selection: var(--rz-theme-selection);
+  --rz-selection-soft: var(--rz-theme-selection-soft);
+  /* Text on the selection is always the brand ink, light theme or dark. */
+  --rz-on-selection: var(--rz-theme-ink);
+  --rz-accent: var(--rz-theme-accent);
+  --rz-focus: var(--rz-accent);
+  --rz-success: var(--rz-theme-success);
+  /* Danger as text needs 4.5:1 on white, which the accent alone does not
+     reach; a darker shade of the same colour keeps the meaning. */
+  --rz-danger: color-mix(in srgb, var(--rz-accent) 85%, #000);
+
   --rz-bg: #ffffff;
-  --rz-bg-subtle: #f8f9fa;
+  --rz-bg-subtle: #f6f7f9;
   --rz-surface: #ffffff;
-  --rz-border: #dee2e6;
-  --rz-border-strong: #ced4da;
-  --rz-text: #212529;
+  --rz-border: #e3e6ea;
+  --rz-border-strong: #c9ced4;
+  --rz-text: #1c2024;
   --rz-text-muted: #5c636a;
-  --rz-primary: #dc3545;
-  --rz-primary-dark: #b02a37;
-  --rz-primary-tint: #f8d7da;
-  --rz-primary-tint-text: #58151c;
-  --rz-primary-border: #f1aeb5;
+  /* TODO(grundtone): desk, desk dot, stripe and the rise animation are
+     being built in grundtone (2026-12-21); these bridge until they ship.
+     --rz-shadow-hard sets grundtone's --shadow-hard until its colour is
+     settable per theme. */
+  /* The desk the windows sit on: a dotted grey, as in the prototype. */
+  --rz-desk: #eceef1;
+  --rz-desk-dot: #d3d7dc;
+  /* The thin lines of a window's striped title bar. */
+  --rz-stripe: #d9dde2;
+  /* The primary action is the ink. */
+  --rz-primary: var(--rz-ink);
+  --rz-primary-dark: color-mix(in srgb, var(--rz-ink) 88%, #fff);
   --rz-primary-contrast: #ffffff;
-  --rz-navy: #1b1a2e;
-  --rz-gold: #c4a359;
-  --rz-danger: #b02a37;
-  --rz-success: #198754;
+  --rz-primary-tint: var(--rz-selection-soft);
+  --rz-primary-tint-text: var(--rz-on-selection);
+  --rz-primary-border: color-mix(in srgb, var(--rz-accent) 45%, #fff);
+  /* Earlier names for the brand colours, kept for the pages built before M5. */
+  --rz-navy: var(--rz-ink);
+  --rz-gold: var(--rz-selection);
   --rz-raised: #ffffff;
   --rz-surface-2: #f1f3f5;
   --rz-shadow-sm: 0 1px 2px rgba(26, 26, 46, 0.06);
   --rz-shadow-md: 0 4px 12px rgba(26, 26, 46, 0.1);
-  /* The sign-in window's hard offset shadow and its frame's line width. */
-  --rz-shadow-hard: 4px 4px 0 rgba(27, 26, 46, 0.14);
+  /* The windows' hard offset shadow and the ink line around them. */
+  --rz-shadow-hard: 4px 4px 0 rgba(28, 32, 36, 0.14);
   --rz-border-width-medium: 1px;
+  /* A raised panel on the ink, such as a shown secret. */
+  --rz-ink-raised: color-mix(in srgb, var(--rz-theme-ink) 80%, #fff);
   --rz-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --rz-radius: 8px;
   --rz-radius-md: 8px;
@@ -39,22 +70,21 @@
   --rz-space: 16px;
   --rz-font-display: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --rz-font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --rz-sidebar-w: 240px;
-
-  /* Rail tokens: the outer rail is PERMANENTLY dark whatever the app theme, so
-     it has its own tokens outside the light/dark ramps above. */
-  --rz-rail-bg: #1b1a2e;
-  --rz-rail-raised: #2b2a45;
-  --rz-rail-text: #ffffff;
-  --rz-rail-text-muted: #d5d4e0;
-  --rz-rail-active-bg: #dc3545;
-  --rz-rail-border: #34334f;
 }
 
 /* Light is the Studio's look, as in the design prototype. The dark ramp is
-   opt-in with <html data-theme="dark"> instead of following the OS. */
+   opt-in with <html data-theme="dark"> instead of following the OS. The ink
+   turns light so lines and the primary action stay visible; the theme's
+   selection, accent and success keep their values. */
 @media all {
   :root[data-theme='dark'] {
+    --rz-ink: #e4e3ee;
+    --rz-selection-soft: color-mix(in srgb, var(--rz-theme-selection) 28%, #16181c);
+    --rz-danger: color-mix(in srgb, var(--rz-accent) 70%, #fff);
+    --rz-primary-contrast: #16181c;
+    --rz-primary-dark: color-mix(in srgb, var(--rz-ink) 85%, #16181c);
+    --rz-primary-tint-text: var(--rz-ink);
+    --rz-primary-border: color-mix(in srgb, var(--rz-accent) 45%, #16181c);
     --rz-bg: #16181c;
     --rz-bg-subtle: #1c1f24;
     --rz-surface: #1c1f24;
@@ -62,16 +92,14 @@
     --rz-border-strong: #3a4048;
     --rz-text: #e7e9ec;
     --rz-text-muted: #aab1ba;
-    --rz-primary-tint: #4a1d22;
-    --rz-primary-tint-text: #f8d7da;
-    --rz-primary-border: #7a2c35;
-    --rz-danger: #f1aeb5;
-    --rz-success: #51cf66;
+    --rz-desk: #111317;
+    --rz-desk-dot: #23262c;
+    --rz-stripe: #2e333a;
     --rz-raised: #23272e;
     --rz-surface-2: #23272e;
     --rz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --rz-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-    --rz-shadow-hard: 4px 4px 0 rgba(0, 0, 0, 0.4);
+    --rz-shadow-hard: 4px 4px 0 rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -84,7 +112,7 @@ body,
 #__nuxt {
   margin: 0;
   height: 100%;
-  background: var(--rz-bg);
+  background-color: var(--rz-desk);
   color: var(--rz-text);
   font-family: var(--rz-font);
   font-size: 14px;
@@ -102,7 +130,7 @@ h1,
 h2,
 h3 {
   font-family: var(--rz-font-display);
-  color: var(--rz-navy);
+  color: var(--rz-ink);
   letter-spacing: -0.01em;
 }
 @media all {
@@ -113,22 +141,15 @@ h3 {
   }
 }
 
+/* One focus ring everywhere, in the accent colour (US-R384). */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid var(--rz-navy);
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--rz-focus);
   outline-offset: 2px;
-}
-@media all {
-  [data-theme='dark'] a:focus-visible,
-  [data-theme='dark'] button:focus-visible,
-  [data-theme='dark'] input:focus-visible,
-  [data-theme='dark'] select:focus-visible,
-  [data-theme='dark'] textarea:focus-visible {
-    outline-color: var(--rz-gold);
-  }
 }
 
 button {
@@ -262,7 +283,7 @@ button {
   border-color: var(--rz-primary-border);
 }
 .rz-secret {
-  background: var(--rz-navy);
+  background: var(--rz-theme-ink);
   color: #fff;
   border-radius: 8px;
   padding: 20px 24px;
@@ -280,13 +301,13 @@ button {
   font: 14px var(--rz-font-mono);
   padding: 12px 14px;
   border-radius: 8px;
-  background: var(--rz-rail-raised);
+  background: var(--rz-ink-raised);
   overflow-wrap: anywhere;
 }
 .rz-btn--gold {
-  background: var(--rz-gold);
-  color: var(--rz-navy);
-  border-color: var(--rz-gold);
+  background: var(--rz-selection);
+  color: var(--rz-on-selection);
+  border-color: var(--rz-selection);
 }
 .rz-visually-hidden {
   position: absolute;
@@ -295,4 +316,75 @@ button {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* The desk: the dotted grey the windows sit on (redesign §4.10). */
+body {
+  background-image: radial-gradient(var(--rz-desk-dot) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+#__nuxt {
+  background: transparent;
+}
+
+/* A page that is a window on the desk: the projects overview, members. */
+.rz-desk__page {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* A menu bar item: a word, an icon, or a menu's button. Selection is the
+   theme's selection colour, and only selection is (US-R384). */
+.rz-mi {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 1px solid transparent;
+  padding: 0 8px;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--rz-text);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+.rz-mi:hover {
+  background: var(--rz-surface-2);
+}
+.rz-mi.on {
+  background: var(--rz-selection);
+  color: var(--rz-on-selection);
+}
+.rz-mi--icon {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+  color: var(--rz-text-muted);
+}
+.rz-mi--icon.on {
+  border-color: var(--rz-ink);
+  background: var(--rz-selection-soft);
+  color: var(--rz-ink);
+}
+
+@keyframes rz-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
 }

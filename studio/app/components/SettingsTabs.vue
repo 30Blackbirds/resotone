@@ -1,7 +1,11 @@
 <script setup lang="ts">
 // Settings is one place with tabs, as in the design prototype. Each tab is its
 // own page, so a tab can be linked to and reloaded.
+import { IN_OVERLAY } from '~/composables/useShell'
+
 const { t } = useT()
+// In the Project settings overlay the overlay draws the tabs itself.
+const inOverlay = inject(IN_OVERLAY, false)
 const route = useRoute()
 const tabs = computed(() => [
   { to: '/settings', label: t('General') },
@@ -13,7 +17,7 @@ const tabs = computed(() => [
 </script>
 
 <template>
-  <div class="st">
+  <div v-if="!inOverlay" class="st">
     <h1 class="st__title">{{ t('Settings') }}</h1>
     <nav class="st__tabs" :aria-label="t('Settings')">
       <NuxtLink

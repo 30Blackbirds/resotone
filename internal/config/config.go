@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/installation"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
@@ -192,6 +193,9 @@ type Config struct {
 
 	// Accounts are Resotone's own sign-in and mail settings.
 	Accounts Accounts
+	// Installation is what Studio is told about this installation: its name,
+	// the Help links, the support address and the color theme.
+	Installation installation.Settings
 	// Warnings are settings that were wrong but optional: the default was used.
 	// app.Run logs each one at start-up (US-R387).
 	Warnings []string
@@ -371,8 +375,26 @@ func Load() (*Config, error) {
 	} else {
 		cfg.Warnings = append(cfg.Warnings, p.warnings...)
 	}
+	cfg.loadInstallation()
 
 	return cfg, nil
+}
+
+// loadInstallation reads what Studio is told about the installation. Every
+// part is optional: a wrong value is reported and the default used.
+func (c *Config) loadInstallation() {
+	links, lw := installation.LoadLinks(getenvOptional, c.SourceURL)
+	theme, tw := installation.LoadTheme(getenvOptional)
+	c.Installation = installation.Settings{
+		Name:           c.Accounts.Installation,
+		PublicURL:      c.PublicURL,
+		DefaultLocale:  c.DefaultLocale,
+		SupportAddress: c.Accounts.SupportAddress,
+		Links:          links,
+		Theme:          theme,
+	}
+	c.Warnings = append(c.Warnings, lw...)
+	c.Warnings = append(c.Warnings, tw...)
 }
 
 // validateBasics checks the settings every deployment has, in the order Load

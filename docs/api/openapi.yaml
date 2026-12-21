@@ -1026,6 +1026,25 @@ paths:
       responses:
         '200':
           description: 'OK'
+  /api/v1/installation/theme:
+    get:
+      summary: 'The installation''s colors'
+      description: 'Public, so the sign-in screens wear them: the installation name and its color theme (`ink`, `selection`, `selectionSoft`, `accent`, `success`, each a hex color). Set by the operator with `RESONANS_THEME_*`; a missing or invalid token is the default. Holds no secret.'
+      security: []
+      responses:
+        '200':
+          description: 'OK'
+  /api/v1/installation:
+    get:
+      summary: 'About this installation'
+      description: 'For any signed-in caller, whatever their role: the installation name, the running server''s version, its public address and default content language, the Help links (`documentation`, `changelog`, `reportProblem`; a missing one is hidden), the support address (absent when none is set) and the color theme. Holds no secret.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: 'OK'
+        '401':
+          description: 'No or invalid credentials'
   /api/v1/auth/accounts:
     post:
       summary: 'Create an account'

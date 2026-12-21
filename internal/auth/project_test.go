@@ -104,6 +104,28 @@ func TestRequirePerson(t *testing.T) {
 	}
 }
 
+func TestRequireSignedIn(t *testing.T) {
+	for name, c := range map[string]struct {
+		ctx  context.Context
+		want int
+	}{
+		"no actor":       {context.Background(), http.StatusUnauthorized},
+		"a key":          {WithActor(context.Background(), Actor{Role: RoleViewer}), http.StatusNoContent},
+		"no role at all": {WithActor(context.Background(), Actor{}), http.StatusNoContent},
+		"a person":       {WithActor(context.Background(), Actor{UserID: uuid.New()}), http.StatusNoContent},
+	} {
+		rec := httptest.NewRecorder()
+		RequireSignedIn(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })(rec,
+			httptest.NewRequest(http.MethodGet, "/x", nil).WithContext(c.ctx))
+		if rec.Code != c.want {
+			t.Errorf("%s: %d, want %d", name, rec.Code, c.want)
+		}
+		if c.want == http.StatusUnauthorized && rec.Header().Get("WWW-Authenticate") != "Bearer" {
+			t.Errorf("%s: a 401 must say how to authenticate", name)
+		}
+	}
+}
+
 func TestParseRoleKnowsDeveloper(t *testing.T) {
 	if r, ok := ParseRole("developer"); !ok || r != RoleDeveloper || r.String() != "developer" {
 		t.Errorf("ParseRole(developer) = %v %v", r, ok)

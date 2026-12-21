@@ -4,7 +4,7 @@
 // the files chosen, or null when the person cancels.
 //
 // The state is module-level, so there is one overlay per window. The overlay
-// frame itself belongs to the shell; MediaPickerDialog.vue is a stand-in host.
+// frame belongs to the shell: ShellOverlay opens Media while a choice is open.
 
 import { kindOf } from '~/utils/media'
 import type { KindFilter, MediaAsset } from '~/utils/media'

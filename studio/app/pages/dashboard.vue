@@ -39,15 +39,15 @@ const tiles = computed(() => {
   if (!data.value) return []
   const d = data.value
   return [
-    { label: t('Documents'), value: d.total, sub: t('{n} published', { n: d.published }), ic: '▤', bg: '#f1f3f5' },
-    { label: t('Content types'), value: `${d.enabledCount} / ${d.allCount}`, sub: t('active in the profile'), ic: '☰', bg: '#f1f3f5' },
-    { label: t('Block library'), value: d.blocks, sub: t('blocks available'), ic: '▦', bg: '#f1f3f5' },
+    { label: t('Documents'), value: d.total, sub: t('{n} published', { n: d.published }), ic: '▤', bg: 'var(--rz-bg-subtle)' },
+    { label: t('Content types'), value: `${d.enabledCount} / ${d.allCount}`, sub: t('active in the profile'), ic: '☰', bg: 'var(--rz-bg-subtle)' },
+    { label: t('Block library'), value: d.blocks, sub: t('blocks available'), ic: '▦', bg: 'var(--rz-bg-subtle)' },
     ...d.perType.filter((p) => p.count > 0).slice(0, 5).map((p) => ({
       label: p.type.charAt(0).toUpperCase() + p.type.slice(1),
       value: p.count,
       sub: t('documents'),
       ic: '▢',
-      bg: '#f1f3f5',
+      bg: 'var(--rz-bg-subtle)',
     })),
   ]
 })
@@ -71,7 +71,7 @@ function fmt(iso?: string | null) {
     <!-- Info bar -->
     <div class="db__plan">
       <div class="db__planitem"><span>{{ t('Content profile') }}</span><strong>{{ t('{enabled} / {all} types', { enabled: data?.enabledCount ?? 0, all: data?.allCount ?? 0 }) }}</strong></div>
-      <div v-if="!auth.enabled.value" class="db__planitem"><span>{{ t('Tenant') }}</span><strong style="font-family: var(--rz-font-mono, monospace); font-size: 12px">{{ (active?.id || '').slice(0, 8) }}…</strong></div>
+      <div v-if="!auth.enabled.value" class="db__planitem"><span>{{ t('Tenant') }}</span><strong style="font-family: var(--rz-font-mono); font-size: 12px">{{ (active?.id || '').slice(0, 8) }}…</strong></div>
       <NuxtLink to="/settings" class="db__upgrade">{{ t('Settings') }}</NuxtLink>
     </div>
 
@@ -113,8 +113,8 @@ function fmt(iso?: string | null) {
   display: flex;
   align-items: center;
   gap: 28px;
-  background: #1b1a2e;
-  color: #fff;
+  background: var(--rz-primary);
+  color: var(--rz-primary-contrast);
   border-radius: 12px;
   padding: 16px 20px;
   margin: 18px 0 20px;
@@ -126,15 +126,15 @@ function fmt(iso?: string | null) {
 }
 .db__planitem span {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.6);
+  color: color-mix(in srgb, var(--rz-primary-contrast) 60%, transparent);
 }
 .db__planitem strong {
   font-size: 14px;
 }
 .db__upgrade {
   margin-left: auto;
-  background: #fff;
-  color: #1b1a2e;
+  background: var(--rz-primary-contrast);
+  color: var(--rz-primary);
   font-weight: 600;
   font-size: 13px;
   padding: 8px 16px;
@@ -150,8 +150,8 @@ function fmt(iso?: string | null) {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #dee2e6);
+  background: var(--rz-raised);
+  border: 1px solid var(--rz-border);
   border-radius: 10px;
   padding: 14px;
 }
@@ -162,12 +162,12 @@ function fmt(iso?: string | null) {
   display: grid;
   place-items: center;
   font-size: 15px;
-  color: #1b1a2e;
+  color: var(--rz-text);
   flex: none;
 }
 .db__tilelabel {
   font-size: 12px;
-  color: var(--rz-text-muted, #5c636a);
+  color: var(--rz-text-muted);
 }
 .db__tilevalue {
   font-size: 20px;
@@ -176,7 +176,7 @@ function fmt(iso?: string | null) {
 }
 .db__tilesub {
   font-size: 11px;
-  color: var(--rz-text-muted, #5c636a);
+  color: var(--rz-text-muted);
 }
 .db__activity h2 {
   font-size: 17px;
@@ -188,15 +188,15 @@ function fmt(iso?: string | null) {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--rz-border, #dee2e6);
+  border: 1px solid var(--rz-border);
   border-radius: 9px;
   margin-bottom: 6px;
-  background: var(--rz-raised, #fff);
+  background: var(--rz-raised);
   color: inherit;
   font-size: 13.5px;
 }
 .db__row:hover {
-  border-color: var(--rz-primary, #dc3545);
+  border-color: var(--rz-primary);
 }
 .db__rowtitle {
   font-weight: 600;
@@ -207,7 +207,7 @@ function fmt(iso?: string | null) {
 }
 .db__rowtime {
   font-size: 11.5px;
-  color: var(--rz-text-muted, #5c636a);
-  font-family: var(--rz-font-mono, monospace);
+  color: var(--rz-text-muted);
+  font-family: var(--rz-font-mono);
 }
 </style>
