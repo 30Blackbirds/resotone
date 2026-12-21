@@ -126,7 +126,7 @@ async function submit() {
 .ns__bars span {
   height: 8px;
   border-radius: 999px;
-  background: var(--rz-bg-subtle);
+  background: var(--rz-surface-2);
   flex: 1;
 }
 .rz-field__label {
