@@ -32,7 +32,11 @@ import {
 } from '~/composables/useLists'
 import type { FieldRef, List, ListEntry } from '~/composables/useLists'
 
-const props = withDefaults(defineProps<{ canEdit?: boolean; locale?: string }>(), { canEdit: true, locale: 'en' })
+const props = withDefaults(
+  // heading: false when the host's frame already titles it (the shell's overlay).
+  defineProps<{ canEdit?: boolean; locale?: string; heading?: boolean }>(),
+  { canEdit: true, locale: 'en', heading: true },
+)
 
 const { t } = useT()
 const toast = useToast()
@@ -373,7 +377,7 @@ onMounted(loadLists)
   <section class="lo" :aria-label="t('Lists')">
     <header class="lo__head">
       <div>
-        <h2 class="lo__title">{{ t('Lists') }}</h2>
+        <h2 v-if="props.heading" class="lo__title">{{ t('Lists') }}</h2>
         <p class="lo__lede">{{ t('Shared values, such as genres or venues, that option fields choose from.') }}</p>
       </div>
       <GTButton v-if="props.canEdit" variant="primary" @click="startCreate">{{ t('New list') }}</GTButton>

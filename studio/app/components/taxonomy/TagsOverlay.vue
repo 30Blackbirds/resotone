@@ -22,7 +22,11 @@ import { suggestName, taxonomyRefusal } from '~/composables/useLists'
 import { filterTags, useTags, validTagName } from '~/composables/useTags'
 import type { Tag } from '~/composables/useTags'
 
-const props = withDefaults(defineProps<{ canEdit?: boolean }>(), { canEdit: true })
+const props = withDefaults(
+  // heading: false when the host's frame already titles it (the shell's overlay).
+  defineProps<{ canEdit?: boolean; heading?: boolean }>(),
+  { canEdit: true, heading: true },
+)
 
 const { t } = useT()
 const toast = useToast()
@@ -144,7 +148,7 @@ onMounted(load)
   <section class="to" :aria-label="t('Tags')">
     <header class="to__head">
       <div>
-        <h2 class="to__title">{{ t('Tags') }}</h2>
+        <h2 v-if="props.heading" class="to__title">{{ t('Tags') }}</h2>
         <p class="to__lede">{{ t('One set of tags for the whole project. Editors put them on documents; sites filter by them.') }}</p>
       </div>
       <GTButton v-if="props.canEdit" variant="primary" @click="startCreate">{{ t('New tag') }}</GTButton>
