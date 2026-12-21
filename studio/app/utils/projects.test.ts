@@ -67,19 +67,21 @@ describe('isGroup', () => {
   })
 })
 
-describe('projectRole and roleAtLeast', () => {
-  const me = {
-    person: { id: 'p', displayName: 'P' },
-    invitations: [],
-    orgs: [{ id: 'o', name: 'O', slug: 'o', role: 'member', status: 'active', projects: [{ id: 'a', name: 'A', slug: 'a', role: 'editor', via: 'direct' as const }] }],
-  }
-  it('finds the role in a project and orders roles as the server does', () => {
-    expect(projectRole(me, 'a')).toBe('editor')
-    expect(projectRole(me, 'b')).toBe('')
-    expect(projectRole(null, 'a')).toBe('')
+describe('projectRole', () => {
+  it('finds the role in any organisation, and nothing for an unknown project', () => {
+    const m = me(org('A', 'One'), org('B', 'Two'))
+    expect(projectRole(m, 'p-Two')).toBe('editor')
+    expect(projectRole(m, 'p-None')).toBeUndefined()
+    expect(projectRole(null, 'p-One')).toBeUndefined()
+  })
+})
+
+describe('roleAtLeast', () => {
+  it('orders roles as the server does', () => {
     expect(roleAtLeast('editor', 'viewer')).toBe(true)
     expect(roleAtLeast('editor', 'publisher')).toBe(false)
     expect(roleAtLeast('admin', 'publisher')).toBe(true)
     expect(roleAtLeast('', 'viewer')).toBe(false)
+    expect(roleAtLeast(undefined, 'viewer')).toBe(false)
   })
 })

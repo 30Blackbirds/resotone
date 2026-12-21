@@ -47,19 +47,19 @@ export function pickedProject(me: Me | null | undefined, value: string): Project
   return projectChoices(me).find((p) => p.id === value) ?? null
 }
 
-/** The signed-in person's role in a project; "" when they hold none there. */
-export function projectRole(me: Me | null | undefined, projectId: string): string {
+/** The signed-in person's role in a project; undefined when `me` does not list it. */
+export function projectRole(me: Me | null | undefined, id: string): string | undefined {
   for (const o of me?.orgs ?? []) {
-    const p = o.projects.find((x) => x.id === projectId)
+    const p = o.projects.find((x) => x.id === id)
     if (p) return p.role
   }
-  return ''
+  return undefined
 }
 
 const ROLES = ['viewer', 'editor', 'publisher', 'developer', 'admin']
 
-/** Whether `role` is at least `min` (the server's order, internal/auth). */
-export function roleAtLeast(role: string, min: string): boolean {
-  const have = ROLES.indexOf(role)
+/** Whether `role` is at least `min` (the server's order, internal/auth). No role is below viewer. */
+export function roleAtLeast(role: string | undefined, min: string): boolean {
+  const have = ROLES.indexOf(role ?? '')
   return have >= 0 && have >= ROLES.indexOf(min)
 }
