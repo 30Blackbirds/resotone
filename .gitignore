@@ -25,3 +25,6 @@ __pycache__/
 # gosec writes its JSON report into the workspace in CI (ci-go.yml asserts the
 # Files/Lines denominator from it). It is a run artefact, never committed.
 gosec-report.json
+
+# The browser-test stack's state, logs and database (scripts/e2e-stack.sh).
+/.e2e/

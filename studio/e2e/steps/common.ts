@@ -1,0 +1,93 @@
+// Steps any screen uses: opening a screen, reading it, pressing and filling
+// things, and the accessibility check. Steps find things the way a person
+// does, by role and visible text, never by CSS class.
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { Given, Then, When } from '../support/fixtures'
+
+/** The screens a scenario opens by name, and where they are. */
+export const SCREENS: Record<string, string> = {
+  'Sign in': '/login',
+  'Create an account': '/signup',
+  'Forgot password': '/forgot-password',
+  'My account': '/account',
+  'Projects': '/',
+}
+
+/** A button, or a link that looks like one: a person cannot tell them apart. */
+export const pressable = (page: Page, name: string): Locator =>
+  page
+    .getByRole('button', { name, exact: true })
+    .or(page.getByRole('link', { name, exact: true }))
+    .or(page.getByRole('menuitem', { name, exact: true }))
+    .first()
+
+Given('I open {string}', async ({ page }, screen: string) => {
+  const path = SCREENS[screen]
+  if (!path) throw new Error(`no screen called "${screen}"; known: ${Object.keys(SCREENS).join(', ')}`)
+  await page.goto(path)
+})
+
+When('I press {string}', async ({ page }, name: string) => {
+  await pressable(page, name).click()
+})
+
+Then('I see {string}', async ({ page }, text: string) => {
+  await expect(page.getByText(text, { exact: false }).first()).toBeVisible()
+})
+
+Then('I do not see {string}', async ({ page }, text: string) => {
+  // Wait for the screen to have rendered before asserting an absence.
+  await expect(page.getByRole('heading').first()).toBeVisible()
+  await expect(page.getByText(text, { exact: false })).toHaveCount(0)
+})
+
+Then('I see a button {string}', async ({ page }, name: string) => {
+  await expect(pressable(page, name)).toBeVisible()
+})
+
+Then('I see no button {string}', async ({ page }, name: string) => {
+  await expect(page.getByRole('heading').first()).toBeVisible()
+  await expect(pressable(page, name)).toHaveCount(0)
+})
+
+Then('I see the fields {string}, {string} and {string}', async ({ page }, a: string, b: string, c: string) => {
+  for (const label of [a, b, c]) await expect(page.getByLabel(label, { exact: true })).toBeVisible()
+})
+
+Then('the {string} field says {string}', async ({ page }, label: string, text: string) => {
+  await expect(page.getByLabel(label, { exact: true })).toHaveAccessibleDescription(new RegExp(escape(text)))
+})
+
+Then('I see the heading {string}', async ({ page }, text: string) => {
+  await expect(page.getByRole('heading', { name: text })).toBeVisible()
+})
+
+Then('I am on the sign-in screen', async ({ page }) => {
+  await expect(page).toHaveURL(/\/login(\?|$)/)
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+})
+
+/** WCAG 2.1 A and AA, as axe-core checks them. */
+Then('the screen passes the accessibility check', async ({ page }) => {
+  await expect(page.getByRole('heading').first()).toBeVisible()
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  const found = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+  expect(found, 'axe violations').toEqual([])
+})
+
+export function escape(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+Then('I see the fields {string} and {string}', async ({ page }, a: string, b: string) => {
+  for (const label of [a, b]) await expect(page.getByLabel(label, { exact: true })).toBeVisible()
+})
+
+Then('I am told the administrator must set up email', async ({ page }) => {
+  await expect(page.getByText(/administrator.*(set up|configure).*e-?mail|e-?mail.*not (set up|configured)/i).first()).toBeVisible()
+})
+
+Then('I can choose the language of Studio\'s interface', async ({ page }) => {
+  await expect(page.getByRole('menuitemradio', { name: /English|Dansk/ }).first()).toBeVisible()
+})

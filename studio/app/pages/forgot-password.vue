@@ -1,16 +1,22 @@
 <script setup lang="ts">
 // Forgot password: a link to choose a new one goes to the address, if an
 // account uses it. The answer is the same either way, so this screen cannot be
-// used to find out who has an account.
+// used to find out who has an account. An installation that cannot send mail
+// says so instead of offering a form whose link would never arrive.
 import { GTAlert, GTButton, GTInput } from '@grundtone/vue'
 import { NuxtLink } from '#components'
 
 definePageMeta({ bare: true })
 
 const { t } = useT()
+const { config, loadConfig } = useAccounts()
 const form = useAccountForm()
 const email = ref('')
 const sentTo = ref('')
+/** The installation cannot send mail, so there is no link to offer. */
+const noMail = computed(() => !!config.value && !config.value.email)
+
+onMounted(loadConfig)
 
 async function send() {
   const a = await form.submit('forgot-password', { email: email.value.trim() })
@@ -24,8 +30,11 @@ async function send() {
     :message="t('If an account uses {email}, we sent it a link to choose a new password. It works for 1 hour.', { email: sentTo })"
     @back="navigateTo('/login')"
   />
-  <AuthFrame v-else :heading="t('Forgot password')" :lead="t('We email you a link to choose a new one')">
-    <form class="fp" novalidate @submit.prevent="send">
+  <AuthFrame v-else :heading="t('Forgot password')" :lead="noMail ? undefined : t('We email you a link to choose a new one')">
+    <GTAlert v-if="noMail" variant="info">
+      {{ t('Resetting a password needs email, and the administrator has not set up email for this installation. Ask the administrator of this installation to help you sign in.') }}
+    </GTAlert>
+    <form v-else class="fp" novalidate @submit.prevent="send">
       <GTInput
         v-model="email"
         :label="t('Email')"

@@ -43,7 +43,7 @@ func newAccounts(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, or
 	if a.MailEnabled() {
 		outbox := mail.NewOutbox(pool, nil)
 		deps.Mail = outbox // set only here: a nil *Outbox must not become a non-nil Queue
-		worker := &mail.Worker{Outbox: outbox, Sender: mail.NewSMTP(a.SMTP), Logger: logger}
+		worker := &mail.Worker{Outbox: outbox, Sender: mail.NewSMTP(a.SMTP), Logger: logger, Every: a.MailPoll}
 		wctx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() {
