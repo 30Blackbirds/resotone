@@ -587,4 +587,7 @@ export const da: Record<string, string> = {
   'Already published': 'Allerede udgivet',
   'Schedule cancelled': 'Planlægning annulleret',
   'just now': 'lige nu',
+  'Edit text on the page': 'Redigér tekst på siden',
+  'This site does not support editing on the page': 'Dette site understøtter ikke redigering på siden',
+  'The site stopped answering. You can keep editing in the panel.': 'Sitet holdt op med at svare. Du kan fortsætte med at redigere i panelet.',
 }

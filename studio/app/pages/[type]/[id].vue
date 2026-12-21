@@ -8,7 +8,7 @@
 // body. Selection works both ways: click an element in the preview → its
 // block/field is selected in the editor, and the other way round.
 import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
-import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
+import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
 import { projectRole, roleAtLeast } from '~/utils/projects'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
 
@@ -194,13 +194,18 @@ onBeforeUnmount(() => clearTimeout(timer))
 // and its block; the preview gets the envelope path.
 const editorPane = ref<HTMLElement | null>(null)
 const selected = ref<string | null>(null)
-// The component a comment is about: the _key of the selected block.
+// The selected component: the innermost one with a _key on the selected
+// path, so a card in a grid is the card (US-R112). Comments are about it too.
 const selectedKey = computed(() => {
-  const segs = selected.value?.split('.') ?? []
-  if (!blocksField.value || segs[0] !== blocksField.value || segs.length < 2) return ''
-  const list = body.value[blocksField.value]
-  const block = Array.isArray(list) ? (list[Number(segs[1])] as { _key?: string } | undefined) : undefined
-  return block?._key ?? ''
+  let node: unknown = body.value
+  let key = ''
+  for (const seg of selected.value?.split('.') ?? []) {
+    if (!node || typeof node !== 'object') break
+    node = (node as Record<string, unknown>)[seg]
+    const k = (node as { _key?: unknown } | null)?._key
+    if (typeof k === 'string') key = k
+  }
+  return key
 })
 const selectedInPreview = computed(() =>
   selected.value ? bodyToEnvelopePath(selected.value, blocksField.value) : null,
@@ -229,6 +234,23 @@ function onPreviewSelect(envPath: string) {
       return
     }
   }
+}
+
+// A v2 bridge selects a component by its _key; one Studio does not know is
+// ignored (US-R112).
+function onPreviewSelectKey(key: string) {
+  const path = pathOfKey(body.value, key)
+  if (path) onPreviewSelect(bodyToEnvelopePath(path, blocksField.value) ?? '')
+}
+
+// Text typed on the page (US-R114): the field in the panel follows it.
+function onPreviewText(envPath: string, value: string) {
+  const path = envelopeToBodyPath(envPath, blocksField.value)
+  if (!path || !canEdit.value) return
+  const next = setText(body.value, path, value, locale.value)
+  if (!next) return
+  const root = path.split('.')[0]!
+  setField(root, next[root])
 }
 
 // Editor click or focus → innermost field (or block card) under it.
@@ -327,7 +349,11 @@ watch(
             :selected="selectedInPreview"
             :doc-fields="docType?.fields || []"
             :block-defs="sch?.blocks || []"
+            :selected-key="selectedKey"
+            :can-edit="canEdit"
             @select="onPreviewSelect"
+            @select-key="onPreviewSelectKey"
+            @text="onPreviewText"
             @back="setView('form')"
           >
             <template #editor>
