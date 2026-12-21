@@ -84,8 +84,8 @@ body,
   overflow: hidden;
   border: 1px solid var(--rz-ink);
   border-radius: 8px;
-  box-shadow: var(--rz-shadow-hard);
-  animation: rz-rise 160ms var(--rz-ease);
+  box-shadow: var(--shadow-hard);
+  animation: rz-rise var(--duration-fast) var(--ease-out);
 }
 .gt-modal__header,
 .gt-card--window > .gt-card__titlebar {
@@ -168,9 +168,9 @@ body,
 /* The overlay (US-R101): almost the whole screen under the menu bar, which
    stays usable, the page showing at the margin, and an esc hint. */
 .gt-modal:has(.rz-overlay) {
-  /* Under the menu bar (z-index 30), so its menus open over the overlay;
-     dialogs keep grundtone's z-index, above both. */
-  z-index: 25;
+  /* Under the menu bar (--z-fixed), so its menus open over the overlay;
+     dialogs keep grundtone's --z-modal, above both. */
+  z-index: var(--z-sticky);
   top: 36px;
   padding: 16px 24px 20px;
   align-items: stretch;

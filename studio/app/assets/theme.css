@@ -35,9 +35,10 @@
   --rz-border-strong: #c9ced4;
   --rz-text: #1c2024;
   --rz-text-muted: #5c636a;
-  /* TODO(grundtone): desk, stripe, scrim, the hard window shadow, the overlay
-     z-index and the rise motion are asked of grundtone as tokens
-     (2026-12-21); these are the bridge until they ship. */
+  /* TODO(grundtone): desk, desk dot, stripe, scrim and the rise animation are
+     being built in grundtone (2026-12-21); these bridge until they ship.
+     --rz-shadow-hard sets grundtone's --shadow-hard until its colour is
+     settable per theme. */
   /* The desk the windows sit on: a dotted grey, as in the prototype. */
   --rz-desk: #eceef1;
   --rz-desk-dot: #d3d7dc;
@@ -71,7 +72,6 @@
   --rz-space: 16px;
   --rz-font-display: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --rz-font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --rz-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 /* Light is the Studio's look, as in the design prototype. The dark ramp is
@@ -352,7 +352,7 @@ body {
   color: var(--rz-text);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms var(--rz-ease);
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
 .rz-mi:hover {
   background: var(--rz-surface-2);

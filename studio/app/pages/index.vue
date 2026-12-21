@@ -122,8 +122,8 @@ function open(p: WorkspaceProject) {
 .ov__card {
   min-height: 142px;
   transition:
-    transform 120ms var(--rz-ease),
-    box-shadow 120ms var(--rz-ease);
+    transform var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 .ov__card:hover {
   transform: translate(-1px, -1px);

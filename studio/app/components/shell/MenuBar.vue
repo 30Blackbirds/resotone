@@ -215,7 +215,7 @@ function onUser(e: MenuEntry) {
   background: var(--rz-surface);
   border-bottom: 1px solid var(--rz-ink);
   position: relative;
-  z-index: 30;
+  z-index: var(--z-fixed);
 }
 .rz-mbar__logo {
   width: 20px;

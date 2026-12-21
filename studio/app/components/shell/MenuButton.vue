@@ -195,10 +195,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   background: var(--rz-surface);
   border: 1px solid var(--rz-ink);
   border-radius: 6px;
-  box-shadow: var(--rz-shadow-hard);
+  box-shadow: var(--shadow-hard);
   padding: 4px;
-  z-index: 40;
-  animation: rz-rise 140ms var(--rz-ease);
+  z-index: var(--z-dropdown);
+  animation: rz-rise var(--duration-fast) var(--ease-out);
 }
 .rz-dmenu--start {
   left: 0;
