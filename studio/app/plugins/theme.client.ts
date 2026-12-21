@@ -6,6 +6,9 @@
 import { applyTheme, type InstallationTheme } from '~/utils/theme'
 
 export default defineNuxtPlugin(async () => {
+  // Light unless the page says dark: Studio does not follow the OS (theme.css),
+  // and without data-theme grundtone's own tokens would.
+  document.documentElement.dataset.theme ??= 'light'
   const base = (useRuntimeConfig().public.apiBase as string) || ''
   try {
     const theme = await $fetch<{ theme: InstallationTheme }>('/auth/theme').catch((e: { statusCode?: number }) => {

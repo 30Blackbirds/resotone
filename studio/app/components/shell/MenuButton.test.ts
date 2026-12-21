@@ -1,5 +1,4 @@
-// The menu bar's menus (local until GTOverflowMenu has a trigger slot,
-// groups, icons and a footer): ARIA menu button behaviour, and Esc that closes
+// The menu bar's menus on GTOverflowMenu, one open at a time: ARIA menu button behaviour, and Esc that closes
 // the menu without reaching the overlay under it (US-R101).
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,6 +26,11 @@ function make(extra: Record<string, unknown> = {}) {
   })
 }
 const button = (w: ReturnType<typeof make>) => w.get('button[aria-haspopup="menu"]')
+/** The menu is named by its button, the button by its text. */
+const nameOf = (w: ReturnType<typeof make>) => {
+  const id = w.get('[role="menu"]').attributes('aria-labelledby')
+  return document.getElementById(id!)?.textContent?.trim()
+}
 const menuItems = (w: ReturnType<typeof make>) => w.findAll('[role^="menuitem"]')
 
 beforeEach(() => {
@@ -41,7 +45,7 @@ describe('a menu button', () => {
     expect(w.find('[role="menu"]').exists()).toBe(false)
     await button(w).trigger('click')
     expect(button(w).attributes('aria-expanded')).toBe('true')
-    expect(w.get('[role="menu"]').attributes('aria-label')).toBe('Test menu')
+    expect(nameOf(w)).toBe('Open')
     expect(document.activeElement?.textContent).toContain('Alpha')
     w.unmount()
   })
@@ -50,14 +54,14 @@ describe('a menu button', () => {
     const w = make()
     await button(w).trigger('click')
     expect(w.text()).toContain('Things')
-    expect(w.findAll('hr[role="separator"]')).toHaveLength(2)
+    expect(w.findAll('[role="separator"]')).toHaveLength(2)
     const [a, b, c] = menuItems(w)
-    expect(a!.attributes('role')).toBe('menuitemradio')
+    expect(a!.attributes('role')).toBe('menuitemcheckbox')
     expect(a!.attributes('aria-checked')).toBe('true')
     expect(b!.attributes('aria-checked')).toBe('false')
     expect(c!.attributes('role')).toBe('menuitem')
     expect(a!.text()).toContain('3')
-    expect(w.get('.rz-dmenu__foot').text()).toBe('v1.0')
+    expect(w.get('.gt-overflow-menu__footer').text()).toBe('v1.0')
     w.unmount()
   })
 
@@ -121,7 +125,7 @@ describe('a menu button', () => {
   it('closes on a click elsewhere and on Tab, and toggles on its button', async () => {
     const w = make()
     await button(w).trigger('click')
-    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    document.body.click()
     await w.vm.$nextTick()
     expect(w.find('[role="menu"]').exists()).toBe(false)
     await button(w).trigger('click')
@@ -144,9 +148,10 @@ describe('a menu button', () => {
 
   it('names an icon-only button, and marks it while open', async () => {
     const w = make({ iconOnly: true })
-    expect(button(w).attributes('aria-label')).toBe('Test menu')
+    expect(button(w).text()).toContain('Test menu')
+    expect(w.get('.rz-menu--icon').classes()).not.toContain('gt-overflow-menu--open')
     await button(w).trigger('click')
-    expect(button(w).classes()).toContain('on')
+    expect(w.get('.rz-menu--icon').classes()).toContain('gt-overflow-menu--open')
     w.unmount()
   })
 })

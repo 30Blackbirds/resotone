@@ -68,7 +68,8 @@ function onUpdate(v: boolean) {
 </script>
 
 <template>
-  <GTModal :open="open" :title="title" :close-label="t('Close')" transition="none" @update:open="onUpdate">
+  <GTModal :open="open" :title="title" :close-label="t('Close')" transition="none" size="full" @update:open="onUpdate">
+    <template #titlebar><span class="rz-overlay__esc" aria-hidden="true">esc</span></template>
     <div v-if="shell.overlay.value" class="rz-overlay" :data-section="shell.overlay.value">
       <div class="rz-overlay__page">
         <Suspense>

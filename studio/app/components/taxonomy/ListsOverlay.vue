@@ -534,6 +534,7 @@ onMounted(loadLists)
         <GTFileUpload
           :label="t('CSV file')"
           :help-text="t('At most 5,000 rows and 1 MB. Comma or semicolon.')"
+          v-bind="uploadTexts(t, locale)"
           accept=".csv,text/csv"
           :max-size="1048576"
           @change="csv.file = $event[0] ?? null"

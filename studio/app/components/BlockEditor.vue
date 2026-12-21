@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GTIcon } from '@grundtone/vue'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 // BlockEditor — the visual block editor. Renders a `blocks` field:
@@ -135,9 +136,7 @@ function fieldsOf(block: Block): Field[] {
       <div class="rz-be__head">
         <button type="button" class="rz-be__row" :aria-expanded="openIdx === i" @click="toggle(i)">
           <span class="rz-be__tile" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" />
-            </svg>
+            <GTIcon name="layout-grid" size="sm" />
           </span>
           <span class="rz-be__label">
             <span class="rz-be__type">{{ block._type }}</span>
@@ -146,9 +145,9 @@ function fieldsOf(block: Block): Field[] {
           </span>
         </button>
         <div class="rz-be__ctrls">
-          <button type="button" class="rz-be__ctrl" :title="t('Up')" :disabled="i === 0" @click="move(i, -1)">↑</button>
-          <button type="button" class="rz-be__ctrl" :title="t('Down')" :disabled="i === blocks.length - 1" @click="move(i, 1)">↓</button>
-          <button type="button" class="rz-be__ctrl rz-be__ctrl--del" :title="t('Delete')" @click="removeAt(i)">✕</button>
+          <button type="button" class="rz-be__ctrl" :title="t('Up')" :aria-label="t('Up')" :disabled="i === 0" @click="move(i, -1)"><GTIcon name="chevron-up" size="sm" /></button>
+          <button type="button" class="rz-be__ctrl" :title="t('Down')" :aria-label="t('Down')" :disabled="i === blocks.length - 1" @click="move(i, 1)"><GTIcon name="chevron-down" size="sm" /></button>
+          <button type="button" class="rz-be__ctrl rz-be__ctrl--del" :title="t('Delete')" :aria-label="t('Delete')" @click="removeAt(i)"><GTIcon name="close" size="sm" /></button>
         </div>
       </div>
       <div v-show="openIdx === i" class="rz-be__body">
@@ -165,7 +164,7 @@ function fieldsOf(block: Block): Field[] {
     </div>
 
     <div class="rz-be__add">
-      <button type="button" class="rz-btn" @click="showPalette = !showPalette">+ {{ t('Add block') }}</button>
+      <button type="button" class="rz-btn" @click="showPalette = !showPalette"><GTIcon name="plus" size="sm" /> {{ t('Add block') }}</button>
       <div v-if="showPalette" class="rz-be__palette">
         <button v-for="name in palette" :key="name" type="button" class="rz-be__pill" @click="addBlock(name)">
           {{ name }}
@@ -266,6 +265,9 @@ function fieldsOf(block: Block): Field[] {
   background: var(--rz-raised, #fff);
   cursor: pointer;
   color: var(--rz-text, #212529);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .rz-be__ctrl:disabled {
   opacity: 0.4;

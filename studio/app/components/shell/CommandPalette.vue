@@ -4,7 +4,7 @@
 // every group as you type, moves and wraps with ↑ ↓, opens with Enter or a
 // click, and closes on Esc, the close box or a click outside; ⌘K again
 // closes it too (useShellKeys).
-import { GTCommandPalette, GTKbd, type CommandPaletteItem } from '@grundtone/vue'
+import { GTCommandPalette, type CommandPaletteItem } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
 import { paletteActions, paletteGroups, palettePages, paletteProjects, paletteSections, type PaletteItem } from '~/utils/shell'
 
@@ -68,17 +68,25 @@ function open(item: CommandPaletteItem) {
 </script>
 
 <template>
+  <!-- TODO(grundtone): GTCommandPalette (3.9.0) does not follow the dialog
+       defaults (plugins/grundtone.ts), so it names the window variant itself. -->
   <GTCommandPalette
     :open="shell.palette.value"
     :groups="groups"
     :loading="searching"
     :error="searchFailed"
     :title="t('Go to')"
+    variant="window"
+    search-icon
     :input-label="t('Search pages, projects and actions')"
     :placeholder="t('Search pages, projects and actions')"
     :empty-text="t('Nothing found')"
     :loading-text="t('Searching…')"
     :error-text="t('Search is not available, try again')"
+    :move-hint="t('move')"
+    :select-hint="t('open')"
+    :close-hint="t('close')"
+    :key-names="keyNames"
     :close-label="t('Close')"
     :close-on-select="false"
     @update:open="(v: boolean) => (shell.palette.value = v)"
@@ -90,11 +98,6 @@ function open(item: CommandPaletteItem) {
         :state="byKey.get(item.id)!.lamp!"
         :label="byKey.get(item.id)!.lamp === 'published' ? t('Published') : t('Draft')"
       />
-    </template>
-    <template #footer>
-      <span class="gt-command-palette__hint"><GTKbd :keys="['up', 'down']" :key-names="keyNames" size="sm" /> {{ t('move') }}</span>
-      <span class="gt-command-palette__hint"><GTKbd keys="enter" :key-names="keyNames" size="sm" /> {{ t('open') }}</span>
-      <span class="gt-command-palette__hint"><GTKbd keys="esc" :key-names="keyNames" size="sm" /> {{ t('close') }}</span>
     </template>
   </GTCommandPalette>
 </template>

@@ -2,6 +2,7 @@
 // Access tokens for build jobs and agents. A token can read, edit or publish,
 // never manage the space. The key is shown once, right after it is made: the
 // server keeps only a hash, so it cannot be shown again.
+import { GTIcon } from '@grundtone/vue'
 import type { ApiKey } from '~/composables/useResonans'
 
 const { t } = useT()
@@ -102,7 +103,7 @@ async function revoke(k: ApiKey) {
       <p v-else-if="keys && !keys.length" class="rz-field__hint">{{ t('No tokens yet.') }}</p>
       <div v-for="k in keys || []" :key="k.id" class="rz-row" :style="k.revokedAt ? 'opacity: 0.6' : ''">
         <span class="rz-row__tile" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" /></svg>
+          <GTIcon name="key" size="sm" />
         </span>
         <div class="rz-row__main">
           <span class="rz-row__name">{{ k.name }}</span>

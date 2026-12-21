@@ -2,6 +2,7 @@
 // Content: the COMBINED document list. Content types are not nav items; they are a
 // COLUMN here and a CHOICE when creating. Lists all active types with search, type
 // chips and a status filter, most recently updated first.
+import { GTIcon } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
 
 // A call inside the template is not compiled to a component lookup, so the row
@@ -81,7 +82,7 @@ function cap(s: string) {
   <div style="max-width: 980px">
     <div class="ct__head">
       <h1>{{ t('Content') }}</h1>
-      <NuxtLink to="/content/new" class="rz-btn rz-btn--primary">+ {{ t('Create new') }}</NuxtLink>
+      <NuxtLink to="/content/new" class="rz-btn rz-btn--primary"><GTIcon name="plus" size="sm" /> {{ t('Create new') }}</NuxtLink>
     </div>
 
     <div class="ct__tools">
@@ -97,7 +98,7 @@ function cap(s: string) {
         :title="showBin ? t('Show active content') : t('Show deleted documents')"
         @click="showBin = !showBin"
       >
-        {{ showBin ? `← ${t('Active content')}` : `🗑 ${t('Bin')}` }}
+        {{ showBin ? t('Active content') : t('Bin') }}
       </button>
       <select v-show="!showBin" v-model="statusFilter" class="rz-input" style="width: 150px">
         <option value="">{{ t('All statuses') }}</option>
@@ -119,7 +120,7 @@ function cap(s: string) {
       <template v-else>{{
         q || typeFilter || statusFilter
           ? t('No content matches the filters.')
-          : t('No content yet. Create the first with "+ Create new".')
+          : t('No content yet. Create the first with "Create new".')
       }}</template>
     </p>
 
@@ -158,7 +159,7 @@ function cap(s: string) {
 
     <p v-if="rows.length" class="rz-field__hint" style="margin-top: 12px">
       {{ rows.length === 1 ? t('{n} document', { n: rows.length }) : t('{n} documents', { n: rows.length }) }}
-      <button type="button" class="ct__refresh" @click="refresh()">↻ {{ t('Refresh') }}</button>
+      <button type="button" class="ct__refresh" @click="refresh()">{{ t('Refresh') }}</button>
     </p>
   </div>
 </template>

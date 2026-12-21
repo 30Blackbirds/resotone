@@ -59,12 +59,12 @@ const tools = [
   { label: 'I', title: t('Italic'), style: 'font-style:italic', act: () => cmd('italic') },
   { label: 'H2', title: t('Heading 2'), style: '', act: () => block('h2') },
   { label: 'H3', title: t('Heading 3'), style: '', act: () => block('h3') },
-  { label: '¶', title: t('Paragraph'), style: '', act: () => block('p') },
-  { label: '“ ”', title: t('Quote'), style: '', act: () => block('blockquote') },
-  { label: `• ${t('List')}`, title: t('Bulleted list'), style: '', act: () => cmd('insertUnorderedList') },
-  { label: `1. ${t('List')}`, title: t('Numbered list'), style: '', act: () => cmd('insertOrderedList') },
-  { label: '🔗', title: t('Link'), style: '', act: link },
-  { label: '⌫', title: t('Clear formatting'), style: '', act: () => cmd('removeFormat') },
+  { label: t('Paragraph'), title: t('Paragraph'), style: '', act: () => block('p') },
+  { label: t('Quote'), title: t('Quote'), style: '', act: () => block('blockquote') },
+  { label: t('Bulleted list'), title: t('Bulleted list'), style: '', act: () => cmd('insertUnorderedList') },
+  { label: t('Numbered list'), title: t('Numbered list'), style: '', act: () => cmd('insertOrderedList') },
+  { label: t('Link'), title: t('Link'), style: '', act: link },
+  { label: t('Clear formatting'), title: t('Clear formatting'), style: '', act: () => cmd('removeFormat') },
 ]
 </script>
 

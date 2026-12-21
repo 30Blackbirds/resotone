@@ -3,7 +3,7 @@
 // folder with its count. A folder takes files dragged from the grid
 // (US-R281). Create, rename and delete belong to people who may edit; the
 // current folder offers them.
-import { GTButton, GTFolderList, type FolderDropDetail, type MediaId } from '@grundtone/vue'
+import { GTButton, GTIcon, GTFolderList, type FolderDropDetail, type MediaId } from '@grundtone/vue'
 import type { MediaFolder } from '~/utils/media'
 
 const props = defineProps<{
@@ -77,7 +77,7 @@ function onDrop(d: FolderDropDetail) {
         @keydown.esc="naming = null"
       />
     </form>
-    <GTButton v-else-if="canEdit" type="button" variant="link" size="sm" class="mfl__new" @click="startNew">{{ t('+ New folder') }}</GTButton>
+    <GTButton v-else-if="canEdit" type="button" variant="link" size="sm" class="mfl__new" @click="startNew"><GTIcon name="plus" size="sm" /> {{ t('New folder') }}</GTButton>
   </div>
 </template>
 

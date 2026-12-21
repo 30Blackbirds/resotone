@@ -1,6 +1,6 @@
 // The media library on grundtone's media parts (US-R270-R290): the grid's
 // tiles and selection, files dropped on the library with a row per upload and
-// a retry, and files dragged onto a folder.
+// a retry unless the file can never be accepted, and files dragged onto a folder.
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MEDIA_DRAG_MIME } from '@grundtone/vue'
@@ -70,7 +70,7 @@ describe('the grid', () => {
     const tiles = w.findAll('.gt-media-tile')
     expect(tiles.map((t) => t.find('.gt-media-tile__name').text())).toEqual([asset(0).filename, asset(1).filename, pdf.filename])
     expect(tiles[0]!.find('.gt-media-tile__meta').text()).toBe('1.5 MB · 1600×900')
-    expect(tiles[0]!.find<HTMLImageElement>('img.ml__img').element.style.objectPosition).toBe('72% 35%')
+    expect(tiles[0]!.get<HTMLImageElement>('img').element.style.objectPosition).toBe('72% 35%')
     expect(tiles[2]!.find('.ml__ext').text()).toBe('PDF')
     w.unmount()
   })
@@ -119,7 +119,10 @@ describe('upload', () => {
     await w.findAll('button').find((b) => b.text() === 'Upload')!.trigger('click')
     const rows = w.findAll('.gt-file-upload__upload').map((r) => r.text())
     expect(rows.find((r) => r.includes(small.name))).toContain('Uploaded')
-    expect(rows.find((r) => r.includes(big.name))).toContain('Larger than 1.0 MB')
+    expect(rows.find((r) => r.includes(big.name))).toBeUndefined()
+    // The project's limit does not change by trying again, so nothing offers it.
+    expect(w.get('.ml__refused').text()).toBe(`${big.name}: Larger than 1.0 MB, the limit for this project.`)
+    expect(w.findAll('button').some((b) => b.text().startsWith('Try again'))).toBe(false)
     w.unmount()
   })
 

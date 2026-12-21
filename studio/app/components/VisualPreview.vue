@@ -12,7 +12,7 @@
 // integrates the bridge.
 import type { BlockType, Field, PreviewSettings } from '~/composables/useResonans'
 import { buildSrcdoc, renderBody } from '~/utils/fallbackPreview'
-import { GTAlert, GTCheckbox } from '@grundtone/vue'
+import { GTAlert, GTCheckbox, GTIcon } from '@grundtone/vue'
 import { BRIDGE_VERSION, FROM_STUDIO, fillPreviewUrl, parseBridgeMessage } from '~/utils/visualEditing'
 import { Heartbeat } from '~/utils/editor/heartbeat'
 
@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="pv">
     <div class="pv__top">
-      <span v-if="fallback" class="pv__badge pv__gbadge">⚠ {{ t('Generic preview') }}</span>
+      <span v-if="fallback" class="pv__badge pv__gbadge"><GTIcon name="alert-triangle" size="sm" /> {{ t('Generic preview') }}</span>
       <span v-else class="pv__badge">{{ t('Draft preview') }}</span>
       <span class="pv__status" :class="{ 'pv__status--on': connected }" :title="settings.previewOrigin">
         {{ connected ? t('Connected') : t('Waiting for preview…') }}
@@ -253,9 +253,9 @@ onBeforeUnmount(() => {
         :aria-pressed="fullscreen"
         @click="fullscreen = !fullscreen"
       >
-        {{ fullscreen ? '⤡' : '⤢' }}
+        {{ fullscreen ? t('Split view') : t('Fullscreen') }}
       </button>
-      <button type="button" class="pv__reload" :title="t('Reload preview')" @click="load">↻</button>
+      <button type="button" class="pv__reload" :title="t('Reload preview')" @click="load">{{ t('Reload') }}</button>
     </div>
     <p v-if="error" class="pv__error">{{ error }}</p>
     <div v-if="!fallback" class="pv__inline">
@@ -274,8 +274,9 @@ onBeforeUnmount(() => {
       <div class="pv__render" :class="{ 'pv__render--generic': fallback }">
         <!-- Outside the iframe: the sandboxed document may not navigate, the link must. -->
         <div v-if="fallback" class="pv__gbanner">
-          ⚠ {{ t('Generic preview: you are seeing the structure, not your real site.') }}
-          <NuxtLink to="/settings">{{ t('Add a preview bridge') }} →</NuxtLink>
+          <GTIcon name="alert-triangle" size="sm" />
+          {{ t('Generic preview: you are seeing the structure, not your real site.') }}
+          <NuxtLink to="/settings">{{ t('Add a preview bridge') }}</NuxtLink>
         </div>
         <!--
           sandbox: scripts and same-origin (the frontend needs both to render and
@@ -330,6 +331,9 @@ onBeforeUnmount(() => {
 }
 /* Fallback (prototype #4, "Fallback" section): generic badge + banner. */
 .pv__gbadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   background: color-mix(in srgb, #ffc107 30%, transparent);
   color: #7a5b00;
 }

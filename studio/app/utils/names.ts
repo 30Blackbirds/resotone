@@ -1,5 +1,5 @@
 // Technical names made from what a person types. grundtone's slugify does the
-// spelling (Danish letters as ae, oe and aa, other accents dropped); what is
+// spelling (Danish letters as ae, oe and aa, ß as ss, other accents dropped); what is
 // here is only the shape each kind of name has on the server.
 import { slugify } from '@grundtone/utils'
 

@@ -46,16 +46,15 @@
   --color-desk: #eceef1;
   --color-desk-dot: #d3d7dc;
   --color-titlebar-stripe: #d9dde2;
-  /* A striped title bar in the prototype's rhythm: two lines of surface, one
-     of stripe, the title on the surface. Set here, every window title bar is
-     striped (§4.10); grundtone's .window-striped draws one line of each.
-     TODO(grundtone): no token for the stripe rhythm; reported 2026-12-21. */
-  --window-titlebar-pattern: repeating-linear-gradient(
-    180deg,
-    var(--color-surface) 0 2px,
-    var(--color-titlebar-stripe) 2px 3px
-  );
-  --window-title-background: var(--color-surface);
+  /* The desk's dots and a window's title bar in the prototype's rhythm: two
+     lines of surface to one of stripe. <body> has .window-striped, so every
+     window's bar is striped (§4.10). */
+  --desk-dot-gap: 8px;
+  --titlebar-stripe-offset: 2px;
+  --titlebar-stripe-width: 1px;
+  --titlebar-gap-width: 2px;
+  --titlebar-height: 28px;
+  --rise-duration: var(--duration-fast);
   /* The dimmed margin round an overlay or dialog. */
   --color-modal-backdrop: rgba(28, 32, 36, 0.28);
 }
@@ -90,49 +89,31 @@ body,
 }
 
 /*
- * Windows (redesign §4.10). Every dialog (GTModal, and GTConfirmDialog on it)
- * and every window card is a window on the desk: the ink line, the hard
- * shadow, a striped title bar with the title in the middle and a close box
- * at the left. The colours, the stripe and the shadow are grundtone's tokens
- * (above), the rise is grundtone's.
- * TODO(grundtone): GTModal's window variant (3.8.0) puts the close button at
- * the right, the title at the left and the bar at 40px, and GTConfirmDialog
- * cannot take the variant, so every dialog keeps this chrome; reported
- * 2026-12-21 (close box at the left, centred title, bar height, a default
- * variant for every dialog).
+ * Windows (redesign §4.10). Every dialog (plugins/grundtone.ts) and every
+ * window card is grundtone's window: the hard shadow, a striped title bar, the
+ * title in the middle and a close box at the left. Here are the theme's ink
+ * line, the prototype's type and the close box as an empty square.
  */
-.gt-modal__dialog {
-  max-width: 480px;
-  max-height: calc(100vh - 48px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--rz-ink);
-  border-radius: 8px;
-  box-shadow: var(--shadow-hard);
-  /* grundtone's rise (.animate-rise), which a dialog cannot take as a class. */
-  animation: gt-rise var(--duration-fast) var(--ease-out);
+.gt-modal__dialog--window,
+.gt-card--window {
+  --color-border-strong: var(--rz-ink);
+  --color-surface-raised: var(--rz-surface);
 }
-.gt-modal__header,
+.gt-modal__dialog--md {
+  max-width: 480px;
+}
+.gt-modal__dialog--window .gt-modal__header,
 .gt-card--window > .gt-card__titlebar {
-  position: relative;
-  height: 28px;
-  min-height: 28px;
+  --color-surface-alt: var(--rz-surface);
+  height: var(--titlebar-height);
   flex: none;
   padding: 0 8px;
-  border-bottom: 1px solid var(--rz-ink);
-  background: var(--window-title-background) var(--window-titlebar-pattern);
-}
-.gt-modal__header {
-  flex-direction: row-reverse;
-  justify-content: flex-end;
 }
 .gt-card--window > .gt-card__titlebar {
   justify-content: center;
 }
-.gt-modal__title,
+.gt-modal__dialog--window .gt-modal__title,
 .gt-card--window > .gt-card__titlebar .gt-card__title {
-  padding: 0 8px;
   background: var(--rz-surface);
   font-size: 13px;
   font-weight: 600;
@@ -140,16 +121,8 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: calc(100% - 96px);
 }
-.gt-modal__title {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.gt-modal__close {
-  position: relative;
-  z-index: 1;
+.gt-modal__dialog--window .gt-modal__close {
   width: 14px;
   height: 14px;
   padding: 0;
@@ -168,16 +141,12 @@ body,
   background: var(--rz-ink);
 }
 .gt-modal__body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
   padding: 16px 24px 24px;
 }
 .gt-modal__footer {
   padding: 0 24px 24px;
 }
 .gt-card--window {
-  border-color: var(--rz-ink);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -209,13 +178,8 @@ body,
 }
 .gt-modal:has(.rz-overlay) .gt-modal__dialog {
   z-index: auto;
-  max-width: none;
-  max-height: none;
 }
-.gt-modal:has(.rz-overlay) .gt-modal__header::after {
-  content: 'esc';
-  position: absolute;
-  right: 8px;
+.rz-overlay__esc {
   padding: 0 4px;
   background: var(--rz-surface);
   font: 12px var(--rz-font-mono);
@@ -237,9 +201,7 @@ body,
 /* The command palette (GTCommandPalette): high on the screen, wider than a
    dialog, as the prototype draws it: the box flush under the title bar, one
    line per row with the detail after the title, the selection in the
-   theme's selection colour.
-   TODO(grundtone): no leading search icon in GTCommandPalette's box;
-   reported 2026-12-21. */
+   theme's selection colour. */
 .gt-modal:has(.gt-command-palette) {
   align-items: flex-start;
   padding-top: 120px;
@@ -255,7 +217,7 @@ body,
 }
 .gt-command-palette__input {
   height: 48px;
-  padding: 0 16px;
+  padding-block: 0;
   border: 0;
   border-bottom: 1px solid var(--rz-border);
   border-radius: 0;

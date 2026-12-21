@@ -7,7 +7,7 @@ export default defineNuxtConfig({
   ssr: false, // admin editor = SPA; no SSR needed
   devtools: { enabled: false },
   // Every screen sits on the desk, grundtone's dotted background (§4.10).
-  app: { head: { bodyAttrs: { class: 'desk' } } },
+  app: { head: { bodyAttrs: { class: 'desk window-striped' } } },
   css: [
     '@fontsource/inter/400.css',
     '@fontsource/inter/500.css',

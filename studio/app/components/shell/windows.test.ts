@@ -127,7 +127,7 @@ describe('⌘K', () => {
     expect($('.gt-modal__title')?.textContent).toBe('Go to')
     expect(document.activeElement).toBe(input())
     expect($$('.gt-command-palette__group-label').map((l) => l.textContent)).toEqual(['Pages', 'Go to', 'Projects', 'Actions'])
-    expect(rows()[0]).toBe(`${DOC} home`)
+    expect(rows()[0]).toBe(`${DOC} home Published`)
     expect(rows()).toContain(`${P3} ${ORG2}`)
     expect(rows()).not.toContain(`${P1} ${ORG}`)
     w.unmount()

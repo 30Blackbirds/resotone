@@ -160,7 +160,7 @@ function onUser(e: MenuEntry) {
       <GTKbd keys="mod+k" aria-hidden="true" />
     </button>
 
-    <ShellMenuButton menu-id="new" :label="t('New')" :heading="t('New')" :items="newItems" align="end" @select="onNew">
+    <ShellMenuButton menu-id="new" :label="t('New')" :heading="t('New')" :items="newItems" align="right" @select="onNew">
       <template #trigger>
         <GTIcon name="plus" size="sm" />
         <span>{{ t('New') }}</span>
@@ -181,16 +181,16 @@ function onUser(e: MenuEntry) {
       <GTIcon :name="s.icon" size="sm" />
     </button>
 
-    <ShellMenuButton menu-id="help" :label="t('Help and resources')" :heading="t('Help and resources')" :items="help" align="end" icon-only @select="onHelp">
+    <ShellMenuButton menu-id="help" :label="t('Help and resources')" :heading="t('Help and resources')" :items="help" align="right" icon-only @select="onHelp">
       <template #trigger>
-        <GTIcon name="circle-help" size="sm" />
+        <GTIcon name="help-circle" size="sm" />
       </template>
       <template v-if="version" #footer>{{ version }}</template>
     </ShellMenuButton>
 
     <span class="rz-mbar__vsep" aria-hidden="true" />
 
-    <ShellMenuButton v-if="auth.enabled.value" menu-id="user" :label="userName" :heading="userName" :items="userItems" align="end" @select="onUser">
+    <ShellMenuButton v-if="auth.enabled.value" menu-id="user" :label="userName" :heading="userName" :items="userItems" align="right" @select="onUser">
       <template #trigger>
         <span class="rz-mbar__who" aria-hidden="true">{{ initials(userName) }}</span>
         <span class="rz-mbar__name">{{ userName }}</span>

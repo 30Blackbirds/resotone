@@ -17,11 +17,11 @@ import {
   GTMediaGrid,
   GTSearchField,
   GTTag,
-  focusToObjectPosition,
   type FileUploadProgress,
   type MediaId,
   type MediaItem,
 } from '@grundtone/vue'
+import { uploadTexts } from '~/utils/uploadTexts'
 import {
   appendPage,
   checkUpload,
@@ -154,13 +154,18 @@ interface Upload {
   progress: number
   state: 'sending' | 'done' | 'refused'
   message?: string
+  /** The project's rules refuse the file, so sending it again cannot help. */
+  final?: boolean
 }
 const uploads = ref<Upload[]>([])
 let uploadSeq = 0
-/** One row per file in GTFileUpload: its bar, "Uploaded", or why it was refused with a retry. */
+/** One row per file in GTFileUpload: its bar, "Uploaded", or why it failed with a retry.
+ *  TODO(grundtone): a failed row always has the retry (3.9.0; reported 2026-12-21),
+ *  so a file that is refused for good is listed in an alert instead. */
 const uploadRows = computed<FileUploadProgress[]>(() =>
-  uploads.value.map((u) => ({ id: u.id, name: u.file.name, progress: u.progress, error: u.state === 'refused' ? u.message : undefined })),
+  uploads.value.filter((u) => !u.final).map((u) => ({ id: u.id, name: u.file.name, progress: u.progress, error: u.state === 'refused' ? u.message : undefined })),
 )
+const refusedForGood = computed(() => uploads.value.filter((u) => u.final))
 const showUpload = ref(props.startUpload)
 
 function refusal(file: File): string | null {
@@ -176,7 +181,7 @@ async function send(u: Upload): Promise<MediaAsset | null> {
   Object.assign(u, { state: 'sending', progress: 0, message: undefined })
   const early = refusal(u.file)
   if (early) {
-    Object.assign(u, { state: 'refused', message: early })
+    Object.assign(u, { state: 'refused', message: early, final: true })
     return null
   }
   try {
@@ -236,15 +241,14 @@ function toggle(a: MediaAsset) {
   else picked.value = has ? [] : [a]
 }
 
-/** The files as GTMediaGrid's tiles. An image comes without `src`: the grid
- *  draws it in the icon slot, cropped round its focus point.
- *  TODO(grundtone): GTMediaTile's image has no object-position (the focus
- *  point); reported 2026-12-21. */
+/** The files as GTMediaGrid's tiles, an image cropped round its focus point. */
 const tiles = computed<MediaItem[]>(() =>
   assets.value.map((a) => ({
     id: a.id,
     name: a.filename,
     alt: a.alt,
+    src: a.kind === 'image' ? a.previewUrl || a.url : undefined,
+    focus: a.focus,
     meta: sizeLine(a, locale),
     disabled: props.mode === 'choose' && !choosable(a),
   })),
@@ -330,7 +334,7 @@ function changed(a: MediaAsset) {
           multiple
           :label="t('Add files')"
           :help-text="rules.maxBytes ? t('Up to {max} per file. You can also drop files on the library.', { max: formatBytes(rules.maxBytes, locale) }) : ''"
-          :remove-file-label="(name: string) => t('Remove {name}', { name })"
+          v-bind="uploadTexts(t, locale)"
           :uploads="uploadRows"
           :upload-progress-label="(name: string) => t('Uploading {name}', { name })"
           :upload-done-label="t('Uploaded')"
@@ -338,6 +342,9 @@ function changed(a: MediaAsset) {
           @change="uploadFiles"
           @retry="retryUpload"
         />
+        <GTAlert v-if="refusedForGood.length" class="ml__refused" variant="error" role="alert">
+          <div v-for="u in refusedForGood" :key="u.id"><strong>{{ u.file.name }}</strong>: {{ u.message }}</div>
+        </GTAlert>
         <GTButton v-if="uploads.some((u) => u.state !== 'sending')" type="button" variant="link" @click="clearUploads">{{ t('Clear list') }}</GTButton>
       </div>
 
@@ -359,16 +366,7 @@ function changed(a: MediaAsset) {
         @dblclick="onDoubleClick"
       >
         <template #icon="{ item }">
-          <img
-            v-if="byId.get(String(item.id))?.kind === 'image'"
-            class="ml__img"
-            :src="byId.get(String(item.id))!.previewUrl || byId.get(String(item.id))!.url"
-            :alt="item.alt"
-            loading="lazy"
-            draggable="false"
-            :style="{ objectPosition: focusToObjectPosition(byId.get(String(item.id))!.focus) }"
-          />
-          <span v-else class="ml__ext">{{ (item.name.split('.').pop() || '').slice(0, 4).toUpperCase() }}</span>
+          <span class="ml__ext">{{ (item.name.split('.').pop() || '').slice(0, 4).toUpperCase() }}</span>
         </template>
         <template #badge="{ item }">
           <span v-if="byId.get(String(item.id)) && needsAlt(byId.get(String(item.id))!) && !byId.get(String(item.id))!.deletedAt" class="ml__flag">
@@ -447,15 +445,8 @@ function changed(a: MediaAsset) {
   color: var(--rz-text-muted, #5c636a);
   font-size: 14px;
 }
-/* An image drawn in the tile's icon slot fills the preview, as GTMediaTile's own image does. */
-.ml__grid :deep(.gt-media-tile__icon:has(.ml__img)) {
-  width: 100%;
-  height: 100%;
-}
-.ml__img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.ml__refused {
+  margin-top: 8px;
 }
 .ml__ext {
   margin: auto;
