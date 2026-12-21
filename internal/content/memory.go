@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -16,20 +17,27 @@ import (
 // app.Run refuses to use it in production. It simulates RLS by filtering every
 // operation on tenantID.
 type MemoryStore struct {
-	mu       sync.RWMutex
-	byID     map[uuid.UUID]Document
-	versions []Version
-	now      func() time.Time
-	newUUID  func() uuid.UUID
-	outbox   func(context.Context, Event) // nil = changes are not reported
+	mu        sync.RWMutex
+	byID      map[uuid.UUID]Document
+	versions  []Version
+	drafts    map[uuid.UUID]draftRow
+	schedules map[uuid.UUID]memSchedule
+	now       func() time.Time
+	newUUID   func() uuid.UUID
+	outbox    func(context.Context, Event) // nil = changes are not reported
+	// knownTag answers whether a tenant has a tag: the memory twin of the
+	// Postgres trigger. nil accepts every well-formed tag.
+	knownTag func(tenantID uuid.UUID, name string) bool
 }
 
 // NewMemoryStore constructs an empty in-memory store.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		byID:    make(map[uuid.UUID]Document),
-		now:     time.Now,
-		newUUID: uuid.New,
+		byID:      make(map[uuid.UUID]Document),
+		drafts:    make(map[uuid.UUID]draftRow),
+		schedules: make(map[uuid.UUID]memSchedule),
+		now:       time.Now,
+		newUUID:   uuid.New,
 	}
 }
 
@@ -113,6 +121,9 @@ func (f ListFilter) matches(d Document) bool {
 	if f.Status != "" && d.Status != f.Status {
 		return false
 	}
+	if !d.HasTags(f.Tags) {
+		return false
+	}
 	// The bin is a separate axis from status: a deleted document keeps the
 	// status it had, so filtering on status alone would show it again.
 	switch f.Deleted {
@@ -164,18 +175,26 @@ func (s *MemoryStore) GetPublished(_ context.Context, tenantID uuid.UUID, typ, s
 	return Document{}, ErrNotFound
 }
 
+// GetBySlug is the preview read: the draft, found by its draft slug.
 func (s *MemoryStore) GetBySlug(_ context.Context, tenantID uuid.UUID, typ, slug string) (Document, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, d := range s.byID {
-		if d.TenantID == tenantID && d.Type == typ && d.Slug == slug && d.DeletedAt == nil {
-			return cloneDoc(d), nil
+		if d.TenantID != tenantID || d.Type != typ || d.DeletedAt != nil {
+			continue
+		}
+		c := cloneDoc(d)
+		if dr, ok := s.drafts[d.ID]; ok {
+			c.Title, c.Slug, c.Body, c.UpdatedAt = dr.Title, dr.Slug, append(json.RawMessage(nil), dr.Body...), dr.UpdatedAt
+		}
+		if c.Slug == slug {
+			return c, nil
 		}
 	}
 	return Document{}, ErrNotFound
 }
 
-func (s *MemoryStore) Create(_ context.Context, tenantID uuid.UUID, in CreateInput) (Document, error) {
+func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateInput) (Document, error) {
 	if err := in.Validate(); err != nil {
 		return Document{}, err
 	}
@@ -201,11 +220,13 @@ func (s *MemoryStore) Create(_ context.Context, tenantID uuid.UUID, in CreateInp
 		Title:     in.Title,
 		Body:      append(json.RawMessage(nil), in.Body...),
 		Status:    StatusDraft,
+		Tags:      []string{},
 		Version:   1,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
 	s.byID[d.ID] = d
+	s.mhistory(ctx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status)
 	return cloneDoc(d), nil
 }
 
@@ -235,6 +256,16 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	if in.Body != nil {
 		d.Body = append(json.RawMessage(nil), (*in.Body)...)
 	}
+	if in.Tags != nil {
+		if s.knownTag != nil {
+			for _, t := range *in.Tags {
+				if !s.knownTag(tenantID, t) {
+					return Document{}, fmt.Errorf("%w: %s", ErrUnknownTag, t)
+				}
+			}
+		}
+		d.Tags = *in.Tags
+	}
 	d.Version++
 	d.UpdatedAt = s.now().UTC()
 	s.byID[id] = d
@@ -244,100 +275,27 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	return cloneDoc(d), nil
 }
 
+// Publish makes the draft live, even when it is live already (see the
+// Postgres store).
 func (s *MemoryStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	d, ok := s.byID[id]
-	if !ok || d.TenantID != tenantID {
-		return Document{}, ErrNotFound
+	st, err := s.mstate(tenantID, id)
+	if err != nil {
+		return Document{}, err
 	}
-	if d.DeletedAt != nil {
-		return Document{}, ErrDeleted
-	}
-	now := s.now().UTC()
-	d.Status = StatusPublished
-	d.PublishedAt = &now
-	d.Version++
-	d.UpdatedAt = now
-	s.byID[id] = d
-	s.versions = append(s.versions, Version{
-		ID: s.newUUID(), DocumentID: d.ID, Version: d.Version, Title: d.Title,
-		Body: append(json.RawMessage(nil), d.Body...), Status: d.Status, CreatedAt: now,
-	})
-	s.emit(ctx, EventPublished, d)
-	return cloneDoc(d), nil
+	return s.mpublish(ctx, st, ActionPublished, true)
 }
 
-func (s *MemoryStore) ListVersions(_ context.Context, tenantID, docID uuid.UUID) ([]Version, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if d, ok := s.byID[docID]; !ok || d.TenantID != tenantID {
-		return []Version{}, nil
-	}
-	out := make([]Version, 0)
-	for i := len(s.versions) - 1; i >= 0; i-- {
-		if s.versions[i].DocumentID == docID {
-			v := s.versions[i]
-			v.Body = append(json.RawMessage(nil), v.Body...)
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-
+// Unpublish takes a document back to a draft; a pending draft becomes its content.
 func (s *MemoryStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d, ok := s.byID[id]
-	if !ok || d.TenantID != tenantID {
-		return Document{}, ErrNotFound
+	st, err := s.mstate(tenantID, id)
+	if err != nil {
+		return Document{}, err
 	}
-	if d.DeletedAt != nil {
-		return Document{}, ErrDeleted
-	}
-	wasPublished := d.Status == StatusPublished
-	d.Status = StatusDraft
-	d.Version++
-	d.UpdatedAt = s.now().UTC()
-	s.byID[id] = d
-	if wasPublished {
-		s.emit(ctx, EventUnpublished, d)
-	}
-	return cloneDoc(d), nil
-}
-
-func (s *MemoryStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID, version int) (Document, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, ok := s.byID[docID]
-	if !ok || d.TenantID != tenantID {
-		return Document{}, ErrNotFound
-	}
-	if d.DeletedAt != nil {
-		return Document{}, ErrDeleted
-	}
-	var snap *Version
-	for i := range s.versions {
-		if s.versions[i].DocumentID == docID && s.versions[i].Version == version {
-			snap = &s.versions[i]
-			break
-		}
-	}
-	if snap == nil {
-		return Document{}, ErrNotFound
-	}
-	wasPublished := d.Status == StatusPublished
-	d.Title = snap.Title
-	d.Body = append(json.RawMessage(nil), snap.Body...)
-	d.Status = StatusDraft
-	d.Version++
-	d.UpdatedAt = s.now().UTC()
-	s.byID[docID] = d
-	if wasPublished {
-		s.emit(ctx, EventUnpublished, d)
-	}
-	return cloneDoc(d), nil
+	return s.munpublish(ctx, st), nil
 }
 
 // cloneDoc deep-copies the mutable Body slice and PublishedAt pointer so callers
@@ -345,6 +303,7 @@ func (s *MemoryStore) Rollback(ctx context.Context, tenantID, docID uuid.UUID, v
 func cloneDoc(d Document) Document {
 	c := d
 	c.Body = append(json.RawMessage(nil), d.Body...)
+	c.Tags = append(make([]string, 0, len(d.Tags)), d.Tags...)
 	if d.PublishedAt != nil {
 		t := *d.PublishedAt
 		c.PublishedAt = &t

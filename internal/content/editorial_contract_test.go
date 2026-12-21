@@ -1,0 +1,483 @@
+package content
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// editorialStore is a store with both faces, as the app wires it.
+type editorialStore interface {
+	Store
+	Editorial
+}
+
+// runEditorialContract runs the same cells against every Editorial, so the
+// memory store the handler tests use cannot drift from the Postgres one.
+func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialStore) {
+	t.Helper()
+	cells := map[string]func(t *testing.T, s editorialStore){
+		"draft of a published document is not live":   contractDraftNotLive,
+		"publish makes the draft live":                contractPublishDraft,
+		"already published does nothing":              contractAlreadyPublished,
+		"a stale version is a conflict":               contractVersionConflict,
+		"discard drops the draft and keeps history":   contractDiscard,
+		"discard needs a published document":          contractDiscardNeverPublished,
+		"unpublish keeps the draft":                   contractUnpublishKeepsDraft,
+		"restore makes an old version the new draft":  contractRestore,
+		"slug in another document's draft is taken":   contractSlugTakenByDraft,
+		"tree shows draft titles and lamps":           contractTree,
+		"history pages newest first":                  contractHistoryPages,
+		"schedule replaces and cancels":               contractSchedule,
+		"due schedule publishes once":                 contractRunSchedule,
+		"refused schedule is kept with the reason":    contractScheduleRefused,
+		"preview reads the draft":                     contractPreviewReadsDraft,
+		"saving the live content back clears changed": contractSaveBackToLive,
+		"tenants do not see each other":               contractIsolation,
+		"a binned document drops its schedule":        contractScheduleBinned,
+		"a taken slug fails the schedule":             contractScheduleSlugTaken,
+		"an unknown version is not found":             contractUnknownVersion,
+	}
+	for name, cell := range cells {
+		t.Run(name, func(t *testing.T) { cell(t, newStore(t)) })
+	}
+}
+
+var (
+	ctxEd   = WithChange(context.Background(), Change{Editor: "user-1"})
+	tenantE = uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	tenantF = uuid.MustParse("22222222-2222-2222-2222-222222222222")
+)
+
+func edCreate(t *testing.T, s editorialStore, tenant uuid.UUID, slug string) Document {
+	t.Helper()
+	d, err := s.Create(ctxEd, tenant, CreateInput{Type: "page", Slug: slug, Title: "T " + slug, Body: json.RawMessage(`{"h":"a"}`)})
+	if err != nil {
+		t.Fatalf("create %s: %v", slug, err)
+	}
+	return d
+}
+
+func edPublished(t *testing.T, s editorialStore, slug string) Document {
+	t.Helper()
+	d := edCreate(t, s, tenantE, slug)
+	p, err := s.Publish(ctxEd, tenantE, d.ID)
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	return p
+}
+
+func body(s string) *json.RawMessage { b := json.RawMessage(s); return &b }
+
+func edSave(t *testing.T, s editorialStore, id uuid.UUID, in DraftInput) EditorDocument {
+	t.Helper()
+	ed, err := s.SaveDraft(ctxEd, tenantE, id, in)
+	if err != nil {
+		t.Fatalf("save draft: %v", err)
+	}
+	return ed
+}
+
+func contractDraftNotLive(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	ed := edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`)})
+	if ed.Status != StatusChanged {
+		t.Fatalf("status = %q, want changed", ed.Status)
+	}
+	live, err := s.GetPublished(ctxEd, tenantE, "page", "home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !jsonEqual(live.Body, json.RawMessage(`{"h":"a"}`)) {
+		t.Errorf("live body = %s, the draft went live", live.Body)
+	}
+	if !jsonEqual(ed.Body, json.RawMessage(`{"h":"b"}`)) {
+		t.Errorf("draft body = %s", ed.Body)
+	}
+}
+
+func contractPublishDraft(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	ed := edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`), Slug: strp("home-2")})
+	if ed.LiveSlug != "home" {
+		t.Errorf("liveSlug = %q", ed.LiveSlug)
+	}
+	pub, err := s.PublishDraft(ctxEd, tenantE, d.ID, &ed.Version, ActionPublished)
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if pub.Status != StatusPublished || pub.LiveSlug != "" {
+		t.Errorf("after publish: %+v", pub)
+	}
+	live, err := s.GetPublished(ctxEd, tenantE, "page", "home-2")
+	if err != nil || !jsonEqual(live.Body, json.RawMessage(`{"h":"b"}`)) {
+		t.Errorf("live after publish: %+v %v", live, err)
+	}
+	if _, err := s.GetPublished(ctxEd, tenantE, "page", "home"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("old slug still answers: %v", err)
+	}
+}
+
+func strp(s string) *string { return &s }
+
+func contractAlreadyPublished(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	if _, err := s.PublishDraft(ctxEd, tenantE, d.ID, nil, ActionPublished); !errors.Is(err, ErrAlreadyPublished) {
+		t.Fatalf("err = %v, want ErrAlreadyPublished", err)
+	}
+}
+
+func contractVersionConflict(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	opened := d.Version
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"other"}`), BaseVersion: &opened})
+	_, err := s.SaveDraft(ctxEd, tenantE, d.ID, DraftInput{Body: body(`{"h":"mine"}`), BaseVersion: &opened})
+	var vc *VersionConflictError
+	if !errors.As(err, &vc) || !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("err = %v, want VersionConflictError", err)
+	}
+	if vc.Editor != "user-1" {
+		t.Errorf("conflict editor = %q", vc.Editor)
+	}
+	for name, op := range map[string]func() error{
+		"publish": func() error { _, e := s.PublishDraft(ctxEd, tenantE, d.ID, &opened, ActionPublished); return e },
+		"discard": func() error { _, e := s.Discard(ctxEd, tenantE, d.ID, &opened); return e },
+		"restore": func() error { _, e := s.RestoreVersion(ctxEd, tenantE, d.ID, 1, &opened); return e },
+		"unpub":   func() error { _, e := s.UnpublishDraft(ctxEd, tenantE, d.ID, &opened); return e },
+	} {
+		if err := op(); !errors.Is(err, ErrVersionConflict) {
+			t.Errorf("%s with a stale version: %v", name, err)
+		}
+	}
+}
+
+func contractDiscard(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`)})
+	ed, err := s.Discard(ctxEd, tenantE, d.ID, nil)
+	if err != nil {
+		t.Fatalf("discard: %v", err)
+	}
+	if ed.Status != StatusPublished || !jsonEqual(ed.Body, json.RawMessage(`{"h":"a"}`)) {
+		t.Errorf("after discard: %s %s", ed.Status, ed.Body)
+	}
+	h, err := s.History(ctxEd, tenantE, d.ID, HistoryPage{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h[0].Action != ActionDiscarded {
+		t.Fatalf("newest history = %+v", h[0])
+	}
+	v, err := s.VersionBody(ctxEd, tenantE, d.ID, h[0].Version)
+	if err != nil || !jsonEqual(v.Body, json.RawMessage(`{"h":"b"}`)) {
+		t.Errorf("discarded draft not kept: %s %v", v.Body, err)
+	}
+	if _, err := s.Discard(ctxEd, tenantE, d.ID, nil); !errors.Is(err, ErrNothingToDiscard) {
+		t.Errorf("second discard: %v", err)
+	}
+}
+
+func contractDiscardNeverPublished(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "new")
+	if _, err := s.Discard(ctxEd, tenantE, d.ID, nil); !errors.Is(err, ErrNothingToDiscard) {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := s.UnpublishDraft(ctxEd, tenantE, d.ID, nil); !errors.Is(err, ErrNotPublished) {
+		t.Errorf("unpublish a draft: %v", err)
+	}
+}
+
+func contractUnpublishKeepsDraft(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`)})
+	ed, err := s.UnpublishDraft(ctxEd, tenantE, d.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ed.Status != StatusDraft || !jsonEqual(ed.Body, json.RawMessage(`{"h":"b"}`)) {
+		t.Errorf("after unpublish: %s %s", ed.Status, ed.Body)
+	}
+	if _, err := s.GetPublished(ctxEd, tenantE, "page", "home"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("still live: %v", err)
+	}
+}
+
+func contractRestore(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home") // created v1, published v2 with {"h":"a"}
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`), Slug: strp("home-x")})
+	created := 1
+	ed, err := s.RestoreVersion(ctxEd, tenantE, d.ID, created, nil)
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if ed.Slug != "home-x" {
+		t.Errorf("restore changed the slug to %q", ed.Slug)
+	}
+	if !jsonEqual(ed.Body, json.RawMessage(`{"h":"a"}`)) {
+		t.Errorf("restored body = %s", ed.Body)
+	}
+	live, err := s.GetPublished(ctxEd, tenantE, "page", "home")
+	if err != nil || live.Version >= ed.Version && !jsonEqual(live.Body, json.RawMessage(`{"h":"a"}`)) {
+		t.Errorf("restore touched the live version: %v", err)
+	}
+	h, _ := s.History(ctxEd, tenantE, d.ID, HistoryPage{Limit: 1})
+	if len(h) != 1 || h[0].Action != ActionRestored {
+		t.Errorf("history = %+v", h)
+	}
+	if _, err := s.RestoreVersion(ctxEd, tenantE, d.ID, 999, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown version: %v", err)
+	}
+}
+
+func contractSlugTakenByDraft(t *testing.T, s editorialStore) {
+	a := edPublished(t, s, "a")
+	b := edCreate(t, s, tenantE, "b")
+	edSave(t, s, a.ID, DraftInput{Slug: strp("about")})
+	_, err := s.SaveDraft(ctxEd, tenantE, b.ID, DraftInput{Slug: strp("about")})
+	var st *SlugTakenError
+	if !errors.As(err, &st) || st.HolderTitle() != "T a" {
+		t.Fatalf("err = %v, want slug taken by T a", err)
+	}
+	if !errors.Is(err, ErrSlugConflict) {
+		t.Error("not ErrSlugConflict")
+	}
+	if _, err := s.SaveDraft(ctxEd, tenantE, b.ID, DraftInput{Slug: strp("Not ok")}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("bad slug: %v", err)
+	}
+}
+
+func contractTree(t *testing.T, s editorialStore) {
+	a := edPublished(t, s, "a")
+	edCreate(t, s, tenantE, "b")
+	edSave(t, s, a.ID, DraftInput{Title: strp("Renamed")})
+	items, err := s.Tree(ctxEd, tenantE, TreeFilter{})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("tree = %+v %v", items, err)
+	}
+	if items[0].Title != "Renamed" || items[0].Status != StatusChanged || items[1].Status != StatusDraft {
+		t.Errorf("tree = %+v", items)
+	}
+	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Q: "RENAM"}); len(got) != 1 {
+		t.Errorf("q filter = %+v", got)
+	}
+	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Q: "zz%"}); len(got) != 0 {
+		t.Errorf("no match = %+v", got)
+	}
+	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Type: "post"}); len(got) != 0 {
+		t.Errorf("type filter = %+v", got)
+	}
+	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{IDs: []uuid.UUID{a.ID}}); len(got) != 1 {
+		t.Errorf("ids filter = %+v", got)
+	}
+	if _, err := s.SoftDelete(ctxEd, tenantE, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{}); len(got) != 1 {
+		t.Errorf("binned document in tree: %+v", got)
+	}
+}
+
+func contractHistoryPages(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "h")
+	for i := range 5 {
+		edSave(t, s, d.ID, DraftInput{Body: body(`{"n":` + string(rune('0'+i)) + `}`)})
+	}
+	first, err := s.History(ctxEd, tenantE, d.ID, HistoryPage{Limit: 4})
+	if err != nil || len(first) != 4 || first[0].Action != ActionSaved {
+		t.Fatalf("first page = %+v %v", first, err)
+	}
+	rest, _ := s.History(ctxEd, tenantE, d.ID, HistoryPage{Before: first[3].Version, Limit: 4})
+	if len(rest) != 2 || rest[1].Action != ActionCreated || rest[1].Editor != "user-1" {
+		t.Errorf("second page = %+v", rest)
+	}
+	if _, err := s.History(ctxEd, tenantE, uuid.New(), HistoryPage{}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown: %v", err)
+	}
+}
+
+func contractSchedule(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "s")
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, time.Now().Add(-time.Minute)); !errors.Is(err, ErrPastTime) {
+		t.Errorf("past: %v", err)
+	}
+	at := time.Now().Add(time.Hour).Truncate(time.Second)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	later := at.Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, later); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := s.GetSchedule(ctxEd, tenantE, d.ID)
+	if err != nil || !sc.PublishAt.Equal(later) {
+		t.Errorf("schedule = %+v %v", sc, err)
+	}
+	ed, _ := s.Draft(ctxEd, tenantE, d.ID)
+	if ed.Schedule == nil {
+		t.Error("draft has no schedule")
+	}
+	if err := s.CancelSchedule(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CancelSchedule(ctxEd, tenantE, d.ID); !errors.Is(err, ErrNoSchedule) {
+		t.Errorf("second cancel: %v", err)
+	}
+	if _, err := s.GetSchedule(ctxEd, tenantE, d.ID); !errors.Is(err, ErrNoSchedule) {
+		t.Errorf("get after cancel: %v", err)
+	}
+}
+
+func contractRunSchedule(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "s")
+	at := time.Now().Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.RunDueSchedules(context.Background(), time.Now(), nil)
+	if err != nil || run.Published != 0 {
+		t.Fatalf("not due yet: %+v %v", run, err)
+	}
+	run, err = s.RunDueSchedules(context.Background(), at.Add(time.Second), nil)
+	if err != nil || run.Published != 1 {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	ed, _ := s.Draft(ctxEd, tenantE, d.ID)
+	if ed.Status != StatusPublished || ed.Schedule != nil {
+		t.Errorf("after run: %+v", ed)
+	}
+	h, _ := s.History(ctxEd, tenantE, d.ID, HistoryPage{Limit: 1})
+	if h[0].Action != ActionScheduledPublish || h[0].Editor != "user-1" {
+		t.Errorf("history = %+v", h[0])
+	}
+	run, _ = s.RunDueSchedules(context.Background(), at.Add(time.Minute), nil)
+	if run.Published != 0 {
+		t.Errorf("ran twice: %+v", run)
+	}
+}
+
+func contractScheduleRefused(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "s")
+	at := time.Now().Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	refuse := func(context.Context, uuid.UUID, EditorDocument) error { return errors.New("1 field needs a value") }
+	run, err := s.RunDueSchedules(context.Background(), at.Add(time.Second), refuse)
+	if err != nil || run.Failed != 1 {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	sc, err := s.GetSchedule(ctxEd, tenantE, d.ID)
+	if err != nil || sc.FailedAt == nil || sc.LastError != "1 field needs a value" {
+		t.Errorf("schedule = %+v %v", sc, err)
+	}
+	if ed, _ := s.Draft(ctxEd, tenantE, d.ID); ed.Status != StatusDraft {
+		t.Errorf("published anyway: %s", ed.Status)
+	}
+	run, _ = s.RunDueSchedules(context.Background(), at.Add(time.Minute), refuse)
+	if run.Failed != 0 {
+		t.Errorf("a failed schedule ran again: %+v", run)
+	}
+}
+
+func contractPreviewReadsDraft(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`), Slug: strp("home-2")})
+	p, err := s.GetBySlug(ctxEd, tenantE, "page", "home-2")
+	if err != nil || !jsonEqual(p.Body, json.RawMessage(`{"h":"b"}`)) {
+		t.Errorf("preview = %s %v", p.Body, err)
+	}
+}
+
+func contractSaveBackToLive(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`)})
+	ed := edSave(t, s, d.ID, DraftInput{Body: body(`{ "h" : "a" }`)})
+	if ed.Status != StatusPublished {
+		t.Errorf("status = %q, want published", ed.Status)
+	}
+}
+
+func contractIsolation(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`)})
+	if _, err := s.Draft(ctxEd, tenantF, d.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("draft across tenants: %v", err)
+	}
+	if _, err := s.SaveDraft(ctxEd, tenantF, d.ID, DraftInput{Title: strp("x")}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("save across tenants: %v", err)
+	}
+	if items, _ := s.Tree(ctxEd, tenantF, TreeFilter{}); len(items) != 0 {
+		t.Errorf("tree across tenants: %+v", items)
+	}
+	if _, err := s.SetSchedule(ctxEd, tenantF, d.ID, time.Now().Add(time.Hour)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("schedule across tenants: %v", err)
+	}
+	if _, err := s.History(ctxEd, tenantF, d.ID, HistoryPage{}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("history across tenants: %v", err)
+	}
+}
+
+func TestMemoryEditorialContract(t *testing.T) {
+	runEditorialContract(t, func(*testing.T) editorialStore { return NewMemoryStore() })
+}
+
+func contractScheduleBinned(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "binned")
+	at := time.Now().Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SoftDelete(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.RunDueSchedules(context.Background(), at.Add(time.Second), nil)
+	if err != nil || run.Published != 0 || run.Failed != 0 {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	if _, err := s.GetSchedule(ctxEd, tenantE, d.ID); !errors.Is(err, ErrNoSchedule) && !errors.Is(err, ErrDeleted) {
+		t.Errorf("schedule of a binned document = %v, want it gone", err)
+	}
+}
+
+// A draft's slug is free when saved; another document created later with the
+// same slug makes the scheduled publish fail, kept with the reason.
+func contractScheduleSlugTaken(t *testing.T, s editorialStore) {
+	p := edPublished(t, s, "first")
+	slug := "second"
+	if _, err := s.SaveDraft(ctxEd, tenantE, p.ID, DraftInput{Slug: &slug}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctxEd, tenantE, CreateInput{Type: "page", Slug: slug, Title: "Other", Body: json.RawMessage(`{}`)}); err != nil {
+		if errors.Is(err, ErrSlugConflict) {
+			return // the store already refuses the slug: nothing can collide later
+		}
+		t.Fatal(err)
+	}
+	at := time.Now().Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, p.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.RunDueSchedules(context.Background(), at.Add(time.Second), nil)
+	if err != nil || run.Failed != 1 || run.Published != 0 {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	sc, err := s.GetSchedule(ctxEd, tenantE, p.ID)
+	if err != nil || sc.FailedAt == nil || sc.LastError == "" {
+		t.Errorf("schedule = %+v %v, want it kept with the reason", sc, err)
+	}
+}
+
+func contractUnknownVersion(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "nov")
+	if _, err := s.VersionBody(ctxEd, tenantE, d.ID, 99); !errors.Is(err, ErrNotFound) {
+		t.Errorf("version 99 = %v, want ErrNotFound", err)
+	}
+	if _, err := s.VersionBody(ctxEd, tenantE, uuid.New(), 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown document = %v, want ErrNotFound", err)
+	}
+}

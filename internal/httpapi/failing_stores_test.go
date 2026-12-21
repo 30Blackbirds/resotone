@@ -10,12 +10,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/tags"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
@@ -61,16 +65,60 @@ func (failingContent) Publish(context.Context, uuid.UUID, uuid.UUID) (content.Do
 	return content.Document{}, errStoreDown
 }
 
-func (failingContent) ListVersions(context.Context, uuid.UUID, uuid.UUID) ([]content.Version, error) {
-	return nil, errStoreDown
-}
-
 func (failingContent) Unpublish(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }
 
-func (failingContent) Rollback(context.Context, uuid.UUID, uuid.UUID, int) (content.Document, error) {
-	return content.Document{}, errStoreDown
+func (failingContent) Draft(context.Context, uuid.UUID, uuid.UUID) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) SaveDraft(context.Context, uuid.UUID, uuid.UUID, content.DraftInput) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) PublishDraft(context.Context, uuid.UUID, uuid.UUID, *int, string) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) UnpublishDraft(context.Context, uuid.UUID, uuid.UUID, *int) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) Discard(context.Context, uuid.UUID, uuid.UUID, *int) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) RestoreVersion(context.Context, uuid.UUID, uuid.UUID, int, *int) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) History(context.Context, uuid.UUID, uuid.UUID, content.HistoryPage) ([]content.HistoryEntry, error) {
+	return nil, errStoreDown
+}
+
+func (failingContent) VersionBody(context.Context, uuid.UUID, uuid.UUID, int) (content.Version, error) {
+	return content.Version{}, errStoreDown
+}
+
+func (failingContent) Tree(context.Context, uuid.UUID, content.TreeFilter) ([]content.TreeItem, error) {
+	return nil, errStoreDown
+}
+
+func (failingContent) SetSchedule(context.Context, uuid.UUID, uuid.UUID, time.Time) (content.Schedule, error) {
+	return content.Schedule{}, errStoreDown
+}
+
+func (failingContent) GetSchedule(context.Context, uuid.UUID, uuid.UUID) (content.Schedule, error) {
+	return content.Schedule{}, errStoreDown
+}
+
+func (failingContent) CancelSchedule(context.Context, uuid.UUID, uuid.UUID) error {
+	return errStoreDown
+}
+
+func (failingContent) RunDueSchedules(context.Context, time.Time, content.ScheduleCheck) (content.ScheduleRun, error) {
+	return content.ScheduleRun{}, errStoreDown
 }
 
 func (failingContent) SoftDelete(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
@@ -160,6 +208,28 @@ func (failingUsers) SetDisabled(context.Context, uuid.UUID, uuid.UUID, bool) err
 }
 func (failingUsers) Erase(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
+type failingComments struct{}
+
+func (failingComments) List(context.Context, uuid.UUID, uuid.UUID) ([]comments.Comment, error) {
+	return nil, errStoreDown
+}
+
+func (failingComments) Get(context.Context, uuid.UUID, uuid.UUID) (comments.Comment, error) {
+	return comments.Comment{}, errStoreDown
+}
+
+func (failingComments) Add(context.Context, uuid.UUID, comments.New) (comments.Comment, error) {
+	return comments.Comment{}, errStoreDown
+}
+
+func (failingComments) SetResolved(context.Context, uuid.UUID, uuid.UUID, bool, string) (comments.Comment, error) {
+	return comments.Comment{}, errStoreDown
+}
+
+func (failingComments) Mentioning(context.Context, uuid.UUID, uuid.UUID, int) ([]comments.Comment, error) {
+	return nil, errStoreDown
+}
+
 type failingKeys struct{}
 
 func (failingKeys) VerifyKey(context.Context, string) (auth.Actor, error) {
@@ -246,6 +316,9 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		// store failure is measured with a singleton type in
 		// TestSingletonStoreFailureIsA500WithoutDetail.
 		"GET /api/v1/singleton/{type}": "no shipped singleton type; covered by its own cell",
+		// This actor has no user record, so it is mentioned nowhere and the
+		// route answers before the store; comments_test covers the store path.
+		"GET /api/v1/comments/mentions": "no user record; covered in comments_test",
 	}
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
@@ -255,9 +328,12 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Video:         fakeVideo{},
 		Settings:      failingSettings{},
 		UserAdmin:     failingUsers{},
+		Comments:      failingComments{},
 		Keys:          failingKeys{},
 		Invitations:   failingInvitations{},
 		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
+		Lists:         &lists.Service{Store: failingLists{}},
+		Tags:          &tags.Service{Store: failingTags{}},
 		Components:    &components.Service{Store: failingComponents{}},
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
@@ -265,18 +341,28 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 	})
 	// The smallest body each write needs to get past validation to its store.
 	bodies := map[string]string{
-		"PUT /api/v1/settings":             `{"enabledTypes":[]}`,
-		"PUT /api/v1/users/{id}/role":      `{"role":"editor"}`,
-		"PUT /api/v1/settings/preview":     `{"previewUrl":""}`,
-		"POST /api/v1/documents":           `{"type":"post","slug":"x","title":"x","body":{}}`,
-		"PUT /api/v1/documents/{id}":       `{"title":"x"}`,
-		"PATCH /api/v1/documents/{id}":     `{"title":"x"}`,
-		"POST /api/v1/api-keys":            `{"name":"x","role":"viewer"}`,
-		"POST /api/v1/invitations":         `{"email":"` + aPerson.Email + `","role":"viewer"}`,
-		"POST /api/v1/preview/envelope":    `{"type":"post","body":{}}`,
-		"POST /api/v1/webhooks":            `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
-		"POST /api/v1/asset-folders":       `{"name":"x"}`,
-		"PATCH /api/v1/asset-folders/{id}": `{"name":"x"}`,
+		"PUT /api/v1/settings":                           `{"enabledTypes":[]}`,
+		"PUT /api/v1/users/{id}/role":                    `{"role":"editor"}`,
+		"PUT /api/v1/settings/preview":                   `{"previewUrl":""}`,
+		"POST /api/v1/documents":                         `{"type":"post","slug":"x","title":"x","body":{}}`,
+		"PUT /api/v1/documents/{id}":                     `{"title":"x"}`,
+		"PATCH /api/v1/documents/{id}":                   `{"title":"x"}`,
+		"POST /api/v1/api-keys":                          `{"name":"x","role":"viewer"}`,
+		"POST /api/v1/invitations":                       `{"email":"` + aPerson.Email + `","role":"viewer"}`,
+		"POST /api/v1/preview/envelope":                  `{"type":"post","body":{}}`,
+		"POST /api/v1/webhooks":                          `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
+		"POST /api/v1/lists":                             `{"name":"genres"}`,
+		"PATCH /api/v1/lists/{list}":                     `{"label":"Genres"}`,
+		"POST /api/v1/lists/{list}/entries":              `{"entries":[{"value":"` + rockValue + `"}]}`,
+		"PATCH /api/v1/lists/{list}/entries/{value}":     `{"names":{"da":"` + rockName + `"}}`,
+		"POST /api/v1/lists/{list}/entries/{value}/move": `{"position":0}`,
+		"POST /api/v1/lists/{list}/import":               "value,da\n" + rockValue + "," + rockName + "\n",
+		"POST /api/v1/tags":                              `{"name":"` + pressTag + `"}`,
+		"PATCH /api/v1/tags/{tag}":                       `{"label":"` + pressLabel + `"}`,
+		"POST /api/v1/asset-folders":                     `{"name":"x"}`,
+		"PATCH /api/v1/asset-folders/{id}":               `{"name":"x"}`,
+		"PUT /api/v1/documents/{id}/draft":               `{"title":"x"}`,
+		"POST /api/v1/documents/{id}/schedule":           `{"publishAt":"2099-01-01T00:00:00Z"}`,
 
 		"POST /api/v1/components":                                  `{"name":"x","kind":"nestable"}`,
 		"PUT /api/v1/components/{id}":                              `{"version":1,"fields":[]}`,
@@ -291,7 +377,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-			"{slug}", "hello", "{version}", "1", "{field}", "x").Replace(path)
+			"{slug}", "hello", "{version}", "1", "{commentId}", "00000000-0000-0000-0000-000000000002", "{list}", "genres", "{value}", rockValue, "{tag}", pressTag, "{field}", "x").Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
 		if isUpload(rt.Pattern) {
@@ -304,6 +390,9 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			}
 			r := httptest.NewRequest(method, path, strings.NewReader(body))
 			r.Header.Set("Authorization", "Bearer x")
+			if strings.HasSuffix(rt.Pattern, "/import") {
+				r.Header.Set("Content-Type", "text/csv")
+			}
 			w = httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 		}
@@ -321,8 +410,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 63 {
-		t.Fatalf("checked %d store routes, want 63 (69 routes, 6 not walked here)", checked)
+	if checked != 95 {
+		t.Fatalf("checked %d store routes, want 95 (102 routes, 7 not walked here)", checked)
 	}
 }
 

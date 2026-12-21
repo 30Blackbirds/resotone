@@ -87,11 +87,7 @@ func (f *fixture) document(id uuid.UUID) content.Document {
 func (f *fixture) assertBody(id uuid.UUID, want string) {
 	f.t.Helper()
 	assertJSON(f.t, "live body", f.document(id).Body, want)
-	vs, err := f.docs.ListVersions(f.ctx, f.project, id)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	for _, v := range vs {
+	for _, v := range versionsOf(f.ctx, f.t, f.docs, f.project, id) {
 		assertJSON(f.t, "history body", v.Body, want)
 	}
 }

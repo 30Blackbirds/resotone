@@ -61,8 +61,8 @@ func TestPostgresChangeIsRolledBackWhenTheOutboxFails(t *testing.T) {
 	if got.Status != StatusDraft || got.Version != d.Version {
 		t.Fatalf("after the failed publish the document is %s at version %d; want draft at %d", got.Status, got.Version, d.Version)
 	}
-	if versions, _ := app.ListVersions(ctx, tenant, d.ID); len(versions) != 0 {
-		t.Fatalf("the failed publish left %d version snapshots", len(versions))
+	if h, _ := app.History(ctx, tenant, d.ID, HistoryPage{}); len(h) != 1 || h[0].Action != ActionCreated {
+		t.Fatalf("the failed publish left history %+v; want only the created entry", h)
 	}
 
 	// Control: the same call with a working outbox publishes.
@@ -79,8 +79,8 @@ func TestPostgresChangeIsRolledBackWhenTheOutboxFails(t *testing.T) {
 	if _, err := app.SoftDelete(ctx, tenant, d.ID); !errors.Is(err, errOutbox) {
 		t.Fatalf("delete = %v", err)
 	}
-	if _, err := app.Rollback(ctx, tenant, d.ID, 2); !errors.Is(err, errOutbox) {
-		t.Fatalf("rollback = %v", err)
+	if _, err := app.Unpublish(ctx, tenant, d.ID); !errors.Is(err, errOutbox) {
+		t.Fatalf("unpublish = %v", err)
 	}
 	got, _ = app.Get(ctx, tenant, d.ID)
 	if got.Status != StatusPublished || got.Title == "x" || got.IsDeleted() {

@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 69 {
+	if len(routes) != 102 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -53,7 +53,11 @@ func TestEveryRouteHasARole(t *testing.T) {
 		if isRead && !isAdminOnly && rt.MinRole != auth.RoleViewer {
 			t.Errorf("%s is a read but needs %v", rt.Pattern, rt.MinRole)
 		}
-		if !isRead && rt.MinRole == auth.RoleViewer {
+		// A Viewer may comment and reply (US-R124, C23); resolving checks for an
+		// Editor or the comment's author in the handler.
+		// The preview token is a POST that writes nothing (US-R375).
+		isComment := strings.Contains(rt.Pattern, "/comments") || rt.Pattern == "POST /api/v1/preview-token"
+		if !isRead && !isComment && rt.MinRole == auth.RoleViewer {
 			t.Errorf("%s writes but is open to viewer", rt.Pattern)
 		}
 	}
@@ -216,7 +220,7 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 			checked++
 			method, path, _ := strings.Cut(rt.Pattern, " ")
 			path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-				"{slug}", "hello", "{version}", "1", "{field}", "x").Replace(path)
+				"{slug}", "hello", "{version}", "1", "{commentId}", "00000000-0000-0000-0000-000000000002", "{field}", "x").Replace(path)
 			t.Run(tc.name+" "+rt.Pattern, func(t *testing.T) {
 				r := httptest.NewRequest(method, path, strings.NewReader("{}"))
 				r.Header.Set("Authorization", "Bearer x")
@@ -227,10 +231,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 69 routes (TestEveryRouteHasARole); 4 are
+		// The route table has 86 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 65 {
-			t.Fatalf("%s: checked %d routes, want 65", tc.name, checked)
+		if checked != 98 {
+			t.Fatalf("%s: checked %d routes, want 98", tc.name, checked)
 		}
 	}
 }

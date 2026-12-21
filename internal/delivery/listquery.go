@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
+	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/query"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
@@ -21,6 +23,10 @@ type listQuery struct {
 	sort   *query.Sort
 	offset int
 	total  bool
+	// tags keeps documents carrying every one of them (?tag=a&tag=b or
+	// ?tag=a,b). A tag the project does not have matches nothing: an empty
+	// list, not an error (US-R263).
+	tags []string
 }
 
 // sorted reports whether the list is paged by position (offset) rather than by
@@ -62,6 +68,15 @@ func (h *Handlers) listParams(r *http.Request, typ string) (listQuery, string) {
 			return lq, fmt.Sprintf("offset must be a whole number from 0 to %d", maxOffset)
 		}
 		lq.offset = n
+	}
+	for _, raw := range v["tag"] {
+		for _, t := range strings.Split(raw, ",") {
+			t = strings.TrimSpace(t)
+			if !content.ValidTagName(t) {
+				return lq, fmt.Sprintf("tag %q is not a tag name: lowercase a-z, 0-9, '-' and '_'", t)
+			}
+			lq.tags = append(lq.tags, t)
+		}
 	}
 	switch v.Get("total") {
 	case "", "false", "0":

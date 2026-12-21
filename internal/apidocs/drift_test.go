@@ -65,6 +65,7 @@ var mountPrefixes = map[string]bool{"/api/": true, "/delivery/": true, "/docs/":
 var resolvable = map[string]string{
 	"media.AssetPath":     media.AssetPath,
 	"bridge.Path":         bridge.Path,
+	"bridge.PathV2":       bridge.PathV2,
 	"apiref.PagePath":     apiref.PagePath,
 	"apiref.SpecPath":     apiref.SpecPath,
 	"apiref.RendererPath": apiref.RendererPath,

@@ -12,7 +12,9 @@
 // integrates the bridge.
 import type { BlockType, Field, PreviewSettings } from '~/composables/useResonans'
 import { buildSrcdoc, renderBody } from '~/utils/fallbackPreview'
+import { GTAlert, GTCheckbox } from '@grundtone/vue'
 import { BRIDGE_VERSION, FROM_STUDIO, fillPreviewUrl, parseBridgeMessage } from '~/utils/visualEditing'
+import { Heartbeat } from '~/utils/editor/heartbeat'
 
 const props = defineProps<{
   settings: PreviewSettings
@@ -25,8 +27,18 @@ const props = defineProps<{
   // Schema of the document, for the fallback renderer.
   docFields: Field[]
   blockDefs: BlockType[]
+  // The selected component's _key, for a v2 bridge (US-R112).
+  selectedKey?: string
+  // Whether the person may change the page, so may type on it (US-R114).
+  canEdit?: boolean
 }>()
-const emit = defineEmits<{ select: [path: string]; back: []; 'update:locale': [locale: string] }>()
+const emit = defineEmits<{
+  select: [path: string]
+  selectKey: [key: string]
+  text: [path: string, value: string]
+  back: []
+  'update:locale': [locale: string]
+}>()
 
 const { t } = useT()
 const { previewToken } = useResonans()
@@ -35,6 +47,24 @@ const frame = ref<HTMLIFrameElement | null>(null)
 const src = ref('')
 const error = ref('')
 const connected = ref(false)
+// What the site's bridge announced: its protocol version and what it can do.
+const bridgeVersion = ref(BRIDGE_VERSION)
+const capabilities = ref<string[]>([])
+const canInline = computed(() => capabilities.value.includes('inline'))
+// "Edit text on the page" is off by default (US-R114, C10).
+const inline = ref(false)
+const stalled = ref(false)
+const heartbeat = new Heartbeat(
+  (id) => send({ type: 'ping', id }),
+  (s) => (stalled.value = s),
+)
+function resetBridge() {
+  connected.value = false
+  bridgeVersion.value = BRIDGE_VERSION
+  capabilities.value = []
+  inline.value = false
+  heartbeat.stop()
+}
 const VIEWPORTS = [
   { id: 'desktop', label: t('Desktop'), width: '100%' },
   { id: 'tablet', label: t('Tablet'), width: '768px' },
@@ -65,8 +95,8 @@ function onKey(e: KeyboardEvent) {
 
 async function load() {
   error.value = ''
+  resetBridge()
   if (fallback.value) {
-    connected.value = false
     src.value = ''
     // The sandboxed document cannot read the Studio's CSS variables, so the
     // theme is passed in (and validated as plain colors inside buildSrcdoc).
@@ -110,7 +140,7 @@ function send(message: Record<string, unknown>) {
   const win = frame.value?.contentWindow
   if (!win || !connected.value || !peerOrigin.value) return
   const target = fallback.value ? '*' : props.settings.previewOrigin
-  win.postMessage({ source: FROM_STUDIO, v: BRIDGE_VERSION, ...message }, target)
+  win.postMessage({ source: FROM_STUDIO, v: fallback.value ? BRIDGE_VERSION : bridgeVersion.value, ...message }, target)
 }
 
 function pushEnvelope(env: Record<string, unknown> | null) {
@@ -126,23 +156,41 @@ function pushEnvelope(env: Record<string, unknown> | null) {
 function onMessage(e: MessageEvent) {
   const msg = parseBridgeMessage(e, peerOrigin.value, frame.value?.contentWindow)
   if (!msg) return
-  if (msg.type === 'ready') {
-    connected.value = true
-    pushEnvelope(props.envelope)
-    if (props.selected) send({ type: 'select', path: props.selected })
-  } else if (msg.type === 'select') {
-    emit('select', msg.path)
+  switch (msg.type) {
+    case 'ready':
+      connected.value = true
+      bridgeVersion.value = msg.version
+      capabilities.value = msg.capabilities
+      if (msg.capabilities.includes('ping')) heartbeat.start()
+      pushEnvelope(props.envelope)
+      sendSelection()
+      if (inline.value) send({ type: 'inline', enabled: true })
+      break
+    case 'select':
+      if (msg.key) emit('selectKey', msg.key)
+      else if (msg.path) emit('select', msg.path)
+      break
+    case 'text':
+      if (inline.value && props.canEdit) emit('text', msg.path, msg.value)
+      break
+    case 'pong':
+      heartbeat.pong(msg.id)
+      break
   }
+}
+
+// v1 selects by value path, v2 by component key.
+function sendSelection() {
+  if (bridgeVersion.value >= 2) send({ type: 'select', key: props.selectedKey || null })
+  else if (props.selected) send({ type: 'select', path: props.selected })
 }
 
 watch(
   () => props.envelope,
   (env) => pushEnvelope(env),
 )
-watch(
-  () => props.selected,
-  (path) => send({ type: 'select', path }),
-)
+watch(() => [props.selected, props.selectedKey], sendSelection)
+watch(inline, (on) => send({ type: 'inline', enabled: on }))
 // A new document or preview URL needs a new token; a new locale does not — the
 // live envelope carries it — but reloading keeps the server-rendered first
 // paint in the same language.
@@ -154,6 +202,7 @@ onMounted(() => {
   load()
 })
 onBeforeUnmount(() => {
+  heartbeat.stop()
   globalThis.removeEventListener('message', onMessage)
   globalThis.removeEventListener('keydown', onKey)
 })
@@ -209,6 +258,15 @@ onBeforeUnmount(() => {
       <button type="button" class="pv__reload" :title="t('Reload preview')" @click="load">↻</button>
     </div>
     <p v-if="error" class="pv__error">{{ error }}</p>
+    <div v-if="!fallback" class="pv__inline">
+      <GTCheckbox
+        v-model="inline"
+        :label="t('Edit text on the page')"
+        :disabled="!canInline || !canEdit || stalled"
+        :help-text="connected && !canInline ? t('This site does not support editing on the page') : undefined"
+      />
+    </div>
+    <GTAlert v-if="stalled" variant="warning">{{ t('The site stopped answering. You can keep editing in the panel.') }}</GTAlert>
     <div class="pv__grid" :class="{ 'pv__grid--full': fullscreen }">
       <div v-show="!fullscreen" class="pv__ed">
         <slot name="editor" />
@@ -318,6 +376,9 @@ onBeforeUnmount(() => {
     border-right: 0;
     border-bottom: 1px solid var(--rz-border);
   }
+}
+.pv__inline {
+  margin: 4px 0;
 }
 .pv__top {
   display: flex;

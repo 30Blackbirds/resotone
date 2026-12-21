@@ -10,6 +10,13 @@ var (
 	aPerson            = testfake.Person(2)
 	subjectPerson      = testfake.Person(3)
 	photographerPerson = testfake.Person(4)
+	// The editor tests: who comments, who is mentioned, who has left.
+	editorPerson   = testfake.Person(10)
+	viewerPerson   = testfake.Person(11)
+	disabledPerson = testfake.Person(9)
+	// Page titles: one with æ, ø or å for the slug, one without.
+	nordicTitle = testfake.Album(5).Title // "Ekko Fyrtårne"
+	plainTitle  = testfake.Album(0).Title // "Midnat Havn"
 )
 
 // A tag as an editor types it, from the same fixture.

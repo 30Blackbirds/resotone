@@ -11,10 +11,9 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
+	"slices"
 	"time"
 
 	"github.com/30blackbirds/resotone/internal/accounts"
@@ -22,15 +21,18 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/installation"
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/preview"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
+	"github.com/30blackbirds/resotone/internal/tags"
 	"github.com/30blackbirds/resotone/internal/users"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
@@ -46,6 +48,8 @@ const (
 // Deps are the collaborators the API needs.
 type Deps struct {
 	Store content.Store
+	// Comments stores comments on documents; nil answers the comment routes 501.
+	Comments comments.Store
 	// Schemas yields each project's content model (its components).
 	Schemas schema.Source
 	// Components backs the component routes; nil answers them 501.
@@ -84,9 +88,13 @@ type Deps struct {
 	// FixedProject is single-tenant mode: the project header is ignored.
 	FixedProject bool
 	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
-	Webhooks      *webhooks.Service
-	Settings      settings.Store // per-tenant content profile
-	PreviewSecret string         // signs preview tokens; empty disables preview
+	Webhooks *webhooks.Service
+	Settings settings.Store // per-tenant content profile
+	// Lists and Tags back the project's lists and tags; nil answers their
+	// routes 501 (and a document's tags are then checked by the store alone).
+	Lists         *lists.Service
+	Tags          *tags.Service
+	PreviewSecret string // signs preview tokens; empty disables preview
 	// Assets resolves asset ids in live-preview envelopes, exactly as delivery
 	// does, so the frontend renders the draft with the same shape it gets in
 	// production. nil = asset fields are left unresolved.
@@ -110,13 +118,22 @@ type Handlers struct {
 	keys          users.KeyAdmin
 	invitations   users.InvitationAdmin
 	webhooks      *webhooks.Service
+	lists         *lists.Service
+	tags          *tags.Service
 	orgs          *orgs.API
 	accounts      *accounts.API
 	installation  *installation.API
 	previewSecret []byte
 	assets        delivery.AssetResolver
-	log           *slog.Logger
+	// editorial is the store's editor side (drafts, history, schedules); nil
+	// when the store has none, and the editor routes answer 501.
+	editorial content.Editorial
+	comments  comments.Store
+	log       *slog.Logger
 }
+
+// authRole is auth.Role, named short for the route tables.
+type authRole = auth.Role
 
 // Route is one editor API route and the least role that may call it
 // (ADR 0001 §3). The table is the single place a route is registered, so a
@@ -136,7 +153,7 @@ func (h *Handlers) Routes() []Route {
 		developer = auth.RoleDeveloper
 		admin     = auth.RoleAdmin
 	)
-	return []Route{
+	return slices.Concat([]Route{
 		// Schema (editor form/palette source) — filtered to the tenant's enabled
 		// doc-types (content profile).
 		{"GET /api/v1/schema", viewer, h.schemaAll},
@@ -202,14 +219,13 @@ func (h *Handlers) Routes() []Route {
 		{"PUT /api/v1/documents/{id}", editor, h.updateDocument},
 		// A partial change: one field, one key inside it, one array item by _key.
 		{"PATCH /api/v1/documents/{id}", editor, h.patchDocument},
-		// Publishing puts content in front of the public: publisher.
-		{"POST /api/v1/documents/{id}/publish", publisher, h.publishDocument},
-		// What keeps a draft from being published (US-R209).
+		// What keeps a draft from being published (US-R209). Publishing itself
+		// is an editor route (editor.go), which runs the same check.
 		{"GET /api/v1/documents/{id}/problems", viewer, h.documentProblems},
-		{"POST /api/v1/documents/{id}/unpublish", publisher, h.unpublishDocument},
 		// Soft delete (Allan 2026-09-20): the bin, not an erasure. DELETE puts the
-		// document away; restore takes it back. Both change what is published.
-		{"DELETE /api/v1/documents/{id}", publisher, h.deleteDocument},
+		// document away; restore takes it back. An Editor may bin a draft; a
+		// published document takes a Publisher (US-R125, checked in the handler).
+		{"DELETE /api/v1/documents/{id}", editor, h.deleteDocument},
 		{"POST /api/v1/documents/{id}/restore", publisher, h.restoreDocument},
 		// The media library (redesign PR 9). A Viewer browses, searches and
 		// downloads; an Editor changes anything, a delete included: a file that
@@ -230,15 +246,13 @@ func (h *Handlers) Routes() []Route {
 		// Video plugin (opt-in).
 		{"GET /api/v1/video/embed", viewer, h.videoEmbed},
 		{"GET /api/v1/video/resolve", viewer, h.videoResolve},
-		// Version history + rollback (Fase 5 workflow). A rollback can replace
-		// published content: publisher.
-		{"GET /api/v1/documents/{id}/versions", viewer, h.listVersions},
-		{"POST /api/v1/documents/{id}/rollback/{version}", publisher, h.rollbackDocument},
 		// Preview token issuance (Fase 5 preview) and live preview of an UNSAVED
 		// body, pushed by the editor into the preview iframe on every edit.
-		{"POST /api/v1/preview-token", editor, h.previewToken},
+		// A Viewer may see drafts in the editor, so may ask for the token that
+		// shows them on the site (US-R375). It writes nothing.
+		{"POST /api/v1/preview-token", viewer, h.previewToken},
 		{"POST /api/v1/preview/envelope", editor, h.previewEnvelope},
-	}
+	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes())
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -327,7 +341,9 @@ func (h *Handlers) PublicRoutes() []Route {
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, lists: d.Lists, tags: d.Tags, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h.editorial, _ = d.Store.(content.Editorial)
+	h.comments = d.Comments
 	h.defaultLocale = d.DefaultLocale
 	h.installation = d.Installation
 	if h.installation == nil {
@@ -393,6 +409,11 @@ func (h *Handlers) previewToken(w http.ResponseWriter, r *http.Request) {
 	tok := preview.Sign(h.previewSecret, preview.Claims{
 		Tenant: tid.String(), Type: in.Type, Slug: in.Slug, Exp: exp.Unix(),
 	})
+	// 🔴 Never the token in a log line or a cache (US-R375).
+	if h.log != nil {
+		h.log.Info("preview.token.issued", "tenant", tid.String(), "type", in.Type)
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expiresInSeconds": 900})
 }
 
@@ -518,47 +539,6 @@ func (h *Handlers) putPreviewSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.getPreviewSettings(w, r)
-}
-
-func (h *Handlers) listVersions(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	vs, err := h.store.ListVersions(r.Context(), tid, id)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"versions": vs})
-}
-
-func (h *Handlers) rollbackDocument(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	version, err := strconv.Atoi(r.PathValue("version"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid version"))
-		return
-	}
-	d, err := h.store.Rollback(r.Context(), tid, id, version)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
 }
 
 func (h *Handlers) videoEmbed(w http.ResponseWriter, r *http.Request) {
@@ -748,6 +728,7 @@ func (h *Handlers) listDocuments(w http.ResponseWriter, r *http.Request) {
 	f := content.ListFilter{
 		Type:   r.URL.Query().Get("type"),
 		Status: r.URL.Query().Get("status"),
+		Tags:   r.URL.Query()["tag"],
 	}
 	// ?deleted=only lists the bin, ?deleted=include lists both. Anything else
 	// — including a typo — lists only live documents, because the failure
@@ -844,7 +825,14 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Body = body
-	d, err := h.store.Create(r.Context(), tid, in)
+	var d content.Document
+	if in.Slug == "" && !singleton {
+		// The editor's "New document" asks for a title only: the slug comes
+		// from it and is made unique (US-R111).
+		d, err = h.createUnique(r, tid, in, Slugify(in.Title))
+	} else {
+		d, err = h.store.Create(r.Context(), tid, in)
+	}
 	if singleton && errors.Is(err, content.ErrSlugConflict) {
 		writeJSON(w, http.StatusConflict, errBody("singleton type "+in.Type+" already has its document; update that one"))
 		return
@@ -889,6 +877,13 @@ func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	var in content.UpdateInput
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := in.Validate(); err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	if !h.checkDocumentTags(w, r, tid, in.Tags) {
 		return
 	}
 	// A document cannot be moved INTO a singleton type: its slug would not be
@@ -941,6 +936,18 @@ func (h *Handlers) deleteDocument(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
 		return
 	}
+	// An Editor may bin a draft; a document visitors see takes a Publisher.
+	if actor, _ := auth.ActorFromContext(r.Context()); !actor.Role.AtLeast(auth.RolePublisher) {
+		cur, err := h.store.Get(r.Context(), tid, id)
+		if err != nil {
+			h.writeErr(w, err)
+			return
+		}
+		if cur.Status == content.StatusPublished && !cur.IsDeleted() {
+			writeJSON(w, http.StatusForbidden, errBody("requires role publisher to delete a published document"))
+			return
+		}
+	}
 	// The deleted document is returned, not an empty 204: the editor needs
 	// `deletedAt` to show "in the bin since …" and to offer the undo without a
 	// second round trip.
@@ -970,67 +977,6 @@ func (h *Handlers) restoreDocument(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
-func (h *Handlers) publishDocument(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	// The rules of the document's component block publishing, never saving
-	// (US-R244): a draft that breaks one is kept and the problems are listed.
-	draft, err := h.store.Get(r.Context(), tid, id)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	if !draft.IsDeleted() {
-		problems, err := h.problems(r, tid, draft)
-		if err != nil {
-			h.writeErr(w, err)
-			return
-		}
-		if len(problems) > 0 {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"code":     "rule_broken",
-				"error":    fmt.Sprintf("%d problem(s) need fixing before publishing", len(problems)),
-				"problems": problems,
-			})
-			return
-		}
-	}
-	d, err := h.store.Publish(r.Context(), tid, id)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
-}
-
-// unpublishDocument takes a published document back to a draft, content as it
-// is. Rollback cannot do this: it restores a snapshot, and snapshots are only
-// taken at publish, so it would drop edits made since.
-func (h *Handlers) unpublishDocument(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
-		return
-	}
-	d, err := h.store.Unpublish(r.Context(), tid, id)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
-}
-
 // writeErr maps domain errors to HTTP status codes.
 func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 	switch {
@@ -1046,6 +992,10 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, errBody("document is not deleted"))
 	case errors.Is(err, content.ErrVersionConflict):
 		writeJSON(w, http.StatusConflict, errBody("document changed since that version; read it again"))
+	case errors.Is(err, content.ErrUnknownTag):
+		writeJSON(w, http.StatusUnprocessableEntity, errBody(err.Error()))
+	case errors.Is(err, content.ErrInvalidTag):
+		writeJSON(w, http.StatusUnprocessableEntity, errBody("invalid tag: lowercase a-z, 0-9, '-' and '_' (1-63 chars)"))
 	case errors.Is(err, content.ErrInvalidSlug):
 		writeJSON(w, http.StatusBadRequest, errBody("invalid slug: lowercase a-z, 0-9 and single hyphens (1-200 chars)"))
 	case errors.Is(err, content.ErrInvalid):

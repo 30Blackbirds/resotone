@@ -1,3 +1,50 @@
+# [3.17.0](https://github.com/30blackbirds/resotone/compare/v3.16.0...v3.17.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **studio:** Danish for the editor's new strings ([5afa801](https://github.com/30blackbirds/resotone/commit/5afa80141178f5a5b791c7063c1d476924f5eb2b)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+
+
+### Features
+
+* **api:** comment, reply, resolve and member routes ([f08ec78](https://github.com/30blackbirds/resotone/commit/f08ec78d3fff8fcc95de183801888c34cab2cdcb)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **api:** the editor's draft, publish, history, schedule and tree routes ([d5e28ba](https://github.com/30blackbirds/resotone/commit/d5e28ba1631c62377865ab40587a506c6ca49838)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **api:** viewers get a preview token that is never logged or cached ([f01a1fa](https://github.com/30blackbirds/resotone/commit/f01a1fabedc131bee14b58e7b7c8a54fcefb23aa)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **bridge:** v2 selects by component key, edits text on the page and answers pings ([3106f01](https://github.com/30blackbirds/resotone/commit/3106f01ca975321a79d7fdb74691453c24e6d8c8)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **comments:** comments on components with replies, mentions and resolving ([5fe15fe](https://github.com/30blackbirds/resotone/commit/5fe15fee7b5954c15336246fef2f56ac91c4b1aa)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **content:** drafts that do not go live, with history and schedules ([6ace055](https://github.com/30blackbirds/resotone/commit/6ace05587f430ca1ef923fcebaa6cadd7c9d3d57)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **content:** run scheduled publishes in the app process ([6c00cce](https://github.com/30blackbirds/resotone/commit/6c00cce74235008d4af6313d59127d45181a3fe4)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **studio:** choose an asset field's file from the media library ([3810bfc](https://github.com/30blackbirds/resotone/commit/3810bfc78b527c20358b9bbe9931161daf160f97)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **studio:** draft editor with page tree, publish menu, comments, history and JSON ([8ca880c](https://github.com/30blackbirds/resotone/commit/8ca880cad02da6753cb5050b4aec5b7bde475282)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **studio:** draw the editor's status lamps with the shell's lamp ([2063d90](https://github.com/30blackbirds/resotone/commit/2063d9061fd7fa329bbc77a3a90e070a9a9ac02a)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+* **studio:** speak bridge v2 in the preview, with text on the page and a stalled-site notice ([e073341](https://github.com/30blackbirds/resotone/commit/e07334157b675d0df60b12cb7a61bcd3331a4aa4)), closes [#321](https://github.com/30blackbirds/resotone/issues/321)
+
+# [3.16.0](https://github.com/30blackbirds/resotone/compare/v3.15.0...v3.16.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **studio:** use grundtone's container for the lists and tags page ([b1e729c](https://github.com/30blackbirds/resotone/commit/b1e729cfbad7aa0444b43ba27e0ae84ba7a0ceb4)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+
+
+### Features
+
+* **api:** routes for lists and tags; tags on documents and in delivery ([e77893e](https://github.com/30blackbirds/resotone/commit/e77893eaea13d1d769fbeaf7581a3d94b3f3be12)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **content:** documents carry tags and lists filter by them ([57c2b6f](https://github.com/30blackbirds/resotone/commit/57c2b6f9fc56182fa4a74565fe7eb5aa8f47c63b)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **db:** tables for lists and tags, and tags on documents ([7ba8c76](https://github.com/30blackbirds/resotone/commit/7ba8c769687eeab7ee0e0f9d7ed768433ebedd77)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **lists:** check list choices and ask the components what uses a list ([f66e9d5](https://github.com/30blackbirds/resotone/commit/f66e9d5a7d490e4ca15eff3aae88473ea0b8b845)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **lists:** lists with entries, order, usage guard and CSV ([a445b70](https://github.com/30blackbirds/resotone/commit/a445b70f80abd174361319e57bd79d525aa43051)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **schema:** an enum may take its values from a project list ([d2cb459](https://github.com/30blackbirds/resotone/commit/d2cb459bcfc1d219ba6bdfaadeaffebcddc81592)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **seed:** demo seed makes lists and tags and tags the documents ([878fa34](https://github.com/30blackbirds/resotone/commit/878fa341abf2057536343979c22969dac960e272)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** clients for lists and tags, with refusals worded once ([f425b8c](https://github.com/30blackbirds/resotone/commit/f425b8c23ded047941b37e58fedd8708fcd7998d)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** Lists and Tags overlays built from grundtone ([780349f](https://github.com/30blackbirds/resotone/commit/780349f20b59fee555bb330ee109cad162da1bf1)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** lists and tags overlays can leave the title to their host ([fe22a8a](https://github.com/30blackbirds/resotone/commit/fe22a8a65f4954cd09629987e68f58283ee051ee)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** open Lists and Tags as shell sections ([c83e2e5](https://github.com/30blackbirds/resotone/commit/c83e2e5755595aba892cf066eeb0a90a458917ec)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** show file counts on tags and explain an unknown file tag ([6773722](https://github.com/30blackbirds/resotone/commit/6773722ce8f27729463e194e1a554c744772e957)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **tags:** files carry the project's tags ([6cf6536](https://github.com/30blackbirds/resotone/commit/6cf6536ca5f2f0745f86508aeadb535d9213d7fc)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **tags:** project tags, renamed and removed on every document ([4f0aa1e](https://github.com/30blackbirds/resotone/commit/4f0aa1ee157bd3887720f2fa62eabec5cef1e591)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+
 # [3.15.0](https://github.com/30blackbirds/resotone/compare/v3.14.0...v3.15.0) (2026-12-21)
 
 

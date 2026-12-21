@@ -4,6 +4,9 @@
 
 import type { FieldTypeInfo, ModelComponent, Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
+import type {
+  Comment, DraftInput, EditorDocument, HistoryEntry, Member, Schedule, TreeItem,
+} from '~/utils/editor/types'
 import { listQuery } from '~/utils/media'
 import type { AssetPatch, ListQuery, MediaAsset, MediaFolder, MediaPage, MediaUse } from '~/utils/media'
 
@@ -33,6 +36,8 @@ export interface Field {
   of?: Field[]
   items?: FieldType
   options?: string[]
+  /** enum: the project list its values come from, instead of options */
+  list?: string
   schemes?: string[]
   hosts?: string[]
   pattern?: string
@@ -252,6 +257,50 @@ export function useResonans() {
     }
   }
 
+  const json = { 'Content-Type': 'application/json' }
+  const doc = (id: string, rest = '') => `/api/v1/documents/${encodeURIComponent(id)}${rest}`
+
+  // The editor (M6): drafts that do not go live, publishing, history,
+  // schedules, the page tree and comments.
+  const editor = {
+    tree: (f: { q?: string; type?: string } = {}) => {
+      const q = new URLSearchParams()
+      if (f.q) q.set('q', f.q)
+      if (f.type) q.set('type', f.type)
+      const qs = q.toString()
+      return req<{ documents: TreeItem[] }>(`/api/v1/documents/tree${qs ? `?${qs}` : ''}`).then((r) => r.documents)
+    },
+    draft: (id: string) => req<EditorDocument>(doc(id, '/draft')),
+    saveDraft: (id: string, input: DraftInput) =>
+      req<EditorDocument>(doc(id, '/draft'), { method: 'PUT', body: input, headers: json }),
+    publish: (id: string, baseVersion?: number) =>
+      req<{ document: EditorDocument; alreadyPublished: boolean }>(doc(id, '/publish'), {
+        method: 'POST', body: baseVersion ? { baseVersion } : {}, headers: json,
+      }),
+    unpublish: (id: string) => req<EditorDocument>(doc(id, '/unpublish'), { method: 'POST' }),
+    discard: (id: string) => req<EditorDocument>(doc(id, '/discard'), { method: 'POST' }),
+    duplicate: (id: string) => req<Document>(doc(id, '/duplicate'), { method: 'POST' }),
+    history: (id: string, before?: number, limit = 30) =>
+      req<{ versions: HistoryEntry[] }>(doc(id, `/versions?limit=${limit}${before ? `&before=${before}` : ''}`)).then(
+        (r) => r.versions,
+      ),
+    restore: (id: string, version: number) =>
+      req<EditorDocument>(doc(id, `/versions/${version}/restore`), { method: 'POST' }),
+    json: (id: string, state: 'draft' | 'published', locale: string) =>
+      req<Record<string, unknown>>(doc(id, `/json?state=${state}&locale=${encodeURIComponent(locale)}`)),
+    schedule: (id: string, publishAt: string) =>
+      req<Schedule>(doc(id, '/schedule'), { method: 'POST', body: { publishAt }, headers: json }),
+    cancelSchedule: (id: string) => req(doc(id, '/schedule'), { method: 'DELETE' }),
+    comments: (id: string) => req<{ comments: Comment[] }>(doc(id, '/comments')).then((r) => r.comments),
+    comment: (id: string, input: { componentKey: string; text: string; mentions: string[] }) =>
+      req<Comment>(doc(id, '/comments'), { method: 'POST', body: input, headers: json }),
+    reply: (commentId: string, input: { text: string; mentions: string[] }) =>
+      req<Comment>(`/api/v1/comments/${encodeURIComponent(commentId)}/replies`, { method: 'POST', body: input, headers: json }),
+    setResolved: (commentId: string, resolved: boolean) =>
+      req<Comment>(`/api/v1/comments/${encodeURIComponent(commentId)}/${resolved ? 'resolve' : 'reopen'}`, { method: 'POST' }),
+    members: () => req<{ members: Member[] }>('/api/v1/members').then((r) => r.members),
+  }
+
   // An upload with progress. $fetch reports none, so this one request goes
   // through XMLHttpRequest, with the same prefix and headers as req. A failure
   // carries the server's JSON body as `data`, as $fetch's errors do.
@@ -290,6 +339,10 @@ export function useResonans() {
   }
 
   return {
+    editor,
+    // The bare call, for clients of one area (useLists, useTags) that build
+    // their own methods on it rather than growing this list further.
+    request: req,
     me: () => req<Me>('/api/v1/me'),
     // The installation's name, version, Help links and support address.
     installation: () => req<InstallationInfo>('/api/v1/installation'),

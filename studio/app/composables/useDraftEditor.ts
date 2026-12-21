@@ -1,0 +1,190 @@
+// The editor's state for one document: what is saved, what is on screen, and
+// the actions on it (US-R130–R136). The API is passed in, so this runs in a
+// test without Nuxt.
+//
+// 🔴 NOTHING ON SCREEN IS EVER DROPPED BY A FAILED CALL. A save, publish or
+//    schedule that fails leaves `current` as the person left it and says so in
+//    `notice`; only a deliberate discard, restore or reload replaces it.
+import type { DraftInput, EditorDocument } from '~/utils/editor/types'
+import { problemsFrom, type Problem } from '~/utils/components'
+import { apiError, conflictOf, describe, type ApiError } from '~/utils/editor/errors'
+import { draftPatch, isDirty, type Editable } from '~/utils/editor/dirty'
+import { UndoStack } from '~/utils/editor/undo'
+
+export interface DraftApi {
+  draft: (id: string) => Promise<EditorDocument>
+  saveDraft: (id: string, input: DraftInput) => Promise<EditorDocument>
+  publish: (id: string, baseVersion?: number) => Promise<{ document: EditorDocument; alreadyPublished: boolean }>
+  unpublish: (id: string) => Promise<EditorDocument>
+  discard: (id: string) => Promise<EditorDocument>
+  restore: (id: string, version: number) => Promise<EditorDocument>
+  schedule: (id: string, publishAt: string) => Promise<unknown>
+  cancelSchedule: (id: string) => Promise<unknown>
+}
+
+export interface Notice {
+  kind: 'success' | 'error' | 'info'
+  text: string
+}
+
+const editable = (d: EditorDocument): Editable => ({
+  title: d.title,
+  slug: d.slug,
+  body: structuredClone(d.body ?? {}),
+})
+
+export function useDraftEditor(api: DraftApi, id: () => string) {
+  const doc = ref<EditorDocument | null>(null)
+  const current = ref<Editable>({ title: '', slug: '', body: {} })
+  const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule'>('')
+  const notice = ref<Notice | null>(null)
+  // The rules of the component the draft breaks; they block publishing only.
+  const problems = ref<Problem[]>([])
+  const conflict = ref<{ version: number; editor: string; updatedAt: string } | null>(null)
+  // Access changed under the editor (US-R057): 403, the role was lowered or
+  // removed; 404, the project or page is gone. What was typed stays.
+  const refused = ref<403 | 404 | null>(null)
+  const undo = new UndoStack<Editable>()
+  const undoTick = ref(0) // makes canUndo/canRedo reactive
+
+  const dirty = computed(() => isDirty(doc.value ? editable(doc.value) : null, current.value))
+  const canUndo = computed(() => (undoTick.value, undo.canUndo))
+  const canRedo = computed(() => (undoTick.value, undo.canRedo))
+
+  function take(d: EditorDocument) {
+    doc.value = d
+    current.value = editable(d)
+  }
+
+  async function load() {
+    busy.value = 'load'
+    try {
+      take(await api.draft(id()))
+      undo.clear()
+      undoTick.value++
+      conflict.value = null
+    } finally {
+      busy.value = ''
+    }
+  }
+
+  /** Call before each change made on screen, with the state before it. */
+  function beforeChange() {
+    undo.record(current.value)
+    undoTick.value++
+  }
+
+  function step(dir: 'undo' | 'redo') {
+    const next = dir === 'undo' ? undo.undo(current.value) : undo.redo(current.value)
+    if (next) current.value = next
+    undoTick.value++
+  }
+
+  function fail(action: 'save' | 'publish' | 'schedule' | 'other', e: ApiError) {
+    if (action !== 'other' && (e.status === 403 || e.status === 404)) {
+      refused.value = e.status
+      return
+    }
+    conflict.value = conflictOf(e)
+    const found = problemsFrom(e)
+    if (found.length) problems.value = found
+    notice.value = { kind: 'error', text: describe(action, e) }
+  }
+
+  async function run<T>(kind: Exclude<typeof busy.value, '' | 'load'>, action: 'save' | 'publish' | 'schedule' | 'other', fn: () => Promise<T>): Promise<T | undefined> {
+    if (busy.value) return undefined
+    busy.value = kind
+    notice.value = null
+    try {
+      const r = await fn()
+      refused.value = null // a call that went through proves access again
+      return r
+    } catch (e) {
+      fail(action, apiError(e))
+      return undefined
+    } finally {
+      busy.value = ''
+    }
+  }
+
+  /** Saves what changed. Returns false when the save did not happen. */
+  async function save(): Promise<boolean> {
+    if (!doc.value || !dirty.value) return true
+    const patch = draftPatch(editable(doc.value), current.value)
+    const saved = await run('save', 'save', () => api.saveDraft(id(), { ...patch, baseVersion: doc.value!.version }))
+    if (!saved) return false
+    const onScreen = current.value
+    doc.value = saved
+    current.value = onScreen // what was typed while saving stays
+    notice.value = { kind: 'success', text: 'Saved as draft' }
+    return true
+  }
+
+  /** Saves first, then publishes that version. */
+  async function publish() {
+    if (!(await save())) return
+    const r = await run('publish', 'publish', () => api.publish(id(), doc.value?.version))
+    if (!r) return
+    take(r.document)
+    notice.value = { kind: 'success', text: r.alreadyPublished ? 'Already published' : 'Published' }
+  }
+
+  async function unpublish() {
+    const d = await run('unpublish', 'other', () => api.unpublish(id()))
+    if (d) {
+      doc.value = d
+      notice.value = { kind: 'success', text: 'Unpublished' }
+    }
+  }
+
+  /** Throws away the unpublished changes, saved and unsaved. */
+  async function discard() {
+    const d = await run('discard', 'other', () => api.discard(id()))
+    if (d) {
+      take(d)
+      notice.value = { kind: 'success', text: 'Changes discarded' }
+    }
+  }
+
+  async function restore(version: number) {
+    const d = await run('restore', 'other', () => api.restore(id(), version))
+    if (d) {
+      beforeChange()
+      take(d)
+      notice.value = { kind: 'success', text: `Version ${version} restored as a draft` }
+    }
+  }
+
+  async function schedule(at: Date) {
+    if (!(await save())) return false
+    const ok = await run('schedule', 'schedule', () => api.schedule(id(), at.toISOString()))
+    if (ok === undefined) return false
+    await load()
+    notice.value = { kind: 'success', text: 'Scheduled' }
+    return true
+  }
+
+  async function cancelSchedule() {
+    const ok = await run('schedule', 'other', () => api.cancelSchedule(id()))
+    if (ok === undefined) return
+    await load()
+    notice.value = { kind: 'success', text: 'Schedule cancelled' }
+  }
+
+  /** After a conflict: keep mine on top of the newest version, or take theirs. */
+  async function resolveConflict(keep: 'mine' | 'theirs') {
+    const mine = current.value
+    await load()
+    if (keep === 'mine' && doc.value) {
+      beforeChange()
+      current.value = mine
+    }
+    conflict.value = null
+  }
+
+  return {
+    doc, current, busy, notice, problems, conflict, refused, dirty, canUndo, canRedo,
+    load, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
+    beforeChange, undo: () => step('undo'), redo: () => step('redo'),
+  }
+}

@@ -128,6 +128,11 @@ func TestPostgresRenameRewritesEveryDocumentAtOnce(t *testing.T) {
 	if _, err := p.docs.Publish(ctx, project, d.ID); err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
+	// Unpublished changes, kept apart from the live body (document_drafts).
+	edited := json.RawMessage(`{"body":[{"_type":"hero","_key":"k1","heading":"Hello"}]}`)
+	if _, err := p.docs.SaveDraft(ctx, project, d.ID, content.DraftInput{Body: &edited}); err != nil {
+		t.Fatalf("SaveDraft: %v", err)
+	}
 
 	if _, err := p.svc.Rename(ctx, project, hero.ID, "banner", hero.Version); err != nil {
 		t.Fatalf("Rename: %v", err)
@@ -140,14 +145,23 @@ func TestPostgresRenameRewritesEveryDocumentAtOnce(t *testing.T) {
 		t.Fatalf("draft body after rename = %s; want _type banner", got.Body)
 	}
 	// The published snapshot is rewritten in the same transaction.
-	versions, err := p.docs.ListVersions(ctx, project, d.ID)
-	if err != nil || len(versions) == 0 {
-		t.Fatalf("ListVersions = %d, %v", len(versions), err)
+	history, err := p.docs.History(ctx, project, d.ID, content.HistoryPage{Limit: content.MaxHistoryLimit})
+	if err != nil || len(history) == 0 {
+		t.Fatalf("history = %d, %v", len(history), err)
 	}
-	for _, v := range versions {
+	for _, e := range history {
+		v, err := p.docs.VersionBody(ctx, project, d.ID, e.Version)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if strings.Contains(string(v.Body), "hero") {
 			t.Fatalf("version %d still names hero: %s", v.Version, v.Body)
 		}
+	}
+	// And the draft, so publishing it does not bring "hero" back.
+	dr, err := p.docs.Draft(ctx, project, d.ID)
+	if err != nil || strings.Contains(string(dr.Body), "hero") {
+		t.Fatalf("draft after rename = %s, %v", dr.Body, err)
 	}
 	// And the field that allowed it names the new name.
 	page, err = p.svc.Get(ctx, project, page.ID)

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/components"
-	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -327,12 +327,14 @@ func (h *Handlers) documentProblems(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
 		return
 	}
-	d, err := h.store.Get(r.Context(), tid, id)
+	// The editor's draft when the store keeps one apart from what is live
+	// (US-R130): that is what Publish would put live.
+	typ, body, err := h.publishCandidate(r.Context(), tid, id)
 	if err != nil {
-		h.writeErr(w, err)
+		h.writeEditorErr(w, err)
 		return
 	}
-	problems, err := h.problems(r, tid, d)
+	problems, err := h.problems(r.Context(), tid, typ, body)
 	if err != nil {
 		h.writeErr(w, err)
 		return
@@ -343,14 +345,14 @@ func (h *Handlers) documentProblems(w http.ResponseWriter, r *http.Request) {
 // problems checks a document against its component's rules. A document of a
 // type the project no longer has is one problem, not an error: it stays
 // readable and savable, and cannot be published.
-func (h *Handlers) problems(r *http.Request, tenant uuid.UUID, d content.Document) ([]schema.Problem, error) {
-	reg := schema.FromContext(r.Context())
-	if _, ok := reg.DocType(d.Type); !ok {
-		return []schema.Problem{{Rule: "unknownComponent", Message: "the project has no component " + d.Type}}, nil
+func (h *Handlers) problems(ctx context.Context, tenant uuid.UUID, docType string, body json.RawMessage) ([]schema.Problem, error) {
+	reg := schema.FromContext(ctx)
+	if _, ok := reg.DocType(docType); !ok {
+		return []schema.Problem{{Rule: "unknownComponent", Message: "the project has no component " + docType}}, nil
 	}
-	problems, err := schema.CheckRules(reg, d.Type, d.Body, schema.RuleOptions{
+	problems, err := schema.CheckRules(reg, docType, body, schema.RuleOptions{
 		DefaultLocale: h.defaultLocale,
-		Lookups:       &lookups{h: h, r: r, tenant: tenant},
+		Lookups:       &lookups{h: h, ctx: ctx, tenant: tenant},
 	})
 	if err != nil {
 		return nil, err
@@ -361,14 +363,28 @@ func (h *Handlers) problems(r *http.Request, tenant uuid.UUID, d content.Documen
 	return problems, nil
 }
 
+// publishCandidate is the type and body Publish would put live: the editor's
+// draft when the store keeps drafts, else the stored document.
+func (h *Handlers) publishCandidate(ctx context.Context, tenant, id uuid.UUID) (string, json.RawMessage, error) {
+	if h.editorial != nil {
+		d, err := h.editorial.Draft(ctx, tenant, id)
+		return d.Type, d.Body, err
+	}
+	d, err := h.store.Get(ctx, tenant, id)
+	return d.Type, d.Body, err
+}
+
 // lookups answers the rules' questions about other records of the project,
 // once per id within one request.
 type lookups struct {
 	h      *Handlers
-	r      *http.Request
+	ctx    context.Context
 	tenant uuid.UUID
 	docs   map[string]string
 	assets map[string]assetFacts
+	// lists holds each list's values, read once per request; nil for a list
+	// the project does not have.
+	lists map[string]map[string]bool
 }
 
 // assetFacts is what the rules need to know about a file; kind "" is a file
@@ -390,13 +406,37 @@ func (l *lookups) Document(id string) (string, bool) {
 		l.docs[id] = ""
 		return "", false
 	}
-	d, err := l.h.store.Get(l.r.Context(), l.tenant, uid)
+	d, err := l.h.store.Get(l.ctx, l.tenant, uid)
 	if err != nil || d.IsDeleted() {
 		l.docs[id] = ""
 		return "", false
 	}
 	l.docs[id] = d.Type
 	return d.Type, true
+}
+
+// ListHas reports whether the project's list has the value. Without a lists
+// service every value counts as there, so no rule fires on it; a list the
+// project does not have has no values.
+func (l *lookups) ListHas(list, value string) bool {
+	if l.h.lists == nil {
+		return true
+	}
+	values, ok := l.lists[list]
+	if !ok {
+		if l.lists == nil {
+			l.lists = map[string]map[string]bool{}
+		}
+		entries, err := l.h.lists.Export(l.ctx, l.tenant, list)
+		if err == nil {
+			values = make(map[string]bool, len(entries))
+			for _, e := range entries {
+				values[e.Value] = true
+			}
+		}
+		l.lists[list] = values
+	}
+	return values[value]
 }
 
 // Asset reports a file's kind and whether the file has alt text of its own,
@@ -415,7 +455,7 @@ func (l *lookups) Asset(id string) (string, bool, bool) {
 	}
 	var f assetFacts
 	if uid, err := uuid.Parse(strings.TrimSpace(id)); err == nil {
-		if a, err := l.h.media.Get(l.r.Context(), l.tenant, uid); err == nil && !a.IsDeleted() {
+		if a, err := l.h.media.Get(l.ctx, l.tenant, uid); err == nil && !a.IsDeleted() {
 			f = assetFacts{kind: schema.AssetKindOf(a.Mime), hasAlt: a.Alt != ""}
 		}
 	}

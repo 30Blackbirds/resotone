@@ -194,12 +194,12 @@ func (t *pgTx) Delete(id uuid.UUID) error {
 // visitor never runs while a result set is open on the connection.
 func (t *pgTx) Bodies(fn content.BodyVisitor) error {
 	type change struct {
-		history bool
-		id      uuid.UUID
-		body    json.RawMessage
+		table string // "documents", "document_versions" or "document_drafts"
+		id    uuid.UUID
+		body  json.RawMessage
 	}
 	var changes []change
-	visit := func(sql string, history bool) error {
+	visit := func(sql, table string) error {
 		rows, err := t.tx.Query(t.ctx, sql)
 		if err != nil {
 			return fmt.Errorf("components: read bodies: %w", err)
@@ -211,30 +211,43 @@ func (t *pgTx) Bodies(fn content.BodyVisitor) error {
 			if err := rows.Scan(&rowID, &b.DocumentID, &b.Type, &b.Deleted, &b.Raw); err != nil {
 				return fmt.Errorf("components: scan body: %w", err)
 			}
-			b.History = history
+			b.History = table == "document_versions"
+			b.Draft = table == "document_drafts"
 			nb, changed, err := fn(b)
 			if err != nil {
 				return err
 			}
 			if changed {
-				changes = append(changes, change{history: history, id: rowID, body: nb})
+				changes = append(changes, change{table: table, id: rowID, body: nb})
 			}
 		}
 		return rows.Err()
 	}
-	if err := visit(`select id, id, type, deleted_at is not null, body from resonans_app.documents order by id`, false); err != nil {
+	if err := visit(`select id, id, type, deleted_at is not null, body from resonans_app.documents order by id`, "documents"); err != nil {
 		return err
 	}
 	if err := visit(`select v.id, v.document_id, d.type, d.deleted_at is not null, v.body
 	                   from resonans_app.document_versions v
 	                   join resonans_app.documents d on d.id = v.document_id
-	                  order by v.id`, true); err != nil {
+	                  order by v.id`, "document_versions"); err != nil {
+		return err
+	}
+	// A draft's row is its document (one draft per document).
+	if err := visit(`select dr.document_id, dr.document_id, d.type, d.deleted_at is not null, dr.body
+	                   from resonans_app.document_drafts dr
+	                   join resonans_app.documents d on d.id = dr.document_id
+	                  order by dr.document_id`, "document_drafts"); err != nil {
 		return err
 	}
 	for _, c := range changes {
-		sql := `update resonans_app.documents set body = $2 where id = $1`
-		if c.history {
+		var sql string
+		switch c.table {
+		case "document_versions":
 			sql = `update resonans_app.document_versions set body = $2 where id = $1`
+		case "document_drafts":
+			sql = `update resonans_app.document_drafts set body = $2 where document_id = $1`
+		default:
+			sql = `update resonans_app.documents set body = $2 where id = $1`
 		}
 		if _, err := t.tx.Exec(t.ctx, sql, c.id, []byte(c.body)); err != nil {
 			return fmt.Errorf("components: write body: %w", err)
