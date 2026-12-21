@@ -237,7 +237,20 @@ func Run(ctx context.Context) error {
 		backend = media.NewMemoryBackend()
 	}
 	logger.Info("storage_backend", "backend", backend.Name(), "cdnBase", cfg.CDNBase)
-	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend))
+	// Serve asset bytes ourselves when no CDN holds them. Bunny is a ByteServer
+	// on purpose NOT: with a pull-zone configured the CDN answers these URLs and
+	// mounting an origin route would only invite traffic past it. The same
+	// server makes each new image's WebP and AVIF versions ahead of the first
+	// request (US-R277).
+	var assetServer *media.AssetServer
+	if server, ok := backend.(media.ByteServer); ok {
+		cache, err := newVariantCache(cfg, backendName, logger)
+		if err != nil {
+			return err
+		}
+		assetServer = media.NewAssetServer(server, []media.AssetOption{media.WithVariantCache(cache)}, media.WithWarmLogger(logger))
+	}
+	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend), mediaOptions(mediaStore, store, assetServer)...)
 
 	var videoProvider media.VideoProvider
 	if cfg.VideoProvider != "" {
@@ -386,15 +399,8 @@ func Run(ctx context.Context) error {
 	mux.Handle("/api/", apiRouter)
 	mux.Handle("/delivery/", deliveryRouter)
 
-	// Serve asset bytes ourselves when no CDN holds them. Bunny is a ByteServer
-	// on purpose NOT: with a pull-zone configured the CDN answers these URLs and
-	// mounting an origin route would only invite traffic past it.
-	if server, ok := backend.(media.ByteServer); ok {
-		cache, err := newVariantCache(cfg, backendName, logger)
-		if err != nil {
-			return err
-		}
-		mux.Handle("GET "+media.AssetPath+"{key...}", media.AssetHandler(server, media.WithVariantCache(cache)))
+	if assetServer != nil {
+		mux.Handle("GET "+media.AssetPath+"{key...}", assetServer)
 		logger.Info("asset_route_mounted", "path", media.AssetPath)
 	}
 	// Visual-editing bridge script (public, no tenant data).
@@ -634,6 +640,45 @@ func projectGate(s *orgs.Store) delivery.ProjectGate {
 	return s
 }
 
+// mediaOptions wires where files are used and the image warmer. Postgres finds
+// the documents that may use a file with a query; the in-memory store reads
+// every document of the in-memory content store.
+func mediaOptions(store media.Store, docs content.Store, warm *media.AssetServer) []media.ServiceOption {
+	var opts []media.ServiceOption
+	src, ok := store.(media.DocumentSource)
+	if !ok {
+		src = documentLister(docs)
+	}
+	usage := media.DocumentUsage{Docs: src}
+	if mem, ok := store.(*media.MemoryStore); ok {
+		mem.SetUsage(usage)
+	}
+	opts = append(opts, media.WithUsage(usage))
+	if warm != nil {
+		opts = append(opts, media.WithStoredHook(warm.Warm))
+	}
+	return opts
+}
+
+// documentLister reads every document of a project, the bin included, for the
+// in-memory usage finder.
+func documentLister(docs content.Store) media.DocumentLister {
+	return func(ctx context.Context, tenantID uuid.UUID) ([]media.DocumentRef, error) {
+		list, err := docs.List(ctx, tenantID, content.ListFilter{Deleted: content.DeletedInclude})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]media.DocumentRef, len(list))
+		for i, d := range list {
+			out[i] = media.DocumentRef{
+				ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug,
+				Status: d.Status, Deleted: d.IsDeleted(), Body: d.Body,
+			}
+		}
+		return out, nil
+	}
+}
+
 // mediaAssetResolver adapts the media service to delivery.AssetResolver: it
 // expands a stored asset id to `{url, width?, height?}` (Bunny CDN URL) so the
 // delivery envelope carries ready-to-render assets.
@@ -648,7 +693,20 @@ func (m *mediaAssetResolver) ResolveAsset(ctx context.Context, tenantID uuid.UUI
 	if err != nil {
 		return nil, false
 	}
-	out := map[string]any{"url": m.media.URL(a, media.Transform{})}
+	// The file's own details travel with it (US-R282): alt is always present,
+	// "" when the file has none, so a site can write alt="" without a check.
+	// A field's own alt text, where one is stored, wins (delivery.resolveAsset).
+	out := map[string]any{
+		"url":       m.media.URL(a, media.Transform{}),
+		"kind":      string(media.KindOf(a.Mime)),
+		"mime":      a.Mime,
+		"title":     a.Filename,
+		"alt":       a.Alt,
+		"copyright": a.Copyright,
+	}
+	if a.Focus != nil {
+		out["focus"] = map[string]any{"x": a.Focus.X, "y": a.Focus.Y}
+	}
 	if a.Width != nil {
 		out["width"] = *a.Width
 	}

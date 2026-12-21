@@ -29,15 +29,15 @@ func TestServiceAssetBin(t *testing.T) {
 	if _, err := svc.Restore(ctx, tenantA, a.ID); !errors.Is(err, ErrNotDeleted) {
 		t.Fatalf("Restore(live) err = %v, want ErrNotDeleted", err)
 	}
-	if _, err := svc.SoftDelete(ctx, tenantB, a.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Delete(ctx, tenantB, a.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-tenant SoftDelete err = %v, want ErrNotFound", err)
 	}
 
-	del, err := svc.SoftDelete(ctx, tenantA, a.ID)
+	del, err := svc.Delete(ctx, tenantA, a.ID)
 	if err != nil || !del.IsDeleted() {
 		t.Fatalf("SoftDelete = deleted:%v, %v", del.IsDeleted(), err)
 	}
-	if _, err := svc.SoftDelete(ctx, tenantA, a.ID); !errors.Is(err, ErrDeleted) {
+	if _, err := svc.Delete(ctx, tenantA, a.ID); !errors.Is(err, ErrDeleted) {
 		t.Errorf("second SoftDelete err = %v, want ErrDeleted (the first deletion time must not be overwritten)", err)
 	}
 	if _, err := svc.Get(ctx, tenantA, a.ID); !errors.Is(err, ErrDeleted) {
@@ -46,8 +46,8 @@ func TestServiceAssetBin(t *testing.T) {
 	live, _ := svc.List(ctx, tenantA, ListFilter{})
 	bin, _ := svc.List(ctx, tenantA, ListFilter{Deleted: DeletedOnly})
 	all, _ := svc.List(ctx, tenantA, ListFilter{Deleted: DeletedInclude})
-	if len(live) != 0 || len(bin) != 1 || len(all) != 1 {
-		t.Errorf("List live/bin/all = %d/%d/%d, want 0/1/1", len(live), len(bin), len(all))
+	if len(live.Assets) != 0 || len(bin.Assets) != 1 || len(all.Assets) != 1 {
+		t.Errorf("List live/bin/all = %d/%d/%d, want 0/1/1", len(live.Assets), len(bin.Assets), len(all.Assets))
 	}
 	if _, err := svc.Restore(ctx, tenantB, a.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("cross-tenant Restore err = %v, want ErrNotFound", err)
@@ -76,7 +76,8 @@ func TestMemoryAssetListIsNewestFirstAndTenantScoped(t *testing.T) {
 	if _, err := s.Create(ctx, tenantB, Asset{Kind: KindFile}); err != nil {
 		t.Fatalf("Create B: %v", err)
 	}
-	list, _ := s.List(ctx, tenantA, ListFilter{})
+	page, _ := s.List(ctx, tenantA, ListFilter{})
+	list := page.Assets
 	if len(list) != 3 {
 		t.Fatalf("List(A) = %d assets, want 3 (B's must not appear)", len(list))
 	}
@@ -97,8 +98,8 @@ func TestUploadRecordsNothingWhenTheBytesFail(t *testing.T) {
 	if _, err := svc.Upload(context.Background(), tenantA, "photo.png", "", pngBytes(t, 2, 2)); err == nil {
 		t.Fatal("Upload succeeded with a failing backend")
 	}
-	if all, _ := store.List(context.Background(), tenantA, ListFilter{Deleted: DeletedInclude}); len(all) != 0 {
-		t.Fatalf("%d asset rows recorded for bytes that were never stored", len(all))
+	if all, _ := store.List(context.Background(), tenantA, ListFilter{Deleted: DeletedInclude}); len(all.Assets) != 0 {
+		t.Fatalf("%d asset rows recorded for bytes that were never stored", len(all.Assets))
 	}
 }
 

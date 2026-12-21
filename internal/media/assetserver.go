@@ -26,7 +26,7 @@ const AssetPath = "/_assets/"
 // original. A request without them is served exactly as before, byte for byte,
 // whatever else its query string holds.
 func AssetHandler(b ByteServer, opts ...AssetOption) http.Handler {
-	return assetHandler(b, newVariantConfig(opts))
+	return NewAssetServer(b, opts)
 }
 
 func assetHandler(b ByteServer, variants *variantConfig) http.Handler {
