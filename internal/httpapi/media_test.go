@@ -227,7 +227,7 @@ func TestMediaPatchDetails(t *testing.T) {
 	path := "/api/v1/assets/" + a.ID.String()
 
 	rec := do(t, h, http.MethodPatch, path, tenantA, map[string]any{
-		"filename": "Stage", "alt": subjectPerson.Name, "copyright": "Photo: " + photographerPerson.Name, "tags": []string{"press"},
+		"filename": "Stage", "alt": subjectPerson.Name, "copyright": "Photo: " + photographerPerson.Name, "tags": []string{genreTag},
 		"focus": map[string]float64{"x": 0.3, "y": 0.6}, "folderId": press.ID,
 	})
 	got := decode[assetResponse](t, rec)
