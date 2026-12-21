@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // seed-demo.mjs — fill a Resotone instance that runs the `demo` schema pack with fake
-// music-industry content (band, album, tour), through its own HTTP API.
+// music-industry content (band, album, tour), through its own HTTP API. It also makes the lists
+// the documents' values come from (genres, labels) and project tags (the decade, `on-tour`),
+// and puts those tags on the documents.
 //
 //   RESOTONE_API_URL=https://demo.example RESOTONE_TOKEN=... \
 //     node scripts/seed-demo.mjs --rockfaker ../rockfaker
@@ -11,20 +13,34 @@
 // The data is generated and fake; no real person or band is in it.
 //
 // Safe to run again: a document is looked up by type and slug first, and one that exists is left
-// as it is. New documents are published, so the delivery API serves them. The URL and the token
+// as it is, except that a missing seed tag is added (its other tags stay). Lists, values and tags
+// that exist are left alone. New documents are published, so the delivery API serves them. The URL and the token
 // come from the flags or the environment, never from a file in this repository.
 
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { albumDocument, albumSlug, bandDocument, bandSlug, distinct, indexBySlug, newCounts, plan, tourDocument } from './lib/seed-demo.mjs';
+import {
+  albumDocument,
+  albumSlug,
+  bandDocument,
+  bandSlug,
+  distinct,
+  indexBySlug,
+  listsFor,
+  newCounts,
+  plan,
+  projectTags,
+  tagsFor,
+  tourDocument,
+} from './lib/seed-demo.mjs';
 
 const USAGE = `usage: seed-demo.mjs [--url URL] [--token TOKEN] (--rockfaker DIR | --input FILE)
                     [--seed N] [--bands N] [--albums N] [--tours N] [--locale da|en] [--dry-run]
 
   --url        API base URL (or RESOTONE_API_URL)
-  --token      bearer token with the editor role (or RESOTONE_TOKEN); prefer the variable, a flag shows in ps
+  --token      bearer token with the admin role (lists and tags need it) (or RESOTONE_TOKEN); prefer the variable, a flag shows in ps
   --rockfaker  rockfaker checkout with dist/ built (or ROCKFAKER_DIR)
   --input      JSON file of bands, albums and tours instead of rockfaker
   --seed       rockfaker seed (default 42)
@@ -112,6 +128,18 @@ function client(opts, fetchImpl) {
     },
     create: (doc) => call('POST', '/api/v1/documents', doc),
     publish: (id) => call('POST', `/api/v1/documents/${id}/publish`),
+    // Tags apply at once, outside the draft, so a PATCH is all it takes.
+    setTags: (id, tags) => call('PATCH', `/api/v1/documents/${id}`, { tags }),
+    lists: async () => (await call('GET', '/api/v1/lists')).lists ?? [],
+    createList: (name, label) => call('POST', '/api/v1/lists', { name, label }),
+    entries: async (list) =>
+      (await call('GET', `/api/v1/lists/${encodeURIComponent(list)}/entries?limit=500`)).entries ?? [],
+    addEntries: (list, values) =>
+      call('POST', `/api/v1/lists/${encodeURIComponent(list)}/entries`, {
+        entries: values.map((value) => ({ value, names: {} })),
+      }),
+    tags: async () => (await call('GET', '/api/v1/tags')).tags ?? [],
+    createTag: (name, label) => call('POST', '/api/v1/tags', { name, label }),
   };
 }
 
@@ -120,22 +148,66 @@ export async function seed(opts, data, fetchImpl = fetch, log = console.log) {
   const { bands, albums, tours } = plan(data);
   const counts = newCounts();
   const api = client(opts, fetchImpl);
+  const wantTags = tagsFor({ bands, albums, tours });
+
+  // Lists and tags first: a document can only carry a tag the project has.
+  const haveLists = new Set((await api.lists()).map((l) => l.name));
+  for (const list of listsFor({ bands, albums })) {
+    const fresh = !haveLists.has(list.name);
+    const have = fresh ? new Set() : new Set((await api.entries(list.name)).map((e) => e.value));
+    const missing = list.values.filter((v) => !have.has(v));
+    counts.list[fresh ? 'created' : 'existing']++;
+    counts.list.entries += missing.length;
+    if (opts.dryRun) {
+      if (fresh) log(`would create list ${list.name}`);
+      if (missing.length) log(`would add ${missing.length} values to list ${list.name}`);
+      continue;
+    }
+    if (fresh) await api.createList(list.name, list.label);
+    if (missing.length) await api.addEntries(list.name, missing);
+  }
+  const haveTags = new Set((await api.tags()).map((t) => t.name));
+  for (const tag of projectTags(wantTags)) {
+    if (haveTags.has(tag.name)) {
+      counts.tag.existing++;
+      continue;
+    }
+    counts.tag.created++;
+    if (opts.dryRun) log(`would create tag ${tag.name}`);
+    else await api.createTag(tag.name, tag.label);
+  }
+
+  // Adds the seed's tags to a document and keeps any it already has: a re-run never takes
+  // away a tag someone put on by hand.
+  async function tag(doc, slug) {
+    const want = wantTags.get(`${doc.type}/${slug}`) ?? [];
+    const has = doc.tags ?? [];
+    const all = [...new Set([...has, ...want])].sort();
+    if (all.length === has.length) return;
+    counts.tagged++;
+    if (opts.dryRun) log(`would tag ${doc.type} ${slug}: ${want.join(', ')}`);
+    else await api.setTags(doc.id, all);
+  }
 
   async function ensure(doc) {
     const existing = indexBySlug(await listOnce(doc.type)).get(doc.slug);
     if (existing) {
       counts[doc.type].existing++;
+      await tag({ ...existing, type: doc.type }, doc.slug);
       return existing;
     }
     if (opts.dryRun) {
       counts[doc.type].created++;
       log(`would create ${doc.type} ${doc.slug}`);
-      return { id: `dry-run:${doc.slug}`, status: 'draft' };
+      const ghost = { id: `dry-run:${doc.slug}`, status: 'draft', type: doc.type };
+      await tag(ghost, doc.slug);
+      return ghost;
     }
     const made = await api.create(doc);
     counts[doc.type].created++;
     const live = await api.publish(made.id);
     counts[doc.type].published++;
+    await tag({ ...live, type: doc.type }, doc.slug);
     return live;
   }
 
@@ -167,9 +239,12 @@ async function main() {
   const data = await loadData(opts);
   const counts = await seed(opts, data);
   console.log(opts.dryRun ? 'dry run, nothing written' : 'done');
-  for (const [type, c] of Object.entries(counts)) {
+  for (const type of ['band', 'album', 'tour']) {
+    const c = counts[type];
     console.log(`${type}: created ${c.created}, already there ${c.existing}, published ${c.published}`);
   }
+  console.log(`lists: created ${counts.list.created}, already there ${counts.list.existing}, values added ${counts.list.entries}`);
+  console.log(`tags: created ${counts.tag.created}, already there ${counts.tag.existing}; documents tagged ${counts.tagged}`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
