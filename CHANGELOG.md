@@ -1,3 +1,28 @@
+# [3.16.0](https://github.com/30blackbirds/resotone/compare/v3.15.0...v3.16.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **studio:** use grundtone's container for the lists and tags page ([b1e729c](https://github.com/30blackbirds/resotone/commit/b1e729cfbad7aa0444b43ba27e0ae84ba7a0ceb4)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+
+
+### Features
+
+* **api:** routes for lists and tags; tags on documents and in delivery ([e77893e](https://github.com/30blackbirds/resotone/commit/e77893eaea13d1d769fbeaf7581a3d94b3f3be12)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **content:** documents carry tags and lists filter by them ([57c2b6f](https://github.com/30blackbirds/resotone/commit/57c2b6f9fc56182fa4a74565fe7eb5aa8f47c63b)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **db:** tables for lists and tags, and tags on documents ([7ba8c76](https://github.com/30blackbirds/resotone/commit/7ba8c769687eeab7ee0e0f9d7ed768433ebedd77)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **lists:** check list choices and ask the components what uses a list ([f66e9d5](https://github.com/30blackbirds/resotone/commit/f66e9d5a7d490e4ca15eff3aae88473ea0b8b845)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **lists:** lists with entries, order, usage guard and CSV ([a445b70](https://github.com/30blackbirds/resotone/commit/a445b70f80abd174361319e57bd79d525aa43051)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **schema:** an enum may take its values from a project list ([d2cb459](https://github.com/30blackbirds/resotone/commit/d2cb459bcfc1d219ba6bdfaadeaffebcddc81592)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **seed:** demo seed makes lists and tags and tags the documents ([878fa34](https://github.com/30blackbirds/resotone/commit/878fa341abf2057536343979c22969dac960e272)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** clients for lists and tags, with refusals worded once ([f425b8c](https://github.com/30blackbirds/resotone/commit/f425b8c23ded047941b37e58fedd8708fcd7998d)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** Lists and Tags overlays built from grundtone ([780349f](https://github.com/30blackbirds/resotone/commit/780349f20b59fee555bb330ee109cad162da1bf1)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** lists and tags overlays can leave the title to their host ([fe22a8a](https://github.com/30blackbirds/resotone/commit/fe22a8a65f4954cd09629987e68f58283ee051ee)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** open Lists and Tags as shell sections ([c83e2e5](https://github.com/30blackbirds/resotone/commit/c83e2e5755595aba892cf066eeb0a90a458917ec)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **studio:** show file counts on tags and explain an unknown file tag ([6773722](https://github.com/30blackbirds/resotone/commit/6773722ce8f27729463e194e1a554c744772e957)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **tags:** files carry the project's tags ([6cf6536](https://github.com/30blackbirds/resotone/commit/6cf6536ca5f2f0745f86508aeadb535d9213d7fc)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+* **tags:** project tags, renamed and removed on every document ([4f0aa1e](https://github.com/30blackbirds/resotone/commit/4f0aa1ee157bd3887720f2fa62eabec5cef1e591)), closes [#322](https://github.com/30blackbirds/resotone/issues/322)
+
 # [3.15.0](https://github.com/30blackbirds/resotone/compare/v3.14.0...v3.15.0) (2026-12-21)
 
 
