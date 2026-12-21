@@ -4,6 +4,10 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { navigateTo, resetNuxt, route, router, stubNuxt, track } from '~/test/nuxt'
+import { album } from '../../test/fake'
+
+// Fake names from rockfaker (seed 42); ids, slugs and keys stay structural.
+const DOC = album(0).title
 
 stubNuxt()
 const projectOpen = ref(true)
@@ -175,7 +179,7 @@ describe('the palette (US-R103, US-R104)', () => {
     await shell.openPaletteItem({ key: 'goto:lists', group: 'goto', title: 'Lists', icon: 'list' })
     expect(shell.overlay.value).toBe('lists')
     expect(shell.palette.value).toBe(false)
-    await shell.openPaletteItem({ key: 'page:page/d1', group: 'pages', title: 'Home', icon: 'file-text' })
+    await shell.openPaletteItem({ key: 'page:page/d1', group: 'pages', title: DOC, icon: 'file-text' })
     expect(navigateTo).toHaveBeenCalledWith('/page/d1')
     await shell.openPaletteItem({ key: 'project:p9', group: 'projects', title: 'Other', icon: 'app-window' })
     expect(openProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'p9' }))

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -133,12 +135,12 @@ func get(t *testing.T, h http.HandlerFunc, v any) *httptest.ResponseRecorder {
 func TestInfoServesTheSettingsAndTheServerVersion(t *testing.T) {
 	a := &API{Version: "3.10.0", Settings: Settings{
 		Name: "Acme CMS", PublicURL: "https://cms.example.test", DefaultLocale: "en",
-		SupportAddress: "help@example.test", Links: Links{Documentation: "https://docs.example.test"},
+		SupportAddress: helpPerson.Email, Links: Links{Documentation: "https://docs.example.test"},
 		Theme: Theme{Ink: "#000000", Selection: "#4fd1c5", SelectionSoft: "#e6fffa", Accent: "#e94560", Success: "#2f9e44"},
 	}}
 	var got Info
 	rec := get(t, a.Info, &got)
-	if got.Version != "3.10.0" || got.Name != "Acme CMS" || got.SupportAddress != "help@example.test" ||
+	if got.Version != "3.10.0" || got.Name != "Acme CMS" || got.SupportAddress != helpPerson.Email ||
 		got.PublicURL != "https://cms.example.test" || got.DefaultLocale != "en" || got.Theme.Selection != "#4fd1c5" ||
 		got.Links.Documentation != "https://docs.example.test" {
 		t.Fatalf("info = %+v", got)
@@ -168,3 +170,6 @@ func TestPublicThemeHasDefaultsAndNoMore(t *testing.T) {
 		t.Fatalf("theme = %v, want the default", theme)
 	}
 }
+
+// The support mailbox is a fake person from rockfaker (seed 42).
+var helpPerson = testfake.Person(1)

@@ -28,6 +28,15 @@ import {
   type PaletteItem,
 } from './shell'
 import type { WorkspaceOrg } from './workspace'
+import { album, band, organisation } from '../../test/fake'
+
+// Fake names from rockfaker (seed 42); ids, slugs and keys stay structural.
+const DOC = album(0).title
+const ORG = organisation(0).name
+const ORG2 = organisation(1).name
+const P1 = band(0).name
+const P2 = band(1).name
+const P3 = band(2).name
 
 // The English text, with {params} filled in, as useT gives it with no Danish.
 const t = (key: string, params?: Record<string, string | number>) =>
@@ -105,24 +114,24 @@ describe('New (US-R102)', () => {
 
 describe('the palette (US-R103, US-R104)', () => {
   const orgs: WorkspaceOrg[] = [
-    { id: 'o1', name: 'KlangHaus', projects: [{ id: 'p1', name: 'Woody', orgId: 'o1', role: 'admin' }, { id: 'p2', name: 'Site', orgId: 'o1', role: 'viewer' }] },
-    { id: 'o2', name: 'Explainers', projects: [{ id: 'p3', name: 'Lessons', orgId: 'o2', role: 'editor' }] },
+    { id: 'o1', name: ORG, projects: [{ id: 'p1', name: P1, orgId: 'o1', role: 'admin' }, { id: 'p2', name: P2, orgId: 'o1', role: 'viewer' }] },
+    { id: 'o2', name: ORG2, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
   ]
 
   it('lists every other project, with its organisation as detail', () => {
     expect(paletteProjects(orgs, 'p1').map((p) => [p.key, p.detail])).toEqual([
-      ['project:p2', 'KlangHaus'],
-      ['project:p3', 'Explainers'],
+      ['project:p2', ORG],
+      ['project:p3', ORG2],
     ])
   })
 
   it('lists the pages with slug and lamp', () => {
     const pages = palettePages([
-      { id: 'd1', type: 'page', slug: 'home', title: 'Home', status: 'published' },
+      { id: 'd1', type: 'page', slug: 'home', title: DOC, status: 'published' },
       { id: 'd2', type: 'post', slug: 'news', title: '', status: 'draft' },
     ])
     expect(pages.map((p) => [p.key, p.title, p.detail, p.lamp])).toEqual([
-      ['page:page/d1', 'Home', 'home', 'published'],
+      ['page:page/d1', DOC, 'home', 'published'],
       ['page:post/d2', 'news', 'news', 'draft'],
     ])
   })
@@ -153,8 +162,8 @@ describe('the palette (US-R103, US-R104)', () => {
 
   const items: PaletteItem[] = [
     { key: 'action:a', group: 'actions', title: 'Log out', icon: 'x' },
-    { key: 'project:p', group: 'projects', title: 'Woody', detail: 'KlangHaus', icon: 'x' },
-    { key: 'page:x', group: 'pages', title: 'Home', detail: 'home', icon: 'x' },
+    { key: 'project:p', group: 'projects', title: P1, detail: ORG, icon: 'x' },
+    { key: 'page:x', group: 'pages', title: DOC, detail: 'home', icon: 'x' },
     { key: 'goto:media', group: 'goto', title: 'Media', icon: 'x' },
   ]
 
@@ -164,7 +173,7 @@ describe('the palette (US-R103, US-R104)', () => {
 
   it('filters by title and by detail, ignoring case', () => {
     expect(filterPalette(items, 'MEDIA').map((i) => i.key)).toEqual(['goto:media'])
-    expect(filterPalette(items, 'klang').map((i) => i.key)).toEqual(['project:p'])
+    expect(filterPalette(items, ORG.slice(0, 5).toLowerCase()).map((i) => i.key)).toEqual(['project:p'])
     expect(filterPalette(items, '  home ').map((i) => i.key)).toEqual(['page:x'])
     expect(filterPalette(items, 'nothing like it')).toEqual([])
   })
@@ -274,7 +283,7 @@ describe('Help (US-R160-R163)', () => {
       reportProblem: 'https://github.com/acme/cms/issues/new',
     },
   }
-  const project = { id: 'p1', name: 'Woody', orgId: 'o1', role: 'admin' as const }
+  const project = { id: 'p1', name: P1, orgId: 'o1', role: 'admin' as const }
 
   it('lists every item when the installation has every address', () => {
     expect(ids(helpItems(t, info, project))).toEqual(['documentation', 'api', 'shortcuts', 'changelog', 'report', 'support'])
@@ -288,7 +297,7 @@ describe('Help (US-R160-R163)', () => {
 
   it('names the project in the API reference and mails support', () => {
     const items = helpItems(t, info, project)
-    expect(items.find((i) => i.id === 'api')?.label).toBe('API reference for Woody')
+    expect(items.find((i) => i.id === 'api')?.label).toBe(`API reference for ${P1}`)
     expect(items.find((i) => i.id === 'support')?.href).toBe('mailto:support@example.com')
     expect(items.find((i) => i.id === 'shortcuts')?.hint).toBe('?')
   })

@@ -5,12 +5,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
 import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
 import type { WorkspaceOrg, WorkspaceProject } from '~/utils/workspace'
+import { band, organisation, person } from '../../../test/fake'
+
+// Fake names from rockfaker (seed 42); ids, slugs and keys stay structural.
+const ME = person(0).name
+const ORG = organisation(0).name
+const ORG2 = organisation(1).name
+const P1 = band(0).name
+const P2 = band(1).name
 
 stubNuxt()
 
 const auth = {
   enabled: ref(true),
-  user: ref<{ sub: string; name?: string } | null>({ sub: 'u1', name: 'Allan Christensen' }),
+  user: ref<{ sub: string; name?: string } | null>({ sub: 'u1', name: ME }),
   canSwitch: ref(false),
   switchProject: vi.fn(),
   signOut: vi.fn(async () => false),
@@ -21,13 +29,13 @@ vi.stubGlobal('userLabel', (u: { name?: string; sub?: string } | null) => u?.nam
 const orgs = ref<WorkspaceOrg[]>([
   {
     id: 'o1',
-    name: 'KlangHaus',
+    name: ORG,
     projects: [
-      { id: 'p1', name: 'Woody', orgId: 'o1', role: 'admin' },
-      { id: 'p2', name: 'Site', orgId: 'o1', role: 'viewer' },
+      { id: 'p1', name: P1, orgId: 'o1', role: 'admin' },
+      { id: 'p2', name: P2, orgId: 'o1', role: 'viewer' },
     ],
   },
-  { id: 'o2', name: 'Explainers', projects: [] },
+  { id: 'o2', name: ORG2, projects: [] },
 ])
 const project = ref<WorkspaceProject | null>(null)
 const ws = reactive({
@@ -116,7 +124,7 @@ beforeEach(() => {
 describe('outside a project', () => {
   it('names the organisation and its two pages, and no project tools', () => {
     const w = make()
-    expect(w.text()).toContain('KlangHaus')
+    expect(w.text()).toContain(ORG)
     expect(texts(w)).toEqual(expect.arrayContaining(['Projects', 'Members']))
     expect(w.find('[aria-label="Activity"]').exists()).toBe(false)
     expect(w.text()).not.toContain('Media')
@@ -132,9 +140,9 @@ describe('outside a project', () => {
 
   it('switches organisation from its menu, with project counts and a check', async () => {
     const w = make()
-    const items = await openMenu(w, 'KlangHaus')
-    expect(items).toEqual(['KlangHaus2', 'Explainers0', 'New organisation'])
-    expect(w.get('[aria-checked="true"]').text()).toContain('KlangHaus')
+    const items = await openMenu(w, ORG)
+    expect(items).toEqual([`${ORG}2`, `${ORG2}0`, 'New organisation'])
+    expect(w.get('[aria-checked="true"]').text()).toContain(ORG)
     await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
     expect(ws.switchOrg).toHaveBeenCalledWith('o2')
     w.unmount()
@@ -142,7 +150,7 @@ describe('outside a project', () => {
 
   it('opens the New organisation dialog from the organisation menu', async () => {
     const w = make()
-    await openMenu(w, 'KlangHaus')
+    await openMenu(w, ORG)
     await w.findAll('[role^="menuitem"]')[2]!.trigger('click')
     expect(useShell().dialog.value).toBe('new-organisation')
     w.unmount()
@@ -206,17 +214,17 @@ describe('inside a project', () => {
   it('switches project, goes to all projects, and starts a new one', async () => {
     open(orgs.value[0]!.projects[0]!)
     const w = make()
-    expect(await openMenu(w, 'Woody')).toEqual(['Woody', 'Site', 'All projects', 'New project'])
+    expect(await openMenu(w, P1)).toEqual([P1, P2, 'All projects', 'New project'])
     const items = () => w.findAll('[role^="menuitem"]')
     await items()[0]!.trigger('click')
     expect(ws.openProject).not.toHaveBeenCalled()
-    await openMenu(w, 'Woody')
+    await openMenu(w, P1)
     await items()[1]!.trigger('click')
     expect(ws.openProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'p2' }))
-    await openMenu(w, 'Woody')
+    await openMenu(w, P1)
     await items()[2]!.trigger('click')
     expect(ws.allProjects).toHaveBeenCalled()
-    await openMenu(w, 'Woody')
+    await openMenu(w, P1)
     await items()[3]!.trigger('click')
     expect(useShell().dialog.value).toBe('new-project')
     w.unmount()
@@ -226,8 +234,8 @@ describe('inside a project', () => {
     open(orgs.value[0]!.projects[0]!)
     const w = make()
     const help = await openMenu(w, 'Help and resources')
-    expect(help).toContain('API reference for Woody')
-    await w.findAll('[role^="menuitem"]').find((i) => i.text() === 'API reference for Woody')!.trigger('click')
+    expect(help).toContain(`API reference for ${P1}`)
+    await w.findAll('[role^="menuitem"]').find((i) => i.text() === `API reference for ${P1}`)!.trigger('click')
     expect(useShell().dialog.value).toBe('api')
     await openMenu(w, 'Help and resources')
     await w.findAll('[role^="menuitem"]').find((i) => i.text().startsWith('Keyboard'))!.trigger('click')
@@ -261,7 +269,7 @@ describe('me', () => {
   it('signed in: my name, My account and Log out, and never the development label', async () => {
     const w = make()
     expect(w.text()).not.toContain('Development mode')
-    expect(await openMenu(w, 'Allan Christensen')).toEqual(['My account', 'Log out'])
+    expect(await openMenu(w, ME)).toEqual(['My account', 'Log out'])
     await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
     await new Promise((r) => setTimeout(r))
     expect(auth.signOut).toHaveBeenCalled()
@@ -272,7 +280,7 @@ describe('me', () => {
   it('offers the provider\'s Switch project only when it can', async () => {
     auth.canSwitch.value = true
     const w = make()
-    expect(await openMenu(w, 'Allan Christensen')).toEqual(['My account', 'Switch project', 'Log out'])
+    expect(await openMenu(w, ME)).toEqual(['My account', 'Switch project', 'Log out'])
     await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
     expect(auth.switchProject).toHaveBeenCalled()
     w.unmount()
@@ -280,7 +288,7 @@ describe('me', () => {
 
   it('opens My account', async () => {
     const w = make()
-    await openMenu(w, 'Allan Christensen')
+    await openMenu(w, ME)
     await w.findAll('[role^="menuitem"]')[0]!.trigger('click')
     expect(navigateTo).toHaveBeenCalledWith('/account')
     w.unmount()
@@ -290,7 +298,7 @@ describe('me', () => {
     auth.signOut.mockRejectedValue(new Error('down'))
     const w = make()
     expect(w.find('[role="alert"]').exists()).toBe(false)
-    await openMenu(w, 'Allan Christensen')
+    await openMenu(w, ME)
     await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
     await new Promise((r) => setTimeout(r))
     expect(w.get('[role="alert"]').text()).toBe('Logout failed. You are still logged in.')
@@ -302,7 +310,7 @@ describe('me', () => {
     auth.enabled.value = false
     const w = make()
     expect(w.text()).toContain('Development mode')
-    expect(w.findAll('button[aria-haspopup="menu"]').some((b) => b.text().includes('Allan'))).toBe(false)
+    expect(w.findAll('button[aria-haspopup="menu"]').some((b) => b.text().includes(ME))).toBe(false)
     w.unmount()
   })
 })

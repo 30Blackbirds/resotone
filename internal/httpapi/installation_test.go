@@ -8,6 +8,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/installation"
 	"github.com/30blackbirds/resotone/internal/settings"
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 func installationRouter(t *testing.T) http.Handler {
@@ -16,7 +17,7 @@ func installationRouter(t *testing.T) http.Handler {
 		Registry: mustRegistry(t),
 		Settings: settings.NewMemoryStore(),
 		Installation: &installation.API{Version: "3.10.0", Settings: installation.Settings{
-			Name: "Acme CMS", SupportAddress: "help@example.test", Theme: installation.DefaultTheme,
+			Name: "Acme CMS", SupportAddress: helpPerson.Email, Theme: installation.DefaultTheme,
 		}},
 	})
 }
@@ -39,7 +40,7 @@ func TestInstallationForASignedInCaller(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Version != "3.10.0" || got.SupportAddress != "help@example.test" || got.Name != "Acme CMS" {
+	if got.Version != "3.10.0" || got.SupportAddress != helpPerson.Email || got.Name != "Acme CMS" {
 		t.Fatalf("info = %+v", got)
 	}
 }
@@ -68,3 +69,6 @@ func TestInstallationDefaultsWhenNotWired(t *testing.T) {
 		t.Fatalf("theme = %+v, %v", got, err)
 	}
 }
+
+// The support mailbox is a fake person from rockfaker (seed 42).
+var helpPerson = testfake.Person(1)

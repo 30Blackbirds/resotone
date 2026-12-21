@@ -2,6 +2,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Me } from '~/composables/useResonans'
 import { atLeast, currentOrg, DEV_ORG_ID, findProject, initials, workspaceFromMe, workspaceFromSpaces } from './workspace'
+import { band, organisation, person } from '../../test/fake'
+
+// Fake names from rockfaker (seed 42); ids and roles stay structural.
+const ORG = organisation(0).name
+const ORG2 = organisation(1).name
+const P1 = band(0).name
+const P2 = band(1).name
 
 describe('roles', () => {
   it('orders viewer, editor, publisher, developer, admin', () => {
@@ -21,8 +28,8 @@ describe('roles', () => {
 describe('signed in', () => {
   const me = {
     orgs: [
-      { id: 'o1', name: 'KlangHaus', projects: [{ id: 'p1', name: 'Woody', role: 'editor' }, { id: 'p2', name: 'Odd', role: 'superuser' }] },
-      { id: 'o2', name: 'Explainers', projects: [] },
+      { id: 'o1', name: ORG, projects: [{ id: 'p1', name: P1, role: 'editor' }, { id: 'p2', name: P2, role: 'superuser' }] },
+      { id: 'o2', name: ORG2, projects: [] },
     ],
   } as unknown as Me
 
@@ -74,8 +81,9 @@ describe('the open organisation', () => {
 
 describe('initials', () => {
   it.each([
-    ['KlangHaus', 'KL'],
-    ['Woody Godspeed', 'WG'],
+    // One word gives its first two letters, two words their first letters.
+    [organisation(0).slug, 'MU'],
+    [person(0).name, 'SG'],
     ['  \u00e5se  \u00f8ster ', '\u00c5\u00d8'],
     ['30 Blackbirds', '3B'],
     ['', '?'],

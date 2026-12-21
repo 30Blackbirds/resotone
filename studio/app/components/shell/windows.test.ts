@@ -6,6 +6,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { WorkspaceProject } from '~/utils/workspace'
+import { album, band, organisation } from '../../../test/fake'
+
+// Fake names from rockfaker (seed 42); ids, slugs and keys stay structural.
+const DOC = album(0).title
+const ORG = organisation(0).name
+const ORG2 = organisation(1).name
+const ORG3 = organisation(2).name
+const P1 = band(0).name
+const P3 = band(2).name
+const P4 = band(3).name
 
 vi.mock('~/components/shell/MediaSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'the media page') }) }))
 vi.mock('~/pages/blocks.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'blocks') }) }))
@@ -16,7 +26,7 @@ vi.mock('~/components/shell/SettingsSection.vue', () => ({ __esModule: true, def
 // jsdom lays nothing out, so it has no scrolling.
 Element.prototype.scrollIntoView = vi.fn()
 stubNuxt()
-const woody: WorkspaceProject = { id: 'p1', name: 'Woody', orgId: 'o1', role: 'admin' }
+const woody: WorkspaceProject = { id: 'p1', name: P1, orgId: 'o1', role: 'admin' }
 const projectOpen = ref(true)
 const project = ref<WorkspaceProject | null>(woody)
 const loadMe = vi.fn(async () => {})
@@ -27,10 +37,10 @@ vi.stubGlobal('useWorkspace', () => ({
   project,
   role: ref('admin'),
   canCreateOrg: ref(true),
-  org: ref({ id: 'o1', name: 'KlangHaus', projects: [woody] }),
+  org: ref({ id: 'o1', name: ORG, projects: [woody] }),
   orgs: ref([
-    { id: 'o1', name: 'KlangHaus', projects: [woody] },
-    { id: 'o2', name: 'Explainers', projects: [{ id: 'p3', name: 'Lessons', orgId: 'o2', role: 'editor' }] },
+    { id: 'o1', name: ORG, projects: [woody] },
+    { id: 'o2', name: ORG2, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
   ]),
   loadMe,
   openProject,
@@ -40,10 +50,10 @@ vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 const api = {
   schema: vi.fn(async () => ({ docTypes: [{ type: 'page' }, { type: 'post' }] })),
   listDocuments: vi.fn(async (type: string) =>
-    type === 'page' ? [{ id: 'd1', type: 'page', slug: 'home', title: 'Home', status: 'published' }] : [],
+    type === 'page' ? [{ id: 'd1', type: 'page', slug: 'home', title: DOC, status: 'published' }] : [],
   ),
-  createProject: vi.fn(async () => ({ id: 'new', name: 'New one', orgId: 'o1' })),
-  createOrganisation: vi.fn(async () => ({ id: 'o9', name: 'Fresh' })),
+  createProject: vi.fn(async () => ({ id: 'new', name: P4, orgId: 'o1' })),
+  createOrganisation: vi.fn(async () => ({ id: 'o9', name: ORG3 })),
 }
 vi.stubGlobal('useResonans', () => api)
 const installation = {
@@ -80,8 +90,8 @@ beforeEach(() => {
   project.value = woody
   api.schema.mockClear()
   api.listDocuments.mockClear()
-  api.createProject.mockReset().mockResolvedValue({ id: 'new', name: 'New one', orgId: 'o1' })
-  api.createOrganisation.mockReset().mockResolvedValue({ id: 'o9', name: 'Fresh' })
+  api.createProject.mockReset().mockResolvedValue({ id: 'new', name: P4, orgId: 'o1' })
+  api.createOrganisation.mockReset().mockResolvedValue({ id: 'o9', name: ORG3 })
   loadMe.mockClear()
   openProject.mockClear()
   switchOrg.mockClear()
@@ -117,9 +127,9 @@ describe('⌘K', () => {
     expect($('.gt-modal__title')?.textContent).toBe('Go to')
     expect(document.activeElement).toBe(input())
     expect($$('.rz-pal__lbl').map((l) => l.textContent)).toEqual(['Pages', 'Go to', 'Projects', 'Actions'])
-    expect(rows()[0]).toBe('Home home')
-    expect(rows()).toContain('Lessons Explainers')
-    expect(rows()).not.toContain('Woody KlangHaus')
+    expect(rows()[0]).toBe(`${DOC} home`)
+    expect(rows()).toContain(`${P3} ${ORG2}`)
+    expect(rows()).not.toContain(`${P1} ${ORG}`)
     w.unmount()
   })
 
@@ -151,7 +161,7 @@ describe('⌘K', () => {
 
   it('opens a row on a click, selecting it on hover', async () => {
     const w = await openPalette()
-    await type('lessons')
+    await type(P3.toLowerCase())
     const opt = $$('[role="option"]')[0]!
     opt.dispatchEvent(new MouseEvent('mouseenter'))
     opt.click()
@@ -180,10 +190,10 @@ describe('⌘K', () => {
 describe('the overlay', () => {
   it('opens titled "<section> over <page>", with the section inside', async () => {
     const w = await mountIt('./ShellOverlay.vue')
-    useShell().pageTitle.value = 'Home'
+    useShell().pageTitle.value = DOC
     await useShell().openSection('media')
     await tick()
-    expect($('.gt-modal__title')?.textContent).toBe('Media over Home')
+    expect($('.gt-modal__title')?.textContent).toBe(`Media over ${DOC}`)
     expect($('.rz-overlay .body')?.textContent).toBe('the media page')
     w.unmount()
   })
@@ -293,7 +303,7 @@ describe('the API reference', () => {
     const w = await mountIt('./ApiReferenceDialog.vue')
     useShell().dialog.value = 'api'
     await tick()
-    expect(document.body.textContent).toContain('Delivery API for Woody')
+    expect(document.body.textContent).toContain(`Delivery API for ${P1}`)
     const code = $$('pre, code').map((c) => c.textContent).join('\n')
     expect(code).toContain('p1')
     expect(code).toContain('https://cms.example.com/delivery/v1/page/home?locale=da')
@@ -327,12 +337,12 @@ describe('the create dialogs', () => {
     const w = await mountIt('./CreateDialog.vue', { kind: 'project' })
     useShell().dialog.value = 'new-project'
     await tick()
-    expect(document.body.textContent).toContain('In KlangHaus')
-    await fill('  New one ')
+    expect(document.body.textContent).toContain(`In ${ORG}`)
+    await fill(`  ${P4} `)
     await submit()
-    expect(api.createProject).toHaveBeenCalledWith('o1', 'New one')
+    expect(api.createProject).toHaveBeenCalledWith('o1', P4)
     expect(loadMe).toHaveBeenCalled()
-    expect(openProject).toHaveBeenCalledWith({ id: 'new', name: 'New one', orgId: 'o1', role: 'admin' })
+    expect(openProject).toHaveBeenCalledWith({ id: 'new', name: P4, orgId: 'o1', role: 'admin' })
     expect(useShell().dialog.value).toBeNull()
     w.unmount()
   })
@@ -341,9 +351,9 @@ describe('the create dialogs', () => {
     const w = await mountIt('./CreateDialog.vue', { kind: 'organisation' })
     useShell().dialog.value = 'new-organisation'
     await tick()
-    await fill('Fresh')
+    await fill(ORG3)
     await submit()
-    expect(api.createOrganisation).toHaveBeenCalledWith('Fresh')
+    expect(api.createOrganisation).toHaveBeenCalledWith(ORG3)
     expect(switchOrg).toHaveBeenCalledWith('o9')
     w.unmount()
   })
