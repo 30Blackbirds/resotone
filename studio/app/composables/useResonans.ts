@@ -2,6 +2,7 @@
 // is schema-driven: it fetches the registry and renders nav + forms from it, so
 // there are no hardcoded content types here.
 
+import type { FieldTypeInfo, ModelComponent, Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
 import type {
   Comment, DraftInput, EditorDocument, HistoryEntry, Member, Schedule, TreeItem,
@@ -353,6 +354,12 @@ export function useResonans() {
       }),
     publishDocument: (id: string) =>
       req<Document>(`/api/v1/documents/${id}/publish`, { method: 'POST' }),
+    // What keeps a draft from being published: the rules of its component it
+    // breaks (US-R209). Saving is never blocked by them.
+    documentProblems: (id: string) =>
+      req<{ problems: Problem[] }>(`/api/v1/documents/${id}/problems`).then((r) => r.problems),
+    listComponents: () => req<{ components: ModelComponent[] }>('/api/v1/components').then((r) => r.components),
+    fieldTypes: () => req<{ fieldTypes: FieldTypeInfo[] }>('/api/v1/field-types').then((r) => r.fieldTypes),
     // The media library (docs/api/openapi.yaml, /api/v1/assets and /api/v1/asset-folders).
     listAssets: (q: ListQuery = {}) => req<MediaPage>(`/api/v1/assets${listQuery(q)}`),
     getAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}`),

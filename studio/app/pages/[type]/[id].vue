@@ -11,12 +11,13 @@ import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
 import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
 import { projectRole, roleAtLeast } from '~/utils/projects'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
+import { problemText } from '~/utils/components'
 
 const { t } = useT()
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.params.id as string)
-const { schema, deleteDocument, getPreviewSettings, previewEnvelope, editor, me } = useResonans()
+const { schema, deleteDocument, getPreviewSettings, previewEnvelope, editor, me, documentProblems } = useResonans()
 const auth = useAuth()
 const { projectId } = useSpaces()
 
@@ -135,6 +136,21 @@ async function remove() {
     deleting.value = false
     askDelete.value = false
   }
+}
+
+// The rules the saved draft breaks, read again after every save, so the list
+// is there before anyone presses Publish (US-R209).
+watch(
+  () => ed.doc.value?.version,
+  async (v) => {
+    if (v === undefined || !doc.value) return
+    ed.problems.value = await documentProblems(doc.value.id).catch(() => ed.problems.value)
+  },
+)
+
+// A problem names "body[2].heading"; the form selects "body.2.heading".
+function problemPath(path: string): string {
+  return path.replace(/\[(\d+)\]/g, '.$1')
 }
 
 async function duplicate() {
@@ -327,9 +343,13 @@ watch(
       </header>
       <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
         {{ t(ed.notice.value.text) }}
-        <ul v-if="ed.missing.value.length" class="ed__missing">
-          <li v-for="m in ed.missing.value" :key="m.path">
-            <GTButton variant="link" size="sm" @click="selected = m.path">{{ m.component ? `${m.component} › ${m.label}` : m.label }}</GTButton>
+      </GTAlert>
+      <!-- The rules the saved draft breaks block publishing only (US-R244). -->
+      <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
+        <ul class="ed__missing">
+          <li v-for="(p, i) in ed.problems.value" :key="i">
+            <GTButton v-if="p.path" variant="link" size="sm" @click="selected = problemPath(p.path)">{{ problemText(p, docType?.fields || []) }}</GTButton>
+            <span v-else>{{ problemText(p, docType?.fields || []) }}</span>
           </li>
         </ul>
       </GTAlert>

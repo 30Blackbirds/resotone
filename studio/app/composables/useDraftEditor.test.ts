@@ -65,7 +65,7 @@ describe('useDraftEditor', () => {
     expect(ed.current.value.title).toBe('Home')
   })
 
-  it('publishes after saving and lists missing fields when refused', async () => {
+  it('publishes after saving and lists the broken rules when refused', async () => {
     const api = fakeApi()
     const ed = useDraftEditor(api, () => 'd1')
     await ed.load()
@@ -76,13 +76,13 @@ describe('useDraftEditor', () => {
     expect(ed.notice.value?.text).toBe('Published')
 
     const refused = fakeApi({
-      publish: vi.fn(async () => { throw { statusCode: 422, data: { code: 'required_field_empty', error: '1 field needs a value before publishing', fields: [{ path: 'x', field: 'x', label: 'X' }] } } }),
+      publish: vi.fn(async () => { throw { statusCode: 422, data: { code: 'rule_broken', error: '1 problem(s) need fixing before publishing', problems: [{ path: 'x', rule: 'required', message: 'Fill this in' }] } } }),
     })
     const ed2 = useDraftEditor(refused, () => 'd1')
     await ed2.load()
     await ed2.publish()
-    expect(ed2.missing.value).toHaveLength(1)
-    expect(ed2.notice.value?.text).toBe('1 field needs a value before publishing')
+    expect(ed2.problems.value).toHaveLength(1)
+    expect(ed2.notice.value?.text).toBe('Fix this before publishing')
 
     const already = fakeApi({ publish: vi.fn(async () => ({ document: base, alreadyPublished: true })) })
     const ed3 = useDraftEditor(already, () => 'd1')

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/30blackbirds/resotone/internal/content"
 )
 
@@ -179,7 +181,7 @@ func TestFieldsSelectsComponents(t *testing.T) {
 	if _, err := s.Publish(ctx, tenantA, d.ID); err != nil {
 		t.Fatal(err)
 	}
-	h := NewRouter(Deps{Store: s, Registry: reg(t), TrustHeaderWithoutToken: true})
+	h := NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true})
 
 	with := decodeMap(t, get(h, "/delivery/v1/post?fields=title,body", "", tenantA.String()))["items"].([]any)[0].(map[string]any)
 	if comps, _ := with["components"].([]any); len(comps) != 1 {

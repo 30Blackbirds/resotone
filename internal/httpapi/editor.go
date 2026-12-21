@@ -133,9 +133,10 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	}
 	// Global settings never show in the tree (US-R110): a singleton type's
 	// document is edited in Global settings.
+	reg := schema.FromContext(r.Context())
 	out := items[:0]
 	for _, it := range items {
-		if dt, ok := h.registry.DocType(it.Type); ok && dt.Singleton {
+		if dt, ok := reg.DocType(it.Type); ok && dt.Singleton {
 			continue
 		}
 		out = append(out, it)
@@ -164,8 +165,8 @@ type draftBody struct {
 }
 
 // saveDraft stores the editor's draft (US-R130). Empty required fields and
-// broken field rules do not stop a draft (C9); a value of the wrong shape
-// does (422).
+// broken component rules do not stop a draft (C9, US-R244): they block
+// publishing only. A value of the wrong shape does (422).
 func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 	tid, id, ok := h.editorTarget(w, r)
 	if !ok {
@@ -181,11 +182,11 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 			h.writeEditorErr(w, err)
 			return
 		}
-		if err := schema.ValidateDraft(h.registry, cur.Type, *in.Body); err != nil {
+		if err := schema.ValidateDocument(schema.FromContext(r.Context()), cur.Type, *in.Body); err != nil {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": err.Error()})
 			return
 		}
-		clean, ok := h.sanitizeBody(w, cur.Type, *in.Body)
+		clean, ok := h.sanitizeBody(w, r, cur.Type, *in.Body)
 		if !ok {
 			return
 		}
@@ -201,26 +202,22 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
-// missingRequired is the publish check (US-R132): every required field that
-// is empty in the project's default language.
-func (h *Handlers) missingRequired(d content.EditorDocument) ([]schema.MissingField, error) {
-	if _, ok := h.registry.DocType(d.Type); !ok {
-		return nil, nil // a type the schema no longer knows has no rules to keep
+// ruleBroken is the 422 a publish or schedule answers while the draft breaks
+// a rule of its component (US-R132, US-R209). The draft is kept.
+func ruleBroken(problems []schema.Problem) map[string]any {
+	return map[string]any{
+		"code":     "rule_broken",
+		"error":    problemsMessage(len(problems)),
+		"problems": problems,
 	}
-	return schema.MissingRequired(h.registry, d.Type, d.Body, h.defaultLocale)
 }
 
-// requiredError is the 422 a publish answers while fields are empty.
-func requiredError(missing []schema.MissingField) map[string]any {
-	msg := "1 field needs a value before publishing"
-	if len(missing) != 1 {
-		msg = strconv.Itoa(len(missing)) + " fields need a value before publishing"
-	}
-	return map[string]any{"code": "required_field_empty", "error": msg, "fields": missing}
+func problemsMessage(n int) string {
+	return fmt.Sprintf("%d problem(s) need fixing before publishing", n)
 }
 
-// publishDraft makes the draft live (US-R131), unless a required field is
-// empty (US-R132) or nothing changed ("Already published").
+// publishDraft makes the draft live (US-R131), unless it breaks a rule of
+// its component (US-R132, US-R209) or nothing changed ("Already published").
 func (h *Handlers) publishDraft(w http.ResponseWriter, r *http.Request) {
 	tid, id, ok := h.editorTarget(w, r)
 	if !ok {
@@ -235,13 +232,13 @@ func (h *Handlers) publishDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	missing, err := h.missingRequired(cur)
+	problems, err := h.problems(r.Context(), tid, cur.Type, cur.Body)
 	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": err.Error()})
+		h.writeErr(w, err)
 		return
 	}
-	if len(missing) > 0 {
-		writeJSON(w, http.StatusUnprocessableEntity, requiredError(missing))
+	if len(problems) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, ruleBroken(problems))
 		return
 	}
 	d, err := h.editorial.PublishDraft(r.Context(), tid, id, in.BaseVersion, content.ActionPublished)
@@ -375,7 +372,7 @@ func (h *Handlers) documentJSON(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("state must be draft or published"))
 		return
 	}
-	env := delivery.BuildEnvelope(r.Context(), tid, doc, h.registry, locale, h.defaultLocale, h.assets)
+	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, env)
 }
@@ -411,8 +408,8 @@ func (h *Handlers) setSchedule(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	if missing, err := h.missingRequired(cur); err == nil && len(missing) > 0 {
-		writeJSON(w, http.StatusUnprocessableEntity, requiredError(missing))
+	if problems, err := h.problems(r.Context(), tid, cur.Type, cur.Body); err == nil && len(problems) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, ruleBroken(problems))
 		return
 	}
 	sc, err := h.editorial.SetSchedule(r.Context(), tid, id, in.PublishAt)
@@ -436,17 +433,24 @@ func (h *Handlers) cancelSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 // ScheduleCheck is the check the schedule runner makes before a scheduled
-// publish: the same required fields as a publish by hand. The reason it gives
-// names a count, never content.
-func ScheduleCheck(reg *schema.Registry, defaultLocale string) content.ScheduleCheck {
-	h := &Handlers{registry: reg, defaultLocale: defaultLocale}
-	return func(_ context.Context, _ uuid.UUID, d content.EditorDocument) error {
-		missing, err := h.missingRequired(d)
+// publish: the same component rules a publish by hand keeps (US-R139). It
+// loads the project's content model itself, as there is no request.
+func ScheduleCheck(d Deps) content.ScheduleCheck {
+	h := &Handlers{store: d.Store, media: d.Media, defaultLocale: d.DefaultLocale}
+	if h.defaultLocale == "" {
+		h.defaultLocale = delivery.DefaultLocale
+	}
+	return func(ctx context.Context, tenant uuid.UUID, doc content.EditorDocument) error {
+		reg, err := d.Schemas.Registry(ctx, tenant)
 		if err != nil {
-			return errors.New("the document does not match its content type")
+			return fmt.Errorf("load the content model: %w", err)
 		}
-		if len(missing) > 0 {
-			return errors.New(requiredError(missing)["error"].(string))
+		problems, err := h.problems(schema.WithRegistry(ctx, reg), tenant, doc.Type, doc.Body)
+		if err != nil {
+			return err
+		}
+		if len(problems) > 0 {
+			return errors.New(problemsMessage(len(problems)))
 		}
 		return nil
 	}
@@ -454,9 +458,15 @@ func ScheduleCheck(reg *schema.Registry, defaultLocale string) content.ScheduleC
 
 // ScheduleContext is the context the schedule runner publishes with: it reads
 // a document's languages for the webhook event the same way a request does.
-func ScheduleContext(ctx context.Context, reg *schema.Registry) context.Context {
+func ScheduleContext(ctx context.Context, src schema.Source) context.Context {
 	return content.WithChange(ctx, content.Change{
-		Locales: func(d content.Document) []string { return documentLocales(reg, d) },
+		Locales: func(d content.Document) []string {
+			reg, err := src.Registry(ctx, d.TenantID)
+			if err != nil {
+				return []string{}
+			}
+			return documentLocales(reg, d)
+		},
 	})
 }
 
@@ -472,7 +482,7 @@ func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	if dt, ok := h.registry.DocType(src.Type); ok && dt.Singleton {
+	if dt, ok := schema.FromContext(r.Context()).DocType(src.Type); ok && dt.Singleton {
 		writeJSON(w, http.StatusConflict, errBody("a singleton type has one document"))
 		return
 	}

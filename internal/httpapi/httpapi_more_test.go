@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/preview"
@@ -27,8 +29,8 @@ func routerWith(t *testing.T, d Deps) http.Handler {
 	if d.Store == nil {
 		d.Store = content.NewMemoryStore()
 	}
-	if d.Registry == nil {
-		d.Registry = mustRegistry(t)
+	if d.Schemas == nil {
+		d.Schemas = schema.Static{R: mustRegistry(t)}
 	}
 	if d.Media == nil {
 		d.Media = media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))
@@ -318,7 +320,7 @@ func TestPreviewSettings(t *testing.T) {
 func TestPreviewTokenIsNotLoggedAndViewersGetOne(t *testing.T) {
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
-		Store: content.NewMemoryStore(), Registry: mustRegistry(t), PreviewSecret: previewSecret,
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, PreviewSecret: previewSecret,
 		Logger:   slog.New(slog.NewJSONHandler(&logBuf, nil)),
 		Verifier: fixedVerifier{auth.Actor{Sub: "v", Tenant: tenantA, Role: auth.RoleViewer}},
 	})

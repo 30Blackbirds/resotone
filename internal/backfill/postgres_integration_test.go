@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -209,7 +211,7 @@ func TestPostgresRunCleansAndConverges(t *testing.T) {
 	ctx := context.Background()
 	pool := migrated(t)
 	st := PostgresStore{Pool: pool}
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +223,7 @@ func TestPostgresRunCleansAndConverges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reps, err := Run(ctx, st, reg, true)
+	reps, err := Run(ctx, st, schema.Static{R: reg}, true)
 	if err != nil {
 		t.Fatalf("Run apply: %v", err)
 	}
@@ -237,7 +239,7 @@ func TestPostgresRunCleansAndConverges(t *testing.T) {
 			t.Errorf("%s after apply: %s", table, got)
 		}
 	}
-	reps, err = Run(ctx, st, reg, true)
+	reps, err = Run(ctx, st, schema.Static{R: reg}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@ fields:
 func embedWrite(t *testing.T, body string) (map[string]any, error) {
 	t.Helper()
 	r := embedReg(t)
-	if err := ValidateDocument(r, "release", json.RawMessage(body)); err != nil {
+	if err := validateAll(r, "release", json.RawMessage(body)); err != nil {
 		return nil, err
 	}
 	out, err := SanitizeDocument(r, "release", json.RawMessage(body))

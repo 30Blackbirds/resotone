@@ -13,6 +13,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/schema"
 )
 
 func decodeAs[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
@@ -134,7 +135,7 @@ func TestSaveDraftRefusals(t *testing.T) {
 	}
 }
 
-func TestPublishBlockedByEmptyRequiredFields(t *testing.T) {
+func TestPublishBlockedByBrokenRules(t *testing.T) {
 	h := testRouter(t)
 	d := newPage(t, h, "Home")
 	// A rich text block whose required value is empty, and a video without its id.
@@ -152,14 +153,21 @@ func TestPublishBlockedByEmptyRequiredFields(t *testing.T) {
 		t.Fatalf("publish = %d %s", rec.Code, rec.Body)
 	}
 	got := decodeAs[struct {
-		Code   string `json:"code"`
-		Error  string `json:"error"`
-		Fields []struct {
-			Path, ComponentKey string
-		} `json:"fields"`
+		Code     string `json:"code"`
+		Error    string `json:"error"`
+		Problems []struct {
+			Path, Rule string
+		} `json:"problems"`
 	}](t, rec)
-	if got.Code != "required_field_empty" || got.Error != "2 fields need a value before publishing" || len(got.Fields) != 2 || got.Fields[0].ComponentKey != "k1" {
+	if got.Code != "rule_broken" || got.Error != "2 problem(s) need fixing before publishing" || len(got.Problems) != 2 {
 		t.Errorf("422 = %+v", got)
+	}
+	// The same list, before anyone presses Publish: the draft, not the live row.
+	rec = do(t, h, http.MethodGet, path(d.ID, "/problems"), tenantA, nil)
+	if n := len(decodeAs[struct {
+		Problems []json.RawMessage `json:"problems"`
+	}](t, rec).Problems); rec.Code != http.StatusOK || n != 2 {
+		t.Errorf("problems = %d, %d problems", rec.Code, n)
 	}
 	rec = do(t, h, http.MethodPost, path(d.ID, "/schedule"), tenantA, map[string]any{"publishAt": time.Now().Add(time.Hour)})
 	if rec.Code != http.StatusUnprocessableEntity {
@@ -297,7 +305,7 @@ func TestEditorRolesThroughTheRouter(t *testing.T) {
 	live, _ := store.Create(context.Background(), tid, content.CreateInput{Type: "page", Slug: "l", Title: "L"})
 	_, _ = store.Publish(context.Background(), tid, live.ID)
 	as := func(role auth.Role) http.Handler {
-		return NewRouter(Deps{Store: store, Registry: mustRegistry(t), Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: role}}})
+		return NewRouter(Deps{Store: store, Schemas: schema.Static{R: mustRegistry(t)}, Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: role}}})
 	}
 	call := func(h http.Handler, method, p string) int {
 		r := httptest.NewRequest(method, p, strings.NewReader(""))
@@ -330,7 +338,7 @@ func TestEditorRolesThroughTheRouter(t *testing.T) {
 }
 
 func TestEditorRoutesWithoutAnEditorialStore(t *testing.T) {
-	h := NewRouter(Deps{Store: plainStore{content.NewMemoryStore()}, Registry: mustRegistry(t)})
+	h := NewRouter(Deps{Store: plainStore{content.NewMemoryStore()}, Schemas: schema.Static{R: mustRegistry(t)}})
 	for _, p := range []string{"/api/v1/documents/tree", path(uuid.New(), "/draft")} {
 		if rec := do(t, h, http.MethodGet, p, tenantA, nil); rec.Code != http.StatusNotImplemented {
 			t.Errorf("%s = %d", p, rec.Code)
@@ -342,10 +350,14 @@ func TestEditorRoutesWithoutAnEditorialStore(t *testing.T) {
 type plainStore struct{ content.Store }
 
 func TestScheduleCheck(t *testing.T) {
-	check := ScheduleCheck(mustRegistry(t), "da")
+	check := ScheduleCheck(Deps{Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, DefaultLocale: "da"})
 	empty := content.EditorDocument{Type: "page", Body: json.RawMessage(`{"body":[{"_type":"video_embed"}]}`)}
-	if err := check(context.Background(), uuid.Nil, empty); err == nil || err.Error() != "1 field needs a value before publishing" {
+	if err := check(context.Background(), uuid.Nil, empty); err == nil || err.Error() != "1 problem(s) need fixing before publishing" {
 		t.Errorf("empty = %v", err)
+	}
+	unknown := content.EditorDocument{Type: "no-such-type", Body: json.RawMessage(`{}`)}
+	if err := check(context.Background(), uuid.Nil, unknown); err == nil {
+		t.Error("a type the project does not have passed")
 	}
 	if err := check(context.Background(), uuid.Nil, content.EditorDocument{Type: "page", Body: json.RawMessage(`{}`)}); err != nil {
 		t.Errorf("full = %v", err)

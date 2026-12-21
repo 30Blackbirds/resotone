@@ -72,9 +72,10 @@ type Config struct {
 	// Deploy contract: RESONANS_DEFAULT_LOCALE.
 	DefaultLocale string
 
-	// SchemaPacks names the optional embedded doc-type packs to register
-	// (RESONANS_SCHEMA_PACKS, comma-separated, e.g. "demo"). Empty, the default,
-	// registers none, so the served types are exactly the built-in ones.
+	// SchemaPacks is RESONANS_SCHEMA_PACKS, which named embedded doc-type
+	// packs before components moved to the database (M3). It is read only so
+	// the server can say at boot that it is ignored: migration 0020 copied the
+	// demo types into every project that had documents of them.
 	SchemaPacks []string
 
 	// TenantClaim and RoleClaim name the token claims that carry the tenant and

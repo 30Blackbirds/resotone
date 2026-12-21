@@ -5,8 +5,9 @@
 // 🔴 NOTHING ON SCREEN IS EVER DROPPED BY A FAILED CALL. A save, publish or
 //    schedule that fails leaves `current` as the person left it and says so in
 //    `notice`; only a deliberate discard, restore or reload replaces it.
-import type { DraftInput, EditorDocument, MissingField } from '~/utils/editor/types'
-import { apiError, conflictOf, describe, missingFields, type ApiError } from '~/utils/editor/errors'
+import type { DraftInput, EditorDocument } from '~/utils/editor/types'
+import { problemsFrom, type Problem } from '~/utils/components'
+import { apiError, conflictOf, describe, type ApiError } from '~/utils/editor/errors'
 import { draftPatch, isDirty, type Editable } from '~/utils/editor/dirty'
 import { UndoStack } from '~/utils/editor/undo'
 
@@ -37,7 +38,8 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
   const current = ref<Editable>({ title: '', slug: '', body: {} })
   const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule'>('')
   const notice = ref<Notice | null>(null)
-  const missing = ref<MissingField[]>([])
+  // The rules of the component the draft breaks; they block publishing only.
+  const problems = ref<Problem[]>([])
   const conflict = ref<{ version: number; editor: string; updatedAt: string } | null>(null)
   const undo = new UndoStack<Editable>()
   const undoTick = ref(0) // makes canUndo/canRedo reactive
@@ -77,7 +79,8 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
 
   function fail(action: 'save' | 'publish' | 'schedule' | 'other', e: ApiError) {
     conflict.value = conflictOf(e)
-    missing.value = missingFields(e)
+    const found = problemsFrom(e)
+    if (found.length) problems.value = found
     notice.value = { kind: 'error', text: describe(action, e) }
   }
 
@@ -85,7 +88,6 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     if (busy.value) return undefined
     busy.value = kind
     notice.value = null
-    missing.value = []
     try {
       return await fn()
     } catch (e) {
@@ -172,7 +174,7 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
   }
 
   return {
-    doc, current, busy, notice, missing, conflict, dirty, canUndo, canRedo,
+    doc, current, busy, notice, problems, conflict, dirty, canUndo, canRedo,
     load, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
     beforeChange, undo: () => step('undo'), redo: () => step('redo'),
   }

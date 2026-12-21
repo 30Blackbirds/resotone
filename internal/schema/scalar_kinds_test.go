@@ -34,7 +34,7 @@ fields:
 
 func scalarValidate(t *testing.T, body string) error {
 	t.Helper()
-	return ValidateDocument(scalarReg(t), "release", json.RawMessage(body))
+	return validateAll(scalarReg(t), "release", json.RawMessage(body))
 }
 
 func TestDatetime(t *testing.T) {
@@ -167,7 +167,7 @@ func constraintReg(t *testing.T, fields string) *Registry {
 func checkField(t *testing.T, r *Registry, name string, v any, wantOK bool) {
 	t.Helper()
 	b, _ := json.Marshal(map[string]any{name: v})
-	err := ValidateDocument(r, "t", b)
+	err := validateAll(r, "t", b)
 	if wantOK && err != nil {
 		t.Errorf("%s=%v rejected: %v", name, v, err)
 	}
@@ -245,7 +245,7 @@ func TestStringPatternAndEmail(t *testing.T) {
   - { name: mail, type: string, format: email }
 `)
 	checkField(t, r, "yt", "dQw4w9WgXcQ", true)
-	for _, v := range []any{"dQw4w9WgXc", "dQw4w9WgXcQ1", "xdQw4w9WgXcQ", "dQw4w9WgXc!", "dQw4w9WgXcQ\n", "", 12345678901} {
+	for _, v := range []any{"dQw4w9WgXc", "dQw4w9WgXcQ1", "xdQw4w9WgXcQ", "dQw4w9WgXc!", "dQw4w9WgXcQ\n", 12345678901} {
 		checkField(t, r, "yt", v, false) // unanchored YAML pattern is still full-match
 	}
 	checkField(t, r, "anchored", "ab", true)
@@ -253,8 +253,11 @@ func TestStringPatternAndEmail(t *testing.T) {
 	for _, g := range []string{"a@example.com", "first.last+tag@sub.example.co.uk", "A_B-c@x-y.io"} {
 		checkField(t, r, "mail", g, true)
 	}
+	// An empty string is "not filled in": only Required refuses it.
+	checkField(t, r, "yt", "", true)
+	checkField(t, r, "mail", "", true)
 	for _, v := range []any{
-		"", "a", "a@", "@example.com", "a@example", "a@@example.com", "a@b@example.com", "a b@example.com",
+		"a", "a@", "@example.com", "a@example", "a@@example.com", "a@b@example.com", "a b@example.com",
 		"a@exa mple.com", "a@-example.com", "a@example-.com", "a@example..com", "a@.example.com", ".a@example.com",
 		"a.@example.com", "a..b@example.com", `"a"@example.com`, "<a@example.com>", "a@example.com\n",
 		"ü@example.com", "a@exämple.com", strings.Repeat("a", 65) + "@example.com",
@@ -268,7 +271,6 @@ func TestPatternAndFormatAreCheckedAtLoad(t *testing.T) {
 	for name, field := range map[string]string{
 		"bad regex":      "{ name: s, type: string, pattern: '[a-' }",
 		"unknown format": "{ name: s, type: string, format: phone }",
-		"i18n pattern":   "{ name: s, type: string, i18n: true, pattern: 'a' }",
 	} {
 		fsys := fstest.MapFS{
 			"blocks.yaml":  {Data: []byte("blocks: []\n")},

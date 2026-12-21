@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
@@ -51,7 +53,7 @@ func newKeyFixture(t *testing.T) keyFixture {
 		"other-admin":   {Sub: "bob", Tenant: tenantB, Role: auth.RoleAdmin},
 	}}
 	h := NewRouter(Deps{
-		Store: content.NewMemoryStore(), Registry: mustRegistry(t), Keys: users.NewMemoryStore(),
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, Keys: users.NewMemoryStore(),
 		Verifier: v, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	return keyFixture{h: h, logs: &logs}
@@ -224,7 +226,7 @@ func TestAPIKeyManagementIsForAdmins(t *testing.T) {
 }
 
 func TestAPIKeysNotConfigured(t *testing.T) {
-	h := NewRouter(Deps{Store: content.NewMemoryStore(), Registry: mustRegistry(t), Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin}}})
+	h := NewRouter(Deps{Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin}}})
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/v1/api-keys"}, {"POST", "/api/v1/api-keys"}, {"DELETE", "/api/v1/api-keys/" + uuid.NewString()},
 	} {

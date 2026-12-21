@@ -82,10 +82,3 @@ export interface Member {
   name: string
 }
 
-export interface MissingField {
-  path: string
-  componentKey?: string
-  component?: string
-  field: string
-  label: string
-}

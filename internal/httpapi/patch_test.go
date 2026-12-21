@@ -39,7 +39,7 @@ func newPatchFixture(t *testing.T) patchFixture {
 		t.Fatal(err)
 	}
 	s := content.NewMemoryStore()
-	h := NewRouter(Deps{Store: s, Registry: reg})
+	h := NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg}})
 	rec := do(t, h, http.MethodPost, "/api/v1/documents", patchTenant, map[string]any{
 		"type": "article", "slug": "one", "title": "One",
 		"body": map[string]any{
@@ -222,7 +222,7 @@ func TestPatchRejected(t *testing.T) {
 		{"too deep", ops(map[string]any{"op": "unset", "path": "a.b.c.d.e.f.g.h.i"}), "more than 8"},
 		{"unknown field is refused by the schema", ops(map[string]any{"op": "set", "path": "nope", "value": 1}), "unknown field"},
 		{"wrong type is refused by the schema", ops(map[string]any{"op": "set", "path": "order", "value": "seven"}), "must be a number"},
-		{"enum is refused by the schema", ops(map[string]any{"op": "set", "path": "kind", "value": "nope"}), "must be one of"},
+		{"enum of the wrong shape is refused by the schema", ops(map[string]any{"op": "set", "path": "kind", "value": 7}), "must be a string choice"},
 		{"unknown item field", ops(map[string]any{"op": "set", "path": "links[k1].nope", "value": "x"}), "unknown field"},
 		{"no such item", ops(map[string]any{"op": "set", "path": "links[zz].label", "value": "x"}), "no item with _key"},
 		{"no such item to remove", ops(map[string]any{"op": "remove", "path": "links[zz]"}), "no item with _key"},
@@ -384,7 +384,7 @@ func TestPatchDoesNotDropAConcurrentWrite(t *testing.T) {
 	body := ops(map[string]any{"op": "set", "path": "order", "value": 5})
 
 	rs := &racingStore{MemoryStore: fx.s, races: patchAttempts - 1}
-	h := NewRouter(Deps{Store: rs, Registry: reg})
+	h := NewRouter(Deps{Store: rs, Schemas: schema.Static{R: reg}})
 	rec := do(t, h, http.MethodPatch, fx.url, patchTenant, body)
 	var d patchedDoc
 	_ = json.Unmarshal(rec.Body.Bytes(), &d)
@@ -404,7 +404,7 @@ func TestPatchNeedsEditor(t *testing.T) {
 	fx := newPatchFixture(t)
 	reg, _ := schema.Load(os.DirFS("../query/testdata/schema"))
 	for role, want := range map[auth.Role]int{auth.RoleViewer: http.StatusForbidden, auth.RoleEditor: http.StatusOK} {
-		h := NewRouter(Deps{Store: fx.s, Registry: reg, Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: patchTenant, Role: role}}})
+		h := NewRouter(Deps{Store: fx.s, Schemas: schema.Static{R: reg}, Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: patchTenant, Role: role}}})
 		r := httptest.NewRequest(http.MethodPatch, fx.url, strings.NewReader(`{"title":"t"}`))
 		r.Header.Set("Authorization", "Bearer x")
 		w := httptest.NewRecorder()

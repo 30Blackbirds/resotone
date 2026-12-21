@@ -1,7 +1,6 @@
 // What the editor says when a call fails, from the API's codes
 // (internal/httpapi/editor.go writeEditorErr). The person's changes are never
 // dropped by any of these: the caller keeps them on screen.
-import type { MissingField } from './types'
 
 export interface ApiError {
   status: number
@@ -30,8 +29,9 @@ export function describe(action: 'save' | 'publish' | 'schedule' | 'comment' | '
   switch (e.code) {
     case 'version_conflict':
       return 'Someone else saved this page while you edited it'
+    case 'rule_broken':
+      return 'Fix this before publishing'
     case 'slug_taken':
-    case 'required_field_empty':
     case 'past_time':
     case 'nothing_to_discard':
     case 'unknown_member':
@@ -48,11 +48,6 @@ export function describe(action: 'save' | 'publish' | 'schedule' | 'comment' | '
     default:
       return e.message
   }
-}
-
-/** The fields a refused publish names. */
-export function missingFields(e: ApiError): MissingField[] {
-  return Array.isArray(e.data.fields) ? (e.data.fields as MissingField[]) : []
 }
 
 /** Who saved the newer version, from a version_conflict. */

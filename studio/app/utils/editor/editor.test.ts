@@ -5,7 +5,7 @@ import {
   threads, resolvedCount, initials, mentionedIds, mentionQuery, suggestMembers, insertMention,
   relativeTime, componentLabel, componentKeys,
 } from './comments'
-import { apiError, describe as describeErr, missingFields, conflictOf } from './errors'
+import { apiError, describe as describeErr, conflictOf } from './errors'
 import { toInstant, scheduleProblem, partsOf, scheduleLabel } from './schedule'
 import { actionLabel, canRestore, nextBefore } from './history'
 import { pretty, fileName } from './json'
@@ -107,10 +107,8 @@ describe('errors', () => {
     expect(conflictOf(conflict)).toEqual({ version: 4, editor: 'u2', updatedAt: 't' })
     expect(conflictOf(apiError({ statusCode: 500 }))).toBeNull()
 
-    const req = apiError({ statusCode: 422, data: { code: 'required_field_empty', error: '2 fields need a value before publishing', fields: [{ path: 'a', field: 'a', label: 'A' }] } })
-    expect(describeErr('publish', req)).toBe('2 fields need a value before publishing')
-    expect(missingFields(req)).toHaveLength(1)
-    expect(missingFields(conflict)).toEqual([])
+    const req = apiError({ statusCode: 422, data: { code: 'rule_broken', error: '2 problem(s) need fixing before publishing', problems: [{ path: 'a', rule: 'required', message: 'Fill this in' }] } })
+    expect(describeErr('publish', req)).toBe('Fix this before publishing')
 
     expect(describeErr('save', apiError(new Error('fetch failed')))).toBe('Could not save, your changes are kept')
     expect(describeErr('publish', apiError(new Error('fetch failed')))).toBe('No connection, try again')

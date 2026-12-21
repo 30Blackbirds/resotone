@@ -4,18 +4,19 @@ import (
 	"context"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
-	"github.com/30blackbirds/resotone/internal/schema"
 )
 
 func TestSeedRun(t *testing.T) {
 	ctx := context.Background()
 	cs := content.NewMemoryStore()
 	ms := media.NewMemoryStore()
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatalf("registry: %v", err)
 	}

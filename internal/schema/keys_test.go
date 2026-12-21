@@ -58,7 +58,7 @@ fields:
 // write mimics the API write path: validate, then sanitize (which assigns keys).
 func write(t *testing.T, r *Registry, body string) (map[string]any, error) {
 	t.Helper()
-	if err := ValidateDocument(r, "project", json.RawMessage(body)); err != nil {
+	if err := validateAll(r, "project", json.RawMessage(body)); err != nil {
 		return nil, err
 	}
 	out, err := SanitizeDocument(r, "project", json.RawMessage(body))
@@ -182,7 +182,7 @@ func TestKeysArePreservedOnUpdateAndReorder(t *testing.T) {
 func TestDocumentsWithoutKeysStillValidateAndGetKeysOnNextWrite(t *testing.T) {
 	r := keyReg(t)
 	legacy := `{"links":[{"label":"old1"},{"label":"old2"}],"timeline":[{"year":1,"steps":[{"text":"x"}]}]}`
-	if err := ValidateDocument(r, "project", json.RawMessage(legacy)); err != nil {
+	if err := validateAll(r, "project", json.RawMessage(legacy)); err != nil {
 		t.Fatalf("legacy doc without keys rejected: %v", err)
 	}
 	m, err := write(t, r, legacy)
@@ -209,14 +209,14 @@ func TestBadKeysAreRejected(t *testing.T) {
 		"object":           `{"links":[{"_key":{"x":1}}]}`,
 	}
 	for name, body := range cases {
-		err := ValidateDocument(r, "project", json.RawMessage(body))
+		err := validateAll(r, "project", json.RawMessage(body))
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: accepted (%v)", name, err)
 		}
 	}
 	// The same key in DIFFERENT arrays is fine: uniqueness is per array.
 	ok := `{"links":[{"_key":"k","label":"a"}],"timeline":[{"_key":"k"}]}`
-	if err := ValidateDocument(r, "project", json.RawMessage(ok)); err != nil {
+	if err := validateAll(r, "project", json.RawMessage(ok)); err != nil {
 		t.Errorf("same key in two arrays rejected: %v", err)
 	}
 	// A key sent by a client survives untouched when valid.
@@ -246,7 +246,7 @@ func TestReferenceInsideArrayItems(t *testing.T) {
 		"object reference":           `{"productBoxes":[{"product":{"id":"x"}}]}`,
 		"bad enum next to it":        `{"productBoxes":[{"product":"` + id + `","placement":"middle"}]}`,
 	} {
-		if err := ValidateDocument(r, "project", json.RawMessage(body)); !errors.Is(err, ErrInvalid) {
+		if err := validateAll(r, "project", json.RawMessage(body)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: accepted (%v)", name, err)
 		}
 	}

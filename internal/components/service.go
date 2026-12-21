@@ -1,0 +1,679 @@
+package components
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/schema"
+)
+
+// Service is the content model's rules: what a change may do, and what it
+// does to stored documents. Every change runs in one Store transaction.
+type Service struct {
+	Store Store
+	// Changed is told after a change commits, so a cached registry of the
+	// project is dropped at once (US-R208). nil is allowed.
+	Changed func(project uuid.UUID)
+}
+
+// Usage says where a component is used (US-R206).
+type Usage struct {
+	// Fields are "component.field" names whose settings name it: Components
+	// fields that allow it, Component fields that hold it, references to it.
+	Fields []string `json:"fields"`
+	// Documents is how many documents, in the bin too, are of its type or
+	// hold it nested.
+	Documents int `json:"documents"`
+	// Unused: no field names it and no document holds it (US-R207).
+	Unused bool `json:"unused"`
+}
+
+// InUseError refuses a delete while a component is used (US-R204).
+type InUseError struct{ Usage Usage }
+
+func (e *InUseError) Error() string {
+	return fmt.Sprintf("components: the component is used by %d document(s) and %d field(s)", e.Usage.Documents, len(e.Usage.Fields))
+}
+
+// TypePreview counts what a field's type change would do to stored values
+// (US-R219).
+type TypePreview struct {
+	Values  int `json:"values"`  // stored values of the field
+	Convert int `json:"convert"` // values that fit the new type as they are
+	Lost    int `json:"lost"`    // values that would be lost
+}
+
+// LossError refuses a change that would lose stored values. A type change is
+// applied only when every value fits the new type; a change of Translated,
+// Include time or several values is applied only when the field holds no
+// values. Nothing is ever converted by dropping data.
+type LossError struct {
+	Field   string
+	Setting string // "type", "i18n", "includeTime", "multiple"
+	Preview TypePreview
+}
+
+func (e *LossError) Error() string {
+	return fmt.Sprintf("components: changing %s of %s would lose %d of %d stored value(s)", e.Setting, e.Field, e.Preview.Lost, e.Preview.Values)
+}
+
+// FieldInput is a field in a save. RenamedFrom names the field it was, when
+// its technical name changes; stored values move with it (US-R218).
+type FieldInput struct {
+	schema.Field
+	RenamedFrom string `json:"renamedFrom,omitempty"`
+}
+
+// SaveInput replaces a component's fields in the order given (US-R208,
+// US-R215). Version is the version the client read.
+type SaveInput struct {
+	Version     int          `json:"version"`
+	Fields      []FieldInput `json:"fields"`
+	ListColumns []string     `json:"listColumns,omitempty"`
+}
+
+// List returns the project's components, sorted by name.
+func (s *Service) List(ctx context.Context, project uuid.UUID) ([]schema.Component, error) {
+	all, err := s.Store.List(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Name < all[j].Name })
+	return all, nil
+}
+
+// Get returns one component.
+func (s *Service) Get(ctx context.Context, project, id uuid.UUID) (schema.Component, error) {
+	all, err := s.Store.List(ctx, project)
+	if err != nil {
+		return schema.Component{}, err
+	}
+	return find(all, id)
+}
+
+func find(all []schema.Component, id uuid.UUID) (schema.Component, error) {
+	for _, c := range all {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return schema.Component{}, ErrNotFound
+}
+
+// nameUsed reports whether another component already has the name, case
+// ignored: one name means one component (US-R210).
+func nameUsed(all []schema.Component, name string, except uuid.UUID) bool {
+	for _, c := range all {
+		if c.ID != except && strings.EqualFold(c.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Create adds a component with no fields (US-R202).
+func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, kind schema.Kind) (schema.Component, error) {
+	c := schema.Component{Name: name, Kind: kind, Fields: []schema.Field{}}
+	var out schema.Component
+	err := s.change(ctx, project, func(tx Tx) error {
+		all, err := tx.Components()
+		if err != nil {
+			return err
+		}
+		if err := schema.CheckComponent(all, c); err != nil {
+			return err
+		}
+		if nameUsed(all, name, uuid.Nil) {
+			return ErrNameTaken
+		}
+		out, err = tx.Insert(c)
+		return err
+	})
+	return out, err
+}
+
+// Rename gives a component a new name; every reference follows, in one
+// transaction (US-R203): documents of its type, nested copies in documents
+// and history, other components' fields that name it, enabled types.
+func (s *Service) Rename(ctx context.Context, project, id uuid.UUID, name string, ifVersion int) (schema.Component, error) {
+	var out schema.Component
+	err := s.change(ctx, project, func(tx Tx) error {
+		all, err := tx.Components()
+		if err != nil {
+			return err
+		}
+		c, err := find(all, id)
+		if err != nil {
+			return err
+		}
+		if ifVersion != 0 && ifVersion != c.Version {
+			return ErrStale
+		}
+		old := c.Name
+		if old == name {
+			out = c
+			return nil
+		}
+		if err := schema.CheckComponentName(name); err != nil {
+			return &schema.SettingsError{Problems: []schema.SettingProblem{{Setting: "name", Message: err.Error()}}}
+		}
+		if nameUsed(all, name, c.ID) {
+			return ErrNameTaken
+		}
+		for _, o := range all {
+			if o.ID == c.ID {
+				continue
+			}
+			if fields, changed := renameRefs(o.Fields, c.Kind, old, name); changed {
+				o.Fields = fields
+				if _, err := tx.Update(o, o.Version); err != nil {
+					return err
+				}
+			}
+		}
+		if c.Kind.IsNestable() {
+			if err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+				return rewrite(b.Raw, func(v any) bool { return renameType(v, old, name) })
+			}); err != nil {
+				return err
+			}
+		}
+		if c.Kind.IsDocument() {
+			if err := tx.RenameType(old, name); err != nil {
+				return err
+			}
+		}
+		// A component may name itself (a section that holds sections).
+		c.Fields, _ = renameRefs(c.Fields, c.Kind, old, name)
+		c.Name = name
+		out, err = tx.Update(c, c.Version)
+		return err
+	})
+	return out, err
+}
+
+// renameRefs points field settings that name a component at its new name.
+// Which settings follow depends on what the renamed component can be.
+func renameRefs(fields []schema.Field, kind schema.Kind, from, to string) ([]schema.Field, bool) {
+	out := slices.Clone(fields)
+	changed := false
+	swap := func(list []string) []string {
+		list = slices.Clone(list)
+		for i, n := range list {
+			if n == from {
+				list[i] = to
+				changed = true
+			}
+		}
+		return list
+	}
+	for i := range out {
+		f := &out[i]
+		if kind.IsNestable() {
+			f.Allow = swap(f.Allow)
+			if f.Component == from {
+				f.Component, changed = to, true
+			}
+		}
+		if kind.IsDocument() {
+			f.Refs = swap(f.Refs)
+			if f.Ref == from {
+				f.Ref, changed = to, true
+			}
+		}
+		if len(f.Of) > 0 {
+			var sub bool
+			if f.Of, sub = renameRefs(f.Of, kind, from, to); sub {
+				changed = true
+			}
+		}
+	}
+	return out, changed
+}
+
+// SetKind refuses: the kind is fixed after create (US-R205).
+func (s *Service) SetKind(context.Context, uuid.UUID, uuid.UUID, schema.Kind) error {
+	return ErrKindChange
+}
+
+// Usage says where a component is used (US-R206, US-R207).
+func (s *Service) Usage(ctx context.Context, project, id uuid.UUID) (Usage, error) {
+	var u Usage
+	err := s.Store.Change(ctx, project, func(tx Tx) error {
+		all, err := tx.Components()
+		if err != nil {
+			return err
+		}
+		c, err := find(all, id)
+		if err != nil {
+			return err
+		}
+		u, err = usage(tx, all, c)
+		return err
+	})
+	return u, err
+}
+
+func usage(tx Tx, all []schema.Component, c schema.Component) (Usage, error) {
+	u := Usage{Fields: []string{}}
+	for _, o := range all {
+		for _, f := range o.ActiveFields() {
+			if namesComponent(f, c) {
+				u.Fields = append(u.Fields, o.Name+"."+f.Name)
+			}
+		}
+	}
+	sort.Strings(u.Fields)
+	docs := map[uuid.UUID]bool{}
+	err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+		if b.History || docs[b.DocumentID] {
+			return nil, false, nil
+		}
+		if c.Kind.IsDocument() && b.Type == c.Name {
+			docs[b.DocumentID] = true
+			return nil, false, nil
+		}
+		if c.Kind.IsNestable() {
+			var v any
+			if err := json.Unmarshal(b.Raw, &v); err == nil && containsNested(v, c.Name) {
+				docs[b.DocumentID] = true
+			}
+		}
+		return nil, false, nil
+	})
+	u.Documents = len(docs)
+	u.Unused = len(u.Fields) == 0 && u.Documents == 0
+	return u, err
+}
+
+// namesComponent reports whether a field's settings name the component.
+func namesComponent(f schema.Field, c schema.Component) bool {
+	if c.Kind.IsNestable() && (slices.Contains(f.Allow, c.Name) || f.Component == c.Name) {
+		return true
+	}
+	if c.Kind.IsDocument() && slices.Contains(schema.RefsOf(f), c.Name) {
+		return true
+	}
+	for _, sub := range f.Of {
+		if namesComponent(sub, c) {
+			return true
+		}
+	}
+	return false
+}
+
+// Delete removes a component nobody uses. While a field names it or a
+// document holds it, it is refused with the usage (US-R204): deleting it then
+// would leave content that nothing describes.
+func (s *Service) Delete(ctx context.Context, project, id uuid.UUID) error {
+	return s.change(ctx, project, func(tx Tx) error {
+		all, err := tx.Components()
+		if err != nil {
+			return err
+		}
+		c, err := find(all, id)
+		if err != nil {
+			return err
+		}
+		u, err := usage(tx, all, c)
+		if err != nil {
+			return err
+		}
+		if !u.Unused {
+			return &InUseError{Usage: u}
+		}
+		return tx.Delete(id)
+	})
+}
+
+// Save replaces a component's fields (US-R208). Every existing field must be
+// in the input, under its name or renamed (RenamedFrom); a field is deleted
+// only with RemoveField. A type or shape change is applied only when no
+// stored value is lost.
+func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput) (schema.Component, error) {
+	var out schema.Component
+	err := s.change(ctx, project, func(tx Tx) error {
+		all, err := tx.Components()
+		if err != nil {
+			return err
+		}
+		c, err := find(all, id)
+		if err != nil {
+			return err
+		}
+		if in.Version != c.Version {
+			return ErrStale
+		}
+		next, renames, err := mergeFields(c, in.Fields)
+		if err != nil {
+			return err
+		}
+		c.Fields = next
+		if in.ListColumns != nil {
+			c.ListColumns = in.ListColumns
+		}
+		if err := schema.CheckComponent(all, c); err != nil {
+			return err
+		}
+		if err := checkLoss(tx, c, all, in.Fields); err != nil {
+			return err
+		}
+		if len(renames) > 0 {
+			sc := scope{name: c.Name, root: c.Kind.IsDocument(), nested: c.Kind.IsNestable()}
+			if err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+				return rewrite(b.Raw, func(v any) bool {
+					root := sc
+					root.root = sc.root && b.Type == c.Name
+					return renameKeys(v, root, renames)
+				})
+			}); err != nil {
+				return err
+			}
+		}
+		out, err = tx.Update(c, in.Version)
+		return err
+	})
+	return out, err
+}
+
+// mergeFields lays the input over the stored fields: the result is the input
+// in its order, then the removed fields as they were. It returns the renames
+// as (from, to) pairs.
+func mergeFields(c schema.Component, in []FieldInput) ([]schema.Field, [][2]string, error) {
+	stored := map[string]schema.Field{}
+	var removed []schema.Field
+	for _, f := range c.Fields {
+		if f.Removed {
+			removed = append(removed, f)
+			continue
+		}
+		stored[f.Name] = f
+	}
+	used := map[string]bool{}
+	var renames [][2]string
+	next := make([]schema.Field, 0, len(in)+len(removed))
+	for _, fi := range in {
+		f := fi.Field
+		f.Removed = false
+		src := f.Name
+		if fi.RenamedFrom != "" && fi.RenamedFrom != f.Name {
+			src = fi.RenamedFrom
+			if _, ok := stored[src]; !ok {
+				return nil, nil, fmt.Errorf("%w: %q (renamed to %q)", ErrFieldNotFound, src, f.Name)
+			}
+			renames = append(renames, [2]string{src, f.Name})
+		}
+		if _, ok := stored[src]; ok {
+			if used[src] {
+				return nil, nil, &schema.SettingsError{Problems: []schema.SettingProblem{{Field: f.Name, Setting: "name", Message: "the field " + src + " is given twice"}}}
+			}
+			used[src] = true
+		}
+		next = append(next, f)
+	}
+	for name := range stored {
+		if !used[name] {
+			return nil, nil, fmt.Errorf("%w: %q", ErrFieldDropped, name)
+		}
+	}
+	return append(next, removed...), renames, nil
+}
+
+// checkLoss refuses a change of type, Translated, Include time or several
+// values that would lose stored values.
+func checkLoss(tx Tx, c schema.Component, all []schema.Component, in []FieldInput) error {
+	old, err := find(all, c.ID)
+	if err != nil {
+		return err
+	}
+	byName := map[string]schema.Field{}
+	for _, f := range old.ActiveFields() {
+		byName[f.Name] = f
+	}
+	for _, fi := range in {
+		src := fi.Name
+		if fi.RenamedFrom != "" {
+			src = fi.RenamedFrom
+		}
+		was, ok := byName[src]
+		if !ok {
+			continue
+		}
+		setting := ""
+		switch {
+		case was.Type != fi.Type:
+			setting = "type"
+		case was.I18n != fi.I18n:
+			setting = "i18n"
+		case was.IncludeTime != fi.IncludeTime:
+			setting = "includeTime"
+		case was.Multiple != fi.Multiple:
+			setting = "multiple"
+		}
+		if setting == "" {
+			continue
+		}
+		p, err := preview(tx, old, was, fi.Field)
+		if err != nil {
+			return err
+		}
+		if setting != "type" && p.Values > 0 {
+			p.Lost, p.Convert = p.Values, 0
+		}
+		if p.Lost > 0 {
+			return &LossError{Field: fi.Name, Setting: setting, Preview: p}
+		}
+	}
+	return nil
+}
+
+// PreviewType counts what changing a field to the given field would do to
+// stored values (US-R219), without changing anything.
+func (s *Service) PreviewType(ctx context.Context, project, id uuid.UUID, field string, to schema.Field) (TypePreview, error) {
+	var p TypePreview
+	err := s.Store.Change(ctx, project, func(tx Tx) error {
+		all, err := tx.Components()
+		if err != nil {
+			return err
+		}
+		c, err := find(all, id)
+		if err != nil {
+			return err
+		}
+		was, ok := activeField(c, field)
+		if !ok {
+			return ErrFieldNotFound
+		}
+		p, err = preview(tx, c, was, to)
+		return err
+	})
+	return p, err
+}
+
+func activeField(c schema.Component, name string) (schema.Field, bool) {
+	for _, f := range c.Fields {
+		if f.Name == name && !f.Removed {
+			return f, true
+		}
+	}
+	return schema.Field{}, false
+}
+
+func preview(tx Tx, c schema.Component, from, to schema.Field) (TypePreview, error) {
+	var p TypePreview
+	err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+		if b.History {
+			return nil, false, nil
+		}
+		var v any
+		if err := json.Unmarshal(b.Raw, &v); err != nil {
+			return nil, false, nil //nolint:nilerr // a body that is not JSON holds no value of the field
+		}
+		sc := scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()}
+		eachValue(v, sc, from.Name, func(val any) {
+			p.Values++
+			if converts(from, to, val) {
+				p.Convert++
+			} else {
+				p.Lost++
+			}
+		})
+		return nil, false, nil
+	})
+	return p, err
+}
+
+// documentsWithValues counts the documents, in the bin too, whose current
+// body holds a value of the field.
+func documentsWithValues(tx Tx, c schema.Component, field string) (int, error) {
+	docs := map[uuid.UUID]bool{}
+	err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+		if b.History || docs[b.DocumentID] {
+			return nil, false, nil
+		}
+		var v any
+		if err := json.Unmarshal(b.Raw, &v); err != nil {
+			return nil, false, nil //nolint:nilerr // a body that is not JSON holds no value of the field
+		}
+		sc := scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()}
+		eachValue(v, sc, field, func(any) { docs[b.DocumentID] = true })
+		return nil, false, nil
+	})
+	return len(docs), err
+}
+
+func isText(t schema.FieldType) bool { return t == schema.TypeString || t == schema.TypeText }
+
+// converts reports whether a stored value fits the new field as it is. Only
+// changes that need no rewrite of the value are offered: Text and Textarea
+// into each other, one choice into text, and text into one choice when the
+// text is one of the choices. Every other change keeps working only on a
+// field with no values.
+func converts(from, to schema.Field, v any) bool {
+	if from.Type == to.Type {
+		return true
+	}
+	if from.I18n != to.I18n {
+		return false
+	}
+	str, isString := v.(string)
+	switch {
+	case isText(from.Type) && isText(to.Type):
+		return true
+	case from.Type == schema.TypeEnum && !from.Multiple && isText(to.Type):
+		return isString
+	case isText(from.Type) && to.Type == schema.TypeEnum && !to.Multiple:
+		return isString && slices.Contains(to.Options, str)
+	}
+	return false
+}
+
+// RemoveField deletes a field from forms, schema and delivery and keeps its
+// stored values, so it can be restored (US-R243). It returns how many
+// documents hold a value of it.
+func (s *Service) RemoveField(ctx context.Context, project, id uuid.UUID, field string) (schema.Component, int, error) {
+	return s.toggleField(ctx, project, id, field, true)
+}
+
+// RestoreField brings a removed field back with the values documents kept.
+func (s *Service) RestoreField(ctx context.Context, project, id uuid.UUID, field string) (schema.Component, error) {
+	c, _, err := s.toggleField(ctx, project, id, field, false)
+	return c, err
+}
+
+func (s *Service) toggleField(ctx context.Context, project, id uuid.UUID, field string, remove bool) (schema.Component, int, error) {
+	var out schema.Component
+	held := 0
+	err := s.change(ctx, project, func(tx Tx) error {
+		all, err := tx.Components()
+		if err != nil {
+			return err
+		}
+		c, err := find(all, id)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(c.Fields, func(f schema.Field) bool { return f.Name == field && f.Removed != remove })
+		if i < 0 {
+			return ErrFieldNotFound
+		}
+		c.Fields = slices.Clone(c.Fields)
+		c.Fields[i].Removed = remove
+		if !remove {
+			// A restored field goes back to the end of the active fields.
+			f := c.Fields[i]
+			c.Fields = slices.Delete(c.Fields, i, i+1)
+			at := 0
+			for j, o := range c.Fields {
+				if !o.Removed {
+					at = j + 1
+				}
+			}
+			c.Fields = slices.Insert(c.Fields, at, f)
+			if err := schema.CheckComponent(all, c); err != nil {
+				return err
+			}
+		}
+		if remove {
+			if held, err = documentsWithValues(tx, c, field); err != nil {
+				return err
+			}
+		}
+		out, err = tx.Update(c, c.Version)
+		return err
+	})
+	return out, held, err
+}
+
+// AddField appends one field (US-R212). It is Save with the field added.
+func (s *Service) AddField(ctx context.Context, project, id uuid.UUID, f schema.Field) (schema.Component, error) {
+	c, err := s.Get(ctx, project, id)
+	if err != nil {
+		return schema.Component{}, err
+	}
+	in := SaveInput{Version: c.Version}
+	for _, existing := range c.ActiveFields() {
+		in.Fields = append(in.Fields, FieldInput{Field: existing})
+	}
+	for _, existing := range c.Fields {
+		if existing.Name == f.Name {
+			return schema.Component{}, ErrFieldTaken
+		}
+	}
+	in.Fields = append(in.Fields, FieldInput{Field: f})
+	return s.Save(ctx, project, id, in)
+}
+
+// change runs fn in a transaction and reports the project changed.
+func (s *Service) change(ctx context.Context, project uuid.UUID, fn func(Tx) error) error {
+	if err := s.Store.Change(ctx, project, fn); err != nil {
+		return err
+	}
+	if s.Changed != nil {
+		s.Changed(project)
+	}
+	return nil
+}
+
+// rewrite decodes a body, lets fn change it, and encodes it when it did.
+func rewrite(raw json.RawMessage, fn func(any) bool) (json.RawMessage, bool, error) {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, false, nil //nolint:nilerr // a body that is not JSON holds nothing to rename
+	}
+	if !fn(v) {
+		return nil, false, nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, false, fmt.Errorf("components: encode body: %w", err)
+	}
+	return b, true, nil
+}

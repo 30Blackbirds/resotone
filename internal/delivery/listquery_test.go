@@ -47,7 +47,7 @@ func queryRouter(t *testing.T) (http.Handler, *content.MemoryStore) {
 	mk(tenantA, "article", "a4", `{"headline":{"da":"Fjerde"},"kind":"guide","order":10}`, true)
 	mk(tenantA, "article", "draft", `{"kind":"news","order":0}`, false)
 	mk(tenantB, "article", "b1", `{"kind":"news","order":1,"category":"`+news.ID.String()+`"}`, true)
-	return NewRouter(Deps{Store: s, Registry: r, TrustHeaderWithoutToken: true}), s
+	return NewRouter(Deps{Store: s, Schemas: schema.Static{R: r}, TrustHeaderWithoutToken: true}), s
 }
 
 type catalogResp struct {
@@ -257,7 +257,7 @@ func TestListQueryStoreErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewRouter(Deps{Store: countFails{content.NewMemoryStore()}, Registry: r, TrustHeaderWithoutToken: true})
+	h := NewRouter(Deps{Store: countFails{content.NewMemoryStore()}, Schemas: schema.Static{R: r}, TrustHeaderWithoutToken: true})
 	rec := get(h, "/delivery/v1/article?total=true", "", tenantA.String())
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "boom") {
 		t.Errorf("%d %s: a count failure must be a plain 500", rec.Code, rec.Body.String())

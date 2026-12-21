@@ -13,6 +13,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
@@ -57,7 +58,7 @@ func newCommentWorld(t *testing.T) *commentWorld {
 func (cw *commentWorld) as(user uuid.UUID, role auth.Role, method, p string, body any) *httptest.ResponseRecorder {
 	cw.t.Helper()
 	h := NewRouter(Deps{
-		Store: cw.store, Registry: mustRegistry(cw.t), Comments: cw.cs, UserAdmin: cw.ppl,
+		Store: cw.store, Schemas: schema.Static{R: mustRegistry(cw.t)}, Comments: cw.cs, UserAdmin: cw.ppl,
 		Verifier: fixedVerifier{auth.Actor{Sub: "s", Tenant: tenantA, Role: role, UserID: user}},
 	})
 	var buf bytes.Buffer
@@ -180,7 +181,7 @@ func TestCommentsWithoutAStoreOrUsers(t *testing.T) {
 	// With comments but no user store, nobody can be mentioned.
 	store := content.NewMemoryStore()
 	doc, _ := store.Create(context.Background(), uuid.MustParse(tenantA), content.CreateInput{Type: "page", Slug: "x", Title: "X"})
-	h = NewRouter(Deps{Store: store, Registry: mustRegistry(t), Comments: comments.NewMemoryStore()})
+	h = NewRouter(Deps{Store: store, Schemas: schema.Static{R: mustRegistry(t)}, Comments: comments.NewMemoryStore()})
 	if rec := do(t, h, http.MethodPost, path(doc.ID, "/comments"), tenantA, map[string]any{"text": "a", "mentions": []uuid.UUID{maja}}); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("mention without users = %d %s", rec.Code, rec.Body)
 	}
