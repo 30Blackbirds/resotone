@@ -231,7 +231,7 @@ export const da: Record<string, string> = {
   'Reset focus point': 'Nulstil fokuspunkt',
   'Search by name, alt text or tag': 'Søg på navn, alt-tekst eller tag',
   'Search media': 'Søg i medier',
-  'Separate tags with commas.': 'Adskil tags med komma.',
+  'Separate tags with commas. Saved in lower case, with - for spaces.': 'Adskil tags med komma. Gemmes med små bogstaver og - for mellemrum.',
   'Show more': 'Vis flere',
   Tags: 'Tags',
   'This file is in the bin.': 'Filen ligger i papirkurven.',

@@ -140,7 +140,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
       <GTInput
         v-model="form.tags"
         :label="t('Tags')"
-        :help-text="t('Separate tags with commas.')"
+        :help-text="t('Separate tags with commas. Saved in lower case, with - for spaces.')"
         :readonly="!editable"
         block
       />

@@ -17,7 +17,7 @@ const (
 	MaxAltLen        = 1000
 	MaxCopyrightLen  = 300
 	MaxTags          = 30
-	MaxTagLen        = 60
+	MaxTagLen        = 63
 	MaxFolderNameLen = 80
 )
 
@@ -128,22 +128,53 @@ func cleanText(s string, maxLen int, what string) (string, error) {
 func CleanTags(in []string) ([]string, error) {
 	out := make([]string, 0, len(in))
 	seen := map[string]bool{}
-	for _, t := range in {
-		t, err := cleanText(t, MaxTagLen, "a tag")
+	for _, raw := range in {
+		t, err := cleanText(raw, maxTagInput, "a tag")
 		if err != nil {
 			return nil, err
 		}
-		key := NormalizeSearch(t)
-		if t == "" || seen[key] {
+		t = TagName(t)
+		if len(t) > MaxTagLen {
+			return nil, fmt.Errorf("%w: a tag is at most %d characters", ErrInvalid, MaxTagLen)
+		}
+		if t == "" || seen[t] {
 			continue
 		}
-		seen[key] = true
+		seen[t] = true
 		out = append(out, t)
 	}
 	if len(out) > MaxTags {
 		return nil, fmt.Errorf("%w: a file has at most %d tags", ErrInvalid, MaxTags)
 	}
 	return out, nil
+}
+
+// maxTagInput bounds the text a tag is made from, before TagName shortens it.
+const maxTagInput = 200
+
+// TagName turns typed text into the shape the project's shared tags use
+// (^[a-z0-9][a-z0-9_-]{0,62}$): lower case without accents, spaces become "-",
+// anything else outside [a-z0-9_-] is dropped, as is a leading or doubled "-"
+// or "_".
+// "Summer 2027" is "summer-2027". Kept in step with content.ValidTagName, so
+// joining files to the shared tags later maps nothing.
+func TagName(s string) string {
+	var b strings.Builder
+	var last rune
+	for _, r := range strings.Join(strings.Fields(NormalizeSearch(s)), "-") {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case r == '-' || r == '_':
+			if b.Len() == 0 || last == '-' || last == '_' {
+				continue // no leading or doubled separator
+			}
+		default:
+			continue
+		}
+		b.WriteRune(r)
+		last = r
+	}
+	return b.String()
 }
 
 // CleanPatch validates a patch for the file it changes and returns it with
