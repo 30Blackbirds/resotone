@@ -1,3 +1,10 @@
+# [3.20.0](https://github.com/30blackbirds/resotone/compare/v3.19.0...v3.20.0) (2026-12-21)
+
+
+### Features
+
+* **studio:** take every icon and the window look from grundtone 3.9.0 ([6057dd1](https://github.com/30blackbirds/resotone/commit/6057dd147b5ea1ba96b0c9f0edd1c3507a3ee047))
+
 # [3.19.0](https://github.com/30blackbirds/resotone/compare/v3.18.0...v3.19.0) (2026-12-21)
 
 
