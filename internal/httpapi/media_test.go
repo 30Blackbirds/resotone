@@ -126,7 +126,7 @@ func TestMediaLibraryBrowseSearchFilter(t *testing.T) {
 	if stage.FolderID == nil || *stage.FolderID != press.ID || stage.PreviewURL == "" || stage.Tags == nil {
 		t.Fatalf("upload into Press = %+v", stage)
 	}
-	if rec := do(t, h, http.MethodPatch, "/api/v1/assets/"+stage.ID.String(), tenantA, map[string]any{"alt": "Woody on stage"}); rec.Code != http.StatusOK {
+	if rec := do(t, h, http.MethodPatch, "/api/v1/assets/"+stage.ID.String(), tenantA, map[string]any{"alt": subjectPerson.Name + " on stage"}); rec.Code != http.StatusOK {
 		t.Fatalf("patch alt = %d %s", rec.Code, rec.Body)
 	}
 
@@ -226,7 +226,7 @@ func TestMediaPatchDetails(t *testing.T) {
 	path := "/api/v1/assets/" + a.ID.String()
 
 	rec := do(t, h, http.MethodPatch, path, tenantA, map[string]any{
-		"filename": "Stage", "alt": "Woody", "copyright": "Photo: Maja Jensen", "tags": []string{"press"},
+		"filename": "Stage", "alt": subjectPerson.Name, "copyright": "Photo: " + photographerPerson.Name, "tags": []string{"press"},
 		"focus": map[string]float64{"x": 0.3, "y": 0.6}, "folderId": press.ID,
 	})
 	got := decode[assetResponse](t, rec)
@@ -239,7 +239,7 @@ func TestMediaPatchDetails(t *testing.T) {
 	}
 	rec = do(t, h, http.MethodPatch, path, tenantA, map[string]any{"focus": nil})
 	got = decode[assetResponse](t, rec)
-	if got.Focus != nil || got.FolderID != nil || got.Alt != "Woody" {
+	if got.Focus != nil || got.FolderID != nil || got.Alt != subjectPerson.Name {
 		t.Errorf("null clears focus and folder, keeps the rest: %+v", got)
 	}
 	if !strings.Contains(logs.String(), "media.moved") || !strings.Contains(logs.String(), "media.updated") {
@@ -271,11 +271,11 @@ func TestMediaPatchDetails(t *testing.T) {
 func TestMediaReplace(t *testing.T) {
 	h, _, _ := mediaRouter(t)
 	a := upload(t, h, "stage.png", pngFixture(t, 4, 4), "")
-	do(t, h, http.MethodPatch, "/api/v1/assets/"+a.ID.String(), tenantA, map[string]any{"alt": "Woody"})
+	do(t, h, http.MethodPatch, "/api/v1/assets/"+a.ID.String(), tenantA, map[string]any{"alt": subjectPerson.Name})
 	path := "/api/v1/assets/" + a.ID.String() + "/content"
 	rec := multipartReq(t, h, http.MethodPut, path, tenantA, "stage-v2.png", pngFixture(t, 9, 5), nil)
 	got := decode[assetResponse](t, rec)
-	if rec.Code != http.StatusOK || got.ID != a.ID || got.Alt != "Woody" || *got.Width != 9 || got.URL == a.URL {
+	if rec.Code != http.StatusOK || got.ID != a.ID || got.Alt != subjectPerson.Name || *got.Width != 9 || got.URL == a.URL {
 		t.Fatalf("replace = %d %+v", rec.Code, got)
 	}
 	if rec := multipartReq(t, h, http.MethodPut, path, tenantA, "r.pdf", pdfFixture(), nil); rec.Code != http.StatusUnprocessableEntity ||

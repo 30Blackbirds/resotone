@@ -198,7 +198,7 @@ func TestEraseDisablesStripsAndPseudonymises(t *testing.T) {
 	}
 	// Nothing of the person is left anywhere in the tables.
 	var leftovers int
-	_ = admin.QueryRow(ctx, `select count(*) from resonans_app.users where sub = 'ada' or email = 'ada@example.org' or display_name = 'Ada'`).Scan(&leftovers)
+	_ = admin.QueryRow(ctx, `select count(*) from resonans_app.users where sub = 'ada' or email = '`+adaPerson.Email+`' or display_name = '`+adaPerson.Name+`'`).Scan(&leftovers)
 	if leftovers != 0 {
 		t.Errorf("%d rows still hold the erased person's data", leftovers)
 	}
@@ -231,7 +231,7 @@ func TestListAndGetReportRoleAndStatus(t *testing.T) {
 		t.Fatalf("list = %d users, %v", len(list), err)
 	}
 	u, err := s.Get(ctx, tenant, norole.ID)
-	if err != nil || u.Role != "none" || u.Status != "active" || u.LastLoginAt == nil || u.Email != "ada@example.org" {
+	if err != nil || u.Role != "none" || u.Status != "active" || u.LastLoginAt == nil || u.Email != adaPerson.Email {
 		t.Errorf("get = %+v, %v; want an active user with role none and a login time", u, err)
 	}
 	empty, err := s.List(ctx, uuid.New())

@@ -88,15 +88,15 @@ func TestOperatorCommands(t *testing.T) {
 	e := newEnv(t)
 	ctx := e.ctx
 	owner := auth.Identity{Issuer: issuer, Sub: "ops"}
-	id, created, err := e.store.OperatorCreateOrg(ctx, "Agency", "agency", &owner)
+	id, created, err := e.store.OperatorCreateOrg(ctx, agency.Name, agency.Slug, &owner)
 	if err != nil || !created {
 		t.Fatalf("create = %v %v", created, err)
 	}
-	again, created, err := e.store.OperatorCreateOrg(ctx, "Agency", "agency", nil)
+	again, created, err := e.store.OperatorCreateOrg(ctx, agency.Name, agency.Slug, nil)
 	if err != nil || created || again != id {
 		t.Fatalf("idempotent create = %s %v %v", again, created, err)
 	}
-	if ref, err := e.store.OrgRef(ctx, "agency"); err != nil || ref != id {
+	if ref, err := e.store.OrgRef(ctx, agency.Slug); err != nil || ref != id {
 		t.Errorf("OrgRef(slug) = %s %v", ref, err)
 	}
 	if ref, err := e.store.OrgRef(ctx, id.String()); err != nil || ref != id {
@@ -117,7 +117,7 @@ func TestOperatorCommands(t *testing.T) {
 		t.Errorf("adopt again = %v %v", created, err)
 	}
 	// The owner reaches the adopted project through the organisation.
-	e.ver.set("ops", identity{email: "ops@example.test", verified: true})
+	e.ver.set("ops", identity{email: opsPerson.Email, verified: true})
 	e.must(http.StatusOK, "ops", "GET", "/api/v1/documents", legacy.String(), nil)
 
 	// Grant: a new person, project admin and organisation member.

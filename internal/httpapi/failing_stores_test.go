@@ -329,7 +329,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/documents/{id}":           `{"title":"x"}`,
 		"PATCH /api/v1/documents/{id}":         `{"title":"x"}`,
 		"POST /api/v1/api-keys":                `{"name":"x","role":"viewer"}`,
-		"POST /api/v1/invitations":             `{"email":"a@b.example","role":"viewer"}`,
+		"POST /api/v1/invitations":             `{"email":"` + aPerson.Email + `","role":"viewer"}`,
 		"POST /api/v1/preview/envelope":        `{"type":"post","body":{}}`,
 		"PUT /api/v1/documents/{id}/draft":     `{"title":"x"}`,
 		"POST /api/v1/documents/{id}/schedule": `{"publishAt":"2099-01-01T00:00:00Z"}`,

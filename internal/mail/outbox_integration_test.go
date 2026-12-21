@@ -66,27 +66,27 @@ func TestOutbox(t *testing.T) {
 	if err := box.Enqueue(ctx, Message{Kind: "x"}); err == nil {
 		t.Error("an invalid message was queued")
 	}
-	for _, to := range []string{"ok@example.org", "later@example.org", "never@example.org"} {
+	for _, to := range []string{okPerson.Email, laterPerson.Email, neverPerson.Email} {
 		if err := box.Enqueue(ctx, msg(to)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s := &script{answers: map[string]error{
-		"later@example.org": errors.New("421 try later"),
-		"never@example.org": errors.Join(ErrPermanent, errors.New("550 no such user")),
+		laterPerson.Email: errors.New("421 try later"),
+		neverPerson.Email: errors.Join(ErrPermanent, errors.New("550 no such user")),
 	}}
 	w := &Worker{Outbox: box, Sender: s, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Batch: 2}
 	n, err := w.Once(ctx)
 	if err != nil || n != 3 {
 		t.Fatalf("once = %d, %v", n, err)
 	}
-	if r := read("ok@example.org"); !r.sent || r.hasBody || r.attempts != 1 {
+	if r := read(okPerson.Email); !r.sent || r.hasBody || r.attempts != 1 {
 		t.Errorf("sent mail = %+v (a sent mail keeps no body)", r)
 	}
-	if r := read("later@example.org"); r.sent || r.gone || !r.hasBody || r.attempts != 1 || !r.next.Equal(now.Add(time.Minute)) || r.lastError != "421 try later" {
+	if r := read(laterPerson.Email); r.sent || r.gone || !r.hasBody || r.attempts != 1 || !r.next.Equal(now.Add(time.Minute)) || r.lastError != "421 try later" {
 		t.Errorf("retried mail = %+v", r)
 	}
-	if r := read("never@example.org"); !r.gone || r.hasBody || r.attempts != 1 {
+	if r := read(neverPerson.Email); !r.gone || r.hasBody || r.attempts != 1 {
 		t.Errorf("refused mail = %+v", r)
 	}
 	// Not due yet: nothing to do.
@@ -100,12 +100,12 @@ func TestOutbox(t *testing.T) {
 			t.Fatalf("retry %d = %d, %v", i+1, n, err)
 		}
 	}
-	if r := read("later@example.org"); !r.gone || r.hasBody || r.attempts != len(Backoff)+1 {
+	if r := read(laterPerson.Email); !r.gone || r.hasBody || r.attempts != len(Backoff)+1 {
 		t.Errorf("after every retry = %+v", r)
 	}
 
 	// A lease keeps a second worker off a mail being sent, until it runs out.
-	if err := box.Enqueue(ctx, msg("lease@example.org")); err != nil {
+	if err := box.Enqueue(ctx, msg(leasePerson.Email)); err != nil {
 		t.Fatal(err)
 	}
 	if ps, err := box.claim(ctx, 10); err != nil || len(ps) != 1 {

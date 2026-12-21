@@ -116,7 +116,7 @@ func TestPostgresDetailsAndContent(t *testing.T) {
 	f, _ := app.CreateFolder(ctx, tenant, "Team")
 	a := pgAsset(t, app, tenant, "portrait.png")
 
-	name, alt, cr := "Søren on stage", "A man with a guitar", "© Jane"
+	name, alt, cr := "Søren on stage", "A man with a guitar", "© "+photographerPerson.Name
 	tags := []string{"event", "music"}
 	got, err := app.Update(ctx, tenant, a.ID, Patch{
 		Filename: &name, Alt: &alt, Copyright: &cr, Tags: &tags,
