@@ -9,7 +9,8 @@
 // block/field is selected in the editor, and the other way round.
 import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
 import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
-import { projectRole, roleAtLeast } from '~/utils/projects'
+import { atLeast } from '~/utils/workspace'
+import { saveRefusal } from '~/utils/shell'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
 import { problemText } from '~/utils/components'
 
@@ -17,20 +18,18 @@ const { t } = useT()
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.params.id as string)
-const { schema, deleteDocument, getPreviewSettings, previewEnvelope, editor, me, documentProblems } = useResonans()
-const auth = useAuth()
-const { projectId } = useSpaces()
+const { schema, deleteDocument, getPreviewSettings, previewEnvelope, editor, documentProblems } = useResonans()
+const ws = useWorkspace()
 
 const { data: sch } = await useAsyncData('schema-edit', () => schema())
-const { data: who } = await useAsyncData('editor-me', () => (auth.enabled.value ? me().catch(() => null) : Promise.resolve(null)))
 const members = ref<Member[]>([])
 onMounted(async () => { members.value = await editor.members().catch(() => []) })
 
-// Dev mode has no roles: the server lets every call through, so does the UI.
-const role = computed(() => (auth.enabled.value ? projectRole(who.value, projectId.value) : 'admin'))
-const canEdit = computed(() => roleAtLeast(role.value, 'editor'))
-const canPublish = computed(() => roleAtLeast(role.value, 'publisher'))
-const myId = computed(() => who.value?.person.id ?? '')
+// In development mode there is no role, so everything is offered; the server
+// still decides (the same rule as the media library).
+const canEdit = computed(() => !ws.role.value || atLeast(ws.role.value, 'editor'))
+const canPublish = computed(() => !ws.role.value || atLeast(ws.role.value, 'publisher'))
+const myId = computed(() => ws.me.value?.person.id ?? '')
 const canResolve = (c: Comment) => canEdit.value || (!!myId.value && c.author === myId.value)
 
 const ed = useDraftEditor(editor, () => id.value)
@@ -64,35 +63,12 @@ function setMeta(key: 'title' | 'slug', v: string) {
   ed.current.value = { ...ed.current.value, [key]: v }
 }
 
-// ⌘S saves, ⌘Z / ⌘⇧Z undo and redo (US-R118, US-R130). Inside a text field
-// the browser's own undo of that field wins.
-function onKey(e: KeyboardEvent) {
-  if (!(e.metaKey || e.ctrlKey)) return
-  const k = e.key.toLowerCase()
-  if (k === 's') {
-    e.preventDefault()
-    if (canEdit.value) ed.save()
-    return
-  }
-  const inField = (e.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"]')
-  if (k === 'z' && !inField) {
-    e.preventDefault()
-    if (e.shiftKey) ed.redo()
-    else ed.undo()
-  }
-}
 // Leaving with unsaved changes warns first (US-R130).
 function onUnload(e: BeforeUnloadEvent) {
   if (ed.dirty.value) e.preventDefault()
 }
-onMounted(() => {
-  window.addEventListener('keydown', onKey)
-  window.addEventListener('beforeunload', onUnload)
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey)
-  window.removeEventListener('beforeunload', onUnload)
-})
+onMounted(() => window.addEventListener('beforeunload', onUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload))
 const leaveTo = ref<string | null>(null)
 let leaving = false
 onBeforeRouteLeave((to) => {
@@ -162,6 +138,24 @@ async function duplicate() {
 async function onSchedule(at: Date, done: (ok: boolean) => void) {
   done(await ed.schedule(at))
 }
+
+// ⌘S, ⌘⇧P, ⌘Z and ⌘⇧Z, and "Publish this page" in ⌘K (US-R104, US-R105,
+// US-R118, US-R130): the shell owns the keys, and inside a text field the
+// browser's own undo of that field wins. The page's title names it under an
+// overlay (US-R101).
+useEditorCommands().register({
+  save: () => { if (canEdit.value) void ed.save() },
+  publish: () => { if (canPublish.value) void ed.publish() },
+  undo: () => ed.undo(),
+  redo: () => ed.redo(),
+})
+// 🔴 A REFUSED SAVE KEEPS WHAT WAS TYPED (US-R057): the form stays as it is
+// and says why; the projects overview is one click away.
+const refusal = computed(() => saveRefusal(t, ed.refused.value ?? undefined))
+watch(() => ed.refused.value, (status) => { if (status) track('editor.save_refused', { status }) })
+const shell = useShell()
+watch(() => doc.value?.title, (title) => (shell.pageTitle.value = title || ''), { immediate: true })
+onBeforeUnmount(() => (shell.pageTitle.value = ''))
 
 // --- Visual mode ---
 // Block list + live preview is the default; ?view=form opts out.
@@ -341,6 +335,10 @@ watch(
           @discard="ed.discard()"
         />
       </header>
+      <GTAlert v-if="refusal" variant="warning">
+        {{ refusal }}
+        <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
+      </GTAlert>
       <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
         {{ t(ed.notice.value.text) }}
       </GTAlert>
@@ -437,7 +435,6 @@ watch(
     />
 
     <!-- Hosts the media library for asset fields until the shell's Media overlay does. -->
-    <MediaPickerDialog :can-edit="canEdit" />
     <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
     <GTConfirmDialog
       :open="askDelete"

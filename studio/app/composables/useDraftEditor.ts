@@ -41,6 +41,9 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
   // The rules of the component the draft breaks; they block publishing only.
   const problems = ref<Problem[]>([])
   const conflict = ref<{ version: number; editor: string; updatedAt: string } | null>(null)
+  // Access changed under the editor (US-R057): 403, the role was lowered or
+  // removed; 404, the project or page is gone. What was typed stays.
+  const refused = ref<403 | 404 | null>(null)
   const undo = new UndoStack<Editable>()
   const undoTick = ref(0) // makes canUndo/canRedo reactive
 
@@ -78,6 +81,10 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
   }
 
   function fail(action: 'save' | 'publish' | 'schedule' | 'other', e: ApiError) {
+    if (action !== 'other' && (e.status === 403 || e.status === 404)) {
+      refused.value = e.status
+      return
+    }
     conflict.value = conflictOf(e)
     const found = problemsFrom(e)
     if (found.length) problems.value = found
@@ -89,7 +96,9 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     busy.value = kind
     notice.value = null
     try {
-      return await fn()
+      const r = await fn()
+      refused.value = null // a call that went through proves access again
+      return r
     } catch (e) {
       fail(action, apiError(e))
       return undefined
@@ -174,7 +183,7 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
   }
 
   return {
-    doc, current, busy, notice, problems, conflict, dirty, canUndo, canRedo,
+    doc, current, busy, notice, problems, conflict, refused, dirty, canUndo, canRedo,
     load, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
     beforeChange, undo: () => step('undo'), redo: () => step('redo'),
   }

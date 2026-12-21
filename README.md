@@ -323,6 +323,12 @@ it stores users and assigns roles itself. The decisions are in
 - **Mail** is plain text over SMTP (`RESONANS_SMTP_*`, `RESONANS_MAIL_FROM`). The
   installation's name (`RESONANS_INSTALLATION_NAME`) and an optional support address
   (`RESONANS_SUPPORT_EMAIL`) appear in mails and on the sign-in screens.
+- **Studio's Help menu and colours.** Documentation, What's new and Report a problem
+  point at the pages of `RESONANS_SOURCE_URL` when it is a GitHub repository; set
+  `RESONANS_DOCS_URL`, `RESONANS_CHANGELOG_URL` or `RESONANS_ISSUES_URL` to move one,
+  or `off` to hide it. Contact support shows only with `RESONANS_SUPPORT_EMAIL`. The
+  colours are `RESONANS_THEME_INK`, `_SELECTION`, `_SELECTION_SOFT`, `_ACCENT` and
+  `_SUCCESS` (see `.env.example`); Studio reads them at start, no rebuild needed.
 
 ### Single sign-on (optional)
 

@@ -25,6 +25,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
+	"github.com/30blackbirds/resotone/internal/installation"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/preview"
@@ -76,6 +77,9 @@ type Deps struct {
 	// account routes, and session tokens. nil answers the routes 501 and
 	// accepts no session token.
 	Accounts *accounts.API
+	// Installation answers what Studio is told about the installation; nil
+	// serves the defaults.
+	Installation *installation.API
 	// DevHeader is the dev opt-in: X-Dev-Tenant is read when there is no
 	// verifier. Without it and with Accounts, only sessions and keys sign in.
 	DevHeader bool
@@ -110,6 +114,7 @@ type Handlers struct {
 	webhooks      *webhooks.Service
 	orgs          *orgs.API
 	accounts      *accounts.API
+	installation  *installation.API
 	previewSecret []byte
 	assets        delivery.AssetResolver
 	// editorial is the store's editor side (drafts, history, schedules); nil
@@ -286,6 +291,16 @@ func (h *Handlers) PersonRoutes() []Route {
 	}
 }
 
+// SignedInRoutes are the routes any signed-in caller may read, whatever
+// their role or project: a person, an API key or the dev header. They hold
+// nothing about a project.
+func (h *Handlers) SignedInRoutes() []Route {
+	const none = auth.RoleNone
+	return []Route{
+		{"GET /api/v1/installation", none, h.installation.Info},
+	}
+}
+
 // PublicRoutes are the routes outside the auth middleware, which anyone may
 // call, signed in or not: signing in, creating an account, the links mailed
 // for both, and what an invitation link invites to. Their role is none; each
@@ -306,6 +321,8 @@ func (h *Handlers) PublicRoutes() []Route {
 		{"POST /api/v1/auth/password/reset", none, ac.ResetPassword},
 		{"GET /api/v1/invitation-links/{token}", none, o.LinkInvitation},
 		{"POST /api/v1/invitation-links/{token}/decline", none, o.DeclineLink},
+		// The colors of the sign-in screens, before anyone is signed in.
+		{"GET /api/v1/installation/theme", none, h.installation.PublicTheme},
 	}
 }
 
@@ -317,6 +334,10 @@ func NewRouter(d Deps) http.Handler {
 	h.editorial, _ = d.Store.(content.Editorial)
 	h.comments = d.Comments
 	h.defaultLocale = d.DefaultLocale
+	h.installation = d.Installation
+	if h.installation == nil {
+		h.installation = &installation.API{}
+	}
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale
 	}
@@ -327,6 +348,9 @@ func NewRouter(d Deps) http.Handler {
 	}
 	for _, rt := range h.PersonRoutes() {
 		mux.HandleFunc(rt.Pattern, auth.RequirePerson(rt.handler))
+	}
+	for _, rt := range h.SignedInRoutes() {
+		mux.HandleFunc(rt.Pattern, auth.RequireSignedIn(rt.handler))
 	}
 	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants, FixedProject: d.FixedProject, DevHeader: d.DevHeader}
 	if d.Accounts != nil && d.Accounts.Service != nil { // likewise a nil interface without accounts

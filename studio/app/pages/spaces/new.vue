@@ -13,7 +13,7 @@ async function submit() {
   busy.value = true
   const s = create(name.value)
   enter(s.id)
-  navigateTo('/dashboard')
+  navigateTo('/content')
 }
 </script>
 
@@ -58,9 +58,9 @@ async function submit() {
 
 <style scoped>
 .ns__back {
-  font-family: var(--rz-font-mono, ui-monospace, monospace);
+  font-family: var(--rz-font-mono);
   font-size: 11.5px;
-  color: var(--rz-text-muted, #5c636a);
+  color: var(--rz-text-muted);
 }
 .ns__inner {
   max-width: 480px;
@@ -73,13 +73,13 @@ async function submit() {
   margin: 0 0 8px;
 }
 .ns__sub {
-  color: var(--rz-text-muted, #5c636a);
+  color: var(--rz-text-muted);
   font-size: 14px;
   line-height: 1.55;
   margin: 0 0 26px;
 }
 .ns__illustration {
-  background: linear-gradient(135deg, color-mix(in srgb, #dc3545 18%, var(--rz-surface, #f8f9fa)), color-mix(in srgb, #c4a359 22%, var(--rz-surface, #f8f9fa)));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--rz-accent) 18%, var(--rz-surface)), color-mix(in srgb, var(--rz-selection) 22%, var(--rz-surface)));
   border-radius: 14px;
   padding: 26px;
   margin-bottom: 26px;
@@ -87,9 +87,9 @@ async function submit() {
   justify-content: center;
 }
 .ns__card {
-  background: var(--rz-raised, #fff);
+  background: var(--rz-raised);
   border-radius: 10px;
-  box-shadow: var(--rz-shadow-md, 0 8px 26px rgba(26, 26, 46, 0.12));
+  box-shadow: var(--rz-shadow-md);
   padding: 14px 16px;
   width: 240px;
   text-align: left;
@@ -110,13 +110,13 @@ async function submit() {
   width: 22px;
   height: 22px;
   border-radius: 999px;
-  background: #c4a359;
-  border: 2px solid var(--rz-raised, #fff);
+  background: var(--rz-selection);
+  border: 2px solid var(--rz-raised);
   margin-right: -6px;
 }
 .ns__avmore {
   font-size: 10px;
-  color: var(--rz-text-muted, #5c636a);
+  color: var(--rz-text-muted);
   margin-left: 10px;
 }
 .ns__bars {
@@ -126,7 +126,7 @@ async function submit() {
 .ns__bars span {
   height: 8px;
   border-radius: 999px;
-  background: var(--rz-surface-2, #ece9e2);
+  background: var(--rz-surface-2);
   flex: 1;
 }
 .rz-field__label {

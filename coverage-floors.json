@@ -92,6 +92,7 @@
     "github.com/30blackbirds/resotone/internal/deploycheck": 0,
     "github.com/30blackbirds/resotone/internal/httpapi": 95,
     "github.com/30blackbirds/resotone/internal/imagevariant": 96,
+    "github.com/30blackbirds/resotone/internal/installation": 98,
     "github.com/30blackbirds/resotone/internal/mail": 52,
     "github.com/30blackbirds/resotone/internal/mcpserver": 86,
     "github.com/30blackbirds/resotone/internal/media": 80,

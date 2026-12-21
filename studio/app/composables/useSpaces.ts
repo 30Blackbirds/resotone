@@ -39,9 +39,10 @@ function load(): Space[] {
 
 // Logged in, the session decides the project: the token's own one, or the one
 // the editor picked from their projects (GET /api/v1/me), which every API call
-// then names in X-Resotone-Project. These pages only make sense in dev mode,
-// where the tenant is a free choice.
-export const DEV_ONLY_ROUTES = ['/', '/organization', '/spaces/new']
+// then names in X-Resotone-Project. Creating a local space only makes sense in
+// dev mode, where the tenant is a free choice; signed in, New › Project makes a
+// real one. The projects overview and the members page serve both modes.
+export const DEV_ONLY_ROUTES = ['/spaces/new']
 const SESSION_SPACE: Space = { id: 'session', name: 'Content', createdAt: '' }
 const LS_PROJECT = 'resotone.activeProject'
 

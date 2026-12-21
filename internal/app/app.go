@@ -28,6 +28,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/httpapi"
+	"github.com/30blackbirds/resotone/internal/installation"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/orgs"
@@ -400,6 +401,7 @@ func Run(ctx context.Context) error {
 		UserInfo:      userInfo,
 		Orgs:          orgAPI,
 		Accounts:      accountsAPI,
+		Installation:  &installation.API{Settings: cfg.Installation, Version: version},
 		DevHeader:     editorDevAuth,
 		FixedProject:  cfg.TenantID != "",
 		Webhooks:      webhookSvc,

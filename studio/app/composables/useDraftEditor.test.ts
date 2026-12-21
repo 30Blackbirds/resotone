@@ -65,6 +65,24 @@ describe('useDraftEditor', () => {
     expect(ed.current.value.title).toBe('Home')
   })
 
+  it('keeps what was typed when access changed under the editor (US-R057)', async () => {
+    let status = 403
+    const api = fakeApi({ saveDraft: vi.fn(async () => { throw { statusCode: status, data: {} } }) })
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    ed.current.value = { ...ed.current.value, title: 'Typed' }
+    expect(await ed.save()).toBe(false)
+    expect(ed.refused.value).toBe(403)
+    expect(ed.current.value.title).toBe('Typed')
+    expect(ed.notice.value).toBeNull()
+    status = 404
+    await ed.save()
+    expect(ed.refused.value).toBe(404)
+    api.saveDraft = vi.fn(async (_id, input) => ({ ...base, ...input, version: 4 }))
+    expect(await ed.save()).toBe(true)
+    expect(ed.refused.value).toBeNull()
+  })
+
   it('publishes after saving and lists the broken rules when refused', async () => {
     const api = fakeApi()
     const ed = useDraftEditor(api, () => 'd1')
