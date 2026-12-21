@@ -417,6 +417,7 @@ func Run(ctx context.Context) error {
 	}
 	// Visual-editing bridge script (public, no tenant data).
 	mux.Handle(bridge.Path, bridge.Handler())
+	mux.Handle(bridge.PathV2, bridge.HandlerV2())
 
 	// API reference: the OpenAPI document and a page that renders it. Public
 	// and no tenant data, like the bridge above -- an API description that
