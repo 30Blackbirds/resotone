@@ -18,7 +18,8 @@ Feature: Decline an invitation
   Scenario: A declined invitation cannot be accepted later
     When I open the invitation link from my mail
     And I press "Decline"
-    And I open the invitation link from my mail
+    Then I see the heading "Invitation declined"
+    When I open the invitation link from my mail
     Then I see "This invitation was declined"
     And I see no button "Accept and sign in"
 

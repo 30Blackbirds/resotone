@@ -58,7 +58,8 @@ Feature: Reset a forgotten password
     When I open the reset link from my mail
     And I enter a new password of 14 characters twice
     And I press "Save password"
-    And I open the same link again
+    Then I am on the sign-in screen
+    When I open the same link again
     And I enter a new password of 14 characters twice
     And I press "Save password"
     Then I see "This link has expired or was already used"
