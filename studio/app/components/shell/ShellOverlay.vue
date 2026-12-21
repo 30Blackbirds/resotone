@@ -6,8 +6,8 @@
 // With unsaved changes, closing asks first (C2).
 //
 // The sections are the pages Studio already has, drawn inside the window;
-// Media is the media library; Global settings and Tags are not built yet
-// and say so.
+// Media is the media library, Lists and Tags their own sections; Global
+// settings is not built yet and says so.
 import { GTConfirmDialog, GTModal } from '@grundtone/vue'
 import { defineAsyncComponent, type Component } from 'vue'
 import NotBuilt from '~/components/shell/NotBuilt.vue'
@@ -25,8 +25,8 @@ const BODIES: Record<SectionId, Component> = {
   media: defineAsyncComponent(() => import('~/components/shell/MediaSection.vue')),
   global: NotBuilt,
   components: defineAsyncComponent(() => import('~/pages/blocks.vue')),
-  lists: defineAsyncComponent(() => import('~/pages/datasources.vue')),
-  tags: NotBuilt,
+  lists: defineAsyncComponent(() => import('~/components/shell/ListsSection.vue')),
+  tags: defineAsyncComponent(() => import('~/components/shell/TagsSection.vue')),
   activity: defineAsyncComponent(() => import('~/pages/dashboard.vue')),
   settings: defineAsyncComponent(() => import('~/components/shell/SettingsSection.vue')),
 }
