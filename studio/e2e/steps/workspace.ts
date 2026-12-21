@@ -87,7 +87,7 @@ When('I switch to the other organisation in the menu bar', async ({ page, world 
   const current = (await button.getAttribute('aria-label')) ?? (await button.innerText())
   const other = current.includes(first.org.name) ? second : first
   await button.click()
-  await page.getByRole('menuitemradio', { name: new RegExp(escape(other.org.name)) }).click()
+  await page.getByRole('menuitemcheckbox', { name: new RegExp(escape(other.org.name)) }).click()
   world.switchedTo = other
 })
 
