@@ -9,7 +9,6 @@ package media
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -35,24 +34,53 @@ var (
 	ErrNotDeleted = errors.New("media: asset is not deleted")
 )
 
+// ErrInvalid is wrapped by every refusal of a malformed request: an empty or
+// too long name, a focus point outside 0..1, too many tags.
+var ErrInvalid = errors.New("media: invalid")
+
+// ErrKindMismatch refuses a replacement of another kind than the file: an
+// image is replaced by an image, so every page keeps showing a picture.
+var ErrKindMismatch = errors.New("media: replacement is another kind of file")
+
 // Asset is a stored media file's metadata. The bytes live in object storage
 // under StorageKey; content references the asset by ID.
+//
+// Filename is the display name: renaming it never changes StorageKey, so no
+// URL moves. Alt, Copyright, Focus and Tags are details of the FILE, so every
+// document that uses it delivers them without being published again.
 type Asset struct {
-	ID         uuid.UUID       `json:"id"`
-	TenantID   uuid.UUID       `json:"tenantId"`
-	Kind       string          `json:"kind"`
-	StorageKey string          `json:"storageKey"`
-	Filename   string          `json:"filename"`
-	Mime       string          `json:"mime"`
-	SizeBytes  int64           `json:"sizeBytes"`
-	Width      *int            `json:"width,omitempty"`
-	Height     *int            `json:"height,omitempty"`
-	Hotspot    json.RawMessage `json:"hotspot"`
-	CreatedAt  time.Time       `json:"createdAt"`
+	ID         uuid.UUID `json:"id"`
+	TenantID   uuid.UUID `json:"tenantId"`
+	Kind       string    `json:"kind"`
+	StorageKey string    `json:"storageKey"`
+	Filename   string    `json:"filename"`
+	Mime       string    `json:"mime"`
+	SizeBytes  int64     `json:"sizeBytes"`
+	Width      *int      `json:"width,omitempty"`
+	Height     *int      `json:"height,omitempty"`
+	// FolderID is nil at the top level.
+	FolderID  *uuid.UUID `json:"folderId"`
+	Alt       string     `json:"alt"`
+	Copyright string     `json:"copyright"`
+	// Focus is where crops keep focus, nil when unset. Images only.
+	Focus     *Focus    `json:"focus"`
+	Tags      []string  `json:"tags"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 	// DeletedAt is the bin. Omitted when nil so a live asset's JSON is unchanged
 	// for every existing consumer.
 	DeletedAt *time.Time `json:"deletedAt,omitempty"`
 }
+
+// Focus is a point in an image, each coordinate relative: 0 is the left or top
+// edge, 1 the right or bottom one.
+type Focus struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// Valid reports whether both coordinates are within 0..1.
+func (f Focus) Valid() bool { return f.X >= 0 && f.X <= 1 && f.Y >= 0 && f.Y <= 1 }
 
 // IsDeleted reports whether the asset is in the bin.
 func (a Asset) IsDeleted() bool { return a.DeletedAt != nil }
@@ -71,20 +99,78 @@ const (
 	DeletedInclude
 )
 
-// ListFilter narrows a listing.
+// ListFilter narrows a listing. Every set field narrows further, so search,
+// kind, folder and "unused" combine.
 type ListFilter struct {
 	Deleted DeletedFilter
+	// Folder narrows to one folder; nil lists every folder (All media).
+	Folder *uuid.UUID
+	// Query matches the file name, alt text and tags, ignoring case and
+	// accents (see NormalizeSearch).
+	Query string
+	// Kind is one of the KindFilter values; empty lists every kind.
+	Kind KindFilter
+	// Unused lists only files no document uses (see UsageFinder).
+	Unused bool
+	// Limit caps the page; 0 means no cap. After continues after a cursor.
+	Limit int
+	After *Cursor
+}
+
+// Cursor is a position in the listing order (newest first, ties by id).
+type Cursor struct {
+	CreatedAt time.Time
+	ID        uuid.UUID
+}
+
+// Page is one page of a listing: the files, the total that match the filter
+// (for the header count) and the cursor of the next page, nil on the last.
+type Page struct {
+	Assets []Asset
+	Total  int
+	Next   *Cursor
+}
+
+// Patch changes a file's details. A nil field is left as it is. FolderSet
+// distinguishes "move to the top level" (FolderSet with a nil Folder) from
+// "do not move"; FocusSet does the same for clearing the focus point.
+type Patch struct {
+	Filename  *string
+	Alt       *string
+	Copyright *string
+	Tags      *[]string
+	FolderSet bool
+	Folder    *uuid.UUID
+	FocusSet  bool
+	Focus     *Focus
+}
+
+// Content is a file's stored bytes as the store records them: what Upload
+// and Replace learn from the bytes themselves.
+type Content struct {
+	Kind       string
+	StorageKey string
+	Mime       string
+	SizeBytes  int64
+	Width      *int
+	Height     *int
 }
 
 // Store is the tenant-scoped persistence contract for asset metadata.
 type Store interface {
 	Create(ctx context.Context, tenantID uuid.UUID, a Asset) (Asset, error)
 	Get(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)
-	List(ctx context.Context, tenantID uuid.UUID, f ListFilter) ([]Asset, error)
+	// List returns one page. Without a Limit it is every match.
+	List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (Page, error)
+	// Update applies a patch to a live asset.
+	Update(ctx context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error)
+	// SetContent points a live asset at new bytes, keeping its id and details.
+	SetContent(ctx context.Context, tenantID, id uuid.UUID, c Content) (Asset, error)
 	// SoftDelete moves an asset to the bin and returns it. The stored bytes are
 	// NOT touched — see migrations/0009.
 	SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)
 	// Restore brings it back. Unlike documents there is nothing to collide with,
-	// because assets have no unique field.
+	// because assets have no unique field. A file whose folder was deleted
+	// meanwhile comes back at the top level.
 	Restore(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)
 }
