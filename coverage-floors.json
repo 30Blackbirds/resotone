@@ -72,10 +72,21 @@
     "github.com/30blackbirds/resotone/internal/accounts": [
       "77% is the service, the handlers and the rules, run on fakes. postgres.go is the",
       "store production runs: coverage-floors-integration.json holds the real floor."
+    ],
+    "github.com/30blackbirds/resotone/cmd/resotone-e2efake": [
+      "Wiring of the browser tests' fakes: environment, listeners, shutdown. Run by",
+      "scripts/e2e-stack.sh in every E2E run, which fails at once when it does not start.",
+      "The fakes themselves are internal/e2efake, measured there. UNMEASURED here."
+    ],
+    "github.com/30blackbirds/resotone/internal/e2efake": [
+      "Not a zero: 82% is the mailbox, the SMTP sink, the OIDC provider and the control",
+      "handler. The Postgres ager is reached only with a database:",
+      "coverage-floors-integration.json holds the real floor."
     ]
   },
   "floors": {
     "github.com/30blackbirds/resotone/cmd/resotone": 0,
+    "github.com/30blackbirds/resotone/cmd/resotone-e2efake": 0,
     "github.com/30blackbirds/resotone/docs/api": 0,
     "github.com/30blackbirds/resotone/internal/accounts": 77,
     "github.com/30blackbirds/resotone/internal/apidocs": 0,
@@ -89,6 +100,7 @@
     "github.com/30blackbirds/resotone/internal/content": 50,
     "github.com/30blackbirds/resotone/internal/delivery": 96,
     "github.com/30blackbirds/resotone/internal/deploycheck": 0,
+    "github.com/30blackbirds/resotone/internal/e2efake": 82,
     "github.com/30blackbirds/resotone/internal/httpapi": 95,
     "github.com/30blackbirds/resotone/internal/imagevariant": 96,
     "github.com/30blackbirds/resotone/internal/installation": 98,

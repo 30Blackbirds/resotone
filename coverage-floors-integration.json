@@ -17,6 +17,7 @@
     "github.com/30blackbirds/resotone/internal/backfill": 92,
     "github.com/30blackbirds/resotone/internal/components": 97,
     "github.com/30blackbirds/resotone/internal/content": 92,
+    "github.com/30blackbirds/resotone/internal/e2efake": 89,
     "github.com/30blackbirds/resotone/internal/mail": 89,
     "github.com/30blackbirds/resotone/internal/media": 92,
     "github.com/30blackbirds/resotone/internal/orgs": 82,

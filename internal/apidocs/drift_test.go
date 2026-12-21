@@ -324,6 +324,15 @@ func TestEveryRouteIsDocumentedAndNothingExtraIs(t *testing.T) {
 // unwatched. Red-and-wrong is the cheaper mistake, so if this ever flags a
 // package that registers nothing, widen the comment rather than narrowing the
 // scan.
+// notResotone are packages that register routes which are not Resotone's API:
+// the browser tests' fakes (an OpenID Connect provider, a mailbox, a clock
+// control), a separate binary that only the test stack runs. They belong in
+// no OpenAPI document. Each must still register routes, or the entry is stale.
+var notResotone = map[string]bool{
+	filepath.Join("cmd", "resotone-e2efake"): true,
+	filepath.Join("internal", "e2efake"):     true,
+}
+
 func TestSourceDirsListsEveryRouteRegisteringPackage(t *testing.T) {
 	const repoRoot = "../.."
 	skip := map[string]bool{
@@ -386,8 +395,13 @@ func TestSourceDirsListsEveryRouteRegisteringPackage(t *testing.T) {
 	for _, d := range sourceDirs {
 		listed[filepath.Clean(filepath.Join("internal", "apidocs", d))] = true
 	}
+	for dir := range notResotone {
+		if !found[dir] {
+			t.Errorf("notResotone lists %s, which registers no routes: drop the entry", dir)
+		}
+	}
 	for dir := range found {
-		if !listed[dir] {
+		if !listed[dir] && !notResotone[dir] {
 			t.Errorf("%s registers routes and is NOT in sourceDirs: every route it "+
 				"registers is invisible to this cell", dir)
 		}

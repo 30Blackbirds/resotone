@@ -260,6 +260,7 @@ jobs:
       # once as a superuser and once as the app role over the same rows.
       # internal/orgs: organisations, projects and people, through the whole
       # editor API, as the app role (isolation cases I-1 to I-20).
+      # internal/e2efake: the browser tests' clock control, under row security.
       - name: RLS and Postgres store integration cells
         env:
           GOTOOLCHAIN: local
@@ -269,7 +270,7 @@ jobs:
           set -euo pipefail
           v="$(awk '/^go [0-9]/ {print $2; exit}' go.mod)"
           test "$(go env GOVERSION)" = "go${v}" || { echo "running $(go env GOVERSION), go.mod says go${v}"; exit 1; }
-          go test -tags=integration -count=1 -v ./internal/persistence/ ./internal/content/ ./internal/media/ ./internal/settings/ ./internal/users/ ./internal/app/ ./internal/backfill/ ./internal/webhooks/ ./internal/orgs/ ./internal/accounts/ ./internal/mail/ ./internal/components/
+          go test -tags=integration -count=1 -v ./internal/persistence/ ./internal/content/ ./internal/media/ ./internal/settings/ ./internal/users/ ./internal/app/ ./internal/backfill/ ./internal/webhooks/ ./internal/orgs/ ./internal/accounts/ ./internal/mail/ ./internal/components/ ./internal/e2efake/
 
       # Coverage of the same packages WITH the database, against
       # coverage-floors-integration.json. `Lint + Test` cannot measure this: it
@@ -286,5 +287,5 @@ jobs:
           RESONANS_TEST_SCOPE: gh${{ github.run_id }}a${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          go test -tags=integration -count=1 -cover ./internal/persistence/ ./internal/content/ ./internal/media/ ./internal/settings/ ./internal/users/ ./internal/app/ ./internal/backfill/ ./internal/webhooks/ ./internal/orgs/ ./internal/accounts/ ./internal/mail/ ./internal/components/ 2>&1 | tee .it-cover.log
+          go test -tags=integration -count=1 -cover ./internal/persistence/ ./internal/content/ ./internal/media/ ./internal/settings/ ./internal/users/ ./internal/app/ ./internal/backfill/ ./internal/webhooks/ ./internal/orgs/ ./internal/accounts/ ./internal/mail/ ./internal/components/ ./internal/e2efake/ 2>&1 | tee .it-cover.log
           python3 scripts/coverage_gate.py --floors coverage-floors-integration.json --decide < .it-cover.log
