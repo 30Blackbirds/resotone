@@ -3,9 +3,8 @@
 # Studio) and runs every Gherkin scenario in Chromium, Firefox and WebKit, each
 # in the light and the dark theme.
 #
-# `pnpm e2e:coverage` (every marked criterion has a scenario) is NOT run here:
-# it reads the user stories, which are not in this repository. It runs where
-# they are, with E2E_STORIES_DIR set.
+# `pnpm e2e:coverage` runs first: it needs no browser and fails when a criterion
+# in scope (docs/user-stories, studio/e2e/story-coverage.json) has no scenario.
 name: CI (E2E)
 
 on:
@@ -50,6 +49,9 @@ jobs:
 
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile
+
+      - name: Every criterion in scope has a scenario
+        run: pnpm e2e:coverage
 
       # The browsers of the Playwright version the lockfile pins, with the
       # system libraries they need.

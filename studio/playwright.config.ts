@@ -36,9 +36,9 @@ export default defineConfig<Options>({
   fullyParallel: true,
   forbidOnly: ci,
   retries: ci ? 2 : 1,
-  // The stack is one API and one database per installation: more workers than
-  // the machine has cores only queue up behind them.
-  workers: ci ? 3 : undefined,
+  // The stack is one API and one database per installation, and a CI agent runs
+  // them beside the browsers: two workers there, and no more.
+  workers: ci ? 2 : undefined,
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: [

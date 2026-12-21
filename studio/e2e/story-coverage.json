@@ -1,4 +1,5 @@
 {
+  "stories": "../../docs/user-stories",
   "features": "features/**/*.feature",
   "scope": ["US-R001..US-R011", "US-R014"],
   "marker": "E2E"

@@ -1,0 +1,2146 @@
+# User stories, batch 4: settings, activity, onboarding, import and delivery (Resotone)
+
+Status: Draft, 2026-12-18.
+
+Conventions
+- Test layer per criterion: Unit, Integration, API, E2E. Scenarios use visible text and roles, not selectors.
+- UI labels are written in English, as in the prototype.
+- Resotone is open source: no customer-specific behaviour. Musikskolen Gasolin', Kobber Natbus and the like appear in Gherkin as example data only.
+- Endpoint paths in the Operations blocks are proposals that show the shape of the call, not a decided API. Management calls are written `/api/v1/projects/{project}/...`; delivery calls are `/delivery/v1/...` as in the use cases.
+- Common rules (error format, rate limits, audit table, telemetry naming, Sentry policy, job runner) live in `platform-standards.md`. Operations blocks only say what differs.
+- `[CLARIFY: ...]` marks something the use cases leave open. All of them are collected at the end.
+- Stories in this batch do not depend on each other's numbers except where written.
+
+Decisions applied
+- Project settings is one overlay with one **Save** per page; its actor is the project Admin.
+- Webhooks come in two kinds: **Build hook** (plain POST) and **Signed JSON**. Publishes within one minute are bundled into one build-hook call.
+- API keys are read-only and have two accesses: **Published**, or **Drafts and published** (preview).
+- Activity is project-wide, has two tabs (**What happened**, **Usage**) and is fed by an audit table written by every change; it is kept for 90 days on the installation.
+- Import from Storyblok is generic, in four steps, and changes nothing in Storyblok. The access token is used once and never stored.
+- Installation settings are configuration (environment or config file), not a Studio screen, unless a screen is designed later.
+- Plans, quotas, AI and labs are left out on purpose. Workflows, maintenance mode and staging are later.
+
+---
+
+## Epic 14: Getting started
+
+### US-R300 - Open Getting started and see progress
+As a developer on a new project, I want Getting started to open by itself and show how far I am, so that I know what is left to connect my site.
+- Getting started is a menu bar item on a new project, and opens as an overlay right after the project is created (E2E).
+- The header reads "Connect a site to <project>" and "<n> of 8 done" (E2E).
+- The view **Step by step** lists eight steps, each with a status lamp, a short text, a **Done** box and an action or code on the right (E2E).
+- Step 1, "Create the project", is always done and its text names the project's languages (Unit, E2E).
+- Ticking **Done** turns the lamp green and raises the count; unticking turns the lamp empty and lowers it (E2E).
+- Done marks are stored and survive a reload (Integration). [CLARIFY: stored per person or per project; the prototype resets and starts with steps 2 and 3 done as sample data.]
+- Resotone does not tick steps itself; marks are set by hand (E2E). [CLARIFY: should Resotone detect steps that can be known, such as a content type exists, a page exists, a preview URL is set, a webhook exists?]
+
+```gherkin
+Scenario: A new project opens Getting started
+  Given I have just created the project "Kobber Natbus"
+  Then Getting started opens over the editor
+  And I see "Connect a site to Kobber Natbus" and "1 of 8 done"
+
+Scenario: Tick and untick a step
+  Given Getting started is open at "1 of 8 done"
+  When I tick "Done" on "Write the first page"
+  Then its lamp is green and I see "2 of 8 done"
+  When I untick it
+  Then its lamp is empty and I see "1 of 8 done"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer sees it; any project member can tick (Assumed). [CLARIFY: see Done marks above.]
+- API: `GET/PUT /api/v1/projects/{project}/getting-started` (done marks, dismissed flag). 401 not signed in, 403 not a member, 404 unknown project.
+- User feedback: loading skeleton for the steps; a failed save of a tick reverts the box and says "Could not save, try again"; no empty state (the steps are fixed).
+- Activity: none.
+- Telemetry and errors: `getting_started.opened`, `getting_started.step_toggled` (step number only). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12.
+
+### US-R301 - Follow the eight steps with copyable code
+As a developer, I want each step to show the exact action or code I need, so that I can connect my site without reading anything else.
+- Step 2 "Define your first content type" has **Open Components**; step 3 "Write the first page" has **Open the editor** (E2E).
+- Step 4 is "Create a <framework> app" for a new site and "Connect your <framework> site" for an existing site, with a Terminal block and a `.env` block holding `RESOTONE_URL`, `RESOTONE_PROJECT` and `RESOTONE_TOKEN` (E2E).
+- `RESOTONE_URL` and `RESOTONE_PROJECT` are filled in with the real values of this installation and project; the token is a placeholder that points to Project settings > API keys and is never a real key (Unit, E2E).
+- Step 5 "Show content on the site" has a code block that fetches a page from the delivery API (E2E).
+- Step 6 "Turn on the live preview" has a code block that starts the bridge in draft mode and **Set the preview URL**, which opens Project settings > Preview (E2E).
+- Step 7 "Rebuild on publish" is marked optional and has **Add a webhook**, which opens Project settings > Webhooks with the Add webhook dialog (E2E).
+- Step 8 "Invite your team" has **Invite people** (E2E). [CLARIFY: **Invite people** leaves the project for the organisation members page, while project roles are set in Project settings > Members and roles. Which one should the step open? US-R317 assumes the project dialog.]
+- Every code block has a **Copy** button that copies exactly the shown text and says "Copied" (E2E).
+- The `.env` block explains that the preview in step 6 needs a key with access **Drafts and published**, and that a **Published** key is for the live site (E2E). [CLARIFY: the prototype's `.env` uses a published-only key (`rk_pub_...`) and so cannot drive the preview. Two keys, or one preview key kept server-side?]
+- The step actions open the right overlay without losing the Getting started state (E2E).
+
+```gherkin
+Scenario: Copy the environment block
+  Given Getting started shows step 4 for a Nuxt site
+  When I press "Copy" on the ".env" block
+  Then I see "Copied"
+  And the clipboard holds RESOTONE_URL and RESOTONE_PROJECT with this project's real values and a token placeholder
+
+Scenario: Jump to the preview setting
+  Given Getting started is open at step 6
+  When I press "Set the preview URL"
+  Then Project settings opens on "Preview"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer sees it; the actions open places that enforce their own roles.
+- API: none new; reads the project and installation URL. The snippets are built in Studio.
+- User feedback: "Copied" on copy; clipboard refused shows "Could not copy, select the text".
+- Activity: none.
+- Telemetry and errors: `getting_started.code_copied` (step number only, never the text). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12.
+
+### US-R302 - Choose the kind of site and the framework
+As a developer, I want to say whether the site is new, existing or coming from Storyblok, and which framework it uses, so that the steps and code fit my setup.
+- The source menu offers **New site**, **Existing site** and **Moving from Storyblok** (E2E).
+- Framework buttons: **Nuxt**, **Next.js**, **Astro**, **SvelteKit**, **Other** (E2E).
+- New site: step 4 starts with the framework's create command, for example `npx nuxi init web` for Nuxt. Existing site: step 4 only adds the client and the settings (E2E).
+- Nuxt installs `@resotone/nuxt` and uses `useResotonePage(route.path)`; Next.js, Astro and SvelteKit install `@resotone/client` (E2E).
+- **Other** needs no package: plain HTTP (`curl` with a bearer token) and a `<script>` tag for the bridge (E2E).
+- The link "<framework> guide" opens that framework's guide (E2E). [CLARIFY: where the guides live and who writes them; the link only shows a toast in the prototype.]
+- **Moving from Storyblok** replaces the steps with the view in US-R305 (E2E).
+- The choice is kept for the next visit and is shared by the views Step by step and With an agent (Integration). [CLARIFY: per person or per project.]
+- The packages `@resotone/client`, `@resotone/nuxt` and the bridge are built in the same pull request, so the snippets are real, not placeholders (Integration).
+
+```gherkin
+Scenario: Nuxt, new site
+  Given Getting started is open
+  When I choose "New site" and "Nuxt"
+  Then step 4 shows "npx nuxi init web" and "@resotone/nuxt"
+  And step 5 shows "useResotonePage(route.path)"
+
+Scenario: Other framework
+  Given Getting started is open
+  When I choose "Existing site" and "Other"
+  Then step 4 shows no package to install
+  And step 5 shows a curl call with a bearer token
+  And step 6 shows a script tag for the bridge
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any project member.
+- API: part of the getting-started preferences (US-R300). Same errors.
+- User feedback: the view switches at once; no loading state.
+- Activity: none.
+- Telemetry and errors: `getting_started.source_chosen`, `getting_started.framework_chosen` (the choice, no project data). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12.
+
+### US-R303 - Set up the site with a coding agent
+As a developer, I want a ready prompt for my coding agent, so that the agent builds the site from my project's real schema.
+- The view **With an agent** shows "Paste this into your coding agent" and a prompt block with **Copy** (E2E).
+- The prompt holds: the framework, the Resotone URL variable, the project name and id, the languages and the default language, the content types and components, and the schema URL `$RESOTONE_URL/delivery/v1/schema` (Unit, Integration).
+- The prompt is built from the project's real data at the time it is opened (Integration).
+- The prompt tells the agent to create or use the app, read the schema, write one render component per Resotone component, render pages by slug with a 404, add the preview bridge in draft mode only, read the token from `RESOTONE_TOKEN`, and never commit the token (Unit).
+- The prompt never contains a real key (Unit, API).
+- The button after the prompt is labelled with the steps it really marks, and marks exactly those (E2E). [CLARIFY: the prototype says "Done, mark steps 3 to 5" but marks steps 2 to 6 (content type, first page, app, fetch, preview). Which steps should it mark?]
+- A project without content types shows a notice "Define a content type first" with **Open Components**, and the prompt says so (E2E). [CLARIFY: not designed; assumed in the use case.]
+
+```gherkin
+Scenario: Prompt reflects the project
+  Given project "Kobber Natbus" has languages da and en with da as default and a content type "release"
+  When I open "With an agent" and choose "Nuxt"
+  Then the prompt names "Kobber Natbus", its id, "da, en", "release" and the schema URL
+  And it says the token is read from RESOTONE_TOKEN and never committed
+
+Scenario: No content types yet
+  Given the project has no content types
+  When I open "With an agent"
+  Then I see "Define a content type first" and a button "Open Components"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any project member sees it. The prompt contains no secret, so Viewer is enough.
+- API: reads the schema through the management side of the same data as `/delivery/v1/schema` (US-R368). 401, 403, 404 as usual.
+- User feedback: loading skeleton while the schema is read; failure shows "Could not read the project, try again" with a retry button.
+- Activity: none.
+- Telemetry and errors: `getting_started.prompt_copied`. No prompt text in telemetry. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12.
+
+### US-R304 - Learn the basics as an editor
+As an editor, I want a short guide with only three steps, so that I know how to write, add images and publish.
+- The view **For editors** has no framework or source choices and shows three steps, each with a **Done** box (E2E).
+- Step "Write the first page": pick a page in the tree, click on the site and type; it stays a draft until published; **Open the editor** (E2E).
+- Step "Add images": drop images into Media; write the alt text once and it follows the image everywhere; **Open Media** (E2E).
+- Step "Publish": the text says the site shows the page after publishing and, for static sites, after the build, instead of promising "within a minute" for all sites (E2E). [CLARIFY: final wording; the prototype says "within a minute", which only holds for sites that read the API live or have a fast build hook.]
+- The three steps' marks are kept like the marks in US-R300 (Integration).
+
+```gherkin
+Scenario: Editor opens Media from the guide
+  Given I am an Editor and Getting started shows "For editors"
+  When I press "Open Media" on "Add images"
+  Then the Media overlay opens
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any project member.
+- API: same as US-R300.
+- User feedback: as US-R300.
+- Activity: none.
+- Telemetry and errors: `getting_started.step_toggled` with view "editors". Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12.
+
+### US-R305 - Start from Storyblok in Getting started
+As a developer moving from Storyblok, I want Getting started to explain the import and start it, so that I bring my space over before I connect the site.
+- With **Moving from Storyblok** chosen the view says "Bring a Storyblok space over" and lists what happens: components become content types and components, stories become drafts, assets are copied into Media, and a config story becomes Global settings (E2E).
+- **Import from Storyblok** opens the import window on step 1 (E2E, see US-R350).
+- When the import has finished, a person who comes back to Getting started finds the normal steps again for the chosen framework (E2E).
+
+```gherkin
+Scenario: Start the import from Getting started
+  Given Getting started shows "Moving from Storyblok"
+  When I press "Import from Storyblok"
+  Then the window "Import from Storyblok" opens on "Connect"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Admin (the import changes the project; see US-R350).
+- API: none of its own.
+- User feedback: none beyond the import window.
+- Activity: none here; the import writes its own entries (US-R356).
+- Telemetry and errors: `getting_started.import_opened`. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12, importer in resotone 13.
+
+### US-R306 - Dismiss Getting started and bring it back
+As a project member, I want to dismiss Getting started and still find it, so that the menu bar is quiet but the guide is not lost.
+- **Dismiss** closes the overlay, returns to the editor, removes **Getting started** from the menu bar, and shows "Getting started is in the Help menu" (E2E).
+- Help > **Getting started** opens the overlay and puts the item back in the menu bar (E2E).
+- The dismissed state is stored and survives a reload and a new sign-in (Integration). [CLARIFY: per person per project (assumed) or per project; the prototype keeps one global flag for all projects.]
+- A new project shows Getting started again even when another project was dismissed (Integration).
+- The resources at the bottom (Documentation, Delivery API, Source code) open real addresses (E2E). [CLARIFY: targets; they only show toasts in the prototype.]
+
+```gherkin
+Scenario: Dismiss and return
+  Given Getting started is open
+  When I press "Dismiss"
+  Then I am in the editor and I see "Getting started is in the Help menu"
+  And the menu bar has no "Getting started"
+  When I open the Help menu and choose "Getting started"
+  Then the overlay opens and the menu bar shows "Getting started" again
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any project member.
+- API: `PUT /api/v1/projects/{project}/getting-started` with `dismissed`. Errors as US-R300.
+- User feedback: toast on dismiss; a failed save keeps the overlay open and says "Could not save, try again".
+- Activity: none.
+- Telemetry and errors: `getting_started.dismissed`, `getting_started.reopened`. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12.
+
+---
+
+## Epic 15: Project settings
+
+### US-R310 - Change the project's basics
+As a project Admin, I want to change the project's name and its content defaults, so that the project behaves as I want.
+- Project settings > **Project** shows **Project name**, **Project id** (read-only, with **Copy**), **Default content type** and **Allow special characters in slugs** (E2E).
+- **Copy** on the id says "Copied" (E2E).
+- **Default content type** is used when someone creates a document without choosing a type (Integration, see editor stories).
+- With **Allow special characters in slugs** off, new slugs accept only a-z, 0-9, dash and underscore; the editor rejects others with an explanation (Unit, API).
+- Turning the option off while slugs already use special characters keeps the existing slugs and only restricts new and changed ones (Integration). [CLARIFY: not stated in the use case; this is the least destructive reading.]
+- An empty or whitespace-only name is refused with "Name is required" and nothing is saved (Unit, API, E2E).
+- A name already used by another project in the same organisation is refused (API, E2E). [CLARIFY: assumed unique per organisation, as for creating a project.]
+- **Save** says "Saved"; the new name shows in the menu bar and the project list at once (E2E).
+
+```gherkin
+Scenario: Rename the project
+  Given I am Admin and Project settings is open on "Project"
+  When I change "Project name" to "Kobber Natbus Live" and press "Save"
+  Then I see "Saved"
+  And the menu bar shows "Kobber Natbus Live"
+
+Scenario: Empty name
+  Given Project settings is open on "Project"
+  When I clear "Project name" and press "Save"
+  Then I see "Name is required" and nothing is saved
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `PATCH /api/v1/projects/{project}`. 401, 403 (not Admin), 404, 409 (name in use), 422 (invalid value).
+- User feedback: Save button shows a spinner; "Saved" on success; field errors inline; a conflict from another person's save says "Someone else changed the settings, reload".
+- Activity: `project.updated`.
+- Telemetry and errors: `project.settings.saved` (section name only). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 10.
+
+### US-R311 - Set the preview addresses
+As a developer, I want to list the addresses the editor can show my site from, so that editors see drafts on the real site.
+- Project settings > **Preview** has a table with **Name** and **URL** and the text "The editor shows the site from one of these addresses. Pick one in the editor" (E2E).
+- **Add preview URL** adds a row; each row can be edited and removed (E2E). [CLARIFY: editing and removing rows are not designed in the prototype; assumed.]
+- A URL needs the placeholder `{path}`; without it Studio warns "The address has no {path}, the editor cannot open a page" and still lets the person save (Unit, E2E). [CLARIFY: warn only, or refuse?]
+- A URL must be a valid http or https address; `http://localhost` is allowed (Unit, API).
+- A name is required and unique within the project (Unit, API).
+- Rows are saved with **Save**; the same page is reached from Getting started > **Set the preview URL** (E2E).
+- Saved addresses are what the editor offers in US-R312 (Integration).
+- With no preview address the editor says "No preview address is set" with a link to Project settings > Preview and Getting started (E2E).
+
+```gherkin
+Scenario: Add a local preview address
+  Given I am Admin and Project settings is open on "Preview"
+  When I press "Add preview URL", enter "Local" and "http://localhost:3000/api/preview?path={path}" and press "Save"
+  Then I see "Saved"
+  And "Local" is listed in the table
+
+Scenario: Missing placeholder
+  Given Project settings is open on "Preview"
+  When I add the URL "https://example.test/preview" without "{path}"
+  Then I see "The address has no {path}, the editor cannot open a page"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `PUT /api/v1/projects/{project}/preview-urls`. 401, 403, 404, 422 (bad URL, duplicate name).
+- User feedback: Save spinner and "Saved"; inline errors per row; empty state "No preview address yet. Add one so editors can see drafts on the site".
+- Activity: `project.preview_urls_changed`.
+- Telemetry and errors: `project.preview_urls.saved` (row count only). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 10.
+
+### US-R312 - Pick a preview address in the editor
+As an editor, I want to pick which preview address the editor shows, so that I can switch between the production site and a local one.
+- The editor shows a control with the names of the saved preview addresses; the first is used by default (E2E). [CLARIFY: the control is not designed. Where does it sit, what is the default, and is the choice kept per person?]
+- Choosing an address reloads the middle pane with that address and the open page's path in `{path}` (E2E).
+- With one address the control is shown but has nothing to pick, or is hidden (E2E). [CLARIFY: show or hide.]
+- A page that fails to load shows "The site did not answer at <name>" and offers to pick another address (E2E).
+- The choice does not change the project's settings for other people (Integration).
+
+```gherkin
+Scenario: Switch to the local site
+  Given the project has the preview addresses "Production" and "Local"
+  And I am editing the page "Home"
+  When I choose "Local" in the preview address control
+  Then the middle pane loads "http://localhost:3000/api/preview?path=/" 
+
+Scenario: Site does not answer
+  Given I chose "Local" and no site runs on my machine
+  Then I see "The site did not answer at Local" and I can choose "Production"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer (it is a view choice, no change to data).
+- API: none; the choice is kept in the browser or in the person's preferences. [CLARIFY]
+- User feedback: pane shows a spinner while loading; failure text as above; empty state links to Project settings > Preview.
+- Activity: none.
+- Telemetry and errors: `preview.address_picked`, `preview.load_failed` (no URL in telemetry, since it may be a private address). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 6 (editor), settings in resotone 10.
+
+### US-R313 - Set the languages
+As a project Admin, I want to say which languages the project has, so that the editor, lists and delivery API follow.
+- Project settings > **Languages** has **Languages** (a text box such as "da, en"), **Default language** and **Fall back to the default language when a translation is missing** (on by default) (E2E).
+- The default language must be one of the listed languages (Unit, API).
+- An unknown language code is refused with a message naming the code (Unit, API). [CLARIFY: which list of codes is valid, for example BCP 47 tags.]
+- Removing a language that has content shows a warning "Values in <language> will be hidden" before saving, and the values are kept in the database but not shown or delivered (E2E, Integration). [CLARIFY: hidden or deleted; the use case leaves it open, the non-destructive reading is used here.]
+- Adding a language shows it in the editor's language menu, the Lists name columns and the delivery API (E2E, API).
+- With fall back on, a missing translation returns the default language's value from the delivery API; with it off, the field is empty (API).
+- At least one language is required (Unit, API).
+
+```gherkin
+Scenario: Add English
+  Given the project has the language "da"
+  When I set Languages to "da, en", keep the default "da" and press "Save"
+  Then the editor's language menu offers "da" and "en"
+
+Scenario: Unknown code
+  Given Project settings is open on "Languages"
+  When I enter "da, xx-nope" and press "Save"
+  Then I see "Unknown language code: xx-nope" and nothing is saved
+
+Scenario: Remove a language with content
+  Given the project has "da" and "en" and pages have English text
+  When I set Languages to "da" and press "Save"
+  Then I first see "Values in en will be hidden" and must confirm
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `PUT /api/v1/projects/{project}/languages`. 401, 403, 404, 422 (unknown code, default not listed, none listed).
+- User feedback: Save spinner and "Saved"; inline errors; confirmation dialog when a language with content is removed.
+- Activity: `project.languages_changed`.
+- Telemetry and errors: `project.languages.saved` (counts only). Sentry only for unexpected errors.
+- Background work: no (hiding is a query rule, not a job).
+- PR: resotone 10.
+
+### US-R314 - Set media rules
+As a project Admin, I want to limit what can be uploaded, so that Media stays within what the site can use.
+- Project settings > **Media** has **Largest file** (for example 50 MB), **Allowed file types** (for example `jpg, png, webp, avif, svg, pdf, mp3`) and **Require alt text on images** (on) (E2E).
+- Uploads over the largest size or of another type are refused by the API and in Studio with a message naming the rule (API, E2E).
+- With the alt text rule on, an image without alt text cannot be saved as finished; the media stories define how (Integration). [CLARIFY: the asset field also has **Require alt text**. Which wins, or do both apply?]
+- A value that is not a size or a list of known types is refused inline (Unit, API).
+- Changing the rules does not touch files already in Media; they are flagged where they break the new rules (Integration). [CLARIFY: not stated; flagging is assumed.]
+- The installation may set a hard upper bound that the project value cannot exceed (API). [CLARIFY: not stated; see US-R386.]
+
+```gherkin
+Scenario: File type not allowed
+  Given Allowed file types are "jpg, png, pdf"
+  When someone uploads "song.mp3" to Media
+  Then the upload is refused with "mp3 is not an allowed file type"
+
+Scenario: Change the largest file
+  Given Project settings is open on "Media"
+  When I set "Largest file" to "10 MB" and press "Save"
+  Then I see "Saved" and a 12 MB upload is refused
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `PUT /api/v1/projects/{project}/media-rules`. 401, 403, 404, 422. Upload refusals are 413 (size) and 415 (type).
+- User feedback: Save spinner and "Saved"; inline errors.
+- Activity: `project.media_rules_changed`.
+- Telemetry and errors: `project.media_rules.saved`. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 10 (rules), resotone 9 (enforcement in Media).
+
+### US-R315 - Set project members' roles
+As a project Admin, I want to give each member a project role, so that people can do what they should and no more.
+- Project settings > **Members and roles** has a table with **Name** and **Role** (E2E).
+- The organisation owner shows as "Admin, owner of <organisation>" and cannot be changed here (E2E, API).
+- For other members the role is picked from **Viewer**, **Editor**, **Publisher**, **Admin** and applied with **Save** (E2E).
+- The note explains: Viewer reads. Editor writes drafts. Publisher also publishes. Admin also changes components and settings (E2E).
+- Demoting or removing the last Admin is refused (API). [CLARIFY: the use case says "removing the last Admin: Assumed refused"; as the owner is always Admin, when can this occur?]
+- A role change takes effect on the person's next request, not at next sign-in (API, Integration).
+- An Admin may lower their own role only if another Admin or the owner remains (API). [CLARIFY: self-demotion rule.]
+- The change is written to Activity as "changed the role of <person> to <role>" (Integration).
+- A person that only exists as an organisation member without a project role is listed with the role "No access" and can be given one (E2E). [CLARIFY: do organisation members get a default project role?]
+
+```gherkin
+Scenario: Make a member Editor
+  Given Agnes Hedegaard is a Viewer in the project
+  When I set her role to "Editor" and press "Save"
+  Then I see "Saved"
+  And Activity shows "changed the role of Agnes Hedegaard to Editor"
+
+Scenario: The owner cannot be changed
+  Given Søren Graham is owner of Musikskolen Gasolin'
+  Then his row shows "Admin, owner of Musikskolen Gasolin'" and has no role menu
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `PUT /api/v1/projects/{project}/members/{user}` with the role. 401, 403, 404, 409 (would leave no Admin), 422 (unknown role).
+- User feedback: Save spinner and "Saved"; a refused change names the reason.
+- Activity: `member.role_changed`.
+- Telemetry and errors: `member.role.changed` (role names only, no person). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 10 (screen), resotone 1 (membership tables).
+
+### US-R316 - Remove a member from the project
+As a project Admin, I want to remove someone from the project, so that a person who left loses access to it.
+- Each row except the owner has **Remove from project** (E2E). [CLARIFY: not designed in the prototype; assumed here.]
+- A confirmation says what the person loses and that their drafts and comments stay in the project (E2E). [CLARIFY: what happens to the person's drafts, comments and assigned items.]
+- The person stays a member of the organisation and keeps their other projects (API).
+- The owner cannot be removed (API).
+- A removed person's open session loses access to this project at once (API).
+- The removal is written to Activity (Integration).
+
+```gherkin
+Scenario: Remove a member
+  Given Agnes Hedegaard is an Editor in the project
+  When I press "Remove from project" on her row and confirm
+  Then she is no longer listed
+  And she cannot open the project, but still sees her other projects
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `DELETE /api/v1/projects/{project}/members/{user}`. 401, 403, 404, 409 (owner or last Admin).
+- User feedback: confirmation dialog; "Member removed" toast; a failure keeps the row and says why.
+- Activity: `member.removed`.
+- Telemetry and errors: `member.removed`. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 10.
+
+### US-R317 - Invite someone to the project
+As a project Admin, I want to invite a person to the project with a role, so that they can start working without a second step.
+- **Invite to project** opens a dialog asking for an email address and a role (E2E). [CLARIFY: the dialog is not designed; the prototype only shows a toast.]
+- The person receives an invitation mail (email sending, US-R380, must be on); the dialog shows "Invitation sent" (E2E, Integration).
+- Accepting the invitation also makes the person a member of the organisation (Integration).
+- An address that already belongs to a member is refused with "<address> is already a member" (API, E2E).
+- An address with a pending invitation says so and offers to send it again (API, E2E).
+- Without email sending on this installation, the button explains "This installation cannot send email" and is disabled; the Admin can copy an invitation link instead (E2E). [CLARIFY: is a copyable link wanted when no SMTP is set? Not in the use cases.]
+- The invitation is accepted or declined as in the accounts stories.
+- There is one invite function per level: this dialog for the project and the organisation page for the organisation (E2E). [CLARIFY: the redesign wants "one place per function", but the prototype has two buttons. Keep both, or remove one?]
+
+```gherkin
+Scenario: Invite an editor
+  Given I am Admin and email sending is on
+  When I press "Invite to project", enter "agnes.hedegaard@sangakademiet.example.test", choose "Editor" and send
+  Then I see "Invitation sent"
+  And "agnes.hedegaard@sangakademiet.example.test" is listed as invited with the role "Editor"
+
+Scenario: Already a member
+  Given Agnes Hedegaard is a member
+  When I invite her address again
+  Then I see "agnes.hedegaard@sangakademiet.example.test is already a member"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `POST /api/v1/projects/{project}/invitations`. 401, 403, 404, 409 (already member), 422 (bad address or role), 503 (no email sending).
+- User feedback: Send spinner; "Invitation sent"; mail failure says "We could not send the mail, try again" and keeps the invitation as pending.
+- Activity: `member.invited`.
+- Telemetry and errors: `invitation.sent`. No address in telemetry. Sentry for mail relay failures.
+- Background work: yes, the mail goes through the mail queue so a relay outage does not lose it.
+- PR: resotone 10, with resotone 2 (invitations, SMTP).
+
+### US-R318 - Export the project
+As a project Admin, I want to export everything in the project, so that I have my own copy.
+- Project settings > Import, export and danger zone > **Export** says "All documents, components, lists and media as one archive" (E2E).
+- Pressing **Export** says "Export started"; the work runs in the background (E2E, Integration).
+- When ready, the Admin gets a download of the archive, in Studio and in Activity (E2E). [CLARIFY: not designed; assumed. Also whether a mail is sent when it is ready.]
+- The archive holds documents with their versions, components, lists, tags, global settings and media files (Integration). [CLARIFY: archive format, whether versions are included, and whether it can be imported back (use case says not stated).]
+- The archive contains no API keys, no webhook secrets and no password data (Unit, Integration).
+- A second export while one runs is refused with "An export is already running" (API).
+- A failed export says so and offers to start again (E2E).
+- The archive link is private to the person who asked and expires (API). [CLARIFY: how long.]
+
+```gherkin
+Scenario: Export
+  Given I am Admin and Project settings is open on the danger zone page
+  When I press "Export"
+  Then I see "Export started"
+  And when it is ready I can download the archive
+
+Scenario: Export already running
+  Given an export is running
+  When I press "Export"
+  Then I see "An export is already running"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `POST /api/v1/projects/{project}/exports` (202), `GET /api/v1/projects/{project}/exports/{id}` for status and the download. 401, 403, 404, 409 (already running), 410 (expired).
+- User feedback: "Export started"; a progress line while it runs; success shows a download button; error shows "Export failed" with **Try again**.
+- Activity: `project.exported`.
+- Telemetry and errors: `project.export.started`, `project.export.finished`, `project.export.failed` (size bucket, no content). Sentry for failed jobs.
+- Background work: yes, a job.
+- PR: resotone 10.
+
+### US-R319 - Duplicate the project
+As a project Admin, I want to copy a project, so that I can start a new one from a good setup.
+- **Duplicate** opens a dialog with a name and the choice to copy content too; the text says "Copies components and lists, optionally the content" (E2E). [CLARIFY: not designed; the prototype button does nothing.]
+- The new project is in the same organisation and the person who duplicates becomes its Admin (Integration).
+- Components, lists, global settings, tags, languages and media rules are copied; members, API keys, webhooks and activity are not (Integration). [CLARIFY: the use case names components and lists only. Are tags, global settings, languages, preview addresses and media rules copied?]
+- With content copied, documents become drafts or keep their status (Integration). [CLARIFY]
+- The name must be unique in the organisation (API).
+- A large copy runs in the background and the new project shows "Copying" until ready (E2E, Integration).
+- The copy fails cleanly: no half-built project is left behind (Integration).
+- Overlaps with "Components from another project" in the New project dialog (E2E). [CLARIFY: keep both?]
+
+```gherkin
+Scenario: Duplicate without content
+  Given I am Admin of "Kobber Natbus"
+  When I press "Duplicate", enter "Kobber Natbus Staging" and leave "Copy the content" off
+  Then a project "Kobber Natbus Staging" exists in the organisation with the same components and lists and no documents
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin of the source; the right to create projects in the organisation (see organisation stories) [CLARIFY: who may create projects].
+- API: `POST /api/v1/projects/{project}/duplicates`. 401, 403, 404, 409 (name), 202 when queued.
+- User feedback: dialog spinner; the new project shows "Copying" with a progress line; error says what failed.
+- Activity: `project.duplicated` (in the source) and `project.created` (in the new project).
+- Telemetry and errors: `project.duplicate.started`, `.finished`, `.failed`. Sentry for failed jobs.
+- Background work: yes, a job when content is copied.
+- PR: resotone 10.
+
+### US-R320 - Delete the project
+As a project Admin, I want to delete a project safely, so that I do not remove one by mistake.
+- Project settings > danger zone has **Delete** in red, under a line, with the text "Removes everything in <project>. Cannot be undone" (E2E).
+- Pressing **Delete** opens a confirmation that asks the person to type the project name; the confirm button is disabled until it matches (Unit, E2E).
+- On confirm, the project, its documents, components, lists, tags, media, API keys, webhooks and activity are removed, and Studio shows the projects overview (E2E, Integration).
+- Keys of the deleted project stop working at once (401) and its webhooks stop firing (API, Integration).
+- **Cancel** closes the dialog and changes nothing (E2E).
+- The use case says the actor is the project Admin, or only the organisation owner (API). [CLARIFY: which role may delete.]
+- Media files are removed from storage as well, in the background (Integration). [CLARIFY: or kept for a grace period; the use case says "cannot be undone".]
+- A project that is in the middle of an import or export cannot be deleted until it ends (API). [CLARIFY]
+- The deletion is recorded where the organisation owner can see it, since the project's own Activity is gone (Integration). [CLARIFY: where.]
+
+```gherkin
+Scenario: Delete needs the name
+  Given I am Admin of "Kobber Natbus" and I pressed "Delete"
+  Then the button "Delete project" is disabled
+  When I type "Kobber Natbus"
+  Then the button is enabled
+  And after I press it I see the projects overview without "Kobber Natbus"
+
+Scenario: Cancel
+  Given the delete confirmation is open
+  When I press "Cancel"
+  Then the project is unchanged
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin (as written in the use case; see clarification).
+- API: `DELETE /api/v1/projects/{project}` with the name as confirmation in the body. 401, 403, 404, 409 (job running), 422 (name does not match).
+- User feedback: confirm button spinner; success lands on the projects overview with "Project deleted"; failure keeps the dialog.
+- Activity: `project.deleted` (in the organisation's log, since the project's log goes with it).
+- Telemetry and errors: `project.deleted`. Sentry for storage clean-up failures.
+- Background work: yes, removal of media files and of rows beyond the first transaction.
+- PR: resotone 10.
+
+### US-R321 - Project settings are for Admins and saved page by page
+As a project member, I want Project settings to show what I may change and nothing I may not, so that I do not try things that fail.
+- The Project settings icon and the user-menu item are shown to everyone; a member who is not Admin sees the pages read-only, without **Save** (E2E). [CLARIFY: the use case assumes that other roles see nothing or read-only. Which? API keys and webhook URLs are sensitive, so Viewer and Editor may see nothing.]
+- Calls to change settings by a non-Admin get 403 even when the UI is bypassed (API).
+- One **Save** at the top applies to all unsaved changes on the open page (E2E).
+- Leaving a page with unsaved changes asks "Discard changes?" (E2E).
+- A failed save keeps what the person typed and shows the error (E2E).
+- Pages with their own action buttons (Webhooks, API keys, danger zone) save at once and do not use Save (E2E).
+- ⌘K and the menu bar open the overlay on the last used page (E2E).
+
+```gherkin
+Scenario: Editor opens settings
+  Given I am an Editor
+  When I open Project settings
+  Then I cannot change anything and I see no Save button
+
+Scenario: Unsaved changes
+  Given I changed "Project name" and did not save
+  When I click "Languages"
+  Then I am asked "Discard changes?"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Admin to change; read access for others is open (see clarification).
+- API: all `/api/v1/projects/{project}/...` settings calls return 403 for non-Admins.
+- User feedback: read-only state explained with "Only an Admin can change these settings".
+- Activity: none.
+- Telemetry and errors: `project.settings.opened` (section). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 10.
+
+---
+
+## Epic 16: Webhooks and API keys
+
+### US-R330 - Add a webhook
+As a project Admin or developer, I want to add a webhook, so that Resotone calls my build service or another system when content changes.
+- Project settings > **Webhooks** explains "Resotone calls these addresses when content changes. Use a build hook to rebuild a static site" and lists webhooks with kind, events and **Last call** (E2E).
+- **Add webhook** opens a dialog with **Name** (for example "Vercel build"), **Kind**, **URL** and **When** (E2E).
+- **Kind** is "Build hook: a plain POST, for Vercel, Netlify, Cloudflare Pages or Coolify" or "Signed JSON: the change as JSON, signed with a secret" (E2E).
+- The URL field shows the hint "In Vercel: Project settings, Git, Deploy Hooks" for build hooks (E2E).
+- **When** has the events Published, Unpublished, Deleted, Draft saved; the defaults are Published and Unpublished on, Deleted and Draft saved off (E2E). [CLARIFY: the use case says "Published, Unpublished (on), Deleted, Draft saved (off)". Is Published on by default?]
+- At least one event must be chosen (Unit, API).
+- The URL must be https; http is refused except for localhost (Unit, API). [CLARIFY: the use case says "Not an https URL: Assumed: Studio warns". Warn or refuse?]
+- A URL that points to an address inside the server's own network (loopback, private ranges, link-local) is refused so that webhooks cannot be used to reach internal services (Unit, API). [CLARIFY: not stated; needed unless an installation allows it by configuration.]
+- A name is required (Unit, API).
+- **Add webhook** says "Webhook added" and the new row appears (E2E).
+- **Cancel** closes without saving (E2E).
+
+```gherkin
+Scenario: Add a build hook
+  Given I am Admin and Project settings is open on "Webhooks"
+  When I press "Add webhook", enter "Vercel build", choose "Build hook", enter "https://api.vercel.com/v1/integrations/deploy/abc" and keep "Published" and "Unpublished" on
+  And I press "Add webhook"
+  Then I see "Webhook added"
+  And "Vercel build" is listed as a Build hook
+
+Scenario: No event chosen
+  Given the "Add webhook" dialog is open
+  When I switch off all events and press "Add webhook"
+  Then I see "Choose at least one event" and nothing is added
+
+Scenario: Not a web address
+  Given the "Add webhook" dialog is open
+  When I enter the URL "ftp://example.test/hook"
+  Then I see "Use an https address"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `POST /api/v1/projects/{project}/webhooks`. 401, 403, 404, 422 (URL, events, name).
+- User feedback: button spinner; "Webhook added"; inline field errors; empty state "No webhooks yet. Add one to rebuild a static site when content changes".
+- Activity: `webhook.created` ("added the webhook").
+- Telemetry and errors: `webhook.created` (kind only; no URL, since a URL can hold a secret). Sentry only for unexpected errors.
+- Background work: no for adding; calls are US-R372 and US-R373.
+- PR: resotone 10.
+
+### US-R331 - Make and show the secret of a Signed JSON webhook
+As a developer, I want the secret of a Signed JSON webhook to be made for me and shown once, so that my receiver can check the signature.
+- For kind **Signed JSON** the dialog has no secret field; Resotone makes a random secret when the webhook is added (Unit, API). [CLARIFY: assumed in the use case; or can the person set their own?]
+- After adding, the dialog shows the secret once with **Copy** and the text "You cannot see this again" (E2E).
+- The secret is stored so that it cannot be shown again (hashed is not enough for signing; stored encrypted) (Integration). [CLARIFY: how secrets are stored at rest.]
+- The list never shows the secret; the row says "Secret set" (E2E).
+- A person can make a new secret for a webhook with **New secret**, which shows it once and stops the old one at once (E2E). [CLARIFY: rotation is not in the use case; without it, a lost secret means deleting the webhook.]
+- The signature scheme is described in the API reference, with the header name and the algorithm (Integration). [CLARIFY: JSON shape, header name, algorithm and timestamp for replay protection are not stated in the use cases (gap).]
+- Secrets never appear in Activity, logs, telemetry or error reports (Unit, Integration).
+- Build hooks have no secret (E2E).
+
+```gherkin
+Scenario: Secret shown once
+  Given I add a webhook of kind "Signed JSON"
+  Then I see its secret with a "Copy" button and "You cannot see this again"
+  When I close the dialog and open the webhook again
+  Then the secret is not shown and the row says "Secret set"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: secret is returned only in the response of `POST /webhooks` and `POST /webhooks/{id}/secret`. 401, 403, 404.
+- User feedback: the secret dialog is modal and the Admin must press **Done**; copy failure says "Select and copy the text".
+- Activity: `webhook.created`, `webhook.secret_renewed`.
+- Telemetry and errors: `webhook.secret.shown`, `webhook.secret.renewed`. Never the secret.
+- Background work: no.
+- PR: resotone 10.
+
+### US-R332 - Edit and delete a webhook
+As a project Admin, I want to change or delete a webhook, so that I can fix an address or stop calls.
+- Each row has a **More** menu with **Edit**, **Disable** or **Enable**, and **Delete** (E2E). [CLARIFY: the prototype has **More** with no actions; the menu items are assumed.]
+- **Edit** opens the Add dialog filled in; the kind cannot be changed after the webhook is created (E2E). [CLARIFY]
+- **Disable** keeps the webhook but sends no calls; the row shows "Off" (API, E2E). [CLARIFY: is a disable switch wanted?]
+- **Delete** asks for confirmation naming the webhook and says that calls stop at once; it removes the webhook (E2E, API).
+- Calls already queued for a deleted or disabled webhook are dropped (Integration).
+- The Last call of a deleted webhook is gone with it (Integration).
+- Editing the URL of a webhook clears its failed state until the next call (Integration).
+
+```gherkin
+Scenario: Delete a webhook
+  Given the webhook "Vercel build" exists
+  When I open "More" on its row, choose "Delete" and confirm
+  Then "Vercel build" is no longer listed
+  And Activity shows that I deleted the webhook
+
+Scenario: Fix the address
+  Given "Vercel build" failed because its URL was wrong
+  When I choose "Edit", correct the URL and press "Save"
+  Then the row shows the new address and "Run now" works
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `PATCH /api/v1/projects/{project}/webhooks/{id}`, `DELETE /api/v1/projects/{project}/webhooks/{id}`. 401, 403, 404, 422.
+- User feedback: "Webhook saved", "Webhook deleted"; failure keeps the dialog.
+- Activity: `webhook.updated`, `webhook.deleted`.
+- Telemetry and errors: `webhook.updated`, `webhook.deleted`. Sentry only for unexpected errors.
+- Background work: no (queued calls are dropped when the job runs and finds no webhook).
+- PR: resotone 10.
+
+### US-R333 - Run a build now and see the last call
+As an Admin, developer or publisher, I want to start a build by hand and see how the last call went, so that I know the site is rebuilt.
+- Each webhook row shows **Last call**: a lamp, the HTTP status and when (for example "200 · 2 hours ago") (E2E).
+- A row never called shows "No calls yet" (E2E).
+- A successful call (2xx) has a green lamp; a failed call has a coral lamp (E2E).
+- Build hook rows have **Run now**; Signed JSON rows do not (E2E).
+- **Run now** sends the plain POST at once and says "Build started" (E2E, Integration).
+- **Run now** is allowed for Admin, and for Publisher as assumed (API). [CLARIFY: Publisher may run? Use case says Assumed.]
+- **Run now** is not bundled with the one-minute window (Integration).
+- Pressing **Run now** twice within a few seconds sends one call (Integration). [CLARIFY: not stated; avoids double builds.]
+- A failed **Run now** shows "Build hook answered 502" and the lamp turns coral (E2E).
+- The call log is only the last call; no history of calls is kept in the UI (E2E). [CLARIFY: use case says a call log beyond the last call is not designed.]
+- The request timeout for a call is limited, and a timeout counts as a failed call (Unit, Integration). [CLARIFY: the timeout.]
+
+```gherkin
+Scenario: Run now
+  Given the Build hook "Vercel build" last answered "200 · 2 hours ago"
+  When I press "Run now" on its row
+  Then I see "Build started"
+  And the Last call shows "200 · just now"
+
+Scenario: Service is down
+  Given the build service answers 502
+  When I press "Run now"
+  Then the Last call shows 502 with a coral lamp
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin (Publisher assumed).
+- API: `POST /api/v1/projects/{project}/webhooks/{id}/run` (202). 401, 403, 404, 409 (webhook is Signed JSON or disabled).
+- User feedback: button spinner; "Build started"; failure text with the status.
+- Activity: `webhook.run` ("started a build").
+- Telemetry and errors: `webhook.run.started`, `webhook.call.ok`, `webhook.call.failed` (status class only). Sentry only for unexpected errors, not for a failing receiver.
+- Background work: yes, calls are sent by the job runner.
+- PR: resotone 10.
+
+### US-R334 - Handle a failed webhook
+As an Admin or developer, I want to see a failed call and retry it, so that the site does not stay out of date unnoticed.
+- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration).
+- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (E2E).
+- **Retry** sends the call again and says "Build hook sent again" (E2E).
+- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration).
+- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration).
+- The Last call lamp is coral until a call succeeds (E2E).
+- Nobody is sent an email about a failure (E2E). [CLARIFY: notification is not designed; wanted?]
+- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration).
+
+```gherkin
+Scenario: Retry a failed build hook
+  Given "Vercel build" failed with 502 after publishing "Midnat Havn"
+  Then Activity shows "Build hook Vercel build failed with 502 after publishing Midnat Havn"
+  When I press "Retry" in Waiting
+  Then I see "Build hook sent again"
+  And the Waiting item is gone once the service answers 200
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin or Publisher sees Waiting; Retry as US-R333.
+- API: `POST /api/v1/projects/{project}/webhooks/{id}/retry` (202). Errors as US-R333.
+- User feedback: Retry spinner; "Build hook sent again"; the failure stays visible with its status.
+- Activity: `webhook.failed`, `webhook.retried`.
+- Telemetry and errors: `webhook.call.failed`, `webhook.retried`. Sentry only if Resotone's own sender fails, never because the receiver answers an error.
+- Background work: yes.
+- PR: resotone 10, with resotone 11 for Activity.
+
+### US-R335 - Resotone retries a failed call by itself
+As an Admin, I want failed calls to be tried again automatically within limits, so that a short outage at the build service does not need me.
+- A failed call is tried again a limited number of times with growing waits, then marked failed (Integration). [CLARIFY: the retry policy is not stated. How many tries, what waits, which statuses retry (5xx and timeouts, not 4xx), and whether Retry-After is honoured?]
+- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration).
+- Several calls bundled into one are retried as one call (Integration).
+- A manual **Run now** is not retried automatically (Integration). [CLARIFY]
+- The retry limits are the same for all webhooks and are not set by the project (Unit). [CLARIFY: or installation configuration.]
+- The Last call shows the final result of the last attempt and how many tries were made (E2E). [CLARIFY]
+
+```gherkin
+Scenario: Short outage
+  Given the build service answers 503 twice and then 200
+  When a page is published
+  Then the Last call shows 200
+  And Activity shows no failure
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: not user-triggered.
+- API: none; the webhook list reports `attempts` in the last call.
+- User feedback: none until the final result.
+- Activity: `webhook.failed` on the final failure only.
+- Telemetry and errors: `webhook.call.retry` (attempt number, status class). Sentry only for unexpected errors.
+- Background work: yes, retries live in the job runner.
+- PR: resotone 10.
+
+### US-R336 - Create an API key
+As a project Admin or developer, I want to create a read-only key with a name and an access, so that a site can read content and nothing else.
+- Project settings > **API keys** says "Read-only keys for the delivery API" and lists keys with **Name**, **Access** and the masked key (for example `rk_pub_••••3f9a`, `rk_prv_••••81c2`) (E2E).
+- **New key** opens a dialog asking for **Name** and **Access**: **Published**, or **Drafts and published** (preview) (E2E). [CLARIFY: dialog not designed; assumed.]
+- After **Create** the dialog shows the full key once with **Copy** and "You cannot see this again" (E2E).
+- A published key is prefixed `rk_pub_` and a preview key `rk_prv_` (Unit).
+- The key is stored only as a hash; Resotone cannot show it again (Integration, API). [CLARIFY: how the key is stored.]
+- The name is required and unique in the project (Unit, API).
+- A key is read-only: it cannot create, change or delete anything (API).
+- A key is bound to one project and cannot read another's content (API).
+- Keys have no expiry unless the person sets one (E2E). [CLARIFY: expiry date, last-used time and a key for writing (for a coding agent or a script) are not in the sources.]
+- The key never appears in Activity, logs or telemetry (Unit, Integration).
+
+```gherkin
+Scenario: Create a preview key
+  Given I am Admin and Project settings is open on "API keys"
+  When I press "New key", enter "Preview" and choose "Drafts and published"
+  And I press "Create"
+  Then I see a key starting with "rk_prv_" and "You cannot see this again"
+  And after I close the dialog the table lists "Preview" with the key masked
+
+Scenario: Name already used
+  Given a key named "Preview" exists
+  When I create another key named "Preview"
+  Then I see "A key with this name already exists"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `POST /api/v1/projects/{project}/api-keys`; the full key is only in this response. 401, 403, 404, 422.
+- User feedback: spinner; the key dialog is modal; copy failure says "Select and copy the text"; empty state "No keys yet. Create one so your site can read content".
+- Activity: `apikey.created` ("created the API key").
+- Telemetry and errors: `apikey.created` (access only). Never the key.
+- Background work: no.
+- PR: resotone 10 (screen), resotone 1 (keys move to the project).
+
+### US-R337 - Revoke an API key
+As a project Admin, I want to revoke a key, so that a leaked or unused key stops working.
+- **Revoke** on a row opens a confirmation that names the key and says the sites using it will stop getting content (E2E). [CLARIFY: confirmation not designed; assumed.]
+- After confirming, the key stops working at once; the next delivery call with it gets 401 (API).
+- The row disappears, or shows "Revoked" for a while (E2E). [CLARIFY]
+- A revoked key cannot be brought back; a new key is created instead (API).
+- Revoking is written to Activity (Integration).
+- Only an Admin may revoke (API).
+
+```gherkin
+Scenario: Revoke
+  Given the key "Preview" is in use by a site
+  When I press "Revoke" on its row and confirm
+  Then "Preview" is no longer active
+  And a delivery call with that key gets 401
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin.
+- API: `DELETE /api/v1/projects/{project}/api-keys/{id}`. 401, 403, 404. Delivery calls with the key then get 401.
+- User feedback: confirmation dialog; "Key revoked"; failure says why.
+- Activity: `apikey.revoked`.
+- Telemetry and errors: `apikey.revoked`. Sentry only for unexpected errors.
+- Background work: no (any key cache expires at once; see US-R366).
+- PR: resotone 10.
+
+---
+
+## Epic 17: Activity and usage
+
+### US-R340 - Read what happened in the project
+As a project member, I want a feed of what changed and who did it, so that I know the state of the project.
+- Menu bar > **Activity** (and ⌘K > Activity) opens the overlay on **What happened** (E2E).
+- The header shows "Activity", the project name and domain, and **Open site** (E2E). [CLARIFY: target of **Open site**; assumed the production site address. Where is it stored (project settings has no site address; New project has Site URL)?]
+- Events are grouped by day, newest first. Each shows who (initials), what, the thing, the page's status lamp where there is one, and the time (E2E).
+- Event texts: "published", "changed the hero on", "commented on", "uploaded 4 images to", "added the field genre to", "added 2 entries to the list", "invited", "created the API key", "added the webhook", "changed the role of ... to" (E2E).
+- A failed webhook shows with a coral alert instead of initials (E2E).
+- Nothing matching shows "Nothing here" (E2E).
+- Every role in the project can read Activity (API). [CLARIFY: assumed; Activity names people and settings changes.]
+- The feed shows events of this project only (API, RLS).
+- Rows are kept 90 days (Integration, US-R341).
+
+```gherkin
+Scenario: See a publish
+  Given Agnes Hedegaard published "Midnat Havn" a minute ago
+  When I open Activity
+  Then the top row under "Today" reads "Agnes Hedegaard published Midnat Havn" with a green lamp and "1 min ago"
+
+Scenario: Failed webhook
+  Given the build hook "Vercel build" failed with 502
+  Then the feed shows a coral alert row "Build hook Vercel build failed with 502"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer.
+- API: `GET /api/v1/projects/{project}/activity?cursor=&member=&kind=&scope=`. 401, 403, 404, 422 (bad filter).
+- User feedback: skeleton rows while loading; "Nothing here" empty state; failure says "Could not load activity" with **Try again**.
+- Activity: none (reading is not audited).
+- Telemetry and errors: `activity.opened`. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 11.
+
+### US-R341 - Every change writes an audit entry; entries expire after 90 days
+As a project Admin, I want every change to be recorded once and only once, so that Activity can be trusted.
+- Each change in the product writes one audit entry in the same transaction as the change, with project, actor, action, target (type, id and a label), and time (Integration).
+- Covered actions are pages (save, publish, unpublish, schedule, delete, restore), comments, media, components, lists, tags, global settings, webhooks, API keys, members and roles, invitations, project settings, export, duplicate, import (Integration). The other batches name their own `domain.action` entries and this batch writes the ones listed in its Operations blocks.
+- An entry holds no field values, no secrets and no personal data beyond the actor's id and a label; labels are text at that moment (Unit, Integration). [CLARIFY: whether labels are kept when a person is removed or erased.]
+- A rolled-back change writes no entry (Integration).
+- An action done by a system (scheduled publish, import, retry) names the system as actor, and for scheduled publish the person who scheduled it (Integration). [CLARIFY: how the feed shows system actors.]
+- Entries older than 90 days are deleted by a daily job; the period is an installation setting (Integration). [CLARIFY: the use case says "Kept for 90 days on the installation"; is it configurable?]
+- Entries cannot be changed or deleted through the API (API).
+- Failed attempts (403, 422) are not written (Integration).
+
+```gherkin
+Scenario: Entry in the same transaction
+  Given I rename the project
+  When the rename is saved
+  Then exactly one "project.updated" entry exists with me as actor
+
+Scenario: Old entries expire
+  Given an entry is 91 days old
+  When the nightly clean-up has run
+  Then the entry is gone and a 10-day-old entry is still there
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: not user-triggered.
+- API: none to write; read through US-R340.
+- User feedback: none.
+- Activity: this story is the audit table itself.
+- Telemetry and errors: `audit.written` (action name only), `audit.expired` (count). Sentry for a failed write, which should fail the whole change.
+- Background work: yes, a daily clean-up job.
+- PR: resotone 11.
+
+### US-R342 - Filter the activity
+As a project member, I want to filter the feed, so that I only see what I care about.
+- Tabs **Everyone**, **Mine**, **Mentions** (E2E).
+- A member menu with **All members** or one member (E2E).
+- A kind menu: All kinds, Pages, Comments, Media, Components and lists, Webhooks, People and roles, Settings and keys (E2E).
+- Filters combine; the result is fetched by the server so older pages respect them (API).
+- **Mentions** shows only events that mention me (E2E). [CLARIFY: mentions are not designed in the editor; the prototype shows all comment events. Until mentions exist, show comments on pages I have commented on, or hide the tab?]
+- No match shows "Nothing here" (E2E).
+- The choice is kept while the overlay is open and reset when it is closed (E2E). [CLARIFY]
+
+```gherkin
+Scenario: Only webhooks
+  Given the feed has page and webhook events
+  When I choose the kind "Webhooks"
+  Then I see only webhook events
+
+Scenario: Mine
+  Given Agnes published a page and I commented on another
+  When I open the tab "Mine"
+  Then I see only my comment
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer.
+- API: the query parameters of US-R340. 422 for an unknown kind or member.
+- User feedback: the feed shows a spinner while filtering; "Nothing here" when empty.
+- Activity: none.
+- Telemetry and errors: `activity.filtered` (filter kind, no member). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 11.
+
+### US-R343 - Open what an activity row is about
+As a project member, I want a click on a row to take me to the thing, so that I can look at it.
+- A page event opens the page in the editor with **History** in the right panel (E2E).
+- A comment event opens the page with **Comments** (E2E).
+- A media event opens Media; a component change opens Components on that component; a list change opens Lists on that list (E2E). [CLARIFY: the prototype's list row opens Lists without picking the list; the list should be picked.]
+- A webhook or API key event opens Project settings on that section; a role change opens Members and roles (E2E).
+- An invitation opens the organisation members page (E2E).
+- A scheduled-publish row opens the page with History (E2E). [CLARIFY: the prototype opens it without History.]
+- A row whose thing no longer exists shows "This no longer exists" and stays in the feed (E2E, API). [CLARIFY: assumed in the use case.]
+- A row for something the person may not open (role too low) says "You do not have access" (E2E, API).
+- The row does not open the page at that version (E2E). [CLARIFY: the use case wants "at that version"; the prototype does not.]
+
+```gherkin
+Scenario: Open a publish
+  Given the feed shows "Agnes Hedegaard published Midnat Havn"
+  When I click the row
+  Then the editor opens "Midnat Havn" with History showing
+
+Scenario: Deleted page
+  Given the page "Old news" was deleted for good
+  When I click its row
+  Then I see "This no longer exists"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer (the target enforces its own role).
+- API: the row carries target type and id; the target's own GET returns 404 or 403.
+- User feedback: navigation is immediate; the "no longer exists" message appears in place.
+- Activity: none.
+- Telemetry and errors: `activity.row_opened` (target type). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 11.
+
+### US-R344 - Act on what is waiting
+As a project member, I want a list of what needs someone now, so that open work gets done.
+- The right column **Waiting** lists: "Build hook failed" (coral, with service, status, time) with **Retry**; "<n> page(s) have unpublished changes" with **Review**; "<n> page(s) scheduled" with **Open**; "<n> comment(s) for you" with **Reply** (E2E).
+- **Retry** works as in US-R334 (E2E).
+- With one page, **Review** opens it; with several, **Review** opens a list of those pages (E2E). [CLARIFY: where **Review** and **Open** go with several items; not stated.]
+- **Reply** opens the page with Comments (E2E). [CLARIFY: "comment for you" depends on mentions or on replies to my comments.]
+- Items only show for people who may act on them: Retry for Admin and Publisher, Review for Editor and above (API). [CLARIFY: not stated.]
+- Nothing waiting shows "Nothing waiting" (E2E).
+- The numbers update when the overlay is opened and when an item is dealt with (E2E).
+
+```gherkin
+Scenario: Nothing waiting
+  Given no webhook failed, no page has unpublished changes and nothing is scheduled
+  When I open Activity
+  Then Waiting says "Nothing waiting"
+
+Scenario: Review a changed page
+  Given one page has unpublished changes
+  When I press "Review" in Waiting
+  Then that page opens in the editor
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer sees; actions need their own role.
+- API: `GET /api/v1/projects/{project}/activity/waiting`. 401, 403, 404.
+- User feedback: skeleton while loading; "Nothing waiting" empty state; failure shows a short error in the column only.
+- Activity: none.
+- Telemetry and errors: `activity.waiting.action` (kind). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 11.
+
+### US-R345 - See publishing over time and the project's counts
+As a project member, I want a short picture of how active the project is, so that I can see its pulse.
+- **Published** shows the number of publishes in 4 weeks, the change against the 4 weeks before, and a bar chart per day with today in gold (E2E).
+- Hovering a bar shows the day and its number (E2E).
+- **This project** shows Documents, Media, Components, Lists and Members with their counts (E2E).
+- A click on a count opens that place: Documents opens the editor, Media opens Media, Components opens Components, Lists opens Lists, Members opens Project settings on Members and roles (E2E). [CLARIFY: the prototype opens Project settings on its first section for Members; Members and roles is assumed.]
+- With no publishes the chart is empty and says "No publishes yet" (E2E).
+- A change with no earlier period shows no percentage (Unit).
+- Counts only include things the person may see (API). [CLARIFY]
+- The numbers come from the same data as the audit table and the project, not from a separate counter that can drift (Integration).
+- A day is the day in the project's time zone or the person's (Unit). [CLARIFY: time zone for daily buckets.]
+
+```gherkin
+Scenario: Counts open their place
+  Given Activity is open
+  When I click "Members" under "This project"
+  Then Project settings opens on "Members and roles"
+
+Scenario: New project
+  Given the project has no publishes
+  Then the Published chart says "No publishes yet"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer.
+- API: `GET /api/v1/projects/{project}/activity/summary`. 401, 403, 404.
+- User feedback: skeleton for the chart and tiles; failure shows the card with "Could not load".
+- Activity: none.
+- Telemetry and errors: `activity.summary.viewed`. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 11.
+
+### US-R346 - Load older activity and export it
+As a project member, I want to read further back and keep a file, so that I can check what happened earlier.
+- **Load older** adds the week before the oldest week shown (E2E).
+- At the 90-day limit the button is gone and the feed says "That is all we keep" (E2E). [CLARIFY: wording.]
+- **Export** downloads `activity.csv` (E2E).
+- The export follows the active filters and covers the 90 days, not only the loaded rows (API). [CLARIFY: assumed in the use case.]
+- Export is allowed for Admin only (API). [CLARIFY: use case says "Assumed: Admin for export".]
+- CSV columns: time, actor, action, target type, target label, and status where relevant (Unit). [CLARIFY: columns.]
+- Cells that start with =, +, - or @ are escaped so a spreadsheet does not run them (Unit).
+- A big export is created as a download without freezing the page (Integration). [CLARIFY: limit and whether it needs a job.]
+
+```gherkin
+Scenario: Load older
+  Given the feed shows the last 7 days
+  When I press "Load older"
+  Then the 7 days before are added below
+
+Scenario: Export respects the filter
+  Given I filtered the kind "Webhooks"
+  When I press "Export"
+  Then "activity.csv" holds only webhook events
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer to load older; Admin to export.
+- API: cursor paging on `GET /activity`; `GET /api/v1/projects/{project}/activity.csv`. 401, 403.
+- User feedback: button spinner; "Export ready" or the browser download; nothing older shows the limit text.
+- Activity: `activity.exported`.
+- Telemetry and errors: `activity.exported` (row count bucket). Sentry only for unexpected errors.
+- Background work: no (stream), unless the limit needs a job.
+- PR: resotone 11.
+
+### US-R347 - See the project's usage
+As a project member, I want to see what the project uses on this installation, so that I know whether it grows.
+- Activity > **Usage** shows "<month> so far" and a period menu: **This month**, **Last month**, **Last 12 months** (E2E).
+- Three tiles: **API requests**, **Delivery traffic**, **Media storage**, each with the figure and the change against the period before (for example "+12% vs November") (E2E).
+- A click on a tile shows its figure per day (per month for 12 months) in the chart, today in gold; hovering a bar shows its value (E2E).
+- The period menu changes the figures and the chart (E2E). [CLARIFY: the prototype's menu has no effect; the behaviour is assumed.]
+- **Export** downloads `usage.csv` for the chosen period (E2E).
+- Text on the page: "Counted by this installation. There are no limits unless your administrator sets them."; if limits are set, the tile shows the limit (E2E, see US-R386).
+- API requests count delivery calls per project, grouped per day, and count 4xx calls separately or not at all (Integration). [CLARIFY: whether failed calls and preview calls count.]
+- Traffic is the bytes of responses; storage is the bytes in Media at the end of the day (Unit). [CLARIFY: how traffic from the media files is counted, since files may be served by a CDN or storage.]
+- Counters are written without slowing delivery calls (Integration).
+- Usage is read by Admin only (API). [CLARIFY: the use case says "Assumed: Admin".]
+- With no data yet, tiles show 0 and the chart is empty (E2E).
+
+```gherkin
+Scenario: Pick a tile
+  Given I am Admin and Usage is open
+  When I click the tile "Media storage"
+  Then the chart shows media storage per day with today in gold
+
+Scenario: Change period
+  Given Usage shows "December 2026 so far"
+  When I choose "Last month"
+  Then the tiles show November's figures compared with October
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Admin (Assumed).
+- API: `GET /api/v1/projects/{project}/usage?period=` and `.csv`. 401, 403, 404, 422 (unknown period).
+- User feedback: tiles and chart skeletons; empty zero state; failure shows "Could not load usage".
+- Activity: none.
+- Telemetry and errors: `usage.viewed`, `usage.exported`. Sentry only for unexpected errors.
+- Background work: yes, counters are collected in memory or a queue and rolled up per day by a job (no counting inside a delivery request).
+- PR: resotone 11.
+
+---
+
+## Epic 18: Import from Storyblok
+
+### US-R350 - Start an import
+As a developer, I want to open the import from where I am, so that I can bring a Storyblok space over.
+- The window "Import from Storyblok" opens from: ⌘K > **Import from Storyblok**, Getting started > **Moving from Storyblok** > **Import from Storyblok**, New project dialog > **Import a space**, and Project settings > Import, export and danger zone > **Import** (E2E).
+- It opens on step 1 with the four steps shown at the top: **Connect**, **Review**, **Choose**, **Import** (E2E).
+- **Cancel**, the close box, or a click outside closes it; nothing is imported (E2E).
+- Closing in steps 1 to 3 loses the typed values and the read space (E2E).
+- The redesign names "+ New" as an entry point (E2E). [CLARIFY: the prototype has none; add one or leave it out?]
+- A person may start an import only if they may create projects in the organisation (new project) or are Admin of the target project (API).
+- Only one import per project runs at a time (API).
+
+```gherkin
+Scenario: Open from the command palette
+  Given I am signed in as a project Admin
+  When I press ⌘K and choose "Import from Storyblok"
+  Then the window "Import from Storyblok" opens on "Connect"
+
+Scenario: Close without importing
+  Given the import window is open on "Review"
+  When I press "Cancel"
+  Then the window closes and nothing was imported
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Admin for an existing project; the right to create projects for a new one.
+- API: `POST /api/v1/imports` creates an import session in the state "connect". 401, 403, 409 (another import is running).
+- User feedback: the window opens at once; failure to create the session shows an error in the window.
+- Activity: none until the import starts (US-R356).
+- Telemetry and errors: `import.opened` (entry point). Sentry only for unexpected errors.
+- Background work: no at this step.
+- PR: resotone 13.
+
+### US-R351 - Connect with an access token
+As a developer, I want to read the space with a token, so that I do not have to export files.
+- Step **Connect**, tab **From the Storyblok API**, has **Region** (EU, US, Canada, Australia, China), **Space id** and **Access token**, with the text "Used once for this import and never stored. A read-only token is enough" (E2E).
+- **Read space** reads the space from the region's Storyblok address and opens step 2 (E2E, Integration).
+- A wrong token, a wrong region or an unknown space shows which one it is and stays on step 1 (Integration, E2E). [CLARIFY: Storyblok may not distinguish a wrong token from a wrong region; the text then names both.]
+- Storyblok rate limits or being down says so and offers **Try again**; the reading waits and respects its limits (Integration, E2E).
+- The token is sent over TLS to Storyblok only, held in memory for the import, and never written to the database, logs, telemetry, error reports or Activity (Unit, Integration).
+- The token is removed from the session as soon as the data is read or the window is closed (Integration). [CLARIFY: a token that is used again later during asset copying (US-R356); the use case says used once, but asset URLs may need it.]
+- Required fields are checked before the call (Unit).
+- The Space id must be numeric (Unit).
+
+```gherkin
+Scenario: Read a space
+  Given I have a read-only token for space 123456 in the EU region
+  When I choose "EU", enter "123456" and the token and press "Read space"
+  Then step "Review" opens
+
+Scenario: Wrong token
+  Given the token is not valid for the space
+  When I press "Read space"
+  Then I see that the token or region was not accepted and I stay on "Connect"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: `POST /api/v1/imports/{id}/source` with region, space and token (token in the body, never in the URL). 401, 403, 422 (missing field), 502 (Storyblok failed), 429 (Storyblok limit).
+- User feedback: button spinner "Reading the space"; step 2 on success; inline errors.
+- Activity: none.
+- Telemetry and errors: `import.source.read` (kind "api", counts of items, no ids of the space). Never the token. Sentry only for unexpected errors, not for a refused token.
+- Background work: the read may run as a job if the space is large; the window shows progress (Integration). [CLARIFY: sync or job.]
+- PR: resotone 13.
+
+### US-R352 - Connect with exported files
+As a developer, I want to import from files I pulled with the Storyblok CLI, so that I need no token.
+- Tab **From exported files** has a drop zone for the folder with the output of `storyblok components pull`, `stories pull` and `datasources pull` (E2E).
+- Studio reads `components.json`, the stories, the datasources and the languages and shows what it found (E2E, Integration).
+- **Read space** opens step 2 (E2E).
+- Missing or malformed files are listed by name ("components.json is missing", "stories/12.json is not valid JSON") and the person stays on step 1 (Unit, E2E).
+- Reading is done in the browser or on the server, but files are not kept after the import (Integration). [CLARIFY: upload limits and whether reading happens in the browser.]
+- A folder with several spaces' data, or an empty folder, is refused with an explanation (Unit).
+- Assets are fetched from their URLs during the import, so they must still be reachable; unreachable assets are listed in the report (Integration).
+- The file size is limited and an over-large folder is refused with the limit (API). [CLARIFY: limit.]
+
+```gherkin
+Scenario: Drop a folder
+  Given I pulled components, stories and datasources into a folder
+  When I drop the folder on the zone and press "Read space"
+  Then step "Review" opens
+
+Scenario: A file is missing
+  Given the folder has no components.json
+  When I drop it on the zone
+  Then I see "components.json is missing" and I stay on "Connect"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: `POST /api/v1/imports/{id}/files` (multipart or a set of JSON documents). 401, 403, 413 (too large), 422 (missing or bad files).
+- User feedback: drop zone progress; lists of problems; success moves to Review.
+- Activity: none.
+- Telemetry and errors: `import.source.read` (kind "files", counts). No file contents. Sentry only for unexpected errors.
+- Background work: as US-R351.
+- PR: resotone 13.
+
+### US-R353 - Review how the space maps
+As a developer, I want to see what will happen before anything is written, so that I can decide whether to go on.
+- Step **Review** says "Found in the space. Nothing is imported yet" with tiles for Components, Stories, Assets, Datasources and Languages and their counts (E2E).
+- "How components become Resotone" shows a table of Storyblok kind, what it becomes and how many (E2E): content type (root) becomes Content type; nestable becomes Nestable component; a root type used by one story only and named `config` becomes Global settings, General tab; datasources become Lists; a field with `translatable` becomes a Translated field.
+- Universal components become Universal; `multilink` becomes Link; `asset` becomes Asset; `option` becomes Option (Unit). [CLARIFY: these are not in the mapping table; assumed from the field names.]
+- "Worth a look" lists: unused components (left out unless ticked in step 3); components that only hold a list of another component (become a Components field with an allow-list); field types with no match, for example table (imported as a Components field of rows, so nothing is lost) (E2E).
+- Nothing is written to the project in this step (Integration).
+- **Back** goes to step 1 and keeps the read space; **Next** goes to step 3 (E2E).
+- The review is computed by the same code as the import so that what it shows is what happens (Unit, Integration).
+- Mixed naming, "magic" text values that should be options and text fields holding URLs are not flagged (E2E). [CLARIFY: the redesign lists them as drift; should the importer suggest fixes?]
+
+```gherkin
+Scenario: Config story becomes Global settings
+  Given the space has a root component "config" used by one story
+  Then the table shows "config" becoming "Global settings, General tab"
+
+Scenario: Table field
+  Given a component has a field of type "table"
+  Then "Worth a look" says it is imported as a Components field of rows
+
+Scenario: Go back
+  Given I am on "Review"
+  When I press "Back"
+  Then I am on "Connect" and nothing has been imported
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: `GET /api/v1/imports/{id}/review`. 401, 403, 404, 409 (no source read yet).
+- User feedback: skeleton while computing; counts and tables when ready.
+- Activity: none.
+- Telemetry and errors: `import.reviewed` (counts per mapping kind). Sentry only for unexpected errors.
+- Background work: no (computed when the source is read).
+- PR: resotone 13.
+
+### US-R354 - Choose the target and the options
+As a developer, I want to choose where to import and what to bring, so that the import does what I intend.
+- Step **Choose** has **Into**: "A new project in <organisation>" or "The project <name>, adding to what is there" (E2E).
+- **Bring** has Components, Stories as documents, Folders, Lists, all on (E2E).
+- **Assets** offers "Copy into Media (<n> files)" or "Keep pointing at Storyblok's URLs", with the text "Copying is slower but leaves nothing behind at Storyblok" (E2E).
+- **Stories** offers "Published version, as drafts in Resotone" (default), "Published version, published in Resotone", and "Latest draft, as drafts", with the text "As drafts lets you look everything over before the site changes" (E2E).
+- **Unused components**: **Bring them anyway** (E2E).
+- Choosing "Published in Resotone" asks for confirmation that the site will change (E2E). [CLARIFY: confirmation not in the use case; suggested.]
+- Switching off Components while Stories are on is refused or warns that stories without their components cannot be imported (Unit, E2E). [CLARIFY: dependency between options.]
+- "Keep pointing at Storyblok's URLs" shows a warning that the site then depends on Storyblok (E2E). [CLARIFY: how such assets show in Media (use case: not stated).]
+- A new project asks for a name; an existing project must be one the person is Admin of (API).
+- **Back** goes to Review; **Start import** starts it (E2E).
+
+```gherkin
+Scenario: Import as drafts into a new project
+  Given I am on "Choose"
+  When I pick "A new project in Musikskolen Gasolin'" and keep "Published version, as drafts in Resotone"
+  And I press "Start import"
+  Then the import starts
+
+Scenario: Publish directly
+  Given I choose "Published version, published in Resotone"
+  When I press "Start import"
+  Then I am asked to confirm that the site will change
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: `PUT /api/v1/imports/{id}/options`, then `POST /api/v1/imports/{id}/start` (202). 401, 403, 409 (running), 422 (inconsistent options).
+- User feedback: Start import shows a spinner until the job is accepted; option errors inline.
+- Activity: none until started.
+- Telemetry and errors: `import.options.chosen` (booleans and choice names). Sentry only for unexpected errors.
+- Background work: yes, the start enqueues the import job.
+- PR: resotone 13.
+
+### US-R355 - Name clashes when importing into an existing project
+As a developer, I want to know what happens when the project already has what the space has, so that I do not overwrite work.
+- Before the import starts, the Choose step compares the space with the target project and lists clashes: components with the same name, lists with the same name, documents with the same slug (E2E, Integration). [CLARIFY: not designed (gap). The behaviour below is a proposal.]
+- For each clash the person chooses **Skip**, **Rename the imported one** (adds a suffix) or, for components only, **Stop** (E2E). [CLARIFY: options; overwrite is not offered because it destroys data.]
+- By default nothing is overwritten (Unit, Integration).
+- Folders and documents with the same slug get a suffix when **Rename** is chosen and are skipped when **Skip** is chosen (Integration).
+- The number of clashes and the chosen handling appear in the summary (E2E).
+- Imported components with the same name but different fields are never merged into the existing one (Integration).
+- Languages of the space that the project lacks are listed, and the person chooses to add them or to leave them out (E2E). [CLARIFY]
+
+```gherkin
+Scenario: Same component name
+  Given the project already has a component "hero"
+  And the space has a component "hero"
+  When I choose "A project: Kobber Natbus" on the Choose step
+  Then I see "hero: already exists"
+  And I can choose "Skip" or "Rename the imported one"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: `GET /api/v1/imports/{id}/clashes`; options carry the chosen handling. 401, 403, 404, 422.
+- User feedback: list of clashes with choices; none shows "Nothing clashes".
+- Activity: none.
+- Telemetry and errors: `import.clashes.found` (counts). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 13.
+
+### US-R356 - Run the import and read the summary
+As a developer, I want the import to run in the background and end with a clear summary, so that I know what I got.
+- Step **Import** shows a progress bar and "You can close this window while it runs" (E2E).
+- The import runs as a background job and goes on when the window is closed (Integration, E2E).
+- When the person has closed the window, Activity gets an entry "import finished" and a notice when they next look (Integration, E2E). [CLARIFY: use case says "Activity or a notice"; which?]
+- On success the window shows "Done in <time>" with a green lamp (E2E).
+- The summary shows: Components (created, skipped as unused), Global settings (from config), Documents (drafts in folders), Media (files copied, size) and Languages (E2E).
+- Stories imported as drafts get the Draft lamp; stories imported as published get the Published lamp (Integration).
+- A warning lists broken links ("2 links point at stories that did not exist") with **See which** (E2E).
+- **Download report** saves the report (E2E, US-R359).
+- **Open the project** opens the project in the editor on its home page (E2E).
+- The Storyblok space is never changed (Integration).
+- Re-running with the same input is safe: nothing is imported twice; clashes follow US-R355 (Integration).
+- The import writes to the project in one place per kind so it can be seen in Activity as a single entry, not one per document (Integration).
+
+```gherkin
+Scenario: Import finishes
+  Given I started an import into a new project
+  When the import has finished
+  Then I see "Done in 42 s" with a green lamp
+  And the summary lists Components, Global settings, Documents, Media and Languages
+
+Scenario: Close the window while it runs
+  Given the import is running
+  When I close the window
+  Then the import goes on
+  And Activity later shows that the import finished
+
+Scenario: Broken links
+  Given 2 links point at stories that did not exist
+  Then I see "2 links point at stories that did not exist" and "See which"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: `GET /api/v1/imports/{id}` (state, counts, progress), `GET /api/v1/imports/{id}/report`. 401, 403, 404.
+- User feedback: progress bar with the part being worked on; success summary; empty parts show "Nothing to import".
+- Activity: `import.started`, `import.finished`, `import.failed`.
+- Telemetry and errors: `import.started`, `import.finished`, `import.failed` (counts and duration; no content, no ids from Storyblok). Sentry for failed jobs.
+- Background work: yes, a job with progress and resume.
+- PR: resotone 13.
+
+### US-R357 - An import fails half way
+As a developer, I want a failed import to tell me what was done and let me go on, so that I do not start from nothing.
+- When the job fails, the window shows "The import stopped" with what was imported and what was not (E2E). [CLARIFY: not designed (gap); the use case only says assumed.]
+- **Try again** continues from where it stopped and does not create anything twice (Integration).
+- Into a new project, **Start over** removes what the import made and returns to step 3 (E2E). [CLARIFY: or keep the project and let the person delete it.]
+- Into an existing project, what was added is kept and listed; there is no automatic rollback (E2E). [CLARIFY: roll back or not.]
+- Causes are named in plain text: Storyblok unreachable, asset unreachable, storage full, a document that cannot be saved (E2E).
+- Individual assets that cannot be fetched do not stop the import; they are listed in the report as skipped and the document keeps its link (Integration). [CLARIFY]
+- A document that cannot be imported is listed with the reason and the rest goes on (Integration). [CLARIFY: fail the whole import or skip the document.]
+- A stuck job (no progress for a long time) is marked failed (Integration). [CLARIFY: limit.]
+
+```gherkin
+Scenario: Storyblok goes down in the middle
+  Given the import was copying assets and Storyblok stopped answering
+  Then I see "The import stopped" and how many assets were copied
+  When I press "Try again" after Storyblok is back
+  Then the import continues and does not copy the first assets again
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: `POST /api/v1/imports/{id}/resume`, `POST /api/v1/imports/{id}/abandon`. 401, 403, 404, 409 (not failed).
+- User feedback: stop message with counts; **Try again** spinner.
+- Activity: `import.failed`, `import.resumed`.
+- Telemetry and errors: `import.failed` (step, error class). Sentry for failures that are not "Storyblok unreachable".
+- Background work: yes, resumable job.
+- PR: resotone 13.
+
+### US-R358 - Import a space with problems
+As a developer, I want nothing lost silently when a space has drift, so that the new project is cleaner than the source and I can trust it.
+- Review flags unused components, wrapper components that only hold a list, unmatched field types and (after reading) links to missing stories (E2E, US-R353).
+- Choose lets the person leave unused components out, which is the default, or bring them anyway (E2E, US-R354).
+- The summary lists what was skipped and what is broken (E2E, US-R356).
+- Unused components are by definition used by no story, so skipping them changes no story (Integration).
+- Stories with a missing language are imported in the languages that exist (Integration).
+- Nothing is dropped without a line in the report (Integration).
+- Fixes of other drift (magic text values, naming, URL in text fields) are not offered (E2E). [CLARIFY: see US-R353.]
+
+```gherkin
+Scenario: Unused component
+  Given the space has the component "old-banner" that no story uses
+  When I import without "Bring them anyway"
+  Then "old-banner" is not created
+  And the summary says "1 unused component skipped"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: part of review and report calls (US-R353, US-R359).
+- User feedback: warnings are shown as lists with counts, never hidden.
+- Activity: part of `import.finished`.
+- Telemetry and errors: `import.drift` (counts per kind). Sentry only for unexpected errors.
+- Background work: yes, part of the import job.
+- PR: resotone 13.
+
+### US-R359 - See which links are broken and download the report
+As a developer, I want the details behind the summary, so that I can fix what is broken.
+- **See which** lists each broken link: the document it is in, the field, and the story id it pointed to (E2E). [CLARIFY: a toast in the prototype.]
+- **Download report** saves a file with the summary and all skipped, renamed, failed and broken items (E2E). [CLARIFY: the report format; suggested JSON or CSV, readable by a person.]
+- The report holds no access token and no file contents (Unit).
+- The report can be fetched later while the import record exists (API). [CLARIFY: how long it is kept.]
+- A document in the broken-link list opens in the editor (E2E).
+
+```gherkin
+Scenario: See broken links
+  Given 2 links point at stories that did not exist
+  When I press "See which"
+  Then I see the two links with the page and field where each is
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as US-R350.
+- API: `GET /api/v1/imports/{id}/report?format=`. 401, 403, 404.
+- User feedback: download starts at once; an old report that no longer exists says "This report is no longer kept".
+- Activity: none.
+- Telemetry and errors: `import.report.downloaded`. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 13.
+
+---
+
+## Epic 19: Delivery API and preview bridge
+
+### US-R365 - The site fetches a published page
+As a website, I want to fetch a published page by slug and language, so that I can render it for visitors.
+- `GET /delivery/v1/documents/<slug>?locale=<code>` with `Authorization: Bearer <key>` returns the page as JSON (API).
+- The JSON is the same as the editor's JSON view: id, type, slug, locale, status, updatedAt, and the fields with nested components carrying `_type` and `_key` (API).
+- Only the published version is returned, never a draft, with a key of access **Published** (API).
+- With no `locale` the default language is used (API). [CLARIFY: not stated.]
+- A missing translation returns the default language's value when fall back is on (API, US-R313).
+- Unknown slug or a document that is not published returns 404 with the same body for both, so the API does not tell whether a draft exists (API). [CLARIFY: assumed in the use case.]
+- A slug with slashes (`releases/midnat-havn`) works (API).
+- Resolved links in the JSON use the linked page's current slug (API).
+- A response carries cache headers so that a CDN can cache it and an ETag so that unchanged pages return 304 (API). [CLARIFY: caching rules are not stated.]
+- Asset values carry a URL, dimensions and alt text for the requested language (API).
+- Filtering by tag is not part of this story (API). [CLARIFY: "promised on the Tags screen but not specified".]
+- The response never contains comments, history, internal notes or author data (Unit, API).
+
+```gherkin
+Scenario: Fetch a published page
+  Given the page "releases/midnat-havn" is published in "da"
+  When the site calls GET /delivery/v1/documents/releases/midnat-havn?locale=da with a valid published key
+  Then it gets 200 and JSON with type, slug, locale, status "published" and the fields
+
+Scenario: Draft is hidden
+  Given the page "releases/next" is only a draft
+  When the site asks for it with a published key
+  Then it gets 404
+
+Scenario: Missing translation
+  Given the English title is empty and fall back is on
+  When the site asks for locale "en"
+  Then the title is the Danish value
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: not a person; an API key with access Published or Drafts and published.
+- API: `GET /delivery/v1/documents/{slug}`. 200, 304, 401 (missing, wrong or revoked key), 404 (unknown or not published), 422 (bad locale), 429 (rate limit).
+- User feedback: n/a (machine). Error bodies follow the platform error format and tell a developer what to fix.
+- Activity: none (reads are counted as usage, US-R347).
+- Telemetry and errors: `delivery.document.read` (status class, no slug, no key). Sentry only for 5xx.
+- Background work: no.
+- PR: resotone 3 (existing delivery API, now reading components from the database), resotone 12 (client packages).
+
+### US-R366 - Delivery errors, keys and which project a call is for
+As a developer, I want every call to be clear about which project it reads and why it fails, so that I can debug my site.
+- A call names its project through the key, because a key belongs to one project (API). [CLARIFY: not stated in the use cases (gap): the key, a header, or `RESOTONE_PROJECT`. The getting-started `.env` has `RESOTONE_PROJECT`, so what is it used for?]
+- A missing, malformed or revoked key returns 401 with a body that says which (API).
+- A key with access **Published** that asks for a draft gets the published version only, not an error (API).
+- A key can read only its own project; a different project's slug returns 404 (API, Integration).
+- A revoked key stops working within seconds, not minutes (API). [CLARIFY: how long a key may be cached.]
+- Error bodies never echo the key (Unit).
+- Failed authentications are rate limited per address (API). [CLARIFY: limits.]
+- Delivery calls never need a cookie and are not affected by Studio sessions (API).
+- CORS is allowed for sites that read from the browser with a published key and refused for preview keys (API). [CLARIFY: how origins are set; not stated.]
+
+```gherkin
+Scenario: Revoked key
+  Given the key "Production" was revoked
+  When the site calls the delivery API with it
+  Then it gets 401
+
+Scenario: Wrong project
+  Given the key belongs to project A
+  When the site asks for a slug that only exists in project B
+  Then it gets 404
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: API key.
+- API: all delivery calls. 401, 404, 429.
+- User feedback: n/a.
+- Activity: none.
+- Telemetry and errors: `delivery.auth.failed` (reason class). Sentry only for 5xx.
+- Background work: no.
+- PR: resotone 3 and resotone 10.
+
+### US-R367 - The site shows drafts in the editor's preview
+As an editor, I want to see unpublished changes on the real site inside the editor, so that I can judge them in place.
+- The editor loads the site from the chosen preview address with `{path}` filled in for the open page (E2E).
+- The site turns on draft mode and fetches the draft with a key of access **Drafts and published** (API, Integration).
+- A key with access Published cannot read drafts; the call returns the published version only (API).
+- The editor shows the draft in the middle pane (E2E).
+- With no preview address set, the editor says "No preview address is set" and links to Project settings > Preview and to Getting started (E2E).
+- If the site does not load, the editor says "The site did not answer" and keeps the field panel working (E2E).
+- A preview request with a non-existing page shows the site's own 404 inside the editor (E2E).
+- The draft shows what the editor typed after at most a short delay, without publishing (E2E, Integration). [CLARIFY: how the draft reaches the site: the site refetches or the bridge sends content.]
+- Drafts are only returned for the project the key belongs to (API).
+
+```gherkin
+Scenario: See a draft
+  Given the page "Midnat Havn" has a draft change to its title
+  And a preview address is set
+  When I open "Midnat Havn" in the editor
+  Then the middle pane shows the new title
+  And the public site still shows the old one
+
+Scenario: No preview address
+  Given the project has no preview address
+  When I open a page
+  Then I see "No preview address is set" with a link to Project settings
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer in Studio; the site uses a preview key.
+- API: `GET /delivery/v1/documents/{slug}?draft=true` or a draft header with a preview key. 200, 401, 403 (published key asks draft explicitly), 404. [CLARIFY: how a call asks for a draft.]
+- User feedback: pane spinner; failure text; empty text.
+- Activity: none.
+- Telemetry and errors: `preview.loaded`, `preview.failed`. No URLs. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 6, resotone 12.
+
+### US-R368 - A developer or coding agent reads the schema
+As a developer or coding agent, I want to read the project's components and fields, so that the site's code matches them.
+- `GET /delivery/v1/schema` returns the project's components with their kind (content type, nestable, global, universal), their fields and the field types and settings that matter for rendering (API).
+- It also returns the languages and the default language (API). [CLARIFY: exact shape.]
+- The schema reflects saved component changes at once, with no cache delay beyond a short limit (API, Integration). [CLARIFY: assumed in the use case.]
+- The schema is only for components of the key's project (API).
+- A key of either access can read it (API). [CLARIFY]
+- The schema has a version or hash so that a build can tell it changed (API). [CLARIFY]
+- The schema is returned for a project with no components as an empty list, not an error (API).
+- The built-in compiled types (course, lesson, module, quiz, post) are gone from the schema; only the project's own components appear (API, Integration).
+
+```gherkin
+Scenario: Agent reads the schema
+  Given the project has the content type "release" with a field "title" and the nestable "hero"
+  When a coding agent calls GET /delivery/v1/schema with a valid key
+  Then it gets "release" and "hero" with their fields and kinds
+
+Scenario: Empty project
+  Given the project has no components
+  When the schema is read
+  Then it returns an empty list of components
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: API key.
+- API: `GET /delivery/v1/schema`. 200, 304, 401, 429.
+- User feedback: n/a.
+- Activity: none.
+- Telemetry and errors: `delivery.schema.read`. Sentry only for 5xx.
+- Background work: no.
+- PR: resotone 3.
+
+### US-R369 - The site reads global settings and navigation
+As a website, I want to read the site-wide settings and the navigations, so that headers, footers and defaults render.
+- The general settings and the SEO defaults are readable with the singleton call `GET /delivery/v1/singleton/{type}` (API).
+- A navigation is readable by name, for example Header or Footer (API). [CLARIFY: the endpoint for a navigation by name is not stated; the singleton endpoint or a new one.]
+- Menu items that link to a page carry the page's current slug, not the slug at the time of saving (API).
+- An item that links to a web address carries it unchanged (API).
+- Only published global settings are returned; unpublished changes are not (API).
+- An unknown navigation name returns 404 (API).
+- An item that links to a page that is not published or is deleted is left out or marked, and the call still succeeds (API). [CLARIFY: left out or marked.]
+- Draft mode with a preview key returns the draft of global settings (API). [CLARIFY: use case does not say.]
+
+```gherkin
+Scenario: Header navigation
+  Given a navigation "Header" is published with an item that links to the page "About"
+  When the site asks for the navigation "Header"
+  Then the item has the current slug of "About"
+
+Scenario: Unknown navigation
+  When the site asks for the navigation "Sidebar" and none exists
+  Then it gets 404
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: API key.
+- API: `GET /delivery/v1/singleton/{type}` and a navigation read. 200, 304, 401, 404.
+- User feedback: n/a.
+- Activity: none.
+- Telemetry and errors: `delivery.singleton.read`. Sentry only for 5xx.
+- Background work: no.
+- PR: resotone 7.
+
+### US-R370 - Click to select between editor and site
+As an editor, I want to click a component on the site to select it in the editor, and the other way round, so that the two stay in step.
+- With the bridge started in draft mode, a click on a component in the site selects it in the editor (E2E).
+- Selecting a component in Layers or the panel marks it on the site (E2E).
+- A change in the panel shows on the site at once (E2E).
+- The bridge is started with `bridge.start()` or `<script src="$RESOTONE_URL/bridge.js">`, in draft mode only (Unit, E2E).
+- The bridge is not loaded for visitors; in normal mode it does nothing (Unit, E2E).
+- Messages between editor and site go over postMessage and are accepted only from the preview address's origin and the Studio origin (Unit, Integration).
+- Without the bridge, the site shows but clicks do not select; the editor says "The site has no bridge, click selection is off" (E2E).
+- The bridge identifies components by `_key`, so the same page can have two components of the same type (Unit, E2E). [CLARIFY: the use case says Storyblok uses `_editable` comments; how Resotone marks components in the site's HTML is not stated.]
+- The bridge works for nested components and for several instances (E2E).
+- The bridge package is built in the same pull request as the snippets (Integration).
+
+```gherkin
+Scenario: Click selects
+  Given the editor shows the page "Home" with the bridge on
+  When I click the hero on the site
+  Then the hero is selected in the right panel
+
+Scenario: No bridge
+  Given the site does not load the bridge
+  When I open the page in the editor
+  Then I see "The site has no bridge, click selection is off"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer can select; changes need Editor.
+- API: none (messages in the browser).
+- User feedback: the missing-bridge text; a lost connection shows a small note.
+- Activity: none.
+- Telemetry and errors: `bridge.connected`, `bridge.missing`. No page content. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12 (bridge), resotone 6 (editor side).
+
+### US-R371 - Type text on the page through bridge v2
+As an editor, I want to type text directly on the site, so that I edit in context.
+- With **Edit text on the page** on and bridge v2 in the site, headlines and texts become editable on the page (E2E).
+- Typed text is sent to Studio and stored in the draft, as if typed in the panel (E2E, Integration).
+- Without bridge v2, text can be edited in the panel only and the toggle explains why it is off (E2E).
+- The bridge knows which element maps to which field through markers the site's render components set (Unit, E2E). [CLARIFY: use case says how the bridge knows is not stated.]
+- Rich text is edited with the same limits as in the panel; formatting the bridge cannot express is refused (E2E). [CLARIFY]
+- A field the person may not edit (role Viewer, or a locked field) is not editable on the page (E2E).
+- Pasted text is cleaned of styles (Unit).
+- Typing and the panel stay the same: the panel shows the new text, undo works (E2E, see editor batch).
+
+```gherkin
+Scenario: Edit a headline on the page
+  Given bridge v2 is on and "Edit text on the page" is on
+  When I click the headline of the hero on the site and type "Midnat Havn, out now"
+  Then the field "Headline" in the panel shows "Midnat Havn, out now"
+  And the page is a draft
+
+Scenario: Old bridge
+  Given the site has bridge v1
+  Then "Edit text on the page" is off and says that the site needs the newer bridge
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: the same draft save as the panel (see editor batch). 401, 403, 404, 409 (conflict), 422 (invalid value).
+- User feedback: the saving state shows as in the panel; failure shows "Could not save" and keeps the text.
+- Activity: `document.draft_saved` (as the panel; defined in the editor batch).
+- Telemetry and errors: `bridge.text_edited` (no text). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 12 (bridge v2), resotone 6 (editor).
+
+### US-R372 - A build hook rebuilds the site
+As a build service, I want a plain call when content changes, so that a static site is rebuilt.
+- When an event in the hook's list happens (publish, unpublish, delete, draft saved), Resotone sends a plain POST to the deploy-hook URL (Integration).
+- Events within one minute are bundled into one call (Unit, Integration).
+- The call is sent after the window closes, so the first publish waits up to a minute (Integration). [CLARIFY: assumed in the use case. Or sent at once and following events bundled.]
+- A hook that does not list the event gets no call (Integration).
+- The call has an empty body and no secret headers; a note says the URL is itself the secret (API). [CLARIFY: the use case says "a plain POST"; body content is not stated.]
+- The result updates **Last call** with the status and time (Integration).
+- A failure follows US-R334 and US-R335.
+- Draft-saved events can be frequent; they are bundled the same way and never send more than one call a minute per hook (Unit).
+- A disabled or deleted hook sends nothing (Integration).
+- Scheduled publish (US-R133) triggers the call at publish time (Integration).
+- Several hooks with the same event each get their own call (Integration).
+
+```gherkin
+Scenario: Three publishes in one minute
+  Given a Build hook for "Published"
+  When three pages are published within one minute
+  Then the hook URL receives exactly one POST
+  And the Last call shows its status
+
+Scenario: Event not listed
+  Given a Build hook that lists only "Published"
+  When a page is unpublished
+  Then the hook URL receives no call
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: not user-triggered.
+- API: outgoing HTTP POST. Failure statuses follow US-R334.
+- User feedback: the Last call column and Activity.
+- Activity: `webhook.failed` on failure only; successful calls are shown in Last call, not in the feed.
+- Telemetry and errors: `webhook.call.sent`, `webhook.call.bundled` (count). Sentry only for unexpected errors.
+- Background work: yes, a delayed job per hook with a one-minute window.
+- PR: resotone 10.
+
+### US-R373 - A signed JSON webhook informs another system
+As a receiving system, I want a signed JSON message about what changed, so that I can trust it and act on it.
+- On a chosen event Resotone sends a POST with a JSON body describing the change, signed with the webhook's secret (Integration).
+- The body holds the event name, the project id, the time, and what changed (document id, type, slug, locale and status) and no field values (Unit). [CLARIFY: the JSON shape, header name, algorithm (for example HMAC-SHA256), and a timestamp against replays are not stated (gap).]
+- The signature is made over the exact body bytes and a timestamp (Unit, API). [CLARIFY]
+- A receiver that checks the signature with the shared secret gets a match (Integration, example in the docs).
+- A wrong signature is the receiver's to ignore; Resotone does nothing about it (API).
+- Each event is sent with its own call, not bundled, so the receiver can revalidate one page (Integration). [CLARIFY: bundling of signed calls is not stated; the use case says only build hooks bundle.]
+- Each call has a unique id so the receiver can ignore repeats (Unit). [CLARIFY]
+- Failures and retries follow US-R334 and US-R335 and keep the same id and body (Integration).
+- A secret that is renewed signs the next calls only (Integration, US-R331).
+
+```gherkin
+Scenario: Receiver checks the signature
+  Given a Signed JSON webhook with a secret and the event "Published"
+  When "Midnat Havn" is published
+  Then the receiver gets a POST whose signature matches the body and the secret
+  And the body names the event, the project and the page "releases/midnat-havn"
+
+Scenario: Event not chosen
+  Given the webhook lists only "Deleted"
+  When a page is published
+  Then the receiver gets no call
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: not user-triggered.
+- API: outgoing HTTP POST with a signature header.
+- User feedback: Last call column.
+- Activity: `webhook.failed` on failure only.
+- Telemetry and errors: `webhook.call.sent` (kind signed). Never the secret or the body. Sentry only for unexpected errors.
+- Background work: yes, the job runner, with retries.
+- PR: resotone 10.
+
+### US-R374 - A visitor sees only the published site
+As a visitor, I want to see the published version in my language, so that I never see drafts.
+- A visitor sees the published version of a page, in their language or the default language (E2E, API).
+- A page scheduled for later is not visible before its time (API, see publishing batch).
+- An unpublished page gives the site's 404 (E2E, API).
+- A static site shows the old content until the build finishes (E2E). [CLARIFY: whether Studio tells the editor that a build is pending; the use case notes it but designs nothing.]
+- Preview and bridge code is not in the published site (E2E).
+- A draft saved after publishing is not shown to visitors until it is published (API).
+- No key of access "Drafts and published" is ever used for visitor-facing calls (Unit, API). [CLARIFY: this relies on the site's own code; Resotone can only document it.]
+
+```gherkin
+Scenario: Draft change is invisible
+  Given "Midnat Havn" is published and has a newer draft
+  When a visitor opens the page
+  Then they see the published version
+
+Scenario: Unpublished page
+  Given "Old news" was unpublished
+  When a visitor opens it
+  Then they see the site's 404
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: none (public site).
+- API: delivery reads with a published key (US-R365); status: published only.
+- User feedback: the site's own.
+- Activity: none.
+- Telemetry and errors: counted as usage (US-R347).
+- Background work: no (static builds are triggered by US-R372).
+- PR: resotone 3 and resotone 12.
+
+### US-R375 - Keep the preview key away from visitors
+As a developer, I want the preview key to stay on the server and out of the browser of visitors, so that nobody reads drafts by guessing.
+- The documentation and Getting started show the preview key only in server-side settings and name the draft-mode route as the place it is used (E2E). [CLARIFY: how the key reaches the site.]
+- The draft-mode route on the site accepts only requests from the editor that carry a signed, short-lived token that Studio makes for the preview address (API, Integration). [CLARIFY: proposal; the use cases only say the site turns on draft mode.]
+- Studio never puts a key into the preview URL (Unit).
+- A preview token is valid for one project and one path and expires after a short time (Unit). [CLARIFY: time.]
+- A visitor who opens the preview address directly sees the published site, not drafts (E2E).
+- The preview token is not logged (Unit).
+
+```gherkin
+Scenario: Visitor opens the preview address
+  Given the site has a draft route
+  When a visitor opens the route without the editor's token
+  Then the site shows the published page
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer in Studio makes the token (project member); the site checks it.
+- API: `POST /api/v1/projects/{project}/preview-tokens`. 401, 403, 404.
+- User feedback: none visible; an expired token shows a reload in the pane.
+- Activity: none.
+- Telemetry and errors: `preview.token.issued`. Never the token. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 6 and resotone 12.
+
+---
+
+## Epic 20: Installation administration
+
+All stories here are configuration (environment variables or a config file) set by the person who runs the installation. [CLARIFY: whether any of them gets a Studio screen later; see US-R387.] Names of settings are proposals.
+
+### US-R380 - Set up email sending
+As an installation administrator, I want to give Resotone an SMTP server, so that it can send sign-in links, confirmations, password resets and invitations.
+- Settings: SMTP host, port, security (STARTTLS or TLS), user, secret, sender address and sender name (Unit).
+- The secret is read from a secret store or environment and never logged, shown in Studio or sent to telemetry (Unit, Integration).
+- On start-up Resotone checks the settings and logs "email sending is on" or "email sending is off" (Integration).
+- A check command or start-up test mail can verify the server (Integration). [CLARIFY: not stated; suggested.]
+- Mails are sent through a queue with retries, so a short relay outage loses no mail (Integration).
+- A mail that cannot be sent after the retries is logged without its content and the person is told "We could not send the mail" where it was requested (Integration).
+- Mail templates carry the installation's name, not a fixed brand (Unit). [CLARIFY: how the installation name is set.]
+- The sender address must be a valid address (Unit).
+
+```gherkin
+Scenario: Email on
+  Given SMTP is configured
+  When someone requests a password reset
+  Then a mail is sent through the SMTP server
+
+Scenario: Bad sender
+  Given the sender address is "not-an-address"
+  When Resotone starts
+  Then it reports the setting as invalid
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: installation administrator (not a Studio role).
+- API: none.
+- User feedback: Studio hides or explains mail functions when off (US-R381); failure of one mail is told where it was asked for.
+- Activity: none (installation level; not in a project's log).
+- Telemetry and errors: `mail.sent`, `mail.failed` (class only, no address). Sentry for relay failures.
+- Background work: yes, mail queue.
+- PR: resotone 2.
+
+### US-R381 - Studio behaves without email
+As a person using an installation without email, I want Studio to say what is not possible, so that I do not wait for a mail that never comes.
+- Password sign-in works with no SMTP (E2E, API).
+- Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
+- With no SMTP, a new account is usable without confirmation, or the first administrator confirms accounts by hand (E2E). [CLARIFY: the use case does not say how accounts are confirmed without mail.]
+- A password cannot be reset without email; the person is told to contact the installation administrator or the support address (E2E). [CLARIFY]
+- The invitation dialog explains the missing mail and offers no sending (E2E, US-R317).
+- The state is read from the server's configuration, not guessed from a failed send (Integration).
+
+```gherkin
+Scenario: No email
+  Given the installation has no SMTP
+  When I open the sign-in page
+  Then I can sign in with a password
+  And "Sign in with an email link" and "Forgot password" are hidden or say "This installation cannot send email"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: not applicable.
+- API: `GET /api/v1/installation` returns the capabilities (`email`, `sso`, `supportAddress`, `theme`) without secrets. Public part before sign-in. 
+- User feedback: the text above.
+- Activity: none.
+- Telemetry and errors: none specific.
+- Background work: no.
+- PR: resotone 2 and resotone 5.
+
+### US-R382 - Turn on single sign-on
+As an installation administrator, I want to connect an OIDC provider, so that people sign in through it.
+- Settings: issuer URL, client id and client secret, and optionally the display name of the provider (Unit). [CLARIFY: scopes and a button label.]
+- When set, **Continue with single sign-on** appears on the sign-in and invitation screens (E2E).
+- When not set, no such button appears (E2E).
+- The provider's discovery document is read at start-up and refreshed; a failure makes the button show an error while password sign-in still works (Integration, E2E).
+- One OIDC client per installation (Unit).
+- A person who signs in through the provider for the first time gets an account tied to the provider's subject and verified email (Integration). [CLARIFY: how a person with an existing password account is linked, by email or not at all.]
+- The provider never holds organisations or roles unless claim mapping is on (US-R383) (Integration).
+- State and nonce are checked and the redirect address is fixed by configuration (Unit, API).
+- The client secret is never shown or logged (Unit).
+
+```gherkin
+Scenario: SSO on
+  Given the installation has an OIDC provider configured
+  When I open the sign-in page
+  Then I see "Continue with single sign-on"
+
+Scenario: Provider down
+  Given the provider cannot be reached
+  When I press "Continue with single sign-on"
+  Then I see an error and I can still sign in with a password
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: installation administrator.
+- API: `GET /auth/oidc/start`, `GET /auth/oidc/callback`. 302, 400 (bad state), 502 (provider down).
+- User feedback: button spinner; error text on failure.
+- Activity: none for the configuration; sign-ins follow the accounts stories.
+- Telemetry and errors: `auth.sso.started`, `auth.sso.failed` (reason class). Sentry for unexpected provider errors.
+- Background work: no.
+- PR: resotone 2.
+
+### US-R383 - Map a provider claim to organisation membership
+As an installation administrator, I want members to be managed in the provider, so that people join the right organisations at sign-in.
+- A setting names a claim (for example `groups`) and a mapping from claim values to organisations (Unit). [CLARIFY: the shape of the mapping, and how roles map (not stated).]
+- People who sign in through the provider join the matching organisations at each sign-in (Integration).
+- The mapping is off by default (Unit).
+- A person who loses a group is removed from the organisation at next sign-in, or kept (Integration). [CLARIFY: not stated.]
+- An organisation named in the mapping must exist; an unknown one is ignored and logged (Integration). [CLARIFY: or created.]
+- Joining through a claim gives the lowest organisation role and no project role (Integration). [CLARIFY]
+- The organisation owner is never removed by the mapping (Integration).
+- Joins and removals through the mapping are written to the organisation's log (Integration). [CLARIFY]
+
+```gherkin
+Scenario: Group gives membership
+  Given the claim "groups" is mapped so that "musikskolen" means the organisation Musikskolen Gasolin'
+  When Agnes signs in through the provider with groups ["musikskolen"]
+  Then she is a member of Musikskolen Gasolin'
+
+Scenario: Mapping off
+  Given no claim is mapped
+  When someone signs in through the provider
+  Then they join no organisation automatically
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: installation administrator.
+- API: part of the OIDC callback.
+- User feedback: the person sees their organisations at sign-in; none shows the "no organisation" screen from the accounts stories.
+- Activity: `member.joined_by_claim` in the organisation log (assumed).
+- Telemetry and errors: `auth.sso.claim_mapped` (counts). No claim values. Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 2.
+
+### US-R384 - Change Studio's colours
+As an installation administrator, I want to replace the default theme, so that Studio shows my installation's colours.
+- Studio's default theme is Grundtone's brand: navy for ink and actions, gold for selection, coral for the selected component, the "changed" lamp, focus and danger (E2E).
+- The theme is a set of tokens in configuration, not code, and an installation replaces them without rebuilding Studio (Integration). [CLARIFY: how tokens are supplied (file, environment, setting).]
+- The meaning of each colour stays the same; the installation changes the values (Unit). [CLARIFY: assumed.]
+- Studio reads the tokens at start and applies them to all screens, including sign-in (E2E).
+- A token that is missing falls back to the default (Unit).
+- A token that is not a valid colour is reported at start-up and replaced by the default (Unit).
+- Studio checks contrast and warns the administrator in the log when a pair is below the accessible level (Unit). [CLARIFY: not stated; suggested.]
+- No fixed brand names or logos of a particular company are in the code (Unit).
+
+```gherkin
+Scenario: Replace gold
+  Given the installation sets its selection colour to teal
+  When I open Studio
+  Then selections are teal and the "changed" lamp is still the colour for danger and change
+
+Scenario: Missing token
+  Given the theme sets no colour for danger
+  Then Studio uses the default coral
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: installation administrator.
+- API: the theme is part of `GET /api/v1/installation` (US-R381).
+- User feedback: none.
+- Activity: none.
+- Telemetry and errors: none specific. Invalid tokens are logged at start-up.
+- Background work: no.
+- PR: resotone 5.
+
+### US-R385 - Set the support address
+As an installation administrator, I want people to reach me from Studio, so that they can report a problem.
+- A setting holds the email address used by **Contact support** (Unit).
+- With an address set, **Contact support** in the Help menu opens a new mail to it (E2E).
+- Without an address, the item is hidden (E2E).
+- The address is validated at start-up (Unit).
+- No address of a particular company is in the code (Unit).
+- The address is public to signed-in people and part of `GET /api/v1/installation` (API).
+
+```gherkin
+Scenario: Support address set
+  Given the installation's support address is "help@example.test"
+  When I choose "Contact support" in the Help menu
+  Then a new mail to "help@example.test" opens
+
+Scenario: Not set
+  Given no support address is set
+  Then the Help menu has no "Contact support"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: installation administrator.
+- API: part of `GET /api/v1/installation`.
+- User feedback: none.
+- Activity: none.
+- Telemetry and errors: none.
+- Background work: no.
+- PR: resotone 5, with the Help batch.
+
+### US-R386 - Set usage limits
+As an installation administrator, I want to set limits on use, so that one project does not use more than agreed.
+- [CLARIFY: the use cases say "not designed" and the redesign dropped plans, quotas and limit warnings as vendor business. This story is a placeholder and stays minimal; confirm whether it is built at all.]
+- If built: settings per installation, per organisation or per project for API requests, traffic and storage (Unit). [CLARIFY: which limits and at which level.]
+- Usage (US-R347) shows the limit next to the figure when one is set, and "no limit" otherwise (E2E).
+- What happens at a limit is decided and written down: nothing (only shown), a warning, or refusing writes or reads (API). [CLARIFY: not designed. The least harmful choice is to show the limit and to refuse only media uploads at the storage limit.]
+- Delivery calls are never refused because of a request limit without a clear 429 or 402 and a message (API). [CLARIFY]
+- A reached limit is shown in Activity and to project Admins (E2E). [CLARIFY]
+
+```gherkin
+Scenario: Limit shown
+  Given the installation sets a storage limit of 5 GB for each project
+  When I open Usage
+  Then the "Media storage" tile shows the figure and "of 5 GB"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: installation administrator.
+- API: part of `GET /api/v1/projects/{project}/usage` (US-R347).
+- User feedback: limit shown in Usage; refusal texts are defined when the behaviour is decided.
+- Activity: `usage.limit_reached` (if built).
+- Telemetry and errors: `usage.limit.reached` (kind). Sentry only for unexpected errors.
+- Background work: yes, if built (rollups already run, US-R347).
+- PR: resotone 11 (if built).
+
+### US-R387 - Installation settings are checked at start-up and have a documented home
+As an installation administrator, I want to know where each installation setting goes and be told when one is wrong, so that I can run Resotone without guessing.
+- There is no Studio screen for installation settings in the first version; they are set in environment variables or a config file (E2E, Integration). [CLARIFY: installation settings (SMTP, SSO, theme, support address, limits) have no screen. A screen later, or never?]
+- The documentation lists every setting with its name, type, default, whether it is secret, and example (Unit). [CLARIFY: where the documentation lives.]
+- At start-up Resotone validates all settings and prints one clear line per problem, then refuses to start when a required setting is invalid and starts with a warning when an optional one is invalid (Integration).
+- Secrets are read from files or a secret store as well as from the environment (Unit).
+- Settings are not changeable through the API (API).
+- Studio's Help > About shows the installed version and which optional features are on (email, single sign-on, support address) without secrets (E2E). [CLARIFY: this overlaps with US-R163, which owns the version.]
+- A change to settings needs a restart (Integration). [CLARIFY: or a reload.]
+- Defaults are safe: no SMTP, no SSO, no claim mapping, default theme, no support address, no limits (Unit).
+
+```gherkin
+Scenario: Invalid setting
+  Given the SMTP port is "abc"
+  When Resotone starts
+  Then it prints "SMTP port must be a number" and does not start the mail feature
+
+Scenario: Defaults
+  Given no installation settings are given
+  Then Resotone starts with password sign-in only, the default theme and no limits
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: installation administrator.
+- API: `GET /api/v1/installation` only (read, no secrets).
+- User feedback: start-up log lines; no Studio state.
+- Activity: none.
+- Telemetry and errors: `installation.config.invalid` (setting name only). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 2 and 5.
+
+---
+
+## Clarifications
+
+Getting started
+1. Are Done marks and the dismissed flag stored per person or per project? Should Resotone detect steps itself? (US-R300, US-R306)
+2. **Invite people** in step 8: organisation page or the project dialog? (US-R301, US-R317)
+3. The `.env` example needs a preview key for the live preview; two keys, or one preview key kept on the server? (US-R301, US-R375)
+4. Which steps does the agent view's "Done" button mark, 3 to 5 or 2 to 6? (US-R303)
+5. What does the agent prompt say when the project has no content types? (US-R303)
+6. Where do the framework guides live, and what do the Documentation, Delivery API and Source code links open? (US-R302, US-R306)
+7. Wording of the "Publish" step for static sites. (US-R304)
+8. Is the framework choice kept, and per person or per project? (US-R302)
+
+Project settings
+9. Slugs with special characters when the option is turned off: keep existing ones? (US-R310)
+10. Is a project name unique per organisation? (US-R310)
+11. Preview URL without `{path}`: warn or refuse? Editing and removing rows. (US-R311)
+12. Where is the preview address picker in the editor, what is the default, and is the choice kept per person? One address: show or hide? (US-R312)
+13. Language codes allowed; removing a language with content: hide or delete? (US-R313)
+14. Which wins when both the project and the asset field require alt text? Do media rules have an installation upper bound? (US-R314, US-R386)
+15. Last-Admin rule and self-demotion; default project role of organisation members. (US-R315)
+16. Removing a member: what happens to their drafts and comments? (US-R316)
+17. Invitation without email: copyable link? One invite place or two? (US-R317)
+18. Export: archive format, whether it contains versions, whether it can be imported back, how long the link lives, notification by mail. (US-R318)
+19. Duplicate: what is copied (tags, global settings, languages, preview addresses, media rules) and in which status; who may create projects; keep "Components from another project" too? (US-R319)
+20. Delete: who may delete (Admin or owner), media removal timing, blocking while jobs run, where the deletion is recorded. (US-R320)
+21. What do non-Admin roles see in Project settings: nothing or read-only? (US-R321)
+
+Webhooks and keys
+22. Which events are on by default; https only or warn; may a webhook point at a private network address? (US-R330)
+23. Signed JSON: own secret or made by Resotone; storage; renewal; JSON shape, header name, algorithm, timestamp, call id. (US-R331, US-R373)
+24. Webhook More menu: Edit, Disable, Delete; can the kind be changed? (US-R332)
+25. Who may Run now (Publisher?); duplicate presses; call timeout; call history beyond the last call. (US-R333)
+26. Failure notification by email? (US-R334)
+27. Retry policy: tries, waits, statuses, Retry-After, scope of the limits. (US-R335)
+28. New key dialog fields; key storage; expiry and last used; a key for writing; Revoked state shown or row removed. (US-R336, US-R337)
+
+Activity and usage
+29. Target of **Open site** and where the site address is stored. (US-R340)
+30. System actors in the feed; labels after a person is removed; is the 90 days configurable. (US-R341)
+31. Mentions: what the Mentions tab shows until mentions exist; are filters kept. (US-R342)
+32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343)
+33. Where Review and Open go with several items; who sees which Waiting items; what makes a comment "for you". (US-R344)
+34. Members count target; time zone of daily buckets; permission filtering of counts. (US-R345)
+35. Export: Admin only, columns, size limit and job. (US-R346)
+36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347)
+
+Import
+37. A "+ New" entry point. (US-R350)
+38. Token reuse during asset copying despite "used once"; sync or job for reading. (US-R351)
+39. Upload limits for exported files; where reading happens. (US-R352)
+40. Mapping of universal, `multilink`, `asset`, `option`; drift suggestions. (US-R353, US-R358)
+41. Confirmation for publishing on import; option dependencies; how kept-in-Storyblok assets show in Media. (US-R354)
+42. Name clashes in an existing project and languages missing in the project. (US-R355)
+43. Notice after a closed window finishes. (US-R356)
+44. Failure half way: start over, rollback, skipping bad documents or assets, stuck-job limit. (US-R357)
+45. Report format and how long it is kept. (US-R359)
+
+Delivery
+46. How a call names its project; use of `RESOTONE_PROJECT`; key cache time; CORS; rate limits. (US-R366)
+47. Default locale, caching headers, tag filtering. (US-R365)
+48. How a call asks for a draft; how the draft reaches the site. (US-R367)
+49. Preview token design. (US-R375)
+50. Schema shape, version and visibility by key access. (US-R368)
+51. Endpoint for a navigation by name; handling of unpublished links; draft globals in preview. (US-R369)
+52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371)
+53. When the build-hook call is sent (after the window or at the first event); body content. (US-R372)
+54. Does Studio say that a build is pending? (US-R374)
+
+Installation
+55. Does any installation setting ever get a Studio screen? Where are settings documented? Restart or reload? (US-R387)
+56. Accounts and password reset without email. (US-R381)
+57. OIDC scopes, linking existing accounts, role mapping, removal on loss of a group, unknown organisations. (US-R382, US-R383)
+58. How theme tokens are supplied; contrast warnings. (US-R384)
+59. Is a usage limit built at all, and what happens at a limit? (US-R386)

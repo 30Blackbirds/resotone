@@ -91,6 +91,7 @@ postgres_up() {
   if [ "$(cat "$STATE/mode")" = docker ]; then
     "${COMPOSE[@]}" up -d --wait postgres >&2
   else
+    [ "$(id -u)" != 0 ] || die "initdb refuses to run as root: run the stack as another user, or with Docker"
     command -v initdb >/dev/null || die "no Docker and no initdb on PATH: install Postgres 16+ or Docker"
     LC_ALL=C initdb -D "$STATE/pg" -U postgres --auth=trust -E UTF8 --locale=C >"$STATE/logs/initdb.log" 2>&1 ||
       { tail -n 20 "$STATE/logs/initdb.log" >&2; die "initdb failed"; }

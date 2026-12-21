@@ -41,7 +41,7 @@ Go version comes from `go.mod` and is pinned; don't bump it in a feature PR.
 
 ### Browser tests
 
-Every acceptance criterion marked `(E2E)` in a user story has a Gherkin scenario in
+Every acceptance criterion marked `(E2E)` in a [user story](docs/user-stories/README.md) that is in scope has a Gherkin scenario in
 `studio/e2e/features`, tagged with the story and the criterion (`@US-R007 @AC-2`). They
 run on Playwright, in Chromium, Firefox and WebKit, each in the light and the dark theme,
 with an accessibility check (axe) on the screens that ask for one:
@@ -65,8 +65,8 @@ scripts/e2e-stack.sh down
 ```
 
 `pnpm e2e:coverage` fails when a criterion in scope has no scenario, or a scenario's tags
-point at no criterion. It reads the stories from `E2E_STORIES_DIR`; the scope is
-`studio/e2e/story-coverage.json`.
+point at no criterion. The stories' directory and the scope are in
+`studio/e2e/story-coverage.json`; `E2E_STORIES_DIR` points it at another directory.
 
 ## The one rule that is really ours
 
