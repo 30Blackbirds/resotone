@@ -35,7 +35,7 @@
   --rz-border-strong: #c9ced4;
   --rz-text: #1c2024;
   --rz-text-muted: #5c636a;
-  /* TODO(grundtone): desk, desk dot, stripe, scrim and the rise animation are
+  /* TODO(grundtone): desk, desk dot, stripe and the rise animation are
      being built in grundtone (2026-12-21); these bridge until they ship.
      --rz-shadow-hard sets grundtone's --shadow-hard until its colour is
      settable per theme. */
@@ -44,8 +44,6 @@
   --rz-desk-dot: #d3d7dc;
   /* The thin lines of a window's striped title bar. */
   --rz-stripe: #d9dde2;
-  /* The dimmed margin round an overlay or dialog. */
-  --rz-scrim: rgba(28, 32, 36, 0.28);
   /* The primary action is the ink. */
   --rz-primary: var(--rz-ink);
   --rz-primary-dark: color-mix(in srgb, var(--rz-ink) 88%, #fff);
@@ -97,7 +95,6 @@
     --rz-desk: #111317;
     --rz-desk-dot: #23262c;
     --rz-stripe: #2e333a;
-    --rz-scrim: rgba(0, 0, 0, 0.5);
     --rz-raised: #23272e;
     --rz-surface-2: #23272e;
     --rz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);

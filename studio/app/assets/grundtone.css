@@ -40,6 +40,11 @@
   --radius-lg: var(--rz-radius);
   --border-width-medium: var(--rz-border-width-medium);
   --shadow-hard: var(--rz-shadow-hard);
+  /* The dimmed margin round an overlay or dialog. */
+  --color-modal-backdrop: rgba(28, 32, 36, 0.28);
+}
+:root[data-theme='dark'] {
+  --color-modal-backdrop: rgba(0, 0, 0, 0.5);
 }
 
 /* Grundtone's base sets a line height on body and on bare headings. The
@@ -73,9 +78,6 @@ body,
  * GTCard's window variant has a plain title bar; asked of the grundtone line
  * lead (2026-12-20). Delete this block when they ship.
  */
-.gt-modal {
-  background: var(--rz-scrim);
-}
 .gt-modal__dialog {
   max-width: 480px;
   max-height: calc(100vh - 48px);
