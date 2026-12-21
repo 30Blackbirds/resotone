@@ -11,3 +11,6 @@ var (
 	subjectPerson      = testfake.Person(3)
 	photographerPerson = testfake.Person(4)
 )
+
+// A tag as an editor types it, from the same fixture.
+var genreTag = testfake.Tag(0)
