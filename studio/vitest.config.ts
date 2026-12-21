@@ -14,7 +14,7 @@ export default defineConfig({
   resolve: { alias: { '~': fileURLToPath(new URL('./app', import.meta.url)) } },
   test: {
     environment: 'jsdom',
-    include: ['app/**/*.test.ts', 'server/**/*.test.ts'],
+    include: ['app/**/*.test.ts', 'server/**/*.test.ts', 'test/**/*.test.ts'],
     // A component test's first mount compiles grundtone's dialogs; on a cold,
     // busy machine that took 5.4 s and 8 s, past vitest's 5 s default
     // (measured 2026-12-21 after a fresh install). Slow, not failing.

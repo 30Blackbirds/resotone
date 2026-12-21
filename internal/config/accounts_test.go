@@ -52,11 +52,11 @@ func TestAccountsSettings(t *testing.T) {
 	}
 	for k, v := range map[string]string{
 		"NODE_ENV": "production", "RESONANS_INSTALLATION_NAME": "Acme CMS", "RESONANS_EDITOR_URL": "https://studio.example.test",
-		"RESONANS_SUPPORT_EMAIL": "help@example.test", "RESONANS_SELF_REGISTRATION": "off", "RESONANS_SSO_NAME": "Acme login",
+		"RESONANS_SUPPORT_EMAIL": helpPerson.Email, "RESONANS_SELF_REGISTRATION": "off", "RESONANS_SSO_NAME": "Acme login",
 		"RESONANS_LIMIT_SIGNIN_ACCOUNT": "5/10m", "RESONANS_LIMIT_SIGNIN_SOURCE": "50/1h", "RESONANS_LIMIT_MAIL": "3/1h",
 		"RESONANS_TRUSTED_PROXIES": "10.1.0.0/16, 192.0.2.7/32", "RESONANS_SMTP_HOST": "smtp.example.test",
 		"RESONANS_SMTP_SECURITY": "tls", "RESONANS_SMTP_USER": "studio", "RESONANS_SMTP_PASSWORD_FILE": pw,
-		"RESONANS_MAIL_FROM": "studio@example.test",
+		"RESONANS_MAIL_FROM": studioPerson.Email,
 	} {
 		t.Setenv(k, v)
 	}
@@ -65,7 +65,7 @@ func TestAccountsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := cfg.Accounts
-	if a.Installation != "Acme CMS" || a.SelfRegistration || a.SupportAddress != "help@example.test" || a.SSOName != "Acme login" {
+	if a.Installation != "Acme CMS" || a.SelfRegistration || a.SupportAddress != helpPerson.Email || a.SSOName != "Acme login" {
 		t.Errorf("accounts = %+v", a)
 	}
 	if a.Limits.Account != (accounts.Rule{Limit: 5, Window: 10 * time.Minute}) || a.Limits.Mail.Limit != 3 || a.Limits.Source.Window != time.Hour {
@@ -95,21 +95,21 @@ func TestAccountsProblems(t *testing.T) {
 		warn string // a part of a warning
 	}{
 		{"long name", map[string]string{"RESONANS_INSTALLATION_NAME": strings.Repeat("x", 101)}, "", "RESONANS_INSTALLATION_NAME"},
-		{"support", map[string]string{"RESONANS_SUPPORT_EMAIL": "Help <help@example.test>"}, "", "RESONANS_SUPPORT_EMAIL"},
+		{"support", map[string]string{"RESONANS_SUPPORT_EMAIL": "Help <" + helpPerson.Email + ">"}, "", "RESONANS_SUPPORT_EMAIL"},
 		{"limit", map[string]string{"RESONANS_LIMIT_MAIL": "lots"}, "", "RESONANS_LIMIT_MAIL"},
 		{"orphan port", map[string]string{"RESONANS_SMTP_PORT": "25"}, "", "RESONANS_SMTP_PORT"},
-		{"plain smtp in production", map[string]string{"NODE_ENV": "production", "PUBLIC_URL": "https://cms.example.test", "RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_SECURITY": "none", "RESONANS_MAIL_FROM": "a@example.test"}, "", "unencrypted"},
+		{"plain smtp in production", map[string]string{"NODE_ENV": "production", "PUBLIC_URL": "https://cms.example.test", "RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_SECURITY": "none", "RESONANS_MAIL_FROM": aPerson.Email}, "", "unencrypted"},
 		{"http editor without mail", map[string]string{"NODE_ENV": "production"}, "", "RESONANS_EDITOR_URL"},
 		{"registration", map[string]string{"RESONANS_SELF_REGISTRATION": "maybe"}, "RESONANS_SELF_REGISTRATION", ""},
 		{"proxies", map[string]string{"RESONANS_TRUSTED_PROXIES": "10.0.0.1"}, "RESONANS_TRUSTED_PROXIES", ""},
 		{"editor url", map[string]string{"RESONANS_EDITOR_URL": "studio"}, "RESONANS_EDITOR_URL", ""},
-		{"http editor with mail", map[string]string{"NODE_ENV": "production", "RESONANS_SMTP_HOST": "h", "RESONANS_MAIL_FROM": "a@example.test"}, "must be https", ""},
-		{"security", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_SECURITY": "ssl", "RESONANS_MAIL_FROM": "a@example.test"}, "RESONANS_SMTP_SECURITY", ""},
-		{"port", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_PORT": "70000", "RESONANS_MAIL_FROM": "a@example.test"}, "RESONANS_SMTP_PORT", ""},
+		{"http editor with mail", map[string]string{"NODE_ENV": "production", "RESONANS_SMTP_HOST": "h", "RESONANS_MAIL_FROM": aPerson.Email}, "must be https", ""},
+		{"security", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_SECURITY": "ssl", "RESONANS_MAIL_FROM": aPerson.Email}, "RESONANS_SMTP_SECURITY", ""},
+		{"port", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_PORT": "70000", "RESONANS_MAIL_FROM": aPerson.Email}, "RESONANS_SMTP_PORT", ""},
 		{"from", map[string]string{"RESONANS_SMTP_HOST": "h"}, "RESONANS_MAIL_FROM", ""},
-		{"from name", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_MAIL_FROM": "a@example.test", "RESONANS_MAIL_FROM_NAME": "a\nBcc: x"}, "RESONANS_MAIL_FROM_NAME", ""},
-		{"password in plain", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_SECURITY": "none", "RESONANS_SMTP_USER": "u", "RESONANS_SMTP_PASSWORD": "p", "RESONANS_MAIL_FROM": "a@example.test"}, "plain text", ""},
-		{"user alone", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_USER": "u", "RESONANS_MAIL_FROM": "a@example.test"}, "set together", ""},
+		{"from name", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_MAIL_FROM": aPerson.Email, "RESONANS_MAIL_FROM_NAME": "a\nBcc: x"}, "RESONANS_MAIL_FROM_NAME", ""},
+		{"password in plain", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_SECURITY": "none", "RESONANS_SMTP_USER": "u", "RESONANS_SMTP_PASSWORD": "p", "RESONANS_MAIL_FROM": aPerson.Email}, "plain text", ""},
+		{"user alone", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_USER": "u", "RESONANS_MAIL_FROM": aPerson.Email}, "set together", ""},
 		{"both password forms", map[string]string{"RESONANS_SMTP_PASSWORD": "p", "RESONANS_SMTP_PASSWORD_FILE": "/x"}, "not both", ""},
 		{"missing password file", map[string]string{"RESONANS_SMTP_PASSWORD_FILE": "/does/not/exist"}, "RESONANS_SMTP_PASSWORD_FILE", ""},
 	} {

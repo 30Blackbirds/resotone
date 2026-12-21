@@ -7,6 +7,9 @@
 // backed by a small fake event. The modules under test are the real ones.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
+import { person } from '../test/fake'
+
+const [ada, bo, other, mallory, maja] = [0, 1, 2, 3, 4].map(person)
 
 const client = vi.hoisted(() => ({
   discovery: vi.fn(),
@@ -120,7 +123,7 @@ function tokens(over: Record<string, unknown> = {}) {
     refresh_token: 'the-refresh-token',
     id_token: 'the-id-token',
     expiresIn: () => 3600,
-    claims: () => ({ sub: 'user-1', email: 'a@example.org', name: 'A' }),
+    claims: () => ({ sub: 'user-1', email: ada.email, name: ada.name }),
     ...over,
   }
 }
@@ -147,7 +150,7 @@ const trusted = await makeKey()
 const forger = await makeKey()
 
 async function idToken(over: Record<string, unknown> = {}, key = trusted.privateKey, alg = 'ES256') {
-  const claims = { sub: 'user-1', email: 'a@example.org', name: 'A', nonce: 'n', ...over }
+  const claims = { sub: 'user-1', email: ada.email, name: ada.name, nonce: 'n', ...over }
   return new SignJWT(claims)
     .setProtectedHeader({ alg, kid: 'k1' })
     .setIssuer(String(runtime.issuer))
@@ -469,7 +472,7 @@ describe('GET /auth/callback', () => {
     expect(event.sessions.resonans_session).toMatchObject({
       accessToken: 'the-access-token',
       idToken: id_token,
-      user: { sub: 'user-1', email: 'a@example.org', name: 'A' },
+      user: { sub: 'user-1', email: ada.email, name: ada.name },
     })
   })
 
@@ -591,22 +594,22 @@ describe('GET /auth/callback: profile claims', () => {
   it('takes email and name from the ID token and does not ask UserInfo', async () => {
     const { event, to } = await login({})
     expect(to).toBe('/content')
-    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: 'a@example.org', name: 'A' })
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: ada.email, name: ada.name })
     expect(client.fetchUserInfo).not.toHaveBeenCalled()
   })
 
   it('fetches them from UserInfo with the access token when the ID token lacks them', async () => {
-    client.fetchUserInfo.mockResolvedValue({ sub: 'user-1', email: 'b@example.org', name: 'B' })
+    client.fetchUserInfo.mockResolvedValue({ sub: 'user-1', email: bo.email, name: bo.name })
     const { event, to } = await login({ email: undefined, name: undefined })
     expect(to).toBe('/content')
-    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: 'b@example.org', name: 'B' })
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: bo.email, name: bo.name })
     expect(client.fetchUserInfo.mock.calls[0][1]).toBe('the-access-token')
   })
 
   it('keeps what the ID token has and fills only the missing claim from UserInfo', async () => {
-    client.fetchUserInfo.mockResolvedValue({ sub: 'user-1', email: 'other@example.org', name: 'B' })
+    client.fetchUserInfo.mockResolvedValue({ sub: 'user-1', email: other.email, name: bo.name })
     const { event } = await login({ name: undefined })
-    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: 'a@example.org', name: 'B' })
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'user-1', email: ada.email, name: bo.name })
   })
 
   it('still logs in, shown by sub, when UserInfo fails', async () => {
@@ -627,14 +630,14 @@ describe('GET /auth/callback: profile claims', () => {
   })
 
   it('refuses the login when UserInfo answers for another subject, and saves nothing', async () => {
-    client.fetchUserInfo.mockResolvedValue({ sub: 'user-2', email: 'mallory@example.org', name: 'M' })
+    client.fetchUserInfo.mockResolvedValue({ sub: 'user-2', email: mallory.email, name: mallory.name })
     const { event, to } = await login({ email: undefined, name: undefined })
     expect(to).toBe('/login?reason=refused')
     expect(event.sessions.resonans_session ?? {}).toEqual({})
   })
 
   it('refuses the login when the UserInfo answer has no subject', async () => {
-    client.fetchUserInfo.mockResolvedValue({ email: 'b@example.org' })
+    client.fetchUserInfo.mockResolvedValue({ email: bo.email })
     const { to } = await login({ email: undefined, name: undefined })
     expect(to).toBe('/login?reason=refused')
   })
@@ -917,7 +920,7 @@ describe('accounts only', () => {
   })
   const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     api.mockResolvedValue(new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } }))
-  const signedIn = { token: 'rss_secret', expiresAt: '2030-01-01T00:00:00Z', person: { id: 'p1', name: 'Maja', email: 'm@example.org' } }
+  const signedIn = { token: 'rss_secret', expiresAt: '2030-01-01T00:00:00Z', person: { id: 'p1', name: maja.name, email: maja.email } }
   const post = (action: string, body: unknown, over: Partial<FakeEvent> = {}) =>
     accountAction(
       fakeEvent({
@@ -964,15 +967,15 @@ describe('accounts only', () => {
       method: 'POST',
       path: 'sign-in',
       headers: { origin: 'https://cms.example', 'x-forwarded-for': '203.0.113.9' },
-      body: new TextEncoder().encode(JSON.stringify({ email: 'm@example.org', password: 'pw' })),
+      body: new TextEncoder().encode(JSON.stringify({ email: maja.email, password: 'pw' })),
       sessions: { resonans_session: { accessToken: 'old', refreshToken: 'old-rt' } },
     })
     const answer = await accountAction(event)
-    expect(answer).toEqual({ user: { sub: 'p1', name: 'Maja', email: 'm@example.org' } })
+    expect(answer).toEqual({ user: { sub: 'p1', name: maja.name, email: maja.email } })
     expect(JSON.stringify(answer)).not.toContain('rss_')
     expect(event.sessions.resonans_session).toEqual({
       kind: 'account',
-      user: { sub: 'p1', name: 'Maja', email: 'm@example.org' },
+      user: { sub: 'p1', name: maja.name, email: maja.email },
       accessToken: 'rss_secret',
       expiresAt: Date.parse('2030-01-01T00:00:00Z') / 1000,
     })
@@ -980,14 +983,14 @@ describe('accounts only', () => {
     expect(url).toBe('http://api:3000/api/v1/auth/sign-in')
     expect(init).toMatchObject({ method: 'POST', redirect: 'manual' })
     expect(init.headers).toEqual({ accept: 'application/json', 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9, 10.0.0.5' })
-    expect(JSON.parse(init.body)).toEqual({ email: 'm@example.org', password: 'pw' })
+    expect(JSON.parse(init.body)).toEqual({ email: maja.email, password: 'pw' })
   })
 
   it('starts a session from an answer that carries it under signedIn', async () => {
     json(201, { signedIn, acceptance: { orgId: 'o1' } })
-    expect(await post('sign-up', { name: 'M', password: 'p', invitation: 't' })).toEqual({
+    expect(await post('sign-up', { name: maja.name, password: 'p', invitation: 't' })).toEqual({
       acceptance: { orgId: 'o1' },
-      user: { sub: 'p1', name: 'Maja', email: 'm@example.org' },
+      user: { sub: 'p1', name: maja.name, email: maja.email },
     })
   })
 
@@ -1006,7 +1009,7 @@ describe('accounts only', () => {
 
   it('never signs in from an action that does not, and never hands out a token', async () => {
     json(200, signedIn)
-    expect(await post('forgot-password', { email: 'm@example.org' })).toEqual({})
+    expect(await post('forgot-password', { email: maja.email })).toEqual({})
   })
 
   it('maps each action to its API route', async () => {
@@ -1075,12 +1078,12 @@ describe('accounts only', () => {
   const account = () => ({ resonans_session: { kind: 'account', accessToken: 'rss_secret', expiresAt: 4102444800, user: { sub: 'p1' } } })
 
   it('/auth/me answers for an account session, with no switch, and the name and address as they are now', async () => {
-    json(200, { provider: 'resotone', name: 'Maja', email: 'm@example.org' })
+    json(200, { provider: 'resotone', name: maja.name, email: maja.email })
     const event = fakeEvent({ sessions: account() })
-    expect(await me(event)).toEqual({ user: { sub: 'p1', name: 'Maja', email: 'm@example.org' }, kind: 'account', canSwitch: false })
+    expect(await me(event)).toEqual({ user: { sub: 'p1', name: maja.name, email: maja.email }, kind: 'account', canSwitch: false })
     expect(api.mock.calls[0][0]).toBe('http://api:3000/api/v1/me/account')
     expect(api.mock.calls[0][1].headers.authorization).toBe('Bearer rss_secret')
-    expect(event.sessions.resonans_session.user).toEqual({ sub: 'p1', name: 'Maja', email: 'm@example.org' })
+    expect(event.sessions.resonans_session.user).toEqual({ sub: 'p1', name: maja.name, email: maja.email })
   })
 
   it('/auth/me keeps the stored person when the API cannot say', async () => {

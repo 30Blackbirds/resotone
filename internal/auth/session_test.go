@@ -34,7 +34,7 @@ func serve(h http.Handler, hdr ...string) int {
 func TestSessionBearer(t *testing.T) {
 	id := uuid.New()
 	users := &fakeUsers{rec: UserRecord{ID: id, Role: RoleEditor}}
-	person := Actor{Issuer: "resotone", Sub: id.String(), Email: "m@example.org", EmailVerified: true}
+	person := Actor{Issuer: "resotone", Sub: id.String(), Email: mPerson.Email, EmailVerified: true}
 	var seen Actor
 	var ok bool
 	h := NewMiddleware(nil, Options{Users: users, Sessions: fakeSessions{actor: person}})(capture(&seen, &ok))

@@ -34,6 +34,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/secret"
 	"github.com/30blackbirds/resotone/internal/settings"
+	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
 
@@ -154,10 +155,10 @@ func (e *env) lastMail(addr string) (string, string) {
 }
 
 // account creates and confirms an account and returns its session token.
-func (e *env) account(email string) string {
+func (e *env) account(p testfake.PersonData) string {
 	e.t.Helper()
-	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": strings.Split(email, "@")[0], "email": email, "password": password})
-	kind, token := e.lastMail(email)
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": p.Name, "email": p.Email, "password": password})
+	kind, token := e.lastMail(p.Email)
 	if kind != "confirm" {
 		e.t.Fatalf("mail kind = %s", kind)
 	}
@@ -171,19 +172,19 @@ func TestAccountsThroughTheAPI(t *testing.T) {
 	if cfg.body["email"] != true || cfg.body["selfRegistration"] != true || cfg.body["sso"] != false {
 		t.Fatalf("config = %s", cfg.raw)
 	}
-	session := e.account("maja@example.org")
+	session := e.account(majaPerson)
 	me := e.must(http.StatusOK, session, "GET", "/api/v1/me", nil)
-	if !strings.Contains(me.raw, `"maja@example.org"`) {
+	if !strings.Contains(me.raw, `"`+majaPerson.Email+`"`) {
 		t.Errorf("/me = %s", me.raw)
 	}
 	// A session is a person: it can create an organisation.
-	e.must(http.StatusCreated, session, "POST", "/api/v1/organisations", map[string]string{"name": "Maja's"})
+	e.must(http.StatusCreated, session, "POST", "/api/v1/organisations", map[string]string{"name": majaPerson.Name + "'s"})
 	acc := e.must(http.StatusOK, session, "GET", "/api/v1/me/account", nil)
-	if acc.body["provider"] != "resotone" || acc.body["email"] != "maja@example.org" {
+	if acc.body["provider"] != "resotone" || acc.body["email"] != majaPerson.Email {
 		t.Errorf("account = %s", acc.raw)
 	}
-	e.must(http.StatusOK, session, "PATCH", "/api/v1/me/account", map[string]any{"name": "Maja Jensen"})
-	if r := e.must(http.StatusOK, session, "GET", "/api/v1/me", nil); !strings.Contains(r.raw, "Maja Jensen") {
+	e.must(http.StatusOK, session, "PATCH", "/api/v1/me/account", map[string]any{"name": majaPerson.Name})
+	if r := e.must(http.StatusOK, session, "GET", "/api/v1/me", nil); !strings.Contains(r.raw, majaPerson.Name) {
 		t.Errorf("the new name is not the person's: %s", r.raw)
 	}
 
@@ -191,51 +192,51 @@ func TestAccountsThroughTheAPI(t *testing.T) {
 	e.must(http.StatusUnauthorized, "", "GET", "/api/v1/me", nil, "X-Dev-Tenant", "00000000-0000-0000-0000-000000000001")
 	e.must(http.StatusUnauthorized, accounts.SessionPrefix+"forged", "GET", "/api/v1/me", nil)
 
-	other := e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "MAJA@example.org", "password": password})
+	other := e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": strings.ToUpper(majaPerson.Email), "password": password})
 	second := other.body["token"].(string)
 	e.must(http.StatusNoContent, second, "POST", "/api/v1/auth/sign-out", nil)
 	e.must(http.StatusUnauthorized, second, "GET", "/api/v1/me", nil)
 	e.must(http.StatusOK, session, "GET", "/api/v1/me", nil)
 
 	// Same answer for a known and an unknown address.
-	known := e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": "maja@example.org"})
-	unknown := e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": "nobody@example.org"})
+	known := e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": majaPerson.Email})
+	unknown := e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": nobodyPerson.Email})
 	if known.raw != unknown.raw {
 		t.Errorf("forgot answers differ: %s / %s", known.raw, unknown.raw)
 	}
-	_, reset := e.lastMail("maja@example.org")
+	_, reset := e.lastMail(majaPerson.Email)
 	e.must(http.StatusNoContent, "", "POST", "/api/v1/auth/password/reset", map[string]string{"token": reset, "password": "a whole new password"})
 	e.must(http.StatusUnauthorized, session, "GET", "/api/v1/me", nil) // every session ended
-	e.must(http.StatusUnauthorized, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "maja@example.org", "password": password})
-	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "maja@example.org", "password": "a whole new password"})
+	e.must(http.StatusUnauthorized, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": majaPerson.Email, "password": password})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": majaPerson.Email, "password": "a whole new password"})
 }
 
 // US-R011 in Postgres: a new address is confirmed from a mail to it, and an
 // address another account holds is refused at confirmation.
 func TestChangeAddress(t *testing.T) {
 	e := newEnv(t, true)
-	s := e.account("old@example.org")
-	e.account("taken@example.org")
-	r := e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "new@example.org", "currentPassword": password})
-	if r.body["pendingEmail"] != "new@example.org" {
+	s := e.account(oldPerson)
+	e.account(takenPerson)
+	r := e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": newcomerPerson.Email, "currentPassword": password})
+	if r.body["pendingEmail"] != newcomerPerson.Email {
 		t.Fatalf("change = %s", r.raw)
 	}
-	kind, token := e.lastMail("new@example.org")
+	kind, token := e.lastMail(newcomerPerson.Email)
 	if kind != "email_change" {
 		t.Fatalf("mail kind = %s", kind)
 	}
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
-	if r := e.must(http.StatusOK, s, "GET", "/api/v1/me", nil); !strings.Contains(r.raw, "new@example.org") {
+	if r := e.must(http.StatusOK, s, "GET", "/api/v1/me", nil); !strings.Contains(r.raw, newcomerPerson.Email) {
 		t.Errorf("the person's address did not change: %s", r.raw)
 	}
-	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": password})
-	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "taken@example.org", "currentPassword": password})
-	_, token = e.lastMail("taken@example.org")
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": newcomerPerson.Email, "password": password})
+	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": takenPerson.Email, "currentPassword": password})
+	_, token = e.lastMail(takenPerson.Email)
 	e.must(http.StatusConflict, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
 	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{
 		"currentPassword": password, "newPassword": "another long password", "signOutOthers": true,
 	})
-	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": "another long password"})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": newcomerPerson.Email, "password": "another long password"})
 }
 
 // A new password and a new address end the links mailed before them, in the
@@ -243,7 +244,7 @@ func TestChangeAddress(t *testing.T) {
 // longer has does not work.
 func TestChangesEndOlderLinks(t *testing.T) {
 	e := newEnv(t, true)
-	s := e.account("m@example.org")
+	s := e.account(mPerson)
 	forgot := func(addr string) string {
 		t.Helper()
 		e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": addr})
@@ -256,16 +257,16 @@ func TestChangesEndOlderLinks(t *testing.T) {
 	}
 
 	// A reset ends the sessions and a sign-in link mailed before it.
-	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "m@example.org"})
-	_, link := e.lastMail("m@example.org")
-	reset(http.StatusNoContent, forgot("m@example.org"), "a second long password")
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": mPerson.Email})
+	_, link := e.lastMail(mPerson.Email)
+	reset(http.StatusNoContent, forgot(mPerson.Email), "a second long password")
 	e.must(http.StatusUnauthorized, s, "GET", "/api/v1/me", nil)
 	e.must(http.StatusGone, "", "POST", "/api/v1/auth/email-link/redeem", map[string]string{"token": link})
 
 	// A changed password ends a reset link; signOutOthers keeps the caller.
-	s = e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": "a second long password"}).body["token"].(string)
-	other := e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": "a second long password"}).body["token"].(string)
-	stale := forgot("m@example.org")
+	s = e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": mPerson.Email, "password": "a second long password"}).body["token"].(string)
+	other := e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": mPerson.Email, "password": "a second long password"}).body["token"].(string)
+	stale := forgot(mPerson.Email)
 	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{
 		"currentPassword": "a second long password", "newPassword": "a third long password", "signOutOthers": true,
 	})
@@ -275,24 +276,24 @@ func TestChangesEndOlderLinks(t *testing.T) {
 
 	// A confirmed address change ends a reset link sent to the old address.
 	e.clock.advance(time.Hour)
-	stale = forgot("m@example.org")
-	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": "new@example.org", "currentPassword": "a third long password"})
-	_, token := e.lastMail("new@example.org")
+	stale = forgot(mPerson.Email)
+	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": newcomerPerson.Email, "currentPassword": "a third long password"})
+	_, token := e.lastMail(newcomerPerson.Email)
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
 	reset(http.StatusGone, stale, "the attacker's password")
 
 	// A link that was never ended but went to the old address does not work.
 	var person uuid.UUID
-	if err := e.admin.QueryRow(e.ctx, `select person_id from resonans_app.accounts where email = 'new@example.org'`).Scan(&person); err != nil {
+	if err := e.admin.QueryRow(e.ctx, `select person_id from resonans_app.accounts where email = '`+newcomerPerson.Email+`'`).Scan(&person); err != nil {
 		t.Fatal(err)
 	}
 	raw, hash := secret.New()
-	if err := e.store.IssueLink(e.ctx, accounts.Link{Person: person, Purpose: accounts.PurposeReset, Hash: hash, Email: "m@example.org", Expires: e.clock.Now().Add(time.Hour)}, e.clock.Now()); err != nil {
+	if err := e.store.IssueLink(e.ctx, accounts.Link{Person: person, Purpose: accounts.PurposeReset, Hash: hash, Email: mPerson.Email, Expires: e.clock.Now().Add(time.Hour)}, e.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	reset(http.StatusGone, raw, "the attacker's password")
 	reset(http.StatusBadRequest, "not a token", "the attacker's password")
-	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "new@example.org", "password": "a third long password"})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": newcomerPerson.Email, "password": "a third long password"})
 }
 
 // Someone who signs up with another person's address never gets in: the
@@ -302,22 +303,22 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 	e := newEnv(t, true)
 	signUp := func(pw string) {
 		t.Helper()
-		e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "x", "email": "owner@example.org", "password": pw})
+		e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "x", "email": ownerPerson.Email, "password": pw})
 	}
 	signIn := func(want int, pw string) {
 		t.Helper()
-		e.must(want, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "owner@example.org", "password": pw})
+		e.must(want, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": ownerPerson.Email, "password": pw})
 	}
 	signUp("the attacker's password")
 	signIn(http.StatusForbidden, "the attacker's password")
 	// The owner signs up too, and the attacker again before the owner confirms.
 	signUp(password)
-	_, first := e.lastMail("owner@example.org")
+	_, first := e.lastMail(ownerPerson.Email)
 	signUp("the attacker's password")
 	e.must(http.StatusGone, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": first, "password": password})
 	// The owner asks for a sign-in link and gets a confirmation link.
-	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "owner@example.org"})
-	kind, token := e.lastMail("owner@example.org")
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": ownerPerson.Email})
+	kind, token := e.lastMail(ownerPerson.Email)
 	if kind != "confirm" {
 		t.Fatalf("mail kind = %s, want confirm", kind)
 	}
@@ -328,7 +329,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 	signIn(http.StatusOK, password)
 	var open int
 	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.auth_links l join resonans_app.accounts a on a.person_id = l.person_id
-		where a.email = 'owner@example.org' and l.used_at is null`).Scan(&open); err != nil || open != 0 {
+		where a.email = '`+ownerPerson.Email+`' and l.used_at is null`).Scan(&open); err != nil || open != 0 {
 		t.Errorf("%d links still open after confirming, %v", open, err)
 	}
 }
@@ -336,16 +337,16 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 // Expiry is measured with the service's clock, in the database too.
 func TestLinksExpire(t *testing.T) {
 	e := newEnv(t, true)
-	e.account("m@example.org")
-	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "m@example.org"})
-	_, token := e.lastMail("m@example.org")
+	e.account(mPerson)
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": mPerson.Email})
+	_, token := e.lastMail(mPerson.Email)
 	e.clock.advance(16 * time.Minute)
 	r := e.must(http.StatusGone, "", "POST", "/api/v1/auth/email-link/redeem", map[string]string{"token": token})
 	if r.body["code"] != "link_expired" {
 		t.Errorf("expired link = %s", r.raw)
 	}
-	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "m@example.org"})
-	_, token = e.lastMail("m@example.org")
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": mPerson.Email})
+	_, token = e.lastMail(mPerson.Email)
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/email-link/redeem", map[string]string{"token": token})
 	e.must(http.StatusGone, "", "POST", "/api/v1/auth/email-link/redeem", map[string]string{"token": token})
 	e.clock.advance(accounts.SessionLifetime)
@@ -353,20 +354,20 @@ func TestLinksExpire(t *testing.T) {
 
 func TestThrottleInPostgres(t *testing.T) {
 	e := newEnv(t, true)
-	e.account("m@example.org")
+	e.account(mPerson)
 	for range 10 {
-		e.must(http.StatusUnauthorized, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": "not the password"})
+		e.must(http.StatusUnauthorized, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": mPerson.Email, "password": "not the password"})
 	}
-	r := e.call("", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": password})
+	r := e.call("", "POST", "/api/v1/auth/sign-in", map[string]string{"email": mPerson.Email, "password": password})
 	if r.code != http.StatusTooManyRequests {
 		t.Fatalf("11th = %d %s", r.code, r.raw)
 	}
 	var n int
-	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.auth_throttle where key = convert_to('m@example.org', 'utf8')`).Scan(&n); err != nil || n != 0 {
+	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.auth_throttle where key = convert_to('`+mPerson.Email+`', 'utf8')`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("the throttle table holds an address: %d, %v", n, err)
 	}
 	e.clock.advance(15 * time.Minute)
-	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": "m@example.org", "password": password})
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": mPerson.Email, "password": password})
 	rule := accounts.Rule{Limit: 1, Window: time.Minute}
 	key := []byte("k")
 	if err := e.store.Give(e.ctx, key, rule, e.clock.Now()); err != nil {
@@ -396,34 +397,34 @@ func TestThrottleInPostgres(t *testing.T) {
 // invites to without signing in; a person without an account joins from it.
 func TestInvitationLinks(t *testing.T) {
 	e := newEnv(t, true)
-	owner := e.account("owner@example.org")
+	owner := e.account(ownerPerson)
 	var org struct{ ID string }
-	b, _ := json.Marshal(e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations", map[string]string{"name": "Acme"}).body)
+	b, _ := json.Marshal(e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations", map[string]string{"name": acme.Name}).body)
 	_ = json.Unmarshal(b, &org)
 	p := e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/projects", map[string]string{"name": "Site"})
 	project := p.body["id"].(string)
 
 	inv := e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/invitations",
-		map[string]any{"email": "ivy@example.org", "grants": []map[string]string{{"projectId": project, "role": "editor"}}})
+		map[string]any{"email": ivyPerson.Email, "grants": []map[string]string{{"projectId": project, "role": "editor"}}})
 	if inv.body["mailed"] != true || inv.body["link"] != nil {
 		t.Fatalf("invitation = %s", inv.raw)
 	}
-	kind, token := e.lastMail("ivy@example.org")
+	kind, token := e.lastMail(ivyPerson.Email)
 	if kind != "invitation" {
 		t.Fatalf("mail kind = %s", kind)
 	}
 	view := e.must(http.StatusOK, "", "GET", "/api/v1/invitation-links/"+token, nil)
-	if view.body["orgName"] != "Acme" || view.body["inviterName"] != "owner" || view.body["status"] != "pending" ||
+	if view.body["orgName"] != acme.Name || view.body["inviterName"] != ownerPerson.Name || view.body["status"] != "pending" ||
 		!strings.Contains(view.raw, `"projectName":"Site"`) || !strings.Contains(view.raw, `"role":"editor"`) {
 		t.Errorf("link view = %s", view.raw)
 	}
 	e.must(http.StatusNotFound, "", "GET", "/api/v1/invitation-links/not-a-token", nil)
 
 	// Someone else, signed in, cannot accept it.
-	other := e.account("other@example.org")
+	other := e.account(otherPerson)
 	e.must(http.StatusForbidden, other, "POST", "/api/v1/invitation-links/"+token+"/accept", nil)
 
-	created := e.must(http.StatusCreated, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "Ivy", "password": password, "invitation": token})
+	created := e.must(http.StatusCreated, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": ivyPerson.Name, "password": password, "invitation": token})
 	ivy := created.body["signedIn"].(map[string]any)["token"].(string)
 	if r := e.must(http.StatusOK, ivy, "GET", "/api/v1/projects/"+project, nil); !strings.Contains(r.raw, `"Site"`) {
 		t.Errorf("project = %s", r.raw)
@@ -432,19 +433,19 @@ func TestInvitationLinks(t *testing.T) {
 		t.Errorf("after accept = %s", v.raw)
 	}
 	e.must(http.StatusConflict, "", "POST", "/api/v1/invitation-links/"+token+"/decline", nil)
-	e.must(http.StatusConflict, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "Ivy", "password": password, "invitation": token})
+	e.must(http.StatusConflict, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": ivyPerson.Name, "password": password, "invitation": token})
 
 	// Declined by the link holder; the inviter sees it closed.
-	e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/invitations", map[string]any{"email": "dan@example.org"})
-	_, dan := e.lastMail("dan@example.org")
+	e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/invitations", map[string]any{"email": danPerson.Email})
+	_, dan := e.lastMail(danPerson.Email)
 	e.must(http.StatusNoContent, "", "POST", "/api/v1/invitation-links/"+dan+"/decline", nil)
 	if v := e.must(http.StatusOK, "", "GET", "/api/v1/invitation-links/"+dan, nil); v.body["status"] != "declined" {
 		t.Errorf("after decline = %s", v.raw)
 	}
 
 	// An account holder signs in and accepts by link.
-	e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/invitations", map[string]any{"email": "other@example.org"})
-	_, otherToken := e.lastMail("other@example.org")
+	e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org.ID+"/invitations", map[string]any{"email": otherPerson.Email})
+	_, otherToken := e.lastMail(otherPerson.Email)
 	e.must(http.StatusOK, other, "POST", "/api/v1/invitation-links/"+otherToken+"/accept", nil)
 	e.must(http.StatusConflict, other, "POST", "/api/v1/invitation-links/"+otherToken+"/accept", nil)
 }
@@ -457,15 +458,15 @@ func TestWithoutMail(t *testing.T) {
 	if cfg.body["email"] != false || cfg.body["selfRegistration"] != false {
 		t.Fatalf("config = %s", cfg.raw)
 	}
-	e.must(http.StatusForbidden, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "M", "email": "m@example.org", "password": password})
-	e.must(http.StatusNotImplemented, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": "m@example.org"})
+	e.must(http.StatusForbidden, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": "M", "email": mPerson.Email, "password": password})
+	e.must(http.StatusNotImplemented, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": mPerson.Email})
 }
 
 // The accounts tables are invisible outside the accounts scope, and raise
 // without any scope.
 func TestAccountsTablesAreScoped(t *testing.T) {
 	e := newEnv(t, true)
-	e.account("m@example.org")
+	e.account(mPerson)
 	for _, table := range []string{"accounts", "auth_links", "auth_sessions", "auth_throttle", "mail_outbox"} {
 		err := pgx.BeginFunc(e.ctx, e.app, func(tx pgx.Tx) error {
 			if err := rls.Set(e.ctx, tx, "app.tenant_id", "00000000-0000-0000-0000-000000000001"); err != nil {

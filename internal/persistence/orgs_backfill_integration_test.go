@@ -111,9 +111,9 @@ func TestUpgradeSeveralTenantsKeepsEveryRoleAndNamesNoOwner(t *testing.T) {
 insert into resonans_app.tenant_settings (tenant_id, preview_url) values
  ('` + tenantA + `','https://site-one.example.com/preview'), ('` + tenantB + `','');
 insert into resonans_app.users (id, tenant_id, issuer, sub, display_name, email, status, created_at, last_login_at) values
- ('a0000000-0000-0000-0000-000000000001','` + tenantA + `','iss','alice','Alice old','a@x.test','active','2025-01-01','2025-02-01'),
- ('a0000000-0000-0000-0000-000000000002','` + tenantB + `','iss','alice','Alice new','a2@x.test','disabled','2025-03-01','2025-04-01'),
- ('b0000000-0000-0000-0000-000000000001','` + tenantA + `','iss','bob','Bob','b@x.test','active','2025-01-01',null);
+ ('a0000000-0000-0000-0000-000000000001','` + tenantA + `','iss','alice','` + firstLoginPerson.Name + `','` + firstLoginPerson.Email + `','active','2025-01-01','2025-02-01'),
+ ('a0000000-0000-0000-0000-000000000002','` + tenantB + `','iss','alice','` + lastLoginPerson.Name + `','` + lastLoginPerson.Email + `','disabled','2025-03-01','2025-04-01'),
+ ('b0000000-0000-0000-0000-000000000001','` + tenantA + `','iss','bob','` + otherPerson.Name + `','` + otherPerson.Email + `','active','2025-01-01',null);
 insert into resonans_app.users (id, tenant_id, issuer, sub, display_name, email, status, created_at, deleted_at) values
  ('c0000000-0000-0000-0000-000000000001','` + tenantB + `','iss','carol','','','disabled','2025-01-01','2025-05-01');
 insert into resonans_app.user_roles (tenant_id, user_id, role) values
@@ -121,9 +121,9 @@ insert into resonans_app.user_roles (tenant_id, user_id, role) values
  ('` + tenantB + `','a0000000-0000-0000-0000-000000000002','editor'),
  ('` + tenantA + `','b0000000-0000-0000-0000-000000000001','viewer');
 insert into resonans_app.invitations (tenant_id, email, role, created_by, expires_at) values
- ('` + tenantA + `','new@x.test','editor','a0000000-0000-0000-0000-000000000001', now()+interval '3 days'),
- ('` + tenantB + `','new@x.test','viewer','a0000000-0000-0000-0000-000000000002', now()+interval '9 days'),
- ('` + tenantB + `','old@x.test','viewer','a0000000-0000-0000-0000-000000000002', now()-interval '1 day');
+ ('` + tenantA + `','` + invitedTwicePerson.Email + `','editor','a0000000-0000-0000-0000-000000000001', now()+interval '3 days'),
+ ('` + tenantB + `','` + invitedTwicePerson.Email + `','viewer','a0000000-0000-0000-0000-000000000002', now()+interval '9 days'),
+ ('` + tenantB + `','` + expiredPerson.Email + `','viewer','a0000000-0000-0000-0000-000000000002', now()-interval '1 day');
 insert into resonans_app.documents (tenant_id, type, slug, title) values ('` + tenantC + `','page','home','Home');`
 	var roles []string
 	pool := upgrade(t, seed, func(pool *pgxpool.Pool) {
@@ -148,7 +148,7 @@ insert into resonans_app.documents (tenant_id, type, slug, title) values ('` + t
 		t.Errorf("organisation roles %v (no owner may be guessed with several tenants)", got)
 	}
 	// Alice is one person, with the newest login's name and address.
-	if got := one(t, pool, `select display_name||'|'||email||'|'||id from resonans_app.people where sub = 'alice'`); got != "Alice new|a2@x.test|a0000000-0000-0000-0000-000000000001" {
+	if got := one(t, pool, `select display_name||'|'||email||'|'||id from resonans_app.people where sub = 'alice'`); got != lastLoginPerson.Name+"|"+lastLoginPerson.Email+"|a0000000-0000-0000-0000-000000000001" {
 		t.Errorf("alice = %s", got)
 	}
 	if got := one(t, pool, `select status||'|'||issuer from resonans_app.people where id = 'c0000000-0000-0000-0000-000000000001'`); got != "erased|erased" {
@@ -159,7 +159,7 @@ insert into resonans_app.documents (tenant_id, type, slug, title) values ('` + t
 	}
 	// The open invitations to one address fold into one, with a grant per tenant.
 	if got := rows(t, pool, `select i.email||'|'||(i.closed_at is null)::text||'|'||count(g.project_id)
-		from resonans_app.org_invitations i left join resonans_app.org_invitation_grants g on g.invitation_id = i.id group by i.id`); !slices.Equal(got, []string{"new@x.test|true|2", "old@x.test|false|1"}) {
+		from resonans_app.org_invitations i left join resonans_app.org_invitation_grants g on g.invitation_id = i.id group by i.id`); !slices.Equal(got, slices.Sorted(slices.Values([]string{invitedTwicePerson.Email + "|true|2", expiredPerson.Email + "|false|1"}))) {
 		t.Errorf("invitations %v", got)
 	}
 	// Every new table is still forced.

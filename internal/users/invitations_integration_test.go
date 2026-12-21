@@ -5,6 +5,7 @@ package users
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -39,11 +40,11 @@ func TestInvitationIsRedeemedOnceAtFirstLogin(t *testing.T) {
 	s, admin := stores(t)
 	tenant := uuid.New()
 	by := seed(ctx, t, s, tenant, "boss", auth.RoleAdmin)
-	in, err := s.CreateInvitation(ctx, tenant, NewInvitation{Email: " Eve@Example.ORG ", Role: auth.RoleEditor, Days: 3, CreatedBy: by})
+	in, err := s.CreateInvitation(ctx, tenant, NewInvitation{Email: " " + strings.ToUpper(evePerson.Email) + " ", Role: auth.RoleEditor, Days: 3, CreatedBy: by})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Email != "eve@example.org" || in.Status != InvitationPending || in.CreatedBy == nil || *in.CreatedBy != by {
+	if in.Email != evePerson.Email || in.Status != InvitationPending || in.CreatedBy == nil || *in.CreatedBy != by {
 		t.Fatalf("created %+v", in)
 	}
 	if open, err := s.HasOpen(ctx, tenant); err != nil || !open {
@@ -51,7 +52,7 @@ func TestInvitationIsRedeemedOnceAtFirstLogin(t *testing.T) {
 	}
 
 	eve := newcomer(ctx, t, s, tenant, "eve")
-	role, err := s.Redeem(ctx, tenant, eve, "EVE@example.org")
+	role, err := s.Redeem(ctx, tenant, eve, strings.ToUpper(evePerson.Email))
 	if err != nil || role != auth.RoleEditor {
 		t.Fatalf("Redeem = %v, %v; want editor", role, err)
 	}
@@ -59,7 +60,7 @@ func TestInvitationIsRedeemedOnceAtFirstLogin(t *testing.T) {
 		t.Fatalf("stored role %q", got)
 	}
 	u, _ := s.Get(ctx, tenant, eve)
-	if u.Email != "eve@example.org" {
+	if u.Email != evePerson.Email {
 		t.Fatalf("user email %q; the invited address should be kept when the user had none", u.Email)
 	}
 	list, _ := s.ListInvitations(ctx, tenant)
@@ -72,11 +73,11 @@ func TestInvitationIsRedeemedOnceAtFirstLogin(t *testing.T) {
 
 	// A second request redeems nothing new; a second person with the same
 	// address gets nothing, because the invitation is used up.
-	if role, err := s.Redeem(ctx, tenant, eve, "eve@example.org"); err != nil || role != auth.RoleEditor {
+	if role, err := s.Redeem(ctx, tenant, eve, evePerson.Email); err != nil || role != auth.RoleEditor {
 		t.Fatalf("second Redeem = %v, %v", role, err)
 	}
 	other := newcomer(ctx, t, s, tenant, "eve-twin")
-	if role, err := s.Redeem(ctx, tenant, other, "eve@example.org"); err != nil || role != auth.RoleNone {
+	if role, err := s.Redeem(ctx, tenant, other, evePerson.Email); err != nil || role != auth.RoleNone {
 		t.Fatalf("used invitation redeemed again: %v, %v", role, err)
 	}
 	var roles int
@@ -93,10 +94,10 @@ func TestRedeemMatchesNothingElse(t *testing.T) {
 	ctx := context.Background()
 	s, admin := stores(t)
 	tenant, other := uuid.New(), uuid.New()
-	invite(ctx, t, s, tenant, "open@example.org", auth.RoleAdmin)
-	expired := invite(ctx, t, s, tenant, "late@example.org", auth.RoleAdmin)
-	revoked := invite(ctx, t, s, tenant, "gone@example.org", auth.RoleAdmin)
-	invite(ctx, t, s, other, "elsewhere@example.org", auth.RoleAdmin)
+	invite(ctx, t, s, tenant, openPerson.Email, auth.RoleAdmin)
+	expired := invite(ctx, t, s, tenant, latePerson.Email, auth.RoleAdmin)
+	revoked := invite(ctx, t, s, tenant, gonePerson.Email, auth.RoleAdmin)
+	invite(ctx, t, s, other, elsewherePerson.Email, auth.RoleAdmin)
 	if _, err := admin.Exec(ctx, `update resonans_app.invitations set expires_at = now() - interval '1 minute' where id = $1`, expired.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +106,7 @@ func TestRedeemMatchesNothingElse(t *testing.T) {
 	}
 
 	user := newcomer(ctx, t, s, tenant, "who")
-	for _, email := range []string{"late@example.org", "gone@example.org", "elsewhere@example.org", "nobody@example.org", "not an address"} {
+	for _, email := range []string{latePerson.Email, gonePerson.Email, elsewherePerson.Email, nobodyPerson.Email, "not an address"} {
 		if role, err := s.Redeem(ctx, tenant, user, email); err != nil || role != auth.RoleNone {
 			t.Errorf("Redeem(%q) = %v, %v; want nothing", email, role, err)
 		}
@@ -113,7 +114,7 @@ func TestRedeemMatchesNothingElse(t *testing.T) {
 
 	// A user who already holds a role keeps it; the invitation stays open.
 	held := seed(ctx, t, s, tenant, "held", auth.RoleViewer)
-	if role, err := s.Redeem(ctx, tenant, held, "open@example.org"); err != nil || role != auth.RoleViewer {
+	if role, err := s.Redeem(ctx, tenant, held, openPerson.Email); err != nil || role != auth.RoleViewer {
 		t.Fatalf("user with a role: %v, %v; want viewer kept", role, err)
 	}
 	// A disabled user gets nothing.
@@ -121,14 +122,14 @@ func TestRedeemMatchesNothingElse(t *testing.T) {
 	if _, err := admin.Exec(ctx, `update resonans_app.users set status = 'disabled' where id = $1`, off); err != nil {
 		t.Fatal(err)
 	}
-	if role, err := s.Redeem(ctx, tenant, off, "open@example.org"); err != nil || role != auth.RoleNone {
+	if role, err := s.Redeem(ctx, tenant, off, openPerson.Email); err != nil || role != auth.RoleNone {
 		t.Fatalf("disabled user: %v, %v", role, err)
 	}
 	if open, _ := s.HasOpen(ctx, tenant); !open {
 		t.Fatal("the open invitation was used up by a refusal")
 	}
 	// Another tenant's user is not found under this tenant.
-	if _, err := s.Redeem(ctx, tenant, newcomer(ctx, t, s, other, "x"), "open@example.org"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Redeem(ctx, tenant, newcomer(ctx, t, s, other, "x"), openPerson.Email); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another tenant's user: %v, want ErrNotFound", err)
 	}
 	if open, _ := s.HasOpen(ctx, uuid.New()); open {
@@ -140,7 +141,7 @@ func TestConcurrentRedeemsGiveTheRoleToOnePerson(t *testing.T) {
 	ctx := context.Background()
 	s, _ := stores(t)
 	tenant := uuid.New()
-	invite(ctx, t, s, tenant, "shared@example.org", auth.RolePublisher)
+	invite(ctx, t, s, tenant, sharedPerson.Email, auth.RolePublisher)
 	const n = 8
 	ids := make([]uuid.UUID, n)
 	for i := range ids {
@@ -155,7 +156,7 @@ func TestConcurrentRedeemsGiveTheRoleToOnePerson(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			role, err := s.Redeem(ctx, tenant, id, "shared@example.org")
+			role, err := s.Redeem(ctx, tenant, id, sharedPerson.Email)
 			if err != nil {
 				t.Errorf("redeem: %v", err)
 				return
@@ -178,35 +179,35 @@ func TestCreateInvitationRefusals(t *testing.T) {
 	s, admin := stores(t)
 	tenant := uuid.New()
 
-	first := invite(ctx, t, s, tenant, "ada@example.org", auth.RoleEditor)
-	if _, err := s.CreateInvitation(ctx, tenant, NewInvitation{Email: "ADA@example.org", Role: auth.RoleViewer}); !errors.Is(err, ErrInvitationExists) {
+	first := invite(ctx, t, s, tenant, adaPerson.Email, auth.RoleEditor)
+	if _, err := s.CreateInvitation(ctx, tenant, NewInvitation{Email: strings.ToUpper(adaPerson.Email), Role: auth.RoleViewer}); !errors.Is(err, ErrInvitationExists) {
 		t.Fatalf("second open invitation: %v, want ErrInvitationExists", err)
 	}
 	// The same address in another tenant is a different invitation.
-	invite(ctx, t, s, uuid.New(), "ada@example.org", auth.RoleEditor)
+	invite(ctx, t, s, uuid.New(), adaPerson.Email, auth.RoleEditor)
 
 	// An expired invitation is closed by the next one.
 	if _, err := admin.Exec(ctx, `update resonans_app.invitations set expires_at = now() - interval '1 day' where id = $1`, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	again := invite(ctx, t, s, tenant, "ada@example.org", auth.RoleAdmin)
+	again := invite(ctx, t, s, tenant, adaPerson.Email, auth.RoleAdmin)
 	list, _ := s.ListInvitations(ctx, tenant)
 	if len(list) != 2 || list[0].ID != again.ID || list[0].Status != InvitationPending || list[1].Status != InvitationRevoked {
 		t.Fatalf("after re-inviting an expired address: %+v", list)
 	}
 
 	// An address a member already has is refused; an erased member's is not.
-	member, err := s.Login(ctx, auth.Identity{Tenant: tenant, Issuer: "https://idp.example", Sub: "m", Email: "Member@Example.org"})
+	member, err := s.Login(ctx, auth.Identity{Tenant: tenant, Issuer: "https://idp.example", Sub: "m", Email: strings.ToUpper(memberPerson.Email)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateInvitation(ctx, tenant, NewInvitation{Email: "member@example.org", Role: auth.RoleEditor}); !errors.Is(err, ErrAlreadyMember) {
+	if _, err := s.CreateInvitation(ctx, tenant, NewInvitation{Email: memberPerson.Email, Role: auth.RoleEditor}); !errors.Is(err, ErrAlreadyMember) {
 		t.Fatalf("member's address: %v, want ErrAlreadyMember", err)
 	}
 	if err := s.Erase(ctx, tenant, member.ID); err != nil {
 		t.Fatal(err)
 	}
-	invite(ctx, t, s, tenant, "member@example.org", auth.RoleEditor)
+	invite(ctx, t, s, tenant, memberPerson.Email, auth.RoleEditor)
 
 	if _, err := s.CreateInvitation(ctx, tenant, NewInvitation{Email: "nope", Role: auth.RoleEditor}); !errors.Is(err, ErrInvitationInvalid) {
 		t.Fatalf("bad address: %v", err)
@@ -220,7 +221,7 @@ func TestCreateInvitationRefusals(t *testing.T) {
 		full, maxOpenInvitations); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateInvitation(ctx, full, NewInvitation{Email: "one-more@example.org", Role: auth.RoleViewer}); !errors.Is(err, ErrTooManyInvitations) {
+	if _, err := s.CreateInvitation(ctx, full, NewInvitation{Email: oneMorePerson.Email, Role: auth.RoleViewer}); !errors.Is(err, ErrTooManyInvitations) {
 		t.Fatalf("over the cap: %v, want ErrTooManyInvitations", err)
 	}
 }
@@ -229,7 +230,7 @@ func TestRevokeInvitation(t *testing.T) {
 	ctx := context.Background()
 	s, _ := stores(t)
 	tenant := uuid.New()
-	in := invite(ctx, t, s, tenant, "ada@example.org", auth.RoleEditor)
+	in := invite(ctx, t, s, tenant, adaPerson.Email, auth.RoleEditor)
 
 	if _, err := s.RevokeInvitation(ctx, uuid.New(), in.ID); !errors.Is(err, ErrInvitationNotFound) {
 		t.Fatalf("from another tenant: %v, want ErrInvitationNotFound", err)
@@ -249,7 +250,7 @@ func TestRevokeInvitation(t *testing.T) {
 		t.Fatal("a revoked invitation is open")
 	}
 	// The address can be invited again.
-	invite(ctx, t, s, tenant, "ada@example.org", auth.RoleViewer)
+	invite(ctx, t, s, tenant, adaPerson.Email, auth.RoleViewer)
 }
 
 // Row level security: the app role sees only the tenant it set, even when a
@@ -258,8 +259,8 @@ func TestInvitationsAreTenantIsolatedByRLS(t *testing.T) {
 	ctx := context.Background()
 	s, _ := stores(t)
 	a, b := uuid.New(), uuid.New()
-	invite(ctx, t, s, a, "a@example.org", auth.RoleEditor)
-	invite(ctx, t, s, b, "b@example.org", auth.RoleEditor)
+	invite(ctx, t, s, a, anyonePerson.Email, auth.RoleEditor)
+	invite(ctx, t, s, b, bPerson.Email, auth.RoleEditor)
 	var n int
 	err := s.inTenantTx(ctx, a, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `select count(*) from resonans_app.invitations`).Scan(&n)
@@ -268,7 +269,7 @@ func TestInvitationsAreTenantIsolatedByRLS(t *testing.T) {
 		t.Fatalf("tenant a sees %d invitations (%v), want 1", n, err)
 	}
 	list, _ := s.ListInvitations(ctx, b)
-	if len(list) != 1 || list[0].Email != "b@example.org" {
+	if len(list) != 1 || list[0].Email != bPerson.Email {
 		t.Fatalf("tenant b lists %+v", list)
 	}
 }

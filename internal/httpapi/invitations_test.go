@@ -110,7 +110,7 @@ func (fx inviteFixture) call(method, path, bearer, body string) *httptest.Respon
 func TestInvitationLifecycle(t *testing.T) {
 	fx := newInviteFixture(t, true)
 
-	w := fx.call("POST", "/api/v1/invitations", adminToken, `{"email":"Eve@Example.org","role":"editor","expiresInDays":7}`)
+	w := fx.call("POST", "/api/v1/invitations", adminToken, `{"email":"`+strings.ToUpper(evePerson.Email)+`","role":"editor","expiresInDays":7}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", w.Code, w.Body)
 	}
@@ -122,7 +122,7 @@ func TestInvitationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := fx.store.created[0]
-	if got.Email != "Eve@Example.org" || got.Role != auth.RoleEditor || got.Days != 7 || got.CreatedBy != fx.admin {
+	if got.Email != strings.ToUpper(evePerson.Email) || got.Role != auth.RoleEditor || got.Days != 7 || got.CreatedBy != fx.admin {
 		t.Fatalf("store asked for %+v; want the body's address, role and days, created by the caller", got)
 	}
 
@@ -154,7 +154,7 @@ func TestInvitationLifecycle(t *testing.T) {
 			t.Errorf("audit log lacks %s", event)
 		}
 	}
-	if strings.Contains(strings.ToLower(logs), "eve@example.org") {
+	if strings.Contains(strings.ToLower(logs), evePerson.Email) {
 		t.Errorf("audit log carries the address:\n%s", logs)
 	}
 }
@@ -165,7 +165,7 @@ func TestInvitationRequestsAreChecked(t *testing.T) {
 		method, path, body string
 		want               int
 	}{
-		"unknown role":   {"POST", "/api/v1/invitations", `{"email":"a@b.example","role":"owner"}`, http.StatusBadRequest},
+		"unknown role":   {"POST", "/api/v1/invitations", `{"email":"` + aPerson.Email + `","role":"owner"}`, http.StatusBadRequest},
 		"not json":       {"POST", "/api/v1/invitations", `{`, http.StatusBadRequest},
 		"bad id":         {"DELETE", "/api/v1/invitations/nope", "", http.StatusBadRequest},
 		"no such invite": {"DELETE", "/api/v1/invitations/" + uuid.NewString(), "", http.StatusNotFound},
@@ -193,7 +193,7 @@ func TestInvitationStoreErrorsAreMapped(t *testing.T) {
 		fx := newInviteFixture(t, true)
 		fx.store.err = c.err
 		for _, req := range []struct{ method, path, body string }{
-			{"POST", "/api/v1/invitations", `{"email":"a@b.example","role":"viewer"}`},
+			{"POST", "/api/v1/invitations", `{"email":"` + aPerson.Email + `","role":"viewer"}`},
 			{"GET", "/api/v1/invitations", ""},
 			{"DELETE", "/api/v1/invitations/" + uuid.NewString(), ""},
 		} {
@@ -212,7 +212,7 @@ func TestInvitationsAreForAdminsAndNeedAStore(t *testing.T) {
 	fx := newInviteFixture(t, true)
 	for _, req := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/invitations", ""},
-		{"POST", "/api/v1/invitations", `{"email":"a@b.example","role":"viewer"}`},
+		{"POST", "/api/v1/invitations", `{"email":"` + aPerson.Email + `","role":"viewer"}`},
 		{"DELETE", "/api/v1/invitations/" + uuid.NewString(), ""},
 	} {
 		if w := fx.call(req.method, req.path, "person-editor", req.body); w.Code != http.StatusForbidden {
@@ -222,7 +222,7 @@ func TestInvitationsAreForAdminsAndNeedAStore(t *testing.T) {
 	bare := newInviteFixture(t, false)
 	for _, req := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/invitations", ""},
-		{"POST", "/api/v1/invitations", `{"email":"a@b.example","role":"viewer"}`},
+		{"POST", "/api/v1/invitations", `{"email":"` + aPerson.Email + `","role":"viewer"}`},
 		{"DELETE", "/api/v1/invitations/" + uuid.NewString(), ""},
 	} {
 		if w := bare.call(req.method, req.path, adminToken, req.body); w.Code != http.StatusNotImplemented {

@@ -1240,6 +1240,22 @@ one that exists is left as it is, including edits made since. `--input file.json
 `--albums`, `--tours`, `--seed` and `--locale` shape the generated set (default 8 bands, 2 albums
 each, 4 tours, seed 42, `da`). The mapping is tested with `node --test scripts/lib/seed-demo.test.mjs`.
 
+**Test data.** Every test takes its fake people, organisations, bands, albums, venues, tours,
+tags and short texts from rockfaker too, with seed 42, through one committed file:
+`internal/testfake/rockfaker.seed-42.json`. Go tests read it with `internal/testfake`
+(`testfake.Person(0).Email`), Studio tests with `studio/test/fake.ts` (`person(0).email`), so
+neither CI nor a contributor needs a rockfaker checkout. rockfaker is MIT-licensed
+([30Blackbirds/rockfaker](https://github.com/30Blackbirds/rockfaker)); its output is generated
+and names no real person. Regenerate, or check that the file still matches rockfaker, with:
+
+```bash
+node scripts/gen-testdata.mjs --rockfaker ../rockfaker          # rewrite the fixture
+node scripts/gen-testdata.mjs --rockfaker ../rockfaker --check  # exit 1 if it drifted
+```
+
+Inputs that test validation (`""`, `"-x"`, `"not an address"`, an overlong address) are not fake
+people and stay in the test that uses them.
+
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you spend an evening on a patch: it covers

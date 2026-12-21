@@ -53,7 +53,7 @@ func call(t *testing.T, h http.HandlerFunc, method, body string, actor *auth.Act
 func TestHTTPSignUpToSignOut(t *testing.T) {
 	f := newHTTP(t)
 	a := f.api
-	r := call(t, a.CreateAccount, "POST", `{"name":"Maja","email":"m@example.org","password":"`+goodPassword+`"}`, nil)
+	r := call(t, a.CreateAccount, "POST", `{"name":"`+majaPerson.Name+`","email":"`+mPerson.Email+`","password":"`+goodPassword+`"}`, nil)
 	if r.code != http.StatusAccepted || r.body["status"] != "check_email" || r.hdr.Get("Cache-Control") != "no-store" {
 		t.Fatalf("create = %d %v", r.code, r.body)
 	}
@@ -70,22 +70,22 @@ func TestHTTPSignUpToSignOut(t *testing.T) {
 	if r.code != http.StatusBadRequest || r.body["code"] != "link_invalid" {
 		t.Errorf("a confirmation link as an address change = %d %v", r.code, r.body)
 	}
-	r = call(t, a.SignIn, "POST", `{"email":"m@example.org","password":"`+goodPassword+`"}`, nil)
+	r = call(t, a.SignIn, "POST", `{"email":"`+mPerson.Email+`","password":"`+goodPassword+`"}`, nil)
 	token, _ := r.body["token"].(string)
 	if r.code != http.StatusOK || !strings.HasPrefix(token, SessionPrefix) {
 		t.Fatalf("sign in = %d %v", r.code, r.body)
 	}
 	actor, err := a.VerifySession(context.Background(), token)
-	if err != nil || actor.Issuer != Issuer || !actor.EmailVerified || actor.Email != "m@example.org" {
+	if err != nil || actor.Issuer != Issuer || !actor.EmailVerified || actor.Email != mPerson.Email {
 		t.Fatalf("verify = %+v, %v", actor, err)
 	}
 	actor.UserID = uuid.MustParse(actor.Sub)
 	r = call(t, a.Account, "GET", "", &actor)
-	if r.code != http.StatusOK || r.body["provider"] != Issuer || r.body["name"] != "Maja" {
+	if r.code != http.StatusOK || r.body["provider"] != Issuer || r.body["name"] != majaPerson.Name {
 		t.Fatalf("account = %d %v", r.code, r.body)
 	}
-	r = call(t, a.UpdateAccount, "PATCH", `{"name":"Maja J"}`, &actor, "Authorization", "Bearer "+token)
-	if r.code != http.StatusOK || r.body["name"] != "Maja J" {
+	r = call(t, a.UpdateAccount, "PATCH", `{"name":"`+newcomerPerson.Name+`"}`, &actor, "Authorization", "Bearer "+token)
+	if r.code != http.StatusOK || r.body["name"] != newcomerPerson.Name {
 		t.Fatalf("update = %d %v", r.code, r.body)
 	}
 	r = call(t, a.UpdateAccount, "PATCH", `{"name":""}`, &actor)
@@ -104,9 +104,9 @@ func TestHTTPSignUpToSignOut(t *testing.T) {
 func TestHTTPLinksAndRefusals(t *testing.T) {
 	f := newHTTP(t)
 	a := f.api
-	f.signUp(t, "m@example.org")
+	f.signUp(t, mPerson.Email)
 	for name, h := range map[string]http.HandlerFunc{"link": a.EmailLink, "forgot": a.ForgotPassword, "resend": a.ResendConfirmation} {
-		r := call(t, h, "POST", `{"email":"m@example.org"}`, nil)
+		r := call(t, h, "POST", `{"email":"`+mPerson.Email+`"}`, nil)
 		if r.code != http.StatusAccepted || r.body["status"] != "check_email" {
 			t.Errorf("%s = %d %v", name, r.code, r.body)
 		}
@@ -137,7 +137,7 @@ func TestHTTPLinksAndRefusals(t *testing.T) {
 	if r.code != http.StatusGone || r.body["code"] != "link_expired" {
 		t.Errorf("redeem after a reset = %d %v", r.code, r.body)
 	}
-	r = call(t, a.SignIn, "POST", `{"email":"m@example.org","password":"nope nope nope"}`, nil)
+	r = call(t, a.SignIn, "POST", `{"email":"`+mPerson.Email+`","password":"nope nope nope"}`, nil)
 	if r.code != http.StatusUnauthorized || r.body["code"] != "credentials" {
 		t.Errorf("wrong password = %d %v", r.code, r.body)
 	}
@@ -145,7 +145,7 @@ func TestHTTPLinksAndRefusals(t *testing.T) {
 	if r.code != http.StatusBadRequest {
 		t.Errorf("bad JSON = %d", r.code)
 	}
-	r = call(t, a.SignIn, "POST", `{"email":"m@example.org","password":"x","extra":1}`, nil)
+	r = call(t, a.SignIn, "POST", `{"email":"`+mPerson.Email+`","password":"x","extra":1}`, nil)
 	if r.code != http.StatusBadRequest {
 		t.Errorf("unknown field = %d", r.code)
 	}
@@ -157,7 +157,7 @@ func TestHTTPLinksAndRefusals(t *testing.T) {
 	if r.code != http.StatusBadRequest {
 		t.Errorf("create bad JSON = %d", r.code)
 	}
-	r = call(t, a.CreateAccount, "POST", `{"name":"M","email":"m@example.org","password":"short"}`, nil)
+	r = call(t, a.CreateAccount, "POST", `{"name":"M","email":"`+mPerson.Email+`","password":"short"}`, nil)
 	if r.code != http.StatusBadRequest || r.body["field"] != "password" {
 		t.Errorf("short password = %d %v", r.code, r.body)
 	}
@@ -166,9 +166,9 @@ func TestHTTPLinksAndRefusals(t *testing.T) {
 func TestHTTPThrottleSaysWhen(t *testing.T) {
 	f := newHTTP(t)
 	for range 5 {
-		call(t, f.api.ForgotPassword, "POST", `{"email":"x@example.org"}`, nil)
+		call(t, f.api.ForgotPassword, "POST", `{"email":"`+xPerson.Email+`"}`, nil)
 	}
-	r := call(t, f.api.ForgotPassword, "POST", `{"email":"x@example.org"}`, nil)
+	r := call(t, f.api.ForgotPassword, "POST", `{"email":"`+xPerson.Email+`"}`, nil)
 	if r.code != http.StatusTooManyRequests || r.hdr.Get("Retry-After") != "3600" {
 		t.Errorf("throttled = %d, Retry-After %q", r.code, r.hdr.Get("Retry-After"))
 	}
@@ -178,8 +178,8 @@ func TestHTTPInvitationSignUp(t *testing.T) {
 	f := newHTTP(t)
 	token, hash := newToken()
 	f.inv.hash = hash
-	f.inv.inv.Email, f.inv.inv.Status = "i@example.org", "pending"
-	r := call(t, f.api.CreateAccount, "POST", `{"name":"Ivy","password":"`+goodPassword+`","invitation":"`+token+`"}`, nil)
+	f.inv.inv.Email, f.inv.inv.Status = iPerson.Email, "pending"
+	r := call(t, f.api.CreateAccount, "POST", `{"name":"`+ivyPerson.Name+`","password":"`+goodPassword+`","invitation":"`+token+`"}`, nil)
 	if r.code != http.StatusCreated || r.body["signedIn"] == nil || r.body["acceptance"] == nil {
 		t.Errorf("create from invitation = %d %v", r.code, r.body)
 	}
@@ -191,7 +191,7 @@ func TestHTTPEdges(t *testing.T) {
 	f := newHTTP(t)
 	a := f.api
 	f.store.fail = errors.New("database down")
-	r := call(t, a.SignIn, "POST", `{"email":"m@example.org","password":"x"}`, nil)
+	r := call(t, a.SignIn, "POST", `{"email":"`+mPerson.Email+`","password":"x"}`, nil)
 	if r.code != http.StatusInternalServerError || r.body["error"] != "internal error" {
 		t.Errorf("store down = %d %v", r.code, r.body)
 	}
@@ -202,9 +202,9 @@ func TestHTTPEdges(t *testing.T) {
 	if r := call(t, a.UpdateAccount, "PATCH", "{}", nil); r.code != http.StatusForbidden {
 		t.Errorf("no actor = %d", r.code)
 	}
-	sso := &auth.Actor{Sub: "s1", Issuer: "https://idp.example.test", UserID: uuid.New(), DisplayName: "Ada", Email: "ada@example.org"}
+	sso := &auth.Actor{Sub: "s1", Issuer: "https://idp.example.test", UserID: uuid.New(), DisplayName: adaPerson.Name, Email: adaPerson.Email}
 	r = call(t, a.Account, "GET", "", sso)
-	if r.code != http.StatusOK || r.body["provider"] != "sso" || r.body["name"] != "Ada" {
+	if r.code != http.StatusOK || r.body["provider"] != "sso" || r.body["name"] != adaPerson.Name {
 		t.Errorf("sso account = %d %v", r.code, r.body)
 	}
 	if r := call(t, a.UpdateAccount, "PATCH", `{"name":"X"}`, sso); r.code != http.StatusConflict {
