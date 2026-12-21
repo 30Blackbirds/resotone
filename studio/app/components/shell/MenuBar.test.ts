@@ -99,10 +99,10 @@ function make() {
 }
 const texts = (w: ReturnType<typeof make>) => w.findAll('.rz-mi').map((b) => b.text())
 async function openMenu(w: ReturnType<typeof make>, label: string) {
-  const b = w.findAll('button[aria-haspopup="menu"]').find((x) => x.text().includes(label) || x.attributes('aria-label') === label)
+  const b = w.findAll('button[aria-haspopup="menu"]').find((x) => x.text().includes(label))
   if (!b) throw new Error(`no menu button ${label}`)
   await b.trigger('click')
-  return w.findAll('[role="menu"] [role^="menuitem"]').map((i) => i.text())
+  return w.findAll('[role="menu"] [role^="menuitem"]').map((i) => i.text().replace(/^✓/, ''))
 }
 
 beforeEach(() => {
@@ -165,7 +165,7 @@ describe('outside a project', () => {
     const w = make()
     const help = await openMenu(w, 'Help and resources')
     expect(help).toEqual(['Documentation', 'Keyboard shortcuts?', 'Report a problem', 'Contact support'])
-    expect(w.get('.rz-dmenu__foot').text()).toBe('Resotone v0.14.2 · self-hosted')
+    expect(w.get('.gt-overflow-menu__footer').text()).toBe('Resotone v0.14.2 · self-hosted')
     w.unmount()
   })
 
@@ -175,7 +175,7 @@ describe('outside a project', () => {
     const w = make()
     const help = await openMenu(w, 'Help and resources')
     expect(help).toEqual(['Keyboard shortcuts?'])
-    expect(w.get('.rz-dmenu__foot').text()).toBe('Version not available')
+    expect(w.get('.gt-overflow-menu__footer').text()).toBe('Version not available')
     w.unmount()
   })
 })

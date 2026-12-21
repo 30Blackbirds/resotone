@@ -89,5 +89,5 @@ Then('I am told the administrator must set up email', async ({ page }) => {
 })
 
 Then('I can choose the language of Studio\'s interface', async ({ page }) => {
-  await expect(page.getByRole('menuitemradio', { name: /English|Dansk/ }).first()).toBeVisible()
+  await expect(page.getByRole('menuitemcheckbox', { name: /English|Dansk/ }).first()).toBeVisible()
 })

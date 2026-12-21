@@ -128,6 +128,10 @@ function open(p: WorkspaceProject) {
 .ov__card:hover {
   transform: translate(-1px, -1px);
 }
+/* The design's project card has no arrow; GTCard draws one on every nav card. */
+.ov__card :deep(.gt-card__arrow) {
+  display: none;
+}
 .ov__role {
   font: 12px var(--rz-font-mono);
   color: var(--rz-text-muted);

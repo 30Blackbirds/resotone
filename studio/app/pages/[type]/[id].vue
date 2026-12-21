@@ -7,6 +7,7 @@
 // the tenant's frontend in draft mode next to it, updated live from the unsaved
 // body. Selection works both ways: click an element in the preview → its
 // block/field is selected in the editor, and the other way round.
+import { debounce } from '@grundtone/utils'
 import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
 import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
 import { atLeast } from '~/utils/workspace'
@@ -174,31 +175,29 @@ const locale = ref('da')
 const envelope = ref<Record<string, unknown> | null>(null)
 const envelopeError = ref('')
 let seq = 0
-let timer: ReturnType<typeof setTimeout> | undefined
-function scheduleEnvelope() {
-  if (!visual.value || !doc.value) return
-  clearTimeout(timer)
-  timer = setTimeout(async () => {
-    const mine = ++seq
-    try {
-      const env = await previewEnvelope({
-        type: doc.value!.type,
-        slug: ed.current.value.slug,
-        title: ed.current.value.title,
-        locale: locale.value,
-        body: body.value,
-      })
-      if (mine === seq) {
-        envelope.value = env
-        envelopeError.value = ''
-      }
-    } catch (e) {
-      if (mine === seq) envelopeError.value = t('The preview could not be updated: {message}', { message: (e as Error).message })
+const loadEnvelope = debounce(async () => {
+  const mine = ++seq
+  try {
+    const env = await previewEnvelope({
+      type: doc.value!.type,
+      slug: ed.current.value.slug,
+      title: ed.current.value.title,
+      locale: locale.value,
+      body: body.value,
+    })
+    if (mine === seq) {
+      envelope.value = env
+      envelopeError.value = ''
     }
-  }, 250)
+  } catch (e) {
+    if (mine === seq) envelopeError.value = t('The preview could not be updated: {message}', { message: (e as Error).message })
+  }
+}, 250)
+function scheduleEnvelope() {
+  if (visual.value && doc.value) loadEnvelope()
 }
 watch([() => ed.current.value, visual, locale], scheduleEnvelope, { deep: true, immediate: true })
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => loadEnvelope.cancel())
 
 // Selection, kept as a BODY path ("body.2.heading"). The editor marks the field
 // and its block; the preview gets the envelope path.

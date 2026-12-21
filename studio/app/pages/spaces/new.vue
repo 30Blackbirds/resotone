@@ -2,6 +2,8 @@
 // "Create your Space". A space = a tenant: creating one mints a fresh UUID (a
 // client-supplied tenant id) and RLS isolates its content, so no backend call is
 // needed. In a production Studio this becomes creating an auth org instead.
+import { GTIcon } from '@grundtone/vue'
+
 const { t } = useT()
 const { create, enter } = useSpaces()
 
@@ -19,7 +21,7 @@ async function submit() {
 
 <template>
   <div class="ns">
-    <NuxtLink to="/" class="ns__back">← {{ t('Back to Spaces') }}</NuxtLink>
+    <NuxtLink to="/" class="ns__back"><GTIcon name="arrow-left" size="sm" /> {{ t('Back to Spaces') }}</NuxtLink>
     <div class="ns__inner">
       <h1>{{ t('Create your Space') }}</h1>
       <p class="ns__sub">
@@ -28,7 +30,7 @@ async function submit() {
 
       <div class="ns__illustration">
         <div class="ns__card">
-          <div class="ns__cardhead">{{ t('Space') }} <span>⋯</span></div>
+          <div class="ns__cardhead">{{ t('Space') }}</div>
           <div class="ns__avatars">
             <span v-for="i in 4" :key="i" class="ns__av" :style="{ opacity: 1 - i * 0.15 }" />
             <span class="ns__avmore">+3</span>
@@ -50,7 +52,7 @@ async function submit() {
         {{ t('Create Space') }}
       </button>
       <p class="rz-field__hint" style="margin-top: 10px">
-        {{ t('The space gets its own isolated content tenant (RLS) and starts with all content types active. Adjust the profile under ⚙ Settings.') }}
+        {{ t('The space gets its own isolated content tenant (RLS) and starts with all content types active. Adjust the profile under Settings.') }}
       </p>
     </div>
   </div>
@@ -58,6 +60,9 @@ async function submit() {
 
 <style scoped>
 .ns__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-family: var(--rz-font-mono);
   font-size: 11.5px;
   color: var(--rz-text-muted);
@@ -95,8 +100,6 @@ async function submit() {
   text-align: left;
 }
 .ns__cardhead {
-  display: flex;
-  justify-content: space-between;
   font-weight: 600;
   font-size: 14px;
   margin-bottom: 12px;

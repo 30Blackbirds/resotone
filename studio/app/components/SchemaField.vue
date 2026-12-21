@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GTIcon } from '@grundtone/vue'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 // SchemaField renders ONE schema field into an input, driven entirely by the
@@ -323,7 +324,7 @@ const urlInvalid = computed(() => {
       <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px">
         <span v-for="(item, i) in list" :key="i" class="rz-chip">
           {{ item }}
-          <button type="button" :aria-label="t('Remove')" style="margin-left: 4px" @click="removeItem(i)">×</button>
+          <button type="button" :aria-label="t('Remove')" style="margin-left: 4px" @click="removeItem(i)"><GTIcon name="close" size="sm" /></button>
         </span>
       </div>
       <input

@@ -80,6 +80,12 @@ export const da: Record<string, string> = {
   Language: 'Sprog',
   'Back to split view (Esc)': 'Tilbage til split (Esc)',
   Fullscreen: 'Fuldskærm',
+  Reload: 'Genindlæs',
+  'Split view': 'Delt visning',
+  'Drop files here or': 'Træk filer hertil eller',
+  'click to choose': 'klik for at vælge',
+  'At most {max}': 'Højst {max}',
+  '{name} is larger than {max}.': '{name} er større end {max}.',
   'Reload preview': 'Genindlæs preview',
   'Generic preview: you are seeing the structure, not your real site.':
     'Generisk preview — I ser strukturen, ikke jeres rigtige site.',
@@ -96,8 +102,8 @@ export const da: Record<string, string> = {
   'Space name': 'Space-navn',
   'My new space': 'Mit nye space',
   'Create Space': 'Opret Space',
-  'The space gets its own isolated content tenant (RLS) and starts with all content types active. Adjust the profile under ⚙ Settings.':
-    'Spacet får sin egen isolerede content-tenant (RLS) og starter med alle indholdstyper aktive — justér profilen under ⚙ Indstillinger.',
+  'The space gets its own isolated content tenant (RLS) and starts with all content types active. Adjust the profile under Settings.':
+    'Spacet får sin egen isolerede content-tenant (RLS) og starter med alle indholdstyper aktive — justér profilen under Indstillinger.',
 
   // Organization
   Create: 'Opret',
@@ -241,7 +247,7 @@ export const da: Record<string, string> = {
 
   // Media library
   'Fetching…': 'Henter…',
-  '+ New folder': '+ Ny mappe',
+  'New folder': 'Ny mappe',
   'A file that is used cannot be deleted. Remove it where it is used first.': 'En fil, der er i brug, kan ikke slettes. Fjern den, hvor den bruges, først.',
   'Add files': 'Tilføj filer',
   All: 'Alle',
@@ -338,7 +344,7 @@ export const da: Record<string, string> = {
   'Last updated': 'Senest opdateret',
   'The bin is empty.': 'Papirkurven er tom.',
   'No content matches the filters.': 'Intet indhold matcher filtrene.',
-  'No content yet. Create the first with "+ Create new".': 'Intet indhold endnu — opret det første med "+ Opret ny".',
+  'No content yet. Create the first with "Create new".': 'Intet indhold endnu — opret det første med "Opret ny".',
   'Deleted {date}': 'Slettet {date}',
   'Restoring…': 'Gendanner…',
   Restore: 'Gendan',

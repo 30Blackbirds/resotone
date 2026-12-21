@@ -2,7 +2,8 @@
 // The page tree (US-R110–R112): every document with its lamp, a search, a type
 // filter and the legend. Singleton types are not here: they live in Global
 // settings, and the server leaves them out.
-// TODO(grundtone): there is no tree or list-of-links-with-status component;
+// TODO(grundtone): 3.9.0 has no tree or list-of-links-with-status component
+// (reported 2026-12-21);
 // the rows are GTButton "unstyled" in a plain list until one exists.
 import { GTButton, GTSearchField, GTSelect, GTSpinner } from '@grundtone/vue'
 import { LEGEND } from '~/utils/editor/status'

@@ -8,6 +8,7 @@ describe('tagName', () => {
   it('spells out Danish letters and drops other accents', () => {
     expect(tagName(tag(3))).toBe('smoerrebroed-soul')
     expect(tagName('\u00c5l Caf\u00e9')).toBe('aal-cafe')
+    expect(tagName('Stra\u00dfe \u0141\u00f3d\u017a')).toBe('strasse-lodz')
   })
   it('keeps typed underscores and a leading digit', () => {
     expect(tagName('rock_n_roll')).toBe('rock_n_roll')

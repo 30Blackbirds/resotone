@@ -17,16 +17,13 @@ const shown = computed(() => props.lamp ?? lampFor(props.status ?? 'draft', prop
 
 <template>
   <span class="ed-lamp" :class="`ed-lamp--${size ?? 'sm'}`">
-    <ShellStatusLamp :state="shown.state" :label="t(shown.label)" />
-    <span aria-hidden="true">{{ t(shown.label) }}</span>
+    <ShellStatusLamp :state="shown.state" :label="t(shown.label)" show-label />
   </span>
 </template>
 
 <style scoped>
 .ed-lamp {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
   white-space: nowrap;
   color: var(--rz-text-muted);
 }

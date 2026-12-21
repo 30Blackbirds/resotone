@@ -2,7 +2,7 @@
 // One file's details (US-R283–R289): name, alt text, copyright, tags, focus
 // point, folder, where it is used, and replace, download, delete. A Viewer
 // reads all of it and may download; every change is for those who may edit.
-import { GTAlert, GTButton, GTConfirmDialog, GTInput, GTSelect, GTTextarea } from '@grundtone/vue'
+import { GTAlert, GTButton, GTConfirmDialog, GTIcon, GTInput, GTSelect, GTTextarea } from '@grundtone/vue'
 import {
   diffDetails,
   needsAlt,
@@ -114,7 +114,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
   <aside class="md" :aria-label="t('File details')">
     <header class="md__head">
       <h2 class="md__title" :title="asset.filename">{{ asset.filename }}</h2>
-      <button type="button" class="md__close" :aria-label="t('Close details')" @click="emit('close')">×</button>
+      <button type="button" class="md__close" :aria-label="t('Close details')" @click="emit('close')"><GTIcon name="close" size="md" /></button>
     </header>
 
     <MediaFocusPoint
@@ -229,8 +229,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
   overflow-wrap: anywhere;
 }
 .md__close {
-  font-size: 20px;
-  line-height: 1;
+  display: inline-flex;
   background: none;
   border: 0;
   cursor: pointer;

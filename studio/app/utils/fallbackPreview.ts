@@ -13,6 +13,7 @@
 //      injected <script> or inline handler (onerror=…) does not run even if (1)
 //      failed; no network (default-src 'none'), images only over https/data.
 import { sanitizeRichText } from '~/utils/sanitize'
+import { STUDIO_ICONS, type StudioIcon } from '~/utils/icons'
 import type { BlockType, Field } from '~/composables/useResonans'
 import { BRIDGE_VERSION, FROM_BRIDGE, FROM_STUDIO } from '~/utils/visualEditing'
 
@@ -48,10 +49,17 @@ function safeImageUrl(u: unknown): string | null {
   return typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null
 }
 
-// Block icons — the same glyph family as the editor panel's block cards.
-const ICONS: Record<string, string> = {
-  rich_text: '¶', video_embed: '▶', media_embed: '♫', image: '▦', callout: '!', quiz: '?', code: '</>',
-  download: '⤓', iframe_embed: '▭', hero: '★', section_header: '§', cta: '→', quote: '“', feature_grid: '▦', columns: '▥',
+// Block icons, grundtone's like everywhere else. The sandboxed document has no
+// Vue, so the icon is written as markup; it is a constant, never draft text.
+const ICONS: Record<string, StudioIcon> = {
+  rich_text: 'file-text', video_embed: 'app-window', media_embed: 'app-window', image: 'image', callout: 'info-circle',
+  quiz: 'help-circle', code: 'braces', download: 'file', iframe_embed: 'app-window', hero: 'image', cta: 'arrow-right',
+  quote: 'message-square', feature_grid: 'layout-grid', columns: 'layout-grid',
+}
+
+function iconSvg(type: string): string {
+  const { body, viewBox } = STUDIO_ICONS[ICONS[type] ?? 'box']!
+  return `<svg viewBox="${viewBox}" aria-hidden="true">${body}</svg>`
 }
 
 function label(type: string): string {
@@ -92,10 +100,9 @@ function card(path: string, type: string, fields: Field[], values: Record<string
     .filter((f) => f !== primary)
     .map((f) => `<span data-resotone-path="${esc(`${path}.${f.name}`)}">${esc(f.name)}: ${esc(short(f, values[f.name]))}</span>`)
     .join(' · ')
-  const icon = ICONS[type] ?? '▪'
   return (
     `<div class="gblk" data-resotone-path="${esc(path)}">` +
-    `<span class="tag"><i>${esc(icon)}</i>${esc(label(type))}</span>${body}` +
+    `<span class="tag">${iconSvg(type)}${esc(label(type))}</span>${body}` +
     (meta ? `<div class="meta">${meta}</div>` : '') +
     `</div>`
   )
@@ -161,7 +168,7 @@ export function buildSrcdoc(studioOrigin: string, theme: Partial<Theme>, selecte
     el.classList.add('fp-on');
     // The chip sits on the CARD that contains the selection (prototype).
     var cardEl = el.closest('.gblk') || el;
-    chip = document.createElement('span'); chip.className = 'fp-chip'; chip.textContent = ${JSON.stringify(`✎ ${selectedLabel}`)};
+    chip = document.createElement('span'); chip.className = 'fp-chip'; chip.textContent = ${JSON.stringify(selectedLabel)};
     cardEl.appendChild(chip);
     el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
@@ -191,7 +198,7 @@ body{margin:0;padding:14px;font:12.5px/1.5 system-ui,-apple-system,"Segoe UI",sa
 *{box-sizing:border-box}
 .gblk{position:relative;background:${t.bg};border:1px solid ${t.border};border-radius:7px;padding:10px 12px;margin-bottom:8px}
 .gblk .tag{display:inline-flex;align-items:center;gap:5px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:${t.muted};margin-bottom:5px}
-.gblk .tag i{color:${t.primary};font-style:normal}
+.gblk .tag svg{width:12px;height:12px;fill:none;stroke:${t.primary};stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .gblk .body{font-size:12.5px;color:${t.text};line-height:1.5}
 .gblk .body b{font-weight:600}.gblk .body p{margin:0 0 4px}
 .gblk .meta{font-size:10.5px;color:${t.muted};margin-top:4px}

@@ -2,6 +2,9 @@
 // "Create new", in two steps: the content TYPE is chosen HERE (step 1, cards from the
 // active profile of the space, not in the nav), then title + auto slug (step 2) →
 // the editor.
+import { GTIcon } from '@grundtone/vue'
+import type { StudioIcon } from '~/utils/icons'
+
 const { t } = useT()
 const { schema, createDocument, listDocuments } = useResonans()
 const { activeId } = useSpaces()
@@ -14,14 +17,14 @@ if (!activeId.value && !(cfgPub.devTenant as string)) {
 
 const { data: sch } = await useAsyncData('content-new-schema', () => schema())
 
-const TYPE_META: Record<string, { label: string; desc: string; ic: string }> = {
-  page: { label: t('Page'), desc: t('A standalone page: marketing, about us, front page sections.'), ic: '▢' },
-  post: { label: t('Post'), desc: t('A blog post: author, category, date.'), ic: '✎' },
-  course: { label: t('Course'), desc: t('A course: a container for modules.'), ic: '🎓' },
-  module: { label: t('Module'), desc: t('A chapter or sequence inside a course.'), ic: '▤' },
-  lesson: { label: t('Lesson'), desc: t('One lesson: the teaching content itself.'), ic: '▶' },
-  quiz: { label: t('Quiz'), desc: t('Questions with answer options, referenced from lessons.'), ic: '?' },
-  resource: { label: t('Resource'), desc: t('Download or file material for lessons.'), ic: '⇩' },
+const TYPE_META: Record<string, { label: string; desc: string; icon: StudioIcon }> = {
+  page: { label: t('Page'), desc: t('A standalone page: marketing, about us, front page sections.'), icon: 'app-window' },
+  post: { label: t('Post'), desc: t('A blog post: author, category, date.'), icon: 'file-text' },
+  course: { label: t('Course'), desc: t('A course: a container for modules.'), icon: 'book-open' },
+  module: { label: t('Module'), desc: t('A chapter or sequence inside a course.'), icon: 'folder' },
+  lesson: { label: t('Lesson'), desc: t('One lesson: the teaching content itself.'), icon: 'file' },
+  quiz: { label: t('Quiz'), desc: t('Questions with answer options, referenced from lessons.'), icon: 'help-circle' },
+  resource: { label: t('Resource'), desc: t('Download or file material for lessons.'), icon: 'external-link' },
 }
 
 const step = ref<1 | 2>(1)
@@ -70,7 +73,7 @@ async function submit() {
 
 <template>
   <div style="max-width: 640px">
-    <NuxtLink to="/content" class="cn__back">← {{ t('Back to Content') }}</NuxtLink>
+    <NuxtLink to="/content" class="cn__back"><GTIcon name="arrow-left" size="sm" /> {{ t('Back to Content') }}</NuxtLink>
     <h1 style="margin: 10px 0 4px; font-size: 32px; font-weight: 600">{{ t('Create new') }}</h1>
 
     <!-- Step 1: choose a content type -->
@@ -84,7 +87,7 @@ async function submit() {
           class="cn__card"
           @click="choose(dt.type)"
         >
-          <span class="cn__ic">{{ TYPE_META[dt.type]?.ic || '▢' }}</span>
+          <GTIcon :name="TYPE_META[dt.type]?.icon ?? 'box'" size="md" />
           <strong>{{ TYPE_META[dt.type]?.label || dt.type }}</strong>
           <span class="cn__desc">{{ TYPE_META[dt.type]?.desc || t('{n} fields', { n: dt.fields.length }) }}</span>
         </button>
@@ -120,6 +123,9 @@ async function submit() {
 
 <style scoped>
 .cn__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-family: var(--rz-font-mono, ui-monospace, monospace);
   font-size: 11.5px;
   color: var(--rz-text-muted, #5c636a);
@@ -146,9 +152,6 @@ async function submit() {
 .cn__card:hover {
   border-color: var(--rz-primary, #dc3545);
   box-shadow: var(--rz-shadow-sm, 0 1px 2px rgba(26, 26, 46, 0.06));
-}
-.cn__ic {
-  font-size: 18px;
 }
 .cn__card strong {
   font-size: 14px;

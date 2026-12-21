@@ -304,12 +304,7 @@ button {
 }
 
 /* The desk: the dotted grey the windows sit on (redesign §4.10). The body
-   carries grundtone's .desk (nuxt.config); the prototype sets the dots 8px
-   apart, grundtone 16px.
-   TODO(grundtone): no token for the desk's dot spacing; reported 2026-12-21. */
-body.desk {
-  background-size: 8px 8px;
-}
+   carries grundtone's .desk (nuxt.config). */
 #__nuxt {
   background: transparent;
 }

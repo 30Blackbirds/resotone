@@ -2,6 +2,7 @@
 // Space dashboard: the overview on entering a space. Info bar (environment, region,
 // profile), stat tiles with REAL numbers from the API, and recent activity (most
 // recently updated documents across types).
+import { GTIcon } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
 
 const { t, locale } = useT()
@@ -39,14 +40,14 @@ const tiles = computed(() => {
   if (!data.value) return []
   const d = data.value
   return [
-    { label: t('Documents'), value: d.total, sub: t('{n} published', { n: d.published }), ic: '▤', bg: 'var(--rz-bg-subtle)' },
-    { label: t('Content types'), value: `${d.enabledCount} / ${d.allCount}`, sub: t('active in the profile'), ic: '☰', bg: 'var(--rz-bg-subtle)' },
-    { label: t('Block library'), value: d.blocks, sub: t('blocks available'), ic: '▦', bg: 'var(--rz-bg-subtle)' },
+    { label: t('Documents'), value: d.total, sub: t('{n} published', { n: d.published }), icon: 'file-text', bg: 'var(--rz-bg-subtle)' },
+    { label: t('Content types'), value: `${d.enabledCount} / ${d.allCount}`, sub: t('active in the profile'), icon: 'layout-grid', bg: 'var(--rz-bg-subtle)' },
+    { label: t('Block library'), value: d.blocks, sub: t('blocks available'), icon: 'box', bg: 'var(--rz-bg-subtle)' },
     ...d.perType.filter((p) => p.count > 0).slice(0, 5).map((p) => ({
       label: p.type.charAt(0).toUpperCase() + p.type.slice(1),
       value: p.count,
       sub: t('documents'),
-      ic: '▢',
+      icon: 'file',
       bg: 'var(--rz-bg-subtle)',
     })),
   ]
@@ -80,7 +81,7 @@ function fmt(iso?: string | null) {
     <!-- Stat tiles -->
     <div class="db__tiles">
       <div v-for="t in tiles" :key="t.label" class="db__tile">
-        <span class="db__tileic" :style="{ background: t.bg }">{{ t.ic }}</span>
+        <span class="db__tileic" :style="{ background: t.bg }"><GTIcon :name="t.icon" size="sm" /></span>
         <div>
           <div class="db__tilelabel">{{ t.label }}</div>
           <div class="db__tilevalue">{{ t.value }}</div>
@@ -161,7 +162,6 @@ function fmt(iso?: string | null) {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  font-size: 15px;
   color: var(--rz-text);
   flex: none;
 }
