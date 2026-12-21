@@ -13,6 +13,7 @@ const VUE = [
   'watch',
   'watchEffect',
   'reactive',
+  'readonly',
   'shallowRef',
   'onMounted',
   'onBeforeUnmount',

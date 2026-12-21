@@ -7,7 +7,7 @@ import { defineComponent, h, ref } from 'vue'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { WorkspaceProject } from '~/utils/workspace'
 
-vi.mock('~/pages/assets.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'the media page') }) }))
+vi.mock('~/components/shell/MediaSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'the media page') }) }))
 vi.mock('~/pages/blocks.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'blocks') }) }))
 vi.mock('~/pages/datasources.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'lists') }) }))
 vi.mock('~/pages/dashboard.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'activity') }) }))
@@ -54,6 +54,8 @@ vi.stubGlobal('useInstallation', () => installation)
 const { errorStatus } = await import('~/utils/shell')
 vi.stubGlobal('errorStatus', errorStatus)
 
+const { useMediaOverlay } = await import('~/composables/useMediaOverlay')
+vi.stubGlobal('useMediaOverlay', useMediaOverlay)
 const { useShell } = await stubShell()
 const components = {
   ShellKeycap: (await import('./Keycap.vue')).default,
@@ -231,6 +233,43 @@ describe('the overlay', () => {
     $$('button').find((b) => b.textContent?.trim() === 'Discard')!.click()
     await tick()
     expect(route.query.overlay).toBeUndefined()
+    w.unmount()
+  })
+})
+
+describe('choosing files (US-R290)', () => {
+  it('opens Media for whoever asks, and closing it answers null', async () => {
+    const w = await mountIt('./ShellOverlay.vue')
+    const asked = useMediaOverlay().open({ kind: 'image' })
+    await tick()
+    expect(route.query.overlay).toBe('media')
+    $('.gt-modal__close')!.click()
+    await tick()
+    expect(await asked).toBeNull()
+    expect(useMediaOverlay().state.open).toBe(false)
+    w.unmount()
+  })
+
+  it('closes Media once the files are chosen', async () => {
+    const w = await mountIt('./ShellOverlay.vue')
+    const asked = useMediaOverlay().open({ multiple: true })
+    await tick()
+    const file = { id: 'a1', mime: 'image/png' } as never
+    useMediaOverlay().choose([file])
+    await tick()
+    expect(await asked).toEqual([file])
+    expect(route.query.overlay).toBeUndefined()
+    w.unmount()
+  })
+
+  it('cancels the choice when another section takes the window', async () => {
+    const w = await mountIt('./ShellOverlay.vue')
+    const asked = useMediaOverlay().open()
+    await tick()
+    await useShell().openSection('lists')
+    await tick()
+    expect(await asked).toBeNull()
+    expect(route.query.overlay).toBe('lists')
     w.unmount()
   })
 })

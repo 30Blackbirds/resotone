@@ -6,7 +6,8 @@
 // With unsaved changes, closing asks first (C2).
 //
 // The sections are the pages Studio already has, drawn inside the window;
-// Global settings and Tags are not built yet and say so.
+// Media is the media library; Global settings and Tags are not built yet
+// and say so.
 import { GTConfirmDialog, GTModal } from '@grundtone/vue'
 import { defineAsyncComponent, type Component } from 'vue'
 import NotBuilt from '~/components/shell/NotBuilt.vue'
@@ -21,7 +22,7 @@ const shell = useShell()
 
 // Loaded when first opened, each in the page's own chunk.
 const BODIES: Record<SectionId, Component> = {
-  media: defineAsyncComponent(() => import('~/pages/assets.vue')),
+  media: defineAsyncComponent(() => import('~/components/shell/MediaSection.vue')),
   global: NotBuilt,
   components: defineAsyncComponent(() => import('~/pages/blocks.vue')),
   lists: defineAsyncComponent(() => import('~/pages/datasources.vue')),
@@ -35,6 +36,21 @@ const BODIES: Record<SectionId, Component> = {
 const mounted = ref(false)
 onMounted(() => (mounted.value = true))
 const open = computed(() => mounted.value && shell.overlay.value !== null)
+
+// Choosing files (US-R290): whoever awaits useMediaOverlay().open() gets the
+// Media overlay. Closing or leaving it unanswered cancels the choice, and a
+// choice made, or cancelled in the library, closes it.
+const media = useMediaOverlay()
+watch(
+  () => media.state.open,
+  (picking, was) => {
+    if (picking) void shell.openSection('media')
+    else if (was && shell.overlay.value === 'media') void shell.closeOverlay()
+  },
+)
+watch(shell.overlay, (id) => {
+  if (id !== 'media' && media.state.open) media.cancel()
+})
 
 /** What the page under the overlay is called. */
 const under = computed(() => shell.pageTitle.value || routeTitle(route.path))

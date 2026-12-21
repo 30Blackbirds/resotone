@@ -1,0 +1,41 @@
+<script setup lang="ts">
+// The Media overlay's body (US-R270-R290): the media library, browsing, or
+// choosing files for whoever awaits useMediaOverlay().open(). New › Upload
+// media and Go to › Upload media (US-R276) open its file picker.
+import MediaLibrary from '~/components/media/MediaLibrary.vue'
+import { canEditMedia } from '~/utils/media'
+
+const shell = useShell()
+const ws = useWorkspace()
+const media = useMediaOverlay()
+const library = ref<InstanceType<typeof MediaLibrary> | null>(null)
+
+// The role decides what the library offers; the server decides what it
+// allows. In development mode there is no role, so everything is offered.
+const canEdit = computed(() => !ws.role.value || canEditMedia(ws.role.value))
+
+// One upload entry (US-R276): the request waits until the library is there.
+watch(
+  [() => shell.uploadRequest.value, library],
+  ([entry, lib]) => {
+    if (!entry || !lib) return
+    shell.uploadRequest.value = null
+    lib.pickFiles()
+    track('media.upload_started', { entry })
+  },
+  { flush: 'post', immediate: true },
+)
+</script>
+
+<template>
+  <MediaLibrary
+    ref="library"
+    :mode="media.state.open ? 'choose' : 'browse'"
+    :kind="media.state.options.kind"
+    :multiple="media.state.options.multiple"
+    :start-upload="media.state.options.startUpload"
+    :can-edit="canEdit"
+    @choose="media.choose"
+    @cancel="media.cancel"
+  />
+</template>
