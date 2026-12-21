@@ -458,3 +458,14 @@ func TestRename_ReachesDrafts(t *testing.T) {
 	}
 	assertJSON(t, "draft body", dr.Body, `{"blocks":[{"_type":"banner","text":"a"}]}`)
 }
+
+// A body that is not JSON holds nothing to rename and is left as it is; one
+// the rename does not touch is not written back.
+func TestRewriteLeavesWhatItCannotRead(t *testing.T) {
+	if b, changed, err := rewrite(json.RawMessage(`not json`), func(any) bool { return true }); b != nil || changed || err != nil {
+		t.Errorf("not JSON = %s, %v, %v", b, changed, err)
+	}
+	if b, changed, err := rewrite(json.RawMessage(`{"a":1}`), func(any) bool { return false }); b != nil || changed || err != nil {
+		t.Errorf("untouched = %s, %v, %v", b, changed, err)
+	}
+}

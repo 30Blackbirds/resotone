@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,9 +41,9 @@ func path(id uuid.UUID, rest string) string { return "/api/v1/documents/" + id.S
 
 func TestCreateMakesTheSlugFromTheTitle(t *testing.T) {
 	h := testRouter(t)
-	a := newPage(t, h, "Night Songs på Ærø!")
-	b := newPage(t, h, "Night Songs på Ærø!")
-	if a.Slug != "night-songs-paa-aeroe" || b.Slug != "night-songs-paa-aeroe-2" {
+	a := newPage(t, h, nordicTitle+"!")
+	b := newPage(t, h, nordicTitle+"!")
+	if a.Slug != "ekko-fyrtaarne" || b.Slug != "ekko-fyrtaarne-2" {
 		t.Errorf("slugs = %q, %q", a.Slug, b.Slug)
 	}
 	if got := Slugify("Café  — déjà vu"); got != "cafe-deja-vu" {
@@ -269,12 +271,12 @@ func TestScheduleRoutes(t *testing.T) {
 func TestTreeFiltersAndHidesSingletons(t *testing.T) {
 	h := testRouter(t)
 	newPage(t, h, "Home")
-	newPage(t, h, "Night Songs")
-	rec := do(t, h, http.MethodGet, "/api/v1/documents/tree?q=night&type=page", tenantA, nil)
+	newPage(t, h, plainTitle)
+	rec := do(t, h, http.MethodGet, "/api/v1/documents/tree?q=havn&type=page", tenantA, nil)
 	tree := decodeAs[struct {
 		Documents []content.TreeItem `json:"documents"`
 	}](t, rec)
-	if len(tree.Documents) != 1 || tree.Documents[0].Title != "Night Songs" {
+	if len(tree.Documents) != 1 || tree.Documents[0].Title != plainTitle {
 		t.Errorf("tree = %s", rec.Body)
 	}
 	if rec := do(t, h, http.MethodGet, "/api/v1/documents/tree", tenantB, nil); !strings.Contains(rec.Body.String(), `"documents":[]`) {
@@ -284,14 +286,14 @@ func TestTreeFiltersAndHidesSingletons(t *testing.T) {
 
 func TestDuplicateDocument(t *testing.T) {
 	h := testRouter(t)
-	d := newPage(t, h, "Night Songs")
+	d := newPage(t, h, plainTitle)
 	rec := do(t, h, http.MethodPost, path(d.ID, "/duplicate"), tenantA, nil)
 	cp := decodeAs[content.Document](t, rec)
-	if rec.Code != http.StatusCreated || cp.Title != "Night Songs copy" || cp.Slug != "night-songs-copy" || cp.Status != content.StatusDraft {
+	if rec.Code != http.StatusCreated || cp.Title != plainTitle+" copy" || cp.Slug != "midnat-havn-copy" || cp.Status != content.StatusDraft {
 		t.Fatalf("duplicate = %d %s", rec.Code, rec.Body)
 	}
 	rec = do(t, h, http.MethodPost, path(d.ID, "/duplicate"), tenantA, nil)
-	if cp := decodeAs[content.Document](t, rec); cp.Slug != "night-songs-copy-2" {
+	if cp := decodeAs[content.Document](t, rec); cp.Slug != "midnat-havn-copy-2" {
 		t.Errorf("second copy slug = %q", cp.Slug)
 	}
 }
@@ -364,5 +366,66 @@ func TestScheduleCheck(t *testing.T) {
 	}
 	if err := check(context.Background(), uuid.Nil, content.EditorDocument{Type: "page", Body: json.RawMessage(`[]`)}); err == nil {
 		t.Error("broken body passed")
+	}
+}
+
+// failingSource cannot load any project's content model.
+type failingSource struct{ calls *int }
+
+func (f failingSource) Registry(context.Context, uuid.UUID) (*schema.Registry, error) {
+	*f.calls++
+	return nil, errors.New("no model")
+}
+
+// A scheduled publish reports the document's languages from its project's
+// own model, and none when the model cannot be read.
+func TestScheduleContextReadsTheProjectsModel(t *testing.T) {
+	ctx := context.Background()
+	store := content.NewMemoryStore()
+	var events []content.Event
+	store.SetOutbox(func(_ context.Context, ev content.Event) { events = append(events, ev) })
+	tid := uuid.MustParse(tenantA)
+	d, err := store.Create(ctx, tid, content.CreateInput{Type: "page", Slug: "home", Title: plainTitle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := mustRegistry(t)
+	if _, err := store.PublishDraft(ScheduleContext(ctx, schema.Static{R: reg}), tid, d.ID, nil, "scheduled"); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) == 0 || !slices.Equal(events[len(events)-1].Locales, documentLocales(reg, d)) {
+		t.Fatalf("events = %+v", events)
+	}
+
+	calls := 0
+	if _, err := store.UnpublishDraft(ScheduleContext(ctx, failingSource{&calls}), tid, d.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if last := events[len(events)-1]; calls != 1 || len(last.Locales) != 0 {
+		t.Errorf("calls = %d, locales = %v", calls, last.Locales)
+	}
+}
+
+func TestScheduleCheckWithoutAModel(t *testing.T) {
+	calls := 0
+	check := ScheduleCheck(Deps{Store: content.NewMemoryStore(), Schemas: failingSource{&calls}})
+	if err := check(context.Background(), uuid.Nil, content.EditorDocument{Type: "page", Body: json.RawMessage(`{}`)}); err == nil || calls != 1 {
+		t.Errorf("err = %v, calls = %d", err, calls)
+	}
+}
+
+// Without an editor store, the problems are the stored document's.
+func TestProblemsWithoutAnEditorialStore(t *testing.T) {
+	store := content.NewMemoryStore()
+	d, err := store.Create(context.Background(), uuid.MustParse(tenantA), content.CreateInput{Type: "page", Slug: "home", Title: plainTitle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewRouter(Deps{Store: plainStore{store}, Schemas: schema.Static{R: mustRegistry(t)}})
+	if rec := do(t, h, http.MethodGet, path(d.ID, "/problems"), tenantA, nil); rec.Code != http.StatusOK {
+		t.Errorf("problems = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, h, http.MethodGet, path(uuid.New(), "/problems"), tenantA, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("problems of nothing = %d", rec.Code)
 	}
 }
