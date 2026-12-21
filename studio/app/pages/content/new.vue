@@ -50,22 +50,8 @@ async function choose(typ: string) {
   step.value = 2
 }
 
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    // Danish letters transliterate, so a Danish title keeps a readable slug.
-    .replaceAll('\u00e6', 'ae')
-    .replaceAll('\u00f8', 'oe')
-    .replaceAll('\u00e5', 'aa')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    // The API rejects slugs over 200 chars (content.ValidSlug): cut at 200 and
-    // drop a trailing hyphen the cut may leave, so a long title still creates.
-    .slice(0, 200)
-    .replace(/-+$/, '')
-}
 watch(title, (t) => {
-  if (!slugTouched.value) slug.value = slugify(t)
+  if (!slugTouched.value) slug.value = documentSlug(t)
 })
 
 async function submit() {

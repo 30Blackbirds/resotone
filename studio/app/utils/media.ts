@@ -2,6 +2,7 @@
 // so they can be tested without a browser. The shapes follow
 // GET/PATCH /api/v1/assets and /api/v1/asset-folders (docs/api/openapi.yaml).
 import { formatBytes } from '@grundtone/utils'
+import { tagName } from './names'
 
 export type MediaKind = 'image' | 'file'
 export type KindFilter = '' | 'image' | 'document' | 'video' | 'audio'
@@ -143,39 +144,6 @@ export function needsAlt(a: Pick<MediaAsset, 'kind' | 'alt'>): boolean {
   return a.kind === 'image' && a.alt.trim() === ''
 }
 
-
-/**
- * A typed tag in the shared tag shape the server stores (^[a-z0-9][a-z0-9_-]*):
- * lower case, the Danish letters as ae/oe/aa, other accents dropped, spaces
- * become "-", other characters dropped.
- * Mirrors media.TagName, so the form shows what will be saved.
- */
-export function tagName(text: string): string {
-  const folded = text
-    .toLowerCase()
-    .replace(/\u00e6/g, 'ae')
-    .replace(/\u00f8/g, 'oe')
-    .replace(/\u00e5/g, 'aa')
-    .normalize('NFD')
-    .replace(/\p{Mn}/gu, '')
-    .toLowerCase()
-    .replace(/[\u00f8]/g, 'o')
-    .replace(/[\u00e6]/g, 'ae')
-    .replace(/[\u00df]/g, 'ss')
-    .replace(/[\u0111]/g, 'd')
-    .replace(/[\u0142]/g, 'l')
-    .replace(/[\u0153]/g, 'oe')
-    .replace(/[\u0131]/g, 'i')
-    .trim()
-    .split(/\s+/)
-    .join('-')
-  let out = ''
-  for (const ch of folded) {
-    if (/[a-z0-9]/.test(ch)) out += ch
-    else if ((ch === '-' || ch === '_') && out && !/[-_]$/.test(out)) out += ch
-  }
-  return out
-}
 
 /** Tags typed as "a, b ,a": shaped by tagName, empties and repeats dropped, order kept. */
 export function parseTags(text: string): string[] {

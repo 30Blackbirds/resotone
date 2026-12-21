@@ -19,7 +19,6 @@ const items = ref<TreeItem[]>([])
 const loading = ref(false)
 const failed = ref(false)
 
-let timer: ReturnType<typeof setTimeout> | undefined
 async function load() {
   loading.value = true
   failed.value = false
@@ -31,12 +30,8 @@ async function load() {
     loading.value = false
   }
 }
-watch([q, type], () => {
-  clearTimeout(timer)
-  timer = setTimeout(load, 250)
-})
+watch([q, type], load)
 onMounted(load)
-onBeforeUnmount(() => clearTimeout(timer))
 defineExpose({ reload: load })
 
 const typeOptions = computed(() => [
@@ -47,7 +42,7 @@ const typeOptions = computed(() => [
 
 <template>
   <nav class="pt" :aria-label="t('Pages')">
-    <GTSearchField v-model="q" :label="t('Find a page')" :placeholder="t('Title or slug')" />
+    <GTSearchField v-model="q" :label="t('Find a page')" :placeholder="t('Title or slug')" :button-label="t('Search')" :debounce="250" />
     <GTSelect v-model="type" :label="t('Type')" :options="typeOptions" size="sm" />
     <GTSpinner v-if="loading" size="sm" />
     <p v-else-if="failed" class="pt__empty">{{ t('Could not load the pages') }}</p>

@@ -1,4 +1,5 @@
 // The JSON view (US-R137): copy and download the delivery shape.
+import { downloadBlob } from '@grundtone/utils'
 
 export function pretty(v: unknown): string {
   return JSON.stringify(v, null, 2)
@@ -12,10 +13,5 @@ export function fileName(slug: string, state: 'draft' | 'published', locale: str
 
 /** Starts a download of the JSON in the browser. */
 export function download(name: string, value: unknown): void {
-  const url = URL.createObjectURL(new Blob([pretty(value)], { type: 'application/json' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  URL.revokeObjectURL(url)
+  downloadBlob(new Blob([pretty(value)], { type: 'application/json' }), name)
 }
