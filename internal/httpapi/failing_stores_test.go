@@ -267,12 +267,12 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"POST /api/v1/webhooks":                          `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
 		"POST /api/v1/lists":                             `{"name":"genres"}`,
 		"PATCH /api/v1/lists/{list}":                     `{"label":"Genres"}`,
-		"POST /api/v1/lists/{list}/entries":              `{"entries":[{"value":"rock"}]}`,
-		"PATCH /api/v1/lists/{list}/entries/{value}":     `{"names":{"da":"Rock"}}`,
+		"POST /api/v1/lists/{list}/entries":              `{"entries":[{"value":"` + rockValue + `"}]}`,
+		"PATCH /api/v1/lists/{list}/entries/{value}":     `{"names":{"da":"` + rockName + `"}}`,
 		"POST /api/v1/lists/{list}/entries/{value}/move": `{"position":0}`,
-		"POST /api/v1/lists/{list}/import":               "value,da\nrock,Rock\n",
-		"POST /api/v1/tags":                              `{"name":"press"}`,
-		"PATCH /api/v1/tags/{tag}":                       `{"label":"Press"}`,
+		"POST /api/v1/lists/{list}/import":               "value,da\n" + rockValue + "," + rockName + "\n",
+		"POST /api/v1/tags":                              `{"name":"` + pressTag + `"}`,
+		"PATCH /api/v1/tags/{tag}":                       `{"label":"` + pressLabel + `"}`,
 		"POST /api/v1/asset-folders":                     `{"name":"x"}`,
 		"PATCH /api/v1/asset-folders/{id}":               `{"name":"x"}`,
 	}
@@ -283,7 +283,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-			"{slug}", "hello", "{version}", "1", "{list}", "genres", "{value}", "rock", "{tag}", "press").Replace(path)
+			"{slug}", "hello", "{version}", "1", "{list}", "genres", "{value}", rockValue, "{tag}", pressTag).Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
 		if isUpload(rt.Pattern) {

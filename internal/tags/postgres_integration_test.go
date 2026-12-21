@@ -62,22 +62,22 @@ func TestPostgresTagsLifecycle(t *testing.T) {
 	ctx := context.Background()
 	s, docs, _ := pgSetup(t)
 	tenant := uuid.New()
-	for _, n := range []string{"press", "live", "news"} {
+	for _, n := range []string{pressTag, liveTag, newsTag} {
 		if _, err := s.Create(ctx, tenant, NewTag{Name: n}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Create(ctx, tenant, NewTag{Name: "press"}); !errors.Is(err, ErrConflict) {
+	if _, err := s.Create(ctx, tenant, NewTag{Name: pressTag}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate = %v", err)
 	}
-	a := pgDoc(t, docs, tenant, "a", "press", "live", "press")
-	b := pgDoc(t, docs, tenant, "b", "press")
-	c := pgDoc(t, docs, tenant, "c", "live")
-	if got := pgTags(t, docs, tenant, a); got != "live,press" {
+	a := pgDoc(t, docs, tenant, "a", pressTag, liveTag, pressTag)
+	b := pgDoc(t, docs, tenant, "b", pressTag)
+	c := pgDoc(t, docs, tenant, "c", liveTag)
+	if got := pgTags(t, docs, tenant, a); got != liveTag+","+pressTag {
 		t.Fatalf("stored = %s; want sorted and unique", got)
 	}
 	// The editor list filters by every tag given.
-	for want, f := range map[int][]string{2: {"press"}, 1: {"press", "live"}, 0: {"zzz"}} {
+	for want, f := range map[int][]string{2: {pressTag}, 1: {pressTag, liveTag}, 0: {"zzz"}} {
 		if got, _ := docs.List(ctx, tenant, content.ListFilter{Tags: f}); len(got) != want {
 			t.Errorf("filter %v = %d; want %d", f, len(got), want)
 		}
@@ -91,28 +91,28 @@ func TestPostgresTagsLifecycle(t *testing.T) {
 	for _, tg := range list {
 		counts[tg.Name] = tg.Documents
 	}
-	if counts["press"] != 2 || counts["live"] != 1 || counts["news"] != 0 {
+	if counts[pressTag] != 2 || counts[liveTag] != 1 || counts[newsTag] != 0 {
 		t.Fatalf("counts = %v", counts)
 	}
 
 	// Rename: every document follows, the bin included.
-	name := "media"
-	tg, err := s.Update(ctx, tenant, "press", Patch{Name: &name})
+	name := mediaTag
+	tg, err := s.Update(ctx, tenant, pressTag, Patch{Name: &name})
 	if err != nil || tg.Documents != 2 {
 		t.Fatalf("rename = %+v, %v", tg, err)
 	}
-	if got := pgTags(t, docs, tenant, a); got != "live,media" {
+	if got := pgTags(t, docs, tenant, a); got != liveTag+","+mediaTag {
 		t.Fatalf("a after rename = %s", got)
 	}
-	taken := "news"
-	if _, err := s.Update(ctx, tenant, "media", Patch{Name: &taken}); !errors.Is(err, ErrConflict) {
+	taken := newsTag
+	if _, err := s.Update(ctx, tenant, mediaTag, Patch{Name: &taken}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("rename onto taken = %v", err)
 	}
-	if _, err := s.Update(ctx, tenant, "press", Patch{Name: &taken}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Update(ctx, tenant, pressTag, Patch{Name: &taken}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("rename unknown = %v", err)
 	}
 	// Renaming "live" to a name a document already has with it merges them.
-	if _, err := s.Update(ctx, tenant, "live", Patch{Name: ptr("archive")}); err != nil {
+	if _, err := s.Update(ctx, tenant, liveTag, Patch{Name: ptr("archive")}); err != nil {
 		t.Fatal(err)
 	}
 	if got := pgTags(t, docs, tenant, c); got != "archive" {
@@ -120,14 +120,14 @@ func TestPostgresTagsLifecycle(t *testing.T) {
 	}
 
 	// Delete: off every document, no document deleted.
-	n, err := s.Delete(ctx, tenant, "media")
+	n, err := s.Delete(ctx, tenant, mediaTag)
 	if err != nil || n != 2 {
 		t.Fatalf("delete = %d, %v", n, err)
 	}
 	if got := pgTags(t, docs, tenant, b); got != "" {
 		t.Fatalf("b after delete = %q", got)
 	}
-	if _, err := s.Delete(ctx, tenant, "media"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Delete(ctx, tenant, mediaTag); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice = %v", err)
 	}
 	if got, _ := docs.List(ctx, tenant, content.ListFilter{Deleted: content.DeletedInclude}); len(got) != 3 {
@@ -143,19 +143,19 @@ func TestPostgresDocumentTagsAreChecked(t *testing.T) {
 	ctx := context.Background()
 	s, docs, pool := pgSetup(t)
 	a, b := uuid.New(), uuid.New()
-	if _, err := s.Create(ctx, b, NewTag{Name: "press"}); err != nil {
+	if _, err := s.Create(ctx, b, NewTag{Name: pressTag}); err != nil {
 		t.Fatal(err)
 	}
 	id := pgDoc(t, docs, a, "x")
-	press := []string{"press"}
+	press := []string{pressTag}
 	_, err := docs.Update(ctx, a, id, content.UpdateInput{Tags: &press})
-	if !errors.Is(err, content.ErrUnknownTag) || !strings.Contains(err.Error(), "press") {
+	if !errors.Is(err, content.ErrUnknownTag) || !strings.Contains(err.Error(), pressTag) {
 		t.Fatalf("a tag only b has = %v; want ErrUnknownTag naming it", err)
 	}
-	if missing, _ := s.Missing(ctx, a, press); strings.Join(missing, ",") != "press" {
+	if missing, _ := s.Missing(ctx, a, press); strings.Join(missing, ",") != pressTag {
 		t.Fatalf("Missing for a = %v", missing)
 	}
-	if missing, _ := s.Missing(ctx, b, []string{"press", "zzz"}); strings.Join(missing, ",") != "zzz" {
+	if missing, _ := s.Missing(ctx, b, []string{pressTag, "zzz"}); strings.Join(missing, ",") != "zzz" {
 		t.Fatalf("Missing for b = %v", missing)
 	}
 	// Straight SQL as the app role meets the same trigger.
@@ -167,8 +167,8 @@ func TestPostgresDocumentTagsAreChecked(t *testing.T) {
 	if _, err := tx.Exec(ctx, "select set_config('app.tenant_id', $1, true)", a.String()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `update resonans_app.documents set tags = '{press}' where id = $1`, id); err == nil ||
-		!strings.Contains(err.Error(), "unknown tag press") {
+	if _, err := tx.Exec(ctx, `update resonans_app.documents set tags = '{`+pressTag+`}' where id = $1`, id); err == nil ||
+		!strings.Contains(err.Error(), "unknown tag "+pressTag) {
 		t.Fatalf("raw update = %v; want the trigger's refusal", err)
 	}
 	// b's tags and counts do not see a's documents.
@@ -187,7 +187,7 @@ func TestPostgresTagDeleteRacesASave(t *testing.T) {
 	ctx := context.Background()
 	s, docs, pool := pgSetup(t)
 	tenant := uuid.New()
-	if _, err := s.Create(ctx, tenant, NewTag{Name: "press"}); err != nil {
+	if _, err := s.Create(ctx, tenant, NewTag{Name: pressTag}); err != nil {
 		t.Fatal(err)
 	}
 	id := pgDoc(t, docs, tenant, "x")
@@ -199,12 +199,12 @@ func TestPostgresTagDeleteRacesASave(t *testing.T) {
 	if _, err := tx.Exec(ctx, "select set_config('app.tenant_id', $1, true)", tenant.String()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `delete from resonans_app.tags where name = 'press'`); err != nil {
+	if _, err := tx.Exec(ctx, `delete from resonans_app.tags where name = '`+pressTag+`'`); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		press := []string{"press"}
+		press := []string{pressTag}
 		_, err := docs.Update(ctx, tenant, id, content.UpdateInput{Tags: &press})
 		done <- err
 	}()
@@ -227,7 +227,7 @@ func TestPostgresFilesCarryProjectTags(t *testing.T) {
 	s, _, app := pgSetup(t)
 	files := media.NewPostgresStore(app)
 	tenant := uuid.New()
-	for _, n := range []string{"press", "live"} {
+	for _, n := range []string{pressTag, liveTag} {
 		if _, err := s.Create(ctx, tenant, NewTag{Name: n}); err != nil {
 			t.Fatal(err)
 		}
@@ -244,26 +244,26 @@ func TestPostgresFilesCarryProjectTags(t *testing.T) {
 	if err := set("nope"); !errors.As(err, &ute) || ute.Tag != "nope" || !errors.Is(err, media.ErrInvalid) {
 		t.Fatalf("unknown tag = %v", err)
 	}
-	if err := set("press", "live"); err != nil {
+	if err := set(pressTag, liveTag); err != nil {
 		t.Fatal(err)
 	}
-	if err := set("press", "live"); err != nil {
+	if err := set(pressTag, liveTag); err != nil {
 		t.Fatalf("saving the same tags again: %v", err)
 	}
-	name := "news"
-	got, err := s.Update(ctx, tenant, "press", Patch{Name: &name})
+	name := newsTag
+	got, err := s.Update(ctx, tenant, pressTag, Patch{Name: &name})
 	if err != nil || got.Files != 1 {
 		t.Fatalf("rename = %+v, %v", got, err)
 	}
 	b, _ := files.Get(ctx, tenant, a.ID)
-	if strings.Join(b.Tags, ",") != "news,live" {
-		t.Fatalf("file tags after rename = %v; want news,live (order kept)", b.Tags)
+	if strings.Join(b.Tags, ",") != newsTag+","+liveTag {
+		t.Fatalf("file tags after rename = %v; want "+newsTag+","+liveTag+" (order kept)", b.Tags)
 	}
-	if n, err := s.Delete(ctx, tenant, "live"); err != nil || n != 1 {
+	if n, err := s.Delete(ctx, tenant, liveTag); err != nil || n != 1 {
 		t.Fatalf("delete = %d, %v", n, err)
 	}
 	b, _ = files.Get(ctx, tenant, a.ID)
-	if strings.Join(b.Tags, ",") != "news" {
+	if strings.Join(b.Tags, ",") != newsTag {
 		t.Fatalf("file tags after delete = %v", b.Tags)
 	}
 }

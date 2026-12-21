@@ -26,12 +26,12 @@ func TestDeliveryTags(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pub("a", "press")
-	pub("b", "press", "live")
+	pub("a", pressTag)
+	pub("b", pressTag, liveTag)
 	pub("c")
 	// A draft with the tag is not delivered.
 	if d, err := s.Create(ctx, tenantA, content.CreateInput{Type: "post", Slug: "draft", Title: "draft"}); err == nil {
-		tags := []string{"press"}
+		tags := []string{pressTag}
 		_, _ = s.Update(ctx, tenantA, d.ID, content.UpdateInput{Tags: &tags})
 	}
 	h := NewRouter(Deps{Store: s, Registry: reg(t), TrustHeaderWithoutToken: true})
@@ -54,13 +54,13 @@ func TestDeliveryTags(t *testing.T) {
 		return strings.Join(s, ",")
 	}
 	for path, want := range map[string]string{
-		"/delivery/v1/post":                        "c,b,a",
-		"/delivery/v1/post?tag=press":              "b,a",
-		"/delivery/v1/post?tag=press&tag=live":     "b",
-		"/delivery/v1/post?tag=press,live":         "b",
-		"/delivery/v1/post?tag=unknown":            "",
-		"/delivery/v1/post?tag=press&fields=title": "b,a",
-		"/delivery/v1/post?tag=press&total=true":   "b,a",
+		"/delivery/v1/post":                                     "c,b,a",
+		"/delivery/v1/post?tag=" + pressTag:                     "b,a",
+		"/delivery/v1/post?tag=" + pressTag + "&tag=" + liveTag: "b",
+		"/delivery/v1/post?tag=" + pressTag + "," + liveTag:     "b",
+		"/delivery/v1/post?tag=unknown":                         "",
+		"/delivery/v1/post?tag=" + pressTag + "&fields=title":   "b,a",
+		"/delivery/v1/post?tag=" + pressTag + "&total=true":     "b,a",
 	} {
 		if got := slugs(path); got != want {
 			t.Errorf("%s = %q; want %q", path, got, want)
@@ -70,18 +70,18 @@ func TestDeliveryTags(t *testing.T) {
 		t.Errorf("bad tag = %d", w.Code)
 	}
 	// The summary and the envelope carry the tags; an untagged document has none.
-	w := get(h, "/delivery/v1/post?tag=live", "", scope)
-	if !strings.Contains(w.Body.String(), `"tags":["live","press"]`) {
+	w := get(h, "/delivery/v1/post?tag="+liveTag, "", scope)
+	if !strings.Contains(w.Body.String(), `"tags":["`+liveTag+`","`+pressTag+`"]`) {
 		t.Errorf("summary = %s", w.Body.String())
 	}
-	if w := get(h, "/delivery/v1/post/b", "", scope); !strings.Contains(w.Body.String(), `"tags":["live","press"]`) {
+	if w := get(h, "/delivery/v1/post/b", "", scope); !strings.Contains(w.Body.String(), `"tags":["`+liveTag+`","`+pressTag+`"]`) {
 		t.Errorf("envelope = %s", w.Body.String())
 	}
 	if w := get(h, "/delivery/v1/post/c", "", scope); strings.Contains(w.Body.String(), `"tags"`) {
 		t.Errorf("untagged envelope = %s", w.Body.String())
 	}
 	// The filter is part of the ETag: two filters never share a 304.
-	a, b := get(h, "/delivery/v1/post?tag=press", "", scope), get(h, "/delivery/v1/post?tag=live", "", scope)
+	a, b := get(h, "/delivery/v1/post?tag="+pressTag, "", scope), get(h, "/delivery/v1/post?tag="+liveTag, "", scope)
 	if a.Header().Get("ETag") == b.Header().Get("ETag") {
 		t.Error("different tag filters share an ETag")
 	}

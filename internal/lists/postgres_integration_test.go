@@ -43,14 +43,14 @@ func TestPostgresListsLifecycle(t *testing.T) {
 		t.Fatalf("duplicate = %v", err)
 	}
 	added, err := s.AddEntries(ctx, tenant, "venues", []Entry{
-		{Value: "vega", Names: map[string]string{"da": "Vega", "en": "Vega"}},
-		{Value: "loppen", Names: map[string]string{"da": "Loppen"}},
-		{Value: "rust"},
+		{Value: vegaValue, Names: map[string]string{"da": vegaName, "en": vegaName}},
+		{Value: loppenValue, Names: map[string]string{"da": loppenName}},
+		{Value: rustValue},
 	})
 	if err != nil || len(added) != 3 || added[2].Position != 2 || added[2].Names == nil {
 		t.Fatalf("add = %+v, %v", added, err)
 	}
-	if _, err := s.AddEntries(ctx, tenant, "venues", []Entry{{Value: "new"}, {Value: "vega"}}); !errors.Is(err, ErrConflict) {
+	if _, err := s.AddEntries(ctx, tenant, "venues", []Entry{{Value: "new"}, {Value: vegaValue}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("add with a taken value = %v", err)
 	}
 	l, err := s.Get(ctx, tenant, "venues")
@@ -59,32 +59,32 @@ func TestPostgresListsLifecycle(t *testing.T) {
 	}
 
 	// Search keeps the real position; it matches names and escapes LIKE.
-	page, err := s.Entries(ctx, tenant, "venues", Query{Search: "LOP"})
-	if err != nil || page.Total != 1 || page.Entries[0].Value != "loppen" || page.Entries[0].Position != 1 {
+	page, err := s.Entries(ctx, tenant, "venues", Query{Search: strings.ToUpper(loppenName[:3])})
+	if err != nil || page.Total != 1 || page.Entries[0].Value != loppenValue || page.Entries[0].Position != 1 {
 		t.Fatalf("search = %+v, %v", page, err)
 	}
 	if page, _ := s.Entries(ctx, tenant, "venues", Query{Search: "%"}); page.Total != 0 {
 		t.Fatalf("a %% matched %d entries; LIKE is not escaped", page.Total)
 	}
 	page, _ = s.Entries(ctx, tenant, "venues", Query{Limit: 1, Offset: 2})
-	if page.Total != 3 || len(page.Entries) != 1 || page.Entries[0].Value != "rust" {
+	if page.Total != 3 || len(page.Entries) != 1 || page.Entries[0].Value != rustValue {
 		t.Fatalf("page = %+v", page)
 	}
 
 	// Move, rename a value, rename names.
-	if err := s.MoveEntry(ctx, tenant, "venues", "rust", 0); err != nil {
+	if err := s.MoveEntry(ctx, tenant, "venues", rustValue, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MoveEntry(ctx, tenant, "venues", "vega", 99); err != nil {
+	if err := s.MoveEntry(ctx, tenant, "venues", vegaValue, 99); err != nil {
 		t.Fatal(err)
 	}
-	v, names := "rust-cph", map[string]string{"da": "Rust"}
-	e, err := s.UpdateEntry(ctx, tenant, "venues", "rust", EntryPatch{Value: &v, Names: &names})
-	if err != nil || e.Value != "rust-cph" || e.Names["da"] != "Rust" || e.Position != 0 {
+	v, names := rustValue+"-cph", map[string]string{"da": rustName}
+	e, err := s.UpdateEntry(ctx, tenant, "venues", rustValue, EntryPatch{Value: &v, Names: &names})
+	if err != nil || e.Value != rustValue+"-cph" || e.Names["da"] != rustName || e.Position != 0 {
 		t.Fatalf("update = %+v, %v", e, err)
 	}
-	taken := "loppen"
-	if _, err := s.UpdateEntry(ctx, tenant, "venues", "rust-cph", EntryPatch{Value: &taken}); !errors.Is(err, ErrConflict) {
+	taken := loppenValue
+	if _, err := s.UpdateEntry(ctx, tenant, "venues", rustValue+"-cph", EntryPatch{Value: &taken}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("revalue onto taken = %v", err)
 	}
 	if _, err := s.UpdateEntry(ctx, tenant, "venues", "nope", EntryPatch{Names: &names}); !errors.Is(err, ErrNotFound) {
@@ -94,28 +94,28 @@ func TestPostgresListsLifecycle(t *testing.T) {
 		t.Fatalf("move unknown = %v", err)
 	}
 	all, err := s.Export(ctx, tenant, "venues")
-	if err != nil || order(all) != "rust-cph,loppen,vega" {
+	if err != nil || order(all) != rustValue+"-cph,"+loppenValue+","+vegaValue {
 		t.Fatalf("order = %s, %v", order(all), err)
 	}
 
 	// Import: adds, updates the file's languages only, all or nothing.
 	res, err := s.Import(ctx, tenant, "venues", []Entry{
-		{Value: "vega", Names: map[string]string{"da": "Vega DK"}},
+		{Value: vegaValue, Names: map[string]string{"da": vegaName + " DK"}},
 		{Value: "pumpehuset", Names: map[string]string{"da": "Pumpehuset"}},
 	}, []string{"da"})
 	if err != nil || res != (ImportResult{Added: 1, Updated: 1}) {
 		t.Fatalf("import = %+v, %v", res, err)
 	}
 	all, _ = s.Export(ctx, tenant, "venues")
-	if order(all) != "rust-cph,loppen,vega,pumpehuset" || all[2].Names["en"] != "Vega" || all[2].Names["da"] != "Vega DK" {
+	if order(all) != rustValue+"-cph,"+loppenValue+","+vegaValue+",pumpehuset" || all[2].Names["en"] != vegaName || all[2].Names["da"] != vegaName+" DK" {
 		t.Fatalf("after import = %s %+v", order(all), all[2])
 	}
 
 	// Delete an entry, rename and delete the list; entries go with it.
-	if err := s.DeleteEntry(ctx, tenant, "venues", "loppen"); err != nil {
+	if err := s.DeleteEntry(ctx, tenant, "venues", loppenValue); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteEntry(ctx, tenant, "venues", "loppen"); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteEntry(ctx, tenant, "venues", loppenValue); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice = %v", err)
 	}
 	name, label := "places", "Places"
@@ -179,7 +179,7 @@ func TestPostgresListsAreProjectScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.AddEntries(ctx, a, "genres", []Entry{{Value: "rock"}}); err != nil {
+	if _, err := s.AddEntries(ctx, a, "genres", []Entry{{Value: rockValue}}); err != nil {
 		t.Fatal(err)
 	}
 	if page, _ := s.Entries(ctx, b, "genres", Query{}); page.Total != 0 {

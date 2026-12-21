@@ -81,7 +81,7 @@ func TestCreateAndBrowse(t *testing.T) {
 	if l.Name != "venues" || l.Label != "venues" || l.Entries != 0 {
 		t.Fatalf("created %+v; want name and label venues, 0 entries", l)
 	}
-	mustCreate(t, s, tenant, "genres", "rock", "jazz")
+	mustCreate(t, s, tenant, "genres", rockValue, jazzValue)
 	got, _ := s.Lists(ctx, tenant)
 	if len(got) != 2 || got[0].Name != "genres" || got[0].Entries != 2 || got[1].Name != "venues" {
 		t.Fatalf("lists = %+v; want genres (2), venues (0), by label", got)
@@ -123,8 +123,8 @@ func TestRenameAndDelete(t *testing.T) {
 	ctx := context.Background()
 	u := fakeUsage{fields: map[string][]FieldRef{"genres": {{"release", "genre"}}}}
 	s, _, tenant := newService(t, u)
-	mustCreate(t, s, tenant, "genres", "rock")
-	mustCreate(t, s, tenant, "venues", "vega")
+	mustCreate(t, s, tenant, "genres", rockValue)
+	mustCreate(t, s, tenant, "venues", vegaValue)
 
 	label := "Music genres"
 	if l, err := s.Update(ctx, tenant, "genres", Patch{Label: &label}); err != nil || l.Label != label {
@@ -180,11 +180,11 @@ func TestUsageErrorsAreReturned(t *testing.T) {
 	ctx := context.Background()
 	down := errors.New("components store down")
 	s, _, tenant := newService(t, fakeUsage{err: down})
-	mustCreate(t, s, tenant, "genres", "rock")
+	mustCreate(t, s, tenant, "genres", rockValue)
 	if err := s.Delete(ctx, tenant, "genres"); !errors.Is(err, down) {
 		t.Errorf("Delete = %v", err)
 	}
-	if err := s.DeleteEntry(ctx, tenant, "genres", "rock"); !errors.Is(err, down) {
+	if err := s.DeleteEntry(ctx, tenant, "genres", rockValue); !errors.Is(err, down) {
 		t.Errorf("DeleteEntry = %v", err)
 	}
 	if _, err := s.Used(ctx, tenant, "genres"); !errors.Is(err, down) {
@@ -217,22 +217,22 @@ func TestUsed(t *testing.T) {
 func TestEntries(t *testing.T) {
 	ctx := context.Background()
 	s, _, tenant := newService(t, nil)
-	mustCreate(t, s, tenant, "venues", "vega", "loppen")
-	got, err := s.AddEntries(ctx, tenant, "venues", []Entry{{Value: " rust ", Names: map[string]string{"da": " Rust ", "en": ""}}})
-	if err != nil || got[0].Value != "rust" || got[0].Names["da"] != "Rust" || got[0].Position != 2 {
+	mustCreate(t, s, tenant, "venues", vegaValue, loppenValue)
+	got, err := s.AddEntries(ctx, tenant, "venues", []Entry{{Value: " " + rustValue + " ", Names: map[string]string{"da": " " + rustName + " ", "en": ""}}})
+	if err != nil || got[0].Value != rustValue || got[0].Names["da"] != rustName || got[0].Position != 2 {
 		t.Fatalf("add = %+v, %v", got, err)
 	}
 	if _, ok := got[0].Names["en"]; ok {
 		t.Error("an empty name was stored")
 	}
-	if v := values(t, s, tenant, "venues"); v != "vega,loppen,rust" {
+	if v := values(t, s, tenant, "venues"); v != vegaValue+","+loppenValue+","+rustValue {
 		t.Fatalf("order = %s", v)
 	}
 	for _, tc := range []struct {
 		in   []Entry
 		want error
 	}{
-		{[]Entry{{Value: "vega"}}, ErrConflict},
+		{[]Entry{{Value: vegaValue}}, ErrConflict},
 		{[]Entry{{Value: "a"}, {Value: "a"}}, ErrInvalid},
 		{[]Entry{{Value: ""}}, ErrInvalid},
 		{[]Entry{{Value: "a\tb"}}, ErrInvalid},
@@ -249,17 +249,17 @@ func TestEntries(t *testing.T) {
 		t.Errorf("add to unknown list = %v", err)
 	}
 	// All or nothing: the refused adds left the list as it was.
-	if v := values(t, s, tenant, "venues"); v != "vega,loppen,rust" {
+	if v := values(t, s, tenant, "venues"); v != vegaValue+","+loppenValue+","+rustValue {
 		t.Fatalf("after refusals: %s", v)
 	}
 
 	// Search matches values and names, keeps true positions, and pages.
-	page, err := s.Entries(ctx, tenant, "venues", Query{Search: "RUST"})
+	page, err := s.Entries(ctx, tenant, "venues", Query{Search: strings.ToUpper(rustName)})
 	if err != nil || page.Total != 1 || page.Entries[0].Position != 2 {
 		t.Fatalf("search = %+v, %v", page, err)
 	}
 	page, _ = s.Entries(ctx, tenant, "venues", Query{Limit: 1, Offset: 1})
-	if page.Total != 3 || len(page.Entries) != 1 || page.Entries[0].Value != "loppen" {
+	if page.Total != 3 || len(page.Entries) != 1 || page.Entries[0].Value != loppenValue {
 		t.Fatalf("page = %+v", page)
 	}
 	if page, _ = s.Entries(ctx, tenant, "venues", Query{Limit: 10000, Offset: -5}); len(page.Entries) != 3 {
@@ -272,34 +272,34 @@ func TestEntries(t *testing.T) {
 
 func TestUpdateMoveDeleteEntries(t *testing.T) {
 	ctx := context.Background()
-	u := fakeUsage{held: map[string]int{"genres/rock": 12}, fields: map[string][]FieldRef{"genres": {{"release", "genre"}}}}
+	u := fakeUsage{held: map[string]int{"genres/" + rockValue: 12}, fields: map[string][]FieldRef{"genres": {{"release", "genre"}}}}
 	s, log, tenant := newService(t, u)
-	mustCreate(t, s, tenant, "genres", "rock", "jazz", "pop")
+	mustCreate(t, s, tenant, "genres", rockValue, jazzValue, popValue)
 
-	names := map[string]string{"da": "Rock", "en": "Rock"}
-	e, err := s.UpdateEntry(ctx, tenant, "genres", "rock", EntryPatch{Names: &names})
-	if err != nil || e.Names["en"] != "Rock" || e.Position != 0 {
+	names := map[string]string{"da": rockName, "en": rockName}
+	e, err := s.UpdateEntry(ctx, tenant, "genres", rockValue, EntryPatch{Names: &names})
+	if err != nil || e.Names["en"] != rockName || e.Position != 0 {
 		t.Fatalf("rename names = %+v, %v", e, err)
 	}
 	// The value of a held entry cannot change; of a free one it can.
-	v := "rocknroll"
-	if _, err := s.UpdateEntry(ctx, tenant, "genres", "rock", EntryPatch{Value: &v}); !errors.Is(err, ErrInUse) {
+	v := rocknrollValue
+	if _, err := s.UpdateEntry(ctx, tenant, "genres", rockValue, EntryPatch{Value: &v}); !errors.Is(err, ErrInUse) {
 		t.Fatalf("revalue held = %v", err)
 	}
-	v = "bebop"
-	if e, err := s.UpdateEntry(ctx, tenant, "genres", "jazz", EntryPatch{Value: &v}); err != nil || e.Value != "bebop" {
+	v = bebopValue
+	if e, err := s.UpdateEntry(ctx, tenant, "genres", jazzValue, EntryPatch{Value: &v}); err != nil || e.Value != bebopValue {
 		t.Fatalf("revalue free = %+v, %v", e, err)
 	}
-	v = "pop"
-	if _, err := s.UpdateEntry(ctx, tenant, "genres", "bebop", EntryPatch{Value: &v}); !errors.Is(err, ErrConflict) {
+	v = popValue
+	if _, err := s.UpdateEntry(ctx, tenant, "genres", bebopValue, EntryPatch{Value: &v}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("revalue onto taken = %v", err)
 	}
 	v = ""
-	if _, err := s.UpdateEntry(ctx, tenant, "genres", "bebop", EntryPatch{Value: &v}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.UpdateEntry(ctx, tenant, "genres", bebopValue, EntryPatch{Value: &v}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("revalue empty = %v", err)
 	}
 	bad := map[string]string{"x y": "z"}
-	if _, err := s.UpdateEntry(ctx, tenant, "genres", "bebop", EntryPatch{Names: &bad}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.UpdateEntry(ctx, tenant, "genres", bebopValue, EntryPatch{Names: &bad}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad names = %v", err)
 	}
 	if _, err := s.UpdateEntry(ctx, tenant, "genres", "nope", EntryPatch{Names: &names}); !errors.Is(err, ErrNotFound) {
@@ -307,22 +307,22 @@ func TestUpdateMoveDeleteEntries(t *testing.T) {
 	}
 
 	// Move: to the end, past the end, to the start.
-	if err := s.MoveEntry(ctx, tenant, "genres", "rock", 2); err != nil {
+	if err := s.MoveEntry(ctx, tenant, "genres", rockValue, 2); err != nil {
 		t.Fatal(err)
 	}
-	if got := values(t, s, tenant, "genres"); got != "bebop,pop,rock" {
+	if got := values(t, s, tenant, "genres"); got != bebopValue+","+popValue+","+rockValue {
 		t.Fatalf("after move = %s", got)
 	}
-	if err := s.MoveEntry(ctx, tenant, "genres", "bebop", 99); err != nil {
+	if err := s.MoveEntry(ctx, tenant, "genres", bebopValue, 99); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MoveEntry(ctx, tenant, "genres", "rock", 0); err != nil {
+	if err := s.MoveEntry(ctx, tenant, "genres", rockValue, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := values(t, s, tenant, "genres"); got != "rock,pop,bebop" {
+	if got := values(t, s, tenant, "genres"); got != rockValue+","+popValue+","+bebopValue {
 		t.Fatalf("after moves = %s", got)
 	}
-	if err := s.MoveEntry(ctx, tenant, "genres", "rock", -1); !errors.Is(err, ErrInvalid) {
+	if err := s.MoveEntry(ctx, tenant, "genres", rockValue, -1); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("negative move = %v", err)
 	}
 	if err := s.MoveEntry(ctx, tenant, "genres", "nope", 0); !errors.Is(err, ErrNotFound) {
@@ -330,7 +330,7 @@ func TestUpdateMoveDeleteEntries(t *testing.T) {
 	}
 
 	// Delete: refused with the count while held (US-R255), done when free.
-	err = s.DeleteEntry(ctx, tenant, "genres", "rock")
+	err = s.DeleteEntry(ctx, tenant, "genres", rockValue)
 	var inUse *InUseError
 	if !errors.As(err, &inUse) || inUse.Documents != 12 {
 		t.Fatalf("delete held = %v; want 12 documents", err)
@@ -338,16 +338,16 @@ func TestUpdateMoveDeleteEntries(t *testing.T) {
 	if !strings.Contains(err.Error(), "12 documents") || !strings.Contains(log.String(), "list.entry_delete_refused") {
 		t.Errorf("message %q / log %q", err.Error(), log.String())
 	}
-	if err := s.DeleteEntry(ctx, tenant, "genres", "pop"); err != nil {
+	if err := s.DeleteEntry(ctx, tenant, "genres", popValue); err != nil {
 		t.Fatal(err)
 	}
-	if got := values(t, s, tenant, "genres"); got != "rock,bebop" {
+	if got := values(t, s, tenant, "genres"); got != rockValue+","+bebopValue {
 		t.Fatalf("after delete = %s", got)
 	}
-	if err := s.DeleteEntry(ctx, tenant, "genres", "pop"); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteEntry(ctx, tenant, "genres", popValue); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice = %v", err)
 	}
-	if err := s.DeleteEntry(ctx, tenant, "nope", "pop"); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteEntry(ctx, tenant, "nope", popValue); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete in unknown list = %v", err)
 	}
 }
@@ -378,23 +378,23 @@ func TestEntryLimit(t *testing.T) {
 func TestImportAndExport(t *testing.T) {
 	ctx := context.Background()
 	s, log, tenant := newService(t, nil)
-	mustCreate(t, s, tenant, "venues", "vega")
+	mustCreate(t, s, tenant, "venues", vegaValue)
 	res, err := s.Import(ctx, tenant, "venues", []Entry{
-		{Value: "vega", Names: map[string]string{"da": "Vega", "en": "Vega"}},
-		{Value: "loppen", Names: map[string]string{"da": "Loppen"}},
+		{Value: vegaValue, Names: map[string]string{"da": vegaName, "en": vegaName}},
+		{Value: loppenValue, Names: map[string]string{"da": loppenName}},
 	}, []string{"da", "en"})
 	if err != nil || res != (ImportResult{Added: 1, Updated: 1}) {
 		t.Fatalf("import = %+v, %v", res, err)
 	}
 	all, err := s.Export(ctx, tenant, "venues")
-	if err != nil || len(all) != 2 || all[0].Names["en"] != "Vega" || all[1].Value != "loppen" {
+	if err != nil || len(all) != 2 || all[0].Names["en"] != vegaName || all[1].Value != loppenValue {
 		t.Fatalf("export = %+v, %v", all, err)
 	}
 	// A file with only Danish names keeps the English ones.
-	if _, err := s.Import(ctx, tenant, "venues", []Entry{{Value: "vega", Names: map[string]string{"da": "Vega DK"}}}, []string{"da"}); err != nil {
+	if _, err := s.Import(ctx, tenant, "venues", []Entry{{Value: vegaValue, Names: map[string]string{"da": vegaName + " DK"}}}, []string{"da"}); err != nil {
 		t.Fatal(err)
 	}
-	if all, _ := s.Export(ctx, tenant, "venues"); all[0].Names["da"] != "Vega DK" || all[0].Names["en"] != "Vega" {
+	if all, _ := s.Export(ctx, tenant, "venues"); all[0].Names["da"] != vegaName+" DK" || all[0].Names["en"] != vegaName {
 		t.Fatalf("partial import = %+v", all[0].Names)
 	}
 	if _, err := s.Import(ctx, tenant, "venues", nil, []string{"Danish"}); !errors.Is(err, ErrInvalid) {
@@ -417,11 +417,11 @@ func TestImportAndExport(t *testing.T) {
 }
 
 func TestEntryNameFallback(t *testing.T) {
-	e := Entry{Value: "vega", Names: map[string]string{"da": "Vega DK", "en": ""}}
+	e := Entry{Value: vegaValue, Names: map[string]string{"da": vegaName + " DK", "en": ""}}
 	for _, tc := range []struct{ locale, def, want string }{
-		{"da", "da", "Vega DK"},
-		{"en", "da", "Vega DK"},
-		{"sv", "en", "vega"},
+		{"da", "da", vegaName + " DK"},
+		{"en", "da", vegaName + " DK"},
+		{"sv", "en", vegaValue},
 	} {
 		if got := e.Name(tc.locale, tc.def); got != tc.want {
 			t.Errorf("Name(%s, %s) = %q; want %q", tc.locale, tc.def, got, tc.want)

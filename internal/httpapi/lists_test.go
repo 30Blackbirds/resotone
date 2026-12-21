@@ -30,7 +30,7 @@ func (usageStub) FieldsUsing(_ context.Context, _ uuid.UUID, list string) ([]lis
 }
 
 func (usageStub) DocumentsHolding(_ context.Context, _ uuid.UUID, list, value string) (int, []lists.FieldRef, error) {
-	if list == "genres" && value == "rock" {
+	if list == "genres" && value == rockValue {
 		return 12, []lists.FieldRef{{Component: "release", Field: "genre"}}, nil
 	}
 	return 0, nil, nil
@@ -84,20 +84,20 @@ func TestListsAPI(t *testing.T) {
 	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]any{"nope": 1}), 400, "invalid JSON")
 
 	add := map[string]any{"entries": []map[string]any{
-		{"value": "vega", "names": map[string]string{"da": "Vega", "en": "Vega"}},
-		{"value": "loppen", "names": map[string]string{"da": "Loppen"}},
+		{"value": vegaValue, "names": map[string]string{"da": vegaName, "en": vegaName}},
+		{"value": loppenValue, "names": map[string]string{"da": loppenName}},
 	}}
 	expect(t, call(t, h, "POST", "/api/v1/lists/venues/entries", add), 201, `"position":1`)
 	expect(t, call(t, h, "POST", "/api/v1/lists/venues/entries", add), 409, "already taken")
 	expect(t, call(t, h, "GET", "/api/v1/lists/venues", nil), 200, `"languages":["da","en"]`)
-	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries?search=lop", nil), 200, `"total":1`)
+	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries?search="+loppenValue[:3], nil), 200, `"total":1`)
 	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries?limit=x", nil), 400, "whole numbers")
 	expect(t, call(t, h, "GET", "/api/v1/lists/nope/entries", nil), 404, "not found")
 
-	expect(t, call(t, h, "PATCH", "/api/v1/lists/venues/entries/loppen", map[string]any{"names": map[string]string{"en": "The Flea"}}), 200, "The Flea")
-	expect(t, call(t, h, "POST", "/api/v1/lists/venues/entries/loppen/move", map[string]int{"position": 0}), 204, "")
-	expect(t, call(t, h, "POST", "/api/v1/lists/venues/entries/loppen/move", map[string]any{}), 422, "position is required")
-	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries", nil), 200, `{"entries":[{"value":"loppen"`)
+	expect(t, call(t, h, "PATCH", "/api/v1/lists/venues/entries/"+loppenValue, map[string]any{"names": map[string]string{"en": "The Flea"}}), 200, "The Flea")
+	expect(t, call(t, h, "POST", "/api/v1/lists/venues/entries/"+loppenValue+"/move", map[string]int{"position": 0}), 204, "")
+	expect(t, call(t, h, "POST", "/api/v1/lists/venues/entries/"+loppenValue+"/move", map[string]any{}), 422, "position is required")
+	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries", nil), 200, `{"entries":[{"value":"`+loppenValue+`"`)
 
 	// A value with a slash travels escaped in the path.
 	expect(t, call(t, h, "POST", "/api/v1/lists/venues/entries", map[string]any{"entries": []map[string]string{{"value": "a/b"}}}), 201, "a/b")
@@ -105,7 +105,7 @@ func TestListsAPI(t *testing.T) {
 
 	expect(t, call(t, h, "GET", "/api/v1/lists/venues/usage", nil), 200, `{"fields":[]}`)
 	expect(t, call(t, h, "PATCH", "/api/v1/lists/venues", map[string]string{"label": "Places"}), 200, "Places")
-	expect(t, call(t, h, "DELETE", "/api/v1/lists/venues/entries/vega", nil), 204, "")
+	expect(t, call(t, h, "DELETE", "/api/v1/lists/venues/entries/"+vegaValue, nil), 204, "")
 	expect(t, call(t, h, "DELETE", "/api/v1/lists/venues", nil), 204, "")
 	expect(t, call(t, h, "GET", "/api/v1/lists/venues", nil), 404, "not found")
 }
@@ -113,14 +113,14 @@ func TestListsAPI(t *testing.T) {
 func TestListsInUseAreRefused(t *testing.T) {
 	h := taxonomyRouter(t, auth.RoleAdmin)
 	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]string{"name": "genres"}), 201, "genres")
-	expect(t, call(t, h, "POST", "/api/v1/lists/genres/entries", map[string]any{"entries": []map[string]string{{"value": "rock"}}}), 201, "rock")
+	expect(t, call(t, h, "POST", "/api/v1/lists/genres/entries", map[string]any{"entries": []map[string]string{{"value": rockValue}}}), 201, rockValue)
 	expect(t, call(t, h, "GET", "/api/v1/lists/genres/usage", nil), 200, `{"component":"release","field":"genre"}`)
 	// US-R252: a list in use is not deleted, and the refusal names the field.
 	w := call(t, h, "DELETE", "/api/v1/lists/genres", nil)
 	expect(t, w, 409, "used by release.genre")
 	expect(t, call(t, h, "PATCH", "/api/v1/lists/genres", map[string]string{"name": "styles"}), 409, "release.genre")
 	// US-R255: a value documents hold is not deleted; the count comes back.
-	w = call(t, h, "DELETE", "/api/v1/lists/genres/entries/rock", nil)
+	w = call(t, h, "DELETE", "/api/v1/lists/genres/entries/"+rockValue, nil)
 	expect(t, w, 409, `"documents":12`)
 	expect(t, call(t, h, "GET", "/api/v1/lists/genres/entries", nil), 200, `"total":1`)
 }
@@ -149,8 +149,8 @@ func importCSV(t *testing.T, h http.Handler, list, csv string, multi bool) *http
 func TestListImportExport(t *testing.T) {
 	h := taxonomyRouter(t, auth.RoleAdmin)
 	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]string{"name": "venues"}), 201, "venues")
-	expect(t, importCSV(t, h, "venues", "value;da;en\nvega;Vega;Vega\n=evil;+x;\n", true), 200, `{"added":2,"updated":0}`)
-	expect(t, importCSV(t, h, "venues", "value,da\nvega,Vega DK\nrust,Rust\n", false), 200, `{"added":1,"updated":1}`)
+	expect(t, importCSV(t, h, "venues", "value;da;en\n"+vegaValue+";"+vegaName+";"+vegaName+"\n=evil;+x;\n", true), 200, `{"added":2,"updated":0}`)
+	expect(t, importCSV(t, h, "venues", "value,da\n"+vegaValue+","+vegaName+" DK\n"+rustValue+","+rustName+"\n", false), 200, `{"added":1,"updated":1}`)
 	// US-R256: wrong columns change nothing and say what is wrong.
 	expect(t, importCSV(t, h, "venues", "id,title\n1,x\n", false), 422, `the column \"value\" is missing`)
 	expect(t, importCSV(t, h, "venues", "value\nx\nx\n", false), 422, `"line":3`)
@@ -179,7 +179,7 @@ func TestListImportExport(t *testing.T) {
 	}
 	body := w.Body.String()
 	// The second file had no English column: the English name stayed.
-	if !strings.Contains(body, "vega,Vega DK,Vega,") || !strings.Contains(body, "'=evil,'+x,,") {
+	if !strings.Contains(body, vegaValue+","+vegaName+" DK,"+vegaName+",") || !strings.Contains(body, "'=evil,'+x,,") {
 		t.Fatalf("export = %q", body)
 	}
 	// US-R257: export then import gives the same list back.
@@ -204,13 +204,13 @@ func TestListAndTagWritesNeedAdmin(t *testing.T) {
 			{"PATCH", "/api/v1/lists/genres"},
 			{"DELETE", "/api/v1/lists/genres"},
 			{"POST", "/api/v1/lists/genres/entries"},
-			{"PATCH", "/api/v1/lists/genres/entries/rock"},
-			{"POST", "/api/v1/lists/genres/entries/rock/move"},
-			{"DELETE", "/api/v1/lists/genres/entries/rock"},
+			{"PATCH", "/api/v1/lists/genres/entries/" + rockValue},
+			{"POST", "/api/v1/lists/genres/entries/" + rockValue + "/move"},
+			{"DELETE", "/api/v1/lists/genres/entries/" + rockValue},
 			{"POST", "/api/v1/lists/genres/import"},
 			{"POST", "/api/v1/tags"},
-			{"PATCH", "/api/v1/tags/press"},
-			{"DELETE", "/api/v1/tags/press"},
+			{"PATCH", "/api/v1/tags/" + pressTag},
+			{"DELETE", "/api/v1/tags/" + pressTag},
 		} {
 			if w := call(t, h, rt.method, rt.path, map[string]string{}); w.Code != http.StatusForbidden {
 				t.Errorf("%s %s %s = %d; want 403", role, rt.method, rt.path, w.Code)
@@ -230,9 +230,9 @@ func TestListsAndTagsNotConfigured(t *testing.T) {
 
 func TestTagsAPIAndDocumentTags(t *testing.T) {
 	h := taxonomyRouter(t, auth.RoleAdmin)
-	expect(t, call(t, h, "POST", "/api/v1/tags", map[string]string{"name": "press", "label": "Press"}), 201, `"documents":0`)
-	expect(t, call(t, h, "POST", "/api/v1/tags", map[string]string{"name": "live"}), 201, `"label":"live"`)
-	expect(t, call(t, h, "POST", "/api/v1/tags", map[string]string{"name": "press"}), 409, "already exists")
+	expect(t, call(t, h, "POST", "/api/v1/tags", map[string]string{"name": pressTag, "label": pressLabel}), 201, `"documents":0`)
+	expect(t, call(t, h, "POST", "/api/v1/tags", map[string]string{"name": liveTag}), 201, `"label":"`+liveTag+`"`)
+	expect(t, call(t, h, "POST", "/api/v1/tags", map[string]string{"name": pressTag}), 409, "already exists")
 	expect(t, call(t, h, "POST", "/api/v1/tags", map[string]string{"name": "Bad"}), 422, "lowercase")
 
 	var d content.Document
@@ -244,29 +244,29 @@ func TestTagsAPIAndDocumentTags(t *testing.T) {
 	expect(t, other, 201, "day")
 
 	// PUT and PATCH both set tags; an unknown one is named in a 422.
-	expect(t, call(t, h, "PUT", doc, map[string]any{"tags": []string{"press", "live", "press"}}), 200, `"tags":["live","press"]`)
-	expect(t, call(t, h, "PUT", doc, map[string]any{"tags": []string{"press", "gone"}}), 422, `"tags":["gone"]`)
-	expect(t, call(t, h, "PATCH", doc, map[string]any{"tags": []string{"press"}}), 200, `"tags":["press"]`)
+	expect(t, call(t, h, "PUT", doc, map[string]any{"tags": []string{pressTag, liveTag, pressTag}}), 200, `"tags":["`+liveTag+`","`+pressTag+`"]`)
+	expect(t, call(t, h, "PUT", doc, map[string]any{"tags": []string{pressTag, "gone"}}), 422, `"tags":["gone"]`)
+	expect(t, call(t, h, "PATCH", doc, map[string]any{"tags": []string{pressTag}}), 200, `"tags":["`+pressTag+`"]`)
 	expect(t, call(t, h, "PATCH", doc, map[string]any{"tags": []string{"Nope"}}), 422, "invalid tag")
 	expect(t, call(t, h, "PATCH", doc, map[string]any{"tags": []string{"gone"}}), 422, "unknown tag: gone")
 	expect(t, call(t, h, "PUT", doc, map[string]any{"tags": []string{"Nope"}}), 422, "invalid tag")
 
 	// The editor's list filters by tag (US-R262 data).
-	expect(t, call(t, h, "GET", "/api/v1/documents?tag=press", nil), 200, `"slug":"night"`)
-	if w := call(t, h, "GET", "/api/v1/documents?tag=press", nil); strings.Contains(w.Body.String(), `"slug":"day"`) {
+	expect(t, call(t, h, "GET", "/api/v1/documents?tag="+pressTag, nil), 200, `"slug":"night"`)
+	if w := call(t, h, "GET", "/api/v1/documents?tag="+pressTag, nil); strings.Contains(w.Body.String(), `"slug":"day"`) {
 		t.Fatal("the tag filter let an untagged document through")
 	}
-	expect(t, call(t, h, "GET", "/api/v1/tags", nil), 200, `"name":"press","label":"Press","documents":1`)
+	expect(t, call(t, h, "GET", "/api/v1/tags", nil), 200, `"name":"`+pressTag+`","label":"`+pressLabel+`","documents":1`)
 
 	// Rename moves the tag on the document; delete takes it off.
-	expect(t, call(t, h, "PATCH", "/api/v1/tags/press", map[string]string{"name": "media"}), 200, `"documents":1`)
-	expect(t, call(t, h, "GET", doc, nil), 200, `"tags":["media"]`)
-	expect(t, call(t, h, "PATCH", "/api/v1/tags/press", map[string]string{"label": "x"}), 404, "not found")
-	expect(t, call(t, h, "PATCH", "/api/v1/tags/media", map[string]string{"name": "live"}), 409, "already exists")
-	expect(t, call(t, h, "PATCH", "/api/v1/tags/media", map[string]string{"label": ""}), 422, "label")
-	expect(t, call(t, h, "DELETE", "/api/v1/tags/media", nil), 200, `{"removedFrom":1}`)
+	expect(t, call(t, h, "PATCH", "/api/v1/tags/"+pressTag, map[string]string{"name": mediaTag}), 200, `"documents":1`)
+	expect(t, call(t, h, "GET", doc, nil), 200, `"tags":["`+mediaTag+`"]`)
+	expect(t, call(t, h, "PATCH", "/api/v1/tags/"+pressTag, map[string]string{"label": "x"}), 404, "not found")
+	expect(t, call(t, h, "PATCH", "/api/v1/tags/"+mediaTag, map[string]string{"name": liveTag}), 409, "already exists")
+	expect(t, call(t, h, "PATCH", "/api/v1/tags/"+mediaTag, map[string]string{"label": ""}), 422, "label")
+	expect(t, call(t, h, "DELETE", "/api/v1/tags/"+mediaTag, nil), 200, `{"removedFrom":1}`)
 	expect(t, call(t, h, "GET", doc, nil), 200, `"tags":[]`)
-	expect(t, call(t, h, "DELETE", "/api/v1/tags/media", nil), 404, "not found")
+	expect(t, call(t, h, "DELETE", "/api/v1/tags/"+mediaTag, nil), 404, "not found")
 }
 
 // An editor tags documents; the store alone holds the rule when the tag
@@ -276,12 +276,12 @@ func TestEditorTagsDocuments(t *testing.T) {
 	w := call(t, h, "POST", "/api/v1/documents", map[string]any{"type": "post", "slug": "x", "title": "X", "body": map[string]any{}})
 	var d content.Document
 	_ = json.Unmarshal(w.Body.Bytes(), &d)
-	expect(t, call(t, h, "PATCH", "/api/v1/documents/"+d.ID.String(), map[string]any{"tags": []string{"press"}}), 422, "unknown tag")
+	expect(t, call(t, h, "PATCH", "/api/v1/documents/"+d.ID.String(), map[string]any{"tags": []string{pressTag}}), 422, "unknown tag")
 
 	plain := testRouter(t) // no tags service: the memory store has no check, so any well-formed tag is kept
 	w = do(t, plain, "POST", "/api/v1/documents", tenantA, map[string]any{"type": "post", "slug": "x", "title": "X", "body": map[string]any{}})
 	_ = json.Unmarshal(w.Body.Bytes(), &d)
-	if w := do(t, plain, "PUT", "/api/v1/documents/"+d.ID.String(), tenantA, map[string]any{"tags": []string{"press"}}); w.Code != 200 {
+	if w := do(t, plain, "PUT", "/api/v1/documents/"+d.ID.String(), tenantA, map[string]any{"tags": []string{pressTag}}); w.Code != 200 {
 		t.Fatalf("PUT tags without a tags service = %d %s", w.Code, w.Body.String())
 	}
 }

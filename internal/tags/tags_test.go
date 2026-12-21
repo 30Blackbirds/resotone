@@ -55,15 +55,15 @@ func TestCreateAndList(t *testing.T) {
 	if got, err := s.List(ctx, tenant); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("empty project = %#v, %v", got, err)
 	}
-	tag, err := s.Create(ctx, tenant, NewTag{Name: " press ", Label: "Press"})
-	if err != nil || tag.Name != "press" || tag.Label != "Press" || tag.Documents != 0 {
+	tag, err := s.Create(ctx, tenant, NewTag{Name: " " + pressTag + " ", Label: pressLabel})
+	if err != nil || tag.Name != pressTag || tag.Label != pressLabel || tag.Documents != 0 {
 		t.Fatalf("create = %+v, %v", tag, err)
 	}
 	if tag, err := s.Create(ctx, tenant, NewTag{Name: "2027"}); err != nil || tag.Label != "2027" {
 		t.Fatalf("create with default label = %+v, %v", tag, err)
 	}
-	doc(t, docs, tenant, "a", "press")
-	doc(t, docs, tenant, "b", "press", "2027")
+	doc(t, docs, tenant, "a", pressTag)
+	doc(t, docs, tenant, "b", pressTag, "2027")
 	got, _ := s.List(ctx, tenant)
 	if len(got) != 2 || got[0].Name != "2027" || got[0].Documents != 1 || got[1].Documents != 2 {
 		t.Fatalf("list = %+v", got)
@@ -72,8 +72,8 @@ func TestCreateAndList(t *testing.T) {
 		in   NewTag
 		want error
 	}{
-		{NewTag{Name: "press"}, ErrConflict},
-		{NewTag{Name: "Press"}, ErrInvalid},
+		{NewTag{Name: pressTag}, ErrConflict},
+		{NewTag{Name: pressLabel}, ErrInvalid},
 		{NewTag{Name: "-x"}, ErrInvalid},
 		{NewTag{Name: ""}, ErrInvalid},
 		{NewTag{Name: "ok", Label: strings.Repeat("l", 101)}, ErrInvalid},
@@ -94,18 +94,18 @@ func TestDocumentsCannotHoldUnknownTags(t *testing.T) {
 	ctx := context.Background()
 	s, docs, _, tenant := setup(t)
 	id := doc(t, docs, tenant, "a")
-	unknown := []string{"press"}
+	unknown := []string{pressTag}
 	if _, err := docs.Update(ctx, tenant, id, content.UpdateInput{Tags: &unknown}); !errors.Is(err, content.ErrUnknownTag) {
 		t.Fatalf("unknown tag = %v", err)
 	}
-	if _, err := s.Create(ctx, tenant, NewTag{Name: "press"}); err != nil {
+	if _, err := s.Create(ctx, tenant, NewTag{Name: pressTag}); err != nil {
 		t.Fatal(err)
 	}
 	// The same tag in another project does not count.
 	if _, err := docs.Update(ctx, uuid.New(), id, content.UpdateInput{Tags: &unknown}); !errors.Is(err, content.ErrNotFound) {
 		t.Fatalf("cross-tenant = %v", err)
 	}
-	if missing, err := s.Missing(ctx, tenant, []string{"press", "zzz"}); err != nil || strings.Join(missing, ",") != "zzz" {
+	if missing, err := s.Missing(ctx, tenant, []string{pressTag, "zzz"}); err != nil || strings.Join(missing, ",") != "zzz" {
 		t.Fatalf("Missing = %v, %v", missing, err)
 	}
 	if missing, err := s.Missing(ctx, tenant, nil); err != nil || missing != nil {
@@ -116,42 +116,42 @@ func TestDocumentsCannotHoldUnknownTags(t *testing.T) {
 func TestRenameMovesTheTagOnDocuments(t *testing.T) {
 	ctx := context.Background()
 	s, docs, log, tenant := setup(t)
-	for _, n := range []string{"press", "live", "news"} {
+	for _, n := range []string{pressTag, liveTag, newsTag} {
 		if _, err := s.Create(ctx, tenant, NewTag{Name: n}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	a := doc(t, docs, tenant, "a", "press", "live")
-	b := doc(t, docs, tenant, "b", "news", "press")
-	label := "Press releases"
-	if tag, err := s.Update(ctx, tenant, "press", Patch{Label: &label}); err != nil || tag.Label != label || tag.Documents != 2 {
+	a := doc(t, docs, tenant, "a", pressTag, liveTag)
+	b := doc(t, docs, tenant, "b", newsTag, pressTag)
+	label := pressLabel + " releases"
+	if tag, err := s.Update(ctx, tenant, pressTag, Patch{Label: &label}); err != nil || tag.Label != label || tag.Documents != 2 {
 		t.Fatalf("relabel = %+v, %v", tag, err)
 	}
-	name := "media"
-	tag, err := s.Update(ctx, tenant, "press", Patch{Name: &name})
-	if err != nil || tag.Name != "media" || tag.Documents != 2 {
+	name := mediaTag
+	tag, err := s.Update(ctx, tenant, pressTag, Patch{Name: &name})
+	if err != nil || tag.Name != mediaTag || tag.Documents != 2 {
 		t.Fatalf("rename = %+v, %v", tag, err)
 	}
-	if got := tagsOf(t, docs, tenant, a); got != "live,media" {
+	if got := tagsOf(t, docs, tenant, a); got != liveTag+","+mediaTag {
 		t.Errorf("a = %s", got)
 	}
-	if got := tagsOf(t, docs, tenant, b); got != "media,news" {
+	if got := tagsOf(t, docs, tenant, b); got != mediaTag+","+newsTag {
 		t.Errorf("b = %s", got)
 	}
 	// A rename onto a taken name, a bad name and an unknown tag are refused.
-	taken := "news"
-	if _, err := s.Update(ctx, tenant, "media", Patch{Name: &taken}); !errors.Is(err, ErrConflict) {
+	taken := newsTag
+	if _, err := s.Update(ctx, tenant, mediaTag, Patch{Name: &taken}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("onto taken = %v", err)
 	}
 	bad := "Bad Name"
-	if _, err := s.Update(ctx, tenant, "media", Patch{Name: &bad}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Update(ctx, tenant, mediaTag, Patch{Name: &bad}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad name = %v", err)
 	}
 	empty := ""
-	if _, err := s.Update(ctx, tenant, "media", Patch{Label: &empty}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Update(ctx, tenant, mediaTag, Patch{Label: &empty}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("empty label = %v", err)
 	}
-	if _, err := s.Update(ctx, tenant, "press", Patch{Label: &label}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Update(ctx, tenant, pressTag, Patch{Label: &label}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("old name = %v", err)
 	}
 	if !strings.Contains(log.String(), "tag.renamed") {
@@ -162,23 +162,23 @@ func TestRenameMovesTheTagOnDocuments(t *testing.T) {
 func TestDeleteTakesTheTagOffDocuments(t *testing.T) {
 	ctx := context.Background()
 	s, docs, log, tenant := setup(t)
-	for _, n := range []string{"press", "live"} {
+	for _, n := range []string{pressTag, liveTag} {
 		if _, err := s.Create(ctx, tenant, NewTag{Name: n}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	ids := []uuid.UUID{doc(t, docs, tenant, "a", "press"), doc(t, docs, tenant, "b", "press", "live"), doc(t, docs, tenant, "c", "press")}
-	doc(t, docs, tenant, "d", "live")
-	n, err := s.Delete(ctx, tenant, "press")
+	ids := []uuid.UUID{doc(t, docs, tenant, "a", pressTag), doc(t, docs, tenant, "b", pressTag, liveTag), doc(t, docs, tenant, "c", pressTag)}
+	doc(t, docs, tenant, "d", liveTag)
+	n, err := s.Delete(ctx, tenant, pressTag)
 	if err != nil || n != 3 {
 		t.Fatalf("delete = %d, %v; want 3 documents", n, err)
 	}
 	for _, id := range ids {
-		if got := tagsOf(t, docs, tenant, id); strings.Contains(got, "press") {
+		if got := tagsOf(t, docs, tenant, id); strings.Contains(got, pressTag) {
 			t.Errorf("document still has %s", got)
 		}
 	}
-	if _, err := s.Delete(ctx, tenant, "press"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Delete(ctx, tenant, pressTag); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice = %v", err)
 	}
 	if !strings.Contains(log.String(), "taken_off=3") {
@@ -194,17 +194,17 @@ func TestStoreWithoutDocuments(t *testing.T) {
 	ctx := context.Background()
 	s := &Service{Store: NewMemoryStore(nil)}
 	tenant := uuid.New()
-	if _, err := s.Create(ctx, tenant, NewTag{Name: "press"}); err != nil {
+	if _, err := s.Create(ctx, tenant, NewTag{Name: pressTag}); err != nil {
 		t.Fatal(err)
 	}
-	name := "media"
-	if tag, err := s.Update(ctx, tenant, "press", Patch{Name: &name}); err != nil || tag.Name != "media" {
+	name := mediaTag
+	if tag, err := s.Update(ctx, tenant, pressTag, Patch{Name: &name}); err != nil || tag.Name != mediaTag {
 		t.Fatalf("rename = %+v, %v", tag, err)
 	}
 	if got, _ := s.List(ctx, tenant); len(got) != 1 || got[0].Documents != 0 {
 		t.Fatalf("list = %+v", got)
 	}
-	if n, err := s.Delete(ctx, tenant, "media"); err != nil || n != 0 {
+	if n, err := s.Delete(ctx, tenant, mediaTag); err != nil || n != 0 {
 		t.Fatalf("delete = %d, %v", n, err)
 	}
 }

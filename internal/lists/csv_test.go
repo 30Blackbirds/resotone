@@ -13,10 +13,10 @@ func TestParseCSV(t *testing.T) {
 		name, in string
 		want     string // value:loc=name;... per entry, joined by |
 	}{
-		{"comma", "value,da,en\nvega,Vega,Vega\nloppen,Loppen,\n", "vega:da=Vega,en=Vega|loppen:da=Loppen"},
-		{"semicolon (Danish Excel)", "value;da\r\nvega;Vega\r\n", "vega:da=Vega"},
-		{"byte order mark", "\xEF\xBB\xBFValue , DA\nvega,Vega\n", "vega:da=Vega"},
-		{"only values", "value\nvega\nloppen\n", "vega:|loppen:"},
+		{"comma", "value,da,en\n" + vegaValue + "," + vegaName + "," + vegaName + "\n" + loppenValue + "," + loppenName + ",\n", vegaValue + ":da=" + vegaName + ",en=" + vegaName + "|" + loppenValue + ":da=" + loppenName},
+		{"semicolon (Danish Excel)", "value;da\r\n" + vegaValue + ";" + vegaName + "\r\n", vegaValue + ":da=" + vegaName},
+		{"byte order mark", "\xEF\xBB\xBFValue , DA\n" + vegaValue + "," + vegaName + "\n", vegaValue + ":da=" + vegaName},
+		{"only values", "value\n" + vegaValue + "\n" + loppenValue + "\n", vegaValue + ":|" + loppenValue + ":"},
 		{"quoted with separator", "value,da\n\"a,b\",\"Name, with comma\"\n", "a,b:da=Name, with comma"},
 		{"escaped formula comes back", "value,da\n'=1+1,'@x\n", "=1+1:da=@x"},
 		{"header only", "value,da\n", ""},
@@ -55,12 +55,12 @@ func TestParseCSVRefuses(t *testing.T) {
 		{"value not first", "da,value\nx,y\n", 1, `"value" must be the first column`},
 		{"not a language", "value,Danish name\nx,y\n", 1, "is not a language code"},
 		{"language twice", "value,da,da\nx,y,z\n", 1, "is there twice"},
-		{"duplicate value", "value\nvega\nloppen\nvega\n", 4, "also on line 2"},
-		{"empty value", "value,da\n,Vega\n", 2, "the value is empty"},
-		{"ragged row", "value,da\nvega\n", 2, "wrong number of fields"},
+		{"duplicate value", "value\n" + vegaValue + "\n" + loppenValue + "\n" + vegaValue + "\n", 4, "also on line 2"},
+		{"empty value", "value,da\n," + vegaName + "\n", 2, "the value is empty"},
+		{"ragged row", "value,da\n" + vegaValue + "\n", 2, "wrong number of fields"},
 		{"empty file", "", 0, "the file is empty"},
 		{"not UTF-8", "value\n\xff\xfe\n", 0, "not UTF-8"},
-		{"bad quote", "value\n\"vega\n", 2, "quote"},
+		{"bad quote", "value\n\""+vegaValue+"\n", 2, "quote"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := ParseCSV(strings.NewReader(tc.in))
@@ -94,7 +94,7 @@ func TestWriteCSVEscapesFormulasAndRoundTrips(t *testing.T) {
 	in := []Entry{
 		{Value: "=cmd|' /C calc'!A0", Names: map[string]string{"da": "+danger", "en": "@SUM(1)"}},
 		{Value: "-1", Names: map[string]string{"da": "minus one"}},
-		{Value: "vega", Names: map[string]string{"da": "Vega, København"}},
+		{Value: vegaValue, Names: map[string]string{"da": vegaName + ", København"}},
 	}
 	var buf bytes.Buffer
 	if err := WriteCSV(&buf, in, []string{"da", "en"}); err != nil {

@@ -8,6 +8,12 @@ const { entryLanguages, entryName, listsClient, suggestName, taxonomyRefusal, va
   './useLists'
 )
 const { filterTags, tagsClient, validTagName } = await import('./useTags')
+const { tag } = await import('../../test/fake')
+// Tags and list values come from rockfaker (seed 42): genre 4 is "Viking Metal",
+// genre 6 "Hygge Pop". A technical name is the genre in lower case with "-".
+const techName = (label: string) => label.toLowerCase().replaceAll(' ', '-')
+const metal = { label: tag(4), name: techName(tag(4)) }
+const pop = { label: tag(6), name: techName(tag(6)) }
 const en = (key: string, params?: Record<string, string | number>) => translate('en', key, params)
 
 function fakeRequest<T>(answer: T) {
@@ -48,12 +54,12 @@ describe('names', () => {
 })
 
 describe('entries', () => {
-  const e = { value: 'rock', names: { da: 'Rock (dansk)', en: 'Rock' }, position: 1 }
+  const e = { value: metal.name, names: { da: `${metal.label} (dansk)`, en: metal.label }, position: 1 }
 
   it('names an entry in the language asked, then the default, then its value', () => {
-    expect(entryName(e, 'da')).toBe('Rock (dansk)')
-    expect(entryName(e, 'de', 'en')).toBe('Rock')
-    expect(entryName(e, 'de')).toBe('rock')
+    expect(entryName(e, 'da')).toBe(`${metal.label} (dansk)`)
+    expect(entryName(e, 'de', 'en')).toBe(metal.label)
+    expect(entryName(e, 'de')).toBe(metal.name)
     expect(entryName({ value: 'x', names: {} }, 'da', 'en')).toBe('x')
   })
 
@@ -163,7 +169,7 @@ describe('listsClient', () => {
 
   it('sends a CSV file as the multipart field the API reads', async () => {
     const f = fakeRequest({ added: 2, updated: 1 })
-    const res = await listsClient(f.request).importCSV('genres', new Blob(['value\nrock\n']))
+    const res = await listsClient(f.request).importCSV('genres', new Blob([`value\n${metal.name}\n`]))
     expect(res).toEqual({ added: 2, updated: 1 })
     const body = f.calls[0]!.opts.body as FormData
     expect(f.calls[0]!.path).toBe('/api/v1/lists/genres/import')
@@ -184,14 +190,14 @@ describe('listsClient', () => {
 
 describe('tags', () => {
   const tags = [
-    { id: '1', name: 'summer', label: 'Summer season', documents: 2, files: 1, createdAt: '', updatedAt: '' },
-    { id: '2', name: 'kids', label: 'For children', documents: 0, files: 0, createdAt: '', updatedAt: '' },
+    { id: '1', name: metal.name, label: metal.label, documents: 2, files: 1, createdAt: '', updatedAt: '' },
+    { id: '2', name: pop.name, label: pop.label, documents: 0, files: 0, createdAt: '', updatedAt: '' },
   ]
 
   it('filters by name or label, case ignored', () => {
-    expect(filterTags(tags, '').map((t) => t.name)).toEqual(['summer', 'kids'])
-    expect(filterTags(tags, ' SEASON ').map((t) => t.name)).toEqual(['summer'])
-    expect(filterTags(tags, 'kid').map((t) => t.name)).toEqual(['kids'])
+    expect(filterTags(tags, '').map((t) => t.name)).toEqual([metal.name, pop.name])
+    expect(filterTags(tags, ` ${metal.label.split(' ')[1]!.toUpperCase()} `).map((t) => t.name)).toEqual([metal.name])
+    expect(filterTags(tags, pop.name.slice(0, 3)).map((t) => t.name)).toEqual([pop.name])
     expect(filterTags(tags, 'nothing')).toEqual([])
   })
 
@@ -199,14 +205,15 @@ describe('tags', () => {
     const f = fakeRequest({ tags, removedFrom: 2 })
     const c = tagsClient(f.request)
     expect(await c.tags()).toEqual(tags)
-    await c.create('summer', 'Summer')
-    await c.rename('summer', { name: 'summer-2027' })
-    expect(await c.remove('summer 2027')).toBe(2)
+    await c.create(metal.name, metal.label)
+    await c.rename(metal.name, { name: `${metal.name}-2027` })
+    // A name with a space (never valid, but encoded all the same).
+    expect(await c.remove(`${metal.name} 2027`)).toBe(2)
     expect(f.calls.map((x) => [x.opts.method, x.path, x.opts.body])).toEqual([
       [undefined, '/api/v1/tags', undefined],
-      ['POST', '/api/v1/tags', { name: 'summer', label: 'Summer' }],
-      ['PATCH', '/api/v1/tags/summer', { name: 'summer-2027' }],
-      ['DELETE', '/api/v1/tags/summer%202027', undefined],
+      ['POST', '/api/v1/tags', { name: metal.name, label: metal.label }],
+      ['PATCH', `/api/v1/tags/${metal.name}`, { name: `${metal.name}-2027` }],
+      ['DELETE', `/api/v1/tags/${metal.name}%202027`, undefined],
     ])
   })
 })

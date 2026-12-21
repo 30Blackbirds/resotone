@@ -21,7 +21,7 @@ func TestFilesCarryProjectTags(t *testing.T) {
 	s.Store.(*MemoryStore).SetFiles(files)
 	files.SetTagCheck(s.Store.(*MemoryStore).Has)
 
-	for _, n := range []string{"press", "live"} {
+	for _, n := range []string{pressTag, liveTag} {
 		if _, err := s.Create(ctx, tenant, NewTag{Name: n}); err != nil {
 			t.Fatal(err)
 		}
@@ -45,10 +45,10 @@ func TestFilesCarryProjectTags(t *testing.T) {
 	}
 
 	// The order a file's tags were given in is kept.
-	f1, f2 := file("press", "live"), file("live")
-	doc(t, docs, tenant, "a", "press")
+	f1, f2 := file(pressTag, liveTag), file(liveTag)
+	doc(t, docs, tenant, "a", pressTag)
 
-	unknown := []string{"live", "nope"}
+	unknown := []string{liveTag, "nope"}
 	_, err := files.Update(ctx, tenant, f2, media.Patch{Tags: &unknown})
 	var ute *media.UnknownTagError
 	if !errors.As(err, &ute) || ute.Tag != "nope" || !errors.Is(err, media.ErrInvalid) {
@@ -63,29 +63,29 @@ func TestFilesCarryProjectTags(t *testing.T) {
 	for _, tg := range got {
 		counts[tg.Name] = [2]int{tg.Documents, tg.Files}
 	}
-	if counts["press"] != [2]int{1, 1} || counts["live"] != [2]int{0, 2} {
+	if counts[pressTag] != [2]int{1, 1} || counts[liveTag] != [2]int{0, 2} {
 		t.Fatalf("counts (documents, files) = %v", counts)
 	}
 
-	name := "news"
-	renamed, err := s.Update(ctx, tenant, "press", Patch{Name: &name})
+	name := newsTag
+	renamed, err := s.Update(ctx, tenant, pressTag, Patch{Name: &name})
 	if err != nil || renamed.Documents != 1 || renamed.Files != 1 {
 		t.Fatalf("rename = %+v, %v", renamed, err)
 	}
-	if got := tagsOfFile(f1); got != "news,live" {
-		t.Fatalf("file tags after rename = %s; want news,live (order kept)", got)
+	if got := tagsOfFile(f1); got != newsTag+","+liveTag {
+		t.Fatalf("file tags after rename = %s; want "+newsTag+","+liveTag+" (order kept)", got)
 	}
 
-	n, err := s.Delete(ctx, tenant, "live")
+	n, err := s.Delete(ctx, tenant, liveTag)
 	if err != nil || n != 2 {
 		t.Fatalf("delete = %d, %v; want 2 files", n, err)
 	}
-	if tagsOfFile(f1) != "news" || tagsOfFile(f2) != "" {
+	if tagsOfFile(f1) != newsTag || tagsOfFile(f2) != "" {
 		t.Fatalf("after delete: %q, %q", tagsOfFile(f1), tagsOfFile(f2))
 	}
 
 	// A tag the file already has is not checked again (the trigger's rule).
-	keep := []string{"news"}
+	keep := []string{newsTag}
 	if _, err := files.Update(ctx, tenant, f1, media.Patch{Tags: &keep}); err != nil {
 		t.Fatalf("keeping a known tag: %v", err)
 	}

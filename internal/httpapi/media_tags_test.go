@@ -18,7 +18,7 @@ import (
 // with its own code: never the "folder not found" another 23503 would mean.
 func TestMediaUnknownTagIsNamed(t *testing.T) {
 	store := media.NewMemoryStore()
-	store.SetTagCheck(func(_ uuid.UUID, name string) bool { return name == "press" })
+	store.SetTagCheck(func(_ uuid.UUID, name string) bool { return name == pressTag })
 	svc := media.NewService(store, media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))
 	h := NewRouter(Deps{
 		Store: content.NewMemoryStore(), Registry: mustRegistry(t), Media: svc, Video: media.NewVimeoProvider(),
@@ -27,10 +27,10 @@ func TestMediaUnknownTagIsNamed(t *testing.T) {
 	a := upload(t, h, "stage.png", pngFixture(t, 8, 8), "")
 	path := "/api/v1/assets/" + a.ID.String()
 
-	if rec := do(t, h, http.MethodPatch, path, tenantA, map[string]any{"tags": []string{"press"}}); rec.Code != http.StatusOK {
+	if rec := do(t, h, http.MethodPatch, path, tenantA, map[string]any{"tags": []string{pressTag}}); rec.Code != http.StatusOK {
 		t.Fatalf("known tag = %d %s", rec.Code, rec.Body)
 	}
-	rec := do(t, h, http.MethodPatch, path, tenantA, map[string]any{"tags": []string{"press", "Summer 2027"}})
+	rec := do(t, h, http.MethodPatch, path, tenantA, map[string]any{"tags": []string{pressTag, "Summer 2027"}})
 	body := rec.Body.String()
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body, `"code":"unknown_tag"`) ||
 		!strings.Contains(body, `"tags":["summer-2027"]`) {

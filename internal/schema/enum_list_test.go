@@ -23,7 +23,7 @@ func TestEnumListIsCheckedAtLoad(t *testing.T) {
 		t.Fatalf("an enum with a list was refused: %v", err)
 	}
 	bad := map[string]string{
-		"options and a list": "{ name: genre, type: enum, list: genres, options: [rock] }",
+		"options and a list": "{ name: genre, type: enum, list: genres, options: [" + rockValue + "] }",
 		"not a list name":    "{ name: genre, type: enum, list: Genres }",
 		"starts with digit":  "{ name: genre, type: enum, list: 2genres }",
 	}
@@ -39,10 +39,10 @@ func TestEnumListValuesAndSchemaJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateDocument(r, "t", json.RawMessage(`{"genre":"rock"}`)); err != nil {
+	if err := ValidateDocument(r, "t", json.RawMessage(`{"genre":"`+rockValue+`"}`)); err != nil {
 		t.Errorf("a list value was refused: %v", err)
 	}
-	for _, body := range []string{`{"genre":""}`, `{"genre":3}`, `{"genre":["rock"]}`} {
+	for _, body := range []string{`{"genre":""}`, `{"genre":3}`, `{"genre":["` + rockValue + `"]}`} {
 		err := ValidateDocument(r, "t", json.RawMessage(body))
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "list genres") {
 			t.Errorf("%s: want ErrInvalid naming the list, got %v", body, err)
