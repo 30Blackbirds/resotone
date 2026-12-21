@@ -13,6 +13,8 @@ const { config, loadConfig } = useAccounts()
 const form = useAccountForm()
 const email = ref('')
 const sentTo = ref('')
+/** The installation cannot send mail, so there is no link to offer. */
+const noMail = computed(() => !!config.value && !config.value.email)
 
 onMounted(loadConfig)
 
@@ -28,8 +30,8 @@ async function send() {
     :message="t('If an account uses {email}, we sent it a link to choose a new password. It works for 1 hour.', { email: sentTo })"
     @back="navigateTo('/login')"
   />
-  <AuthFrame v-else :heading="t('Forgot password')" :lead="t('We email you a link to choose a new one')">
-    <GTAlert v-if="config && !config.email" variant="info">
+  <AuthFrame v-else :heading="t('Forgot password')" :lead="noMail ? undefined : t('We email you a link to choose a new one')">
+    <GTAlert v-if="noMail" variant="info">
       {{ t('Resetting a password needs email, and the administrator has not set up email for this installation. Ask the administrator of this installation to help you sign in.') }}
     </GTAlert>
     <form v-else class="fp" novalidate @submit.prevent="send">
