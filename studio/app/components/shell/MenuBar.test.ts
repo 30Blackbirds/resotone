@@ -86,13 +86,12 @@ vi.stubGlobal('useInstallation', () => installation)
 const { useShell } = await stubShell()
 const MenuBar = (await import('./MenuBar.vue')).default
 const MenuButton = (await import('./MenuButton.vue')).default
-const Keycap = (await import('./Keycap.vue')).default
 
 function make() {
   return mount(MenuBar, {
     global: {
       plugins: [plugins],
-      components: { ShellMenuButton: MenuButton, ShellKeycap: Keycap },
+      components: { ShellMenuButton: MenuButton },
       stubs: { NuxtLink: { props: ['to'], template: '<a :href="to" v-bind="$attrs"><slot /></a>' } },
     },
     attachTo: document.body,

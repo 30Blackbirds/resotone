@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Keyboard shortcuts (US-R106): the list, with keys as this platform writes
 // them. Opened from Help, the palette, or ? outside a text field.
-import { GTButton, GTModal } from '@grundtone/vue'
+import { GTButton, GTKbd, GTModal } from '@grundtone/vue'
 import { shortcuts } from '~/utils/shell'
 
 const { t } = useT()
@@ -17,7 +17,7 @@ const close = () => (shell.dialog.value = null)
         <tr v-for="s in list" :key="s.id">
           <td>{{ s.label }}</td>
           <td class="rz-keys__k">
-            <ShellKeycap v-for="k in s.keys" :key="k" :k="k" raised />
+            <GTKbd :keys="s.keys" />
           </td>
         </tr>
       </tbody>
@@ -43,5 +43,14 @@ const close = () => (shell.dialog.value = null)
 .rz-keys__k {
   text-align: right;
   white-space: nowrap;
+}
+/* The keycaps stand up here, as in the prototype: an ink outline and a
+   step of ink under each key. */
+.rz-keys__k :deep(.gt-kbd__key) {
+  min-width: 24px;
+  padding: 0 6px;
+  border-color: var(--rz-ink);
+  box-shadow: 0 2px 0 var(--rz-ink);
+  color: var(--rz-text);
 }
 </style>

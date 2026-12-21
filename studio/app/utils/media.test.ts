@@ -4,15 +4,13 @@ import {
   canEditMedia,
   checkUpload,
   diffDetails,
-  focusFromClick,
-  focusPosition,
-  formatBytes,
   kindOf,
   listQuery,
   type MediaAsset,
   needsAlt,
   parseTags,
   problemOf,
+  sizeLine,
 } from './media'
 import { person, tag, text } from '../../test/fake'
 
@@ -37,13 +35,13 @@ describe('listQuery', () => {
   })
 })
 
-describe('formatBytes', () => {
-  it.each([
-    [512, '512 B'],
-    [2048, '2 KB'],
-    [1.5 * 1024 * 1024, '1.5 MB'],
-    [25 * 1024 * 1024, '25 MB'],
-  ])('%d is %s', (n, want) => expect(formatBytes(n)).toBe(want))
+describe('sizeLine', () => {
+  it('gives the size in 1024s, in the interface language, and the pixels when known', () => {
+    expect(sizeLine({ sizeBytes: 512 }, 'en')).toBe('512 B')
+    expect(sizeLine({ sizeBytes: 1.5 * 1024 * 1024, width: 1600, height: 900 }, 'en')).toBe('1.5 MB · 1600×900')
+    expect(sizeLine({ sizeBytes: 1.5 * 1024 * 1024 }, 'da')).toBe('1,5 MB')
+    expect(sizeLine({ sizeBytes: 25 * 1024 * 1024, width: null, height: null }, 'en')).toBe('25 MB')
+  })
 })
 
 describe('kindOf', () => {
@@ -76,15 +74,6 @@ describe('alt and focus', () => {
     expect(needsAlt(asset({ alt: '  ' }))).toBe(true)
     expect(needsAlt(asset({ alt: text(0) }))).toBe(false)
     expect(needsAlt(asset({ kind: 'file' }))).toBe(false)
-  })
-  it('turns a focus point into an object position', () => {
-    expect(focusPosition(null)).toBe('50% 50%')
-    expect(focusPosition({ x: 0.25, y: 0.333 })).toBe('25% 33.3%')
-  })
-  it('reads a click as a focus point, clamped to the picture', () => {
-    expect(focusFromClick(50, 25, 200, 100)).toEqual({ x: 0.25, y: 0.25 })
-    expect(focusFromClick(-5, 500, 200, 100)).toEqual({ x: 0, y: 1 })
-    expect(focusFromClick(1, 1, 0, 0)).toEqual({ x: 0.5, y: 0.5 })
   })
 })
 

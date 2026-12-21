@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.stubGlobal('useRuntimeConfig', () => ({ public: {} }))
 const { translate } = await import('./useT')
-const { entryLanguages, entryName, listsClient, suggestName, taxonomyRefusal, validListName } = await import(
+const { entryLanguages, entryName, listsClient, taxonomyRefusal, validListName } = await import(
   './useLists'
 )
 const { filterTags, tagsClient, validTagName } = await import('./useTags')
@@ -40,16 +40,6 @@ describe('names', () => {
     expect(validTagName('2027')).toBe(true)
     expect(validTagName('-x')).toBe(false)
     expect(validTagName('Summer')).toBe(false)
-  })
-
-  it('proposes a name from a label, spelling out Danish letters', () => {
-    expect(suggestName('Music genres')).toBe('music_genres')
-    expect(suggestName('Spillesteder i \u00e5rhus')).toBe('spillesteder_i_aarhus')
-    expect(suggestName('S\u00f8 og \u00e6ble')).toBe('soe_og_aeble')
-    expect(suggestName('Caf\u00e9')).toBe('cafe')
-    expect(suggestName('2027 season')).toBe('season')
-    expect(suggestName('2027 season', '-')).toBe('2027-season')
-    expect(validListName(suggestName('x'.repeat(100)))).toBe(true)
   })
 })
 

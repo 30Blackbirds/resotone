@@ -6,31 +6,36 @@
 // The API refuses rather than loses data: a list used by a field, or a value
 // held by documents, cannot be deleted or renamed, and the refusal is shown
 // as it comes (taxonomyRefusal).
+import { downloadBlob } from '@grundtone/utils'
 import {
   GTAlert,
   GTButton,
+  GTCluster,
   GTConfirmDialog,
+  GTEmptyState,
   GTFileUpload,
   GTInput,
   GTModal,
   GTOverflowMenu,
+  GTPageHeader,
+  GTPagination,
   GTSearchField,
   GTSpinner,
+  GTStack,
   GTTable,
   useToast,
 } from '@grundtone/vue'
 import type { OverflowMenuItem } from '@grundtone/vue'
-import EmptyState from './EmptyState.vue'
 import {
   entryLanguages,
   entryName,
   PAGE_SIZE,
-  suggestName,
   taxonomyRefusal,
   useLists,
   validListName,
 } from '~/composables/useLists'
 import type { FieldRef, List, ListEntry } from '~/composables/useLists'
+import { listName } from '~/utils/names'
 
 const props = withDefaults(
   // heading: false when the host's frame already titles it (the shell's overlay).
@@ -74,17 +79,22 @@ async function open(list: List) {
   await Promise.all([loadEntries(), api.usage(list.name).then((u) => (usage.value = u)).catch(() => {})])
 }
 
+// The search runs while typing, so a slow answer may come after a newer one:
+// `asked` drops it.
+let asked = 0
 async function loadEntries() {
   if (!current.value) return
+  const mine = ++asked
   entriesLoading.value = true
   try {
     const page = await api.entries(current.value.name, { search: search.value, offset: offset.value })
+    if (mine !== asked) return
     entries.value = page.entries
     total.value = page.total
   } catch (e) {
-    toast.error(refusal(e))
+    if (mine === asked) toast.error(refusal(e))
   } finally {
-    entriesLoading.value = false
+    if (mine === asked) entriesLoading.value = false
   }
 }
 
@@ -94,10 +104,13 @@ function runSearch(q: string) {
   loadEntries()
 }
 
-function page(step: number) {
-  offset.value = Math.max(0, offset.value + step * PAGE_SIZE)
-  loadEntries()
-}
+const page = computed({
+  get: () => offset.value / PAGE_SIZE + 1,
+  set: (n) => {
+    offset.value = (n - 1) * PAGE_SIZE
+    loadEntries()
+  },
+})
 
 const languages = computed(() => {
   const own = current.value?.languages?.length ? current.value.languages : entryLanguages(entries.value)
@@ -139,7 +152,7 @@ function startRename(list: List) {
 watch(
   () => form.label,
   (label) => {
-    if (!form.nameTouched) form.name = suggestName(label)
+    if (!form.nameTouched) form.name = listName(label)
   },
 )
 
@@ -351,16 +364,10 @@ async function runImport() {
   }
 }
 
-// TODO(grundtone): no helper to save a Blob as a file; this stands in until it ships.
 async function runExport() {
   try {
-    const blob = await api.exportCSV(current.value!.name)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${current.value!.name}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+    const { name } = current.value!
+    downloadBlob(await api.exportCSV(name), `${name}.csv`)
   } catch (e) {
     toast.error(refusal(e))
   }
@@ -374,24 +381,25 @@ onMounted(loadLists)
 </script>
 
 <template>
-  <section class="lo" :aria-label="t('Lists')">
-    <header class="lo__head">
+  <GTStack as="section" :aria-label="t('Lists')">
+    <GTCluster as="header" align="start" justify="between">
       <div>
         <h2 v-if="props.heading" class="lo__title">{{ t('Lists') }}</h2>
         <p class="lo__lede">{{ t('Shared values, such as genres or venues, that option fields choose from.') }}</p>
       </div>
       <GTButton v-if="props.canEdit" variant="primary" @click="startCreate">{{ t('New list') }}</GTButton>
-    </header>
+    </GTCluster>
 
     <GTAlert v-if="loadError" variant="error" role="alert">{{ loadError }}</GTAlert>
-    <p v-else-if="loading" class="lo__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</p>
-    <EmptyState
+    <GTCluster v-else-if="loading" as="p" gap="sm" class="lo__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+    <GTEmptyState
       v-else-if="!lists.length"
+      :heading-level="3"
       :title="t('No lists yet')"
       :text="t('Create a list, then let an option field take its choices from it.')"
     />
 
-    <div v-else class="lo__body">
+    <GTStack v-else>
       <GTTable :columns="listColumns" :rows="lists as unknown as Record<string, unknown>[]" :caption="t('Lists')" density="compact">
         <template #cell-label="{ row }">
           <GTButton variant="link" @click="open(asList(row))">{{ row.label }}</GTButton>
@@ -408,32 +416,31 @@ onMounted(loadLists)
         </template>
       </GTTable>
 
-      <article v-if="current" class="lo__list" :aria-label="current.label">
-        <header class="lo__head">
-          <div>
-            <h3 class="lo__title">{{ current.label }} <code>{{ current.name }}</code></h3>
-            <p class="lo__lede">
-              <template v-if="usage.length">{{ t('Used by {fields}', { fields: fieldRefs }) }}</template>
-              <template v-else>{{ t('No field uses this list yet.') }}</template>
-            </p>
-          </div>
-          <div class="lo__actions">
-            <GTButton variant="outlined" @click="runExport">{{ t('Export CSV') }}</GTButton>
-            <GTButton v-if="props.canEdit" variant="outlined" @click="startImport">{{ t('Import CSV') }}</GTButton>
-            <GTButton v-if="props.canEdit" variant="primary" @click="startEntry()">{{ t('Add value') }}</GTButton>
-          </div>
-        </header>
+      <GTStack v-if="current" as="article" class="lo__list" :aria-label="current.label">
+        <GTPageHeader
+          :level="3"
+          :description="usage.length ? t('Used by {fields}', { fields: fieldRefs }) : t('No field uses this list yet.')"
+        >
+          <template #title>{{ current.label }} <code>{{ current.name }}</code></template>
+          <GTButton variant="outlined" @click="runExport">{{ t('Export CSV') }}</GTButton>
+          <GTButton v-if="props.canEdit" variant="outlined" @click="startImport">{{ t('Import CSV') }}</GTButton>
+          <GTButton v-if="props.canEdit" variant="primary" @click="startEntry()">{{ t('Add value') }}</GTButton>
+        </GTPageHeader>
 
         <GTSearchField
           :model-value="search"
           :label="t('Search values')"
+          :placeholder="t('Search values')"
           :button-label="t('Search')"
-          @submit="runSearch"
+          :debounce="250"
+          @update:model-value="runSearch"
         />
 
-        <p v-if="entriesLoading" class="lo__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</p>
-        <EmptyState
+        <GTCluster v-if="entriesLoading" as="p" gap="sm" class="lo__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+        <GTEmptyState
           v-else-if="!entries.length"
+          :heading-level="4"
+          :live="!!search"
           :title="search ? t('No values match') : t('No values yet')"
           :text="search ? '' : t('Add values one by one or import a CSV file.')"
         />
@@ -452,17 +459,23 @@ onMounted(loadLists)
           </template>
         </GTTable>
 
-        <!-- TODO(grundtone): no pagination component; buttons stand in. -->
-        <nav v-if="total > PAGE_SIZE" class="lo__pager" :aria-label="t('Pages')">
-          <GTButton variant="outlined" size="sm" :disabled="offset === 0" @click="page(-1)">{{ t('Previous') }}</GTButton>
-          <span>{{ t('{from}–{to} of {total}', { from: offset + 1, to: Math.min(offset + PAGE_SIZE, total), total }) }}</span>
-          <GTButton variant="outlined" size="sm" :disabled="offset + PAGE_SIZE >= total" @click="page(1)">{{ t('Next') }}</GTButton>
-        </nav>
-      </article>
-    </div>
+        <GTPagination
+          v-if="total > PAGE_SIZE"
+          v-slot="range"
+          v-model:page="page"
+          :page-size="PAGE_SIZE"
+          :total="total"
+          :aria-label="t('Pages')"
+          :previous-label="t('Previous')"
+          :next-label="t('Next')"
+        >
+          {{ t('{from}–{to} of {total}', range) }}
+        </GTPagination>
+      </GTStack>
+    </GTStack>
 
     <GTModal v-model:open="form.open" :title="form.editing ? t('Rename list') : t('New list')" :close-label="t('Close')">
-      <form class="lo__form" @submit.prevent="saveList">
+      <GTStack as="form" @submit.prevent="saveList">
         <GTAlert v-if="form.error" variant="error" role="alert">{{ form.error }}</GTAlert>
         <GTInput v-model="form.label" :label="t('Label')" name="label" block required />
         <GTInput
@@ -475,7 +488,7 @@ onMounted(loadLists)
           :error-text="nameError"
           @input="form.nameTouched = true"
         />
-      </form>
+      </GTStack>
       <template #footer>
         <GTButton variant="outlined" @click="form.open = false">{{ t('Cancel') }}</GTButton>
         <GTButton variant="primary" :loading="form.busy" @click="saveList">{{ t('Save') }}</GTButton>
@@ -483,7 +496,7 @@ onMounted(loadLists)
     </GTModal>
 
     <GTModal v-model:open="entry.open" :title="entry.editing ? t('Edit value') : t('Add value')" :close-label="t('Close')">
-      <form class="lo__form" @submit.prevent="saveEntry">
+      <GTStack as="form" @submit.prevent="saveEntry">
         <GTAlert v-if="entry.error" variant="error" role="alert">{{ entry.error }}</GTAlert>
         <GTInput
           v-model="entry.value"
@@ -501,11 +514,11 @@ onMounted(loadLists)
           :name="`name-${lang}`"
           block
         />
-        <div class="lo__lang">
+        <GTCluster gap="sm" align="end">
           <GTInput v-model="entry.newLang" :label="t('Add a language')" name="new-lang" placeholder="da" />
           <GTButton variant="outlined" size="sm" @click="addLanguage">{{ t('Add') }}</GTButton>
-        </div>
-      </form>
+        </GTCluster>
+      </GTStack>
       <template #footer>
         <GTButton variant="outlined" @click="entry.open = false">{{ t('Cancel') }}</GTButton>
         <GTButton variant="primary" :loading="entry.busy" @click="saveEntry">{{ t('Save') }}</GTButton>
@@ -513,7 +526,7 @@ onMounted(loadLists)
     </GTModal>
 
     <GTModal v-model:open="csv.open" :title="t('Import CSV')" :close-label="t('Close')">
-      <div class="lo__form">
+      <GTStack>
         <GTAlert v-if="csv.error" variant="error" role="alert">{{ csv.error }}</GTAlert>
         <p class="lo__lede">
           {{ t('The first column is the value; the others are names, one language per column (da, en …). New values are added, known values get the names from the file. Nothing is deleted.') }}
@@ -526,7 +539,7 @@ onMounted(loadLists)
           @change="csv.file = $event[0] ?? null"
           @error="csv.error = $event"
         />
-      </div>
+      </GTStack>
       <template #footer>
         <GTButton variant="outlined" @click="csv.open = false">{{ t('Cancel') }}</GTButton>
         <GTButton variant="primary" :loading="csv.busy" @click="runImport">{{ t('Import') }}</GTButton>
@@ -543,23 +556,10 @@ onMounted(loadLists)
       destructive
       @confirm="confirmed"
     />
-  </section>
+  </GTStack>
 </template>
 
 <style scoped>
-/* TODO(grundtone): no layout primitives (stack, cluster, header row with actions);
-   these few rules stand in until grundtone ships them. */
-.lo {
-  display: grid;
-  gap: var(--space-md);
-}
-.lo__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-  align-items: flex-start;
-  justify-content: space-between;
-}
 .lo__title {
   margin: 0;
 }
@@ -567,32 +567,12 @@ onMounted(loadLists)
   margin: var(--space-xs) 0 0;
   color: var(--color-text-secondary);
 }
-.lo__body,
-.lo__list,
-.lo__form {
-  display: grid;
-  gap: var(--space-md);
-}
 .lo__list {
   padding-top: var(--space-md);
   border-top: 1px solid var(--color-border-light);
 }
-.lo__actions,
-.lo__pager,
-.lo__lang {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  align-items: flex-end;
-}
-.lo__pager {
-  align-items: center;
-  justify-content: flex-end;
-}
 .lo__wait {
-  display: flex;
-  gap: var(--space-sm);
-  align-items: center;
+  margin: 0;
   color: var(--color-text-secondary);
 }
 </style>

@@ -3,7 +3,7 @@
 // middle, and search, New, help and me on the right. Outside a project it
 // names the organisation and its two pages; inside, the organisation and
 // project as switchers and the project's sections, as the role allows.
-import { GTIcon } from '@grundtone/vue'
+import { GTIcon, GTKbd } from '@grundtone/vue'
 import type { MenuEntry } from '~/components/shell/MenuButton.vue'
 import { desktopPages, helpItems, menuBarSections, newMenuItems, versionLine, type HelpItemId, type NewItemId } from '~/utils/shell'
 import { initials } from '~/utils/workspace'
@@ -157,7 +157,7 @@ function onUser(e: MenuEntry) {
     <button type="button" class="rz-mi" :title="t('Search and go to')" @click="shell.togglePalette()">
       <GTIcon name="search" size="sm" />
       <span class="rz-mbar__muted">{{ t('Search') }}</span>
-      <span class="rz-mbar__keys" aria-hidden="true"><ShellKeycap k="mod" /><ShellKeycap k="K" /></span>
+      <GTKbd keys="mod+k" aria-hidden="true" />
     </button>
 
     <ShellMenuButton menu-id="new" :label="t('New')" :heading="t('New')" :items="newItems" align="end" @select="onNew">
@@ -267,10 +267,6 @@ function onUser(e: MenuEntry) {
 }
 .rz-mbar__muted {
   color: var(--rz-text-muted);
-}
-.rz-mbar__keys {
-  display: inline-flex;
-  gap: 2px;
 }
 .rz-mbar__name {
   max-width: 160px;

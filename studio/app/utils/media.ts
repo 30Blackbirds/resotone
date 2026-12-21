@@ -1,6 +1,8 @@
 // The media library's data and the rules around it, kept out of the components
 // so they can be tested without a browser. The shapes follow
 // GET/PATCH /api/v1/assets and /api/v1/asset-folders (docs/api/openapi.yaml).
+import { formatBytes } from '@grundtone/utils'
+import { tagName } from './names'
 
 export type MediaKind = 'image' | 'file'
 export type KindFilter = '' | 'image' | 'document' | 'video' | 'audio'
@@ -97,13 +99,11 @@ export function listQuery(q: ListQuery): string {
   return s ? `?${s}` : ''
 }
 
-/** 1 KB is 1024 bytes, as the server's 413 says it.
- *  TODO(grundtone): a shared file-size formatter (requested). */
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
-  const mb = n / (1024 * 1024)
-  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
+/** A file's size, and its pixels when it has them: "1.5 MB · 1600×900".
+ *  1 KB is 1024 bytes, as the server's 413 says it (grundtone's formatBytes). */
+export function sizeLine(a: Pick<MediaAsset, 'sizeBytes' | 'width' | 'height'>, locale: string): string {
+  const size = formatBytes(a.sizeBytes, locale)
+  return a.width ? `${size} · ${a.width}×${a.height}` : size
 }
 
 /** Which filter a file falls under, the same split the server makes. */
@@ -144,58 +144,6 @@ export function needsAlt(a: Pick<MediaAsset, 'kind' | 'alt'>): boolean {
   return a.kind === 'image' && a.alt.trim() === ''
 }
 
-/** The CSS object-position that keeps the focus point in view when cropped.
- *  TODO(grundtone): exported with GTFocusPoint (requested), with focusFromClick. */
-export function focusPosition(f: Focus | null | undefined): string {
-  if (!f) return '50% 50%'
-  return `${round(f.x * 100)}% ${round(f.y * 100)}%`
-}
-
-/** The focus point a click on the picture means; clamped to the picture. */
-export function focusFromClick(x: number, y: number, width: number, height: number): Focus {
-  const clamp = (v: number) => Math.min(1, Math.max(0, v))
-  return { x: round4(clamp(width > 0 ? x / width : 0.5)), y: round4(clamp(height > 0 ? y / height : 0.5)) }
-}
-
-function round(v: number) {
-  return Math.round(v * 10) / 10
-}
-function round4(v: number) {
-  return Math.round(v * 10000) / 10000
-}
-
-/**
- * A typed tag in the shared tag shape the server stores (^[a-z0-9][a-z0-9_-]*):
- * lower case, the Danish letters as ae/oe/aa, other accents dropped, spaces
- * become "-", other characters dropped.
- * Mirrors media.TagName, so the form shows what will be saved.
- */
-export function tagName(text: string): string {
-  const folded = text
-    .toLowerCase()
-    .replace(/\u00e6/g, 'ae')
-    .replace(/\u00f8/g, 'oe')
-    .replace(/\u00e5/g, 'aa')
-    .normalize('NFD')
-    .replace(/\p{Mn}/gu, '')
-    .toLowerCase()
-    .replace(/[\u00f8]/g, 'o')
-    .replace(/[\u00e6]/g, 'ae')
-    .replace(/[\u00df]/g, 'ss')
-    .replace(/[\u0111]/g, 'd')
-    .replace(/[\u0142]/g, 'l')
-    .replace(/[\u0153]/g, 'oe')
-    .replace(/[\u0131]/g, 'i')
-    .trim()
-    .split(/\s+/)
-    .join('-')
-  let out = ''
-  for (const ch of folded) {
-    if (/[a-z0-9]/.test(ch)) out += ch
-    else if ((ch === '-' || ch === '_') && out && !/[-_]$/.test(out)) out += ch
-  }
-  return out
-}
 
 /** Tags typed as "a, b ,a": shaped by tagName, empties and repeats dropped, order kept. */
 export function parseTags(text: string): string[] {

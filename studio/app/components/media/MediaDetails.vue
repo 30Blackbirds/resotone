@@ -5,7 +5,6 @@
 import { GTAlert, GTButton, GTConfirmDialog, GTInput, GTSelect, GTTextarea } from '@grundtone/vue'
 import {
   diffDetails,
-  formatBytes,
   needsAlt,
   parseTags,
   problemOf,
@@ -14,11 +13,12 @@ import {
   type MediaFolder,
   type MediaProblem,
   type MediaUse,
+  sizeLine,
 } from '~/utils/media'
 
 const props = defineProps<{ asset: MediaAsset; folders: MediaFolder[]; canEdit: boolean }>()
 const emit = defineEmits<{ changed: [MediaAsset]; removed: [MediaAsset]; close: [] }>()
-const { t } = useT()
+const { t, locale } = useT()
 const api = useResonans()
 
 const form = reactive({ filename: '', alt: '', copyright: '', tags: '' })
@@ -126,7 +126,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
       @update:model-value="setFocus"
     />
     <p class="md__facts">
-      {{ asset.mime }} · {{ formatBytes(asset.sizeBytes) }}<template v-if="asset.width"> · {{ asset.width }}×{{ asset.height }}</template>
+      {{ asset.mime }} · {{ sizeLine(asset, locale) }}
     </p>
 
     <GTAlert v-if="inBin" variant="warning">{{ t('This file is in the bin.') }}</GTAlert>
