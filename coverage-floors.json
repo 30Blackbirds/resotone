@@ -84,6 +84,7 @@
     "github.com/30blackbirds/resotone/internal/auth": 97,
     "github.com/30blackbirds/resotone/internal/backfill": 52,
     "github.com/30blackbirds/resotone/internal/bridge": 100,
+    "github.com/30blackbirds/resotone/internal/comments": 50,
     "github.com/30blackbirds/resotone/internal/config": 94,
     "github.com/30blackbirds/resotone/internal/content": 45,
     "github.com/30blackbirds/resotone/internal/delivery": 92,
