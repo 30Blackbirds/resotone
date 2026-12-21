@@ -77,7 +77,7 @@ func newExpandFixture(t *testing.T) expandFixture {
 		{"label":"L3","target":%q},{"label":"L4"},{"label":"L5","target":"not-a-uuid"},{"label":"L6","target":%q}]}`,
 		news.ID, news.ID, draft.ID, gone.ID, foreign.ID, plain.ID), true)
 	mk(tenantB, "article", "b-root", fmt.Sprintf(`{"kind":"news","category":%q}`, news.ID), true)
-	fx.h = NewRouter(Deps{Store: s, Registry: r, TrustHeaderWithoutToken: true})
+	fx.h = NewRouter(Deps{Store: s, Schemas: schema.Static{R: r}, TrustHeaderWithoutToken: true})
 	return fx
 }
 
@@ -410,7 +410,7 @@ func TestExpandCourseTreeUnchanged(t *testing.T) {
 		Type: "course", Slug: "c1", Title: "Course", Body: []byte(`{"modules":[{"module":"` + mod.ID.String() + `"}]}`),
 	})
 	_, _ = s.Publish(ctx, tenantA, course.ID)
-	h := NewRouter(Deps{Store: s, Registry: reg(t), TrustHeaderWithoutToken: true})
+	h := NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true})
 
 	legacy := decodeMap(t, get(h, "/delivery/v1/course/c1?expand=modules", "", tenantA.String()))
 	node := dig(t, legacy, "data", "modules", 0).(map[string]any)
@@ -446,7 +446,7 @@ func TestExpandStoreFailureIsA500(t *testing.T) {
 	fx := newExpandFixture(t)
 	r, _ := schema.Load(os.DirFS("../query/testdata/schema"))
 	fail := false
-	h := NewRouter(Deps{Store: getFails{fx.s, &fail}, Registry: r, TrustHeaderWithoutToken: true})
+	h := NewRouter(Deps{Store: getFails{fx.s, &fail}, Schemas: schema.Static{R: r}, TrustHeaderWithoutToken: true})
 	fail = true
 	rec := get(h, "/delivery/v1/article/root?expand=category", "", tenantA.String())
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "boom") {

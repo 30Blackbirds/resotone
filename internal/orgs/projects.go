@@ -224,7 +224,10 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 		out.Role, out.Via = auth.RoleAdmin.String(), ViaDirect
 		return err
 	})
-	return out, err
+	if err != nil {
+		return Project{}, err
+	}
+	return out, s.started(ctx, out.ID)
 }
 
 // ProjectPatch is a change to a project; a nil field is left alone.

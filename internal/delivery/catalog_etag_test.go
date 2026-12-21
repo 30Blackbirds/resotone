@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
@@ -48,7 +50,7 @@ func getWith(h http.Handler, path string, header map[string]string) *httptest.Re
 // every request, and that ETag answers 304 with no body.
 func TestCatalogETagAnswers304(t *testing.T) {
 	s, _ := publishFour(t)
-	h := NewRouter(Deps{Store: s, Registry: reg(t), TrustHeaderWithoutToken: true})
+	h := NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true})
 
 	first := get(h, pageOfTwo, "", tenantA.String())
 	etag := first.Header().Get("ETag")
@@ -98,7 +100,7 @@ type catalogCase struct {
 func newCatalogCase(t *testing.T) *catalogCase {
 	t.Helper()
 	s, docs := publishFour(t)
-	c := &catalogCase{t: t, s: s, docs: docs, h: NewRouter(Deps{Store: s, Registry: reg(t), TrustHeaderWithoutToken: true})}
+	c := &catalogCase{t: t, s: s, docs: docs, h: NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true})}
 	c.base = c.etagOf(c.h, pageOfTwo)
 	return c
 }
@@ -132,7 +134,7 @@ func TestCatalogETagMovesWithTheRequest(t *testing.T) {
 	// With ?locale named, so the default only acts as the fallback: without it
 	// the default is also the requested locale, and this would pass on the
 	// locale alone.
-	other := NewRouter(Deps{Store: c.s, Registry: reg(t), TrustHeaderWithoutToken: true, DefaultLocale: "sv"})
+	other := NewRouter(Deps{Store: c.s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true, DefaultLocale: "sv"})
 	if c.etagOf(other, pageOfTwoEN) == c.etagOf(c.h, pageOfTwoEN) {
 		t.Error("same ETag under another default locale")
 	}

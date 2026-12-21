@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -14,20 +16,20 @@ import (
 // wrapped with what it was doing. Only a concurrent change is a skip; any
 // other write error must not be counted as "skipped" and carry on.
 func TestRunStopsOnStoreErrors(t *testing.T) {
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	down := errors.New("pq: connection reset")
 
 	scanFails := &failingScan{err: down}
-	if _, err := Run(context.Background(), scanFails, reg, false); !errors.Is(err, down) {
+	if _, err := Run(context.Background(), scanFails, schema.Static{R: reg}, false); !errors.Is(err, down) {
 		t.Errorf("a failing scan: Run = %v, want the scan error", err)
 	}
 
-	st := fixture(t)
+	st := dirtyStore(t)
 	writeFails := &failingUpdate{memStore: st, err: down}
-	reps, err := Run(context.Background(), writeFails, reg, true)
+	reps, err := Run(context.Background(), writeFails, schema.Static{R: reg}, true)
 	if !errors.Is(err, down) || !strings.Contains(err.Error(), "backfill: update") {
 		t.Fatalf("a failing write: Run = %v, want it wrapped as an update error", err)
 	}

@@ -205,8 +205,8 @@ func (x *expander) expandRef(f schema.Field, v any, sub *expandTree, sel *projec
 	if d == nil {
 		return
 	}
-	env := buildEnvelope(x.ctx, x.tid, *d, x.h.registry, x.locale, x.h.defaultLocale, x.h.assets, sel)
-	if target, ok := x.h.registry.DocType(d.Type); ok {
+	env := buildEnvelope(x.ctx, x.tid, *d, schema.FromContext(x.ctx), x.locale, x.h.defaultLocale, x.h.assets, sel)
+	if target, ok := schema.FromContext(x.ctx).DocType(d.Type); ok {
 		x.expand(target.Fields, env.Data, sub, sel, append(chain, id))
 	}
 	holder["document"] = env
@@ -214,7 +214,7 @@ func (x *expander) expandRef(f schema.Field, v any, sub *expandTree, sel *projec
 
 // expandEnvelope expands the references of a top-level document's envelope.
 func (x *expander) expandEnvelope(env Envelope, tree *expandTree, sel *projection) {
-	if dt, ok := x.h.registry.DocType(env.Type); ok {
+	if dt, ok := schema.FromContext(x.ctx).DocType(env.Type); ok {
 		x.expand(dt.Fields, env.Data, tree, sel, []string{env.ID})
 	}
 }

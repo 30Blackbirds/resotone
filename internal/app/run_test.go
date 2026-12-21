@@ -120,7 +120,7 @@ func TestRunServesEverySurfaceAndStopsOnCancel(t *testing.T) {
 		{"/readyz", nil, 200, `"ready"`},
 		{"/api/v1/schema", tenant, 200, "docTypes"},
 		{"/api/v1/documents", nil, 403, "requires role viewer"}, // no tenant, no role: refused
-		{"/delivery/v1/schema", scope, 200, "serverSideOnly"},
+		{"/delivery/v1/schema", scope, 200, `"components":[]`},
 		{"/bridge/v1/resotone-bridge.js", nil, 200, "resotone"},
 		{"/docs/v1/openapi.yaml", nil, 200, "openapi:"},
 		{"/_assets/t/x.png", nil, 200, "PNG"},

@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -86,13 +88,13 @@ func newEnv(t *testing.T, mailOn bool) *env {
 	}
 	svc := accounts.New(deps)
 	log := slog.New(slog.NewTextHandler(testWriter{t}, nil))
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.h = httpapi.NewRouter(httpapi.Deps{
 		Store:    content.NewPostgresStore(app),
-		Registry: reg,
+		Schemas:  schema.Static{R: reg},
 		Users:    orgStore,
 		Orgs:     &orgs.API{Store: orgStore, Creation: orgs.CreationOpen, Links: svc, Logger: log},
 		Accounts: &accounts.API{Service: svc, Logger: log},

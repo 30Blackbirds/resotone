@@ -22,7 +22,7 @@ func TestDeliverySingletonByType(t *testing.T) {
 	}
 	s := content.NewMemoryStore()
 	ctx := context.Background()
-	h := NewRouter(Deps{Store: s, Registry: r, TrustHeaderWithoutToken: true})
+	h := NewRouter(Deps{Store: s, Schemas: schema.Static{R: r}, TrustHeaderWithoutToken: true})
 	const route = "/delivery/v1/singleton/siteSettings"
 
 	// Not created: 404.

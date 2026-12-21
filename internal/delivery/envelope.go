@@ -144,14 +144,45 @@ func (rc *resolveCtx) resolveValue(f schema.Field, v any) any {
 	if f.I18n && isI18nScalar(f.Type) {
 		return rc.resolveI18n(v)
 	}
+	if items, ok := v.([]any); ok && f.Multiple && (f.Type == schema.TypeAsset || f.Type == schema.TypeReference) {
+		one := f
+		one.Multiple = false
+		out := make([]any, len(items))
+		for i, it := range items {
+			out[i] = rc.resolveValue(one, it)
+		}
+		return out
+	}
 	switch f.Type {
 	case schema.TypeAsset:
 		return rc.resolveAsset(v)
 	case schema.TypeReference:
 		if id, ok := v.(string); ok {
-			return map[string]any{"ref": map[string]any{"type": f.Ref, "id": id}}
+			typ := f.Ref
+			if typ == "" && len(f.Refs) == 1 {
+				typ = f.Refs[0]
+			}
+			return map[string]any{"ref": map[string]any{"type": typ, "id": id}}
 		}
 		return v
+	case schema.TypeComponent:
+		// One nested component, resolved like a block. A value without a
+		// _type is of the field's component.
+		obj, ok := v.(map[string]any)
+		if !ok {
+			return v
+		}
+		typ, _ := obj["_type"].(string)
+		if typ == "" {
+			typ = f.Component
+		}
+		def, ok := rc.reg.Block(typ)
+		if !ok {
+			return v
+		}
+		out := rc.resolveFields(def.Fields, obj)
+		out["_type"] = typ
+		return out
 	case schema.TypeArray:
 		return rc.resolveArray(f, v)
 	default:

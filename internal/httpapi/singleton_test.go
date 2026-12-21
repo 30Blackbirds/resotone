@@ -29,7 +29,7 @@ func singletonRouter(t *testing.T) http.Handler {
 	}
 	mediaSvc := media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))
 	return NewRouter(Deps{
-		Store: content.NewMemoryStore(), Registry: reg, Media: mediaSvc,
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: reg}, Media: mediaSvc,
 		Video: media.NewVimeoProvider(), Settings: settings.NewMemoryStore(),
 	})
 }
@@ -140,7 +140,7 @@ func TestSingletonStoreFailureIsA500WithoutDetail(t *testing.T) {
 	}
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
-		Store: failingContent{}, Registry: reg, Settings: settings.NewMemoryStore(),
+		Store: failingContent{}, Schemas: schema.Static{R: reg}, Settings: settings.NewMemoryStore(),
 		Logger:   slog.New(slog.NewTextHandler(&logBuf, nil)),
 		Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleViewer}},
 	})

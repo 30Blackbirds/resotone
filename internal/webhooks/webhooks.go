@@ -146,8 +146,9 @@ type Service struct {
 	// written. The same rule is applied again, to the address actually
 	// connected to, every time a request is sent.
 	Guard Guard
-	// KnownType reports whether a content type exists. nil accepts any name.
-	KnownType func(string) bool
+	// KnownType reports whether a content type exists in the project. nil
+	// accepts any name.
+	KnownType func(ctx context.Context, project uuid.UUID, name string) bool
 }
 
 // NewService wires a store and an optional sealer.
@@ -243,7 +244,7 @@ func (s *Service) Delete(ctx context.Context, tenant, id uuid.UUID) error {
 // Create validates in and stores a new target.
 func (s *Service) Create(ctx context.Context, tenant uuid.UUID, in Input) (Target, error) {
 	t := Target{ID: uuid.New(), TenantID: tenant, Enabled: true}
-	if err := s.apply(&t, in); err != nil {
+	if err := s.apply(ctx, tenant, &t, in); err != nil {
 		return Target{}, err
 	}
 	return s.store.Insert(ctx, t)
@@ -256,14 +257,14 @@ func (s *Service) Update(ctx context.Context, tenant, id uuid.UUID, in Input) (T
 	if err != nil {
 		return Target{}, err
 	}
-	if err := s.apply(&t, in); err != nil {
+	if err := s.apply(ctx, tenant, &t, in); err != nil {
 		return Target{}, err
 	}
 	return s.store.Replace(ctx, t)
 }
 
 // apply validates in and writes it onto t, sealing the write-only values.
-func (s *Service) apply(t *Target, in Input) error {
+func (s *Service) apply(ctx context.Context, tenant uuid.UUID, t *Target, in Input) error {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || len(name) > maxNameLen {
 		return invalid("name is required, at most %d characters", maxNameLen)
@@ -275,7 +276,7 @@ func (s *Service) apply(t *Target, in Input) error {
 	if err != nil {
 		return err
 	}
-	types, err := s.normalizeTypes(in.ContentTypes)
+	types, err := s.normalizeTypes(ctx, tenant, in.ContentTypes)
 	if err != nil {
 		return err
 	}
@@ -440,13 +441,13 @@ func normalizeEvents(in []string) ([]string, error) {
 	return out, nil
 }
 
-func (s *Service) normalizeTypes(in []string) ([]string, error) {
+func (s *Service) normalizeTypes(ctx context.Context, tenant uuid.UUID, in []string) ([]string, error) {
 	if len(in) > maxTypes {
 		return nil, invalid("contentTypes holds at most %d names", maxTypes)
 	}
 	out := make([]string, 0, len(in))
 	for _, typ := range in {
-		if typ == "" || (s.KnownType != nil && !s.KnownType(typ)) {
+		if typ == "" || (s.KnownType != nil && !s.KnownType(ctx, tenant, typ)) {
 			return nil, invalid("unknown content type %q", typ)
 		}
 		if !slices.Contains(out, typ) {

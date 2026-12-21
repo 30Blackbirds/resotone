@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/settings"
@@ -23,7 +25,7 @@ func testRouterWithBackend(t *testing.T) (http.Handler, *media.MemoryBackend) {
 	svc := media.NewService(media.NewMemoryStore(), backend, media.NewURLBuilder("https://cdn.test"))
 	h := NewRouter(Deps{
 		Store:    content.NewMemoryStore(),
-		Registry: mustRegistry(t),
+		Schemas:  schema.Static{R: mustRegistry(t)},
 		Media:    svc,
 		Video:    media.NewVimeoProvider(),
 		Settings: settings.NewMemoryStore(),

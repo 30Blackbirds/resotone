@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/30blackbirds/resotone/internal/query"
+	"github.com/30blackbirds/resotone/internal/schema"
 )
 
 // maxOffset bounds ?offset. A page deep into a list costs the database the rows
@@ -40,7 +41,7 @@ func (h *Handlers) listParams(r *http.Request, typ string) (listQuery, string) {
 	if s := v.Get("filter"); s != "" {
 		expr, err := query.Parse(s)
 		if err == nil {
-			lq.where, err = query.Bind(h.registry, typ, expr)
+			lq.where, err = query.Bind(schema.FromContext(r.Context()), typ, expr)
 		}
 		if err != nil {
 			return lq, queryMsg(err)
@@ -49,7 +50,7 @@ func (h *Handlers) listParams(r *http.Request, typ string) (listQuery, string) {
 	if s := v.Get("sort"); s != "" {
 		terms, err := query.ParseSort(s)
 		if err == nil {
-			lq.sort, err = query.BindSort(h.registry, typ, terms)
+			lq.sort, err = query.BindSort(schema.FromContext(r.Context()), typ, terms)
 		}
 		if err != nil {
 			return lq, queryMsg(err)
