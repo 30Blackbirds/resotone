@@ -457,6 +457,8 @@ export const da: Record<string, string> = {
   'Confirm and sign in': 'Bekræft og log ind',
   'If an account uses {email}, we sent it a link to choose a new password. It works for 1 hour.': 'Hvis en konto bruger {email}, har vi sendt den et link til at vælge en ny adgangskode. Det virker i 1 time.',
   'We email you a link to choose a new one': 'Vi sender dig et link, så du kan vælge en ny',
+  'Resetting a password needs email, and the administrator has not set up email for this installation. Ask the administrator of this installation to help you sign in.':
+    'Det kræver e-mail at nulstille en adgangskode, og administratoren har ikke sat e-mail op på denne installation. Bed installationens administrator om hjælp til at logge ind.',
   'Send link': 'Send link',
   'a reader': 'læser',
   'an editor': 'redaktør',

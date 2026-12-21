@@ -4,7 +4,8 @@
 // Resotone, as in the design prototype.
 import { GTCard } from '@grundtone/vue'
 
-defineProps<{ heading: string; lead?: string }>()
+const props = defineProps<{ heading: string; lead?: string }>()
+useHead({ title: () => props.heading })
 </script>
 
 <template>

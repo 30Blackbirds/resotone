@@ -11,6 +11,14 @@ const auth = useAuth()
 const ws = useWorkspace()
 const bare = computed(() => route.meta.bare === true)
 
+// The page's language and a title for every screen (WCAG 3.1.1, 2.4.2): a
+// screen reader picks its voice from the first and announces the second.
+const { locale } = useT()
+useHead({
+  htmlAttrs: { lang: locale },
+  titleTemplate: (title?: string) => (title ? `${title} · Resotone` : 'Resotone'),
+})
+
 // Who the signed-in person is and what they can open. An account signs in
 // without leaving the page, so this follows the user.
 watch(
