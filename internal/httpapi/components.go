@@ -1,0 +1,424 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/components"
+	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/schema"
+)
+
+// componentTenant resolves the tenant from the verified actor and refuses when
+// components are not wired. It writes the refusal itself.
+func (h *Handlers) componentTenant(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	tenant, ok := h.tenant(w, r)
+	if !ok {
+		return uuid.Nil, false
+	}
+	if h.components == nil {
+		writeJSON(w, http.StatusNotImplemented, errBody("components not configured"))
+		return uuid.Nil, false
+	}
+	return tenant, true
+}
+
+func (h *Handlers) componentTarget(w http.ResponseWriter, r *http.Request) (tenant, id uuid.UUID, ok bool) {
+	tenant, ok = h.componentTenant(w, r)
+	if !ok {
+		return uuid.Nil, uuid.Nil, false
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody("invalid component id"))
+		return uuid.Nil, uuid.Nil, false
+	}
+	return tenant, id, true
+}
+
+// componentError maps the service's answers. A refusal says what to do next;
+// anything unexpected is a 500 that says nothing.
+func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err error) {
+	var (
+		settings *schema.SettingsError
+		inUse    *components.InUseError
+		loss     *components.LossError
+	)
+	switch {
+	case errors.As(err, &settings):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": settings.Error(), "problems": settings.Problems})
+	case errors.As(err, &inUse):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": inUse.Error(), "usage": inUse.Usage})
+	case errors.As(err, &loss):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": loss.Error(), "field": loss.Field, "setting": loss.Setting, "preview": loss.Preview})
+	case errors.Is(err, components.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, errBody("no such component"))
+	case errors.Is(err, components.ErrFieldNotFound):
+		writeJSON(w, http.StatusNotFound, errBody("no such field"))
+	case errors.Is(err, components.ErrNameTaken):
+		writeJSON(w, http.StatusConflict, errBody("a component of that name already exists in this project"))
+	case errors.Is(err, components.ErrFieldTaken):
+		writeJSON(w, http.StatusConflict, errBody("the component already has a field of that name; restore it if it was removed"))
+	case errors.Is(err, components.ErrStale):
+		writeJSON(w, http.StatusConflict, errBody("the component changed since you read it; reload it and make your change again"))
+	case errors.Is(err, components.ErrKindChange):
+		writeJSON(w, http.StatusUnprocessableEntity, errBody("a component's kind cannot be changed after it is created"))
+	case errors.Is(err, components.ErrFieldDropped):
+		writeJSON(w, http.StatusUnprocessableEntity, errBody(err.Error()))
+	default:
+		if h.log != nil {
+			h.log.Error("components_api_failed", "path", r.URL.Path, "err", err)
+		}
+		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+	}
+}
+
+// auditComponent records who changed which component. Telemetry only: the
+// activity log is a later milestone.
+func (h *Handlers) auditComponent(r *http.Request, event string, id uuid.UUID, attrs ...any) {
+	if h.log == nil {
+		return
+	}
+	actor, _ := auth.ActorFromContext(r.Context())
+	h.log.Info(event, append([]any{"tenant", actor.Tenant, "by", actor.UserID.String(), "component", id.String()}, attrs...)...)
+}
+
+// decodeStrict reads a JSON body and refuses unknown members, so a typo in a
+// setting is an error rather than a setting silently not saved.
+func decodeStrict(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody("invalid JSON: "+err.Error()))
+		return false
+	}
+	return true
+}
+
+func (h *Handlers) listComponents(w http.ResponseWriter, r *http.Request) {
+	tenant, ok := h.componentTenant(w, r)
+	if !ok {
+		return
+	}
+	cs, err := h.components.List(r.Context(), tenant)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	if cs == nil {
+		cs = []schema.Component{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"components": cs})
+}
+
+func (h *Handlers) getComponent(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	c, err := h.components.Get(r.Context(), tenant, id)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+type createComponentRequest struct {
+	Name string      `json:"name"`
+	Kind schema.Kind `json:"kind"`
+}
+
+func (h *Handlers) createComponent(w http.ResponseWriter, r *http.Request) {
+	tenant, ok := h.componentTenant(w, r)
+	if !ok {
+		return
+	}
+	var in createComponentRequest
+	if !decodeStrict(w, r, &in) {
+		return
+	}
+	if !in.Kind.Valid() {
+		writeJSON(w, http.StatusUnprocessableEntity, errBody("kind must be content_type, global, nestable or universal"))
+		return
+	}
+	c, err := h.components.Create(r.Context(), tenant, in.Name, in.Kind)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	h.auditComponent(r, "component.created", c.ID, "name", c.Name, "kind", string(c.Kind))
+	writeJSON(w, http.StatusCreated, c)
+}
+
+// saveComponent writes every field of a component in one step (US-R208). The
+// body names the version it was read at; a later save by someone else is 409.
+func (h *Handlers) saveComponent(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	var in components.SaveInput
+	if !decodeStrict(w, r, &in) {
+		return
+	}
+	c, err := h.components.Save(r.Context(), tenant, id, in)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	h.auditComponent(r, "component.saved", c.ID, "version", c.Version)
+	writeJSON(w, http.StatusOK, c)
+}
+
+type patchComponentRequest struct {
+	Name    *string      `json:"name"`
+	Kind    *schema.Kind `json:"kind"`
+	Version int          `json:"version"`
+}
+
+// patchComponent renames a component. A kind is shown but fixed (US-R205):
+// asking to change it is 422.
+func (h *Handlers) patchComponent(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	var in patchComponentRequest
+	if !decodeStrict(w, r, &in) {
+		return
+	}
+	if in.Kind != nil {
+		h.componentError(w, r, h.components.SetKind(r.Context(), tenant, id, *in.Kind))
+		return
+	}
+	if in.Name == nil {
+		writeJSON(w, http.StatusBadRequest, errBody("nothing to change: give a name"))
+		return
+	}
+	c, err := h.components.Rename(r.Context(), tenant, id, *in.Name, in.Version)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	h.auditComponent(r, "component.renamed", c.ID, "name", c.Name)
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (h *Handlers) deleteComponent(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	if err := h.components.Delete(r.Context(), tenant, id); err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	h.auditComponent(r, "component.deleted", id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handlers) componentUsage(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	u, err := h.components.Usage(r.Context(), tenant, id)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (h *Handlers) addComponentField(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	var f schema.Field
+	if !decodeStrict(w, r, &f) {
+		return
+	}
+	c, err := h.components.AddField(r.Context(), tenant, id, f)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	h.auditComponent(r, "component.field_added", c.ID, "field", f.Name)
+	writeJSON(w, http.StatusCreated, c)
+}
+
+// removeComponentField takes a field off the form. Its values stay in the
+// documents and the field can be restored (US-R213); the answer says how many
+// documents hold a value.
+func (h *Handlers) removeComponentField(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	field := r.PathValue("field")
+	c, held, err := h.components.RemoveField(r.Context(), tenant, id, field)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	h.auditComponent(r, "component.field_removed", c.ID, "field", field)
+	writeJSON(w, http.StatusOK, map[string]any{"component": c, "documentsWithValues": held})
+}
+
+func (h *Handlers) restoreComponentField(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	field := r.PathValue("field")
+	c, err := h.components.RestoreField(r.Context(), tenant, id, field)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	h.auditComponent(r, "component.field_restored", c.ID, "field", field)
+	writeJSON(w, http.StatusOK, c)
+}
+
+// previewFieldType says, before a save, how many stored values a new field
+// type keeps and how many it would lose (US-R214).
+func (h *Handlers) previewFieldType(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	var to schema.Field
+	if !decodeStrict(w, r, &to) {
+		return
+	}
+	p, err := h.components.PreviewType(r.Context(), tenant, id, r.PathValue("field"), to)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+// fieldTypes is the catalog the field picker offers (US-R212).
+func (h *Handlers) fieldTypes(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"fieldTypes": schema.FieldTypes,
+		"assetKinds": schema.AssetKindNames(),
+		"formatting": schema.FormatNames(),
+	})
+}
+
+// documentProblems lists what keeps a document from being published: the
+// rules of its component that the draft breaks (US-R209, US-R244).
+func (h *Handlers) documentProblems(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
+		return
+	}
+	d, err := h.store.Get(r.Context(), tid, id)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	problems, err := h.problems(r, tid, d)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"problems": problems})
+}
+
+// problems checks a document against its component's rules. A document of a
+// type the project no longer has is one problem, not an error: it stays
+// readable and savable, and cannot be published.
+func (h *Handlers) problems(r *http.Request, tenant uuid.UUID, d content.Document) ([]schema.Problem, error) {
+	reg := schema.FromContext(r.Context())
+	if _, ok := reg.DocType(d.Type); !ok {
+		return []schema.Problem{{Rule: "unknownComponent", Message: "the project has no component " + d.Type}}, nil
+	}
+	problems, err := schema.CheckRules(reg, d.Type, d.Body, schema.RuleOptions{
+		DefaultLocale: h.defaultLocale,
+		Lookups:       &lookups{h: h, r: r, tenant: tenant},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if problems == nil {
+		problems = []schema.Problem{}
+	}
+	return problems, nil
+}
+
+// lookups answers the rules' questions about other records of the project,
+// once per id within one request.
+type lookups struct {
+	h      *Handlers
+	r      *http.Request
+	tenant uuid.UUID
+	docs   map[string]string
+	assets map[string]assetFacts
+}
+
+// assetFacts is what the rules need to know about a file; kind "" is a file
+// that is missing or in the bin.
+type assetFacts struct {
+	kind   string
+	hasAlt bool
+}
+
+func (l *lookups) Document(id string) (string, bool) {
+	if t, ok := l.docs[id]; ok {
+		return t, t != ""
+	}
+	if l.docs == nil {
+		l.docs = map[string]string{}
+	}
+	uid, err := uuid.Parse(id)
+	if err != nil {
+		l.docs[id] = ""
+		return "", false
+	}
+	d, err := l.h.store.Get(l.r.Context(), l.tenant, uid)
+	if err != nil || d.IsDeleted() {
+		l.docs[id] = ""
+		return "", false
+	}
+	l.docs[id] = d.Type
+	return d.Type, true
+}
+
+// Asset reports a file's kind and whether the file has alt text of its own,
+// which satisfies an alt rule as alt text on the field's value does. Without a
+// media service every file counts as present and of no known kind, so no rule
+// fires on it.
+func (l *lookups) Asset(id string) (string, bool, bool) {
+	if l.h.media == nil {
+		return "", true, true
+	}
+	if f, ok := l.assets[id]; ok {
+		return f.kind, f.hasAlt, f.kind != ""
+	}
+	if l.assets == nil {
+		l.assets = map[string]assetFacts{}
+	}
+	var f assetFacts
+	if uid, err := uuid.Parse(strings.TrimSpace(id)); err == nil {
+		if a, err := l.h.media.Get(l.r.Context(), l.tenant, uid); err == nil && !a.IsDeleted() {
+			f = assetFacts{kind: schema.AssetKindOf(a.Mime), hasAlt: a.Alt != ""}
+		}
+	}
+	l.assets[id] = f
+	return f.kind, f.hasAlt, f.kind != ""
+}

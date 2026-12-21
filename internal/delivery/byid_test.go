@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
@@ -46,7 +48,7 @@ func newByIDStore(t *testing.T) byIDStore {
 		t.Fatalf("bin: %v", err)
 	}
 	b.other = create(tenantB, "course", "intro", true)
-	b.h = NewRouter(Deps{Store: s, Registry: reg(t), TrustHeaderWithoutToken: true})
+	b.h = NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true})
 	return b
 }
 
@@ -125,7 +127,7 @@ func TestDeliveryByIDRefusesWhatIsNotPublishedHere(t *testing.T) {
 // The service-auth gate is the one in front of every delivery route.
 func TestDeliveryByIDNeedsTheServiceToken(t *testing.T) {
 	s := content.NewMemoryStore()
-	h := NewRouter(Deps{Store: s, Registry: reg(t), ServiceToken: "svc"})
+	h := NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, ServiceToken: "svc"})
 	path := "/delivery/v1/by-id/course/00000000-0000-4000-8000-0000000000ff"
 	if rec := get(h, path, "", tenantA.String()); rec.Code != http.StatusUnauthorized {
 		t.Errorf("no token = %d, want 401", rec.Code)
@@ -160,7 +162,7 @@ func TestDeliveryExpandCourseTreeOmitsABinnedModule(t *testing.T) {
 		t.Fatalf("bin: %v", err)
 	}
 
-	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Registry: reg(t)})
+	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Schemas: schema.Static{R: reg(t)}})
 	rec := get(h, "/delivery/v1/course/c1?expand=modules.lessons", "", tenantA.String())
 	var env Envelope
 	_ = json.Unmarshal(rec.Body.Bytes(), &env)
@@ -186,7 +188,7 @@ func (o otherDataset) Get(ctx context.Context, tenantID, id uuid.UUID) (content.
 
 func TestDeliveryByIDServesOnlyTheDefaultDataset(t *testing.T) {
 	b := newByIDStore(t)
-	h := NewRouter(Deps{Store: otherDataset{b.s}, Registry: reg(t), TrustHeaderWithoutToken: true})
+	h := NewRouter(Deps{Store: otherDataset{b.s}, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true})
 	if rec := get(h, byIDPath("course", b.course), "", tenantA.String()); rec.Code != http.StatusNotFound {
 		t.Errorf("by-id in another dataset = %d, want 404", rec.Code)
 	}

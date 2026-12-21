@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -25,7 +26,7 @@ func webhookService(t *testing.T, withKey bool) *webhooks.Service {
 		}
 	}
 	svc := webhooks.NewService(webhooks.NewMemoryStore(), sealer)
-	svc.KnownType = func(n string) bool { return n == "post" || n == "page" }
+	svc.KnownType = func(_ context.Context, _ uuid.UUID, n string) bool { return n == "post" || n == "page" }
 	return svc
 }
 

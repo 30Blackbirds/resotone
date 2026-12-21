@@ -22,6 +22,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/backfill"
 	"github.com/30blackbirds/resotone/internal/bridge"
+	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
@@ -32,6 +33,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
 	"github.com/30blackbirds/resotone/internal/seed"
 	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/users"
@@ -204,12 +206,20 @@ func Run(ctx context.Context) error {
 			"detail", "RESONANS_DEV_AUTH=1 and no RESONANS_DELIVERY_TOKEN — /delivery trusts the header (dev/test only)")
 	}
 
-	// --- Schema-registry (kode-defineret content-model, Fase 1) ---
-	registry, err := schema.RegistryWithPacks(cfg.SchemaPacks)
-	if err != nil {
-		return fmt.Errorf("load schema registry: %w", err)
+	// --- Content model: each project's components, from the database (M3) ---
+	var componentStore components.Store
+	if pool != nil {
+		componentStore = components.NewPostgresStore(pool)
+	} else {
+		mem, _ := store.(*content.MemoryStore)
+		componentStore = components.NewMemoryStore(mem)
 	}
-	logger.Info("schema_registry_loaded", "docTypes", len(registry.DocTypes()), "blocks", len(registry.Blocks()))
+	registries := &components.Registries{Store: componentStore}
+	componentSvc := &components.Service{Store: componentStore, Changed: registries.Invalidate}
+	if len(cfg.SchemaPacks) > 0 {
+		logger.Warn("schema_packs_ignored", "packs", strings.Join(cfg.SchemaPacks, ","),
+			"detail", "RESONANS_SCHEMA_PACKS is no longer read: components are stored per project, and migration 0020 copied the demo types into every project that had documents of them")
+	}
 
 	// --- Media (Fase 3): asset store + storage backend + optional video plugin ---
 	var mediaStore media.Store
@@ -281,7 +291,7 @@ func Run(ctx context.Context) error {
 	// while their project is live.
 	var orgStore *orgs.Store
 	if pool != nil {
-		orgStore = orgs.NewStore(pool)
+		orgStore = withStarter(orgs.NewStore(pool), componentStore)
 		if cfg.TenantID != "" {
 			single := uuid.MustParse(cfg.TenantID)
 			orgStore.Single = single
@@ -329,7 +339,7 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Webhook targets ---
-	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, registry, logger)
+	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, registries, logger)
 	if err != nil {
 		return err
 	}
@@ -359,7 +369,8 @@ func Run(ctx context.Context) error {
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
 		DefaultLocale: cfg.DefaultLocale,
 		Store:         store,
-		Registry:      registry,
+		Schemas:       registries,
+		Components:    componentSvc,
 		Media:         mediaSvc,
 		Video:         videoProvider,
 		Verifier:      verifier,
@@ -384,7 +395,7 @@ func Run(ctx context.Context) error {
 	// --- Delivery read router (published-only, service-auth'd) ---
 	deliveryRouter := delivery.NewRouter(delivery.Deps{
 		Store:        store,
-		Registry:     registry,
+		Schemas:      registries,
 		Assets:       &mediaAssetResolver{media: mediaSvc},
 		ServiceToken: cfg.DeliveryToken,
 		// Only the dev opt-in, decided before any I/O above, opens the header.
@@ -497,15 +508,20 @@ func Seed(ctx context.Context) error {
 		return fmt.Errorf("connect db: %w", err)
 	}
 	defer pool.Close()
-	reg, err := schema.RegistryWithPacks(cfg.SchemaPacks)
+	// The demo content needs the example model; the project gets the
+	// components it lacks, nothing it has is changed.
+	reg, err := fixture.Registry()
 	if err != nil {
-		return fmt.Errorf("load schema: %w", err)
+		return fmt.Errorf("load example model: %w", err)
+	}
+	if _, err := components.Ensure(ctx, components.NewPostgresStore(pool), tenantID, fixture.Components(reg)); err != nil {
+		return fmt.Errorf("seed components: %w", err)
 	}
 	if err := seed.Run(ctx, content.NewPostgresStore(pool), media.NewPostgresStore(pool), reg, tenantID); err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
 	// The demo content belongs to a project, so people can be given roles in it.
-	if _, err := orgs.NewStore(pool).EnsureProject(ctx, tenantID); err != nil {
+	if _, err := withStarter(orgs.NewStore(pool), components.NewPostgresStore(pool)).EnsureProject(ctx, tenantID); err != nil {
 		return fmt.Errorf("seed project: %w", err)
 	}
 	newStdoutLogger(cfg.LogLevel, cfg.OTelServiceName, cfg.NodeEnv).Info("seed_complete", "tenant", tenantID)
@@ -556,10 +572,6 @@ func SanitizeBackfill(ctx context.Context, apply bool) error {
 	if cfg.DatabaseURL == "" {
 		return errors.New("DATABASE_URL is required for sanitize-backfill")
 	}
-	registry, err := schema.RegistryWithPacks(cfg.SchemaPacks)
-	if err != nil {
-		return fmt.Errorf("schema: %w", err)
-	}
 	pool, err := persistence.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
@@ -571,7 +583,7 @@ func SanitizeBackfill(ctx context.Context, apply bool) error {
 	if apply {
 		mode = "apply"
 	}
-	reports, err := backfill.Run(ctx, backfill.PostgresStore{Pool: pool}, registry, apply)
+	reports, err := backfill.Run(ctx, backfill.PostgresStore{Pool: pool}, &components.Registries{Store: components.NewPostgresStore(pool)}, apply)
 	for _, r := range reports {
 		// labeled and ambiguous are printed because a count nobody prints is a
 		// count nobody reads: an ambiguous row is left byte-identical, so
@@ -753,7 +765,7 @@ func Revision() string { return revision }
 //
 // The content store is told to record its changes in the queue, which is
 // returned for the dispatcher. Nothing is sent from here.
-func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, registry *schema.Registry, logger *slog.Logger) (*webhooks.Service, webhooks.Queue, error) {
+func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, schemas schema.Source, logger *slog.Logger) (*webhooks.Service, webhooks.Queue, error) {
 	var sealer *webhooks.Sealer
 	if key == "" {
 		logger.Info("webhook_secrets_unavailable",
@@ -784,6 +796,13 @@ func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, regis
 	}
 	svc := webhooks.NewService(store, sealer)
 	svc.SetQueue(queue)
-	svc.KnownType = func(name string) bool { _, ok := registry.DocType(name); return ok }
+	svc.KnownType = func(ctx context.Context, project uuid.UUID, name string) bool {
+		reg, err := schemas.Registry(ctx, project)
+		if err != nil {
+			return false
+		}
+		_, ok := reg.DocType(name)
+		return ok
+	}
 	return svc, queue, nil
 }

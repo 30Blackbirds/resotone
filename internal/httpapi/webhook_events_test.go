@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
@@ -42,7 +44,7 @@ func newEventRig(t *testing.T, actor auth.Actor) *eventRig {
 	})
 	rig.router = NewRouter(Deps{
 		Store:    docs,
-		Registry: mustRegistry(t),
+		Schemas:  schema.Static{R: mustRegistry(t)},
 		Media:    media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test")),
 		Settings: settings.NewMemoryStore(),
 		Webhooks: svc,

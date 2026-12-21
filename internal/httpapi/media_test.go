@@ -20,6 +20,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
 )
 
@@ -42,7 +43,7 @@ func mediaRouter(t *testing.T, opts ...media.ServiceOption) (http.Handler, *cont
 		append([]media.ServiceOption{media.WithUsage(usage)}, opts...)...)
 	var logs bytes.Buffer
 	h := NewRouter(Deps{
-		Store: docs, Registry: mustRegistry(t), Media: svc, Video: media.NewVimeoProvider(),
+		Store: docs, Schemas: schema.Static{R: mustRegistry(t)}, Media: svc, Video: media.NewVimeoProvider(),
 		Settings: settings.NewMemoryStore(), Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	return h, docs, &logs
@@ -370,7 +371,7 @@ func (putOnly) Name() string                                      { return "put-
 
 func TestMediaDownloadRedirectsWhenStorageCannotServe(t *testing.T) {
 	svc := media.NewService(media.NewMemoryStore(), putOnly{}, media.NewURLBuilder("https://cdn.test"))
-	h := NewRouter(Deps{Store: content.NewMemoryStore(), Registry: mustRegistry(t), Media: svc, Settings: settings.NewMemoryStore()})
+	h := NewRouter(Deps{Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, Media: svc, Settings: settings.NewMemoryStore()})
 	a := upload(t, h, "a.png", pngFixture(t, 2, 2), "")
 	rec := do(t, h, http.MethodGet, "/api/v1/assets/"+a.ID.String()+"/original", tenantA, nil)
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != a.URL {

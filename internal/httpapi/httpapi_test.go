@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -21,7 +23,7 @@ const (
 
 func mustRegistry(t *testing.T) *schema.Registry {
 	t.Helper()
-	r, err := schema.DefaultRegistry()
+	r, err := fixture.Registry()
 	if err != nil {
 		t.Fatalf("DefaultRegistry: %v", err)
 	}
@@ -33,7 +35,7 @@ func testRouter(t *testing.T) http.Handler {
 	mediaSvc := media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))
 	return NewRouter(Deps{
 		Store:    content.NewMemoryStore(),
-		Registry: mustRegistry(t),
+		Schemas:  schema.Static{R: mustRegistry(t)},
 		Media:    mediaSvc,
 		Video:    media.NewVimeoProvider(),
 		Settings: settings.NewMemoryStore(),

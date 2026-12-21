@@ -7,6 +7,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/installation"
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
@@ -14,7 +15,7 @@ import (
 func installationRouter(t *testing.T) http.Handler {
 	return NewRouter(Deps{
 		Store:    content.NewMemoryStore(),
-		Registry: mustRegistry(t),
+		Schemas:  schema.Static{R: mustRegistry(t)},
 		Settings: settings.NewMemoryStore(),
 		Installation: &installation.API{Version: "3.10.0", Settings: installation.Settings{
 			Name: "Acme CMS", SupportAddress: helpPerson.Email, Theme: installation.DefaultTheme,

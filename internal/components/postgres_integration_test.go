@@ -1,0 +1,256 @@
+//go:build integration
+
+// The component store against a real Postgres, as a role WITHOUT bypassrls:
+// isolation between projects is the RLS policy alone, so a cell run as the
+// migrator would measure the superuser rather than the policy.
+package components_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/components"
+	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/persistence"
+	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/testpg"
+)
+
+type pg struct {
+	svc      *components.Service
+	store    *components.PostgresStore
+	docs     *content.PostgresStore
+	migrator *components.PostgresStore
+}
+
+func pgStores(t *testing.T) pg {
+	t.Helper()
+	ctx := context.Background()
+	pool, scopedDSN := testpg.PoolDSN(t)
+	if _, err := persistence.Migrate(ctx, pool); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	app := testpg.AppPool(t, pool, scopedDSN, "components_it_app")
+	st := components.NewPostgresStore(app)
+	return pg{
+		svc:      &components.Service{Store: st},
+		store:    st,
+		docs:     content.NewPostgresStore(app),
+		migrator: components.NewPostgresStore(pool),
+	}
+}
+
+func field(name string, typ schema.FieldType) schema.Field {
+	return schema.Field{Name: name, Type: typ}
+}
+
+func mustCreate(t *testing.T, s *components.Service, project uuid.UUID, name string, kind schema.Kind) schema.Component {
+	t.Helper()
+	c, err := s.Create(context.Background(), project, name, kind)
+	if err != nil {
+		t.Fatalf("Create(%s): %v", name, err)
+	}
+	return c
+}
+
+func mustAdd(t *testing.T, s *components.Service, project, id uuid.UUID, f schema.Field) schema.Component {
+	t.Helper()
+	c, err := s.AddField(context.Background(), project, id, f)
+	if err != nil {
+		t.Fatalf("AddField(%s): %v", f.Name, err)
+	}
+	return c
+}
+
+func mustDoc(t *testing.T, docs *content.PostgresStore, project uuid.UUID, typ, slug, body string) content.Document {
+	t.Helper()
+	d, err := docs.Create(context.Background(), project, content.CreateInput{
+		Type: typ, Slug: slug, Title: slug, Body: json.RawMessage(body),
+	})
+	if err != nil {
+		t.Fatalf("Create document %s: %v", slug, err)
+	}
+	return d
+}
+
+func TestPostgresComponentsStayInTheirProject(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	a, b := uuid.New(), uuid.New()
+	ca := mustCreate(t, p.svc, a, "hero", schema.KindNestable)
+	mustCreate(t, p.svc, b, "article", schema.KindContentType)
+
+	got, err := p.svc.List(ctx, a)
+	if err != nil || len(got) != 1 || got[0].Name != "hero" {
+		t.Fatalf("List(a) = %+v, %v; want only hero", got, err)
+	}
+	// Another project's component is not there, by id either.
+	if _, err := p.svc.Get(ctx, b, ca.ID); !errors.Is(err, components.ErrNotFound) {
+		t.Fatalf("Get(b, a's component) = %v; want ErrNotFound", err)
+	}
+	if err := p.svc.Delete(ctx, b, ca.ID); !errors.Is(err, components.ErrNotFound) {
+		t.Fatalf("Delete(b, a's component) = %v; want ErrNotFound", err)
+	}
+	// The same name may exist in two projects.
+	mustCreate(t, p.svc, b, "hero", schema.KindNestable)
+	// The store puts no project in its queries: isolation is the policy. The
+	// migrator bypasses it and sees all three rows from project a's
+	// transaction, which is what makes the app role's single row meaningful.
+	all, err := p.migrator.List(ctx, a)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("migrator List(a) = %d, %v; want 3 (RLS bypassed)", len(all), err)
+	}
+}
+
+func TestPostgresNamesAreUniqueIgnoringCase(t *testing.T) {
+	p := pgStores(t)
+	project := uuid.New()
+	mustCreate(t, p.svc, project, "Release", schema.KindContentType)
+	if _, err := p.svc.Create(context.Background(), project, "release", schema.KindNestable); !errors.Is(err, components.ErrNameTaken) {
+		t.Fatalf("Create(release) = %v; want ErrNameTaken", err)
+	}
+}
+
+func TestPostgresRenameRewritesEveryDocumentAtOnce(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	hero := mustCreate(t, p.svc, project, "hero", schema.KindNestable)
+	hero = mustAdd(t, p.svc, project, hero.ID, field("heading", schema.TypeString))
+	page := mustCreate(t, p.svc, project, "page", schema.KindContentType)
+	page = mustAdd(t, p.svc, project, page.ID, schema.Field{Name: "body", Type: schema.TypeBlocks, Allow: []string{"hero"}})
+	d := mustDoc(t, p.docs, project, "page", "home", `{"body":[{"_type":"hero","_key":"k1","heading":"Hi"}]}`)
+	if _, err := p.docs.Publish(ctx, project, d.ID); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	if _, err := p.svc.Rename(ctx, project, hero.ID, "banner", hero.Version); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	got, err := p.docs.Get(ctx, project, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got.Body), `"_type": "banner"`) && !strings.Contains(string(got.Body), `"_type":"banner"`) {
+		t.Fatalf("draft body after rename = %s; want _type banner", got.Body)
+	}
+	// The published snapshot is rewritten in the same transaction.
+	versions, err := p.docs.ListVersions(ctx, project, d.ID)
+	if err != nil || len(versions) == 0 {
+		t.Fatalf("ListVersions = %d, %v", len(versions), err)
+	}
+	for _, v := range versions {
+		if strings.Contains(string(v.Body), "hero") {
+			t.Fatalf("version %d still names hero: %s", v.Version, v.Body)
+		}
+	}
+	// And the field that allowed it names the new name.
+	page, err = p.svc.Get(ctx, project, page.ID)
+	if err != nil || len(page.Fields) != 1 || page.Fields[0].Allow[0] != "banner" {
+		t.Fatalf("page after rename = %+v, %v", page, err)
+	}
+
+	// Renaming a content type renames its documents' type.
+	if _, err := p.svc.Rename(ctx, project, page.ID, "landing", page.Version); err != nil {
+		t.Fatalf("Rename page: %v", err)
+	}
+	if got, err := p.docs.Get(ctx, project, d.ID); err != nil || got.Type != "landing" {
+		t.Fatalf("document type = %q, %v; want landing", got.Type, err)
+	}
+}
+
+func TestPostgresFieldRenameMovesValues(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	post := mustCreate(t, p.svc, project, "post", schema.KindContentType)
+	post = mustAdd(t, p.svc, project, post.ID, field("subtitle", schema.TypeString))
+	d := mustDoc(t, p.docs, project, "post", "a", `{"subtitle":"kept"}`)
+
+	in := components.SaveInput{Version: post.Version, Fields: []components.FieldInput{
+		{Field: field("lead", schema.TypeString), RenamedFrom: "subtitle"},
+	}}
+	if _, err := p.svc.Save(ctx, project, post.ID, in); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, _ := p.docs.Get(ctx, project, d.ID)
+	var body map[string]any
+	_ = json.Unmarshal(got.Body, &body)
+	if body["lead"] != "kept" || body["subtitle"] != nil {
+		t.Fatalf("body after field rename = %s", got.Body)
+	}
+	// A stale version is refused.
+	if _, err := p.svc.Save(ctx, project, post.ID, in); !errors.Is(err, components.ErrStale) {
+		t.Fatalf("stale Save = %v; want ErrStale", err)
+	}
+}
+
+func TestPostgresDeleteIsRefusedWhileUsed(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	post := mustCreate(t, p.svc, project, "post", schema.KindContentType)
+	d := mustDoc(t, p.docs, project, "post", "a", `{}`)
+	err := p.svc.Delete(ctx, project, post.ID)
+	var inUse *components.InUseError
+	if !errors.As(err, &inUse) || inUse.Usage.Documents != 1 {
+		t.Fatalf("Delete in use = %v; want InUseError with 1 document", err)
+	}
+	// A document in the bin still counts: restoring it must find its type.
+	if _, err := p.docs.SoftDelete(ctx, project, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.svc.Delete(ctx, project, post.ID); !errors.As(err, &inUse) {
+		t.Fatalf("Delete with a binned document = %v; want InUseError", err)
+	}
+	unused := mustCreate(t, p.svc, project, "unused", schema.KindNestable)
+	if err := p.svc.Delete(ctx, project, unused.ID); err != nil {
+		t.Fatalf("Delete unused: %v", err)
+	}
+}
+
+func TestPostgresRemovedFieldKeepsValuesAndRestores(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	post := mustCreate(t, p.svc, project, "post", schema.KindContentType)
+	post = mustAdd(t, p.svc, project, post.ID, field("genre", schema.TypeString))
+	d := mustDoc(t, p.docs, project, "post", "a", `{"genre":"jazz"}`)
+
+	_, held, err := p.svc.RemoveField(ctx, project, post.ID, "genre")
+	if err != nil || held != 1 {
+		t.Fatalf("RemoveField = %d, %v; want 1 document holding a value", held, err)
+	}
+	if got, _ := p.docs.Get(ctx, project, d.ID); !strings.Contains(string(got.Body), "jazz") {
+		t.Fatalf("value gone after remove: %s", got.Body)
+	}
+	c, err := p.svc.RestoreField(ctx, project, post.ID, "genre")
+	if err != nil || len(c.ActiveFields()) != 1 {
+		t.Fatalf("RestoreField = %+v, %v", c, err)
+	}
+}
+
+func TestPostgresRegistriesServeTheStoredModel(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	post := mustCreate(t, p.svc, project, "post", schema.KindContentType)
+	mustAdd(t, p.svc, project, post.ID, field("title2", schema.TypeString))
+	regs := &components.Registries{Store: p.store}
+	r, err := regs.Registry(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dt, ok := r.DocType("post"); !ok || len(dt.Fields) != 1 {
+		t.Fatalf("DocType(post) = %+v, %v", dt, ok)
+	}
+	other, err := regs.Registry(ctx, uuid.New())
+	if err != nil || len(other.DocTypes()) != 0 {
+		t.Fatalf("an empty project's registry = %d types, %v", len(other.DocTypes()), err)
+	}
+}

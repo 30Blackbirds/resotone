@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/30blackbirds/resotone/internal/content"
 )
 
@@ -29,7 +31,7 @@ func TestCourseTreeETagMovesWhenALessonChanges(t *testing.T) {
 	lesson := mk("lesson", "l1", "Lektion 1", `{"estimatedMinutes":15}`)
 	module := mk("module", "m1", "Modul 1", `{"lessons":[{"lesson":"`+lesson.ID.String()+`"}]}`)
 	mk("course", "c1", "Kursus 1", `{"modules":[{"module":"`+module.ID.String()+`"}]}`)
-	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Registry: reg(t)})
+	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Schemas: schema.Static{R: reg(t)}})
 	const tree = "/delivery/v1/course/c1?expand=modules.lessons"
 
 	first := getWith(h, tree, nil)

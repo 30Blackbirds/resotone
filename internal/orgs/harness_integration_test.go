@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -101,14 +103,14 @@ func newEnv(t *testing.T, opts ...func(*env)) *env {
 func (e *env) rebuild() {
 	e.store = orgs.NewStore(e.app)
 	e.api = &orgs.API{Store: e.store, Creation: e.creation, UserInfo: e.userInfo, Links: e.links, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		e.t.Fatalf("registry: %v", err)
 	}
 	legacy := e.store.Legacy()
 	e.h = httpapi.NewRouter(httpapi.Deps{
 		Store:       content.NewPostgresStore(e.app),
-		Registry:    reg,
+		Schemas:     schema.Static{R: reg},
 		Verifier:    e.ver,
 		Users:       e.store,
 		UserAdmin:   legacy,

@@ -1,0 +1,265 @@
+package schema
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// SettingProblem is one invalid field setting, found when a component is
+// saved. The save is refused with every problem listed (422).
+type SettingProblem struct {
+	Field   string `json:"field,omitempty"` // "" for the component itself
+	Setting string `json:"setting"`
+	Message string `json:"message"`
+}
+
+// SettingsError carries the problems of a refused component.
+type SettingsError struct{ Problems []SettingProblem }
+
+func (e *SettingsError) Error() string {
+	parts := make([]string, 0, len(e.Problems))
+	for _, p := range e.Problems {
+		parts = append(parts, strings.TrimSpace(p.Field+" "+p.Message))
+	}
+	return "schema: invalid component: " + strings.Join(parts, "; ")
+}
+
+// CheckComponent checks a component's name, kind and every field's settings
+// against the project's other components (all, which may include c itself in
+// its stored form). nil means it may be saved.
+func CheckComponent(all []Component, c Component) error {
+	k := settingsCheck{byName: map[string][]Component{}}
+	for _, o := range all {
+		if c.ID != uuid.Nil && o.ID == c.ID {
+			continue // c's stored form; c itself is added below
+		}
+		k.byName[o.Name] = append(k.byName[o.Name], o)
+	}
+	k.byName[c.Name] = append(k.byName[c.Name], c)
+	if err := CheckComponentName(c.Name); err != nil {
+		k.add("", "name", "%s", err.Error())
+	}
+	if !c.Kind.Valid() {
+		k.add("", "kind", "kind must be content_type, global, nestable or universal")
+	}
+	seen := map[string]bool{}
+	for _, f := range c.Fields {
+		if err := CheckName(f.Name); err != nil {
+			k.add(f.Name, "name", "%s", err.Error())
+		}
+		if seen[f.Name] {
+			k.add(f.Name, "name", "the name is already used in this component")
+		}
+		seen[f.Name] = true
+		if !f.Removed {
+			k.field(f)
+		}
+	}
+	if len(k.problems) > 0 {
+		return &SettingsError{Problems: k.problems}
+	}
+	return nil
+}
+
+type settingsCheck struct {
+	byName   map[string][]Component
+	problems []SettingProblem
+}
+
+func (k *settingsCheck) add(field, setting, format string, args ...any) {
+	k.problems = append(k.problems, SettingProblem{Field: field, Setting: setting, Message: fmt.Sprintf(format, args...)})
+}
+
+// kindOf reports whether name is a component that satisfies want.
+func (k *settingsCheck) has(name string, want func(Kind) bool) bool {
+	for _, c := range k.byName[name] {
+		if want(c.Kind) {
+			return true
+		}
+	}
+	return false
+}
+
+func nonNegative(p *int) bool { return p == nil || *p >= 0 }
+
+func (k *settingsCheck) field(f Field) {
+	info, known := FieldTypeOf(f.Type)
+	if !known {
+		k.add(f.Name, "type", "unknown field type %q", f.Type)
+		return
+	}
+	if f.I18n && !info.Translatable {
+		k.add(f.Name, "i18n", "a %s field cannot be translated", info.Label)
+	}
+	k.typeSettings(f)
+	k.defaultValue(f)
+}
+
+func (k *settingsCheck) typeSettings(f Field) {
+	switch f.Type {
+	case TypeString, TypeText:
+		k.lengths(f)
+		if err := checkStringConstraints("", f); err != nil {
+			k.add(f.Name, "pattern", "%s", strings.TrimPrefix(err.Error(), "schema: ."+f.Name+" "))
+		}
+	case TypeRichText:
+		k.subset(f.Name, "formatting", f.Formatting, richFormats)
+	case TypeNumber:
+		if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
+			k.add(f.Name, "min", "the smallest value is larger than the largest")
+		}
+	case TypeDate:
+		k.dateRange(f)
+	case TypeAsset:
+		k.subset(f.Name, "assetKinds", f.AssetKinds, assetKinds)
+		if f.AssetKinds != nil && len(f.AssetKinds) == 0 {
+			k.add(f.Name, "assetKinds", "at least one kind of file must be allowed")
+		}
+	case TypeEnum:
+		k.choices(f)
+	case TypeLink:
+		k.subset(f.Name, "linkKinds", f.LinkKinds, []string{LinkPage, LinkURL, LinkEmail, LinkAsset})
+		if f.LinkKinds != nil && len(f.LinkKinds) == 0 {
+			k.add(f.Name, "linkKinds", "at least one kind of link must be allowed")
+		}
+	case TypeReference:
+		refs := RefsOf(f)
+		if len(refs) == 0 {
+			k.add(f.Name, "refs", "choose at least one content type")
+		}
+		for _, ref := range refs {
+			if !k.has(ref, Kind.IsDocument) {
+				k.add(f.Name, "refs", "%q is not a content type of this project", ref)
+			}
+		}
+	case TypeBlocks:
+		k.blocks(f)
+	case TypeComponent:
+		if !k.has(f.Component, Kind.IsNestable) {
+			k.add(f.Name, "component", "choose a nestable or universal component (%q is not one)", f.Component)
+		}
+	case TypeMediaEmbed:
+		for _, s := range f.Sites {
+			if h := strings.ToLower(strings.TrimSpace(s)); h == "" || !strings.Contains(h, ".") || strings.ContainsAny(h, "*/:@ ?#") {
+				k.add(f.Name, "sites", "%q is not a site such as youtube.com", s)
+			}
+		}
+	case TypeURL:
+		if err := checkURLConstraints("", f); err != nil {
+			k.add(f.Name, "hosts", "%s", err.Error())
+		}
+	case TypeArray:
+		if err := checkArrayShape("", f); err != nil {
+			k.add(f.Name, "of", "%s", err.Error())
+		}
+	}
+}
+
+func (k *settingsCheck) lengths(f Field) {
+	if !nonNegative(f.MinLength) || !nonNegative(f.MaxLength) {
+		k.add(f.Name, "minLength", "a length cannot be negative")
+	}
+	if f.MinLength != nil && f.MaxLength != nil && *f.MinLength > *f.MaxLength {
+		k.add(f.Name, "minLength", "the shortest length is longer than the longest")
+	}
+}
+
+func (k *settingsCheck) dateRange(f Field) {
+	var e, l time.Time
+	var err error
+	if f.Earliest != "" {
+		if e, err = time.Parse(time.DateOnly, f.Earliest); err != nil {
+			k.add(f.Name, "earliest", "earliest must be a date YYYY-MM-DD")
+		}
+	}
+	if f.Latest != "" {
+		if l, err = time.Parse(time.DateOnly, f.Latest); err != nil {
+			k.add(f.Name, "latest", "latest must be a date YYYY-MM-DD")
+		}
+	}
+	if !e.IsZero() && !l.IsZero() && e.After(l) {
+		k.add(f.Name, "earliest", "earliest is after latest")
+	}
+}
+
+func (k *settingsCheck) subset(field, setting string, got, known []string) {
+	for _, g := range got {
+		if !containsString(known, g) {
+			k.add(field, setting, "%q is not one of %s", g, strings.Join(known, ", "))
+		}
+	}
+}
+
+// Display forms of an Option field (US-R230). Several choices: a dropdown or
+// check boxes; one choice: a dropdown or radio buttons.
+const (
+	DisplayDropdown   = "dropdown"
+	DisplayRadio      = "radio"
+	DisplayCheckboxes = "checkboxes"
+)
+
+func (k *settingsCheck) choices(f Field) {
+	if err := checkEnumOptions("", f); err != nil {
+		k.add(f.Name, "options", "%s", strings.TrimPrefix(err.Error(), "schema: ."+f.Name+" (enum) "))
+	}
+	switch f.Display {
+	case "", DisplayDropdown:
+	case DisplayRadio:
+		if f.Multiple {
+			k.add(f.Name, "display", "radio buttons take one choice; use a dropdown or check boxes")
+		}
+	case DisplayCheckboxes:
+		if !f.Multiple {
+			k.add(f.Name, "display", "check boxes take several choices; use a dropdown or radio buttons")
+		}
+	default:
+		k.add(f.Name, "display", "show as dropdown, radio or checkboxes")
+	}
+}
+
+func (k *settingsCheck) blocks(f Field) {
+	if len(f.Allow) == 0 {
+		k.add(f.Name, "allow", "at least one component must be allowed")
+	}
+	for _, name := range f.Allow {
+		if !k.has(name, Kind.IsNestable) {
+			k.add(f.Name, "allow", "%q is not a nestable or universal component", name)
+		}
+	}
+	if !nonNegative(f.MinItems) || !nonNegative(f.MaxItems) {
+		k.add(f.Name, "minItems", "a count cannot be negative")
+	}
+	if f.MinItems != nil && f.MaxItems != nil && *f.MinItems > *f.MaxItems {
+		k.add(f.Name, "minItems", "fewest is more than most")
+	}
+}
+
+// defaultValue checks a default against the field's own shape and rules
+// (US-R222). Defaults on fields that hold components are not supported.
+func (k *settingsCheck) defaultValue(f Field) {
+	if len(f.Default) == 0 || string(f.Default) == "null" {
+		return
+	}
+	switch f.Type {
+	case TypeBlocks, TypeComponent, TypeArray, TypeReference, TypeAsset, TypeMediaEmbed, TypeLink:
+		k.add(f.Name, "default", "a %s field has no default value", f.Type)
+		return
+	}
+	var v any
+	if err := json.Unmarshal(f.Default, &v); err != nil {
+		k.add(f.Name, "default", "the default value is not valid JSON")
+		return
+	}
+	r := Empty()
+	if err := validateValue(r, f, v, f.Name); err != nil {
+		k.add(f.Name, "default", "the default value does not fit the field: %s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+		return
+	}
+	for _, p := range CheckValue(r, f, v, RuleOptions{}) {
+		k.add(f.Name, "default", "the default value breaks a rule: %s", p.Message)
+	}
+}

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
@@ -43,15 +45,15 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	store := content.NewMemoryStore()
 	keys := users.NewMemoryStore()
 	mediaSvc := media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))
-	api := httpapi.NewRouter(httpapi.Deps{Store: store, Registry: reg, Media: mediaSvc, Keys: keys})
-	del := delivery.NewRouter(delivery.Deps{Store: store, Registry: reg, ServiceToken: deliveryToken})
+	api := httpapi.NewRouter(httpapi.Deps{Store: store, Schemas: schema.Static{R: reg}, Media: mediaSvc, Keys: keys})
+	del := delivery.NewRouter(delivery.Deps{Store: store, Schemas: schema.Static{R: reg}, ServiceToken: deliveryToken})
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.Handle("/delivery/", del)
