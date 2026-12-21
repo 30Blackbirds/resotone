@@ -78,7 +78,7 @@ func runInvite(t *testing.T, users UserStore, inv Invitations, lookup EmailLooku
 	return inviteRun{code: rec.Code, actor: seen, token: token, logs: logs.String()}
 }
 
-var verified = map[string]any{"email": "Ada@Example.org", "email_verified": true}
+var verified = map[string]any{"email": strings.ToUpper(adaPerson.Email), "email_verified": true}
 
 func TestInvitationGivesANewUserTheRoleFromTheVerifiedTokenEmail(t *testing.T) {
 	inv := &fakeInvitations{role: RoleEditor}
@@ -87,7 +87,7 @@ func TestInvitationGivesANewUserTheRoleFromTheVerifiedTokenEmail(t *testing.T) {
 	if got.actor.Role != RoleEditor {
 		t.Fatalf("role = %v, want editor from the invitation", got.actor.Role)
 	}
-	if len(inv.redeemed) != 1 || inv.redeemed[0] != "Ada@Example.org" {
+	if len(inv.redeemed) != 1 || inv.redeemed[0] != strings.ToUpper(adaPerson.Email) {
 		t.Fatalf("redeemed %v, want the token's address once", inv.redeemed)
 	}
 	if len(lookup.tokens) != 0 || inv.openCalls != 0 {
@@ -118,10 +118,10 @@ func TestInvitationIsNeverMatchedOnAnUnverifiedAddress(t *testing.T) {
 	h := NewMiddleware(v, Options{Users: &fakeUsers{rec: UserRecord{ID: uuid.New()}}, Invitations: inv, UserInfo: lookup})(capture(&seen, &ok))
 	req := httptest.NewRequest(http.MethodGet, "/x", nil)
 	req.Header.Set("Authorization", "Bearer "+mint(t, priv, map[string]any{
-		DefaultTenantClaim: tenantUUID, "email": "ada@example.org", "email_verified": false,
+		DefaultTenantClaim: tenantUUID, "email": adaPerson.Email, "email_verified": false,
 	}))
 	h.ServeHTTP(httptest.NewRecorder(), req)
-	if seen.Email != "ada@example.org" || seen.EmailVerified {
+	if seen.Email != adaPerson.Email || seen.EmailVerified {
 		t.Fatalf("actor email %q verified=%v; want the label kept and marked unverified", seen.Email, seen.EmailVerified)
 	}
 	if seen.Role != RoleNone || len(inv.redeemed) != 0 {
@@ -134,7 +134,7 @@ func TestInvitationIsNeverMatchedOnAnUnverifiedAddress(t *testing.T) {
 
 func TestInvitationFallsBackToUserInfoWhileAnInvitationIsOpen(t *testing.T) {
 	inv := &fakeInvitations{role: RolePublisher, open: true}
-	lookup := &fakeLookup{email: "ada@example.org"}
+	lookup := &fakeLookup{email: adaPerson.Email}
 	got := runInvite(t, &fakeUsers{rec: UserRecord{ID: uuid.New()}}, inv, lookup, nil)
 	if got.actor.Role != RolePublisher {
 		t.Fatalf("role = %v, want publisher via UserInfo", got.actor.Role)
@@ -142,14 +142,14 @@ func TestInvitationFallsBackToUserInfoWhileAnInvitationIsOpen(t *testing.T) {
 	if len(lookup.tokens) != 1 || lookup.tokens[0] != got.token || lookup.subs[0] != "ada" {
 		t.Fatalf("UserInfo asked with %v for %v; want the caller's own token and sub", lookup.tokens, lookup.subs)
 	}
-	if len(inv.redeemed) != 1 || inv.redeemed[0] != "ada@example.org" {
+	if len(inv.redeemed) != 1 || inv.redeemed[0] != adaPerson.Email {
 		t.Fatalf("redeemed %v", inv.redeemed)
 	}
 }
 
 func TestInvitationDoesNotAskUserInfoWhenNothingIsOpen(t *testing.T) {
 	inv := &fakeInvitations{role: RoleEditor, open: false}
-	lookup := &fakeLookup{email: "ada@example.org"}
+	lookup := &fakeLookup{email: adaPerson.Email}
 	got := runInvite(t, &fakeUsers{rec: UserRecord{ID: uuid.New()}}, inv, lookup, nil)
 	if got.actor.Role != RoleNone || len(lookup.tokens) != 0 || len(inv.redeemed) != 0 {
 		t.Fatalf("role %v, %d UserInfo calls, %d redeems; want none of them", got.actor.Role, len(lookup.tokens), len(inv.redeemed))
@@ -202,7 +202,7 @@ func TestInvitationFailureWithoutLoggerIsQuiet(t *testing.T) {
 	inv := &fakeInvitations{redeemErr: errors.New("boom"), role: RoleEditor}
 	h := NewMiddleware(v, Options{Users: &fakeUsers{rec: UserRecord{ID: uuid.New()}}, Invitations: inv})(capture(&seen, &ok))
 	req := httptest.NewRequest(http.MethodGet, "/x", nil)
-	req.Header.Set("Authorization", "Bearer "+mint(t, priv, map[string]any{DefaultTenantClaim: tenantUUID, "email": "a@b.example", "email_verified": true}))
+	req.Header.Set("Authorization", "Bearer "+mint(t, priv, map[string]any{DefaultTenantClaim: tenantUUID, "email": aPerson.Email, "email_verified": true}))
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	if !ok || seen.Role != RoleNone {
 		t.Fatalf("ok=%v role=%v", ok, seen.Role)
@@ -221,8 +221,8 @@ func TestEmailVerifiedIsReportedOnTheActor(t *testing.T) {
 		claims map[string]any
 		want   bool
 	}{
-		"verified":     {map[string]any{"email": "a@b.example", "email_verified": true}, true},
-		"not verified": {map[string]any{"email": "a@b.example", "email_verified": false}, false},
+		"verified":     {map[string]any{"email": aPerson.Email, "email_verified": true}, true},
+		"not verified": {map[string]any{"email": aPerson.Email, "email_verified": false}, false},
 		"no address":   {map[string]any{"email_verified": true}, false},
 		"too long":     {map[string]any{"email": strings.Repeat("a", maxProfileRunes) + "@b.example", "email_verified": true}, false},
 	} {

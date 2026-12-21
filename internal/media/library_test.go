@@ -87,10 +87,10 @@ func ptr[T any](v T) *T { return &v }
 func TestCleanPatch(t *testing.T) {
 	img := Asset{Kind: KindImage}
 	p, err := CleanPatch(img, Patch{
-		Filename: ptr(" a.jpg "), Alt: ptr(" Woody "), Copyright: ptr(" Photo: M "),
+		Filename: ptr(" a.jpg "), Alt: ptr(" " + subjectPerson.Name + " "), Copyright: ptr(" Photo: M "),
 		Tags: ptr([]string{"a", "A"}), FocusSet: true, Focus: &Focus{X: 0.5, Y: 1},
 	})
-	if err != nil || *p.Filename != "a.jpg" || *p.Alt != "Woody" || *p.Copyright != "Photo: M" || len(*p.Tags) != 1 {
+	if err != nil || *p.Filename != "a.jpg" || *p.Alt != subjectPerson.Name || *p.Copyright != "Photo: M" || len(*p.Tags) != 1 {
 		t.Fatalf("CleanPatch = %+v, %v", p, err)
 	}
 	for name, bad := range map[string]Patch{
@@ -144,7 +144,7 @@ func TestLibraryFiltersCombine(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage := mustAdd(t, svc, tenantA, "stage.png", pngBytes(t, 4, 4), &press.ID)
-	if _, err := svc.Update(ctx, tenantA, stage.ID, Patch{Alt: ptr("Woody on stage")}); err != nil {
+	if _, err := svc.Update(ctx, tenantA, stage.ID, Patch{Alt: ptr(subjectPerson.Name + " on stage")}); err != nil {
 		t.Fatal(err)
 	}
 	mustAdd(t, svc, tenantA, "cover.png", pngBytes(t, 4, 4), nil)
@@ -304,7 +304,7 @@ func TestUpdateKeepsURLAndSavesDetails(t *testing.T) {
 	svc, _, _ := newLibrary(t)
 	a := mustAdd(t, svc, tenantA, "stage.png", pngBytes(t, 8, 8), nil)
 	got, err := svc.Update(ctx, tenantA, a.ID, Patch{
-		Filename: ptr("Stage, night"), Alt: ptr("Woody on stage"), Copyright: ptr("Photo: Maja Jensen"),
+		Filename: ptr("Stage, night"), Alt: ptr(subjectPerson.Name + " on stage"), Copyright: ptr("Photo: " + photographerPerson.Name),
 		Tags: ptr([]string{"press"}), FocusSet: true, Focus: &Focus{X: 0.25, Y: 0.75},
 	})
 	if err != nil {
@@ -313,12 +313,12 @@ func TestUpdateKeepsURLAndSavesDetails(t *testing.T) {
 	if got.StorageKey != a.StorageKey || svc.URL(got, Transform{}) != svc.URL(a, Transform{}) {
 		t.Error("a rename changed the URL")
 	}
-	if got.Filename != "Stage, night" || got.Alt != "Woody on stage" || got.Copyright != "Photo: Maja Jensen" ||
+	if got.Filename != "Stage, night" || got.Alt != subjectPerson.Name+" on stage" || got.Copyright != "Photo: "+photographerPerson.Name ||
 		got.Focus == nil || got.Focus.X != 0.25 || len(got.Tags) != 1 {
 		t.Errorf("details = %+v", got)
 	}
 	cleared, err := svc.Update(ctx, tenantA, a.ID, Patch{FocusSet: true})
-	if err != nil || cleared.Focus != nil || cleared.Alt != "Woody on stage" {
+	if err != nil || cleared.Focus != nil || cleared.Alt != subjectPerson.Name+" on stage" {
 		t.Errorf("clearing focus = %+v, %v (other fields must stay)", cleared, err)
 	}
 	if _, err := svc.Update(ctx, tenantB, a.ID, Patch{Alt: ptr("x")}); !errors.Is(err, ErrNotFound) {
@@ -364,14 +364,14 @@ func TestReplaceKeepsIdentityAndDetails(t *testing.T) {
 	svc := NewService(store, backend, NewURLBuilder("https://cdn.test"), WithStoredHook(func(a Asset) { stored = append(stored, a) }))
 	folder, _ := svc.CreateFolder(ctx, tenantA, "Press")
 	a := mustAdd(t, svc, tenantA, "stage.png", pngBytes(t, 4, 4), &folder.ID)
-	if _, err := svc.Update(ctx, tenantA, a.ID, Patch{Alt: ptr("Woody"), FocusSet: true, Focus: &Focus{X: 0.1, Y: 0.2}}); err != nil {
+	if _, err := svc.Update(ctx, tenantA, a.ID, Patch{Alt: ptr(subjectPerson.Name), FocusSet: true, Focus: &Focus{X: 0.1, Y: 0.2}}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := svc.Replace(ctx, tenantA, a.ID, "stage-v2.png", pngBytes(t, 10, 6))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != a.ID || got.Alt != "Woody" || got.Focus == nil || got.FolderID == nil || *got.FolderID != folder.ID ||
+	if got.ID != a.ID || got.Alt != subjectPerson.Name || got.Focus == nil || got.FolderID == nil || *got.FolderID != folder.ID ||
 		got.Filename != "stage.png" {
 		t.Errorf("replace lost details: %+v", got)
 	}

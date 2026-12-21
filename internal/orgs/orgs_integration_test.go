@@ -15,11 +15,11 @@ import (
 // UC: create an organisation, become its owner, see it in /me.
 func TestCreateOrganisationMakesTheCallerOwner(t *testing.T) {
 	e := newEnv(t)
-	org := e.org("ada", "Acme Studio")
+	org := e.org("ada", acme.Name)
 	var o orgs.Organisation
 	r := e.must(http.StatusOK, "ada", "GET", "/api/v1/organisations/"+org.String(), "", nil)
 	r.json(t, &o)
-	if o.Role != "owner" || o.Slug != "acme-studio" || o.Name != "Acme Studio" || o.MemberCount != 1 {
+	if o.Role != "owner" || o.Slug != acmeSlug || o.Name != acme.Name || o.MemberCount != 1 {
 		t.Errorf("organisation = %+v", o)
 	}
 	if r.hdr.Get("ETag") != `"1"` {
@@ -36,11 +36,11 @@ func TestCreateOrganisationMakesTheCallerOwner(t *testing.T) {
 	}
 	// The same name again gets the next free address; an explicit taken one is 409.
 	var o2 orgs.Organisation
-	e.must(http.StatusCreated, "ada", "POST", "/api/v1/organisations", "", map[string]string{"name": "Acme Studio"}).json(t, &o2)
-	if o2.Slug != "acme-studio-2" {
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/organisations", "", map[string]string{"name": acme.Name}).json(t, &o2)
+	if o2.Slug != orgs.SlugCandidate(acmeSlug, 2) {
 		t.Errorf("second slug = %q", o2.Slug)
 	}
-	e.must(http.StatusConflict, "ada", "POST", "/api/v1/organisations", "", map[string]string{"name": "X", "slug": "acme-studio"})
+	e.must(http.StatusConflict, "ada", "POST", "/api/v1/organisations", "", map[string]string{"name": "X", "slug": acmeSlug})
 	e.must(http.StatusBadRequest, "ada", "POST", "/api/v1/organisations", "", map[string]string{"name": "X", "slug": "api"})
 	e.must(http.StatusBadRequest, "ada", "POST", "/api/v1/organisations", "", map[string]string{"name": "  "})
 	e.must(http.StatusBadRequest, "ada", "POST", "/api/v1/organisations", "", map[string]string{"name": "X", "id": uuid.NewString()})
@@ -201,7 +201,7 @@ func TestOrganisationAdminLimits(t *testing.T) {
 	e.must(http.StatusForbidden, "bo", "POST", path+"/members/"+adaID.String()+"/disable", "", nil)
 	e.must(http.StatusForbidden, "bo", "DELETE", path+"?confirm=x", "", nil)
 	e.must(http.StatusForbidden, "bo", "PATCH", path, "", map[string]string{"slug": "new-x"})
-	e.must(http.StatusForbidden, "bo", "POST", path+"/invitations", "", map[string]any{"email": "z@example.test", "orgRole": "owner"})
+	e.must(http.StatusForbidden, "bo", "POST", path+"/invitations", "", map[string]any{"email": zPerson.Email, "orgRole": "owner"})
 	// What an admin may do: rename, move people between member and admin.
 	e.must(http.StatusOK, "bo", "PATCH", path, "", map[string]string{"name": "X renamed"})
 	var m orgs.Member
@@ -260,12 +260,12 @@ func TestProjectAdminLimits(t *testing.T) {
 	e.must(http.StatusOK, "bo", "PUT", "/api/v1/projects/"+a.ID.String()+"/members/"+cy.String(), "", map[string]string{"role": "developer"})
 	e.must(http.StatusOK, "bo", "PATCH", "/api/v1/projects/"+a.ID.String(), "", map[string]string{"name": "A renamed"})
 	e.must(http.StatusCreated, "bo", "POST", path+"/invitations", "", map[string]any{
-		"email": "new@example.test", "grants": []map[string]any{{"projectId": a.ID, "role": "editor"}},
+		"email": newcomerPerson.Email, "grants": []map[string]any{{"projectId": a.ID, "role": "editor"}},
 	})
 	e.must(http.StatusBadRequest, "bo", "POST", path+"/invitations", "", map[string]any{
-		"email": "new2@example.test", "grants": []map[string]any{{"projectId": b.ID, "role": "editor"}},
+		"email": newcomer2Person.Email, "grants": []map[string]any{{"projectId": b.ID, "role": "editor"}},
 	})
-	e.must(http.StatusForbidden, "bo", "POST", path+"/invitations", "", map[string]any{"email": "new3@example.test"})
+	e.must(http.StatusForbidden, "bo", "POST", path+"/invitations", "", map[string]any{"email": newcomer3Person.Email})
 	// A developer manages no people.
 	e.must(http.StatusForbidden, "cy", "PUT", "/api/v1/projects/"+a.ID.String()+"/members/"+bo.String(), "", map[string]string{"role": "viewer"})
 	// But developer reaches the site's settings, webhooks and keys.
@@ -404,11 +404,11 @@ func TestUpdateOrganisationAndProject(t *testing.T) {
 // Delete and restore, organisation and project; I-14 for the editor API.
 func TestDeleteAndRestore(t *testing.T) {
 	e := newEnv(t)
-	org := e.org("ada", "Acme")
+	org := e.org("ada", acme.Name)
 	p := e.project("ada", org, "Site")
 	op := "/api/v1/organisations/" + org.String()
 	pp := "/api/v1/projects/" + p.ID.String()
-	e.must(http.StatusConflict, "ada", "DELETE", op+"?confirm=acme", "", nil)
+	e.must(http.StatusConflict, "ada", "DELETE", op+"?confirm="+acmeSlug, "", nil)
 	e.must(http.StatusBadRequest, "ada", "DELETE", pp+"?confirm=wrong", "", nil)
 	e.must(http.StatusNoContent, "ada", "DELETE", pp+"?confirm="+p.Slug, "", nil)
 	e.must(http.StatusNotFound, "ada", "GET", pp, "", nil)
@@ -423,7 +423,7 @@ func TestDeleteAndRestore(t *testing.T) {
 	e.must(http.StatusOK, "ada", "GET", "/api/v1/documents", p.ID.String(), nil)
 	// The organisation goes once its projects have.
 	e.must(http.StatusNoContent, "ada", "DELETE", pp+"?confirm="+p.Slug, "", nil)
-	e.must(http.StatusConflict, "ada", "DELETE", op+"?confirm=acme", "", nil) // a deleted project is not purged
+	e.must(http.StatusConflict, "ada", "DELETE", op+"?confirm="+acmeSlug, "", nil) // a deleted project is not purged
 	org2 := e.org("ada", "Empty")
 	op2 := "/api/v1/organisations/" + org2.String()
 	e.must(http.StatusNoContent, "ada", "DELETE", op2+"?confirm=empty", "", nil)
@@ -470,18 +470,18 @@ func TestInvitationsFlow(t *testing.T) {
 	po := e.project("zed", other, "PO")
 	path := "/api/v1/organisations/" + org.String() + "/invitations"
 	// A grant naming another organisation's project is refused at creation.
-	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": "bo@example.test", "grants": []map[string]any{{"projectId": po.ID, "role": "viewer"}}})
+	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": boPerson.Email, "grants": []map[string]any{{"projectId": po.ID, "role": "viewer"}}})
 	var inv orgs.Invitation
-	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "Bo@Example.test", "grants": []map[string]any{{"projectId": a.ID, "role": "editor"}}}).json(t, &inv)
-	if inv.Email != "bo@example.test" || inv.Status != "pending" || len(inv.Grants) != 1 {
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": strings.ToUpper(boPerson.Email), "grants": []map[string]any{{"projectId": a.ID, "role": "editor"}}}).json(t, &inv)
+	if inv.Email != boPerson.Email || inv.Status != "pending" || len(inv.Grants) != 1 {
 		t.Errorf("invitation = %+v", inv)
 	}
-	r := e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": "bo@example.test"})
+	r := e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": boPerson.Email})
 	if r.errMsg() != "already invited" {
 		t.Errorf("message = %q", r.errMsg())
 	}
 	// Somebody else, or an unverified address, cannot accept it.
-	e.ver.set("mal", identity{email: "bo@example.test", verified: false})
+	e.ver.set("mal", identity{email: boPerson.Email, verified: false})
 	e.person("mal")
 	e.must(http.StatusNotFound, "mal", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
 	var me orgs.Me
@@ -490,7 +490,7 @@ func TestInvitationsFlow(t *testing.T) {
 		t.Errorf("an unverified address sees %+v", me)
 	}
 	// Bo belongs to nothing yet: signing in with the verified address accepts it.
-	e.ver.set("bo", identity{email: "bo@example.test", verified: true, tenant: a.ID.String()})
+	e.ver.set("bo", identity{email: boPerson.Email, verified: true, tenant: a.ID.String()})
 	e.must(http.StatusOK, "bo", "GET", "/api/v1/documents", "", nil)
 	e.must(http.StatusOK, "bo", "GET", "/api/v1/documents", a.ID.String(), nil)
 	var list struct{ Invitations []orgs.Invitation }
@@ -502,7 +502,7 @@ func TestInvitationsFlow(t *testing.T) {
 	// A member of something accepts explicitly, from /me.
 	var inv2 orgs.Invitation
 	e.must(http.StatusCreated, "zed", "POST", "/api/v1/organisations/"+other.String()+"/invitations", "", map[string]any{
-		"email": "bo@example.test", "orgRole": "admin",
+		"email": boPerson.Email, "orgRole": "admin",
 	}).json(t, &inv2)
 	e.must(http.StatusOK, "bo", "GET", "/api/v1/me", "", nil).json(t, &me)
 	if len(me.Invitations) != 1 || me.Invitations[0].OrgName != "Other" {
@@ -516,19 +516,19 @@ func TestInvitationsFlow(t *testing.T) {
 	e.must(http.StatusConflict, "bo", "POST", "/api/v1/me/invitations/"+inv2.ID.String()+"/accept", "", nil)
 	// Decline and revoke.
 	var inv3 orgs.Invitation
-	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "cy@example.test", "expiresInDays": 3}).json(t, &inv3)
-	e.ver.set("cy", identity{email: "cy@example.test", verified: true})
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": cyPerson.Email, "expiresInDays": 3}).json(t, &inv3)
+	e.ver.set("cy", identity{email: cyPerson.Email, verified: true})
 	e.org("cy", "Cy's own") // cy belongs to something: no auto-accept
 	e.must(http.StatusNoContent, "cy", "POST", "/api/v1/me/invitations/"+inv3.ID.String()+"/decline", "", nil)
 	e.must(http.StatusConflict, "cy", "POST", "/api/v1/me/invitations/"+inv3.ID.String()+"/decline", "", nil)
 	var inv4 orgs.Invitation
-	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "di@example.test"}).json(t, &inv4)
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": diPerson.Email}).json(t, &inv4)
 	e.must(http.StatusOK, "ada", "DELETE", path+"/"+inv4.ID.String(), "", nil)
 	e.must(http.StatusOK, "ada", "DELETE", path+"/"+inv4.ID.String(), "", nil)
 	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": "not an address"})
-	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": "e@example.test", "expiresInDays": 91})
+	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": ePerson.Email, "expiresInDays": 91})
 	// A member's address cannot be invited.
-	r = e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": "bo@example.test"})
+	r = e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": boPerson.Email})
 	if !strings.Contains(r.errMsg(), "member") {
 		t.Errorf("message = %q", r.errMsg())
 	}
@@ -542,11 +542,11 @@ func TestInvitationGrantOnAMovedProjectIsSkipped(t *testing.T) {
 	a := e.project("ada", x, "A")
 	var inv orgs.Invitation
 	e.must(http.StatusCreated, "ada", "POST", "/api/v1/organisations/"+x.String()+"/invitations", "", map[string]any{
-		"email": "bo@example.test", "grants": []map[string]any{{"projectId": a.ID, "role": "editor"}},
+		"email": boPerson.Email, "grants": []map[string]any{{"projectId": a.ID, "role": "editor"}},
 	}).json(t, &inv)
 	e.must(http.StatusOK, "ada", "POST", "/api/v1/projects/"+a.ID.String()+"/move", "", map[string]any{"orgId": y})
-	e.ver.set("bo", identity{email: "bo@example.test", verified: true})
-	e.org("bo", "Bo's") // explicit acceptance
+	e.ver.set("bo", identity{email: boPerson.Email, verified: true})
+	e.org("bo", boPerson.Name+"'s") // explicit acceptance
 	var acc orgs.Acceptance
 	e.must(http.StatusOK, "bo", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil).json(t, &acc)
 	if len(acc.Granted) != 0 || len(acc.Skipped) != 1 {
@@ -619,11 +619,11 @@ func TestLegacyUserAndInvitationRoutes(t *testing.T) {
 	e.must(http.StatusNotFound, "ada", "PUT", "/api/v1/users/"+zed.String()+"/role", pid, map[string]string{"role": "viewer"})
 
 	var inv map[string]any
-	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "cy@example.test", "role": "publisher"}).json(t, &inv)
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": cyPerson.Email, "role": "publisher"}).json(t, &inv)
 	if inv["role"] != "publisher" || inv["status"] != "pending" {
 		t.Errorf("legacy invitation = %+v", inv)
 	}
-	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "cy@example.test", "role": "viewer"})
+	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": cyPerson.Email, "role": "viewer"})
 	var invs struct{ Invitations []map[string]any }
 	e.must(http.StatusOK, "ada", "GET", "/api/v1/invitations", pid, nil).json(t, &invs)
 	if len(invs.Invitations) != 1 {

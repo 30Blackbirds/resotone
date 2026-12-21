@@ -8,7 +8,7 @@ export default defineConfig({
   resolve: { alias: { '~': fileURLToPath(new URL('./app', import.meta.url)) } },
   test: {
     environment: 'jsdom',
-    include: ['app/**/*.test.ts', 'server/**/*.test.ts'],
+    include: ['app/**/*.test.ts', 'server/**/*.test.ts', 'test/**/*.test.ts'],
     // `pnpm test:coverage` writes coverage/lcov.info for SonarQube
     // (sonar-project.properties). Only the editor's own code is measured:
     // Nuxt's generated .nuxt/ and the tests themselves are not ours to cover.

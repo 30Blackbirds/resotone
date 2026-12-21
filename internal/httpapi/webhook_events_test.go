@@ -69,7 +69,7 @@ func TestEditorActionsBecomeEvents(t *testing.T) {
 	userID := uuid.MustParse("00000000-0000-0000-0000-0000000000aa")
 	rig := newEventRig(t, auth.Actor{
 		Sub: "oidc-subject", Tenant: tenantA, Role: auth.RoleAdmin, UserID: userID,
-		DisplayName: "Ada Lovelace", Email: "ada@example.org",
+		DisplayName: adaPerson.Name, Email: adaPerson.Email,
 	})
 	target := createWebhookVia(t, rig, webhookBody)
 
@@ -148,7 +148,7 @@ func TestEditorActionsBecomeEvents(t *testing.T) {
 	if !slices.Equal(kinds, []string{"deleted", "published", "published", "published", "published"}) {
 		t.Fatalf("logged events = %v", kinds)
 	}
-	for _, leak := range []string{"Ada", "ada@example.org", "oidc-subject", "Tekst", "hooks.example.org"} {
+	for _, leak := range []string{adaPerson.Name, adaPerson.Email, "oidc-subject", "Tekst", "hooks.example.org"} {
 		if strings.Contains(w.Body.String(), leak) {
 			t.Errorf("the log holds %q: %s", leak, w.Body.String())
 		}
@@ -314,7 +314,7 @@ func TestDocumentLocales(t *testing.T) {
 		"empty and null text":           {doc("post", `{"excerpt":{"en":"","da":null,"de":"z"}}`), []string{"de"}},
 		"inside a block":                {doc("post", `{"body":[{"_type":"rich_text","value":{"nb":"<p>x</p>"}}]}`), []string{"nb"}},
 		"unknown block":                 {doc("post", `{"body":[{"_type":"nope","value":{"nb":"x"}}]}`), []string{}},
-		"untranslated only":             {doc("post", `{"author":"Ada"}`), []string{}},
+		"untranslated only":             {doc("post", `{"author":"`+adaPerson.Name+`"}`), []string{}},
 		"plain string in an i18n field": {doc("post", `{"excerpt":"x"}`), []string{}},
 		"unknown type":                  {doc("nope", `{"excerpt":{"en":"x"}}`), []string{}},
 		"body is not an object":         {doc("post", `[1,2]`), []string{}},

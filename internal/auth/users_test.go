@@ -55,7 +55,7 @@ func run(t *testing.T, users UserStore, claimGrants bool, claimRole string) (int
 	t.Helper()
 	priv, set := testKeys(t)
 	v := verifierWith(t, set, VerifierConfig{})
-	claims := map[string]any{DefaultTenantClaim: tenantUUID, "name": "Ada", "email": "ada@example.org", "email_verified": true}
+	claims := map[string]any{DefaultTenantClaim: tenantUUID, "name": adaPerson.Name, "email": adaPerson.Email, "email_verified": true}
 	if claimRole != "" {
 		claims[DefaultRoleClaim] = claimRole
 	}
@@ -87,7 +87,7 @@ func TestLoginNewUserHasNoRoleEvenWithAdminClaim(t *testing.T) {
 	}
 	// The identity reached the store as the token stated it.
 	got := store.calls[0]
-	if got.Tenant.String() != tenantUUID || got.Issuer != testIssuer || got.Sub != "user-1" || got.DisplayName != "Ada" || got.Email != "ada@example.org" {
+	if got.Tenant.String() != tenantUUID || got.Issuer != testIssuer || got.Sub != "user-1" || got.DisplayName != adaPerson.Name || got.Email != adaPerson.Email {
 		t.Fatalf("Login saw %+v", got)
 	}
 }
@@ -178,7 +178,7 @@ func TestEmailIsKeptOnlyWhenTheProviderVerifiedIt(t *testing.T) {
 	lax := verifierWith(t, set, VerifierConfig{AllowUnverifiedEmail: true})
 	email := func(v Verifier, claims map[string]any) string {
 		t.Helper()
-		claims["email"] = "ada@example.org"
+		claims["email"] = adaPerson.Email
 		a, err := v.Verify(context.Background(), mint(t, priv, claims))
 		if err != nil {
 			t.Fatal(err)
@@ -190,12 +190,12 @@ func TestEmailIsKeptOnlyWhenTheProviderVerifiedIt(t *testing.T) {
 		strict string
 		lax    string
 	}{
-		"verified bool":   {map[string]any{"email_verified": true}, "ada@example.org", "ada@example.org"},
-		"verified string": {map[string]any{"email_verified": "true"}, "ada@example.org", "ada@example.org"},
-		"not verified":    {map[string]any{"email_verified": false}, "", "ada@example.org"},
-		"claim absent":    {map[string]any{}, "", "ada@example.org"},
-		"odd value":       {map[string]any{"email_verified": 1}, "", "ada@example.org"},
-		"string false":    {map[string]any{"email_verified": "false"}, "", "ada@example.org"},
+		"verified bool":   {map[string]any{"email_verified": true}, adaPerson.Email, adaPerson.Email},
+		"verified string": {map[string]any{"email_verified": "true"}, adaPerson.Email, adaPerson.Email},
+		"not verified":    {map[string]any{"email_verified": false}, "", adaPerson.Email},
+		"claim absent":    {map[string]any{}, "", adaPerson.Email},
+		"odd value":       {map[string]any{"email_verified": 1}, "", adaPerson.Email},
+		"string false":    {map[string]any{"email_verified": "false"}, "", adaPerson.Email},
 	} {
 		if got := email(strict, c.claims); got != c.strict {
 			t.Errorf("%s, default: email %q, want %q", name, got, c.strict)
@@ -225,20 +225,20 @@ func TestIdentityComesOnlyFromTheVerifiedAccessToken(t *testing.T) {
 	var ok bool
 	h := NewMiddleware(v, Options{Users: store})(capture(&seen, &ok))
 
-	req := httptest.NewRequest(http.MethodPost, "/x?sub=mallory&issuer=https://evil.example&tenant=ffffffff-ffff-4fff-8fff-ffffffffffff&email=evil@example.org",
-		strings.NewReader(`{"sub":"mallory","email":"evil@example.org","issuer":"https://evil.example"}`))
-	req.Header.Set("Authorization", "Bearer "+mint(t, priv, map[string]any{DefaultTenantClaim: tenantUUID, "email": "ada@example.org", "email_verified": true}))
+	req := httptest.NewRequest(http.MethodPost, "/x?sub=mallory&issuer=https://evil.example&tenant=ffffffff-ffff-4fff-8fff-ffffffffffff&email="+evilPerson.Email,
+		strings.NewReader(`{"sub":"mallory","email":"`+evilPerson.Email+`","issuer":"https://evil.example"}`))
+	req.Header.Set("Authorization", "Bearer "+mint(t, priv, map[string]any{DefaultTenantClaim: tenantUUID, "email": adaPerson.Email, "email_verified": true}))
 	for _, hdr := range []string{"X-User", "X-User-Sub", "X-Forwarded-User", "X-Forwarded-Email", "X-Id-Token", "X-Auth-Request-User", "X-Auth-Request-Email", "X-Dev-Tenant", "X-Scope-OrgID", "Remote-User"} {
 		req.Header.Set(hdr, "mallory")
 	}
-	req.Header.Set("X-Id-Token", mint(t, priv, map[string]any{"sub": "mallory", DefaultTenantClaim: tenantUUID, "email": "evil@example.org", "email_verified": true}))
+	req.Header.Set("X-Id-Token", mint(t, priv, map[string]any{"sub": "mallory", DefaultTenantClaim: tenantUUID, "email": evilPerson.Email, "email_verified": true}))
 	h.ServeHTTP(httptest.NewRecorder(), req)
 
 	if !ok || len(store.calls) != 1 {
 		t.Fatalf("handler reached %v, store calls %d", ok, len(store.calls))
 	}
 	got := store.calls[0]
-	if got.Sub != "user-1" || got.Issuer != testIssuer || got.Tenant.String() != tenantUUID || got.Email != "ada@example.org" {
+	if got.Sub != "user-1" || got.Issuer != testIssuer || got.Tenant.String() != tenantUUID || got.Email != adaPerson.Email {
 		t.Fatalf("store was asked about %+v; want only the access token's identity", got)
 	}
 	if seen.Sub != "user-1" {

@@ -28,7 +28,7 @@ func TestRunWithAccountsOnly(t *testing.T) {
 	t.Setenv("RESONANS_SMTP_HOST", "127.0.0.1")
 	t.Setenv("RESONANS_SMTP_PORT", "1")
 	t.Setenv("RESONANS_SMTP_SECURITY", "none")
-	t.Setenv("RESONANS_MAIL_FROM", "studio@example.test")
+	t.Setenv("RESONANS_MAIL_FROM", studioPerson.Email)
 	stop := start(t, ctx, base)
 
 	code, body := fetch(t, http.MethodGet, base+"/api/v1/auth/config", nil)
@@ -39,7 +39,7 @@ func TestRunWithAccountsOnly(t *testing.T) {
 		t.Errorf("dev header without dev auth = %d, want 401", code)
 	}
 	resp, err := http.Post(base+"/api/v1/auth/accounts", "application/json",
-		bytes.NewBufferString(`{"name":"Maja","email":"maja@example.org","password":"correct horse battery"}`))
+		bytes.NewBufferString(`{"name":"`+majaPerson.Name+`","email":"`+majaPerson.Email+`","password":"correct horse battery"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestRunWithAccountsOnly(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		var attempts int
-		_ = pool.QueryRow(ctx, `select attempts from resonans_app.mail_outbox where to_addr = 'maja@example.org'`).Scan(&attempts)
+		_ = pool.QueryRow(ctx, `select attempts from resonans_app.mail_outbox where to_addr = '`+majaPerson.Email+`'`).Scan(&attempts)
 		if attempts > 0 {
 			break
 		}

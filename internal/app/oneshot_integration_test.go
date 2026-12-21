@@ -442,11 +442,11 @@ func TestAdminGrantMakesTheFirstAdminAndIsIdempotent(t *testing.T) {
 	if err := AdminGrant(ctx, issuer, "ada", project.String()); err == nil || !strings.Contains(err.Error(), "project-create") {
 		t.Fatalf("grant on a project that does not exist = %v", err)
 	}
-	if err := Admin(ctx, "org-create", AdminOptions{Name: "Agency", Slug: "agency"}); err != nil {
+	if err := Admin(ctx, "org-create", AdminOptions{Name: agency.Name, Slug: agency.Slug}); err != nil {
 		t.Fatalf("org-create: %v", err)
 	}
 	for _, id := range []uuid.UUID{project, other} {
-		if err := Admin(ctx, "project-create", AdminOptions{Org: "agency", Name: "Site", ID: id.String()}); err != nil {
+		if err := Admin(ctx, "project-create", AdminOptions{Org: agency.Slug, Name: "Site", ID: id.String()}); err != nil {
 			t.Fatalf("project-create: %v", err)
 		}
 	}

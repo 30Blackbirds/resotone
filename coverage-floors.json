@@ -104,6 +104,7 @@
     "github.com/30blackbirds/resotone/internal/secret": 100,
     "github.com/30blackbirds/resotone/internal/seed": 98,
     "github.com/30blackbirds/resotone/internal/settings": 44,
+    "github.com/30blackbirds/resotone/internal/testfake": 90,
     "github.com/30blackbirds/resotone/internal/users": 26,
     "github.com/30blackbirds/resotone/internal/webhooks": 72,
     "github.com/30blackbirds/resotone/migrations": 0
