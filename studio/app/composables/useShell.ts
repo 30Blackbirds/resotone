@@ -7,7 +7,8 @@
 // survive a reload, and nothing should.
 import type { InjectionKey, Ref } from 'vue'
 import type { LocationQuery } from 'vue-router'
-import { isMac, isSection, isTypingTarget, matchShortcut, type ActionId, type NewItemId, type PaletteItem, type SectionId } from '~/utils/shell'
+import { isApplePlatform, isTypingTarget } from '@grundtone/utils'
+import { isSection, matchShortcut, type ActionId, type NewItemId, type PaletteItem, type SectionId } from '~/utils/shell'
 
 /** Provided inside an overlay, so a page shown there leaves out what the
  *  overlay's window already gives: its own title and route tabs. */
@@ -239,11 +240,11 @@ export function useEditorCommands() {
 export function useShellKeys(enabled: Ref<boolean>) {
   const shell = useShell()
   const editor = useEditorCommands()
-  const mac = typeof navigator !== 'undefined' && isMac(navigator.platform || navigator.userAgent)
+  const apple = isApplePlatform()
 
   function onKey(e: KeyboardEvent) {
     if (!enabled.value || e.defaultPrevented) return
-    const id = matchShortcut(e, mac, isTypingTarget(document.activeElement))
+    const id = matchShortcut(e, apple, isTypingTarget(document.activeElement))
     if (!id || id === 'close') return
     if (id === 'search') {
       e.preventDefault()

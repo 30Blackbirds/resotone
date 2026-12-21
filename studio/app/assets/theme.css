@@ -35,15 +35,6 @@
   --rz-border-strong: #c9ced4;
   --rz-text: #1c2024;
   --rz-text-muted: #5c636a;
-  /* TODO(grundtone): desk, desk dot, stripe and the rise animation are
-     being built in grundtone (2026-12-21); these bridge until they ship.
-     --rz-shadow-hard sets grundtone's --shadow-hard until its colour is
-     settable per theme. */
-  /* The desk the windows sit on: a dotted grey, as in the prototype. */
-  --rz-desk: #eceef1;
-  --rz-desk-dot: #d3d7dc;
-  /* The thin lines of a window's striped title bar. */
-  --rz-stripe: #d9dde2;
   /* The primary action is the ink. */
   --rz-primary: var(--rz-ink);
   --rz-primary-dark: color-mix(in srgb, var(--rz-ink) 88%, #fff);
@@ -58,8 +49,6 @@
   --rz-surface-2: #f1f3f5;
   --rz-shadow-sm: 0 1px 2px rgba(26, 26, 46, 0.06);
   --rz-shadow-md: 0 4px 12px rgba(26, 26, 46, 0.1);
-  /* The windows' hard offset shadow and the ink line around them. */
-  --rz-shadow-hard: 4px 4px 0 rgba(28, 32, 36, 0.14);
   --rz-border-width-medium: 1px;
   /* A raised panel on the ink, such as a shown secret. */
   --rz-ink-raised: color-mix(in srgb, var(--rz-theme-ink) 80%, #fff);
@@ -92,14 +81,10 @@
     --rz-border-strong: #3a4048;
     --rz-text: #e7e9ec;
     --rz-text-muted: #aab1ba;
-    --rz-desk: #111317;
-    --rz-desk-dot: #23262c;
-    --rz-stripe: #2e333a;
     --rz-raised: #23272e;
     --rz-surface-2: #23272e;
     --rz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --rz-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-    --rz-shadow-hard: 4px 4px 0 rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -112,7 +97,7 @@ body,
 #__nuxt {
   margin: 0;
   height: 100%;
-  background-color: var(--rz-desk);
+  background-color: var(--color-desk);
   color: var(--rz-text);
   font-family: var(--rz-font);
   font-size: 14px;
@@ -318,9 +303,11 @@ button {
   white-space: nowrap;
 }
 
-/* The desk: the dotted grey the windows sit on (redesign §4.10). */
-body {
-  background-image: radial-gradient(var(--rz-desk-dot) 1px, transparent 1px);
+/* The desk: the dotted grey the windows sit on (redesign §4.10). The body
+   carries grundtone's .desk (nuxt.config); the prototype sets the dots 8px
+   apart, grundtone 16px.
+   TODO(grundtone): no token for the desk's dot spacing; reported 2026-12-21. */
+body.desk {
   background-size: 8px 8px;
 }
 #__nuxt {
@@ -370,16 +357,6 @@ body {
   color: var(--rz-ink);
 }
 
-@keyframes rz-rise {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

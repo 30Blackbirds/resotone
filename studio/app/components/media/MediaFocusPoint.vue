@@ -1,57 +1,32 @@
 <script setup lang="ts">
-// TODO(grundtone): replace with GTFocusPoint when grundtone ships it (requested
-// from the grundtone line). A picture where a click, or the arrow keys, sets the
-// point that stays in view when the picture is cropped (US-R284).
-import { GTButton } from '@grundtone/vue'
-import { focusFromClick, focusPosition, type Focus } from '~/utils/media'
+// The point that stays in view when the picture is cropped (US-R284):
+// GTFocusPoint sets it by click or the arrow keys; under it, the picture as a
+// wide and a square crop, and a way back to no point.
+import { GTButton, GTFocusPoint, focusToObjectPosition, type FocusPointValue } from '@grundtone/vue'
 
-const props = defineProps<{ src: string; alt: string; modelValue: Focus | null; disabled?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [Focus | null] }>()
+defineProps<{ src: string; alt: string; modelValue: FocusPointValue | null; disabled?: boolean }>()
+const emit = defineEmits<{ 'update:modelValue': [FocusPointValue | null] }>()
 const { t } = useT()
 
-const point = computed(() => props.modelValue ?? { x: 0.5, y: 0.5 })
-
-function onClick(e: MouseEvent) {
-  if (props.disabled) return
-  const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
-  emit('update:modelValue', focusFromClick(e.clientX - box.left, e.clientY - box.top, box.width, box.height))
-}
-
-const STEP = 0.05
-function onKey(e: KeyboardEvent) {
-  if (props.disabled) return
-  const move: Record<string, [number, number]> = {
-    ArrowLeft: [-STEP, 0],
-    ArrowRight: [STEP, 0],
-    ArrowUp: [0, -STEP],
-    ArrowDown: [0, STEP],
-  }
-  const d = move[e.key]
-  if (!d) return
-  e.preventDefault()
-  const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000
-  emit('update:modelValue', { x: clamp(point.value.x + d[0]), y: clamp(point.value.y + d[1]) })
-}
+const valueText = (p: FocusPointValue | null) =>
+  p ? t('{x}% across, {y}% down', { x: Math.round(p.x * 100), y: Math.round(p.y * 100) }) : t('No focus point, the middle stays in view')
 </script>
 
 <template>
   <div class="mf">
-    <div
-      class="mf__frame"
-      role="slider"
-      :tabindex="disabled ? -1 : 0"
-      :aria-label="t('Focus point')"
-      :aria-valuetext="t('{x}% across, {y}% down', { x: Math.round(point.x * 100), y: Math.round(point.y * 100) })"
-      :aria-disabled="disabled || undefined"
-      @click="onClick"
-      @keydown="onKey"
-    >
-      <img :src="src" :alt="alt" draggable="false" />
-      <span class="mf__dot" :style="{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }" aria-hidden="true" />
-    </div>
+    <GTFocusPoint
+      :model-value="modelValue"
+      :src="src"
+      :alt="alt"
+      :label="t('Focus point')"
+      :hint="t('Click the picture to set the focus point. Move it with the arrow keys (Shift for bigger steps), and remove it with Delete.')"
+      :disabled="disabled"
+      :value-text="valueText"
+      @update:model-value="(v: FocusPointValue | null) => emit('update:modelValue', v)"
+    />
     <div class="mf__crops" aria-hidden="true">
-      <img :src="src" alt="" class="mf__crop mf__crop--wide" :style="{ objectPosition: focusPosition(modelValue) }" />
-      <img :src="src" alt="" class="mf__crop mf__crop--square" :style="{ objectPosition: focusPosition(modelValue) }" />
+      <img :src="src" alt="" class="mf__crop mf__crop--wide" :style="{ objectPosition: focusToObjectPosition(modelValue) }" />
+      <img :src="src" alt="" class="mf__crop mf__crop--square" :style="{ objectPosition: focusToObjectPosition(modelValue) }" />
     </div>
     <GTButton v-if="modelValue && !disabled" type="button" variant="link" size="sm" @click="emit('update:modelValue', null)">
       {{ t('Reset focus point') }}
@@ -60,36 +35,9 @@ function onKey(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.mf__frame {
-  position: relative;
-  cursor: crosshair;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--rz-surface-2, #ece9e2);
-}
-.mf__frame[aria-disabled='true'] {
-  cursor: default;
-}
-.mf__frame:focus-visible {
-  outline: 2px solid var(--rz-primary, #dc3545);
-  outline-offset: 2px;
-}
-.mf__frame img {
-  display: block;
-  width: 100%;
+.mf :deep(.gt-focus-point__image) {
   max-height: 260px;
   object-fit: contain;
-  user-select: none;
-}
-.mf__dot {
-  position: absolute;
-  width: 18px;
-  height: 18px;
-  margin: -9px 0 0 -9px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 50%);
-  pointer-events: none;
 }
 .mf__crops {
   display: flex;

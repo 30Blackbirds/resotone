@@ -39,11 +39,31 @@
   --radius-md: var(--rz-radius-md);
   --radius-lg: var(--rz-radius);
   --border-width-medium: var(--rz-border-width-medium);
-  --shadow-hard: var(--rz-shadow-hard);
+  /* The windows' hard offset shadow: grundtone's offset, the theme's colour. */
+  --shadow-hard-color: rgba(28, 32, 36, 0.14);
+  /* The desk the windows sit on, and the thin lines of a striped title bar,
+     in the prototype's greys. */
+  --color-desk: #eceef1;
+  --color-desk-dot: #d3d7dc;
+  --color-titlebar-stripe: #d9dde2;
+  /* A striped title bar in the prototype's rhythm: two lines of surface, one
+     of stripe, the title on the surface. Set here, every window title bar is
+     striped (§4.10); grundtone's .window-striped draws one line of each.
+     TODO(grundtone): no token for the stripe rhythm; reported 2026-12-21. */
+  --window-titlebar-pattern: repeating-linear-gradient(
+    180deg,
+    var(--color-surface) 0 2px,
+    var(--color-titlebar-stripe) 2px 3px
+  );
+  --window-title-background: var(--color-surface);
   /* The dimmed margin round an overlay or dialog. */
   --color-modal-backdrop: rgba(28, 32, 36, 0.28);
 }
 :root[data-theme='dark'] {
+  --shadow-hard-color: rgba(0, 0, 0, 0.5);
+  --color-desk: #111317;
+  --color-desk-dot: #23262c;
+  --color-titlebar-stripe: #2e333a;
   --color-modal-backdrop: rgba(0, 0, 0, 0.5);
 }
 
@@ -73,10 +93,13 @@ body,
  * Windows (redesign §4.10). Every dialog (GTModal, and GTConfirmDialog on it)
  * and every window card is a window on the desk: the ink line, the hard
  * shadow, a striped title bar with the title in the middle and a close box
- * at the left.
- * TODO(grundtone): GTModal has no window variant, size or title bar slot, and
- * GTCard's window variant has a plain title bar; asked of the grundtone line
- * lead (2026-12-20). Delete this block when they ship.
+ * at the left. The colours, the stripe and the shadow are grundtone's tokens
+ * (above), the rise is grundtone's.
+ * TODO(grundtone): GTModal's window variant (3.8.0) puts the close button at
+ * the right, the title at the left and the bar at 40px, and GTConfirmDialog
+ * cannot take the variant, so every dialog keeps this chrome; reported
+ * 2026-12-21 (close box at the left, centred title, bar height, a default
+ * variant for every dialog).
  */
 .gt-modal__dialog {
   max-width: 480px;
@@ -87,7 +110,8 @@ body,
   border: 1px solid var(--rz-ink);
   border-radius: 8px;
   box-shadow: var(--shadow-hard);
-  animation: rz-rise var(--duration-fast) var(--ease-out);
+  /* grundtone's rise (.animate-rise), which a dialog cannot take as a class. */
+  animation: gt-rise var(--duration-fast) var(--ease-out);
 }
 .gt-modal__header,
 .gt-card--window > .gt-card__titlebar {
@@ -97,7 +121,7 @@ body,
   flex: none;
   padding: 0 8px;
   border-bottom: 1px solid var(--rz-ink);
-  background: repeating-linear-gradient(180deg, var(--rz-surface) 0 2px, var(--rz-stripe) 2px 3px);
+  background: var(--window-title-background) var(--window-titlebar-pattern);
 }
 .gt-modal__header {
   flex-direction: row-reverse;
@@ -161,6 +185,18 @@ body,
   padding: 24px;
 }
 
+/* Keycaps (GTKbd) as the prototype draws them: a quiet outline on the
+   surface, the key in small muted type. */
+.gt-kbd__key {
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--rz-text-muted);
+  background: var(--rz-surface);
+}
+
 /* The overlay (US-R101): almost the whole screen under the menu bar, which
    stays usable, the page showing at the margin, and an esc hint. */
 .gt-modal:has(.rz-overlay) {
@@ -198,14 +234,85 @@ body,
   color: var(--rz-text-muted);
 }
 
-/* The command palette: high on the screen, wider than a dialog. */
-.gt-modal:has(.rz-pal) {
+/* The command palette (GTCommandPalette): high on the screen, wider than a
+   dialog, as the prototype draws it: the box flush under the title bar, one
+   line per row with the detail after the title, the selection in the
+   theme's selection colour.
+   TODO(grundtone): no leading search icon in GTCommandPalette's box;
+   reported 2026-12-21. */
+.gt-modal:has(.gt-command-palette) {
   align-items: flex-start;
   padding-top: 120px;
 }
-.gt-modal:has(.rz-pal) .gt-modal__dialog {
+.gt-modal:has(.gt-command-palette) .gt-modal__dialog {
   max-width: 600px;
 }
-.gt-modal:has(.rz-pal) .gt-modal__body {
+.gt-modal:has(.gt-command-palette) .gt-modal__body {
   padding: 0;
+}
+.gt-command-palette {
+  gap: 0;
+}
+.gt-command-palette__input {
+  height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--rz-border);
+  border-radius: 0;
+  font-size: 16px;
+}
+.gt-command-palette__input:focus-visible {
+  outline: 0;
+}
+.gt-command-palette__listbox {
+  max-height: 400px;
+  padding: 4px;
+}
+.gt-command-palette__group + .gt-command-palette__group {
+  margin-top: 0;
+}
+.gt-command-palette__group-label {
+  padding: 8px 12px 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--rz-text-muted);
+}
+.gt-command-palette__option {
+  min-height: 36px;
+  padding: 0 12px;
+  gap: 8px;
+  border-radius: 4px;
+}
+.gt-command-palette__option--active {
+  background: var(--rz-selection);
+  color: var(--rz-on-selection);
+  box-shadow: none;
+}
+.gt-command-palette__text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.gt-command-palette__title {
+  font-size: 14px;
+  font-weight: 400;
+}
+.gt-command-palette__detail {
+  font: 12px var(--rz-font-mono);
+  color: var(--rz-text-muted);
+}
+.gt-command-palette__option--active .gt-command-palette__detail {
+  color: inherit;
+}
+.gt-command-palette__status {
+  margin: 0;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--rz-text-muted);
+}
+.gt-command-palette__footer {
+  gap: 16px;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--rz-text-muted);
 }

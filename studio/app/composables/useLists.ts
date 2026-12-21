@@ -53,24 +53,6 @@ export function validListName(s: string): boolean {
   return LIST_NAME.test(s)
 }
 
-// TODO(grundtone): no slugify helper; move there when it ships.
-/** A technical name proposed from a label: lower case, ASCII, `sep` between
- *  words. Danish ae, oe and aa are spelled out rather than dropped. */
-export function suggestName(label: string, sep: '_' | '-' = '_'): string {
-  const ascii = label
-    .toLowerCase()
-    .replaceAll('\u00e6', 'ae')
-    .replaceAll('\u00f8', 'oe')
-    .replaceAll('\u00e5', 'aa')
-    .normalize('NFKD')
-    .replaceAll(/[̀-ͯ]/g, '')
-  const words = ascii.split(/[^a-z0-9]+/).filter(Boolean)
-  let name = words.join(sep)
-  // A list name starts with a letter; a tag name may start with a digit.
-  if (sep === '_') name = name.replace(/^[0-9_]+/, '')
-  return name.slice(0, 63)
-}
-
 /** The entry's name in `locale`, else in `fallback`, else its value. */
 export function entryName(e: Pick<ListEntry, 'value' | 'names'>, locale: string, fallback = ''): string {
   return e.names[locale] || (fallback && e.names[fallback]) || e.value

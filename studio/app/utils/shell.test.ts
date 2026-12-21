@@ -3,18 +3,14 @@ import { describe, expect, it } from 'vitest'
 import {
   apiExample,
   errorStatus,
-  filterPalette,
   helpItems,
-  isMac,
   isSection,
-  isTypingTarget,
-  keyLabel,
   matchShortcut,
   menuBarSections,
-  moveSelection,
   newMenuItems,
   paletteActions,
   paletteGroupLabel,
+  paletteGroups,
   palettePages,
   paletteProjects,
   paletteSections,
@@ -24,7 +20,6 @@ import {
   shortcuts,
   versionLine,
   type InstallationInfo,
-  type KeyPress,
   type PaletteItem,
 } from './shell'
 import type { WorkspaceOrg } from './workspace'
@@ -167,22 +162,15 @@ describe('the palette (US-R103, US-R104)', () => {
     { key: 'goto:media', group: 'goto', title: 'Media', icon: 'x' },
   ]
 
-  it('orders the groups pages, go to, projects, actions', () => {
-    expect(filterPalette(items, '').map((i) => i.group)).toEqual(['pages', 'goto', 'projects', 'actions'])
+  it('groups the rows for GTCommandPalette: pages, go to, projects, actions', () => {
+    const groups = paletteGroups(t, items)
+    expect(groups.map((g) => g.label)).toEqual(['Pages', 'Go to', 'Projects', 'Actions'])
+    expect(groups.map((g) => g.items.map((i) => i.id))).toEqual([['page:x'], ['goto:media'], ['project:p'], ['action:a']])
+    expect(groups[2]!.items[0]).toEqual({ id: 'project:p', title: P1, detail: ORG, icon: 'x' })
   })
 
-  it('filters by title and by detail, ignoring case', () => {
-    expect(filterPalette(items, 'MEDIA').map((i) => i.key)).toEqual(['goto:media'])
-    expect(filterPalette(items, ORG.slice(0, 5).toLowerCase()).map((i) => i.key)).toEqual(['project:p'])
-    expect(filterPalette(items, '  home ').map((i) => i.key)).toEqual(['page:x'])
-    expect(filterPalette(items, 'nothing like it')).toEqual([])
-  })
-
-  it('wraps the selection round at both ends', () => {
-    expect(moveSelection(0, -1, 4)).toBe(3)
-    expect(moveSelection(3, 1, 4)).toBe(0)
-    expect(moveSelection(1, 1, 4)).toBe(2)
-    expect(moveSelection(2, 1, 0)).toBe(0)
+  it('keeps an empty group, which GTCommandPalette hides', () => {
+    expect(paletteGroups(t, []).map((g) => g.items)).toEqual([[], [], [], []])
   })
 
   it('names the groups', () => {
@@ -191,14 +179,7 @@ describe('the palette (US-R103, US-R104)', () => {
 })
 
 describe('the shortcuts (US-R105, US-R106)', () => {
-  const press = (key: string, mods: Partial<KeyPress> = {}): KeyPress => ({
-    key,
-    metaKey: false,
-    ctrlKey: false,
-    shiftKey: false,
-    altKey: false,
-    ...mods,
-  })
+  const press = (key: string, mods: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key, ...mods })
 
   it.each([
     ['s', {}, 'save'],
@@ -225,6 +206,8 @@ describe('the shortcuts (US-R105, US-R106)', () => {
 
   it('takes ? as help only outside a text field, and Esc anywhere', () => {
     expect(matchShortcut(press('?'), true, false)).toBe('help')
+    expect(matchShortcut(press('?', { shiftKey: true }), false, false)).toBe('help')
+    expect(matchShortcut(press('?', { shiftKey: true }), false, true)).toBe(null)
     expect(matchShortcut(press('?'), true, true)).toBe(null)
     expect(matchShortcut(press('Escape'), true, true)).toBe('close')
     expect(matchShortcut(press('?', { ctrlKey: true }), true, false)).toBe(null)
@@ -235,39 +218,10 @@ describe('the shortcuts (US-R105, US-R106)', () => {
     expect(matchShortcut(press('k', { metaKey: true }), true, true)).toBe('search')
   })
 
-  it('writes the keys as the platform does', () => {
-    expect(isMac('MacIntel')).toBe(true)
-    expect(isMac('Win32')).toBe(false)
-    expect([keyLabel('mod', true), keyLabel('shift', true), keyLabel('mod', false), keyLabel('shift', false), keyLabel('K', true)]).toEqual([
-      '⌘',
-      '⇧',
-      'Ctrl',
-      'Shift',
-      'K',
-    ])
-  })
-
   it('lists the seven shortcuts of the dialog', () => {
     expect(shortcuts(t).map((s) => s.id)).toEqual(['save', 'publish', 'undo', 'redo', 'search', 'close', 'help'])
   })
 
-  it('knows a text field from a button', () => {
-    const el = (html: string) => {
-      const d = document.createElement('div')
-      d.innerHTML = html
-      return d.firstElementChild
-    }
-    expect(isTypingTarget(el('<input>'))).toBe(true)
-    expect(isTypingTarget(el('<input type="search">'))).toBe(true)
-    expect(isTypingTarget(el('<input type="checkbox">'))).toBe(false)
-    expect(isTypingTarget(el('<textarea></textarea>'))).toBe(true)
-    expect(isTypingTarget(el('<select></select>'))).toBe(true)
-    expect(isTypingTarget(el('<button></button>'))).toBe(false)
-    expect(isTypingTarget(null)).toBe(false)
-    const editable = el('<div></div>') as HTMLElement
-    Object.defineProperty(editable, 'isContentEditable', { value: true })
-    expect(isTypingTarget(editable)).toBe(true)
-  })
 })
 
 describe('Help (US-R160-R163)', () => {

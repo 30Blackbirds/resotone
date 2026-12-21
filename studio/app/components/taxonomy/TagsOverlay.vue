@@ -6,21 +6,24 @@
 import {
   GTAlert,
   GTButton,
+  GTCluster,
   GTConfirmDialog,
+  GTEmptyState,
   GTInput,
   GTModal,
   GTOverflowMenu,
   GTSearchField,
   GTSpinner,
+  GTStack,
   GTTable,
   GTTag,
   useToast,
 } from '@grundtone/vue'
 import type { OverflowMenuItem } from '@grundtone/vue'
-import EmptyState from './EmptyState.vue'
-import { suggestName, taxonomyRefusal } from '~/composables/useLists'
+import { taxonomyRefusal } from '~/composables/useLists'
 import { filterTags, useTags, validTagName } from '~/composables/useTags'
 import type { Tag } from '~/composables/useTags'
+import { MAX_NAME, tagName } from '~/utils/names'
 
 const props = withDefaults(
   // heading: false when the host's frame already titles it (the shell's overlay).
@@ -72,7 +75,7 @@ function startRename(tag: Tag) {
 watch(
   () => form.label,
   (label) => {
-    if (!form.nameTouched) form.name = suggestName(label, '-')
+    if (!form.nameTouched) form.name = tagName(label).slice(0, MAX_NAME)
   },
 )
 
@@ -146,21 +149,21 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="to" :aria-label="t('Tags')">
-    <header class="to__head">
+  <GTStack as="section" :aria-label="t('Tags')">
+    <GTCluster as="header" align="start" justify="between">
       <div>
         <h2 v-if="props.heading" class="to__title">{{ t('Tags') }}</h2>
         <p class="to__lede">{{ t('One set of tags for the whole project. Editors put them on documents; sites filter by them.') }}</p>
       </div>
       <GTButton v-if="props.canEdit" variant="primary" @click="startCreate">{{ t('New tag') }}</GTButton>
-    </header>
+    </GTCluster>
 
     <GTAlert v-if="loadError" variant="error" role="alert">{{ loadError }}</GTAlert>
-    <p v-else-if="loading" class="to__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</p>
-    <EmptyState v-else-if="!tags.length" :title="t('No tags yet')" :text="t('Create the tags editors may use.')" />
+    <GTCluster v-else-if="loading" as="p" gap="sm" class="to__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+    <GTEmptyState v-else-if="!tags.length" :heading-level="3" :title="t('No tags yet')" :text="t('Create the tags editors may use.')" />
     <template v-else>
-      <GTSearchField v-model="query" :label="t('Search tags')" :button-label="t('Search')" />
-      <EmptyState v-if="!shown.length" :title="t('No tags match')" />
+      <GTSearchField v-model="query" :label="t('Search tags')" :placeholder="t('Search tags')" :button-label="t('Search')" />
+      <GTEmptyState v-if="!shown.length" live :heading-level="3" :title="t('No tags match')" />
       <GTTable v-else :columns="columns" :rows="shown as unknown as Record<string, unknown>[]" :caption="t('Tags')" density="compact">
         <template #cell-label="{ row }"><GTTag :label="String(row.label)" /></template>
         <template #cell-name="{ value }"><code>{{ value }}</code></template>
@@ -177,7 +180,7 @@ onMounted(load)
     </template>
 
     <GTModal v-model:open="form.open" :title="form.editing ? t('Rename tag') : t('New tag')" :close-label="t('Close')">
-      <form class="to__form" @submit.prevent="save">
+      <GTStack as="form" @submit.prevent="save">
         <GTAlert v-if="form.error" variant="error" role="alert">{{ form.error }}</GTAlert>
         <GTInput v-model="form.label" :label="t('Label')" name="label" block required />
         <GTInput
@@ -191,7 +194,7 @@ onMounted(load)
           @input="form.nameTouched = true"
         />
         <GTAlert v-if="renameNote" variant="info">{{ renameNote }}</GTAlert>
-      </form>
+      </GTStack>
       <template #footer>
         <GTButton variant="outlined" @click="form.open = false">{{ t('Cancel') }}</GTButton>
         <GTButton variant="primary" :loading="form.busy" @click="save">{{ t('Save') }}</GTButton>
@@ -210,24 +213,10 @@ onMounted(load)
       destructive
       @confirm="remove"
     />
-  </section>
+  </GTStack>
 </template>
 
 <style scoped>
-/* TODO(grundtone): no layout primitives (stack, cluster, header row with actions);
-   these few rules stand in until grundtone ships them. */
-.to,
-.to__form {
-  display: grid;
-  gap: var(--space-md);
-}
-.to__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-  align-items: flex-start;
-  justify-content: space-between;
-}
 .to__title {
   margin: 0;
 }
@@ -236,9 +225,7 @@ onMounted(load)
   color: var(--color-text-secondary);
 }
 .to__wait {
-  display: flex;
-  gap: var(--space-sm);
-  align-items: center;
+  margin: 0;
   color: var(--color-text-secondary);
 }
 </style>

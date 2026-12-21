@@ -4,6 +4,8 @@
 //
 // Labels are passed through `t` here, with the English text written out, so
 // the dictionary check (i18n.test.ts) sees every key.
+import { matchesKeys } from '@grundtone/utils'
+import type { CommandPaletteGroup } from '@grundtone/vue'
 import type { TParams } from '~/composables/useT'
 import { atLeast, type ProjectRole, type WorkspaceOrg, type WorkspaceProject } from '~/utils/workspace'
 
@@ -182,32 +184,26 @@ export function palettePages(docs: PaletteDocument[]): PaletteItem[] {
 
 const GROUP_ORDER: PaletteGroup[] = ['pages', 'goto', 'projects', 'actions']
 
-/** The rows for `query`: each group in order, keeping only rows whose title
- *  or detail contains the query, ignoring case. An empty query keeps all. */
-export function filterPalette(items: PaletteItem[], query: string): PaletteItem[] {
-  const q = query.trim().toLocaleLowerCase()
-  const hit = (i: PaletteItem) => !q || i.title.toLocaleLowerCase().includes(q) || !!i.detail?.toLocaleLowerCase().includes(q)
-  return GROUP_ORDER.flatMap((g) => items.filter((i) => i.group === g && hit(i)))
-}
-
-/** The selection after moving `delta` rows from `index`, wrapping round at
- *  both ends (US-R103). */
-export function moveSelection(index: number, delta: number, length: number): number {
-  if (length <= 0) return 0
-  return (((index + delta) % length) + length) % length
+/** The palette's groups for GTCommandPalette, in order, each item's id its
+ *  key. GTCommandPalette filters by title and detail, hides empty groups and
+ *  moves the selection. */
+export function paletteGroups(t: Translate, items: PaletteItem[]): CommandPaletteGroup[] {
+  return GROUP_ORDER.map((g) => ({
+    label: paletteGroupLabel(t, g),
+    items: items.filter((i) => i.group === g).map(({ key, title, detail, icon }) => ({ id: key, title, detail, icon })),
+  }))
 }
 
 // --- Keyboard shortcuts (US-R105, US-R106) ---
-// TODO(grundtone): isMac, keyLabel, matchShortcut and isTypingTarget are a
-// keyboard-shortcut helper asked of @grundtone/utils (2026-12-21); local until
-// it ships.
+// The keys are written and matched by @grundtone/utils: "mod" is ⌘ on Apple
+// platforms and Ctrl elsewhere.
 
 export type ShortcutId = 'save' | 'publish' | 'undo' | 'redo' | 'search' | 'close' | 'help'
 
 export interface Shortcut {
   id: ShortcutId
   label: string
-  /** "mod" is ⌘ on a Mac and Ctrl elsewhere. */
+  /** As shown, and the first binding that matches. */
   keys: string[]
 }
 
@@ -223,58 +219,31 @@ export function shortcuts(t: Translate): Shortcut[] {
   ]
 }
 
-/** Whether the person is on a Mac, from navigator.platform or userAgent. */
-export function isMac(platform: string): boolean {
-  return /mac|iphone|ipad|ipod/i.test(platform)
-}
-
-/** How a key is written on this platform: ⌘ and ⇧ on a Mac, Ctrl and Shift
- *  elsewhere. */
-export function keyLabel(key: string, mac: boolean): string {
-  if (key === 'mod') return mac ? '⌘' : 'Ctrl'
-  if (key === 'shift') return mac ? '⇧' : 'Shift'
-  return key
-}
-
-/** A keyboard event's parts the shortcuts read. */
-export interface KeyPress {
-  key: string
-  metaKey: boolean
-  ctrlKey: boolean
-  shiftKey: boolean
-  altKey: boolean
-}
+/** Every key combination of each shortcut, in the order they are tried.
+ *  Redo is also Ctrl+Y off Apple platforms; ? is typed with or without Shift,
+ *  depending on the keyboard. */
+const BINDINGS: { id: ShortcutId; keys: string[]; apple?: boolean }[] = [
+  { id: 'save', keys: ['mod', 's'] },
+  { id: 'publish', keys: ['mod', 'shift', 'p'] },
+  { id: 'undo', keys: ['mod', 'z'] },
+  { id: 'redo', keys: ['mod', 'shift', 'z'] },
+  { id: 'redo', keys: ['mod', 'y'], apple: false },
+  { id: 'search', keys: ['mod', 'k'] },
+  { id: 'close', keys: ['esc'] },
+  { id: 'help', keys: ['?'] },
+  { id: 'help', keys: ['shift', '?'] },
+]
 
 /** The shortcut a key press means, or null. `typing` is whether focus is in
  *  a text field: there plain keys such as ? are text, and only ⌘/Ctrl
  *  combinations and Esc are shortcuts. */
-export function matchShortcut(e: KeyPress, mac: boolean, typing: boolean): ShortcutId | null {
-  const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
-  const k = e.key.toLowerCase()
-  if (mod && !e.altKey) {
-    if (k === 's' && !e.shiftKey) return 'save'
-    if (k === 'p' && e.shiftKey) return 'publish'
-    if (k === 'z') return e.shiftKey ? 'redo' : 'undo'
-    if (k === 'y' && !mac && !e.shiftKey) return 'redo'
-    if (k === 'k' && !e.shiftKey) return 'search'
-    return null
+export function matchShortcut(e: KeyboardEvent, apple: boolean, typing: boolean): ShortcutId | null {
+  for (const b of BINDINGS) {
+    if (b.apple !== undefined && b.apple !== apple) continue
+    if (typing && b.id === 'help') continue
+    if (matchesKeys(e, b.keys, apple)) return b.id
   }
-  if (e.metaKey || e.ctrlKey || e.altKey) return null
-  if (e.key === 'Escape') return 'close'
-  if (e.key === '?' && !typing) return 'help'
   return null
-}
-
-/** Whether `el` takes text, so plain keys typed in it are not shortcuts. */
-export function isTypingTarget(el: Element | null): boolean {
-  if (!el) return false
-  const tag = el.tagName
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true
-  if (tag === 'INPUT') {
-    const type = (el as HTMLInputElement).type
-    return !['button', 'checkbox', 'radio', 'submit', 'reset', 'range', 'color', 'file', 'image'].includes(type)
-  }
-  return (el as HTMLElement).isContentEditable === true
 }
 
 // --- Help (US-R160-R163) ---

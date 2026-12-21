@@ -1,3 +1,11 @@
+# [3.18.0](https://github.com/30blackbirds/resotone/compare/v3.17.1...v3.18.0) (2026-12-21)
+
+
+### Features
+
+* **studio:** move to grundtone 3.8.0 and drop the stand-ins it replaces ([cd81dd9](https://github.com/30blackbirds/resotone/commit/cd81dd993a7567c344eb9f0377f98adc6d5ef5c0)), closes [#336](https://github.com/30blackbirds/resotone/issues/336)
+* **studio:** use grundtone 3.8.0 in the lists, tags and editor code ([ffb195c](https://github.com/30blackbirds/resotone/commit/ffb195c63b8cfda57273de0078cb993d53143e68)), closes [#336](https://github.com/30blackbirds/resotone/issues/336)
+
 ## [3.17.1](https://github.com/30blackbirds/resotone/compare/v3.17.0...v3.17.1) (2026-12-21)
 
 
