@@ -3,6 +3,7 @@
 // from the grundtone line). The library's folders, one level deep: "All media",
 // then each folder with its count. A folder is a drop target for dragged files
 // (US-R281). Create, rename and delete belong to people who may edit.
+import { GTButton } from '@grundtone/vue'
 import type { MediaFolder } from '~/utils/media'
 
 const props = defineProps<{
@@ -83,8 +84,8 @@ function onDrop(e: DragEvent, folder: string | null) {
             <span class="mfl__count">{{ f.count }}</span>
           </button>
           <template v-if="canEdit && selected === f.id">
-            <button type="button" class="mfl__act" @click="startRename(f)">{{ t('Rename') }}</button>
-            <button type="button" class="mfl__act" @click="emit('remove', f)">{{ t('Delete') }}</button>
+            <GTButton type="button" variant="link" size="sm" @click="startRename(f)">{{ t('Rename') }}</GTButton>
+            <GTButton type="button" variant="link" size="sm" @click="emit('remove', f)">{{ t('Delete') }}</GTButton>
           </template>
         </div>
       </li>
@@ -92,7 +93,7 @@ function onDrop(e: DragEvent, folder: string | null) {
     <form v-if="naming === 'new'" class="mfl__form" @submit.prevent="submit">
       <input v-model="name" class="mfl__input" maxlength="80" :placeholder="t('Folder name')" :aria-label="t('Folder name')" @keydown.esc="naming = null" />
     </form>
-    <button v-else-if="canEdit" type="button" class="mfl__new" @click="startNew">{{ t('+ New folder') }}</button>
+    <GTButton v-else-if="canEdit" type="button" variant="link" size="sm" class="mfl__new" @click="startNew">{{ t('+ New folder') }}</GTButton>
   </nav>
 </template>
 
@@ -141,17 +142,6 @@ function onDrop(e: DragEvent, folder: string | null) {
 .mfl__count {
   color: var(--rz-text-muted, #5c636a);
   font-variant-numeric: tabular-nums;
-}
-.mfl__act,
-.mfl__new {
-  font: inherit;
-  font-size: 12px;
-  background: none;
-  border: 0;
-  padding: 2px 10px;
-  color: var(--rz-text-muted, #5c636a);
-  text-decoration: underline;
-  cursor: pointer;
 }
 .mfl__new {
   margin-top: 6px;

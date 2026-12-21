@@ -6,7 +6,7 @@
 // mode 'browse' (US-R270–R289): folders, search, filters, upload, details.
 // mode 'choose' (US-R290): the same library, where clicking files picks them
 // and "Choose" emits them; useMediaOverlay settles the caller's promise.
-import { GTAlert, GTButton, GTConfirmDialog, GTFileUpload, GTSearchField, GTTag } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog, GTFileUpload, GTSearchField, GTTag } from '@grundtone/vue'
 import {
   appendPage,
   checkUpload,
@@ -99,6 +99,7 @@ onMounted(() => {
   load()
 })
 watch([folder, kindFilter, unused, bin], () => load())
+// TODO(grundtone): a debounce on GTSearchField or a useDebounce composable (requested).
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(query, () => {
   clearTimeout(timer)
@@ -231,19 +232,20 @@ function changed(a: MediaAsset) {
 </script>
 
 <template>
+  <!-- TODO(grundtone): GTDropZone around the library (requested); a local drop handler until then. -->
   <div class="ml" :class="{ 'ml--drop': dragging }" @dragover.prevent="dragging = canEdit && !bin" @dragleave.self="dragging = false" @drop.prevent="onDropFiles">
     <div class="ml__side">
       <MediaFolderList
         :folders="folders"
         :selected="folder"
         :can-edit="canEdit"
-        @select="(id) => ((folder = id), (bin = false))"
+        @select="(id: string | null) => ((folder = id), (bin = false))"
         @create="createFolder"
         @rename="renameFolder"
-        @remove="(f) => (folderToDelete = f)"
+        @remove="(f: MediaFolder) => (folderToDelete = f)"
         @drop="moveTo"
       />
-      <label class="ml__check"><input v-model="bin" type="checkbox" /> {{ t('Bin') }}</label>
+      <GTCheckbox v-model="bin" :label="t('Bin')" class="ml__check" />
     </div>
 
     <div class="ml__main">
@@ -444,11 +446,14 @@ function changed(a: MediaAsset) {
 .ml__thumb {
   position: relative;
   height: 110px;
+  overflow: hidden;
   display: grid;
   place-items: center;
   background: var(--rz-surface-2, #ece9e2);
 }
 .ml__thumb img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;

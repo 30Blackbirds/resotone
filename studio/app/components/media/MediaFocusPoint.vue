@@ -2,6 +2,7 @@
 // TODO(grundtone): replace with GTFocusPoint when grundtone ships it (requested
 // from the grundtone line). A picture where a click, or the arrow keys, sets the
 // point that stays in view when the picture is cropped (US-R284).
+import { GTButton } from '@grundtone/vue'
 import { focusFromClick, focusPosition, type Focus } from '~/utils/media'
 
 const props = defineProps<{ src: string; alt: string; modelValue: Focus | null; disabled?: boolean }>()
@@ -52,9 +53,9 @@ function onKey(e: KeyboardEvent) {
       <img :src="src" alt="" class="mf__crop mf__crop--wide" :style="{ objectPosition: focusPosition(modelValue) }" />
       <img :src="src" alt="" class="mf__crop mf__crop--square" :style="{ objectPosition: focusPosition(modelValue) }" />
     </div>
-    <button v-if="modelValue && !disabled" type="button" class="mf__reset" @click="emit('update:modelValue', null)">
+    <GTButton v-if="modelValue && !disabled" type="button" variant="link" size="sm" @click="emit('update:modelValue', null)">
       {{ t('Reset focus point') }}
-    </button>
+    </GTButton>
   </div>
 </template>
 
@@ -105,16 +106,5 @@ function onKey(e: KeyboardEvent) {
 }
 .mf__crop--square {
   width: 48px;
-}
-.mf__reset {
-  margin-top: 6px;
-  font: inherit;
-  font-size: 12px;
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--rz-text-muted, #5c636a);
-  text-decoration: underline;
-  cursor: pointer;
 }
 </style>

@@ -97,7 +97,8 @@ export function listQuery(q: ListQuery): string {
   return s ? `?${s}` : ''
 }
 
-/** 1 KB is 1024 bytes, as the server's 413 says it. */
+/** 1 KB is 1024 bytes, as the server's 413 says it.
+ *  TODO(grundtone): a shared file-size formatter (requested). */
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
@@ -143,7 +144,8 @@ export function needsAlt(a: Pick<MediaAsset, 'kind' | 'alt'>): boolean {
   return a.kind === 'image' && a.alt.trim() === ''
 }
 
-/** The CSS object-position that keeps the focus point in view when cropped. */
+/** The CSS object-position that keeps the focus point in view when cropped.
+ *  TODO(grundtone): exported with GTFocusPoint (requested), with focusFromClick. */
 export function focusPosition(f: Focus | null | undefined): string {
   if (!f) return '50% 50%'
   return `${round(f.x * 100)}% ${round(f.y * 100)}%`

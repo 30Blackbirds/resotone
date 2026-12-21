@@ -2,7 +2,7 @@
 // One file's details (US-R283–R289): name, alt text, copyright, tags, focus
 // point, folder, where it is used, and replace, download, delete. A Viewer
 // reads all of it and may download; every change is for those who may edit.
-import { GTAlert, GTButton, GTConfirmDialog, GTInput, GTTextarea } from '@grundtone/vue'
+import { GTAlert, GTButton, GTConfirmDialog, GTInput, GTSelect, GTTextarea } from '@grundtone/vue'
 import {
   diffDetails,
   formatBytes,
@@ -93,6 +93,10 @@ async function remove() {
 }
 const restore = () => run(() => api.restoreAsset(props.asset.id))
 
+const folderOptions = computed(() => [
+  { value: '', label: t('No folder') },
+  ...props.folders.map((f) => ({ value: f.id, label: f.name })),
+])
 const isImage = computed(() => props.asset.kind === 'image')
 const inBin = computed(() => !!props.asset.deletedAt)
 const editable = computed(() => props.canEdit && !inBin.value)
@@ -121,7 +125,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
     <GTAlert v-else-if="needsAlt(asset)" variant="info">{{ t('This image has no alt text yet.') }}</GTAlert>
 
     <form class="md__form" @submit.prevent="save">
-      <GTInput v-model="form.filename" :label="t('Name')" :readonly="!editable" maxlength="200" block />
+      <GTInput v-model="form.filename" :label="t('Name')" :readonly="!editable" :maxlength="200" block />
       <GTTextarea
         v-if="isImage"
         v-model="form.alt"
@@ -132,7 +136,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
         :rows="3"
         block
       />
-      <GTInput v-model="form.copyright" :label="t('Copyright')" :readonly="!editable" maxlength="300" block />
+      <GTInput v-model="form.copyright" :label="t('Copyright')" :readonly="!editable" :maxlength="300" block />
       <GTInput
         v-model="form.tags"
         :label="t('Tags')"
@@ -140,13 +144,13 @@ const editable = computed(() => props.canEdit && !inBin.value)
         :readonly="!editable"
         block
       />
-      <label class="md__label">
-        {{ t('Folder') }}
-        <select class="md__select" :value="asset.folderId ?? ''" :disabled="!editable || busy" @change="move(($event.target as HTMLSelectElement).value)">
-          <option value="">{{ t('No folder') }}</option>
-          <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
-        </select>
-      </label>
+      <GTSelect
+        :label="t('Folder')"
+        :model-value="asset.folderId ?? ''"
+        :options="folderOptions"
+        :disabled="!editable || busy"
+        @update:model-value="move"
+      />
       <div v-if="editable" class="md__row">
         <GTButton type="submit" variant="primary" :disabled="!dirty" :loading="busy">{{ t('Save') }}</GTButton>
         <GTButton v-if="dirty" type="button" variant="link" @click="reset">{{ t('Undo changes') }}</GTButton>
@@ -176,7 +180,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
           {{ progress !== null ? t('Replacing… {n}%', { n: Math.round(progress * 100) }) : t('Replace file') }}
         </GTButton>
         <input ref="replaceInput" type="file" hidden @change="onReplace" />
-        <GTButton type="button" variant="danger" :disabled="busy || !!uses?.length" @click="confirming = true">
+        <GTButton type="button" variant="negative" :disabled="busy || !!uses?.length" @click="confirming = true">
           {{ t('Delete') }}
         </GTButton>
       </template>
@@ -234,20 +238,6 @@ const editable = computed(() => props.canEdit && !inBin.value)
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-.md__label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.md__select {
-  font: inherit;
-  font-weight: 400;
-  padding: 6px 8px;
-  border: 1px solid var(--rz-border, #dee2e6);
-  border-radius: 6px;
 }
 .md__row {
   display: flex;
