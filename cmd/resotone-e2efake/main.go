@@ -7,6 +7,7 @@
 //	E2EFAKE_ISSUER      the provider's issuer URL         (http://<HTTP_ADDR>)
 //	E2EFAKE_CLIENT_ID   the editor's client id            (resotone-studio)
 //	E2EFAKE_AUDIENCE    the API's audience                (resotone-api)
+//	E2EFAKE_REDIRECT_URIS  addresses registered for the client, comma-separated
 //	E2EFAKE_DATABASE_URL  schema owner's connection, for /control (optional)
 package main
 
@@ -18,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -47,7 +49,8 @@ func run(logger *slog.Logger) error {
 
 	httpAddr := env("E2EFAKE_HTTP_ADDR", "127.0.0.1:5560")
 	provider, err := e2efake.NewProvider(env("E2EFAKE_ISSUER", "http://"+httpAddr),
-		env("E2EFAKE_CLIENT_ID", "resotone-studio"), env("E2EFAKE_AUDIENCE", "resotone-api"))
+		env("E2EFAKE_CLIENT_ID", "resotone-studio"), env("E2EFAKE_AUDIENCE", "resotone-api"),
+		strings.Split(os.Getenv("E2EFAKE_REDIRECT_URIS"), ",")...)
 	if err != nil {
 		return err
 	}

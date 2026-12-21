@@ -175,7 +175,7 @@ func sendsTo(t *testing.T, target string, form url.Values) *url.URL {
 func TestProviderCodeFlow(t *testing.T) {
 	srv := httptest.NewServer(nil)
 	defer srv.Close()
-	p, err := NewProvider(srv.URL+"/", "studio", "api")
+	p, err := NewProvider(srv.URL+"/", "studio", "api", "https://studio.test/cb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestProviderCodeFlow(t *testing.T) {
 }
 
 func TestProviderRefusals(t *testing.T) {
-	p, _ := NewProvider("https://idp.test", "studio", "api")
+	p, _ := NewProvider("https://idp.test", "studio", "api", "https://studio.test/cb", "https://studio.test/login")
 	h := p.Handler()
 	do := func(method, target string, body url.Values) *httptest.ResponseRecorder {
 		var rd io.Reader
@@ -278,8 +278,13 @@ func TestProviderRefusals(t *testing.T) {
 	if loc, _ := url.Parse(rec.Header().Get("Location")); loc.Query().Get("error") != "access_denied" {
 		t.Fatalf("cancel redirect = %s", rec.Header().Get("Location"))
 	}
-	if rec := do(http.MethodPost, "/authorize", url.Values{"redirect_uri": {"::"}}); rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad redirect = %d", rec.Code)
+	for _, other := range []string{"", "::", "https://elsewhere.test/cb", "https://studio.test/cb/more"} {
+		if rec := do(http.MethodPost, "/authorize", url.Values{"redirect_uri": {other}, "decision": {"deny"}}); rec.Code != http.StatusBadRequest {
+			t.Fatalf("unregistered redirect %q = %d", other, rec.Code)
+		}
+	}
+	if rec := do(http.MethodGet, "/logout?post_logout_redirect_uri=https://elsewhere.test/", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("logout to an unregistered address = %d", rec.Code)
 	}
 	if rec := do(http.MethodPost, "/token", url.Values{"grant_type": {"password"}, "client_id": {"studio"}}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("password grant = %d", rec.Code)

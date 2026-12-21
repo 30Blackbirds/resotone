@@ -152,6 +152,7 @@ up() {
   local fake="http://127.0.0.1:$E2E_FAKE_HTTP_PORT"
   start fake env E2EFAKE_HTTP_ADDR="127.0.0.1:$E2E_FAKE_HTTP_PORT" E2EFAKE_SMTP_ADDR="127.0.0.1:$E2E_FAKE_SMTP_PORT" \
     E2EFAKE_ISSUER="$fake" E2EFAKE_CLIENT_ID=resotone-studio E2EFAKE_AUDIENCE=resotone-api \
+    E2EFAKE_REDIRECT_URIS="http://localhost:$E2E_STUDIO_PORT/auth/callback,http://localhost:$E2E_STUDIO_PORT/login" \
     E2EFAKE_DATABASE_URL="postgres://resotone_e2e:e2e@127.0.0.1:$E2E_PG_PORT/resotone_e2e?sslmode=disable" \
     "$STATE/bin/resotone-e2efake"
   wait_for fake "$fake/healthz"

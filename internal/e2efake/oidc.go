@@ -28,6 +28,9 @@ type Provider struct {
 	Issuer   string
 	ClientID string
 	Audience string
+	// Redirects are the addresses registered for the client. As at a real
+	// provider, sign-in and sign-out go to one of these, exactly as written.
+	Redirects []string
 
 	key   jwk.Key
 	pub   jwk.Set
@@ -43,7 +46,7 @@ type grant struct {
 }
 
 // NewProvider makes a provider with a fresh signing key.
-func NewProvider(issuer, clientID, audience string) (*Provider, error) {
+func NewProvider(issuer, clientID, audience string, redirects ...string) (*Provider, error) {
 	raw, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, err
@@ -64,9 +67,19 @@ func NewProvider(issuer, clientID, audience string) (*Provider, error) {
 	}
 	_ = pub.AddKey(pk)
 	return &Provider{
-		Issuer: strings.TrimRight(issuer, "/"), ClientID: clientID, Audience: audience,
+		Issuer: strings.TrimRight(issuer, "/"), ClientID: clientID, Audience: audience, Redirects: redirects,
 		key: key, pub: pub, now: time.Now, codes: map[string]grant{},
 	}, nil
+}
+
+// registered returns the registered address equal to asked, or "".
+func (p *Provider) registered(asked string) string {
+	for _, r := range p.Redirects {
+		if r == asked {
+			return r
+		}
+	}
+	return ""
 }
 
 // Handler serves the provider's endpoints.
@@ -124,7 +137,7 @@ var signInPage = template.Must(template.New("sign-in").Parse(`<!doctype html>
 func (p *Provider) authorizePage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("client_id") != p.ClientID || q.Get("response_type") != "code" ||
-		q.Get("redirect_uri") == "" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
+		p.registered(q.Get("redirect_uri")) == "" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
 		http.Error(w, "invalid authorization request", http.StatusBadRequest)
 		return
 	}
@@ -142,8 +155,9 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	back, err := url.Parse(f.Get("redirect_uri"))
-	if err != nil || back.Scheme == "" {
+	redirect := p.registered(f.Get("redirect_uri"))
+	back, err := url.Parse(redirect)
+	if err != nil || redirect == "" {
 		http.Error(w, "bad redirect_uri", http.StatusBadRequest)
 		return
 	}
@@ -156,7 +170,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 		code := randomToken()
 		p.mu.Lock()
 		p.codes[code] = grant{
-			redirect: f.Get("redirect_uri"), nonce: f.Get("nonce"), challenge: f.Get("code_challenge"),
+			redirect: redirect, nonce: f.Get("nonce"), challenge: f.Get("code_challenge"),
 			email: strings.ToLower(strings.TrimSpace(f.Get("email"))), name: strings.TrimSpace(f.Get("name")),
 			expires: p.now().Add(time.Minute),
 		}
@@ -238,11 +252,17 @@ func (p *Provider) sign(g grant, audience string, extra map[string]any) (string,
 // the editor asked to go: in the query of a browser's GET, or in the form a
 // server POSTs, as Studio's does.
 func (p *Provider) logout(w http.ResponseWriter, r *http.Request) {
-	if to := r.FormValue("post_logout_redirect_uri"); to != "" {
-		http.Redirect(w, r, to, http.StatusFound)
+	asked := r.FormValue("post_logout_redirect_uri")
+	if asked == "" {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	to := p.registered(asked)
+	if to == "" {
+		http.Error(w, "post_logout_redirect_uri is not registered", http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, to, http.StatusFound)
 }
 
 func randomToken() string {
