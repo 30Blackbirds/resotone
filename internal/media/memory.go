@@ -2,46 +2,63 @@ package media
 
 import (
 	"context"
-	"encoding/json"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// MemoryStore is an in-memory asset Store for dev/test. It filters every
-// operation on tenantID (simulating RLS).
+// MemoryStore is an in-memory asset and folder store for dev/test. It filters
+// every operation on tenantID (simulating RLS).
 type MemoryStore struct {
 	mu      sync.RWMutex
 	byID    map[uuid.UUID]Asset
+	folders map[uuid.UUID]Folder
+	usage   UsageFinder
 	now     func() time.Time
 	newUUID func() uuid.UUID
 }
 
 // NewMemoryStore constructs an empty in-memory asset store.
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{byID: map[uuid.UUID]Asset{}, now: time.Now, newUUID: uuid.New}
+	return &MemoryStore{byID: map[uuid.UUID]Asset{}, folders: map[uuid.UUID]Folder{}, now: time.Now, newUUID: uuid.New}
 }
 
-var _ Store = (*MemoryStore)(nil)
+// SetUsage tells the store where files are used, for ListFilter.Unused.
+// Without it every file is unused.
+func (s *MemoryStore) SetUsage(u UsageFinder) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.usage = u
+}
+
+var (
+	_ Store       = (*MemoryStore)(nil)
+	_ FolderStore = (*MemoryStore)(nil)
+)
 
 func (s *MemoryStore) Create(_ context.Context, tenantID uuid.UUID, a Asset) (Asset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if a.FolderID != nil && !s.hasFolder(tenantID, *a.FolderID) {
+		return Asset{}, ErrFolderNotFound
+	}
 	a.ID = s.newUUID()
 	a.TenantID = tenantID
 	a.CreatedAt = s.now().UTC()
-	if len(a.Hotspot) == 0 {
-		a.Hotspot = json.RawMessage(`{}`)
+	a.UpdatedAt = a.CreatedAt
+	if a.Tags == nil {
+		a.Tags = []string{}
 	}
 	s.byID[a.ID] = a
 	return clone(a), nil
 }
 
-func (s *MemoryStore) Get(_ context.Context, tenantID, id uuid.UUID) (Asset, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+// live returns the tenant's live asset, or why there is none.
+func (s *MemoryStore) live(tenantID, id uuid.UUID) (Asset, error) {
 	a, ok := s.byID[id]
 	if !ok || a.TenantID != tenantID {
 		return Asset{}, ErrNotFound
@@ -51,37 +68,111 @@ func (s *MemoryStore) Get(_ context.Context, tenantID, id uuid.UUID) (Asset, err
 	if a.IsDeleted() {
 		return Asset{}, ErrDeleted
 	}
+	return a, nil
+}
+
+func (s *MemoryStore) Get(_ context.Context, tenantID, id uuid.UUID) (Asset, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	a, err := s.live(tenantID, id)
+	if err != nil {
+		return Asset{}, err
+	}
 	return clone(a), nil
 }
 
-func (s *MemoryStore) List(_ context.Context, tenantID uuid.UUID, f ListFilter) ([]Asset, error) {
+func (s *MemoryStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (Page, error) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Asset, 0)
+	all := make([]Asset, 0)
 	for _, a := range s.byID {
-		if a.TenantID != tenantID {
-			continue
+		if a.TenantID == tenantID && matches(a, f) {
+			all = append(all, clone(a))
 		}
-		switch f.Deleted {
-		case DeletedExclude:
-			if a.IsDeleted() {
-				continue
-			}
-		case DeletedOnly:
-			if !a.IsDeleted() {
-				continue
-			}
-		case DeletedInclude:
-		}
-		out = append(out, clone(a))
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
-			return out[i].ID.String() < out[j].ID.String()
+	usage := s.usage
+	s.mu.RUnlock()
+
+	if f.Unused && usage != nil {
+		ids := make([]uuid.UUID, len(all))
+		for i, a := range all {
+			ids[i] = a.ID
 		}
-		return out[i].CreatedAt.After(out[j].CreatedAt)
-	})
-	return out, nil
+		used, err := usage.UsedIDs(ctx, tenantID, ids)
+		if err != nil {
+			return Page{}, err
+		}
+		all = slices.DeleteFunc(all, func(a Asset) bool { return used[a.ID] })
+	}
+	sort.Slice(all, func(i, j int) bool { return before(all[i], all[j]) })
+	page := Page{Total: len(all), Assets: all}
+	if f.After != nil {
+		at := sort.Search(len(all), func(i int) bool {
+			return before(Asset{CreatedAt: f.After.CreatedAt, ID: f.After.ID}, all[i])
+		})
+		page.Assets = all[at:]
+	}
+	if f.Limit > 0 && len(page.Assets) > f.Limit {
+		last := page.Assets[f.Limit-1]
+		page.Next = &Cursor{CreatedAt: last.CreatedAt, ID: last.ID}
+		page.Assets = page.Assets[:f.Limit]
+	}
+	return page, nil
+}
+
+// before is the listing order: newest first, ties by id ascending.
+func before(a, b Asset) bool {
+	if a.CreatedAt.Equal(b.CreatedAt) {
+		return a.ID.String() < b.ID.String()
+	}
+	return a.CreatedAt.After(b.CreatedAt)
+}
+
+// matches applies every filter but Unused, which needs the documents.
+func matches(a Asset, f ListFilter) bool {
+	switch f.Deleted {
+	case DeletedExclude:
+		if a.IsDeleted() {
+			return false
+		}
+	case DeletedOnly:
+		if !a.IsDeleted() {
+			return false
+		}
+	case DeletedInclude:
+	}
+	if f.Folder != nil && (a.FolderID == nil || *a.FolderID != *f.Folder) {
+		return false
+	}
+	return f.Kind.Matches(a.Mime) && MatchesQuery(SearchText(a), f.Query)
+}
+
+func (s *MemoryStore) Update(_ context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.live(tenantID, id)
+	if err != nil {
+		return Asset{}, err
+	}
+	if p.FolderSet && p.Folder != nil && !s.hasFolder(tenantID, *p.Folder) {
+		return Asset{}, ErrFolderNotFound
+	}
+	a = p.apply(a)
+	a.UpdatedAt = s.now().UTC()
+	s.byID[id] = a
+	return clone(a), nil
+}
+
+func (s *MemoryStore) SetContent(_ context.Context, tenantID, id uuid.UUID, c Content) (Asset, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.live(tenantID, id)
+	if err != nil {
+		return Asset{}, err
+	}
+	a.Kind, a.StorageKey, a.Mime, a.SizeBytes, a.Width, a.Height = c.Kind, c.StorageKey, c.Mime, c.SizeBytes, c.Width, c.Height
+	a.UpdatedAt = s.now().UTC()
+	s.byID[id] = a
+	return clone(a), nil
 }
 
 // SoftDelete moves the asset to the bin. Idempotence is NOT offered: deleting an
@@ -90,12 +181,9 @@ func (s *MemoryStore) List(_ context.Context, tenantID uuid.UUID, f ListFilter) 
 func (s *MemoryStore) SoftDelete(_ context.Context, tenantID, id uuid.UUID) (Asset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	a, ok := s.byID[id]
-	if !ok || a.TenantID != tenantID {
-		return Asset{}, ErrNotFound
-	}
-	if a.IsDeleted() {
-		return Asset{}, ErrDeleted
+	a, err := s.live(tenantID, id)
+	if err != nil {
+		return Asset{}, err
 	}
 	t := s.now().UTC()
 	a.DeletedAt = &t
@@ -119,20 +207,109 @@ func (s *MemoryStore) Restore(_ context.Context, tenantID, id uuid.UUID) (Asset,
 	return clone(a), nil
 }
 
+func (s *MemoryStore) hasFolder(tenantID, id uuid.UUID) bool {
+	f, ok := s.folders[id]
+	return ok && f.TenantID == tenantID
+}
+
+func (s *MemoryStore) ListFolders(_ context.Context, tenantID uuid.UUID) ([]Folder, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Folder, 0)
+	for _, f := range s.folders {
+		if f.TenantID == tenantID {
+			f.Count = s.countIn(f.ID)
+			out = append(out, f)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out, nil
+}
+
+func (s *MemoryStore) countIn(folder uuid.UUID) int {
+	n := 0
+	for _, a := range s.byID {
+		if !a.IsDeleted() && a.FolderID != nil && *a.FolderID == folder {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *MemoryStore) nameTaken(tenantID, except uuid.UUID, name string) bool {
+	for _, f := range s.folders {
+		if f.TenantID == tenantID && f.ID != except && strings.EqualFold(f.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *MemoryStore) CreateFolder(_ context.Context, tenantID uuid.UUID, name string) (Folder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.nameTaken(tenantID, uuid.Nil, name) {
+		return Folder{}, ErrFolderNameTaken
+	}
+	now := s.now().UTC()
+	f := Folder{ID: s.newUUID(), TenantID: tenantID, Name: name, CreatedAt: now, UpdatedAt: now}
+	s.folders[f.ID] = f
+	return f, nil
+}
+
+func (s *MemoryStore) RenameFolder(_ context.Context, tenantID, id uuid.UUID, name string) (Folder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.hasFolder(tenantID, id) {
+		return Folder{}, ErrFolderNotFound
+	}
+	if s.nameTaken(tenantID, id, name) {
+		return Folder{}, ErrFolderNameTaken
+	}
+	f := s.folders[id]
+	f.Name, f.UpdatedAt = name, s.now().UTC()
+	s.folders[id] = f
+	f.Count = s.countIn(id)
+	return f, nil
+}
+
+func (s *MemoryStore) DeleteFolder(_ context.Context, tenantID, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.hasFolder(tenantID, id) {
+		return ErrFolderNotFound
+	}
+	if n := s.countIn(id); n > 0 {
+		return &FolderNotEmptyError{Count: n}
+	}
+	for aid, a := range s.byID {
+		if a.FolderID != nil && *a.FolderID == id {
+			a.FolderID = nil
+			s.byID[aid] = a
+		}
+	}
+	delete(s.folders, id)
+	return nil
+}
+
 func clone(a Asset) Asset {
 	c := a
-	c.Hotspot = append(json.RawMessage(nil), a.Hotspot...)
-	if a.DeletedAt != nil {
-		d := *a.DeletedAt
-		c.DeletedAt = &d
+	c.Tags = slices.Clone(a.Tags)
+	if c.Tags == nil {
+		c.Tags = []string{}
 	}
-	if a.Width != nil {
-		w := *a.Width
-		c.Width = &w
-	}
-	if a.Height != nil {
-		h := *a.Height
-		c.Height = &h
-	}
+	c.DeletedAt = clonePtr(a.DeletedAt)
+	c.Width = clonePtr(a.Width)
+	c.Height = clonePtr(a.Height)
+	c.FolderID = clonePtr(a.FolderID)
+	c.Focus = clonePtr(a.Focus)
 	return c
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }

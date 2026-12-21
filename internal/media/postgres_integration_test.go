@@ -11,7 +11,6 @@ package media
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -50,13 +49,13 @@ func TestPostgresAssetIsolationIsTheRoles(t *testing.T) {
 	a := pgAsset(t, app, tenantA, "private.png")
 
 	// NEGATIVE CONTROL, on the same row: the migrator bypasses RLS.
-	if got, err := migrator.List(ctx, tenantB, ListFilter{}); err != nil || len(got) != 1 {
+	if got, err := migrator.List(ctx, tenantB, ListFilter{}); err != nil || len(got.Assets) != 1 {
 		t.Fatalf("control: the migrator listed %d rows as tenant B (%v), want 1 — "+
-			"nothing below can show that RLS is what isolates", len(got), err)
+			"nothing below can show that RLS is what isolates", len(got.Assets), err)
 	}
 
-	if got, err := app.List(ctx, tenantB, ListFilter{Deleted: DeletedInclude}); err != nil || len(got) != 0 {
-		t.Errorf("List as tenant B = %d rows, %v; want 0", len(got), err)
+	if got, err := app.List(ctx, tenantB, ListFilter{Deleted: DeletedInclude}); err != nil || len(got.Assets) != 0 || got.Total != 0 {
+		t.Errorf("List as tenant B = %d rows, %v; want 0", len(got.Assets), err)
 	}
 	if _, err := app.Get(ctx, tenantB, a.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Get across tenants err = %v, want ErrNotFound", err)
@@ -83,28 +82,29 @@ func TestPostgresAssetRoundTrip(t *testing.T) {
 		got.Width == nil || *got.Width != 640 || got.Height == nil || *got.Height != 480 || got.CreatedAt.IsZero() {
 		t.Errorf("round trip = %+v", got)
 	}
-	// An asset created without a hotspot stores `{}`, never NULL or garbage.
-	var hotspot map[string]any
-	if err := json.Unmarshal(got.Hotspot, &hotspot); err != nil || len(hotspot) != 0 {
-		t.Errorf("default hotspot = %q (%v), want {}", got.Hotspot, err)
+	// An asset created without a focus point has none, and no tags but an
+	// empty list (never null in JSON).
+	if got.Focus != nil || got.Tags == nil || len(got.Tags) != 0 {
+		t.Errorf("default focus %v, tags %#v; want nil and []", got.Focus, got.Tags)
 	}
 	file, err := app.Create(ctx, tenant, Asset{
 		Kind: KindFile, StorageKey: "k.pdf", Filename: "k.pdf", Mime: "application/pdf",
-		Hotspot: json.RawMessage(`{"x":0.5,"y":0.25}`),
+		Focus: &Focus{X: 0.5, Y: 0.25},
 	})
 	if err != nil || file.Width != nil || file.Height != nil {
 		t.Fatalf("Create(file) = width %v height %v, %v; want no dimensions", file.Width, file.Height, err)
 	}
-	if !json.Valid(file.Hotspot) || string(file.Hotspot) == "{}" {
-		t.Errorf("given hotspot was not kept: %q", file.Hotspot)
+	if file.Focus == nil || *file.Focus != (Focus{X: 0.5, Y: 0.25}) {
+		t.Errorf("given focus was not kept: %v", file.Focus)
 	}
 	if _, err := app.Get(ctx, tenant, uuid.New()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Get(unknown) err = %v, want ErrNotFound", err)
 	}
 
-	list, err := app.List(ctx, tenant, ListFilter{})
-	if err != nil || len(list) != 2 || list[0].ID != file.ID {
-		t.Errorf("List = %d assets, first %v (%v); want 2, newest first", len(list), list[0].ID, err)
+	page, err := app.List(ctx, tenant, ListFilter{})
+	list := page.Assets
+	if err != nil || len(list) != 2 || page.Total != 2 || list[0].ID != file.ID {
+		t.Errorf("List = %d assets (%v); want 2, newest first", len(list), err)
 	}
 }
 
@@ -131,8 +131,8 @@ func TestPostgresAssetBin(t *testing.T) {
 	live, _ := app.List(ctx, tenant, ListFilter{})
 	bin, _ := app.List(ctx, tenant, ListFilter{Deleted: DeletedOnly})
 	all, _ := app.List(ctx, tenant, ListFilter{Deleted: DeletedInclude})
-	if len(live) != 0 || len(bin) != 1 || len(all) != 1 {
-		t.Errorf("List live/bin/all = %d/%d/%d, want 0/1/1", len(live), len(bin), len(all))
+	if len(live.Assets) != 0 || len(bin.Assets) != 1 || len(all.Assets) != 1 {
+		t.Errorf("List live/bin/all = %d/%d/%d, want 0/1/1", len(live.Assets), len(bin.Assets), len(all.Assets))
 	}
 
 	back, err := app.Restore(ctx, tenant, a.ID)

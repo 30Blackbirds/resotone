@@ -78,8 +78,8 @@ func TestStoreTenantIsolation(t *testing.T) {
 		t.Fatalf("cross-tenant Get = %v, want ErrNotFound", err)
 	}
 	list, _ := s.List(ctx, tenantB, ListFilter{})
-	if len(list) != 0 {
-		t.Errorf("tenant B sees %d assets, want 0", len(list))
+	if len(list.Assets) != 0 || list.Total != 0 {
+		t.Errorf("tenant B sees %d assets, want 0", len(list.Assets))
 	}
 }
 

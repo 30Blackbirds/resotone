@@ -265,7 +265,8 @@ func (s *seeder) seedBlog() error {
 // of the first run, and those reference the first run's assets. When earlier
 // runs left duplicates, the oldest is the one those documents reference.
 func (s *seeder) asset(a media.Asset) (uuid.UUID, error) {
-	live, err := s.assets.List(s.ctx, s.tenant, media.ListFilter{})
+	page, err := s.assets.List(s.ctx, s.tenant, media.ListFilter{})
+	live := page.Assets
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("seed list assets: %w", err)
 	}
