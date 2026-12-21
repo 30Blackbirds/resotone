@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // The status lamp, the redesign's signature: published is green, a draft is
-// an empty lamp, changed since publishing is the accent. The word is there
+// an empty lamp, changed since publishing is the accent, scheduled is an empty
+// lamp with an ink centre, and a failed scheduled publish is a danger square.
+// The shapes differ too, not only the colours. The word is there
 // for a screen reader, as colour alone carries no meaning (WCAG 1.4.1).
 //
 // TODO(grundtone): GTStatusLamp, asked of the grundtone line lead
@@ -29,5 +31,14 @@ defineProps<{ state: LampState; label?: string }>()
 }
 .rz-lamp--changed {
   background: var(--rz-accent);
+}
+.rz-lamp--scheduled {
+  border-color: var(--rz-ink);
+  background: radial-gradient(circle, var(--rz-ink) 0 1.5px, var(--rz-surface) 2px);
+}
+.rz-lamp--failed {
+  border-color: var(--rz-danger);
+  border-radius: 1px;
+  background: var(--rz-danger);
 }
 </style>

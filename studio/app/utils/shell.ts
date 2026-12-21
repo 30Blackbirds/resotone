@@ -94,7 +94,7 @@ export function newMenuItems(t: Translate, ctx: ShellContext): MenuItem<NewItemI
 // --- The command palette (US-R103, US-R104) ---
 
 export type PaletteGroup = 'pages' | 'goto' | 'projects' | 'actions'
-export type LampState = 'published' | 'draft' | 'changed'
+export type LampState = 'published' | 'draft' | 'changed' | 'scheduled' | 'failed'
 
 export interface PaletteItem {
   /** Unique within the palette, e.g. "goto:media" or "action:log-out". */
