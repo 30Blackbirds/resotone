@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/schema"
 
 	"github.com/30blackbirds/resotone/internal/content"
@@ -105,57 +106,38 @@ func TestPreviewTokenRefusals(t *testing.T) {
 	}
 }
 
-// Version history and rollback through the API, tenant-scoped.
-func TestVersionsAndRollback(t *testing.T) {
+// History and restore through the API, tenant-scoped.
+func TestVersionsAndRestore(t *testing.T) {
 	h := testRouter(t)
 	id := createDoc(t, h, tenantA, "history")
-	publish := func() {
-		t.Helper()
-		if rec := do(t, h, http.MethodPost, "/api/v1/documents/"+id+"/publish", tenantA, nil); rec.Code != http.StatusOK {
-			t.Fatalf("publish = %d %s", rec.Code, rec.Body)
-		}
+	if rec := do(t, h, http.MethodPost, "/api/v1/documents/"+id+"/publish", tenantA, nil); rec.Code != http.StatusOK {
+		t.Fatalf("publish = %d %s", rec.Code, rec.Body)
 	}
-	publish()
-	if rec := do(t, h, http.MethodPut, "/api/v1/documents/"+id, tenantA, map[string]any{"title": "Second"}); rec.Code != http.StatusOK {
-		t.Fatalf("update = %d %s", rec.Code, rec.Body)
-	}
-	publish()
-
 	rec := do(t, h, http.MethodGet, "/api/v1/documents/"+id+"/versions", tenantA, nil)
 	var vs struct {
-		Versions []content.Version `json:"versions"`
+		Versions []content.HistoryEntry `json:"versions"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &vs); err != nil || rec.Code != http.StatusOK || len(vs.Versions) != 2 {
-		t.Fatalf("versions = %d, %d entries (%v)", rec.Code, len(vs.Versions), err)
+		t.Fatalf("versions = %d %s (%v)", rec.Code, rec.Body, err)
 	}
-	if vs.Versions[0].Version <= vs.Versions[1].Version {
-		t.Errorf("versions not newest first: %d then %d", vs.Versions[0].Version, vs.Versions[1].Version)
+	if vs.Versions[0].Action != content.ActionPublished || vs.Versions[1].Action != content.ActionCreated {
+		t.Errorf("versions = %+v", vs.Versions)
 	}
 	first := vs.Versions[1]
 
-	// Another tenant sees no history and cannot roll back.
-	if rec := do(t, h, http.MethodGet, "/api/v1/documents/"+id+"/versions", tenantB, nil); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Second") {
-		t.Errorf("tenant B versions = %d %s; want an empty history", rec.Code, rec.Body)
+	// Another tenant sees no history and cannot restore.
+	if rec := do(t, h, http.MethodGet, "/api/v1/documents/"+id+"/versions", tenantB, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("tenant B versions = %d %s", rec.Code, rec.Body)
 	}
-	rb := fmt.Sprintf("/api/v1/documents/%s/rollback/%d", id, first.Version)
-	if rec := do(t, h, http.MethodPost, rb, tenantB, nil); rec.Code != http.StatusNotFound {
-		t.Errorf("tenant B rollback = %d, want 404", rec.Code)
+	rs := fmt.Sprintf("/api/v1/documents/%s/versions/%d/restore", id, first.Version)
+	if rec := do(t, h, http.MethodPost, rs, tenantB, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("tenant B restore = %d, want 404", rec.Code)
 	}
-
-	rec = do(t, h, http.MethodPost, rb, tenantA, nil)
-	var d content.Document
-	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil || rec.Code != http.StatusOK {
-		t.Fatalf("rollback = %d %s", rec.Code, rec.Body)
-	}
-	if d.Title != first.Title || d.Status != content.StatusDraft {
-		t.Errorf("after rollback: title %q status %q; want %q as a draft", d.Title, d.Status, first.Title)
-	}
-
 	for path, want := range map[string]int{
-		"/api/v1/documents/not-a-uuid/versions":     http.StatusBadRequest,
-		"/api/v1/documents/not-a-uuid/rollback/1":   http.StatusBadRequest,
-		"/api/v1/documents/" + id + "/rollback/one": http.StatusBadRequest,
-		"/api/v1/documents/" + id + "/rollback/99":  http.StatusNotFound,
+		"/api/v1/documents/not-a-uuid/versions":             http.StatusBadRequest,
+		"/api/v1/documents/not-a-uuid/versions/1/restore":   http.StatusBadRequest,
+		"/api/v1/documents/" + id + "/versions/one/restore": http.StatusBadRequest,
+		"/api/v1/documents/" + id + "/versions/99/restore":  http.StatusNotFound,
 	} {
 		method := http.MethodPost
 		if strings.HasSuffix(path, "/versions") {
@@ -330,5 +312,33 @@ func TestPreviewSettings(t *testing.T) {
 	do(t, noSecret, http.MethodPut, "/api/v1/settings/preview", tenantA, map[string]any{"previewUrl": tpl})
 	if m := decodeMap(t, do(t, noSecret, http.MethodGet, "/api/v1/settings/preview", tenantA, nil)); m["previewReady"] != false || m["previewOrigin"] != "https://site.example" {
 		t.Errorf("no secret = %v; want an origin but not ready", m)
+	}
+}
+
+// 🔴 US-R375: a Viewer may ask for a preview token, the answer is not cached,
+// and the token is in no log line.
+func TestPreviewTokenIsNotLoggedAndViewersGetOne(t *testing.T) {
+	var logBuf bytes.Buffer
+	h := NewRouter(Deps{
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, PreviewSecret: previewSecret,
+		Logger:   slog.New(slog.NewJSONHandler(&logBuf, nil)),
+		Verifier: fixedVerifier{auth.Actor{Sub: "v", Tenant: tenantA, Role: auth.RoleViewer}},
+	})
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/preview-token", strings.NewReader(`{"type":"page","slug":"home"}`))
+	r.Header.Set("Authorization", "Bearer x")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("viewer preview-token = %d %s", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	tok := fmt.Sprint(decodeMap(t, rec)["token"])
+	if !strings.Contains(logBuf.String(), "preview.token.issued") {
+		t.Errorf("no issue event in %s", logBuf.String())
+	}
+	if strings.Contains(logBuf.String(), tok) || strings.Contains(logBuf.String(), strings.SplitN(tok, ".", 2)[1]) {
+		t.Error("the token is in the log")
 	}
 }

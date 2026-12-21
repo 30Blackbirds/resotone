@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -55,8 +54,7 @@ func TestLookupsListHas(t *testing.T) {
 	if _, err := svc.AddEntries(ctx, tenant, "genres", []lists.Entry{{Value: rockValue}}); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	l := &lookups{h: &Handlers{lists: svc}, r: r, tenant: tenant}
+	l := &lookups{h: &Handlers{lists: svc}, ctx: ctx, tenant: tenant}
 	if !l.ListHas("genres", rockValue) || l.ListHas("genres", "nope") || l.ListHas("venues", rockValue) {
 		t.Fatalf("ListHas: %+v", l.lists)
 	}
@@ -67,7 +65,7 @@ func TestLookupsListHas(t *testing.T) {
 	if l.ListHas("genres", "late") {
 		t.Error("the list was read again within one request")
 	}
-	if !(&lookups{h: &Handlers{}, r: r, tenant: tenant}).ListHas("genres", "anything") {
+	if !(&lookups{h: &Handlers{}, ctx: ctx, tenant: tenant}).ListHas("genres", "anything") {
 		t.Error("without a lists service every value passes")
 	}
 }

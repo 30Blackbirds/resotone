@@ -284,12 +284,7 @@ const urlInvalid = computed(() => {
       <span>{{ field.name }}</span>
     </label>
     <template v-else-if="field.type === 'asset'">
-      <input
-        class="rz-input"
-        :placeholder="t('asset id')"
-        :value="assetId"
-        @input="setAsset(($event.target as HTMLInputElement).value, assetAlt)"
-      />
+      <EditorAssetPicker :model-value="assetId" @update:model-value="(id: string) => setAsset(id, assetAlt)" />
       <input
         v-if="showAssetAlt && !assetAltLocked"
         class="rz-input"

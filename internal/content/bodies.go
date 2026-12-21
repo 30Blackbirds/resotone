@@ -7,12 +7,17 @@ import (
 )
 
 // Body is one stored document body as a change to the content model sees it:
-// a document's current body, or a body kept in its history.
+// a document's current body, its unpublished draft, or a body kept in its
+// history.
 type Body struct {
 	DocumentID uuid.UUID
 	Type       string
 	// History marks a snapshot in document_versions, not the live body.
 	History bool
+	// Draft marks the unpublished changes of a published document
+	// (document_drafts): a rename must reach them too, or the next publish
+	// would bring the old name back.
+	Draft bool
 	// Deleted marks a document in the bin.
 	Deleted bool
 	Raw     json.RawMessage
@@ -21,14 +26,15 @@ type Body struct {
 // BodyVisitor sees one body and returns the new body when it changed it.
 type BodyVisitor func(Body) (json.RawMessage, bool, error)
 
-// VisitBodies runs fn over every body of the tenant, live, in the bin and in
-// history, and stores the bodies fn changed. Nothing is stored unless every
+// VisitBodies runs fn over every body of the tenant, live, in the bin, in a
+// draft and in history, and stores the bodies fn changed. Nothing is stored unless every
 // call succeeds. A component rename or a field rename goes through here.
 func (s *MemoryStore) VisitBodies(tenantID uuid.UUID, fn BodyVisitor) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	docs := map[uuid.UUID]json.RawMessage{}
 	vers := map[int]json.RawMessage{}
+	drafts := map[uuid.UUID]json.RawMessage{}
 	for id, d := range s.byID {
 		if d.TenantID != tenantID {
 			continue
@@ -39,6 +45,19 @@ func (s *MemoryStore) VisitBodies(tenantID uuid.UUID, fn BodyVisitor) error {
 		}
 		if changed {
 			docs[id] = nb
+		}
+	}
+	for id, dr := range s.drafts {
+		d, ok := s.byID[id]
+		if !ok || d.TenantID != tenantID {
+			continue
+		}
+		nb, changed, err := fn(Body{DocumentID: id, Type: d.Type, Draft: true, Deleted: d.DeletedAt != nil, Raw: dr.Body})
+		if err != nil {
+			return err
+		}
+		if changed {
+			drafts[id] = nb
 		}
 	}
 	for i, v := range s.versions {
@@ -61,6 +80,11 @@ func (s *MemoryStore) VisitBodies(tenantID uuid.UUID, fn BodyVisitor) error {
 	}
 	for i, b := range vers {
 		s.versions[i].Body = b
+	}
+	for id, b := range drafts {
+		dr := s.drafts[id]
+		dr.Body = b
+		s.drafts[id] = dr
 	}
 	return nil
 }

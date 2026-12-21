@@ -15,6 +15,7 @@
     "github.com/30blackbirds/resotone/internal/accounts": 91,
     "github.com/30blackbirds/resotone/internal/app": 92,
     "github.com/30blackbirds/resotone/internal/backfill": 92,
+    "github.com/30blackbirds/resotone/internal/comments": 93,
     "github.com/30blackbirds/resotone/internal/components": 97,
     "github.com/30blackbirds/resotone/internal/content": 92,
     "github.com/30blackbirds/resotone/internal/lists": 94,

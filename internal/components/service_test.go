@@ -1,6 +1,7 @@
 package components
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -431,5 +433,39 @@ func TestEnsure_InsertRefusedRollsBack(t *testing.T) {
 	}
 	if all, _ := f.svc.List(f.ctx, f.project); len(all) != 1 {
 		t.Errorf("components = %d, want 1 (nothing kept)", len(all))
+	}
+}
+
+// Unpublished changes of a published page follow a rename too: otherwise
+// publishing them would bring the old name back.
+func TestRename_ReachesDrafts(t *testing.T) {
+	f := newFixture(t)
+	hero := f.put("hero", schema.KindNestable, str("text"))
+	f.put("page", schema.KindContentType,
+		schema.Field{Name: "blocks", Type: schema.TypeBlocks, Allow: []string{"hero"}},
+	)
+	d := f.published("page", "home", `{"blocks":[]}`)
+	edited := json.RawMessage(`{"blocks":[{"_type":"hero","text":"a"}]}`)
+	if _, err := f.docs.SaveDraft(f.ctx, f.project, d.ID, content.DraftInput{Body: &edited}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Rename(f.ctx, f.project, hero.ID, "banner", 0); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	dr, err := f.docs.Draft(f.ctx, f.project, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSON(t, "draft body", dr.Body, `{"blocks":[{"_type":"banner","text":"a"}]}`)
+}
+
+// A body that is not JSON holds nothing to rename and is left as it is; one
+// the rename does not touch is not written back.
+func TestRewriteLeavesWhatItCannotRead(t *testing.T) {
+	if b, changed, err := rewrite(json.RawMessage(`not json`), func(any) bool { return true }); b != nil || changed || err != nil {
+		t.Errorf("not JSON = %s, %v, %v", b, changed, err)
+	}
+	if b, changed, err := rewrite(json.RawMessage(`{"a":1}`), func(any) bool { return false }); b != nil || changed || err != nil {
+		t.Errorf("untouched = %s, %v, %v", b, changed, err)
 	}
 }

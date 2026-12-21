@@ -357,3 +357,45 @@ func TestDefaultLocaleReachesListAndPreview(t *testing.T) {
 		}
 	})
 }
+
+// US-R367: a published page with a saved draft shows the draft in the preview
+// and the published version to visitors, and a renamed slug is previewed at
+// the new slug before it goes live.
+func TestDeliveryPreviewShowsTheDraftOfAPublishedPage(t *testing.T) {
+	s := content.NewMemoryStore()
+	ctx := content.WithChange(context.Background(), content.Change{Editor: "u1"})
+	d, err := s.Create(ctx, tenantA, content.CreateInput{Type: "page", Slug: "night-songs", Title: "Night Songs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, tenantA, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	title, slug := "Night Songs live", "night-songs-2026"
+	if _, err := s.SaveDraft(ctx, tenantA, d.ID, content.DraftInput{Title: &title, Slug: &slug}); err != nil {
+		t.Fatal(err)
+	}
+	secret := "preview-secret"
+	h := NewRouter(Deps{TrustHeaderWithoutToken: true, Store: s, Schemas: schema.Static{R: reg(t)}, PreviewSecret: secret})
+
+	var env Envelope
+	_ = json.Unmarshal(get(h, "/delivery/v1/page/night-songs", "", tenantA.String()).Body.Bytes(), &env)
+	if env.Data["title"] != "Night Songs" {
+		t.Errorf("visitors see %v, want the published title", env.Data["title"])
+	}
+	tok := preview.Sign([]byte(secret), preview.Claims{Tenant: tenantA.String(), Type: "page", Slug: slug, Exp: time.Now().Add(time.Minute).Unix()})
+	rec := get(h, "/delivery/v1/preview/page/"+slug+"?token="+tok, "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview = %d %s", rec.Code, rec.Body)
+	}
+	env = Envelope{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+	if env.Data["title"] != title || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("preview = %v, cache %q", env.Data["title"], rec.Header().Get("Cache-Control"))
+	}
+	// A token for another tenant's project reads nothing of this one.
+	other := preview.Sign([]byte(secret), preview.Claims{Tenant: uuid.NewString(), Type: "page", Slug: slug, Exp: time.Now().Add(time.Minute).Unix()})
+	if rec := get(h, "/delivery/v1/preview/page/"+slug+"?token="+other, "", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("another project's token = %d, want 404", rec.Code)
+	}
+}

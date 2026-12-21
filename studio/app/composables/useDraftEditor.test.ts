@@ -1,0 +1,171 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { DraftApi } from './useDraftEditor'
+import type { EditorDocument } from '~/utils/editor/types'
+
+// Nuxt auto-imports ref and computed; a plain box and a getter are enough here,
+// as in useSpaces.test.ts.
+vi.stubGlobal('ref', <T>(value: T) => ({ value }))
+vi.stubGlobal('computed', <T>(get: () => T) => ({ get value() { return get() } }))
+const { useDraftEditor } = await import('./useDraftEditor')
+
+const base: EditorDocument = {
+  id: 'd1', type: 'page', title: 'Home', slug: 'home', body: { a: 1 }, status: 'published', version: 3,
+  createdAt: 't', updatedAt: 't',
+}
+
+function fakeApi(over: Partial<DraftApi> = {}): DraftApi {
+  return {
+    draft: vi.fn(async () => structuredClone(base)),
+    saveDraft: vi.fn(async (_id, input) => ({ ...base, ...input, status: 'changed' as const, version: 4 })),
+    publish: vi.fn(async () => ({ document: { ...base, version: 5 }, alreadyPublished: false })),
+    unpublish: vi.fn(async () => ({ ...base, status: 'draft' as const })),
+    discard: vi.fn(async () => structuredClone(base)),
+    restore: vi.fn(async () => ({ ...base, title: 'Old', status: 'changed' as const })),
+    schedule: vi.fn(async () => ({})),
+    cancelSchedule: vi.fn(async () => ({})),
+    ...over,
+  }
+}
+
+const conflictErr = { statusCode: 409, data: { code: 'version_conflict', error: 'x', version: 7, editor: 'u2', updatedAt: 't2' } }
+
+describe('useDraftEditor', () => {
+  it('saves only what changed, with the base version, and keeps typing', async () => {
+    const api = fakeApi()
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    expect(ed.dirty.value).toBe(false)
+    expect(await ed.save()).toBe(true) // nothing to save
+    expect(api.saveDraft).not.toHaveBeenCalled()
+
+    ed.beforeChange()
+    ed.current.value = { ...ed.current.value, title: 'Welcome' }
+    expect(ed.dirty.value).toBe(true)
+    expect(await ed.save()).toBe(true)
+    expect(api.saveDraft).toHaveBeenCalledWith('d1', { title: 'Welcome', baseVersion: 3 })
+    expect(ed.doc.value?.status).toBe('changed')
+    expect(ed.notice.value?.text).toBe('Saved as draft')
+    expect(ed.dirty.value).toBe(false)
+  })
+
+  it('keeps the changes on a failed save and shows the conflict', async () => {
+    const api = fakeApi({ saveDraft: vi.fn(async () => { throw conflictErr }) })
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    ed.current.value = { ...ed.current.value, title: 'Mine' }
+    expect(await ed.save()).toBe(false)
+    expect(ed.current.value.title).toBe('Mine')
+    expect(ed.conflict.value).toEqual({ version: 7, editor: 'u2', updatedAt: 't2' })
+    expect(ed.notice.value?.kind).toBe('error')
+
+    await ed.resolveConflict('mine')
+    expect(ed.current.value.title).toBe('Mine')
+    expect(ed.conflict.value).toBeNull()
+    await ed.resolveConflict('theirs')
+    expect(ed.current.value.title).toBe('Home')
+  })
+
+  it('keeps what was typed when access changed under the editor (US-R057)', async () => {
+    let status = 403
+    const api = fakeApi({ saveDraft: vi.fn(async () => { throw { statusCode: status, data: {} } }) })
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    ed.current.value = { ...ed.current.value, title: 'Typed' }
+    expect(await ed.save()).toBe(false)
+    expect(ed.refused.value).toBe(403)
+    expect(ed.current.value.title).toBe('Typed')
+    expect(ed.notice.value).toBeNull()
+    status = 404
+    await ed.save()
+    expect(ed.refused.value).toBe(404)
+    api.saveDraft = vi.fn(async (_id, input) => ({ ...base, ...input, version: 4 }))
+    expect(await ed.save()).toBe(true)
+    expect(ed.refused.value).toBeNull()
+  })
+
+  it('publishes after saving and lists the broken rules when refused', async () => {
+    const api = fakeApi()
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    ed.current.value = { ...ed.current.value, body: { a: 2 } }
+    await ed.publish()
+    expect(api.saveDraft).toHaveBeenCalled()
+    expect(api.publish).toHaveBeenCalledWith('d1', 4)
+    expect(ed.notice.value?.text).toBe('Published')
+
+    const refused = fakeApi({
+      publish: vi.fn(async () => { throw { statusCode: 422, data: { code: 'rule_broken', error: '1 problem(s) need fixing before publishing', problems: [{ path: 'x', rule: 'required', message: 'Fill this in' }] } } }),
+    })
+    const ed2 = useDraftEditor(refused, () => 'd1')
+    await ed2.load()
+    await ed2.publish()
+    expect(ed2.problems.value).toHaveLength(1)
+    expect(ed2.notice.value?.text).toBe('Fix this before publishing')
+
+    const already = fakeApi({ publish: vi.fn(async () => ({ document: base, alreadyPublished: true })) })
+    const ed3 = useDraftEditor(already, () => 'd1')
+    await ed3.load()
+    await ed3.publish()
+    expect(ed3.notice.value?.text).toBe('Already published')
+  })
+
+  it('does not publish when the save before it fails', async () => {
+    const api = fakeApi({ saveDraft: vi.fn(async () => { throw new Error('offline') }) })
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    ed.current.value = { ...ed.current.value, title: 'X' }
+    await ed.publish()
+    expect(api.publish).not.toHaveBeenCalled()
+    expect(ed.notice.value?.text).toBe('Could not save, your changes are kept')
+    expect(await ed.schedule(new Date(Date.now() + 60_000))).toBe(false)
+  })
+
+  it('unpublishes, discards, restores, schedules and undoes', async () => {
+    const api = fakeApi()
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    await ed.unpublish()
+    expect(ed.doc.value?.status).toBe('draft')
+    ed.current.value = { ...ed.current.value, title: 'Unsaved' }
+    await ed.discard()
+    expect(ed.current.value.title).toBe('Home')
+    await ed.restore(2)
+    expect(ed.current.value.title).toBe('Old')
+    expect(ed.notice.value?.text).toBe('Version 2 restored as a draft')
+    expect(ed.canUndo.value).toBe(true)
+    ed.undo()
+    expect(ed.current.value.title).toBe('Home')
+    expect(ed.canRedo.value).toBe(true)
+    ed.redo()
+    expect(ed.current.value.title).toBe('Old')
+
+    expect(await ed.schedule(new Date(Date.now() + 60_000))).toBe(true)
+    expect(api.schedule).toHaveBeenCalled()
+    await ed.cancelSchedule()
+    expect(api.cancelSchedule).toHaveBeenCalled()
+    expect(ed.notice.value?.text).toBe('Schedule cancelled')
+  })
+
+  it('refuses a second action while one runs, and reports a failed schedule', async () => {
+    let release!: () => void
+    const slow = fakeApi({ unpublish: vi.fn(() => new Promise<EditorDocument>((r) => { release = () => r(base) })) })
+    const ed = useDraftEditor(slow, () => 'd1')
+    await ed.load()
+    const first = ed.unpublish()
+    await ed.discard()
+    expect(slow.discard).not.toHaveBeenCalled()
+    release()
+    await first
+
+    const past = fakeApi({ schedule: vi.fn(async () => { throw { statusCode: 422, data: { code: 'past_time', error: 'Pick a time in the future' } } }) })
+    const ed2 = useDraftEditor(past, () => 'd1')
+    await ed2.load()
+    expect(await ed2.schedule(new Date())).toBe(false)
+    expect(ed2.notice.value?.text).toBe('Pick a time in the future')
+    const failingCancel = fakeApi({ cancelSchedule: vi.fn(async () => { throw { statusCode: 404, data: { code: 'no_schedule', error: 'x' } } }) })
+    const ed3 = useDraftEditor(failingCancel, () => 'd1')
+    await ed3.load()
+    await ed3.cancelSchedule()
+    expect(ed3.notice.value?.kind).toBe('error')
+  })
+})
