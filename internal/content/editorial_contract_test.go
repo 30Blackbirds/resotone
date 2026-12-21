@@ -38,6 +38,9 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 		"preview reads the draft":                     contractPreviewReadsDraft,
 		"saving the live content back clears changed": contractSaveBackToLive,
 		"tenants do not see each other":               contractIsolation,
+		"a binned document drops its schedule":        contractScheduleBinned,
+		"a taken slug fails the schedule":             contractScheduleSlugTaken,
+		"an unknown version is not found":             contractUnknownVersion,
 	}
 	for name, cell := range cells {
 		t.Run(name, func(t *testing.T) { cell(t, newStore(t)) })
@@ -421,4 +424,60 @@ func contractIsolation(t *testing.T, s editorialStore) {
 
 func TestMemoryEditorialContract(t *testing.T) {
 	runEditorialContract(t, func(*testing.T) editorialStore { return NewMemoryStore() })
+}
+
+func contractScheduleBinned(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "binned")
+	at := time.Now().Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SoftDelete(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.RunDueSchedules(context.Background(), at.Add(time.Second), nil)
+	if err != nil || run.Published != 0 || run.Failed != 0 {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	if _, err := s.GetSchedule(ctxEd, tenantE, d.ID); !errors.Is(err, ErrNoSchedule) && !errors.Is(err, ErrDeleted) {
+		t.Errorf("schedule of a binned document = %v, want it gone", err)
+	}
+}
+
+// A draft's slug is free when saved; another document created later with the
+// same slug makes the scheduled publish fail, kept with the reason.
+func contractScheduleSlugTaken(t *testing.T, s editorialStore) {
+	p := edPublished(t, s, "first")
+	slug := "second"
+	if _, err := s.SaveDraft(ctxEd, tenantE, p.ID, DraftInput{Slug: &slug}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctxEd, tenantE, CreateInput{Type: "page", Slug: slug, Title: "Other", Body: json.RawMessage(`{}`)}); err != nil {
+		if errors.Is(err, ErrSlugConflict) {
+			return // the store already refuses the slug: nothing can collide later
+		}
+		t.Fatal(err)
+	}
+	at := time.Now().Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, p.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.RunDueSchedules(context.Background(), at.Add(time.Second), nil)
+	if err != nil || run.Failed != 1 || run.Published != 0 {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	sc, err := s.GetSchedule(ctxEd, tenantE, p.ID)
+	if err != nil || sc.FailedAt == nil || sc.LastError == "" {
+		t.Errorf("schedule = %+v %v, want it kept with the reason", sc, err)
+	}
+}
+
+func contractUnknownVersion(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "nov")
+	if _, err := s.VersionBody(ctxEd, tenantE, d.ID, 99); !errors.Is(err, ErrNotFound) {
+		t.Errorf("version 99 = %v, want ErrNotFound", err)
+	}
+	if _, err := s.VersionBody(ctxEd, tenantE, uuid.New(), 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown document = %v, want ErrNotFound", err)
+	}
 }
