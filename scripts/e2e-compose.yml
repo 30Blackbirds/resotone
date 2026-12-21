@@ -1,0 +1,20 @@
+# Postgres for the browser tests, when Docker is there (scripts/e2e-stack.sh).
+# Only the database runs in a container: the API, the fakes and Studio are
+# built from the checkout and run as processes, the same way with Docker or
+# without it. Same image as the integration tests in ci-go.yml.
+name: resotone-e2e
+
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:${E2E_PG_PORT:-55432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 60

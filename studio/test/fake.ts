@@ -4,7 +4,7 @@
 //
 // Take a fake person from here instead of writing 'Maja <m@example.org>' by hand. Inputs that
 // test validation ('', '-x', 'not an address') are not fake people and stay in the test.
-import data from '../../internal/testfake/rockfaker.seed-42.json'
+import data from '../../internal/testfake/rockfaker.seed-42.json' with { type: 'json' }
 
 type Fixture = typeof data
 export type FakePerson = Fixture['people'][number]

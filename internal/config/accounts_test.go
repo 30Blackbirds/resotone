@@ -19,7 +19,7 @@ func accountsEnv(t *testing.T) {
 		"RESONANS_SELF_REGISTRATION", "RESONANS_SSO_NAME", "RESONANS_LIMIT_SIGNIN_ACCOUNT", "RESONANS_LIMIT_SIGNIN_SOURCE",
 		"RESONANS_LIMIT_MAIL", "RESONANS_TRUSTED_PROXIES", "RESONANS_SMTP_HOST", "RESONANS_SMTP_PORT",
 		"RESONANS_SMTP_SECURITY", "RESONANS_SMTP_USER", "RESONANS_SMTP_PASSWORD", "RESONANS_SMTP_PASSWORD_FILE",
-		"RESONANS_MAIL_FROM", "RESONANS_MAIL_FROM_NAME", "RESONANS_DOCS_URL", "RESONANS_CHANGELOG_URL", "RESONANS_ISSUES_URL",
+		"RESONANS_MAIL_FROM", "RESONANS_MAIL_FROM_NAME", "RESONANS_MAIL_POLL", "RESONANS_DOCS_URL", "RESONANS_CHANGELOG_URL", "RESONANS_ISSUES_URL",
 		"RESONANS_THEME_INK", "RESONANS_THEME_SELECTION", "RESONANS_THEME_SELECTION_SOFT", "RESONANS_THEME_ACCENT", "RESONANS_THEME_SUCCESS",
 	} {
 		t.Setenv(name, "")
@@ -56,7 +56,7 @@ func TestAccountsSettings(t *testing.T) {
 		"RESONANS_LIMIT_SIGNIN_ACCOUNT": "5/10m", "RESONANS_LIMIT_SIGNIN_SOURCE": "50/1h", "RESONANS_LIMIT_MAIL": "3/1h",
 		"RESONANS_TRUSTED_PROXIES": "10.1.0.0/16, 192.0.2.7/32", "RESONANS_SMTP_HOST": "smtp.example.test",
 		"RESONANS_SMTP_SECURITY": "tls", "RESONANS_SMTP_USER": "studio", "RESONANS_SMTP_PASSWORD_FILE": pw,
-		"RESONANS_MAIL_FROM": studioPerson.Email,
+		"RESONANS_MAIL_FROM": studioPerson.Email, "RESONANS_MAIL_POLL": "250ms",
 	} {
 		t.Setenv(k, v)
 	}
@@ -75,6 +75,9 @@ func TestAccountsSettings(t *testing.T) {
 		t.Errorf("proxies = %v", a.TrustedProxies)
 	}
 	s := a.SMTP
+	if a.MailPoll != 250*time.Millisecond {
+		t.Errorf("mail poll = %v", a.MailPoll)
+	}
 	if s.Host != "smtp.example.test" || s.Port != 465 || s.Security != resmail.TLS || s.Password != "s3cret" || s.FromName != "Acme CMS" || !a.MailEnabled() {
 		t.Errorf("smtp = %+v", s)
 	}
@@ -97,6 +100,7 @@ func TestAccountsProblems(t *testing.T) {
 		{"long name", map[string]string{"RESONANS_INSTALLATION_NAME": strings.Repeat("x", 101)}, "", "RESONANS_INSTALLATION_NAME"},
 		{"support", map[string]string{"RESONANS_SUPPORT_EMAIL": "Help <" + helpPerson.Email + ">"}, "", "RESONANS_SUPPORT_EMAIL"},
 		{"limit", map[string]string{"RESONANS_LIMIT_MAIL": "lots"}, "", "RESONANS_LIMIT_MAIL"},
+		{"mail poll", map[string]string{"RESONANS_SMTP_HOST": "h", "RESONANS_MAIL_FROM": aPerson.Email, "RESONANS_MAIL_POLL": "1ms"}, "", "RESONANS_MAIL_POLL"},
 		{"orphan port", map[string]string{"RESONANS_SMTP_PORT": "25"}, "", "RESONANS_SMTP_PORT"},
 		{"plain smtp in production", map[string]string{"NODE_ENV": "production", "PUBLIC_URL": "https://cms.example.test", "RESONANS_SMTP_HOST": "h", "RESONANS_SMTP_SECURITY": "none", "RESONANS_MAIL_FROM": aPerson.Email}, "", "unencrypted"},
 		{"http editor without mail", map[string]string{"NODE_ENV": "production"}, "", "RESONANS_EDITOR_URL"},

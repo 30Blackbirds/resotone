@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/30blackbirds/resotone/internal/accounts"
 	resmail "github.com/30blackbirds/resotone/internal/mail"
@@ -40,6 +41,9 @@ type Accounts struct {
 	TrustedProxies []netip.Prefix
 	// SMTP is the mail server; Host empty means the installation sends no mail.
 	SMTP resmail.SMTPConfig
+	// MailPoll (RESONANS_MAIL_POLL) is how often the mail worker looks at the
+	// outbox; 0 keeps the worker's default of 10 seconds.
+	MailPoll time.Duration
 }
 
 // MailEnabled reports whether a mail server is configured.
@@ -200,6 +204,14 @@ func (c *Config) loadSMTP(p *problems, a *Accounts) {
 	}
 	if (s.User == "") != (s.Password == "") {
 		p.fail("RESONANS_SMTP_USER", "and RESONANS_SMTP_PASSWORD must be set together")
+	}
+	if v := getenvOptional("RESONANS_MAIL_POLL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 100*time.Millisecond || d > 10*time.Minute {
+			p.warn("RESONANS_MAIL_POLL", "must be a duration from 100ms to 10m, got %q; using 10s", v)
+		} else {
+			a.MailPoll = d
+		}
 	}
 	if sec == resmail.None && c.IsProduction() {
 		p.warn("RESONANS_SMTP_SECURITY", "is none: mail leaves this server unencrypted")

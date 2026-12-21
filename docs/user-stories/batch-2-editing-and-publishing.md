@@ -1,0 +1,1667 @@
+# User stories, batch 2: editing and publishing (Resotone Studio)
+
+Status: Draft, 2026-12-18.
+
+Conventions
+- Test layer per criterion: Unit, Integration, API, E2E.
+- Scenarios use visible text and roles, not selectors.
+- UI labels are the English ones from the prototype and the use cases.
+- `[CLARIFY: ...]` marks something not decided. All of them are collected at the end. Stories whose title says "(not yet designed)" have no design in the redesign or the prototype; their criteria are the smallest reasonable reading and need the maintainer's answer before they are built.
+- Example data (Musikskolen Gasolin', Kobber Natbus, Home, Midnat Havn, `release`, `hero`) is data only. Resotone has no special case for any site.
+- Rules for feedback, errors, telemetry and durable work live in `platform-standards.md`. This file refers to it by name and only says what differs.
+
+Decisions applied
+- Menu bar replaces the left sidebar. Every function is reachable from one place; "No duplicates".
+- The editor is the main view. Pages are switched only in the editor's page tree (and with ⌘K). There is no Content overlay.
+- Overlays: one at a time; Media, Global settings, Components, Lists, Tags, Activity, Project settings, Getting started.
+- Project roles: Viewer reads, Editor writes drafts (and edits global settings, media, comments), Publisher also publishes, Admin also changes components and settings.
+- Status lamp (Published green, Draft empty, Changed coral) is shown wherever a document appears. Scheduled has no lamp of its own.
+- "Publish later", Unpublish and Discard changes are in the publish menu (the arrow next to Publish), not in Info.
+- Publishes within one minute are bundled into one webhook call.
+- History lives only in the right panel. JSON shows what the delivery API returns.
+- Global settings is one overlay with a tab per global component; a project may have several navigations.
+- Workflows and staging are later.
+- Where an item says Assumed in the use cases, the story keeps it only where a story needs it, and marks it `[CLARIFY]` when the answer changes behaviour.
+
+---
+
+## Epic 5: Studio shell and search
+
+### US-R100 - Find my way with the menu bar
+As a signed-in person, I want one bar across the top with every function in it, so that I always know where to go.
+- The bar shows on every Studio screen except sign-in screens (E2E).
+- Left: logo, organisation name, then "/" and the project name when a project is open (E2E).
+- Outside a project the sections are **Projects** and **Members** (E2E).
+- Inside a project the sections are **Getting started** (until dismissed), **Media**, **Global settings**, **Components**, **Lists**, **Tags** (E2E).
+- Right: **Search ⌘K**, **New**, then inside a project the **Activity** icon and the **Project settings** icon, then the **Help** (?) icon and the user menu (E2E).
+- The open section is marked in gold; the mark is not the only cue (the item is also exposed as the current page to assistive tools) (E2E).
+- A section the person's role cannot use is not shown, or is shown disabled with a reason; it is never a dead click (E2E).
+- Each function has exactly one home. [CLARIFY: "Project settings" is both an icon and a user-menu item; which one stays? C1] (E2E)
+- Inside the editor the menu bar has no Content or Dashboard item (E2E).
+
+```gherkin
+Scenario: Menu bar inside a project
+  Given I am signed in and the project "Kobber Natbus" under "Musikskolen Gasolin'" is open
+  Then the menu bar shows "Musikskolen Gasolin' / Kobber Natbus"
+  And I see Media, Global settings, Components, Lists and Tags
+  And I see "Search ⌘K", "New", Activity, Project settings, Help and my user menu
+
+Scenario: Menu bar outside a project
+  Given I am on the projects overview
+  Then I see Projects and Members
+  And I do not see Media or Components
+
+Scenario: Sign-in screens have no bar
+  Given I am not signed in
+  When I open the sign-in page
+  Then the menu bar is not shown
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any signed-in person; sections follow the project role.
+- API: none of its own; reads the session, organisation and project (`GET /api/v1/me`, management API; 401 when signed out).
+- User feedback: while the project loads the bar shows the organisation and a placeholder for the project name; if the project cannot be loaded it says "Could not load the project" with a retry, and the bar stays usable for Projects.
+- Activity: none.
+- Telemetry and errors: `shell.section_opened` (section name only). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 5.
+
+### US-R101 - Open and close an overlay
+As a project member, I want sections to open as windows over the editor, so that I keep my place on the page.
+- Clicking a section opens it as a window filling almost the whole screen, with a small margin showing the editor (E2E).
+- The title bar reads "<section> over <page title>" and shows an "esc" hint (E2E).
+- It closes with the close box, Esc, or a click on the dimmed margin, and Studio returns to the same page (E2E).
+- Only one overlay is open at a time; clicking another section replaces it (E2E).
+- Esc closes in this order: an open dialog, then an open menu, then the overlay (E2E).
+- Focus moves into the overlay on open and returns to the menu bar item on close; focus stays inside while it is open (E2E).
+- The projects overview and organisation members are normal pages, not overlays (E2E).
+- Unsaved changes in an overlay: closing asks "Discard unsaved changes?" with **Keep editing** and **Discard**. [CLARIFY: the use case says Assumed, not designed. C2] (E2E)
+- A control inside an overlay that opens another overlay (for example **Change** on the logo opens Media) must not lose the place. [CLARIFY: today it closes the first overlay; see US-R119. C3] (E2E)
+
+```gherkin
+Scenario: Open and close Media
+  Given I am in the editor on the page "Home"
+  When I click "Media"
+  Then a window titled "Media over Home" opens with the hint "esc"
+  When I press Esc
+  Then the window closes and I am on "Home" in the editor
+
+Scenario: Esc closes the dialog first
+  Given the Components overlay is open with the "Add field" dialog on top
+  When I press Esc
+  Then the dialog closes and the overlay stays open
+  When I press Esc again
+  Then the overlay closes
+
+Scenario: Another section replaces the overlay
+  Given the Media overlay is open
+  When I click "Lists" in the menu bar
+  Then the Lists overlay is open and Media is not
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer.
+- API: none.
+- User feedback: the overlay shows its own loading state; the editor behind stays as it was.
+- Activity: none.
+- Telemetry and errors: `shell.overlay_opened`, `shell.overlay_closed` (section name only). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 5.
+
+### US-R102 - Create something from "New"
+As a signed-in person, I want one **New** menu, so that I can start any creation flow from anywhere.
+- Inside a project the menu offers **Document**, **Upload media** (opens Media) and **Component or content type** (E2E).
+- Always: **Project** and **Organisation** (E2E).
+- Items the person's role cannot do are not shown: a Viewer sees no project items; an Editor sees no **Component or content type** (E2E).
+- Choosing an item opens the matching dialog or overlay (the same dialogs the stories for documents, media, components, projects and organisations use) (E2E).
+- Pressing **New** again, or Esc, closes the menu (E2E).
+- Outside a project only **Project** and **Organisation** show (E2E).
+- Import from Storyblok is not in this menu. [CLARIFY: the redesign says it is reached from "+ New", the prototype has it in ⌘K, Getting started, the New project dialog and project settings. C4] (E2E)
+
+```gherkin
+Scenario: New inside a project as Editor
+  Given I am an Editor in the open project
+  When I open "New"
+  Then I see Document, Upload media, Project and Organisation
+  And I do not see "Component or content type"
+
+Scenario: Choose Document
+  Given the "New" menu is open
+  When I choose "Document"
+  Then the dialog "New document" opens
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: signed-in person; each item needs the role of the thing it creates (Editor for Document and Upload media, Admin for Component, as the target story says).
+- API: none of its own; the target flows call their own endpoints.
+- User feedback: menu opens at once; no loading state.
+- Activity: none from the menu itself.
+- Telemetry and errors: `shell.new_menu_item_chosen` (item name only).
+- Background work: no.
+- PR: resotone 5.
+
+### US-R103 - Search and go with ⌘K
+As a signed-in person, I want one search box over pages, sections, projects and actions, so that I can get anywhere without the mouse.
+- ⌘K (Ctrl+K on Windows and Linux) or **Search ⌘K** opens the window "Go to" with the cursor in the box, on every screen except sign-in screens (E2E).
+- Results are grouped: **Pages** (title, slug and status lamp), **Go to** (Media, Global settings, Components, Lists, Tags, Activity, Project settings), **Projects** (every other project the person can open, with its organisation) and **Actions** (US-R104) (E2E).
+- Typing filters every group by title and the grey detail text; matching ignores case (Unit, E2E).
+- ↑ and ↓ move the selection and wrap around; moving the mouse over a row selects it (E2E).
+- Enter or a click opens the selected row: a page opens in the editor, a section opens as an overlay, a project opens in its editor (E2E).
+- Opening a project in another organisation switches organisation (E2E).
+- Nothing matches: the window says "Nothing found" (E2E).
+- Esc, the close box, a click outside, or ⌘K again closes it (E2E).
+- Outside a project only Projects and Actions show (E2E).
+- Search covers page titles and slugs only, not page content; full-text search is not in the first version (Assumed in the use case) (API).
+- Pages and projects the person cannot read never appear (API).
+- The search box answers while typing without freezing the window; a slow or failed search shows "Search is not available, try again" and keeps the sections and actions usable (Integration, E2E).
+- ⌘K opened inside a text field of the site preview still opens the window and returns focus to the field on close (E2E).
+
+```gherkin
+Scenario: Go to a page
+  Given I am in the project "Kobber Natbus"
+  When I press ⌘K and type "midnat"
+  Then I see the page "Midnat Havn" under Pages with its slug and status lamp
+  When I press Enter
+  Then "Midnat Havn" is open in the editor
+
+Scenario: Nothing found
+  Given the search window is open
+  When I type "zzzz"
+  Then I see "Nothing found"
+
+Scenario: Open a project in another organisation
+  Given I belong to "Musikskolen Gasolin'" and "Sangakademiet Mew"
+  When I search for a project of "Sangakademiet Mew" and press Enter
+  Then the menu bar shows "Sangakademiet Mew" and the project is open
+
+Scenario: Wrap around
+  Given the first row is selected
+  When I press ↑
+  Then the last row is selected
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any signed-in person; results follow project roles.
+- API: management API `GET /api/v1/projects/{project}/search?q=` for pages (titles and slugs) and `GET /api/v1/projects` for projects; 401 signed out, 403 and 404 never reveal other projects (a project the person cannot read is simply absent).
+- User feedback: loading row "Searching…" while the page list loads; empty "Nothing found"; error "Search is not available, try again".
+- Activity: none.
+- Telemetry and errors: `search.opened`, `search.result_chosen` (group name only, never the query text). Sentry only for unexpected errors.
+- Background work: no.
+- PR: resotone 5 (shell) with page search from resotone 6.
+
+### US-R104 - Run an action from ⌘K
+As a signed-in person, I want to run common actions from the search box, so that I do not need the menus.
+- Actions: **New document**, **Publish this page**, **Upload media**, **New project**, **New organisation**, **Import from Storyblok**, **Keyboard shortcuts**, **Log out** (E2E).
+- The first three need an open project and a role that allows them; otherwise they are not listed (E2E).
+- Typing part of an action's name filters to it; Enter runs it (E2E).
+- **Publish this page** follows the same rules as the Publish button, including a block by a required field (US-R132) (E2E, API).
+- **Publish this page** publishes at once with no confirmation, like the Publish button (E2E).
+- **Log out** ends the session as in the sign-out story and returns to sign-in (E2E).
+- If an action's call fails the window closes and the page shows the error message of that action (E2E).
+
+```gherkin
+Scenario: Publish from the palette
+  Given I am a Publisher and "Midnat Havn" has no empty required fields
+  When I press ⌘K, type "publish" and press Enter
+  Then I see "Published" and the lamp of "Midnat Havn" is green
+
+Scenario: Editor cannot publish
+  Given I am an Editor
+  When I press ⌘K and type "publish"
+  Then I do not see "Publish this page"
+
+Scenario: Open an action's dialog
+  Given I am in the project
+  When I press ⌘K, type "new project" and press Enter
+  Then the dialog "New project" opens
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as each action: Editor for New document and Upload media, Publisher for Publish this page, any signed-in person for the rest.
+- API: the same endpoints as the action's own story (for example `POST …/documents/{id}/publish`); 403 when the role is too low, 409 or 422 as in US-R132.
+- User feedback: as the action; palette closes first.
+- Activity: as the action (for example `document.published`).
+- Telemetry and errors: `search.action_run` (action name only).
+- Background work: as the action.
+- PR: resotone 5 (the list), actions from resotone 6, 10 and 13.
+
+### US-R105 - See the keyboard shortcuts
+As a signed-in person, I want a list of the shortcuts, so that I can learn them.
+- The ? key (when no text field has focus), Help menu › **Keyboard shortcuts**, and ⌘K › **Keyboard shortcuts** open the dialog "Keyboard shortcuts" (E2E).
+- It lists: Save ⌘S, Publish ⌘⇧P, Undo ⌘Z, Redo ⌘⇧Z, Search pages, projects and actions ⌘K, Close overlay or dialog Esc, Show shortcuts ? (E2E).
+- On Windows and Linux the keys show as Ctrl and Shift (Unit).
+- **Close** and Esc close it (E2E).
+- The ? key does nothing while typing in a field or in text on the page (E2E).
+- Focus is inside the dialog while it is open and returns afterwards (E2E).
+
+```gherkin
+Scenario: Open with the question mark
+  Given focus is not in a text field
+  When I press "?"
+  Then the dialog "Keyboard shortcuts" lists "Publish ⌘⇧P"
+
+Scenario: Typing a question mark
+  Given I am typing in the field "Headline"
+  When I type "?"
+  Then the field contains "?" and no dialog opens
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any signed-in person.
+- API: none.
+- User feedback: opens at once.
+- Activity: none.
+- Telemetry and errors: `shell.shortcuts_opened`.
+- Background work: no.
+- PR: resotone 5.
+
+### US-R106 - Use keyboard shortcuts
+As an editor, I want shortcuts for save, publish, undo, redo, search and close, so that I can work fast.
+- ⌘S saves the draft (US-R130); the browser's own save dialog does not open (E2E).
+- ⌘⇧P publishes (US-R131) for a Publisher or Admin; for an Editor it does nothing and says "You cannot publish" (E2E).
+- ⌘Z and ⌘⇧Z undo and redo (US-R122) (E2E).
+- ⌘K opens search (US-R103); Esc closes (US-R101); ? shows shortcuts (US-R105) (E2E).
+- The editing shortcuts work only when a project is open and a document is open in the editor (E2E).
+- Inside an overlay with its own Save (Global settings), ⌘S saves that overlay. [CLARIFY: Assumed in the use case. C5] (E2E)
+- On a Mac the shortcuts use ⌘; elsewhere Ctrl (Unit).
+- A shortcut pressed while a text field has focus works for ⌘ combinations and is ignored for plain keys such as ? (E2E).
+
+```gherkin
+Scenario: Save with the keyboard
+  Given I have changed the headline of "Home"
+  When I press ⌘S
+  Then I see "Saved as draft"
+
+Scenario: Undo
+  Given I changed a headline
+  When I press ⌘Z
+  Then the headline has its earlier value
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as the action behind the key.
+- API: as the action behind the key.
+- User feedback: the action's own message.
+- Activity: as the action.
+- Telemetry and errors: `shell.shortcut_used` (shortcut name only).
+- Background work: no.
+- PR: resotone 5 (keys) and resotone 6 (editing actions). Note: the prototype wires only ⌘K, Esc and ?.
+
+---
+
+## Epic 6: Editor
+
+### US-R110 - Switch pages in the page tree
+As an editor, I want a tree of the project's documents, so that I can open any page.
+- Left rail › **Pages** shows a tree of documents and folders; each document has an icon for its content type and a status lamp (E2E).
+- **Find a page** narrows the tree by title and slug; a type filter offers **All types** or one content type (E2E, API).
+- Folders hold documents, shown indented, and open and close (E2E).
+- A click on a document opens it: the site in the middle and the document bar switch to it (E2E).
+- A legend under the tree explains the lamps: Published, Draft, Changed since published (E2E).
+- Pressing **Pages** again hides the panel and gives the site more room (E2E).
+- No match shows an empty line "No pages match" with a way to clear the filter (E2E).
+- A project with no documents shows "No pages yet" and a **New document** button for those who may create (E2E).
+- Global settings never show in the tree (E2E).
+- A Viewer sees and opens documents but has no **+** and no **Bin** actions (E2E).
+- Switching with unsaved edits: the draft is kept in the editor and not lost; see US-R130 for the open question about autosave. [CLARIFY: C6] (E2E)
+- Folders cannot yet be created, renamed or moved into; see US-R126. (E2E)
+
+```gherkin
+Scenario: Open a page from a folder
+  Given the tree shows the folder "releases" with the page "Midnat Havn"
+  When I click "Midnat Havn"
+  Then the document bar shows "Midnat Havn" and its slug "releases/midnat-havn"
+
+Scenario: Filter by type
+  Given the project has the types "page" and "release"
+  When I choose the type "release"
+  Then the tree shows only release documents
+
+Scenario: Search finds nothing
+  When I type "zzzz" in "Find a page"
+  Then I see "No pages match"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer (read).
+- API: management API `GET /api/v1/projects/{project}/documents?q=&type=` returning the tree with id, title, slug, type, status, parent; 401, 403, 404 for an unknown project.
+- User feedback: skeleton rows while loading; empty "No pages yet" or "No pages match"; error "Could not load pages" with **Retry**.
+- Activity: none.
+- Telemetry and errors: `editor.page_opened`, `editor.tree_filtered` (no titles or slugs).
+- Background work: no.
+- PR: resotone 6 (tree data and folders; Resotone has no folders or position today).
+
+### US-R111 - Create a document
+As an editor, I want to create a document of a content type, so that I can start a new page.
+- The dialog "New document" asks for **Title** and **Content type** (the project's content types) (E2E).
+- It opens from the page tree **+**, from **New › Document** and from ⌘K › **New document** (E2E).
+- **Create** is disabled while the title is empty or no type is chosen (E2E).
+- **Create** makes the document as a draft and opens it in the editor (E2E, API).
+- **Cancel** or Esc closes without creating (E2E).
+- A project with no content types: the dialog says "This project has no content types yet" and points to Components for an Admin; for others it says to ask an Admin (E2E).
+- The slug comes from the title (lower case, spaces to dashes, accents removed) and can be changed in Info; it is made unique by adding a number if another document has it (Assumed in the use case) (Unit, API).
+- The new document goes in the folder selected in the tree (Assumed) (E2E). [CLARIFY: C7 slug and folder behaviour; the dialog has neither field]
+- [CLARIFY: Project settings has a "Default content type used when someone creates a document without choosing a type", but this dialog always asks for a type; when does the default apply? C8]
+- Creating fails (network, validation): the dialog stays open with the text the person typed and says what went wrong (E2E).
+- A Viewer cannot create: no **+**, and the API answers 403 (API).
+
+```gherkin
+Scenario: Create a release
+  Given the project has the content type "release"
+  When I open "New document", enter Title "Midnat Havn", choose "release" and press "Create"
+  Then "Midnat Havn" opens in the editor with the lamp "Draft"
+
+Scenario: Title missing
+  Given the dialog "New document" is open
+  Then the "Create" button is disabled
+
+Scenario: No content types
+  Given the project has no content types
+  When I open "New document" as an Editor
+  Then I see "This project has no content types yet"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: `POST /api/v1/projects/{project}/documents` {title, type, parent?}; 201; 400 title empty; 403 role; 404 unknown type; 409 slug taken and not made unique.
+- User feedback: the button shows a spinner; success opens the document; errors inline.
+- Activity: `document.created`.
+- Telemetry and errors: `document.created` (type name only, no title).
+- Background work: no.
+- PR: resotone 6.
+
+### US-R112 - Select a component
+As an editor, I want to click a part of the page to edit it, so that I can find the right fields quickly.
+- Moving the mouse over the site gives components a faint coral outline; a click gives the clicked one a coral outline and a label with its component name (E2E).
+- The right panel switches to **Edit** and shows that component's fields (E2E).
+- Left rail › **Layers** shows the document and its components as a tree; a click selects the same way, and the same component is selected on the page, in Layers and in the panel (E2E).
+- A click on a nested component (a card in a grid) selects the card, not the grid (E2E).
+- Click-to-select needs the bridge in the site; without it the page cannot be clicked and selection works from Layers and the panel's body list only (E2E, Integration).
+- Layers shows a component's "use as title" field as its label (E2E).
+- Keyboard: components in Layers can be reached and selected with arrow keys and Enter (E2E).
+- A component the person selects in the site that Studio does not know (a site element without a component) is ignored (Integration).
+
+```gherkin
+Scenario: Click a hero
+  Given "Home" is open and the site has the bridge
+  When I click the hero on the page
+  Then the hero has a coral outline labelled "hero"
+  And the right panel shows the fields of "hero"
+
+Scenario: Select from Layers
+  Given the Layers tree shows "grid" with the card "Concerts"
+  When I click "card · Concerts"
+  Then the card is selected on the page and in the panel
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer to select; Editor to change.
+- API: none (works on the open document; the bridge message is in the preview bridge stories, US-R370 and US-R371).
+- User feedback: selection shows at once.
+- Activity: none.
+- Telemetry and errors: `editor.component_selected` (component name only).
+- Background work: no.
+- PR: resotone 6 (bridge v2 in resotone 12).
+
+### US-R113 - Edit fields in the right panel
+As an editor, I want to change a component's values in the right panel, so that the draft holds my changes.
+- The panel shows the path (for example "Home / grid / card"), the component name and **Move up**, **Duplicate**, **Delete** (E2E).
+- Below are the component's fields; help text from the field settings shows under each field (E2E).
+- Changing a value makes the document "Changed" (published before) or keeps it "Draft" (E2E).
+- A value that breaks a field rule (too long, wrong pattern, outside the number range) shows the rule text under the field and does not block saving a draft; it blocks publishing (US-R132) (Unit, E2E). [CLARIFY: use case says Assumed; confirm that rule breaks only block publishing. C9]
+- Fields with groups show as tabs in the panel (E2E). Not in the prototype.
+- Fields with "Show only when" stay hidden until their condition is met and appear and disappear as the other field changes (Unit, E2E).
+- Translated fields hold one value per language (US-R120) (E2E).
+- At the bottom, "Body of <page>" lists the document's top-level components with **Add component** (E2E).
+- A Viewer sees the fields read-only (E2E).
+- A required field is marked as required (E2E).
+
+```gherkin
+Scenario: Change a headline
+  Given the hero is selected on the published page "Home"
+  When I change "Headline" to "Welcome"
+  Then the lamp of "Home" is "Changed"
+
+Scenario: Conditional field
+  Given the field "Link text" is shown only when "Link" is filled in
+  When I fill in "Link"
+  Then "Link text" appears
+
+Scenario: Viewer is read-only
+  Given I am a Viewer
+  Then the fields in the right panel cannot be changed
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor to change; Viewer reads.
+- API: a change is kept in the editor until saved (US-R130); the field rules come from `GET …/schema`.
+- User feedback: field errors inline in text; the document bar shows "Unsaved changes".
+- Activity: none until saved (the save writes the entry).
+- Telemetry and errors: `editor.field_changed` (field type only, never values).
+- Background work: no.
+- PR: resotone 6.
+
+### US-R114 - Edit text directly on the page
+As an editor, I want to type headlines and texts straight on the page, so that I edit in context.
+- The check box **Edit text on the page** above the site turns it on; it is off by default (E2E). [CLARIFY: toggle or always on; the redesign says "both" and does not mention a toggle. C10]
+- When on, headlines and texts get a dashed coral outline and a text cursor; typing changes the matching field in the right panel too (E2E).
+- Fields that are not text (images, links, options) are edited in the panel only (E2E).
+- Without a bridge that supports inline editing the check box is hidden or disabled with the hint "This site does not support editing on the page" and everything works with the panel only (E2E). [CLARIFY: hidden or disabled. C11]
+- Pasted text arrives as plain text, not with the site's styles (Integration).
+- A Viewer cannot switch it on (E2E).
+
+```gherkin
+Scenario: Type on the page
+  Given the site supports inline editing
+  When I tick "Edit text on the page" and type "Hello" in the headline on the page
+  Then the field "Headline" in the right panel says "Hello"
+
+Scenario: Site without the bridge
+  Given the site has no bridge
+  Then "Edit text on the page" is not available
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: none directly; the bridge talks to Studio in the browser (bridge v2, see US-R370).
+- User feedback: the outline shows what is editable; if the bridge stops answering, a line says "The site stopped answering" and the panel remains usable.
+- Activity: none until saved.
+- Telemetry and errors: `editor.inline_edit_toggled`.
+- Background work: no.
+- PR: resotone 6 and resotone 12.
+
+### US-R115 - Add a component
+As an editor, I want to add a component to the page, so that I can build the page's content.
+- **Add component** under the body list, or under a Components field (for example a grid's Items), opens the dialog "Add component" saying "Allowed in body" with one button per allowed component (E2E).
+- The list comes from the field's **Allowed components** setting; nothing else is offered (API, E2E). Note: the prototype shows every nestable component for every field.
+- Choosing one adds it and selects it (E2E).
+- The new component goes after the selected one. [CLARIFY: use case says Assumed; confirm after the selected one, or at the end. C12] (E2E)
+- **Cancel** and Esc close the dialog (E2E).
+- A field that has reached its **Most** limit does not offer **Add component** and says why (E2E).
+- A field with no allowed components says "No components are allowed here" (E2E).
+- This is the only way to add a component to a page (E2E).
+
+```gherkin
+Scenario: Add a card to a grid
+  Given the grid is selected and its field "Items" allows "card"
+  When I press "Add component" under "Items" and choose "card"
+  Then a card is added to the grid and selected
+
+Scenario: Limit reached
+  Given the field "Items" allows at most 3 and has 3
+  Then there is no "Add component" under "Items"
+  And I see "At most 3 components"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: kept in the draft until saved (US-R130); allowed components from `GET …/schema`.
+- User feedback: new component selected at once; errors inline.
+- Activity: none until saved.
+- Telemetry and errors: `editor.component_added` (component name only).
+- Background work: no.
+- PR: resotone 6.
+
+### US-R116 - Move, duplicate or delete a component
+As an editor, I want to reorder, copy and remove components, so that I can shape the page.
+- **Move up** moves the component one place up in its list; at the top it is disabled (E2E).
+- **Duplicate** adds a copy right after it, with all values, and selects the copy (E2E).
+- **Delete** removes it from the document; a mistake is undone with Undo (E2E).
+- A change that would break a field's **Fewest** or **Most** limit is blocked and says why (Unit, E2E). [CLARIFY: Assumed in the use case. C13]
+- There is no **Move down** in the design. [CLARIFY: how does one move a component down or drag it: drag in Layers or in the body list? C14]
+- Deleting a component that has nested components removes them too; the person sees "Deleted hero and 2 components inside it" with **Undo** (E2E).
+- None of the three buttons has an action in the prototype; they are built from scratch (E2E).
+
+```gherkin
+Scenario: Duplicate
+  Given the card "Concerts" is selected
+  When I press "Duplicate"
+  Then a second card "Concerts" is right after it and selected
+
+Scenario: Delete and undo
+  Given the hero is selected
+  When I press "Delete" and then Undo
+  Then the hero is back in its place
+
+Scenario: Fewest limit
+  Given the field "Items" needs at least 1 and has 1
+  When I press "Delete" on that card
+  Then I see "At least 1 component is needed" and the card stays
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: kept in the draft until saved (US-R130).
+- User feedback: result shows at once; blocked changes show a message under the buttons.
+- Activity: none until saved.
+- Telemetry and errors: `editor.component_moved`, `editor.component_duplicated`, `editor.component_deleted` (component name only).
+- Background work: no.
+- PR: resotone 6.
+
+### US-R117 - Edit nested components
+As an editor, I want to dive into components inside components, so that I can edit a grid of cards one level at a time.
+- A Components field (for example **Items** on a grid) lists its components, for example "card · Concerts" (E2E).
+- A click on one selects it (US-R112) and the path at the top of the panel shows where I am, for example "Home / grid / card" (E2E).
+- **Add component** under the list adds one inside the field (US-R115) (E2E).
+- Going back up is by clicking a part of the path, the parent on the page or in Layers (E2E). [CLARIFY: the use case says going up is by clicking the parent on the page or in Layers; should the path in the panel also be clickable? C15]
+- A single-component field shows its one component the same way, or an empty slot with an add button (E2E).
+
+```gherkin
+Scenario: Dive into a card
+  Given the grid "Items" lists "card · Concerts"
+  When I click "card · Concerts"
+  Then the path reads "Home / grid / card"
+  And the panel shows the card's fields
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: none (draft in the editor).
+- User feedback: none needed.
+- Activity: none.
+- Telemetry and errors: `editor.component_selected`.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R118 - Write rich text
+As an editor, I want to format text in a rich text field, so that the page reads well.
+- The field has a toolbar: **Bold**, **Italic**, **Link**, **Heading**, **List** (E2E).
+- Only the formatting allowed by the field's settings is shown (Unit, E2E).
+- The text is stored as Portable Text, as the JSON view shows (API).
+- Quotes, images and components inside text show in the toolbar only when the field allows them. [CLARIFY: the prototype toolbar does not show them; what is the first-version toolbar? C16]
+- A **Link** asks for an address or a page; a page link is stored by id (E2E).
+- Pasted formatted text is cleaned down to the allowed formatting (Integration).
+- Keyboard shortcuts for bold and italic work in the field (E2E).
+- A Viewer sees the text without the toolbar (E2E).
+
+```gherkin
+Scenario: Bold text
+  Given a rich text field that allows bold
+  When I select "Midnat Havn" and press "Bold"
+  Then the JSON view shows a strong mark on "Midnat Havn"
+
+Scenario: Heading not allowed
+  Given a rich text field that does not allow headings
+  Then the toolbar has no "Heading"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: stored with the draft (US-R130) as Portable Text; 422 when a value has formatting the field does not allow.
+- User feedback: toolbar state shows at once.
+- Activity: none until saved.
+- Telemetry and errors: none of its own (no content).
+- Background work: no.
+- PR: resotone 6.
+
+### US-R119 - Choose a file for an asset field
+As an editor, I want to pick a file from the media library for an asset field, so that I can use images and documents.
+- The field shows the current file's thumbnail and name and "From the media library" (E2E).
+- **Change** opens the media library in a picking mode: the person picks a file and returns to the field with the file set, and the editor and the selected component are unchanged (E2E). [CLARIFY: the prototype opens the Media overlay and replaces the editor's panel; there is no "pick and return". The picker, and how an overlay opens another without losing its place, are not designed. C3]
+- Media is reached from the menu bar; the picker is the same library in a picking mode (E2E).
+- A file kind the field does not allow is greyed out with the reason (E2E).
+- When alt text is required (field rule or project rule) and the file has none, Studio asks for it before the file is used (E2E). [CLARIFY: Assumed in the use case; also see the duplicate rule in project settings. C17]
+- A gallery field ("Several files") lets the person pick several; it is not shown in the prototype (E2E).
+- Removing the file leaves the field empty (E2E).
+- Same behaviour in Global settings (US-R150) (E2E).
+- **Change** on cards and in SEO defaults has no action in the prototype; it is built in this story (E2E).
+
+```gherkin
+Scenario: Pick an image
+  Given the hero has an image field that allows images
+  When I press "Change" and pick "cover.jpg"
+  Then I am back on the hero and the field shows "cover.jpg"
+
+Scenario: File kind not allowed
+  Given the field allows images only
+  When the library opens from "Change"
+  Then "contract.pdf" is greyed out
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: media list `GET …/media?kind=` (see media stories); the choice is a reference stored with the draft.
+- User feedback: library loading, empty ("No files yet. Upload one.") and error states as in the media stories.
+- Activity: none until saved.
+- Telemetry and errors: `editor.asset_picked`.
+- Background work: no.
+- PR: resotone 6 with resotone 9.
+
+### US-R120 - Switch the content language
+As an editor, I want to switch the language I edit, so that I can write every translation.
+- The document bar's language menu appears only when the project has more than one language (E2E).
+- Picking a language makes translated fields show and save that language's value; fields that are not translated keep one value (E2E, API).
+- The JSON view follows the language (US-R138) (E2E).
+- A field with no translation is empty in the panel; the site falls back to the default language only if the project allows it (project settings) (E2E).
+- The live preview also switches language (Assumed) (E2E). [CLARIFY: the prototype site does not change; confirm the preview switches. C18]
+- Switching with unsaved changes keeps them (E2E).
+- A language that is removed from the project no longer shows (E2E).
+
+```gherkin
+Scenario: Edit the Danish headline
+  Given the project has "da" and "en" and "Headline" is translated
+  When I choose "da" and change "Headline" to "Velkommen"
+  And I choose "en"
+  Then "Headline" still shows the English value
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor to write; Viewer to read.
+- API: `GET …/documents/{id}?locale=da`; save with `locale`; 422 unknown locale.
+- User feedback: field values swap at once; none needed.
+- Activity: none.
+- Telemetry and errors: `editor.language_switched` (locale code).
+- Background work: no.
+- PR: resotone 6.
+
+### US-R121 - Check the page at another screen size
+As an editor, I want to see the page at tablet and mobile width, so that I know how it looks on those devices.
+- Above the site: **Desktop**, **Tablet**, **Mobile**; the current one is marked (E2E).
+- **Tablet** narrows the site window to 768 pixels and **Mobile** to 390; the site lays out for that width (E2E).
+- The choice stays while the person switches pages in the same project (E2E).
+- Available to every project role (E2E).
+- If the window is narrower than the chosen width the site window scales down and keeps its layout width (E2E).
+
+```gherkin
+Scenario: Mobile view
+  When I press "Mobile"
+  Then the site window is 390 pixels wide
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer.
+- API: none.
+- User feedback: none.
+- Activity: none.
+- Telemetry and errors: `editor.breakpoint_changed`.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R122 - Undo and redo
+As an editor, I want to undo and redo my changes, so that mistakes cost nothing.
+- **Undo** and **Redo** in the document bar and ⌘Z, ⌘⇧Z revert and bring back the last change in this document (E2E).
+- With nothing to undo or redo the button is disabled (E2E).
+- A new change after an undo drops the redo stack (Unit).
+- Undo covers field edits, adding, moving, duplicating and deleting components (E2E).
+- Older states come from History (US-R137), not from Undo (E2E).
+- How far back Undo reaches (this session or past a save) is not stated. [CLARIFY: C19]
+- Redo has no action in the prototype; it is built in this story (E2E).
+- Undo works with text typed in the page (US-R114) as one step per typing pause (Unit).
+- ⌘Z inside a text field undoes the typing of that field first (E2E).
+
+```gherkin
+Scenario: Undo and redo a headline
+  Given I changed "Headline" from "A" to "B"
+  When I press Undo
+  Then "Headline" is "A"
+  When I press Redo
+  Then "Headline" is "B"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: none (in the editor).
+- User feedback: change shows at once.
+- Activity: none.
+- Telemetry and errors: `editor.undo`, `editor.redo`.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R123 - See and change document info
+As an editor, I want to see and edit a document's slug and status, so that its address is right.
+- Right rail › **Info** shows **Slug** (editable), **Type** (read-only), **Status** with its lamp, and the document id (E2E).
+- Changing the slug is saved with the draft (E2E).
+- A slug with characters outside a to z, 0 to 9, dash and underscore is refused when the project does not allow special characters (project settings) (Unit, API).
+- A slug already used by another document is refused with "That slug is used by <title>" (API).
+- A slug is a path and may contain "/" for folders (for example `releases/midnat-havn`) (Unit). [CLARIFY: do folders and slug paths stay in step? C20]
+- Links and menus that point at the document by id keep working after the slug changes (Integration).
+- Publish later is not here; it is in the publish menu (US-R133) (E2E).
+- Tags and parent folder are not shown yet; see US-R127 and US-R126 (E2E).
+- The document id can be copied (E2E).
+- A published document whose slug changes gets the new slug live on the next publish; the old address stops resolving. [CLARIFY: does the old address redirect? C21]
+
+```gherkin
+Scenario: Change the slug
+  Given "Midnat Havn" has the slug "releases/midnat-havn"
+  When I change the slug to "releases/midnat-havn-2026"
+  Then the draft has that slug
+
+Scenario: Slug already in use
+  Given another document has the slug "about"
+  When I change this slug to "about"
+  Then I see "That slug is used by About"
+
+Scenario: Special characters not allowed
+  Given the project does not allow special characters in slugs
+  When I enter the slug "café"
+  Then I see an error about allowed characters
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor to change; Viewer reads.
+- API: `PATCH …/documents/{id}` {slug} (saved with the draft); 409 slug in use; 422 characters not allowed.
+- User feedback: inline error under the field; saved with the next Save.
+- Activity: `document.slug_changed` (written when saved).
+- Telemetry and errors: `document.slug_changed`.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R124 - Comment on a component
+As a project member, I want to leave a comment on a component, so that the team can discuss the page.
+- Right rail › **Comments** lists comments, each with the author's initials, the component it is about (for example `hero`), when, and the text (E2E).
+- The box "Comment on <selected component>" and the **Comment** button add a comment on the selected component (E2E, API).
+- An empty comment cannot be sent; the button is disabled (E2E).
+- A new comment appears at once for the author and for others who have the document open after a reload or refresh (E2E). [CLARIFY: live update or on reload. C22]
+- Comments are stored on the component and appear in Activity (E2E).
+- Viewers may comment (Assumed in the use case) (API). [CLARIFY: C23]
+- A comment is plain text; links are not clickable and HTML is shown as text (Unit).
+- Mentions, replies and resolving: see US-R128 (not yet designed).
+- Deleting or editing a comment is not designed. [CLARIFY: C24]
+- A comment on a component that is deleted later stays in the list marked "component deleted" (E2E). [CLARIFY: C24]
+
+```gherkin
+Scenario: Comment on the hero
+  Given the hero of "Home" is selected
+  When I type "Is this the right photo?" and press "Comment"
+  Then the list shows my initials, "hero", "just now" and the text
+
+Scenario: Empty comment
+  Given the comment box is empty
+  Then "Comment" is disabled
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer (Assumed) and up.
+- API: `POST …/documents/{id}/comments` {componentKey, text}; `GET …/documents/{id}/comments`; 201; 400 empty text; 403 no access; 404.
+- User feedback: the button shows a spinner; error "Could not send the comment, try again" keeps the text.
+- Activity: `comment.created`.
+- Telemetry and errors: `comment.created` (no text). Sentry only for unexpected errors.
+- Background work: no (notifying a mentioned person is in US-R128).
+- PR: resotone 6 (comments) with resotone 11 (feed).
+
+### US-R125 - Move a document to the Bin and restore it (not yet designed)
+As an editor, I want to delete a document and be able to get it back, so that a mistake is not final.
+- **Not yet designed.** The Bin shows at the bottom of the page tree but has no action; there is no delete in the prototype. The criteria below are the smallest reading. The bin exists in Resotone's API today. [CLARIFY: C25 full design]
+- A document can be deleted from the page tree and from its menu; it moves to the **Bin** and is no longer in the tree or the delivery API (E2E, API). [CLARIFY: where is the delete action? C25]
+- Deleting a published document needs a Publisher or Admin; an Editor may delete drafts only (Assumed in the use case) (API). [CLARIFY: C26]
+- Deleting asks for confirmation naming the document: "Move Midnat Havn to the Bin?" with **Cancel** and **Move to Bin** (E2E). [CLARIFY: confirmations are not designed. C27]
+- In the Bin each document has **Restore** (back in its folder, as a draft) and **Delete for good** (E2E, API).
+- **Delete for good** asks "Delete Midnat Havn for good? This cannot be undone." and needs a Publisher or Admin (E2E, API). [CLARIFY: C26, C27]
+- Restoring puts it back; if its slug is now taken Studio asks for a new one (API).
+- An empty Bin says "The Bin is empty" (E2E).
+- Webhooks with the event "Deleted" are called when a published document goes to the Bin (Integration). [CLARIFY: the redesign names the events published, unpublished, deleted, draft saved; confirm "deleted" means Bin or delete for good. C28]
+- How long the Bin keeps documents is not stated. [CLARIFY: C29]
+- Menu items that link to a binned page: see US-R152 (E2E).
+
+```gherkin
+Scenario: Delete and restore
+  Given I am a Publisher and "Midnat Havn" is published
+  When I choose "Delete" on "Midnat Havn" and confirm "Move to Bin"
+  Then "Midnat Havn" is not in the tree and the delivery API no longer returns it
+  When I open the Bin and press "Restore"
+  Then "Midnat Havn" is back in the tree as a draft
+
+Scenario: Editor cannot delete a published page
+  Given I am an Editor and "Midnat Havn" is published
+  Then I cannot delete "Midnat Havn"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor for drafts; Publisher for published documents and Delete for good (Assumed).
+- API: `DELETE …/documents/{id}` (to the Bin), `POST …/documents/{id}/restore`, `DELETE …/bin/{id}` (for good); 403, 404, 409 slug taken on restore.
+- User feedback: confirmation first; toast "Moved to the Bin" with **Undo**; empty Bin line.
+- Activity: `document.deleted`, `document.restored`, `document.purged`.
+- Telemetry and errors: same names, no titles.
+- Background work: the "Deleted" webhook call goes through the webhook queue (resotone 10). A job to empty the Bin after a time only if C29 says so.
+- PR: resotone 6.
+
+### US-R126 - Duplicate, rename and move documents and make folders (not yet designed)
+As an editor, I want to organise pages in folders and copy or rename them, so that the tree matches how the site is built.
+- **Not yet designed.** In the prototype folders cannot be created, renamed or moved into, and a document cannot be duplicated, renamed or moved. Resotone has no folders or position today. [CLARIFY: C30 whether folders are part of the first version, and what they are]
+- A folder can be created in the tree, renamed, and deleted when empty (E2E). [CLARIFY: C30]
+- A document can be moved into a folder by drag or by a parent choice in Info (E2E). [CLARIFY: C31 where; and does the slug follow the folder?]
+- A document can be duplicated; the copy is a draft with the title "<title> copy" and a new slug (API). [CLARIFY: C32 duplicate]
+- A document can be renamed (its title) from its menu or the document bar (E2E). [CLARIFY: C32]
+- Order of documents inside a folder (position) is not designed. [CLARIFY: C31]
+- Deleting a folder that holds documents asks what to do with them (E2E). [CLARIFY: C30]
+- The role needed is Editor for drafts (Assumed). [CLARIFY: C26]
+
+```gherkin
+Scenario: Duplicate a page
+  Given "Midnat Havn" is open
+  When I choose "Duplicate" from its menu
+  Then a draft "Midnat Havn copy" exists with a different slug
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor (Assumed).
+- API: `POST …/documents/{id}/duplicate`, `PATCH …/documents/{id}` {title, parent, position}, `POST …/folders`; 409 slug in use; 422 move into itself.
+- User feedback: result shows at once with a toast; errors inline.
+- Activity: `document.duplicated`, `document.moved`, `document.renamed`, `folder.created`.
+- Telemetry and errors: same names, no titles.
+- Background work: no.
+- PR: resotone 6 (needs folders in the model).
+
+### US-R127 - Tag a document and filter by tag (not yet designed)
+As an editor, I want to put tags on a document and filter the tree by tag, so that I can find related pages.
+- **Not yet designed.** The Tags screen says tags are "for filtering pages and in the delivery API", but there is no place to put a tag on a document and the tree filters by type only. The criteria are the smallest reading. [CLARIFY: C33 where tags are set]
+- In Info the editor adds and removes tags from the project's tags (E2E). [CLARIFY: C33]
+- The page tree gets a tag filter next to the type filter (E2E).
+- The delivery API returns a document's tags and can filter by them (API).
+- A tag that is deleted in Tags disappears from documents (Integration). [CLARIFY: C34 delete and rename tag; see the lists-and-tags stories]
+- A document with no tags shows nothing extra (E2E).
+- A Viewer sees the tags but cannot change them (E2E).
+
+```gherkin
+Scenario: Filter by tag
+  Given "Midnat Havn" has the tag "concerts"
+  When I choose the tag "concerts" in the page tree
+  Then I see "Midnat Havn" and not pages without that tag
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: tags in `PATCH …/documents/{id}` {tags}; filter `GET …/documents?tag=`; delivery `GET /delivery/v1/documents?tag=`; 422 unknown tag.
+- User feedback: tag chips; empty tree filter "No pages with this tag".
+- Activity: `document.tags_changed`.
+- Telemetry and errors: `document.tags_changed` (counts only).
+- Background work: no.
+- PR: resotone 4 (tags) and resotone 6 (editor).
+
+### US-R128 - Mention, reply to and resolve comments (not yet designed)
+As a project member, I want to mention people, reply in a thread and mark a comment as done, so that comments lead to action.
+- **Not yet designed.** Activity has a "Mentions" tab and "1 comment for you" in Waiting, so mentions must exist, but nothing says how. The criteria are the smallest reading. [CLARIFY: C35]
+- Typing "@" in the comment box offers the project's members; the chosen name becomes a mention (E2E). [CLARIFY: C35]
+- A mentioned person sees the comment under Activity › Mentions and as "1 comment for you" in Waiting (E2E, API).
+- A mentioned person who is not a member of the project cannot be chosen (API).
+- A comment can be replied to; replies are shown under it in a thread (E2E). [CLARIFY: C36]
+- A comment can be marked **Resolved** and reopened by any Editor or its author; resolved comments are hidden behind "Show resolved" (E2E). [CLARIFY: C36 who may resolve]
+- Whether a mention also sends an email is not stated. [CLARIFY: C37]
+- Workflows are later; this story is not a workflow (E2E).
+
+```gherkin
+Scenario: Mention a colleague
+  Given Agnes Hedegaard is a member of the project
+  When I write "@Agnes can you check this?" and press "Comment"
+  Then Agnes sees the comment under Mentions in Activity
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer (Assumed) to comment and reply; Editor to resolve.
+- API: `POST …/comments` {mentions[]}, `POST …/comments/{id}/replies`, `POST …/comments/{id}/resolve` and `…/reopen`; 403, 404, 422 unknown member.
+- User feedback: mention list while typing; resolved comments move away with a toast.
+- Activity: `comment.created`, `comment.replied`, `comment.resolved`.
+- Telemetry and errors: same names, no text.
+- Background work: yes if a mention sends mail (C37): through the mail queue.
+- PR: resotone 6 and resotone 11.
+
+---
+
+## Epic 7: Publishing and history
+
+### US-R130 - Save a draft
+As an editor, I want to save my changes as a draft, so that nothing is lost and nothing goes live.
+- **Save** and ⌘S store the draft and say "Saved as draft" (E2E, API).
+- A published document then shows the "Changed" lamp; a draft stays Draft (E2E).
+- A draft with empty required fields can be saved (E2E, API).
+- Webhooks with the event "Draft saved" are called (Integration).
+- **Save** is disabled when nothing changed (E2E).
+- Save fails (network or a conflict with someone else's edit): Studio says "Could not save, your changes are kept" and offers **Try again**; the person's changes stay on screen (E2E). [CLARIFY: use case says Assumed. C38]
+- Whether Studio also saves by itself is not stated. [CLARIFY: C6]
+- Leaving the editor (closing the tab, switching project) with unsaved changes warns first (E2E). [CLARIFY: C6]
+- A Viewer has no **Save** (API 403) (E2E, API).
+- Save keeps the document's earlier states in History (Integration).
+
+```gherkin
+Scenario: Save
+  Given I changed the headline of the published page "Home"
+  When I press "Save"
+  Then I see "Saved as draft" and the lamp of "Home" is "Changed"
+
+Scenario: Save fails
+  Given the connection is lost
+  When I press "Save"
+  Then I see "Could not save, your changes are kept"
+  And my change is still in the headline field
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: `PUT …/documents/{id}/draft`; 200; 403 role; 404; 409 changed by someone else since it was opened (see US-R141); 422 a value the type does not allow.
+- User feedback: spinner on **Save**; "Saved as draft"; errors with retry.
+- Activity: `document.draft_saved`.
+- Telemetry and errors: `document.draft_saved`; Sentry only for unexpected errors; no content.
+- Background work: yes for the "Draft saved" webhook, through the webhook queue (resotone 10).
+- PR: resotone 6.
+
+### US-R131 - Publish a document
+As a Publisher, I want to publish a document, so that visitors see it.
+- **Publish**, ⌘⇧P and ⌘K › **Publish this page** save and publish in one step and say "Published" (E2E, API).
+- The lamp turns green (E2E).
+- The delivery API returns the new version straight away (API).
+- Webhooks with the event "Published" are called; publishes within one minute are bundled into one call (Integration).
+- No confirmation step (E2E).
+- An Editor does not get **Publish**; the button is not shown, or shown disabled with "Ask a Publisher". [CLARIFY: use case says Assumed. C39] (E2E, API 403)
+- A required field is empty: US-R132 (E2E).
+- Publishing a document that is already up to date says "Already published" and does nothing (E2E, API).
+- Publishing fails: the document stays as it was and Studio says so (E2E).
+- A document linking to unpublished pages publishes anyway (E2E). [CLARIFY: see US-R152 C40]
+
+```gherkin
+Scenario: Publish
+  Given I am a Publisher and "Midnat Havn" is a draft
+  When I press "Publish"
+  Then I see "Published" and the lamp is green
+  And the delivery API returns "Midnat Havn"
+
+Scenario: Editor has no Publish
+  Given I am an Editor
+  Then I cannot publish
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Publisher.
+- API: `POST …/documents/{id}/publish`; 200; 403 role; 404; 422 `required_field_empty` with the field path (US-R132); 409 changed by someone else (US-R141).
+- User feedback: spinner; "Published"; error with retry and reference id for unexpected ones.
+- Activity: `document.published`.
+- Telemetry and errors: `document.published` (type name only). Sentry only for unexpected errors.
+- Background work: yes: webhook bundling and delivery (resotone 10); cache invalidation for the delivery API.
+- PR: resotone 6.
+
+### US-R132 - Publishing is blocked by a required field
+As a Publisher, I want to be told which field stops me publishing, so that I can fix it.
+- With an empty **Required** field **Publish** does not publish; Studio selects the component, marks the field and says "<field> is required" (E2E, API).
+- The rule text from field settings shows: "The document cannot be published while it is empty" (E2E).
+- All empty required fields are listed, not only the first, with a click to jump to each (E2E, API). [CLARIFY: the use case names one field; confirm listing all. C41]
+- Saving a draft with empty required fields is allowed (E2E, API).
+- The same block applies from ⌘⇧P, ⌘K and Publish later (US-R133) (E2E).
+- A required field inside a nested component that the page uses is checked too (Unit).
+- A required field in a language other than the one being edited: all languages must be filled, or only the default? [CLARIFY: C42] (Unit)
+- Fields with "Show only when" that are hidden are not required (Unit).
+
+```gherkin
+Scenario: Required headline empty
+  Given the field "Headline" of the hero is required and empty
+  When I press "Publish"
+  Then the document is not published
+  And the hero is selected and I see "Headline is required"
+
+Scenario: Draft is allowed
+  Given the same empty field
+  When I press "Save"
+  Then I see "Saved as draft"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Publisher.
+- API: the publish endpoint answers 422 with `{code: "required_field_empty", fields: [{path, label}]}`.
+- User feedback: field marked with text, not only colour; summary above the document: "2 fields need a value before publishing".
+- Activity: none (nothing happened).
+- Telemetry and errors: `document.publish_blocked` (count of fields only); an expected outcome, not Sentry.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R133 - Publish later
+As a Publisher, I want to schedule a publish, so that a page goes live at a chosen time.
+- The arrow next to **Publish** › **Publish later…** opens the dialog "Publish later" with "<title> goes live at the chosen time" and **Date and time** (E2E).
+- **Schedule** schedules it and says "Scheduled"; **Cancel** and Esc close without scheduling (E2E, API).
+- A time in the past is refused with "Pick a time in the future" (Unit, API).
+- At the time the document is published as in US-R131, with the draft as it is then, and webhooks are called (Integration).
+- The time zone is shown in the dialog and the time is stored in UTC. [CLARIFY: the time zone is not stated; project time zone or the person's? C43] (Unit, E2E)
+- Until then it shows in Activity › Waiting as "1 page is scheduled" and in the feed as "scheduled" (E2E).
+- A required field empty at the time of scheduling is blocked as in US-R132; one that becomes empty before the time makes the publish fail and the person is told (Integration). [CLARIFY: C44 what happens if the publish fails when the time comes]
+- Scheduling again replaces the earlier schedule (API). See US-R139 for seeing and cancelling. [CLARIFY: C45]
+- Only a Publisher or Admin sees the item (E2E).
+
+```gherkin
+Scenario: Schedule a page
+  Given I am a Publisher and "Midnat Havn" is a draft
+  When I choose "Publish later…", pick tomorrow 09:00 and press "Schedule"
+  Then I see "Scheduled"
+
+Scenario: Time in the past
+  When I pick yesterday and press "Schedule"
+  Then I see "Pick a time in the future" and nothing is scheduled
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Publisher.
+- API: `POST …/documents/{id}/schedule` {publishAt}; 201; 403; 404; 422 past time or required field empty.
+- User feedback: spinner on **Schedule**; "Scheduled" with the time; errors inline.
+- Activity: `document.scheduled`, then `document.published` with "by schedule" when it runs.
+- Telemetry and errors: `document.scheduled`, `document.schedule_ran`, `document.schedule_failed` (no titles). Sentry for an unexpected failure of the job.
+- Background work: yes. A scheduled-publish job that survives restarts and runs once (resotone 6).
+- PR: resotone 6.
+
+### US-R134 - Unpublish a document
+As a Publisher, I want to take a page off the live site, so that visitors no longer see it.
+- Publish arrow › **Unpublish** is shown only for a published document (E2E).
+- Studio says "Unpublished"; the lamp shows Draft; the delivery API no longer returns the page (E2E, API).
+- Webhooks with the event "Unpublished" are called (Integration).
+- Studio asks first: "Take Midnat Havn off the live site?" with **Cancel** and **Unpublish**. [CLARIFY: the prototype has no confirmation; Assumed in the use case. C27] (E2E)
+- Menus that link to the page: the item is skipped by the site or flagged in Global settings (US-R152). [CLARIFY: C40] (E2E)
+- A scheduled publish of the same document is not cancelled by Unpublish; it still runs. [CLARIFY: C45] (Integration)
+- A Viewer or Editor does not see the item (API 403) (E2E, API).
+
+```gherkin
+Scenario: Unpublish
+  Given I am a Publisher and "Midnat Havn" is published
+  When I choose "Unpublish" and confirm
+  Then I see "Unpublished" and the lamp is "Draft"
+  And the delivery API does not return "Midnat Havn"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Publisher.
+- API: `POST …/documents/{id}/unpublish`; 200; 403; 404; 409 not published.
+- User feedback: confirm dialog, spinner, "Unpublished".
+- Activity: `document.unpublished`.
+- Telemetry and errors: `document.unpublished`.
+- Background work: yes: webhook call and cache invalidation.
+- PR: resotone 6.
+
+### US-R135 - Discard changes
+As an editor, I want to throw away my unpublished changes, so that the draft is the published version again.
+- Publish arrow › **Discard changes** is enabled only when the document is published and has changes (E2E).
+- Studio says "Changes discarded"; the draft is the published version; the lamp turns green (E2E, API).
+- Studio asks first: "Discard changes to Midnat Havn? They stay in History." with **Cancel** and **Discard**. [CLARIFY: the prototype has no confirmation; Assumed in the use case. C27]
+- The discarded changes stay in History and can be restored (US-R137) (E2E, Assumed). [CLARIFY: C46]
+- On a document never published the item is disabled with a hint (E2E).
+- Webhooks are not called (nothing public changed) (Integration). [CLARIFY: C46]
+- Editor and above may discard (use case); a Viewer may not (API).
+
+```gherkin
+Scenario: Discard
+  Given "Home" is published and I changed the headline
+  When I choose "Discard changes" and confirm
+  Then I see "Changes discarded" and the lamp is green
+  And the headline has the published value
+
+Scenario: Never published
+  Given "New page" was never published
+  Then "Discard changes" is disabled
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: `POST …/documents/{id}/discard`; 200; 403; 404; 409 no changes or never published.
+- User feedback: confirm dialog, "Changes discarded".
+- Activity: `document.changes_discarded`.
+- Telemetry and errors: `document.changes_discarded`.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R136 - Read a document's status
+As a project member, I want to see at a glance what visitors see, so that I know what is live.
+- The status lamp shows green Published, empty Draft, coral Changed in the page tree, the document bar, ⌘K, Activity rows and Info (E2E).
+- The status word is shown next to the lamp wherever there is room, so that colour is not the only cue (E2E).
+- The site window's title shows the URL and "draft" (E2E).
+- The legend under the tree explains the three (E2E).
+- Scheduled has no lamp of its own. [CLARIFY: C47 see US-R139] (E2E)
+- The lamp updates when the status changes without reloading, in the same browser (E2E).
+- All project roles see it (E2E).
+
+```gherkin
+Scenario: Lamp after a change
+  Given "Home" is published
+  When I change a headline and save
+  Then the lamp in the tree, the document bar and ⌘K is coral and says "Changed"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer.
+- API: the status is part of the document list and document responses (`status`: `draft`, `published`, `changed`).
+- User feedback: none needed.
+- Activity: none.
+- Telemetry and errors: none.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R137 - See history and restore a version
+As an editor, I want to see a document's versions and bring one back, so that I can undo older mistakes.
+- Right rail › **History** lists versions, newest first: what happened (Published, Edited hero, Edited text, Created), who and when (E2E, API).
+- The newest shows its status; the others have **Restore** (E2E).
+- **Restore** makes the old content the new draft, says "Restored as a new draft", and publishes nothing (E2E, API).
+- The restore is itself a new entry in History (E2E).
+- History is also reached from an Activity row about the page (activity stories) and opens the right rail (E2E). [CLARIFY: the row should highlight the version it was about; not built in the prototype. C48]
+- Comparing two versions is not designed. [CLARIFY: C49]
+- History opens with a loading state and an empty state ("No history yet") (E2E).
+- A Viewer sees History but has no **Restore** (E2E, API 403).
+- A long history loads in pages ("Show older") (API).
+- Restoring a version that has a slug now used elsewhere keeps the document's current slug (Integration). [CLARIFY: C50]
+
+```gherkin
+Scenario: Restore
+  Given "Home" has the versions "Published", "Edited hero", "Created"
+  When I press "Restore" on "Created"
+  Then I see "Restored as a new draft"
+  And the draft has the content of "Created"
+  And the published version is unchanged
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor to restore; Viewer reads.
+- API: `GET …/documents/{id}/versions` (paged), `POST …/documents/{id}/versions/{version}/restore`; 403; 404; 409 changed by someone else.
+- User feedback: skeleton while loading; "No history yet"; "Restored as a new draft".
+- Activity: `document.version_restored`.
+- Telemetry and errors: `document.version_restored`.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R138 - See the page as JSON
+As a developer, I want to see a document exactly as the delivery API returns it, so that I can build the site against it.
+- Right rail › **JSON** shows id, type, slug, locale, status, updatedAt and the fields with nested components (`_type`, `_key`) (E2E, API).
+- **Draft** and **Published** switch the view; the JSON follows the language picked in the document bar (E2E).
+- **Published** on a never-published document says "Not published yet" (E2E). [CLARIFY: Assumed in the use case. C51]
+- **Copy** copies the JSON; a short "Copied" is shown (E2E).
+- **Download** saves `<slug>.<locale>.<draft|published>.json`; slashes in the slug become dashes (Unit, E2E).
+- A note says it is the same JSON the API returns for `/<slug>` in that locale (E2E).
+- The JSON is the real data of the document, not sample data (API). Note: the prototype's JSON is fixed sample data.
+- Long JSON is scrollable and keeps its indentation (E2E).
+- All project roles may see it; draft JSON needs project read access (API).
+
+```gherkin
+Scenario: Download the published JSON
+  Given "releases/midnat-havn" is published and the language is "da"
+  When I choose "Published" and press "Download"
+  Then a file "releases-midnat-havn.da.published.json" is saved
+
+Scenario: Not published
+  Given "Draft page" was never published
+  When I choose "Published"
+  Then I see "Not published yet"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer.
+- API: `GET …/documents/{id}/json?state=draft|published&locale=`; the same shape as `GET /delivery/v1/documents/{slug}`; 404 for a state that does not exist.
+- User feedback: skeleton while loading; "Not published yet"; error with retry.
+- Activity: none.
+- Telemetry and errors: `document.json_viewed`, `document.json_downloaded`.
+- Background work: no.
+- PR: resotone 6.
+
+### US-R139 - See and cancel a schedule (not yet designed)
+As a Publisher, I want to see when a page is scheduled and cancel it, so that I am not surprised.
+- **Not yet designed.** The schedule shows only in Activity › Waiting and the feed; the document itself shows nothing and the lamp has no "scheduled" state. The criteria are the smallest reading. [CLARIFY: C47]
+- The document bar shows "Goes live <date and time>" for a scheduled document (E2E). [CLARIFY: C47 lamp or text]
+- The publish menu has **Cancel schedule** while one exists (E2E, API).
+- A schedule can be changed by scheduling again (US-R133) (API).
+- The page tree shows a small mark for scheduled documents (E2E). [CLARIFY: C47]
+- A schedule disappears when it has run or when it is cancelled (Integration).
+- Waiting in Activity shows the same schedules (E2E).
+
+```gherkin
+Scenario: Cancel a schedule
+  Given "Midnat Havn" is scheduled for tomorrow 09:00
+  When I choose "Cancel schedule"
+  Then "Midnat Havn" shows no schedule and stays a draft
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Publisher.
+- API: `GET …/documents/{id}/schedule`, `DELETE …/documents/{id}/schedule`; 404 none.
+- User feedback: "Schedule cancelled"; error inline.
+- Activity: `document.schedule_cancelled`.
+- Telemetry and errors: `document.schedule_cancelled`.
+- Background work: yes: the job from US-R133 must skip a cancelled schedule.
+- PR: resotone 6.
+
+### US-R140 - Confirmations for risky document actions (not yet designed)
+As an editor, I want a pause before something is hard to take back, so that I do not unpublish or discard by mistake.
+- **Not yet designed.** The prototype has no confirmation for Unpublish, Discard changes or delete. [CLARIFY: C27 which actions confirm and how]
+- Unpublish, Discard changes, Move to Bin and Delete for good each open a dialog that names the document and says what will happen (E2E).
+- The dialog's main button names the action, not "OK"; **Cancel** is the first choice for Esc (E2E).
+- Publish does not confirm (decided in the prototype) (E2E).
+- ⌘K › Publish this page does not confirm either; Unpublish and Discard from ⌘K, if offered, would confirm (E2E). [CLARIFY: C27]
+- A confirmation dialog traps focus and reads aloud what it will do (E2E).
+
+```gherkin
+Scenario: Cancel the confirmation
+  Given I chose "Unpublish" on "Midnat Havn"
+  When I press "Cancel"
+  Then "Midnat Havn" is still published
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: as the action behind it.
+- API: none of its own.
+- User feedback: the dialog, then the action's own message.
+- Activity: none until confirmed.
+- Telemetry and errors: `confirm.shown`, `confirm.accepted`, `confirm.cancelled` (action name).
+- Background work: no.
+- PR: resotone 6.
+
+### US-R141 - Two people editing one document (not yet designed)
+As an editor, I want to know when someone else changes the same document, so that we do not overwrite each other.
+- **Not yet designed.** Neither source addresses it. The criteria state only what must not happen: silent loss of work. [CLARIFY: C52 choice of approach: lock, merge, last-write-wins with a warning]
+- When I save and someone else has saved since I opened the document, Studio does not overwrite: it says "<name> saved a newer version" and offers **Reload** and **Keep mine for now** (E2E, API 409). [CLARIFY: C52]
+- My unsaved changes are never discarded without my choice (E2E).
+- Studio shows who else has the document open. [CLARIFY: C53 presence: wanted or not]
+- The same check applies to Publish, Restore and Discard (API).
+- Global settings has the same problem (US-R155) (API).
+
+```gherkin
+Scenario: A newer version exists
+  Given Agnes saved "Home" after I opened it
+  When I press "Save"
+  Then I see "Agnes Hedegaard saved a newer version"
+  And my changes are still on screen
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: writes carry the version they were based on (`If-Match` or `baseVersion`); 409 `version_conflict` with the newer version's author and time.
+- User feedback: dialog with the two choices; no data lost.
+- Activity: none.
+- Telemetry and errors: `document.save_conflict` (expected outcome, not Sentry).
+- Background work: no (live presence, if wanted, needs a channel; see C53).
+- PR: resotone 6.
+
+---
+
+## Epic 8: Global settings and navigation
+
+### US-R150 - Edit the site's general settings
+As an editor, I want to edit the settings that belong to the whole site, so that the site name, logo and contacts are in one place.
+- Menu bar › **Global settings** (and ⌘K › Go to) opens the overlay with the tab **General** (E2E).
+- The tab shows the fields of the project's general settings component, for example **Site name**, **Logo** (asset with **Change**), **Contact email**, **Address**, **Footer text** (E2E).
+- The fields are defined by the project in Components (kind Global); none is built in (API).
+- Each global component of the project gets a tab; a new global component gets a tab at once (E2E).
+- **Change** on an asset opens the picker (US-R119) (E2E).
+- Field rules, help text and required marks work as in US-R113 (E2E).
+- A project with no global components shows "No global components yet" and, for an Admin, a link to Components (E2E).
+- Translated fields follow a language menu in the overlay. [CLARIFY: the redesign mentions a language switch; the overlay has none. C54] (E2E)
+- An Editor edits; a Viewer reads (E2E, API).
+- The prototype's sample data has one global component only; the tab rule applies to however many the project has (E2E).
+
+```gherkin
+Scenario: Change the site name
+  Given the project has a global component "General" with the field "Site name"
+  When I open "Global settings", change "Site name" to "Kobber Natbus" and press "Save"
+  Then I see "Saved as draft"
+
+Scenario: A new global component
+  Given an Admin has added the global component "Cookie banner"
+  When I open "Global settings"
+  Then I see a tab "Cookie banner"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor to edit; Viewer reads.
+- API: `GET …/globals`, `GET …/globals/{component}`, `PUT …/globals/{component}/draft`; 403; 404; 422 a rule broken.
+- User feedback: skeleton in the overlay; "Saved as draft"; inline field errors; empty "No global components yet".
+- Activity: `global.draft_saved` (see US-R155).
+- Telemetry and errors: `global.opened`, `global.draft_saved` (component name only).
+- Background work: the "Draft saved" webhook as for documents.
+- PR: resotone 7.
+
+### US-R151 - Edit SEO defaults
+As an editor, I want default SEO values, so that pages without their own still have a title, description and share image.
+- Tab **SEO defaults** shows **Title pattern** (for example `{page} · <site name>`), **Default description** ("Used when a page has no description of its own") and **Default share image** with **Change** (E2E).
+- **Save** and **Publish** store them as in US-R155 (E2E).
+- Resotone only stores the values; the site applies them through the delivery API (API). [CLARIFY: Assumed in the use case. C55]
+- The title pattern's placeholders are documented in the field's help text; an unknown placeholder is refused or left as text. [CLARIFY: C55]
+- **Change** on the share image has no action in the prototype; it uses the picker (US-R119) (E2E).
+- The tab exists only if the project has an SEO defaults global component (E2E). [CLARIFY: the prototype's `seo` is Universal, not Global. C56]
+
+```gherkin
+Scenario: Set the default description
+  Given the project has the global component "SEO defaults"
+  When I open the tab "SEO defaults", type a default description and press "Save"
+  Then I see "Saved as draft"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: as US-R150 for the SEO component; 422 when the title pattern breaks its rule.
+- User feedback: as US-R150.
+- Activity: `global.draft_saved`.
+- Telemetry and errors: as US-R150.
+- Background work: as US-R150.
+- PR: resotone 7.
+
+### US-R152 - Edit a navigation's items
+As an editor, I want to edit the items of a menu, so that the site's navigation is right.
+- A navigation tab (for example **Header**) shows its name and the word "navigation", **Rename** (US-R154), and a table of items: grip, **Label**, **Links to** and **More** (E2E).
+- **Links to** shows a page with its slug, or an external address marked "external" (E2E).
+- Dragging an item by its grip reorders it; the order is kept with the draft (E2E). Also possible with the keyboard (move up and down) (E2E).
+- **Add item** adds an item: a label, and a page (chosen from the project's documents) or an address (E2E).
+- **More** on an item: **Edit** and **Remove** (E2E). [CLARIFY: Assumed in the use case. C57]
+- Page links are stored by document id, so a renamed page keeps its place (API).
+- A linked page that is deleted or unpublished: the item is flagged "page is not published" in the table; nothing is removed automatically (E2E). [CLARIFY: C40]
+- An external address must be a valid URL (Unit, API).
+- The `navItem` component has `children`, so menus can nest. The table shows a flat list; nesting is not designed. [CLARIFY: C58 nested menus in the first version?]
+- The prototype has no action for **Add item**, **More** or dragging; all are built in this story.
+- An empty navigation says "No items yet" with **Add item** (E2E).
+
+```gherkin
+Scenario: Add a page to the header
+  Given the tab "Header" lists "Home" and "About"
+  When I press "Add item", enter the label "Releases", pick the page "Releases" and save
+  Then the table lists "Releases" with its slug
+
+Scenario: Reorder
+  Given "About" is above "Releases"
+  When I drag "Releases" above "About"
+  Then "Releases" is first
+
+Scenario: A linked page is unpublished
+  Given the item "Midnat Havn" links to a page that was unpublished
+  Then the item shows "page is not published"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor.
+- API: the navigation is a global component's draft: `PUT …/globals/{component}/draft`; 422 for a bad address or a link to a document that does not exist.
+- User feedback: result in the table; "Saved as draft"; empty "No items yet"; errors inline.
+- Activity: `global.draft_saved`.
+- Telemetry and errors: `navigation.item_added`, `navigation.item_removed`, `navigation.reordered` (counts only).
+- Background work: no.
+- PR: resotone 7.
+
+### US-R153 - Add a navigation
+As a developer, I want to add another navigation, so that the site can have a header, a footer and more menus.
+- **Add navigation** under the tabs opens the dialog "Add navigation" asking for **Name** (for example "Sidebar") with the hint "A new navigation component. The site asks for it by name in the delivery API" (E2E).
+- **Add** creates it and a new tab appears (E2E, API).
+- **Cancel** and Esc close without creating (E2E).
+- A name that is empty or already taken is refused with a message and the dialog stays open (Unit, API).
+- Only Admin (and Developer role) sees **Add navigation**; Assumed in the use case. [CLARIFY: C59 the button is in an overlay editors use]
+- Each navigation is its own component or an entry of one `navigation` component. [CLARIFY: C60; the redesign and the dialog say "component", the Components sample shows one Global `navigation` with a `name` field]
+- Removing a navigation is not designed. [CLARIFY: C61]
+- The name may be used in a URL by the site, so letters, digits and dashes are allowed (Unit). [CLARIFY: C60]
+
+```gherkin
+Scenario: Add a sidebar navigation
+  Given I am an Admin
+  When I press "Add navigation", enter "Sidebar" and press "Add"
+  Then the tabs include "Sidebar"
+
+Scenario: Name taken
+  Given a navigation "Header" exists
+  When I enter "Header" in "Add navigation"
+  Then I see an error that the name is taken and nothing is added
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Admin (Assumed).
+- API: `POST …/globals` {name, kind: navigation}; 201; 403; 409 name taken; 422 name not allowed.
+- User feedback: spinner on **Add**; the new tab opens; errors inline.
+- Activity: `global.navigation_created`.
+- Telemetry and errors: `global.navigation_created`.
+- Background work: no.
+- PR: resotone 7.
+
+### US-R154 - Rename a navigation
+As a developer, I want to rename a navigation, so that its name matches what the site asks for.
+- **Rename** on a navigation tab opens a dialog with the current name; the person types a new name and saves (E2E). [CLARIFY: Assumed in the use case; not designed. C62]
+- Studio warns: "The site asks for this navigation by name. Change the site as well, or it will stop finding it." and needs a second click to continue (E2E).
+- A name that is empty or taken is refused (Unit, API).
+- The delivery API serves the navigation under the new name from the next publish; the old name no longer answers. [CLARIFY: C62 does the old name redirect for a while?]
+- Admin only (Assumed) (API 403). [CLARIFY: C59]
+- The prototype's **Rename** has no action.
+
+```gherkin
+Scenario: Rename with a warning
+  Given a navigation "Header"
+  When I press "Rename" and enter "Top"
+  Then I see the warning that the site asks for the navigation by name
+  When I confirm
+  Then the tab is called "Top"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Admin (Assumed).
+- API: `PATCH …/globals/{component}` {name}; 200; 403; 404; 409 taken.
+- User feedback: warning, then the new tab name; errors inline.
+- Activity: `global.navigation_renamed`.
+- Telemetry and errors: `global.navigation_renamed`.
+- Background work: no.
+- PR: resotone 7.
+
+### US-R155 - Save and publish global settings
+As an editor and a Publisher, I want to save and publish the global settings, so that the whole site uses the new values.
+- **Save** (top right) says "Saved as draft" (E2E, API).
+- **Publish** says "Published"; the delivery API returns the new values (E2E, API).
+- Publishing is for Publisher and above (Assumed); an Editor sees **Save** only (E2E, API 403). [CLARIFY: C63]
+- Required fields empty block **Publish** as in US-R132; **Save** is allowed (E2E, API).
+- Whether **Save** and **Publish** cover all tabs or only the open one is not stated. [CLARIFY: C64]
+- Global settings has draft and published states but the overlay shows no status lamp, no History and no way to discard. [CLARIFY: C65; add them or not in the first version?]
+- Webhooks "Draft saved" and "Published" are called as for documents (Integration).
+- Two people editing the same global settings: as US-R141 (API).
+- Closing the overlay with unsaved changes asks first (US-R101) (E2E).
+- A failed save keeps the person's changes and says so (E2E).
+
+```gherkin
+Scenario: Publish global settings
+  Given I am a Publisher and I changed "Site name" and saved
+  When I press "Publish"
+  Then I see "Published"
+  And the delivery API returns the new "Site name"
+
+Scenario: Editor cannot publish
+  Given I am an Editor
+  Then the overlay has "Save" and no "Publish"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor to save; Publisher to publish.
+- API: `PUT …/globals/{component}/draft`, `POST …/globals/{component}/publish`; 200; 403; 404; 409 changed by someone else; 422 required field empty.
+- User feedback: spinner; "Saved as draft" or "Published"; errors inline.
+- Activity: `global.draft_saved`, `global.published`.
+- Telemetry and errors: same names, component name only.
+- Background work: yes: webhooks, as US-R131.
+- PR: resotone 7.
+
+### US-R156 - Status, history and language in Global settings (not yet designed)
+As an editor, I want global settings to show their status and history and let me switch language, so that they behave like pages.
+- **Not yet designed.** [CLARIFY: C65, C54]
+- A status lamp for each tab shows Published, Draft or Changed (E2E).
+- A History list per global component with **Restore** as in US-R137 (E2E).
+- A language menu in the overlay for translated fields (E2E).
+- **Discard changes** for a global component with unpublished changes (E2E).
+
+```gherkin
+Scenario: Lamp on a tab
+  Given I saved a change in "General" that is not published
+  Then the tab "General" shows the lamp "Changed"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor to see; Editor to restore and discard (as for documents).
+- API: `GET …/globals/{component}/versions`, `…/restore`, `…/discard`.
+- User feedback: as documents.
+- Activity: `global.version_restored`, `global.changes_discarded`.
+- Telemetry and errors: same names.
+- Background work: no.
+- PR: resotone 7.
+
+---
+
+## Epic 9: Help
+
+### US-R160 - Read the documentation and what's new
+As a signed-in person, I want to open the documentation and the changelog, so that I can learn and see what changed.
+- Menu bar › **?** › **Documentation** opens Resotone's documentation; **What's new** opens the changelog (E2E).
+- Both open in a new browser tab (Assumed in the use case) (E2E).
+- The address of each is a setting of the installation with a default to the project's public pages; no address of a particular company is in the code. [CLARIFY: where the docs live is not stated. C66]
+- The Help menu shows the same items outside a project, except those that need a project (E2E).
+- If an installation has no address for an item it is hidden (E2E). [CLARIFY: C66]
+- Both are toasts in the prototype; they become real links in this story.
+
+```gherkin
+Scenario: Open the documentation
+  Given I am signed in
+  When I open the Help menu and choose "Documentation"
+  Then the documentation opens in a new tab
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any signed-in person.
+- API: `GET /api/v1/installation` returns the addresses and version (public parts only); 401 when signed out.
+- User feedback: menu opens at once.
+- Activity: none.
+- Telemetry and errors: `help.link_opened` (item name).
+- Background work: no.
+- PR: resotone 5.
+
+### US-R161 - See the API reference for the project
+As a developer, I want the project's API address, id and an example call, so that I can make a first request.
+- **?** › **API reference for <project>** shows only inside a project (E2E).
+- The dialog "API reference" says "Delivery API for <project>. Read-only, with a key from Project settings" (E2E).
+- It shows the **Project id** (read-only) with a **Copy** button (E2E). Note: the prototype has no Copy here; project settings has.
+- It shows an example call for the home page: `curl <installation address>/delivery/v1/documents/home?locale=da -H "Authorization: Bearer rk_pub_…"`, with the installation's real address and the project's default language (E2E, Assumed in the use case).
+- **Full reference** opens the full API reference; **Close** and Esc close (E2E).
+- The example key is a placeholder; Studio never prints a real key here (E2E).
+- How a call picks the project (key, header or path) is not stated; the example must match whichever is chosen. [CLARIFY: C67; the dialog shows a project id but the example call does not use it]
+- If the project has no document `home`, the example uses the slug of the first published document (Unit). [CLARIFY: C67]
+
+```gherkin
+Scenario: Read the example call
+  Given the project "Kobber Natbus" is open
+  When I choose "API reference for Kobber Natbus" in the Help menu
+  Then I see "Delivery API for Kobber Natbus"
+  And I see the Project id and a curl example
+  When I press "Copy" next to the Project id
+  Then the id is on my clipboard
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: project Viewer (the dialog contains no secret). [CLARIFY: C67 whether a Viewer should see the project id]
+- API: none of its own (project id and address come from `GET /api/v1/projects/{project}` and `…/installation`).
+- User feedback: opens at once; "Copied".
+- Activity: none.
+- Telemetry and errors: `help.api_reference_opened`.
+- Background work: no.
+- PR: resotone 5 (dialog) with resotone 3 (the delivery schema it links to).
+
+### US-R162 - Report a problem or contact support
+As a signed-in person, I want to reach the project or the operator, so that I can get help.
+- **Report a problem** opens a new GitHub issue for Resotone in a new tab (E2E).
+- **Contact support** opens an email to the installation's support address (E2E).
+- When the installation has no support address **Contact support** is hidden (E2E). [CLARIFY: Assumed in the use case. C68]
+- The support address is set by the operator of the installation; no address of a particular company is in code (E2E, Integration).
+- The operator can point **Report a problem** elsewhere. [CLARIFY: C68 not stated]
+- The issue and the mail start empty; Studio fills in nothing personal. It may fill in the version (the installed version) in the issue (E2E). [CLARIFY: C68]
+- The prototype uses `support@example.com`; real data comes from the installation setting (US-R385).
+
+```gherkin
+Scenario: Contact support
+  Given the installation has the support address "support@example.org"
+  When I choose "Contact support"
+  Then my mail program opens with a new mail to "support@example.org"
+
+Scenario: No support address
+  Given the installation has no support address
+  Then the Help menu has no "Contact support"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any signed-in person.
+- API: the address comes from `GET /api/v1/installation`.
+- User feedback: none needed.
+- Activity: none.
+- Telemetry and errors: `help.report_opened`, `help.support_opened`.
+- Background work: no.
+- PR: resotone 5.
+
+### US-R163 - See the installed version
+As a signed-in person, I want to see which version is running, so that I can quote it in a report.
+- The bottom of the Help menu shows the version and "self-hosted", for example "Resotone v3.10.0 · self-hosted" (E2E).
+- The version comes from the running server, not from the Studio build (API). Note: the prototype's "v0.14.2" is example text.
+- If the server and Studio versions differ the menu shows both. [CLARIFY: C69 whether to show a mismatch]
+- The text can be selected and copied (E2E).
+- The version is the same for every signed-in person (API).
+
+```gherkin
+Scenario: Version in the menu
+  Given the server reports version "3.10.0"
+  When I open the Help menu
+  Then the last line says "Resotone v3.10.0 · self-hosted"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: any signed-in person.
+- API: `GET /api/v1/installation` {version}; 401 when signed out.
+- User feedback: shows with the menu; if the call fails the line says "Version not available".
+- Activity: none.
+- Telemetry and errors: none.
+- Background work: no.
+- PR: resotone 5.
+
+---
+
+## Clarifications
+
+Where the use cases or the redesign leave something open. Nothing here is decided.
+
+- C1 Project settings is both an icon and a user-menu item (US-R100). Which stays?
+- C2 Closing an overlay with unsaved changes: warn? (US-R101)
+- C3 Picker that returns a file to the field, and nested overlays that keep the place (US-R101, US-R119).
+- C4 Import from Storyblok in the New menu or not (US-R102).
+- C5 ⌘S inside an overlay saves that overlay (US-R106).
+- C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).
+- C7 New document: slug from the title and the folder from the tree selection (US-R111).
+- C8 When "Default content type" applies if the dialog always asks for a type (US-R111).
+- C9 A broken field rule blocks publishing but not saving (US-R113).
+- C10 "Edit text on the page" as a toggle or always on (US-R114).
+- C11 Hidden or disabled when the site has no inline bridge (US-R114).
+- C12 Where a new component is placed (US-R115).
+- C13 Block moves and deletes that break Fewest/Most (US-R116).
+- C14 How to move a component down, and drag in Layers or the body list (US-R116).
+- C15 A clickable path to go back up (US-R117).
+- C16 The first-version rich text toolbar (quotes, images, components) (US-R118).
+- C17 Alt text rule lives in both project settings and the asset field (US-R119).
+- C18 Live preview switches language (US-R120).
+- C19 How far Undo reaches (US-R122).
+- C20 Slug paths and folders in step (US-R123).
+- C21 Old address after a slug change: redirect or not (US-R123).
+- C22 Comments appear live or on reload (US-R124).
+- C23 Viewers may comment (US-R124, US-R128).
+- C24 Edit or delete a comment; comment on a deleted component (US-R124).
+- C25 Full design of delete and the Bin, and where the action is (US-R125).
+- C26 Who may delete, delete for good, and organise documents (US-R125, US-R126).
+- C27 Which actions confirm, and how (Unpublish, Discard, delete, Delete for good) (US-R125, US-R134, US-R135, US-R140).
+- C28 The "Deleted" webhook: Bin or for good (US-R125).
+- C29 How long the Bin keeps documents (US-R125).
+- C30 Folders: in the first version, create, rename, delete (US-R126).
+- C31 Moving documents, position in a folder, and whether the slug follows the folder (US-R126).
+- C32 Duplicate and rename documents (US-R126).
+- C33 Where a tag is set on a document (US-R127).
+- C34 Delete and rename a tag and the effect on documents (US-R127).
+- C35 How to mention someone (US-R128).
+- C36 Replies and who may resolve (US-R128).
+- C37 Does a mention send an email (US-R128).
+- C38 What a failed save looks like (US-R130).
+- C39 What an Editor sees instead of Publish (US-R131).
+- C40 What happens to menu items that link to an unpublished or deleted page (US-R131, US-R134, US-R152).
+- C41 List all empty required fields or only the first (US-R132).
+- C42 Required fields in other languages (US-R132).
+- C43 Time zone for Publish later (US-R133).
+- C44 What happens when a scheduled publish fails (US-R133).
+- C45 Scheduling again replaces the schedule; Unpublish and schedules (US-R133, US-R134).
+- C46 Discarded changes stay in History; webhooks not called (US-R135).
+- C47 How a scheduled document shows (lamp or text) (US-R136, US-R139).
+- C48 History opened from Activity highlights the version (US-R137).
+- C49 Comparing two versions (US-R137).
+- C50 Restoring a version whose slug is taken (US-R137).
+- C51 JSON of a never-published document (US-R138).
+- C52 How two people editing one document are handled (US-R141).
+- C53 Presence: show who else has the document open (US-R141).
+- C54 Language switch in Global settings (US-R150, US-R156).
+- C55 SEO defaults: placeholders in the title pattern, stored only (US-R151).
+- C56 The SEO defaults component is Global, not Universal (US-R151).
+- C57 Edit and Remove on a navigation item (US-R152).
+- C58 Nested menu items (US-R152).
+- C59 Who may add and rename navigations (US-R153, US-R154).
+- C60 Is each navigation its own component or an entry of one (US-R153).
+- C61 Removing a navigation (US-R153).
+- C62 Renaming a navigation and the old name (US-R154).
+- C63 Who may publish global settings (US-R155).
+- C64 Save and Publish cover all tabs or one (US-R155).
+- C65 Status lamp, History and Discard for global settings (US-R155, US-R156).
+- C66 Where the documentation and changelog live (US-R160).
+- C67 How a delivery call names its project, and who may see the project id in the API dialog (US-R161).
+- C68 Support address missing; "Report a problem" pointing elsewhere; what the issue is filled with (US-R162).
+- C69 Show a version mismatch between server and Studio (US-R163).
+

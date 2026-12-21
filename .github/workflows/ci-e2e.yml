@@ -1,0 +1,93 @@
+# Browser tests of the acceptance criteria: `pnpm e2e` in studio/ starts the
+# test stack (scripts/e2e-stack.sh: Postgres, the API with the e2e fakes, and
+# Studio) and runs every Gherkin scenario in Chromium, Firefox and WebKit, each
+# in the light and the dark theme.
+#
+# `pnpm e2e:coverage` runs first: it needs no browser and fails when a criterion
+# in scope (docs/user-stories, studio/e2e/story-coverage.json) has no scenario.
+name: CI (E2E)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# No `paths:` filter, for the reason ci-studio.yml gives: a required check that
+# is never produced blocks a pull request forever.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      # corepack reads `packageManager` from studio/package.json, as ci-studio.yml does.
+      - name: Enable corepack (pnpm pinned by packageManager)
+        run: corepack enable
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Every criterion in scope has a scenario
+        run: pnpm e2e:coverage
+
+      # The browsers of the Playwright version the lockfile pins, with the
+      # system libraries they need.
+      - name: Install browsers
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+
+      # The stack script builds the API, the fakes and Studio, then starts them;
+      # Postgres runs in Docker (scripts/e2e-compose.yml).
+      - name: Run the scenarios
+        run: pnpm e2e
+
+      - name: Summarise the results
+        if: always()
+        run: node e2e/support/junit-summary.mjs test-results/junit.xml >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload JUnit
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-junit-${{ github.sha }}
+          path: studio/test-results/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # The HTML report, the traces and screenshots of failed tests, and the
+      # stack's logs. The artifact is public. The job reads no repository
+      # secret, and the stack's keys and accounts exist only during the run.
+      - name: Upload report and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report-${{ github.sha }}
+          path: |
+            studio/playwright-report/
+            studio/test-results/
+            .e2e/logs/
+          # .e2e/ is a hidden folder, which the action skips by default.
+          include-hidden-files: true
+          retention-days: 14

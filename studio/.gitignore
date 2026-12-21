@@ -5,3 +5,7 @@ dist/
 .env
 *.log
 .DS_Store
+# Playwright and playwright-bdd output (pnpm e2e).
+test-results/
+playwright-report/
+.features-gen/

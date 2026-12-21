@@ -320,8 +320,9 @@ it stores users and assigns roles itself. The decisions are in
 - **Rate limits:** 10 failed sign-ins per account and 100 per source address per 15
   minutes, 5 mails per address per hour. Change them with `RESONANS_LIMIT_*`. Behind a
   reverse proxy, `RESONANS_TRUSTED_PROXIES` says whose `X-Forwarded-For` to believe.
-- **Mail** is plain text over SMTP (`RESONANS_SMTP_*`, `RESONANS_MAIL_FROM`). The
-  installation's name (`RESONANS_INSTALLATION_NAME`) and an optional support address
+- **Mail** is plain text over SMTP (`RESONANS_SMTP_*`, `RESONANS_MAIL_FROM`). Queued mail
+  goes out every 10 seconds; `RESONANS_MAIL_POLL` changes that (a duration from `100ms`
+  to `10m`). The installation's name (`RESONANS_INSTALLATION_NAME`) and an optional support address
   (`RESONANS_SUPPORT_EMAIL`) appear in mails and on the sign-in screens.
 - **Studio's Help menu and colours.** Documentation, What's new and Report a problem
   point at the pages of `RESONANS_SOURCE_URL` when it is a GitHub repository; set

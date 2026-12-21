@@ -1,0 +1,88 @@
+// What every scenario gets: the installation it runs against, the people it
+// talks about, the state its steps share, and the theme of its project.
+//
+// The theme: Studio's dark ramp is opt-in (<html data-theme="dark">, see
+// app/assets/theme.css) rather than following the system setting, and Studio
+// has no switch for it yet. The dark projects therefore set the attribute
+// before the page's own scripts run, so each scenario and its accessibility
+// check also cover the dark ramp. colorScheme is emulated as well, for
+// anything that does follow the system.
+import { randomBytes } from 'node:crypto'
+import type { Cookie } from '@playwright/test'
+import { test as base, createBdd } from 'playwright-bdd'
+import { Cast } from './people'
+import type { Org, Project, Session } from './seed'
+import { stack, type Installation } from './stack'
+
+export interface Options {
+  theme: 'light' | 'dark'
+}
+
+/** An organisation with its project, as a scenario set it up. */
+export interface Workspace {
+  org: Org
+  project: Project
+}
+
+/** What a scenario's steps share. */
+export class World {
+  /** Organisations each part owns, in the order they were made. */
+  workspaces = new Map<string, Workspace[]>()
+  /** Sessions opened through the API, by part. */
+  sessions = new Map<string, Session>()
+  /** Invitations sent, by the part that sent them. */
+  invitations = new Map<string, { id: string; org: Org }[]>()
+  /** Links the scenario has opened, newest last. */
+  opened: string[] = []
+  /** Who is signed in in the scenario's browser, by part. */
+  inBrowser?: string
+  /** The browser's cookies right after signing in through the screen. */
+  signedInCookies: Cookie[] = []
+  /** Times the browser went to the sign-in provider. */
+  providerVisits = 0
+  /** The organisation the menu bar switched to. */
+  switchedTo?: Workspace
+
+  constructor(
+    readonly installation: Installation,
+    readonly tag: string,
+    readonly cast: Cast,
+  ) {}
+
+  /** The part's first organisation and project. */
+  workspace(role: string): Workspace {
+    const w = this.workspaces.get(role)?.[0]
+    if (!w) throw new Error(`"${role}" has no organisation in this scenario`)
+    return w
+  }
+
+  session(role: string): Session {
+    const s = this.sessions.get(role)
+    if (!s) throw new Error(`"${role}" has no session in this scenario`)
+    return s
+  }
+}
+
+/** Tags that send a scenario to the installation without mail and single
+ *  sign-on. */
+export const BARE_TAG = '@bare'
+
+export const test = base.extend<Options & { world: World }>({
+  theme: ['light', { option: true }],
+  page: async ({ page, theme }, use) => {
+    if (theme === 'dark') {
+      await page.addInitScript(() => document.documentElement.setAttribute('data-theme', 'dark'))
+    }
+    await use(page)
+  },
+  baseURL: async ({ $tags, baseURL }, use) => {
+    await use($tags.includes(BARE_TAG) ? stack.bare.studio : baseURL)
+  },
+  world: async ({ $tags }, use) => {
+    // Lower case: the API stores addresses lower-cased, and the tag ends up in one.
+    const tag = randomBytes(4).toString('hex')
+    await use(new World($tags.includes(BARE_TAG) ? stack.bare : stack.full, tag, new Cast(tag)))
+  },
+})
+
+export const { Given, When, Then } = createBdd(test)

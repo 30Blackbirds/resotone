@@ -1,3 +1,16 @@
+# [3.19.0](https://github.com/30blackbirds/resotone/compare/v3.18.0...v3.19.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **studio:** do not promise a reset link where no mail can be sent ([9e3c8ce](https://github.com/30blackbirds/resotone/commit/9e3c8ce2085e9e4fbb7e8f23a340d324700ab940))
+* **studio:** name the page and its language, and explain a reset without mail ([aa9735b](https://github.com/30blackbirds/resotone/commit/aa9735b4141162d861d33bea74463d783c4fd9e1))
+
+
+### Features
+
+* **mail:** make the interval between mail sends configurable ([19fead4](https://github.com/30blackbirds/resotone/commit/19fead4c20e18b821545c55cfd156b9a5d7dde31))
+
 # [3.18.0](https://github.com/30blackbirds/resotone/compare/v3.17.1...v3.18.0) (2026-12-21)
 
 
