@@ -88,6 +88,21 @@ func (s *PostgresStore) Create(ctx context.Context, tenant uuid.UUID, in NewTag)
 	return t, conflict(err)
 }
 
+// holders are the tables whose rows carry tags: documents and files (0042).
+var holders = []string{"documents", "assets"}
+
+// renameOn renames tag $1 to $2 for tenant $3 on each holder. Documents keep
+// their tags sorted; files keep the order their tags were given in.
+var renameOn = []string{`
+	update resonans_app.documents set tags = (
+	  select array_agg(distinct x order by x) from unnest(array_replace(tags, $1, $2)) as x)
+	where tenant_id = $3 and tags @> array[$1]`, `
+	update resonans_app.assets set tags = (
+	  select array_agg(x order by o) from (
+	    select x, min(o) as o from unnest(array_replace(tags, $1, $2)) with ordinality as u(x, o)
+	    group by x) as d)
+	where tenant_id = $3 and tags @> array[$1]`}
+
 func (s *PostgresStore) Update(ctx context.Context, tenant uuid.UUID, name string, p Patch) (Tag, error) {
 	var t Tag
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
@@ -102,20 +117,10 @@ func (s *PostgresStore) Update(ctx context.Context, tenant uuid.UUID, name strin
 		if err != nil || t.Name == name {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
-			update resonans_app.documents set tags = (
-			  select array_agg(distinct x order by x) from unnest(array_replace(tags, $1, $2)) as x)
-			where tenant_id = $3 and tags @> array[$1]`, name, t.Name, tenant); err != nil {
-			return fmt.Errorf("tags: rename on documents: %w", err)
-		}
-		// Files keep the order their tags were given in.
-		if _, err := tx.Exec(ctx, `
-			update resonans_app.assets set tags = (
-			  select array_agg(x order by o) from (
-			    select x, min(o) as o from unnest(array_replace(tags, $1, $2)) with ordinality as u(x, o)
-			    group by x) as d)
-			where tenant_id = $3 and tags @> array[$1]`, name, t.Name, tenant); err != nil {
-			return fmt.Errorf("tags: rename on files: %w", err)
+		for _, stmt := range renameOn {
+			if _, err := tx.Exec(ctx, stmt, name, t.Name, tenant); err != nil {
+				return fmt.Errorf("tags: rename: %w", err)
+			}
 		}
 		// The counts were read before the documents and files were renamed.
 		return tx.QueryRow(ctx, `select
@@ -139,18 +144,14 @@ func (s *PostgresStore) Delete(ctx context.Context, tenant uuid.UUID, name strin
 		if err != nil {
 			return fmt.Errorf("tags: lock: %w", err)
 		}
-		tag, err := tx.Exec(ctx, `update resonans_app.documents set tags = array_remove(tags, $1)
-			where tenant_id = $2 and tags @> array[$1]`, name, tenant)
-		if err != nil {
-			return fmt.Errorf("tags: remove from documents: %w", err)
+		for _, table := range holders {
+			tag, err := tx.Exec(ctx, `update resonans_app.`+table+` set tags = array_remove(tags, $1)
+				where tenant_id = $2 and tags @> array[$1]`, name, tenant)
+			if err != nil {
+				return fmt.Errorf("tags: remove from %s: %w", table, err)
+			}
+			n += int(tag.RowsAffected())
 		}
-		n = int(tag.RowsAffected())
-		tag, err = tx.Exec(ctx, `update resonans_app.assets set tags = array_remove(tags, $1)
-			where tenant_id = $2 and tags @> array[$1]`, name, tenant)
-		if err != nil {
-			return fmt.Errorf("tags: remove from files: %w", err)
-		}
-		n += int(tag.RowsAffected())
 		_, err = tx.Exec(ctx, `delete from resonans_app.tags where id = $1`, id)
 		return err
 	})
