@@ -3,7 +3,7 @@
 -- Until this release Resotone compiled a content model into its binary: the
 -- doc-types course, lesson, module, page, post, quiz and resource, a shared
 -- block library, and an opt-in demo pack (album, band, tour). From this
--- release a project's components are rows, and Resotone ships none.
+-- release a project's components are rows, and none is compiled in.
 --
 -- So that every existing project keeps reading, editing and delivering exactly
 -- what it did, this migration copies that model, as rows, into every project
@@ -21,7 +21,8 @@
 --     are per kind group so that this existing pair can be carried over
 --     without renaming stored content.
 --
--- No document is changed. Projects created after this migration start empty.
+-- No document is changed. A project created after this migration gets the same
+-- model, without the demo types, from the server when it is created.
 -- Re-runnable: a component that exists is skipped.
 --
 -- Rows are read across projects, so this must not be filtered by row level

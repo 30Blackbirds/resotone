@@ -1207,8 +1207,9 @@ For a public demo, or to try the editor with something other than the example ty
 music-industry model of three content types, `band`, `album` and `tour` (an album and a tour
 point at their band through a `reference` field; the bio and the descriptions are per locale).
 
-**How the types get into a project.** Components are stored per project; Resotone ships none
-and compiles none in. A project that held documents of these types when it was upgraded past
+**How the types get into a project.** Components are stored per project. A new project starts
+with a general model (post, page, course and their blocks) that its admins can change; the demo
+types are not part of it. A project that held documents of these types when it was upgraded past
 migration 0020 has them already. For any other project, an admin creates them through
 `POST /api/v1/components` and `PUT /api/v1/components/{id}`, with the fields in
 `internal/schema/fixture/demo/types/`. `RESONANS_SCHEMA_PACKS`, which selected compiled packs

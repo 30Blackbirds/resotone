@@ -277,7 +277,7 @@ func Run(ctx context.Context) error {
 	// while their project is live.
 	var orgStore *orgs.Store
 	if pool != nil {
-		orgStore = orgs.NewStore(pool)
+		orgStore = withStarter(orgs.NewStore(pool), componentStore)
 		if cfg.TenantID != "" {
 			single := uuid.MustParse(cfg.TenantID)
 			orgStore.Single = single
@@ -513,7 +513,7 @@ func Seed(ctx context.Context) error {
 		return fmt.Errorf("seed: %w", err)
 	}
 	// The demo content belongs to a project, so people can be given roles in it.
-	if _, err := orgs.NewStore(pool).EnsureProject(ctx, tenantID); err != nil {
+	if _, err := withStarter(orgs.NewStore(pool), components.NewPostgresStore(pool)).EnsureProject(ctx, tenantID); err != nil {
 		return fmt.Errorf("seed project: %w", err)
 	}
 	newStdoutLogger(cfg.LogLevel, cfg.OTelServiceName, cfg.NodeEnv).Info("seed_complete", "tenant", tenantID)

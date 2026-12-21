@@ -46,7 +46,7 @@ func (k Kind) IsNestable() bool { return k == KindNestable || k == KindUniversal
 
 // Component is one entry of a project's content model, as stored in the
 // database (resonans_app.components) and edited in Studio. A project's
-// components are its whole schema: Resotone ships none of its own.
+// components are its whole schema; none is compiled into the server.
 type Component struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
