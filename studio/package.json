@@ -27,6 +27,7 @@
     "@fontsource/inter": "5.3.0",
     "@fontsource/space-grotesk": "5.3.0",
     "@grundtone/icons": "3.5.0",
+    "@grundtone/utils": "3.6.0",
     "@grundtone/vue": "3.6.0",
     "@sentry/vue": "^10.76.2",
     "jose": "6.2.13",

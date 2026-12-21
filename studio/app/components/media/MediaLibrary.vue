@@ -6,6 +6,7 @@
 // mode 'browse' (US-R270–R289): folders, search, filters, upload, details.
 // mode 'choose' (US-R290): the same library, where clicking files picks them
 // and "Choose" emits them; useMediaOverlay settles the caller's promise.
+import { debounce } from '@grundtone/utils'
 import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog, GTFileUpload, GTSearchField, GTTag } from '@grundtone/vue'
 import {
   appendPage,
@@ -99,13 +100,8 @@ onMounted(() => {
   load()
 })
 watch([folder, kindFilter, unused, bin], () => load())
-// TODO(grundtone): a debounce on GTSearchField or a useDebounce composable (requested).
-let timer: ReturnType<typeof setTimeout> | undefined
-watch(query, () => {
-  clearTimeout(timer)
-  timer = setTimeout(() => load(), 250)
-})
-onBeforeUnmount(() => clearTimeout(timer))
+// TODO(grundtone): GTSearchField's coming `debounce` prop can replace this.
+watch(query, debounce(() => load(), 250))
 
 // ---- folders ----
 async function folderCall(fn: () => Promise<unknown>) {
@@ -504,6 +500,7 @@ function changed(a: MediaAsset) {
 .ml__choose {
   position: sticky;
   bottom: 0;
+  z-index: var(--z-sticky);
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -519,6 +516,7 @@ function changed(a: MediaAsset) {
   width: 320px;
   position: sticky;
   top: 0;
+  z-index: var(--z-sticky);
 }
 @media (max-width: 1100px) {
   .ml {
