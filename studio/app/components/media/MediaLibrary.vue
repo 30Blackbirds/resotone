@@ -183,6 +183,20 @@ async function uploadFiles(files: File[]) {
   if (first && props.canEdit) open.value = first
   if (props.mode === 'choose' && !props.multiple && uploaded.length === 1) toggle(uploaded[0]!)
 }
+// The shell's "Upload media" (New menu, Go to) calls this from the person's own
+// click, so the browser opens its file picker (US-R276).
+const filePicker = ref<HTMLInputElement | null>(null)
+function pickFiles() {
+  showUpload.value = true
+  filePicker.value?.click()
+}
+function onPicked(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = [...(input.files ?? [])]
+  input.value = ''
+  if (files.length) uploadFiles(files)
+}
+defineExpose({ pickFiles })
 const clearUploads = () => (uploads.value = uploads.value.filter((u) => u.state === 'sending'))
 
 const dragging = ref(false)
@@ -268,6 +282,7 @@ function changed(a: MediaAsset) {
         <span class="ml__total" role="status">{{ t('{n} files', { n: total }) }}</span>
       </div>
 
+      <input ref="filePicker" type="file" multiple hidden @change="onPicked" />
       <div v-if="showUpload && canEdit && !bin" class="ml__upload">
         <GTFileUpload
           multiple
