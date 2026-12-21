@@ -159,7 +159,7 @@ func (s *server) messages() []string {
 	return append([]string(nil), s.got...)
 }
 
-var msg = Message{Kind: "confirm", To: "maja@example.org", Subject: "Bekræft din adresse", Body: "Hej,\n\nÅbn linket: https://studio.example.test/confirm#abc\n"}
+var msg = Message{Kind: "confirm", To: majaPerson.Email, Subject: "Bekræft din adresse", Body: "Hej,\n\nÅbn linket: https://studio.example.test/confirm#abc\n"}
 
 // sender sends to s and trusts pool (s's own certificate when pool is nil).
 func sender(s *server, sec Security, user string, pool ...*x509.CertPool) *SMTP {
@@ -167,7 +167,7 @@ func sender(s *server, sec Security, user string, pool ...*x509.CertPool) *SMTP 
 	if len(pool) > 0 {
 		trust = pool[0]
 	}
-	m := NewSMTP(SMTPConfig{Host: "127.0.0.1", Port: s.port(), Security: sec, User: user, Password: "pw", From: "studio@example.test", FromName: "Studio", Timeout: 5 * time.Second})
+	m := NewSMTP(SMTPConfig{Host: "127.0.0.1", Port: s.port(), Security: sec, User: user, Password: "pw", From: studioPerson.Email, FromName: "Studio", Timeout: 5 * time.Second})
 	m.tlsConfig = &tls.Config{ServerName: "mail.test", RootCAs: trust, MinVersion: tls.VersionTLS12}
 	return m
 }
@@ -182,7 +182,7 @@ func TestSendStartTLS(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("got %d messages", len(got))
 	}
-	for _, want := range []string{"From: \"Studio\" <studio@example.test>", "To: maja@example.org", "Subject: =?utf-8?q?", "Content-Type: text/plain; charset=utf-8", "Auto-Submitted: auto-generated", "confirm#abc"} {
+	for _, want := range []string{"From: \"Studio\" <" + studioPerson.Email + ">", "To: " + majaPerson.Email, "Subject: =?utf-8?q?", "Content-Type: text/plain; charset=utf-8", "Auto-Submitted: auto-generated", "confirm#abc"} {
 		if !strings.Contains(got[0], want) {
 			t.Errorf("message lacks %q:\n%s", want, got[0])
 		}
@@ -234,12 +234,12 @@ func TestSendRefusals(t *testing.T) {
 		t.Errorf("451 = %v", err)
 	}
 	// Nobody listening.
-	m := NewSMTP(SMTPConfig{Host: "127.0.0.1", Port: 1, Security: None, From: "a@example.test", Timeout: time.Second})
+	m := NewSMTP(SMTPConfig{Host: "127.0.0.1", Port: 1, Security: None, From: senderPerson.Email, Timeout: time.Second})
 	if err := m.Send(ctx, msg); err == nil || errors.Is(err, ErrPermanent) {
 		t.Errorf("no server = %v", err)
 	}
 	// An invalid message is never sent.
-	if err := m.Send(ctx, Message{Kind: "x", To: "a@b.example", Subject: "s"}); !errors.Is(err, ErrPermanent) {
+	if err := m.Send(ctx, Message{Kind: "x", To: aPerson.Email, Subject: "s"}); !errors.Is(err, ErrPermanent) {
 		t.Errorf("invalid message = %v", err)
 	}
 }
@@ -249,12 +249,12 @@ func TestValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, m := range map[string]Message{
-		"kind":      {To: "a@b.example", Subject: "s", Body: "b"},
-		"to":        {Kind: "k", To: "A <a@b.example>", Subject: "s", Body: "b"},
-		"two to":    {Kind: "k", To: "a@b.example, c@d.example", Subject: "s", Body: "b"},
-		"subject":   {Kind: "k", To: "a@b.example", Subject: "s\r\nBcc: x@y.example", Body: "b"},
-		"no body":   {Kind: "k", To: "a@b.example", Subject: "s"},
-		"empty sub": {Kind: "k", To: "a@b.example", Body: "b"},
+		"kind":      {To: aPerson.Email, Subject: "s", Body: "b"},
+		"to":        {Kind: "k", To: "A <" + aPerson.Email + ">", Subject: "s", Body: "b"},
+		"two to":    {Kind: "k", To: aPerson.Email + ", c@d.example", Subject: "s", Body: "b"},
+		"subject":   {Kind: "k", To: aPerson.Email, Subject: "s\r\nBcc: x@y.example", Body: "b"},
+		"no body":   {Kind: "k", To: aPerson.Email, Subject: "s"},
+		"empty sub": {Kind: "k", To: aPerson.Email, Body: "b"},
 	} {
 		if m.Valid() == nil {
 			t.Errorf("%s: accepted", name)

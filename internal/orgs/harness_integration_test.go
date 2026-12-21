@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
@@ -63,7 +62,7 @@ func (v *verifier) Verify(_ context.Context, token string) (auth.Actor, error) {
 	}
 	role, _ := auth.ParseRole(id.role)
 	return auth.Actor{
-		Sub: token, Issuer: issuer, Tenant: id.tenant, Role: role, DisplayName: strings.ToUpper(token[:1]) + token[1:],
+		Sub: token, Issuer: issuer, Tenant: id.tenant, Role: role, DisplayName: handles[token].Name,
 		Email: id.email, EmailVerified: id.verified,
 	}, nil
 }
@@ -188,7 +187,7 @@ func (e *env) must(want int, sub, method, path, project string, body any, hdr ..
 func (e *env) person(sub string) uuid.UUID {
 	e.t.Helper()
 	if _, ok := e.ver.ids[sub]; !ok {
-		e.ver.set(sub, identity{email: sub + "@example.test", verified: true})
+		e.ver.set(sub, identity{email: handles[sub].Email, verified: true})
 	}
 	var me struct {
 		Person struct {

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { Invitation } from '~/composables/useResonans'
 import { INVITE_DAYS, inviteLink, openInvitations } from './invitations'
+import { person } from '../../test/fake'
 
-const inv = (id: string, status: Invitation['status']): Invitation => ({
-  id,
-  email: `${id}@example.org`,
+const inv = (i: number, status: Invitation['status']): Invitation => ({
+  id: `inv-${i}`,
+  email: person(i).email,
   role: 'editor',
   status,
   createdAt: '2026-12-17T00:00:00Z',
@@ -20,8 +21,8 @@ describe('inviteLink', () => {
 
 describe('openInvitations', () => {
   it('keeps waiting and expired invitations, in order', () => {
-    const list = [inv('a', 'pending'), inv('b', 'accepted'), inv('c', 'expired'), inv('d', 'revoked')]
-    expect(openInvitations(list).map((i) => i.id)).toEqual(['a', 'c'])
+    const list = [inv(0, 'pending'), inv(1, 'accepted'), inv(2, 'expired'), inv(3, 'revoked')]
+    expect(openInvitations(list).map((i) => i.id)).toEqual(['inv-0', 'inv-2'])
   })
 })
 

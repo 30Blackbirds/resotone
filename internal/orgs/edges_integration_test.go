@@ -33,10 +33,10 @@ func (l *lookup) VerifiedEmail(context.Context, string, string) (string, error) 
 // A token without a verified address: the provider's UserInfo is asked, but
 // only while some invitation is open.
 func TestInvitationsByTheProvidersVerifiedAddress(t *testing.T) {
-	l := &lookup{email: "bo@example.test"}
+	l := &lookup{email: boPerson.Email}
 	e := newEnv(t, func(e *env) { e.userInfo = l })
-	e.ver.set("bo", identity{email: "bo@example.test", verified: false})
-	e.org("bo", "Bo's own") // a member of something: accepts from /me
+	e.ver.set("bo", identity{email: boPerson.Email, verified: false})
+	e.org("bo", boPerson.Name+"'s own") // a member of something: accepts from /me
 	before := l.calls
 	var me orgs.Me
 	e.must(http.StatusOK, "bo", "GET", "/api/v1/me", "", nil).json(t, &me)
@@ -45,7 +45,7 @@ func TestInvitationsByTheProvidersVerifiedAddress(t *testing.T) {
 	}
 	org := e.org("ada", "X")
 	var inv orgs.Invitation
-	e.must(http.StatusCreated, "ada", "POST", "/api/v1/organisations/"+org.String()+"/invitations", "", map[string]any{"email": "bo@example.test"}).json(t, &inv)
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/organisations/"+org.String()+"/invitations", "", map[string]any{"email": boPerson.Email}).json(t, &inv)
 	e.must(http.StatusOK, "bo", "GET", "/api/v1/me", "", nil).json(t, &me)
 	if len(me.Invitations) != 1 {
 		t.Fatalf("invitations by UserInfo address = %+v", me.Invitations)
@@ -107,7 +107,7 @@ func TestOperatorRefusals(t *testing.T) {
 	e := newEnv(t)
 	ctx := e.ctx
 	owner := auth.Identity{Issuer: issuer, Sub: "ops"}
-	org, _, err := e.store.OperatorCreateOrg(ctx, "Agency", "agency", &owner)
+	org, _, err := e.store.OperatorCreateOrg(ctx, agency.Name, agency.Slug, &owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,9 +180,9 @@ func TestInvitationRefusals(t *testing.T) {
 	org := e.org("ada", "X")
 	path := "/api/v1/organisations/" + org.String() + "/invitations"
 	var inv orgs.Invitation
-	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "bo@example.test"}).json(t, &inv)
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": boPerson.Email}).json(t, &inv)
 	// Somebody else's invitation is not found by them.
-	e.ver.set("cy", identity{email: "cy@example.test", verified: true})
+	e.ver.set("cy", identity{email: cyPerson.Email, verified: true})
 	e.org("cy", "Cy's")
 	e.must(http.StatusNotFound, "cy", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/decline", "", nil)
 	e.must(http.StatusNotFound, "cy", "POST", "/api/v1/me/invitations/"+uuid.NewString()+"/accept", "", nil)
@@ -196,17 +196,17 @@ func TestInvitationRefusals(t *testing.T) {
 	if _, err := e.admin.Exec(e.ctx, `update resonans_app.org_invitations set expires_at = now() - interval '1 day' where id = $1`, inv.ID); err != nil {
 		t.Fatal(err)
 	}
-	e.ver.set("bo", identity{email: "bo@example.test", verified: true})
-	e.org("bo", "Bo's")
+	e.ver.set("bo", identity{email: boPerson.Email, verified: true})
+	e.org("bo", boPerson.Name+"'s")
 	e.must(http.StatusConflict, "bo", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
 	var list struct{ Invitations []orgs.Invitation }
 	e.must(http.StatusOK, "ada", "GET", path+"?status=expired", "", nil).json(t, &list)
 	if len(list.Invitations) != 1 || list.Invitations[0].Status != "expired" {
 		t.Errorf("expired invitations = %+v", list.Invitations)
 	}
-	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "bo@example.test"})
-	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": "e@example.test", "orgRole": "boss"})
-	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": "e@example.test", "grants": []map[string]any{{"projectId": uuid.New(), "role": "owner"}}})
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": boPerson.Email})
+	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": ePerson.Email, "orgRole": "boss"})
+	e.must(http.StatusBadRequest, "ada", "POST", path, "", map[string]any{"email": ePerson.Email, "grants": []map[string]any{{"projectId": uuid.New(), "role": "owner"}}})
 }
 
 // The legacy project routes refuse like the old ones did.
@@ -222,7 +222,7 @@ func TestLegacyRefusals(t *testing.T) {
 	e.must(http.StatusBadRequest, "ada", "PUT", "/api/v1/users/"+nobody+"/role", pid, map[string]string{"role": "owner"})
 	bo := e.join("ada", org, "bo", "member")
 	e.grant("ada", a.ID, bo, "editor")
-	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "bo@example.test", "role": "viewer"})
+	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": boPerson.Email, "role": "viewer"})
 	e.must(http.StatusBadRequest, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "nope", "role": "viewer"})
 	// An organisation admin's access cannot be removed through the project: it
 	// holds no project role of its own to remove.
@@ -245,9 +245,9 @@ func TestInvitationLimitsOnBothRoutes(t *testing.T) {
 	path := "/api/v1/organisations/" + org.String() + "/invitations"
 	e.join("ada", org, "bo", "member")
 
-	e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": "BO@example.test"})
-	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "bo@example.test", "role": "viewer"})
-	e.must(http.StatusBadRequest, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "z@example.test", "role": "viewer", "expiresInDays": orgs.MaxInvitationDays + 1})
+	e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": strings.ToUpper(boPerson.Email)})
+	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": boPerson.Email, "role": "viewer"})
+	e.must(http.StatusBadRequest, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": zPerson.Email, "role": "viewer", "expiresInDays": orgs.MaxInvitationDays + 1})
 
 	// Fill the organisation to its cap of open invitations as the database
 	// owner; an expired one does not count.
@@ -257,14 +257,14 @@ func TestInvitationLimitsOnBothRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.org_invitations (org_id, email, org_role, expires_at)
-		values ($1, 'old@example.test', 'member', now() - interval '1 day')`, org); err != nil {
+		values ($1, '`+oldPerson.Email+`', 'member', now() - interval '1 day')`, org); err != nil {
 		t.Fatal(err)
 	}
-	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": "last@example.test"})
-	e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": "one-more@example.test"})
-	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": "one-more@example.test", "role": "viewer"})
+	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": lastPerson.Email})
+	e.must(http.StatusConflict, "ada", "POST", path, "", map[string]any{"email": oneMorePerson.Email})
+	e.must(http.StatusConflict, "ada", "POST", "/api/v1/invitations", pid, map[string]any{"email": oneMorePerson.Email, "role": "viewer"})
 	var n int
-	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.org_invitations where email = 'one-more@example.test'`).Scan(&n); err != nil || n != 0 {
+	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.org_invitations where email = '`+oneMorePerson.Email+`'`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("refused invitations stored = %d, %v", n, err)
 	}
 }
@@ -281,7 +281,7 @@ func TestLegacyRevoke(t *testing.T) {
 		ID     uuid.UUID `json:"id"`
 		Status string    `json:"status"`
 	}
-	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", a.ID.String(), map[string]any{"email": "cy@example.test", "role": "editor"}).json(t, &inv)
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", a.ID.String(), map[string]any{"email": cyPerson.Email, "role": "editor"}).json(t, &inv)
 	e.must(http.StatusNotFound, "ada", "DELETE", "/api/v1/invitations/"+inv.ID.String(), b.ID.String(), nil)
 	e.must(http.StatusOK, "ada", "DELETE", "/api/v1/invitations/"+inv.ID.String(), a.ID.String(), nil).json(t, &inv)
 	if inv.Status != "revoked" {
@@ -292,8 +292,8 @@ func TestLegacyRevoke(t *testing.T) {
 		t.Errorf("revoked twice = %+v", inv)
 	}
 
-	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", a.ID.String(), map[string]any{"email": "di@example.test", "role": "editor"}).json(t, &inv)
-	e.ver.set("di", identity{email: "di@example.test", verified: true})
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", a.ID.String(), map[string]any{"email": diPerson.Email, "role": "editor"}).json(t, &inv)
+	e.ver.set("di", identity{email: diPerson.Email, verified: true})
 	e.org("di", "Di's")
 	e.must(http.StatusOK, "di", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
 	e.must(http.StatusConflict, "ada", "DELETE", "/api/v1/invitations/"+inv.ID.String(), a.ID.String(), nil)

@@ -26,7 +26,7 @@ type provider struct {
 
 func newProvider(t *testing.T) *provider {
 	t.Helper()
-	p := &provider{claims: map[string]any{"sub": "ada", "email": "ada@example.org", "email_verified": true}}
+	p := &provider{claims: map[string]any{"sub": "ada", "email": adaPerson.Email, "email_verified": true}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		p.discovered.Add(1)
@@ -76,7 +76,7 @@ func TestUserInfoDiscoversTheEndpointOnceAndReturnsTheVerifiedEmail(t *testing.T
 	u := p.client(UserInfoConfig{})
 	for range 2 {
 		email, err := u.VerifiedEmail(context.Background(), "good", "ada")
-		if err != nil || email != "ada@example.org" {
+		if err != nil || email != adaPerson.Email {
 			t.Fatalf("VerifiedEmail = %q, %v", email, err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestUserInfoTrailingSlashIssuerIsCompared(t *testing.T) {
 	p := newProvider(t)
 	p.issuer = p.srv.URL + "/"
 	u := p.client(UserInfoConfig{Issuer: p.srv.URL + "/"})
-	if email, err := u.VerifiedEmail(context.Background(), "good", "ada"); err != nil || email != "ada@example.org" {
+	if email, err := u.VerifiedEmail(context.Background(), "good", "ada"); err != nil || email != adaPerson.Email {
 		t.Fatalf("VerifiedEmail = %q, %v", email, err)
 	}
 }
@@ -97,7 +97,7 @@ func TestUserInfoTrailingSlashIssuerIsCompared(t *testing.T) {
 func TestUserInfoUsesAConfiguredEndpointWithoutDiscovery(t *testing.T) {
 	p := newProvider(t)
 	u := p.client(UserInfoConfig{Endpoint: p.srv.URL + "/userinfo"})
-	if email, err := u.VerifiedEmail(context.Background(), "good", "ada"); err != nil || email != "ada@example.org" {
+	if email, err := u.VerifiedEmail(context.Background(), "good", "ada"); err != nil || email != adaPerson.Email {
 		t.Fatalf("VerifiedEmail = %q, %v", email, err)
 	}
 	if p.discovered.Load() != 0 {
@@ -117,9 +117,9 @@ func TestUserInfoKeepsOnlyAVerifiedAddress(t *testing.T) {
 		claims map[string]any
 		want   string
 	}{
-		"verified string": {map[string]any{"sub": "ada", "email": " ada@example.org ", "email_verified": "true"}, "ada@example.org"},
-		"not verified":    {map[string]any{"sub": "ada", "email": "ada@example.org", "email_verified": false}, ""},
-		"no verified":     {map[string]any{"sub": "ada", "email": "ada@example.org"}, ""},
+		"verified string": {map[string]any{"sub": "ada", "email": " " + adaPerson.Email + " ", "email_verified": "true"}, adaPerson.Email},
+		"not verified":    {map[string]any{"sub": "ada", "email": adaPerson.Email, "email_verified": false}, ""},
+		"no verified":     {map[string]any{"sub": "ada", "email": adaPerson.Email}, ""},
 		"no email":        {map[string]any{"sub": "ada", "email_verified": true}, ""},
 		"too long":        {map[string]any{"sub": "ada", "email": strings.Repeat("a", 400) + "@x.example", "email_verified": true}, ""},
 	} {
@@ -186,7 +186,7 @@ func TestUserInfoAllowsHTTPWhenTold(t *testing.T) {
 	p.issuer = plain.URL
 	p.endpoint = plain.URL + "/userinfo"
 	u := NewUserInfo(UserInfoConfig{Issuer: plain.URL, AllowHTTP: true})
-	if email, err := u.VerifiedEmail(context.Background(), "good", "ada"); err != nil || email != "ada@example.org" {
+	if email, err := u.VerifiedEmail(context.Background(), "good", "ada"); err != nil || email != adaPerson.Email {
 		t.Fatalf("VerifiedEmail = %q, %v", email, err)
 	}
 }
@@ -207,7 +207,7 @@ func TestUserInfoRemembersAFailedDiscoveryForAWhile(t *testing.T) {
 	}
 	p.issuer = ""
 	now = now.Add(discoveryRetry + time.Second)
-	if email, err := u.VerifiedEmail(context.Background(), "good", "ada"); err != nil || email != "ada@example.org" {
+	if email, err := u.VerifiedEmail(context.Background(), "good", "ada"); err != nil || email != adaPerson.Email {
 		t.Fatalf("after the window: %q, %v", email, err)
 	}
 	if p.discovered.Load() != 2 {

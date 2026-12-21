@@ -1,0 +1,1196 @@
+{
+  "source": {
+    "name": "rockfaker",
+    "license": "MIT",
+    "seed": 42,
+    "locale": "da"
+  },
+  "organisations": [
+    {
+      "id": "org-1",
+      "slug": "musikskolen",
+      "name": "Musikskolen Gasolin'",
+      "hostname": "musikskolen.localhost"
+    },
+    {
+      "id": "org-2",
+      "slug": "sangakademiet",
+      "name": "Sangakademiet Mew",
+      "hostname": "sangakademiet.localhost"
+    },
+    {
+      "id": "org-3",
+      "slug": "kulturskolen",
+      "name": "Kulturskolen Nephew",
+      "hostname": "kulturskolen.localhost"
+    }
+  ],
+  "people": [
+    {
+      "id": "org-1-user-1",
+      "name": "Søren Graham",
+      "email": "soeren.graham@musikskolen.example.test",
+      "role": "admin",
+      "organisation": "musikskolen"
+    },
+    {
+      "id": "org-1-user-2",
+      "name": "Jesper Thomsen",
+      "email": "jesper.thomsen@musikskolen.example.test",
+      "role": "teacher",
+      "organisation": "musikskolen"
+    },
+    {
+      "id": "org-1-user-3",
+      "name": "Morten Sørensen",
+      "email": "morten.soerensen@musikskolen.example.test",
+      "role": "teacher",
+      "organisation": "musikskolen"
+    },
+    {
+      "id": "org-1-user-4",
+      "name": "Poul Larsen",
+      "email": "poul.larsen@musikskolen.example.test",
+      "role": "learner",
+      "organisation": "musikskolen"
+    },
+    {
+      "id": "org-1-user-5",
+      "name": "DJ Rasmus Christensen",
+      "email": "dj.rasmus.christensen@musikskolen.example.test",
+      "role": "learner",
+      "organisation": "musikskolen"
+    },
+    {
+      "id": "org-1-user-6",
+      "name": "Volbeat Ulrich",
+      "email": "volbeat.ulrich@musikskolen.example.test",
+      "role": "learner",
+      "organisation": "musikskolen"
+    },
+    {
+      "id": "org-1-user-7",
+      "name": "Dr. Lars Dickow",
+      "email": "dr.lars.dickow@musikskolen.example.test",
+      "role": "learner",
+      "organisation": "musikskolen"
+    },
+    {
+      "id": "org-1-user-8",
+      "name": "Dr. Mø Graham",
+      "email": "dr.moe.graham@musikskolen.example.test",
+      "role": "learner",
+      "organisation": "musikskolen"
+    },
+    {
+      "id": "org-2-user-1",
+      "name": "Volbeat Graham",
+      "email": "volbeat.graham@sangakademiet.example.test",
+      "role": "admin",
+      "organisation": "sangakademiet"
+    },
+    {
+      "id": "org-2-user-2",
+      "name": "Dr. Bjørk Øland",
+      "email": "dr.bjoerk.oeland@sangakademiet.example.test",
+      "role": "teacher",
+      "organisation": "sangakademiet"
+    },
+    {
+      "id": "org-2-user-3",
+      "name": "Agnes Hedegaard",
+      "email": "agnes.hedegaard@sangakademiet.example.test",
+      "role": "teacher",
+      "organisation": "sangakademiet"
+    },
+    {
+      "id": "org-2-user-4",
+      "name": "Rasmus Larsen",
+      "email": "rasmus.larsen@sangakademiet.example.test",
+      "role": "learner",
+      "organisation": "sangakademiet"
+    },
+    {
+      "id": "org-2-user-5",
+      "name": "Lukas Thomsen",
+      "email": "lukas.thomsen@sangakademiet.example.test",
+      "role": "learner",
+      "organisation": "sangakademiet"
+    },
+    {
+      "id": "org-2-user-6",
+      "name": "Morten Dickow",
+      "email": "morten.dickow@sangakademiet.example.test",
+      "role": "learner",
+      "organisation": "sangakademiet"
+    },
+    {
+      "id": "org-2-user-7",
+      "name": "Lars Ørsted",
+      "email": "lars.oersted@sangakademiet.example.test",
+      "role": "learner",
+      "organisation": "sangakademiet"
+    },
+    {
+      "id": "org-2-user-8",
+      "name": "Lil' Lukas Rasmussen",
+      "email": "lil.lukas.rasmussen@sangakademiet.example.test",
+      "role": "learner",
+      "organisation": "sangakademiet"
+    },
+    {
+      "id": "org-3-user-1",
+      "name": "Stig Rasmussen",
+      "email": "stig.rasmussen@kulturskolen.example.test",
+      "role": "admin",
+      "organisation": "kulturskolen"
+    },
+    {
+      "id": "org-3-user-2",
+      "name": "Kim Ulrich",
+      "email": "kim.ulrich@kulturskolen.example.test",
+      "role": "teacher",
+      "organisation": "kulturskolen"
+    },
+    {
+      "id": "org-3-user-3",
+      "name": "Nanna Christensen",
+      "email": "nanna.christensen@kulturskolen.example.test",
+      "role": "teacher",
+      "organisation": "kulturskolen"
+    },
+    {
+      "id": "org-3-user-4",
+      "name": "Lars Ørsted Jr.",
+      "email": "lars.oersted.jr@kulturskolen.example.test",
+      "role": "learner",
+      "organisation": "kulturskolen"
+    },
+    {
+      "id": "org-3-user-5",
+      "name": "Lukas Larsen",
+      "email": "lukas.larsen@kulturskolen.example.test",
+      "role": "learner",
+      "organisation": "kulturskolen"
+    },
+    {
+      "id": "org-3-user-6",
+      "name": "Mø Ulrich III",
+      "email": "moe.ulrich.iii@kulturskolen.example.test",
+      "role": "learner",
+      "organisation": "kulturskolen"
+    },
+    {
+      "id": "org-3-user-7",
+      "name": "Anders Øland",
+      "email": "anders.oeland@kulturskolen.example.test",
+      "role": "learner",
+      "organisation": "kulturskolen"
+    },
+    {
+      "id": "org-3-user-8",
+      "name": "Bjørk Hedegaard",
+      "email": "bjoerk.hedegaard@kulturskolen.example.test",
+      "role": "learner",
+      "organisation": "kulturskolen"
+    }
+  ],
+  "bands": [
+    {
+      "name": "Kobber Natbus",
+      "genre": "Viking Metal",
+      "formedYear": 1993,
+      "origin": {
+        "city": "Malmö",
+        "country": "Sverige"
+      },
+      "members": [
+        {
+          "name": "Kim Rasmussen",
+          "stageName": "Lil' Larsen",
+          "instrument": "Fløjte"
+        },
+        {
+          "name": "Tina Larsen",
+          "stageName": "Morten \"Phoenix\" Sørensen",
+          "instrument": "Vokal"
+        },
+        {
+          "name": "Bjørk Petersen",
+          "stageName": "Nikolaj",
+          "instrument": "Elguitar"
+        },
+        {
+          "name": "Tina Ulrich",
+          "stageName": "Nikolaj \"Blade\" Larsen",
+          "instrument": "Bas"
+        },
+        {
+          "name": "Jesper Graham",
+          "stageName": "Lukas",
+          "instrument": "Violin"
+        }
+      ]
+    },
+    {
+      "name": "Kobber Tordenskrald",
+      "genre": "Nordic Noir Wave",
+      "formedYear": 2006,
+      "origin": {
+        "city": "Aalborg",
+        "country": "Danmark"
+      },
+      "members": [
+        {
+          "name": "Bjørk Sørensen",
+          "stageName": "Jesper \"Wolf\" Hedegaard",
+          "instrument": "Trommer"
+        },
+        {
+          "name": "Morten Obel",
+          "stageName": "Rasmus",
+          "instrument": "Trompet"
+        },
+        {
+          "name": "Morten Larsen",
+          "stageName": "Kim",
+          "instrument": "Violin"
+        },
+        {
+          "name": "Bjørk Ulrich",
+          "stageName": "Nanna",
+          "instrument": "Akustisk guitar"
+        },
+        {
+          "name": "Tina Ørsted the Great",
+          "stageName": "Søren \"Storm\" Graham",
+          "instrument": "Synthesizer"
+        }
+      ]
+    },
+    {
+      "name": "Brændende Bro Nordlys",
+      "genre": "Viking Metal",
+      "formedYear": 1975,
+      "origin": {
+        "city": "Roskilde",
+        "country": "Danmark"
+      },
+      "members": [
+        {
+          "name": "Rasmus Møller the Great",
+          "stageName": "Volbeat \"Storm\" Hedegaard",
+          "instrument": "Elguitar"
+        },
+        {
+          "name": "Bjørk Øland",
+          "stageName": "El Rasmussen",
+          "instrument": "Vokal"
+        },
+        {
+          "name": "Jesper Obel",
+          "stageName": "Tina",
+          "instrument": "Trompet"
+        },
+        {
+          "name": "Lars Ulrich",
+          "stageName": "Old Sørensen",
+          "instrument": "Klaver"
+        },
+        {
+          "name": "Nanna Ørsted",
+          "stageName": "Kim",
+          "instrument": "Akustisk guitar"
+        }
+      ]
+    },
+    {
+      "name": "Tordenskrald Kobber",
+      "genre": "Hygge Pop",
+      "formedYear": 1973,
+      "origin": {
+        "city": "Roskilde",
+        "country": "Danmark"
+      },
+      "members": [
+        {
+          "name": "Morten Graham",
+          "stageName": "Stig \"Shredder\" Ulrich",
+          "instrument": "Fløjte"
+        },
+        {
+          "name": "Lil' Kim Rasmussen",
+          "stageName": "Nanna \"The Hammer\" Petersen",
+          "instrument": "Elguitar"
+        },
+        {
+          "name": "Lars Obel",
+          "stageName": "Big Ulrich",
+          "instrument": "Trompet"
+        }
+      ]
+    },
+    {
+      "name": "Resonans Havn",
+      "genre": "Skandinavisk Indie",
+      "formedYear": 1966,
+      "origin": {
+        "city": "Aalborg",
+        "country": "Danmark"
+      },
+      "members": [
+        {
+          "name": "Bjørk Dickow",
+          "stageName": "Morten \"Blade\" Rasmussen",
+          "instrument": "Violin"
+        },
+        {
+          "name": "Morten Graham",
+          "stageName": "Lil' Hedegaard",
+          "instrument": "Trommer"
+        },
+        {
+          "name": "Mø Obel",
+          "stageName": "Big Ørsted",
+          "instrument": "Vokal"
+        },
+        {
+          "name": "Agnes Graham the Great",
+          "stageName": "El Christensen",
+          "instrument": "Akustisk guitar"
+        },
+        {
+          "name": "Rasmus Thomsen",
+          "stageName": "El Sørensen",
+          "instrument": "Elguitar"
+        }
+      ]
+    },
+    {
+      "name": "Frekvens Refræn",
+      "genre": "Fjord Folk",
+      "formedYear": 1976,
+      "origin": {
+        "city": "Malmö",
+        "country": "Sverige"
+      },
+      "members": [
+        {
+          "name": "Anders Graham",
+          "stageName": "Nanna",
+          "instrument": "Trommer"
+        },
+        {
+          "name": "Anders Ørsted",
+          "stageName": "Jesper \"Raven\" Graham",
+          "instrument": "Cello"
+        },
+        {
+          "name": "Dr. Lars Larsen",
+          "stageName": "Volbeat \"Storm\" Ørsted",
+          "instrument": "Trompet"
+        },
+        {
+          "name": "Lars Ulrich",
+          "stageName": "El Thomsen",
+          "instrument": "Klaver"
+        }
+      ]
+    }
+  ],
+  "albums": [
+    {
+      "title": "Midnat Havn",
+      "artist": "Kobber Natbus",
+      "year": 2005,
+      "label": "Fyrtårne Records",
+      "genre": "Fjord Folk",
+      "tracks": [
+        {
+          "number": 1,
+          "title": "Natbus",
+          "durationSec": 228,
+          "bpm": 174,
+          "key": "F mol",
+          "timeSignature": "3/4",
+          "isrc": "DK-DOR-05-27216"
+        },
+        {
+          "number": 2,
+          "title": "Ulve Storm",
+          "durationSec": 259,
+          "bpm": 132,
+          "key": "B dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-TBY-05-52037"
+        },
+        {
+          "number": 3,
+          "title": "Sølv",
+          "durationSec": 287,
+          "bpm": 92,
+          "key": "F mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-QNE-05-80192"
+        },
+        {
+          "number": 4,
+          "title": "Storm Havn",
+          "durationSec": 235,
+          "bpm": 126,
+          "key": "F mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-EZV-05-32574"
+        },
+        {
+          "number": 5,
+          "title": "Sølv Ulve",
+          "durationSec": 237,
+          "bpm": 93,
+          "key": "C dur",
+          "timeSignature": "6/8",
+          "isrc": "DK-LGN-05-06097"
+        },
+        {
+          "number": 6,
+          "title": "Fortissimo Elektrisk Hjerte",
+          "durationSec": 269,
+          "bpm": 166,
+          "key": "G dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-MNM-05-45070"
+        },
+        {
+          "number": 7,
+          "title": "Ulve",
+          "durationSec": 275,
+          "bpm": 84,
+          "key": "Ab dur",
+          "timeSignature": "3/4",
+          "isrc": "DK-QXM-05-05444"
+        },
+        {
+          "number": 8,
+          "title": "Neon",
+          "durationSec": 286,
+          "bpm": 75,
+          "key": "G mol",
+          "timeSignature": "7/8",
+          "isrc": "DK-MAX-05-05465"
+        },
+        {
+          "number": 9,
+          "title": "Storm",
+          "durationSec": 260,
+          "bpm": 171,
+          "key": "B mol",
+          "timeSignature": "12/8",
+          "isrc": "DK-VYV-05-10904"
+        },
+        {
+          "number": 10,
+          "title": "Lyskaster Bølger",
+          "durationSec": 308,
+          "bpm": 148,
+          "key": "Eb mol",
+          "timeSignature": "6/8",
+          "isrc": "DK-YRG-05-13701"
+        },
+        {
+          "number": 11,
+          "title": "Vinyl Neon",
+          "durationSec": 193,
+          "bpm": 141,
+          "key": "G dur",
+          "timeSignature": "6/8",
+          "isrc": "DK-UTA-05-68258"
+        },
+        {
+          "number": 12,
+          "title": "Refræn Ekko",
+          "durationSec": 234,
+          "bpm": 109,
+          "key": "G mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-MNZ-05-15067"
+        }
+      ]
+    },
+    {
+      "title": "Skygger Vinyl",
+      "artist": "Kobber Tordenskrald",
+      "year": 1994,
+      "label": "Rav Musik",
+      "genre": "Smørrebrød Soul",
+      "tracks": [
+        {
+          "number": 1,
+          "title": "Bølger",
+          "durationSec": 159,
+          "bpm": 142,
+          "key": "Bb mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-KPK-94-51177"
+        },
+        {
+          "number": 2,
+          "title": "Rustne Strenge",
+          "durationSec": 201,
+          "bpm": 180,
+          "key": "F mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-IRZ-94-86395"
+        },
+        {
+          "number": 3,
+          "title": "Lyskaster",
+          "durationSec": 316,
+          "bpm": 90,
+          "key": "Eb dur",
+          "timeSignature": "5/4",
+          "isrc": "DK-ZAQ-94-69292"
+        },
+        {
+          "number": 4,
+          "title": "Resonans Havn",
+          "durationSec": 321,
+          "bpm": 100,
+          "key": "E mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-HYQ-94-35341"
+        },
+        {
+          "number": 5,
+          "title": "Havn Natbus",
+          "durationSec": 253,
+          "bpm": 177,
+          "key": "F# mol",
+          "timeSignature": "5/4",
+          "isrc": "DK-WLQ-94-45664"
+        },
+        {
+          "number": 6,
+          "title": "Fortissimo",
+          "durationSec": 181,
+          "bpm": 60,
+          "key": "E mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-ADQ-94-20461"
+        },
+        {
+          "number": 7,
+          "title": "Nordlys",
+          "durationSec": 278,
+          "bpm": 88,
+          "key": "G dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-JQM-94-80138"
+        },
+        {
+          "number": 8,
+          "title": "Natbus",
+          "durationSec": 305,
+          "bpm": 184,
+          "key": "D dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-PTY-94-43195"
+        },
+        {
+          "number": 9,
+          "title": "Neon Ulve",
+          "durationSec": 181,
+          "bpm": 64,
+          "key": "C# mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-NPZ-94-56598"
+        },
+        {
+          "number": 10,
+          "title": "Refræn Neon",
+          "durationSec": 165,
+          "bpm": 89,
+          "key": "E mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-NLI-94-33688"
+        }
+      ]
+    },
+    {
+      "title": "Ulve Nordlys",
+      "artist": "Brændende Bro Nordlys",
+      "year": 1983,
+      "label": "Refræn Lydværk",
+      "genre": "Viking Metal",
+      "tracks": [
+        {
+          "number": 1,
+          "title": "Sølv Refræn",
+          "durationSec": 262,
+          "bpm": 174,
+          "key": "Bb dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-ZLK-83-03034"
+        },
+        {
+          "number": 2,
+          "title": "Rustne Strenge Lyskaster",
+          "durationSec": 222,
+          "bpm": 62,
+          "key": "A mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-DER-83-79882"
+        },
+        {
+          "number": 3,
+          "title": "Midnat Nordlys",
+          "durationSec": 277,
+          "bpm": 126,
+          "key": "D mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-VXY-83-21096"
+        },
+        {
+          "number": 4,
+          "title": "Fyrtårne",
+          "durationSec": 264,
+          "bpm": 71,
+          "key": "Ab mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-AWF-83-53029"
+        },
+        {
+          "number": 5,
+          "title": "Fortissimo Skygger",
+          "durationSec": 329,
+          "bpm": 132,
+          "key": "C dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-YIY-83-97132"
+        },
+        {
+          "number": 6,
+          "title": "Ekko Refræn",
+          "durationSec": 162,
+          "bpm": 143,
+          "key": "G mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-PBW-83-66482"
+        },
+        {
+          "number": 7,
+          "title": "Skygger",
+          "durationSec": 226,
+          "bpm": 73,
+          "key": "D mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-PPO-83-44347"
+        },
+        {
+          "number": 8,
+          "title": "Refræn",
+          "durationSec": 164,
+          "bpm": 141,
+          "key": "G mol",
+          "timeSignature": "12/8",
+          "isrc": "DK-MUD-83-46419"
+        },
+        {
+          "number": 9,
+          "title": "Rustne Strenge",
+          "durationSec": 316,
+          "bpm": 116,
+          "key": "Bb mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-MWH-83-47373"
+        },
+        {
+          "number": 10,
+          "title": "Ulve Skygger",
+          "durationSec": 323,
+          "bpm": 68,
+          "key": "Ab mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-HGJ-83-22071"
+        }
+      ]
+    },
+    {
+      "title": "Rav Fortissimo",
+      "artist": "Tordenskrald Kobber",
+      "year": 1984,
+      "label": "Rustne Strenge Pladeselskab",
+      "genre": "Copenhagen Electronica",
+      "tracks": [
+        {
+          "number": 1,
+          "title": "Fortissimo",
+          "durationSec": 313,
+          "bpm": 137,
+          "key": "E mol",
+          "timeSignature": "3/4",
+          "isrc": "DK-BPA-84-17121"
+        },
+        {
+          "number": 2,
+          "title": "Refræn Skygger",
+          "durationSec": 219,
+          "bpm": 186,
+          "key": "Ab dur",
+          "timeSignature": "7/8",
+          "isrc": "DK-GVJ-84-20778"
+        },
+        {
+          "number": 3,
+          "title": "Vinyl Frekvens",
+          "durationSec": 238,
+          "bpm": 93,
+          "key": "G mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-XUQ-84-65949"
+        },
+        {
+          "number": 4,
+          "title": "Kobber Brændende Bro",
+          "durationSec": 298,
+          "bpm": 71,
+          "key": "Ab mol",
+          "timeSignature": "3/4",
+          "isrc": "DK-DVK-84-58435"
+        },
+        {
+          "number": 5,
+          "title": "Refræn Tordenskrald",
+          "durationSec": 158,
+          "bpm": 97,
+          "key": "B mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-NFC-84-82296"
+        },
+        {
+          "number": 6,
+          "title": "Ekko Lyskaster",
+          "durationSec": 194,
+          "bpm": 99,
+          "key": "D dur",
+          "timeSignature": "12/8",
+          "isrc": "DK-QKT-84-15453"
+        },
+        {
+          "number": 7,
+          "title": "Kobber Skygger",
+          "durationSec": 238,
+          "bpm": 122,
+          "key": "G dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-RVQ-84-13180"
+        },
+        {
+          "number": 8,
+          "title": "Kobber Ekko",
+          "durationSec": 246,
+          "bpm": 159,
+          "key": "C dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-BUM-84-26558"
+        }
+      ]
+    },
+    {
+      "title": "Rav",
+      "artist": "Resonans Havn",
+      "year": 2025,
+      "label": "Sølv Musik",
+      "genre": "Hygge Pop",
+      "tracks": [
+        {
+          "number": 1,
+          "title": "Neon Fortissimo",
+          "durationSec": 325,
+          "bpm": 186,
+          "key": "B mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-UBH-25-56977"
+        },
+        {
+          "number": 2,
+          "title": "Havn",
+          "durationSec": 296,
+          "bpm": 190,
+          "key": "Bb mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-XJO-25-03272"
+        },
+        {
+          "number": 3,
+          "title": "Storm",
+          "durationSec": 272,
+          "bpm": 88,
+          "key": "Eb mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-DEY-25-93387"
+        },
+        {
+          "number": 4,
+          "title": "Bølger Fyrtårne",
+          "durationSec": 190,
+          "bpm": 103,
+          "key": "F# dur",
+          "timeSignature": "7/8",
+          "isrc": "DK-UVS-25-72242"
+        },
+        {
+          "number": 5,
+          "title": "Kobber Refræn",
+          "durationSec": 323,
+          "bpm": 80,
+          "key": "A mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-XYS-25-11584"
+        },
+        {
+          "number": 6,
+          "title": "Refræn Tordenskrald",
+          "durationSec": 300,
+          "bpm": 68,
+          "key": "G dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-DQW-25-20012"
+        },
+        {
+          "number": 7,
+          "title": "Brændende Bro Resonans",
+          "durationSec": 319,
+          "bpm": 177,
+          "key": "F dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-NFG-25-64495"
+        },
+        {
+          "number": 8,
+          "title": "Brændende Bro",
+          "durationSec": 161,
+          "bpm": 177,
+          "key": "G mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-DOZ-25-32244"
+        }
+      ]
+    },
+    {
+      "title": "Ekko Fyrtårne",
+      "artist": "Frekvens Refræn",
+      "year": 1989,
+      "label": "Sølv Plader",
+      "genre": "Hygge Pop",
+      "tracks": [
+        {
+          "number": 1,
+          "title": "Tordenskrald",
+          "durationSec": 216,
+          "bpm": 101,
+          "key": "A dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-LVR-89-40511"
+        },
+        {
+          "number": 2,
+          "title": "Sølv Fyrtårne",
+          "durationSec": 299,
+          "bpm": 89,
+          "key": "E mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-OMV-89-63269"
+        },
+        {
+          "number": 3,
+          "title": "Neon",
+          "durationSec": 319,
+          "bpm": 160,
+          "key": "G mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-EDX-89-74526"
+        },
+        {
+          "number": 4,
+          "title": "Midnat Elektrisk Hjerte",
+          "durationSec": 308,
+          "bpm": 101,
+          "key": "B dur",
+          "timeSignature": "7/8",
+          "isrc": "DK-ANX-89-21042"
+        },
+        {
+          "number": 5,
+          "title": "Brændende Bro Ekko",
+          "durationSec": 301,
+          "bpm": 172,
+          "key": "C mol",
+          "timeSignature": "6/8",
+          "isrc": "DK-PIM-89-77831"
+        },
+        {
+          "number": 6,
+          "title": "Frekvens",
+          "durationSec": 168,
+          "bpm": 124,
+          "key": "A dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-PYQ-89-72100"
+        },
+        {
+          "number": 7,
+          "title": "Natbus",
+          "durationSec": 289,
+          "bpm": 68,
+          "key": "C dur",
+          "timeSignature": "4/4",
+          "isrc": "DK-MLC-89-79443"
+        },
+        {
+          "number": 8,
+          "title": "Feedback Sølv",
+          "durationSec": 165,
+          "bpm": 189,
+          "key": "C# mol",
+          "timeSignature": "4/4",
+          "isrc": "DK-CAE-89-77324"
+        },
+        {
+          "number": 9,
+          "title": "Resonans Storm",
+          "durationSec": 286,
+          "bpm": 75,
+          "key": "F dur",
+          "timeSignature": "6/8",
+          "isrc": "DK-BCZ-89-59444"
+        },
+        {
+          "number": 10,
+          "title": "Sølv",
+          "durationSec": 168,
+          "bpm": 164,
+          "key": "D mol",
+          "timeSignature": "12/8",
+          "isrc": "DK-PLH-89-62169"
+        }
+      ]
+    }
+  ],
+  "venues": [
+    {
+      "name": "Rav Klub",
+      "city": "Oslo",
+      "country": "Norge",
+      "capacity": 550
+    },
+    {
+      "name": "Ekko Klub",
+      "city": "Aalborg",
+      "country": "Danmark",
+      "capacity": 270
+    },
+    {
+      "name": "Fortissimo Hal",
+      "city": "Oslo",
+      "country": "Norge",
+      "capacity": 8440
+    },
+    {
+      "name": "Ulve Scene",
+      "city": "Aarhus",
+      "country": "Danmark",
+      "capacity": 2060
+    },
+    {
+      "name": "Resonans Teater",
+      "city": "Aalborg",
+      "country": "Danmark",
+      "capacity": 1200
+    },
+    {
+      "name": "Fortissimo Kælderen",
+      "city": "Aarhus",
+      "country": "Danmark",
+      "capacity": 140
+    }
+  ],
+  "tours": [
+    {
+      "name": "Elektrisk Hjerte Nordlys Live",
+      "artist": "Kobber Natbus",
+      "dates": [
+        {
+          "date": "2027-03-05",
+          "venue": "Rav Teater",
+          "city": "Roskilde",
+          "country": "Danmark",
+          "ticketPrice": 260
+        },
+        {
+          "date": "2027-03-09",
+          "venue": "Elektrisk Hjerte Kælderen",
+          "city": "Roskilde",
+          "country": "Danmark",
+          "ticketPrice": 280
+        },
+        {
+          "date": "2027-03-12",
+          "venue": "Fyrtårne Hal",
+          "city": "København",
+          "country": "Danmark",
+          "ticketPrice": 260
+        },
+        {
+          "date": "2027-03-16",
+          "venue": "Kobber Kælderen",
+          "city": "Roskilde",
+          "country": "Danmark",
+          "ticketPrice": 490
+        },
+        {
+          "date": "2027-03-18",
+          "venue": "Ulve Klub",
+          "city": "Odense",
+          "country": "Danmark",
+          "ticketPrice": 250
+        },
+        {
+          "date": "2027-03-20",
+          "venue": "Elektrisk Hjerte Scene",
+          "city": "Aarhus",
+          "country": "Danmark",
+          "ticketPrice": 550
+        },
+        {
+          "date": "2027-03-23",
+          "venue": "Refræn Kælderen",
+          "city": "Aalborg",
+          "country": "Danmark",
+          "ticketPrice": 480
+        },
+        {
+          "date": "2027-03-24",
+          "venue": "Elektrisk Hjerte Klub",
+          "city": "København",
+          "country": "Danmark",
+          "ticketPrice": 720
+        },
+        {
+          "date": "2027-03-27",
+          "venue": "Rustne Strenge Klub",
+          "city": "Odense",
+          "country": "Danmark",
+          "ticketPrice": 290
+        }
+      ]
+    },
+    {
+      "name": "Natbus Rav Turné",
+      "artist": "Kobber Tordenskrald",
+      "dates": [
+        {
+          "date": "2027-03-04",
+          "venue": "Bølger Klub",
+          "city": "København",
+          "country": "Danmark",
+          "ticketPrice": 720
+        },
+        {
+          "date": "2027-03-05",
+          "venue": "Midnat Klub",
+          "city": "Odense",
+          "country": "Danmark",
+          "ticketPrice": 900
+        },
+        {
+          "date": "2027-03-06",
+          "venue": "Rav Klub",
+          "city": "Aarhus",
+          "country": "Danmark",
+          "ticketPrice": 330
+        },
+        {
+          "date": "2027-03-10",
+          "venue": "Refræn Klub",
+          "city": "Odense",
+          "country": "Danmark",
+          "ticketPrice": 820
+        },
+        {
+          "date": "2027-03-13",
+          "venue": "Natbus Teater",
+          "city": "Aarhus",
+          "country": "Danmark",
+          "ticketPrice": 260
+        },
+        {
+          "date": "2027-03-17",
+          "venue": "Ulve Teater",
+          "city": "København",
+          "country": "Danmark",
+          "ticketPrice": 900
+        },
+        {
+          "date": "2027-03-20",
+          "venue": "Rav Klub",
+          "city": "Esbjerg",
+          "country": "Danmark",
+          "ticketPrice": 230
+        },
+        {
+          "date": "2027-03-24",
+          "venue": "Feedback Klub",
+          "city": "Odense",
+          "country": "Danmark",
+          "ticketPrice": 410
+        },
+        {
+          "date": "2027-03-25",
+          "venue": "Feedback Teater",
+          "city": "Roskilde",
+          "country": "Danmark",
+          "ticketPrice": 160
+        },
+        {
+          "date": "2027-03-27",
+          "venue": "Ulve Hal",
+          "city": "Esbjerg",
+          "country": "Danmark",
+          "ticketPrice": 600
+        },
+        {
+          "date": "2027-03-31",
+          "venue": "Elektrisk Hjerte Hal",
+          "city": "Roskilde",
+          "country": "Danmark",
+          "ticketPrice": 150
+        },
+        {
+          "date": "2027-04-03",
+          "venue": "Brændende Bro Scene",
+          "city": "Oslo",
+          "country": "Norge",
+          "ticketPrice": 150
+        }
+      ]
+    }
+  ],
+  "tags": [
+    "Skandinavisk Indie",
+    "Nordic Noir Wave",
+    "Dansk Rock",
+    "Smørrebrød Soul",
+    "Viking Metal",
+    "Copenhagen Electronica",
+    "Hygge Pop",
+    "Fjord Folk"
+  ],
+  "texts": [
+    "Aftale om at et band spiller et bestemt sted på en bestemt dato.",
+    "Pladeselskabets talentspejder og kunstneriske rådgiver.",
+    "Kunstnerens krav til backstage, teknik og forplejning ved en koncert.",
+    "Rækkefølgen af numre, bandet spiller til en koncert.",
+    "Sidste tekniske trin, der gør en mix klar til udgivelse.",
+    "Prøve før koncerten, hvor lyden justeres til rummet."
+  ]
+}

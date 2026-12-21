@@ -15,7 +15,10 @@ import {
   tourDocument,
 } from './seed-demo.mjs';
 
-const sample = JSON.parse(readFileSync(new URL('../testdata/seed-demo/sample.json', import.meta.url), 'utf8'));
+// Two bands, the first band's album and its tour, from the rockfaker fixture every test reads.
+const fixture = JSON.parse(readFileSync(new URL('../../internal/testfake/rockfaker.seed-42.json', import.meta.url), 'utf8'));
+const sample = { bands: fixture.bands.slice(0, 2), albums: fixture.albums.slice(0, 1), tours: fixture.tours.slice(0, 1) };
+const [band] = sample.bands;
 
 test('slugify folds Danish letters and keeps slugs storable', () => {
   assert.equal(slugify('Æble Ørken'), 'aeble-orken');
@@ -28,22 +31,23 @@ test('slugify folds Danish letters and keeps slugs storable', () => {
 test('band maps to a document with one bio per locale', () => {
   const doc = bandDocument(sample.bands[0]);
   assert.equal(doc.type, 'band');
-  assert.equal(doc.slug, 'fortissimo-rav');
-  assert.equal(doc.title, 'Fortissimo Rav');
+  assert.equal(doc.slug, slugify(band.name));
+  assert.equal(doc.title, band.name);
   assert.deepEqual(Object.keys(doc.body.bio), ['da', 'en']);
-  assert.equal(doc.body.origin, 'Roskilde, Danmark');
-  assert.equal(doc.body.members.length, 2);
+  assert.equal(doc.body.origin, `${band.origin.city}, ${band.origin.country}`);
+  assert.equal(doc.body.members.length, band.members.length);
   assert.deepEqual(Object.keys(doc.body.members[0]), ['name', 'stageName', 'instrument']);
 });
 
 test('album and tour carry the artist id and only fields the schema has', () => {
-  const album = albumDocument(sample.albums[0], 'band-id');
+  const [source] = sample.albums;
+  const album = albumDocument(source, 'band-id');
   assert.equal(album.body.artist, 'band-id');
-  assert.equal(album.slug, 'fortissimo-rav-solv-1977');
+  assert.equal(album.slug, `${slugify(band.name)}-${slugify(source.title)}-${source.year}`);
   assert.equal('timeSignature' in album.body.tracks[0], false);
   const tour = tourDocument(sample.tours[0], 'band-id');
   assert.equal(tour.body.artist, 'band-id');
-  assert.equal(tour.body.dates[0].date, '2027-03-05');
+  assert.equal(tour.body.dates[0].date, sample.tours[0].dates[0].date);
 });
 
 test('plan refuses an album of an unknown band and duplicate slugs', () => {
@@ -125,7 +129,7 @@ test('a run creates and publishes everything, a second run creates nothing', asy
   assert.equal(api.docs.length, 4);
   assert.ok(api.docs.every((d) => d.status === 'published'));
   const album = api.docs.find((d) => d.type === 'album');
-  assert.equal(album.body.artist, api.docs.find((d) => d.slug === 'fortissimo-rav').id);
+  assert.equal(album.body.artist, api.docs.find((d) => d.slug === slugify(band.name)).id);
 
   const again = await seed(opts, sample, api.fetchImpl, () => {});
   assert.equal(again.band.created + again.album.created + again.tour.created, 0);

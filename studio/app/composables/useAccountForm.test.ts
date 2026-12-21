@@ -1,6 +1,9 @@
 // One account action, as the screens run it: a refusal is an answer with its
 // code and a sentence, never a throw; a sign-in tells useAuth who it is.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { person } from '../../test/fake'
+
+const maja = person(0)
 
 // Vue is Nuxt's, not Studio's own dependency: plain stand-ins are enough here.
 const ref = <T>(value: T) => ({ value })
@@ -37,16 +40,16 @@ beforeEach(() => {
 
 describe('useAccountForm', () => {
   it('signs in: posts to the editor server and tells useAuth', async () => {
-    answer(200, { user: { sub: 'p1', name: 'Maja' } })
+    answer(200, { user: { sub: 'p1', name: maja.name } })
     const form = accounts.useAccountForm()
-    const a = await form.submit('sign-in', { email: 'm@example.org', password: 'pw' })
+    const a = await form.submit('sign-in', { email: maja.email, password: 'pw' })
     expect(raw).toHaveBeenCalledWith('/auth/account/sign-in', {
       method: 'POST',
-      body: { email: 'm@example.org', password: 'pw' },
+      body: { email: maja.email, password: 'pw' },
       ignoreResponseError: true,
     })
-    expect(a?.user).toEqual({ sub: 'p1', name: 'Maja' })
-    expect(signedIn).toHaveBeenCalledWith({ sub: 'p1', name: 'Maja' })
+    expect(a?.user).toEqual({ sub: 'p1', name: maja.name })
+    expect(signedIn).toHaveBeenCalledWith({ sub: 'p1', name: maja.name })
     expect(form.error.value).toBe('')
     expect(form.busy.value).toBe(false)
   })
