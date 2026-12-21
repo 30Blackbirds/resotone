@@ -15,6 +15,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['app/**/*.test.ts', 'server/**/*.test.ts'],
+    // A component test's first mount compiles grundtone's dialogs; on a cold,
+    // busy machine that took 5.4 s and 8 s, past vitest's 5 s default
+    // (measured 2026-12-21 after a fresh install). Slow, not failing.
+    testTimeout: 15_000,
     // `pnpm test:coverage` writes coverage/lcov.info for SonarQube
     // (sonar-project.properties). Only the editor's own code is measured:
     // Nuxt's generated .nuxt/ and the tests themselves are not ours to cover.
