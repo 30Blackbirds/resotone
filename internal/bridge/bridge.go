@@ -19,7 +19,7 @@ var (
 // a breaking protocol change gets a new path instead of silently changing the
 // behavior of every site that already loads v1.
 //
-// v1 stays: sites that load it keep the behaviour they were built for.
+// v1 stays: sites that load it keep the behavior they were built for.
 const (
 	Path   = "/bridge/v1/resotone-bridge.js"
 	PathV2 = "/bridge/v2/resotone-bridge.js"
