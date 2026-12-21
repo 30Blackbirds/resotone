@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/tags"
 
 	"github.com/google/uuid"
 
@@ -258,6 +260,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Keys:          failingKeys{},
 		Invitations:   failingInvitations{},
 		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
+		Lists:         &lists.Service{Store: failingLists{}},
+		Tags:          &tags.Service{Store: failingTags{}},
 		Components:    &components.Service{Store: failingComponents{}},
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
@@ -265,18 +269,26 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 	})
 	// The smallest body each write needs to get past validation to its store.
 	bodies := map[string]string{
-		"PUT /api/v1/settings":             `{"enabledTypes":[]}`,
-		"PUT /api/v1/users/{id}/role":      `{"role":"editor"}`,
-		"PUT /api/v1/settings/preview":     `{"previewUrl":""}`,
-		"POST /api/v1/documents":           `{"type":"post","slug":"x","title":"x","body":{}}`,
-		"PUT /api/v1/documents/{id}":       `{"title":"x"}`,
-		"PATCH /api/v1/documents/{id}":     `{"title":"x"}`,
-		"POST /api/v1/api-keys":            `{"name":"x","role":"viewer"}`,
-		"POST /api/v1/invitations":         `{"email":"` + aPerson.Email + `","role":"viewer"}`,
-		"POST /api/v1/preview/envelope":    `{"type":"post","body":{}}`,
-		"POST /api/v1/webhooks":            `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
-		"POST /api/v1/asset-folders":       `{"name":"x"}`,
-		"PATCH /api/v1/asset-folders/{id}": `{"name":"x"}`,
+		"PUT /api/v1/settings":                           `{"enabledTypes":[]}`,
+		"PUT /api/v1/users/{id}/role":                    `{"role":"editor"}`,
+		"PUT /api/v1/settings/preview":                   `{"previewUrl":""}`,
+		"POST /api/v1/documents":                         `{"type":"post","slug":"x","title":"x","body":{}}`,
+		"PUT /api/v1/documents/{id}":                     `{"title":"x"}`,
+		"PATCH /api/v1/documents/{id}":                   `{"title":"x"}`,
+		"POST /api/v1/api-keys":                          `{"name":"x","role":"viewer"}`,
+		"POST /api/v1/invitations":                       `{"email":"` + aPerson.Email + `","role":"viewer"}`,
+		"POST /api/v1/preview/envelope":                  `{"type":"post","body":{}}`,
+		"POST /api/v1/webhooks":                          `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
+		"POST /api/v1/lists":                             `{"name":"genres"}`,
+		"PATCH /api/v1/lists/{list}":                     `{"label":"Genres"}`,
+		"POST /api/v1/lists/{list}/entries":              `{"entries":[{"value":"` + rockValue + `"}]}`,
+		"PATCH /api/v1/lists/{list}/entries/{value}":     `{"names":{"da":"` + rockName + `"}}`,
+		"POST /api/v1/lists/{list}/entries/{value}/move": `{"position":0}`,
+		"POST /api/v1/lists/{list}/import":               "value,da\n" + rockValue + "," + rockName + "\n",
+		"POST /api/v1/tags":                              `{"name":"` + pressTag + `"}`,
+		"PATCH /api/v1/tags/{tag}":                       `{"label":"` + pressLabel + `"}`,
+		"POST /api/v1/asset-folders":                     `{"name":"x"}`,
+		"PATCH /api/v1/asset-folders/{id}":               `{"name":"x"}`,
 
 		"POST /api/v1/components":                                  `{"name":"x","kind":"nestable"}`,
 		"PUT /api/v1/components/{id}":                              `{"version":1,"fields":[]}`,
@@ -291,7 +303,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-			"{slug}", "hello", "{version}", "1", "{field}", "x").Replace(path)
+			"{slug}", "hello", "{version}", "1", "{list}", "genres", "{value}", rockValue, "{tag}", pressTag, "{field}", "x").Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
 		if isUpload(rt.Pattern) {
@@ -304,6 +316,9 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			}
 			r := httptest.NewRequest(method, path, strings.NewReader(body))
 			r.Header.Set("Authorization", "Bearer x")
+			if strings.HasSuffix(rt.Pattern, "/import") {
+				r.Header.Set("Content-Type", "text/csv")
+			}
 			w = httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 		}
@@ -321,8 +336,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 63 {
-		t.Fatalf("checked %d store routes, want 63 (69 routes, 6 not walked here)", checked)
+	if checked != 80 {
+		t.Fatalf("checked %d store routes, want 80 (86 routes, 6 not walked here)", checked)
 	}
 }
 

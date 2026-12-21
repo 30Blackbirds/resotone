@@ -22,6 +22,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/30blackbirds/resotone/internal/lists"
 )
 
 // FieldType enumerates the supported field kinds.
@@ -68,6 +70,7 @@ type Field struct {
 	Of       []Field   `yaml:"of" json:"of,omitempty"`             // array: element sub-fields
 	Items    FieldType `yaml:"items" json:"items,omitempty"`       // array: scalar element kind ("string") instead of Of
 	Options  []string  `yaml:"options" json:"options,omitempty"`   // enum: allowed values; array of strings: allowed items
+	List     string    `yaml:"list" json:"list,omitempty"`         // enum: takes its values from this project list instead of Options
 	Schemes  []string  `yaml:"schemes" json:"schemes,omitempty"`   // url: allowed schemes (default http, https)
 	Hosts    []string  `yaml:"hosts" json:"hosts,omitempty"`       // url: exact host or "*.example.com"
 	Pattern  string    `yaml:"pattern" json:"pattern,omitempty"`   // string: anchored RE2 the value must match
@@ -343,6 +346,17 @@ func (r *Registry) checkFields(owner string, fields []Field) error {
 
 // checkEnumOptions requires a non-empty list of distinct, non-empty values.
 func checkEnumOptions(owner string, f Field) error {
+	if f.List != "" {
+		// A list's values live in the project (internal/lists), not here, so
+		// only the reference is checked; membership is the lookups' job.
+		if len(f.Options) > 0 {
+			return fmt.Errorf("schema: %s.%s (enum) has both options and a list", owner, f.Name)
+		}
+		if !lists.ValidName(f.List) {
+			return fmt.Errorf("schema: %s.%s (enum) names list %q, which is not a list name", owner, f.Name, f.List)
+		}
+		return nil
+	}
 	if len(f.Options) == 0 {
 		return fmt.Errorf("schema: %s.%s (enum) has no options", owner, f.Name)
 	}

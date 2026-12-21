@@ -32,6 +32,14 @@ watch(() => props.asset, reset, { immediate: true })
 
 const busy = ref(false)
 const problem = ref<MediaProblem | null>(null)
+// A file takes the project's tags; an admin creates them under Lists and tags.
+const problemText = computed(() =>
+  problem.value?.code === 'unknown_tag'
+    ? t('The project has no tag {tag}. An administrator creates tags under Lists and tags.', {
+        tag: problem.value.tags?.join(', ') ?? '',
+      })
+    : problem.value?.message ?? '',
+)
 const saved = ref(false)
 const uses = ref<MediaUse[] | null>(null)
 
@@ -158,7 +166,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
       </div>
     </form>
 
-    <GTAlert v-if="problem" variant="error" role="alert">{{ problem.message }}</GTAlert>
+    <GTAlert v-if="problem" variant="error" role="alert">{{ problemText }}</GTAlert>
 
     <section class="md__uses">
       <h3 class="md__h3">{{ t('Used in') }}</h3>

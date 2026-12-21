@@ -593,9 +593,10 @@ func (h *Handlers) writeMediaErr(w http.ResponseWriter, r *http.Request, err err
 // whether it did.
 func (h *Handlers) writeKnownMediaErr(w http.ResponseWriter, r *http.Request, err error) bool {
 	var (
-		tooLarge *media.TooLargeError
-		inUse    *media.InUseError
-		notEmpty *media.FolderNotEmptyError
+		tooLarge   *media.TooLargeError
+		inUse      *media.InUseError
+		notEmpty   *media.FolderNotEmptyError
+		unknownTag *media.UnknownTagError
 	)
 	coded := func(status int, code, msg string, extra ...any) {
 		body := map[string]any{"error": msg, "code": code}
@@ -629,6 +630,8 @@ func (h *Handlers) writeKnownMediaErr(w http.ResponseWriter, r *http.Request, er
 			"this type of file is not allowed (judged from the file content, not its name)", "allowed", h.allowedTypes(r))
 	case errors.Is(err, media.ErrKindMismatch):
 		coded(http.StatusUnprocessableEntity, "kind_mismatch", "a file can only be replaced by a file of the same kind")
+	case errors.As(err, &unknownTag):
+		coded(http.StatusUnprocessableEntity, "unknown_tag", "unknown tag: "+unknownTag.Tag, "tags", []string{unknownTag.Tag})
 	case errors.Is(err, media.ErrInvalid):
 		coded(http.StatusUnprocessableEntity, "invalid", strings.TrimPrefix(err.Error(), "media: invalid: "))
 	default:

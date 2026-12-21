@@ -483,6 +483,11 @@ components:
         publishedAt:
           type: string
           format: date-time
+        tags:
+          type: array
+          description: The technical names of the document's tags; left out when it has none.
+          items:
+            type: string
         data:
           type: object
         components:
@@ -2283,7 +2288,8 @@ paths:
     patch:
       summary: Change a file's details
       description: "JSON with any of `filename` (the display name; the URL does not change), `alt`, `copyright`,\
-        \ `tags` (stored in the shared tag shape: \"Summer 2027\" is `summer-2027`, æ/ø/å become ae/oe/aa; at most 30),\
+        \ `tags` (stored in the shared tag shape: \"Summer 2027\" is `summer-2027`, æ/ø/å become ae/oe/aa; at most 30;\
+        \ each one the file did not have must be a tag of the project),\
         \ `folderId` (null moves it to the top level) and `focus` ({x, y}, each 0 to 1; null clears;\
         \ images only). A key left out is left as it is; the last save of a field wins. The details are\
         \ the file's, so every document that uses it delivers them without being published again. Editor."
@@ -2301,7 +2307,8 @@ paths:
         '409':
           description: In the bin
         '422':
-          description: A value out of bounds (`code` invalid)
+          description: A value out of bounds (`code` invalid), or a tag the project does not have (`code`
+            unknown_tag, `tags` names it)
     parameters:
     - $ref: '#/components/parameters/AssetID'
   /api/v1/assets/{id}/content:
@@ -2484,6 +2491,12 @@ paths:
       - editorJWT: []
       parameters:
       - $ref: '#/components/parameters/Deleted'
+      - name: tag
+        in: query
+        required: false
+        description: Keeps documents carrying this tag; repeat it to keep those carrying every one.
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -2541,7 +2554,8 @@ paths:
         of strings. `title` replaces the document title. The result passes the same validation and
         sanitising as a replace. With `ifVersion` the patch is refused (409) unless the document is at
         that version; without it the patch is applied to the current document, again if another write
-        lands in between. See README, "Changing part of a document".'
+        lands in between. `tags` replaces the document tags; a tag the project does not have is a 422
+        naming it. See README, "Changing part of a document".'
       security:
       - editorJWT: []
       requestBody:
@@ -2556,6 +2570,10 @@ paths:
                   type: integer
                 title:
                   type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
                 ops:
                   type: array
                   maxItems: 50
@@ -2753,6 +2771,468 @@ paths:
           description: Not found for this tenant
     parameters:
     - $ref: '#/components/parameters/DocType'
+  /api/v1/lists:
+    get:
+      summary: "The lists of the project"
+      description: "Viewer and up. Each list with its number of entries, by label."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "{lists: [List]}"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+    post:
+      summary: "Create a list"
+      description: "Admin. Body {name, label}; an empty label is the name. The name is lowercase a-z, 0-9 and _ starting with a letter."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: "The new list"
+        '400':
+          description: "Not JSON"
+        '409':
+          description: "The name is taken"
+        '422':
+          description: "The name or label is not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/lists/{list}:
+    parameters:
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: "One list"
+      description: "Viewer and up. With languages: the languages its entries have names in."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "The list"
+        '404':
+          description: "No such list in this project"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+    patch:
+      summary: "Rename a list"
+      description: "Admin. Body {name?, label?}. The technical name cannot change while a field uses the list (409 with the fields)."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "The list"
+        '400':
+          description: "Not JSON"
+        '404':
+          description: "No such list in this project"
+        '409':
+          description: "The name is taken, or a field uses the list: {error, fields}"
+        '422':
+          description: "Not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+    delete:
+      summary: "Delete a list and its entries"
+      description: "Admin. Refused while a field uses the list. Documents are never changed."
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: "Deleted"
+        '404':
+          description: "No such list in this project"
+        '409':
+          description: "A field uses the list: {error, fields}"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/lists/{list}/usage:
+    parameters:
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: "The fields that use a list"
+      description: "Viewer and up."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "{fields: [{component, field}]}"
+        '404':
+          description: "No such list in this project"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/lists/{list}/entries:
+    parameters:
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: "A page of the entries of a list"
+      description: "Viewer and up. In the order of the list; position is the place of the entry in the whole list."
+      security:
+      - editorJWT: []
+      parameters:
+      - name: search
+        in: query
+        required: false
+        description: "Keeps entries whose value or a name contains it, case ignored"
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        description: "At most 500; default 100"
+        schema:
+          type: string
+      - name: offset
+        in: query
+        required: false
+        description: "Entries to skip"
+        schema:
+          type: string
+      responses:
+        '200':
+          description: "{entries: [Entry], total}"
+        '400':
+          description: "limit or offset is not a number"
+        '404':
+          description: "No such list in this project"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+    post:
+      summary: "Add entries"
+      description: "Admin. Body {entries: [{value, names}]}, appended at the end, all or none."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: "{entries: [Entry]}"
+        '400':
+          description: "Not JSON"
+        '404':
+          description: "No such list in this project"
+        '409':
+          description: "A value is already in the list"
+        '422':
+          description: "A value or name is not valid, a value is given twice, or the list would pass 5000 entries"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/lists/{list}/entries/{value}:
+    parameters:
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: value
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      summary: "Change an entry"
+      description: "Admin. Body {value?, names?}; names replaces every name. The value cannot change while documents hold it."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "The entry"
+        '400':
+          description: "Not JSON"
+        '404':
+          description: "No such list or value"
+        '409':
+          description: "The new value is taken, or documents hold the value: {error, documents, fields}"
+        '422':
+          description: "Not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+    delete:
+      summary: "Delete an entry"
+      description: "Admin. Refused while documents hold the value."
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: "Deleted"
+        '404':
+          description: "No such list or value"
+        '409':
+          description: "Documents hold the value: {error, documents, fields}"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/lists/{list}/entries/{value}/move:
+    parameters:
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: value
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: "Move an entry"
+      description: "Admin. Body {position}: its new place from 0; past the end is the end."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '204':
+          description: "Moved"
+        '400':
+          description: "Not JSON"
+        '404':
+          description: "No such list or value"
+        '422':
+          description: "No position, or a negative one"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/lists/{list}/import:
+    parameters:
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: "Import entries from CSV"
+      description: "Admin. A UTF-8 file, comma or semicolon separated, header value and a language code per column; as text/csv or the multipart field file. New values are added at the end, existing values get the names in the file, nothing is deleted; all or none."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "{added, updated}"
+        '400':
+          description: "No file field"
+        '404':
+          description: "No such list in this project"
+        '413':
+          description: "Over 1 MiB or 5000 rows"
+        '415':
+          description: "Not CSV or multipart"
+        '422':
+          description: "The file is wrong: {error, line}"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/lists/{list}/export:
+    parameters:
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: "Download a list as CSV"
+      description: "Viewer and up. <list>.csv, UTF-8, a value column and a column per language. A cell starting with = + - @ is escaped with an apostrophe."
+      security:
+      - editorJWT: []
+      parameters:
+      - name: languages
+        in: query
+        required: false
+        description: "Comma-separated language columns to include even when no entry has a name in them"
+        schema:
+          type: string
+      responses:
+        '200':
+          description: "text/csv"
+        '400':
+          description: "A language in languages is not a language code"
+        '404':
+          description: "No such list in this project"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/tags:
+    get:
+      summary: "The tags of the project"
+      description: "Viewer and up. Each tag with the numbers of live documents (`documents`) and files (`files`) carrying it, by name."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "{tags: [Tag]}"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Tags are not wired on this server"
+    post:
+      summary: "Create a tag"
+      description: "Admin. Body {name, label}; an empty label is the name. The name is lowercase a-z, 0-9, - and _."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: "The new tag"
+        '400':
+          description: "Not JSON"
+        '409':
+          description: "The name is taken"
+        '422':
+          description: "Not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Tags are not wired on this server"
+  /api/v1/tags/{tag}:
+    parameters:
+      - name: tag
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      summary: "Rename a tag"
+      description: "Admin. Body {name?, label?}. A new name is renamed on every document and file in the same transaction; sites filtering by the old name stop finding them."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: "The tag"
+        '400':
+          description: "Not JSON"
+        '404':
+          description: "No such tag"
+        '409':
+          description: "The name is taken"
+        '422':
+          description: "Not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Tags are not wired on this server"
+    delete:
+      summary: "Delete a tag"
+      description: "Admin. Takes the tag off every document and file, in one transaction; deletes no document or file."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "{removedFrom}: documents and files that carried it"
+        '404':
+          description: "No such tag"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Tags are not wired on this server"
   /api/v1/components:
     get:
       summary: "The project's components"
@@ -3751,6 +4231,12 @@ paths:
       - $ref: '#/components/parameters/CatalogSort'
       - $ref: '#/components/parameters/CatalogOffset'
       - $ref: '#/components/parameters/CatalogTotal'
+      - name: tag
+        in: query
+        required: false
+        description: Keeps documents carrying every tag named (repeat it, or join with commas). A tag the project does not have matches nothing; the list is empty, not an error.
+        schema:
+          type: string
       - $ref: '#/components/parameters/Fields'
       - $ref: '#/components/parameters/Expand'
       responses:

@@ -33,6 +33,8 @@ export interface Field {
   of?: Field[]
   items?: FieldType
   options?: string[]
+  /** enum: the project list its values come from, instead of options */
+  list?: string
   schemes?: string[]
   hosts?: string[]
   pattern?: string
@@ -290,6 +292,9 @@ export function useResonans() {
   }
 
   return {
+    // The bare call, for clients of one area (useLists, useTags) that build
+    // their own methods on it rather than growing this list further.
+    request: req,
     me: () => req<Me>('/api/v1/me'),
     // The installation's name, version, Help links and support address.
     installation: () => req<InstallationInfo>('/api/v1/installation'),

@@ -365,6 +365,8 @@ func Run(ctx context.Context) error {
 		<-dispatcherDone
 	}()
 
+	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
+
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
 		DefaultLocale: cfg.DefaultLocale,
@@ -387,6 +389,8 @@ func Run(ctx context.Context) error {
 		Webhooks:      webhookSvc,
 		ClaimGrants:   cfg.RoleClaimGrants,
 		Settings:      settingsStore,
+		Lists:         listSvc,
+		Tags:          tagSvc,
 		PreviewSecret: cfg.PreviewSecret,
 		Assets:        &mediaAssetResolver{media: mediaSvc},
 		Logger:        logger,
