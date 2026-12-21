@@ -39,6 +39,35 @@ from a locally-green branch.
 
 Go version comes from `go.mod` and is pinned; don't bump it in a feature PR.
 
+### Browser tests
+
+Every acceptance criterion marked `(E2E)` in a user story has a Gherkin scenario in
+`studio/e2e/features`, tagged with the story and the criterion (`@US-R007 @AC-2`). They
+run on Playwright, in Chromium, Firefox and WebKit, each in the light and the dark theme,
+with an accessibility check (axe) on the screens that ask for one:
+
+```bash
+cd studio
+pnpm exec playwright install chromium firefox webkit   # once
+pnpm e2e                                               # JUnit in test-results/junit.xml
+```
+
+`pnpm e2e` starts the test stack itself (`scripts/e2e-stack.sh run`): Postgres, two API
+installations (one with mail and single sign-on, one without) with the test fakes of
+`cmd/resotone-e2efake`, and Studio for each. Postgres runs in Docker when Docker answers
+and as a local `initdb`/`pg_ctl` cluster when it does not; `E2E_STACK_MODE=docker|process`
+picks one. The ports are in `scripts/e2e-stack.env`. To keep a stack up between runs:
+
+```bash
+scripts/e2e-stack.sh up        # E2E_REBUILD_STUDIO=1 rebuilds Studio first
+scripts/e2e-stack.sh status
+scripts/e2e-stack.sh down
+```
+
+`pnpm e2e:coverage` fails when a criterion in scope has no scenario, or a scenario's tags
+point at no criterion. It reads the stories from `E2E_STORIES_DIR`; the scope is
+`studio/e2e/story-coverage.json`.
+
 ## The one rule that is really ours
 
 **A test that passes is not yet evidence.** Before you claim a guard works, break the
