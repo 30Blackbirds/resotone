@@ -53,9 +53,9 @@ type faultyMedia struct {
 	failList            bool
 }
 
-func (f *faultyMedia) List(ctx context.Context, tid uuid.UUID, lf media.ListFilter) ([]media.Asset, error) {
+func (f *faultyMedia) List(ctx context.Context, tid uuid.UUID, lf media.ListFilter) (media.Page, error) {
 	if f.failList {
-		return nil, errInjected
+		return media.Page{}, errInjected
 	}
 	return f.MemoryStore.List(ctx, tid, lf)
 }

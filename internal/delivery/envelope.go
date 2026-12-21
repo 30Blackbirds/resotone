@@ -120,8 +120,12 @@ func shapeImageBlock(m map[string]any) {
 	if !ok {
 		return
 	}
+	// A block's own alt text wins over the file's, but only when it says
+	// something: an empty block alt keeps the file's (US-R282).
 	if alt, ok := m["alt"]; ok {
-		asset["alt"] = alt
+		if s, isStr := alt.(string); !isStr || s != "" {
+			asset["alt"] = alt
+		}
 		delete(m, "alt")
 	}
 }

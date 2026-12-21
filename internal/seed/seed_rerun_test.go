@@ -51,7 +51,8 @@ func (s seeded) docs(t *testing.T) []content.Document {
 // assets too; a new asset per run is a row no document points at.
 func TestSeedRerunCreatesNoOrphanAssets(t *testing.T) {
 	once := newSeeded(t, 1)
-	first, err := once.ms.List(once.ctx, once.tenant, media.ListFilter{})
+	firstPage, err := once.ms.List(once.ctx, once.tenant, media.ListFilter{})
+	first := firstPage.Assets
 	if err != nil {
 		t.Fatalf("list assets: %v", err)
 	}
@@ -60,7 +61,8 @@ func TestSeedRerunCreatesNoOrphanAssets(t *testing.T) {
 	}
 
 	twice := newSeeded(t, 2)
-	assets, err := twice.ms.List(twice.ctx, twice.tenant, media.ListFilter{Deleted: media.DeletedInclude})
+	page, err := twice.ms.List(twice.ctx, twice.tenant, media.ListFilter{Deleted: media.DeletedInclude})
+	assets := page.Assets
 	if err != nil {
 		t.Fatalf("list assets: %v", err)
 	}

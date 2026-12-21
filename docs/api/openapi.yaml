@@ -2155,44 +2155,88 @@ paths:
         format: uuid
   /api/v1/assets:
     get:
-      summary: List assets
-      description: Live only unless `deleted` says otherwise.
+      summary: List the media library, one page
+      description: "Newest first. Filters combine: `folder` (one folder; omitted is All media), `q` (file\
+        \ name, alt text and tags; every word must match; case and accents are ignored), `kind` (`image`,\
+        \ `document`, `video`, `audio`), `unused=true` (files no document uses, the bin included), `deleted`.\
+        \ A value the server cannot read is a 400 that names it, never ignored. The body is `{assets, total,\
+        \ nextCursor, rules}`: `total` counts every match, `nextCursor` continues the listing (null on the\
+        \ last page), `rules` are the project's rules for files (`maxBytes`, `allowedTypes`, `requireAlt`)\
+        \ for the check before an upload. Viewer."
       security:
       - editorJWT: []
       parameters:
       - $ref: '#/components/parameters/Deleted'
+      - name: folder
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: kind
+        in: query
+        schema:
+          type: string
+          enum: [image, document, video, audio]
+      - name: unused
+        in: query
+        schema:
+          type: boolean
+      - name: limit
+        in: query
+        description: 1 to 200, default 60.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: cursor
+        in: query
+        description: The `nextCursor` of the page before. Opaque.
+        schema:
+          type: string
       responses:
         '200':
           description: OK
+        '400':
+          description: A filter, limit or cursor the server cannot read
         '401':
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
     post:
       summary: Upload a file
-      description: "Multipart, field `file`. The stored type and the object key extension come from the\
-        \ CONTENT,\n never from the filename or the client Content-Type: a PNG-looking name on an HTML\
-        \ file cann\not make a CDN serve markup. No `text/*` type is accepted, because script-carrying\
-        \ markup sni ffs as text/plain."
+      description: "Multipart, field `file`, and optionally `folder` (a folder id). One file per request,\
+        \ so a refused file never stops the others of a drop. The stored type and the object key extension\
+        \ come from the CONTENT, never from the filename or the client Content-Type: a PNG-looking name\
+        \ on an HTML file cannot make a CDN serve markup. No `text/*` type is accepted, because script-carrying\
+        \ markup sniffs as text/plain. The project's rules are checked on the sniffed type. An image's\
+        \ WebP and AVIF versions are made right after, in the background. Editor."
       security:
       - editorJWT: []
       responses:
-        '200':
-          description: OK
+        '201':
+          description: Created
+        '400':
+          description: No `file` field, or an invalid folder id
         '401':
           description: No or invalid credentials
         '404':
-          description: Not found for this tenant
+          description: The folder does not exist (`code` folder_not_found)
         '413':
-          description: The file is larger than 25 MiB.
+          description: Larger than the project's largest file, or than 25 MiB (`code` too_large, with `maxBytes`).
         '415':
-          description: 'Not an accepted type, judged from the bytes. The body lists the accepted types:
-            PNG, JPEG, GIF, WebP, still AVIF, PDF, ZIP and MP3. SVG is refused (see docs/images.md).'
+          description: 'Not an allowed type, judged from the bytes (`code` type_not_allowed). The body lists
+            the allowed types: at most PNG, JPEG, GIF, WebP, still AVIF, PDF, ZIP and MP3. SVG is refused
+            (see docs/images.md).'
   /api/v1/assets/{id}:
     delete:
-      summary: Move an asset to the bin
-      description: The stored BYTES are not deleted. That is what makes the undo real; nothing is retracted
-        fro m a CDN and there is no hard delete for an erasure request.
+      summary: Move an unused file to the bin
+      description: A file that a document uses (a document in the bin included) is refused with 409, `code`
+        asset_in_use and `uses`. The stored BYTES are not deleted. That is what makes the undo real; nothing
+        is retracted from a CDN and there is no hard delete for an erasure request. Editor.
       security:
       - editorJWT: []
       responses:
@@ -2203,7 +2247,7 @@ paths:
         '404':
           description: Not found for this tenant
         '409':
-          description: Already in the bin, or already live
+          description: Used by a document, already in the bin
     get:
       summary: One asset
       security:
@@ -2215,11 +2259,84 @@ paths:
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
+        '409':
+          description: In the bin
+    patch:
+      summary: Change a file's details
+      description: "JSON with any of `filename` (the display name; the URL does not change), `alt`, `copyright`,\
+        \ `tags` (stored in the shared tag shape: \"Summer 2027\" is `summer-2027`, æ/ø/å become ae/oe/aa; at most 30),\
+        \ `folderId` (null moves it to the top level) and `focus` ({x, y}, each 0 to 1; null clears;\
+        \ images only). A key left out is left as it is; the last save of a field wins. The details are\
+        \ the file's, so every document that uses it delivers them without being published again. Editor."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Not JSON, an unknown key, or a malformed folderId or focus
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: The file or the folder does not exist for this tenant
+        '409':
+          description: In the bin
+        '422':
+          description: A value out of bounds (`code` invalid)
+    parameters:
+    - $ref: '#/components/parameters/AssetID'
+  /api/v1/assets/{id}/content:
+    put:
+      summary: Replace a file's bytes
+      description: Multipart, field `file`. The id, name, alt text, focus point, copyright, tags and folder
+        stay, so every document that uses the file shows the new one without being published again. The
+        new file must be of the same kind and follow the project's rules. The old bytes stay in storage.
+        Editor.
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: No `file` field
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: In the bin
+        '413':
+          description: Too large (`code` too_large)
+        '415':
+          description: Not an allowed type (`code` type_not_allowed)
+        '422':
+          description: Another kind of file than the one it replaces (`code` kind_mismatch)
+    parameters:
+    - $ref: '#/components/parameters/AssetID'
+  /api/v1/assets/{id}/original:
+    get:
+      summary: Download the original file
+      description: The bytes as an attachment under the file's name. Where storage cannot read bytes back
+        (a CDN storage zone), a 302 to the file's URL. Viewer.
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: The file
+        '302':
+          description: Fetch it from its URL
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: In the bin
     parameters:
     - $ref: '#/components/parameters/AssetID'
   /api/v1/assets/{id}/restore:
     post:
       summary: Bring an asset back out of the bin
+      description: Editor.
       security:
       - editorJWT: []
       responses:
@@ -2233,6 +2350,97 @@ paths:
           description: Already in the bin, or already live
     parameters:
     - $ref: '#/components/parameters/AssetID'
+  /api/v1/assets/{id}/usage:
+    get:
+      summary: Where a file is used
+      description: '`{uses: [{documentId, type, title, slug, status, deleted, fields}]}` by title. A use
+        is the file''s id as a JSON value anywhere in a document as it is now (drafts, published documents
+        and the bin); history versions do not count. `fields` are dotted paths without array positions.
+        Viewer.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: In the bin
+    parameters:
+    - $ref: '#/components/parameters/AssetID'
+  /api/v1/asset-folders:
+    get:
+      summary: The media library's folders
+      description: '`{folders: [{id, name, count}]}` by name; `count` is the live files in it. One level.
+        Viewer.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+    post:
+      summary: Create a folder
+      description: '`{name}`, 1 to 80 characters, unique in the project ignoring case. Editor.'
+      security:
+      - editorJWT: []
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Not JSON
+        '401':
+          description: No or invalid credentials
+        '409':
+          description: The name is taken (`code` folder_name_taken)
+        '422':
+          description: An empty or too long name (`code` invalid)
+  /api/v1/asset-folders/{id}:
+    delete:
+      summary: Delete an empty folder
+      description: Deleting a folder never deletes a file. A folder that holds live files is refused with
+        409, `code` folder_not_empty and `count`; files in the bin move to the top level. Editor.
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          description: Not a folder id
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: The folder holds files
+    patch:
+      summary: Rename a folder
+      description: '`{name}`. No file moves and no URL changes. Editor.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Not JSON, or not a folder id
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: The name is taken
+        '422':
+          description: An empty or too long name
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   /api/v1/content/{type}/{slug}:
     get:
       summary: One published document by type and slug

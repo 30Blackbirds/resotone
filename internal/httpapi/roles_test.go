@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 61 {
+	if len(routes) != 69 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -112,6 +112,20 @@ func TestRouterEnforcesRoles(t *testing.T) {
 		{auth.RoleNone, http.MethodGet, "/api/v1/schema", true, http.StatusForbidden},
 		{auth.RoleAdmin, http.MethodPut, "/api/v1/settings", false, 0},
 		{auth.RoleViewer, http.MethodGet, "/api/v1/schema", false, 0},
+		// US-R292: a Viewer reads Media and changes nothing; an Editor
+		// changes anything, deleting included.
+		{auth.RoleViewer, http.MethodPost, "/api/v1/assets", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPatch, "/api/v1/assets/x", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPut, "/api/v1/assets/x/content", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodDelete, "/api/v1/assets/x", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPost, "/api/v1/asset-folders", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPatch, "/api/v1/asset-folders/x", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodDelete, "/api/v1/asset-folders/x", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodGet, "/api/v1/assets/x/usage", false, 0},
+		{auth.RoleViewer, http.MethodGet, "/api/v1/assets/x/original", false, 0},
+		{auth.RoleViewer, http.MethodGet, "/api/v1/asset-folders", false, 0},
+		{auth.RoleEditor, http.MethodDelete, "/api/v1/assets/x", false, 0},
+		{auth.RoleEditor, http.MethodPost, "/api/v1/assets/x/restore", false, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.role.String()+" "+tc.method+" "+tc.path, func(t *testing.T) {
@@ -213,10 +227,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 61 routes (TestEveryRouteHasARole); 4 are
+		// The route table has 69 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 57 {
-			t.Fatalf("%s: checked %d routes, want 57", tc.name, checked)
+		if checked != 65 {
+			t.Fatalf("%s: checked %d routes, want 65", tc.name, checked)
 		}
 	}
 }

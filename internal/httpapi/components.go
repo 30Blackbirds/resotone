@@ -368,7 +368,14 @@ type lookups struct {
 	r      *http.Request
 	tenant uuid.UUID
 	docs   map[string]string
-	assets map[string]string
+	assets map[string]assetFacts
+}
+
+// assetFacts is what the rules need to know about a file; kind "" is a file
+// that is missing or in the bin.
+type assetFacts struct {
+	kind   string
+	hasAlt bool
 }
 
 func (l *lookups) Document(id string) (string, bool) {
@@ -392,30 +399,26 @@ func (l *lookups) Document(id string) (string, bool) {
 	return d.Type, true
 }
 
-// Asset reports a file's kind. Alt text lives on the field's value, not on the
-// file, so hasAlt is false. Without a media service every file counts as
-// present and of no known kind, so no rule fires on it.
+// Asset reports a file's kind and whether the file has alt text of its own,
+// which satisfies an alt rule as alt text on the field's value does. Without a
+// media service every file counts as present and of no known kind, so no rule
+// fires on it.
 func (l *lookups) Asset(id string) (string, bool, bool) {
 	if l.h.media == nil {
 		return "", true, true
 	}
-	if k, ok := l.assets[id]; ok {
-		return k, false, k != ""
+	if f, ok := l.assets[id]; ok {
+		return f.kind, f.hasAlt, f.kind != ""
 	}
 	if l.assets == nil {
-		l.assets = map[string]string{}
+		l.assets = map[string]assetFacts{}
 	}
-	uid, err := uuid.Parse(strings.TrimSpace(id))
-	if err != nil {
-		l.assets[id] = ""
-		return "", false, false
+	var f assetFacts
+	if uid, err := uuid.Parse(strings.TrimSpace(id)); err == nil {
+		if a, err := l.h.media.Get(l.r.Context(), l.tenant, uid); err == nil && !a.IsDeleted() {
+			f = assetFacts{kind: schema.AssetKindOf(a.Mime), hasAlt: a.Alt != ""}
+		}
 	}
-	a, err := l.h.media.Get(l.r.Context(), l.tenant, uid)
-	if err != nil || a.IsDeleted() {
-		l.assets[id] = ""
-		return "", false, false
-	}
-	kind := schema.AssetKindOf(a.Mime)
-	l.assets[id] = kind
-	return kind, false, true
+	l.assets[id] = f
+	return f.kind, f.hasAlt, f.kind != ""
 }

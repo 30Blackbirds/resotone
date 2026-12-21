@@ -91,9 +91,31 @@ func (failingMedia) Get(context.Context, uuid.UUID, uuid.UUID) (media.Asset, err
 	return media.Asset{}, errStoreDown
 }
 
-func (failingMedia) List(context.Context, uuid.UUID, media.ListFilter) ([]media.Asset, error) {
+func (failingMedia) List(context.Context, uuid.UUID, media.ListFilter) (media.Page, error) {
+	return media.Page{}, errStoreDown
+}
+
+func (failingMedia) Update(context.Context, uuid.UUID, uuid.UUID, media.Patch) (media.Asset, error) {
+	return media.Asset{}, errStoreDown
+}
+
+func (failingMedia) SetContent(context.Context, uuid.UUID, uuid.UUID, media.Content) (media.Asset, error) {
+	return media.Asset{}, errStoreDown
+}
+
+func (failingMedia) ListFolders(context.Context, uuid.UUID) ([]media.Folder, error) {
 	return nil, errStoreDown
 }
+
+func (failingMedia) CreateFolder(context.Context, uuid.UUID, string) (media.Folder, error) {
+	return media.Folder{}, errStoreDown
+}
+
+func (failingMedia) RenameFolder(context.Context, uuid.UUID, uuid.UUID, string) (media.Folder, error) {
+	return media.Folder{}, errStoreDown
+}
+
+func (failingMedia) DeleteFolder(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
 func (failingMedia) SoftDelete(context.Context, uuid.UUID, uuid.UUID) (media.Asset, error) {
 	return media.Asset{}, errStoreDown
@@ -243,16 +265,18 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 	})
 	// The smallest body each write needs to get past validation to its store.
 	bodies := map[string]string{
-		"PUT /api/v1/settings":          `{"enabledTypes":[]}`,
-		"PUT /api/v1/users/{id}/role":   `{"role":"editor"}`,
-		"PUT /api/v1/settings/preview":  `{"previewUrl":""}`,
-		"POST /api/v1/documents":        `{"type":"post","slug":"x","title":"x","body":{}}`,
-		"PUT /api/v1/documents/{id}":    `{"title":"x"}`,
-		"PATCH /api/v1/documents/{id}":  `{"title":"x"}`,
-		"POST /api/v1/api-keys":         `{"name":"x","role":"viewer"}`,
-		"POST /api/v1/invitations":      `{"email":"a@b.example","role":"viewer"}`,
-		"POST /api/v1/preview/envelope": `{"type":"post","body":{}}`,
-		"POST /api/v1/webhooks":         `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
+		"PUT /api/v1/settings":             `{"enabledTypes":[]}`,
+		"PUT /api/v1/users/{id}/role":      `{"role":"editor"}`,
+		"PUT /api/v1/settings/preview":     `{"previewUrl":""}`,
+		"POST /api/v1/documents":           `{"type":"post","slug":"x","title":"x","body":{}}`,
+		"PUT /api/v1/documents/{id}":       `{"title":"x"}`,
+		"PATCH /api/v1/documents/{id}":     `{"title":"x"}`,
+		"POST /api/v1/api-keys":            `{"name":"x","role":"viewer"}`,
+		"POST /api/v1/invitations":         `{"email":"a@b.example","role":"viewer"}`,
+		"POST /api/v1/preview/envelope":    `{"type":"post","body":{}}`,
+		"POST /api/v1/webhooks":            `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
+		"POST /api/v1/asset-folders":       `{"name":"x"}`,
+		"PATCH /api/v1/asset-folders/{id}": `{"name":"x"}`,
 
 		"POST /api/v1/components":                                  `{"name":"x","kind":"nestable"}`,
 		"PUT /api/v1/components/{id}":                              `{"version":1,"fields":[]}`,
@@ -270,9 +294,9 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			"{slug}", "hello", "{version}", "1", "{field}", "x").Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
-		if rt.Pattern == "POST /api/v1/assets" {
-			// Upload is multipart; the bytes are stored, then the row fails.
-			w = uploadAssetAs(t, h, "doc.pdf", []byte("%PDF-1.4 hello"))
+		if isUpload(rt.Pattern) {
+			// Upload and replace are multipart; the store fails.
+			w = uploadAssetAs(t, h, method, path, "doc.pdf", []byte("%PDF-1.4 hello"))
 		} else {
 			body := bodies[rt.Pattern]
 			if body == "" {
@@ -285,7 +309,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		checked++
 		want := `{"error":"internal error"}`
-		if rt.Pattern == "POST /api/v1/assets" {
+		if isUpload(rt.Pattern) {
 			want = `{"error":"upload failed"}`
 		}
 		if got := strings.TrimSpace(w.Body.String()); w.Code != 500 || got != want {
@@ -297,14 +321,18 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 55 {
-		t.Fatalf("checked %d store routes, want 55 (61 routes, 6 not walked here)", checked)
+	if checked != 63 {
+		t.Fatalf("checked %d store routes, want 63 (69 routes, 6 not walked here)", checked)
 	}
+}
+
+func isUpload(pattern string) bool {
+	return pattern == "POST /api/v1/assets" || pattern == "PUT /api/v1/assets/{id}/content"
 }
 
 func uploadAssetAs(t *testing.T, h interface {
 	ServeHTTP(w http.ResponseWriter, r *http.Request)
-}, filename string, data []byte,
+}, method, path, filename string, data []byte,
 ) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
@@ -315,7 +343,7 @@ func uploadAssetAs(t *testing.T, h interface {
 	}
 	_, _ = part.Write(data)
 	_ = mw.Close()
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/assets", &buf)
+	r := httptest.NewRequest(method, path, &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 	r.Header.Set("Authorization", "Bearer x")
 	w := httptest.NewRecorder()

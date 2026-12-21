@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Me, MeOrganisation } from '~/composables/useResonans'
-import { isGroup, pickedProject, projectChoices, projectOptions } from './projects'
+import { isGroup, pickedProject, projectChoices, projectOptions, projectRole } from './projects'
 
 const org = (name: string, ...projects: string[]): MeOrganisation => ({
   id: `o-${name}`,
@@ -64,5 +64,14 @@ describe('isGroup', () => {
     const [first, ...groups] = projectOptions(me(org('A', 'One')), 'Default')
     expect(first && isGroup(first)).toBe(false)
     expect(groups.every(isGroup)).toBe(true)
+  })
+})
+
+describe('projectRole', () => {
+  it('finds the role in any organisation, and nothing for an unknown project', () => {
+    const m = me(org('A', 'One'), org('B', 'Two'))
+    expect(projectRole(m, 'p-Two')).toBe('editor')
+    expect(projectRole(m, 'p-None')).toBeUndefined()
+    expect(projectRole(null, 'p-One')).toBeUndefined()
   })
 })

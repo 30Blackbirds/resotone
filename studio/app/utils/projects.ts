@@ -46,3 +46,12 @@ export function projectOptions(
 export function pickedProject(me: Me | null | undefined, value: string): ProjectChoice | null {
   return projectChoices(me).find((p) => p.id === value) ?? null
 }
+
+/** The signed-in person's role in a project; undefined when `me` does not list it. */
+export function projectRole(me: Me | null | undefined, id: string): string | undefined {
+  for (const o of me?.orgs ?? []) {
+    const p = o.projects.find((x) => x.id === id)
+    if (p) return p.role
+  }
+  return undefined
+}

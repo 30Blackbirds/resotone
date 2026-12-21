@@ -657,7 +657,7 @@ func TestAssetKindProblems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.media.SoftDelete(ctx, tid, binned.ID); err != nil {
+	if _, err := e.media.Delete(ctx, tid, binned.ID); err != nil {
 		t.Fatal(err)
 	}
 	images := []string{schema.AssetImages}
@@ -702,6 +702,26 @@ func TestAssetKindProblems(t *testing.T) {
 	}
 	rec := do(t, e.h, http.MethodPost, "/api/v1/documents/"+d.ID.String()+"/publish", tenantA, nil)
 	wantStatus(t, rec, http.StatusUnprocessableEntity, "publish with a wrong kind of file")
+
+	// Alt text on the file itself satisfies an alt rule, as alt on the value does.
+	e.createComp(t, "photo", schema.KindContentType,
+		map[string]any{"name": "image", "type": "asset", "requireAlt": true})
+	alt := "A red door"
+	described, err := e.media.Upload(ctx, tid, "c.png", "", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.media.Update(ctx, tid, described.ID, media.Patch{Alt: &alt}); err != nil {
+		t.Fatal(err)
+	}
+	withAlt := e.createDoc(t, "photo", "with-alt", map[string]any{"image": described.ID.String()})
+	if ps := e.problems(t, withAlt.ID); hasRule(ps, "image", "alt") {
+		t.Errorf("a file with its own alt text breaks the alt rule: %+v", ps)
+	}
+	without := e.createDoc(t, "photo", "without-alt", map[string]any{"image": png.ID.String()})
+	if ps := e.problems(t, without.ID); !hasRule(ps, "image", "alt") {
+		t.Errorf("a file without alt text passes the alt rule: %+v", ps)
+	}
 }
 
 // Without a media service no file can be looked up: every file counts as

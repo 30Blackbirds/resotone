@@ -4,6 +4,8 @@
 
 import type { FieldTypeInfo, ModelComponent, Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
+import { listQuery } from '~/utils/media'
+import type { AssetPatch, ListQuery, MediaAsset, MediaFolder, MediaPage, MediaUse } from '~/utils/media'
 
 export type FieldType =
   | 'string'
@@ -230,6 +232,43 @@ export function useResonans() {
     }
   }
 
+  // An upload with progress. $fetch reports none, so this one request goes
+  // through XMLHttpRequest, with the same prefix and headers as req. A failure
+  // carries the server's JSON body as `data`, as $fetch's errors do.
+  function upload<T>(
+    method: 'POST' | 'PUT',
+    path: string,
+    file: File,
+    folder: string | null | undefined,
+    onProgress?: (fraction: number) => void,
+  ): Promise<T> {
+    const prefix = auth.enabled.value ? '/proxy' : base
+    const fd = new FormData()
+    fd.append('file', file)
+    if (folder) fd.append('folder', folder)
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open(method, `${prefix}${path}`)
+      xhr.withCredentials = true
+      for (const [k, v] of Object.entries(headers())) xhr.setRequestHeader(k, v)
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total)
+      }
+      xhr.onload = () => {
+        let data: unknown = null
+        try {
+          data = JSON.parse(xhr.responseText)
+        } catch {
+          // not JSON: data stays null
+        }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data as T)
+        else reject(Object.assign(new Error(`upload failed (${xhr.status})`), { status: xhr.status, data }))
+      }
+      xhr.onerror = () => reject(new Error('upload failed: no connection'))
+      xhr.send(fd)
+    })
+  }
+
   return {
     me: () => req<Me>('/api/v1/me'),
     // The signed-in person's own Resotone account (US-R010, US-R011).
@@ -273,15 +312,39 @@ export function useResonans() {
       req<{ problems: Problem[] }>(`/api/v1/documents/${id}/problems`).then((r) => r.problems),
     listComponents: () => req<{ components: ModelComponent[] }>('/api/v1/components').then((r) => r.components),
     fieldTypes: () => req<{ fieldTypes: FieldTypeInfo[] }>('/api/v1/field-types').then((r) => r.fieldTypes),
-    listAssets: () =>
-      req<{ assets: { id: string; filename: string; kind: string; mime: string; sizeBytes: number; width?: number; height?: number; url: string }[] }>(
-        '/api/v1/assets',
-      ).then((r) => r.assets),
-    uploadAsset: (file: File) => {
-      const fd = new FormData()
-      fd.append('file', file)
-      return req('/api/v1/assets', { method: 'POST', body: fd })
-    },
+    // The media library (docs/api/openapi.yaml, /api/v1/assets and /api/v1/asset-folders).
+    listAssets: (q: ListQuery = {}) => req<MediaPage>(`/api/v1/assets${listQuery(q)}`),
+    getAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}`),
+    uploadAsset: (file: File, folder?: string | null, onProgress?: (fraction: number) => void) =>
+      upload<MediaAsset>('POST', '/api/v1/assets', file, folder, onProgress),
+    replaceAsset: (id: string, file: File, onProgress?: (fraction: number) => void) =>
+      upload<MediaAsset>('PUT', `/api/v1/assets/${id}/content`, file, null, onProgress),
+    patchAsset: (id: string, patch: AssetPatch) =>
+      req<MediaAsset>(`/api/v1/assets/${id}`, {
+        method: 'PATCH',
+        body: patch,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    assetUsage: (id: string) => req<{ uses: MediaUse[] }>(`/api/v1/assets/${id}/usage`).then((r) => r.uses),
+    deleteAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}`, { method: 'DELETE' }),
+    restoreAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}/restore`, { method: 'POST' }),
+    // The original's address for a download link; the route answers with the
+    // file as an attachment (or a redirect to the CDN).
+    assetDownloadUrl: (id: string) => `${auth.enabled.value ? '/proxy' : base}/api/v1/assets/${id}/original`,
+    listFolders: () => req<{ folders: MediaFolder[] }>('/api/v1/asset-folders').then((r) => r.folders),
+    createFolder: (name: string) =>
+      req<MediaFolder>('/api/v1/asset-folders', {
+        method: 'POST',
+        body: { name },
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    renameFolder: (id: string, name: string) =>
+      req<MediaFolder>(`/api/v1/asset-folders/${id}`, {
+        method: 'PATCH',
+        body: { name },
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    deleteFolder: (id: string) => req<void>(`/api/v1/asset-folders/${id}`, { method: 'DELETE' }),
     getPreviewSettings: () => req<PreviewSettings>('/api/v1/settings/preview'),
     putPreviewSettings: (previewUrl: string) =>
       req<PreviewSettings>('/api/v1/settings/preview', {
