@@ -24,8 +24,12 @@ func TestNormalizeSearchIgnoresCaseAndAccents(t *testing.T) {
 			t.Errorf("NormalizeSearch(%q) = %q, want %q", in, got, want)
 		}
 	}
-	text := SearchText(Asset{Filename: "stage.jpg", Alt: "Woody on Stage", Tags: []string{"Presse"}})
-	for q, want := range map[string]bool{"stage": true, "woody stage": true, "presse": true, "PRÉSSE": true, "zzzz": false, "woody zzzz": false} {
+	text := SearchText(Asset{Filename: "stage.jpg", Alt: musician.Name + " on Stage", Tags: []string{nordicTag}})
+	name := strings.ToLower(musician.Name)
+	for q, want := range map[string]bool{
+		"stage": true, name + " stage": true, nordicTag: true, strings.ToUpper(nordicTag): true,
+		"zzzz": false, name + " zzzz": false,
+	} {
 		if got := MatchesQuery(text, NormalizeSearch(q)); got != want {
 			t.Errorf("MatchesQuery(%q) = %v, want %v", q, got, want)
 		}
@@ -305,7 +309,7 @@ func TestUpdateKeepsURLAndSavesDetails(t *testing.T) {
 	a := mustAdd(t, svc, tenantA, "stage.png", pngBytes(t, 8, 8), nil)
 	got, err := svc.Update(ctx, tenantA, a.ID, Patch{
 		Filename: ptr("Stage, night"), Alt: ptr(subjectPerson.Name + " on stage"), Copyright: ptr("Photo: " + photographerPerson.Name),
-		Tags: ptr([]string{"press"}), FocusSet: true, Focus: &Focus{X: 0.25, Y: 0.75},
+		Tags: ptr([]string{genreTag}), FocusSet: true, Focus: &Focus{X: 0.25, Y: 0.75},
 	})
 	if err != nil {
 		t.Fatal(err)
