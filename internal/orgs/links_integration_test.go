@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -36,6 +37,17 @@ func (l *links) token(email string) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.tokens[email]
+}
+
+// tamper changes a token's last character to a different one. Replacing it with a fixed
+// letter is not enough: in a 32-byte token the last character is one of only 16 values, so
+// a fixed "A" leaves the token valid about one run in sixteen.
+func tamper(token string) string {
+	last := "A"
+	if strings.HasSuffix(token, last) {
+		last = "E"
+	}
+	return token[:len(token)-1] + last
 }
 
 // US-R008/R009 in the organisations package: an invitation's link shows what it
@@ -78,7 +90,7 @@ func TestInvitationLinkRoutes(t *testing.T) {
 		t.Errorf("view = %+v", view)
 	}
 	e.must(http.StatusNotFound, "", "GET", "/api/v1/invitation-links/garbage", "", nil)
-	e.must(http.StatusNotFound, "", "GET", "/api/v1/invitation-links/"+l.token(cyPerson.Email)[:42]+"A", "", nil)
+	e.must(http.StatusNotFound, "", "GET", "/api/v1/invitation-links/"+tamper(l.token(cyPerson.Email)), "", nil)
 
 	// Only the invited, verified address accepts.
 	e.person("eve")
