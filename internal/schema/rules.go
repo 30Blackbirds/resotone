@@ -33,6 +33,9 @@ type Lookups interface {
 	// Asset returns the kind (images, videos, audio, documents) of a live
 	// file of the project and whether it has alt text.
 	Asset(id string) (kind string, hasAlt bool, ok bool)
+	// ListHas reports whether the project's list has an entry with the value:
+	// the choices of an option field that names a list (US-R257).
+	ListHas(list, value string) bool
 }
 
 // RuleOptions are the inputs of CheckRules beyond the body.
@@ -282,7 +285,7 @@ func (c *ruleCheck) choice(f Field, v any, path string) {
 	}
 	seen := map[string]bool{}
 	for _, s := range picked {
-		if !containsString(f.Options, s) {
+		if !c.isChoice(f, s) {
 			c.add(path, f.Name, "choice", "has %q, which is not one of the choices", s)
 		}
 		if seen[s] {
@@ -290,6 +293,16 @@ func (c *ruleCheck) choice(f Field, v any, path string) {
 		}
 		seen[s] = true
 	}
+}
+
+// isChoice reports whether s is one of the field's choices: its options, or
+// the entries of the list it names. Without lookups a list cannot be read,
+// so every value of a list field passes.
+func (c *ruleCheck) isChoice(f Field, s string) bool {
+	if f.List == "" {
+		return containsString(f.Options, s)
+	}
+	return c.opt.Lookups == nil || c.opt.Lookups.ListHas(f.List, s)
 }
 
 func (c *ruleCheck) eachAsset(f Field, v any, path string) {

@@ -11,6 +11,7 @@ import (
 // the tests assert: live < media < news < press, bebop < jazz < pop < rock,
 // loppen < rust < vega.
 var (
+	popValue  = genreName(6)
 	rockValue = genreName(4)
 )
 

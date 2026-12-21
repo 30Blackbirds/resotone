@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/media"
@@ -16,11 +17,10 @@ import (
 // store keeps the memory documents' and files' tags in step, and both stores
 // check tags against it, as the Postgres trigger does.
 //
-// Lists answer "what uses this list" with lists.NoUsage until components in
-// the database supply a Usage.
-func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, logger *slog.Logger) (*lists.Service, *tags.Service) {
+// Lists ask the components what uses them (components.ListUsage).
+func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *components.Service, logger *slog.Logger) (*lists.Service, *tags.Service) {
 	if pool != nil {
-		return &lists.Service{Store: lists.NewPostgresStore(pool), Logger: logger},
+		return &lists.Service{Store: lists.NewPostgresStore(pool), Usage: components.ListUsage{Service: comps}, Logger: logger},
 			&tags.Service{Store: tags.NewPostgresStore(pool), Logger: logger}
 	}
 	var tagStore *tags.MemoryStore
@@ -34,6 +34,6 @@ func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, logger 
 		tagStore.SetFiles(mem)
 		mem.SetTagCheck(tagStore.Has)
 	}
-	return &lists.Service{Store: lists.NewMemoryStore(), Logger: logger},
+	return &lists.Service{Store: lists.NewMemoryStore(), Usage: components.ListUsage{Service: comps}, Logger: logger},
 		&tags.Service{Store: tagStore, Logger: logger}
 }

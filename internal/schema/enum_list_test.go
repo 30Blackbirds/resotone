@@ -39,8 +39,8 @@ func TestEnumListValuesAndSchemaJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The shape is a string; whether it is in the list is a rule (M3), so a
-	// value taken off the list later never makes the document unsavable.
+	// The shape is a string; whether it is in the list is a rule, so a value
+	// taken off the list later never makes the document unsavable.
 	if err := ValidateDocument(r, "t", json.RawMessage(`{"genre":"`+rockValue+`"}`)); err != nil {
 		t.Errorf("a list value was refused: %v", err)
 	}
@@ -48,6 +48,20 @@ func TestEnumListValuesAndSchemaJSON(t *testing.T) {
 		if err := ValidateDocument(r, "t", json.RawMessage(body)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: want ErrInvalid, got %v", body, err)
 		}
+	}
+	look := fakeLookups{lists: map[string][]string{"genres": {rockValue}}}
+	for body, want := range map[string]string{
+		`{"genre":"` + rockValue + `"}`: "",
+		`{"genre":"` + popValue + `"}`:  "choice",
+	} {
+		problems, err := CheckRules(r, "t", json.RawMessage(body), RuleOptions{Lookups: look})
+		if err != nil || (want == "") != (len(problems) == 0) || (want != "" && problems[0].Rule != want) {
+			t.Errorf("%s: problems %+v, %v; want %q", body, problems, err, want)
+		}
+	}
+	// Without lookups a list cannot be read, so no value of it is flagged.
+	if problems, _ := CheckRules(r, "t", json.RawMessage(`{"genre":"`+popValue+`"}`), RuleOptions{}); len(problems) != 0 {
+		t.Errorf("without lookups: %+v", problems)
 	}
 	dt, _ := r.DocType("t")
 	b, _ := json.Marshal(dt)
