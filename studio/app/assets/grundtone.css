@@ -155,12 +155,6 @@ body,
   border-radius: 8px;
   overflow: hidden;
 }
-/* A window holds a page, not a description: grundtone's small, muted card
-   body would make it all grey. */
-.rz-win .gt-card__body {
-  font-size: inherit;
-  color: var(--rz-text);
-}
 .rz-win > .gt-card__content {
   padding: 24px;
 }
