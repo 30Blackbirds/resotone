@@ -76,7 +76,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # The HTML report, and the traces and screenshots of failed tests.
+      # The HTML report, the traces and screenshots of failed tests, and the
+      # stack's logs. The artifact is public. The job reads no repository
+      # secret, and the stack's keys and accounts exist only during the run.
       - name: Upload report and traces
         if: failure()
         uses: actions/upload-artifact@v7
@@ -86,4 +88,6 @@ jobs:
             studio/playwright-report/
             studio/test-results/
             .e2e/logs/
+          # .e2e/ is a hidden folder, which the action skips by default.
+          include-hidden-files: true
           retention-days: 14
