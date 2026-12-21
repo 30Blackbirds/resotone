@@ -184,8 +184,8 @@ describe('listsClient', () => {
 
 describe('tags', () => {
   const tags = [
-    { id: '1', name: 'summer', label: 'Summer season', documents: 2, createdAt: '', updatedAt: '' },
-    { id: '2', name: 'kids', label: 'For children', documents: 0, createdAt: '', updatedAt: '' },
+    { id: '1', name: 'summer', label: 'Summer season', documents: 2, files: 1, createdAt: '', updatedAt: '' },
+    { id: '2', name: 'kids', label: 'For children', documents: 0, files: 0, createdAt: '', updatedAt: '' },
   ]
 
   it('filters by name or label, case ignored', () => {

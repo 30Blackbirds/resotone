@@ -55,6 +55,7 @@ const columns = computed(() => [
   { key: 'label', label: t('Tag') },
   { key: 'name', label: t('Technical name') },
   { key: 'documents', label: t('Documents'), numeric: true },
+  { key: 'files', label: t('Files'), numeric: true },
   { key: 'actions', label: t('Actions'), width: 'var(--space-2xl)' },
 ])
 
@@ -80,8 +81,8 @@ const nameError = computed(() =>
 )
 
 const renameNote = computed(() =>
-  form.editing && form.name !== form.editing.name && form.editing.documents > 0
-    ? t('The new name is put on {n} documents.', { n: form.editing.documents })
+  form.editing && form.name !== form.editing.name && form.editing.documents + form.editing.files > 0
+    ? t('The new name is put on {n} documents and files.', { n: form.editing.documents + form.editing.files })
     : '',
 )
 
@@ -118,7 +119,7 @@ async function remove() {
   confirm.busy = true
   try {
     const n = await api.remove(confirm.tag.name)
-    toast.success(t('Tag deleted and taken off {n} documents', { n }))
+    toast.success(t('Tag deleted and taken off {n} documents and files', { n }))
     confirm.open = false
     await load()
   } catch (e) {
@@ -200,7 +201,9 @@ onMounted(load)
     <GTConfirmDialog
       v-model:open="confirm.open"
       :title="t('Delete the tag {label}?', { label: confirm.tag?.label ?? '' })"
-      :message="t('It is taken off {n} documents. This cannot be undone.', { n: confirm.tag?.documents ?? 0 })"
+      :message="t('It is taken off {n} documents and files. This cannot be undone.', {
+        n: (confirm.tag?.documents ?? 0) + (confirm.tag?.files ?? 0),
+      })"
       :confirm-label="t('Delete')"
       :cancel-label="t('Cancel')"
       :loading="confirm.busy"

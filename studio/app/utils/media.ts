@@ -231,6 +231,8 @@ export interface MediaProblem {
   count?: number
   maxBytes?: number
   allowed?: string[]
+  /** For unknown_tag: the tags the project does not have. */
+  tags?: string[]
 }
 
 export function problemOf(err: unknown): MediaProblem {
@@ -243,6 +245,7 @@ export function problemOf(err: unknown): MediaProblem {
       count: typeof data.count === 'number' ? data.count : undefined,
       maxBytes: typeof data.maxBytes === 'number' ? data.maxBytes : undefined,
       allowed: Array.isArray(data.allowed) ? (data.allowed as string[]) : undefined,
+      ...(Array.isArray(data.tags) ? { tags: data.tags as string[] } : {}),
     }
   }
   return { code: 'error', message: (err as Error)?.message || 'Something went wrong' }

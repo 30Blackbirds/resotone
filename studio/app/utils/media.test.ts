@@ -112,6 +112,7 @@ describe('problemOf', () => {
     })
     expect(problemOf({ data: { code: 'folder_not_empty', error: 'x', count: 3 } }).count).toBe(3)
     expect(problemOf({ data: { error: 'too big', maxBytes: 9, allowed: ['image/*'] } })).toMatchObject({ code: 'error', maxBytes: 9, allowed: ['image/*'] })
+    expect(problemOf({ data: { code: 'unknown_tag', error: 'unknown tag: x', tags: ['x'] } }).tags).toEqual(['x'])
   })
   it('falls back to the error message', () => {
     expect(problemOf(new Error('offline'))).toEqual({ code: 'error', message: 'offline' })

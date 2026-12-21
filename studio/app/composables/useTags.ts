@@ -10,6 +10,8 @@ export interface Tag {
   label: string
   /** Live documents that carry the tag (the bin is not counted). */
   documents: number
+  /** Live files that carry the tag (the bin is not counted). */
+  files: number
   createdAt: string
   updatedAt: string
 }

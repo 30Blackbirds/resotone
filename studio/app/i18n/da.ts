@@ -258,11 +258,11 @@ export const da: Record<string, string> = {
   Import: 'Importér',
   Tag: 'Tag',
   'Lower-case letters, digits, - and _.': 'Små bogstaver, tal, - og _.',
-  'The new name is put on {n} documents.': 'Det nye navn sættes på {n} dokumenter.',
+  'The new name is put on {n} documents and files.': 'Det nye navn sættes på {n} dokumenter og filer.',
   'Give the tag a label and a technical name.': 'Giv tagget en etiket og et teknisk navn.',
   'Tag saved': 'Tagget er gemt',
   'Tag created': 'Tagget er oprettet',
-  'Tag deleted and taken off {n} documents': 'Tagget er slettet og fjernet fra {n} dokumenter',
+  'Tag deleted and taken off {n} documents and files': 'Tagget er slettet og fjernet fra {n} dokumenter og filer',
   Tags: 'Tags',
   'One set of tags for the whole project. Editors put them on documents; sites filter by them.':
     'Ét sæt tags for hele projektet. Redaktører sætter dem på dokumenter; sites filtrerer efter dem.',
@@ -274,7 +274,9 @@ export const da: Record<string, string> = {
   'Rename tag': 'Omdøb tag',
   'Sites filter by this name.': 'Sites filtrerer efter dette navn.',
   'Delete the tag {label}?': 'Slet tagget {label}?',
-  'It is taken off {n} documents. This cannot be undone.': 'Det fjernes fra {n} dokumenter. Det kan ikke fortrydes.',
+  'It is taken off {n} documents and files. This cannot be undone.': 'Det fjernes fra {n} dokumenter og filer. Det kan ikke fortrydes.',
+  Files: 'Filer',
+  'The project has no tag {tag}. An administrator creates tags under Lists and tags.': 'Projektet har intet tag {tag}. En administrator opretter tags under Lister og tags.',
 
   // Media library
   'Fetching…': 'Henter…',
