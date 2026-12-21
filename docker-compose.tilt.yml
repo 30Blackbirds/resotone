@@ -15,7 +15,11 @@
 # password. Neither may be reachable from another machine.
 services:
   postgres:
-    image: postgres:19-alpine
+    # Postgres 16: the same major version as the CI database and the other local stacks.
+    # (compose.yml, for self-hosting, pins a newer major; this dev-only file does not follow it.)
+    # Switching from an older run: Postgres 16 cannot read a data directory written by 19, so
+    # start from empty (`docker compose -f docker-compose.tilt.yml down -v`) and seed again.
+    image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
     environment:
       POSTGRES_USER: resotone
       POSTGRES_PASSWORD: resotone
