@@ -34,13 +34,6 @@ defineProps<{ heading: string; lead?: string }>()
   width: 100%;
   max-width: 400px;
 }
-/* Grundtone sets a card's body as a description (small, muted). This window
-   holds a form, so its body keeps the page's text size and colour.
-   TODO(grundtone): drop this once GTCard's window variant does the same. */
-.af__win :deep(.gt-card__body) {
-  font-size: inherit;
-  color: var(--rz-text);
-}
 .af__h {
   margin: 0 0 4px;
   color: var(--rz-text);
