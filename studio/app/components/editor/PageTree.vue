@@ -66,7 +66,7 @@ const typeOptions = computed(() => [
       </li>
     </ul>
     <ul class="pt__legend" :aria-label="t('What the lamps mean')">
-      <li v-for="l in LEGEND" :key="l.label"><EditorStatusLamp :status="l.label === 'Published' ? 'published' : l.label === 'Changed' ? 'changed' : 'draft'" :schedule="l.label === 'Scheduled' ? 'x' : null" /></li>
+      <li v-for="l in LEGEND" :key="l.state"><EditorStatusLamp :lamp="l" /></li>
     </ul>
   </nav>
 </template>

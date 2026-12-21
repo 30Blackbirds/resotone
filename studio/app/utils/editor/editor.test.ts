@@ -24,13 +24,15 @@ const c = (id: string, extra: Partial<Comment> = {}): Comment => ({
 
 describe('status lamp', () => {
   it('maps each status and lets a schedule win', () => {
-    expect(lampFor('draft')).toEqual({ variant: 'neutral', label: 'Draft' })
-    expect(lampFor('published').variant).toBe('success')
+    expect(lampFor('draft')).toEqual({ state: 'draft', label: 'Draft' })
+    expect(lampFor('published').state).toBe('published')
+    expect(lampFor('changed').state).toBe('changed')
     expect(lampFor('changed').label).toBe('Changed')
     expect(lampFor('published', '2027-01-01T00:00:00Z').label).toBe('Scheduled')
-    expect(lampFor('draft', { failedAt: 'x' }).variant).toBe('error')
+    expect(lampFor('published', '2027-01-01T00:00:00Z').state).toBe('scheduled')
+    expect(lampFor('draft', { failedAt: 'x' })).toEqual({ state: 'failed', label: 'Schedule failed' })
     expect(lampFor('draft', null).label).toBe('Draft')
-    expect(LEGEND.map((l) => l.label)).toEqual(['Draft', 'Published', 'Changed', 'Scheduled'])
+    expect(LEGEND.map((l) => l.state)).toEqual(['draft', 'published', 'changed', 'scheduled', 'failed'])
   })
 })
 

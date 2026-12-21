@@ -1,25 +1,25 @@
 // The status lamp (design: the dot in the page tree and the editor header).
-// Draft = grey, Published = green, Changed = coral, Scheduled = blue.
+// The shape and colour of each state are the shell's (ShellStatusLamp); this
+// maps a document and its schedule to one of them, with the word to show.
+import type { LampState } from '~/utils/shell'
 import type { EditorStatus } from './types'
 
-export type LampVariant = 'neutral' | 'success' | 'warning' | 'info' | 'error'
-
 export interface Lamp {
-  variant: LampVariant
+  state: LampState
   label: string
 }
 
 /** The lamp of a document; a pending schedule wins, a failed one says so. */
 export function lampFor(status: EditorStatus, schedule?: { failedAt?: string } | string | null): Lamp {
-  if (schedule && typeof schedule === 'object' && schedule.failedAt) return { variant: 'error', label: 'Schedule failed' }
-  if (schedule) return { variant: 'info', label: 'Scheduled' }
+  if (schedule && typeof schedule === 'object' && schedule.failedAt) return { state: 'failed', label: 'Schedule failed' }
+  if (schedule) return { state: 'scheduled', label: 'Scheduled' }
   switch (status) {
     case 'published':
-      return { variant: 'success', label: 'Published' }
+      return { state: 'published', label: 'Published' }
     case 'changed':
-      return { variant: 'warning', label: 'Changed' }
+      return { state: 'changed', label: 'Changed' }
     default:
-      return { variant: 'neutral', label: 'Draft' }
+      return { state: 'draft', label: 'Draft' }
   }
 }
 
@@ -29,4 +29,5 @@ export const LEGEND: Lamp[] = [
   lampFor('published'),
   lampFor('changed'),
   lampFor('draft', 'x'),
+  lampFor('draft', { failedAt: 'x' }),
 ]
