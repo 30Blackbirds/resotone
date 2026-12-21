@@ -1,122 +1,82 @@
 <script setup lang="ts">
-// My organization: org overview and space management, including creating spaces.
-// In a production Studio the org data comes from auth (a BetterAuth org); this is
-// the dev form.
+// The organisation's members (US-R100): who is in it, with their role there
+// and in its projects. An organisation admin sees everyone; a member sees how
+// many there are. A normal page, not an overlay. In dev mode there is no
+// sign-in, so there are no members to show.
+import { GTAlert, GTCard, GTTable } from '@grundtone/vue'
+import type { OrgMemberList } from '~/composables/useResonans'
+
 const { t } = useT()
-const { spaces, enter, create } = useSpaces()
+const auth = useAuth()
+const ws = useWorkspace()
 
-const newName = ref('')
-const busy = ref(false)
+const list = ref<OrgMemberList | null>(null)
+const failed = ref(false)
+watch(
+  () => ws.org.value?.id,
+  async (id) => {
+    list.value = null
+    failed.value = false
+    if (!auth.enabled.value || !id) return
+    try {
+      list.value = await useResonans().orgMembers(id)
+    } catch {
+      failed.value = true
+    }
+  },
+  { immediate: true },
+)
 
-async function createSpace() {
-  if (!newName.value.trim() || busy.value) return
-  busy.value = true
-  const s = create(newName.value)
-  newName.value = ''
-  busy.value = false
-  // Stay on the org page: the space appears in the list, and a click opens it.
-  return s
-}
-
-async function open(id: string) {
-  enter(id)
-  navigateTo('/dashboard')
-}
+const columns = computed(() => [
+  { key: 'name', label: t('Name') },
+  { key: 'email', label: t('Email') },
+  { key: 'role', label: t('Role in organisation') },
+  { key: 'projects', label: t('Projects') },
+])
+const rows = computed(() =>
+  (list.value?.members ?? []).map((m) => ({
+    name: m.displayName || m.email || '',
+    email: m.email ?? '',
+    role: m.role === 'owner' ? t('Owner') : m.role === 'admin' ? t('Admin') : t('Member'),
+    projects: m.projects.length ? m.projects.map((p) => `${p.name}, ${p.role}`).join('; ') : t('None'),
+  })),
+)
 </script>
 
 <template>
-  <div style="max-width: 720px">
-    <h1 style="margin: 0 0 4px; font-size: 32px; font-weight: 600">{{ t('My organization') }}</h1>
-    <p class="rz-field__hint" style="margin: 0 0 22px">
-      {{ spaces.length === 1 ? t('{n} space', { n: spaces.length }) : t('{n} spaces', { n: spaces.length }) }}
-    </p>
+  <div class="rz-desk__page">
+    <GTCard variant="window" :title="t('{org} members', { org: ws.org.value?.name || '' })" class="rz-win">
+      <h1 class="mem__h">{{ t('Members') }}</h1>
+      <p class="mem__sub">{{ t('Everyone in {org}, and what they may do', { org: ws.org.value?.name || '' }) }}</p>
 
-    <div class="org__create">
-      <strong style="display: block; margin-bottom: 8px">{{ t('Create a new space') }}</strong>
-      <div style="display: flex; gap: 10px">
-        <input
-          v-model="newName"
-          class="rz-input"
-          :placeholder="t('Space name (for example Marketing, Explainers, Podcast…)')"
-          style="flex: 1"
-          @keydown.enter="createSpace"
-        />
-        <button class="rz-btn rz-btn--primary" :disabled="!newName.trim() || busy" @click="createSpace">
-          {{ t('Create') }}
-        </button>
-      </div>
-      <p class="rz-field__hint" style="margin-top: 8px">
-        {{ t('Each space is its own isolated content tenant. If you would rather use the guided setup:') }}
-        <NuxtLink to="/spaces/new" style="color: var(--rz-primary)">{{ t('Create your Space') }} →</NuxtLink>
-      </p>
-    </div>
-
-    <div class="org__list">
-      <div class="rz-field__label" style="margin-bottom: 8px">{{ t('Spaces in this organization') }}</div>
-      <button v-for="s in spaces" :key="s.id" type="button" class="org__row" @click="open(s.id)">
-        <span class="org__avatar">{{ s.name.slice(0, 1).toUpperCase() }}</span>
-        <span class="org__name">{{ s.name }}</span>
-        <span class="org__id">{{ s.id.slice(0, 8) }}…</span>
-        <span class="org__go">{{ t('Open') }} →</span>
-      </button>
-    </div>
+      <GTAlert v-if="!auth.enabled.value" variant="info" class="mem__gap">
+        {{ t('Development mode has no sign-in, so there are no members. Every space is open to you.') }}
+      </GTAlert>
+      <GTAlert v-else-if="failed" variant="error" class="mem__gap">{{ t('Could not load the members. Try again.') }}</GTAlert>
+      <template v-else-if="list">
+        <GTTable v-if="list.members?.length" class="mem__gap" :columns="columns" :rows="rows" :caption="t('Members')" />
+        <p v-else class="mem__gap mem__sub">
+          {{ list.memberCount === 1 ? t('{n} member', { n: list.memberCount }) : t('{n} members', { n: list.memberCount }) }}.
+          {{ t('Only an organisation admin sees who they are.') }}
+        </p>
+      </template>
+    </GTCard>
   </div>
 </template>
 
 <style scoped>
-.org__create {
-  background: var(--rz-surface, #f8f9fa);
-  border: 1px solid var(--rz-border, #dee2e6);
-  border-radius: 12px;
-  padding: 16px 18px;
-  margin-bottom: 24px;
+.mem__h {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 500;
+  color: var(--rz-text);
 }
-.org__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.mem__sub {
+  margin: 0;
+  color: var(--rz-text-muted);
 }
-.org__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #dee2e6);
-  border-radius: 10px;
-  cursor: pointer;
-  font-family: inherit;
-  color: inherit;
-  font-size: 14px;
-  text-align: left;
-}
-.org__row:hover {
-  box-shadow: var(--rz-shadow-sm, 0 1px 2px rgba(26, 26, 46, 0.06));
-  border-color: var(--rz-primary, #dc3545);
-}
-.org__avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: #c4a359;
-  color: #1b1a2e;
-  display: grid;
-  place-items: center;
-  font-weight: 600;
-  font-size: 13px;
-}
-.org__name {
-  font-weight: 600;
-  flex: 1;
-}
-.org__id {
-  font-family: var(--rz-font-mono, ui-monospace, monospace);
-  font-size: 11px;
-  color: var(--rz-text-muted, #5c636a);
-}
-.org__go {
-  color: var(--rz-primary, #dc3545);
-  font-size: 13px;
-  font-weight: 600;
+.mem__gap {
+  margin-top: 24px;
 }
 </style>

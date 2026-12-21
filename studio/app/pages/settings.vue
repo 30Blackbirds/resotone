@@ -143,7 +143,7 @@ async function savePreview() {
 <style scoped>
 .rz-settings__group {
   border: 1px solid var(--rz-border);
-  border-radius: var(--rz-radius-md, 9px);
+  border-radius: var(--rz-radius-md);
   background: var(--rz-surface);
   margin-bottom: 14px;
   overflow: hidden;
@@ -163,7 +163,7 @@ async function savePreview() {
   cursor: pointer;
 }
 .rz-settings__row:hover {
-  background: var(--rz-raised, #fff);
+  background: var(--rz-raised);
 }
 .rz-btn--sm {
   font-size: 11.5px;

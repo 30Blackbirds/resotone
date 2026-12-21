@@ -9,8 +9,8 @@
 // both ways: click an element in the preview → its block/field is selected in
 // the editor; click or focus a block/field in the editor → it is selected in
 // the preview.
+import { GTAlert, GTButton } from '@grundtone/vue'
 import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
-import { GTAlert } from '@grundtone/vue'
 import { problemsFrom, problemText, type Problem } from '~/utils/components'
 
 const { t } = useT()
@@ -39,6 +39,22 @@ watch(doc, (d) => { body.value = d ? { ...d.body } : {} }, { immediate: true })
 const saving = ref(false)
 const msg = ref('')
 
+// 🔴 A REFUSED SAVE KEEPS WHAT WAS TYPED (US-R057). When access changed under
+// the editor (403: role lowered or removed; 404: project or page gone), the
+// form stays as it is and says why. Nothing redirects or reloads until the
+// person leaves; then the projects overview is one click away. Any other
+// failure, a 409 conflict included, is the message it always was.
+const refusal = ref('')
+function refused(e: unknown): boolean {
+  const status = errorStatus(e)
+  const why = saveRefusal(t, status)
+  if (!why) return false
+  refusal.value = why
+  msg.value = ''
+  track('editor.save_refused', { status: status ?? 0 })
+  return true
+}
+
 async function save() {
   if (!doc.value) return
   saving.value = true
@@ -46,9 +62,10 @@ async function save() {
   try {
     await updateDocument(doc.value.id, { body: body.value })
     msg.value = t('Saved')
+    refusal.value = ''
     await refresh()
   } catch (e) {
-    msg.value = t('Error: {message}', { message: (e as Error).message })
+    if (!refused(e)) msg.value = t('Error: {message}', { message: (e as Error).message })
   } finally {
     saving.value = false
   }
@@ -92,6 +109,7 @@ async function publish() {
     problems.value = []
     await refresh()
     msg.value = t('Published')
+    refusal.value = ''
   } catch (e) {
     const found = problemsFrom(e)
     if (found.length) {
@@ -100,9 +118,16 @@ async function publish() {
       await refresh()
       return
     }
-    msg.value = t('Error: {message}', { message: (e as Error).message })
+    if (!refused(e)) msg.value = t('Error: {message}', { message: (e as Error).message })
   }
 }
+
+// ⌘S and ⌘⇧P, and "Publish this page" in ⌘K (US-R104, US-R105). The page's
+// title names it under an overlay (US-R101).
+useEditorCommands().register({ save: () => void save(), publish: () => void publish() })
+const shell = useShell()
+watch(() => doc.value?.title, (title) => (shell.pageTitle.value = title || ''), { immediate: true })
+onBeforeUnmount(() => (shell.pageTitle.value = ''))
 
 // --- Visual mode ---
 // Block list + live preview is the default; ?view=form opts out.
@@ -223,6 +248,10 @@ watch(
       <button class="rz-btn" :disabled="saving" @click="save">{{ t('Save') }}</button>
       <button class="rz-btn rz-btn--primary" @click="publish">{{ t('Publish') }}</button>
     </header>
+    <GTAlert v-if="refusal" variant="warning" class="ve-refusal">
+      {{ refusal }}
+      <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
+    </GTAlert>
     <GTAlert
       v-if="problems.length"
       variant="warning"
@@ -309,6 +338,9 @@ watch(
 </template>
 
 <style scoped>
+.ve-refusal {
+  margin: 0 0 12px;
+}
 .ve-head {
   display: flex;
   align-items: center;

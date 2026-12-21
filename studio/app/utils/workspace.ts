@@ -1,0 +1,84 @@
+// The organisations and projects a person can open, in one shape for both of
+// Studio's modes: signed in, they come from GET /api/v1/me (US-R013); in dev
+// mode, the local spaces are one development organisation. The shell's
+// switchers, overview and palette read only this shape.
+import type { Me } from '~/composables/useResonans'
+
+/** A project role, lowest first (platform-standards §5). */
+export const PROJECT_ROLES = ['viewer', 'editor', 'publisher', 'developer', 'admin'] as const
+export type ProjectRole = (typeof PROJECT_ROLES)[number]
+
+/** Whether `role` may do what needs `min`. An unknown role may do nothing. */
+export function atLeast(role: string | null | undefined, min: ProjectRole): boolean {
+  const have = PROJECT_ROLES.indexOf(role as ProjectRole)
+  return have >= 0 && have >= PROJECT_ROLES.indexOf(min)
+}
+
+export interface WorkspaceProject {
+  id: string
+  name: string
+  orgId: string
+  role: ProjectRole | null
+}
+
+export interface WorkspaceOrg {
+  id: string
+  name: string
+  projects: WorkspaceProject[]
+}
+
+/** The id of dev mode's one organisation. */
+export const DEV_ORG_ID = 'development'
+
+/** Every organisation in `me`, each with the projects the person can open. */
+export function workspaceFromMe(me: Me | null | undefined): WorkspaceOrg[] {
+  return (me?.orgs ?? []).map((o) => ({
+    id: o.id,
+    name: o.name,
+    projects: o.projects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      orgId: o.id,
+      role: PROJECT_ROLES.includes(p.role as ProjectRole) ? (p.role as ProjectRole) : null,
+    })),
+  }))
+}
+
+/** Dev mode: every local space is a project of one organisation, and the
+ *  developer may do everything in it. */
+export function workspaceFromSpaces(spaces: { id: string; name: string }[], orgName: string): WorkspaceOrg[] {
+  return [
+    {
+      id: DEV_ORG_ID,
+      name: orgName,
+      projects: spaces.map((s) => ({ id: s.id, name: s.name, orgId: DEV_ORG_ID, role: 'admin' as const })),
+    },
+  ]
+}
+
+/** The project with `id`, in whichever organisation holds it. */
+export function findProject(orgs: WorkspaceOrg[], id: string | null | undefined): WorkspaceProject | null {
+  if (!id) return null
+  for (const o of orgs) {
+    const p = o.projects.find((x) => x.id === id)
+    if (p) return p
+  }
+  return null
+}
+
+/** The organisation to show: the open project's, else the remembered one if
+ *  the person is still in it, else the first. */
+export function currentOrg(orgs: WorkspaceOrg[], projectId: string | null, rememberedOrgId: string | null): WorkspaceOrg | null {
+  const p = findProject(orgs, projectId)
+  return (
+    orgs.find((o) => o.id === p?.orgId) ?? orgs.find((o) => o.id === rememberedOrgId) ?? orgs[0] ?? null
+  )
+}
+
+/** Up to two letters for an organisation's badge: the first letters of its
+ *  first two words, or the first two letters of one word. */
+export function initials(name: string): string {
+  const words = name.replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean)
+  const letters = words.length > 1 ? words[0]![0]! + words[1]![0]! : (words[0] ?? '').slice(0, 2)
+  return letters.toUpperCase() || '?'
+}

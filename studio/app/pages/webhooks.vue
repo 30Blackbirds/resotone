@@ -295,7 +295,7 @@ async function remove(w: WebhookTarget) {
   align-items: center;
   padding: 12px 14px;
   border: 1px solid var(--rz-border);
-  border-radius: var(--rz-radius-md, 9px);
+  border-radius: var(--rz-radius-md);
   background: var(--rz-surface);
   margin-bottom: 10px;
 }
@@ -317,7 +317,7 @@ async function remove(w: WebhookTarget) {
   vertical-align: top;
 }
 .wh__url {
-  font-family: var(--rz-font-mono, ui-monospace, monospace);
+  font-family: var(--rz-font-mono);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -332,12 +332,12 @@ async function remove(w: WebhookTarget) {
 }
 .wh__note {
   border: 1px solid var(--rz-border);
-  border-radius: var(--rz-radius-md, 9px);
+  border-radius: var(--rz-radius-md);
   padding: 8px 12px;
 }
 .wh__form {
   border: 1px solid var(--rz-border);
-  border-radius: var(--rz-radius-md, 9px);
+  border-radius: var(--rz-radius-md);
   background: var(--rz-surface);
   padding: 16px 18px;
   margin-top: 16px;

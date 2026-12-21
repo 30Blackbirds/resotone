@@ -1,0 +1,19 @@
+// Studio wears the installation's colours on every screen, the sign-in screens
+// included (US-R384). The theme is public, so it is read before anyone signs
+// in: through the editor's server when sign-in is on (/auth/theme), straight
+// from the API in dev mode. A failure keeps the default theme; it never stops
+// Studio from starting.
+import { applyTheme, type InstallationTheme } from '~/utils/theme'
+
+export default defineNuxtPlugin(async () => {
+  const base = (useRuntimeConfig().public.apiBase as string) || ''
+  try {
+    const theme = await $fetch<{ theme: InstallationTheme }>('/auth/theme').catch((e: { statusCode?: number }) => {
+      if (e?.statusCode !== 404) throw e
+      return $fetch<{ theme: InstallationTheme }>(`${base}/api/v1/installation/theme`)
+    })
+    applyTheme(theme.theme)
+  } catch {
+    // The defaults in theme.css stay.
+  }
+})

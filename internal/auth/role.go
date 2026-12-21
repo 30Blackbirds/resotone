@@ -129,3 +129,18 @@ func RequirePerson(h http.HandlerFunc) http.HandlerFunc {
 		h(w, r)
 	}
 }
+
+// RequireSignedIn lets a request through for any caller the middleware
+// signed in: a person, an API key or the dev header. It is for what every
+// signed-in caller may read whatever their role, such as the installation's
+// name and version; anything else answers 401.
+func RequireSignedIn(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := ActorFromContext(r.Context()); !ok {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeJSONError(w, http.StatusUnauthorized, "sign in first")
+			return
+		}
+		h(w, r)
+	}
+}

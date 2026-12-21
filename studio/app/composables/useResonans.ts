@@ -90,6 +90,24 @@ export interface Me {
   truncated?: boolean
 }
 
+/** A member of an organisation, as GET /api/v1/organisations/{id}/members lists it. */
+export interface OrgMember {
+  personId: string
+  displayName: string
+  email?: string
+  role: string
+  status: string
+  source: string
+  lastLoginAt?: string
+  projects: { projectId: string; name: string; role: string }[]
+}
+
+/** An organisation's members: an admin gets the list, a member the count. */
+export interface OrgMemberList {
+  memberCount: number
+  members?: OrgMember[]
+}
+
 export interface SpaceUser {
   id: string
   displayName: string
@@ -172,6 +190,8 @@ export interface CreateInput {
   title: string
   body?: Record<string, unknown>
 }
+
+import type { InstallationInfo } from '~/utils/shell'
 
 export function useResonans() {
   const cfg = useRuntimeConfig()
@@ -271,6 +291,18 @@ export function useResonans() {
 
   return {
     me: () => req<Me>('/api/v1/me'),
+    // The installation's name, version, Help links and support address.
+    installation: () => req<InstallationInfo>('/api/v1/installation'),
+    // Organisations and projects (US-R021, US-R043).
+    createOrganisation: (name: string) =>
+      req<{ id: string; name: string }>('/api/v1/organisations', { method: 'POST', body: { name }, headers: { 'Content-Type': 'application/json' } }),
+    createProject: (orgId: string, name: string) =>
+      req<{ id: string; name: string; orgId: string }>(`/api/v1/organisations/${encodeURIComponent(orgId)}/projects`, {
+        method: 'POST',
+        body: { name },
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    orgMembers: (orgId: string) => req<OrgMemberList>(`/api/v1/organisations/${encodeURIComponent(orgId)}/members`),
     // The signed-in person's own Resotone account (US-R010, US-R011).
     myAccount: () => req<Account>('/api/v1/me/account'),
     changeAccount: (change: AccountChange) => req<Account>('/api/v1/me/account', { method: 'PATCH', body: change }),
