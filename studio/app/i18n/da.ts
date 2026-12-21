@@ -281,7 +281,6 @@ export const da: Record<string, string> = {
   Resource: 'Resource',
   'Download or file material for lessons.': 'Download/fil-materiale til lektioner.',
   'Back to Content': 'Tilbage til Content',
-  'Choose a file': 'Vælg en fil',
   'Choose which type of content you want to create.': 'Vælg hvilken type indhold du vil oprette.',
   '{n} fields': '{n} felter',
   New: 'Ny',
