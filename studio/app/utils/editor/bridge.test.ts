@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { reactive } from 'vue'
 import { parseBridgeMessage, pathOfKey, setText } from '../visualEditing'
+import { band } from '../../../test/fake'
 import { Heartbeat, type Timers } from './heartbeat'
 
 const SRC = {}
@@ -27,6 +29,15 @@ describe('bridge protocol v1 and v2', () => {
     expect(pathOfKey(body, 'hero')).toBe('body.0')
     expect(pathOfKey(body, 'card')).toBe('body.1.items.0')
     expect(pathOfKey(body, 'nope')).toBeNull()
+  })
+
+  it('sets typed text in a reactive body, also when a proxy sits inside a plain object', () => {
+    const heading = { da: band(0).name }
+    const block = reactive({ _key: 'h', heading })
+    for (const body of [reactive({ body: [block] }), { body: [block] }]) {
+      expect(setText(body, 'body.0.heading', band(1).name, 'da')).toEqual({ body: [{ _key: 'h', heading: { da: band(1).name } }] })
+      expect(heading.da).toBe(band(0).name)
+    }
   })
 
   it('sets typed text, per language for translated fields', () => {

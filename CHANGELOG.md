@@ -1,3 +1,10 @@
+## [3.17.1](https://github.com/30blackbirds/resotone/compare/v3.17.0...v3.17.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **studio:** open pages in the editor again ([568a355](https://github.com/30blackbirds/resotone/commit/568a35596251980364762d7380f8fa5664692b1d)), closes [#338](https://github.com/30blackbirds/resotone/issues/338)
+
 # [3.17.0](https://github.com/30blackbirds/resotone/compare/v3.16.0...v3.17.0) (2026-12-21)
 
 
