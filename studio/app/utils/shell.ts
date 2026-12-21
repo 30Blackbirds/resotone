@@ -198,6 +198,9 @@ export function moveSelection(index: number, delta: number, length: number): num
 }
 
 // --- Keyboard shortcuts (US-R105, US-R106) ---
+// TODO(grundtone): isMac, keyLabel, matchShortcut and isTypingTarget are a
+// keyboard-shortcut helper asked of @grundtone/utils (2026-12-21); local until
+// it ships.
 
 export type ShortcutId = 'save' | 'publish' | 'undo' | 'redo' | 'search' | 'close' | 'help'
 

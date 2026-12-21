@@ -35,6 +35,9 @@
   --rz-border-strong: #c9ced4;
   --rz-text: #1c2024;
   --rz-text-muted: #5c636a;
+  /* TODO(grundtone): desk, stripe, scrim, the hard window shadow, the overlay
+     z-index and the rise motion are asked of grundtone as tokens
+     (2026-12-21); these are the bridge until they ship. */
   /* The desk the windows sit on: a dotted grey, as in the prototype. */
   --rz-desk: #eceef1;
   --rz-desk-dot: #d3d7dc;
