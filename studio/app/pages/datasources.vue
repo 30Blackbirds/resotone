@@ -9,7 +9,7 @@ const { locale } = useT()
 </script>
 
 <template>
-  <div class="tx">
+  <div class="tx container-xl">
     <ListsOverlay :locale="locale" />
     <TagsOverlay />
   </div>
@@ -19,6 +19,5 @@ const { locale } = useT()
 .tx {
   display: grid;
   gap: var(--space-2xl);
-  max-width: 7var(--space-xl) /* TODO(grundtone): no content-width token */;
 }
 </style>
