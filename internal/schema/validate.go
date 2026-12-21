@@ -16,13 +16,20 @@ var (
 	ErrUnknownType = errors.New("schema: unknown doc-type")
 )
 
-// ValidateDocument checks that a document's JSONB body satisfies its doc-type
-// schema: required fields present, no unknown fields, per-field type + i18n
-// shape, and — for blocks fields — every block's `_type` is permitted by the
-// allowlist and its fields validate (recursing into nested blocks/arrays).
+// ValidateDocument checks the SHAPE of a document's JSONB body: no unknown
+// fields, and every value of the type its field declares (per-field type and
+// i18n shape, recursing into blocks and arrays). It runs on every write.
+//
+// It does not check the field RULES (required, lengths, patterns, ranges,
+// allowed components, choices, link kinds, sites): those block publishing
+// only, so a draft can always be saved (US-R244). CheckRules reports them.
+// A block whose component is unknown or not allowed is therefore not refused
+// here either: after a schema change it is flagged, not made unsavable
+// (US-R209).
 //
 // Keys beginning with "_" (e.g. `_type`, `_key`) are editor/meta keys and are
-// ignored by the unknown-field check.
+// ignored by the unknown-field check, and so are the values of a removed
+// field, which are kept until the field is restored (US-R243).
 func ValidateDocument(r *Registry, docType string, body json.RawMessage) error {
 	dt, ok := r.DocType(docType)
 	if !ok {
@@ -32,17 +39,17 @@ func ValidateDocument(r *Registry, docType string, body json.RawMessage) error {
 	if err := json.Unmarshal(body, &obj); err != nil {
 		return fmt.Errorf("%w: body is not a JSON object: %w", ErrInvalid, err)
 	}
-	return validateFields(r, dt.Fields, obj, docType)
+	return validateFields(r, docType, dt.Fields, obj, docType)
 }
 
-func validateFields(r *Registry, fields []Field, obj map[string]any, path string) error {
+func validateFields(r *Registry, owner string, fields []Field, obj map[string]any, path string) error {
 	allowed := make(map[string]bool, len(fields))
 	for _, f := range fields {
 		allowed[f.Name] = true
 	}
 	for k := range obj {
-		if strings.HasPrefix(k, "_") {
-			continue // editor/meta key (_type, _key, ...)
+		if strings.HasPrefix(k, "_") || r.isRemoved(owner, k) {
+			continue // editor/meta key (_type, _key, ...), or a removed field's kept value
 		}
 		if !allowed[k] {
 			return fmt.Errorf("%w: unknown field %q at %s", ErrInvalid, k, path)
@@ -51,10 +58,7 @@ func validateFields(r *Registry, fields []Field, obj map[string]any, path string
 	for _, f := range fields {
 		v, present := obj[f.Name]
 		if !present || v == nil {
-			if f.Required {
-				return fmt.Errorf("%w: missing required field %q at %s", ErrInvalid, f.Name, path)
-			}
-			continue
+			continue // a missing value is a rule (required), checked at publish
 		}
 		if err := validateValue(r, f, v, path+"."+f.Name); err != nil {
 			return err
@@ -74,16 +78,13 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 
 	switch f.Type {
 	case TypeString, TypeText:
-		str, ok := v.(string)
-		if !ok {
+		if _, ok := v.(string); !ok {
 			return fmt.Errorf("%w: field %s must be a string", ErrInvalid, path)
 		}
-		if f.Type == TypeString {
-			if err := validateStringConstraints(f, str, path); err != nil {
-				return err
-			}
-		}
 	case TypeDate:
+		if f.IncludeTime {
+			return validateDateTime(v, path)
+		}
 		str, ok := v.(string)
 		if !ok {
 			return fmt.Errorf("%w: field %s must be a YYYY-MM-DD date string", ErrInvalid, path)
@@ -92,31 +93,16 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 			return fmt.Errorf("%w: field %s must be a valid calendar date (YYYY-MM-DD)", ErrInvalid, path)
 		}
 	case TypeDateTime:
-		str, ok := v.(string)
-		if !ok {
-			return fmt.Errorf("%w: field %s must be an RFC 3339 datetime string", ErrInvalid, path)
-		}
-		if _, err := time.Parse(time.RFC3339, str); err != nil {
-			return fmt.Errorf("%w: field %s must be an RFC 3339 datetime (e.g. 2026-01-31T09:30:00Z)", ErrInvalid, path)
-		}
+		return validateDateTime(v, path)
 	case TypeURL:
 		str, ok := v.(string)
 		if !ok || !validURL(f, str) {
 			return fmt.Errorf("%w: field %s must be an absolute URL (%s)", ErrInvalid, path, describeURLRule(f))
 		}
 	case TypeEnum:
-		str, ok := v.(string)
-		if f.List != "" {
-			// TODO: check membership through the components' lookups once
-			// they can read lists (agreed with M3, after both have merged).
-			if !ok || str == "" {
-				return fmt.Errorf("%w: field %s must be a value of the list %s", ErrInvalid, path, f.List)
-			}
-			break
-		}
-		if !ok || !containsString(f.Options, str) {
-			return fmt.Errorf("%w: field %s must be one of %s", ErrInvalid, path, strings.Join(f.Options, ", "))
-		}
+		// Whether the value is one of the choices is a rule: a choice removed
+		// later must not make the document unsavable.
+		return validateChoiceShape(f, v, path)
 	case TypeMediaEmbed:
 		if _, err := normalizeEmbed(v); err != nil {
 			return fmt.Errorf("%w: field %s: %w", ErrInvalid, path, err)
@@ -132,11 +118,19 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 			return fmt.Errorf("%w: field %s must be a boolean", ErrInvalid, path)
 		}
 	case TypeAsset:
-		return validateAsset(v, path)
-	case TypeReference:
-		if _, ok := v.(string); !ok {
-			return fmt.Errorf("%w: field %s must be a %s reference (string id)", ErrInvalid, path, f.Type)
+		if f.Multiple {
+			return validateEach(v, path, validateAsset)
 		}
+		return validateAsset(v, path)
+	case TypeLink:
+		return validateLinkShape(v, path)
+	case TypeComponent:
+		return validateComponentShape(r, v, path)
+	case TypeReference:
+		if f.Multiple {
+			return validateEach(v, path, validateRefID)
+		}
+		return validateRefID(v, path)
 	case TypeArray:
 		return validateArray(r, f, v, path)
 	case TypeBlocks:
@@ -163,7 +157,7 @@ func validateArray(r *Registry, f Field, v any, path string) error {
 		if !ok {
 			return fmt.Errorf("%w: %s[%d] must be an object", ErrInvalid, path, i)
 		}
-		if err := validateFields(r, f.Of, obj, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+		if err := validateFields(r, "", f.Of, obj, fmt.Sprintf("%s[%d]", path, i)); err != nil {
 			return err
 		}
 	}
@@ -175,10 +169,7 @@ func validateBlocks(r *Registry, f Field, v any, path string) error {
 	if !ok {
 		return fmt.Errorf("%w: field %s must be an array of blocks", ErrInvalid, path)
 	}
-	allow := make(map[string]bool, len(f.Allow))
-	for _, name := range f.Allow {
-		allow[name] = true
-	}
+	allow := toSet(f.Allow)
 	for i, el := range arr {
 		blk, ok := el.(map[string]any)
 		if !ok {
@@ -188,12 +179,9 @@ func validateBlocks(r *Registry, f Field, v any, path string) error {
 		if bt == "" {
 			return fmt.Errorf("%w: %s[%d] missing _type", ErrInvalid, path, i)
 		}
-		if !allow[bt] {
-			return fmt.Errorf("%w: %s[%d] block %q not allowed here", ErrInvalid, path, i, bt)
-		}
-		def, ok := r.Block(bt)
-		if !ok {
-			return fmt.Errorf("%w: %s[%d] unknown block %q", ErrInvalid, path, i, bt)
+		def, known := r.Block(bt)
+		if !allow[bt] || !known {
+			continue // flagged by CheckRules (not allowed / unknown component), not refused
 		}
 		// rich_text.format decides which sanitizer runs, so an unrecognized
 		// value is rejected here rather than silently routed. This gate is
@@ -215,7 +203,7 @@ func validateBlocks(r *Registry, f Field, v any, path string) error {
 				}
 			}
 		}
-		if err := validateFields(r, def.Fields, blk, fmt.Sprintf("%s[%d]:%s", path, i, bt)); err != nil {
+		if err := validateFields(r, bt, def.Fields, blk, fmt.Sprintf("%s[%d]:%s", path, i, bt)); err != nil {
 			return err
 		}
 	}
@@ -297,6 +285,116 @@ func validateAsset(v any, path string) error {
 		}
 	default:
 		return fmt.Errorf("%w: field %s.alt must be a string or a locale-keyed object", ErrInvalid, path)
+	}
+	return nil
+}
+
+func toSet(list []string) map[string]bool {
+	out := make(map[string]bool, len(list))
+	for _, s := range list {
+		out[s] = true
+	}
+	return out
+}
+
+func validateDateTime(v any, path string) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("%w: field %s must be an RFC 3339 datetime string", ErrInvalid, path)
+	}
+	if _, err := time.Parse(time.RFC3339, str); err != nil {
+		return fmt.Errorf("%w: field %s must be an RFC 3339 datetime (e.g. 2026-01-31T09:30:00Z)", ErrInvalid, path)
+	}
+	return nil
+}
+
+// validateEach checks a list value item by item (a gallery of assets).
+func validateEach(v any, path string, one func(any, string) error) error {
+	arr, ok := v.([]any)
+	if !ok {
+		return fmt.Errorf("%w: field %s must be a list", ErrInvalid, path)
+	}
+	for i, el := range arr {
+		if err := one(el, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateChoiceShape: one choice is a string, several a list of strings.
+func validateChoiceShape(f Field, v any, path string) error {
+	if !f.Multiple {
+		if _, ok := v.(string); !ok {
+			return fmt.Errorf("%w: field %s must be a string choice", ErrInvalid, path)
+		}
+		return nil
+	}
+	return validateEach(v, path, func(el any, p string) error {
+		if _, ok := el.(string); !ok {
+			return fmt.Errorf("%w: %s must be a string choice", ErrInvalid, p)
+		}
+		return nil
+	})
+}
+
+// Link kinds (US-R234).
+const (
+	LinkPage  = "page"
+	LinkURL   = "url"
+	LinkEmail = "email"
+	LinkAsset = "asset"
+)
+
+var linkKinds = map[string]bool{LinkPage: true, LinkURL: true, LinkEmail: true, LinkAsset: true}
+
+// validateLinkShape: {kind, target, newTab?}. Whether the kind is allowed by
+// the field and the target is well formed are rules.
+func validateLinkShape(v any, path string) error {
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: field %s must be a link object {kind, target, newTab}", ErrInvalid, path)
+	}
+	for k := range obj {
+		if k != "kind" && k != "target" && k != "newTab" {
+			return fmt.Errorf("%w: field %s: unknown link key %q", ErrInvalid, path, k)
+		}
+	}
+	if kind, _ := obj["kind"].(string); !linkKinds[kind] {
+		return fmt.Errorf("%w: field %s: link kind must be page, url, email or asset", ErrInvalid, path)
+	}
+	if _, ok := obj["target"].(string); !ok {
+		return fmt.Errorf("%w: field %s: link target must be a string", ErrInvalid, path)
+	}
+	if nt, present := obj["newTab"]; present {
+		if _, ok := nt.(bool); !ok {
+			return fmt.Errorf("%w: field %s: newTab must be true or false", ErrInvalid, path)
+		}
+	}
+	return nil
+}
+
+// validateComponentShape: one component object with a _type. Its fields are
+// checked when the component is known; which component it must be is a rule.
+func validateComponentShape(r *Registry, v any, path string) error {
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: field %s must be one component object", ErrInvalid, path)
+	}
+	bt, _ := obj["_type"].(string)
+	if bt == "" {
+		return fmt.Errorf("%w: %s missing _type", ErrInvalid, path)
+	}
+	def, known := r.Block(bt)
+	if !known {
+		return nil
+	}
+	return validateFields(r, bt, def.Fields, obj, path+":"+bt)
+}
+
+func validateRefID(v any, path string) error {
+	if _, ok := v.(string); !ok {
+		return fmt.Errorf("%w: field %s must be a reference (string id)", ErrInvalid, path)
 	}
 	return nil
 }

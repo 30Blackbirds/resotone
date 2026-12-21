@@ -43,8 +43,9 @@ const DefaultLocale = "da"
 
 // Deps are the collaborators the delivery API needs.
 type Deps struct {
-	Store        content.Store
-	Registry     *schema.Registry
+	Store content.Store
+	// Schemas yields each project's content model (its components).
+	Schemas      schema.Source
 	Assets       AssetResolver // may be nil (asset ids then pass through unresolved)
 	ServiceToken string        // "" in dev/test, together with TrustHeaderWithoutToken
 	// TrustHeaderWithoutToken lets X-Scope-OrgID through with no service token.
@@ -94,7 +95,7 @@ func gate(projects ProjectGate, logger *slog.Logger, next http.Handler) http.Han
 // Handlers holds the wired dependencies.
 type Handlers struct {
 	store         content.Store
-	registry      *schema.Registry
+	schemas       schema.Source
 	assets        AssetResolver
 	previewSecret []byte
 	defaultLocale string
@@ -104,7 +105,7 @@ type Handlers struct {
 // NewRouter builds the delivery handler: published-only read routes wrapped in
 // the service-auth middleware (which resolves the tenant onto the context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, registry: d.Registry, assets: d.Assets, previewSecret: []byte(d.PreviewSecret), log: d.Logger}
+	h := &Handlers{store: d.Store, schemas: d.Schemas, assets: d.Assets, previewSecret: []byte(d.PreviewSecret), log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = DefaultLocale
@@ -131,15 +132,40 @@ func NewRouter(d Deps) http.Handler {
 	// segment cannot hide a real type's documents.
 	mux.HandleFunc("GET /delivery/v1/singleton/{type}", h.getSingleton)
 
-	return auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(gate(d.Projects, d.Logger, mux))
+	return auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(gate(d.Projects, d.Logger, h.withRegistry(mux)))
 }
 
-// deliverySchema exposes the block library + per-doc-type allowlists so
-// consumers can validate + gracefully handle unknown block types. Not
-// tenant-scoped (the schema is global/code-defined).
-func (h *Handlers) deliverySchema(w http.ResponseWriter, _ *http.Request) {
+// deliverySchema is the project's content model for a developer or coding
+// agent (US-R368): every component with its kind and fields, field types and
+// the settings that matter for rendering, and a version that changes with
+// any saved change. The model is the key's project's only; a project with no
+// components answers an empty list. "docTypes" and "blocks" are the shape
+// this route had before components moved to the database, kept for clients
+// that read it.
+func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
+	reg := schema.FromContext(r.Context())
+	model := reg.Model()
+	type deliveredComponent struct {
+		Name   string         `json:"name"`
+		Kind   schema.Kind    `json:"kind"`
+		Fields []schema.Field `json:"fields"`
+	}
+	comps := make([]deliveredComponent, 0, len(model))
+	for _, c := range model {
+		fields := c.Fields
+		if fields == nil {
+			fields = []schema.Field{}
+		}
+		comps = append(comps, deliveredComponent{Name: c.Name, Kind: c.Kind, Fields: fields})
+	}
+	raw, err := json.Marshal(comps)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	sum := sha256.Sum256(raw)
 	docTypes := map[string]any{}
-	for _, dt := range h.registry.DocTypes() {
+	for _, dt := range reg.DocTypes() {
 		var allowed []string
 		for _, f := range dt.Fields {
 			if f.Type == schema.TypeBlocks {
@@ -154,10 +180,16 @@ func (h *Handlers) deliverySchema(w http.ResponseWriter, _ *http.Request) {
 		docTypes[dt.Type] = entry
 	}
 	blocks := map[string]any{}
-	for _, b := range h.registry.Blocks() {
+	for _, b := range reg.Blocks() {
 		blocks[b.Name] = map[string]any{"fields": b.Fields}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"docTypes": docTypes, "blocks": blocks})
+	h.writeRevalidated(w, r, map[string]any{
+		"version":       base64.RawURLEncoding.EncodeToString(sum[:12]),
+		"defaultLocale": h.defaultLocale,
+		"components":    comps,
+		"docTypes":      docTypes,
+		"blocks":        blocks,
+	})
 }
 
 // tenant resolves the authoritative tenant from the service-auth'd actor.
@@ -207,13 +239,13 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, errBody("expand on a list needs fields: a summary item has no references to expand"))
 			return
 		}
-		if tree, msg = parseExpand(h.registry, typ, q.Get("expand")); msg != "" {
+		if tree, msg = parseExpand(schema.FromContext(r.Context()), typ, q.Get("expand")); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errBody(msg))
 			return
 		}
 	}
 	if q.Has("fields") {
-		if sel, msg = parseFields(h.registry, typ, q.Get("fields"), tree); msg != "" {
+		if sel, msg = parseFields(schema.FromContext(r.Context()), typ, q.Get("fields"), tree); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errBody(msg))
 			return
 		}
@@ -266,7 +298,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		items := make([]Envelope, 0, len(docs))
 		x := h.newExpander(r.Context(), tid, locale)
 		for _, d := range docs {
-			env := buildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets, sel)
+			env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets, sel)
 			if tree != nil {
 				x.expandEnvelope(env, tree, sel)
 			}
@@ -279,7 +311,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 	} else {
 		items := make([]map[string]any, 0, len(docs))
 		for _, d := range docs {
-			env := BuildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets)
+			env := BuildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets)
 			items = append(items, summarize(d, env))
 		}
 		resp["items"] = items
@@ -426,7 +458,7 @@ func (h *Handlers) getSingleton(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	dt, known := h.registry.DocType(r.PathValue("type"))
+	dt, known := schema.FromContext(r.Context()).DocType(r.PathValue("type"))
 	if !known || !dt.Singleton {
 		writeJSON(w, http.StatusNotFound, errBody("not found"))
 		return
@@ -473,20 +505,20 @@ func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uui
 		msg  string
 	)
 	if q.Has("expand") && !courseTree {
-		if tree, msg = parseExpand(h.registry, d.Type, q.Get("expand")); msg != "" {
+		if tree, msg = parseExpand(schema.FromContext(r.Context()), d.Type, q.Get("expand")); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errBody(msg))
 			return
 		}
 		key = append(key, "expand:"+q.Get("expand"))
 	}
 	if q.Has("fields") {
-		if sel, msg = parseFields(h.registry, d.Type, q.Get("fields"), tree); msg != "" {
+		if sel, msg = parseFields(schema.FromContext(r.Context()), d.Type, q.Get("fields"), tree); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errBody(msg))
 			return
 		}
 		key = append(key, "fields:"+q.Get("fields"))
 	}
-	env := buildEnvelope(r.Context(), tid, d, h.registry, locale, h.defaultLocale, h.assets, sel)
+	env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets, sel)
 	if courseTree {
 		h.expandCourseTree(r.Context(), tid, env, locale)
 	}
@@ -530,7 +562,7 @@ func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Enve
 		if err != nil {
 			continue
 		}
-		modEnv := BuildEnvelope(ctx, tid, modDoc, h.registry, locale, h.defaultLocale, h.assets)
+		modEnv := BuildEnvelope(ctx, tid, modDoc, schema.FromContext(ctx), locale, h.defaultLocale, h.assets)
 		node := map[string]any{"id": modEnv.ID, "slug": modEnv.Slug, "title": modEnv.Data["title"], "order": i}
 
 		rawLessons, _ := modEnv.Data["lessons"].([]any)
@@ -540,7 +572,7 @@ func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Enve
 			if err != nil {
 				continue
 			}
-			lesEnv := BuildEnvelope(ctx, tid, lesDoc, h.registry, locale, h.defaultLocale, h.assets)
+			lesEnv := BuildEnvelope(ctx, tid, lesDoc, schema.FromContext(ctx), locale, h.defaultLocale, h.assets)
 			lesson := map[string]any{"id": lesEnv.ID, "slug": lesEnv.Slug, "title": lesEnv.Data["title"], "order": j}
 			if dur, ok := lesEnv.Data["estimatedMinutes"]; ok {
 				lesson["durationEstimate"] = dur
@@ -661,7 +693,14 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	env := BuildEnvelope(r.Context(), tid, d, h.registry, h.locale(r), h.defaultLocale, h.assets)
+	// The project comes from the token, not from a key, so its model is
+	// loaded here rather than by withRegistry.
+	reg, err := h.registryOf(r, tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	env := BuildEnvelope(r.Context(), tid, d, reg, h.locale(r), h.defaultLocale, h.assets)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, env)
 }

@@ -1,4 +1,4 @@
-# Demo pack (RESONANS_SCHEMA_PACKS=demo): a record by one band.
+# Demo pack: a record by one band.
 type: album
 fields:
   - { name: artist, type: reference, ref: band, required: true }

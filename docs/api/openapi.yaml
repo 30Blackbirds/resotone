@@ -85,6 +85,21 @@ components:
       schema:
         type: string
         format: uuid
+    ComponentID:
+      name: id
+      in: path
+      required: true
+      description: The component's id.
+      schema:
+        type: string
+        format: uuid
+    FieldName:
+      name: field
+      in: path
+      required: true
+      description: The field's technical name.
+      schema:
+        type: string
     WebhookID:
       name: id
       in: path
@@ -265,6 +280,97 @@ components:
       schema:
         type: integer
   schemas:
+    Component:
+      type: object
+      description: A component of the project's content model. Kind content_type and global
+        are document types (global has one document); nestable is used inside other
+        components; universal is both.
+      required: [id, name, kind, fields, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          pattern: '^[A-Za-z][A-Za-z0-9_]{0,63}$'
+        kind:
+          type: string
+          enum: [content_type, global, nestable, universal]
+        fields:
+          type: array
+          description: Every field, in form order. A removed field has removed true; its values
+            stay in the documents and it can be restored.
+          items:
+            $ref: '#/components/schemas/ComponentField'
+        listColumns:
+          type: array
+          items:
+            type: string
+        version:
+          type: integer
+    ComponentField:
+      type: object
+      description: A field and its settings. Which settings apply depends on the type; see
+        GET /api/v1/field-types.
+      required: [name, type]
+      additionalProperties: true
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        label:
+          type: string
+        help:
+          type: string
+        required:
+          type: boolean
+        i18n:
+          type: boolean
+        removed:
+          type: boolean
+        renamedFrom:
+          type: string
+          description: On save only. The field's previous name; its values move with it.
+    ComponentUsage:
+      type: object
+      required: [fields, documents, unused]
+      properties:
+        fields:
+          type: array
+          description: Fields of other components that use this one, as component.field.
+          items:
+            type: string
+        documents:
+          type: integer
+          description: Documents of this type, plus documents holding it inside another
+            component.
+        unused:
+          type: boolean
+    TypePreview:
+      type: object
+      required: [values, convert, lost]
+      properties:
+        values:
+          type: integer
+        convert:
+          type: integer
+        lost:
+          type: integer
+    Problem:
+      type: object
+      description: A rule of the component that a document breaks. It blocks publishing, not
+        saving.
+      required: [rule, message]
+      properties:
+        path:
+          type: string
+        field:
+          type: string
+        rule:
+          type: string
+        message:
+          type: string
     WebhookTarget:
       type: object
       description: A webhook target. The signing secret and the header value are never returned; only whether one is stored and the end of it.
@@ -454,9 +560,18 @@ components:
             selects, ignoring `limit`, `offset` and `cursor`.
     DeliverySchema:
       type: object
-      required: [docTypes, blocks]
+      required: [version, defaultLocale, components, docTypes, blocks]
       additionalProperties: false
       properties:
+        version:
+          type: string
+          description: Changes whenever the model does.
+        defaultLocale:
+          type: string
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelComponent'
         docTypes:
           type: object
           additionalProperties:
@@ -481,6 +596,25 @@ components:
             properties:
               fields:
                 type: array
+    ModelComponent:
+      type: object
+      required: [name, kind, fields]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [content_type, global, nestable, universal]
+        fields:
+          type: array
+          items:
+            type: object
+            required: [name, type]
+            properties:
+              name:
+                type: string
+              type:
+                type: string
   responses:
     DeliveryBadRequest:
       description: A query parameter has a value the API cannot honor
@@ -2473,6 +2607,8 @@ paths:
   /api/v1/documents/{id}/publish:
     post:
       summary: Publish a draft
+      description: Refused with 422 while the draft breaks a rule of its component; problems
+        lists each, as GET /api/v1/documents/{id}/problems does.
       security:
       - editorJWT: []
       responses:
@@ -2482,6 +2618,23 @@ paths:
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
+        '422':
+          description: The draft breaks rules of its component
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, error, problems]
+                properties:
+                  code:
+                    type: string
+                    enum: [rule_broken]
+                  error:
+                    type: string
+                  problems:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Problem'
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/unpublish:
@@ -3061,6 +3214,386 @@ paths:
           description: "Below the role this route needs, or no project in context"
         '501':
           description: "Tags are not wired on this server"
+  /api/v1/components:
+    get:
+      summary: "The project's components"
+      description: "Viewer and up."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [components]
+                properties:
+                  components:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Component'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Components are not wired on this server
+    post:
+      summary: "Create a component"
+      description: "Admin. The kind is fixed after create."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              properties:
+                name:
+                  type: string
+                kind:
+                  type: string
+                  enum: [content_type, global, nestable, universal]
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '409':
+          description: The name is taken, the component changed since it was read (reload), it is in use, or a field change would lose values
+        '422':
+          description: A name or a field setting breaks a rule; problems lists each
+        '501':
+          description: Components are not wired on this server
+  /api/v1/components/{id}:
+    get:
+      summary: "One component"
+      description: "Viewer and up."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '501':
+          description: Components are not wired on this server
+    put:
+      summary: "Save a component's fields"
+      description: "Admin. Every active field in form order, with the version it was read at. A field left out is refused; remove it with DELETE .../fields/{field}. renamedFrom moves a field's values with it. A type change is applied only where no value is lost."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, fields]
+              properties:
+                version:
+                  type: integer
+                fields:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ComponentField'
+                listColumns:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '409':
+          description: The name is taken, the component changed since it was read (reload), it is in use, or a field change would lose values
+        '422':
+          description: A name or a field setting breaks a rule; problems lists each
+        '501':
+          description: Components are not wired on this server
+    patch:
+      summary: "Rename a component"
+      description: "Admin. Renames it in every document, in the bin and in history, and in every field that names it. A kind cannot be changed: 422."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                kind:
+                  type: string
+                version:
+                  type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '409':
+          description: The name is taken, the component changed since it was read (reload), it is in use, or a field change would lose values
+        '422':
+          description: A name or a field setting breaks a rule; problems lists each
+        '501':
+          description: Components are not wired on this server
+    delete:
+      summary: "Delete a component"
+      description: "Admin. Refused with 409 while any document or field uses it."
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: OK
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '409':
+          description: The name is taken, the component changed since it was read (reload), it is in use, or a field change would lose values
+        '501':
+          description: Components are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/ComponentID'
+  /api/v1/components/{id}/usage:
+    get:
+      summary: "Where a component is used"
+      description: "Viewer and up."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComponentUsage'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '501':
+          description: Components are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/ComponentID'
+  /api/v1/components/{id}/fields:
+    post:
+      summary: "Add a field"
+      description: "Admin. Appended at the end of the form."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComponentField'
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '409':
+          description: The name is taken, the component changed since it was read (reload), it is in use, or a field change would lose values
+        '422':
+          description: A name or a field setting breaks a rule; problems lists each
+        '501':
+          description: Components are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/ComponentID'
+  /api/v1/components/{id}/fields/{field}:
+    delete:
+      summary: "Remove a field"
+      description: "Admin. The field leaves the form and the delivery API; its values stay in the documents and it can be restored. documentsWithValues says how many hold one."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [component, documentsWithValues]
+                properties:
+                  component:
+                    $ref: '#/components/schemas/Component'
+                  documentsWithValues:
+                    type: integer
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '501':
+          description: Components are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/ComponentID'
+    - $ref: '#/components/parameters/FieldName'
+  /api/v1/components/{id}/fields/{field}/restore:
+    post:
+      summary: "Restore a removed field"
+      description: "Admin. Its kept values show again."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '409':
+          description: The name is taken, the component changed since it was read (reload), it is in use, or a field change would lose values
+        '501':
+          description: Components are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/ComponentID'
+    - $ref: '#/components/parameters/FieldName'
+  /api/v1/components/{id}/fields/{field}/type-preview:
+    post:
+      summary: "What a new field type would keep"
+      description: "Admin. Counts the stored values that fit the field as given and those that would be lost. Nothing is changed."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComponentField'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TypePreview'
+        '400':
+          description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '501':
+          description: Components are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/ComponentID'
+    - $ref: '#/components/parameters/FieldName'
+  /api/v1/field-types:
+    get:
+      summary: "The field types a component can use"
+      description: "Viewer and up. With the asset kinds and rich-text formats a field can be limited to."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+  /api/v1/documents/{id}/problems:
+    get:
+      summary: "What keeps a document from being published"
+      description: "Viewer and up. The rules of its component the draft breaks. An empty list means it can be published."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [problems]
+                properties:
+                  problems:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Problem'
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
   /api/v1/webhooks:
     get:
       summary: "List the tenant's webhook targets"
@@ -3601,7 +4134,9 @@ paths:
     - $ref: '#/components/parameters/Slug'
   /delivery/v1/schema:
     get:
-      summary: The registry, for a server-side consumer
+      summary: The project's content model, for a server-side consumer
+      description: Every component of the key's project with its active fields. Removed fields
+        are left out. The legacy docTypes and blocks maps carry the same model in the older shape.
       security:
       - deliveryToken: []
       parameters:
@@ -3609,14 +4144,24 @@ paths:
       responses:
         '200':
           description: OK
+          headers:
+            ETag:
+              description: Weak. A hash of the model, so it changes when a component does.
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeliverySchema'
+        '304':
+          description: Not modified. A tag in the request's If-None-Match equals the current ETag
+            by weak comparison.
         '401':
           $ref: '#/components/responses/DeliveryUnauthorized'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
+        '500':
+          $ref: '#/components/responses/DeliveryServerError'
   /delivery/v1/singleton/{type}:
     get:
       summary: The one published document of a singleton type

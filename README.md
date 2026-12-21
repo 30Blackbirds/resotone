@@ -116,7 +116,7 @@ The version number cannot say when Resotone is ready to rely on, so this list do
 | 1 | Clone it, run one command, and reach a working editor and API, with no registry account. | **Yes.** It builds from source, and CI boots it from a clean clone. Published images also exist, for amd64 only. |
 | 2 | Editors log in through any standard OpenID Connect provider, with four roles and a single-tenant mode. | **Yes, for two providers.** CI logs in through Dex; the authors run BetterAuth. Others are untested. |
 | 3 | Write in an English editor: rich text, blocks and media, then draft, preview, publish, history, rollback and a bin. | **Partly.** All of it works in English or Danish, but asset and reference fields ask for a raw id, and the rich text editor is an interim one. |
-| 4 | Define your own content types. | **Partly.** YAML, but compiled in, so it takes a rebuild. |
+| 4 | Define your own content types. | **Partly.** Each project has its own components, stored in the database and changed through the API at once, with no rebuild. Studio's screens for them are not built yet. |
 | 5 | A site or app reads published content over a documented REST API, with locales, ETags and preview. | **Yes, with limits.** Nested expansion only works for the `course` type. Lists page with a cursor, 200 documents at most per page. |
 | 6 | Tenants are isolated by the database, and CI proves it on every change. | **Yes.** See [Tenant isolation](#tenant-isolation). |
 | 7 | The authors run the same public release that you do. | **Not yet.** The authors' production is on an older 1.x release; the OpenID Connect editor login from 2.0 onward has not run there yet. |
@@ -1201,19 +1201,19 @@ from your checkout. If ports 8080 and 3000 are taken, use
 `STUDIO_PORT=3010 API_PORT=3015 tilt up`. `tilt up -- --dev` runs the development
 stack instead: no login, the editor as a live-reloading dev server, and the examples.
 
-### Demo content pack and seed script
+### Demo content and seed script
 
-For a public demo, or to try the editor with something other than the built-in types, Resotone
-ships an optional schema pack named `demo`: three music-industry types, `band`, `album` and
-`tour` (an album and a tour point at their band through a `reference` field; the bio and the
-descriptions are per locale).
+For a public demo, or to try the editor with something other than the example types, there is a
+music-industry model of three content types, `band`, `album` and `tour` (an album and a tour
+point at their band through a `reference` field; the bio and the descriptions are per locale).
 
-**How the types are selected.** The pack is compiled into every build, in
-`internal/schema/packs/demo/`, but it is registered only when `RESONANS_SCHEMA_PACKS=demo` is
-set. Unset, which is the default, `GET /api/v1/schema` and the editor show exactly the built-in
-types, so existing deployments do not change and need no rebuild to opt in. An unknown pack name
-stops the boot with the list of known ones. The variable is read by the server, `seed` and
-`sanitize-backfill`, so set it on all of them (`compose.yml` passes it through).
+**How the types get into a project.** Components are stored per project. A new project starts
+with a general model (post, page, course and their blocks) that its admins can change; the demo
+types are not part of it. A project that held documents of these types when it was upgraded past
+migration 0020 has them already. For any other project, an admin creates them through
+`POST /api/v1/components` and `PUT /api/v1/components/{id}`, with the fields in
+`internal/schema/fixture/demo/types/`. `RESONANS_SCHEMA_PACKS`, which selected compiled packs
+before, is ignored; the server logs a warning when it is set.
 
 **Filling it.** `scripts/seed-demo.mjs` (Node 20 or later, no packages to install) creates
 documents through the HTTP API with a bearer token that has the editor role, then publishes

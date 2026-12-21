@@ -15,6 +15,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/tags"
 )
@@ -45,7 +46,7 @@ func taxonomyRouter(t *testing.T, role auth.Role) http.Handler {
 	docs.SetTagCheck(tagStore.Has)
 	return NewRouter(Deps{
 		Store:    docs,
-		Registry: mustRegistry(t),
+		Schemas:  schema.Static{R: mustRegistry(t)},
 		Settings: settings.NewMemoryStore(),
 		Lists:    &lists.Service{Store: lists.NewMemoryStore(), Usage: usageStub{}},
 		Tags:     &tags.Service{Store: tagStore},
@@ -221,7 +222,7 @@ func TestListAndTagWritesNeedAdmin(t *testing.T) {
 
 func TestListsAndTagsNotConfigured(t *testing.T) {
 	h := NewRouter(Deps{
-		Store: content.NewMemoryStore(), Registry: mustRegistry(t), Settings: settings.NewMemoryStore(),
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, Settings: settings.NewMemoryStore(),
 		Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin}},
 	})
 	expect(t, call(t, h, "GET", "/api/v1/lists", nil), 501, "lists are not configured")

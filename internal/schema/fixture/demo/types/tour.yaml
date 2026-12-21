@@ -1,4 +1,4 @@
-# Demo pack (RESONANS_SCHEMA_PACKS=demo): a run of shows by one band.
+# Demo pack: a run of shows by one band.
 type: tour
 fields:
   - { name: artist, type: reference, ref: band, required: true }

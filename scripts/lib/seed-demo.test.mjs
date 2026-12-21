@@ -4,7 +4,9 @@ import test from 'node:test';
 import { parseOptions, seed } from '../seed-demo.mjs';
 import {
   albumDocument,
+  albumSlug,
   bandDocument,
+  bandSlug,
   decadeTag,
   distinct,
   listsFor,
@@ -166,19 +168,27 @@ test('distinct redraws repeats and gives up when the generator cannot vary', () 
   assert.throws(() => distinct(2, () => ({ name: 'same' }), (x) => x.name), /repeating/);
 });
 
+// The sample's facts the list and tag tests check against: its touring band, the band that does
+// not tour, the genres and labels its documents store, and the decades they were made in.
+const [touring, settled] = sample.bands;
+const [album] = sample.albums;
+const uniq = (xs) => [...new Set(xs)].sort();
+const genres = uniq([...sample.bands.map((b) => b.genre), album.genre]);
+const decades = uniq([...sample.bands.map((b) => decadeTag(b.formedYear)), decadeTag(album.year)]);
+const touringTags = uniq([decadeTag(touring.formedYear), 'on-tour']);
+
 test('decade tags and the touring tag follow the data', () => {
   assert.equal(decadeTag(1977), '1970s');
   assert.equal(decadeTag(2004), '2000s');
   assert.throws(() => decadeTag('1977'), /no decade/);
+  assert.equal(sample.tours[0].artist, touring.name, 'fixture: the sample tour is the first band\'s');
   const tags = tagsFor(sample);
-  assert.deepEqual(tags.get('band/fortissimo-rav'), ['1980s', 'on-tour']);
-  assert.deepEqual(tags.get('band/aeble-orken'), ['2000s']);
-  assert.deepEqual(tags.get('album/fortissimo-rav-solv-1977'), ['1970s']);
+  assert.deepEqual(tags.get(`band/${bandSlug(touring)}`), touringTags);
+  assert.deepEqual(tags.get(`band/${bandSlug(settled)}`), [decadeTag(settled.formedYear)]);
+  assert.deepEqual(tags.get(`album/${albumSlug(album)}`), [decadeTag(album.year)]);
   assert.deepEqual([...tags.keys()].filter((k) => k.startsWith('tour/')).map((k) => tags.get(k)), [['on-tour']]);
   assert.deepEqual(projectTags(tags), [
-    { name: '1970s', label: '1970s' },
-    { name: '1980s', label: '1980s' },
-    { name: '2000s', label: '2000s' },
+    ...decades.map((d) => ({ name: d, label: d })),
     { name: 'on-tour', label: 'On tour' },
   ]);
   for (const t of projectTags(tags)) assert.match(t.name, /^[a-z0-9][a-z0-9_-]{0,62}$/);
@@ -187,8 +197,8 @@ test('decade tags and the touring tag follow the data', () => {
 test('the lists hold exactly the values the documents store', () => {
   const lists = listsFor(sample);
   assert.deepEqual(lists.map((l) => l.name), ['genres', 'labels']);
-  assert.deepEqual(lists[0].values, ['Dream Pop', 'Fjord Folk']);
-  assert.deepEqual(lists[1].values, [sample.albums[0].label]);
+  assert.deepEqual(lists[0].values, genres);
+  assert.deepEqual(lists[1].values, [album.label]);
   for (const l of lists) assert.match(l.name, /^[a-z][a-z0-9_]{0,62}$/);
   assert.deepEqual(listsFor({ bands: [] }), []);
 });
@@ -196,15 +206,15 @@ test('the lists hold exactly the values the documents store', () => {
 test('a run makes the lists and tags, tags the documents, and a second run adds nothing', async () => {
   const api = fakeApi();
   const first = await seed(opts, sample, api.fetchImpl, () => {});
-  assert.deepEqual(first.list, { created: 2, existing: 0, entries: 3 });
-  assert.deepEqual(first.tag, { created: 4, existing: 0 });
+  assert.deepEqual(first.list, { created: 2, existing: 0, entries: genres.length + 1 });
+  assert.deepEqual(first.tag, { created: decades.length + 1, existing: 0 });
   assert.equal(first.tagged, 4);
-  assert.deepEqual(api.lists.get('genres'), ['Dream Pop', 'Fjord Folk']);
-  assert.deepEqual(api.docs.find((d) => d.slug === 'fortissimo-rav').tags, ['1980s', 'on-tour']);
+  assert.deepEqual(api.lists.get('genres'), genres);
+  assert.deepEqual(api.docs.find((d) => d.slug === bandSlug(touring)).tags, touringTags);
 
   const again = await seed(opts, sample, api.fetchImpl, () => {});
   assert.deepEqual(again.list, { created: 0, existing: 2, entries: 0 });
-  assert.deepEqual(again.tag, { created: 0, existing: 4 });
+  assert.deepEqual(again.tag, { created: 0, existing: decades.length + 1 });
   assert.equal(again.tagged, 0);
 });
 
@@ -212,14 +222,15 @@ test('a re-run keeps a tag put on by hand and fills a value added to the data', 
   const api = fakeApi();
   await seed(opts, sample, api.fetchImpl, () => {});
   api.tags.push({ name: 'favourite', label: 'favourite' });
-  const band = api.docs.find((d) => d.slug === 'aeble-orken');
-  band.tags = ['favourite'];
+  const doc = api.docs.find((d) => d.slug === bandSlug(settled));
+  doc.tags = ['favourite'];
   const more = structuredClone(sample);
-  more.albums[0].genre = 'Shoegaze';
+  const newGenre = fixture.tags.find((g) => !genres.includes(g));
+  more.albums[0].genre = newGenre;
   const counts = await seed(opts, more, api.fetchImpl, () => {});
-  assert.deepEqual(band.tags, ['2000s', 'favourite']);
+  assert.deepEqual(doc.tags, uniq([decadeTag(settled.formedYear), 'favourite']));
   assert.equal(counts.list.entries, 1);
-  assert.ok(api.lists.get('genres').includes('Shoegaze'));
+  assert.ok(api.lists.get('genres').includes(newGenre));
 });
 
 test('dry run names the lists, tags and tagging it would do', async () => {
@@ -228,6 +239,6 @@ test('dry run names the lists, tags and tagging it would do', async () => {
   await seed({ ...opts, dryRun: true }, sample, api.fetchImpl, (l) => lines.push(l));
   assert.ok(lines.includes('would create list genres'));
   assert.ok(lines.includes('would create tag on-tour'));
-  assert.ok(lines.includes('would tag band fortissimo-rav: 1980s, on-tour'));
+  assert.ok(lines.includes(`would tag band ${bandSlug(touring)}: ${touringTags.join(', ')}`));
   assert.equal(api.lists.size + api.tags.length, 0);
 });

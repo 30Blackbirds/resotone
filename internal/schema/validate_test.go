@@ -17,7 +17,7 @@ func reg(t *testing.T) *Registry {
 
 func validate(t *testing.T, typ, body string) error {
 	t.Helper()
-	return ValidateDocument(reg(t), typ, json.RawMessage(body))
+	return validateAll(reg(t), typ, json.RawMessage(body))
 }
 
 func TestValidateValidLesson(t *testing.T) {

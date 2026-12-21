@@ -12,11 +12,13 @@ import (
 	"testing"
 
 	"github.com/30blackbirds/resotone/internal/lists"
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/tags"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/users"
@@ -219,6 +221,16 @@ func (failingWebhooks) Replace(context.Context, webhooks.Target) (webhooks.Targe
 }
 func (failingWebhooks) Delete(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
+type failingComponents struct{}
+
+func (failingComponents) List(context.Context, uuid.UUID) ([]schema.Component, error) {
+	return nil, errStoreDown
+}
+
+func (failingComponents) Change(context.Context, uuid.UUID, func(components.Tx) error) error {
+	return errStoreDown
+}
+
 // Every route that reads or writes a store, with every store failing: each one
 // answers 500 «internal error», the cause is in the log, and the body never
 // carries it. Not 200 with an empty list, which an editor would read as "you
@@ -230,6 +242,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"GET /api/v1/video/embed":    "a provider URL, no store",
 		"GET /api/v1/video/resolve":  "a provider call, no store",
 		"POST /api/v1/preview-token": "signs a token, reads nothing",
+		"GET /api/v1/field-types":    "the field-type catalog, no tenant data",
 		// NOT store-free in general: with the shipped registry no type is a
 		// singleton, so this route answers 404 before it reaches the store. Its
 		// store failure is measured with a singleton type in
@@ -239,7 +252,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
 		Store:         failingContent{},
-		Registry:      mustRegistry(t),
+		Schemas:       schema.Static{R: mustRegistry(t)},
 		Media:         media.NewService(failingMedia{}, media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test")),
 		Video:         fakeVideo{},
 		Settings:      failingSettings{},
@@ -249,6 +262,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
 		Lists:         &lists.Service{Store: failingLists{}},
 		Tags:          &tags.Service{Store: failingTags{}},
+		Components:    &components.Service{Store: failingComponents{}},
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
 		Verifier:      fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin}},
@@ -275,6 +289,12 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PATCH /api/v1/tags/{tag}":                       `{"label":"` + pressLabel + `"}`,
 		"POST /api/v1/asset-folders":                     `{"name":"x"}`,
 		"PATCH /api/v1/asset-folders/{id}":               `{"name":"x"}`,
+
+		"POST /api/v1/components":                                  `{"name":"x","kind":"nestable"}`,
+		"PUT /api/v1/components/{id}":                              `{"version":1,"fields":[]}`,
+		"PATCH /api/v1/components/{id}":                            `{"name":"y","version":1}`,
+		"POST /api/v1/components/{id}/fields":                      `{"name":"x","type":"string"}`,
+		"POST /api/v1/components/{id}/fields/{field}/type-preview": `{"name":"x","type":"text"}`,
 	}
 	checked := 0
 	for _, rt := range (&Handlers{}).Routes() {
@@ -283,7 +303,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-			"{slug}", "hello", "{version}", "1", "{list}", "genres", "{value}", rockValue, "{tag}", pressTag).Replace(path)
+			"{slug}", "hello", "{version}", "1", "{list}", "genres", "{value}", rockValue, "{tag}", pressTag, "{field}", "x").Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
 		if isUpload(rt.Pattern) {
@@ -316,8 +336,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 68 {
-		t.Fatalf("checked %d store routes, want 68 (73 routes, 5 not walked here)", checked)
+	if checked != 80 {
+		t.Fatalf("checked %d store routes, want 80 (86 routes, 6 not walked here)", checked)
 	}
 }
 

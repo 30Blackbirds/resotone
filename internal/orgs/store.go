@@ -60,6 +60,20 @@ type Store struct {
 	now  func() time.Time
 	// Single is the fixed project of single-tenant mode, or uuid.Nil.
 	Single uuid.UUID
+	// Starter, when set, gives a project it has just created its first
+	// components. It runs after the project is committed.
+	Starter func(ctx context.Context, project uuid.UUID) error
+}
+
+// started runs Starter for a project created a moment ago.
+func (s *Store) started(ctx context.Context, project uuid.UUID) error {
+	if s.Starter == nil {
+		return nil
+	}
+	if err := s.Starter(ctx, project); err != nil {
+		return fmt.Errorf("orgs: starter components for %s: %w", project, err)
+	}
+	return nil
 }
 
 // NewStore returns a store over pool.

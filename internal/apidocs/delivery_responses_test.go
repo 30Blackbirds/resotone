@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
@@ -331,7 +333,7 @@ var responsesTenant = uuid.MustParse("11111111-1111-1111-1111-111111111111")
 // published and one draft course for responsesTenant, with preview enabled.
 func responsesRouter(t *testing.T, secret []byte) http.Handler {
 	t.Helper()
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatalf("registry: %v", err)
 	}
@@ -355,7 +357,7 @@ func responsesRouter(t *testing.T, secret []byte) http.Handler {
 	if _, err := store.Publish(ctx, responsesTenant, more.ID); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	return delivery.NewRouter(delivery.Deps{Store: store, Registry: reg, ServiceToken: responsesToken, PreviewSecret: string(secret)})
+	return delivery.NewRouter(delivery.Deps{Store: store, Schemas: schema.Static{R: reg}, ServiceToken: responsesToken, PreviewSecret: string(secret)})
 }
 
 type deliveryCall struct {

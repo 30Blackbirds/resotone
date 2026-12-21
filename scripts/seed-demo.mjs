@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// seed-demo.mjs — fill a Resotone instance that runs the `demo` schema pack with fake
-// music-industry content (band, album, tour), through its own HTTP API. It also makes the lists
-// the documents' values come from (genres, labels) and project tags (the decade, `on-tour`),
-// and puts those tags on the documents.
+// seed-demo.mjs — fill a Resotone project that has the demo components (band, album, tour;
+// see the README) with fake music-industry content, through its own HTTP API.
+// It also makes the lists the documents' values come from (genres, labels) and project tags
+// (the decade, `on-tour`), and puts those tags on the documents.
 //
 //   RESOTONE_API_URL=https://demo.example RESOTONE_TOKEN=... \
 //     node scripts/seed-demo.mjs --rockfaker ../rockfaker

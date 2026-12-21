@@ -310,6 +310,9 @@ func (s *Store) OperatorCreateProject(ctx context.Context, org uuid.UUID, id uui
 		created = true
 		return nil
 	})
+	if err == nil && created {
+		err = s.started(ctx, id)
+	}
 	return id, created, err
 }
 

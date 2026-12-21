@@ -10,12 +10,14 @@
 // the editor; click or focus a block/field in the editor → it is selected in
 // the preview.
 import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
+import { GTAlert } from '@grundtone/vue'
+import { problemsFrom, problemText, type Problem } from '~/utils/components'
 
 const { t } = useT()
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.params.id as string)
-const { schema, getDocument, updateDocument, publishDocument, deleteDocument, getPreviewSettings, previewEnvelope } =
+const { schema, getDocument, updateDocument, publishDocument, documentProblems, deleteDocument, getPreviewSettings, previewEnvelope } =
   useResonans()
 
 const { data: sch } = await useAsyncData('schema-edit', () => schema())
@@ -73,14 +75,31 @@ async function remove() {
   }
 }
 
+// The rules of the document's component that the saved draft breaks. They
+// block publishing only: the draft is saved either way (US-R244).
+const problems = ref<Problem[]>([])
+async function loadProblems() {
+  if (!doc.value) return
+  problems.value = await documentProblems(doc.value.id).catch(() => [])
+}
+watch(() => doc.value?.updatedAt, loadProblems, { immediate: true })
+
 async function publish() {
   if (!doc.value) return
   try {
     await updateDocument(doc.value.id, { body: body.value })
     await publishDocument(doc.value.id)
+    problems.value = []
     await refresh()
     msg.value = t('Published')
   } catch (e) {
+    const found = problemsFrom(e)
+    if (found.length) {
+      problems.value = found
+      msg.value = t('Saved, not published')
+      await refresh()
+      return
+    }
     msg.value = t('Error: {message}', { message: (e as Error).message })
   }
 }
@@ -204,6 +223,16 @@ watch(
       <button class="rz-btn" :disabled="saving" @click="save">{{ t('Save') }}</button>
       <button class="rz-btn rz-btn--primary" @click="publish">{{ t('Publish') }}</button>
     </header>
+    <GTAlert
+      v-if="problems.length"
+      variant="warning"
+      :heading="t('Fix this before publishing')"
+      class="ve-problems"
+    >
+      <ul>
+        <li v-for="(p, i) in problems" :key="i">{{ problemText(p, docType?.fields || []) }}</li>
+      </ul>
+    </GTAlert>
     <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 8px">
       {{ envelopeError }}
     </p>

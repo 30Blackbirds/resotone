@@ -1,6 +1,7 @@
-// Package schema is the Resotone content schema-registry: the code-defined,
-// declarative content model (Beslutning 4+5). Doc-types and the shared block
-// library are authored as YAML in schema/ and loaded at boot. The registry
+// Package schema is the Resotone content schema-registry. A project's content
+// model is its components, stored in the database (resonans_app.components)
+// and turned into a Registry per project by Build (M3: no compiled built-in
+// types). Load still reads the older YAML form, for tests and the dev seed. The registry
 // drives (a) storage validation of a document's JSONB body (validate.go) and
 // (b) editor-UI generation — the editor renders forms + the block palette FROM
 // this registry, which is why the registry is the M5 content-enabler and the
@@ -14,6 +15,7 @@
 package schema
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"sort"
@@ -45,6 +47,12 @@ const (
 	// a pasted URL or iframe snippet, stored and delivered as
 	// {provider,id,url,options} (internal/mediaembed).
 	TypeMediaEmbed FieldType = "mediaEmbed"
+	// TypeLink is a link to a page of the project, a web address, an email
+	// address or a file: {kind, target, newTab}.
+	TypeLink FieldType = "link"
+	// TypeComponent holds exactly one component of the type named in
+	// Field.Component (redesign: "Component: <name>").
+	TypeComponent FieldType = "component"
 )
 
 // Field describes one field of a doc-type or block.
@@ -67,6 +75,41 @@ type Field struct {
 	Hosts    []string  `yaml:"hosts" json:"hosts,omitempty"`       // url: exact host or "*.example.com"
 	Pattern  string    `yaml:"pattern" json:"pattern,omitempty"`   // string: anchored RE2 the value must match
 	Format   string    `yaml:"format" json:"format,omitempty"`     // string: named format ("email")
+
+	// Settings added with components in the database (M3). All optional; the
+	// rules they set are checked when a document is published (US-R244).
+	Label   string          `yaml:"label" json:"label,omitempty"` // what editors see; default from the name
+	Help    string          `yaml:"help" json:"help,omitempty"`   // shown under the field
+	Default json.RawMessage `yaml:"-" json:"default,omitempty"`   // filled in on new documents
+
+	MinLength *int     `yaml:"minLength" json:"minLength,omitempty"` // text, textarea: in characters
+	MaxLength *int     `yaml:"maxLength" json:"maxLength,omitempty"` // text, textarea: in characters
+	Min       *float64 `yaml:"min" json:"min,omitempty"`             // number: smallest
+	Max       *float64 `yaml:"max" json:"max,omitempty"`             // number: largest
+	Integer   bool     `yaml:"integer" json:"integer,omitempty"`     // number: whole numbers only
+
+	IncludeTime bool   `yaml:"includeTime" json:"includeTime,omitempty"` // date: date and time (RFC 3339)
+	Earliest    string `yaml:"earliest" json:"earliest,omitempty"`       // date: YYYY-MM-DD
+	Latest      string `yaml:"latest" json:"latest,omitempty"`           // date: YYYY-MM-DD
+
+	Formatting []string `yaml:"formatting" json:"formatting,omitempty"` // richtext: allowed formatting
+
+	AssetKinds []string `yaml:"assetKinds" json:"assetKinds,omitempty"` // asset: images, videos, audio, documents
+	RequireAlt bool     `yaml:"requireAlt" json:"requireAlt,omitempty"` // asset: alt text required
+	Multiple   bool     `yaml:"multiple" json:"multiple,omitempty"`     // asset: a gallery; enum: several choices
+	Display    string   `yaml:"display" json:"display,omitempty"`       // enum: dropdown, radio, checkboxes
+
+	MinItems *int `yaml:"minItems" json:"minItems,omitempty"` // blocks: fewest
+	MaxItems *int `yaml:"maxItems" json:"maxItems,omitempty"` // blocks: most
+
+	Component string   `yaml:"component" json:"component,omitempty"` // component: the one component
+	Refs      []string `yaml:"refs" json:"refs,omitempty"`           // reference: allowed content types
+	LinkKinds []string `yaml:"linkKinds" json:"linkKinds,omitempty"` // link: page, url, email, asset
+	NewTab    bool     `yaml:"newTab" json:"newTab,omitempty"`       // link: may open in a new tab
+	Sites     []string `yaml:"sites" json:"sites,omitempty"`         // mediaEmbed: allowed hosts
+
+	// Removed marks a deleted field whose stored values are kept (US-R243).
+	Removed bool `yaml:"-" json:"removed,omitempty"`
 }
 
 // ListConfig declares which columns the editor's document list shows for a type.
@@ -84,6 +127,8 @@ type DocType struct {
 	Singleton bool `yaml:"singleton" json:"singleton,omitempty"`
 	// Slug is the singleton's fixed slug, served so an editor need not derive it.
 	Slug string `yaml:"-" json:"slug,omitempty"`
+	// Kind is the component kind it was built from ("" when loaded from YAML).
+	Kind Kind `yaml:"-" json:"kind,omitempty"`
 }
 
 // SingletonSlug is the fixed slug of a singleton type's one document: the type
@@ -110,12 +155,15 @@ func SingletonSlug(docType string) string {
 type BlockType struct {
 	Name   string  `yaml:"name" json:"name"`
 	Fields []Field `yaml:"fields" json:"fields"`
+	Kind   Kind    `yaml:"-" json:"kind,omitempty"`
 }
 
 // Registry holds the loaded, validated schema.
 type Registry struct {
-	docTypes map[string]DocType
-	blocks   map[string]BlockType
+	docTypes   map[string]DocType
+	blocks     map[string]BlockType
+	removed    map[string]map[string]bool // owner -> removed field names
+	components []Component
 }
 
 // DocType looks up a doc-type by name.
@@ -159,7 +207,7 @@ type blockFile struct {
 // from fsys, then checks referential consistency (block allowlists + reference
 // targets resolve). It fails fast on any inconsistency.
 func Load(fsys fs.FS, packs ...fs.FS) (*Registry, error) {
-	r := &Registry{docTypes: map[string]DocType{}, blocks: map[string]BlockType{}}
+	r := Empty()
 
 	raw, err := fs.ReadFile(fsys, "blocks.yaml")
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
 )
 
@@ -21,7 +22,7 @@ func TestMediaUnknownTagIsNamed(t *testing.T) {
 	store.SetTagCheck(func(_ uuid.UUID, name string) bool { return name == pressTag })
 	svc := media.NewService(store, media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))
 	h := NewRouter(Deps{
-		Store: content.NewMemoryStore(), Registry: mustRegistry(t), Media: svc, Video: media.NewVimeoProvider(),
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, Media: svc, Video: media.NewVimeoProvider(),
 		Settings: settings.NewMemoryStore(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	a := upload(t, h, "stage.png", pngFixture(t, 8, 8), "")

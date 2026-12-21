@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
@@ -68,7 +70,7 @@ func (f *faultyMedia) Create(ctx context.Context, tid uuid.UUID, a media.Asset) 
 
 func registry(t *testing.T) *schema.Registry {
 	t.Helper()
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatalf("registry: %v", err)
 	}

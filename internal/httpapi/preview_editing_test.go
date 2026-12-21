@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/30blackbirds/resotone/internal/content"
 )
 
@@ -165,7 +167,7 @@ func TestPreviewEnvelopeIsSanitizedLikeASave(t *testing.T) {
 // language and the site publishes another.
 func TestPreviewEnvelopeUsesTheConfiguredDefaultLocale(t *testing.T) {
 	for _, c := range []struct{ configured, want string }{{"", "Hej"}, {"en", "Hi"}} {
-		h := NewRouter(Deps{Store: content.NewMemoryStore(), Registry: mustRegistry(t), DefaultLocale: c.configured})
+		h := NewRouter(Deps{Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, DefaultLocale: c.configured})
 		rec := do(t, h, http.MethodPost, "/api/v1/preview/envelope", tenantA, map[string]any{
 			"type": "page", "slug": "home", "title": "T",
 			"body": map[string]any{"seoTitle": map[string]any{"da": "Hej", "en": "Hi"}},

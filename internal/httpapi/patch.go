@@ -364,10 +364,10 @@ func (h *Handlers) patchDocument(w http.ResponseWriter, r *http.Request) {
 				h.writeErr(w, err)
 				return
 			}
-			if !h.validateBody(w, existing.Type, raw) {
+			if !h.validateBody(w, r, existing.Type, raw) {
 				return
 			}
-			clean, ok := h.sanitizeBody(w, existing.Type, raw)
+			clean, ok := h.sanitizeBody(w, r, existing.Type, raw)
 			if !ok {
 				return
 			}

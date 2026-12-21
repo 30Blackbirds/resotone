@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -54,7 +56,7 @@ func body(t *testing.T, v any) json.RawMessage {
 	return b
 }
 
-func fixture(t *testing.T) *memStore {
+func dirtyStore(t *testing.T) *memStore {
 	tenant := uuid.New()
 	dirtyHTML := body(t, map[string]any{"body": []any{map[string]any{
 		"_type": "rich_text", "format": "html",
@@ -83,10 +85,10 @@ func fixture(t *testing.T) *memStore {
 }
 
 func TestDryRunCountsAndWritesNothing(t *testing.T) {
-	reg, _ := schema.DefaultRegistry()
-	st := fixture(t)
+	reg, _ := fixture.Registry()
+	st := dirtyStore(t)
 	before := string(st.rows[TableDocuments][0].Body)
-	reps, err := Run(context.Background(), st, reg, false)
+	reps, err := Run(context.Background(), st, schema.Static{R: reg}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,10 +115,10 @@ func TestDryRunCountsAndWritesNothing(t *testing.T) {
 }
 
 func TestApplyCleansAndIsIdempotent(t *testing.T) {
-	reg, _ := schema.DefaultRegistry()
-	st := fixture(t)
+	reg, _ := fixture.Registry()
+	st := dirtyStore(t)
 	plainBefore := string(st.rows[TableDocuments][2].Body)
-	if _, err := Run(context.Background(), st, reg, true); err != nil {
+	if _, err := Run(context.Background(), st, schema.Static{R: reg}, true); err != nil {
 		t.Fatal(err)
 	}
 	if st.updates != 3 {
@@ -131,7 +133,7 @@ func TestApplyCleansAndIsIdempotent(t *testing.T) {
 	}
 	// Second run: nothing to change.
 	st.updates = 0
-	reps, err := Run(context.Background(), st, reg, true)
+	reps, err := Run(context.Background(), st, schema.Static{R: reg}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,11 +145,11 @@ func TestApplyCleansAndIsIdempotent(t *testing.T) {
 // A save between scan and update wins: the row is skipped and counted, and the
 // editor's newer body is NOT overwritten with the old body cleaned.
 func TestApplySkipsRowChangedSinceScan(t *testing.T) {
-	reg, _ := schema.DefaultRegistry()
-	st := fixture(t)
+	reg, _ := fixture.Registry()
+	st := dirtyStore(t)
 	edited := st.rows[TableDocuments][0].ID
 	st.editBeforeUpdate = edited
-	reps, err := Run(context.Background(), st, reg, true)
+	reps, err := Run(context.Background(), st, schema.Static{R: reg}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +198,7 @@ func TestAuditSlugsCountsInvalidOnly(t *testing.T) {
 // Ambiguous were counted after the unchanged return, the rows that need a
 // person would be the ones reported as clean.
 func TestRunLabelsUnlabeledHTMLAndReportsTheRefusals(t *testing.T) {
-	reg, err := schema.DefaultRegistry()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +221,7 @@ func TestRunLabelsUnlabeledHTMLAndReportsTheRefusals(t *testing.T) {
 		TableVersions: {},
 	}}
 
-	reps, err := Run(context.Background(), st, reg, true)
+	reps, err := Run(context.Background(), st, schema.Static{R: reg}, true)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}

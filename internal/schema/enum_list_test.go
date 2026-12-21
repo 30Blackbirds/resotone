@@ -39,13 +39,14 @@ func TestEnumListValuesAndSchemaJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The shape is a string; whether it is in the list is a rule (M3), so a
+	// value taken off the list later never makes the document unsavable.
 	if err := ValidateDocument(r, "t", json.RawMessage(`{"genre":"`+rockValue+`"}`)); err != nil {
 		t.Errorf("a list value was refused: %v", err)
 	}
-	for _, body := range []string{`{"genre":""}`, `{"genre":3}`, `{"genre":["` + rockValue + `"]}`} {
-		err := ValidateDocument(r, "t", json.RawMessage(body))
-		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "list genres") {
-			t.Errorf("%s: want ErrInvalid naming the list, got %v", body, err)
+	for _, body := range []string{`{"genre":3}`, `{"genre":["` + rockValue + `"]}`} {
+		if err := ValidateDocument(r, "t", json.RawMessage(body)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: want ErrInvalid, got %v", body, err)
 		}
 	}
 	dt, _ := r.DocType("t")

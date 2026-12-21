@@ -80,13 +80,18 @@ type Report struct {
 	Findings []string
 }
 
-// Run scans both tables. With apply=false nothing is written.
-func Run(ctx context.Context, st Store, reg *schema.Registry, apply bool) ([]Report, error) {
+// Run scans both tables. With apply=false nothing is written. Each row is read
+// against its own project's content model.
+func Run(ctx context.Context, st Store, src schema.Source, apply bool) ([]Report, error) {
 	var out []Report
 	for _, table := range []string{TableDocuments, TableVersions} {
 		rep := Report{Table: table}
 		err := st.Scan(ctx, table, func(row Row) error {
 			rep.Scanned++
+			reg, err := src.Registry(ctx, row.TenantID)
+			if err != nil {
+				return fmt.Errorf("backfill: content model of %s: %w", row.TenantID, err)
+			}
 			res, err := schema.RepairDocument(reg, row.Type, row.Body)
 			switch {
 			case errors.Is(err, schema.ErrUnknownType):

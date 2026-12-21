@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
@@ -51,7 +53,7 @@ func newAssetCase(t *testing.T) *assetCase {
 		t.Fatal(err)
 	}
 	a := &binnableAssets{}
-	return &assetCase{t: t, assets: a, h: NewRouter(Deps{Store: s, Registry: reg(t), Assets: a, TrustHeaderWithoutToken: true})}
+	return &assetCase{t: t, assets: a, h: NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, Assets: a, TrustHeaderWithoutToken: true})}
 }
 
 // fetch returns the status, ETag and body for path, revalidating with inm when

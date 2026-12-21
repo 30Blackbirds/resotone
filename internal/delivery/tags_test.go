@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/schema"
 )
 
 // US-R263: delivered documents carry their tags, and a list filters by them.
@@ -34,7 +35,7 @@ func TestDeliveryTags(t *testing.T) {
 		tags := []string{pressTag}
 		_, _ = s.Update(ctx, tenantA, d.ID, content.UpdateInput{Tags: &tags})
 	}
-	h := NewRouter(Deps{Store: s, Registry: reg(t), TrustHeaderWithoutToken: true})
+	h := NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true})
 	scope := tenantA.String()
 
 	slugs := func(path string) string {

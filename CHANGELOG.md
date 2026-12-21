@@ -1,3 +1,22 @@
+# [3.14.0](https://github.com/30blackbirds/resotone/compare/v3.13.0...v3.14.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **components:** renames that swap fields, self-references and counts ([927bb7c](https://github.com/30blackbirds/resotone/commit/927bb7c0a151fe2ca8435551ceac7aecaba0ed3e)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+* **orgs:** give a new project the starter components ([880ed09](https://github.com/30blackbirds/resotone/commit/880ed09e339479d298128d0f325e87d43283653d)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+* **schema:** self-nesting, empty lists, multi-references, kept values ([3a843ef](https://github.com/30blackbirds/resotone/commit/3a843ef6c77057c1c310bae5c5f06e94c421fe91)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+
+
+### Features
+
+* **api:** component routes and publish blocked by rule problems ([f7bf074](https://github.com/30blackbirds/resotone/commit/f7bf074629c6ace36c340d30b5b14d3b732b1757)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+* **components:** per-project components stored with row-level security ([52f8fa8](https://github.com/30blackbirds/resotone/commit/52f8fa85e79fc9395974fb317cb013f5fa0ed148)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+* **content:** defaults on create, removed values kept on save ([1f27f2b](https://github.com/30blackbirds/resotone/commit/1f27f2b858fe3c1f73bdc340a98f4ab47498f0a7)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+* **schema:** check a draft without required, and code the publish refusal ([0c97a2d](https://github.com/30blackbirds/resotone/commit/0c97a2d7b90cfde208eeb2c0b319b0317380f686)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+* **schema:** component model with field types, rules and settings checks ([7b646e1](https://github.com/30blackbirds/resotone/commit/7b646e193b8734860d8bbabf11f77a6fa8e1d2ad)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+* **studio:** show what keeps a document from being published ([0e61e6a](https://github.com/30blackbirds/resotone/commit/0e61e6a718780dc9981690e55d89197cfd100bee)), closes [#319](https://github.com/30blackbirds/resotone/issues/319)
+
 # [3.13.0](https://github.com/30blackbirds/resotone/compare/v3.12.0...v3.13.0) (2026-12-21)
 
 
