@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
+	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
 
@@ -27,14 +28,18 @@ func TestUpgradeGivesEveryProjectItsCompiledModel(t *testing.T) {
 		plain   = "00000000-0000-4000-8000-0000000000a1"
 		withDem = "00000000-0000-4000-8000-0000000000a2"
 	)
-	for _, stmt := range []string{
-		`insert into resonans_app.organisations (id, name, slug) values ('` + org + `', 'O', 'o')`,
-		`insert into resonans_app.projects (id, org_id, name, slug) values ('` + plain + `', '` + org + `', 'Plain', 'plain')`,
-		`insert into resonans_app.projects (id, org_id, name, slug) values ('` + withDem + `', '` + org + `', 'Demo', 'demo')`,
-		`insert into resonans_app.documents (tenant_id, type, slug, title) values ('` + withDem + `', 'band', 'b', 'B')`,
+	owner, band := testfake.Organisation(0), testfake.Band(0)
+	for _, stmt := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into resonans_app.organisations (id, name, slug) values ($1, $2, $3)`, []any{org, owner.Name, owner.Slug}},
+		{`insert into resonans_app.projects (id, org_id, name, slug) values ($1, $2, 'Plain', 'plain')`, []any{plain, org}},
+		{`insert into resonans_app.projects (id, org_id, name, slug) values ($1, $2, 'Demo', 'demo')`, []any{withDem, org}},
+		{`insert into resonans_app.documents (tenant_id, type, slug, title) values ($1, 'band', 'b', $2)`, []any{withDem, band.Name}},
 	} {
-		if _, err := pool.Exec(ctx, stmt); err != nil {
-			t.Fatalf("%s: %v", stmt, err)
+		if _, err := pool.Exec(ctx, stmt.sql, stmt.args...); err != nil {
+			t.Fatalf("%s: %v", stmt.sql, err)
 		}
 	}
 	if _, err := Migrate(ctx, pool); err != nil {

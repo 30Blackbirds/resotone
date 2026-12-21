@@ -26,11 +26,13 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/installation"
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/preview"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
+	"github.com/30blackbirds/resotone/internal/tags"
 	"github.com/30blackbirds/resotone/internal/users"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
@@ -86,9 +88,13 @@ type Deps struct {
 	// FixedProject is single-tenant mode: the project header is ignored.
 	FixedProject bool
 	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
-	Webhooks      *webhooks.Service
-	Settings      settings.Store // per-tenant content profile
-	PreviewSecret string         // signs preview tokens; empty disables preview
+	Webhooks *webhooks.Service
+	Settings settings.Store // per-tenant content profile
+	// Lists and Tags back the project's lists and tags; nil answers their
+	// routes 501 (and a document's tags are then checked by the store alone).
+	Lists         *lists.Service
+	Tags          *tags.Service
+	PreviewSecret string // signs preview tokens; empty disables preview
 	// Assets resolves asset ids in live-preview envelopes, exactly as delivery
 	// does, so the frontend renders the draft with the same shape it gets in
 	// production. nil = asset fields are left unresolved.
@@ -112,6 +118,8 @@ type Handlers struct {
 	keys          users.KeyAdmin
 	invitations   users.InvitationAdmin
 	webhooks      *webhooks.Service
+	lists         *lists.Service
+	tags          *tags.Service
 	orgs          *orgs.API
 	accounts      *accounts.API
 	installation  *installation.API
@@ -123,6 +131,9 @@ type Handlers struct {
 	comments  comments.Store
 	log       *slog.Logger
 }
+
+// authRole is auth.Role, named short for the route tables.
+type authRole = auth.Role
 
 // Route is one editor API route and the least role that may call it
 // (ADR 0001 §3). The table is the single place a route is registered, so a
@@ -142,7 +153,7 @@ func (h *Handlers) Routes() []Route {
 		developer = auth.RoleDeveloper
 		admin     = auth.RoleAdmin
 	)
-	return append([]Route{
+	return slices.Concat([]Route{
 		// Schema (editor form/palette source) — filtered to the tenant's enabled
 		// doc-types (content profile).
 		{"GET /api/v1/schema", viewer, h.schemaAll},
@@ -241,7 +252,7 @@ func (h *Handlers) Routes() []Route {
 		// shows them on the site (US-R375). It writes nothing.
 		{"POST /api/v1/preview-token", viewer, h.previewToken},
 		{"POST /api/v1/preview/envelope", editor, h.previewEnvelope},
-	}, slices.Concat(h.editorRoutes(), h.commentRoutes())...)
+	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes())
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -330,7 +341,7 @@ func (h *Handlers) PublicRoutes() []Route {
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, lists: d.Lists, tags: d.Tags, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.editorial, _ = d.Store.(content.Editorial)
 	h.comments = d.Comments
 	h.defaultLocale = d.DefaultLocale
@@ -717,6 +728,7 @@ func (h *Handlers) listDocuments(w http.ResponseWriter, r *http.Request) {
 	f := content.ListFilter{
 		Type:   r.URL.Query().Get("type"),
 		Status: r.URL.Query().Get("status"),
+		Tags:   r.URL.Query()["tag"],
 	}
 	// ?deleted=only lists the bin, ?deleted=include lists both. Anything else
 	// — including a typo — lists only live documents, because the failure
@@ -867,6 +879,13 @@ func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	if err := in.Validate(); err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	if !h.checkDocumentTags(w, r, tid, in.Tags) {
+		return
+	}
 	// A document cannot be moved INTO a singleton type: its slug would not be
 	// the fixed one, and the type could end up with two documents.
 	if in.Type != nil {
@@ -973,6 +992,10 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, errBody("document is not deleted"))
 	case errors.Is(err, content.ErrVersionConflict):
 		writeJSON(w, http.StatusConflict, errBody("document changed since that version; read it again"))
+	case errors.Is(err, content.ErrUnknownTag):
+		writeJSON(w, http.StatusUnprocessableEntity, errBody(err.Error()))
+	case errors.Is(err, content.ErrInvalidTag):
+		writeJSON(w, http.StatusUnprocessableEntity, errBody("invalid tag: lowercase a-z, 0-9, '-' and '_' (1-63 chars)"))
 	case errors.Is(err, content.ErrInvalidSlug):
 		writeJSON(w, http.StatusBadRequest, errBody("invalid slug: lowercase a-z, 0-9 and single hyphens (1-200 chars)"))
 	case errors.Is(err, content.ErrInvalid):

@@ -212,7 +212,7 @@ func TestPatchRejected(t *testing.T) {
 		body any
 		want string
 	}{
-		{"nothing to do", map[string]any{}, "needs ops or a title"},
+		{"nothing to do", map[string]any{}, "needs ops, a title or tags"},
 		{"too many ops", ops(many...), "at most 50"},
 		{"unknown op", ops(map[string]any{"op": "replace", "path": "order", "value": 1}), "unknown op"},
 		{"unknown body key", map[string]any{"opz": []any{}}, "invalid JSON body"},

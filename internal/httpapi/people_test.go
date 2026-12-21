@@ -18,3 +18,6 @@ var (
 	nordicTitle = testfake.Album(5).Title // "Ekko Fyrtårne"
 	plainTitle  = testfake.Album(0).Title // "Midnat Havn"
 )
+
+// A tag as an editor types it, from the same fixture.
+var genreTag = testfake.Tag(0)

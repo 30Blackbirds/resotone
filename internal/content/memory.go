@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -24,6 +25,9 @@ type MemoryStore struct {
 	now       func() time.Time
 	newUUID   func() uuid.UUID
 	outbox    func(context.Context, Event) // nil = changes are not reported
+	// knownTag answers whether a tenant has a tag: the memory twin of the
+	// Postgres trigger. nil accepts every well-formed tag.
+	knownTag func(tenantID uuid.UUID, name string) bool
 }
 
 // NewMemoryStore constructs an empty in-memory store.
@@ -115,6 +119,9 @@ func (f ListFilter) matches(d Document) bool {
 		return false
 	}
 	if f.Status != "" && d.Status != f.Status {
+		return false
+	}
+	if !d.HasTags(f.Tags) {
 		return false
 	}
 	// The bin is a separate axis from status: a deleted document keeps the
@@ -213,6 +220,7 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 		Title:     in.Title,
 		Body:      append(json.RawMessage(nil), in.Body...),
 		Status:    StatusDraft,
+		Tags:      []string{},
 		Version:   1,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -247,6 +255,16 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	}
 	if in.Body != nil {
 		d.Body = append(json.RawMessage(nil), (*in.Body)...)
+	}
+	if in.Tags != nil {
+		if s.knownTag != nil {
+			for _, t := range *in.Tags {
+				if !s.knownTag(tenantID, t) {
+					return Document{}, fmt.Errorf("%w: %s", ErrUnknownTag, t)
+				}
+			}
+		}
+		d.Tags = *in.Tags
 	}
 	d.Version++
 	d.UpdatedAt = s.now().UTC()
@@ -285,6 +303,7 @@ func (s *MemoryStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Do
 func cloneDoc(d Document) Document {
 	c := d
 	c.Body = append(json.RawMessage(nil), d.Body...)
+	c.Tags = append(make([]string, 0, len(d.Tags)), d.Tags...)
 	if d.PublishedAt != nil {
 		t := *d.PublishedAt
 		c.PublishedAt = &t

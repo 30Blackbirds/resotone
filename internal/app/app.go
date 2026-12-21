@@ -369,6 +369,8 @@ func Run(ctx context.Context) error {
 		<-dispatcherDone
 	}()
 
+	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
+
 	// Scheduled publishes (US-R133) run in this process like the dispatcher;
 	// the store makes each one run once across processes.
 	if ed, ok := store.(content.Editorial); ok {
@@ -376,7 +378,7 @@ func Run(ctx context.Context) error {
 		schedulesDone := make(chan struct{})
 		go func() {
 			defer close(schedulesDone)
-			content.RunSchedules(scheduleCtx, ed, httpapi.ScheduleCheck(httpapi.Deps{Store: store, Schemas: registries, Media: mediaSvc, DefaultLocale: cfg.DefaultLocale}), content.ScheduleInterval, logger)
+			content.RunSchedules(scheduleCtx, ed, httpapi.ScheduleCheck(httpapi.Deps{Store: store, Schemas: registries, Media: mediaSvc, Lists: listSvc, DefaultLocale: cfg.DefaultLocale}), content.ScheduleInterval, logger)
 		}()
 		defer func() {
 			stopSchedules()
@@ -407,6 +409,8 @@ func Run(ctx context.Context) error {
 		Webhooks:      webhookSvc,
 		ClaimGrants:   cfg.RoleClaimGrants,
 		Settings:      settingsStore,
+		Lists:         listSvc,
+		Tags:          tagSvc,
 		PreviewSecret: cfg.PreviewSecret,
 		Assets:        &mediaAssetResolver{media: mediaSvc},
 		Logger:        logger,

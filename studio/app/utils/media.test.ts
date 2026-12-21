@@ -14,6 +14,7 @@ import {
   parseTags,
   problemOf,
 } from './media'
+import { person, tag, text } from '../../test/fake'
 
 const rules = { maxBytes: 1024 * 1024, allowedTypes: ['image/*', 'application/pdf'], requireAlt: false }
 
@@ -73,7 +74,7 @@ describe('alt and focus', () => {
   it('asks for alt text on images only', () => {
     expect(needsAlt(asset())).toBe(true)
     expect(needsAlt(asset({ alt: '  ' }))).toBe(true)
-    expect(needsAlt(asset({ alt: 'A dog' }))).toBe(false)
+    expect(needsAlt(asset({ alt: text(0) }))).toBe(false)
     expect(needsAlt(asset({ kind: 'file' }))).toBe(false)
   })
   it('turns a focus point into an object position', () => {
@@ -89,15 +90,18 @@ describe('alt and focus', () => {
 
 describe('details', () => {
   it('parses tags without empties or repeats', () => {
-    expect(parseTags(' event, Music ,, event, music')).toEqual(['event', 'music'])
+    // Fixture tags as typed: 'Dansk Rock' and 'Fjord Folk', one repeated in other case.
+    expect(parseTags(` ${tag(2)}, ${tag(2).toUpperCase()} ,, ${tag(7)}, ${tag(2)}`)).toEqual(['dansk-rock', 'fjord-folk'])
+    expect(parseTags(tag(3))).toEqual(['smoerrebroed-soul'])
     expect(parseTags('Summer 2027, S\u00f8 & Fjord!, \u00c5l Caf\u00e9, --x, !!')).toEqual(['summer-2027', 'soe-fjord', 'aal-cafe', 'x'])
     expect(parseTags('')).toEqual([])
   })
   it('sends only what changed', () => {
     const a = asset({ alt: 'old', tags: ['x'] })
     expect(diffDetails(a, { filename: 'hero.jpg ', alt: 'old', copyright: '', tags: ['x'] })).toEqual({})
-    expect(diffDetails(a, { filename: 'New', alt: 'new', copyright: '© me', tags: ['x', 'y'] }))
-      .toEqual({ filename: 'New', alt: 'new', copyright: '© me', tags: ['x', 'y'] })
+    const copyright = `© ${person(1).name}`
+    expect(diffDetails(a, { filename: 'New', alt: 'new', copyright, tags: ['x', 'y'] }))
+      .toEqual({ filename: 'New', alt: 'new', copyright, tags: ['x', 'y'] })
   })
   it('adds a page without showing a file twice', () => {
     expect(appendPage([asset({ id: '1' })], [asset({ id: '1' }), asset({ id: '2' })]).map((a) => a.id)).toEqual(['1', '2'])
@@ -112,6 +116,7 @@ describe('problemOf', () => {
     })
     expect(problemOf({ data: { code: 'folder_not_empty', error: 'x', count: 3 } }).count).toBe(3)
     expect(problemOf({ data: { error: 'too big', maxBytes: 9, allowed: ['image/*'] } })).toMatchObject({ code: 'error', maxBytes: 9, allowed: ['image/*'] })
+    expect(problemOf({ data: { code: 'unknown_tag', error: 'unknown tag: x', tags: ['x'] } }).tags).toEqual(['x'])
   })
   it('falls back to the error message', () => {
     expect(problemOf(new Error('offline'))).toEqual({ code: 'error', message: 'offline' })

@@ -436,7 +436,7 @@ func (h *Handlers) cancelSchedule(w http.ResponseWriter, r *http.Request) {
 // publish: the same component rules a publish by hand keeps (US-R139). It
 // loads the project's content model itself, as there is no request.
 func ScheduleCheck(d Deps) content.ScheduleCheck {
-	h := &Handlers{store: d.Store, media: d.Media, defaultLocale: d.DefaultLocale}
+	h := &Handlers{store: d.Store, media: d.Media, lists: d.Lists, defaultLocale: d.DefaultLocale}
 	if h.defaultLocale == "" {
 		h.defaultLocale = delivery.DefaultLocale
 	}

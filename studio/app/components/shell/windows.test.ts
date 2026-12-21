@@ -19,7 +19,8 @@ const P4 = band(3).name
 
 vi.mock('~/components/shell/MediaSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'the media page') }) }))
 vi.mock('~/pages/blocks.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'blocks') }) }))
-vi.mock('~/pages/datasources.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'lists') }) }))
+vi.mock('~/components/shell/ListsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'lists') }) }))
+vi.mock('~/components/shell/TagsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'tags') }) }))
 vi.mock('~/pages/dashboard.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'activity') }) }))
 vi.mock('~/components/shell/SettingsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'settings') }) }))
 
@@ -209,9 +210,20 @@ describe('the overlay', () => {
 
   it('says a section that is not built yet is not built', async () => {
     const w = await mountIt('./ShellOverlay.vue')
+    await useShell().openSection('global')
+    await tick()
+    expect($('.rz-overlay')?.textContent).toContain('Global settings is not built yet')
+    w.unmount()
+  })
+
+  it('draws Lists and Tags in their own sections', async () => {
+    const w = await mountIt('./ShellOverlay.vue')
     await useShell().openSection('tags')
     await tick()
-    expect($('.rz-overlay')?.textContent).toContain('Tags is not built yet')
+    expect($('.rz-overlay .body')?.textContent).toBe('tags')
+    await useShell().openSection('lists')
+    await tick()
+    expect($('.rz-overlay .body')?.textContent).toBe('lists')
     w.unmount()
   })
 

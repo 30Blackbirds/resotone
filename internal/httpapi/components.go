@@ -382,6 +382,9 @@ type lookups struct {
 	tenant uuid.UUID
 	docs   map[string]string
 	assets map[string]assetFacts
+	// lists holds each list's values, read once per request; nil for a list
+	// the project does not have.
+	lists map[string]map[string]bool
 }
 
 // assetFacts is what the rules need to know about a file; kind "" is a file
@@ -410,6 +413,30 @@ func (l *lookups) Document(id string) (string, bool) {
 	}
 	l.docs[id] = d.Type
 	return d.Type, true
+}
+
+// ListHas reports whether the project's list has the value. Without a lists
+// service every value counts as there, so no rule fires on it; a list the
+// project does not have has no values.
+func (l *lookups) ListHas(list, value string) bool {
+	if l.h.lists == nil {
+		return true
+	}
+	values, ok := l.lists[list]
+	if !ok {
+		if l.lists == nil {
+			l.lists = map[string]map[string]bool{}
+		}
+		entries, err := l.h.lists.Export(l.ctx, l.tenant, list)
+		if err == nil {
+			values = make(map[string]bool, len(entries))
+			for _, e := range entries {
+				values[e.Value] = true
+			}
+		}
+		l.lists[list] = values
+	}
+	return values[value]
 }
 
 // Asset reports a file's kind and whether the file has alt text of its own,

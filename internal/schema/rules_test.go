@@ -19,6 +19,11 @@ type fakeAsset struct {
 type fakeLookups struct {
 	docs   map[string]string
 	assets map[string]fakeAsset
+	lists  map[string][]string
+}
+
+func (l fakeLookups) ListHas(list, value string) bool {
+	return containsString(l.lists[list], value)
 }
 
 func (l fakeLookups) Document(id string) (string, bool) {

@@ -7,6 +7,7 @@ package media
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -111,13 +112,21 @@ func TestPostgresFoldersAreTheProjectsOwn(t *testing.T) {
 
 func TestPostgresDetailsAndContent(t *testing.T) {
 	ctx := context.Background()
-	app, _ := assetStores(t)
+	app, migrator := assetStores(t)
 	tenant := uuid.New()
 	f, _ := app.CreateFolder(ctx, tenant, "Team")
 	a := pgAsset(t, app, tenant, "portrait.png")
+	// A file carries the project's tags (0042), so the project has them first.
+	for _, g := range []string{genreTag, otherGenreTag} {
+		if _, err := migrator.pool.Exec(ctx, `insert into resonans_app.tags (tenant_id, name, label)
+			values ($1, $2, $3)`, tenant, TagName(g), g); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	name, alt, cr := "Søren on stage", "A man with a guitar", "© "+photographerPerson.Name
-	tags := []string{"event", "music"}
+	first := strings.Fields(nordicPerson.Name)[0] // has æ, ø or å
+	name, alt, cr := first+" on stage", musician.Name+" playing "+musician.Instrument, "© "+photographerPerson.Name
+	tags := []string{TagName(genreTag), TagName(otherGenreTag)}
 	got, err := app.Update(ctx, tenant, a.ID, Patch{
 		Filename: &name, Alt: &alt, Copyright: &cr, Tags: &tags,
 		FolderSet: true, Folder: &f.ID, FocusSet: true, Focus: &Focus{X: 0.2, Y: 0.8},
@@ -125,19 +134,27 @@ func TestPostgresDetailsAndContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
+	// A tag the project does not have is the trigger's refusal, named; not
+	// the folder-not-found another 23503 would mean.
+	unknown := []string{TagName(genreTag), "nope"}
+	var ute *UnknownTagError
+	if _, err := app.Update(ctx, tenant, a.ID, Patch{Tags: &unknown}); !errors.As(err, &ute) || ute.Tag != "nope" {
+		t.Fatalf("unknown tag = %v", err)
+	}
 	if got.Filename != name || got.Alt != alt || got.Copyright != cr || len(got.Tags) != 2 ||
 		got.FolderID == nil || *got.FolderID != f.ID || got.Focus == nil || got.Focus.X != 0.2 ||
 		!got.UpdatedAt.After(got.CreatedAt) && !got.UpdatedAt.Equal(got.CreatedAt) {
 		t.Errorf("Update = %+v", got)
 	}
 	// Search is case- and accent-blind over name, alt and tags.
-	for _, q := range []string{"soren", "GUITAR", "music", "stage soren"} {
+	plainFirst := NormalizeSearch(first) // the name typed without its accent
+	for _, q := range []string{plainFirst, strings.ToUpper(musician.Instrument), tags[1], "stage " + plainFirst} {
 		page, err := app.List(ctx, tenant, ListFilter{Query: NormalizeSearch(q)})
 		if err != nil || len(page.Assets) != 1 {
 			t.Errorf("search %q = %d, %v; want 1", q, len(page.Assets), err)
 		}
 	}
-	if page, _ := app.List(ctx, tenant, ListFilter{Query: "soren piano"}); len(page.Assets) != 0 {
+	if page, _ := app.List(ctx, tenant, ListFilter{Query: plainFirst + " zzzz"}); len(page.Assets) != 0 {
 		t.Errorf("every word must match: %d", len(page.Assets))
 	}
 	// A wildcard in the query is a literal character.

@@ -161,6 +161,49 @@ export function plan(data) {
   return { bands, albums, tours };
 }
 
+/** The tag for the decade a year falls in: 1977 -> "1970s". Tag names may start with a digit. */
+export function decadeTag(year) {
+  if (!Number.isInteger(year)) throw new Error(`no decade for ${JSON.stringify(year)}`);
+  return `${Math.floor(year / 10) * 10}s`;
+}
+
+/** The tag on touring bands and their tours. */
+export const ON_TOUR = 'on-tour';
+
+const sortedUnique = (xs) => [...new Set(xs.filter((x) => typeof x === 'string' && x.trim()))].sort();
+
+/**
+ * The project lists the demo's values come from. Entry values are exactly what the documents
+ * store (`genre`, `label`), so an option field pointed at the list finds every seeded value.
+ */
+export function listsFor({ bands = [], albums = [] }) {
+  return [
+    { name: 'genres', label: 'Genres', values: sortedUnique([...bands.map((b) => b.genre), ...albums.map((a) => a.genre)]) },
+    { name: 'labels', label: 'Labels', values: sortedUnique(albums.map((a) => a.label)) },
+  ].filter((l) => l.values.length > 0);
+}
+
+/**
+ * The tags each document gets, keyed "type/slug": its decade, and `on-tour` for a band that
+ * tours and for the tour itself.
+ */
+export function tagsFor({ bands = [], albums = [], tours = [] }) {
+  const touring = new Set(tours.map((t) => t.artist));
+  const out = new Map();
+  for (const b of bands) {
+    out.set(`band/${bandSlug(b)}`, sortedUnique([decadeTag(b.formedYear), ...(touring.has(b.name) ? [ON_TOUR] : [])]));
+  }
+  for (const a of albums) out.set(`album/${albumSlug(a)}`, [decadeTag(a.year)]);
+  for (const t of tours) out.set(`tour/${tourSlug(t)}`, [ON_TOUR]);
+  return out;
+}
+
+/** The project tags a tag plan needs, each with a label for people. */
+export function projectTags(tagMap) {
+  const names = sortedUnique([...tagMap.values()].flat());
+  return names.map((name) => ({ name, label: name === ON_TOUR ? 'On tour' : name }));
+}
+
 /** slug -> existing document, from an API list response. */
 export function indexBySlug(documents) {
   return new Map(documents.map((d) => [d.slug, d]));
@@ -169,5 +212,10 @@ export function indexBySlug(documents) {
 /** Count of what a run did, printed at the end. */
 export function newCounts() {
   const kinds = ['band', 'album', 'tour'];
-  return Object.fromEntries(kinds.map((k) => [k, { created: 0, existing: 0, published: 0 }]));
+  return {
+    ...Object.fromEntries(kinds.map((k) => [k, { created: 0, existing: 0, published: 0 }])),
+    list: { created: 0, existing: 0, entries: 0 },
+    tag: { created: 0, existing: 0 },
+    tagged: 0,
+  };
 }

@@ -2,7 +2,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseOptions, seed } from '../seed-demo.mjs';
-import { albumDocument, bandDocument, distinct, plan, slugify, tourDocument } from './seed-demo.mjs';
+import {
+  albumDocument,
+  albumSlug,
+  bandDocument,
+  bandSlug,
+  decadeTag,
+  distinct,
+  listsFor,
+  plan,
+  projectTags,
+  slugify,
+  tagsFor,
+  tourDocument,
+} from './seed-demo.mjs';
 
 // Two bands, the first band's album and its tour, from the rockfaker fixture every test reads.
 const fixture = JSON.parse(readFileSync(new URL('../../internal/testfake/rockfaker.seed-42.json', import.meta.url), 'utf8'));
@@ -56,9 +69,11 @@ test('options come from flags or environment, and a token is needed to write', (
   assert.throws(() => parseOptions(['--input', 'x', '--bands=-1'], env), /whole number/);
 });
 
-// An in-memory stand-in for the three endpoints the script uses.
+// An in-memory stand-in for the endpoints the script uses.
 function fakeApi({ rejectWith } = {}) {
   const docs = [];
+  const lists = new Map(); // name -> values
+  const tags = [];
   const calls = [];
   const json = (status, body) => new Response(JSON.stringify(body), { status });
   async function fetchImpl(url, init) {
@@ -66,20 +81,43 @@ function fakeApi({ rejectWith } = {}) {
     calls.push(`${init.method} ${pathname}`);
     assert.equal(init.headers.Authorization, 'Bearer tok');
     if (rejectWith) return json(rejectWith, { error: 'no' });
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    const entries = pathname.match(/^\/api\/v1\/lists\/([^/]+)\/entries$/);
+    if (entries) {
+      const values = lists.get(decodeURIComponent(entries[1]));
+      if (init.method === 'GET') return json(200, { entries: values.map((value) => ({ value, names: {} })), total: values.length });
+      values.push(...body.entries.map((e) => e.value));
+      return json(201, { entries: body.entries });
+    }
+    if (pathname === '/api/v1/lists') {
+      if (init.method === 'GET') return json(200, { lists: [...lists.keys()].map((name) => ({ name })) });
+      lists.set(body.name, []);
+      return json(201, body);
+    }
+    if (pathname === '/api/v1/tags') {
+      if (init.method === 'GET') return json(200, { tags });
+      tags.push(body);
+      return json(201, body);
+    }
     if (init.method === 'GET') {
       return json(200, { documents: docs.filter((d) => d.type === searchParams.get('type')) });
+    }
+    if (init.method === 'PATCH') {
+      const d = docs.find((x) => pathname.endsWith(`/${x.id}`));
+      for (const t of body.tags) assert.ok(tags.some((x) => x.name === t), `tag ${t} must exist first`);
+      d.tags = body.tags;
+      return json(200, d);
     }
     if (pathname.endsWith('/publish')) {
       const d = docs.find((x) => pathname.includes(x.id));
       d.status = 'published';
       return json(200, d);
     }
-    const body = JSON.parse(init.body);
-    const d = { id: `id-${docs.length + 1}`, status: 'draft', ...body };
+    const d = { id: `id-${docs.length + 1}`, status: 'draft', tags: [], ...body };
     docs.push(d);
     return json(201, d);
   }
-  return { fetchImpl, docs, calls };
+  return { fetchImpl, docs, lists, tags, calls };
 }
 
 const opts = { url: 'https://demo.example', token: 'tok', dryRun: false };
@@ -128,4 +166,79 @@ test('distinct redraws repeats and gives up when the generator cannot vary', () 
   const got = distinct(3, () => ({ name: names.shift() }), (x) => x.name);
   assert.deepEqual(got.map((x) => x.name), ['a', 'b', 'c']);
   assert.throws(() => distinct(2, () => ({ name: 'same' }), (x) => x.name), /repeating/);
+});
+
+// The sample's facts the list and tag tests check against: its touring band, the band that does
+// not tour, the genres and labels its documents store, and the decades they were made in.
+const [touring, settled] = sample.bands;
+const [album] = sample.albums;
+const uniq = (xs) => [...new Set(xs)].sort();
+const genres = uniq([...sample.bands.map((b) => b.genre), album.genre]);
+const decades = uniq([...sample.bands.map((b) => decadeTag(b.formedYear)), decadeTag(album.year)]);
+const touringTags = uniq([decadeTag(touring.formedYear), 'on-tour']);
+
+test('decade tags and the touring tag follow the data', () => {
+  assert.equal(decadeTag(1977), '1970s');
+  assert.equal(decadeTag(2004), '2000s');
+  assert.throws(() => decadeTag('1977'), /no decade/);
+  assert.equal(sample.tours[0].artist, touring.name, 'fixture: the sample tour is the first band\'s');
+  const tags = tagsFor(sample);
+  assert.deepEqual(tags.get(`band/${bandSlug(touring)}`), touringTags);
+  assert.deepEqual(tags.get(`band/${bandSlug(settled)}`), [decadeTag(settled.formedYear)]);
+  assert.deepEqual(tags.get(`album/${albumSlug(album)}`), [decadeTag(album.year)]);
+  assert.deepEqual([...tags.keys()].filter((k) => k.startsWith('tour/')).map((k) => tags.get(k)), [['on-tour']]);
+  assert.deepEqual(projectTags(tags), [
+    ...decades.map((d) => ({ name: d, label: d })),
+    { name: 'on-tour', label: 'On tour' },
+  ]);
+  for (const t of projectTags(tags)) assert.match(t.name, /^[a-z0-9][a-z0-9_-]{0,62}$/);
+});
+
+test('the lists hold exactly the values the documents store', () => {
+  const lists = listsFor(sample);
+  assert.deepEqual(lists.map((l) => l.name), ['genres', 'labels']);
+  assert.deepEqual(lists[0].values, genres);
+  assert.deepEqual(lists[1].values, [album.label]);
+  for (const l of lists) assert.match(l.name, /^[a-z][a-z0-9_]{0,62}$/);
+  assert.deepEqual(listsFor({ bands: [] }), []);
+});
+
+test('a run makes the lists and tags, tags the documents, and a second run adds nothing', async () => {
+  const api = fakeApi();
+  const first = await seed(opts, sample, api.fetchImpl, () => {});
+  assert.deepEqual(first.list, { created: 2, existing: 0, entries: genres.length + 1 });
+  assert.deepEqual(first.tag, { created: decades.length + 1, existing: 0 });
+  assert.equal(first.tagged, 4);
+  assert.deepEqual(api.lists.get('genres'), genres);
+  assert.deepEqual(api.docs.find((d) => d.slug === bandSlug(touring)).tags, touringTags);
+
+  const again = await seed(opts, sample, api.fetchImpl, () => {});
+  assert.deepEqual(again.list, { created: 0, existing: 2, entries: 0 });
+  assert.deepEqual(again.tag, { created: 0, existing: decades.length + 1 });
+  assert.equal(again.tagged, 0);
+});
+
+test('a re-run keeps a tag put on by hand and fills a value added to the data', async () => {
+  const api = fakeApi();
+  await seed(opts, sample, api.fetchImpl, () => {});
+  api.tags.push({ name: 'favourite', label: 'favourite' });
+  const doc = api.docs.find((d) => d.slug === bandSlug(settled));
+  doc.tags = ['favourite'];
+  const more = structuredClone(sample);
+  const newGenre = fixture.tags.find((g) => !genres.includes(g));
+  more.albums[0].genre = newGenre;
+  const counts = await seed(opts, more, api.fetchImpl, () => {});
+  assert.deepEqual(doc.tags, uniq([decadeTag(settled.formedYear), 'favourite']));
+  assert.equal(counts.list.entries, 1);
+  assert.ok(api.lists.get('genres').includes(newGenre));
+});
+
+test('dry run names the lists, tags and tagging it would do', async () => {
+  const api = fakeApi();
+  const lines = [];
+  await seed({ ...opts, dryRun: true }, sample, api.fetchImpl, (l) => lines.push(l));
+  assert.ok(lines.includes('would create list genres'));
+  assert.ok(lines.includes('would create tag on-tour'));
+  assert.ok(lines.includes(`would tag band ${bandSlug(touring)}: ${touringTags.join(', ')}`));
+  assert.equal(api.lists.size + api.tags.length, 0);
 });

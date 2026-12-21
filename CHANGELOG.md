@@ -1,3 +1,20 @@
+# [3.15.0](https://github.com/30blackbirds/resotone/compare/v3.14.0...v3.15.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **studio:** keep the new-space swatch on --rz-surface-2 ([a45a810](https://github.com/30blackbirds/resotone/commit/a45a810f8b3d47b32614863848e31564b8531058)), closes [#f1f3f5](https://github.com/30blackbirds/resotone/issues/f1f3f5) [#23272e](https://github.com/30blackbirds/resotone/issues/23272e) [#318](https://github.com/30blackbirds/resotone/issues/318)
+
+
+### Features
+
+* **installation:** what Studio is told about the installation ([7965914](https://github.com/30blackbirds/resotone/commit/79659147462a24f76e6b746b435cd5fc26535cfd)), closes [#318](https://github.com/30blackbirds/resotone/issues/318)
+* **studio:** installation theme and old-Mac windows ([04c39fc](https://github.com/30blackbirds/resotone/commit/04c39fc7aeed6ec13034868d4e352b68c8c1eeec)), closes [#318](https://github.com/30blackbirds/resotone/issues/318)
+* **studio:** menu bar, overlays, Go to palette and Help ([6688051](https://github.com/30blackbirds/resotone/commit/668805148acf617e73a198d84a8a0ff0d9ad8973)), closes [#318](https://github.com/30blackbirds/resotone/issues/318)
+* **studio:** scheduled and failed status lamps ([43f4e86](https://github.com/30blackbirds/resotone/commit/43f4e86ed31b2aa31dfc1afe6bfcc4a394d5c16d)), closes [#318](https://github.com/30blackbirds/resotone/issues/318)
+* **studio:** shell state for organisations, projects and overlays ([f081208](https://github.com/30blackbirds/resotone/commit/f081208ddce3a59ca088dff8c7621760ff4d0f85)), closes [#318](https://github.com/30blackbirds/resotone/issues/318)
+* **studio:** the media library in the shell's Media overlay ([75ddce5](https://github.com/30blackbirds/resotone/commit/75ddce59c436858d94b392d3643e9955b520d1ae)), closes [#318](https://github.com/30blackbirds/resotone/issues/318)
+
 # [3.14.0](https://github.com/30blackbirds/resotone/compare/v3.13.0...v3.14.0) (2026-12-21)
 
 

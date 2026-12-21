@@ -24,7 +24,7 @@ func TestStarterRunsOnceForANewProject(t *testing.T) {
 		return nil
 	}
 
-	org := e.org("ada", "Acme")
+	org := e.org("ada", acme.Name)
 	var p orgs.Project
 	e.must(http.StatusCreated, "ada", "POST", "/api/v1/organisations/"+org.String()+"/projects", "", map[string]string{"name": "Site"}).json(t, &p)
 	if len(got) != 1 || got[0] != p.ID {
