@@ -7,6 +7,8 @@
 // "body.2.heading"). The only difference is the root segment: `data.*` fields
 // sit at the body root, and `components` is the doc-type's blocks field.
 
+import { cloneJson } from '~/utils/cloneJson'
+
 export const BRIDGE_VERSION = 1
 // v2 (internal/bridge/resotone-bridge-v2.js) adds selection by component key,
 // text typed on the page and a ping. Studio speaks whichever the site loads:
@@ -125,7 +127,7 @@ export function pathOfKey(body: unknown, key: string, prefix = ''): string | nul
 export function setText(body: Record<string, unknown>, path: string, value: string, locale: string): Record<string, unknown> | null {
   if (!isValidPath(path)) return null
   const segs = path.split('.')
-  const out = structuredClone(body)
+  const out = cloneJson(body)
   let node: unknown = out
   for (const s of segs.slice(0, -1)) {
     if (!node || typeof node !== 'object') return null

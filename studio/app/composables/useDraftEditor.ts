@@ -6,6 +6,7 @@
 //    schedule that fails leaves `current` as the person left it and says so in
 //    `notice`; only a deliberate discard, restore or reload replaces it.
 import type { DraftInput, EditorDocument } from '~/utils/editor/types'
+import { cloneJson } from '~/utils/cloneJson'
 import { problemsFrom, type Problem } from '~/utils/components'
 import { apiError, conflictOf, describe, type ApiError } from '~/utils/editor/errors'
 import { draftPatch, isDirty, type Editable } from '~/utils/editor/dirty'
@@ -30,7 +31,7 @@ export interface Notice {
 const editable = (d: EditorDocument): Editable => ({
   title: d.title,
   slug: d.slug,
-  body: structuredClone(d.body ?? {}),
+  body: cloneJson(d.body ?? {}),
 })
 
 export function useDraftEditor(api: DraftApi, id: () => string) {

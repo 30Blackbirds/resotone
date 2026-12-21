@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
+import { computed, ref } from 'vue'
 import type { DraftApi } from './useDraftEditor'
 import type { EditorDocument } from '~/utils/editor/types'
+import { setText } from '~/utils/visualEditing'
+import { text } from '../../test/fake'
 
-// Nuxt auto-imports ref and computed; a plain box and a getter are enough here,
-// as in useSpaces.test.ts.
-vi.stubGlobal('ref', <T>(value: T) => ({ value }))
-vi.stubGlobal('computed', <T>(get: () => T) => ({ get value() { return get() } }))
+// Nuxt auto-imports ref and computed. These are Vue's own: a plain box is not a
+// proxy, and hid that the editor could not open any page (#338).
+vi.stubGlobal('ref', ref)
+vi.stubGlobal('computed', computed)
 const { useDraftEditor } = await import('./useDraftEditor')
 
 const base: EditorDocument = {
@@ -29,7 +32,35 @@ function fakeApi(over: Partial<DraftApi> = {}): DraftApi {
 
 const conflictErr = { statusCode: 409, data: { code: 'version_conflict', error: 'x', version: 7, editor: 'u2', updatedAt: 't2' } }
 
+// Blocks inside columns: every level of the body is a proxy of its own.
+const nested: EditorDocument = {
+  ...base,
+  body: { body: [{ _type: 'columns', columns: [{ content: [{ _type: 'rich_text', value: { da: text(0) } }] }] }] },
+}
+const nestedText = 'body.0.columns.0.content.0.value'
+
 describe('useDraftEditor', () => {
+  it('opens, edits, saves and undoes a page with nested blocks', async () => {
+    const api = fakeApi({ draft: vi.fn(async () => structuredClone(nested)) })
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    expect(ed.dirty.value).toBe(false)
+
+    // Text typed on the page, as pages/[type]/[id].vue applies it.
+    const next = setText(ed.current.value.body, nestedText, text(1), 'da')!
+    ed.beforeChange()
+    ed.current.value = { ...ed.current.value, body: { ...ed.current.value.body, body: next.body } }
+    expect(ed.dirty.value).toBe(true)
+    expect(ed.doc.value?.body).toEqual(nested.body) // the saved page is not changed
+
+    ed.undo()
+    expect(ed.dirty.value).toBe(false)
+    ed.redo()
+    expect(await ed.save()).toBe(true)
+    expect(api.saveDraft).toHaveBeenCalledWith('d1', { body: next, baseVersion: 3 })
+    expect(ed.dirty.value).toBe(false)
+  })
+
   it('saves only what changed, with the base version, and keeps typing', async () => {
     const api = fakeApi()
     const ed = useDraftEditor(api, () => 'd1')
