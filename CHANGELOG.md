@@ -1,3 +1,27 @@
+# [3.12.0](https://github.com/30blackbirds/resotone/compare/v3.11.0...v3.12.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **accounts:** a new password or address ends every outstanding link ([bf6914b](https://github.com/30blackbirds/resotone/commit/bf6914bfe0e91e0743a466d429e32a86978208b6)), closes [#317](https://github.com/30blackbirds/resotone/issues/317) [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **accounts:** ask for the current password when the address changes ([6ecaa09](https://github.com/30blackbirds/resotone/commit/6ecaa09bd54c3135f04f3e8e13001adfa5d22a55)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **accounts:** confirming an account chooses its password ([c49e40e](https://github.com/30blackbirds/resotone/commit/c49e40e615c14dcc0dc27610fbcfebaf341ada7e)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **studio:** keep the invitation form until it has answered ([3643474](https://github.com/30blackbirds/resotone/commit/364347465e4ae586610e065c3c9f2985d5eef959)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+
+
+### Features
+
+* **accounts:** sign up, sign in, mailed links and sessions ([3967b57](https://github.com/30blackbirds/resotone/commit/3967b57b6d2f364c55e74e526e6e5b283c241be6)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **config:** settings for accounts and mail, checked at start-up ([f8e6c65](https://github.com/30blackbirds/resotone/commit/f8e6c65487942685c1a7304f15b889126d52afee)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **db:** tables for accounts, links, sessions, rate limits and mail ([b2d441e](https://github.com/30blackbirds/resotone/commit/b2d441ec67018ce002602b11b8d233068d7b0f62)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **deploy:** accounts and mail in compose; single sign-on optional ([85ec866](https://github.com/30blackbirds/resotone/commit/85ec866812ea756b8d53da507c3ca21c0022257f)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **mail:** a durable outbox and an SMTP sender ([96dd29c](https://github.com/30blackbirds/resotone/commit/96dd29cd4e63a6f6dfd5574867011fc1da1b0740)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **orgs:** invitation links ([ae8b426](https://github.com/30blackbirds/resotone/commit/ae8b426d542c7b417a275ef4a8c2721edc445088)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **studio:** grundtone as the design system, under the Studio theme ([c7e361b](https://github.com/30blackbirds/resotone/commit/c7e361b91da28ce6c5477058888a44a722cbc50f)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **studio:** name the support address when no reset link can be sent ([a4a8c18](https://github.com/30blackbirds/resotone/commit/a4a8c180017a6b28bdf49a240467ac42c7d2c12e)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **studio:** sign in with a Resotone account on the editor's server ([32ea77f](https://github.com/30blackbirds/resotone/commit/32ea77fbb7aad1cd455f2b42b78a152a7a6a51ad)), closes [#316](https://github.com/30blackbirds/resotone/issues/316)
+* **studio:** sign-in, account and invitation screens ([99c9392](https://github.com/30blackbirds/resotone/commit/99c93923825803ed68edd6bf9ac5a6e8d7f5ad0f)), closes [#fragment](https://github.com/30blackbirds/resotone/issues/fragment) [#316](https://github.com/30blackbirds/resotone/issues/316)
+
 # [3.11.0](https://github.com/30blackbirds/resotone/compare/v3.10.0...v3.11.0) (2026-12-19)
 
 
