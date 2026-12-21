@@ -1,6 +1,7 @@
 // The media library's data and the rules around it, kept out of the components
 // so they can be tested without a browser. The shapes follow
 // GET/PATCH /api/v1/assets and /api/v1/asset-folders (docs/api/openapi.yaml).
+import { formatBytes } from '@grundtone/utils'
 
 export type MediaKind = 'image' | 'file'
 export type KindFilter = '' | 'image' | 'document' | 'video' | 'audio'
@@ -97,13 +98,11 @@ export function listQuery(q: ListQuery): string {
   return s ? `?${s}` : ''
 }
 
-/** 1 KB is 1024 bytes, as the server's 413 says it.
- *  TODO(grundtone): a shared file-size formatter (requested). */
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
-  const mb = n / (1024 * 1024)
-  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
+/** A file's size, and its pixels when it has them: "1.5 MB · 1600×900".
+ *  1 KB is 1024 bytes, as the server's 413 says it (grundtone's formatBytes). */
+export function sizeLine(a: Pick<MediaAsset, 'sizeBytes' | 'width' | 'height'>, locale: string): string {
+  const size = formatBytes(a.sizeBytes, locale)
+  return a.width ? `${size} · ${a.width}×${a.height}` : size
 }
 
 /** Which filter a file falls under, the same split the server makes. */
@@ -144,25 +143,6 @@ export function needsAlt(a: Pick<MediaAsset, 'kind' | 'alt'>): boolean {
   return a.kind === 'image' && a.alt.trim() === ''
 }
 
-/** The CSS object-position that keeps the focus point in view when cropped.
- *  TODO(grundtone): exported with GTFocusPoint (requested), with focusFromClick. */
-export function focusPosition(f: Focus | null | undefined): string {
-  if (!f) return '50% 50%'
-  return `${round(f.x * 100)}% ${round(f.y * 100)}%`
-}
-
-/** The focus point a click on the picture means; clamped to the picture. */
-export function focusFromClick(x: number, y: number, width: number, height: number): Focus {
-  const clamp = (v: number) => Math.min(1, Math.max(0, v))
-  return { x: round4(clamp(width > 0 ? x / width : 0.5)), y: round4(clamp(height > 0 ? y / height : 0.5)) }
-}
-
-function round(v: number) {
-  return Math.round(v * 10) / 10
-}
-function round4(v: number) {
-  return Math.round(v * 10000) / 10000
-}
 
 /**
  * A typed tag in the shared tag shape the server stores (^[a-z0-9][a-z0-9_-]*):

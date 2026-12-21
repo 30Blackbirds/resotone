@@ -69,7 +69,6 @@ const { useMediaOverlay } = await import('~/composables/useMediaOverlay')
 vi.stubGlobal('useMediaOverlay', useMediaOverlay)
 const { useShell } = await stubShell()
 const components = {
-  ShellKeycap: (await import('./Keycap.vue')).default,
   ShellStatusLamp: (await import('./StatusLamp.vue')).default,
 }
 const mountIt = async (path: string, props: Record<string, unknown> = {}) => {
@@ -107,7 +106,7 @@ describe('⌘K', () => {
   }
   const rows = () =>
     $$('[role="option"]').map((o) =>
-      Array.from(o.querySelectorAll('span'))
+      Array.from(o.querySelectorAll('.gt-command-palette__title, .gt-command-palette__detail, .rz-lamp'))
         .map((s) => s.textContent?.trim())
         .filter(Boolean)
         .join(' '),
@@ -127,7 +126,7 @@ describe('⌘K', () => {
     const w = await openPalette()
     expect($('.gt-modal__title')?.textContent).toBe('Go to')
     expect(document.activeElement).toBe(input())
-    expect($$('.rz-pal__lbl').map((l) => l.textContent)).toEqual(['Pages', 'Go to', 'Projects', 'Actions'])
+    expect($$('.gt-command-palette__group-label').map((l) => l.textContent)).toEqual(['Pages', 'Go to', 'Projects', 'Actions'])
     expect(rows()[0]).toBe(`${DOC} home`)
     expect(rows()).toContain(`${P3} ${ORG2}`)
     expect(rows()).not.toContain(`${P1} ${ORG}`)
@@ -140,7 +139,7 @@ describe('⌘K', () => {
     expect(rows()).toEqual(['Media', 'Upload media'])
     await type('zzz')
     expect(rows()).toEqual([])
-    expect($('.rz-pal__empty')?.textContent).toBe('Nothing found')
+    expect($('.gt-command-palette__status')?.textContent?.trim()).toBe('Nothing found')
     await type('')
     const n = rows().length
     await press('ArrowUp')
@@ -164,7 +163,7 @@ describe('⌘K', () => {
     const w = await openPalette()
     await type(P3.toLowerCase())
     const opt = $$('[role="option"]')[0]!
-    opt.dispatchEvent(new MouseEvent('mouseenter'))
+    opt.dispatchEvent(new MouseEvent('mousemove'))
     opt.click()
     await tick()
     expect(openProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'p3' }))
@@ -174,7 +173,7 @@ describe('⌘K', () => {
   it('still offers the rest when the pages cannot be listed', async () => {
     api.schema.mockRejectedValueOnce(new Error('down'))
     const w = await openPalette()
-    expect($('.rz-pal__note')?.textContent).toBe('Search is not available, try again')
+    expect($('.gt-command-palette__status')?.textContent?.trim()).toBe('Search is not available, try again')
     expect(rows()).toContain('Media')
     w.unmount()
   })
@@ -183,7 +182,7 @@ describe('⌘K', () => {
     projectOpen.value = false
     const w = await openPalette()
     expect(api.schema).not.toHaveBeenCalled()
-    expect($$('.rz-pal__lbl').map((l) => l.textContent)).toEqual(['Projects', 'Actions'])
+    expect($$('.gt-command-palette__group-label').map((l) => l.textContent)).toEqual(['Projects', 'Actions'])
     w.unmount()
   })
 })
@@ -302,7 +301,9 @@ describe('the shortcuts', () => {
     useShell().dialog.value = 'shortcuts'
     await tick()
     expect($$('.rz-keys tr')).toHaveLength(7)
-    expect($$('.rz-keys tr')[0]?.textContent).toBe('SaveCtrlS')
+    const first = $$('.rz-keys tr')[0]!
+    expect(first.querySelector('td')?.textContent).toBe('Save')
+    expect(Array.from(first.querySelectorAll('.gt-kbd__key')).map((k) => k.textContent)).toEqual(['Ctrl', 'S'])
     $$('button').find((b) => b.textContent?.trim() === 'Close')!.click()
     await tick()
     expect(useShell().dialog.value).toBeNull()

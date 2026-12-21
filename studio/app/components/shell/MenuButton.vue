@@ -3,10 +3,11 @@
 // line between groups, an icon, a check on the current item, a hint at the
 // right, and a footer line.
 //
-// TODO(grundtone): GTOverflowMenu has no trigger slot, no groups, headings,
-// icons or footer, and its link items do not follow their href. All five are
-// asked of the grundtone line lead (2026-12-20). Replace this with
-// GTOverflowMenu when they ship.
+// TODO(grundtone): GTOverflowMenu (3.8.0) has the trigger slot, groups,
+// icons, hints, footer and link items, but its open state is its own: the
+// menu bar needs one menu open at a time (useShell().menu), and Esc must
+// close the menu before the overlay under it. Both wait for GTMenuBar
+// (grundtone#410), which is not released.
 //
 // Keyboard (WAI-ARIA menu button): Enter, Space or ↓ opens and focuses the
 // first item; ↑ ↓ Home End move; Esc closes and returns focus to the button,
@@ -136,7 +137,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
       v-if="open"
       :id="`${uid}-menu`"
       ref="list"
-      class="rz-dmenu"
+      class="rz-dmenu animate-rise"
       :class="`rz-dmenu--${align}`"
       role="menu"
       :aria-label="label"
@@ -198,7 +199,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   box-shadow: var(--shadow-hard);
   padding: 4px;
   z-index: var(--z-dropdown);
-  animation: rz-rise var(--duration-fast) var(--ease-out);
 }
 .rz-dmenu--start {
   left: 0;

@@ -6,17 +6,30 @@
 // mode 'browse' (US-R270–R289): folders, search, filters, upload, details.
 // mode 'choose' (US-R290): the same library, where clicking files picks them
 // and "Choose" emits them; useMediaOverlay settles the caller's promise.
-import { debounce } from '@grundtone/utils'
-import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog, GTFileUpload, GTSearchField, GTTag } from '@grundtone/vue'
+import { formatBytes } from '@grundtone/utils'
+import {
+  GTAlert,
+  GTButton,
+  GTCheckbox,
+  GTConfirmDialog,
+  GTDropZone,
+  GTFileUpload,
+  GTMediaGrid,
+  GTSearchField,
+  GTTag,
+  focusToObjectPosition,
+  type FileUploadProgress,
+  type MediaId,
+  type MediaItem,
+} from '@grundtone/vue'
 import {
   appendPage,
   checkUpload,
-  focusPosition,
-  formatBytes,
   KIND_FILTERS,
   kindOf,
   needsAlt,
   problemOf,
+  sizeLine,
   type KindFilter,
   type MediaAsset,
   type MediaFolder,
@@ -37,7 +50,7 @@ const props = withDefaults(
   { mode: 'browse', kind: '', multiple: false, startUpload: false, canEdit: true },
 )
 const emit = defineEmits<{ choose: [MediaAsset[]]; cancel: []; count: [number] }>()
-const { t } = useT()
+const { t, locale } = useT()
 const api = useResonans()
 
 const PAGE = 60
@@ -100,8 +113,8 @@ onMounted(() => {
   load()
 })
 watch([folder, kindFilter, unused, bin], () => load())
-// TODO(grundtone): GTSearchField's coming `debounce` prop can replace this.
-watch(query, debounce(() => load(), 250))
+// GTSearchField waits 250 ms after the last key before it changes the query.
+watch(query, () => load())
 
 // ---- folders ----
 async function folderCall(fn: () => Promise<unknown>) {
@@ -123,10 +136,10 @@ async function deleteFolder() {
   await folderCall(() => api.deleteFolder(f.id))
   if (folder.value === f.id && !problem.value) folder.value = null
 }
-async function moveTo(target: string | null, id: string) {
+async function moveTo(target: string | null, ids: string[]) {
   problem.value = null
   try {
-    replaced(await api.patchAsset(id, { folderId: target }))
+    for (const id of ids) replaced(await api.patchAsset(id, { folderId: target }))
   } catch (e) {
     problem.value = problemOf(e)
   }
@@ -136,42 +149,58 @@ async function moveTo(target: string | null, id: string) {
 
 // ---- upload ----
 interface Upload {
-  name: string
+  id: number
+  file: File
   progress: number
   state: 'sending' | 'done' | 'refused'
   message?: string
 }
 const uploads = ref<Upload[]>([])
+let uploadSeq = 0
+/** One row per file in GTFileUpload: its bar, "Uploaded", or why it was refused with a retry. */
+const uploadRows = computed<FileUploadProgress[]>(() =>
+  uploads.value.map((u) => ({ id: u.id, name: u.file.name, progress: u.progress, error: u.state === 'refused' ? u.message : undefined })),
+)
 const showUpload = ref(props.startUpload)
 
 function refusal(file: File): string | null {
   const r = checkUpload(file, rules.value)
   if (!r) return null
   return r.reason === 'too_large'
-    ? t('Larger than {max}, the limit for this project.', { max: formatBytes(r.maxBytes) })
+    ? t('Larger than {max}, the limit for this project.', { max: formatBytes(r.maxBytes, locale) })
     : t('This type of file is not allowed in this project.')
 }
 
+/** Sends one file, its row showing the progress; the asset, or null when refused. */
+async function send(u: Upload): Promise<MediaAsset | null> {
+  Object.assign(u, { state: 'sending', progress: 0, message: undefined })
+  const early = refusal(u.file)
+  if (early) {
+    Object.assign(u, { state: 'refused', message: early })
+    return null
+  }
+  try {
+    const a = await api.uploadAsset(u.file, folder.value, (f) => (u.progress = f))
+    Object.assign(u, { state: 'done', progress: 1 })
+    return a
+  } catch (e) {
+    Object.assign(u, { state: 'refused', message: problemOf(e).message })
+    return null
+  }
+}
+
 async function uploadFiles(files: File[]) {
-  const uploaded: MediaAsset[] = []
-  await Promise.all(
-    files.map(async (file) => {
-      const u = reactive<Upload>({ name: file.name, progress: 0, state: 'sending' })
-      uploads.value.push(u)
-      const early = refusal(file)
-      if (early) {
-        Object.assign(u, { state: 'refused', message: early })
-        return
-      }
-      try {
-        const a = await api.uploadAsset(file, folder.value, (f) => (u.progress = f))
-        Object.assign(u, { state: 'done', progress: 1 })
-        uploaded.push(a)
-      } catch (e) {
-        Object.assign(u, { state: 'refused', message: problemOf(e).message })
-      }
-    }),
-  )
+  const rows = files.map((file) => reactive<Upload>({ id: ++uploadSeq, file, progress: 0, state: 'sending' }))
+  uploads.value.push(...rows)
+  await afterUpload((await Promise.all(rows.map(send))).filter((a): a is MediaAsset => !!a))
+}
+
+async function retryUpload(id: string | number) {
+  const u = uploads.value.find((x) => x.id === id)
+  if (u) await afterUpload([await send(u)].filter((a): a is MediaAsset => !!a))
+}
+
+async function afterUpload(uploaded: MediaAsset[]) {
   if (!uploaded.length) return
   await Promise.all([load(), loadFolders()])
   // Ask for alt text right after upload (US-R275): open the first image without it.
@@ -195,12 +224,6 @@ function onPicked(e: Event) {
 defineExpose({ pickFiles })
 const clearUploads = () => (uploads.value = uploads.value.filter((u) => u.state === 'sending'))
 
-const dragging = ref(false)
-function onDropFiles(e: DragEvent) {
-  dragging.value = false
-  const files = [...(e.dataTransfer?.files ?? [])]
-  if (files.length && props.canEdit && !bin.value) uploadFiles(files)
-}
 
 // ---- tiles ----
 function choosable(a: MediaAsset) {
@@ -212,14 +235,38 @@ function toggle(a: MediaAsset) {
   if (props.multiple) picked.value = has ? picked.value.filter((p) => p.id !== a.id) : [...picked.value, a]
   else picked.value = has ? [] : [a]
 }
-function onTile(a: MediaAsset) {
-  if (props.mode === 'choose') toggle(a)
-  else open.value = a
+
+/** The files as GTMediaGrid's tiles. An image comes without `src`: the grid
+ *  draws it in the icon slot, cropped round its focus point.
+ *  TODO(grundtone): GTMediaTile's image has no object-position (the focus
+ *  point); reported 2026-12-21. */
+const tiles = computed<MediaItem[]>(() =>
+  assets.value.map((a) => ({
+    id: a.id,
+    name: a.filename,
+    alt: a.alt,
+    meta: sizeLine(a, locale),
+    disabled: props.mode === 'choose' && !choosable(a),
+  })),
+)
+const byId = computed(() => new Map(assets.value.map((a) => [a.id, a])))
+/** Browse: the file whose details are open. Choose: the files picked. */
+const gridSelected = computed<MediaId[] | MediaId | null>(() =>
+  props.mode === 'choose' ? (props.multiple ? picked.value.map((p) => p.id) : (picked.value[0]?.id ?? null)) : (open.value?.id ?? null),
+)
+function onSelect(v: MediaId | MediaId[] | null) {
+  const ids = (Array.isArray(v) ? v : v === null ? [] : [v]).map(String)
+  const chosen = ids.map((id) => byId.value.get(id)).filter((a): a is MediaAsset => !!a && choosable(a))
+  if (props.mode === 'choose') picked.value = chosen
+  else open.value = chosen[0] ?? (ids.length ? (byId.value.get(ids[0]!) ?? null) : null)
 }
-const isPicked = (a: MediaAsset) => picked.value.some((p) => p.id === a.id)
-function onDragTile(e: DragEvent, a: MediaAsset) {
-  if (!props.canEdit || a.deletedAt) return
-  e.dataTransfer?.setData('application/x-resotone-asset', a.id)
+/** A double click picks that one file and chooses at once. */
+function onDoubleClick(e: MouseEvent) {
+  if (props.mode !== 'choose') return
+  const tile = (e.target as HTMLElement).closest('[role="option"]')
+  const all = tile ? [...(tile.parentElement?.querySelectorAll('[role="option"]') ?? [])] : []
+  const a = assets.value[all.indexOf(tile!)]
+  if (a && choosable(a)) emit('choose', [a])
 }
 
 function replaced(a: MediaAsset) {
@@ -242,8 +289,7 @@ function changed(a: MediaAsset) {
 </script>
 
 <template>
-  <!-- TODO(grundtone): GTDropZone around the library (requested); a local drop handler until then. -->
-  <div class="ml" :class="{ 'ml--drop': dragging }" @dragover.prevent="dragging = canEdit && !bin" @dragleave.self="dragging = false" @drop.prevent="onDropFiles">
+  <GTDropZone class="ml" :disabled="!canEdit || bin" @files="uploadFiles">
     <div class="ml__side">
       <MediaFolderList
         :folders="folders"
@@ -260,7 +306,7 @@ function changed(a: MediaAsset) {
 
     <div class="ml__main">
       <div class="ml__bar">
-        <GTSearchField v-model="query" :label="t('Search media')" :placeholder="t('Search by name, alt text or tag')" />
+        <GTSearchField v-model="query" :label="t('Search media')" :placeholder="t('Search by name, alt text or tag')" :button-label="t('Search')" :debounce="250" />
         <GTButton v-if="canEdit && !bin" type="button" variant="primary" @click="showUpload = !showUpload">{{ t('Upload') }}</GTButton>
       </div>
       <div class="ml__filters" role="group" :aria-label="t('Show')">
@@ -283,18 +329,15 @@ function changed(a: MediaAsset) {
         <GTFileUpload
           multiple
           :label="t('Add files')"
-          :help-text="rules.maxBytes ? t('Up to {max} per file. You can also drop files on the library.', { max: formatBytes(rules.maxBytes) }) : ''"
+          :help-text="rules.maxBytes ? t('Up to {max} per file. You can also drop files on the library.', { max: formatBytes(rules.maxBytes, locale) }) : ''"
+          :remove-file-label="(name: string) => t('Remove {name}', { name })"
+          :uploads="uploadRows"
+          :upload-progress-label="(name: string) => t('Uploading {name}', { name })"
+          :upload-done-label="t('Uploaded')"
+          :retry-label="t('Try again')"
           @change="uploadFiles"
+          @retry="retryUpload"
         />
-        <!-- TODO(grundtone): GTFileUpload has no per-file progress; this list stands in. -->
-        <ul v-if="uploads.length" class="ml__uploads" aria-live="polite">
-          <li v-for="(u, i) in uploads" :key="i" :class="`is-${u.state}`">
-            <span class="ml__uname">{{ u.name }}</span>
-            <progress v-if="u.state === 'sending'" :value="u.progress" max="1" :aria-label="t('Uploading {name}', { name: u.name })" />
-            <span v-else-if="u.state === 'done'">{{ t('Uploaded') }}</span>
-            <span v-else class="ml__err">{{ u.message }}</span>
-          </li>
-        </ul>
         <GTButton v-if="uploads.some((u) => u.state !== 'sending')" type="button" variant="link" @click="clearUploads">{{ t('Clear list') }}</GTButton>
       </div>
 
@@ -304,29 +347,35 @@ function changed(a: MediaAsset) {
         {{ query || kindFilter || unused ? t('No files match.') : bin ? t('The bin is empty.') : t('No files yet. Upload the first one.') }}
       </p>
 
-      <!-- TODO(grundtone): GTMediaGrid / GTMediaTile when grundtone ships them. -->
-      <ul class="ml__grid" :aria-busy="loading">
-        <li v-for="a in assets" :key="a.id">
-          <button
-            type="button"
-            class="ml__tile"
-            :class="{ 'is-picked': isPicked(a), 'is-open': open?.id === a.id, 'is-off': mode === 'choose' && !choosable(a) }"
-            :aria-pressed="mode === 'choose' ? isPicked(a) : undefined"
-            :draggable="canEdit && !a.deletedAt"
-            @click="onTile(a)"
-            @dblclick="mode === 'choose' && choosable(a) && emit('choose', [a])"
-            @dragstart="onDragTile($event, a)"
-          >
-            <span class="ml__thumb">
-              <img v-if="a.kind === 'image'" :src="a.previewUrl || a.url" :alt="a.alt" loading="lazy" :style="{ objectPosition: focusPosition(a.focus) }" />
-              <span v-else class="ml__ext" aria-hidden="true">{{ (a.filename.split('.').pop() || '').slice(0, 4).toUpperCase() }}</span>
-              <span v-if="needsAlt(a) && !a.deletedAt" class="ml__flag">{{ t('No alt text') }}</span>
-            </span>
-            <span class="ml__name" :title="a.filename">{{ a.filename }}</span>
-            <span class="ml__sub">{{ formatBytes(a.sizeBytes) }}<template v-if="a.width"> · {{ a.width }}×{{ a.height }}</template></span>
-          </button>
-        </li>
-      </ul>
+      <GTMediaGrid
+        :items="tiles"
+        :selected="gridSelected"
+        :multiple="mode === 'choose' && multiple"
+        :loading="loading && !assets.length"
+        :draggable="canEdit && !bin"
+        :label="t('Files')"
+        class="ml__grid"
+        @update:selected="onSelect"
+        @dblclick="onDoubleClick"
+      >
+        <template #icon="{ item }">
+          <img
+            v-if="byId.get(String(item.id))?.kind === 'image'"
+            class="ml__img"
+            :src="byId.get(String(item.id))!.previewUrl || byId.get(String(item.id))!.url"
+            :alt="item.alt"
+            loading="lazy"
+            draggable="false"
+            :style="{ objectPosition: focusToObjectPosition(byId.get(String(item.id))!.focus) }"
+          />
+          <span v-else class="ml__ext">{{ (item.name.split('.').pop() || '').slice(0, 4).toUpperCase() }}</span>
+        </template>
+        <template #badge="{ item }">
+          <span v-if="byId.get(String(item.id)) && needsAlt(byId.get(String(item.id))!) && !byId.get(String(item.id))!.deletedAt" class="ml__flag">
+            {{ t('No alt text') }}
+          </span>
+        </template>
+      </GTMediaGrid>
       <GTButton v-if="next" type="button" variant="secondary" :loading="loading" @click="load(true)">{{ t('Show more') }}</GTButton>
 
       <footer v-if="mode === 'choose'" class="ml__choose">
@@ -350,7 +399,7 @@ function changed(a: MediaAsset) {
       @update:open="(v: boolean) => !v && (folderToDelete = null)"
       @confirm="deleteFolder"
     />
-  </div>
+  </GTDropZone>
 </template>
 
 <style scoped>
@@ -359,10 +408,6 @@ function changed(a: MediaAsset) {
   grid-template-columns: 200px minmax(0, 1fr) auto;
   gap: 20px;
   align-items: start;
-}
-.ml--drop {
-  outline: 2px dashed var(--rz-primary, #dc3545);
-  outline-offset: 6px;
 }
 .ml__side {
   display: flex;
@@ -398,104 +443,32 @@ function changed(a: MediaAsset) {
   font-size: 12px;
   color: var(--rz-text-muted, #5c636a);
 }
-.ml__uploads {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  font-size: 13px;
-}
-.ml__uploads li {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 2px 0;
-}
-.ml__uname {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ml__err {
-  color: var(--rz-danger, #dc3545);
-}
 .ml__empty {
   color: var(--rz-text-muted, #5c636a);
   font-size: 14px;
 }
-.ml__grid {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 12px;
-}
-.ml__tile {
-  display: flex;
-  flex-direction: column;
+/* An image drawn in the tile's icon slot fills the preview, as GTMediaTile's own image does. */
+.ml__grid :deep(.gt-media-tile__icon:has(.ml__img)) {
   width: 100%;
-  padding: 0 0 8px;
-  font: inherit;
-  text-align: left;
-  color: inherit;
-  background: var(--rz-raised, #fff);
-  border: 1px solid var(--rz-border, #dee2e6);
-  border-radius: 10px;
-  overflow: hidden;
-  cursor: pointer;
+  height: 100%;
 }
-.ml__tile.is-open,
-.ml__tile.is-picked {
-  border-color: var(--rz-primary, #dc3545);
-  box-shadow: 0 0 0 1px var(--rz-primary, #dc3545);
-}
-.ml__tile.is-off {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.ml__thumb {
-  position: relative;
-  height: 110px;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  background: var(--rz-surface-2, #ece9e2);
-}
-.ml__thumb img {
-  position: absolute;
-  inset: 0;
+.ml__img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 .ml__ext {
+  margin: auto;
   font-size: 13px;
   font-weight: 700;
-  color: var(--rz-text-muted, #5c636a);
+  color: var(--rz-text-muted);
 }
 .ml__flag {
-  position: absolute;
-  left: 6px;
-  bottom: 6px;
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 4px;
   background: rgb(0 0 0 / 65%);
   color: #fff;
-}
-.ml__name {
-  padding: 8px 10px 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ml__sub {
-  padding: 0 10px;
-  font-size: 11px;
-  color: var(--rz-text-muted, #5c636a);
 }
 .ml__choose {
   position: sticky;

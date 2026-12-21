@@ -6,6 +6,8 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
   ssr: false, // admin editor = SPA; no SSR needed
   devtools: { enabled: false },
+  // Every screen sits on the desk, grundtone's dotted background (§4.10).
+  app: { head: { bodyAttrs: { class: 'desk' } } },
   css: [
     '@fontsource/inter/400.css',
     '@fontsource/inter/500.css',
