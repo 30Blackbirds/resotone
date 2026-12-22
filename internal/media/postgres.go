@@ -310,6 +310,29 @@ func (s *PostgresStore) Purge(ctx context.Context, tenantID, id uuid.UUID) (Asse
 	return out, err
 }
 
+// PurgeBin removes for good the files of one project that went to the bin
+// before before, and queues their bytes for deletion, in one transaction. It
+// reports how many files went.
+func (s *PostgresStore) PurgeBin(ctx context.Context, tenantID uuid.UUID, before time.Time) (int, error) {
+	var n int
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			with gone as (
+				delete from resonans_app.assets where deleted_at < $1 returning storage_key, tenant_id
+			), queued as (
+				insert into resonans_app.storage_deletions (storage_key, tenant_id)
+				select storage_key, tenant_id from gone
+				on conflict (storage_key) do nothing
+			)
+			select count(*) from gone`, before).Scan(&n)
+		if err != nil {
+			return fmt.Errorf("media: purge bin: %w", err)
+		}
+		return nil
+	})
+	return n, err
+}
+
 // queueDeletion adds a stored file to the deletion queue, in the caller's
 // transaction under the project's scope.
 func queueDeletion(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, key string) error {

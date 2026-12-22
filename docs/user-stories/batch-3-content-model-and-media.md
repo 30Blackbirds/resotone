@@ -2005,7 +2005,9 @@ As an editor, I want to delete a file and be warned if it is used, so that pages
 - A **Delete** action asks for confirmation; if the file is used, the dialog lists where (E2E). Assumed; the prototype has none (gap).
 - `[CLARIFY: delete a used file: refuse, delete and leave broken references flagged, or move to a bin? The use case says "not designed". Per the rule to prefer the least destructive option: until decided, a used file cannot be deleted (409), an unused one can.]`
 - A deleted file is gone from the library and its delivery URL returns 404 (API).
-- Permanent removal from storage `[CLARIFY: at once or after a retention time; recoverable?]`.
+- In the bin, **Delete permanently** asks for a confirmation that says it cannot be undone, then removes the file's record, its stored bytes and its image versions; cancelling keeps the file (E2E, API, Integration).
+- Only an Admin is offered Delete permanently; other roles see Restore only, and the API refuses them with `403` (E2E, API).
+- A file that has stayed in the bin longer than the retention period (`RESONANS_BIN_RETENTION_DAYS`, default 30 days) is removed for good, bytes included (Integration).
 - Several files can be deleted together `[CLARIFY: not stated]`.
 
 ```gherkin

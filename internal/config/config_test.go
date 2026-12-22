@@ -481,6 +481,36 @@ func TestVariantCacheSize(t *testing.T) {
 	}
 }
 
+func TestBinRetentionDays(t *testing.T) {
+	t.Run("unset is 30 days", func(t *testing.T) {
+		t.Setenv("RESONANS_BIN_RETENTION_DAYS", "")
+		cfg, err := Load()
+		if err != nil || cfg.BinRetentionDays != 30 {
+			t.Fatalf("BinRetentionDays = %d, err %v", cfg.BinRetentionDays, err)
+		}
+	})
+	for v, want := range map[string]int{"0": 0, "7": 7, " 90 ": 90} {
+		t.Run("accepts "+v, func(t *testing.T) {
+			t.Setenv("RESONANS_BIN_RETENTION_DAYS", v)
+			cfg, err := Load()
+			if err != nil || cfg.BinRetentionDays != want {
+				t.Fatalf("BinRetentionDays = %d, err %v; want %d", cfg.BinRetentionDays, err, want)
+			}
+		})
+	}
+	// A typo must not fall back to the default: content would go sooner or
+	// later than the operator meant.
+	for _, bad := range []string{"-1", "30d", "1.5", "month"} {
+		t.Run("refuses "+bad, func(t *testing.T) {
+			t.Setenv("RESONANS_BIN_RETENTION_DAYS", bad)
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), "RESONANS_BIN_RETENTION_DAYS") {
+				t.Errorf("Load(%q) err = %v; want a refusal naming the variable", bad, err)
+			}
+		})
+	}
+}
+
 func TestSchemaPacks(t *testing.T) {
 	t.Setenv("NODE_ENV", "development")
 	t.Setenv("RESONANS_SCHEMA_PACKS", "")

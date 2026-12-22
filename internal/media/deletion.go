@@ -83,14 +83,19 @@ func (s *Service) SweepDeletions(ctx context.Context) (int, error) {
 	return done, errors.Join(errs...)
 }
 
-// deleteBytes deletes one queued file and settles its queue row. The error is
+// deleteBytes deletes one queued file, then its cached variants, and settles
+// its queue row. The error is
 // the backend's or the queue's; it is logged here too, since a caller that
 // already removed the record has no one to return it to.
 func (s *Service) deleteBytes(ctx context.Context, d Deletion) error {
 	if s.deletions == nil {
 		return nil
 	}
-	if err := s.backend.Delete(ctx, d.Key); err != nil {
+	err := s.backend.Delete(ctx, d.Key)
+	if err == nil && s.deleted != nil {
+		err = s.deleted(d.Key)
+	}
+	if err != nil {
 		d.Attempts++
 		next := s.now().Add(retryAfter(d.Attempts))
 		s.log.WarnContext(ctx, "media_file_delete_failed", "tenant", d.TenantID.String(), "attempts", d.Attempts,

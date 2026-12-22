@@ -46,8 +46,10 @@ const props = withDefaults(
     startUpload?: boolean
     /** False for a Viewer: browse and download only (US-R291). */
     canEdit?: boolean
+    /** True for an Admin: a file in the bin can be deleted permanently. */
+    canPurge?: boolean
   }>(),
-  { mode: 'browse', kind: '', multiple: false, startUpload: false, canEdit: true },
+  { mode: 'browse', kind: '', multiple: false, startUpload: false, canEdit: true, canPurge: false },
 )
 const emit = defineEmits<{ choose: [MediaAsset[]]; cancel: []; count: [number] }>()
 const { t, locale } = useT()
@@ -384,7 +386,7 @@ function changed(a: MediaAsset) {
     </div>
 
     <div v-if="open" class="ml__details">
-      <MediaDetails :asset="open" :folders="folders" :can-edit="canEdit" @changed="changed" @removed="removed" @close="open = null" />
+      <MediaDetails :asset="open" :folders="folders" :can-edit="canEdit" :can-purge="canPurge" @changed="changed" @removed="removed" @close="open = null" />
     </div>
 
     <GTConfirmDialog

@@ -29,6 +29,10 @@ type Service struct {
 	// stored is told about every file whose bytes changed (upload, replace),
 	// so image versions can be made at once. Nil does nothing.
 	stored func(Asset)
+	// deleted is told about every stored file whose bytes were deleted, so
+	// its cached variants go too. An error keeps the file queued, and the
+	// whole delete is tried again. Nil does nothing.
+	deleted func(key string) error
 	// deletions is the store's queue of files to delete; nil when the store
 	// keeps none.
 	deletions DeletionQueue
@@ -48,6 +52,11 @@ func WithRules(r RulesSource) ServiceOption { return func(s *Service) { s.rules 
 
 // WithStoredHook is told about each asset whose bytes were stored.
 func WithStoredHook(f func(Asset)) ServiceOption { return func(s *Service) { s.stored = f } }
+
+// WithDeletedHook is told about each stored file whose bytes were deleted.
+func WithDeletedHook(f func(key string) error) ServiceOption {
+	return func(s *Service) { s.deleted = f }
+}
 
 // DefaultMaxBytes is the installation's largest file (25 MiB): what the upload
 // route reads at most.

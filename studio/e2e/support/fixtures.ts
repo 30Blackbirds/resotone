@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto'
 import type { Cookie, Request } from '@playwright/test'
 import { test as base, createBdd } from 'playwright-bdd'
 import { Cast } from './people'
-import type { Org, Project, Session } from './seed'
+import type { Asset, Org, Project, Session } from './seed'
 import { stack, type Installation } from './stack'
 
 export interface Options {
@@ -42,6 +42,8 @@ export class World {
   providerVisits = 0
   /** The organisation the menu bar switched to. */
   switchedTo?: Workspace
+  /** The file each part put in its project's bin. */
+  binned = new Map<string, Asset>()
   /** Requests the page made, when a step records them. */
   requests: Request[] = []
 

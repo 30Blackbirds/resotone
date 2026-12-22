@@ -16,7 +16,7 @@ import {
   sizeLine,
 } from '~/utils/media'
 
-const props = defineProps<{ asset: MediaAsset; folders: MediaFolder[]; canEdit: boolean }>()
+const props = defineProps<{ asset: MediaAsset; folders: MediaFolder[]; canEdit: boolean; canPurge?: boolean }>()
 const emit = defineEmits<{ changed: [MediaAsset]; removed: [MediaAsset]; close: [] }>()
 const { t, locale } = useT()
 const api = useResonans()
@@ -85,19 +85,31 @@ async function onReplace(e: Event) {
   if (replaceInput.value) replaceInput.value.value = ''
 }
 
-const confirming = ref(false)
-async function remove() {
-  confirming.value = false
+// Takes the file out of the view: into the bin, or out of it for good.
+async function takeOut(fn: () => Promise<MediaAsset>) {
   busy.value = true
   problem.value = null
   try {
-    emit('removed', await api.deleteAsset(props.asset.id))
+    emit('removed', await fn())
   } catch (e) {
     problem.value = problemOf(e)
     if (problem.value.uses) uses.value = problem.value.uses
   } finally {
     busy.value = false
   }
+}
+const confirming = ref(false)
+function remove() {
+  confirming.value = false
+  return takeOut(() => api.deleteAsset(props.asset.id))
+}
+const confirmingPurge = ref(false)
+function purge() {
+  confirmingPurge.value = false
+  return takeOut(async () => {
+    await api.purgeAsset(props.asset.id)
+    return props.asset
+  })
 }
 const restore = () => run(() => api.restoreAsset(props.asset.id))
 
@@ -192,9 +204,14 @@ const editable = computed(() => props.canEdit && !inBin.value)
           {{ t('Delete') }}
         </GTButton>
       </template>
-      <GTButton v-else-if="canEdit && inBin" type="button" variant="secondary" :loading="busy" @click="restore">
-        {{ t('Restore') }}
-      </GTButton>
+      <template v-else-if="inBin">
+        <GTButton v-if="canEdit" type="button" variant="secondary" :loading="busy" @click="restore">
+          {{ t('Restore') }}
+        </GTButton>
+        <GTButton v-if="canPurge" type="button" variant="negative" :disabled="busy" @click="confirmingPurge = true">
+          {{ t('Delete permanently') }}
+        </GTButton>
+      </template>
     </div>
     <p v-if="editable && uses?.length" class="md__muted">{{ t('A file that is used cannot be deleted. Remove it where it is used first.') }}</p>
 
@@ -206,6 +223,15 @@ const editable = computed(() => props.canEdit && !inBin.value)
       :cancel-label="t('Cancel')"
       destructive
       @confirm="remove"
+    />
+    <GTConfirmDialog
+      v-model:open="confirmingPurge"
+      :title="t('Delete {name} permanently?', { name: asset.filename })"
+      :message="t('The file and its stored copies are removed for good. This cannot be undone.')"
+      :confirm-label="t('Delete permanently')"
+      :cancel-label="t('Cancel')"
+      destructive
+      @confirm="purge"
     />
   </aside>
 </template>

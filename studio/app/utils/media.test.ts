@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   appendPage,
   canEditMedia,
+  canPurgeMedia,
   checkUpload,
   diffDetails,
   kindOf,
@@ -111,6 +112,14 @@ describe('problemOf', () => {
     expect(problemOf(new Error('offline'))).toEqual({ code: 'error', message: 'offline' })
     expect(problemOf(undefined).message).toBe('Something went wrong')
     expect(problemOf({ data: {} }).message).toBe('Something went wrong')
+  })
+})
+
+describe('canPurgeMedia', () => {
+  it('lets only Admin delete a file permanently', () => {
+    expect(canPurgeMedia('admin')).toBe(true)
+    expect(canPurgeMedia(undefined)).toBe(false)
+    for (const r of ['viewer', 'editor', 'publisher', 'developer']) expect(canPurgeMedia(r)).toBe(false)
   })
 })
 
