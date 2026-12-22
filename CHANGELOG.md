@@ -1,3 +1,10 @@
+# [3.22.0](https://github.com/30blackbirds/resotone/compare/v3.21.0...v3.22.0) (2026-12-22)
+
+
+### Features
+
+* **studio:** carry W3C trace context from the browser to the API ([d99fbc5](https://github.com/30blackbirds/resotone/commit/d99fbc5e7b6e4a62a02b64fd197358b70ee83fbb))
+
 # [3.21.0](https://github.com/30blackbirds/resotone/compare/v3.20.0...v3.21.0) (2026-12-22)
 
 
