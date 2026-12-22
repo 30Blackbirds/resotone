@@ -60,9 +60,9 @@ func TestPostgresPurgeBin(t *testing.T) {
 		t.Errorf("another project's bin was emptied: %v", err)
 	}
 
-	cancelled, cancel := context.WithCancel(ctx)
+	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := app.PurgeBin(cancelled, tenant, time.Now()); err == nil {
-		t.Error("PurgeBin on a cancelled context returned no error")
+	if _, err := app.PurgeBin(canceled, tenant, time.Now()); err == nil {
+		t.Error("PurgeBin on a canceled context returned no error")
 	}
 }
