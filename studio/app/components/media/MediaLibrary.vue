@@ -159,13 +159,17 @@ interface Upload {
 }
 const uploads = ref<Upload[]>([])
 let uploadSeq = 0
-/** One row per file in GTFileUpload: its bar, "Uploaded", or why it failed with a retry.
- *  TODO(grundtone): a failed row always has the retry (3.9.0; reported 2026-12-21),
- *  so a file that is refused for good is listed in an alert instead. */
+/** One row per file in GTFileUpload: its bar, "Uploaded", or why it failed. A file
+ *  the project's rules refuse has no retry, since sending it again cannot help. */
 const uploadRows = computed<FileUploadProgress[]>(() =>
-  uploads.value.filter((u) => !u.final).map((u) => ({ id: u.id, name: u.file.name, progress: u.progress, error: u.state === 'refused' ? u.message : undefined })),
+  uploads.value.map((u) => ({
+    id: u.id,
+    name: u.file.name,
+    progress: u.progress,
+    error: u.state === 'refused' ? u.message : undefined,
+    retryable: !u.final,
+  })),
 )
-const refusedForGood = computed(() => uploads.value.filter((u) => u.final))
 const showUpload = ref(props.startUpload)
 
 function refusal(file: File): string | null {
@@ -342,9 +346,6 @@ function changed(a: MediaAsset) {
           @change="uploadFiles"
           @retry="retryUpload"
         />
-        <GTAlert v-if="refusedForGood.length" class="ml__refused" variant="error" role="alert">
-          <div v-for="u in refusedForGood" :key="u.id"><strong>{{ u.file.name }}</strong>: {{ u.message }}</div>
-        </GTAlert>
         <GTButton v-if="uploads.some((u) => u.state !== 'sending')" type="button" variant="link" @click="clearUploads">{{ t('Clear list') }}</GTButton>
       </div>
 
@@ -444,9 +445,6 @@ function changed(a: MediaAsset) {
 .ml__empty {
   color: var(--rz-text-muted, #5c636a);
   font-size: 14px;
-}
-.ml__refused {
-  margin-top: 8px;
 }
 .ml__ext {
   margin: auto;
