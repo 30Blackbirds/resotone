@@ -16,7 +16,8 @@ func (b *recordingBackend) Put(_ context.Context, key, mime string, _ []byte) er
 	b.key, b.mime, b.puts = key, mime, b.puts+1
 	return nil
 }
-func (b *recordingBackend) Name() string { return "recording" }
+func (b *recordingBackend) Delete(context.Context, string) error { return nil }
+func (b *recordingBackend) Name() string                         { return "recording" }
 
 // Rejected by CONTENT, whatever the client claims (KH-1011).
 func TestUploadRejectsScriptCarryingTypes(t *testing.T) {

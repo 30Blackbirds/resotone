@@ -224,6 +224,9 @@ Usage:
                         (refused for an organisation's id)
   resotone admin project-move --project UUID --to ID|SLUG [--add-missing-members] [--dry-run]
   resotone admin project-restore --project UUID
+  resotone admin project-purge --project UUID
+                        remove a deleted project for good; its files are
+                        deleted by the running server
   resotone admin person-erase --sub SUB [--issuer URL]
                         remove a person everywhere and erase their personal data
   resotone seed         insert the explainers demo dataset (RESONANS_SEED_TENANT) and exit

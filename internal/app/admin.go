@@ -265,6 +265,18 @@ var adminCommands = []adminCommand{
 		r.log.Info("project_restored", "project", project)
 		return nil
 	}},
+	{"project-purge", all(needProject), func(ctx context.Context, r adminRun) error {
+		project, err := r.project()
+		if err != nil {
+			return err
+		}
+		p, err := r.s.OperatorPurgeProject(ctx, project)
+		if err != nil {
+			return err
+		}
+		r.log.Info("project_purged", "project", p.ProjectID, "rows", p.Rows, "filesQueued", p.Files)
+		return nil
+	}},
 	{"person-erase", all(needPerson), func(ctx context.Context, r adminRun) error {
 		found, err := r.s.OperatorErasePerson(ctx, r.person.Issuer, r.person.Sub)
 		if err != nil {
@@ -344,6 +356,7 @@ type operator interface {
 	OperatorCreateProject(ctx context.Context, org, id uuid.UUID, name, slug string) (uuid.UUID, bool, error)
 	OperatorMoveProject(ctx context.Context, project, to uuid.UUID, addMissing, dryRun bool) (orgs.Move, error)
 	OperatorRestoreProject(ctx context.Context, project uuid.UUID) error
+	OperatorPurgeProject(ctx context.Context, project uuid.UUID) (orgs.Purged, error)
 	OperatorErasePerson(ctx context.Context, issuer, sub string) (bool, error)
 }
 

@@ -587,7 +587,7 @@ docker compose run --rm api admin project-create --org agency --name "Site" [--i
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
 `org-rename`, `org-owner`, `org-restore`, `org-remove-member`, `project-move`
-(`--dry-run`, `--add-missing-members`), `project-restore` and `person-erase`; `resotone
+(`--dry-run`, `--add-missing-members`), `project-restore`, `project-purge` and `person-erase`; `resotone
 help` lists their flags.
 
 The management routes (`/api/v1/me`, `/api/v1/organisations/...`, `/api/v1/projects/...`)
@@ -790,8 +790,9 @@ There are no passwords in clear and no provider tokens in these tables. `api_key
 API key's secret, never the key, and a key's `name` is free text an administrator chose. Beyond
 them:
 
-- **Content carries no author.** Documents, versions and assets record no user, so
-  nothing in your content points back to a person.
+- **Content carries no names.** Versions, comments and webhook events record the editor's
+  id (or, for a request with no person behind it, the token's subject), never a name or
+  an address; documents and assets record no user.
 - **Traces.** With an OTLP endpoint set, the token's `sub` goes on each request's trace span
   as `enduser.id`, with the tenant id. It is sent to the collector you configure. Email
   addresses, tokens, cookies, query strings and client addresses are removed first
@@ -802,12 +803,31 @@ them:
   session ([login and roles](#login-and-roles)); it is not a copy of the user table.
 - **Your provider** holds the account itself. Erasing a user here does not touch it.
 
-**Disable, or erase.** *Disable* blocks login and keeps the record, so a person who is
-away can come back with the same role. *Erase* (`DELETE /api/v1/users/{id}`)
-pseudonymises: issuer, `sub`, name and email are replaced, the role is removed and the
-user is disabled for good. The row stays, so anything that referenced the user by id keeps
-resolving, but nothing identifies the person. If they log in again at your provider they
-become a new user with no role. Erase does not reach backups you have already taken.
+**Disable, or erase.** *Disable* blocks a member in an organisation and its projects
+and keeps the record, so a person who is away can come back with the same role. *Erase*
+(`DELETE /api/v1/organisations/{orgId}/members/{personId}?erase=true`, or
+`resotone admin person-erase`) removes the person from the organisation and its projects.
+Once they belong to no organisation, their personal data is erased everywhere, in the same
+transaction:
+
+| Table | What erase does |
+| --- | --- |
+| `people` | The row stays, so content, versions, comments, webhook events, API keys and invitations that hold the person's id keep resolving. Name, address and last sign-in are cleared; issuer and `sub` are replaced, so nobody can sign in as this person again. |
+| `accounts` | Deleted: the address and the password hash. |
+| `auth_links` | Deleted: every link mailed to the person, and the addresses they went to. |
+| `auth_sessions` | Deleted: every session ends. |
+| `mail_outbox` | Every mail to any of the person's addresses is deleted, sent or not. |
+| `org_invitations` | Invitations sent to one of the person's addresses, or accepted by them, keep their row and dates; the address is replaced with `erased-<id>@erased.invalid`, and an open one is revoked. |
+| `users`, `user_roles` | The per-project user rows of earlier releases that became this person, carry their identity or an address of theirs: name, address and last login are cleared, issuer and `sub` replaced, roles deleted. |
+| `invitations` | As `org_invitations`, for the per-project invitations of earlier releases. |
+| `org_members`, `project_members` | Already deleted by the removal. |
+
+Every organisation and project is visited, deleted ones included. What erase leaves: the
+person's id where content and records point at it (it names no one once the `people` row
+is erased); text the person wrote into content, comments or names of keys and webhooks,
+which belongs to the project; `auth_throttle`, which holds only hashes; and backups you
+have already taken. *Erase* on a project's route (`DELETE /api/v1/users/{id}`) only
+removes the person's role in that project.
 
 **Export.** `GET /api/v1/users/{id}/export` returns everything Resotone holds about one
 user (the record above and their role) as a JSON file.
@@ -1163,14 +1183,21 @@ index would let a deleted page hold its own address hostage forever. The cost is
 restoring into a slug someone has since taken fails with a conflict rather than silently
 renaming anything.
 
-**Assets:** the stored **bytes are not touched**. That is what makes the undo real — a bin
-that had already discarded the file would be a delete with extra steps. Three consequences
-are deliberate rather than missing: nothing is retracted from a CDN, there is no hard
-delete for an actual erasure request, and **deletion does not check whether a document
-references the asset**. On that last one, the cheap version would be a trap: an asset
-reference is a bare id inside a JSONB body, so `body::text like '%<uuid>%'` is an
-unindexed full scan that can also match a coincidence — and a plausible-but-wrong
-reference count is worse than none, because an editor would act on it.
+**Assets:** the stored **bytes are not touched** by `DELETE`, which is what makes the undo
+real. A file that a document uses is refused with `409 asset_in_use`, naming the documents.
+`DELETE /api/v1/assets/{id}/permanent` (Admin) removes a file in the bin for good: the
+record, then the bytes. Replacing a file's bytes (`PUT …/content`) deletes the old bytes
+the same way, and so does purging a deleted project (`resotone admin project-purge
+--project UUID`), which removes every row of the project from every table.
+
+The record and a row in `storage_deletions` change in one transaction, so the database
+never points at a file that is gone. The server then deletes the bytes. When the storage
+backend fails, the row stays, the failure is logged (`media_file_delete_failed`) and the
+server tries again every minute that a retry is due, waiting one minute after the first
+failure and doubling up to six hours, until the delete succeeds. A file that is already
+gone counts as deleted. Nothing is retracted from a CDN's cache, and image versions in
+Resotone's own variant cache are never served once the original is gone; they leave the
+cache as it fills.
 
 ### Asset storage
 

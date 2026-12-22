@@ -246,3 +246,23 @@ func TestPickSlug(t *testing.T) {
 		t.Errorf("claim error = %v", err)
 	}
 }
+
+func TestChildrenFirst(t *testing.T) {
+	got := childrenFirst(
+		[]string{"assets", "asset_folders", "documents", "document_versions", "user_roles", "users"},
+		map[string][]string{
+			"assets":            {"asset_folders"},
+			"document_versions": {"documents", "elsewhere"},
+			"user_roles":        {"users"},
+		})
+	pos := map[string]int{}
+	for i, n := range got {
+		pos[n] = i
+	}
+	if len(got) != 6 || pos["assets"] > pos["asset_folders"] || pos["document_versions"] > pos["documents"] || pos["user_roles"] > pos["users"] {
+		t.Errorf("order = %v", got)
+	}
+	if got := childrenFirst([]string{"a", "b"}, map[string][]string{"a": {"b"}, "b": {"a"}}); len(got) != 2 {
+		t.Errorf("a cycle lost names: %v", got)
+	}
+}

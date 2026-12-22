@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,6 +29,11 @@ type Service struct {
 	// stored is told about every file whose bytes changed (upload, replace),
 	// so image versions can be made at once. Nil does nothing.
 	stored func(Asset)
+	// deletions is the store's queue of files to delete; nil when the store
+	// keeps none.
+	deletions DeletionQueue
+	log       *slog.Logger
+	now       func() time.Time
 }
 
 // ServiceOption adjusts a Service.
@@ -49,9 +56,15 @@ const DefaultMaxBytes = 25 << 20
 // NewService wires the asset service. The store keeps folders too when it
 // implements FolderStore (both shipped stores do).
 func NewService(store Store, backend StorageBackend, url *URLBuilder, opts ...ServiceOption) *Service {
-	s := &Service{store: store, backend: backend, url: url, rules: DefaultRules(DefaultMaxBytes)}
+	s := &Service{
+		store: store, backend: backend, url: url, rules: DefaultRules(DefaultMaxBytes),
+		log: slog.New(slog.DiscardHandler), now: time.Now,
+	}
 	if fs, ok := store.(FolderStore); ok {
 		s.folders = fs
+	}
+	if q, ok := store.(DeletionQueue); ok {
+		s.deletions = q
 	}
 	for _, o := range opts {
 		o(s)
@@ -111,7 +124,7 @@ func (s *Service) Add(ctx context.Context, tenantID uuid.UUID, in UploadInput) (
 // copyright, tags and folder stay, so every document that uses it shows the
 // new file without being published again. The new file must be of the same
 // kind (an image replaces an image) and follow the project's rules. The old
-// bytes are left in storage, as a delete leaves them.
+// bytes are deleted once the record points at the new ones.
 func (s *Service) Replace(ctx context.Context, tenantID, id uuid.UUID, filename string, data []byte) (Asset, error) {
 	cur, err := s.store.Get(ctx, tenantID, id)
 	if err != nil {
@@ -135,6 +148,9 @@ func (s *Service) Replace(ctx context.Context, tenantID, id uuid.UUID, filename 
 	out, err := s.store.SetContent(ctx, tenantID, id, c)
 	if err != nil {
 		return Asset{}, err
+	}
+	if cur.StorageKey != out.StorageKey {
+		_ = s.deleteBytes(ctx, Deletion{Key: cur.StorageKey, TenantID: tenantID})
 	}
 	s.notifyStored(out)
 	observability.AssetUploaded(ctx, out.Kind)
@@ -240,8 +256,7 @@ func (s *Service) Uses(ctx context.Context, tenantID, id uuid.UUID) ([]Use, erro
 // by surprise.
 //
 // The stored BYTES are deliberately untouched, which is what makes the undo
-// real. Two named non-goals follow from that and are not oversights:
-// retracting bytes from a CDN, and a hard delete for an actual erasure request.
+// real. Purge removes a file in the bin for good, bytes included.
 func (s *Service) Delete(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
 	uses, err := s.Uses(ctx, tenantID, id)
 	if err != nil {

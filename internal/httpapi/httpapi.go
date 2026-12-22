@@ -241,6 +241,9 @@ func (h *Handlers) Routes() []Route {
 		{"GET /api/v1/assets/{id}/original", viewer, h.downloadAsset},
 		{"DELETE /api/v1/assets/{id}", editor, h.deleteAsset},
 		{"POST /api/v1/assets/{id}/restore", editor, h.restoreAsset},
+		// Removing a file in the bin for good, bytes included, cannot be undone:
+		// an Admin.
+		{"DELETE /api/v1/assets/{id}/permanent", admin, h.purgeAsset},
 		{"GET /api/v1/asset-folders", viewer, h.listAssetFolders},
 		{"POST /api/v1/asset-folders", editor, h.createAssetFolder},
 		{"PATCH /api/v1/asset-folders/{id}", editor, h.renameAssetFolder},

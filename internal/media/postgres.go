@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/rls"
 )
 
 const assetColumns = `id, tenant_id, kind, storage_key, filename, mime, size_bytes, width, height,
@@ -39,6 +42,7 @@ var (
 	_ Store          = (*PostgresStore)(nil)
 	_ FolderStore    = (*PostgresStore)(nil)
 	_ DocumentSource = (*PostgresStore)(nil)
+	_ DeletionQueue  = (*PostgresStore)(nil)
 )
 
 func (s *PostgresStore) inTx(ctx context.Context, tenantID uuid.UUID, fn func(pgx.Tx) error) error {
@@ -216,6 +220,14 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, p Pa
 func (s *PostgresStore) SetContent(ctx context.Context, tenantID, id uuid.UUID, c Content) (Asset, error) {
 	var out Asset
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var old string
+		err := tx.QueryRow(ctx, `select storage_key from resonans_app.assets where id = $1 and deleted_at is null for update`, id).Scan(&old)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return classifyAssetMiss(ctx, tx, id)
+		}
+		if err != nil {
+			return fmt.Errorf("media: lock asset: %w", err)
+		}
 		row := tx.QueryRow(ctx, `
 			update resonans_app.assets as a
 			   set kind = $2, storage_key = $3, mime = $4, size_bytes = $5, width = $6, height = $7,
@@ -223,12 +235,13 @@ func (s *PostgresStore) SetContent(ctx context.Context, tenantID, id uuid.UUID, 
 			 where id = $1 and deleted_at is null
 			returning `+assetColumns,
 			id, c.Kind, c.StorageKey, c.Mime, c.SizeBytes, c.Width, c.Height)
-		var scanErr error
-		out, scanErr = scanAsset(row)
-		if errors.Is(scanErr, ErrNotFound) {
-			return classifyAssetMiss(ctx, tx, id)
+		if out, err = scanAsset(row); err != nil {
+			return err
 		}
-		return scanErr
+		if old == c.StorageKey {
+			return nil
+		}
+		return queueDeletion(ctx, tx, tenantID, old)
 	})
 	return out, err
 }
@@ -268,6 +281,103 @@ func (s *PostgresStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) 
 		return scanErr
 	})
 	return out, err
+}
+
+// Purge removes an asset in the bin and queues its bytes for deletion, in one
+// transaction.
+func (s *PostgresStore) Purge(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
+	var out Asset
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		out, err = scanAsset(tx.QueryRow(ctx, `
+			delete from resonans_app.assets as a where id = $1 and deleted_at is not null
+			returning `+assetColumns, id))
+		if errors.Is(err, ErrNotFound) {
+			var live bool
+			if err := tx.QueryRow(ctx, `select true from resonans_app.assets where id = $1`, id).Scan(&live); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return ErrNotFound
+				}
+				return fmt.Errorf("media: classify purge: %w", err)
+			}
+			return ErrNotDeleted
+		}
+		if err != nil {
+			return err
+		}
+		return queueDeletion(ctx, tx, tenantID, out.StorageKey)
+	})
+	return out, err
+}
+
+// queueDeletion adds a stored file to the deletion queue, in the caller's
+// transaction under the project's scope.
+func queueDeletion(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, key string) error {
+	if _, err := tx.Exec(ctx, `insert into resonans_app.storage_deletions (storage_key, tenant_id) values ($1, $2)
+		on conflict (storage_key) do nothing`, key, tenantID); err != nil {
+		return fmt.Errorf("media: queue file deletion: %w", err)
+	}
+	return nil
+}
+
+// inSweepTx runs fn under the sweep scope, which reads and settles queued
+// deletions of every project.
+func (s *PostgresStore) inSweepTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("media: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := rls.Set(ctx, tx, "app.storage_sweep", "on"); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("media: commit tx: %w", err)
+	}
+	return nil
+}
+
+// DueDeletions implements DeletionQueue.
+func (s *PostgresStore) DueDeletions(ctx context.Context, limit int) ([]Deletion, error) {
+	var out []Deletion
+	err := s.inSweepTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select storage_key, tenant_id, attempts from resonans_app.storage_deletions
+			where next_attempt_at <= now() order by next_attempt_at, storage_key limit $1`, limit)
+		if err != nil {
+			return fmt.Errorf("media: due deletions: %w", err)
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Deletion, error) {
+			var d Deletion
+			return d, r.Scan(&d.Key, &d.TenantID, &d.Attempts)
+		})
+		return err
+	})
+	return out, err
+}
+
+// DeletionDone implements DeletionQueue.
+func (s *PostgresStore) DeletionDone(ctx context.Context, d Deletion) error {
+	return s.inSweepTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `delete from resonans_app.storage_deletions where storage_key = $1`, d.Key); err != nil {
+			return fmt.Errorf("media: deletion done: %w", err)
+		}
+		return nil
+	})
+}
+
+// DeletionFailed implements DeletionQueue.
+func (s *PostgresStore) DeletionFailed(ctx context.Context, d Deletion, next time.Time, reason string) error {
+	return s.inSweepTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `update resonans_app.storage_deletions
+			set attempts = $2, next_attempt_at = $3, last_error = left($4, 500) where storage_key = $1`,
+			d.Key, d.Attempts, next, reason); err != nil {
+			return fmt.Errorf("media: deletion failed: %w", err)
+		}
+		return nil
+	})
 }
 
 // Restore brings the asset back out of the bin.

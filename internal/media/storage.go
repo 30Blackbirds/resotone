@@ -24,6 +24,9 @@ import (
 // asset Store; the bytes live here (Bunny Storage in prod, in-memory in dev/test).
 type StorageBackend interface {
 	Put(ctx context.Context, key, mime string, data []byte) error
+	// Delete removes the bytes under key. A key that holds nothing is not an
+	// error, so a delete that is tried again after a failure ends in success.
+	Delete(ctx context.Context, key string) error
 	Name() string
 }
 
@@ -41,6 +44,14 @@ func (b *MemoryBackend) Put(_ context.Context, key, _ string, data []byte) error
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.objects[key] = append([]byte(nil), data...)
+	return nil
+}
+
+// Delete removes the bytes under key.
+func (b *MemoryBackend) Delete(_ context.Context, key string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.objects, key)
 	return nil
 }
 
@@ -97,25 +108,44 @@ func (b *BunnyBackend) Name() string { return "bunny" }
 
 // Put uploads data to https://{endpoint}/{zone}/{key}.
 func (b *BunnyBackend) Put(ctx context.Context, key, mime string, data []byte) error {
+	_, err := b.do(ctx, http.MethodPut, key, mime, data)
+	return err
+}
+
+// Delete removes https://{endpoint}/{zone}/{key}. Not found is success.
+func (b *BunnyBackend) Delete(ctx context.Context, key string) error {
+	status, err := b.do(ctx, http.MethodDelete, key, "", nil)
+	if status == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
+// do sends one Storage API request. Any status from 300 up is an error; the
+// status is returned with it so a caller can accept one of them.
+func (b *BunnyBackend) do(ctx context.Context, method, key, mime string, data []byte) (int, error) {
 	// endpoint+zone come from trusted infra config (SOPS), not user input; the
 	// key is sanitized by the media service before reaching here.
 	url := fmt.Sprintf("https://%s/%s/%s", b.endpoint, b.zone, key)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(data))
+	op := strings.ToLower(method)
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("media: bunny put request: %w", err)
+		return 0, fmt.Errorf("media: bunny %s request: %w", op, err)
 	}
 	req.Header.Set("AccessKey", b.accessKey)
-	req.Header.Set("Content-Type", mime)
+	if mime != "" {
+		req.Header.Set("Content-Type", mime)
+	}
 	resp, err := b.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("media: bunny put: %w", err)
+		return 0, fmt.Errorf("media: bunny %s: %w", op, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusMultipleChoices {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("media: bunny put status %d: %s", resp.StatusCode, body)
+		return resp.StatusCode, fmt.Errorf("media: bunny %s status %d: %s", op, resp.StatusCode, body)
 	}
-	return nil
+	return resp.StatusCode, nil
 }
 
 // ErrBadKey names a storage key that must never reach the filesystem. The disk
@@ -227,6 +257,18 @@ func (b *DiskBackend) Put(_ context.Context, key, _ string, data []byte) error {
 	}
 	if err := b.root.Rename(tmp, name); err != nil {
 		return fmt.Errorf("media: disk put: %w", err)
+	}
+	return nil
+}
+
+// Delete removes the file under key. A missing file is success.
+func (b *DiskBackend) Delete(_ context.Context, key string) error {
+	name, err := safeKey(key)
+	if err != nil {
+		return err
+	}
+	if err := b.root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("media: disk delete: %w", err)
 	}
 	return nil
 }

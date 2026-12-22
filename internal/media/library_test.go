@@ -382,8 +382,11 @@ func TestReplaceKeepsIdentityAndDetails(t *testing.T) {
 	if got.StorageKey == a.StorageKey || *got.Width != 10 || *got.Height != 6 {
 		t.Errorf("replace did not point at the new bytes: %+v", got)
 	}
-	if _, ok := backend.Get(a.StorageKey); !ok {
-		t.Error("the old bytes were removed")
+	if _, ok := backend.Get(a.StorageKey); ok {
+		t.Error("the old bytes are still stored")
+	}
+	if _, ok := backend.Get(got.StorageKey); !ok {
+		t.Error("the new bytes are not stored")
 	}
 	if len(stored) != 2 || stored[1].StorageKey != got.StorageKey {
 		t.Errorf("stored hook saw %d assets, want upload and replace", len(stored))
