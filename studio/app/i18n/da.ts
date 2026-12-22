@@ -814,4 +814,6 @@ export const da: Record<string, string> = {
   'Your changes in {name} are not saved.': 'Dine ændringer i {name} er ikke gemt.',
   'Discard changes?': 'Kassér ændringer?',
   'The draft goes back to what is published.': 'Kladden går tilbage til det udgivne.',
+  'Danish': 'Dansk',
+  'English': 'Engelsk',
 }

@@ -17,6 +17,7 @@ import {
   type GlobalComponent,
   type NavItem,
 } from './globals'
+import { tabLabel } from './names'
 
 // A component name from a band name: letters and digits only.
 const ident = (s: string) => s.normalize('NFKD').replace(/[^A-Za-z0-9]/g, '')
@@ -109,6 +110,13 @@ describe('components (US-R150, US-R151)', () => {
     expect(navigationField(c)).toBe('items')
     expect(formFields(c).map((f) => f.name)).toEqual(['siteName'])
     expect(navigationField(component(footer, [{ name: 'siteName', type: 'string' }]))).toBeUndefined()
+  })
+
+  it('names a tab after its component in words', () => {
+    expect(tabLabel('SEO_defaults')).toBe('SEO defaults')
+    expect(tabLabel('mainMenu')).toBe('Main menu')
+    expect(tabLabel('General')).toBe('General')
+    expect(tabLabel(main)).toBe(tabLabel(main).charAt(0).toUpperCase() + tabLabel(main).slice(1))
   })
 
   it('opens the tab asked for when it exists, else the first', () => {

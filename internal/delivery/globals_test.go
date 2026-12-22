@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -152,5 +153,66 @@ func TestTheSiteReadsPublishedGlobalSettingsAndPreviewsTheDraft(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &env)
 	if rec.Code != http.StatusOK || env.Data["siteName"] != changed {
 		t.Fatalf("preview = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// An item the site cannot use is left out; a value that is not a list of
+// items is served as it is stored.
+func TestANavigationLeavesOutWhatItCannotServe(t *testing.T) {
+	g := newGlobalsSite(t)
+	items := []any{
+		item("a", testfake.Venue(0).Name, "mail", "someone"),
+		item("b", testfake.Venue(1).Name, "page", "not-an-id"),
+		item("c", testfake.Venue(2).Name, "page", uuid.NewString()),
+	}
+	body, _ := json.Marshal(map[string]any{"items": items})
+	g.publish(g.create("Header", "header", "Header", string(body)).ID)
+	if code, env := g.read("/delivery/v1/singleton/Header"); code != http.StatusOK || len(env.Data["items"].([]any)) != 0 {
+		t.Fatalf("navigation = %d %v, want no items", code, env.Data["items"])
+	}
+
+	// Not a list: served unchanged.
+	other := newGlobalsSite(t)
+	other.publish(other.create("Header", "header", "Header", `{"items":"soon"}`).ID)
+	if code, env := other.read("/delivery/v1/singleton/Header"); code != http.StatusOK || env.Data["items"] != "soon" {
+		t.Fatalf("navigation = %d %v", code, env.Data["items"])
+	}
+}
+
+// failingGet is a store whose page lookups fail.
+type failingGet struct{ *content.MemoryStore }
+
+func (failingGet) Get(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
+	return content.Document{}, errors.New("database gone")
+}
+
+func TestANavigationWhosePagesCannotBeReadIsAnError(t *testing.T) {
+	s := content.NewMemoryStore()
+	page := uuid.NewString()
+	body, _ := json.Marshal(map[string]any{"items": []any{item("a", testfake.Album(0).Title, "page", page)}})
+	d, err := s.Create(context.Background(), tenantA, content.CreateInput{Type: "Header", Slug: "header", Title: "Header", Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(context.Background(), tenantA, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	h := NewRouter(Deps{Store: failingGet{s}, Schemas: schema.Static{R: globalsRegistry()}, TrustHeaderWithoutToken: true})
+	if rec := get(h, "/delivery/v1/singleton/Header", "", tenantA.String()); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("navigation with a failing store = %d %s, want 500", rec.Code, rec.Body)
+	}
+}
+
+func TestOnlyANavigationTypeIsResolved(t *testing.T) {
+	h := &Handlers{}
+	env := Envelope{Type: "Unknown", Data: map[string]any{"items": []any{"x"}}}
+	if err := h.withNavigation(context.Background(), tenantA, env, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.withNavigation(context.Background(), tenantA, env, globalsRegistry()); err != nil {
+		t.Fatal(err)
+	}
+	if got := env.Data["items"].([]any); len(got) != 1 {
+		t.Fatalf("items of an unknown type were changed: %v", got)
 	}
 }

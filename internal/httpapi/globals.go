@@ -319,7 +319,8 @@ func (h *Handlers) globalConflict(ctx context.Context, tid uuid.UUID, c schema.C
 		return err
 	}
 	if !found {
-		return content.ErrNotFound
+		// The version the save names is gone (the document was removed).
+		return &content.VersionConflictError{}
 	}
 	return &content.VersionConflictError{Version: d.Version, UpdatedAt: d.UpdatedAt}
 }

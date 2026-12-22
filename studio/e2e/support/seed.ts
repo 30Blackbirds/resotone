@@ -21,10 +21,11 @@ export interface Project {
   slug: string
 }
 
-async function call<T>(inst: Installation, method: string, path: string, body?: unknown, session?: Session): Promise<T> {
+async function call<T>(inst: Installation, method: string, path: string, body?: unknown, session?: Session, project?: Project): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' }
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (session) headers.authorization = `Bearer ${session.token}`
+  if (project) headers['X-Resotone-Project'] = project.id
   const res = await fetch(`${inst.api}/api/v1/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   const text = await res.text()
   if (!res.ok) throw new Error(`${method} /api/v1/${path} answered ${res.status}: ${text}`)
@@ -87,6 +88,37 @@ export const seed = {
     call(inst, 'POST', `invitation-links/${encodeURIComponent(token)}/accept`, {}, s),
 
   forgotPassword: (inst: Installation, email: string) => call(inst, 'POST', 'auth/password/forgot', { email }),
+
+  /** A component of the project with its fields, as an administrator makes
+   *  one in Components. */
+  async component(inst: Installation, s: Session, p: Project, name: string, kind: string, fields: Record<string, unknown>[]) {
+    const c = await call<{ id: string }>(inst, 'POST', 'components', { name, kind }, s, p)
+    for (const f of fields) await call(inst, 'POST', `components/${c.id}/fields`, f, s, p)
+    return c
+  },
+
+  /** A navigation component, as Add navigation makes it. */
+  navigation: (inst: Installation, s: Session, p: Project, name: string) =>
+    call(inst, 'POST', 'globals', { name, kind: 'navigation' }, s, p),
+
+  /** Saves a global's body as its draft, on top of whatever it has. */
+  async globalDraft(inst: Installation, s: Session, p: Project, name: string, body: Record<string, unknown>) {
+    const g = await call<{ document: { version: number } }>(inst, 'GET', `globals/${name}`, undefined, s, p)
+    return call(inst, 'PUT', `globals/${name}/draft`, { body, baseVersion: g.document.version }, s, p)
+  },
+
+  publishGlobal: (inst: Installation, s: Session, p: Project, name: string) =>
+    call(inst, 'POST', `globals/${name}/publish`, {}, s, p),
+
+  global: (inst: Installation, s: Session, p: Project, name: string) =>
+    call<{ document: { status: string; version: number; body: Record<string, unknown> } }>(inst, 'GET', `globals/${name}`, undefined, s, p),
+
+  /** A page of a content type, published or left a draft. */
+  async page(inst: Installation, s: Session, p: Project, type: string, title: string, pageSlug: string, publish: boolean) {
+    const d = await call<{ id: string }>(inst, 'POST', 'documents', { type, title, slug: pageSlug, body: {} }, s, p)
+    if (publish) await call(inst, 'POST', `documents/${d.id}/publish`, {}, s, p)
+    return d
+  },
 
   me: (inst: Installation, s: Session) =>
     call<{ orgs: { id: string; projects: { id: string; role: string }[] }[] }>(inst, 'GET', 'me', undefined, s),

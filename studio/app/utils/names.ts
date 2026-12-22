@@ -23,3 +23,17 @@ export function listName(label: string): string {
 export function documentSlug(title: string): string {
   return slugify(title).slice(0, MAX_SLUG).replace(/-+$/, '')
 }
+
+/** A component name as a tab says it: words split at "_" and at a capital
+ *  after a small letter, the first word capitalised, an all-capital word kept
+ *  ("SEO_defaults" is "SEO defaults", "mainMenu" is "Main menu"). */
+export function tabLabel(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((w, i) => (w.length > 1 && w === w.toUpperCase() ? w : i === 0 ? w : w.toLowerCase()))
+  const first = words[0] ?? ''
+  words[0] = first.charAt(0).toUpperCase() + first.slice(1)
+  return words.join(' ')
+}

@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,8 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
@@ -323,4 +327,86 @@ func TestRenameANavigation(t *testing.T) {
 	if !strings.Contains(e.logs.String(), "global.navigation_renamed") {
 		t.Fatal("no audit line for the rename")
 	}
+}
+
+// The answers a global gives to a call that cannot go through: a version it
+// did not see, a body of the wrong shape, a version that does not exist.
+func TestGlobalCallsThatCannotGoThrough(t *testing.T) {
+	e := newGlobalsEnv(t)
+	// A save naming a version of a document that was never made is a
+	// conflict: whatever it saw is gone.
+	rec := do(t, e.h, http.MethodPut, "/api/v1/globals/General/draft", tenantA, map[string]any{"body": map[string]any{"siteName": siteName}, "baseVersion": 3})
+	wantStatus(t, rec, http.StatusConflict, "save over a version never made")
+
+	d := e.save(t, "General", map[string]any{"siteName": siteName}, 0)
+	stale := map[string]any{"baseVersion": d.Version + 5}
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/General/publish", tenantA, stale), http.StatusConflict, "publish over a newer version")
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/General/publish", tenantA, map[string]any{"baseVersion": "x"}), http.StatusBadRequest, "publish with a bad body")
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/General/discard", tenantA, map[string]any{"baseVersion": "x"}), http.StatusBadRequest, "discard with a bad body")
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/General/discard", tenantA, stale), http.StatusConflict, "discard over a newer version")
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/General/versions/1/restore", tenantA, map[string]any{"baseVersion": "x"}), http.StatusBadRequest, "restore with a bad body")
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/General/versions/99/restore", tenantA, nil), http.StatusNotFound, "restore a version that does not exist")
+	wantStatus(t, do(t, e.h, http.MethodPatch, "/api/v1/globals/General", tenantA, map[string]any{"name": 1}), http.StatusBadRequest, "rename with a bad body")
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals", tenantA, map[string]any{"name": 1}), http.StatusBadRequest, "add with a bad body")
+
+	// The history of a saved global pages like a document's.
+	rec = do(t, e.h, http.MethodGet, "/api/v1/globals/General/versions?limit=1", tenantA, nil)
+	wantStatus(t, rec, http.StatusOK, "history")
+	if v := decodeInto[struct{ Versions []content.HistoryEntry }](t, rec).Versions; len(v) != 1 {
+		t.Fatalf("history with limit 1 = %+v", v)
+	}
+}
+
+// flakyDocs is the memory store with a switch that makes reading a document
+// by its slug fail, the way a database that went away does.
+type flakyDocs struct {
+	*content.MemoryStore
+	down bool
+}
+
+func (f *flakyDocs) GetBySlug(ctx context.Context, tid uuid.UUID, typ, slug string) (content.Document, error) {
+	if f.down {
+		return content.Document{}, errStoreDown
+	}
+	return f.MemoryStore.GetBySlug(ctx, tid, typ, slug)
+}
+
+// When the documents cannot be read, every global call is a 500 that names
+// nothing of the failure, also after the component itself was found.
+func TestGlobalsWhenTheDocumentsCannotBeRead(t *testing.T) {
+	docs := &flakyDocs{MemoryStore: content.NewMemoryStore()}
+	store := components.NewMemoryStore(docs.MemoryStore)
+	regs := &components.Registries{Store: store}
+	svc := &components.Service{Store: store, Changed: regs.Invalidate}
+	h := NewRouter(Deps{Store: docs, Schemas: regs, Components: svc, Settings: settings.NewMemoryStore(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	tid := uuid.MustParse(tenantA)
+	if _, err := svc.Create(context.Background(), tid, "General", schema.KindGlobal, schema.Field{Name: "siteName", Type: schema.TypeString}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(context.Background(), tid, "Header", schema.KindGlobal, schema.NewNavigation("Header").Fields...); err != nil {
+		t.Fatal(err)
+	}
+	docs.down = true
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodGet, "/api/v1/globals", nil},
+		{http.MethodGet, "/api/v1/globals/General", nil},
+		{http.MethodPost, "/api/v1/globals", map[string]any{"name": "Footer", "kind": "navigation"}},
+		{http.MethodPatch, "/api/v1/globals/Header", map[string]any{"name": "Top"}},
+		{http.MethodPut, "/api/v1/globals/General/draft", map[string]any{"body": map[string]any{"siteName": siteName}}},
+		{http.MethodPut, "/api/v1/globals/Top/draft", map[string]any{"body": map[string]any{"items": []any{}}}},
+		{http.MethodPost, "/api/v1/globals/General/publish", nil},
+		{http.MethodPost, "/api/v1/globals/General/discard", nil},
+		{http.MethodGet, "/api/v1/globals/General/versions", nil},
+	} {
+		rec := do(t, h, c.method, c.path, tenantA, c.body)
+		if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "10.0.0.7") {
+			t.Errorf("%s %s = %d %s, want 500 without the cause", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	// A body that is not JSON of the right shape is refused before any read.
+	docs.down = false
+	wantStatus(t, doRaw(t, h, http.MethodPut, "/api/v1/globals/General/draft", tenantA, `{"body":{},"baseVersion":"x"}`), http.StatusBadRequest, "bad base version")
 }

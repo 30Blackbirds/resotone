@@ -246,6 +246,9 @@ function onDrop(i: number) {
   width: 100%;
   margin: 0;
 }
+.ne__table th {
+  color: var(--rz-text);
+}
 .ne__grip,
 .ne__more {
   width: 40px;
