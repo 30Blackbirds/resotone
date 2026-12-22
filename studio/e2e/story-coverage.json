@@ -3,7 +3,7 @@
   "features": "features/**/*.feature",
   "keyFlows": {
     "Signing in": ["US-R001..US-R007", "US-R010"],
-    "Roles and access": ["US-R008..US-R009", "US-R155 @AC-3", "US-R289 @AC-5"],
+    "Roles and access": ["US-R008..US-R009", "US-R150 @AC-9", "US-R155 @AC-3", "US-R289 @AC-5"],
     "Deletion": ["US-R289 @AC-4"]
   },
   "marker": "E2E"
