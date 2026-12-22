@@ -38,4 +38,7 @@ export const stack = {
   bare: { studio: `http://localhost:${port('E2E_STUDIO_BARE_PORT')}`, api: `http://127.0.0.1:${port('E2E_API_BARE_PORT')}` } as Installation,
   /** The mail sink, the OpenID Connect provider and the control endpoint. */
   fake: `http://127.0.0.1:${port('E2E_FAKE_HTTP_PORT')}`,
+  /** The OTLP receiver the API and Studio export traces to (e2e/support/otlp-sink.mjs). Not in
+   *  scripts/e2e-stack.env: only Playwright starts it, so it has a default here. */
+  otlp: `http://127.0.0.1:${ports.E2E_OTLP_PORT || '4399'}`,
 }

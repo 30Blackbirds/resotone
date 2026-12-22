@@ -40,7 +40,8 @@ export default defineEventHandler(async (event) => {
   const raw = event.method === 'GET' || event.method === 'HEAD' ? undefined : await readRawBody(event, false)
   const body = raw ? new Uint8Array(raw) : undefined
 
-  const res = await fetch(target, { method: event.method, headers, body, redirect: 'manual' })
+  // apiFetch adds the request's traceparent: the API's span joins the page's trace.
+  const res = await apiFetch(target, { method: event.method, headers, body, redirect: 'manual' }, event.context?.otel?.ctx)
   setResponseStatus(event, res.status, res.statusText)
   for (const h of FORWARD_RESPONSE) {
     const v = res.headers.get(h)

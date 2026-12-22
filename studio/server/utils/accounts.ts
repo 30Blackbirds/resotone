@@ -42,12 +42,12 @@ export async function callApi(
   if (bearer) headers.authorization = `Bearer ${bearer}`
   let res: Response
   try {
-    res = await fetch(`${s.apiUrl}/api/v1/${path}`, {
+    res = await apiFetch(`${s.apiUrl}/api/v1/${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'manual',
-    })
+    }, event.context?.otel?.ctx)
   } catch {
     throw createError({ statusCode: 502, statusMessage: 'the Resotone API could not be reached' })
   }
