@@ -33,7 +33,7 @@ func devEnv(t *testing.T) (addr, storageDir string) {
 		"RESONANS_DEV_AUTH": "1", "DATABASE_URL": "", "RESONANS_JWT_ISSUER": "", "RESONANS_JWKS_URL": "",
 		"RESONANS_DELIVERY_TOKEN": "", "RESONANS_STORAGE_DIR": storageDir, "RESONANS_VIDEO_PROVIDER": "vimeo",
 		"BUNNY_STORAGE_ZONE": "", "BUNNY_STORAGE_KEY": "", "BUNNY_STORAGE_ENDPOINT": "",
-		"OTEL_ENABLED": "false", "LOG_LEVEL": "error",
+		"LOG_LEVEL": "error", "OTEL_EXPORTER_OTLP_ENDPOINT": "",
 	} {
 		t.Setenv(k, v)
 	}

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // VideoMeta is the resolved metadata for a video (for the editor: show a
@@ -45,7 +47,7 @@ type VimeoProvider struct {
 func NewVimeoProvider() *VimeoProvider {
 	return &VimeoProvider{
 		oembedBase: "https://vimeo.com/api/oembed.json",
-		client:     &http.Client{Timeout: 8 * time.Second},
+		client:     &http.Client{Timeout: 8 * time.Second, Transport: observability.Transport(nil)},
 	}
 }
 

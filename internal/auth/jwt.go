@@ -4,16 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"time"
 
 	"github.com/lestrrat-go/jwx/v2/jwa"
 	"github.com/lestrrat-go/jwx/v2/jwk"
 	"github.com/lestrrat-go/jwx/v2/jws"
 	"github.com/lestrrat-go/jwx/v2/jwt"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // Default claim names (ADR 0001 §2). `org` carries the tenant, as an
 // organization id; both are overridable so any provider's tokens can be read
 // without changing it.
+// jwksFetchTimeout bounds one fetch of the provider's signing keys.
+const jwksFetchTimeout = 10 * time.Second
+
 const (
 	DefaultTenantClaim = "org"
 	DefaultRoleClaim   = "resonans_role"
@@ -110,7 +117,8 @@ func NewVerifier(ctx context.Context, cfg VerifierConfig) (Verifier, error) {
 	}
 
 	cache := jwk.NewCache(ctx)
-	if err := cache.Register(cfg.JWKSURL); err != nil {
+	jwksClient := &http.Client{Timeout: jwksFetchTimeout, Transport: observability.Transport(nil)}
+	if err := cache.Register(cfg.JWKSURL, jwk.WithHTTPClient(jwksClient)); err != nil {
 		return nil, fmt.Errorf("auth: register jwks url: %w", err)
 	}
 	// Degrade, do not fail: priming is best-effort. If auth/JWKS is

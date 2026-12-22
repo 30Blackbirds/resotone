@@ -3,13 +3,18 @@ package observability
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 // recordingTransport keeps events in memory instead of sending them.
@@ -106,5 +111,44 @@ func TestPanicIsReportedScrubbedAndRepanicked(t *testing.T) {
 func TestScrubEventHandlesNil(t *testing.T) {
 	if scrubEvent(nil, nil) != nil {
 		t.Error("scrubEvent(nil) != nil")
+	}
+}
+
+func TestPanicCarriesTheTraceAndMasksPersonalData(t *testing.T) {
+	memoryTelemetry(t)
+	tr := &recordingTransport{}
+	if err := sentry.Init(sentry.ClientOptions{
+		Dsn:        "https://public@example.invalid/1",
+		Transport:  tr,
+		BeforeSend: scrubEvent,
+	}); err != nil {
+		t.Fatalf("sentry.Init: %v", err)
+	}
+	t.Cleanup(func() { _ = sentry.Init(sentry.ClientOptions{}) })
+
+	email := testfake.Person(3).Email
+	var traceID string
+	h := Server(Sentry{enabled: true}.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		traceID = trace.SpanContextFromContext(r.Context()).TraceID().String()
+		panic(errors.New("no account for " + email))
+	})), slog.New(slog.DiscardHandler))
+
+	func() {
+		defer func() { _ = recover() }()
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+	}()
+
+	events := tr.all()
+	if len(events) != 1 {
+		t.Fatalf("got %d events", len(events))
+	}
+	e := events[0]
+	if traceID == "" || e.Tags["trace_id"] != traceID || e.Contexts["trace"]["trace_id"] != traceID {
+		t.Errorf("event trace = tag %q, context %v; want %q", e.Tags["trace_id"], e.Contexts["trace"], traceID)
+	}
+	for _, ex := range e.Exception {
+		if strings.Contains(ex.Value, email) {
+			t.Errorf("exception value leaks the email: %q", ex.Value)
+		}
 	}
 }

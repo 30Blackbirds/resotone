@@ -65,7 +65,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 - Retention is the operator's choice; Resotone sets none.
 
 **Measured.**
-- OpenTelemetry setup: `internal/observability/observability.go`. Traces, metrics and logs go out over OTLP/HTTP through the standard `OTEL_*` variables. With no endpoint set (and no `OTEL_ENABLED=true`) it is a no-op and logs are plain JSON on stdout. Propagators: W3C trace context and baggage.
+- OpenTelemetry setup: `internal/observability/observability.go`. Traces, metrics and logs go out over OTLP/HTTP through the standard `OTEL_*` variables. With no endpoint set (or `OTEL_SDK_DISABLED=true`) it is a no-op and logs are plain JSON on stdout. Propagators: W3C trace context and baggage. Route-named server spans, database and outgoing client spans, `trace_id` on log lines and a scrubber for personal data: see the README's Observability section.
 - HTTP: the whole server is wrapped in `otelhttp.NewHandler(..., "resotone.http")` (`internal/app/app.go`).
 - Span attributes set by the auth middleware (`setSpanActor` in `internal/auth/middleware.go`): `tenant.id` (the project id) and an id of the user. They are on spans only, never on the resource (comment in `observability.go`: cardinality).
 - Resource attributes: `service.name`, `service.version`, `service.namespace`, `deployment.environment.name`.
@@ -237,7 +237,7 @@ The delivery API serves published documents only and is read-only; preview docum
 - Tenancy: `RESONANS_TENANT_MODE` (default `multi`) and `RESONANS_TENANT_ID` for single-tenant.
 - Source link: `RESONANS_SOURCE_URL` (AGPL source offer).
 - `RESONANS_SCHEMA_PACKS` is ignored since components moved to the database; the server says so at boot.
-- Telemetry and errors: `OTEL_*`, `OTEL_ENABLED`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`.
+- Telemetry and errors: `OTEL_*` (standard variables only), `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`.
 - Studio: `NUXT_EDITOR_URL`, `NUXT_EDITOR_API_URL`, `NUXT_EDITOR_SESSION_SECRET`, `NUXT_PUBLIC_EDITOR_LOCALE`, `NUXT_PUBLIC_SENTRY_DSN`, `NUXT_PUBLIC_SENTRY_ENV`.
 - Naming: the variable prefix is `RESONANS_` (the product's old name), not `RESOTONE_`.
 

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // UserInfoConfig configures NewUserInfo.
@@ -57,7 +59,7 @@ type UserInfo struct {
 func NewUserInfo(cfg UserInfoConfig) *UserInfo {
 	c := cfg.Client
 	if c == nil {
-		c = &http.Client{Timeout: userInfoTimeout}
+		c = &http.Client{Timeout: userInfoTimeout, Transport: observability.Transport(nil)}
 	}
 	return &UserInfo{cfg: cfg, client: c, endpoint: cfg.Endpoint, now: time.Now}
 }

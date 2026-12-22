@@ -19,6 +19,8 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/schema"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // The editor's routes (M6): the page tree, drafts that do not go live, and
@@ -250,6 +252,7 @@ func (h *Handlers) publishDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
+	observability.DocumentsPublished(r.Context(), "editor", 1)
 	writeJSON(w, http.StatusOK, map[string]any{"document": d, "alreadyPublished": false})
 }
 

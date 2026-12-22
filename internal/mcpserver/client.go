@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // Config says where Resotone is and who the server acts as. Nothing here is
@@ -64,7 +66,7 @@ func NewClient(cfg Config) (*Client, error) {
 	}
 	hc := cfg.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = &http.Client{Timeout: 30 * time.Second, Transport: observability.Transport(nil)}
 	}
 	return &Client{cfg: cfg, base: u, hc: hc}, nil
 }

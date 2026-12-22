@@ -35,6 +35,8 @@ import (
 	"github.com/30blackbirds/resotone/internal/tags"
 	"github.com/30blackbirds/resotone/internal/users"
 	"github.com/30blackbirds/resotone/internal/webhooks"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // maxUploadBytes caps the file in an asset upload (25 MiB). The request body
@@ -378,8 +380,8 @@ func NewRouter(d Deps) http.Handler {
 	for _, rt := range h.PublicRoutes() {
 		outer.HandleFunc(rt.Pattern, rt.handler)
 	}
-	outer.Handle("/", auth.NewMiddleware(d.Verifier, opts)(mux))
-	return outer
+	outer.Handle("/", auth.NewMiddleware(d.Verifier, opts)(observability.Routes(mux)))
+	return observability.Routes(outer)
 }
 
 // previewToken issues a short-lived signed token granting draft-read for one

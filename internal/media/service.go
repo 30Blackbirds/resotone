@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/imagevariant"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // Service orchestrates the media library: it writes bytes to the storage
@@ -101,6 +103,7 @@ func (s *Service) Add(ctx context.Context, tenantID uuid.UUID, in UploadInput) (
 		return Asset{}, err
 	}
 	s.notifyStored(out)
+	observability.AssetUploaded(ctx, out.Kind)
 	return out, nil
 }
 
@@ -134,6 +137,7 @@ func (s *Service) Replace(ctx context.Context, tenantID, id uuid.UUID, filename 
 		return Asset{}, err
 	}
 	s.notifyStored(out)
+	observability.AssetUploaded(ctx, out.Kind)
 	return out, nil
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	sentryhttp "github.com/getsentry/sentry-go/http"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // SentryOptions configures optional error capture. Sentry only receives
@@ -73,10 +74,19 @@ func InitSentry(opts SentryOptions) (Sentry, error) {
 // scrubEvent removes request and user data before an event leaves the
 // process. What remains is the error, its stack trace, the method and the
 // URL path: enough to find the bug, without headers, cookies, tokens, query
-// strings, bodies or client addresses.
-func scrubEvent(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
+// strings, bodies or client addresses. Email addresses and tokens in the
+// error text are masked as on spans and logs. The active trace is added as the
+// tag trace_id, so an error leads to its trace.
+func scrubEvent(event *sentry.Event, hint *sentry.EventHint) *sentry.Event {
 	if event == nil {
 		return nil
+	}
+	if hint != nil && hint.Context != nil {
+		tagTrace(event, trace.SpanContextFromContext(hint.Context))
+	}
+	event.Message = MaskString(event.Message)
+	for i := range event.Exception {
+		event.Exception[i].Value = MaskString(event.Exception[i].Value)
 	}
 	if event.Request != nil {
 		event.Request = &sentry.Request{
@@ -87,4 +97,21 @@ func scrubEvent(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	event.User = sentry.User{}
 	event.ServerName = "resotone"
 	return event
+}
+
+func tagTrace(event *sentry.Event, sc trace.SpanContext) {
+	if !sc.IsValid() {
+		return
+	}
+	if event.Tags == nil {
+		event.Tags = map[string]string{}
+	}
+	event.Tags["trace_id"] = sc.TraceID().String()
+	if event.Contexts == nil {
+		event.Contexts = map[string]sentry.Context{}
+	}
+	event.Contexts["trace"] = sentry.Context{
+		"trace_id": sc.TraceID().String(),
+		"span_id":  sc.SpanID().String(),
+	}
 }
