@@ -1,3 +1,16 @@
+# [3.25.0](https://github.com/30blackbirds/resotone/compare/v3.24.0...v3.25.0) (2026-12-22)
+
+
+### Bug Fixes
+
+* **studio:** navigation icon in the registry, global settings centred as designed ([a376f74](https://github.com/30blackbirds/resotone/commit/a376f74288131680368a5867cfd6e6a8895c83d0))
+
+
+### Features
+
+* **globals:** global settings API with navigations ([d58bbe4](https://github.com/30blackbirds/resotone/commit/d58bbe419a0988532a1511bebabf1b8be2cf06f4))
+* **studio:** global settings with navigations ([d5ea600](https://github.com/30blackbirds/resotone/commit/d5ea60001179ebc648e51eac08cb894933b4c961))
+
 # [3.24.0](https://github.com/30blackbirds/resotone/compare/v3.23.0...v3.24.0) (2026-12-22)
 
 
