@@ -31,9 +31,6 @@ func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		pool.Close()
 		return nil, fmt.Errorf("persistence: ping postgres: %w", err)
 	}
-	if err := observability.RecordPoolStats(pool); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("persistence: pool metrics: %w", err)
-	}
+	observability.RecordPoolStats(pool)
 	return pool, nil
 }

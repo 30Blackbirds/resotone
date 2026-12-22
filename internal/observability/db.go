@@ -5,6 +5,7 @@ import (
 
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
 )
 
 // InstrumentPool gives a pool config database client spans: named after the
@@ -14,8 +15,14 @@ func InstrumentPool(cfg *pgxpool.Config) {
 	cfg.ConnConfig.Tracer = otelpgx.NewTracer(otelpgx.WithSpanNameFunc(SQLSpanName))
 }
 
-// RecordPoolStats reports the pool's db.client.connection.* metrics.
-func RecordPoolStats(pool *pgxpool.Pool) error { return otelpgx.RecordStats(pool) }
+// RecordPoolStats reports the pool's db.client.connection.* metrics. A failure
+// to register them goes to the OpenTelemetry error handler: the pool works
+// without its metrics.
+func RecordPoolStats(pool *pgxpool.Pool) {
+	if err := otelpgx.RecordStats(pool); err != nil {
+		otel.Handle(err)
+	}
+}
 
 // SQLSpanName is the low-cardinality name of a statement: its operation and
 // the first table it names, without schema ("SELECT documents"), or the

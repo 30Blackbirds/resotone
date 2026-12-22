@@ -24,6 +24,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
+	"github.com/30blackbirds/resotone/internal/httpapi"
 	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -32,8 +33,8 @@ import (
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
 
-// One delivery request through the server's instrumentation, the delivery
-// router and a real Postgres, exported to memory: it gives a server span named
+// One delivery request, then one editor request, through the server's
+// instrumentation, the real routers and a real Postgres, exported to memory: it gives a server span named
 // after its route, a database span as its child, a log line with the same
 // trace_id, and no email address, token or client address anywhere.
 func TestDeliveryRequestIsTracedWithoutPersonalData(t *testing.T) {
@@ -82,6 +83,9 @@ func TestDeliveryRequestIsTracedWithoutPersonalData(t *testing.T) {
 	mux.Handle("/delivery/", delivery.NewRouter(delivery.Deps{
 		Store: store, Schemas: schema.Static{R: reg}, ServiceToken: serviceToken, Logger: logger,
 	}))
+	mux.Handle("/api/", httpapi.NewRouter(httpapi.Deps{
+		Store: store, Schemas: schema.Static{R: reg}, DevHeader: true, Logger: logger,
+	}))
 	server := observability.Server(observability.Routes(mux), logger)
 	spans.Reset() // the spans of the seeding above are not the request's
 
@@ -99,34 +103,7 @@ func TestDeliveryRequestIsTracedWithoutPersonalData(t *testing.T) {
 	}
 
 	got := spans.GetSpans()
-	var srv tracetest.SpanStub
-	for _, s := range got {
-		if s.SpanKind == trace.SpanKindServer {
-			srv = s
-		}
-	}
-	const route = "/delivery/v1/{type}/{slug}"
-	if srv.Name != "GET "+route {
-		t.Fatalf("server span = %q; want %q (spans: %v)", srv.Name, "GET "+route, names(got))
-	}
-	if !hasAttr(srv.Attributes, "http.route", route) {
-		t.Errorf("server span has no http.route %q: %v", route, srv.Attributes)
-	}
-	var dbChild bool
-	for _, s := range got {
-		if s.SpanKind == trace.SpanKindClient && s.Parent.SpanID() == srv.SpanContext.SpanID() &&
-			hasAttr(s.Attributes, "db.system.name", "postgresql") {
-			dbChild = true
-		}
-	}
-	if !dbChild {
-		t.Errorf("no database span is a child of the server span: %v", names(got))
-	}
-
-	traceID := srv.SpanContext.TraceID().String()
-	if !strings.Contains(logs.String(), `"trace_id":"`+traceID+`"`) {
-		t.Errorf("no log line carries the request's trace_id %s:\n%s", traceID, logs.String())
-	}
+	assertRequestTrace(t, got, "/delivery/v1/{type}/{slug}", logs.String())
 
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(ctx, &rm); err != nil {
@@ -149,6 +126,50 @@ func TestDeliveryRequestIsTracedWithoutPersonalData(t *testing.T) {
 	}
 	if !strings.Contains(string(exported), "resotone.delivery.request") {
 		t.Error("the delivery request was not counted")
+	}
+
+	// The editor API is a second router with two muxes of its own, behind the
+	// sign-in middleware: its spans are named after the innermost route too.
+	spans.Reset()
+	editor := httptest.NewRequest(http.MethodGet, "/api/v1/documents/"+doc.ID.String(), nil)
+	editor.Header.Set("X-Dev-Tenant", tenant.String())
+	rec = httptest.NewRecorder()
+	server.ServeHTTP(rec, editor)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET editor document = %d: %s", rec.Code, rec.Body)
+	}
+	assertRequestTrace(t, spans.GetSpans(), "/api/v1/documents/{id}", logs.String())
+}
+
+// assertRequestTrace checks one request's spans: a server span named after
+// route, a database span as its child, and a log line with its trace_id.
+func assertRequestTrace(t *testing.T, got tracetest.SpanStubs, route, logs string) {
+	t.Helper()
+	var srv tracetest.SpanStub
+	for _, s := range got {
+		if s.SpanKind == trace.SpanKindServer {
+			srv = s
+		}
+	}
+	if srv.Name != "GET "+route {
+		t.Fatalf("server span = %q; want %q (spans: %v)", srv.Name, "GET "+route, names(got))
+	}
+	if !hasAttr(srv.Attributes, "http.route", route) {
+		t.Errorf("server span has no http.route %q: %v", route, srv.Attributes)
+	}
+	var dbChild bool
+	for _, s := range got {
+		if s.SpanKind == trace.SpanKindClient && s.Parent.SpanID() == srv.SpanContext.SpanID() &&
+			hasAttr(s.Attributes, "db.system.name", "postgresql") {
+			dbChild = true
+		}
+	}
+	if !dbChild {
+		t.Errorf("no database span is a child of the %s server span: %v", route, names(got))
+	}
+	traceID := srv.SpanContext.TraceID().String()
+	if !strings.Contains(logs, `"trace_id":"`+traceID+`"`) {
+		t.Errorf("no log line carries the %s request's trace_id %s:\n%s", route, traceID, logs)
 	}
 }
 
