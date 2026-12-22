@@ -71,10 +71,18 @@ Then('I am on the sign-in screen', async ({ page }) => {
 /** WCAG 2.1 A and AA, as axe-core checks them. */
 Then('the screen passes the accessibility check', async ({ page }) => {
   await expect(page.getByRole('heading').first()).toBeVisible()
+  await settle(page)
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   const found = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
   expect(found, 'axe violations').toEqual([])
 })
+
+/** The page at rest for a contrast check: no pointer over a control (a hover
+ *  transition caught halfway has colours no one reads) and no animation running. */
+export async function settle(page: Page): Promise<void> {
+  await page.mouse.move(0, 0)
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+}
 
 export function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

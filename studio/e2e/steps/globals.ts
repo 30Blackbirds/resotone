@@ -10,7 +10,7 @@ import { SUBJECTS } from '../support/mail'
 import { seed, slug } from '../support/seed'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { LINKS } from './accounts'
-import { escape, pressable } from './common'
+import { escape, pressable, settle } from './common'
 
 const ident = (s: string) => s.normalize('NFKD').replace(/[^A-Za-z0-9]/g, '')
 
@@ -294,7 +294,7 @@ Then('Studio says {string}', async ({ page }, words: string) => {
 /** WCAG 2.1 A and AA in the open window: the page under it is inert. */
 Then('the window passes the accessibility check', async ({ page }) => {
   await expect(page.getByRole('dialog').last()).toBeVisible()
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await settle(page)
   const result = await new AxeBuilder({ page }).include('.gt-modal').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   const found = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
   expect(found, 'axe violations').toEqual([])
