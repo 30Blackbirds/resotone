@@ -1,0 +1,121 @@
+// The rules of Global settings that decide something without Nuxt: the name of
+// a navigation, its items, what an item links to, and which tab opens.
+// All names come from rockfaker (seed 42).
+import { describe, expect, it } from 'vitest'
+import { album, band } from '../../test/fake'
+import {
+  formFields,
+  itemsOf,
+  linkView,
+  moveItem,
+  navigationField,
+  navigationNameProblem,
+  newKey,
+  pickTab,
+  validAddress,
+  type Global,
+  type GlobalComponent,
+  type NavItem,
+} from './globals'
+
+// A component name from a band name: letters and digits only.
+const ident = (s: string) => s.normalize('NFKD').replace(/[^A-Za-z0-9]/g, '')
+const main = ident(band(0).name)
+const footer = ident(band(1).name)
+
+const component = (name: string, fields: GlobalComponent['fields']): GlobalComponent => ({
+  id: `id-${name}`,
+  name,
+  kind: 'global',
+  fields,
+  version: 1,
+})
+const global = (name: string, navigation = false): Global => ({
+  component: component(name, navigation ? [{ name: 'items', type: 'navigation' as never }] : []),
+  navigation,
+  document: { id: '', type: name, title: '', slug: '', body: {}, status: 'draft', version: 0, createdAt: '', updatedAt: '' },
+})
+const item = (key: string, label: string, link: NavItem['link']): NavItem => ({ _key: key, label, link })
+
+describe('navigation names (US-R152, US-R155)', () => {
+  it('takes a component name', () => {
+    expect(navigationNameProblem(main, [])).toBe('')
+    expect(navigationNameProblem(`${main}_2`, [])).toBe('')
+  })
+
+  it('refuses an empty name, a name of the wrong shape and a taken one', () => {
+    expect(navigationNameProblem('  ', [])).toBe('empty')
+    expect(navigationNameProblem(`2${main}`, [])).toBe('shape')
+    expect(navigationNameProblem(`${main}-menu`, [])).toBe('shape')
+    expect(navigationNameProblem(main.toLowerCase(), [main])).toBe('taken')
+  })
+
+  it('lets a rename keep its own name', () => {
+    expect(navigationNameProblem(main, [main, footer], main)).toBe('')
+    expect(navigationNameProblem(footer, [main, footer], main)).toBe('taken')
+  })
+})
+
+describe('items (US-R153, US-R154)', () => {
+  const a = item('a', album(0).title, { kind: 'page', target: 'p1' })
+  const b = item('b', album(1).title, { kind: 'url', target: 'https://example.com' })
+  const c = item('c', album(2).title, { kind: 'page', target: 'p2' })
+
+  it('moves an item, and leaves the list alone for a move out of range', () => {
+    expect(moveItem([a, b, c], 2, 0).map((x) => x._key)).toEqual(['c', 'a', 'b'])
+    expect(moveItem([a, b, c], 0, 1).map((x) => x._key)).toEqual(['b', 'a', 'c'])
+    const same = [a, b]
+    expect(moveItem(same, 0, 5)).toBe(same)
+    expect(moveItem(same, 1, 1)).toBe(same)
+  })
+
+  it('gives a new item a key no other item has', () => {
+    const keys = ['a', 'a', 'b', 'z']
+    expect(newKey([a, b], () => keys.shift()!)).toBe('z')
+  })
+
+  it('reads items only from a list', () => {
+    expect(itemsOf([a])).toEqual([a])
+    expect(itemsOf(undefined)).toEqual([])
+    expect(itemsOf({ items: [a] })).toEqual([])
+  })
+
+  it('takes http and https addresses only', () => {
+    expect(validAddress('https://example.com/tour')).toBe(true)
+    expect(validAddress(' http://example.com ')).toBe(true)
+    expect(validAddress('ftp://example.com')).toBe(false)
+    expect(validAddress('example.com')).toBe(false)
+  })
+
+  it('shows a page with its slug, an address as external, and a page that is gone', () => {
+    const pages = [
+      { id: 'p1', title: album(0).title, slug: 'tour', status: 'published' },
+      { id: 'p2', title: album(2).title, slug: 'press', status: 'draft' },
+    ]
+    expect(linkView(a, pages)).toEqual({ kind: 'page', title: album(0).title, slug: 'tour', published: true })
+    expect(linkView(c, pages)).toEqual({ kind: 'page', title: album(2).title, slug: 'press', published: false })
+    expect(linkView(b, pages)).toEqual({ kind: 'url', url: 'https://example.com' })
+    expect(linkView(item('d', 'x', { kind: 'page', target: 'gone' }), pages)).toEqual({ kind: 'missing' })
+  })
+})
+
+describe('components (US-R150, US-R151)', () => {
+  it('puts a navigation field in its own table, not among the fields', () => {
+    const c = component(main, [
+      { name: 'siteName', type: 'string' },
+      { name: 'items', type: 'navigation' as never },
+      { name: 'old', type: 'string', removed: true },
+    ])
+    expect(navigationField(c)).toBe('items')
+    expect(formFields(c).map((f) => f.name)).toEqual(['siteName'])
+    expect(navigationField(component(footer, [{ name: 'siteName', type: 'string' }]))).toBeUndefined()
+  })
+
+  it('opens the tab asked for when it exists, else the first', () => {
+    const gs = [global(main), global(footer, true)]
+    expect(pickTab(gs, footer)).toBe(footer)
+    expect(pickTab(gs, 'nothing')).toBe(main)
+    expect(pickTab(gs, undefined)).toBe(main)
+    expect(pickTab([], footer)).toBe('')
+  })
+})

@@ -6,11 +6,10 @@
 // With unsaved changes, closing asks first (C2).
 //
 // The sections are the pages Studio already has, drawn inside the window;
-// Media is the media library, Lists and Tags their own sections; Global
-// settings is not built yet and says so.
+// Media is the media library, Lists, Tags and Global settings their own
+// sections.
 import { GTConfirmDialog, GTModal } from '@grundtone/vue'
 import { defineAsyncComponent, type Component } from 'vue'
-import NotBuilt from '~/components/shell/NotBuilt.vue'
 import { IN_OVERLAY } from '~/composables/useShell'
 import { sections, type SectionId } from '~/utils/shell'
 
@@ -23,7 +22,7 @@ const shell = useShell()
 // Loaded when first opened, each in the page's own chunk.
 const BODIES: Record<SectionId, Component> = {
   media: defineAsyncComponent(() => import('~/components/shell/MediaSection.vue')),
-  global: NotBuilt,
+  global: defineAsyncComponent(() => import('~/components/shell/GlobalSection.vue')),
   components: defineAsyncComponent(() => import('~/pages/blocks.vue')),
   lists: defineAsyncComponent(() => import('~/components/shell/ListsSection.vue')),
   tags: defineAsyncComponent(() => import('~/components/shell/TagsSection.vue')),
@@ -73,7 +72,7 @@ function onUpdate(v: boolean) {
     <div v-if="shell.overlay.value" class="rz-overlay" :data-section="shell.overlay.value">
       <div class="rz-overlay__page">
         <Suspense>
-          <component :is="BODIES[shell.overlay.value]" :key="shell.overlay.value" v-bind="BODIES[shell.overlay.value] === NotBuilt ? { section: label } : {}" />
+          <component :is="BODIES[shell.overlay.value]" :key="shell.overlay.value" />
           <template #fallback>
             <p class="rz-overlay__loading" role="status">{{ t('Loading…') }}</p>
           </template>

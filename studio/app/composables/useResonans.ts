@@ -43,6 +43,10 @@ export interface Field {
   hosts?: string[]
   pattern?: string
   format?: string
+  /** What editors see; the name when empty. */
+  label?: string
+  /** Shown under the field. */
+  help?: string
 }
 
 // GET /api/v1/me: who is signed in, their organisations and the projects they

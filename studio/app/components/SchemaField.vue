@@ -164,7 +164,7 @@ const urlInvalid = computed(() => {
 <template>
   <div class="rz-field" :data-field-path="path">
     <label class="rz-field__label">
-      {{ field.name }}
+      {{ field.label?.trim() || field.name }}
       <span v-if="field.required" style="color: var(--rz-danger)">*</span>
       <span class="rz-chip" v-if="field.i18n">i18n</span>
       <span class="rz-chip">{{ field.type }}</span>
@@ -282,7 +282,7 @@ const urlInvalid = computed(() => {
         :checked="!!modelValue"
         @change="set(($event.target as HTMLInputElement).checked)"
       />
-      <span>{{ field.name }}</span>
+      <span>{{ field.label?.trim() || field.name }}</span>
     </label>
     <template v-else-if="field.type === 'asset'">
       <EditorAssetPicker :model-value="assetId" @update:model-value="(id: string) => setAsset(id, assetAlt)" />
@@ -344,5 +344,6 @@ const urlInvalid = computed(() => {
     </template>
 
     <p v-else class="rz-field__hint">{{ t('Unknown field type: {type}', { type: field.type }) }}</p>
+    <p v-if="field.help" class="rz-field__hint">{{ field.help }}</p>
   </div>
 </template>

@@ -23,6 +23,16 @@ export type EventName =
   | 'help.support_opened'
   | 'editor.save_refused'
   | 'media.upload_started'
+  | 'global.opened'
+  | 'global.draft_saved'
+  | 'global.published'
+  | 'global.changes_discarded'
+  | 'global.version_restored'
+  | 'global.navigation_created'
+  | 'global.navigation_renamed'
+  | 'navigation.item_added'
+  | 'navigation.item_removed'
+  | 'navigation.reordered'
 
 export function track(name: EventName, data?: Record<string, string | number>): void {
   addBreadcrumb({ category: 'studio', message: name, data, level: 'info' })
