@@ -230,11 +230,12 @@ them with the reasoning. The ones that decide whether the server starts at all:
 The editor (Studio) can report browser errors, and problem reports typed in by editors, to
 a [Sentry](https://sentry.io) project that **you** own. It is off unless you set a DSN.
 
-**What is covered:** the editor's browser app only. It captures unhandled errors, and the
+**What is covered:** the editor's browser app. It captures unhandled errors, and the
 **Help & inspiration → Report a problem** button opens a feedback form whose reports go to
-the same project. **What is not covered:** the Go server (API). It has no Sentry
-integration; its observability path is OpenTelemetry (`OTEL_*`, see
-[.env.example](.env.example)).
+the same project. The Go server (API) reports its own errors and panics when `SENTRY_DSN`
+is set (see [.env.example](.env.example)); each event carries the request's `trace_id` as
+a tag, so it leads to its trace. Traces, metrics and logs go through
+[OpenTelemetry](#observability-opentelemetry), never to Sentry.
 
 **Privacy:** events go to the DSN you configure and nowhere else. Nothing is sent to the
 maintainers of Resotone. With no DSN set, the editor does not start Sentry and sends
@@ -283,6 +284,48 @@ from [Configuration](#configuration) to be usable.)
    and send a report. It appears under **User Feedback** in your project. To test error
    capture, run `setTimeout(() => { throw new Error('sentry test') })` in the browser
    console on the editor page; the event appears under **Issues**.
+
+## Observability (OpenTelemetry)
+
+The server speaks OpenTelemetry through the standard variables and nothing else:
+
+| Variable | What it does |
+| --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Your collector (OTLP/HTTP, e.g. `http://otel-collector:4318`). Export of traces, metrics and logs is **on when this is set** and off when it is empty. Per-signal endpoints work too. |
+| `OTEL_SDK_DISABLED` | `true` turns export off even with an endpoint. |
+| `OTEL_SERVICE_NAME` | Default `resotone`. |
+| `OTEL_RESOURCE_ATTRIBUTES` | Default `service.namespace=resotone`; add e.g. `deployment.environment.name=production`. |
+| `OTEL_TRACES_SAMPLER` | Default parent-based, always on: sample in your collector. |
+
+There is no other switch: `OTEL_ENABLED` and `OTEL_SERVICE_NAMESPACE` were removed.
+
+**Traces.** A server span per request, named after its route template
+(`GET /delivery/v1/{type}/{slug}`, never a raw path); a client span per database statement
+(`SELECT documents`, with the statement but never its values); a client span per outgoing
+call (identity provider keys and user info, webhooks, video oEmbed, storage), which sends
+the W3C `traceparent` header on.
+
+**Metrics.** `http.server.request.duration` and `http.client.request.duration` by route,
+method and status; the database pool (`db.client.connection.*`); the Go runtime; and three
+counters that say whether Resotone does its job:
+
+| Counter | Labels |
+| --- | --- |
+| `resotone.document.published` | `trigger`: `editor` or `schedule` |
+| `resotone.asset.uploaded` | `kind`: `image` or `file` |
+| `resotone.delivery.request` | none |
+
+No tenant, user, document or request id is ever a metric label.
+
+**Logs.** JSON on stdout, always. Each line written during a request carries the span's
+`trace_id` and `span_id`, and every request writes one `http_request` line (method, route,
+status, duration; the health probes at debug level). With export on, the same records go to
+the collector.
+
+**Personal data.** Before anything leaves the process, a scrubber drops or redacts email
+addresses, tokens, passwords, cookies, `Authorization` headers, query strings and client
+addresses on spans, log lines and Sentry events. Opaque ids (the tenant, the user's `sub`)
+stay on spans and logs, never on metrics.
 
 ## Login and roles
 
@@ -749,8 +792,10 @@ them:
 
 - **Content carries no author.** Documents, versions and assets record no user, so
   nothing in your content points back to a person.
-- **Traces.** With `OTEL_ENABLED` on, the token's `sub` goes on each request's trace span
-  as `enduser.id`, with the tenant id. It is sent to the collector you configure.
+- **Traces.** With an OTLP endpoint set, the token's `sub` goes on each request's trace span
+  as `enduser.id`, with the tenant id. It is sent to the collector you configure. Email
+  addresses, tokens, cookies, query strings and client addresses are removed first
+  ([Observability](#observability-opentelemetry)).
 - **Logs.** Login refusals and admin actions are logged with the user's *id* and tenant,
   not their name, email or `sub`.
 - **The editor's cookie** is sealed and holds the provider's tokens for that browser

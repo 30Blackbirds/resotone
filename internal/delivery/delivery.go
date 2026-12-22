@@ -29,6 +29,8 @@ import (
 	"github.com/30blackbirds/resotone/internal/preview"
 	"github.com/30blackbirds/resotone/internal/query"
 	"github.com/30blackbirds/resotone/internal/schema"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // maxList is the largest catalog page, and the page a request gets when it
@@ -132,7 +134,15 @@ func NewRouter(d Deps) http.Handler {
 	// segment cannot hide a real type's documents.
 	mux.HandleFunc("GET /delivery/v1/singleton/{type}", h.getSingleton)
 
-	return auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(gate(d.Projects, d.Logger, h.withRegistry(mux)))
+	return counted(auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(gate(d.Projects, d.Logger, h.withRegistry(observability.Routes(mux)))))
+}
+
+// counted counts every request to the delivery API, answered or refused.
+func counted(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		observability.DeliveryRequest(r.Context())
+		next.ServeHTTP(w, r)
+	})
 }
 
 // deliverySchema is the project's content model for a developer or coding

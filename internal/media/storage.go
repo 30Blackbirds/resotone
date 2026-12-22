@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // StorageBackend stores asset bytes under a key. The metadata lives in the
@@ -86,7 +88,7 @@ func NewBunnyBackend(endpoint, zone, accessKey string) *BunnyBackend {
 		endpoint:  endpoint,
 		zone:      zone,
 		accessKey: accessKey,
-		client:    &http.Client{Timeout: 30 * time.Second},
+		client:    &http.Client{Timeout: 30 * time.Second, Transport: observability.Transport(nil)},
 	}
 }
 

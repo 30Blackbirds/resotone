@@ -27,10 +27,6 @@
       "container HEALTHCHECK and the deploy do. UNMEASURED rather than covered: nothing here",
       "asserts the subcommands dispatch correctly."
     ],
-    "github.com/30blackbirds/resotone/internal/observability": [
-      "OTel wiring. Exercised in every test that boots the app, but it reports 0% because",
-      "the assertions are about the app, not about the exporters. UNMEASURED."
-    ],
     "github.com/30blackbirds/resotone/internal/apidocs": [
       "Holds one file: the drift cell that keeps docs/api/openapi.yaml honest. It has tests and",
       "NO statements of its own, which is a THIRD output shape go test prints and which this",
@@ -110,7 +106,7 @@
     "github.com/30blackbirds/resotone/internal/mcpserver": 86,
     "github.com/30blackbirds/resotone/internal/media": 80,
     "github.com/30blackbirds/resotone/internal/mediaembed": 98,
-    "github.com/30blackbirds/resotone/internal/observability": 0,
+    "github.com/30blackbirds/resotone/internal/observability": 88,
     "github.com/30blackbirds/resotone/internal/orgs": 3,
     "github.com/30blackbirds/resotone/internal/persistence": 0,
     "github.com/30blackbirds/resotone/internal/preview": 90,

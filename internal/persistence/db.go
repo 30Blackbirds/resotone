@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // NewPool constructs a pgx connection pool and verifies connectivity.
@@ -19,6 +21,7 @@ func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	}
 	cfg.MaxConns = 10
 	cfg.MaxConnIdleTime = 30 * time.Second
+	observability.InstrumentPool(cfg)
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -27,6 +30,10 @@ func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("persistence: ping postgres: %w", err)
+	}
+	if err := observability.RecordPoolStats(pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("persistence: pool metrics: %w", err)
 	}
 	return pool, nil
 }

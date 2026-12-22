@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/30blackbirds/resotone/internal/apiref"
 	"github.com/30blackbirds/resotone/internal/auth"
@@ -66,11 +65,9 @@ func Run(ctx context.Context) error {
 	logNodeEnv(stdout, cfg.NodeEnv, cfg.NodeEnvDefaulted)
 
 	providers, err := observability.Setup(ctx, observability.Options{
-		ServiceName:      cfg.OTelServiceName,
-		ServiceNamespace: cfg.OTelServiceNamespace,
-		Version:          version,
-		Environment:      cfg.NodeEnv,
-		Forced:           cfg.OTelEnabled,
+		ServiceName: cfg.OTelServiceName,
+		Version:     version,
+		Environment: cfg.NodeEnv,
 	}, stdout)
 	if err != nil {
 		return fmt.Errorf("observability setup: %w", err)
@@ -83,7 +80,7 @@ func Run(ctx context.Context) error {
 			logger.Warn("observability_shutdown_error", "err", err)
 		}
 	}()
-	logger.Info("observability_initialized", "otel", cfg.OTelEnabled || observability.Enabled())
+	logger.Info("observability_initialized", "otel", observability.Enabled())
 
 	release := cfg.SentryRelease
 	if release == "" {
@@ -477,7 +474,7 @@ func Run(ctx context.Context) error {
 		_, _ = w.Write([]byte(`{"status":"ready"}`))
 	})
 
-	root := otelhttp.NewHandler(errorCapture.Middleware(mux), "resotone.http")
+	root := observability.Server(errorCapture.Middleware(observability.Routes(mux)), logger)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr(),
 		Handler:           root,

@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // ScheduleInterval is how often the runner looks for due schedules: a page
@@ -27,6 +29,7 @@ func RunSchedules(ctx context.Context, ed Editorial, check ScheduleCheck, interv
 		case err != nil && ctx.Err() == nil:
 			log.Error("document.schedule_failed", "err", err)
 		case run.Published > 0 || run.Failed > 0:
+			observability.DocumentsPublished(ctx, "schedule", run.Published)
 			log.Info("document.schedule_ran", "published", run.Published, "failed", run.Failed)
 		}
 	}

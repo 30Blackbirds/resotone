@@ -1,19 +1,21 @@
-// Package observability wires OpenTelemetry (traces + metrics + logs) for the
-// Resotone CMS. Export is
-// OTLP/HTTP via the standard OTEL_* environment variables. When no endpoint is
-// configured the setup is a no-op: global providers stay no-op and logging is
-// plain stdout JSON, keeping local dev free of a Collector.
+// Package observability wires OpenTelemetry (traces, metrics and logs) for
+// Resotone. It is configured only through the standard OTEL_* environment
+// variables: export is on when OTEL_EXPORTER_OTLP_ENDPOINT (or a per-signal
+// endpoint) is set and OTEL_SDK_DISABLED is not "true", and off otherwise.
+// Without export the global providers stay no-op and logging is stdout JSON.
 //
-// Product brief: OTel fra dag ét. site/tenant.id is set per-request on spans,
-// never on the resource (cardinality too high for cross-site metrics).
+// tenant.id is set per request on spans, never on the resource (its
+// cardinality is too high for metrics).
 package observability
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"os"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
+	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
@@ -32,15 +34,19 @@ type Providers struct {
 	shutdowns []func(context.Context) error
 }
 
-// Options control identity attributes on the OTel resource (ADR 0002 §E).
+// DefaultServiceName and DefaultNamespace identify Resotone on the resource
+// unless OTEL_SERVICE_NAME or OTEL_RESOURCE_ATTRIBUTES say otherwise.
+const (
+	DefaultServiceName = "resotone"
+	DefaultNamespace   = "resotone"
+)
+
+// Options are the resource's defaults. The environment wins over every one of
+// them (resource.WithFromEnv runs last).
 type Options struct {
-	ServiceName      string
-	ServiceNamespace string
-	Version          string
-	Environment      string
-	// Forced configures exporters even if the standard OTEL_* endpoint env vars
-	// are unset (used so OTEL_ENABLED=true works as a single toggle).
-	Forced bool
+	ServiceName string
+	Version     string
+	Environment string
 }
 
 // Enabled reports whether OTLP export is configured via the standard env vars.
@@ -56,11 +62,9 @@ func Enabled() bool {
 
 func buildResource(ctx context.Context, opts Options) (*resource.Resource, error) {
 	attrs := []attribute.KeyValue{
-		attribute.String("service.name", opts.ServiceName),
+		attribute.String("service.name", cmp.Or(opts.ServiceName, DefaultServiceName)),
+		attribute.String("service.namespace", DefaultNamespace),
 		attribute.String("service.version", opts.Version),
-	}
-	if opts.ServiceNamespace != "" {
-		attrs = append(attrs, attribute.String("service.namespace", opts.ServiceNamespace))
 	}
 	if opts.Environment != "" {
 		attrs = append(attrs, attribute.String("deployment.environment.name", opts.Environment))
@@ -77,7 +81,7 @@ func buildResource(ctx context.Context, opts Options) (*resource.Resource, error
 // logger; when OTel is active, logs are tee'd to the OTLP log exporter too.
 func Setup(ctx context.Context, opts Options, stdout *slog.Logger) (*Providers, error) {
 	p := &Providers{Logger: stdout}
-	if !opts.Forced && !Enabled() {
+	if !Enabled() {
 		return p, nil
 	}
 
@@ -91,7 +95,7 @@ func Setup(ctx context.Context, opts Options, stdout *slog.Logger) (*Providers, 
 		return nil, err
 	}
 	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(traceExp),
+		sdktrace.WithSpanProcessor(ScrubSpans(sdktrace.NewBatchSpanProcessor(traceExp))),
 		sdktrace.WithResource(res),
 	)
 	otel.SetTracerProvider(tp)
@@ -110,6 +114,9 @@ func Setup(ctx context.Context, opts Options, stdout *slog.Logger) (*Providers, 
 	)
 	otel.SetMeterProvider(mp)
 	p.shutdowns = append(p.shutdowns, mp.Shutdown)
+	if err := runtime.Start(runtime.WithMeterProvider(mp)); err != nil {
+		return nil, err
+	}
 
 	logExp, err := otlploghttp.New(ctx)
 	if err != nil {
@@ -122,7 +129,8 @@ func Setup(ctx context.Context, opts Options, stdout *slog.Logger) (*Providers, 
 	otel.SetLoggerProvider(lp)
 	p.shutdowns = append(p.shutdowns, lp.Shutdown)
 
-	otelHandler := otelslog.NewHandler(opts.ServiceName, otelslog.WithLoggerProvider(lp))
+	otelHandler := ScrubLogs(otelslog.NewHandler(cmp.Or(opts.ServiceName, DefaultServiceName),
+		otelslog.WithLoggerProvider(lp)))
 	p.Logger = slog.New(fanout{handlers: []slog.Handler{stdout.Handler(), otelHandler}})
 
 	return p, nil

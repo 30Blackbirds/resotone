@@ -185,11 +185,9 @@ type Config struct {
 	// modified deployment misdescribe itself.
 	SourceURL string
 
-	// OTel — from day one (product brief). tenant.id is set per-request on
-	// spans, never on the resource (Beslutning J2c).
-	OTelServiceName      string
-	OTelServiceNamespace string
-	OTelEnabled          bool
+	// OTelServiceName names the process in its log lines. OpenTelemetry
+	// itself reads only the standard OTEL_* variables (internal/observability).
+	OTelServiceName string
 
 	// Accounts are Resotone's own sign-in and mail settings.
 	Accounts Accounts
@@ -236,14 +234,6 @@ func getint(key string, def int) int {
 	return def
 }
 
-func getbool(key string, def bool) bool {
-	v := strings.TrimSpace(os.Getenv(key))
-	if v == "" {
-		return def
-	}
-	return v == "true" || v == "1"
-}
-
 // Load reads and validates configuration from the environment.
 func Load() (*Config, error) {
 	cfg := &Config{
@@ -263,7 +253,7 @@ func Load() (*Config, error) {
 		JWTAudience: getenvOptional("RESONANS_JWT_AUDIENCE"),
 		TenantClaim: getenv("RESONANS_TENANT_CLAIM", auth.DefaultTenantClaim),
 		RoleClaim:   getenv("RESONANS_ROLE_CLAIM", auth.DefaultRoleClaim),
-		// Exactly "1" opens it. Not getbool: "true", "yes" and "" stay closed, so
+		// Exactly "1" opens it: "true", "yes" and "" stay closed, so
 		// only one positively declared value can open an auth gate.
 		DevAuth:       strings.TrimSpace(os.Getenv("RESONANS_DEV_AUTH")) == "1",
 		DeliveryToken: getenvOptional("RESONANS_DELIVERY_TOKEN"),
@@ -289,9 +279,7 @@ func Load() (*Config, error) {
 		DefaultLocale: getenv("RESONANS_DEFAULT_LOCALE", "da"),
 		SchemaPacks:   splitList(os.Getenv("RESONANS_SCHEMA_PACKS")),
 
-		OTelServiceName:      getenv("OTEL_SERVICE_NAME", "resotone"),
-		OTelServiceNamespace: getenv("OTEL_SERVICE_NAMESPACE", "resotone"),
-		OTelEnabled:          getbool("OTEL_ENABLED", false),
+		OTelServiceName: getenv("OTEL_SERVICE_NAME", "resotone"),
 
 		SentryDSN:         getenvOptional("SENTRY_DSN"),
 		SentryEnvironment: getenvOptional("SENTRY_ENVIRONMENT"),

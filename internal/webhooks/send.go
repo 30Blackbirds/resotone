@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/observability"
 )
 
 // Request headers. A receiver can rely on these names.
@@ -170,7 +172,7 @@ type HTTPSender struct{ client *http.Client }
 // answer, and it is not a success.
 func NewHTTPSender(transport http.RoundTripper, timeout time.Duration) *HTTPSender {
 	return &HTTPSender{client: &http.Client{
-		Transport:     transport,
+		Transport:     observability.Transport(transport),
 		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
