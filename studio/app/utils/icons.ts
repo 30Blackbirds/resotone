@@ -13,6 +13,7 @@ export const STUDIO_ICONS = {
   file: iconRegistry.file,
   folder: iconRegistry.folder,
   list: iconRegistry.list,
+  menu: iconRegistry.menu,
   settings: iconRegistry.settings,
   'external-link': iconRegistry['external-link'],
   plus: iconRegistry.plus,

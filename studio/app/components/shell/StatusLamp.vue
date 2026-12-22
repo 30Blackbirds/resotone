@@ -13,7 +13,7 @@ const STATES: Record<LampState, StatusLampState> = {
   published: 'ok',
   draft: 'idle',
   changed: 'warning',
-  scheduled: 'busy',
+  scheduled: 'scheduled',
   failed: 'error',
 }
 </script>
@@ -47,10 +47,9 @@ const STATES: Record<LampState, StatusLampState> = {
 .rz-lamp--changed {
   --gt-status-lamp-color: var(--rz-accent);
 }
-/* TODO(grundtone): GTStatusLamp (3.9.0) has no scheduled state; reported 2026-12-21. */
-.rz-lamp--scheduled :deep(.gt-status-lamp__dot) {
-  border-color: var(--rz-ink);
-  background: radial-gradient(circle, var(--rz-ink) 0 1.5px, var(--rz-surface) 2px);
+/* GTStatusLamp's scheduled lamp, in the ink of the redesign. */
+.rz-lamp--scheduled {
+  --gt-status-lamp-color: var(--rz-ink);
 }
 .rz-lamp--failed :deep(.gt-status-lamp__dot) {
   border-color: var(--rz-danger);

@@ -119,9 +119,8 @@ describe('upload', () => {
     await w.findAll('button').find((b) => b.text() === 'Upload')!.trigger('click')
     const rows = w.findAll('.gt-file-upload__upload').map((r) => r.text())
     expect(rows.find((r) => r.includes(small.name))).toContain('Uploaded')
-    expect(rows.find((r) => r.includes(big.name))).toBeUndefined()
-    // The project's limit does not change by trying again, so nothing offers it.
-    expect(w.get('.ml__refused').text()).toBe(`${big.name}: Larger than 1.0 MB, the limit for this project.`)
+    // The project's limit does not change by trying again, so the row has no retry.
+    expect(rows.find((r) => r.includes(big.name))).toContain('Larger than 1.0 MB, the limit for this project.')
     expect(w.findAll('button').some((b) => b.text().startsWith('Try again'))).toBe(false)
     w.unmount()
   })

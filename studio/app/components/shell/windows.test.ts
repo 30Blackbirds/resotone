@@ -22,6 +22,7 @@ vi.mock('~/pages/blocks.vue', () => ({ __esModule: true, default: defineComponen
 vi.mock('~/components/shell/ListsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'lists') }) }))
 vi.mock('~/components/shell/TagsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'tags') }) }))
 vi.mock('~/pages/dashboard.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'activity') }) }))
+vi.mock('~/components/shell/GlobalSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'global') }) }))
 vi.mock('~/components/shell/SettingsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'settings') }) }))
 
 // jsdom lays nothing out, so it has no scrolling.
@@ -207,11 +208,11 @@ describe('the overlay', () => {
     w.unmount()
   })
 
-  it('says a section that is not built yet is not built', async () => {
+  it('draws Global settings in its own section', async () => {
     const w = await mountIt('./ShellOverlay.vue')
     await useShell().openSection('global')
     await tick()
-    expect($('.rz-overlay')?.textContent).toContain('Global settings is not built yet')
+    expect($('.rz-overlay .body')?.textContent).toBe('global')
     w.unmount()
   })
 

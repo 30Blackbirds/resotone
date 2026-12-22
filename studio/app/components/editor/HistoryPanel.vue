@@ -6,7 +6,14 @@ import { actionLabel, canRestore, nextBefore } from '~/utils/editor/history'
 import { relativeTime } from '~/utils/editor/comments'
 import type { HistoryEntry, Member } from '~/utils/editor/types'
 
-const props = defineProps<{ documentId: string; version: number; canEdit: boolean; members: Member[] }>()
+const props = defineProps<{
+  documentId: string
+  version: number
+  canEdit: boolean
+  members: Member[]
+  /** Where the history comes from, when not the document's own (a global's). */
+  fetch?: (before: number | undefined, limit: number) => Promise<HistoryEntry[]>
+}>()
 const emit = defineEmits<{ restore: [version: number] }>()
 const { t } = useT()
 const { editor } = useResonans()
@@ -22,7 +29,7 @@ async function load(before?: number) {
   loading.value = true
   failed.value = false
   try {
-    const page = await editor.history(props.documentId, before, LIMIT)
+    const page = props.fetch ? await props.fetch(before, LIMIT) : await editor.history(props.documentId, before, LIMIT)
     entries.value = before ? [...entries.value, ...page] : page
     more.value = nextBefore(page, LIMIT)
   } catch {

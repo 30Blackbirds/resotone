@@ -8,7 +8,7 @@ import (
 func TestFieldTypeOf(t *testing.T) {
 	all := []FieldType{
 		TypeString, TypeText, TypeRichText, TypeNumber, TypeBoolean, TypeAsset, TypeReference,
-		TypeBlocks, TypeArray, TypeDate, TypeDateTime, TypeURL, TypeEnum, TypeMediaEmbed, TypeLink, TypeComponent,
+		TypeBlocks, TypeArray, TypeDate, TypeDateTime, TypeURL, TypeEnum, TypeMediaEmbed, TypeLink, TypeComponent, TypeNavigation,
 	}
 	if len(FieldTypes) != len(all) {
 		t.Errorf("FieldTypes has %d entries, want %d", len(FieldTypes), len(all))

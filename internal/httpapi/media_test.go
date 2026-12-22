@@ -468,7 +468,7 @@ func TestMediaHelpers(t *testing.T) {
 	if got := h.allowedTypes(r); len(got) != len(media.AllowedTypes()) {
 		t.Errorf("allowedTypes without a tenant = %v", got)
 	}
-	h.mediaEvent(r, "media.test", uuid.Nil, "n", 1, "m", int64(2), "s", "x")
+	h.auditEvent(r, "media.test", uuid.Nil, "n", 1, "m", int64(2), "s", "x")
 }
 
 // A file in the bin is removed for good with 204; a live file is a conflict,

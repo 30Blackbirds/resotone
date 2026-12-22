@@ -124,6 +124,8 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 		return validateAsset(v, path)
 	case TypeLink:
 		return validateLinkShape(v, path)
+	case TypeNavigation:
+		return validateNavigationShape(v, path)
 	case TypeComponent:
 		return validateComponentShape(r, v, path)
 	case TypeReference:

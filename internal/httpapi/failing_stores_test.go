@@ -368,6 +368,9 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/documents/{id}/draft":               `{"title":"x"}`,
 		"POST /api/v1/documents/{id}/schedule":           `{"publishAt":"2099-01-01T00:00:00Z"}`,
 
+		"POST /api/v1/globals":                                     `{"name":"x","kind":"navigation"}`,
+		"PATCH /api/v1/globals/{component}":                        `{"name":"y"}`,
+		"PUT /api/v1/globals/{component}/draft":                    `{"body":{}}`,
 		"POST /api/v1/components":                                  `{"name":"x","kind":"nestable"}`,
 		"PUT /api/v1/components/{id}":                              `{"version":1,"fields":[]}`,
 		"PATCH /api/v1/components/{id}":                            `{"name":"y","version":1}`,
@@ -414,8 +417,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 96 {
-		t.Fatalf("checked %d store routes, want 96 (103 routes, 7 not walked here)", checked)
+	if checked != 105 {
+		t.Fatalf("checked %d store routes, want 105 (112 routes, 7 not walked here)", checked)
 	}
 }
 

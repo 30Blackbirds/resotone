@@ -61,6 +61,9 @@ type Tx interface {
 	// RenameType moves documents of type from to type to, and the type's
 	// entry in the project's enabled types.
 	RenameType(from, to string) error
+	// MoveSingleton sets the slug of a singleton type's documents and their
+	// drafts, so a renamed global component is found at its new fixed slug.
+	MoveSingleton(docType, slug string) error
 }
 
 // Ensure adds the components of cs that the project does not have yet (same

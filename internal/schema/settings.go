@@ -245,7 +245,7 @@ func (k *settingsCheck) defaultValue(f Field) {
 		return
 	}
 	switch f.Type {
-	case TypeBlocks, TypeComponent, TypeArray, TypeReference, TypeAsset, TypeMediaEmbed, TypeLink:
+	case TypeBlocks, TypeComponent, TypeArray, TypeReference, TypeAsset, TypeMediaEmbed, TypeLink, TypeNavigation:
 		k.add(f.Name, "default", "a %s field has no default value", f.Type)
 		return
 	}

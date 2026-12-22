@@ -47,10 +47,10 @@ func (h *Handlers) assetWithURL(a media.Asset) assetResponse {
 	return out
 }
 
-// mediaEvent marks a media action on the request's span and writes the audit
-// line Activity will read from (PR 11). Ids, kinds and counts only: never a
-// file name, alt text or tag.
-func (h *Handlers) mediaEvent(r *http.Request, event string, target uuid.UUID, kv ...any) {
+// auditEvent marks an action on the request's span and writes the audit line
+// Activity will read from (PR 11). Ids, kinds, names of components and counts
+// only: never a file name, alt text, tag or a value someone typed.
+func (h *Handlers) auditEvent(r *http.Request, event string, target uuid.UUID, kv ...any) {
 	attrs := make([]attribute.KeyValue, 0, len(kv)/2)
 	for i := 0; i+1 < len(kv); i += 2 {
 		k, _ := kv[i].(string)
@@ -163,7 +163,7 @@ func (h *Handlers) uploadAsset(w http.ResponseWriter, r *http.Request) {
 		h.writeUploadErr(w, r, err)
 		return
 	}
-	h.mediaEvent(r, "media.uploaded", a.ID, "kind", string(media.KindOf(a.Mime)), "bytes", a.SizeBytes)
+	h.auditEvent(r, "media.uploaded", a.ID, "kind", string(media.KindOf(a.Mime)), "bytes", a.SizeBytes)
 	writeJSON(w, http.StatusCreated, h.assetWithURL(a))
 }
 
@@ -368,7 +368,7 @@ func (h *Handlers) patchAsset(w http.ResponseWriter, r *http.Request) {
 	if p.FolderSet && body.Filename == nil && body.Alt == nil && body.Copyright == nil && body.Tags == nil && body.Focus == nil {
 		event = "media.moved"
 	}
-	h.mediaEvent(r, event, a.ID, "properties", body.changed())
+	h.auditEvent(r, event, a.ID, "properties", body.changed())
 	writeJSON(w, http.StatusOK, h.assetWithURL(a))
 }
 
@@ -391,7 +391,7 @@ func (h *Handlers) replaceAsset(w http.ResponseWriter, r *http.Request) {
 		h.writeUploadErr(w, r, err)
 		return
 	}
-	h.mediaEvent(r, "media.replaced", a.ID, "kind", string(media.KindOf(a.Mime)), "bytes", a.SizeBytes)
+	h.auditEvent(r, "media.replaced", a.ID, "kind", string(media.KindOf(a.Mime)), "bytes", a.SizeBytes)
 	writeJSON(w, http.StatusOK, h.assetWithURL(a))
 }
 
@@ -460,12 +460,12 @@ func (h *Handlers) deleteAsset(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var inUse *media.InUseError
 		if errors.As(err, &inUse) {
-			h.mediaEvent(r, "media.delete_refused", id, "uses", len(inUse.Uses))
+			h.auditEvent(r, "media.delete_refused", id, "uses", len(inUse.Uses))
 		}
 		h.writeMediaErr(w, r, err)
 		return
 	}
-	h.mediaEvent(r, "media.deleted", a.ID)
+	h.auditEvent(r, "media.deleted", a.ID)
 	writeJSON(w, http.StatusOK, h.assetWithURL(a))
 }
 
@@ -485,7 +485,7 @@ func (h *Handlers) purgeAsset(w http.ResponseWriter, r *http.Request) {
 		h.writeMediaErr(w, r, err)
 		return
 	}
-	h.mediaEvent(r, "media.purged", a.ID)
+	h.auditEvent(r, "media.purged", a.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -504,7 +504,7 @@ func (h *Handlers) restoreAsset(w http.ResponseWriter, r *http.Request) {
 		h.writeMediaErr(w, r, err)
 		return
 	}
-	h.mediaEvent(r, "media.restored", a.ID)
+	h.auditEvent(r, "media.restored", a.ID)
 	writeJSON(w, http.StatusOK, h.assetWithURL(a))
 }
 
@@ -539,7 +539,7 @@ func (h *Handlers) createAssetFolder(w http.ResponseWriter, r *http.Request) {
 		h.writeMediaErr(w, r, err)
 		return
 	}
-	h.mediaEvent(r, "media.folder_created", f.ID)
+	h.auditEvent(r, "media.folder_created", f.ID)
 	writeJSON(w, http.StatusCreated, f)
 }
 
@@ -561,7 +561,7 @@ func (h *Handlers) renameAssetFolder(w http.ResponseWriter, r *http.Request) {
 		h.writeMediaErr(w, r, err)
 		return
 	}
-	h.mediaEvent(r, "media.folder_renamed", f.ID)
+	h.auditEvent(r, "media.folder_renamed", f.ID)
 	writeJSON(w, http.StatusOK, f)
 }
 
@@ -578,7 +578,7 @@ func (h *Handlers) deleteAssetFolder(w http.ResponseWriter, r *http.Request) {
 		h.writeMediaErr(w, r, err)
 		return
 	}
-	h.mediaEvent(r, "media.folder_deleted", id)
+	h.auditEvent(r, "media.folder_deleted", id)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -642,10 +642,10 @@ func (h *Handlers) writeKnownMediaErr(w http.ResponseWriter, r *http.Request, er
 		coded(http.StatusConflict, "folder_not_empty",
 			"the folder holds "+strconv.Itoa(notEmpty.Count)+" files; move or delete them first", "count", notEmpty.Count)
 	case errors.As(err, &tooLarge):
-		h.mediaEvent(r, "media.upload_refused", uuid.Nil, "reason", "too_large")
+		h.auditEvent(r, "media.upload_refused", uuid.Nil, "reason", "too_large")
 		writeTooLarge(w, tooLarge.Max)
 	case errors.Is(err, media.ErrUnsupportedType):
-		h.mediaEvent(r, "media.upload_refused", uuid.Nil, "reason", "type_not_allowed")
+		h.auditEvent(r, "media.upload_refused", uuid.Nil, "reason", "type_not_allowed")
 		coded(http.StatusUnsupportedMediaType, "type_not_allowed",
 			"this type of file is not allowed (judged from the file content, not its name)", "allowed", h.allowedTypes(r))
 	case errors.Is(err, media.ErrKindMismatch):

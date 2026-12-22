@@ -78,16 +78,25 @@ async function expectAccessible(page: Page, include?: string) {
 
 Then('the screen passes the accessibility check', async ({ page }) => {
   await expect(page.getByRole('heading').first()).toBeVisible()
+  await settle(page)
   await expectAccessible(page)
 })
 
-/** The open dialog alone, once it has finished appearing: colours measured
- *  halfway through its transition are not the ones a person reads. */
+/** The open dialogs alone (a window may open over another), once the top one
+ *  has finished appearing: colours measured halfway through its transition are
+ *  not the ones a person reads. */
 Then('the dialog passes the accessibility check', async ({ page }) => {
-  await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toBeVisible()
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await expect(page.getByRole('dialog').or(page.getByRole('alertdialog')).last()).toBeVisible()
+  await settle(page)
   await expectAccessible(page, '[role="dialog"], [role="alertdialog"]')
 })
+
+/** The page at rest for a contrast check: no pointer over a control (a hover
+ *  transition caught halfway has colours no one reads) and no animation running. */
+export async function settle(page: Page): Promise<void> {
+  await page.mouse.move(0, 0)
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+}
 
 export function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

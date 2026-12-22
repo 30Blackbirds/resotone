@@ -256,6 +256,19 @@ func (t *pgTx) Bodies(fn content.BodyVisitor) error {
 	return nil
 }
 
+func (t *pgTx) MoveSingleton(docType, slug string) error {
+	if _, err := t.tx.Exec(t.ctx,
+		`update resonans_app.document_drafts dr set slug = $2
+		   from resonans_app.documents d
+		  where d.id = dr.document_id and d.tenant_id = dr.tenant_id and d.type = $1`, docType, slug); err != nil {
+		return fmt.Errorf("components: move singleton drafts: %w", err)
+	}
+	if _, err := t.tx.Exec(t.ctx, `update resonans_app.documents set slug = $2 where type = $1`, docType, slug); err != nil {
+		return fmt.Errorf("components: move singleton: %w", err)
+	}
+	return nil
+}
+
 func (t *pgTx) RenameType(from, to string) error {
 	if _, err := t.tx.Exec(t.ctx, `update resonans_app.documents set type = $2 where type = $1`, from, to); err != nil {
 		return fmt.Errorf("components: rename documents: %w", err)

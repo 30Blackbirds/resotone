@@ -469,3 +469,19 @@ func TestRewriteLeavesWhatItCannotRead(t *testing.T) {
 		t.Errorf("untouched = %s, %v, %v", b, changed, err)
 	}
 }
+
+// Renaming a global moves its one document to the new type and to the slug
+// the new name gives it, so the site finds it under the new name only.
+func TestRename_GlobalMovesItsDocument(t *testing.T) {
+	f := newFixture(t)
+	nav := f.put("Header", schema.KindGlobal, schema.NewNavigation("Header").Fields...)
+	d := f.published("Header", schema.SingletonSlug("Header"), `{"items":[]}`)
+
+	if _, err := f.svc.Rename(f.ctx, f.project, nav.ID, "Top", nav.Version); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	got := f.document(d.ID)
+	if got.Type != "Top" || got.Slug != schema.SingletonSlug("Top") {
+		t.Errorf("document = %s %s, want Top %s", got.Type, got.Slug, schema.SingletonSlug("Top"))
+	}
+}

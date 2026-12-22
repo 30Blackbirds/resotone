@@ -12,11 +12,17 @@ import type { BlockType, Field } from '~/composables/useResonans'
 // "body.2.heading"). Visual editing uses it to jump from a click in the preview
 // to this field; it is optional so the field still works outside the editor.
 const { t } = useT()
-const props = defineProps<{ field: Field; modelValue: unknown; blockDefs?: BlockType[]; path?: string }>()
+// locale: show a translated field in this language only (a language menu
+// outside chooses it); without it every language is shown.
+const props = defineProps<{ field: Field; modelValue: unknown; blockDefs?: BlockType[]; path?: string; locale?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [unknown] }>()
 
 // Active locales — v1 hardcoded; later resolved from the tenant config.
 const LOCALES = ['da', 'en'] as const
+// The field's name as editors see it; every input of the field is named by it.
+const fieldName = computed(() => props.field.label?.trim() || props.field.name)
+const labelId = useId()
+const shownLocales = computed(() => (props.locale ? [props.locale] : [...LOCALES]))
 
 // i18n string/text render as per-locale inputs; i18n richtext gets its own
 // per-locale rich-text editors (handled separately below).
@@ -163,8 +169,8 @@ const urlInvalid = computed(() => {
 
 <template>
   <div class="rz-field" :data-field-path="path">
-    <label class="rz-field__label">
-      {{ field.name }}
+    <label :id="labelId" class="rz-field__label">
+      {{ fieldName }}
       <span v-if="field.required" style="color: var(--rz-danger)">*</span>
       <span class="rz-chip" v-if="field.i18n">i18n</span>
       <span class="rz-chip">{{ field.type }}</span>
@@ -172,15 +178,15 @@ const urlInvalid = computed(() => {
 
     <!-- i18n scalar: one input per locale -->
     <template v-if="isI18nScalar">
-      <div v-for="loc in LOCALES" :key="loc" style="margin-bottom: 6px">
-        <textarea
+      <div v-for="loc in shownLocales" :key="loc" style="margin-bottom: 6px">
+        <textarea :aria-label="`${fieldName} (${loc})`"
           v-if="field.type !== 'string'"
           class="rz-textarea"
           :placeholder="loc"
           :value="i18nVal(loc)"
           @input="setI18n(loc, ($event.target as HTMLTextAreaElement).value)"
         />
-        <input
+        <input :aria-label="`${fieldName} (${loc})`"
           v-else
           class="rz-input"
           :placeholder="loc"
@@ -192,7 +198,7 @@ const urlInvalid = computed(() => {
 
     <!-- i18n richtext: one rich-text editor per locale -->
     <template v-else-if="isI18nRich">
-      <div v-for="loc in LOCALES" :key="loc" style="margin-bottom: 8px">
+      <div v-for="loc in shownLocales" :key="loc" style="margin-bottom: 8px">
         <div class="rz-field__hint" style="margin-bottom: 3px">{{ loc }}</div>
         <RichTextField :model-value="i18nVal(loc)" @update:model-value="(v: string) => setI18n(loc, v)" />
       </div>
@@ -206,34 +212,34 @@ const urlInvalid = computed(() => {
     />
 
     <!-- non-i18n scalars -->
-    <input
+    <input :aria-labelledby="labelId"
       v-else-if="field.type === 'string'"
       class="rz-input"
       :type="field.format === 'email' ? 'email' : 'text'"
       :value="scalar"
       @input="set(($event.target as HTMLInputElement).value)"
     />
-    <textarea
+    <textarea :aria-labelledby="labelId"
       v-else-if="field.type === 'text'"
       class="rz-textarea"
       :value="scalar"
       @input="set(($event.target as HTMLTextAreaElement).value)"
     />
-    <input
+    <input :aria-labelledby="labelId"
       v-else-if="field.type === 'number'"
       class="rz-input"
       type="number"
       :value="scalar"
       @input="set(Number(($event.target as HTMLInputElement).value))"
     />
-    <input
+    <input :aria-labelledby="labelId"
       v-else-if="field.type === 'date'"
       class="rz-input"
       type="date"
       :value="scalar"
       @input="set(($event.target as HTMLInputElement).value || undefined)"
     />
-    <input
+    <input :aria-labelledby="labelId"
       v-else-if="field.type === 'datetime'"
       class="rz-input"
       type="datetime-local"
@@ -241,7 +247,7 @@ const urlInvalid = computed(() => {
       @input="setDatetime(($event.target as HTMLInputElement).value)"
     />
     <template v-else-if="field.type === 'url'">
-      <input
+      <input :aria-labelledby="labelId"
         class="rz-input"
         type="url"
         placeholder="https://"
@@ -253,7 +259,7 @@ const urlInvalid = computed(() => {
       </p>
     </template>
     <template v-else-if="field.type === 'mediaEmbed'">
-      <input
+      <input :aria-labelledby="labelId"
         class="rz-input"
         :placeholder="t('Paste a link or embed code')"
         :value="embedText"
@@ -267,7 +273,7 @@ const urlInvalid = computed(() => {
       </p>
       <p class="rz-field__hint">{{ t('For Bandcamp, paste the embed code from Share / Embed.') }}</p>
     </template>
-    <select
+    <select :aria-labelledby="labelId"
       v-else-if="field.type === 'enum'"
       class="rz-input"
       :value="scalar"
@@ -282,7 +288,7 @@ const urlInvalid = computed(() => {
         :checked="!!modelValue"
         @change="set(($event.target as HTMLInputElement).checked)"
       />
-      <span>{{ field.name }}</span>
+      <span>{{ fieldName }}</span>
     </label>
     <template v-else-if="field.type === 'asset'">
       <EditorAssetPicker :model-value="assetId" @update:model-value="(id: string) => setAsset(id, assetAlt)" />
@@ -291,11 +297,12 @@ const urlInvalid = computed(() => {
         class="rz-input"
         style="margin-top: 6px"
         :placeholder="t('Alt text (describe the image)')"
+        :aria-label="t('Alt text (describe the image)')"
         :value="assetAlt"
         @input="setAsset(assetId, ($event.target as HTMLInputElement).value)"
       />
     </template>
-    <input
+    <input :aria-labelledby="labelId"
       v-else-if="field.type === 'reference'"
       class="rz-input"
       :placeholder="t('{ref} id', { ref: field.ref ?? '' })"
@@ -327,7 +334,7 @@ const urlInvalid = computed(() => {
           <button type="button" :aria-label="t('Remove')" style="margin-left: 4px" @click="removeItem(i)"><GTIcon name="close" size="sm" /></button>
         </span>
       </div>
-      <input
+      <input :aria-labelledby="labelId"
         v-model="newItem"
         class="rz-input"
         :placeholder="t('Add and press Enter')"
@@ -338,11 +345,12 @@ const urlInvalid = computed(() => {
 
     <!-- array of objects (non-block): JSON fallback until a repeater UI lands -->
     <template v-else-if="field.type === 'array'">
-      <textarea class="rz-textarea" style="min-height: 160px; font-family: ui-monospace, monospace" v-model="jsonText" @blur="commitJson" />
+      <textarea :aria-labelledby="labelId" class="rz-textarea" style="min-height: 160px; font-family: ui-monospace, monospace" v-model="jsonText" @blur="commitJson" />
       <p v-if="jsonError" class="rz-field__hint" style="color: var(--rz-danger)">{{ jsonError }}</p>
       <p class="rz-field__hint">{{ t('Array field. A repeater UI will follow in a later increment.') }}</p>
     </template>
 
     <p v-else class="rz-field__hint">{{ t('Unknown field type: {type}', { type: field.type }) }}</p>
+    <p v-if="field.help" class="rz-field__hint">{{ field.help }}</p>
   </div>
 </template>

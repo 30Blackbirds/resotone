@@ -89,6 +89,25 @@ func (s *MemoryStore) VisitBodies(tenantID uuid.UUID, fn BodyVisitor) error {
 	return nil
 }
 
+// MoveSingleton puts the documents of a singleton type, and their drafts, at
+// the type's fixed slug: a renamed global component keeps its one document
+// reachable (US-R154).
+func (s *MemoryStore) MoveSingleton(tenantID uuid.UUID, docType, slug string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, d := range s.byID {
+		if d.TenantID != tenantID || d.Type != docType {
+			continue
+		}
+		d.Slug = slug
+		s.byID[id] = d
+		if dr, ok := s.drafts[id]; ok {
+			dr.Slug = slug
+			s.drafts[id] = dr
+		}
+	}
+}
+
 // RenameType moves every document of type from to type to.
 func (s *MemoryStore) RenameType(tenantID uuid.UUID, from, to string) {
 	s.mu.Lock()
