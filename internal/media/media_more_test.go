@@ -108,6 +108,8 @@ type failingBackend struct{}
 func (failingBackend) Put(context.Context, string, string, []byte) error {
 	return errors.New("disk full")
 }
+func (failingBackend) Delete(context.Context, string) error { return errors.New("backend down") }
+
 func (failingBackend) Name() string { return "failing" }
 
 func TestStorageKeyKeepsOnlyTheDetectedExtension(t *testing.T) {
@@ -214,6 +216,7 @@ type byteServerStub struct {
 }
 
 func (s byteServerStub) Put(context.Context, string, string, []byte) error { return nil }
+func (s byteServerStub) Delete(context.Context, string) error              { return nil }
 func (s byteServerStub) Name() string                                      { return "stub" }
 func (s byteServerStub) Open(string) (io.ReadSeekCloser, int64, error) {
 	if s.openErr != nil {

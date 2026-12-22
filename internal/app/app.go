@@ -261,7 +261,7 @@ func Run(ctx context.Context) error {
 		}
 		assetServer = media.NewAssetServer(server, []media.AssetOption{media.WithVariantCache(cache)}, media.WithWarmLogger(logger))
 	}
-	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend), mediaOptions(mediaStore, store, assetServer)...)
+	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend), mediaOptions(mediaStore, store, assetServer, logger)...)
 
 	var videoProvider media.VideoProvider
 	if cfg.VideoProvider != "" {
@@ -367,6 +367,20 @@ func Run(ctx context.Context) error {
 	}()
 
 	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
+
+	// Stored files whose record is gone (a file removed for good, the old bytes
+	// of a replace, a purged project) are deleted here, and tried again while
+	// the storage backend fails.
+	deletionsCtx, stopDeletions := context.WithCancel(ctx)
+	deletionsDone := make(chan struct{})
+	go func() {
+		defer close(deletionsDone)
+		mediaSvc.RunDeletions(deletionsCtx, media.DeletionInterval)
+	}()
+	defer func() {
+		stopDeletions()
+		<-deletionsDone
+	}()
 
 	// Scheduled publishes (US-R133) run in this process like the dispatcher;
 	// the store makes each one run once across processes.
@@ -677,8 +691,8 @@ func projectGate(s *orgs.Store) delivery.ProjectGate {
 // mediaOptions wires where files are used and the image warmer. Postgres finds
 // the documents that may use a file with a query; the in-memory store reads
 // every document of the in-memory content store.
-func mediaOptions(store media.Store, docs content.Store, warm *media.AssetServer) []media.ServiceOption {
-	var opts []media.ServiceOption
+func mediaOptions(store media.Store, docs content.Store, warm *media.AssetServer, logger *slog.Logger) []media.ServiceOption {
+	opts := []media.ServiceOption{media.WithLogger(logger)}
 	src, ok := store.(media.DocumentSource)
 	if !ok {
 		src = documentLister(docs)

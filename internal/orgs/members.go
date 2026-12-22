@@ -399,26 +399,3 @@ func (s *Store) RemoveMember(ctx context.Context, caller, org, person uuid.UUID,
 	})
 	return out, err
 }
-
-// eraseIfAlone erases a person's personal data when they belong to no
-// organisation any more. The row stays, so authorship keeps resolving; the
-// identity is replaced, so it can never sign in again.
-func (t *txn) eraseIfAlone(person uuid.UUID) (bool, error) {
-	if err := t.scope("app.person_id", person.String()); err != nil {
-		return false, err
-	}
-	var any bool
-	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members where person_id = $1)`, person).Scan(&any); err != nil {
-		return false, fmt.Errorf("orgs: remaining memberships: %w", err)
-	}
-	if any {
-		return false, nil
-	}
-	tag, err := t.Exec(t.ctx, `update resonans_app.people set issuer = 'erased', sub = 'erased:' || id::text,
-		display_name = '', email = null, status = 'erased', erased_at = now(), last_login_at = null
-		where id = $1 and status <> 'erased'`, person)
-	if err != nil {
-		return false, fmt.Errorf("orgs: erase: %w", err)
-	}
-	return tag.RowsAffected() == 1, nil
-}

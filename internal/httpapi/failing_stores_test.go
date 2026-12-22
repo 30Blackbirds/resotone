@@ -173,6 +173,10 @@ func (failingMedia) Restore(context.Context, uuid.UUID, uuid.UUID) (media.Asset,
 	return media.Asset{}, errStoreDown
 }
 
+func (failingMedia) Purge(context.Context, uuid.UUID, uuid.UUID) (media.Asset, error) {
+	return media.Asset{}, errStoreDown
+}
+
 type failingSettings struct{}
 
 func (failingSettings) EnabledTypes(context.Context, uuid.UUID) ([]string, error) {
@@ -410,8 +414,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 95 {
-		t.Fatalf("checked %d store routes, want 95 (102 routes, 7 not walked here)", checked)
+	if checked != 96 {
+		t.Fatalf("checked %d store routes, want 96 (103 routes, 7 not walked here)", checked)
 	}
 }
 

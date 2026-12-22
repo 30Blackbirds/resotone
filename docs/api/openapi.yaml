@@ -2359,6 +2359,27 @@ paths:
           description: In the bin
     parameters:
     - $ref: '#/components/parameters/AssetID'
+  /api/v1/assets/{id}/permanent:
+    delete:
+      summary: Remove a file in the bin for good
+      description: 'Removes the asset record, then deletes its stored bytes. When the storage backend
+        fails, the record is still removed and the server deletes the bytes later, retrying until it
+        succeeds. Cannot be undone. Admin.'
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: Removed
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin of the project
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: Not in the bin; delete it first
+    parameters:
+    - $ref: '#/components/parameters/AssetID'
   /api/v1/assets/{id}/restore:
     post:
       summary: Bring an asset back out of the bin

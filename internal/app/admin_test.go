@@ -53,6 +53,8 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"project-move", AdminOptions{Project: p, To: "b"}, "connect db"},
 		{"project-restore", AdminOptions{Project: "x"}, "--project must be a project uuid"},
 		{"project-restore", AdminOptions{Project: p}, "connect db"},
+		{"project-purge", AdminOptions{Project: "x"}, "--project must be a project uuid"},
+		{"project-purge", AdminOptions{Project: p}, "connect db"},
 		{"person-erase", AdminOptions{Issuer: iss}, "--sub is required"},
 		{"person-erase", AdminOptions{Issuer: iss, Sub: "s"}, "connect db"},
 	} {
@@ -143,6 +145,10 @@ func (f *fakeOperator) OperatorRestoreProject(context.Context, uuid.UUID) error 
 	return f.do("RestoreProject")
 }
 
+func (f *fakeOperator) OperatorPurgeProject(context.Context, uuid.UUID) (orgs.Purged, error) {
+	return orgs.Purged{}, f.do("PurgeProject")
+}
+
 func (f *fakeOperator) OperatorErasePerson(context.Context, string, string) (bool, error) {
 	return true, f.do("ErasePerson")
 }
@@ -169,6 +175,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"project-create", []string{"OrgRef", "CreateProject"}},
 		{"project-move", []string{"OrgRef", "MoveProject"}},
 		{"project-restore", []string{"RestoreProject"}},
+		{"project-purge", []string{"PurgeProject"}},
 		{"person-erase", []string{"ErasePerson"}},
 	} {
 		f := &fakeOperator{}
@@ -192,7 +199,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 func TestAdminRunRefusesUncheckedFlags(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := &config.Config{}
-	for _, cmd := range []string{"grant", "project-move", "project-restore"} {
+	for _, cmd := range []string{"grant", "project-move", "project-restore", "project-purge"} {
 		if err := runAdmin(context.Background(), &fakeOperator{}, cmd, AdminOptions{Project: "nope"}, cfg, logger); err == nil {
 			t.Errorf("%s ran with a bad project", cmd)
 		}

@@ -165,6 +165,7 @@ type Store interface {
 	// Update applies a patch to a live asset.
 	Update(ctx context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error)
 	// SetContent points a live asset at new bytes, keeping its id and details.
+	// The old bytes are queued for deletion in the same step (DeletionQueue).
 	SetContent(ctx context.Context, tenantID, id uuid.UUID, c Content) (Asset, error)
 	// SoftDelete moves an asset to the bin and returns it. The stored bytes are
 	// NOT touched — see migrations/0009.
@@ -173,4 +174,7 @@ type Store interface {
 	// because assets have no unique field. A file whose folder was deleted
 	// meanwhile comes back at the top level.
 	Restore(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)
+	// Purge removes an asset in the bin for good and queues its bytes for
+	// deletion, in one step, and returns it. A live asset is ErrNotDeleted.
+	Purge(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)
 }

@@ -469,6 +469,26 @@ func (h *Handlers) deleteAsset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.assetWithURL(a))
 }
 
+// purgeAsset removes a file in the bin for good: its record, then its bytes.
+// A file that is not in the bin is a conflict.
+func (h *Handlers) purgeAsset(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	a, err := h.media.Purge(r.Context(), tid, id)
+	if err != nil {
+		h.writeMediaErr(w, r, err)
+		return
+	}
+	h.mediaEvent(r, "media.purged", a.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // restoreAsset brings one back out of the bin.
 func (h *Handlers) restoreAsset(w http.ResponseWriter, r *http.Request) {
 	tid, ok := h.tenant(w, r)

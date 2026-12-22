@@ -367,6 +367,7 @@ func TestMediaDownloadOriginal(t *testing.T) {
 type putOnly struct{}
 
 func (putOnly) Put(context.Context, string, string, []byte) error { return nil }
+func (putOnly) Delete(context.Context, string) error              { return nil }
 func (putOnly) Name() string                                      { return "put-only" }
 
 func TestMediaDownloadRedirectsWhenStorageCannotServe(t *testing.T) {
@@ -468,4 +469,30 @@ func TestMediaHelpers(t *testing.T) {
 		t.Errorf("allowedTypes without a tenant = %v", got)
 	}
 	h.mediaEvent(r, "media.test", uuid.Nil, "n", 1, "m", int64(2), "s", "x")
+}
+
+// A file in the bin is removed for good with 204; a live file is a conflict,
+// and the file is gone afterwards, from the bin too.
+func TestMediaPurge(t *testing.T) {
+	h, _, logs := mediaRouter(t)
+	a := upload(t, h, "rider.png", pngFixture(t, 4, 4), "")
+	path := "/api/v1/assets/" + a.ID.String()
+	if rec := do(t, h, http.MethodDelete, path+"/permanent", tenantA, nil); rec.Code != http.StatusConflict {
+		t.Fatalf("purge a live file = %d %s, want 409", rec.Code, rec.Body)
+	}
+	if rec := do(t, h, http.MethodDelete, path, tenantA, nil); rec.Code != http.StatusOK {
+		t.Fatalf("delete = %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodDelete, path+"/permanent", tenantB, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("purge from another project = %d, want 404", rec.Code)
+	}
+	if rec := do(t, h, http.MethodDelete, path+"/permanent", tenantA, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("purge = %d %s, want 204", rec.Code, rec.Body)
+	}
+	if rec := do(t, h, http.MethodPost, path+"/restore", tenantA, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("restore after purge = %d, want 404", rec.Code)
+	}
+	if !strings.Contains(logs.String(), "media.purged") {
+		t.Error("no media.purged event")
+	}
 }

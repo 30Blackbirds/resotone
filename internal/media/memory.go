@@ -22,11 +22,22 @@ type MemoryStore struct {
 	knownTag func(tenant uuid.UUID, name string) bool
 	now      func() time.Time
 	newUUID  func() uuid.UUID
+	// deletions are the files waiting to be deleted, by key.
+	deletions map[string]queuedDeletion
+}
+
+// queuedDeletion is one row of the memory store's deletion queue.
+type queuedDeletion struct {
+	Deletion
+	next time.Time
 }
 
 // NewMemoryStore constructs an empty in-memory asset store.
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{byID: map[uuid.UUID]Asset{}, folders: map[uuid.UUID]Folder{}, now: time.Now, newUUID: uuid.New}
+	return &MemoryStore{
+		byID: map[uuid.UUID]Asset{}, folders: map[uuid.UUID]Folder{}, now: time.Now, newUUID: uuid.New,
+		deletions: map[string]queuedDeletion{},
+	}
 }
 
 // SetUsage tells the store where files are used, for ListFilter.Unused.
@@ -38,8 +49,9 @@ func (s *MemoryStore) SetUsage(u UsageFinder) {
 }
 
 var (
-	_ Store       = (*MemoryStore)(nil)
-	_ FolderStore = (*MemoryStore)(nil)
+	_ Store         = (*MemoryStore)(nil)
+	_ FolderStore   = (*MemoryStore)(nil)
+	_ DeletionQueue = (*MemoryStore)(nil)
 )
 
 func (s *MemoryStore) Create(_ context.Context, tenantID uuid.UUID, a Asset) (Asset, error) {
@@ -174,6 +186,9 @@ func (s *MemoryStore) SetContent(_ context.Context, tenantID, id uuid.UUID, c Co
 	if err != nil {
 		return Asset{}, err
 	}
+	if a.StorageKey != c.StorageKey {
+		s.queueLocked(tenantID, a.StorageKey)
+	}
 	a.Kind, a.StorageKey, a.Mime, a.SizeBytes, a.Width, a.Height = c.Kind, c.StorageKey, c.Mime, c.SizeBytes, c.Width, c.Height
 	a.UpdatedAt = s.now().UTC()
 	s.byID[id] = a
@@ -210,6 +225,64 @@ func (s *MemoryStore) Restore(_ context.Context, tenantID, id uuid.UUID) (Asset,
 	a.DeletedAt = nil
 	s.byID[id] = a
 	return clone(a), nil
+}
+
+// Purge removes an asset in the bin and queues its bytes for deletion.
+func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) (Asset, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.byID[id]
+	if !ok || a.TenantID != tenantID {
+		return Asset{}, ErrNotFound
+	}
+	if !a.IsDeleted() {
+		return Asset{}, ErrNotDeleted
+	}
+	delete(s.byID, id)
+	s.queueLocked(tenantID, a.StorageKey)
+	return clone(a), nil
+}
+
+func (s *MemoryStore) queueLocked(tenantID uuid.UUID, key string) {
+	if _, ok := s.deletions[key]; !ok {
+		s.deletions[key] = queuedDeletion{Deletion: Deletion{Key: key, TenantID: tenantID}, next: s.now()}
+	}
+}
+
+// DueDeletions implements DeletionQueue.
+func (s *MemoryStore) DueDeletions(_ context.Context, limit int) ([]Deletion, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	now := s.now()
+	out := []Deletion{}
+	for _, q := range s.deletions {
+		if !q.next.After(now) {
+			out = append(out, q.Deletion)
+		}
+	}
+	slices.SortFunc(out, func(a, b Deletion) int { return strings.Compare(a.Key, b.Key) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// DeletionDone implements DeletionQueue.
+func (s *MemoryStore) DeletionDone(_ context.Context, d Deletion) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.deletions, d.Key)
+	return nil
+}
+
+// DeletionFailed implements DeletionQueue.
+func (s *MemoryStore) DeletionFailed(_ context.Context, d Deletion, next time.Time, _ string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.deletions[d.Key]; ok {
+		s.deletions[d.Key] = queuedDeletion{Deletion: d, next: next}
+	}
+	return nil
 }
 
 func (s *MemoryStore) hasFolder(tenantID, id uuid.UUID) bool {

@@ -257,6 +257,8 @@ type failingBackend struct{}
 func (failingBackend) Put(context.Context, string, string, []byte) error {
 	return errors.New("bunny: 401 zone key rejected")
 }
+func (failingBackend) Delete(context.Context, string) error { return errors.New("backend down") }
+
 func (failingBackend) Name() string { return "failing" }
 
 func TestUploadRefusals(t *testing.T) {
