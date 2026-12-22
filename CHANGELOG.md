@@ -1,3 +1,11 @@
+# [3.23.0](https://github.com/30blackbirds/resotone/compare/v3.22.0...v3.23.0) (2026-12-22)
+
+
+### Features
+
+* **media:** delete stored files when their record is removed ([0716b49](https://github.com/30blackbirds/resotone/commit/0716b490b3720d14df41e8c48d07876ef653629f))
+* **orgs:** erase a person from every table that holds their data ([6ee008c](https://github.com/30blackbirds/resotone/commit/6ee008cac248aae2ecc904f07e840a3eb86a1450))
+
 # [3.22.0](https://github.com/30blackbirds/resotone/compare/v3.21.0...v3.22.0) (2026-12-22)
 
 
