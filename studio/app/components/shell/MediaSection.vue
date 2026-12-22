@@ -3,7 +3,7 @@
 // choosing files for whoever awaits useMediaOverlay().open(). New › Upload
 // media and Go to › Upload media (US-R276) open its file picker.
 import MediaLibrary from '~/components/media/MediaLibrary.vue'
-import { canEditMedia } from '~/utils/media'
+import { canEditMedia, canPurgeMedia } from '~/utils/media'
 
 const shell = useShell()
 const ws = useWorkspace()
@@ -13,6 +13,7 @@ const library = ref<InstanceType<typeof MediaLibrary> | null>(null)
 // The role decides what the library offers; the server decides what it
 // allows. In development mode there is no role, so everything is offered.
 const canEdit = computed(() => !ws.role.value || canEditMedia(ws.role.value))
+const canPurge = computed(() => !ws.role.value || canPurgeMedia(ws.role.value))
 
 // One upload entry (US-R276): the request waits until the library is there.
 watch(
@@ -35,6 +36,7 @@ watch(
     :multiple="media.state.options.multiple"
     :start-upload="media.state.options.startUpload"
     :can-edit="canEdit"
+    :can-purge="canPurge"
     @choose="media.choose"
     @cancel="media.cancel"
   />

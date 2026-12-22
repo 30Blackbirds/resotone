@@ -658,7 +658,7 @@ Scenario: Delete an empty organisation
 - User feedback: confirm dialog naming what happens; success returns to another organisation or the empty state.
 - Activity: `organisation.deleted`, `organisation.restored`.
 - Telemetry and errors: same names; no names.
-- Background work: no (purge is operator work).
+- Background work: the server purges an organisation deleted longer ago than the retention period (`RESONANS_BIN_RETENTION_DAYS`, default 30 days; `0` turns it off); the operator can purge sooner with `resotone admin org-purge`.
 - PR: resotone 1.
 
 ### US-R027 - See the organisation's members
@@ -1199,7 +1199,7 @@ As an organisation owner or the operator, I want to restore a deleted project an
 - Restore is refused with `409` if the organisation was deleted meanwhile: restore the organisation first (API).
 - People who left the organisation meanwhile lost their project membership at leave time and are not resurrected (Integration).
 - Owners and the operator can list deleted projects (`?deleted=only`) (API).
-- Purge after the retention period deletes rows in dependency order in one transaction (Integration). [CLARIFY OQ-9: see US-R026, and how the project's files in storage are removed.]
+- Purge after the retention period deletes rows in dependency order in one transaction; the project's stored files are queued in the same transaction and deleted by the server (Integration).
 
 ```gherkin
 Scenario: Restore exactly
@@ -1215,7 +1215,7 @@ Scenario: Restore exactly
 - User feedback: the project reappears in the list.
 - Activity: `project.restored`, `project.purged`.
 - Telemetry and errors: same names.
-- Background work: purge is operator-run; no scheduled job in this batch.
+- Background work: the server purges a project deleted longer ago than the retention period (`RESONANS_BIN_RETENTION_DAYS`, default 30 days); the operator can purge sooner with `resotone admin project-purge`.
 - PR: resotone 1.
 
 ### US-R047 - Move a project to another organisation

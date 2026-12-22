@@ -21,10 +21,16 @@ export interface Project {
   slug: string
 }
 
-async function call<T>(inst: Installation, method: string, path: string, body?: unknown, session?: Session): Promise<T> {
+export interface Asset {
+  id: string
+  filename: string
+}
+
+async function call<T>(inst: Installation, method: string, path: string, body?: unknown, session?: Session, project?: Project): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' }
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (session) headers.authorization = `Bearer ${session.token}`
+  if (project) headers['X-Resotone-Project'] = project.id
   const res = await fetch(`${inst.api}/api/v1/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   const text = await res.text()
   if (!res.ok) throw new Error(`${method} /api/v1/${path} answered ${res.status}: ${text}`)
@@ -87,6 +93,29 @@ export const seed = {
     call(inst, 'POST', `invitation-links/${encodeURIComponent(token)}/accept`, {}, s),
 
   forgotPassword: (inst: Installation, email: string) => call(inst, 'POST', 'auth/password/forgot', { email }),
+
+  /** Uploads an image to a project and moves it to the bin. */
+  async fileInBin(inst: Installation, s: Session, project: Project, filename: string, bytes: Uint8Array<ArrayBuffer>): Promise<Asset> {
+    const form = new FormData()
+    form.append('file', new Blob([bytes], { type: 'image/png' }), filename)
+    const res = await fetch(`${inst.api}/api/v1/assets`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${s.token}`, 'X-Resotone-Project': project.id, accept: 'application/json' },
+      body: form,
+    })
+    if (!res.ok) throw new Error(`POST /api/v1/assets answered ${res.status}: ${await res.text()}`)
+    const asset = (await res.json()) as Asset
+    await call(inst, 'DELETE', `assets/${asset.id}`, undefined, s, project)
+    return asset
+  },
+
+  /** The HTTP status of a project's file, as its administrator asks for it. */
+  async assetStatus(inst: Installation, s: Session, project: Project, id: string): Promise<number> {
+    const res = await fetch(`${inst.api}/api/v1/assets/${id}`, {
+      headers: { authorization: `Bearer ${s.token}`, 'X-Resotone-Project': project.id, accept: 'application/json' },
+    })
+    return res.status
+  },
 
   me: (inst: Installation, s: Session) =>
     call<{ orgs: { id: string; projects: { id: string; role: string }[] }[] }>(inst, 'GET', 'me', undefined, s),
