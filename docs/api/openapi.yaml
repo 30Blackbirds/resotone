@@ -3515,6 +3515,266 @@ paths:
           description: "Below the role this route needs, or no project in context"
         '501':
           description: "Tags are not wired on this server"
+  /api/v1/globals:
+    get:
+      summary: "Global settings: the project's global components"
+      description: "Viewer and up. Each global component with its one document as the editor sees it, oldest component first; a component not saved yet has an empty draft with version 0."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+    post:
+      summary: "Add a navigation"
+      description: "Admin. Creates a global component with one navigation field (items)."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              properties:
+                name:
+                  type: string
+                  description: A component name; letters, digits and underscores, starting with a letter
+                kind:
+                  type: string
+                  enum: [navigation]
+      responses:
+        '201':
+          description: OK
+        '400':
+          description: Bad body; the message names the member
+        '409':
+          description: The name is taken
+        '422':
+          description: The name is empty or not allowed
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+  /api/v1/globals/{component}:
+    get:
+      summary: "One global component and its document"
+      description: "Viewer and up. {component, navigation, document}."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+    patch:
+      summary: "Rename a global component"
+      description: "Admin. Its document moves to the new fixed slug at once, so the delivery API answers under the new name only."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: The name is taken
+        '422':
+          description: The name is empty or not allowed
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+    parameters:
+    - name: component
+      in: path
+      required: true
+      description: The global component's name, case as stored
+      schema:
+        type: string
+  /api/v1/globals/{component}/draft:
+    put:
+      summary: "Save the draft of a global component"
+      description: "Editor and up. The first save makes the component's document. Empty required fields do not stop a save. A navigation item with a bad address or a link to a page that does not exist is refused (422 with problems). baseVersion as for documents."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body:
+                  type: object
+                baseVersion:
+                  type: integer
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: No body
+        '409':
+          description: Someone saved a newer version
+        '422':
+          description: A value has the wrong shape, or a navigation item links to a bad address or a missing page
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+    parameters:
+    - name: component
+      in: path
+      required: true
+      description: The global component's name, case as stored
+      schema:
+        type: string
+  /api/v1/globals/{component}/publish:
+    post:
+      summary: "Publish a global component"
+      description: "Publisher and up. 404 until it has been saved. 422 rule_broken while the draft breaks a rule, as for documents. The answer is {document, alreadyPublished}."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Someone saved a newer version
+        '422':
+          description: The draft breaks rules of its component
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+    parameters:
+    - name: component
+      in: path
+      required: true
+      description: The global component's name, case as stored
+      schema:
+        type: string
+  /api/v1/globals/{component}/discard:
+    post:
+      summary: "Discard unpublished changes of a global component"
+      description: "Editor and up. 404 until it has been saved; 409 when there is nothing to discard."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nothing to discard
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+    parameters:
+    - name: component
+      in: path
+      required: true
+      description: The global component's name, case as stored
+      schema:
+        type: string
+  /api/v1/globals/{component}/versions:
+    get:
+      summary: "History of a global component"
+      description: "Viewer and up. Newest first, paged with before and limit as for documents; empty until it has been saved."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Bad before or limit
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+    parameters:
+    - name: component
+      in: path
+      required: true
+      description: The global component's name, case as stored
+      schema:
+        type: string
+  /api/v1/globals/{component}/versions/{version}/restore:
+    post:
+      summary: "Restore a version of a global component as the draft"
+      description: "Editor and up. Never publishes."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: The version is not a number
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
+    parameters:
+    - name: component
+      in: path
+      required: true
+      description: The global component's name, case as stored
+      schema:
+        type: string
+    - name: version
+      in: path
+      required: true
+      schema:
+        type: integer
   /api/v1/components:
     get:
       summary: "The project's components"
@@ -4475,6 +4735,11 @@ paths:
   /delivery/v1/singleton/{type}:
     get:
       summary: The one published document of a singleton type
+      description: Global settings and navigations are read here by their component name, for
+        example /delivery/v1/singleton/Header. A navigation field's items come as {label, kind,
+        url} for a web address and {label, kind, page {id, type, slug}} for a page, with the
+        page's current slug and newTab when set; an item whose page is not published or is gone
+        is left out.
       security:
       - deliveryToken: []
       parameters:
