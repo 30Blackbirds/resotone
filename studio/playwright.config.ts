@@ -1,10 +1,13 @@
-// Browser tests: acceptance criteria written as Gherkin (e2e/features), one
-// scenario per criterion, tagged with the story (@US-R007) and the criterion
-// (@AC-2). playwright-bdd turns them into Playwright tests in .features-gen.
+// Browser tests of the key flows, written as Gherkin (e2e/features), one
+// scenario per acceptance criterion, tagged with the story (@US-R007) and the
+// criterion (@AC-2). playwright-bdd turns them into Playwright tests in
+// .features-gen.
 //
-// Every scenario runs in Chromium, Firefox and WebKit, each in the light and
-// the dark theme. `pnpm e2e` starts the stack (scripts/e2e-stack.sh) unless
-// one is already up, and writes JUnit to test-results/junit.xml.
+// There is a project per browser and theme. `pnpm e2e`, which a pull request
+// runs, picks Chromium in both themes; `pnpm e2e:full`, which runs every night,
+// takes Chromium, Firefox and WebKit. Both start the stack
+// (scripts/e2e-stack.sh) unless one is already up, and write JUnit to
+// test-results/junit.xml.
 import {
   defineConfig,
   devices,
