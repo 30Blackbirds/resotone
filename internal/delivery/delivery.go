@@ -529,6 +529,10 @@ func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uui
 		key = append(key, "fields:"+q.Get("fields"))
 	}
 	env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets, sel)
+	if err := h.withNavigation(r.Context(), tid, env, schema.FromContext(r.Context())); err != nil {
+		h.writeErr(w, err)
+		return
+	}
 	if courseTree {
 		h.expandCourseTree(r.Context(), tid, env, locale)
 	}
@@ -711,6 +715,10 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	env := BuildEnvelope(r.Context(), tid, d, reg, h.locale(r), h.defaultLocale, h.assets)
+	if err := h.withNavigation(r.Context(), tid, env, reg); err != nil {
+		h.writeErr(w, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, env)
 }

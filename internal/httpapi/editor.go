@@ -295,16 +295,9 @@ func (h *Handlers) documentHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var p content.HistoryPage
-	for name, dst := range map[string]*int{"before": &p.Before, "limit": &p.Limit} {
-		if v := r.URL.Query().Get(name); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 0 {
-				writeJSON(w, http.StatusBadRequest, errBody("invalid "+name))
-				return
-			}
-			*dst = n
-		}
+	p, ok := historyPage(w, r)
+	if !ok {
+		return
 	}
 	entries, err := h.editorial.History(r.Context(), tid, id, p)
 	if err != nil {
@@ -312,6 +305,23 @@ func (h *Handlers) documentHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"versions": entries})
+}
+
+// historyPage reads ?before and ?limit, answering 400 when either is not a
+// whole number.
+func historyPage(w http.ResponseWriter, r *http.Request) (content.HistoryPage, bool) {
+	var p content.HistoryPage
+	for name, dst := range map[string]*int{"before": &p.Before, "limit": &p.Limit} {
+		if v := r.URL.Query().Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				writeJSON(w, http.StatusBadRequest, errBody("invalid "+name))
+				return p, false
+			}
+			*dst = n
+		}
+	}
+	return p, true
 }
 
 func (h *Handlers) restoreVersion(w http.ResponseWriter, r *http.Request) {

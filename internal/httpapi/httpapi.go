@@ -257,7 +257,7 @@ func (h *Handlers) Routes() []Route {
 		// shows them on the site (US-R375). It writes nothing.
 		{"POST /api/v1/preview-token", viewer, h.previewToken},
 		{"POST /api/v1/preview/envelope", editor, h.previewEnvelope},
-	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes())
+	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes())
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,

@@ -39,6 +39,9 @@ var FieldTypes = []FieldTypeInfo{
 	{TypeDateTime, "Date and time (older form of Date)", false, false, false},
 	{TypeURL, "Web address (older form of Link)", false, false, false},
 	{TypeArray, "List of objects (older form of Components)", false, false, false},
+	// A navigation's items. Not offered in Add field: "Add navigation" makes
+	// the component that holds it (US-R153).
+	{TypeNavigation, "Navigation items", false, false, false},
 }
 
 // FieldTypeOf looks a type up in FieldTypes.

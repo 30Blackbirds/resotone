@@ -178,6 +178,42 @@ func TestPostgresRenameRewritesEveryDocumentAtOnce(t *testing.T) {
 	}
 }
 
+// US-R154: a renamed navigation is a renamed global component, and its one
+// document moves to the fixed slug of the new name, draft included, so the
+// site finds it by the new name.
+func TestPostgresRenamingAGlobalMovesItsDocument(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	nav := schema.NewNavigation("Header")
+	header, err := p.svc.Create(ctx, project, nav.Name, nav.Kind, nav.Fields...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := mustDoc(t, p.docs, project, "Header", "header", `{"items":[]}`)
+	if _, err := p.docs.Publish(ctx, project, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	edited := json.RawMessage(`{"items":[]}`)
+	if _, err := p.docs.SaveDraft(ctx, project, d.ID, content.DraftInput{Body: &edited}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.svc.Rename(ctx, project, header.ID, "Top", 0); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	live, err := p.docs.GetPublished(ctx, project, "Top", "top")
+	if err != nil || live.ID != d.ID {
+		t.Fatalf("published under the new name = %+v, %v", live, err)
+	}
+	dr, err := p.docs.Draft(ctx, project, d.ID)
+	if err != nil || dr.Slug != "top" || dr.Type != "Top" {
+		t.Fatalf("draft after rename = %+v, %v", dr, err)
+	}
+	if _, err := p.docs.GetPublished(ctx, project, "Header", "header"); !errors.Is(err, content.ErrNotFound) {
+		t.Fatalf("old name still answers: %v", err)
+	}
+}
+
 func TestPostgresFieldRenameMovesValues(t *testing.T) {
 	ctx := context.Background()
 	p := pgStores(t)

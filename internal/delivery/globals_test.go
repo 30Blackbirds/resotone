@@ -1,0 +1,156 @@
+package delivery
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/preview"
+	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/testfake"
+)
+
+// US-R369: the site reads global settings and navigations with the singleton
+// call. Names from rockfaker, seed 42.
+func globalsRegistry() *schema.Registry {
+	return schema.Build([]schema.Component{
+		{Name: "page", Kind: schema.KindContentType, Fields: []schema.Field{{Name: "title", Type: schema.TypeString}}},
+		{Name: "General", Kind: schema.KindGlobal, Fields: []schema.Field{{Name: "siteName", Type: schema.TypeString}}},
+		schema.NewNavigation("Header"),
+	})
+}
+
+type globalsSite struct {
+	t *testing.T
+	s *content.MemoryStore
+	h http.Handler
+}
+
+const previewKey = "preview-secret"
+
+func newGlobalsSite(t *testing.T) globalsSite {
+	s := content.NewMemoryStore()
+	return globalsSite{t: t, s: s, h: NewRouter(Deps{Store: s, Schemas: schema.Static{R: globalsRegistry()}, TrustHeaderWithoutToken: true, PreviewSecret: previewKey})}
+}
+
+func (g globalsSite) create(typ, slug, title, body string) content.Document {
+	g.t.Helper()
+	d, err := g.s.Create(context.Background(), tenantA, content.CreateInput{Type: typ, Slug: slug, Title: title, Body: json.RawMessage(body)})
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return d
+}
+
+func (g globalsSite) publish(id uuid.UUID) {
+	g.t.Helper()
+	if _, err := g.s.Publish(context.Background(), tenantA, id); err != nil {
+		g.t.Fatal(err)
+	}
+}
+
+func (g globalsSite) read(path string) (int, Envelope) {
+	g.t.Helper()
+	rec := get(g.h, path, "", tenantA.String())
+	var env Envelope
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+			g.t.Fatal(err)
+		}
+	}
+	return rec.Code, env
+}
+
+func item(key, label, kind, target string) map[string]any {
+	return map[string]any{"_key": key, "label": label, "link": map[string]any{"kind": kind, "target": target}}
+}
+
+func TestTheSiteReadsANavigationByName(t *testing.T) {
+	g := newGlobalsSite(t)
+	about := g.create("page", "about", testfake.Album(0).Title, `{}`)
+	g.publish(about.ID)
+	hidden := g.create("page", "hidden", testfake.Album(1).Title, `{}`)
+	gone := g.create("page", "gone", testfake.Album(2).Title, `{}`)
+	g.publish(gone.ID)
+	if _, err := g.s.SoftDelete(context.Background(), tenantA, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	address := "https://" + testfake.Organisation(0).Hostname + "/"
+	items := []any{
+		item("a", testfake.Album(0).Title, "page", about.ID.String()),
+		item("b", testfake.Venue(0).Name, "url", address),
+		item("c", testfake.Album(1).Title, "page", hidden.ID.String()),
+		item("d", testfake.Album(2).Title, "page", gone.ID.String()),
+	}
+	items[1].(map[string]any)["link"].(map[string]any)["newTab"] = true
+	body, _ := json.Marshal(map[string]any{"items": items})
+	nav := g.create("Header", "header", "Header", string(body))
+
+	// Only published global settings are returned.
+	if code, _ := g.read("/delivery/v1/singleton/Header"); code != http.StatusNotFound {
+		t.Fatalf("unpublished navigation = %d, want 404", code)
+	}
+	g.publish(nav.ID)
+
+	// The page is renamed after the menu was saved: the item carries the slug
+	// it has now.
+	newSlug := "about-us"
+	if _, err := g.s.SaveDraft(context.Background(), tenantA, about.ID, content.DraftInput{Slug: &newSlug}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.s.PublishDraft(context.Background(), tenantA, about.ID, nil, content.ActionPublished); err != nil {
+		t.Fatal(err)
+	}
+	code, env := g.read("/delivery/v1/singleton/Header")
+	if code != http.StatusOK {
+		t.Fatalf("navigation = %d", code)
+	}
+	got, _ := env.Data["items"].([]any)
+	if len(got) != 2 {
+		t.Fatalf("items = %v, want the published page and the address; unpublished and deleted pages left out", got)
+	}
+	page := got[0].(map[string]any)
+	if page["label"] != testfake.Album(0).Title || page["kind"] != "page" ||
+		page["page"].(map[string]any)["slug"] != newSlug || page["page"].(map[string]any)["id"] != about.ID.String() {
+		t.Fatalf("page item = %v", page)
+	}
+	link := got[1].(map[string]any)
+	if link["url"] != address || link["kind"] != "url" || link["newTab"] != true {
+		t.Fatalf("address item = %v, want the address unchanged", link)
+	}
+
+	// An unknown navigation is 404.
+	if code, _ := g.read("/delivery/v1/singleton/Sidebar"); code != http.StatusNotFound {
+		t.Fatalf("unknown navigation = %d, want 404", code)
+	}
+}
+
+func TestTheSiteReadsPublishedGlobalSettingsAndPreviewsTheDraft(t *testing.T) {
+	g := newGlobalsSite(t)
+	published := testfake.Band(0).Name
+	d := g.create("General", "general", "General", `{"siteName":"`+published+`"}`)
+	g.publish(d.ID)
+
+	// A saved change that is not published is not served...
+	changed := testfake.Band(1).Name
+	body := json.RawMessage(`{"siteName":"` + changed + `"}`)
+	if _, err := g.s.SaveDraft(context.Background(), tenantA, d.ID, content.DraftInput{Body: &body}); err != nil {
+		t.Fatal(err)
+	}
+	if _, env := g.read("/delivery/v1/singleton/General"); env.Data["siteName"] != published {
+		t.Fatalf("siteName = %v, want the published %q", env.Data["siteName"], published)
+	}
+	// ...but draft mode with a preview key returns it.
+	tok := preview.Sign([]byte(previewKey), preview.Claims{Tenant: tenantA.String(), Type: "General", Slug: "general", Exp: time.Now().Add(time.Minute).Unix()})
+	rec := get(g.h, "/delivery/v1/preview/General/general?token="+tok, "", "")
+	var env Envelope
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+	if rec.Code != http.StatusOK || env.Data["siteName"] != changed {
+		t.Fatalf("preview = %d %s", rec.Code, rec.Body)
+	}
+}

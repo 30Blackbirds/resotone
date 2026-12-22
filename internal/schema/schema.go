@@ -53,6 +53,10 @@ const (
 	// TypeComponent holds exactly one component of the type named in
 	// Field.Component (redesign: "Component: <name>").
 	TypeComponent FieldType = "component"
+	// TypeNavigation is a menu's items (US-R152): an ordered list of
+	// {_key, label, link}, where link is a TypeLink value to a page or a web
+	// address. A navigation component has one such field (NavigationField).
+	TypeNavigation FieldType = "navigation"
 )
 
 // Field describes one field of a doc-type or block.

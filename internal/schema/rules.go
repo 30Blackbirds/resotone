@@ -198,6 +198,8 @@ func (c *ruleCheck) scalar(f Field, v any, path string) {
 		c.eachAsset(f, v, path)
 	case TypeLink:
 		c.link(f, v, path)
+	case TypeNavigation:
+		c.navigation(f, v, path)
 	case TypeReference:
 		c.reference(f, v, path)
 	case TypeMediaEmbed:

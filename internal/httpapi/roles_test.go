@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 103 {
+	if len(routes) != 112 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -130,6 +130,15 @@ func TestRouterEnforcesRoles(t *testing.T) {
 		{auth.RoleViewer, http.MethodGet, "/api/v1/asset-folders", false, 0},
 		{auth.RoleEditor, http.MethodDelete, "/api/v1/assets/x", false, 0},
 		{auth.RoleEditor, http.MethodPost, "/api/v1/assets/x/restore", false, 0},
+		// Global settings (US-R150-R155): a Viewer reads, an Editor saves, a
+		// Publisher publishes, and adding or renaming a navigation is an Admin's.
+		{auth.RoleViewer, http.MethodPut, "/api/v1/globals/General/draft", true, http.StatusForbidden},
+		{auth.RoleEditor, http.MethodPost, "/api/v1/globals/General/publish", true, http.StatusForbidden},
+		{auth.RoleDeveloper, http.MethodPost, "/api/v1/globals", true, http.StatusForbidden},
+		{auth.RoleDeveloper, http.MethodPatch, "/api/v1/globals/Header", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodGet, "/api/v1/globals", false, 0},
+		{auth.RoleEditor, http.MethodPut, "/api/v1/globals/General/draft", false, 0},
+		{auth.RoleViewer, http.MethodPost, "/api/v1/globals/General/discard", true, http.StatusForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.role.String()+" "+tc.method+" "+tc.path, func(t *testing.T) {
@@ -233,8 +242,8 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 		}
 		// The route table has 86 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 99 {
-			t.Fatalf("%s: checked %d routes, want 99", tc.name, checked)
+		if checked != 108 {
+			t.Fatalf("%s: checked %d routes, want 108", tc.name, checked)
 		}
 	}
 }

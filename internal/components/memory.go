@@ -135,6 +135,13 @@ func (t *memTx) Bodies(fn content.BodyVisitor) error {
 	return t.docs.VisitBodies(t.project, fn)
 }
 
+func (t *memTx) MoveSingleton(docType, slug string) error {
+	if t.docs != nil {
+		t.docs.MoveSingleton(t.project, docType, slug)
+	}
+	return nil
+}
+
 func (t *memTx) RenameType(from, to string) error {
 	if t.docs != nil {
 		t.docs.RenameType(t.project, from, to)

@@ -118,9 +118,10 @@ func nameUsed(all []schema.Component, name string, except uuid.UUID) bool {
 	return false
 }
 
-// Create adds a component with no fields (US-R202).
-func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, kind schema.Kind) (schema.Component, error) {
-	c := schema.Component{Name: name, Kind: kind, Fields: []schema.Field{}}
+// Create adds a component (US-R202), with no fields unless some are given:
+// "Add navigation" creates one with its navigation field (US-R153).
+func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, kind schema.Kind, fields ...schema.Field) (schema.Component, error) {
+	c := schema.Component{Name: name, Kind: kind, Fields: append([]schema.Field{}, fields...)}
 	var out schema.Component
 	err := s.change(ctx, project, func(tx Tx) error {
 		all, err := tx.Components()
@@ -187,6 +188,13 @@ func (s *Service) Rename(ctx context.Context, project, id uuid.UUID, name string
 		}
 		if c.Kind.IsDocument() {
 			if err := tx.RenameType(old, name); err != nil {
+				return err
+			}
+		}
+		// A global component's one document lives at a slug made from the
+		// name, so it moves with the name (US-R154).
+		if c.Kind == schema.KindGlobal {
+			if err := tx.MoveSingleton(name, schema.SingletonSlug(name)); err != nil {
 				return err
 			}
 		}
