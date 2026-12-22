@@ -1,12 +1,13 @@
-// story-coverage: does every acceptance criterion marked for browser tests
-// have a Gherkin scenario?
+// story-coverage: does every acceptance criterion of a key flow have a Gherkin
+// scenario, and does every scenario's tag point at a criterion?
 //
 // Stories are Markdown. A story starts at a heading that holds its id
 // ("### US-R007 - Reset a forgotten password"); its criteria are the "- "
 // bullets after the heading, up to the first fenced block or bold section
 // ("**Operations**"). A criterion is numbered by its place among them, from 1.
-// It asks for a scenario when a parenthetical lists the marker among its
-// comma-separated items: "... and keeps what I typed (E2E, API)."
+// It can have a scenario when a parenthetical lists the marker among its
+// comma-separated items: "... and keeps what I typed (E2E, API)." It must have
+// one when the configuration's key flows name it.
 //
 // A scenario covers criterion n of a story when the story's id and @AC-n are
 // both among its tags, on the scenario or on its feature. A scenario tagged
@@ -113,30 +114,24 @@ export function parseFeature(source, uri, { idPattern = DEFAULT_ID } = {}) {
 }
 
 /**
- * Expands the scope: ids, and ranges written "US-R001..US-R011" whose ends
- * share a prefix.
- * @param {string[]} scope
- * @returns {(id: string) => boolean}
+ * Reads one entry of a key flow: a story ("US-R010"), a range of stories
+ * whose ends share a prefix ("US-R001..US-R007"), or one criterion, written as
+ * a scenario is tagged ("US-R289 @AC-4").
+ * @param {string} entry
+ * @returns {(c: { story: string, n: number }) => boolean}
  */
-export function inScope(scope) {
-  const ids = new Set()
-  /** @type {{ prefix: string, from: number, to: number }[]} */
-  const ranges = []
-  for (const entry of scope) {
-    const [from, to] = entry.split('..').map((s) => s.trim())
-    if (to === undefined) {
-      ids.add(from)
-      continue
-    }
-    const a = /^(.*?)(\d+)$/.exec(from)
-    const b = /^(.*?)(\d+)$/.exec(to)
-    if (!a || !b || a[1] !== b[1]) throw new Error(`scope range "${entry}" needs two ids with the same prefix`)
-    ranges.push({ prefix: a[1], from: Number(a[2]), to: Number(b[2]) })
-  }
-  return (id) => {
-    if (ids.has(id)) return true
-    const m = /^(.*?)(\d+)$/.exec(id)
-    return !!m && ranges.some((r) => r.prefix === m[1] && Number(m[2]) >= r.from && Number(m[2]) <= r.to)
+export function matcher(entry) {
+  const one = /^(\S+) @AC-(\d+)$/.exec(entry)
+  if (one) return (c) => c.story === one[1] && c.n === Number(one[2])
+  const [from, to] = entry.split('..')
+  if (to === undefined) return (c) => c.story === entry
+  const split = (id) => /^(.*?)(\d+)$/.exec(id) ?? []
+  const [, prefix, first] = split(from)
+  const [, toPrefix, last] = split(to)
+  if (prefix === undefined || prefix !== toPrefix) throw new Error(`range "${entry}" needs two ids with the same prefix`)
+  return (c) => {
+    const [, p, number] = split(c.story)
+    return p === prefix && Number(number) >= Number(first) && Number(number) <= Number(last)
   }
 }
 
@@ -144,20 +139,27 @@ export function inScope(scope) {
  * Compares the criteria with the scenarios.
  * @param {Criterion[]} criteria every marked criterion found
  * @param {Cover[]} covers every scenario tag pair found
- * @param {(id: string) => boolean} scoped which stories count
+ * @param {Record<string, string[]>} keyFlows the entries of each key flow, by its name
  */
-export function check(criteria, covers, scoped) {
+export function check(criteria, covers, keyFlows) {
   const key = (c) => `${c.story}/${c.n}`
-  const wanted = criteria.filter((c) => scoped(c.story))
-  const known = new Map(criteria.map((c) => [key(c), c]))
+  const known = new Set(criteria.map(key))
   const covered = new Set(covers.map(key))
+  const entries = Object.entries(keyFlows).flatMap(([flow, list]) => list.map((entry) => ({ flow, entry, matches: matcher(entry) })))
+  const wanted = criteria.flatMap((c) => {
+    const found = entries.find((e) => e.matches(c))
+    return found ? [{ ...c, flow: found.flow }] : []
+  })
   return {
+    /** The criteria of the key flows. */
     wanted,
-    /** In scope and marked, with no scenario. */
+    /** Those of them with no scenario. */
     missing: wanted.filter((c) => !covered.has(key(c))),
+    /** Entries that name no marked criterion, and so would ask for nothing. */
+    unmatched: entries.filter((e) => !criteria.some(e.matches)).map(({ flow, entry }) => ({ flow, entry })),
     /** A scenario tagged with a criterion that is not marked, or not there. */
-    stale: covers.filter((c) => scoped(c.story) && !known.has(key(c))),
-    /** Scenarios in scope expected to fail: what the product does not do yet. */
-    gaps: covers.filter((c) => c.gap && scoped(c.story) && known.has(key(c))),
+    stale: covers.filter((c) => !known.has(key(c))),
+    /** Scenarios expected to fail: what the product does not do yet. */
+    gaps: covers.filter((c) => c.gap && known.has(key(c))),
   }
 }
