@@ -397,7 +397,8 @@ function openComponents() {
 
 <style scoped>
 .gs {
-  max-width: 1040px;
+  max-width: 976px;
+  margin-inline: auto;
 }
 .gs__title {
   margin: 0;

@@ -248,6 +248,8 @@ function onDrop(i: number) {
 }
 .ne__table th {
   color: var(--rz-text);
+  text-transform: none;
+  letter-spacing: normal;
 }
 .ne__grip,
 .ne__more {
