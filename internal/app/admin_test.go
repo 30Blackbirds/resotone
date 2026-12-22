@@ -44,6 +44,8 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"org-remove-member", AdminOptions{Org: "a", Issuer: iss, Sub: "s"}, "connect db"},
 		{"org-restore", AdminOptions{}, "--org is required"},
 		{"org-restore", AdminOptions{Org: "a"}, "connect db"},
+		{"org-purge", AdminOptions{}, "--org is required"},
+		{"org-purge", AdminOptions{Org: "a"}, "connect db"},
 		{"project-create", AdminOptions{}, "--org is required"},
 		{"project-create", AdminOptions{Org: "a"}, "--name is required"},
 		{"project-create", AdminOptions{Org: "a", Name: "P", ID: "x"}, "--id must be a uuid"},
@@ -149,6 +151,10 @@ func (f *fakeOperator) OperatorPurgeProject(context.Context, uuid.UUID) (orgs.Pu
 	return orgs.Purged{}, f.do("PurgeProject")
 }
 
+func (f *fakeOperator) OperatorPurgeOrganisation(context.Context, uuid.UUID) (orgs.OrgPurged, error) {
+	return orgs.OrgPurged{}, f.do("PurgeOrg")
+}
+
 func (f *fakeOperator) OperatorErasePerson(context.Context, string, string) (bool, error) {
 	return true, f.do("ErasePerson")
 }
@@ -171,6 +177,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"org-rename", []string{"OrgRef", "RenameOrg"}},
 		{"org-owner", []string{"OrgRef", "SetOwner"}},
 		{"org-restore", []string{"OrgRef", "RestoreOrg"}},
+		{"org-purge", []string{"OrgRef", "PurgeOrg"}},
 		{"org-remove-member", []string{"OrgRef", "RemoveMember"}},
 		{"project-create", []string{"OrgRef", "CreateProject"}},
 		{"project-move", []string{"OrgRef", "MoveProject"}},

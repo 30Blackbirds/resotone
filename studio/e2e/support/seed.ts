@@ -21,6 +21,11 @@ export interface Project {
   slug: string
 }
 
+export interface Asset {
+  id: string
+  filename: string
+}
+
 async function call<T>(inst: Installation, method: string, path: string, body?: unknown, session?: Session, project?: Project): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' }
   if (body !== undefined) headers['content-type'] = 'application/json'
@@ -118,6 +123,29 @@ export const seed = {
     const d = await call<{ id: string }>(inst, 'POST', 'documents', { type, title, slug: pageSlug, body: {} }, s, p)
     if (publish) await call(inst, 'POST', `documents/${d.id}/publish`, {}, s, p)
     return d
+  },
+
+  /** Uploads an image to a project and moves it to the bin. */
+  async fileInBin(inst: Installation, s: Session, project: Project, filename: string, bytes: Uint8Array<ArrayBuffer>): Promise<Asset> {
+    const form = new FormData()
+    form.append('file', new Blob([bytes], { type: 'image/png' }), filename)
+    const res = await fetch(`${inst.api}/api/v1/assets`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${s.token}`, 'X-Resotone-Project': project.id, accept: 'application/json' },
+      body: form,
+    })
+    if (!res.ok) throw new Error(`POST /api/v1/assets answered ${res.status}: ${await res.text()}`)
+    const asset = (await res.json()) as Asset
+    await call(inst, 'DELETE', `assets/${asset.id}`, undefined, s, project)
+    return asset
+  },
+
+  /** The HTTP status of a project's file, as its administrator asks for it. */
+  async assetStatus(inst: Installation, s: Session, project: Project, id: string): Promise<number> {
+    const res = await fetch(`${inst.api}/api/v1/assets/${id}`, {
+      headers: { authorization: `Bearer ${s.token}`, 'X-Resotone-Project': project.id, accept: 'application/json' },
+    })
+    return res.status
   },
 
   me: (inst: Installation, s: Session) =>

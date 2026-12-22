@@ -14,7 +14,7 @@ Feature: Edit the site's general settings
     When I close the window
     And I go to "Global settings" from the command palette
     Then Global settings is open on the tab "General"
-    And the window passes the accessibility check
+    And the dialog passes the accessibility check
 
   @AC-2
   Scenario: The tab shows the fields of the project's general settings component

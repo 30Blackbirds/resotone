@@ -2,7 +2,6 @@
 // has, arranged through the API, and what a person does with them in the
 // overlay. Names and values come from rockfaker (seed 42); component names
 // are made of them with letters and digits only, as a component name must be.
-import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { album, band, text, venue } from '../../test/fake'
 import { tabLabel } from '../../app/utils/names'
@@ -10,7 +9,7 @@ import { SUBJECTS } from '../support/mail'
 import { seed, slug } from '../support/seed'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { LINKS } from './accounts'
-import { escape, pressable, settle } from './common'
+import { escape, pressable } from './common'
 
 const ident = (s: string) => s.normalize('NFKD').replace(/[^A-Za-z0-9]/g, '')
 
@@ -289,15 +288,6 @@ Then('the SEO defaults are published', async ({ world }) => {
  *  screen (a hidden lamp label with the same word does not count). */
 Then('Studio says {string}', async ({ page }, words: string) => {
   await expect(page.getByText(words, { exact: true }).filter({ visible: true }).first()).toBeVisible()
-})
-
-/** WCAG 2.1 A and AA in the open window: the page under it is inert. */
-Then('the window passes the accessibility check', async ({ page }) => {
-  await expect(page.getByRole('dialog').last()).toBeVisible()
-  await settle(page)
-  const result = await new AxeBuilder({ page }).include('.gt-modal').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const found = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
-  expect(found, 'axe violations').toEqual([])
 })
 
 Given('saving fails', async ({ page }) => {

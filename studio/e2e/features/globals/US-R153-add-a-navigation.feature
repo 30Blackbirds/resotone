@@ -14,7 +14,7 @@ Feature: Add a navigation
   Scenario: Add navigation asks for a name and says what it is for
     When I press "Add navigation"
     Then the dialog "Add navigation" asks for "Name" with the hint "A new navigation component. The site asks for it by name in the delivery API"
-    And the window passes the accessibility check
+    And the dialog passes the accessibility check
 
   @AC-2
   Scenario: Add creates the navigation and its tab appears

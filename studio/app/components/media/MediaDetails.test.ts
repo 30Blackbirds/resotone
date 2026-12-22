@@ -1,0 +1,119 @@
+// A file's details in the bin (US-R289): Restore for those who may edit, and
+// Delete permanently, behind a confirmation that says it cannot be undone,
+// for an Admin only.
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import type { MediaAsset } from '~/utils/media'
+import { band, text } from '../../../test/fake'
+
+stubNuxt()
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+const inBin: MediaAsset = {
+  id: 'a1',
+  kind: 'image',
+  filename: `${slug(band(5).name)}.jpg`,
+  mime: 'image/jpeg',
+  sizeBytes: 2048,
+  width: 800,
+  height: 600,
+  folderId: null,
+  alt: text(5),
+  copyright: '',
+  focus: null,
+  tags: [],
+  createdAt: '',
+  updatedAt: '',
+  deletedAt: '2026-12-01T10:00:00Z',
+  url: '/_assets/a1.jpg',
+}
+
+const api = {
+  assetUsage: vi.fn(async () => []),
+  restoreAsset: vi.fn(async () => ({ ...inBin, deletedAt: null })),
+  purgeAsset: vi.fn(async () => undefined),
+  assetDownloadUrl: (id: string) => `/api/v1/assets/${id}/original`,
+}
+vi.stubGlobal('useResonans', () => api)
+
+const MediaDetails = (await import('./MediaDetails.vue')).default
+
+function make(props: { canEdit: boolean; canPurge?: boolean }) {
+  return mount(MediaDetails, {
+    props: { asset: inBin, folders: [], ...props },
+    global: { plugins: [plugins], stubs: { MediaFocusPoint: true } },
+    attachTo: document.body,
+  })
+}
+
+const buttons = () => [...document.body.querySelectorAll('button')]
+const button = (name: string) => buttons().find((b) => b.textContent?.trim() === name)
+
+beforeEach(() => {
+  resetNuxt()
+  document.body.innerHTML = ''
+  for (const f of Object.values(api)) if (typeof f !== 'string' && 'mockClear' in f) f.mockClear()
+})
+
+describe('a file in the bin', () => {
+  it('offers an Admin Delete permanently, and asks first, saying it cannot be undone', async () => {
+    const w = make({ canEdit: true, canPurge: true })
+    await flushPromises()
+    expect(button('Restore')).toBeTruthy()
+    button('Delete permanently')!.click()
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="dialog"], [role="alertdialog"]')
+    expect(dialog?.textContent).toContain(`Delete ${inBin.filename} permanently?`)
+    expect(dialog?.textContent).toContain('This cannot be undone.')
+    expect(api.purgeAsset).not.toHaveBeenCalled()
+    ;[...dialog!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete permanently')!.click()
+    await flushPromises()
+    expect(api.purgeAsset).toHaveBeenCalledWith('a1')
+    expect(w.emitted('removed')?.[0]?.[0]).toEqual(inBin)
+    w.unmount()
+  })
+
+  it('keeps the file when the confirmation is cancelled', async () => {
+    const w = make({ canEdit: true, canPurge: true })
+    await flushPromises()
+    button('Delete permanently')!.click()
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="dialog"], [role="alertdialog"]')!
+    ;[...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')!.click()
+    await flushPromises()
+    expect(api.purgeAsset).not.toHaveBeenCalled()
+    expect(w.emitted('removed')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('shows a refusal and keeps the file', async () => {
+    api.purgeAsset.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { statusCode: 403, data: { error: 'admin role required' } }))
+    const w = make({ canEdit: true, canPurge: true })
+    await flushPromises()
+    button('Delete permanently')!.click()
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="dialog"], [role="alertdialog"]')!
+    ;[...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete permanently')!.click()
+    await flushPromises()
+    expect(w.emitted('removed')).toBeUndefined()
+    expect(w.find('[role="alert"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('offers others Restore only', async () => {
+    const w = make({ canEdit: true })
+    await flushPromises()
+    expect(button('Restore')).toBeTruthy()
+    expect(button('Delete permanently')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('offers a Viewer neither', async () => {
+    const w = make({ canEdit: false })
+    await flushPromises()
+    expect(button('Restore')).toBeUndefined()
+    expect(button('Delete permanently')).toBeUndefined()
+    w.unmount()
+  })
+})

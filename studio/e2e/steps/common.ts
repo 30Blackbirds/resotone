@@ -68,13 +68,26 @@ Then('I am on the sign-in screen', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
 })
 
-/** WCAG 2.1 A and AA, as axe-core checks them. */
+/** WCAG 2.1 A and AA, as axe-core checks them, on the page or one part of it. */
+async function expectAccessible(page: Page, include?: string) {
+  const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+  const result = await (include ? axe.include(include) : axe).analyze()
+  const found = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+  expect(found, 'axe violations').toEqual([])
+}
+
 Then('the screen passes the accessibility check', async ({ page }) => {
   await expect(page.getByRole('heading').first()).toBeVisible()
   await settle(page)
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-  const found = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
-  expect(found, 'axe violations').toEqual([])
+  await expectAccessible(page)
+})
+
+/** The open dialog alone, once it has finished appearing: colours measured
+ *  halfway through its transition are not the ones a person reads. */
+Then('the dialog passes the accessibility check', async ({ page }) => {
+  await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toBeVisible()
+  await settle(page)
+  await expectAccessible(page, '[role="dialog"], [role="alertdialog"]')
 })
 
 /** The page at rest for a contrast check: no pointer over a control (a hover

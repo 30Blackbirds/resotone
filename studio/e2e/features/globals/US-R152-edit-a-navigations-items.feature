@@ -17,7 +17,7 @@ Feature: Edit a navigation's items
     And I see a button "Rename"
     And the items table has the columns "Move, Label, Links to and Actions"
     And every item has a grip and a menu
-    And the window passes the accessibility check
+    And the dialog passes the accessibility check
 
   @AC-2
   Scenario: Links to shows a page with its slug, or an address marked external

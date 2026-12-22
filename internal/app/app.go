@@ -32,6 +32,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/persistence"
+	"github.com/30blackbirds/resotone/internal/retention"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
 	"github.com/30blackbirds/resotone/internal/seed"
@@ -382,6 +383,21 @@ func Run(ctx context.Context) error {
 		<-deletionsDone
 	}()
 
+	// What has been in the bin longer than the retention period is removed
+	// for good here; its stored files go through the deletion queue above.
+	if sweeper := binSweeper(cfg, orgStore, store, mediaStore, logger); sweeper != nil {
+		binCtx, stopBin := context.WithCancel(ctx)
+		binDone := make(chan struct{})
+		go func() {
+			defer close(binDone)
+			sweeper.Run(binCtx, retention.Interval)
+		}()
+		defer func() {
+			stopBin()
+			<-binDone
+		}()
+	}
+
 	// Scheduled publishes (US-R133) run in this process like the dispatcher;
 	// the store makes each one run once across processes.
 	if ed, ok := store.(content.Editorial); ok {
@@ -703,9 +719,22 @@ func mediaOptions(store media.Store, docs content.Store, warm *media.AssetServer
 	}
 	opts = append(opts, media.WithUsage(usage))
 	if warm != nil {
-		opts = append(opts, media.WithStoredHook(warm.Warm))
+		opts = append(opts, media.WithStoredHook(warm.Warm), media.WithDeletedHook(warm.ForgetVariants))
 	}
 	return opts
+}
+
+// binSweeper empties the bin after cfg.BinRetentionDays, or returns nil when
+// the retention is off or there is no database to sweep.
+func binSweeper(cfg *config.Config, catalog *orgs.Store, docs content.Store, files media.Store, logger *slog.Logger) *retention.Sweeper {
+	docBin, okDocs := docs.(retention.Bin)
+	fileBin, okFiles := files.(retention.Bin)
+	if cfg.BinRetentionDays == 0 || catalog == nil || !okDocs || !okFiles {
+		logger.Info("bin_retention", "mode", "off")
+		return nil
+	}
+	logger.Info("bin_retention", "days", cfg.BinRetentionDays)
+	return &retention.Sweeper{Catalog: catalog, Documents: docBin, Files: fileBin, Period: retention.Days(cfg.BinRetentionDays), Log: logger}
 }
 
 // documentLister reads every document of a project, the bin included, for the

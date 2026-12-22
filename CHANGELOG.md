@@ -1,3 +1,18 @@
+# [3.24.0](https://github.com/30blackbirds/resotone/compare/v3.23.0...v3.24.0) (2026-12-22)
+
+
+### Features
+
+* empty the bin after a retention period ([131da1e](https://github.com/30blackbirds/resotone/commit/131da1eac7154c0a12e628d946c8e5b8c6c1f881))
+* **studio:** delete a file in the bin permanently ([3f12233](https://github.com/30blackbirds/resotone/commit/3f12233d2e6792f5206f2c833abe6c12b510bf92))
+
+
+### ACTION REQUIRED
+
+* the first hour after upgrading, the server removes for good everything
+that has been in the bin longer than 30 days. Set RESONANS_BIN_RETENTION_DAYS=0 before
+upgrading to keep it, or a larger number to keep it longer.
+
 # [3.23.0](https://github.com/30blackbirds/resotone/compare/v3.22.0...v3.23.0) (2026-12-22)
 
 

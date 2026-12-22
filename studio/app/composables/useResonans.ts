@@ -419,6 +419,8 @@ export function useResonans() {
     assetUsage: (id: string) => req<{ uses: MediaUse[] }>(`/api/v1/assets/${id}/usage`).then((r) => r.uses),
     deleteAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}`, { method: 'DELETE' }),
     restoreAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}/restore`, { method: 'POST' }),
+    // Removes a file in the bin for good, its stored bytes included. Admin only.
+    purgeAsset: (id: string) => req<void>(`/api/v1/assets/${id}/permanent`, { method: 'DELETE' }),
     // The original's address for a download link; the route answers with the
     // file as an attachment (or a redirect to the CDN).
     assetDownloadUrl: (id: string) => `${auth.enabled.value ? '/proxy' : base}/api/v1/assets/${id}/original`,

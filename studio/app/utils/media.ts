@@ -203,3 +203,8 @@ export function problemOf(err: unknown): MediaProblem {
 export function canEditMedia(role: string | undefined): boolean {
   return !!role && role !== 'viewer'
 }
+
+/** Who may delete a file in the bin permanently: Admins only, as the server. */
+export function canPurgeMedia(role: string | undefined): boolean {
+  return role === 'admin'
+}
