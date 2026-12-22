@@ -17,6 +17,7 @@ var (
 	ivyPerson      = testfake.Person(13)
 	danPerson      = testfake.Person(17)
 	oldPerson      = testfake.Person(19)
+	erasedPerson   = testfake.Person(22)
 )
 
 // acme is the organisation the invitation tests create.
