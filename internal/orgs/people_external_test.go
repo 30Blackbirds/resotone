@@ -41,7 +41,12 @@ var handles = map[string]testfake.PersonData{
 // The organisations these tests create. acmeSlug is the address Resotone derives from acme's
 // name; SlugFromName has its own unit test (policy_test.go), so using it here is not circular.
 var (
-	acme     = testfake.Organisation(0)
-	agency   = testfake.Organisation(1)
+	acme   = testfake.Organisation(0)
+	agency = testfake.Organisation(1)
+	label  = testfake.Organisation(2)
+	// Rockfaker has three organisations; further ones take a band's and a
+	// venue's name.
+	festival = testfake.OrganisationData{Name: testfake.Band(0).Name}
+	studio   = testfake.OrganisationData{Name: testfake.Venue(0).Name}
 	acmeSlug = orgs.SlugFromName(acme.Name)
 )

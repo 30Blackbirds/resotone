@@ -69,9 +69,38 @@ type cacheStore interface {
 // The source half comes first, so every variant of one source shares a
 // directory and can be found again by the key alone.
 func variantCacheID(key, canonical string) string {
-	src := sha256.Sum256([]byte(key))
 	v := sha256.Sum256([]byte(variantVersion + "\x00" + canonical))
-	return hex.EncodeToString(src[:16]) + "/" + hex.EncodeToString(v[:16])
+	return variantSourcePrefix(key) + hex.EncodeToString(v[:16])
+}
+
+// variantSourcePrefix is what every variant id of the stored object key
+// starts with.
+func variantSourcePrefix(key string) string {
+	src := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(src[:16]) + "/"
+}
+
+// RemoveSource deletes every cached variant of the stored object key. It is
+// called once the object's own bytes are deleted, so no variant outlives its
+// source. A source with no variants is not an error.
+func (c *VariantCache) RemoveSource(key string) error {
+	prefix := variantSourcePrefix(key)
+	c.mu.Lock()
+	var ids []string
+	for id, el := range c.entries {
+		if strings.HasPrefix(id, prefix) {
+			ids = append(ids, id)
+			c.drop(el)
+		}
+	}
+	c.mu.Unlock()
+	var errs []error
+	for _, id := range ids {
+		if err := c.store.remove(id); err != nil {
+			errs = append(errs, fmt.Errorf("media: remove variant: %w", err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // NewMemoryVariantCache returns a cache that keeps up to maxBytes of variants

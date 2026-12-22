@@ -586,7 +586,7 @@ docker compose run --rm api admin project-create --org agency --name "Site" [--i
 `project-create --id` adopts an existing tenant id, which is how content written before
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
-`org-rename`, `org-owner`, `org-restore`, `org-remove-member`, `project-move`
+`org-rename`, `org-owner`, `org-restore`, `org-purge`, `org-remove-member`, `project-move`
 (`--dry-run`, `--add-missing-members`), `project-restore`, `project-purge` and `person-erase`; `resotone
 help` lists their flags.
 
@@ -1188,16 +1188,32 @@ real. A file that a document uses is refused with `409 asset_in_use`, naming the
 `DELETE /api/v1/assets/{id}/permanent` (Admin) removes a file in the bin for good: the
 record, then the bytes. Replacing a file's bytes (`PUT …/content`) deletes the old bytes
 the same way, and so does purging a deleted project (`resotone admin project-purge
---project UUID`), which removes every row of the project from every table.
+--project UUID`), which removes every row of the project from every table, or a deleted
+organisation (`resotone admin org-purge --org ID|SLUG`), which purges each of its projects
+and removes its members, invitations and the organisation.
 
 The record and a row in `storage_deletions` change in one transaction, so the database
 never points at a file that is gone. The server then deletes the bytes. When the storage
 backend fails, the row stays, the failure is logged (`media_file_delete_failed`) and the
 server tries again every minute that a retry is due, waiting one minute after the first
 failure and doubling up to six hours, until the delete succeeds. A file that is already
-gone counts as deleted. Nothing is retracted from a CDN's cache, and image versions in
-Resotone's own variant cache are never served once the original is gone; they leave the
-cache as it fills.
+gone counts as deleted. The image versions in Resotone's own variant cache are deleted
+with their original, as part of the same queued delete. Nothing is retracted from a CDN's
+cache.
+
+**Retention.** What stays in the bin longer than `RESONANS_BIN_RETENTION_DAYS` (default
+30; `0` turns it off) is removed for good by the server, which looks once an hour. Each
+item's age counts from its own deletion:
+
+| In the bin | Removed with it |
+| --- | --- |
+| a document (page or entry) of a live project | its versions, draft, schedule and comments |
+| a file of a live project | its record; its bytes and image versions through the deletion queue |
+| a deleted project | everything in it, as `project-purge` |
+| a deleted organisation | its members, invitations and slugs, as `org-purge` |
+
+Documents and files of a deleted project are not counted one by one: they go with the
+project. Each removal is logged (`bin_purged`, `project_purged`, `organisation_purged`).
 
 ### Asset storage
 

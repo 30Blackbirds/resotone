@@ -31,12 +31,7 @@ func TestPurgeProjectRemovesEveryRowAndItsFiles(t *testing.T) {
 
 	backend := media.NewMemoryBackend()
 	svc := media.NewService(media.NewPostgresStore(e.app), backend, media.NewURLBuilder("https://cdn.test"))
-	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-	pngFile := buf.Bytes()
+	pngFile := tinyPNG(t)
 	var keys []string
 	for _, p := range []uuid.UUID{gone.ID, gone.ID, kept.ID} {
 		a, err := svc.Upload(e.ctx, p, "stage.png", "", pngFile)
@@ -93,6 +88,16 @@ func TestPurgeProjectRemovesEveryRowAndItsFiles(t *testing.T) {
 	if _, err := e.store.OperatorPurgeProject(e.ctx, gone.ID); !errors.Is(err, orgs.ErrNotFound) {
 		t.Errorf("a second purge = %v, want ErrNotFound", err)
 	}
+}
+
+// tinyPNG is a 2×2 image.
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 // rowsOf counts, as the migrator, the rows that hold id in every column named

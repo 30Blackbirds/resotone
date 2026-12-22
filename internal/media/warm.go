@@ -52,6 +52,15 @@ func NewAssetServer(b ByteServer, opts []AssetOption, warm ...WarmOption) *Asset
 	return s
 }
 
+// ForgetVariants deletes the cached variants of the stored object key. The
+// media service calls it after deleting the object's bytes.
+func (s *AssetServer) ForgetVariants(key string) error {
+	if s.variants.cache == nil {
+		return nil
+	}
+	return s.variants.cache.RemoveSource(key)
+}
+
 // warmFormats are the versions made for every image.
 var warmFormats = []string{"webp", "avif"}
 

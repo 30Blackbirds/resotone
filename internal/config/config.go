@@ -176,6 +176,12 @@ type Config struct {
 	// default 1024). 0 turns the cache off.
 	VariantCacheMB int
 
+	// BinRetentionDays is how long a document, file, project or organisation
+	// stays in the bin before the server removes it for good
+	// (RESONANS_BIN_RETENTION_DAYS, default 30). 0 keeps everything until it
+	// is removed by hand.
+	BinRetentionDays int
+
 	// SourceURL is where this build's Corresponding Source can be obtained.
 	// AGPL-3.0 §13 obliges whoever OFFERS Resotone to users over a network to
 	// give those users its source — so a self-hoster who modified the code has
@@ -213,6 +219,9 @@ func (c *Config) StorageConfigured() bool {
 // defaultVariantCacheMB bounds the variant cache when nothing else is set.
 // At 10-60 KB per web-sized variant it holds tens of thousands of them.
 const defaultVariantCacheMB = 1024
+
+// defaultBinRetentionDays is how long the bin keeps what was deleted.
+const defaultBinRetentionDays = 30
 
 func getenv(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
@@ -315,6 +324,16 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("RESONANS_VARIANT_CACHE_MB: must be a whole number of megabytes, 0 or more, got %q", v)
 		}
 		cfg.VariantCacheMB = n
+	}
+	// Strict too: a typo that fell back to the default would remove content
+	// sooner, or later, than the operator meant.
+	cfg.BinRetentionDays = defaultBinRetentionDays
+	if v := getenvOptional("RESONANS_BIN_RETENTION_DAYS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("RESONANS_BIN_RETENTION_DAYS: must be a whole number of days, 0 or more, got %q", v)
+		}
+		cfg.BinRetentionDays = n
 	}
 
 	if !localePattern.MatchString(cfg.DefaultLocale) {
