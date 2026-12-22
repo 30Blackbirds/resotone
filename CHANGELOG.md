@@ -1,3 +1,17 @@
+# [3.21.0](https://github.com/30blackbirds/resotone/compare/v3.20.0...v3.21.0) (2026-12-22)
+
+
+### Features
+
+* **observability:** follow the OpenTelemetry service standard ([2aed4a3](https://github.com/30blackbirds/resotone/commit/2aed4a3cb4a9c86154ed69e96e059dad56aec1fa))
+
+
+### ACTION REQUIRED
+
+* **observability:** OTEL_ENABLED and OTEL_SERVICE_NAMESPACE are no longer read. Set
+OTEL_EXPORTER_OTLP_ENDPOINT to export (OTEL_ENABLED=true alone now exports nothing), and
+put the namespace in OTEL_RESOURCE_ATTRIBUTES (service.namespace=...).
+
 # [3.20.0](https://github.com/30blackbirds/resotone/compare/v3.19.0...v3.20.0) (2026-12-21)
 
 
