@@ -8,6 +8,7 @@ import type {
   Comment, DraftInput, EditorDocument, HistoryEntry, Member, Schedule, TreeItem,
 } from '~/utils/editor/types'
 import { listQuery } from '~/utils/media'
+import { traceHeaders } from '~/utils/traceContext'
 import type { AssetPatch, ListQuery, MediaAsset, MediaFolder, MediaPage, MediaUse } from '~/utils/media'
 
 export type FieldType =
@@ -233,12 +234,12 @@ export function useResonans() {
     // `headers` goes LAST: spread after `...opts`, a caller's own headers
     // (e.g. Content-Type) replaced the merged set and dropped the tenant header,
     // so every write with a body got 403 while every read worked.
-    const prefix = auth.enabled.value ? '/proxy' : base
+    const url = `${auth.enabled.value ? '/proxy' : base}${path}`
     try {
-      return await $fetch<T>(`${prefix}${path}`, {
+      return await $fetch<T>(url, {
         credentials: 'include',
         ...opts,
-        headers: headers(opts.headers as Record<string, string>),
+        headers: { ...headers(opts.headers as Record<string, string>), ...traceHeaders(url) },
       })
     } catch (e: unknown) {
       // 🔴 401 MEANS THE SESSION IS GONE, NOT "TRY AGAIN".
@@ -317,9 +318,10 @@ export function useResonans() {
     if (folder) fd.append('folder', folder)
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest()
-      xhr.open(method, `${prefix}${path}`)
+      const url = `${prefix}${path}`
+      xhr.open(method, url)
       xhr.withCredentials = true
-      for (const [k, v] of Object.entries(headers())) xhr.setRequestHeader(k, v)
+      for (const [k, v] of Object.entries({ ...headers(), ...traceHeaders(url) })) xhr.setRequestHeader(k, v)
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total)
       }

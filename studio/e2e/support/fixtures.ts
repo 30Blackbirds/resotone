@@ -8,7 +8,7 @@
 // check also cover the dark ramp. colorScheme is emulated as well, for
 // anything that does follow the system.
 import { randomBytes } from 'node:crypto'
-import type { Cookie } from '@playwright/test'
+import type { Cookie, Request } from '@playwright/test'
 import { test as base, createBdd } from 'playwright-bdd'
 import { Cast } from './people'
 import type { Org, Project, Session } from './seed'
@@ -42,6 +42,8 @@ export class World {
   providerVisits = 0
   /** The organisation the menu bar switched to. */
   switchedTo?: Workspace
+  /** Requests the page made, when a step records them. */
+  requests: Request[] = []
 
   constructor(
     readonly installation: Installation,

@@ -101,6 +101,8 @@ vi.stubGlobal('setResponseHeader', (event: FakeEvent, k: string, v: string) => {
 
 const oidc = await import('./utils/oidc')
 for (const [name, fn] of Object.entries(oidc)) vi.stubGlobal(name, fn)
+const telemetry = await import('./utils/telemetry')
+for (const [name, fn] of Object.entries(telemetry)) vi.stubGlobal(name, fn)
 const accounts = await import('./utils/accounts')
 for (const [name, fn] of Object.entries(accounts)) vi.stubGlobal(name, fn)
 const login = (await import('./routes/auth/login.get')).default as unknown as (e: FakeEvent) => Promise<unknown>

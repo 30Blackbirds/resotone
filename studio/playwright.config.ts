@@ -63,13 +63,31 @@ export default defineConfig<Options>({
       }),
     ),
   ),
-  webServer: {
-    command: '../scripts/e2e-stack.sh run',
-    url: `${stack.full.studio}/healthz`,
-    reuseExistingServer: true,
-    // A cold run builds the API, the fakes and Studio first.
-    timeout: 600_000,
-    stdout: 'pipe',
-    gracefulShutdown: { signal: 'SIGTERM', timeout: 30_000 },
-  },
+  webServer: [
+    {
+      // Receives the stack's traces, so a scenario can check that the API's
+      // span joined the browser's trace (e2e/features/telemetry).
+      command: `node e2e/support/otlp-sink.mjs ${new URL(stack.otlp).port}`,
+      url: `${stack.otlp}/healthz`,
+      reuseExistingServer: true,
+      timeout: 10_000,
+    },
+    {
+      command: '../scripts/e2e-stack.sh run',
+      url: `${stack.full.studio}/healthz`,
+      reuseExistingServer: true,
+      // A cold run builds the API, the fakes and Studio first.
+      timeout: 600_000,
+      stdout: 'pipe',
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 30_000 },
+      // The API and Studio export traces to the sink; a short batch delay lets
+      // a scenario see them within seconds. A stack that was already up does not
+      // get these, and the trace scenario then says so.
+      env: {
+        OTEL_EXPORTER_OTLP_ENDPOINT: stack.otlp,
+        OTEL_BSP_SCHEDULE_DELAY: '200',
+        OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=ci',
+      },
+    },
+  ],
 })
