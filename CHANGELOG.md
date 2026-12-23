@@ -1,3 +1,27 @@
+## [3.26.1](https://github.com/30blackbirds/resotone/compare/v3.26.0...v3.26.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **studio:** a blocked publish names, marks and selects the empty required fields ([37b0252](https://github.com/30blackbirds/resotone/commit/37b02525d86b028138f22ae65ef19bfbdce5518b))
+* **studio:** a blocked publish reaches nested fields, marks follow the text, retry publishes ([f2ac8e0](https://github.com/30blackbirds/resotone/commit/f2ac8e031600e84945fb63b6485dcaef6aa0e459))
+* **studio:** a failed save offers to try again ([062b26b](https://github.com/30blackbirds/resotone/commit/062b26be7e00d8a4053a6cf1cca162983561aecc))
+* **studio:** a file dropped on the upload box uploads once ([a348f72](https://github.com/30blackbirds/resotone/commit/a348f7206daabf3ed5948626e22562ee2f8d242b))
+* **studio:** a person removed from a project is taken back to their projects ([ff97912](https://github.com/30blackbirds/resotone/commit/ff9791283f19bf6bef62bb49590e09478efdbc52))
+* **studio:** every uploaded image without alt text is asked about, one at a time ([d647cd1](https://github.com/30blackbirds/resotone/commit/d647cd1680449bf59927117675becbb7869e4801))
+* **studio:** losing a project keeps text typed in a window, and asks to leave once ([c1cec95](https://github.com/30blackbirds/resotone/commit/c1cec95f21162cedbc1a862b005b4c890a668a1b))
+* **studio:** Media opens in the folder that was open last ([fc3781d](https://github.com/30blackbirds/resotone/commit/fc3781dad4dc8522632c0832a3983e20713e6cb9))
+* **studio:** Media's filters are switches, and rows in the Bin are readable ([da2ae4d](https://github.com/30blackbirds/resotone/commit/da2ae4d15b010adcabbc8adba472816b2ecc1e58))
+* **studio:** moving a page to the Bin asks in the words of the story ([60a3ba4](https://github.com/30blackbirds/resotone/commit/60a3ba4a783afda7e9715ba811f20118095083b5))
+* **studio:** New document in the page tree, and a word when there are no content types ([7e8c7c6](https://github.com/30blackbirds/resotone/commit/7e8c7c6a9b744b20ea01ca17fbe4e95952c2da09))
+* **studio:** New project is offered only to owners and admins of the organisation ([7e9e5a1](https://github.com/30blackbirds/resotone/commit/7e9e5a17018987771a112aad28125a4ad532c786))
+* **studio:** Saved and errors in a file's details are about that file ([b129f40](https://github.com/30blackbirds/resotone/commit/b129f4015848ac584506c88411f72577748cb225))
+* **studio:** Stay keeps the project open when a switch would lose unsaved changes ([644119d](https://github.com/30blackbirds/resotone/commit/644119dd4db0f82d8fc7981a9d96daebf8c8fb72))
+* **studio:** the content list names its filters and shows Published in a readable green ([ab9cd28](https://github.com/30blackbirds/resotone/commit/ab9cd28a110399701e691705e6e35f6c8b96d936))
+* **studio:** the editor's labels, preview notices and field marks are readable in both themes ([92b448e](https://github.com/30blackbirds/resotone/commit/92b448e6bf0d193bfb46a7efed7b54c192a2ba51))
+* **studio:** the page being edited has its title as heading ([6970489](https://github.com/30blackbirds/resotone/commit/69704899a54378ffed0e30515880758b1c8745f3))
+* **studio:** Upload opens the file picker, and dropped files show their progress ([336a24a](https://github.com/30blackbirds/resotone/commit/336a24ac6327a187b158038446b596e5012c4aaf))
+
 # [3.26.0](https://github.com/30blackbirds/resotone/compare/v3.25.0...v3.26.0) (2026-12-23)
 
 
