@@ -427,16 +427,6 @@ watch(
       @update:open="(v: boolean) => (askDelete = v)"
       @confirm="remove"
     />
-    <GTConfirmDialog
-      :open="leave.asking.value"
-      :title="t('Leave without saving?')"
-      :message="t('Your unsaved changes will be lost.')"
-      :confirm-label="t('Leave')"
-      :cancel-label="t('Stay')"
-      destructive
-      @update:open="(v: boolean) => { if (!v) leave.settle(false) }"
-      @confirm="leave.settle(true)"
-    />
   </div>
   <p v-else class="rz-field__hint">{{ t('Loading…') }}</p>
 </template>

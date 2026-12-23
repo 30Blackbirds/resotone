@@ -452,7 +452,7 @@ async function submit() {
     form.open = false
     onlyUnused.value = false
     components.value = await api.list()
-    await openComponent(name)
+    choose(name)
   } catch (e) {
     const err = apiError(e)
     form.error = err.status === 409 ? t('The project already has a component with this name.') : err.message

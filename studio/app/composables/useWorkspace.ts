@@ -3,6 +3,7 @@
 // it reads GET /api/v1/me; in dev mode, the local spaces. Switching changes
 // only what this page names in X-Resotone-Project: never the session.
 import type { Me } from '~/composables/useResonans'
+import { mayLeavePage } from '~/composables/useLeaveGuard'
 import {
   currentOrg as pickOrg,
   DEV_ORG_ID,

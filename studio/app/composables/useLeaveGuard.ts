@@ -1,65 +1,111 @@
-// Asks before unsaved changes are lost (US-R130): when the page is left, when
-// the tab is closed, and when another project or organisation is opened. The
-// last one asks before anything is switched, so "Stay" leaves the page in the
-// project it belongs to.
+// Asks before unsaved changes are lost (US-R010, US-R101, US-R130). There is
+// one question for every way out: a link, the browser's Back, another window,
+// another project, logging out. It covers the page in the editor and the window
+// open over it, and is asked once for both.
+//
+// A change of address is asked about by the router guard. What does more than
+// change the address (it opens another project, or ends the session) calls
+// mayLeavePage() before it does anything, so "Stay" leaves everything as it was.
 import type { Ref } from 'vue'
+import type { RouteLocationNormalized } from 'vue-router'
+
+/** What is about to be left: the window over the page, or the page with any
+ *  window over it. */
+export type Leaving = 'overlay' | 'page'
 
 // Module state, as in useEditorCommands: one editor is on screen at a time.
-let guard: ((opts: { askOnce?: boolean }) => Promise<boolean>) | null = null
+let pageDirty: Readonly<Ref<boolean>> | null = null
+let answer: ((leave: boolean) => void) | null = null
+/** The person said "Leave": nothing more is asked until that has happened. */
+let released = false
+/** "Stay" was the answer to a caller that asks once. */
+let stayed = false
 
-/** Whether the page on screen may be left for another project. Once it may,
- *  the navigation that follows does not ask again. With askOnce, "Stay" is the
+/** Set by a section that holds unsaved changes, for as long as it does. */
+export const useOverlayDirty = () => useState<boolean>('shell-overlay-dirty', () => false)
+/** The question on screen: what it is about, or null. */
+const useAsking = () => useState<Leaving | null>('leave-asking', () => null)
+
+function unsaved(what: Leaving): boolean {
+  return !released && (useOverlayDirty().value || (what === 'page' && !!pageDirty?.value))
+}
+
+function settle(leave: boolean) {
+  useAsking().value = null
+  answer?.(leave)
+  answer = null
+}
+
+async function mayLeave(what: Leaving): Promise<boolean> {
+  if (!unsaved(what)) return true
+  settle(false) // a second way out replaces the first
+  useAsking().value = what
+  return new Promise((resolve) => (answer = resolve))
+}
+
+/** Whether the page, and the window over it, may be left. Once they may, the
+ *  navigation that follows does not ask again. With askOnce, "Stay" is the
  *  answer until nothing is unsaved: for a caller that is not the person, and
  *  would ask again and again. */
-export async function mayLeavePage(opts: { askOnce?: boolean } = {}): Promise<boolean> {
-  return guard ? guard(opts) : true
+export async function mayLeavePage({ askOnce = false } = {}): Promise<boolean> {
+  if (askOnce && stayed) return false
+  const leave = await mayLeave('page')
+  if (askOnce) stayed = !leave
+  released = leave && unsaved('page')
+  return leave
+}
+
+/** The page was not left after all: its changes are asked about again. */
+export function stayOnPage() {
+  released = false
 }
 
 /** Guards the page that calls it for as long as it is mounted. */
 export function useLeaveGuard(dirty: Readonly<Ref<boolean>>) {
-  /** Whether the question is on screen. */
-  const asking = ref(false)
-  let answer: ((leave: boolean) => void) | null = null
-  let leaving = false
-  let stayed = false
   watch(dirty, () => (stayed = false))
-
-  function settle(leave: boolean) {
-    asking.value = false
-    answer?.(leave)
-    answer = null
-  }
+  onMounted(() => {
+    pageDirty = dirty
+    stayed = false
+  })
+  onBeforeUnmount(() => {
+    if (pageDirty === dirty) pageDirty = null
+  })
   /** Lets the page be left without asking, as when it was just deleted. */
   function release() {
-    leaving = true
+    released = true
   }
-  async function mayLeave(): Promise<boolean> {
-    if (leaving || !dirty.value) return true
-    settle(false) // a second way out replaces the first
-    asking.value = true
-    return new Promise((resolve) => (answer = resolve))
-  }
+  return { release }
+}
 
-  async function forSwitch({ askOnce }: { askOnce?: boolean }) {
-    if (askOnce && stayed) return false
-    const leave = await mayLeave()
-    if (askOnce) stayed = !leave
-    if (leave) release()
-    return leave
-  }
+/** What a change of address leaves, or null when everything stays. */
+function leftBy(to: RouteLocationNormalized, from: RouteLocationNormalized): Leaving | null {
+  if (to.path !== from.path) return 'page'
+  return from.query.overlay && to.query.overlay !== from.query.overlay ? 'overlay' : null
+}
+
+/** The question itself, for the one dialog that shows it. While that is
+ *  mounted, changing the address and closing the tab are guarded. */
+export function useLeaveQuestion() {
+  const router = useRouter()
+  const asking = useAsking()
+  const off: (() => void)[] = []
+
   function onUnload(e: BeforeUnloadEvent) {
-    if (dirty.value) e.preventDefault()
+    if (unsaved('page')) e.preventDefault()
   }
   onMounted(() => {
-    guard = forSwitch
+    off.push(
+      router.beforeEach((to, from) => {
+        const what = leftBy(to, from)
+        return what ? mayLeave(what) : true
+      }),
+      router.afterEach(stayOnPage),
+    )
     window.addEventListener('beforeunload', onUnload)
   })
   onBeforeUnmount(() => {
-    if (guard === forSwitch) guard = null
+    for (const stop of off) stop()
     window.removeEventListener('beforeunload', onUnload)
   })
-  onBeforeRouteLeave(mayLeave)
-  onBeforeRouteUpdate((to, from) => to.path === from.path || mayLeave())
-
-  return { asking, settle, release }
+  return { asking, settle }
 }

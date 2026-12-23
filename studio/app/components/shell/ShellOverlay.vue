@@ -3,12 +3,12 @@
 // screen, the page showing at the margin, titled "<section> over <page>".
 // It closes with the close box, Esc or a click on the margin; GTModal moves
 // focus into it, keeps it there, and returns it to the menu bar on close.
-// With unsaved changes, closing asks first (C2).
+// With unsaved changes, closing asks first (C2, LeaveDialog).
 //
 // The sections are the pages Studio already has, drawn inside the window;
 // Media is the media library, Lists, Tags and Global settings their own
 // sections.
-import { GTConfirmDialog, GTModal } from '@grundtone/vue'
+import { GTModal } from '@grundtone/vue'
 import { defineAsyncComponent, type Component } from 'vue'
 import { IN_OVERLAY } from '~/composables/useShell'
 import { sections, type SectionId } from '~/utils/shell'
@@ -42,9 +42,11 @@ const open = computed(() => mounted.value && shell.overlay.value !== null)
 const media = useMediaOverlay()
 watch(
   () => media.state.open,
-  (picking, was) => {
-    if (picking) void shell.openSection('media')
-    else if (was && shell.overlay.value === 'media') void shell.closeOverlay()
+  async (picking, was) => {
+    // The person stayed in the section that is open: nothing is chosen.
+    if (picking) {
+      if (!(await shell.openSection('media'))) media.cancel()
+    } else if (was && shell.overlay.value === 'media') void shell.closeOverlay()
   },
 )
 watch(shell.overlay, (id) => {
@@ -80,14 +82,4 @@ function onUpdate(v: boolean) {
       </div>
     </div>
   </GTModal>
-  <GTConfirmDialog
-    :open="shell.pending.value !== null"
-    :title="t('Discard unsaved changes?')"
-    :confirm-label="t('Discard')"
-    :cancel-label="t('Keep editing')"
-    destructive
-    @confirm="shell.discardAndContinue()"
-    @cancel="shell.keepEditing()"
-    @update:open="(v: boolean) => !v && shell.keepEditing()"
-  />
 </template>

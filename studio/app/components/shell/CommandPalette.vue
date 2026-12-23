@@ -48,7 +48,8 @@ const ctx = computed(() => ({
   projectOpen: ws.projectOpen.value,
   canCreateOrg: ws.canCreateOrg.value,
   canCreateProject: ws.canCreateProject.value,
-  documentOpen: editor.has('publish'),
+  // Not under an overlay: what is published is what is on screen.
+  documentOpen: !shell.overlay.value && editor.has('publish'),
 }))
 
 const all = computed<PaletteItem[]>(() => [

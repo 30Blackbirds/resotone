@@ -693,6 +693,18 @@ describe('components', () => {
     expect(page()).toContain('No fields yet')
   })
 
+  it('a new component does not take the place of one with unsaved changes before the person says so', async () => {
+    await open('hero')
+    await type_('field-help', 'typed')
+    await press('New component')
+    await type_('component-name', 'teaser')
+    await press('Create')
+    expect(page()).toContain('Leave without saving?')
+    await press('Stay')
+    expect(document.querySelector('.cs__title')!.textContent).toBe('hero')
+    expect(input('field-help')!.value).toBe('typed')
+  })
+
   it('Rename warns first, then renames (US-R203)', async () => {
     await open('hero')
     await press('Rename')

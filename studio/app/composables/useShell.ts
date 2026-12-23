@@ -8,6 +8,7 @@
 import type { InjectionKey, Ref } from 'vue'
 import type { LocationQuery } from 'vue-router'
 import { isApplePlatform, isTypingTarget } from '@grundtone/utils'
+import { mayLeavePage, stayOnPage, useOverlayDirty } from '~/composables/useLeaveGuard'
 import { isSection, matchShortcut, type ActionId, type NewItemId, type PaletteItem, type SectionId } from '~/utils/shell'
 
 /** Provided inside an overlay, so a page shown there leaves out what the
@@ -29,11 +30,8 @@ export function useShell() {
   const dialog = useState<DialogId | null>('shell-dialog', () => null)
   /** The id of the open menu in the menu bar: only one is open at a time. */
   const menu = useState<string | null>('shell-menu', () => null)
-  /** Set by a section that holds unsaved changes, so closing it asks first. */
-  const overlayDirty = useState<boolean>('shell-overlay-dirty', () => false)
-  /** Where the overlay was about to go when it asked to discard: a section,
-   *  or null for closing. Undefined when nothing is being asked. */
-  const pending = useState<{ to: SectionId | null } | null>('shell-overlay-pending', () => null)
+  /** Set by a section that holds unsaved changes, so leaving it asks first. */
+  const overlayDirty = useOverlayDirty()
   /** An upload asked for from New or the palette, for Media to pick up. */
   const uploadRequest = useState<UploadEntry | null>('shell-upload', () => null)
   // "Component or content type" was chosen in the New menu: Components opens
@@ -53,52 +51,26 @@ export function useShell() {
     return rest
   }
 
-  async function go(to: SectionId | null) {
-    const from = overlay.value
-    overlayDirty.value = false
-    pending.value = null
-    if (to === null) {
-      if (from) track('shell.overlay_closed', { section: from })
-      await router.push({ query: withoutOverlay() })
-      return
-    }
-    // One overlay at a time: another section replaces it, in the history too.
-    const query = { ...withoutOverlay(), overlay: to }
-    if (from) await router.replace({ query })
-    else await router.push({ query })
-    track('shell.overlay_opened', { section: to })
-  }
-
-  /** Opens a section over the page, replacing an open one (US-R101). */
-  async function openSection(id: SectionId) {
+  /** Opens a section over the page, replacing an open one (US-R101). False
+   *  when the person stayed with the unsaved changes in the open one: the
+   *  leave guard asks, and the router then answers with why it stopped. */
+  async function openSection(id: SectionId): Promise<boolean> {
     menu.value = null
-    if (overlay.value === id) return
-    if (overlay.value && overlayDirty.value) {
-      pending.value = { to: id }
-      return
-    }
-    await go(id)
+    if (overlay.value === id) return true
+    // One overlay at a time: another section replaces it, in the history too.
+    const query = { ...withoutOverlay(), overlay: id }
+    if (await (overlay.value ? router.replace({ query }) : router.push({ query }))) return false
+    overlayDirty.value = false
+    track('shell.overlay_opened', { section: id })
+    return true
   }
 
   /** Closes the overlay, asking first when it holds unsaved changes. */
   async function closeOverlay() {
-    if (!overlay.value) return
-    if (overlayDirty.value) {
-      pending.value = { to: null }
-      return
-    }
-    await go(null)
-  }
-
-  /** "Discard" in the confirm: goes where the overlay was going. */
-  async function discardAndContinue() {
-    const to = pending.value?.to ?? null
-    await go(to)
-  }
-
-  /** "Keep editing": stays. */
-  function keepEditing() {
-    pending.value = null
+    const section = overlay.value
+    if (!section || (await router.push({ query: withoutOverlay() }))) return
+    overlayDirty.value = false
+    track('shell.overlay_closed', { section })
   }
 
   function openDialog(id: DialogId) {
@@ -117,8 +89,7 @@ export function useShell() {
 
   /** Opens Media and asks it for the file picker (US-R276). */
   async function requestUpload(entry: UploadEntry) {
-    await openSection('media')
-    uploadRequest.value = entry
+    if (await openSection('media')) uploadRequest.value = entry
   }
 
   /** What an item of the New menu does (US-R102). A document gets the
@@ -128,10 +99,7 @@ export function useShell() {
     track('shell.new_menu_item_chosen', { item: id })
     if (id === 'document') await navigateTo('/content/new')
     else if (id === 'upload') await requestUpload('new_menu')
-    else if (id === 'component') {
-      await openSection('components')
-      newComponent.value = true
-    }
+    else if (id === 'component') newComponent.value = await openSection('components')
     else if (id === 'project') newProject()
     else openDialog('new-organisation')
   }
@@ -170,14 +138,17 @@ export function useShell() {
 
   /** Set when logging out failed: the server kept the session. */
   const logoutFailed = useState<boolean>('shell-logout-failed', () => false)
+  /** Ends the session, asking first when something is unsaved (US-R010). */
   async function logOut() {
     menu.value = null
     logoutFailed.value = false
+    if (!(await mayLeavePage())) return
     try {
       // With OIDC the browser is on its way to the login page already.
       if (await useAuth().signOut()) return
     } catch {
       logoutFailed.value = true
+      stayOnPage()
       return
     }
     await navigateTo('/login')
@@ -189,15 +160,12 @@ export function useShell() {
     dialog,
     menu,
     overlayDirty,
-    pending,
     uploadRequest,
     newComponent,
     pageTitle,
     logoutFailed,
     openSection,
     closeOverlay,
-    discardAndContinue,
-    keepEditing,
     openDialog,
     togglePalette,
     requestUpload,
@@ -214,28 +182,30 @@ export function useShell() {
 export type EditorCommand = 'save' | 'publish' | 'undo' | 'redo'
 type Commands = Partial<Record<EditorCommand, () => void>>
 
-// Module state, not useState: functions are not state to serialise, and there
-// is one editor on screen at a time.
-const registered = shallowRef<Commands>({})
+// Module state, not useState: functions are not state to serialise. There is
+// at most one editor on the page, and one in the overlay over it.
+const registered = shallowRef<{ commands: Commands; inOverlay: boolean }[]>([])
 
-/** The open editor's save, publish, undo and redo, for the shortcuts and the
- *  palette. The editor registers them while it is mounted. */
+/** The save, publish, undo and redo of the editor on top, for the shortcuts
+ *  and the palette. An editor registers them while it is mounted. With an
+ *  overlay open only an editor inside it counts, never the page behind. */
 export function useEditorCommands() {
+  const { overlay } = useShell()
   function register(commands: Commands) {
-    registered.value = commands
-    onBeforeUnmount(() => {
-      if (registered.value === commands) registered.value = {}
-    })
+    const entry = { commands, inOverlay: inject(IN_OVERLAY, false) }
+    onMounted(() => (registered.value = [...registered.value, entry]))
+    onBeforeUnmount(() => (registered.value = registered.value.filter((r) => r !== entry)))
   }
+  const find = (id: EditorCommand) =>
+    registered.value.findLast((r) => r.inOverlay === (overlay.value !== null))?.commands[id]
   /** Runs a command; false when no editor offers it. */
   function run(id: EditorCommand): boolean {
-    const fn = registered.value[id]
-    if (!fn) return false
-    fn()
-    return true
+    const fn = find(id)
+    fn?.()
+    return !!fn
   }
-  const has = (id: EditorCommand) => !!registered.value[id]
-  return { register, run, has, registered }
+  const has = (id: EditorCommand) => !!find(id)
+  return { register, run, has }
 }
 
 // --- The keyboard (US-R105, US-R106) ---
@@ -247,6 +217,10 @@ export function useShellKeys(enabled: Ref<boolean>) {
   const shell = useShell()
   const editor = useEditorCommands()
   const apple = isApplePlatform()
+  /** Whether a dialog is open over the editor on top. The overlay is a dialog
+   *  too, but its editor is inside it. */
+  const behindDialog = () =>
+    document.querySelectorAll('[role="dialog"][aria-modal="true"]').length > (shell.overlay.value ? 1 : 0)
 
   function onKey(e: KeyboardEvent) {
     if (!enabled.value || e.defaultPrevented) return
@@ -258,7 +232,7 @@ export function useShellKeys(enabled: Ref<boolean>) {
     } else if (id === 'help') {
       e.preventDefault()
       shell.openDialog('shortcuts')
-    } else if (editor.run(id)) {
+    } else if (!behindDialog() && editor.run(id)) {
       e.preventDefault()
     } else if (id === 'save') {
       // Nothing to save here, but never the browser's "Save page as".
