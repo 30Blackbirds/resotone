@@ -9,7 +9,7 @@ Feature: Create a project
     And "the inviter" gave me the role "admin" in the project
     And I accepted the invitation
     And I am signed in in this browser
-    Then I see the heading "Projects"
+    Then I see the projects overview of the organisation of "the inviter"
     And I see no button "New project"
     And the screen passes the accessibility check
     When I open the New menu
