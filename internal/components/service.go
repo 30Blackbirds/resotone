@@ -288,7 +288,7 @@ type WithUsage struct {
 }
 
 // ListWithUsage is List with every component's usage, so the list can mark
-// the unused ones (US-R207). It reads the project's documents once.
+// the unused ones (US-R207). It counts the project's documents once.
 func (s *Service) ListWithUsage(ctx context.Context, project uuid.UUID) ([]WithUsage, error) {
 	out := []WithUsage{}
 	err := s.Store.Change(ctx, project, func(tx Tx) error {
@@ -317,41 +317,33 @@ func usage(tx Tx, all []schema.Component, c schema.Component) (Usage, error) {
 	return u[0], nil
 }
 
-// usages says where each of the components cs is used, in the order of cs,
-// reading every document once.
+// usages says where each of the components cs is used, in the order of cs.
 func usages(tx Tx, all, cs []schema.Component) ([]Usage, error) {
-	out := make([]Usage, len(cs))
-	docs := make([]map[uuid.UUID]bool, len(cs))
-	for i, c := range cs {
-		docs[i] = map[uuid.UUID]bool{}
-		out[i].Fields = []string{}
-		for _, o := range all {
-			for _, f := range o.ActiveFields() {
-				if namesComponent(f, c) {
-					out[i].Fields = append(out[i].Fields, o.Name+"."+f.Name)
-				}
-			}
-		}
-		sort.Strings(out[i].Fields)
-	}
-	err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
-		if b.History {
-			return nil, false, nil
-		}
-		nested := nestedTypes(b.Raw)
-		for i, c := range cs {
-			if (c.Kind.IsDocument() && b.Type == c.Name) || (c.Kind.IsNestable() && nested[c.Name]) {
-				docs[i][b.DocumentID] = true
-			}
-		}
-		return nil, false, nil
-	})
+	held, err := tx.Held()
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		out[i].Documents = len(docs[i])
-		out[i].Unused = len(out[i].Fields) == 0 && out[i].Documents == 0
+	out := make([]Usage, len(cs))
+	for i, c := range cs {
+		u := Usage{Fields: []string{}}
+		for _, o := range all {
+			for _, f := range o.ActiveFields() {
+				if namesComponent(f, c) {
+					u.Fields = append(u.Fields, o.Name+"."+f.Name)
+				}
+			}
+		}
+		sort.Strings(u.Fields)
+		switch h := held[c.Name]; {
+		case c.Kind.IsDocument() && c.Kind.IsNestable():
+			u.Documents = h.Either
+		case c.Kind.IsDocument():
+			u.Documents = h.AsDocument
+		default:
+			u.Documents = h.Inside
+		}
+		u.Unused = len(u.Fields) == 0 && u.Documents == 0
+		out[i] = u
 	}
 	return out, nil
 }
@@ -604,24 +596,13 @@ func activeField(c schema.Component, name string) (schema.Field, bool) {
 
 func preview(tx Tx, c schema.Component, from, to schema.Field) (TypePreview, error) {
 	var p TypePreview
-	err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
-		if b.History {
-			return nil, false, nil
+	err := storedValues(tx, c, from.Name, func(_ uuid.UUID, val any) {
+		p.Values++
+		if converts(from, to, val) {
+			p.Convert++
+		} else {
+			p.Lost++
 		}
-		var v any
-		if err := json.Unmarshal(b.Raw, &v); err != nil {
-			return nil, false, nil //nolint:nilerr // a body that is not JSON holds no value of the field
-		}
-		sc := scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()}
-		eachValue(v, sc, from.Name, func(val any) {
-			p.Values++
-			if converts(from, to, val) {
-				p.Convert++
-			} else {
-				p.Lost++
-			}
-		})
-		return nil, false, nil
 	})
 	return p, err
 }
@@ -630,19 +611,25 @@ func preview(tx Tx, c schema.Component, from, to schema.Field) (TypePreview, err
 // body holds a value of the field.
 func documentsWithValues(tx Tx, c schema.Component, field string) (int, error) {
 	docs := map[uuid.UUID]bool{}
-	err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
-		if b.History || docs[b.DocumentID] {
-			return nil, false, nil
-		}
-		var v any
-		if err := json.Unmarshal(b.Raw, &v); err != nil {
-			return nil, false, nil //nolint:nilerr // a body that is not JSON holds no value of the field
-		}
-		sc := scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()}
-		eachValue(v, sc, field, func(any) { docs[b.DocumentID] = true })
-		return nil, false, nil
-	})
+	err := storedValues(tx, c, field, func(doc uuid.UUID, _ any) { docs[doc] = true })
 	return len(docs), err
+}
+
+// storedValues runs fn over the values documents and their drafts hold in a
+// field of c. A body that is not JSON holds none.
+func storedValues(tx Tx, c schema.Component, field string, fn func(doc uuid.UUID, val any)) error {
+	docType := "" // it can be inside any document
+	if !c.Kind.IsNestable() {
+		docType = c.Name
+	}
+	return tx.Current(docType, func(b content.Body) error {
+		sc := scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()}
+		var v any
+		if json.Unmarshal(b.Raw, &v) == nil {
+			eachValue(v, sc, field, func(val any) { fn(b.DocumentID, val) })
+		}
+		return nil
+	})
 }
 
 func isText(t schema.FieldType) bool { return t == schema.TypeString || t == schema.TypeText }
@@ -673,18 +660,20 @@ func converts(from, to schema.Field, v any) bool {
 
 // RemoveField deletes a field from forms, schema and delivery and keeps its
 // stored values, so it can be restored (US-R243). It returns how many
-// documents hold a value of it.
-func (s *Service) RemoveField(ctx context.Context, project, id uuid.UUID, field string) (schema.Component, int, error) {
-	return s.toggleField(ctx, project, id, field, true)
+// documents hold a value of it. version is the component's as the caller read
+// it, ErrStale when it changed since; 0 takes whatever it is now.
+func (s *Service) RemoveField(ctx context.Context, project, id uuid.UUID, field string, version int) (schema.Component, int, error) {
+	return s.toggleField(ctx, project, id, field, version, true)
 }
 
 // RestoreField brings a removed field back with the values documents kept.
-func (s *Service) RestoreField(ctx context.Context, project, id uuid.UUID, field string) (schema.Component, error) {
-	c, _, err := s.toggleField(ctx, project, id, field, false)
+// version is as for RemoveField.
+func (s *Service) RestoreField(ctx context.Context, project, id uuid.UUID, field string, version int) (schema.Component, error) {
+	c, _, err := s.toggleField(ctx, project, id, field, version, false)
 	return c, err
 }
 
-func (s *Service) toggleField(ctx context.Context, project, id uuid.UUID, field string, remove bool) (schema.Component, int, error) {
+func (s *Service) toggleField(ctx context.Context, project, id uuid.UUID, field string, version int, remove bool) (schema.Component, int, error) {
 	var out schema.Component
 	held := 0
 	err := s.change(ctx, project, func(tx Tx) error {
@@ -695,6 +684,9 @@ func (s *Service) toggleField(ctx context.Context, project, id uuid.UUID, field 
 		c, err := find(all, id)
 		if err != nil {
 			return err
+		}
+		if version != 0 && version != c.Version {
+			return ErrStale
 		}
 		i := slices.IndexFunc(c.Fields, func(f schema.Field) bool { return f.Name == field && f.Removed != remove })
 		if i < 0 {

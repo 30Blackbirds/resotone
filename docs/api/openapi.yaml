@@ -93,6 +93,14 @@ components:
       schema:
         type: string
         format: uuid
+    ComponentVersion:
+      name: version
+      in: query
+      required: false
+      description: The component's version as it was read. When it changed since, the request is a 409 and nothing happens. Left out, it acts on the component as it is now.
+      schema:
+        type: integer
+        minimum: 1
     FieldName:
       name: field
       in: path
@@ -2567,6 +2575,9 @@ paths:
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
+        '422':
+          description: A value breaks its field, or (code alt_required, with problems) an image without
+            alt text was newly placed in a field that requires it
   /api/v1/documents/{id}:
     delete:
       summary: Move a document to the bin
@@ -2655,6 +2666,9 @@ paths:
           description: Not found for this tenant
         '409':
           description: The document is in the bin, or changed since `ifVersion`
+        '422':
+          description: A value breaks its field, or (code alt_required, with problems) an image without
+            alt text was newly placed in a field that requires it
     put:
       summary: Replace a document
       description: Same validation as create. An optional `ifVersion` refuses the write (409) unless
@@ -2670,6 +2684,9 @@ paths:
           description: Not found for this tenant
         '409':
           description: The document is in the bin, or changed since `ifVersion`
+        '422':
+          description: A value breaks its field, or (code alt_required, with problems) an image without
+            alt text was newly placed in a field that requires it
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/publish:
@@ -4094,12 +4111,13 @@ paths:
         '404':
           description: No such component or field in this project
         '409':
-          description: Another field is shown only when this one is filled in (code field_is_condition, fields names them)
+          description: The component changed since the given version (reload), or another field is shown only when this one is filled in (code field_is_condition, fields names them)
         '501':
           description: Components are not wired on this server
     parameters:
     - $ref: '#/components/parameters/ComponentID'
     - $ref: '#/components/parameters/FieldName'
+    - $ref: '#/components/parameters/ComponentVersion'
   /api/v1/components/{id}/fields/{field}/restore:
     post:
       summary: "Restore a removed field"
@@ -4128,6 +4146,7 @@ paths:
     parameters:
     - $ref: '#/components/parameters/ComponentID'
     - $ref: '#/components/parameters/FieldName'
+    - $ref: '#/components/parameters/ComponentVersion'
   /api/v1/components/{id}/fields/{field}/type-preview:
     post:
       summary: "What a new field type would keep"

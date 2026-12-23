@@ -272,14 +272,14 @@ func TestPostgresRemovedFieldKeepsValuesAndRestores(t *testing.T) {
 	post = mustAdd(t, p.svc, project, post.ID, field("genre", schema.TypeString))
 	d := mustDoc(t, p.docs, project, "post", "a", `{"genre":"jazz"}`)
 
-	_, held, err := p.svc.RemoveField(ctx, project, post.ID, "genre")
+	_, held, err := p.svc.RemoveField(ctx, project, post.ID, "genre", 0)
 	if err != nil || held != 1 {
 		t.Fatalf("RemoveField = %d, %v; want 1 document holding a value", held, err)
 	}
 	if got, _ := p.docs.Get(ctx, project, d.ID); !strings.Contains(string(got.Body), "jazz") {
 		t.Fatalf("value gone after remove: %s", got.Body)
 	}
-	c, err := p.svc.RestoreField(ctx, project, post.ID, "genre")
+	c, err := p.svc.RestoreField(ctx, project, post.ID, "genre", 0)
 	if err != nil || len(c.ActiveFields()) != 1 {
 		t.Fatalf("RestoreField = %+v, %v", c, err)
 	}
@@ -354,5 +354,57 @@ func TestPostgresDuplicatedFieldIsEmpty(t *testing.T) {
 	_ = json.Unmarshal(got.Body, &body)
 	if len(body) != 1 || body["coverFront"] != "kept" {
 		t.Fatalf("body after duplicating a field = %s", got.Body)
+	}
+}
+
+// US-R207: the database counts what the rules say: the bin and unpublished
+// drafts count, the history does not, a document counts once however often it
+// holds a component, and a "_type" on the document itself is not a component
+// inside it.
+func TestPostgresUsageCounts(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	for name, kind := range map[string]schema.Kind{
+		"quote": schema.KindNestable, "card": schema.KindNestable, "gone": schema.KindNestable, "odd": schema.KindNestable,
+		"band": schema.KindUniversal, "page": schema.KindContentType,
+	} {
+		mustCreate(t, p.svc, project, name, kind)
+	}
+	home := mustDoc(t, p.docs, project, "page", "home", `{"body":[{"_type":"gone"}]}`)
+	bodies := func(raw string) content.UpdateInput {
+		b := json.RawMessage(raw)
+		return content.UpdateInput{Body: &b}
+	}
+	if _, err := p.docs.Update(ctx, project, home.ID, bodies(`{"_type":"odd","body":[{"_type":"quote","in":{"_type":"card"}},{"_type":"quote"},{"_type":7}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	mustDoc(t, p.docs, project, "band", "a", `{"with":{"_type":"band"}}`)
+	bin := mustDoc(t, p.docs, project, "page", "bin", `{"lead":{"_type":"band"}}`)
+	if _, err := p.docs.SoftDelete(ctx, project, bin.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A published page whose draft alone holds a card.
+	live := mustDoc(t, p.docs, project, "page", "live", `{}`)
+	if _, err := p.docs.Publish(ctx, project, live.ID); err != nil {
+		t.Fatal(err)
+	}
+	draft := json.RawMessage(`{"body":[{"_type":"card"}]}`)
+	if _, err := p.docs.SaveDraft(ctx, project, live.ID, content.DraftInput{Body: &draft}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := p.svc.ListWithUsage(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"quote": 1, "card": 2, "gone": 0, "odd": 0, "band": 2, "page": 3}
+	for _, c := range got {
+		if c.Usage.Documents != want[c.Name] {
+			t.Errorf("%s is in %d documents, want %d", c.Name, c.Usage.Documents, want[c.Name])
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("listed %d components, want %d", len(got), len(want))
 	}
 }

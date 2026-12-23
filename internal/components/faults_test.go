@@ -74,6 +74,25 @@ func (t *faultTx) Bodies(fn content.BodyVisitor) error {
 	return t.Tx.Bodies(fn)
 }
 
+func (t *faultTx) Current(docType string, fn func(content.Body) error) error {
+	if t.s.fail == "bodies" {
+		return errFault
+	}
+	for _, b := range t.s.extra {
+		if err := fn(b); err != nil {
+			return err
+		}
+	}
+	return t.Tx.Current(docType, fn)
+}
+
+func (t *faultTx) Held() (map[string]Held, error) {
+	if t.s.fail == "bodies" {
+		return nil, errFault
+	}
+	return t.Tx.Held()
+}
+
 func (t *faultTx) RenameType(from, to string) error {
 	if t.s.fail == "renameType" {
 		return errFault
@@ -121,7 +140,7 @@ func TestServiceFaults(t *testing.T) {
 			return err
 		},
 		"RemoveField": func(f *fixture, ids map[string]uuid.UUID) error {
-			_, _, err := f.svc.RemoveField(f.ctx, f.project, ids["post"], "title")
+			_, _, err := f.svc.RemoveField(f.ctx, f.project, ids["post"], "title", 0)
 			return err
 		},
 		"AddField": func(f *fixture, ids map[string]uuid.UUID) error {
@@ -193,7 +212,7 @@ func TestBodyNotJSONIsSkipped(t *testing.T) {
 	if _, err := f.svc.Save(f.ctx, f.project, post.ID, SaveInput{Version: 1, Fields: []FieldInput{{Field: str("h"), RenamedFrom: "title"}}}); err != nil {
 		t.Errorf("Save rename: %v", err)
 	}
-	if _, held, err := f.svc.RemoveField(f.ctx, f.project, post.ID, "h"); err != nil || held != 0 {
+	if _, held, err := f.svc.RemoveField(f.ctx, f.project, post.ID, "h", 0); err != nil || held != 0 {
 		t.Errorf("RemoveField = %d, %v", held, err)
 	}
 	if _, err := f.svc.Rename(f.ctx, f.project, hero.ID, "banner", 0); err != nil {

@@ -116,7 +116,7 @@ func TestSave_FieldNameTaken(t *testing.T) {
 func TestRemoveField_RefusedWhileACondition(t *testing.T) {
 	f := newFixture(t)
 	c := f.put("release", schema.KindContentType, str("hasVideo"), shownWhenFilled("videoUrl", "hasVideo"))
-	_, _, err := f.svc.RemoveField(f.ctx, f.project, c.ID, "hasVideo")
+	_, _, err := f.svc.RemoveField(f.ctx, f.project, c.ID, "hasVideo", 0)
 	var ce *ConditionError
 	if !errors.As(err, &ce) || !errors.Is(err, ErrCondition) || !reflect.DeepEqual(ce.Fields, []string{"videoUrl"}) {
 		t.Fatalf("remove = %v, want a ConditionError naming videoUrl", err)
@@ -124,14 +124,14 @@ func TestRemoveField_RefusedWhileACondition(t *testing.T) {
 	if !strings.Contains(err.Error(), "videoUrl") {
 		t.Errorf("message = %q", err)
 	}
-	if _, _, err := f.svc.RemoveField(f.ctx, f.project, c.ID, "videoUrl"); err != nil {
+	if _, _, err := f.svc.RemoveField(f.ctx, f.project, c.ID, "videoUrl", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.svc.RemoveField(f.ctx, f.project, c.ID, "hasVideo"); err != nil {
+	if _, _, err := f.svc.RemoveField(f.ctx, f.project, c.ID, "hasVideo", 0); err != nil {
 		t.Fatalf("remove when nothing depends on it: %v", err)
 	}
 	// Restoring the dependent field alone would point it at a deleted field.
-	if ps := settingsProblems(t, second(f.svc.RestoreField(f.ctx, f.project, c.ID, "videoUrl"))); len(ps) != 1 || ps[0].Setting != "showWhen" {
+	if ps := settingsProblems(t, second(f.svc.RestoreField(f.ctx, f.project, c.ID, "videoUrl", 0))); len(ps) != 1 || ps[0].Setting != "showWhen" {
 		t.Errorf("restore = %+v", ps)
 	}
 }
@@ -148,12 +148,29 @@ func TestRestoreField_TitleTaken(t *testing.T) {
 	taken := f.put("a", schema.KindContentType, titled("name", false), titled("old", true))
 	free := f.put("b", schema.KindContentType, str("name"), titled("old", true))
 	for c, want := range map[*schema.Component]bool{&taken: false, &free: true} {
-		got, err := f.svc.RestoreField(f.ctx, f.project, c.ID, "old")
+		got, err := f.svc.RestoreField(f.ctx, f.project, c.ID, "old", 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if last := got.Fields[len(got.Fields)-1]; last.Name != "old" || last.UseAsTitle != want {
 			t.Errorf("%s: restored = %+v, want title %v", c.Name, last, want)
 		}
+	}
+}
+
+// A component that is both a document and part of one counts each document
+// once, and its values wherever they are.
+func TestUniversalComponentCountsBothWays(t *testing.T) {
+	f := newFixture(t)
+	band := f.put("band", schema.KindUniversal, str("name"))
+	f.put("page", schema.KindContentType)
+	f.doc("band", "a", `{"name":"A","with":[{"_type":"band","name":"B"}]}`)
+	f.doc("page", "b", `{"body":[{"_type":"band","name":"C"}]}`)
+	f.doc("page", "c", `{"name":"not a band"}`)
+	if u, err := f.svc.Usage(f.ctx, f.project, band.ID); err != nil || u.Documents != 2 {
+		t.Errorf("usage = %+v, %v; want 2 documents", u, err)
+	}
+	if p, err := f.svc.PreviewType(f.ctx, f.project, band.ID, "name", text("name")); err != nil || p.Values != 3 {
+		t.Errorf("values = %+v, %v; want 3", p, err)
 	}
 }

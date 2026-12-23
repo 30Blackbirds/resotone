@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -465,7 +466,18 @@ func TestComponentRemoveRestoreField(t *testing.T) {
 	rec = do(t, e.h, http.MethodPost, base+"/fields/subtitle/restore", tenantA, nil)
 	wantStatus(t, rec, http.StatusNotFound, "restore a field that is not removed")
 
-	rec = do(t, e.h, http.MethodDelete, base+"/fields/subtitle", tenantA, nil)
+	// Made from another version than the stored one: refused, both ways.
+	for _, v := range []struct {
+		version string
+		want    int
+	}{{"7", http.StatusConflict}, {"x", http.StatusBadRequest}, {"0", http.StatusBadRequest}} {
+		rec = do(t, e.h, http.MethodDelete, base+"/fields/subtitle?version="+v.version, tenantA, nil)
+		wantStatus(t, rec, v.want, "remove at version "+v.version)
+		rec = do(t, e.h, http.MethodPost, base+"/fields/subtitle/restore?version="+v.version, tenantA, nil)
+		wantStatus(t, rec, v.want, "restore at version "+v.version)
+	}
+
+	rec = do(t, e.h, http.MethodDelete, base+"/fields/subtitle?version="+strconv.Itoa(c.Version), tenantA, nil)
 	wantStatus(t, rec, http.StatusOK, "remove field")
 	removed := decodeInto[struct {
 		Component           schema.Component `json:"component"`
@@ -718,7 +730,11 @@ func TestAssetKindProblems(t *testing.T) {
 	if ps := e.problems(t, withAlt.ID); hasRule(ps, "image", "alt") {
 		t.Errorf("a file with its own alt text breaks the alt rule: %+v", ps)
 	}
-	without := e.createDoc(t, "photo", "without-alt", map[string]any{"image": png.ID.String()})
+	// The API refuses such an image now; this document is from before the rule.
+	without, err := e.docs.Create(ctx, tid, content.CreateInput{Type: "photo", Slug: "without-alt", Title: "without-alt", Body: json.RawMessage(`{"image":"` + png.ID.String() + `"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if ps := e.problems(t, without.ID); !hasRule(ps, "image", "alt") {
 		t.Errorf("a file without alt text passes the alt rule: %+v", ps)
 	}

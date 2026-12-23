@@ -289,7 +289,7 @@ func TestRemoveAndRestoreField(t *testing.T) {
 	f.doc("post", "b", `{"title":"B"}`)
 	f.doc("post", "c", `{"title":null}`)
 
-	got, held, err := f.svc.RemoveField(f.ctx, f.project, post.ID, "title")
+	got, held, err := f.svc.RemoveField(f.ctx, f.project, post.ID, "title", 0)
 	if err != nil {
 		t.Fatalf("RemoveField: %v", err)
 	}
@@ -303,14 +303,14 @@ func TestRemoveAndRestoreField(t *testing.T) {
 		t.Errorf("version = %d", got.Version)
 	}
 	f.assertBody(a.ID, `{"title":"A","sub":"s"}`)
-	if _, _, err := f.svc.RemoveField(f.ctx, f.project, post.ID, "title"); !errors.Is(err, ErrFieldNotFound) {
+	if _, _, err := f.svc.RemoveField(f.ctx, f.project, post.ID, "title", 0); !errors.Is(err, ErrFieldNotFound) {
 		t.Errorf("remove twice: %v", err)
 	}
-	if _, err := f.svc.RestoreField(f.ctx, f.project, post.ID, "sub"); !errors.Is(err, ErrFieldNotFound) {
+	if _, err := f.svc.RestoreField(f.ctx, f.project, post.ID, "sub", 0); !errors.Is(err, ErrFieldNotFound) {
 		t.Errorf("restore an active field: %v", err)
 	}
 
-	got, err = f.svc.RestoreField(f.ctx, f.project, post.ID, "title")
+	got, err = f.svc.RestoreField(f.ctx, f.project, post.ID, "title", 0)
 	if err != nil {
 		t.Fatalf("RestoreField: %v", err)
 	}
@@ -320,8 +320,28 @@ func TestRemoveAndRestoreField(t *testing.T) {
 	if len(f.changed) != 2 {
 		t.Errorf("Changed calls = %d, want 2", len(f.changed))
 	}
-	if _, _, err := f.svc.RemoveField(f.ctx, f.project, uuid.New(), "x"); !errors.Is(err, ErrNotFound) {
+	if _, _, err := f.svc.RemoveField(f.ctx, f.project, uuid.New(), "x", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown component: %v", err)
+	}
+}
+
+// A field is deleted or restored in the component the caller read: when it
+// changed since, nothing happens.
+func TestRemoveAndRestoreField_Stale(t *testing.T) {
+	f := newFixture(t)
+	post := f.put("post", schema.KindContentType, str("title"), str("sub"))
+	got, _, err := f.svc.RemoveField(f.ctx, f.project, post.ID, "sub", 1)
+	if err != nil || got.Version != 2 {
+		t.Fatalf("RemoveField at the version read = %+v, %v", got, err)
+	}
+	if _, _, err := f.svc.RemoveField(f.ctx, f.project, post.ID, "title", 1); !errors.Is(err, ErrStale) {
+		t.Errorf("stale remove = %v, want ErrStale", err)
+	}
+	if _, err := f.svc.RestoreField(f.ctx, f.project, post.ID, "sub", 1); !errors.Is(err, ErrStale) {
+		t.Errorf("stale restore = %v, want ErrStale", err)
+	}
+	if now, err := f.svc.Get(f.ctx, f.project, post.ID); err != nil || now.Version != 2 {
+		t.Errorf("component = %+v, %v; want it untouched at version 2", now, err)
 	}
 }
 
@@ -332,7 +352,7 @@ func TestRemoveField_CountsDocuments(t *testing.T) {
 	f.published("page", "a", `{"blocks":[{"_type":"hero","v":"1"},{"_type":"hero","v":"2"}]}`)
 	f.doc("page", "b", `{"blocks":[{"_type":"hero","v":"3"}]}`)
 	f.doc("page", "c", `{"blocks":[{"_type":"hero"}]}`)
-	_, held, err := f.svc.RemoveField(f.ctx, f.project, hero.ID, "v")
+	_, held, err := f.svc.RemoveField(f.ctx, f.project, hero.ID, "v", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +369,7 @@ func TestRestoreField_GoesAfterActiveFields(t *testing.T) {
 		schema.Field{Name: "b", Type: schema.TypeString, Removed: true},
 		str("c"),
 	)
-	got, err := f.svc.RestoreField(f.ctx, f.project, post.ID, "a")
+	got, err := f.svc.RestoreField(f.ctx, f.project, post.ID, "a", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +382,7 @@ func TestRestoreField_SettingsMustStillCheck(t *testing.T) {
 	f := newFixture(t)
 	post := f.put("post", schema.KindContentType,
 		schema.Field{Name: "blocks", Type: schema.TypeBlocks, Allow: []string{"deleted"}, Removed: true})
-	_, err := f.svc.RestoreField(f.ctx, f.project, post.ID, "blocks")
+	_, err := f.svc.RestoreField(f.ctx, f.project, post.ID, "blocks", 0)
 	if ps := settingsProblems(t, err); len(ps) != 1 || ps[0].Setting != "allow" {
 		t.Errorf("problems = %+v", ps)
 	}

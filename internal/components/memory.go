@@ -135,6 +135,48 @@ func (t *memTx) Bodies(fn content.BodyVisitor) error {
 	return t.docs.VisitBodies(t.project, fn)
 }
 
+func (t *memTx) Current(docType string, fn func(content.Body) error) error {
+	return t.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+		if b.History || (docType != "" && b.Type != docType) {
+			return nil, false, nil
+		}
+		return nil, false, fn(b)
+	})
+}
+
+func (t *memTx) Held() (map[string]Held, error) {
+	type seen struct{ asDocument, inside bool }
+	docs := map[string]map[uuid.UUID]seen{}
+	at := func(name string, id uuid.UUID, s seen) {
+		if docs[name] == nil {
+			docs[name] = map[uuid.UUID]seen{}
+		}
+		was := docs[name][id]
+		docs[name][id] = seen{was.asDocument || s.asDocument, was.inside || s.inside}
+	}
+	err := t.Current("", func(b content.Body) error {
+		at(b.Type, b.DocumentID, seen{asDocument: true})
+		for name := range nestedTypes(b.Raw) {
+			at(name, b.DocumentID, seen{inside: true})
+		}
+		return nil
+	})
+	out := map[string]Held{}
+	for name, ids := range docs {
+		h := Held{Either: len(ids)}
+		for _, s := range ids {
+			if s.asDocument {
+				h.AsDocument++
+			}
+			if s.inside {
+				h.Inside++
+			}
+		}
+		out[name] = h
+	}
+	return out, err
+}
+
 func (t *memTx) MoveSingleton(docType, slug string) error {
 	if t.docs != nil {
 		t.docs.MoveSingleton(t.project, docType, slug)
