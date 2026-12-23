@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { check, inScope, parseFeature, parseStories } from './story-coverage.mjs'
+import { check, matcher, parseFeature, parseStories } from './story-coverage.mjs'
 
 const stories = `# Stories
 
@@ -83,32 +83,63 @@ describe('parseFeature', () => {
   })
 })
 
-describe('inScope', () => {
-  it('takes ids and ranges with one prefix', () => {
-    const scoped = inScope(['US-R001..US-R011', 'US-R014'])
-    expect(['US-R001', 'US-R007', 'US-R011', 'US-R014'].every(scoped)).toBe(true)
-    expect(['US-R012', 'US-R015', 'US-X001', 'nonsense'].some(scoped)).toBe(false)
+describe('matcher', () => {
+  const matching = (entry: string, stories: string[]) => stories.filter((story) => matcher(entry)({ story, n: 1 }))
+
+  it('takes a story, or a range of stories with one prefix', () => {
+    expect(matching('US-R014', ['US-R014', 'US-R015'])).toEqual(['US-R014'])
+    expect(matching('US-R001..US-R011', ['US-R001', 'US-R007', 'US-R011', 'US-R012', 'US-X001', 'nonsense'])).toEqual([
+      'US-R001',
+      'US-R007',
+      'US-R011',
+    ])
+  })
+
+  it('takes one criterion of a story', () => {
+    const matches = matcher('US-R001 @AC-2')
+    expect(matches({ story: 'US-R001', n: 2 })).toBe(true)
+    expect(matches({ story: 'US-R001', n: 1 })).toBe(false)
+    expect(matches({ story: 'US-R002', n: 2 })).toBe(false)
   })
 
   it('refuses a range across prefixes', () => {
-    expect(() => inScope(['US-R001..US-X002'])).toThrow(/same prefix/)
+    expect(() => matcher('US-R001..US-X002')).toThrow(/same prefix/)
   })
 })
 
 describe('check', () => {
   const criteria = parseStories(stories)
-  it('reports the criteria in scope without a scenario and tags that point nowhere', () => {
-    const covers = [...parseFeature(feature, 'a.feature'), { story: 'US-R001', n: 3, where: 'b.feature:2', gap: true }]
-    const result = check(criteria, covers, inScope(['US-R001..US-R002']))
-    expect(result.wanted).toHaveLength(4)
-    expect(result.missing).toEqual([])
-    expect(result.stale.map((c) => c.where)).toEqual(['b.feature:2'])
-    expect(result.gaps.map((c) => `${c.story}/${c.n}`)).toEqual(['US-R001/2', 'US-R001/4'])
+  const ids = (list: { story: string; n: number }[]) => list.map((c) => `${c.story}/${c.n}`)
+
+  it('reports a key-flow criterion without a scenario, with its flow', () => {
+    const result = check(criteria, [], { 'Signing up': ['US-R001 @AC-2'], Confirming: ['US-R002'] })
+    expect(result.missing.map((c) => `${c.flow}: ${c.story}/${c.n}`)).toEqual(['Signing up: US-R001/2', 'Confirming: US-R002/1'])
   })
 
-  it('leaves stories out of scope alone', () => {
-    const result = check(criteria, [{ story: 'US-R002', n: 7, where: 'c.feature:1', gap: false }], inScope(['US-R001']))
-    expect(result.missing.map((c) => `${c.story}/${c.n}`)).toEqual(['US-R001/1', 'US-R001/2', 'US-R001/4'])
-    expect(result.stale).toEqual([])
+  it('asks for nothing outside the key flows', () => {
+    const covers = parseFeature(feature, 'a.feature').filter((c) => c.story === 'US-R002')
+    const result = check(criteria, covers, { Confirming: ['US-R002'] })
+    expect(ids(result.wanted)).toEqual(['US-R002/1'])
+    expect(result.missing).toEqual([])
+  })
+
+  it('reports a tag that points at no marked criterion, in a key flow or not', () => {
+    const covers = [
+      ...parseFeature(feature, 'a.feature'),
+      { story: 'US-R001', n: 3, where: 'b.feature:2', gap: true },
+      { story: 'US-R002', n: 7, where: 'c.feature:1', gap: false },
+      { story: 'US-R999', n: 1, where: 'd.feature:1', gap: false },
+    ]
+    const result = check(criteria, covers, { 'Signing up': ['US-R001'] })
+    expect(result.stale.map((c) => c.where)).toEqual(['b.feature:2', 'c.feature:1', 'd.feature:1'])
+    expect(ids(result.gaps)).toEqual(['US-R001/2', 'US-R001/4'])
+  })
+
+  it('reports an entry that names no marked criterion', () => {
+    const result = check(criteria, [], { 'Signing up': ['US-R001', 'US-R001 @AC-3', 'US-R050..US-R060'] })
+    expect(result.unmatched).toEqual([
+      { flow: 'Signing up', entry: 'US-R001 @AC-3' },
+      { flow: 'Signing up', entry: 'US-R050..US-R060' },
+    ])
   })
 })

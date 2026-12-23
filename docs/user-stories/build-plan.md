@@ -5,10 +5,11 @@ Status: draft, 2026-12-18. The stories in this folder, grouped into milestones i
 ## Rules for every milestone
 - Rules in `platform-standards.md` apply to every story; its open points (error `code` and request id, event naming, WCAG target) were meant to be settled before milestone 5 and are still open.
 - A milestone is done when every story in it passes its criteria at the stated test layer.
-- Acceptance tests (decided 2026-12-21): every acceptance criterion in a milestone's stories has an automated test that runs in CI, not only locally.
-  - Criteria marked E2E get a Playwright scenario, written with playwright-bdd as Gherkin in a `.feature` file. There is one scenario per criterion, tagged with the story id (for example `@US-R007`). Each scenario runs in Chromium, Firefox and WebKit, in the light and dark theme, with an axe accessibility check.
-  - Unit and integration tests back the logic behind every scenario. Unit, integration, API and E2E tests together cover every criterion.
-  - A generic coverage check (its own `pnpm` script, story location from config) fails when a criterion in scope has no scenario.
+- Acceptance tests (decided 2026-12-21, changed 2026-12-23): every acceptance criterion in a milestone's stories has an automated test that runs in CI, not only locally, at the lowest layer that proves it: unit, integration or API.
+  - Browser tests (E2E) cover the key flows only: signing in, creating and publishing a page, uploading a file, roles and access, and deletion. A criterion marked E2E outside them is proved at a lower layer.
+  - A key-flow criterion marked E2E gets one Playwright scenario, written with playwright-bdd as Gherkin in a `.feature` file and tagged with the story and the criterion (for example `@US-R007 @AC-2`). Unit and integration tests back the logic behind it.
+  - A pull request runs the scenarios in Chromium, in the light and dark theme. Chromium, Firefox and WebKit run every night, and by hand before a release.
+  - A generic coverage check (its own `pnpm` script, story location and key flows from config) fails when a criterion of a key flow has no scenario. A milestone that builds a key flow adds its criteria to the config.
   - Test data comes from rockfaker with seed 42.
   - The prototype must match the stories it covers. Any mismatch is reported to the maintainer.
   - A milestone PR is not done until its scenarios pass in CI.
