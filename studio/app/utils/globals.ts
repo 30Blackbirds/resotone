@@ -2,6 +2,7 @@
 // pure rules of a navigation's items, so they can be tested without Nuxt.
 import type { Field } from '~/composables/useResonans'
 import type { EditorDocument } from '~/utils/editor/types'
+import { TECHNICAL_NAME } from '~/utils/names'
 
 export interface GlobalComponent {
   id: string
@@ -29,16 +30,12 @@ export interface NavItem {
   link: { kind: LinkKind; target: string; newTab?: boolean }
 }
 
-/** The name of a navigation, as of any component: a letter, then letters,
- *  digits or underscores, at most 64 (the API checks the same). */
-const NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/
-
-/** Why a navigation name cannot be used, or '' when it can. Names compare
+/** Why a component cannot have this name, or '' when it can. Names compare
  *  without case, as the server does. */
-export function navigationNameProblem(name: string, taken: string[], current = ''): '' | 'empty' | 'shape' | 'taken' {
+export function componentNameProblem(name: string, taken: string[], current = ''): '' | 'empty' | 'shape' | 'taken' {
   const n = name.trim()
   if (!n) return 'empty'
-  if (!NAME.test(n)) return 'shape'
+  if (!TECHNICAL_NAME.test(n)) return 'shape'
   const lower = n.toLowerCase()
   if (taken.some((x) => x.toLowerCase() === lower && x.toLowerCase() !== current.toLowerCase())) return 'taken'
   return ''
@@ -74,13 +71,13 @@ export function moveItem<T>(items: T[], from: number, to: number): T[] {
 
 /** The navigation field of a component (its first), if it has one. */
 export function navigationField(c: GlobalComponent): string | undefined {
-  return c.fields.find((f) => !f.removed && (f.type as string) === 'navigation')?.name
+  return c.fields.find((f) => !f.removed && f.type === 'navigation')?.name
 }
 
 /** The fields an editor fills in: the active ones, without a navigation's
  *  items, which have their own table. */
 export function formFields(c: GlobalComponent): Field[] {
-  return c.fields.filter((f) => !f.removed && (f.type as string) !== 'navigation')
+  return c.fields.filter((f) => !f.removed && f.type !== 'navigation')
 }
 
 /** The items of a navigation field's value; anything else is no items. */

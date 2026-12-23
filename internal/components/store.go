@@ -30,6 +30,9 @@ var (
 	ErrFieldTaken = errors.New("components: the component already has a field of that name")
 	// ErrFieldNotFound: no field of that name (or not a removed one, on restore).
 	ErrFieldNotFound = errors.New("components: field not found")
+	// ErrCondition: a field another field's "Show only when" names cannot
+	// be deleted before that is changed (US-R243). See ConditionError.
+	ErrCondition = errors.New("components: another field is shown only when this one is filled in")
 	// ErrFieldDropped: a save left out an existing field. Fields are deleted
 	// one at a time with Delete field, which keeps their values.
 	ErrFieldDropped = errors.New("components: a save cannot leave out a field; delete it with Delete field")
@@ -42,6 +45,10 @@ type Store interface {
 	List(ctx context.Context, project uuid.UUID) ([]schema.Component, error)
 	Change(ctx context.Context, project uuid.UUID, fn func(Tx) error) error
 }
+
+// Held says how many documents hold a component: as the document itself,
+// anywhere inside one, and either way.
+type Held struct{ AsDocument, Inside, Either int }
 
 // Tx is one transaction of a Store, scoped to one project.
 type Tx interface {
@@ -58,6 +65,13 @@ type Tx interface {
 	// Bodies runs fn over every document body of the project, live, in the
 	// bin and in history, and stores the ones it changes.
 	Bodies(fn content.BodyVisitor) error
+	// Current runs fn over the bodies documents have now, live or in the bin,
+	// and their unpublished drafts, never the history. docType limits it to
+	// documents of one type; "" is all of them.
+	Current(docType string, fn func(content.Body) error) error
+	// Held counts the documents that hold each component, by its name, over
+	// the same bodies as Current.
+	Held() (map[string]Held, error)
 	// RenameType moves documents of type from to type to, and the type's
 	// entry in the project's enabled types.
 	RenameType(from, to string) error

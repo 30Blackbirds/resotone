@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { GTIcon } from '@grundtone/vue'
+import FieldForm from '~/components/editor/FieldForm.vue'
+import { titleField, titleText } from '~/utils/fieldLayout'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 // BlockEditor — the visual block editor. Renders a `blocks` field:
@@ -17,6 +19,7 @@ const props = defineProps<{
   allow?: string[]
   blockDefs: BlockType[]
   path?: string // body path of this blocks field, e.g. "body"
+  locale?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Block[]] }>()
 
@@ -88,6 +91,13 @@ function summaryOf(block: Block): string {
   return ''
 }
 
+// What names the block in the list: its title field's value (US-R240), else the
+// component's name.
+function titleOf(block: Block): string {
+  const f = titleField(fieldsOf(block))
+  return f ? titleText(f, block[f.name], props.locale) : ''
+}
+
 function addBlock(type: string) {
   const block: Block = { _type: type }
   if (htmlAuthoringBlocks.has(type)) block.format = 'html'
@@ -139,8 +149,9 @@ function fieldsOf(block: Block): Field[] {
             <GTIcon name="layout-grid" size="sm" />
           </span>
           <span class="rz-be__label">
-            <span class="rz-be__type">{{ block._type }}</span>
+            <span class="rz-be__type">{{ titleOf(block) || block._type }}</span>
             <span v-if="!defFor(block._type)" class="rz-be__unknown">{{ t('unknown block, not in the schema') }}</span>
+            <span v-else-if="titleOf(block)" class="rz-be__summary">{{ block._type }}</span>
             <span v-else-if="summaryOf(block)" class="rz-be__summary">{{ summaryOf(block) }}</span>
           </span>
         </button>
@@ -151,14 +162,13 @@ function fieldsOf(block: Block): Field[] {
         </div>
       </div>
       <div v-show="openIdx === i" class="rz-be__body">
-        <SchemaField
-          v-for="f in fieldsOf(block)"
-          :key="f.name"
-          :field="f"
+        <FieldForm
+          :fields="fieldsOf(block)"
+          :values="block"
           :block-defs="blockDefs"
-          :path="path ? `${path}.${i}.${f.name}` : undefined"
-          :model-value="block[f.name]"
-          @update:model-value="(v: unknown) => setField(i, f.name, v)"
+          :path="path ? `${path}.${i}` : undefined"
+          :locale="locale"
+          @update="(name, v) => setField(i, name, v)"
         />
       </div>
     </div>

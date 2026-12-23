@@ -143,12 +143,19 @@ type TreeItem struct {
 	Status      string     `json:"status"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+	// TitleValue is the draft's value of the type's title field, as stored;
+	// nil when TreeFilter.TitleFields names none.
+	TitleValue json.RawMessage `json:"-"`
 }
 
-// TreeFilter narrows the page tree. Q matches title or slug, case ignored.
+// TreeFilter narrows the page tree. Q matches the title, the title field's
+// value or the slug, case ignored.
 type TreeFilter struct {
 	Q    string
 	Type string
+	// TitleFields names, per type, the field whose value is the document's
+	// title in lists (US-R240).
+	TitleFields map[string]string
 	// IDs, when not nil, keeps only these documents (a tag filter resolved by
 	// the caller).
 	IDs []uuid.UUID

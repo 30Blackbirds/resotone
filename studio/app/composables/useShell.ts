@@ -36,6 +36,9 @@ export function useShell() {
   const pending = useState<{ to: SectionId | null } | null>('shell-overlay-pending', () => null)
   /** An upload asked for from New or the palette, for Media to pick up. */
   const uploadRequest = useState<UploadEntry | null>('shell-upload', () => null)
+  // "Component or content type" was chosen in the New menu: Components opens
+  // its dialog, and takes the request back.
+  const newComponent = useState<boolean>('shell-new-component', () => false)
   /** The title of the page under an overlay, set by the editor. */
   const pageTitle = useState<string>('shell-page-title', () => '')
 
@@ -118,15 +121,17 @@ export function useShell() {
     uploadRequest.value = entry
   }
 
-  /** What an item of the New menu does (US-R102). The document and component
-   *  flows are the ones Studio has today: the new-document page and the
-   *  Components section. */
+  /** What an item of the New menu does (US-R102). A document gets the
+   *  new-document page; a component, the dialog in Components. */
   async function chooseNew(id: NewItemId) {
     menu.value = null
     track('shell.new_menu_item_chosen', { item: id })
     if (id === 'document') await navigateTo('/content/new')
     else if (id === 'upload') await requestUpload('new_menu')
-    else if (id === 'component') await openSection('components')
+    else if (id === 'component') {
+      await openSection('components')
+      newComponent.value = true
+    }
     else if (id === 'project') newProject()
     else openDialog('new-organisation')
   }
@@ -186,6 +191,7 @@ export function useShell() {
     overlayDirty,
     pending,
     uploadRequest,
+    newComponent,
     pageTitle,
     logoutFailed,
     openSection,

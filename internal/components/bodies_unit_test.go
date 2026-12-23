@@ -18,9 +18,11 @@ type bodiesTx struct {
 	pgx.Tx
 	rows   map[string][]any // a FROM table → its one row
 	writes []string
+	reads  []string
 }
 
 func (f *bodiesTx) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	f.reads = append(f.reads, sql)
 	for table, row := range f.rows {
 		if strings.Contains(sql, "from resonans_app."+table+" ") {
 			return &bodiesRows{row: row}, nil
@@ -88,6 +90,27 @@ func TestPgBodiesWritesEachBodyToItsTable(t *testing.T) {
 	for i, w := range want {
 		if !strings.HasPrefix(tx.writes[i], w) {
 			t.Errorf("write %d = %q, want %q", i, tx.writes[i], w)
+		}
+	}
+}
+
+// What is asked while someone works on the Components screen never reads the
+// history, which holds every version of every document, and counting where the
+// components are used reads no body at all.
+func TestPgUsageAndValuesLeaveTheHistoryAlone(t *testing.T) {
+	row := []any{uuid.New(), uuid.New(), "page", false, json.RawMessage(`{"title":"x"}`)}
+	tx := &bodiesTx{rows: map[string][]any{"documents": row, "document_versions": row, "document_drafts": row}}
+	st := &pgTx{ctx: context.Background(), tx: tx}
+	var seen []content.Body
+	if err := st.Current("page", func(b content.Body) error { seen = append(seen, b); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || seen[0].Draft || !seen[1].Draft {
+		t.Errorf("Current saw %+v, want the document and its draft", seen)
+	}
+	for _, sql := range tx.reads {
+		if strings.Contains(sql, "document_versions") {
+			t.Errorf("read the history: %s", sql)
 		}
 	}
 }

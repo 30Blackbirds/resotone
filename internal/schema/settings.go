@@ -59,6 +59,8 @@ func CheckComponent(all []Component, c Component) error {
 			k.field(f)
 		}
 	}
+	k.titles(c.ActiveFields())
+	k.conditions(c.ActiveFields())
 	if len(k.problems) > 0 {
 		return &SettingsError{Problems: k.problems}
 	}
@@ -95,6 +97,7 @@ func (k *settingsCheck) field(f Field) {
 	if f.I18n && !info.Translatable {
 		k.add(f.Name, "i18n", "a %s field cannot be translated", info.Label)
 	}
+	k.layout(f)
 	k.typeSettings(f)
 	k.defaultValue(f)
 }

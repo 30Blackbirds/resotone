@@ -8,6 +8,7 @@
 // The tab is in the address (?tab=), so it survives a reload. Leaving a tab or
 // the window with unsaved changes asks first.
 import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, useToast } from '@grundtone/vue'
+import FieldForm from '~/components/editor/FieldForm.vue'
 import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
 import NavigationEditor from '~/components/globals/NavigationEditor.vue'
 import ShellStatusLamp from '~/components/shell/StatusLamp.vue'
@@ -15,7 +16,7 @@ import { apiError } from '~/utils/editor/errors'
 import { lampFor } from '~/utils/editor/status'
 import type { Member } from '~/utils/editor/types'
 import { problemText } from '~/utils/components'
-import { formFields, itemsOf, navigationField, navigationNameProblem, pickTab, type Global, type NavItem } from '~/utils/globals'
+import { formFields, itemsOf, navigationField, componentNameProblem, pickTab, type Global, type NavItem } from '~/utils/globals'
 import { tabLabel } from '~/utils/names'
 import { track } from '~/utils/telemetry'
 import { atLeast } from '~/utils/workspace'
@@ -185,7 +186,7 @@ function startRename() {
 
 const nameError = computed(() => {
   if (!nameForm.tried) return ''
-  const why = navigationNameProblem(nameForm.name, names.value, nameForm.renaming ? tab.value : '')
+  const why = componentNameProblem(nameForm.name, names.value, nameForm.renaming ? tab.value : '')
   if (why === 'empty') return t('Enter a name.')
   if (why === 'shape') return t('Start with a letter; then letters, digits and _ only.')
   if (why === 'taken') return t('The project already has a component with this name.')
@@ -309,15 +310,13 @@ function openComponents() {
           </GTAlert>
 
           <fieldset class="gs__fields" :disabled="!canEdit">
-            <SchemaField
-              v-for="f in fields"
-              :key="f.name"
-              :field="f"
-              :path="f.name"
+            <FieldForm
+              :key="tab"
+              :fields="fields"
+              :values="body"
               :locale="translated ? locale : undefined"
               :block-defs="blockDefs"
-              :model-value="body[f.name]"
-              @update:model-value="(v: unknown) => setField(f.name, v)"
+              @update="setField"
             />
           </fieldset>
 
@@ -507,7 +506,7 @@ function openComponents() {
   padding: 0;
   min-width: 0;
 }
-.gs__fields:empty {
+.gs__fields:not(:has(.rz-field)) {
   display: none;
 }
 .gs__problems {

@@ -40,8 +40,6 @@ afterEach(() => vi.useRealTimers())
 async function openList() {
   const w = mount(ListsOverlay, { props: { heading: false }, global, attachTo: document.body })
   await flushPromises()
-  await w.findAll('button').find((b) => b.text() === list.label)!.trigger('click')
-  await flushPromises()
   return w
 }
 

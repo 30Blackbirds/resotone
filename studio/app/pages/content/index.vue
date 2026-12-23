@@ -4,6 +4,7 @@
 // chips and a status filter, most recently updated first.
 import { GTIcon } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
+import { documentTitle } from '~/utils/fieldLayout'
 
 // A call inside the template is not compiled to a component lookup, so the row
 // rendered as an unknown <nuxtlink> element with no href. Resolve it here.
@@ -27,11 +28,13 @@ const { data, pending, refresh } = await useAsyncData(
   async () => {
     const sch = await schema()
     const types = sch.docTypes.map((d) => d.type)
+    const fields = new Map(sch.docTypes.map((d) => [d.type, d.fields]))
     const fetchOne = showBin.value ? listDeletedDocuments : (ty: string) => listDocuments(ty)
     const perType = await Promise.all(
       types.map(async (ty) => await fetchOne(ty).catch(() => [] as Document[])),
     )
-    return { types, docs: perType.flat() }
+    // Named by the type's title field when it has one (US-R240).
+    return { types, docs: perType.flat().map((d) => ({ ...d, title: documentTitle(d, fields.get(d.type)) })) }
   },
   { watch: [showBin] },
 )

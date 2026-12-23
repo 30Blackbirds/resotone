@@ -112,6 +112,13 @@ type Field struct {
 	NewTab    bool     `yaml:"newTab" json:"newTab,omitempty"`       // link: may open in a new tab
 	Sites     []string `yaml:"sites" json:"sites,omitempty"`         // mediaEmbed: allowed hosts
 
+	// How the field sits in the editor (M8). None of them changes what is
+	// stored or delivered.
+	Group      string `yaml:"group" json:"group,omitempty"`           // the tab it is under; "" is Content (US-R238)
+	Width      string `yaml:"width" json:"width,omitempty"`           // full (the default) or half (US-R239)
+	UseAsTitle bool   `yaml:"useAsTitle" json:"useAsTitle,omitempty"` // names the component in lists (US-R240)
+	ShowWhen   string `yaml:"showWhen" json:"showWhen,omitempty"`     // shown only when this field is filled in (US-R241)
+
 	// Removed marks a deleted field whose stored values are kept (US-R243).
 	Removed bool `yaml:"-" json:"removed,omitempty"`
 }

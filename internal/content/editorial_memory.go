@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -293,6 +295,43 @@ func (s *MemoryStore) VersionBody(_ context.Context, tenantID, id uuid.UUID, ver
 	return v, nil
 }
 
+// fieldValue is one field of a body, nil when it has none.
+func fieldValue(body json.RawMessage, field string) json.RawMessage {
+	var m map[string]json.RawMessage
+	if field == "" || json.Unmarshal(body, &m) != nil {
+		return nil
+	}
+	return m[field]
+}
+
+// leafContains reports whether a text or number anywhere in a value contains
+// q, which is lower case.
+func leafContains(raw json.RawMessage, q string) bool {
+	var v any
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	var walk func(any) bool
+	walk = func(v any) bool {
+		switch t := v.(type) {
+		case string:
+			return strings.Contains(strings.ToLower(t), q)
+		case float64:
+			return strings.Contains(strconv.FormatFloat(t, 'f', -1, 64), q)
+		case []any:
+			return slices.ContainsFunc(t, walk)
+		case map[string]any:
+			for _, el := range t {
+				if walk(el) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(v)
+}
+
 // Tree implements Editorial.
 func (s *MemoryStore) Tree(_ context.Context, tenantID uuid.UUID, f TreeFilter) ([]TreeItem, error) {
 	s.mu.RLock()
@@ -311,11 +350,14 @@ func (s *MemoryStore) Tree(_ context.Context, tenantID uuid.UUID, f TreeFilter) 
 			continue
 		}
 		it := TreeItem{ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug, Status: d.Status, UpdatedAt: d.UpdatedAt}
+		body := d.Body
 		if dr, ok := s.drafts[d.ID]; ok {
 			it.Title, it.Slug, it.UpdatedAt = dr.Title, dr.Slug, dr.UpdatedAt
 			it.Status = editorStatus(d.Status, true)
+			body = dr.Body
 		}
-		if q != "" && !strings.Contains(strings.ToLower(it.Title), q) && !strings.Contains(strings.ToLower(it.Slug), q) {
+		it.TitleValue = fieldValue(body, f.TitleFields[d.Type])
+		if q != "" && !strings.Contains(strings.ToLower(it.Title), q) && !strings.Contains(strings.ToLower(it.Slug), q) && !leafContains(it.TitleValue, q) {
 			continue
 		}
 		if sc, ok := s.schedules[d.ID]; ok {

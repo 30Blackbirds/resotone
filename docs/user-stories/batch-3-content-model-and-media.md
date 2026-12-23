@@ -217,8 +217,8 @@ Scenario: Not used
 ### US-R207 - Flag unused components
 As a developer, I want unused components marked, so that I can clean up drift.
 - A component that no field allows and no document contains shows a quiet "Unused" mark in the list (E2E).
-- A filter in the list shows only unused components (E2E). `[CLARIFY: is a filter wanted, or only the mark?]`
-- A Content type or Global component with no documents is not "unused" only because it is empty; it is flagged when no document and no field refers to it and it is not a Global component with stored values (Unit). `[CLARIFY: define "unused" for content types and Global components.]`
+- A filter in the list shows only unused components (E2E). Decided: both the mark and the filter.
+- A Content type or Global component with no documents is not "unused" only because it is empty; it is flagged when no document and no field refers to it and it is not a Global component with stored values (Unit). Decided: this is the definition for every kind; a Global component with stored values counts as used.
 - The mark is information only; nothing is deleted or blocked (E2E).
 
 ```gherkin
@@ -324,7 +324,7 @@ Scenario Outline: Names are checked
 ### US-R211 - A list of X in one step
 As a developer, I want to make "a list of cards" without creating a wrapper component and an item component, so that the schema stays small.
 - The redesign asks for this; the use case states it is "not designed in Studio" (only in the importer).
-- A **Components** field with an allowed component already covers it (US-R232). `[CLARIFY: is anything more wanted in Studio, for example a shortcut "List of components" in Add field that creates the item component too? If not, this story is closed by US-R232.]`
+- A **Components** field with an allowed component already covers it (US-R232). Decided: no shortcut. This story is closed by US-R232, and a test proves its scenario.
 
 ```gherkin
 Scenario: A list of cards without a wrapper
@@ -476,7 +476,7 @@ Scenario: Settings in three tabs
 As a developer, I want a field to have a label and a help text, so that editors know what to enter.
 - **Label** is what editors see; if empty it defaults to the technical name with spaces and a capital ("cover_image" shows as "Cover image") (Unit, E2E).
 - **Help text** shows under the field in the editor and is optional (E2E).
-- Label and help text are translated by project language? `[CLARIFY: are labels and help text single-language (English), or one per Studio language? Not stated.]`
+- Label and help text are in one language and are not translated. Decided.
 - The delivery schema carries label and help text for coding agents (API).
 
 ```gherkin
@@ -769,10 +769,10 @@ Scenario: Only images offered
 ### US-R229 - Alt text: project rule and field rule
 As a developer, I want one clear rule for which alt text requirement wins, so that editors are not asked inconsistently.
 - Project settings › Media has **Require alt text on images**; an asset field has **Require alt text**. The use cases do not say which wins.
-- Assumed: the project rule is a floor and the field can only add. That is: alt text is required if the project rule is on **or** the field rule is on (Unit).
+- The project rule is a floor and the field can only add. That is: alt text is required if the project rule is on **or** the field rule is on (Unit).
 - If the project rule is on, the field's check box is shown on and cannot be turned off, with the hint "Required by the project" (E2E).
 - Alt text lives on the file (US-R282); "required" means the file must have alt text before it can be used in a field that requires it (API).
-- `[CLARIFY: confirm the floor rule. Also: when a project switches the rule on later, are existing images without alt text flagged, blocked on publish, or left alone?]`
+- Decided: when a project switches the rule on later, existing images without alt text are flagged but do not block publishing. The project setting itself is US-R314.
 
 ```gherkin
 Scenario: Project rule is a floor
@@ -785,6 +785,7 @@ Scenario: Project rule is a floor
 **Operations**
 - Role: Admin sets both rules; the project rule is US-R314.
 - API: file selection returns 422 `alt_required` when a file without alt text is chosen under a rule.
+- API: the same holds for a direct create, replace or patch of a document. An image the document already holds, shown or hidden by a condition, is not newly chosen.
 - User feedback: alt text prompt in the picker.
 - Activity: none extra.
 - Telemetry and errors: `media.alt_required`.
@@ -995,7 +996,7 @@ Scenario: Other site is refused
 ### US-R238 - Group a field in the editor
 As a developer, I want to put fields into groups, so that editors find them in tabs.
 - **Group in the editor** offers Content, SEO, Settings or **New group…** (E2E). "Groups become tabs in the editor's right sidebar".
-- **New group…** asks for a name; the group exists as long as a field uses it (E2E). `[CLARIFY: are groups per component, or project-wide? Are they translated?]`
+- **New group…** asks for a name; the group exists as long as a field uses it (E2E). Decided: groups belong to the component and are not translated.
 - A group with no fields shows no tab (E2E).
 - The order of tabs follows the first field that uses each group (Unit). Assumed.
 
@@ -1017,7 +1018,7 @@ Scenario: Group becomes a tab
 
 ### US-R239 - Width of a field
 As a developer, I want fields to be full or half width, so that short fields sit side by side.
-- **Width**: Full or Half (E2E). Default Full `[CLARIFY: default not stated]`.
+- **Width**: Full or Half (E2E). Default Full. Decided.
 - Two half fields in a row sit side by side in the right panel; a lone half field takes half the width (E2E).
 - In a narrow panel half fields stack (E2E). Assumed.
 
@@ -1042,7 +1043,7 @@ As a developer, I want to say which field names a component in lists and layers,
 - **Use as the title in lists and layers** is on for the first field by default (E2E).
 - Only one field per component is the title: turning it on for a field turns it off for the previous one, with a note (E2E, Unit). Assumed.
 - Layers, the page tree and Activity use the title field's value as the label; an empty title shows the component name (E2E).
-- Only text-like types can be the title `[CLARIFY: Text, Textarea, Number, Date, Option?]`.
+- Only text-like types can be the title: Text, Textarea, Number, Date and Option. Decided.
 - This is Storyblok's `preview_field`.
 
 ```gherkin
@@ -1063,8 +1064,8 @@ Scenario: Title field names the item
 
 ### US-R241 - Show a field only when another is filled in
 As a developer, I want a field to appear only when another field has a value, so that forms stay short.
-- **Show only when**: Always, or "<other field> is filled in" (E2E). The other field is one of the same component (Unit). `[CLARIFY: confirm the scope; conditions on values (is "Yes") are not designed.]`
-- Hidden fields keep their stored values, and a hidden required field does not block publishing (Integration). `[CLARIFY: confirm.]`
+- **Show only when**: Always, or "<other field> is filled in" (E2E). The other field is one of the same component (Unit). Decided: only fields of the same component. Conditions on values are not designed.
+- Hidden fields keep their stored values, and a hidden required field does not block publishing (Integration). Decided.
 - A condition that points at a field later deleted or itself is refused (Unit, API 422). A cycle (a depends on b, b on a) is refused.
 - The editor shows the field as soon as the other is filled in, without saving (E2E).
 
@@ -2120,16 +2121,16 @@ Components
 3. US-R204: is delete wanted; what happens to documents using a deleted component (until decided: refuse while used).
 4. US-R205: change of kind wanted; which changes are allowed?
 5. US-R206: freshness of the "used" counts.
-6. US-R207: filter for unused; definition of "unused" for content types and Global components.
+6. US-R207: filter for unused; definition of "unused" for content types and Global components. Decided, see the story.
 7. US-R208: save per component or every change at once; live update of open editors.
 8. US-R209: what the delivery API returns for a published document that no longer fits; preview of affected documents before Save; flags computed on read or by a job.
 9. US-R210: allowed characters, length, reserved words and case rules for technical names.
-10. US-R211: is anything beyond a Components field needed for "a list of X"?
+10. US-R211: is anything beyond a Components field needed for "a list of X"? Decided, see the story.
 
 Fields
 11. US-R213: drop "Options" from Add field; one Translated default rule.
 12. US-R214: a native Table type, or Components field of rows.
-13. US-R217: labels and help text single-language or per language.
+13. US-R217: labels and help text single-language or per language. Decided, see the story.
 14. US-R218: history versions on a field rename; job or request.
 15. US-R219: conversion table between types.
 16. US-R220: what happens to values when Translated is switched.
@@ -2141,7 +2142,7 @@ Fields
 22. US-R226: Yes or no tri-state; meaning of Required.
 23. US-R227: storage of date with time and time zone.
 24. US-R228: maximum number of files in a gallery; kind changes and single-to-gallery conversion.
-25. US-R229: confirm the alt text floor rule; behaviour for existing images without alt text when the project rule is switched on.
+25. US-R229: confirm the alt text floor rule; behaviour for existing images without alt text when the project rule is switched on. Decided, see the story.
 26. US-R230: valid combinations of Show as and several choices.
 27. US-R231: keep Documents of a type and Reference both, or merge.
 28. US-R233: which components may be a single component; backfill of existing documents.
@@ -2149,10 +2150,10 @@ Fields
 30. US-R235: the link picker design.
 31. US-R236: rules, delivery behaviour and deleted or unpublished targets for Reference.
 32. US-R237: subdomain matching; meaning of an empty list.
-33. US-R238: groups per component or project-wide; translated.
-34. US-R239: default width.
-35. US-R240: which types may be the title.
-36. US-R241: condition scope; hidden required fields.
+33. US-R238: groups per component or project-wide; translated. Decided, see the story.
+34. US-R239: default width. Decided, see the story.
+35. US-R240: which types may be the title. Decided, see the story.
+36. US-R241: condition scope; hidden required fields. Decided, see the story.
 37. US-R243: what happens to stored values after Delete field; undo.
 38. US-R244: confirm that rules never block drafts.
 

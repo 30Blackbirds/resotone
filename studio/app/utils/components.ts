@@ -1,19 +1,18 @@
 // The project's components (its content model) as the API serves them, and
 // the publish problems a document can have. Kept out of the pages so the rules
-// can be tested without a browser. The Components screens are a later
-// milestone; this is what the editor needs now.
+// can be tested without a browser. What the Components screen does with a
+// component being changed is in componentDraft.ts.
+import type { Field, FieldType } from '~/composables/useResonans'
+
+/** The languages content is written in. Fixed for now; a project's own
+ *  languages are a later milestone. */
+export const CONTENT_LOCALES = ['da', 'en'] as const
 
 export type ComponentKind = 'content_type' | 'global' | 'nestable' | 'universal'
 
-export interface ComponentField {
-  name: string
-  type: string
-  label?: string
-  help?: string
-  required?: boolean
-  i18n?: boolean
+export interface ComponentField extends Field {
+  /** Deleted from the form; its stored values are kept. */
   removed?: boolean
-  [setting: string]: unknown
 }
 
 export interface ModelComponent {
@@ -23,10 +22,19 @@ export interface ModelComponent {
   fields: ComponentField[]
   listColumns?: string[]
   version: number
+  /** Where it is used; only in the list that asks for it. */
+  usage?: ComponentUsage
+}
+
+export interface ComponentUsage {
+  /** "component.field" names whose settings name it. */
+  fields: string[]
+  documents: number
+  unused: boolean
 }
 
 export interface FieldTypeInfo {
-  type: string
+  type: FieldType
   label: string
   translatable: boolean
   translatedByDefault: boolean

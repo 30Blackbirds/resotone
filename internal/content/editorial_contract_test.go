@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -273,6 +274,31 @@ func contractTree(t *testing.T, s editorialStore) {
 	}
 	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{IDs: []uuid.UUID{a.ID}}); len(got) != 1 {
 		t.Errorf("ids filter = %+v", got)
+	}
+	// US-R240: the draft's value of the type's title field comes along, and
+	// the search looks in it.
+	edSave(t, s, a.ID, DraftInput{Body: body(`{"heading":{"da":"Midnat Havn","en":"Midnight"},"year":2027}`)})
+	titled := func(q, field string) []TreeItem {
+		t.Helper()
+		got, err := s.Tree(ctxEd, tenantE, TreeFilter{Q: q, TitleFields: map[string]string{items[0].Type: field}})
+		if err != nil {
+			t.Fatalf("tree by %s: %v", field, err)
+		}
+		return got
+	}
+	if got := titled("midnat", "heading"); len(got) != 1 || !strings.Contains(string(got[0].TitleValue), "Midnat Havn") {
+		t.Errorf("title value = %+v", got)
+	}
+	if got := titled("2027", "year"); len(got) != 1 {
+		t.Errorf("number title = %+v", got)
+	}
+	for q, field := range map[string]string{"heading": "heading", "midnat": "year", "da": "heading"} {
+		if got := titled(q, field); len(got) != 0 {
+			t.Errorf("q=%s in %s = %+v, want no match", q, field, got)
+		}
+	}
+	if got := titled("", "nope"); len(got) != 2 || got[0].TitleValue != nil {
+		t.Errorf("a field no document has = %+v", got)
 	}
 	if _, err := s.SoftDelete(ctxEd, tenantE, a.ID); err != nil {
 		t.Fatal(err)

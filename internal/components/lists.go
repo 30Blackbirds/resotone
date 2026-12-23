@@ -68,13 +68,10 @@ func (u ListUsage) DocumentsHolding(ctx context.Context, tenant uuid.UUID, list,
 			kinds[c.Name] = c.Kind
 		}
 		seen := map[lists.FieldRef]bool{}
-		return tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
-			if b.History {
-				return nil, false, nil
-			}
+		return tx.Current("", func(b content.Body) error {
 			var v any
 			if err := json.Unmarshal(b.Raw, &v); err != nil {
-				return nil, false, nil //nolint:nilerr // a body that is not JSON holds no value
+				return nil //nolint:nilerr // a body that is not JSON holds no value
 			}
 			for _, ref := range refs {
 				k := kinds[ref.Component]
@@ -89,7 +86,7 @@ func (u ListUsage) DocumentsHolding(ctx context.Context, tenant uuid.UUID, list,
 					}
 				})
 			}
-			return nil, false, nil
+			return nil
 		})
 	})
 	return len(docs), held, err

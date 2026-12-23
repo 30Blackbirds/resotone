@@ -105,7 +105,7 @@ func TestDeliverySchemaServesTheProjectModel(t *testing.T) {
 		schema.Field{Name: "secret", Type: schema.TypeString})
 	e.component(t, tenantA, "banner", schema.KindNestable, schema.Field{Name: "text", Type: schema.TypeString})
 	e.component(t, tenantA, "empty", schema.KindGlobal)
-	if _, _, err := e.svc.RemoveField(ctx, tenantA, art.ID, "secret"); err != nil {
+	if _, _, err := e.svc.RemoveField(ctx, tenantA, art.ID, "secret", 0); err != nil {
 		t.Fatal(err)
 	}
 	e.component(t, tenantB, "otherProjectType", schema.KindContentType, schema.Field{Name: "x", Type: schema.TypeString})
