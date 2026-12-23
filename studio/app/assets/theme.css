@@ -27,6 +27,8 @@
   /* Danger as text needs 4.5:1 on white, which the accent alone does not
      reach; a darker shade of the same colour keeps the meaning. */
   --rz-danger: color-mix(in srgb, var(--rz-accent) 85%, #000);
+  /* Success as text, for the same reason. */
+  --rz-success-text: color-mix(in srgb, var(--rz-success) 75%, #000);
 
   --rz-bg: #ffffff;
   --rz-bg-subtle: #f6f7f9;
@@ -70,6 +72,7 @@
     --rz-ink: #e4e3ee;
     --rz-selection-soft: color-mix(in srgb, var(--rz-theme-selection) 28%, #16181c);
     --rz-danger: color-mix(in srgb, var(--rz-accent) 70%, #fff);
+    --rz-success-text: var(--rz-success);
     --rz-primary-contrast: #16181c;
     --rz-primary-dark: color-mix(in srgb, var(--rz-ink) 85%, #16181c);
     --rz-primary-tint-text: var(--rz-ink);
