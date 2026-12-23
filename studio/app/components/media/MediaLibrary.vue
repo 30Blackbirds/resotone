@@ -215,11 +215,19 @@ async function retryUpload(id: string | number) {
 async function afterUpload(uploaded: MediaAsset[]) {
   if (!uploaded.length) return
   await Promise.all([load(), loadFolders()])
-  // Ask for alt text right after upload (US-R275): open the first image without it.
-  const first = uploaded.find(needsAlt)
-  if (first && props.canEdit) open.value = first
+  const asking = toDescribe.value.length > 0
+  if (props.canEdit) toDescribe.value.push(...uploaded.filter(needsAlt))
+  if (!asking && toDescribe.value.length) open.value = toDescribe.value[0]!
   if (props.mode === 'choose' && !props.multiple && uploaded.length === 1) toggle(uploaded[0]!)
 }
+// The images just uploaded without alt text, asked about one at a time in the
+// details (US-R275): saving the text or closing the details asks for the next.
+const toDescribe = ref<MediaAsset[]>([])
+function closeDetails() {
+  toDescribe.value.shift()
+  open.value = toDescribe.value[0] ?? null
+}
+
 // "Upload", and the shell's "Upload media" (New menu, Go to), call this from the
 // person's own click, so the browser opens its file picker (US-R276).
 const filePicker = ref<HTMLInputElement | null>(null)
@@ -270,6 +278,7 @@ const gridSelected = computed<MediaId[] | MediaId | null>(() =>
 function onSelect(v: MediaId | MediaId[] | null) {
   const ids = (Array.isArray(v) ? v : v === null ? [] : [v]).map(String)
   const chosen = ids.map((id) => byId.value.get(id)).filter((a): a is MediaAsset => !!a && choosable(a))
+  toDescribe.value = [] // the person went on to something else
   if (props.mode === 'choose') picked.value = chosen
   else open.value = chosen[0] ?? (ids.length ? (byId.value.get(ids[0]!) ?? null) : null)
 }
@@ -290,13 +299,17 @@ function replaced(a: MediaAsset) {
 function removed(a: MediaAsset) {
   assets.value = assets.value.filter((x) => x.id !== a.id)
   total.value = Math.max(0, total.value - 1)
-  open.value = null
+  closeDetails()
   loadFolders()
 }
 function changed(a: MediaAsset) {
   // A restore or a move out of the folder shown takes the file out of this view.
   if ((bin.value && !a.deletedAt) || (folder.value && a.folderId !== folder.value)) removed(a)
   else replaced(a)
+  if (toDescribe.value[0]?.id === a.id && !needsAlt(a)) {
+    toDescribe.value.shift()
+    if (toDescribe.value[0]) open.value = toDescribe.value[0]
+  }
   loadFolders()
 }
 </script>
@@ -390,7 +403,7 @@ function changed(a: MediaAsset) {
     </div>
 
     <div v-if="open" class="ml__details">
-      <MediaDetails :asset="open" :folders="folders" :can-edit="canEdit" :can-purge="canPurge" @changed="changed" @removed="removed" @close="open = null" />
+      <MediaDetails :asset="open" :folders="folders" :can-edit="canEdit" :can-purge="canPurge" @changed="changed" @removed="removed" @close="closeDetails" />
     </div>
 
     <GTConfirmDialog

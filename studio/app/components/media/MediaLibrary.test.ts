@@ -52,7 +52,7 @@ const MediaFolderList = (await import('./MediaFolderList.vue')).default
 function make(props: Record<string, unknown> = {}) {
   return mount(MediaLibrary, {
     props,
-    global: { plugins: [plugins], components: { MediaFolderList, MediaDetails: { name: 'MediaDetails', props: ['asset'], template: '<aside class="details">{{ asset.filename }}</aside>' } } },
+    global: { plugins: [plugins], components: { MediaFolderList, MediaDetails: { name: 'MediaDetails', props: ['asset'], emits: ['changed', 'close'], template: '<aside class="details">{{ asset.filename }}</aside>' } } },
     attachTo: document.body,
   })
 }
@@ -133,6 +133,26 @@ describe('upload', () => {
     await drop(w, [new File(['x'], `${slug(band(3).name)}.png`, { type: 'image/png' })])
     await w.findAll('button').find((b) => b.text() === 'Clear list')!.trigger('click')
     expect(w.find('.gt-file-upload').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('asks for the alt text of each uploaded image without it, one at a time (US-R275)', async () => {
+    const w = make()
+    await flushPromises()
+    const images = [0, 1, 2].map((i) => asset(i, { id: `n${i}`, alt: '' }))
+    for (const a of images) api.uploadAsset.mockResolvedValueOnce(a)
+    await drop(w, images.map((a) => new File(['x'], a.filename, { type: a.mime })))
+    const details = () => w.getComponent({ name: 'MediaDetails' })
+    expect(details().text()).toBe(images[0]!.filename)
+    details().vm.$emit('changed', { ...images[0]!, alt: text(0) })
+    await flushPromises()
+    expect(details().text()).toBe(images[1]!.filename)
+    details().vm.$emit('close')
+    await flushPromises()
+    expect(details().text()).toBe(images[2]!.filename)
+    details().vm.$emit('close')
+    await flushPromises()
+    expect(w.find('.details').exists()).toBe(false)
     w.unmount()
   })
 
