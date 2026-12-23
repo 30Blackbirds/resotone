@@ -1,6 +1,8 @@
 // The form an editor fills in follows the settings of the Components screen:
 // the order (US-R215), the label and help (US-R217), a tab per group
 // (US-R238), half widths (US-R239), and fields that wait for another (US-R241).
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -61,6 +63,13 @@ describe('the form', () => {
   it('gives a half-width field half the form, also when it stands alone, and every other the whole', () => {
     const w = make([f('a', { width: 'half' }), f('b', { width: 'half' }), f('c'), f('d', { width: 'half' })])
     expect(w.findAll('.rz-field').map((x) => x.classes('ff__half'))).toEqual([true, true, false, true])
+  })
+
+  // The test DOM has no layout, so this reads the rule itself.
+  it('stacks half-width fields in a narrow panel, by the width of the panel', () => {
+    const css = readFileSync(join(__dirname, 'FieldForm.vue'), 'utf8')
+    expect(css).toMatch(/\.ff \{\s*container-type: inline-size;/)
+    expect(css).toMatch(/@container \(max-width: 400px\) \{\s*\.ff__grid > \.ff__half \{\s*grid-column: 1 \/ -1;/)
   })
 
   it('shows a field as soon as the one it waits for is filled in, without drawing the form anew', async () => {
