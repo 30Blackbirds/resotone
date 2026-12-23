@@ -78,10 +78,15 @@ describe('the form', () => {
     expect(w.emitted('update')).toEqual([['heading', 'x']])
   })
 
-  it('empties a number instead of making it 0', async () => {
-    const w = make([f('year', { type: 'number' })], { year: 3 })
+  it.each([
+    ['a number', f('x', { type: 'number' }), 3, undefined],
+    ['a text', f('x'), 'a', undefined],
+    ['the last language', f('x', { i18n: true }), { da: 'a' }, undefined],
+    ['one language', f('x', { i18n: true }), { da: 'a', en: 'b' }, { en: 'b' }],
+  ])('stores no value when %s is emptied', async (_name, field, value, want) => {
+    const w = make([field], { x: value })
     await w.get('input').setValue('')
-    expect(w.emitted('update')).toEqual([['year', undefined]])
+    expect(w.emitted('update')).toEqual([['x', want]])
   })
 })
 

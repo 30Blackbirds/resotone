@@ -42,10 +42,13 @@ function i18nVal(loc: string): string {
   const o = props.modelValue as Record<string, string> | undefined
   return (o && typeof o === 'object' ? o[loc] : '') ?? ''
 }
+// A text that is emptied is no value, so it does not stand in the way of
+// another type for the field later (US-R219).
 function setI18n(loc: string, v: string) {
   const o = { ...((props.modelValue as Record<string, string>) || {}) }
-  o[loc] = v
-  set(o)
+  if (v) o[loc] = v
+  else delete o[loc]
+  set(Object.keys(o).length ? o : undefined)
 }
 
 // `array` of strings (`items: string`): chips + add box, or a multi-select when
@@ -242,13 +245,13 @@ const urlInvalid = computed(() => {
       class="rz-input"
       :type="field.format === 'email' ? 'email' : 'text'"
       :value="scalar"
-      @input="set(($event.target as HTMLInputElement).value)"
+      @input="set(($event.target as HTMLInputElement).value || undefined)"
     />
     <textarea :aria-labelledby="labelId"
       v-else-if="field.type === 'text'"
       class="rz-textarea"
       :value="scalar"
-      @input="set(($event.target as HTMLTextAreaElement).value)"
+      @input="set(($event.target as HTMLTextAreaElement).value || undefined)"
     />
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'number'"

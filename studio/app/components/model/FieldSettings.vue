@@ -436,6 +436,20 @@ const lede = computed(() => (info.value ? (labels[f.value.type] ?? info.value.la
 .fs__mono :deep(input) {
   font-family: var(--rz-font-mono);
 }
+/* TODO(grundtone): the help and error lines of GTSelect have no style of their
+   own when the class prefix is "gt-"; they look like GTInput's here. */
+.fs :deep(p.gt-input-help),
+.fs :deep(p.gt-input-error) {
+  margin: 0 0 4px;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+.fs :deep(p.gt-input-help) {
+  color: var(--rz-text-muted);
+}
+.fs :deep(p.gt-input-error) {
+  color: var(--rz-danger);
+}
 .fs__native label {
   display: block;
   margin-bottom: 5px;

@@ -321,7 +321,7 @@ async function askDrop() {
     open: true,
     busy: false,
     message: values
-      ? t('{n} stored values are no longer shown to editors or delivered. They are kept, and you can restore the field.', { n: values })
+      ? t('Stored values: {n}. They are no longer shown to editors or delivered, but they are kept, and you can restore the field.', { n: values })
       : t('No document has a value in it.'),
   })
 }
@@ -425,7 +425,7 @@ function askDelete() {
   clearErrors()
   if (inUse.value) {
     track('component.delete_refused')
-    error.value = t('A component that is used cannot be deleted. Used by {fields} fields and {documents} documents.', {
+    error.value = t('A component that is used cannot be deleted. Fields that use it: {fields}. Documents: {documents}.', {
       fields: current.value!.usage!.fields.length,
       documents: current.value!.usage!.documents,
     })
@@ -509,7 +509,7 @@ async function remove() {
             </template>
             <span aria-hidden="true"> · </span>
           </template>
-          <template v-if="current.usage?.documents">{{ t('In {n} documents', { n: current.usage.documents }) }}</template>
+          <template v-if="current.usage?.documents">{{ current.usage.documents === 1 ? t('In {n} document', { n: 1 }) : t('In {n} documents', { n: current.usage.documents }) }}</template>
           <template v-else-if="usedBy.length">{{ t('In no documents') }}</template>
           <template v-else>{{ t('Not used') }}</template>
         </p>
@@ -568,7 +568,7 @@ async function remove() {
         <GTInput v-model="form.name" :label="t('Technical name')" name="component-name" block required :error-text="formError" @input="form.warned = false" />
         <GTRadioGroup v-if="!form.renaming" v-model="form.kind" :label="t('Kind')" name="component-kind" :options="KINDS.map((k) => ({ value: k.value, label: k.about }))" />
         <GTAlert v-if="form.renaming && form.warned" variant="warning" role="alert">
-          {{ t('The site reads this component by name. {n} documents follow the new name; change the site as well, or it will stop finding it.', { n: current?.usage?.documents ?? 0 }) }}
+          {{ t('The site reads this component by name. Documents that follow the new name: {n}. Change the site as well, or it will stop finding it.', { n: current?.usage?.documents ?? 0 }) }}
         </GTAlert>
       </GTStack>
       <template #footer>
@@ -598,7 +598,7 @@ async function remove() {
         <GTAlert v-if="retype.preview?.lost" variant="warning">
           {{ t('{lost} of {values} stored values do not fit the new type and would be lost. Change or empty them first.', { lost: retype.preview.lost, values: retype.preview.values }) }}
         </GTAlert>
-        <p v-else-if="retype.preview?.values">{{ t('All {n} stored values fit the new type. Nothing is lost.', { n: retype.preview.values }) }}</p>
+        <p v-else-if="retype.preview?.values">{{ t('Stored values: {n}. All of them fit the new type, so nothing is lost.', { n: retype.preview.values }) }}</p>
         <p v-if="retype.dropped.length">{{ t('These settings do not apply to the new type and are removed: {settings}', { settings: retype.dropped.join(', ') }) }}</p>
       </GTStack>
       <template #footer>
@@ -680,6 +680,10 @@ async function remove() {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.cs__list li,
+.cs__removed li {
+  margin: 0;
 }
 .cs__kind {
   margin: 0;

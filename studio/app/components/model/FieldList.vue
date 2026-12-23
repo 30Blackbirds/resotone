@@ -105,6 +105,7 @@ function onDragEnd() {
 }
 .fl__row {
   display: flex;
+  margin: 0;
   align-items: center;
   min-height: 36px;
   color: var(--rz-text);
