@@ -26,6 +26,8 @@ export interface DraftApi {
 export interface Notice {
   kind: 'success' | 'error' | 'info'
   text: string
+  /** Runs the failed action again, where that can help. */
+  retry?: () => void
 }
 
 const editable = (d: EditorDocument): Editable => ({
@@ -113,7 +115,11 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     if (!doc.value || !dirty.value) return true
     const patch = draftPatch(editable(doc.value), current.value)
     const saved = await run('save', 'save', () => api.saveDraft(id(), { ...patch, baseVersion: doc.value!.version }))
-    if (!saved) return false
+    if (!saved) {
+      // A conflict is settled in its own dialog; saving again would only meet it again.
+      if (notice.value && !conflict.value) notice.value.retry = () => void save()
+      return false
+    }
     const onScreen = current.value
     doc.value = saved
     current.value = onScreen // what was typed while saving stays

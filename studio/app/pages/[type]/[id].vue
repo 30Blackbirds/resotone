@@ -369,6 +369,7 @@ watch(
       </GTAlert>
       <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
         {{ t(ed.notice.value.text) }}
+        <GTButton v-if="ed.notice.value.retry" variant="link" size="sm" @click="ed.notice.value.retry()">{{ t('Try again') }}</GTButton>
       </GTAlert>
       <!-- The rules the saved draft breaks block publishing only (US-R244). -->
       <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
