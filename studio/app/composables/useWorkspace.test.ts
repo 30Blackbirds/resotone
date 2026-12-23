@@ -7,15 +7,17 @@ import { band, organisation } from '../../test/fake'
 
 const mayLeavePage = vi.fn()
 const pickProject = vi.fn()
+const readMe = vi.fn()
 const projectId = ref('p1')
 stubNuxt()
 vi.stubGlobal('mayLeavePage', mayLeavePage)
+vi.stubGlobal('useResonans', () => ({ me: readMe }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true), user: ref({}) }))
 vi.stubGlobal('useSpaces', () => ({ projectId, pickProject, spaces: ref([]), activeId: ref('') }))
 const { useWorkspace } = await import('./useWorkspace')
 
 const me = {
-  organisations: [
+  orgs: [
     { id: 'o1', name: organisation(0).name, role: 'owner', projects: [{ id: 'p1', name: band(0).name, role: 'admin' }] },
     { id: 'o2', name: organisation(1).name, role: 'member', projects: [] },
   ],
@@ -46,5 +48,34 @@ describe('leaving a page with unsaved changes', () => {
     await go(useWorkspace())
     expect(pickProject).toHaveBeenCalledOnce()
     expect(navigateTo).toHaveBeenCalledWith(to)
+  })
+})
+
+describe('a project the person can no longer open', () => {
+  const without = { orgs: [{ ...me.orgs[0]!, projects: [] }] }
+
+  it('goes back to the projects', async () => {
+    readMe.mockResolvedValue(without)
+    mayLeavePage.mockResolvedValue(true)
+    const ws = useWorkspace()
+    await Promise.all([ws.leaveIfGone(), ws.leaveIfGone()])
+    expect(readMe).toHaveBeenCalledOnce()
+    expect(pickProject).toHaveBeenCalledWith(null)
+    expect(navigateTo).toHaveBeenCalledWith('/')
+    expect(ws.projectOpen.value).toBe(false)
+  })
+
+  it('stays when only a page was missing, when unsaved text is kept, and when nobody can tell', async () => {
+    const ws = useWorkspace()
+    readMe.mockResolvedValueOnce(me)
+    await ws.leaveIfGone()
+    readMe.mockResolvedValueOnce(without)
+    mayLeavePage.mockResolvedValue(false)
+    await ws.leaveIfGone()
+    readMe.mockRejectedValueOnce(new Error('down'))
+    await ws.leaveIfGone()
+    expect(readMe).toHaveBeenCalledTimes(3)
+    expect(navigateTo).not.toHaveBeenCalled()
+    expect(ws.projectOpen.value).toBe(true)
   })
 })

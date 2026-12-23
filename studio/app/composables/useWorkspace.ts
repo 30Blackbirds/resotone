@@ -15,6 +15,9 @@ import {
 
 const LS_ORG = 'resotone.activeOrg'
 
+/** One question at a time, however many calls got a 404. */
+let checking = false
+
 export function useWorkspace() {
   const auth = useAuth()
   const { t } = useT()
@@ -86,6 +89,27 @@ export function useWorkspace() {
     await navigateTo('/content')
   }
 
+  /** Back to the projects when the person can no longer open this one: they
+   *  were removed, or it was deleted (US-R031). Asked after a 404, which may
+   *  as well be about one page. */
+  async function leaveIfGone() {
+    const open = openId.value
+    if (checking || !auth.enabled.value || !open) return
+    checking = true
+    try {
+      const fresh = await useResonans().me()
+      if (openId.value !== open || findProject(workspaceFromMe(fresh), open)) return
+      if (!(await mayLeavePage())) return
+      me.value = fresh
+      leaveProject()
+      await navigateTo('/')
+    } catch {
+      // The call that got the 404 already says what is wrong.
+    } finally {
+      checking = false
+    }
+  }
+
   /** Back to the open organisation's projects. */
   async function allProjects() {
     if (!(await mayLeavePage())) return
@@ -93,5 +117,5 @@ export function useWorkspace() {
     await navigateTo('/')
   }
 
-  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openProject, allProjects, leaveProject }
+  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openProject, allProjects, leaveProject, leaveIfGone }
 }
