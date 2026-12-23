@@ -1141,6 +1141,7 @@ As a developer, I want one clear moment when a field rule is enforced, so that e
 - `[CLARIFY: confirm that drafts are never blocked by a rule.]`
 - The same rule check runs on the server for every write; the browser check is for comfort only (API).
 - The error response lists every broken field and rule at once, not one at a time (API).
+- A Publisher's direct edit of a published document passes the same check as publish, with the same error, and is recorded in History as a publication (API).
 
 ```gherkin
 Scenario: Draft is saved, publish is blocked

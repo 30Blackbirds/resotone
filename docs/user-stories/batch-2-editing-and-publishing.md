@@ -785,7 +785,7 @@ As an editor, I want to delete a document and be able to get it back, so that a 
 - A document can be deleted from the page tree and from its menu; it moves to the **Bin** and is no longer in the tree or the delivery API (E2E, API). [CLARIFY: where is the delete action? C25]
 - Deleting a published document needs a Publisher or Admin; an Editor may delete drafts only (Assumed in the use case) (API). [CLARIFY: C26]
 - Deleting asks for confirmation naming the document: "Move Midnat Havn to the Bin?" with **Cancel** and **Move to Bin** (E2E). [CLARIFY: confirmations are not designed. C27]
-- In the Bin each document has **Restore** (back in its folder, as a draft) and **Delete for good** (E2E, API).
+- In the Bin each document has **Restore** (back in its folder, as a draft with any unpublished changes; a planned publish is dropped) and **Delete for good** (E2E, API).
 - **Delete for good** asks "Delete Midnat Havn for good? This cannot be undone." and needs a Publisher or Admin (E2E, API). [CLARIFY: C26, C27]
 - Restoring puts it back; if its slug is now taken Studio asks for a new one (API).
 - An empty Bin says "The Bin is empty" (E2E).
@@ -860,7 +860,7 @@ Scenario: Filter by tag
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Editor.
+- Role: Editor for drafts; Publisher for a published document, since tags are live at once.
 - API: tags in `PATCH …/documents/{id}` {tags}; filter `GET …/documents?tag=`; delivery `GET /delivery/v1/documents?tag=`; 422 unknown tag.
 - User feedback: tag chips; empty tree filter "No pages with this tag".
 - Activity: `document.tags_changed`.
@@ -946,6 +946,7 @@ As a Publisher, I want to publish a document, so that visitors see it.
 - Publishing a document that is already up to date says "Already published" and does nothing (E2E, API).
 - Publishing fails: the document stays as it was and Studio says so (E2E).
 - A document linking to unpublished pages publishes anyway (E2E). [CLARIFY: see US-R152 C40]
+- Changing a published document directly through the API takes a Publisher; an Editor is refused and saves a draft (API 403).
 
 ```gherkin
 Scenario: Publish

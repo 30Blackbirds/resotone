@@ -33,7 +33,7 @@ Give the agent the lowest role that does its job:
 | --- | --- |
 | viewer | `schema_get`, `get`, `query`, `count` |
 | editor | the above, and `create`, `patch_fields`, `array_insert`, `array_patch`, `upload_asset` |
-| publisher | the above, and `publish`, `unpublish`, `delete` |
+| publisher | the above on published documents too, and `publish`, `unpublish`, `delete` |
 
 ## Add it to an agent
 
@@ -176,9 +176,10 @@ Names and argument schemas are stable; a test fails if they change by accident.
 
 ## What to know
 
-- **Writes are live.** An edit of a published document is served at once and fires the
-  `published` webhook; there is no draft layer on top of a published document. `create`
-  makes a draft; it is not served until `publish`.
+- **Edits of a published document are live.** The patch tools change what is served at once
+  and fire the `published` webhook, so on a published document they need a publisher key,
+  and an edit that breaks a rule of the type is refused (HTTP 422). With an editor key they
+  change drafts only. `create` makes a draft; it is not served until `publish`.
 - **Versions.** `get` returns `version`. Pass it as `ifVersion` to the patch tools and a
   change made by someone else in between is refused as a conflict (HTTP 409) instead of
   mixed in. Read the document again, then redo the change.

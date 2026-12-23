@@ -26,6 +26,20 @@ type Body struct {
 // BodyVisitor sees one body and returns the new body when it changed it.
 type BodyVisitor func(Body) (json.RawMessage, bool, error)
 
+// PendingBodies are the bodies of the tenant's pending drafts by document, the
+// bin included.
+func (s *MemoryStore) PendingBodies(tenantID uuid.UUID) map[uuid.UUID]json.RawMessage {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[uuid.UUID]json.RawMessage{}
+	for id, dr := range s.drafts {
+		if s.byID[id].TenantID == tenantID {
+			out[id] = append(json.RawMessage(nil), dr.Body...)
+		}
+	}
+	return out
+}
+
 // VisitBodies runs fn over every body of the tenant, live, in the bin, in a
 // draft and in history, and stores the bodies fn changed. Nothing is stored unless every
 // call succeeds. A component rename or a field rename goes through here.

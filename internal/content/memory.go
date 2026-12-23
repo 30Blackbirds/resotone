@@ -244,8 +244,8 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	if d.DeletedAt != nil {
 		return Document{}, ErrDeleted
 	}
-	if in.IfVersion != nil && d.Version != *in.IfVersion {
-		return Document{}, ErrVersionConflict
+	if err := in.allowed(d); err != nil {
+		return Document{}, err
 	}
 	if in.Type != nil {
 		d.Type = *in.Type
@@ -270,6 +270,7 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	d.UpdatedAt = s.now().UTC()
 	s.byID[id] = d
 	if d.Status == StatusPublished {
+		s.mhistory(ctx, d, ActionPublished, d.Title, d.Slug, d.Body, d.Status)
 		s.emit(ctx, EventPublished, d)
 	}
 	return cloneDoc(d), nil
@@ -295,7 +296,7 @@ func (s *MemoryStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Do
 	if err != nil {
 		return Document{}, err
 	}
-	return s.munpublish(ctx, st), nil
+	return s.munpublish(ctx, st)
 }
 
 // cloneDoc deep-copies the mutable Body slice and PublishedAt pointer so callers
@@ -344,25 +345,24 @@ func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Docu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	d, ok := s.byID[id]
-	if !ok || d.TenantID != tenantID {
-		return Document{}, ErrNotFound
+	st, err := s.mread(tenantID, id)
+	if err != nil {
+		return Document{}, err
 	}
-	if d.DeletedAt == nil {
+	if st.doc.DeletedAt == nil {
 		return Document{}, ErrNotDeleted
 	}
-	for _, other := range s.byID {
-		if other.ID != d.ID && other.TenantID == tenantID && other.Dataset == d.Dataset &&
-			other.Type == d.Type && other.Slug == d.Slug && other.DeletedAt == nil {
-			return Document{}, ErrSlugConflict
+	if st.doc.Status == StatusPublished {
+		if st.doc, err = s.mtoDraft(ctx, st, ActionRestored); err != nil {
+			return Document{}, err
 		}
+	} else {
+		if err := s.mslugIndex(st.doc, st.doc.Slug); err != nil {
+			return Document{}, err
+		}
+		st.doc.DeletedAt, st.doc.UpdatedAt = nil, s.now().UTC()
+		s.byID[id] = st.doc
 	}
-	now := s.now().UTC()
-	d.DeletedAt = nil
-	d.UpdatedAt = now
-	s.byID[id] = d
-	if d.Status == StatusPublished {
-		s.emit(ctx, EventPublished, d)
-	}
-	return cloneDoc(d), nil
+	delete(s.schedules, id)
+	return cloneDoc(st.doc), nil
 }

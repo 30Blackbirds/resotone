@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -279,5 +280,59 @@ func TestRetentionEmptiesTheBin(t *testing.T) {
 	e.backdate("projects", recent.ID, 400)
 	if r, err := sweeper.Sweep(e.ctx); err != nil || r != (retention.Report{}) || e.count(`projects where id = $1`, recent.ID) != 1 {
 		t.Errorf("a sweep with retention off = %+v, %v", r, err)
+	}
+}
+
+// A planned publish holds its schedule, then its document, then clears the
+// draft. A purge of the project takes them in that order, so it waits for the
+// publish instead of deadlocking with it.
+func TestPurgeProjectWaitsForAPlannedPublish(t *testing.T) {
+	e := newEnv(t)
+	org := e.org("ada", label.Name)
+	p := e.project("ada", org, "Site")
+	doc := e.binDocument(p.ID, "tour", 1)
+	e.backdate("projects", p.ID, 1)
+	tx, err := e.admin.Begin(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(e.ctx) }()
+	for _, q := range []string{
+		`select 1 from resonans_app.document_schedules where document_id = $1 for update`,
+		`select 1 from resonans_app.documents where id = $1 for update`,
+	} {
+		if _, err := tx.Exec(e.ctx, q, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.store.OperatorPurgeProject(e.ctx, p.ID)
+		done <- err
+	}()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		var waiting int
+		if err := e.admin.QueryRow(e.ctx, `select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the purge never waited for the publish")
+		}
+	}
+	if _, err := tx.Exec(e.ctx, `delete from resonans_app.document_drafts where document_id = $1`, doc); err != nil {
+		t.Errorf("the publish clears its draft: %v", err)
+	}
+	if err := tx.Commit(e.ctx); err != nil {
+		t.Errorf("the publish commits: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("purge: %v", err)
+	}
+	if n := e.documentRows(doc); n != 0 {
+		t.Errorf("%d rows of the document are left", n)
 	}
 }

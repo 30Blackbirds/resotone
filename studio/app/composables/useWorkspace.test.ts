@@ -1,18 +1,18 @@
 // A page with unsaved changes is asked about before the project or the
 // organisation changes, so "Stay" keeps the project open (US-R130).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
-import { navigateTo, stubNuxt } from '~/test/nuxt'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { defineComponent, h, ref } from 'vue'
+import { navigateTo, resetNuxt, route, stubNuxt } from '~/test/nuxt'
 import { band, organisation } from '../../test/fake'
 
-const mayLeavePage = vi.fn()
 const pickProject = vi.fn()
 const readMe = vi.fn()
 const projectId = ref('p1')
-const overlayDirty = ref(false)
+const pageDirty = ref(false)
 stubNuxt()
-vi.stubGlobal('mayLeavePage', mayLeavePage)
-vi.stubGlobal('useShell', () => ({ overlayDirty }))
+const { useLeaveGuard, useLeaveQuestion, useOverlayDirty } = await import('./useLeaveGuard')
+vi.stubGlobal('useShell', () => ({ overlayDirty: useOverlayDirty() }))
 vi.stubGlobal('useResonans', () => ({ me: readMe }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true), user: ref({}) }))
 vi.stubGlobal('useSpaces', () => ({ projectId, pickProject, spaces: ref([]), activeId: ref('') }))
@@ -26,8 +26,24 @@ const me = {
 }
 const other = { id: 'p2', name: band(1).name, orgId: 'o1', role: 'admin' as const }
 
+let question!: ReturnType<typeof useLeaveQuestion>
+const editorOpen = ref(true)
+const Editor = defineComponent({ setup: () => (useLeaveGuard(pageDirty), () => h('div')) })
+const Studio = defineComponent({
+  setup() {
+    question = useLeaveQuestion()
+    return () => (editorOpen.value ? h(Editor) : null)
+  },
+})
+let studio: VueWrapper
 beforeEach(() => {
+  studio?.unmount()
   vi.clearAllMocks()
+  resetNuxt()
+  route.path = '/page/1'
+  pageDirty.value = false
+  editorOpen.value = true
+  studio = mount(Studio)
   useWorkspace().me.value = me as never
 })
 
@@ -37,19 +53,31 @@ const ways: [string, string, (ws: ReturnType<typeof useWorkspace>) => Promise<vo
   ['another organisation', '/', (ws) => ws.switchOrg('o2')],
 ]
 
-describe('leaving a page with unsaved changes', () => {
-  it.each(ways)('switches nothing when the person stays: %s', async (_, __, go) => {
-    mayLeavePage.mockResolvedValue(false)
-    await go(useWorkspace())
+describe.each([
+  ['a page', () => (pageDirty.value = true)],
+  ['a window over the page', () => (useOverlayDirty().value = true)],
+])('leaving %s with unsaved changes', (_, change) => {
+  it.each(ways)('switches nothing until the person answers, or when they stay: %s', async (_, __, go) => {
+    change()
+    const going = go(useWorkspace())
+    await flushPromises()
+    expect(pickProject).not.toHaveBeenCalled()
+    expect(question.asking.value).toBe('page')
+    question.settle(false)
+    await going
     expect(pickProject).not.toHaveBeenCalled()
     expect(navigateTo).not.toHaveBeenCalled()
   })
 
-  it.each(ways)('switches when the person leaves: %s', async (_, to, go) => {
-    mayLeavePage.mockResolvedValue(true)
-    await go(useWorkspace())
+  it.each(ways)('switches when the person leaves, asking once: %s', async (_, to, go) => {
+    change()
+    const going = go(useWorkspace())
+    await flushPromises()
+    question.settle(true)
+    await going
+    expect(question.asking.value).toBeNull()
     expect(pickProject).toHaveBeenCalledOnce()
-    expect(navigateTo).toHaveBeenCalledWith(to)
+    expect(route.path).toBe(to)
   })
 })
 
@@ -58,7 +86,6 @@ describe('a project the person can no longer open', () => {
 
   it('goes back to the projects', async () => {
     readMe.mockResolvedValue(without)
-    mayLeavePage.mockResolvedValue(true)
     const ws = useWorkspace()
     await Promise.all([ws.leaveIfGone(), ws.leaveIfGone()])
     expect(readMe).toHaveBeenCalledOnce()
@@ -72,8 +99,11 @@ describe('a project the person can no longer open', () => {
     readMe.mockResolvedValueOnce(me)
     await ws.leaveIfGone()
     readMe.mockResolvedValueOnce(without)
-    mayLeavePage.mockResolvedValue(false)
-    await ws.leaveIfGone()
+    pageDirty.value = true
+    const asked = ws.leaveIfGone()
+    await flushPromises()
+    question.settle(false)
+    await asked
     readMe.mockRejectedValueOnce(new Error('down'))
     await ws.leaveIfGone()
     expect(readMe).toHaveBeenCalledTimes(3)
@@ -81,17 +111,35 @@ describe('a project the person can no longer open', () => {
     expect(ws.projectOpen.value).toBe(true)
   })
 
+  it('asks anew once the page the person stayed on is left', async () => {
+    const ws = useWorkspace()
+    readMe.mockResolvedValue(without)
+    pageDirty.value = true
+    const asked = ws.leaveIfGone()
+    await flushPromises()
+    question.settle(false)
+    await asked
+    // They leave it themselves; it goes with what was typed in it.
+    const going = navigateTo('/content')
+    await flushPromises()
+    question.settle(true)
+    await going
+    editorOpen.value = false
+    await flushPromises()
+    await ws.leaveIfGone()
+    expect(route.path).toBe('/')
+    expect(ws.projectOpen.value).toBe(false)
+  })
+
   it('keeps what was typed in a window over the page, and goes once that is closed', async () => {
     readMe.mockResolvedValue(without)
-    mayLeavePage.mockResolvedValue(true)
     const ws = useWorkspace()
-    overlayDirty.value = true
+    useOverlayDirty().value = true
     await ws.leaveIfGone()
     expect(ws.projectOpen.value).toBe(true)
     expect(navigateTo).not.toHaveBeenCalled()
-    overlayDirty.value = false
+    useOverlayDirty().value = false
     await ws.leaveIfGone()
-    expect(mayLeavePage).toHaveBeenLastCalledWith({ askOnce: true })
     expect(navigateTo).toHaveBeenCalledWith('/')
   })
 })

@@ -19,7 +19,7 @@ var protocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
 const instructions = "Resotone content tools. Start with schema_get to learn the content types and fields. " +
 	"Read with query/get/count, change with create, patch_fields, array_insert, array_patch. " +
-	"Edits to a published document are live at once; create makes a draft until publish. " +
+	"Edits to a published document are live at once and need the publisher role; create makes a draft until publish. " +
 	"Pass ifVersion (from get) on patches to detect a concurrent edit."
 
 // Server answers MCP requests using a Client and a tool list.

@@ -737,19 +737,26 @@ func binSweeper(cfg *config.Config, catalog *orgs.Store, docs content.Store, fil
 	return &retention.Sweeper{Catalog: catalog, Documents: docBin, Files: fileBin, Period: retention.Days(cfg.BinRetentionDays), Log: logger}
 }
 
-// documentLister reads every document of a project, the bin included, for the
-// in-memory usage finder.
+// documentLister reads every document of a project, the bin and unpublished
+// changes included, for the in-memory usage finder.
 func documentLister(docs content.Store) media.DocumentLister {
 	return func(ctx context.Context, tenantID uuid.UUID) ([]media.DocumentRef, error) {
 		list, err := docs.List(ctx, tenantID, content.ListFilter{Deleted: content.DeletedInclude})
 		if err != nil {
 			return nil, err
 		}
+		var pending map[uuid.UUID]json.RawMessage
+		if mem, ok := docs.(*content.MemoryStore); ok {
+			pending = mem.PendingBodies(tenantID)
+		}
 		out := make([]media.DocumentRef, len(list))
 		for i, d := range list {
 			out[i] = media.DocumentRef{
 				ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug,
-				Status: d.Status, Deleted: d.IsDeleted(), Body: d.Body,
+				Status: d.Status, Deleted: d.IsDeleted(), Bodies: []json.RawMessage{d.Body},
+			}
+			if b, ok := pending[d.ID]; ok {
+				out[i].Bodies = append(out[i].Bodies, b)
 			}
 		}
 		return out, nil

@@ -164,6 +164,16 @@ func (t *txn) purgeProject(org, project uuid.UUID) (Purged, error) {
 	if err := t.scope("app.tenant_id", project.String(), "app.org_id", org.String()); err != nil {
 		return out, err
 	}
+	// Schedules, then documents, before anything that hangs on them: the order
+	// the content store locks in, so a purge waits for a write in progress.
+	for _, q := range []string{
+		`select 1 from resonans_app.document_schedules where tenant_id = $1 order by document_id for update`,
+		`select 1 from resonans_app.documents where tenant_id = $1 order by id for update`,
+	} {
+		if _, err := t.Exec(t.ctx, q, project); err != nil {
+			return out, fmt.Errorf("orgs: lock documents: %w", err)
+		}
+	}
 	tag, err := t.Exec(t.ctx, `insert into resonans_app.storage_deletions (storage_key, tenant_id)
 		select storage_key, tenant_id from resonans_app.assets where tenant_id = $1
 		on conflict (storage_key) do nothing`, project)

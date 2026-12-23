@@ -5,6 +5,7 @@
 // project as switchers and the project's sections, as the role allows.
 import { GTIcon, GTKbd } from '@grundtone/vue'
 import type { MenuEntry } from '~/components/shell/MenuButton.vue'
+import { mayLeavePage } from '~/composables/useLeaveGuard'
 import { desktopPages, helpItems, menuBarSections, newMenuItems, versionLine, type HelpItemId, type NewItemId } from '~/utils/shell'
 import { initials } from '~/utils/workspace'
 
@@ -91,9 +92,12 @@ const userItems = computed<MenuEntry[]>(() => [
   ...(auth.canSwitch.value ? [{ id: 'switch', label: t('Switch project'), group: 'me' }] : []),
   { id: 'log-out', label: t('Log out'), icon: 'log-out', group: 'out' },
 ])
+async function switchProject() {
+  if (await mayLeavePage()) auth.switchProject()
+}
 function onUser(e: MenuEntry) {
   if (e.id === 'account') void navigateTo('/account')
-  else if (e.id === 'switch') void auth.switchProject()
+  else if (e.id === 'switch') void switchProject()
   else void shell.logOut()
 }
 </script>
@@ -283,9 +287,14 @@ function onUser(e: MenuEntry) {
   color: var(--rz-text-muted);
   padding: 0 8px;
 }
+/* An open overlay starts under this line too (assets/grundtone.css). */
 .rz-mbar__error {
+  flex: none;
+  box-sizing: border-box;
+  height: 28px;
   margin: 0;
   padding: 4px 12px;
+  white-space: nowrap;
   font-size: 13px;
   color: var(--rz-danger);
   background: var(--rz-surface);

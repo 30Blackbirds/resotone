@@ -20,11 +20,14 @@ import (
 const assetColumns = `id, tenant_id, kind, storage_key, filename, mime, size_bytes, width, height,
 	folder_id, alt, copyright, hotspot, tags, created_at, updated_at, deleted_at`
 
-// usedClause is true when a document of the project holds the asset's id as a
-// JSON string anywhere in its body. Documents in the bin count (see Use). RLS
-// scopes the documents to the same project as the asset.
-const usedClause = `exists (select 1 from resonans_app.documents d
-	where jsonb_path_exists(d.body, '$.** ? (@ == $id)', jsonb_build_object('id', a.id::text)))`
+// usedClause is true when a document of the project, or its pending draft,
+// holds the asset's id as a JSON string anywhere in its body. Documents in the
+// bin count (see Use). RLS scopes both tables to the asset's project.
+const usedClause = `exists (
+	select 1 from (select body from resonans_app.documents
+	               union all
+	               select body from resonans_app.document_drafts) b
+	where jsonb_path_exists(b.body, '$.** ? (@ == $id)', jsonb_build_object('id', a.id::text)))`
 
 // PostgresStore is the RLS-backed asset and folder store. Every operation runs
 // in a tenant-scoped transaction (set_config('app.tenant_id', …, is_local)) so
@@ -509,7 +512,8 @@ func (s *PostgresStore) DeleteFolder(ctx context.Context, tenantID, id uuid.UUID
 }
 
 // Candidates implements DocumentSource: the project's documents (bin
-// included) that hold one of the ids as a JSON string anywhere in the body.
+// included) that hold one of the ids as a JSON string anywhere in the body or
+// in the body of their pending draft.
 func (s *PostgresStore) Candidates(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) ([]DocumentRef, error) {
 	out := make([]DocumentRef, 0)
 	strs := make([]string, len(ids))
@@ -518,18 +522,24 @@ func (s *PostgresStore) Candidates(ctx context.Context, tenantID uuid.UUID, ids 
 	}
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select d.id, d.type, d.title, d.slug, d.status, d.deleted_at is not null, d.body
+			select d.id, d.type, d.title, d.slug, d.status, d.deleted_at is not null, d.body, dr.body
 			  from resonans_app.documents d
-			 where exists (select 1 from unnest($1::text[]) as i(id)
-			               where jsonb_path_exists(d.body, '$.** ? (@ == $id)', jsonb_build_object('id', i.id)))`, strs)
+			  left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
+			 where exists (select 1 from unnest($1::text[]) as i(id), (values (d.body), (dr.body)) as b(body)
+			               where jsonb_path_exists(b.body, '$.** ? (@ == $id)', jsonb_build_object('id', i.id)))`, strs)
 		if err != nil {
 			return fmt.Errorf("media: usage: %w", err)
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var d DocumentRef
-			if err := rows.Scan(&d.ID, &d.Type, &d.Title, &d.Slug, &d.Status, &d.Deleted, &d.Body); err != nil {
+			var body, pending json.RawMessage
+			if err := rows.Scan(&d.ID, &d.Type, &d.Title, &d.Slug, &d.Status, &d.Deleted, &body, &pending); err != nil {
 				return fmt.Errorf("media: usage scan: %w", err)
+			}
+			d.Bodies = []json.RawMessage{body}
+			if pending != nil {
+				d.Bodies = append(d.Bodies, pending)
 			}
 			out = append(out, d)
 		}

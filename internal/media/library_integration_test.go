@@ -238,6 +238,58 @@ func TestPostgresFiltersAndPaging(t *testing.T) {
 	}
 }
 
+// pgPending gives a document written by pgDoc unpublished changes.
+func pgPending(t *testing.T, migrator *PostgresStore, tenant, doc uuid.UUID, body string) {
+	t.Helper()
+	if _, err := migrator.pool.Exec(context.Background(), `
+		insert into resonans_app.document_drafts (tenant_id, document_id, title, slug, body, editor, updated_at)
+		select tenant_id, id, title, slug, $3::jsonb, '', now() from resonans_app.documents where tenant_id = $1 and id = $2`,
+		tenant, doc, body); err != nil {
+		t.Fatalf("insert draft: %v", err)
+	}
+}
+
+func TestPostgresUsageInUnpublishedChanges(t *testing.T) {
+	ctx := context.Background()
+	app, migrator := assetStores(t)
+	tenant, other := uuid.New(), uuid.New()
+	both := pgAsset(t, app, tenant, "both.png")
+	drafted := pgAsset(t, app, tenant, "drafted.png")
+	binned := pgAsset(t, app, tenant, "binned.png")
+	free := pgAsset(t, app, tenant, "free.png")
+
+	page := pgDoc(t, migrator, tenant, "home", `{"hero":"`+both.ID.String()+`"}`, false)
+	pgPending(t, migrator, tenant, page, `{"hero":"`+both.ID.String()+`","cover":"`+both.ID.String()+`","poster":"`+drafted.ID.String()+`"}`)
+	old := pgDoc(t, migrator, tenant, "old", `{}`, true)
+	pgPending(t, migrator, tenant, old, `{"cover":"`+binned.ID.String()+`"}`)
+	spy := pgDoc(t, migrator, other, "spy", `{}`, false)
+	pgPending(t, migrator, other, spy, `{"x":"`+free.ID.String()+`"}`)
+
+	usage := DocumentUsage{Docs: app}
+	svc := NewService(app, NewMemoryBackend(), NewURLBuilder("https://cdn.test"), WithUsage(usage))
+	for _, tc := range []struct {
+		file   Asset
+		doc    uuid.UUID
+		fields string
+	}{{both, page, "cover,hero"}, {drafted, page, "poster"}, {binned, old, "cover"}} {
+		uses, err := svc.Uses(ctx, tenant, tc.file.ID)
+		if err != nil || len(uses) != 1 || uses[0].DocumentID != tc.doc || strings.Join(uses[0].Fields, ",") != tc.fields {
+			t.Errorf("Uses(%s) = %+v, %v; want one document with %s", tc.file.Filename, uses, err, tc.fields)
+		}
+		var inUse *InUseError
+		if _, err := svc.Delete(ctx, tenant, tc.file.ID); !errors.As(err, &inUse) {
+			t.Errorf("delete %s = %v, want InUseError", tc.file.Filename, err)
+		}
+	}
+	unused, err := app.List(ctx, tenant, ListFilter{Unused: true})
+	if err != nil || unused.Total != 1 || unused.Assets[0].ID != free.ID {
+		t.Errorf("unused = %+v, %v; want only free.png", unused.Assets, err)
+	}
+	if _, err := svc.Delete(ctx, tenant, free.ID); err != nil {
+		t.Errorf("delete the unused file: %v", err)
+	}
+}
+
 func TestPostgresUsage(t *testing.T) {
 	ctx := context.Background()
 	app, migrator := assetStores(t)

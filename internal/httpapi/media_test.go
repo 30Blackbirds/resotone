@@ -32,9 +32,10 @@ func mediaRouter(t *testing.T, opts ...media.ServiceOption) (http.Handler, *cont
 	store := media.NewMemoryStore()
 	usage := media.DocumentUsage{Docs: media.DocumentLister(func(ctx context.Context, tid uuid.UUID) ([]media.DocumentRef, error) {
 		list, err := docs.List(ctx, tid, content.ListFilter{Deleted: content.DeletedInclude})
+		pending := docs.PendingBodies(tid)
 		out := make([]media.DocumentRef, len(list))
 		for i, d := range list {
-			out[i] = media.DocumentRef{ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug, Status: d.Status, Body: d.Body}
+			out[i] = media.DocumentRef{ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug, Status: d.Status, Bodies: []json.RawMessage{d.Body, pending[d.ID]}}
 		}
 		return out, err
 	})}
@@ -329,6 +330,21 @@ func TestMediaUsageAndDeleteOfAUsedFile(t *testing.T) {
 	}
 	if rec := do(t, h, http.MethodGet, "/api/v1/assets/"+used.ID.String(), tenantA, nil); rec.Code != http.StatusOK {
 		t.Error("the refused file is gone")
+	}
+	// A file that only unpublished changes hold is in use as well.
+	drafted := upload(t, h, "poster.png", pngFixture(t, 4, 4), "")
+	if _, err := docs.Publish(context.Background(), tid, u.Uses[0].DocumentID); err != nil {
+		t.Fatal(err)
+	}
+	pending := json.RawMessage(`{"poster":"` + drafted.ID.String() + `"}`)
+	if _, err := docs.SaveDraft(context.Background(), tid, u.Uses[0].DocumentID, content.DraftInput{Body: &pending}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, h, http.MethodDelete, "/api/v1/assets/"+drafted.ID.String(), tenantA, nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"poster"`) {
+		t.Errorf("delete a file used in unpublished changes = %d %s, want 409 naming the field", rec.Code, rec.Body)
+	}
+	if body := decode[listBody](t, do(t, h, http.MethodGet, "/api/v1/assets?unused=true", tenantA, nil)); body.Total != 1 || body.Assets[0].ID != free.ID {
+		t.Errorf("unused with unpublished changes = %+v", body)
 	}
 	if rec := do(t, h, http.MethodDelete, "/api/v1/assets/"+free.ID.String(), tenantA, nil); rec.Code != http.StatusOK {
 		t.Errorf("delete an unused file = %d", rec.Code)

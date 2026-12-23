@@ -1,111 +1,204 @@
 // Unsaved changes are asked about once, before anything is left or switched
-// (US-R130).
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+// (US-R010, US-R101, US-R130): the page's, the window's over it, or both.
+import { beforeEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
-import { stubNuxt } from '~/test/nuxt'
+import { navigateTo, resetNuxt, route, router, stubNuxt } from '~/test/nuxt'
 
-type Guard = (to: { path: string }, from: { path: string }) => boolean | Promise<boolean>
-let leave: Guard
-let update: Guard
 stubNuxt()
-vi.stubGlobal('onBeforeRouteLeave', (fn: Guard) => (leave = fn))
-vi.stubGlobal('onBeforeRouteUpdate', (fn: Guard) => (update = fn))
-const { mayLeavePage, useLeaveGuard } = await import('./useLeaveGuard')
+const { mayLeavePage, stayOnPage, useLeaveGuard, useLeaveQuestion, useOverlayDirty } = await import('./useLeaveGuard')
 
 const dirty = ref(false)
-const page = { path: '/page/1' }
-const other = { path: '/page/2' }
+let question!: ReturnType<typeof useLeaveQuestion>
+let guard!: ReturnType<typeof useLeaveGuard>
+const Editor = defineComponent({ setup: () => ((guard = useLeaveGuard(dirty)), () => h('div')) })
 
-function make() {
-  let guard!: ReturnType<typeof useLeaveGuard>
-  const w = mount(defineComponent({ setup: () => ((guard = useLeaveGuard(dirty)), () => h('div')) }))
-  return { w, guard }
+/** Studio with a page in the editor. */
+function studio() {
+  const editor = ref(true)
+  const w = mount(defineComponent({ setup: () => ((question = useLeaveQuestion()), () => (editor.value ? h(Editor) : null)) }))
+  return { w, closeEditor: () => ((editor.value = false), nextTick()) }
 }
+let w: VueWrapper
+let closeEditor: () => Promise<void>
+const closeTab = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+async function answer(leave: boolean) {
+  question.settle(leave)
+  await flushPromises()
+}
+
 beforeEach(() => {
+  w?.unmount()
+  resetNuxt()
+  route.path = '/page/1'
   dirty.value = false
+  ;({ w, closeEditor } = studio())
 })
 
-describe('useLeaveGuard', () => {
+describe('a page with unsaved changes', () => {
   it('asks nothing when nothing changed', async () => {
-    const { w, guard } = make()
-    expect(await leave(other, page)).toBe(true)
     expect(await mayLeavePage()).toBe(true)
-    expect(guard.asking.value).toBe(false)
-    w.unmount()
+    await navigateTo('/page/2')
+    expect(route.path).toBe('/page/2')
   })
 
   it('stays or leaves as answered, and asks again next time', async () => {
-    const { w, guard } = make()
     dirty.value = true
-    for (const answer of [false, true, false]) {
-      const asked = Promise.resolve(update(other, page))
-      expect(guard.asking.value).toBe(true)
-      guard.settle(answer)
-      expect(await asked).toBe(answer)
-      expect(guard.asking.value).toBe(false)
+    for (const [leave, path] of [[false, '/page/1'], [true, '/page/2'], [false, '/page/2']] as const) {
+      const going = navigateTo(path === '/page/2' && !leave ? '/page/3' : '/page/2')
+      expect(question.asking.value).toBe('page')
+      await answer(leave)
+      await going
+      expect(route.path).toBe(path)
+      expect(question.asking.value).toBeNull()
     }
-    expect(await update(page, page)).toBe(true)
-    w.unmount()
   })
 
-  it('does not ask twice when a project is switched', async () => {
-    const { w, guard } = make()
+  it('is not left by another view of it, or by a window opening over it', async () => {
+    dirty.value = true
+    await router.replace({ query: { view: 'form' } })
+    await router.push({ query: { view: 'form', overlay: 'media' } })
+    await router.push({ query: { view: 'form' } })
+    expect(question.asking.value).toBeNull()
+    expect(route.query).toEqual({ view: 'form' })
+  })
+
+  it('is asked about once when a project is switched', async () => {
     dirty.value = true
     const asked = mayLeavePage()
-    guard.settle(true)
+    await answer(true)
     expect(await asked).toBe(true)
-    expect(await leave(other, page)).toBe(true)
-    w.unmount()
+    expect(closeTab()).toBe(true)
+    await navigateTo('/content')
+    expect(route.path).toBe('/content')
+    // That was it: the next way out asks.
+    void navigateTo('/')
+    expect(question.asking.value).toBe('page')
+    await answer(false)
+  })
+
+  it('is asked about again when it was not left after all', async () => {
+    dirty.value = true
+    const asked = mayLeavePage()
+    await answer(true)
+    await asked
+    stayOnPage()
+    void navigateTo('/')
+    expect(question.asking.value).toBe('page')
+    await answer(false)
   })
 
   it('takes one "stay" for every call that finds the project gone, until nothing is unsaved', async () => {
-    const { w, guard } = make()
     dirty.value = true
     const asked = mayLeavePage({ askOnce: true })
-    guard.settle(false)
+    await answer(false)
     expect(await asked).toBe(false)
-    void mayLeavePage({ askOnce: true })
-    expect(guard.asking.value).toBe(false)
+    expect(await mayLeavePage({ askOnce: true })).toBe(false)
     // A way out the person takes themselves still asks.
-    void leave(other, page)
-    expect(guard.asking.value).toBe(true)
-    guard.settle(false)
+    void navigateTo('/')
+    expect(question.asking.value).toBe('page')
+    await answer(false)
     dirty.value = false
     await nextTick()
     dirty.value = true
     void mayLeavePage({ askOnce: true })
-    expect(guard.asking.value).toBe(true)
-    w.unmount()
+    expect(question.asking.value).toBe('page')
+    await answer(false)
+  })
+
+  it('is asked about once however often the same way out is taken', async () => {
+    dirty.value = true
+    const first = mayLeavePage()
+    await answer(true)
+    expect(await first).toBe(true)
+    expect(await mayLeavePage()).toBe(true)
+    await navigateTo('/login')
+    expect(route.path).toBe('/login')
+  })
+
+  it('is asked about again when the browser brings it back as it was left', async () => {
+    dirty.value = true
+    const asked = mayLeavePage()
+    await answer(true)
+    await asked
+    window.dispatchEvent(new Event('pageshow'))
+    expect(closeTab()).toBe(false)
   })
 
   it('takes a second way out as "stay" for the first', async () => {
-    const { w, guard } = make()
     dirty.value = true
-    const first = Promise.resolve(leave(other, page))
-    const second = Promise.resolve(leave(other, page))
-    guard.settle(true)
+    const first = mayLeavePage()
+    const second = mayLeavePage()
+    await answer(true)
     expect(await first).toBe(false)
     expect(await second).toBe(true)
-    w.unmount()
   })
 
-  it('warns when the tab is closed, only while there are changes', () => {
-    const { w } = make()
-    const close = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
-    expect(close()).toBe(true)
-    dirty.value = true
-    expect(close()).toBe(false)
-    w.unmount()
-    expect(close()).toBe(true)
-  })
-
-  it('lets a released or closed page go', async () => {
-    const { w, guard } = make()
+  it('may go once it is released or closed', async () => {
     dirty.value = true
     guard.release()
-    expect(await leave(other, page)).toBe(true)
-    w.unmount()
+    await navigateTo('/content')
+    expect(route.path).toBe('/content')
+    await closeEditor()
     expect(await mayLeavePage()).toBe(true)
   })
+})
+
+describe('a window with unsaved changes', () => {
+  beforeEach(() => {
+    route.query = { overlay: 'global', tab: 'site' }
+    useOverlayDirty().value = true
+  })
+
+  it("is asked about when the browser's Back closes it", async () => {
+    // Back is a change of address that no button of Studio started.
+    void router.push({ query: {} })
+    expect(question.asking.value).toBe('overlay')
+    await answer(false)
+    expect(route.query.overlay).toBe('global')
+    void router.push({ query: {} })
+    await answer(true)
+    expect(route.query.overlay).toBeUndefined()
+  })
+
+  it('is not left by its own tabs', async () => {
+    await router.replace({ query: { overlay: 'global', tab: 'footer' } })
+    expect(route.query.tab).toBe('footer')
+  })
+
+  it('is asked about once together with the page under it', async () => {
+    dirty.value = true
+    const going = navigateTo('/content')
+    expect(question.asking.value).toBe('page')
+    await answer(true)
+    await going
+    expect(route.path).toBe('/content')
+  })
+
+  it('takes "stay" only until the window is discarded', async () => {
+    const asked = mayLeavePage({ askOnce: true })
+    await answer(false)
+    expect(await asked).toBe(false)
+    useOverlayDirty().value = false
+    await nextTick()
+    expect(await mayLeavePage({ askOnce: true })).toBe(true)
+  })
+
+  it('leaves the page under it out when only the window closes', async () => {
+    dirty.value = true
+    useOverlayDirty().value = false
+    await router.push({ query: {} })
+    expect(route.query).toEqual({})
+  })
+})
+
+it.each([
+  ['the page', () => (dirty.value = true)],
+  ['the window over it', () => (useOverlayDirty().value = true)],
+])('warns when the tab is closed, only while there are changes: %s', (_, change) => {
+  expect(closeTab()).toBe(true)
+  change()
+  expect(closeTab()).toBe(false)
+  w.unmount()
+  expect(closeTab()).toBe(true)
 })

@@ -18,6 +18,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
@@ -165,6 +166,14 @@ func TestAPIKeyRolesAndTenants(t *testing.T) {
 	if w := fx.call("POST", "/api/v1/documents/"+d.ID.String()+"/publish", publisher.Key, ""); w.Code != 200 {
 		t.Fatalf("publisher key publishes = %d %s", w.Code, w.Body.String())
 	}
+	// What is live is changed by the publisher key alone; the editor key saves a draft.
+	editor := fx.create(t, adminToken, "editor")
+	title := `{"title":` + quoted(testfake.Album(0).Title) + `}`
+	for _, method := range []string{"PUT", "PATCH"} {
+		wantLiveRefusal(t, fx.call(method, "/api/v1/documents/"+d.ID.String(), editor.Key, title), method+" with an editor key")
+		wantStatus(t, fx.call(method, "/api/v1/documents/"+d.ID.String(), publisher.Key, title), http.StatusOK, method+" with a publisher key")
+	}
+	wantStatus(t, fx.call("PUT", "/api/v1/documents/"+d.ID.String()+"/draft", editor.Key, `{"title":`+quoted(testfake.Album(1).Title)+`}`), http.StatusOK, "draft with an editor key")
 	if w := fx.call("GET", "/api/v1/api-keys", publisher.Key, ""); w.Code != http.StatusForbidden {
 		t.Fatalf("publisher key lists keys = %d", w.Code)
 	}

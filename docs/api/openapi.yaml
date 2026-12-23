@@ -2437,8 +2437,9 @@ paths:
     get:
       summary: Where a file is used
       description: '`{uses: [{documentId, type, title, slug, status, deleted, fields}]}` by title. A use
-        is the file''s id as a JSON value anywhere in a document as it is now (drafts, published documents
-        and the bin); history versions do not count. `fields` are dotted paths without array positions.
+        is the file''s id as a JSON value anywhere in a document as it is now (drafts, published documents,
+        their unpublished changes, and the bin); each document is listed once, and history versions
+        do not count. `fields` are dotted paths without array positions.
         Viewer.'
       security:
       - editorJWT: []
@@ -2615,7 +2616,9 @@ paths:
         sanitising as a replace. With `ifVersion` the patch is refused (409) unless the document is at
         that version; without it the patch is applied to the current document, again if another write
         lands in between. `tags` replaces the document tags; a tag the project does not have is a 422
-        naming it. See README, "Changing part of a document".'
+        naming it. On a published document the change is live at once: it needs a Publisher, passes
+        the rules Publish checks and is recorded in the history as a publication. Editor for drafts.
+        See README, "Changing part of a document".'
       security:
       - editorJWT: []
       requestBody:
@@ -2662,17 +2665,24 @@ paths:
           description: An operation cannot be applied, or the result is not a valid document
         '401':
           description: No or invalid credentials
+        '403':
+          description: The document is published and the caller is not a Publisher; save a draft with
+            PUT /api/v1/documents/{id}/draft
         '404':
           description: Not found for this tenant
         '409':
-          description: The document is in the bin, or changed since `ifVersion`
+          description: The document is in the bin, or changed since `ifVersion` (without it, kept
+            changing while the edit was applied)
         '422':
-          description: A value breaks its field, or (code alt_required, with problems) an image without
-            alt text was newly placed in a field that requires it
+          description: A value breaks its field; or (code alt_required, with problems) an image without
+            alt text was newly placed in a field that requires it; or (code rule_broken, with
+            problems, as Publish answers) the edit would leave a published document breaking a rule
     put:
       summary: Replace a document
       description: Same validation as create. An optional `ifVersion` refuses the write (409) unless
-        the document is at that version.
+        the document is at that version. On a published document the change is live at once, so it
+        needs a Publisher, passes the rules Publish checks and is recorded in the history as a
+        publication. Editor for drafts.
       security:
       - editorJWT: []
       responses:
@@ -2680,13 +2690,18 @@ paths:
           description: OK
         '401':
           description: No or invalid credentials
+        '403':
+          description: The document is published and the caller is not a Publisher; save a draft with
+            PUT /api/v1/documents/{id}/draft
         '404':
           description: Not found for this tenant
         '409':
-          description: The document is in the bin, or changed since `ifVersion`
+          description: The document is in the bin, or changed since `ifVersion` (without it, kept
+            changing while the edit was applied)
         '422':
-          description: A value breaks its field, or (code alt_required, with problems) an image without
-            alt text was newly placed in a field that requires it
+          description: A value breaks its field; or (code alt_required, with problems) an image without
+            alt text was newly placed in a field that requires it; or (code rule_broken, with
+            problems, as Publish answers) the edit would leave a published document breaking a rule
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/publish:
@@ -2745,11 +2760,14 @@ paths:
   /api/v1/documents/{id}/restore:
     post:
       summary: Bring a document back out of the bin
+      description: The document comes back as a draft, also when it was published. Its unpublished
+        changes become its content, a planned publish is dropped and its history is kept. No webhook
+        event is sent. Publisher.
       security:
       - editorJWT: []
       responses:
         '200':
-          description: OK
+          description: OK. The document, with status draft.
         '401':
           description: No or invalid credentials
         '404':

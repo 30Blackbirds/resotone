@@ -199,7 +199,7 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Change single fields of a document without replacing the rest. `set` maps a path to a new value; a path reaches into a nested object (`headline.en`) or into one array item by its _key (`links[k3f9].label`), so one key inside an object is set while its siblings stay. `unset` removes fields. Missing objects on the way are created. The result is validated against the type like a full replace. Editing a published document is live on the website at once; editing a draft changes only the draft. Needs the editor role. Returns the document after the change, with its new version.",
+    "description": "Change single fields of a document without replacing the rest. `set` maps a path to a new value; a path reaches into a nested object (`headline.en`) or into one array item by its _key (`links[k3f9].label`), so one key inside an object is set while its siblings stay. `unset` removes fields. Missing objects on the way are created. The result is validated against the type like a full replace. Editing a published document is live on the website at once and needs the publisher role; editing a draft changes only the draft and needs the editor role. Returns the document after the change, with its new version.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -244,7 +244,7 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Insert one item into a list field of a document, at the start, at the end (default), or before or after an existing item named by its `_key`. An item that is an object gets a generated `_key` if it has none; the key is returned in `insertedKey` so you can address the item later with array_patch. Editing a published document is live on the website at once; editing a draft changes only the draft. Needs the editor role. Returns the document after the change, with its new version.",
+    "description": "Insert one item into a list field of a document, at the start, at the end (default), or before or after an existing item named by its `_key`. An item that is an object gets a generated `_key` if it has none; the key is returned in `insertedKey` so you can address the item later with array_patch. Editing a published document is live on the website at once and needs the publisher role; editing a draft changes only the draft and needs the editor role. Returns the document after the change, with its new version.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -296,7 +296,7 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Replace or remove ONE item of a list field, addressed by its `_key` (not by position, so it is safe when the list changes). action `set` replaces the whole item with `value` (the item keeps its _key); to change only one key inside an item use patch_fields with a path like `links[k3f9].label`. action `remove` deletes the item. Editing a published document is live on the website at once; editing a draft changes only the draft. Needs the editor role. Returns the document after the change, with its new version.",
+    "description": "Replace or remove ONE item of a list field, addressed by its `_key` (not by position, so it is safe when the list changes). action `set` replaces the whole item with `value` (the item keeps its _key); to change only one key inside an item use patch_fields with a path like `links[k3f9].label`. action `remove` deletes the item. Editing a published document is live on the website at once and needs the publisher role; editing a draft changes only the draft and needs the editor role. Returns the document after the change, with its new version.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

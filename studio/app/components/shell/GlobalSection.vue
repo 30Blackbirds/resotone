@@ -145,6 +145,9 @@ function setItems(next: NavItem[]) {
 // --- save, publish, discard, restore ---------------------------------------------
 const saved = computed(() => (ed.doc.value?.version ?? 0) > 0)
 const component = () => ({ component: tab.value })
+// What the buttons offer, and the shortcuts with them (US-R106).
+const maySave = computed(() => !!current.value && canEdit.value && ed.dirty.value && !ed.busy.value)
+const mayPublish = computed(() => !!current.value && canEdit.value && canPublish.value && !ed.busy.value)
 
 async function save() {
   const was = ed.dirty.value
@@ -154,6 +157,10 @@ async function publish() {
   await ed.publish()
   if (ed.notice.value?.text === 'Published') track('global.published', component())
 }
+useEditorCommands().register({
+  save: () => { if (maySave.value) void save() },
+  publish: () => { if (mayPublish.value) void publish() },
+})
 const askDiscard = ref(false)
 async function discard() {
   askDiscard.value = false
@@ -220,7 +227,9 @@ async function submitName() {
     }
     nameForm.open = false
     await loadList()
-    await openTab(name)
+    // A renamed tab has nothing unsaved; a new one may be opened from one that has.
+    if (nameForm.renaming) await openTab(name)
+    else chooseTab(name)
   } catch (e) {
     const err = apiError(e)
     nameForm.error = err.status === 409 ? t('The project already has a component with this name.') : err.message
@@ -242,8 +251,8 @@ function openComponents() {
         <p class="gs__lede">{{ t('Everything for the whole site. Not a page, so it never shows up among the pages') }}</p>
       </div>
       <GTCluster v-if="current && canEdit" gap="sm">
-        <GTButton variant="outlined" :loading="ed.busy.value === 'save'" :disabled="!ed.dirty.value || !!ed.busy.value" @click="save">{{ t('Save') }}</GTButton>
-        <GTButton v-if="canPublish" variant="primary" :loading="ed.busy.value === 'publish'" :disabled="!!ed.busy.value" @click="publish">{{ t('Publish') }}</GTButton>
+        <GTButton variant="outlined" :loading="ed.busy.value === 'save'" :disabled="!maySave" @click="save">{{ t('Save') }}</GTButton>
+        <GTButton v-if="canPublish" variant="primary" :loading="ed.busy.value === 'publish'" :disabled="!mayPublish" @click="publish">{{ t('Publish') }}</GTButton>
       </GTCluster>
     </GTCluster>
 

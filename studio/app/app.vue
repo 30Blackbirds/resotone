@@ -46,6 +46,7 @@ useShellKeys(computed(() => !bare.value))
     <ShellApiReferenceDialog />
     <ShellCreateDialog kind="project" />
     <ShellCreateDialog kind="organisation" />
+    <ShellLeaveDialog />
   </div>
 </template>
 

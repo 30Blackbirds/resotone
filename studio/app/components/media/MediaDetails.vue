@@ -31,7 +31,10 @@ function reset() {
 watch(() => props.asset, reset, { immediate: true })
 
 const busy = ref(false)
-const problem = ref<MediaProblem | null>(null)
+// Why the last action was refused, and which file that was about: the answer
+// may come after another file is opened.
+const refused = ref<{ id: string; problem: MediaProblem } | null>(null)
+const problem = computed(() => (refused.value?.id === props.asset.id ? refused.value.problem : null))
 // A file takes the project's tags; an admin creates them under Lists and tags.
 const problemText = computed(() =>
   problem.value?.code === 'unknown_tag'
@@ -45,18 +48,15 @@ const uses = ref<MediaUse[] | null>(null)
 
 async function loadUses() {
   uses.value = null
-  try {
-    uses.value = await api.assetUsage(props.asset.id)
-  } catch {
-    uses.value = []
-  }
+  const { id } = props.asset
+  const found = await api.assetUsage(id).catch(() => [])
+  if (props.asset.id === id) uses.value = found
 }
 watch(
   () => props.asset.id,
   () => {
-    // What the last action said was about the other file.
+    // What was saved was the other file.
     saved.value = false
-    problem.value = null
     void loadUses()
   },
   { immediate: true },
@@ -67,14 +67,14 @@ const dirty = computed(() => Object.keys(patch.value).length > 0)
 
 async function run(fn: () => Promise<MediaAsset>) {
   busy.value = true
-  problem.value = null
+  refused.value = null
   saved.value = false
   const { id } = props.asset
   try {
     emit('changed', await fn())
     saved.value = props.asset.id === id
   } catch (e) {
-    problem.value = problemOf(e)
+    refused.value = { id, problem: problemOf(e) }
   } finally {
     busy.value = false
   }
@@ -98,12 +98,13 @@ async function onReplace(e: Event) {
 // Takes the file out of the view: into the bin, or out of it for good.
 async function takeOut(fn: () => Promise<MediaAsset>) {
   busy.value = true
-  problem.value = null
+  refused.value = null
+  const { id } = props.asset
   try {
     emit('removed', await fn())
   } catch (e) {
-    problem.value = problemOf(e)
-    if (problem.value.uses) uses.value = problem.value.uses
+    refused.value = { id, problem: problemOf(e) }
+    if (problem.value?.uses) uses.value = problem.value.uses
   } finally {
     busy.value = false
   }
@@ -116,9 +117,10 @@ function remove() {
 const confirmingPurge = ref(false)
 function purge() {
   confirmingPurge.value = false
+  const { asset } = props
   return takeOut(async () => {
-    await api.purgeAsset(props.asset.id)
-    return props.asset
+    await api.purgeAsset(asset.id)
+    return asset
   })
 }
 const restore = () => run(() => api.restoreAsset(props.asset.id))

@@ -102,7 +102,7 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 	if _, err := s.Restore(ctx, tenant, d.ID); err != nil {
 		t.Fatal(err)
 	}
-	expect("restore of a published document", EventPublished)
+	expect("restore of a published document")
 
 	// Unpublish: what delivery served stops being served, content unchanged.
 	if _, err := s.Publish(ctx, tenant, d.ID); err != nil {

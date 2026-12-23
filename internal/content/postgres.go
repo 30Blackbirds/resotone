@@ -279,31 +279,34 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 	}
 	var d Document
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row := tx.QueryRow(ctx, `
+		// The row is locked here, so its status and version hold until commit.
+		st, err := loadState(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := in.allowed(st.doc); err != nil {
+			return err
+		}
+		d, err = scanDocRow(tx.QueryRow(ctx, `
 			update resonans_app.documents set
 			  type       = coalesce($2, type),
 			  title      = coalesce($3, title),
 			  body       = coalesce($4, body),
-			  tags       = coalesce($6, tags),
+			  tags       = coalesce($5, tags),
 			  version    = version + 1,
 			  updated_at = now()
-			where id = $1 and deleted_at is null and ($5::int is null or version = $5)
+			where id = $1
 			returning `+documentColumns,
-			id, in.Type, in.Title, body, in.IfVersion, in.Tags)
-		var scanErr error
-		d, scanErr = scanDocRow(row)
-		if errors.Is(scanErr, ErrNotFound) {
-			return classifyUpdateMiss(ctx, tx, id, in.IfVersion)
-		}
-		if scanErr != nil {
-			return scanErr
+			id, in.Type, in.Title, body, in.Tags))
+		if err != nil || d.Status != StatusPublished {
+			return err
 		}
 		// An edit of a published document is served at once, so it is a
-		// publication as far as a listener is concerned.
-		if d.Status == StatusPublished {
-			return s.emit(ctx, tx, EventPublished, d)
+		// publication: in History, and for a listener.
+		if err := recordHistory(ctx, tx, d, ActionPublished, d.Title, d.Slug, d.Body, d.Status); err != nil {
+			return err
 		}
-		return nil
+		return s.emit(ctx, tx, EventPublished, d)
 	})
 	return d, tagError(err)
 }
@@ -388,25 +391,6 @@ func classifyMiss(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	}
 }
 
-// classifyUpdateMiss is classifyMiss for a conditional update: a live document
-// that did not match was at another version than the caller named.
-func classifyUpdateMiss(ctx context.Context, tx pgx.Tx, id uuid.UUID, ifVersion *int) error {
-	if ifVersion == nil {
-		return classifyMiss(ctx, tx, id)
-	}
-	var deleted *time.Time
-	err := tx.QueryRow(ctx, "select deleted_at from resonans_app.documents where id = $1", id).Scan(&deleted)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return ErrNotFound
-	case err != nil:
-		return fmt.Errorf("content: classify miss: %w", err)
-	case deleted != nil:
-		return ErrDeleted
-	}
-	return ErrVersionConflict
-}
-
 // SoftDelete puts a document in the bin. `version` is deliberately NOT bumped:
 // deleting is not an edit of the content, and the version numbers the history
 // snapshots. The row, its versions and its history stay.
@@ -435,47 +419,34 @@ func (s *PostgresStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) 
 	return d, err
 }
 
-// Restore takes a document back out of the bin. The partial unique index
-// (migrations/0008) covers live rows only, so a slug taken in the meantime
-// makes this fail with ErrSlugConflict — the LIVE document keeps the slug,
-// because renaming either one would break a URL its readers already use.
+// Restore implements Store. The unique index is partial, so a slug that a live
+// document took while this one was in the bin is a conflict, reported as one.
 func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	var d Document
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row := tx.QueryRow(ctx, `
-			update resonans_app.documents set
-			  deleted_at = null,
-			  updated_at = now()
-			where id = $1 and deleted_at is not null
-			returning `+documentColumns, id)
-		var scanErr error
-		d, scanErr = scanDocRow(row)
-		if errors.Is(scanErr, ErrNotFound) {
-			// Either the id is unknown, or the document was never deleted.
-			var deleted *time.Time
-			e := tx.QueryRow(ctx, "select deleted_at from resonans_app.documents where id = $1", id).Scan(&deleted)
-			if errors.Is(e, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			if e != nil {
-				return fmt.Errorf("content: restore classify: %w", e)
-			}
+		// The schedule goes first: runSchedule locks it before the document.
+		if _, err := tx.Exec(ctx, `delete from resonans_app.document_schedules where document_id = $1`, id); err != nil {
+			return fmt.Errorf("content: clear schedule: %w", err)
+		}
+		st, err := readState(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if st.doc.DeletedAt == nil {
 			return ErrNotDeleted
 		}
-		if scanErr != nil {
-			return scanErr
+		if st.doc.Status == StatusPublished {
+			d, err = toDraftTx(ctx, tx, st, ActionRestored)
+			return err
 		}
-		if d.Status == StatusPublished {
-			return s.emit(ctx, tx, EventPublished, d)
-		}
-		return nil
+		d, err = scanDocRow(tx.QueryRow(ctx, `
+			update resonans_app.documents set deleted_at = null, updated_at = now()
+			where id = $1
+			returning `+documentColumns, id))
+		return err
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
-			return Document{}, ErrSlugConflict
-		}
-		return Document{}, err
+		return Document{}, mapSlugViolation(err)
 	}
 	return d, nil
 }

@@ -424,18 +424,25 @@ func TestUsageAndDelete(t *testing.T) {
 	svc := NewService(store, backend, NewURLBuilder("https://cdn.test"), WithUsage(usage))
 
 	used := mustAdd(t, svc, tenantA, "stage.png", pngBytes(t, 2, 2), nil)
+	drafted := mustAdd(t, svc, tenantA, "poster.png", pngBytes(t, 2, 2), nil)
 	free := mustAdd(t, svc, tenantA, "old.png", pngBytes(t, 2, 2), nil)
 	id := used.ID.String()
 	docs = []DocumentRef{
-		{ID: uuid.New(), Title: "Night Songs", Type: "page", Body: json.RawMessage(`{"cover":{"asset":"` + id + `","alt":""}}`)},
-		{ID: uuid.New(), Title: "Home", Type: "page", Body: json.RawMessage(`{"hero":{"image":"` + id + `"},"blocks":[{"image":"` + id + `"}]}`)},
-		{ID: uuid.New(), Title: "Mentions", Type: "page", Body: json.RawMessage(`{"text":"see ` + id + ` for details"}`)},
+		{ID: uuid.New(), Title: "Night Songs", Type: "page", Bodies: []json.RawMessage{json.RawMessage(`{"cover":{"asset":"` + id + `","alt":""}}`)}},
+		{ID: uuid.New(), Title: "Home", Type: "page", Bodies: []json.RawMessage{json.RawMessage(`{"hero":{"image":"` + id + `"},"blocks":[{"image":"` + id + `"}]}`)}},
+		{ID: uuid.New(), Title: "Tour", Type: "page", Bodies: []json.RawMessage{
+			json.RawMessage(`{"cover":"` + id + `"}`), json.RawMessage(`{"cover":"` + id + `","poster":"` + drafted.ID.String() + `"}`),
+		}},
+		{ID: uuid.New(), Title: "Mentions", Type: "page", Bodies: []json.RawMessage{json.RawMessage(`{"text":"see ` + id + ` for details"}`)}},
 	}
 
 	uses, err := svc.Uses(ctx, tenantA, used.ID)
-	if err != nil || len(uses) != 2 || uses[0].Title != "Home" || strings.Join(uses[0].Fields, ",") != "blocks.image,hero.image" ||
-		strings.Join(uses[1].Fields, ",") != "cover" {
-		t.Fatalf("Uses = %+v, %v; want Home (blocks.image, hero.image) and Night Songs (cover); a mention in text is no use", uses, err)
+	if err != nil || len(uses) != 3 || uses[0].Title != "Home" || strings.Join(uses[0].Fields, ",") != "blocks.image,hero.image" ||
+		strings.Join(uses[1].Fields, ",") != "cover" || strings.Join(uses[2].Fields, ",") != "cover" {
+		t.Fatalf("Uses = %+v, %v; want Home (blocks.image, hero.image), Night Songs (cover) and Tour (cover) once; a mention in text is no use", uses, err)
+	}
+	if u, err := svc.Uses(ctx, tenantA, drafted.ID); err != nil || len(u) != 1 || strings.Join(u[0].Fields, ",") != "poster" {
+		t.Errorf("Uses of a file in unpublished changes = %+v, %v; want Tour (poster)", u, err)
 	}
 	if u, _ := svc.Uses(ctx, tenantA, free.ID); len(u) != 0 {
 		t.Errorf("an unused file has %d uses", len(u))
@@ -446,10 +453,10 @@ func TestUsageAndDelete(t *testing.T) {
 	}
 
 	var inUse *InUseError
-	if _, err := svc.Delete(ctx, tenantA, used.ID); !errors.As(err, &inUse) || len(inUse.Uses) != 2 {
-		t.Fatalf("delete a used file = %v, want InUseError with 2 uses", err)
+	if _, err := svc.Delete(ctx, tenantA, used.ID); !errors.As(err, &inUse) || len(inUse.Uses) != 3 {
+		t.Fatalf("delete a used file = %v, want InUseError with 3 uses", err)
 	}
-	if !strings.Contains(inUse.Error(), "2 documents") {
+	if !strings.Contains(inUse.Error(), "3 documents") {
 		t.Errorf("message %q", inUse.Error())
 	}
 	if _, err := svc.Get(ctx, tenantA, used.ID); err != nil {

@@ -3,21 +3,14 @@
 // /account; one from a sign-in provider is changed there, not here.
 const { t } = useT()
 const auth = useAuth()
+const shell = useShell()
 const user = computed(() => auth.user.value)
 
 const loggingOut = ref(false)
-const failed = ref(false)
 async function logOut() {
-  failed.value = false
   loggingOut.value = true
-  try {
-    if (await auth.signOut()) return
-    await navigateTo('/login')
-  } catch {
-    failed.value = true
-  } finally {
-    loggingOut.value = false
-  }
+  await shell.logOut()
+  loggingOut.value = false
 }
 </script>
 
@@ -37,7 +30,6 @@ async function logOut() {
           </div>
           <button type="button" class="rz-btn" :disabled="loggingOut" @click="logOut">{{ t('Log out') }}</button>
         </div>
-        <p v-if="failed" class="rz-field__hint" style="color: var(--rz-danger)">{{ t('Logout failed. You are still logged in.') }}</p>
         <p v-if="auth.kind.value === 'account'" class="rz-field__hint" style="margin-top: 16px">
           <NuxtLink to="/account">{{ t('Change your name, address or password') }}</NuxtLink>
         </p>

@@ -297,6 +297,18 @@ describe('me', () => {
     w.unmount()
   })
 
+  it('asks about unsaved changes before it switches project at the provider', async () => {
+    auth.canSwitch.value = true
+    auth.switchProject.mockClear()
+    useShell().overlayDirty.value = true
+    const w = make()
+    await openMenu(w, ME)
+    await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
+    await new Promise((r) => setTimeout(r))
+    expect(auth.switchProject).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
   it('opens My account', async () => {
     const w = make()
     await openMenu(w, ME)

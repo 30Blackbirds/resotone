@@ -54,10 +54,8 @@ Feature: Move a document to the Bin and restore it
     And I press "Active content"
     Then the page is in Content as "Draft"
 
-  @AC-5 @fail
+  @AC-5
   Scenario: Restore puts a published page back as a draft
-    # Known gap: a page that was published is live again as soon as it is
-    # restored.
     Given I have an organisation with a project
     And the project has a published page in the Bin
     And I am signed in in this browser

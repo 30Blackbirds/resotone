@@ -4,7 +4,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
-import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
+import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { WorkspaceProject } from '~/utils/workspace'
 import { album, band, organisation } from '../../../test/fake'
 
@@ -69,7 +69,7 @@ vi.stubGlobal('errorStatus', errorStatus)
 
 const { useMediaOverlay } = await import('~/composables/useMediaOverlay')
 vi.stubGlobal('useMediaOverlay', useMediaOverlay)
-const { useShell } = await stubShell()
+const { useShell, useEditorCommands, IN_OVERLAY } = await stubShell()
 const components = {
   ShellStatusLamp: (await import('./StatusLamp.vue')).default,
 }
@@ -149,6 +149,18 @@ describe('⌘K', () => {
     expect(input().getAttribute('aria-activedescendant')).toBe($$('[role="option"]')[n - 1]?.id)
     await press('ArrowDown')
     expect($$('[role="option"]')[0]?.getAttribute('aria-selected')).toBe('true')
+    w.unmount()
+  })
+
+  it('offers Publish this page only while the page is on screen', async () => {
+    const Editor = defineComponent({ setup: () => (useEditorCommands().register({ publish: vi.fn() }), () => null) })
+    const editors = [mount(Editor), mount(Editor, { global: { provide: { [IN_OVERLAY as symbol]: true } } })]
+    const w = await openPalette()
+    expect(rows()).toContain('Publish this page')
+    route.query = { overlay: 'global' }
+    await tick()
+    expect(rows()).not.toContain('Publish this page')
+    for (const e of editors) e.unmount()
     w.unmount()
   })
 
@@ -239,6 +251,7 @@ describe('the overlay', () => {
   })
 
   it('asks before discarding unsaved changes, and Keep editing keeps it', async () => {
+    const question = await mountIt('./LeaveDialog.vue')
     const w = await mountIt('./ShellOverlay.vue')
     const shell = useShell()
     await shell.openSection('settings')
@@ -256,11 +269,48 @@ describe('the overlay', () => {
     $$('button').find((b) => b.textContent?.trim() === 'Discard')!.click()
     await tick()
     expect(route.query.overlay).toBeUndefined()
+    question.unmount()
     w.unmount()
   })
 })
 
+describe('the question before unsaved changes are lost', () => {
+  it('asks about the page when more than the window is left', async () => {
+    const question = await mountIt('./LeaveDialog.vue')
+    route.query = { overlay: 'settings' }
+    useShell().overlayDirty.value = true
+    void navigateTo('/account')
+    await tick()
+    expect($('.gt-modal__title')?.textContent).toBe('Leave without saving?')
+    expect($('[role="dialog"]')?.textContent).toContain('Your unsaved changes will be lost.')
+    $$('button').find((b) => b.textContent?.trim() === 'Stay')!.click()
+    await tick()
+    expect(route.path).toBe('/content')
+    void navigateTo('/account')
+    await tick()
+    $$('button').find((b) => b.textContent?.trim() === 'Leave')!.click()
+    await tick()
+    expect(route.path).toBe('/account')
+    question.unmount()
+  })
+})
+
 describe('choosing files (US-R290)', () => {
+  it('chooses nothing when the person stays in a window with unsaved changes', async () => {
+    const question = await mountIt('./LeaveDialog.vue')
+    const w = await mountIt('./ShellOverlay.vue')
+    await useShell().openSection('global')
+    useShell().overlayDirty.value = true
+    const asked = useMediaOverlay().open()
+    await tick()
+    $$('button').find((b) => b.textContent?.trim() === 'Keep editing')!.click()
+    await tick()
+    expect(await asked).toBeNull()
+    expect(route.query.overlay).toBe('global')
+    question.unmount()
+    w.unmount()
+  })
+
   it('opens Media for whoever asks, and closing it answers null', async () => {
     const w = await mountIt('./ShellOverlay.vue')
     const asked = useMediaOverlay().open({ kind: 'image' })

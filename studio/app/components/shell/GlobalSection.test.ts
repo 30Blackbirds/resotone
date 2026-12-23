@@ -1,0 +1,177 @@
+// Global settings in its window over a page (US-R106, US-R155): the shortcuts
+// act on the global on screen exactly as its buttons do, never on the page
+// behind it.
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, defineComponent, h, ref } from 'vue'
+import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
+import type { EditorDocument } from '~/utils/editor/types'
+import type { Global } from '~/utils/globals'
+import { band, text } from '../../../test/fake'
+
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock('@grundtone/vue', async (real) => ({ ...(await real<object>()), useToast: () => toast }))
+vi.mock('~/utils/telemetry', () => ({ track: vi.fn() }))
+vi.mock('~/components/editor/HistoryPanel.vue', () => ({ __esModule: true, default: defineComponent({ render: () => null }) }))
+// One text field is enough to change something.
+vi.mock('~/components/editor/FieldForm.vue', () => ({
+  __esModule: true,
+  default: defineComponent({
+    props: ['values'],
+    emits: ['update'],
+    setup: (props, { emit }) => () =>
+      h('input', { name: 'tagline', value: props.values.tagline, onInput: (e: Event) => emit('update', 'tagline', (e.target as HTMLInputElement).value) }),
+  }),
+}))
+
+stubNuxt()
+const role = ref<string | null>('publisher')
+vi.stubGlobal('useWorkspace', () => ({ role, projectOpen: ref(true) }))
+vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
+vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [] }, schema: async () => ({ blocks: [] }) }))
+vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
+vi.stubGlobal('useMediaOverlay', (await import('~/composables/useMediaOverlay')).useMediaOverlay)
+
+let version = 1
+const document_ = (body: Record<string, unknown>) =>
+  ({ id: 'd-site', type: 'site', slug: 'site', title: 'site', status: 'changed', version, body }) as unknown as EditorDocument
+const api = {
+  draft: vi.fn(async () => document_({ tagline: text(0) })),
+  saveDraft: vi.fn(async (_id: string, input: { body?: Record<string, unknown> }) => (version++, document_(input.body ?? {}))),
+  publish: vi.fn(async () => ({ document: document_({ tagline: text(1) }), alreadyPublished: false })),
+}
+const component = (name: string, navigation = false) =>
+  ({ component: { id: `c-${name}`, name, kind: 'global', fields: [{ name: 'tagline', type: 'string' }] }, document: document_({}), navigation }) as unknown as Global
+let globals: Global[]
+vi.stubGlobal('useGlobals', () => ({
+  list: async () => [...globals],
+  draftApi: () => api,
+  history: async () => [],
+  addNavigation: async (name: string) => void globals.push(component(name)),
+}))
+
+const { useEditorCommands, useShellKeys } = await stubShell()
+const ShellOverlay = (await import('./ShellOverlay.vue')).default
+
+const page = { save: vi.fn(), publish: vi.fn(), undo: vi.fn(), redo: vi.fn() }
+// Studio with a page in the editor and the window over it.
+const Studio = defineComponent({
+  setup() {
+    useShellKeys(computed(() => true))
+    useEditorCommands().register(page)
+    return () => h(ShellOverlay)
+  },
+})
+let w: VueWrapper
+async function openGlobal() {
+  route.query = { overlay: 'global' }
+  w = mount(Studio, { global: { plugins: [plugins], stubs: { transition: true } }, attachTo: document.body })
+  await vi.waitFor(() => expect(document.querySelector('[name="tagline"]')).not.toBeNull())
+  await flushPromises()
+}
+const button = (name: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)
+async function press(name: string) {
+  button(name)!.click()
+  await flushPromises()
+}
+async function type(value: string, name = 'tagline') {
+  const el = document.querySelector<HTMLInputElement>(`[name="${name}"]`)!
+  el.value = value
+  el.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+async function key(k: string, shiftKey = false) {
+  const e = new KeyboardEvent('keydown', { key: k, ctrlKey: true, shiftKey, bubbles: true, cancelable: true })
+  document.dispatchEvent(e)
+  await flushPromises()
+  return e
+}
+const save = () => key('s')
+const publish = () => key('P', true)
+
+beforeEach(() => {
+  resetNuxt()
+  document.body.innerHTML = ''
+  vi.clearAllMocks()
+  version = 1
+  role.value = 'publisher'
+  globals = [component('site')]
+})
+afterEach(() => {
+  w.unmount()
+  for (const f of Object.values(page)) expect(f).not.toHaveBeenCalled()
+})
+
+describe('the shortcuts with Global settings open', () => {
+  it('saves the global, not the page behind it', async () => {
+    await openGlobal()
+    await type(text(2))
+    expect((await save()).defaultPrevented).toBe(true)
+    expect(api.saveDraft).toHaveBeenCalledWith('site', expect.objectContaining({ body: { tagline: text(2) } }))
+  })
+
+  it('publishes the global, not the page behind it', async () => {
+    await openGlobal()
+    await publish()
+    expect(api.publish).toHaveBeenCalledOnce()
+  })
+
+  it('leaves undo and redo of the page behind alone', async () => {
+    await openGlobal()
+    await key('z')
+    await key('z', true)
+  })
+
+  it('does nothing where the button is disabled', async () => {
+    await openGlobal()
+    expect(button('Save')!.disabled).toBe(true)
+    expect((await save()).defaultPrevented).toBe(true)
+    expect(api.saveDraft).not.toHaveBeenCalled()
+    // While a save is on its way neither button can be pressed.
+    api.saveDraft.mockReturnValueOnce(new Promise(() => {}))
+    await type(text(2))
+    await save()
+    await save()
+    await publish()
+    expect(api.saveDraft).toHaveBeenCalledOnce()
+    expect(api.publish).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['editor', 1],
+    ['viewer', 0],
+  ])('follows the role: %s', async (as, saves) => {
+    role.value = as
+    await openGlobal()
+    await type(text(2))
+    await publish()
+    await save()
+    expect(api.publish).not.toHaveBeenCalled()
+    expect(api.saveDraft).toHaveBeenCalledTimes(saves)
+  })
+
+  it('does nothing behind a dialog of the window', async () => {
+    role.value = 'admin'
+    await openGlobal()
+    await type(text(2))
+    await press('Add navigation')
+    expect((await save()).defaultPrevented).toBe(true)
+    await publish()
+    expect(api.saveDraft).not.toHaveBeenCalled()
+    expect(api.publish).not.toHaveBeenCalled()
+  })
+})
+
+describe('adding a navigation with unsaved changes', () => {
+  it('asks before the changes are left', async () => {
+    role.value = 'admin'
+    await openGlobal()
+    await type(text(2))
+    await press('Add navigation')
+    await type(band(0).name.toLowerCase().replace(/[^a-z]+/g, '_'), 'name')
+    await press('Add')
+    expect(document.body.textContent).toContain('Leave without saving?')
+    await press('Stay')
+    expect(document.querySelector<HTMLInputElement>('[name="tagline"]')!.value).toBe(text(2))
+  })
+})

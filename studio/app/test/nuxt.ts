@@ -24,20 +24,27 @@ const VUE = [
 ] as const
 
 export const route = vue.reactive({ path: '/content', query: {} as Record<string, unknown>, meta: {} as Record<string, unknown> })
-export const router = {
-  push: vi.fn(async (to: { path?: string; query?: Record<string, unknown> }) => {
-    if (to.path) route.path = to.path
-    route.query = { ...(to.query ?? {}) }
-  }),
-  replace: vi.fn(async (to: { path?: string; query?: Record<string, unknown> }) => {
-    if (to.path) route.path = to.path
-    route.query = { ...(to.query ?? {}) }
-  }),
+type Address = { path?: string; query?: Record<string, unknown> }
+type Target = Required<Address>
+const before = new Set<(to: Target, from: Target) => unknown>()
+const after = new Set<() => void>()
+const listen = <T>(to: Set<T>) => (fn: T) => {
+  to.add(fn)
+  return () => void to.delete(fn)
 }
-export const navigateTo = vi.fn(async (to: string | { path: string }) => {
-  route.path = typeof to === 'string' ? to : to.path
-  route.query = {}
-})
+/** Changes the address unless a guard says no; then, as vue-router does, it
+ *  answers with the failure. */
+async function go(address: Address) {
+  const to = { path: address.path ?? route.path, query: { ...address.query } }
+  const from = { path: route.path, query: { ...route.query } }
+  let failure: Error | undefined
+  for (const guard of before) if ((await guard(to, from)) === false) failure = new Error('navigation aborted')
+  if (!failure) Object.assign(route, to)
+  for (const done of after) done()
+  return failure
+}
+export const router = { push: vi.fn(go), replace: vi.fn(go), beforeEach: listen(before), afterEach: listen(after) }
+export const navigateTo = vi.fn((to: string | { path: string }) => go({ path: typeof to === 'string' ? to : to.path }))
 export const track = vi.fn()
 const states = new Map<string, vue.Ref<unknown>>()
 

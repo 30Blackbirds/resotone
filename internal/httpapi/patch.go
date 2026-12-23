@@ -19,9 +19,6 @@ import (
 const (
 	maxPatchOps      = 50
 	maxPatchPathSegs = 8
-	// patchAttempts is how often a PATCH that named no version is re-applied
-	// when another write lands between its read and its write.
-	patchAttempts = 4
 )
 
 // patchRequest is the body of PATCH /api/v1/documents/{id}.
@@ -296,10 +293,8 @@ func opRemove(parent map[string]any, last pathSeg, path string, value any, hasVa
 }
 
 // patchDocument applies a list of operations to a document's body. The result
-// goes through the same validation and sanitizing as a PUT, and is written only
-// if the document is still at the version the patch was applied to: with
-// ifVersion a change in between is a 409, without it the patch is applied again
-// to the newer document.
+// goes through the same validation and sanitizing as a PUT and is written the
+// same way (applyUpdate).
 func (h *Handlers) patchDocument(w http.ResponseWriter, r *http.Request) {
 	tid, ok := h.tenant(w, r)
 	if !ok {
@@ -333,55 +328,32 @@ func (h *Handlers) patchDocument(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody(fmt.Sprintf("a patch holds at most %d ops", maxPatchOps)))
 		return
 	}
-	for attempt := 1; ; attempt++ {
-		existing, err := h.store.Get(r.Context(), tid, id)
+	h.applyUpdate(w, r, tid, id, req.IfVersion, func(existing content.Document) (content.UpdateInput, bool) {
+		in := content.UpdateInput{Title: req.Title, Tags: req.Tags}
+		if len(req.Ops) == 0 {
+			return in, true
+		}
+		body := map[string]any{}
+		if err := json.Unmarshal(existing.Body, &body); err != nil {
+			h.writeErr(w, fmt.Errorf("stored body of %s is not a JSON object: %w", id, err))
+			return in, false
+		}
+		if err := applyPatch(body, req.Ops); err != nil {
+			var pe *errPatch
+			if errors.As(err, &pe) {
+				writeJSON(w, http.StatusBadRequest, errBody(pe.msg))
+			} else {
+				h.writeErr(w, err)
+			}
+			return in, false
+		}
+		raw, err := json.Marshal(body)
 		if err != nil {
 			h.writeErr(w, err)
-			return
+			return in, false
 		}
-		if req.IfVersion != nil && existing.Version != *req.IfVersion {
-			h.writeErr(w, content.ErrVersionConflict)
-			return
-		}
-		in := content.UpdateInput{Title: req.Title, Tags: req.Tags, IfVersion: &existing.Version}
-		if len(req.Ops) > 0 {
-			body := map[string]any{}
-			if err := json.Unmarshal(existing.Body, &body); err != nil {
-				h.writeErr(w, fmt.Errorf("stored body of %s is not a JSON object: %w", id, err))
-				return
-			}
-			if err := applyPatch(body, req.Ops); err != nil {
-				var pe *errPatch
-				if errors.As(err, &pe) {
-					writeJSON(w, http.StatusBadRequest, errBody(pe.msg))
-					return
-				}
-				h.writeErr(w, err)
-				return
-			}
-			raw, err := json.Marshal(body)
-			if err != nil {
-				h.writeErr(w, err)
-				return
-			}
-			if !h.validateBody(w, r, existing.Type, raw) {
-				return
-			}
-			clean, ok := h.sanitizeBody(w, r, existing.Type, raw)
-			if !ok || h.altRefused(w, r, tid, existing.Type, existing.Body, clean) {
-				return
-			}
-			in.Body = &clean
-		}
-		d, err := h.store.Update(r.Context(), tid, id, in)
-		if errors.Is(err, content.ErrVersionConflict) && req.IfVersion == nil && attempt < patchAttempts {
-			continue // another write landed in between: apply the patch to it
-		}
-		if err != nil {
-			h.writeErr(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, d)
-		return
-	}
+		var ok bool
+		in.Body, ok = h.checkedBody(w, r, tid, existing, raw)
+		return in, ok
+	})
 }

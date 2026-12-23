@@ -1,8 +1,10 @@
 // The shell's state (US-R101-R106, US-R276): overlays in the address, the
 // discard question, New, the palette's rows and the keyboard.
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
+import { GTModal } from '@grundtone/vue'
+import { OVERLAY_SECTIONS, type PaletteItem } from '~/utils/shell'
 import { navigateTo, resetNuxt, route, router, stubNuxt, track } from '~/test/nuxt'
 import { album } from '../../test/fake'
 
@@ -22,9 +24,16 @@ vi.stubGlobal('useWorkspace', () => ({
 vi.stubGlobal('useAuth', () => ({ enabled: authEnabled, signOut }))
 
 const { useShell, useEditorCommands, useShellKeys } = await import('./useShell')
+const { useLeaveQuestion } = await import('./useLeaveGuard')
+
+let question!: ReturnType<typeof useLeaveQuestion>
+const Question = defineComponent({ setup: () => ((question = useLeaveQuestion()), () => null) })
+let asking: VueWrapper
 
 beforeEach(() => {
+  asking?.unmount()
   resetNuxt()
+  asking = mount(Question)
   projectOpen.value = true
   authEnabled.value = true
   openProject.mockClear()
@@ -85,37 +94,51 @@ describe('the overlay (US-R101)', () => {
 })
 
 describe('unsaved changes in an overlay (C2)', () => {
-  it('asks before closing, and Keep editing stays', async () => {
+  async function dirtyOverlay() {
     const shell = useShell()
     await shell.openSection('settings')
     shell.overlayDirty.value = true
-    await shell.closeOverlay()
-    expect(shell.pending.value).toEqual({ to: null })
+    track.mockClear()
+    return shell
+  }
+  const row = (key: string, group: PaletteItem['group']): PaletteItem => ({ key, group, title: DOC, icon: '' })
+  type Shell = ReturnType<typeof useShell>
+  const ways: [string, 'overlay' | 'page', (s: Shell) => Promise<unknown>, () => unknown, unknown][] = [
+    ['closing it', 'overlay', (s) => s.closeOverlay(), () => route.query, {}],
+    ['another section', 'overlay', (s) => s.openSection('media'), () => route.query, { overlay: 'media' }],
+    ['a section in the palette', 'overlay', (s) => s.openPaletteItem(row('goto:lists', 'goto')), () => route.query, { overlay: 'lists' }],
+    ['a page in the palette', 'page', (s) => s.openPaletteItem(row('page:page/d1', 'pages')), () => route.path, '/page/d1'],
+    ['New document in the palette', 'page', (s) => s.runAction('new-document'), () => route.path, '/content/new'],
+    ['New document', 'page', (s) => s.chooseNew('document'), () => route.path, '/content/new'],
+    ['Upload media', 'overlay', (s) => s.chooseNew('upload'), () => useShell().uploadRequest.value, 'new_menu'],
+    ['New component', 'overlay', (s) => s.chooseNew('component'), () => useShell().newComponent.value, true],
+    ['Log out', 'page', (s) => s.logOut(), () => signOut.mock.calls.length, 1],
+  ]
+  const s_ = () => useShell()
+
+  it.each(ways)('asks first, and Stay changes nothing: %s', async (_, what, go, result, done) => {
+    const shell = await dirtyOverlay()
+    const before = result()
+    const going = go(shell)
+    await flushPromises()
+    expect(question.asking.value).toBe(what)
+    expect(result()).toEqual(before)
+    question.settle(false)
+    await going
+    expect(result()).toEqual(before)
+    expect(result()).not.toEqual(done)
     expect(shell.overlay.value).toBe('settings')
-    shell.keepEditing()
-    expect(shell.pending.value).toBeNull()
-    expect(shell.overlay.value).toBe('settings')
+    expect(shell.overlayDirty.value).toBe(true)
+    expect(track).not.toHaveBeenCalledWith(expect.stringMatching('shell.overlay_'), expect.anything())
   })
 
-  it('asks before replacing, and Discard goes where it was going', async () => {
-    const shell = useShell()
-    await shell.openSection('settings')
-    shell.overlayDirty.value = true
-    await shell.openSection('media')
-    expect(shell.pending.value).toEqual({ to: 'media' })
-    await shell.discardAndContinue()
-    expect(shell.overlay.value).toBe('media')
-    expect(shell.overlayDirty.value).toBe(false)
-    expect(shell.pending.value).toBeNull()
-  })
-
-  it('discarding a close closes', async () => {
-    const shell = useShell()
-    await shell.openSection('settings')
-    shell.overlayDirty.value = true
-    await shell.closeOverlay()
-    await shell.discardAndContinue()
-    expect(shell.overlay.value).toBeNull()
+  it.each(ways)('goes on when the person leaves: %s', async (_, __, go, result, done) => {
+    const going = go(await dirtyOverlay())
+    await flushPromises()
+    question.settle(true)
+    await going
+    expect(question.asking.value).toBeNull()
+    expect(result()).toEqual(done)
   })
 })
 
@@ -238,6 +261,20 @@ describe('logging out', () => {
     expect(shell.logoutFailed.value).toBe(true)
     expect(navigateTo).not.toHaveBeenCalled()
   })
+
+  it('asks again about unsaved changes after it failed', async () => {
+    signOut.mockRejectedValue(new Error('down'))
+    const shell = useShell()
+    await shell.openSection('settings')
+    shell.overlayDirty.value = true
+    const going = shell.logOut()
+    await flushPromises()
+    question.settle(true)
+    await going
+    void shell.closeOverlay()
+    expect(question.asking.value).toBe('overlay')
+    question.settle(false)
+  })
 })
 
 describe('the keyboard (US-R105, US-R106)', () => {
@@ -296,6 +333,51 @@ describe('the keyboard (US-R105, US-R106)', () => {
     expect(save).toHaveBeenCalledOnce()
     e.unmount()
     w.unmount()
+  })
+
+  describe('with something open over the page', () => {
+    const save = vi.fn()
+    const publish = vi.fn()
+    const undo = vi.fn()
+    const Editor = defineComponent({
+      setup() {
+        useShellKeys(ref(true))
+        useEditorCommands().register({ save, publish, undo })
+        return () => h('div')
+      },
+    })
+    const pressAll = () => {
+      key('P', { ctrlKey: true, shiftKey: true })
+      key('z', { ctrlKey: true })
+      return key('s', { ctrlKey: true })
+    }
+    const calls = () => [save, publish, undo].map((f) => f.mock.calls.length)
+    beforeEach(() => {
+      for (const f of [save, publish, undo]) f.mockClear()
+    })
+
+    it.each(OVERLAY_SECTIONS)('leaves the page behind %s alone, and gives it the keys back', async (section) => {
+      const w = mount(Editor)
+      await useShell().openSection(section)
+      expect(pressAll().defaultPrevented).toBe(true)
+      expect(calls()).toEqual([0, 0, 0])
+      await useShell().closeOverlay()
+      pressAll()
+      expect(calls()).toEqual([1, 1, 1])
+      w.unmount()
+    })
+
+    it('leaves the page behind a dialog alone', async () => {
+      const w = mount(Editor)
+      const dialog = mount(GTModal, { props: { open: true, title: DOC }, attachTo: document.body })
+      await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull())
+      expect(pressAll().defaultPrevented).toBe(true)
+      expect(calls()).toEqual([0, 0, 0])
+      dialog.unmount()
+      pressAll()
+      expect(calls()).toEqual([1, 1, 1])
+      w.unmount()
+    })
   })
 
   it("leaves undo to the browser when no editor offers it", () => {

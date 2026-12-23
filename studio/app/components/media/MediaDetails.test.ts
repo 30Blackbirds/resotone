@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import type { MediaAsset } from '~/utils/media'
-import { band, text } from '../../../test/fake'
+import { album, band, text } from '../../../test/fake'
 
 stubNuxt()
 
@@ -161,6 +161,51 @@ describe('the file opened after this one', () => {
     expect(w.find('[role="alert"]').exists()).toBe(true)
     await w.setProps({ asset: next })
     expect(w.find('[role="alert"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('does not show why the other was refused when the answer comes after it opened', async () => {
+    let refuse!: (e: Error) => void
+    api.patchAsset.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)))
+    const w = make({ canEdit: true, asset: inUse })
+    await flushPromises()
+    await saveAlt(w)
+    await w.setProps({ asset: next })
+    refuse(Object.assign(new Error('down'), { statusCode: 503 }))
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    // The file it is about still says so.
+    await w.setProps({ asset: inUse })
+    expect(w.get('[role="alert"]').text()).toContain('down')
+    w.unmount()
+  })
+
+  it('does not take over where the other is used', async () => {
+    const used = [{ documentId: 'd1', type: 'page', title: album(0).title, slug: 'home', fields: ['body'], deleted: false }]
+    let answer!: (u: typeof used) => void
+    api.assetUsage.mockReturnValueOnce(new Promise((resolve) => (answer = resolve as never)))
+    const w = make({ canEdit: true, asset: inUse })
+    await w.setProps({ asset: next })
+    await flushPromises()
+    answer(used)
+    await flushPromises()
+    expect(w.get('.md__uses').text()).toContain('Not used anywhere.')
+    w.unmount()
+  })
+
+  it('stays when the other is deleted permanently after it opened', async () => {
+    let end!: () => void
+    api.purgeAsset.mockReturnValueOnce(new Promise((resolve) => (end = () => resolve(undefined))))
+    const w = make({ canEdit: true, canPurge: true })
+    await flushPromises()
+    button('Delete permanently')!.click()
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    ;[...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete permanently')!.click()
+    await w.setProps({ asset: next })
+    end()
+    await flushPromises()
+    expect(w.emitted('removed')).toEqual([[inBin]])
     w.unmount()
   })
 })
