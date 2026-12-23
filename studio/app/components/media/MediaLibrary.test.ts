@@ -116,7 +116,6 @@ describe('upload', () => {
     await drop(w, [small, big])
     expect(api.uploadAsset).toHaveBeenCalledTimes(1)
     expect(api.uploadAsset.mock.calls[0]![0]).toBe(small)
-    await w.findAll('button').find((b) => b.text() === 'Upload')!.trigger('click')
     const rows = w.findAll('.gt-file-upload__upload').map((r) => r.text())
     expect(rows.find((r) => r.includes(small.name))).toContain('Uploaded')
     // The project's limit does not change by trying again, so the row has no retry.
@@ -125,12 +124,23 @@ describe('upload', () => {
     w.unmount()
   })
 
+  it('opens the file picker on Upload, and puts the rows away on Clear list', async () => {
+    const w = make()
+    await flushPromises()
+    const picker = vi.spyOn(w.get<HTMLInputElement>('input[type="file"][hidden]').element, 'click')
+    await w.findAll('button').find((b) => b.text() === 'Upload')!.trigger('click')
+    expect(picker).toHaveBeenCalledTimes(1)
+    await drop(w, [new File(['x'], `${slug(band(3).name)}.png`, { type: 'image/png' })])
+    await w.findAll('button').find((b) => b.text() === 'Clear list')!.trigger('click')
+    expect(w.find('.gt-file-upload').exists()).toBe(false)
+    w.unmount()
+  })
+
   it('sends a refused file again on Try again', async () => {
     const w = make()
     await flushPromises()
     api.uploadAsset.mockRejectedValueOnce(Object.assign(new Error('down'), { statusCode: 503 }))
     await drop(w, [new File(['x'], `${slug(band(5).name)}.png`, { type: 'image/png' })])
-    await w.findAll('button').find((b) => b.text() === 'Upload')!.trigger('click')
     await w.findAll('button').find((b) => b.text().startsWith('Try again'))!.trigger('click')
     await flushPromises()
     expect(api.uploadAsset).toHaveBeenCalledTimes(2)

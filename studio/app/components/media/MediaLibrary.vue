@@ -201,6 +201,7 @@ async function send(u: Upload): Promise<MediaAsset | null> {
 }
 
 async function uploadFiles(files: File[]) {
+  showUpload.value = true // the rows show each file's progress
   const rows = files.map((file) => reactive<Upload>({ id: ++uploadSeq, file, progress: 0, state: 'sending' }))
   uploads.value.push(...rows)
   await afterUpload((await Promise.all(rows.map(send))).filter((a): a is MediaAsset => !!a))
@@ -219,8 +220,8 @@ async function afterUpload(uploaded: MediaAsset[]) {
   if (first && props.canEdit) open.value = first
   if (props.mode === 'choose' && !props.multiple && uploaded.length === 1) toggle(uploaded[0]!)
 }
-// The shell's "Upload media" (New menu, Go to) calls this from the person's own
-// click, so the browser opens its file picker (US-R276).
+// "Upload", and the shell's "Upload media" (New menu, Go to), call this from the
+// person's own click, so the browser opens its file picker (US-R276).
 const filePicker = ref<HTMLInputElement | null>(null)
 function pickFiles() {
   showUpload.value = true
@@ -233,8 +234,10 @@ function onPicked(e: Event) {
   if (files.length) uploadFiles(files)
 }
 defineExpose({ pickFiles })
-const clearUploads = () => (uploads.value = uploads.value.filter((u) => u.state === 'sending'))
-
+function clearUploads() {
+  uploads.value = uploads.value.filter((u) => u.state === 'sending')
+  showUpload.value = uploads.value.length > 0
+}
 
 // ---- tiles ----
 function choosable(a: MediaAsset) {
@@ -317,7 +320,7 @@ function changed(a: MediaAsset) {
     <div class="ml__main">
       <div class="ml__bar">
         <GTSearchField v-model="query" :label="t('Search media')" :placeholder="t('Search by name, alt text or tag')" :button-label="t('Search')" :debounce="250" />
-        <GTButton v-if="canEdit && !bin" type="button" variant="primary" @click="showUpload = !showUpload">{{ t('Upload') }}</GTButton>
+        <GTButton v-if="canEdit && !bin" type="button" variant="primary" @click="pickFiles">{{ t('Upload') }}</GTButton>
       </div>
       <div class="ml__filters" role="group" :aria-label="t('Show')">
         <GTTag
