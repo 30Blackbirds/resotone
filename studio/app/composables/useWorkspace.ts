@@ -68,6 +68,7 @@ export function useWorkspace() {
   /** Shows another organisation's projects, leaving the open project. */
   async function switchOrg(orgId: string) {
     if (orgId === org.value?.id && !projectOpen.value) return
+    if (!(await mayLeavePage())) return
     leaveProject()
     remember(orgId === DEV_ORG_ID ? null : orgId)
     track('organisation.switched')
@@ -77,6 +78,7 @@ export function useWorkspace() {
   /** Opens a project in the editor, switching organisation when it is in
    *  another one (US-R042, US-R103). */
   async function openProject(p: WorkspaceProject) {
+    if (!(await mayLeavePage())) return
     if (auth.enabled.value) spacesApi.pickProject({ id: p.id, name: p.name })
     else spacesApi.enter(p.id)
     remember(p.orgId === DEV_ORG_ID ? null : p.orgId)
@@ -86,6 +88,7 @@ export function useWorkspace() {
 
   /** Back to the open organisation's projects. */
   async function allProjects() {
+    if (!(await mayLeavePage())) return
     leaveProject()
     await navigateTo('/')
   }

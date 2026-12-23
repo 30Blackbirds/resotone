@@ -65,29 +65,7 @@ function setMeta(key: 'title' | 'slug', v: string) {
 }
 
 // Leaving with unsaved changes warns first (US-R130).
-function onUnload(e: BeforeUnloadEvent) {
-  if (ed.dirty.value) e.preventDefault()
-}
-onMounted(() => window.addEventListener('beforeunload', onUnload))
-onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload))
-const leaveTo = ref<string | null>(null)
-let leaving = false
-onBeforeRouteLeave((to) => {
-  if (leaving || !ed.dirty.value) return true
-  leaveTo.value = to.fullPath
-  return false
-})
-function leaveAnyway() {
-  const to = leaveTo.value
-  leaveTo.value = null
-  leaving = true
-  if (to) router.push(to)
-}
-onBeforeRouteUpdate((to) => {
-  if (to.params.id === route.params.id || !ed.dirty.value) return true
-  leaveTo.value = to.fullPath
-  return false
-})
+const leave = useLeaveGuard(ed.dirty)
 
 const tree = ref<{ reload: () => void } | null>(null)
 watch(() => [doc.value?.status, doc.value?.title, doc.value?.schedule?.publishAt], () => tree.value?.reload())
@@ -105,7 +83,7 @@ async function remove() {
   deleting.value = true
   try {
     await deleteDocument(doc.value.id)
-    leaving = true
+    leave.release()
     await navigateTo('/content')
   } catch (e: unknown) {
     deleteError.value = t('Could not delete: {message}', { message: (e as { message?: string })?.message ?? t('unknown error') })
@@ -478,14 +456,14 @@ watch(
       @confirm="remove"
     />
     <GTConfirmDialog
-      :open="!!leaveTo"
+      :open="leave.asking.value"
       :title="t('Leave without saving?')"
       :message="t('Your unsaved changes will be lost.')"
       :confirm-label="t('Leave')"
       :cancel-label="t('Stay')"
       destructive
-      @update:open="(v: boolean) => { if (!v) leaveTo = null }"
-      @confirm="leaveAnyway"
+      @update:open="(v: boolean) => { if (!v) leave.settle(false) }"
+      @confirm="leave.settle(true)"
     />
   </div>
   <p v-else class="rz-field__hint">{{ t('Loading…') }}</p>
