@@ -104,6 +104,10 @@ Then('the screen passes the accessibility check', async ({ page, theme }) => {
   await expectAccessible(page, theme)
 })
 
+Then('the dialog says {string}', async ({ page }, text: string) => {
+  await expect(page.getByRole('dialog').or(page.getByRole('alertdialog')).last()).toContainText(text)
+})
+
 /** The open dialogs alone (a window may open over another), once the top one
  *  has finished appearing: colours measured halfway through its transition are
  *  not the ones a person reads. */

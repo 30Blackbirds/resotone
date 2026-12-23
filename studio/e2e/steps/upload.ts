@@ -78,6 +78,12 @@ Then('the folder has {int} file(s)', async ({ page }, n: number) => {
   await expect(folder(page)).toContainText(`${n} files`)
 })
 
+/** The open folder's own list, not the count beside its name. */
+Then('the folder is empty', async ({ page, world }) => {
+  await expect(media(page).getByText('No files yet. Upload the first one.')).toBeVisible()
+  await expect(inLibrary(page, first(world))).toHaveCount(0)
+})
+
 When('I open the image', async ({ page, world }) => {
   await inLibrary(page, first(world)).click()
   await expect(details(page)).toBeVisible()

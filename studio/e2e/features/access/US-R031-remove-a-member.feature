@@ -26,4 +26,6 @@ Feature: Remove a member or leave the organisation
     And "the inviter" is signed in in this browser
     When I press "Members"
     And I press "Remove"
-    Then the dialog passes the accessibility check
+    Then the dialog says "loses access"
+    And the dialog says "API keys they created keep working"
+    And the dialog passes the accessibility check

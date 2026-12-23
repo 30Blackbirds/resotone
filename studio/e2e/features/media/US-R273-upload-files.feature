@@ -60,7 +60,8 @@ Feature: Upload files
     And I open All media
     And I drop an image on Media
     Then the image is uploaded
-    And the folder has 0 files
+    When I open the folder
+    Then the folder is empty
 
   @AC-5
   Scenario: One failed upload does not stop the others, and can be tried again
