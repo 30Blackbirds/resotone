@@ -12,11 +12,13 @@ import { text } from '../../test/fake'
 
 stubNuxt()
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
+vi.stubGlobal('useResonans', () => ({ editor: { tree: async () => [] } }))
 const BlockEditor = (await import('./BlockEditor.vue')).default
 const SchemaField = (await import('./SchemaField.vue')).default
 
 const blockDefs: BlockType[] = [
   { name: 'card', fields: [{ name: 'heading', label: 'Headline', type: 'string', required: true }] },
+  { name: 'hero', fields: [{ name: 'card', type: 'component', component: 'card', required: true }] },
   { name: 'grid', fields: [{ name: 'cards', type: 'blocks', allow: ['card'] }] },
 ]
 const field: Field = { name: 'body', type: 'blocks' }
@@ -62,6 +64,14 @@ describe('the mark of an empty required field', () => {
     const { w, marked, press } = make([card(text(0)), card(), card(text(2))])
     await press('Delete', 1)
     expect(marked()).toEqual([])
+    w.unmount()
+  })
+})
+
+describe('a required single component', () => {
+  it('marks its empty fields, not itself: publishing takes it as one with nothing filled in', () => {
+    const { w, marked } = make([{ _type: 'hero' }])
+    expect(marked()).toEqual(['body.0.card.heading'])
     w.unmount()
   })
 })

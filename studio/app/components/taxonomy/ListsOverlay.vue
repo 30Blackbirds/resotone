@@ -14,10 +14,10 @@ import {
   GTConfirmDialog,
   GTEmptyState,
   GTFileUpload,
+  GTIcon,
   GTInput,
   GTModal,
   GTOverflowMenu,
-  GTPageHeader,
   GTPagination,
   GTSearchField,
   GTSpinner,
@@ -64,6 +64,8 @@ async function loadLists() {
   loadError.value = ''
   try {
     lists.value = await api.lists()
+    // A list is always open beside the names.
+    if (!current.value && lists.value[0]) void open(lists.value[0])
   } catch (e) {
     loadError.value = refusal(e)
   } finally {
@@ -116,13 +118,6 @@ const languages = computed(() => {
   const own = current.value?.languages?.length ? current.value.languages : entryLanguages(entries.value)
   return [...own].sort()
 })
-
-const listColumns = computed(() => [
-  { key: 'label', label: t('List') },
-  { key: 'name', label: t('Technical name') },
-  { key: 'entries', label: t('Values'), numeric: true },
-  { key: 'actions', label: t('Actions'), width: 'var(--space-2xl)' },
-])
 
 const entryColumns = computed(() => [
   { key: 'value', label: t('Value') },
@@ -325,6 +320,7 @@ function onEntryMenu(e: ListEntry, item: OverflowMenuItem) {
   else if (item.value === 'delete') askDeleteEntry(e)
 }
 
+// Rename and Delete are not in the prototype's header; they sit in its menu.
 function listMenu(): OverflowMenuItem[] {
   return [
     { label: t('Rename'), value: 'rename' },
@@ -374,7 +370,6 @@ async function runExport() {
 }
 
 const asEntry = (row: Record<string, unknown>) => row as unknown as ListEntry
-const asList = (row: Record<string, unknown>) => row as unknown as List
 const fieldRefs = computed(() => usage.value.map((f) => `${f.component}.${f.field}`).join(', '))
 
 onMounted(loadLists)
@@ -399,33 +394,32 @@ onMounted(loadLists)
       :text="t('Create a list, then let an option field take its choices from it.')"
     />
 
-    <GTStack v-else>
-      <GTTable :columns="listColumns" :rows="lists as unknown as Record<string, unknown>[]" :caption="t('Lists')" density="compact">
-        <template #cell-label="{ row }">
-          <GTButton variant="link" @click="open(asList(row))">{{ row.label }}</GTButton>
-        </template>
-        <template #cell-name="{ value }"><code>{{ value }}</code></template>
-        <template #cell-actions="{ row }">
-          <GTOverflowMenu
-            v-if="props.canEdit"
-            :items="listMenu()"
-            align="right"
-            :aria-label="t('Actions for {name}', { name: String(row.label) })"
-            @select="onListMenu(asList(row), $event)"
-          />
-        </template>
-      </GTTable>
+    <div v-else class="lo__two">
+      <nav class="lo__side" :aria-label="t('Lists')">
+        <button
+          v-for="l in lists"
+          :key="l.id"
+          type="button"
+          class="lo__item"
+          :class="{ 'lo__item--on': l.id === current?.id }"
+          :aria-current="l.id === current?.id ? 'true' : undefined"
+          @click="open(l)"
+        >
+          <GTIcon name="list" size="sm" aria-hidden="true" />
+          <span class="lo__name">{{ l.label }}</span>{{ ' ' }}
+          <span class="lo__count">{{ l.entries }}</span>
+        </button>
+      </nav>
 
       <GTStack v-if="current" as="article" class="lo__list" :aria-label="current.label">
-        <GTPageHeader
-          :level="3"
-          :description="usage.length ? t('Used by {fields}', { fields: fieldRefs }) : t('No field uses this list yet.')"
-        >
-          <template #title>{{ current.label }} <code>{{ current.name }}</code></template>
-          <GTButton variant="outlined" @click="runExport">{{ t('Export CSV') }}</GTButton>
-          <GTButton v-if="props.canEdit" variant="outlined" @click="startImport">{{ t('Import CSV') }}</GTButton>
-          <GTButton v-if="props.canEdit" variant="primary" @click="startEntry()">{{ t('Add value') }}</GTButton>
-        </GTPageHeader>
+        <GTCluster as="header" align="center" gap="sm">
+          <h3 class="lo__title">{{ current.label }}</h3>
+          <code class="lo__muted">{{ current.name }}</code>
+          <span class="lo__sp" />
+          <GTButton v-if="props.canEdit" variant="outlined" size="sm" @click="startImport">{{ t('Import CSV') }}</GTButton>
+          <GTButton variant="outlined" size="sm" @click="runExport">{{ t('Export CSV') }}</GTButton>
+          <GTOverflowMenu v-if="props.canEdit" :items="listMenu()" align="right" :aria-label="t('Actions for {name}', { name: current.label })" @select="onListMenu(current, $event)" />
+        </GTCluster>
 
         <GTSearchField
           :model-value="search"
@@ -471,8 +465,12 @@ onMounted(loadLists)
         >
           {{ t('{from}–{to} of {total}', range) }}
         </GTPagination>
+        <button v-if="props.canEdit" type="button" class="lo__add" @click="startEntry()"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add value') }}</button>
+        <p class="lo__used">
+          <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ usage.length ? t('Used by {fields}', { fields: fieldRefs }) : t('No field uses this list yet.') }}
+        </p>
       </GTStack>
-    </GTStack>
+    </div>
 
     <GTModal v-model:open="form.open" :title="form.editing ? t('Rename list') : t('New list')" :close-label="t('Close')">
       <GTStack as="form" @submit.prevent="saveList">
@@ -568,9 +566,106 @@ onMounted(loadLists)
   margin: var(--space-xs) 0 0;
   color: var(--color-text-secondary);
 }
+.lo__two {
+  display: flex;
+  gap: var(--space-lg, 24px);
+  align-items: flex-start;
+}
+.lo__side {
+  width: 220px;
+  flex: none;
+  padding: 4px;
+  border: 1px solid var(--rz-border);
+  border-radius: var(--rz-radius-sm);
+  background: var(--rz-surface);
+}
+.lo__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--rz-radius-sm);
+  background: none;
+  color: var(--rz-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lo__item:hover {
+  background: var(--rz-bg-subtle);
+}
+.lo__item--on,
+.lo__item--on:hover {
+  background: var(--rz-selection-soft);
+  color: var(--rz-ink);
+}
+.lo__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lo__count {
+  font-family: var(--rz-font-mono);
+  font-size: 0.92em;
+}
 .lo__list {
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-border-light);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-md, 16px);
+  border: 1px solid var(--rz-border);
+  border-radius: var(--rz-radius-sm);
+  background: var(--rz-surface);
+}
+.lo__muted {
+  color: var(--rz-text-muted);
+}
+.lo__sp {
+  flex: 1;
+}
+.lo__add {
+  width: 100%;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--rz-border);
+  border-radius: var(--rz-radius-sm);
+  background: none;
+  color: var(--rz-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.lo__add:hover {
+  border-color: var(--rz-ink);
+  color: var(--rz-text);
+}
+.lo__item:focus-visible,
+.lo__add:focus-visible {
+  outline: 2px solid var(--rz-focus);
+  outline-offset: 1px;
+}
+.lo__used {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--rz-text-muted);
+  font-size: 0.92em;
+}
+@media (max-width: 720px) {
+  .lo__two {
+    flex-direction: column;
+  }
+  .lo__side,
+  .lo__list {
+    width: 100%;
+  }
 }
 .lo__wait {
   margin: 0;

@@ -1,9 +1,14 @@
 // The project's components (its content model) as the API serves them, and
 // the publish problems a document can have. Kept out of the pages so the rules
-// can be tested without a browser. The Components screens are a later
-// milestone; this is what the editor needs now.
+// can be tested without a browser. What the Components screen does with a
+// component being changed is in componentDraft.ts.
 import type { InjectionKey, Ref } from 'vue'
+import type { Field, FieldType } from '~/composables/useResonans'
 import type { Translate } from '~/utils/shell'
+
+/** The languages content is written in. Fixed for now; a project's own
+ *  languages are a later milestone. */
+export const CONTENT_LOCALES = ['da', 'en'] as const
 
 /** Whether the empty required fields are marked: once a saved draft has any
  *  (US-R132). SchemaField looks at the value on screen, so a mark goes when its
@@ -12,15 +17,9 @@ export const MARK_EMPTY: InjectionKey<Ref<boolean>> = Symbol('mark-empty')
 
 export type ComponentKind = 'content_type' | 'global' | 'nestable' | 'universal'
 
-export interface ComponentField {
-  name: string
-  type: string
-  label?: string
-  help?: string
-  required?: boolean
-  i18n?: boolean
+export interface ComponentField extends Field {
+  /** Deleted from the form; its stored values are kept. */
   removed?: boolean
-  [setting: string]: unknown
 }
 
 export interface ModelComponent {
@@ -30,10 +29,19 @@ export interface ModelComponent {
   fields: ComponentField[]
   listColumns?: string[]
   version: number
+  /** Where it is used; only in the list that asks for it. */
+  usage?: ComponentUsage
+}
+
+export interface ComponentUsage {
+  /** "component.field" names whose settings name it. */
+  fields: string[]
+  documents: number
+  unused: boolean
 }
 
 export interface FieldTypeInfo {
-  type: string
+  type: FieldType
   label: string
   translatable: boolean
   translatedByDefault: boolean
@@ -71,20 +79,6 @@ export function activeFields(c: Pick<ModelComponent, 'fields'>): ComponentField[
   return c.fields.filter((f) => !f.removed)
 }
 
-/** Whether a required field counts as empty: the server's rule, ruleCheck.empty
- *  in internal/schema/rules.go. A translated text is judged by the default
- *  locale, or by all of them until that is known. */
-export function isEmptyValue(f: Pick<ComponentField, 'type' | 'i18n'>, v: unknown, defaultLocale?: string): boolean {
-  if (v === undefined || v === null) return true
-  if (typeof v === 'string') return !v.trim()
-  if (Array.isArray(v)) return !v.length
-  if (typeof v !== 'object') return false
-  if (f.type === 'link') return isEmptyValue({ type: 'string' }, (v as { target?: unknown }).target)
-  if (!f.i18n || !['string', 'text', 'richtext'].includes(f.type)) return false
-  const texts = v as Record<string, unknown>
-  return (defaultLocale ? [texts[defaultLocale]] : Object.values(texts)).every((x) => isEmptyValue({ type: 'string' }, x))
-}
-
 // problemsFrom reads the problems out of a refused publish (422 with
 // {error, problems}). Any other error has none.
 export function problemsFrom(e: unknown): Problem[] {
@@ -97,28 +91,46 @@ export function problemsFrom(e: unknown): Problem[] {
   )
 }
 
-type LabelledField = Pick<ComponentField, 'name' | 'label'>
+type NamedField = Pick<ComponentField, 'name' | 'label'> & Partial<Pick<ComponentField, 'type' | 'component'>>
 
 /** A document as problemText reads it: its type's fields, the components they
  *  hold, and the values, which say which component is where. */
 export interface ProblemContext {
-  fields: LabelledField[]
-  components?: { name: string; fields: LabelledField[] }[]
+  fields: NamedField[]
+  components?: { name: string; fields: NamedField[] }[]
   body?: unknown
 }
 
-/** The label of the field a problem is about, followed into components by the
- *  _type of each. */
-function problemLabel(p: Problem, { fields, components = [], body }: ProblemContext): string {
-  let here = fields
+/** The innermost field or block on a path ("body.2.heading", "body[2].heading"):
+ *  its own path, which the form marks it with, and the last field on the way.
+ *  A list is followed by the _type of each block, a single component by its
+ *  field. */
+export function fieldAt(path: string, { fields, components = [], body }: ProblemContext): { path: string; field?: NamedField } {
+  const inside = (name?: string) => components.find((c) => c.name === name)?.fields
+  let here: NamedField[] | undefined = fields
   let value = body
-  let found: LabelledField | undefined
-  for (const seg of (p.path ?? '').split(/[.[\]]+/).filter(Boolean)) {
-    value = (value as Record<string, unknown> | undefined)?.[seg]
-    if (/^\d+$/.test(seg)) here = components.find((c) => c.name === (value as { _type?: string } | undefined)?._type)?.fields ?? []
-    else found = here.find((f) => f.name === seg) ?? found
+  let field: NamedField | undefined
+  const own: string[] = []
+  for (const seg of path.split(/[.[\]]+/).filter(Boolean)) {
+    value = (value as Record<string, unknown> | null | undefined)?.[seg]
+    if (/^\d+$/.test(seg)) {
+      const type = (value as { _type?: string } | null | undefined)?._type
+      if (!type) break
+      here = inside(type)
+    } else {
+      const f: NamedField | undefined = here?.find((x) => x.name === seg)
+      if (!f) break
+      field = f
+      here = f.type === 'component' ? inside(f.component) : undefined
+    }
+    own.push(seg)
   }
-  return found && found.name === p.field ? fieldLabel(found) : defaultLabel(p.field ?? '')
+  return { path: own.join('.'), field }
+}
+
+function problemLabel(p: Problem, context: ProblemContext): string {
+  const { field } = fieldAt(p.path ?? '', context)
+  return field && field.name === p.field ? fieldLabel(field) : defaultLabel(p.field ?? '')
 }
 
 // problemText is one line for a problem: which field, and what is wrong. An

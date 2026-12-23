@@ -482,7 +482,12 @@ func (s *PostgresStore) VersionBody(ctx context.Context, tenantID, id uuid.UUID,
 // Tree implements Editorial.
 func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter) ([]TreeItem, error) {
 	conds := []string{"d.deleted_at is null", "d.dataset = $1"}
-	args := []any{DefaultDataset}
+	titles := f.TitleFields
+	if titles == nil {
+		titles = map[string]string{}
+	}
+	args := []any{DefaultDataset, titles}
+	const titleValue = `(coalesce(dr.body, d.body) -> ($2::jsonb ->> d.type))`
 	if f.Type != "" {
 		args = append(args, f.Type)
 		conds = append(conds, fmt.Sprintf("d.type = $%d", len(args)))
@@ -490,7 +495,9 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 	if q := strings.TrimSpace(f.Q); q != "" {
 		args = append(args, "%"+likeEscape(strings.ToLower(q))+"%")
 		conds = append(conds, fmt.Sprintf(
-			`(lower(coalesce(dr.title, d.title)) like $%[1]d escape '\' or lower(coalesce(dr.slug, d.slug)) like $%[1]d escape '\')`, len(args)))
+			`(lower(coalesce(dr.title, d.title)) like $%[1]d escape '\' or lower(coalesce(dr.slug, d.slug)) like $%[1]d escape '\'
+			  or exists (select 1 from jsonb_path_query(%[2]s, '$.**') leaf
+			    where jsonb_typeof(leaf) in ('string', 'number') and lower(leaf #>> '{}') like $%[1]d escape '\'))`, len(args), titleValue))
 	}
 	if f.IDs != nil {
 		args = append(args, f.IDs)
@@ -498,7 +505,8 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 	}
 	q := `
 		select d.id, d.type, coalesce(dr.title, d.title), coalesce(dr.slug, d.slug), d.status,
-		       dr.document_id is not null, coalesce(dr.updated_at, d.updated_at), sc.publish_at
+		       dr.document_id is not null, coalesce(dr.updated_at, d.updated_at), sc.publish_at,
+		       ` + titleValue + `
 		from resonans_app.documents d
 		left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
 		left join resonans_app.document_schedules sc on sc.tenant_id = d.tenant_id and sc.document_id = d.id
@@ -514,7 +522,7 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 		for rows.Next() {
 			var it TreeItem
 			var hasDraft bool
-			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt); err != nil {
+			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &it.TitleValue); err != nil {
 				return fmt.Errorf("content: tree scan: %w", err)
 			}
 			it.Status = editorStatus(it.Status, hasDraft)

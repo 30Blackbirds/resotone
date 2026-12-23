@@ -122,7 +122,8 @@ export function pathOfKey(body: unknown, key: string, prefix = ''): string | nul
 }
 
 /** A copy of the body with the text typed on the page set at a body path.
- *  A translated value ({da, en}) gets the text in `locale` only. Returns null
+ *  A translated value ({da, en}) gets the text in `locale` only. An emptied
+ *  text stores no value, as in the form (SchemaField). Returns null
  *  when the path does not lead to a text: the page cannot create fields. */
 export function setText(body: Record<string, unknown>, path: string, value: string, locale: string): Record<string, unknown> | null {
   if (!isValidPath(path)) return null
@@ -137,8 +138,14 @@ export function setText(body: Record<string, unknown>, path: string, value: stri
   const last = segs.at(-1)!
   const parent = node as Record<string, unknown>
   const cur = parent[last]
-  if (typeof cur === 'string' || cur === undefined || cur === null) parent[last] = value
-  else if (typeof cur === 'object' && !Array.isArray(cur)) (cur as Record<string, unknown>)[locale] = value
-  else return null
+  const put = (o: Record<string, unknown>, key: string) => {
+    if (value || Array.isArray(o)) o[key] = value
+    else delete o[key]
+  }
+  if (typeof cur === 'string' || cur === undefined || cur === null) put(parent, last)
+  else if (typeof cur === 'object' && !Array.isArray(cur)) {
+    put(cur as Record<string, unknown>, locale)
+    if (!Object.keys(cur).length) delete parent[last]
+  } else return null
   return out
 }

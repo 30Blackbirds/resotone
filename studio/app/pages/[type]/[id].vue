@@ -8,13 +8,15 @@
 // body. Selection works both ways: click an element in the preview → its
 // block/field is selected in the editor, and the other way round.
 import { debounce } from '@grundtone/utils'
+import FieldForm from '~/components/editor/FieldForm.vue'
 import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
 import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
 import { atLeast } from '~/utils/workspace'
 import { saveRefusal } from '~/utils/shell'
 import { openBlocksAround } from '~/utils/editor/openBlocks'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
-import { MARK_EMPTY, problemText, type Problem } from '~/utils/components'
+import { fieldAt, MARK_EMPTY, problemText, type Problem } from '~/utils/components'
+import { SELECTED_PATH } from '~/utils/fieldLayout'
 
 const { t } = useT()
 const route = useRoute()
@@ -39,10 +41,6 @@ await useAsyncData(() => `draft-${id.value}`, () => ed.load().then(() => true), 
 const doc = computed(() => ed.doc.value)
 
 const docType = computed(() => sch.value?.docTypes.find((d) => d.type === doc.value?.type))
-// The prototype's page: the block list leads, the other fields sit under
-// "Details" (open when the type has no blocks to lead with).
-const blockFields = computed(() => (docType.value?.fields || []).filter((f) => f.type === 'blocks'))
-const otherFields = computed(() => (docType.value?.fields || []).filter((f) => f.type !== 'blocks'))
 const typeLabel = (type: string) => {
   const words = type.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
   return words.charAt(0).toUpperCase() + words.slice(1)
@@ -104,13 +102,9 @@ watch(
   },
 )
 
+const problemContext = computed(() => ({ fields: docType.value?.fields ?? [], components: sch.value?.blocks, body: body.value }))
 const textOf = (p: Problem) =>
-  problemText(t, p, { fields: docType.value?.fields ?? [], components: sch.value?.blocks, body: body.value })
-
-// A problem names "body[2].heading"; the form selects "body.2.heading".
-function problemPath(path: string): string {
-  return path.replace(/\[(\d+)\]/g, '.$1')
-}
+  problemText(t, p, problemContext.value)
 
 async function duplicate() {
   if (!doc.value) return
@@ -121,20 +115,10 @@ async function duplicate() {
 // The empty required fields say so where they are (US-R132).
 provide(MARK_EMPTY, computed(() => ed.problems.value.some((p) => p.rule === 'required')))
 
-/** Selects the field a problem is about, in the component that holds it. */
-async function jumpTo(path: string) {
-  const inPreview = bodyToEnvelopePath(problemPath(path), blocksField.value)
-  if (!inPreview) return
-  onPreviewSelect(inPreview)
-  // The component's row opens first; its field can take the focus after that.
-  await nextTick()
-  onPreviewSelect(inPreview)
-}
-
 /** Whether broken rules stopped the last action; then the first is selected. */
 function blocked(): boolean {
   const first = ed.notice.value?.kind === 'error' ? ed.problems.value[0] : undefined
-  if (first?.path) void jumpTo(first.path)
+  if (first?.path) void select(first.path)
   return !!first
 }
 
@@ -211,6 +195,7 @@ onBeforeUnmount(() => loadEnvelope.cancel())
 // and its block; the preview gets the envelope path.
 const editorPane = ref<HTMLElement | null>(null)
 const selected = ref<string | null>(null)
+provide(SELECTED_PATH, selected)
 // The selected component: the innermost one with a _key on the selected
 // path, so a card in a grid is the card (US-R112). Comments are about it too.
 const selectedKey = computed(() => {
@@ -232,30 +217,48 @@ function fieldEl(path: string) {
   return editorPane.value?.querySelector<HTMLElement>(`[data-field-path="${CSS.escape(path)}"]`) ?? null
 }
 
-// Preview click → nearest ancestor that has a field in the editor (a click on a
-// block's inner element without its own field lands on the block).
-function onPreviewSelect(envPath: string) {
-  const bodyPath = envelopeToBodyPath(envPath, blocksField.value)
-  if (!bodyPath) return
-  const segs = bodyPath.split('.')
+/** Selects a field or a block and shows it: the tabs and the closed blocks
+ *  around it open, and the field takes the cursor. */
+async function select(at: string) {
+  const { path } = fieldAt(at, problemContext.value)
+  if (!path) return
+  // Selecting it opens its tabs. Again, too, when another tab was opened since.
+  if (selected.value === path) {
+    selected.value = null
+    await nextTick()
+  }
+  selected.value = path
+  await nextTick()
+  // A tab takes the length of its transition to show its fields.
+  for (let i = 0; i < 40 && !fieldEl(path); i++) await new Promise((done) => setTimeout(done, 25))
+  if (selected.value !== path) return // something else was picked meanwhile
+  // A field that is not shown (US-R241) leaves the nearest one around it.
+  const segs = path.split('.')
   for (let n = segs.length; n > 0; n--) {
     const p = segs.slice(0, n).join('.')
     const el = fieldEl(p)
-    if (el) {
-      openBlocksAround(el)
-      selected.value = p
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      el.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]')?.focus({ preventScroll: true })
-      return
-    }
+    if (!el) continue
+    openBlocksAround(el)
+    selected.value = p
+    await nextTick() // a field in a closed block cannot take the cursor
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]')?.focus({ preventScroll: true })
+    return
   }
+}
+
+// Preview click → the innermost field under it (a click on a block's inner
+// element without its own field lands on the block).
+function onPreviewSelect(envPath: string) {
+  const path = envelopeToBodyPath(envPath, blocksField.value)
+  if (path) void select(path)
 }
 
 // A v2 bridge selects a component by its _key; one Studio does not know is
 // ignored (US-R112).
 function onPreviewSelectKey(key: string) {
   const path = pathOfKey(body.value, key)
-  if (path) onPreviewSelect(bodyToEnvelopePath(path, blocksField.value) ?? '')
+  if (path) void select(path)
 }
 
 // Text typed on the page (US-R114): the field in the panel follows it.
@@ -353,7 +356,7 @@ watch(
       <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
         <ul class="ed__missing">
           <li v-for="(p, i) in ed.problems.value" :key="i">
-            <GTButton v-if="p.path" variant="link" size="sm" @click="jumpTo(p.path)">{{ textOf(p) }}</GTButton>
+            <GTButton v-if="p.path" variant="link" size="sm" @click="select(p.path)">{{ textOf(p) }}</GTButton>
             <span v-else>{{ textOf(p) }}</span>
           </li>
         </ul>
@@ -383,29 +386,7 @@ watch(
           >
             <template #editor>
               <div ref="editorPane" class="ve-editor" @click="onEditorPick" @focusin="onEditorPick">
-                <div class="ve-blocks">
-                  <SchemaField
-                    v-for="f in blockFields"
-                    :key="f.name"
-                    :field="f"
-                    :path="f.name"
-                    :block-defs="sch?.blocks || []"
-                    :model-value="body[f.name]"
-                    @update:model-value="(v: unknown) => setField(f.name, v)"
-                  />
-                </div>
-                <details v-if="otherFields.length" class="ve-details" :open="!blockFields.length">
-                  <summary>{{ t('Details') }}</summary>
-                  <SchemaField
-                    v-for="f in otherFields"
-                    :key="f.name"
-                    :field="f"
-                    :path="f.name"
-                    :block-defs="sch?.blocks || []"
-                    :model-value="body[f.name]"
-                    @update:model-value="(v: unknown) => setField(f.name, v)"
-                  />
-                </details>
+                <FieldForm :fields="docType?.fields || []" :values="body" :block-defs="sch?.blocks || []" @update="setField" />
               </div>
             </template>
           </VisualPreview>
@@ -413,15 +394,7 @@ watch(
       </template>
 
       <div v-else ref="editorPane" class="ve-form" @click="onEditorPick" @focusin="onEditorPick">
-        <SchemaField
-          v-for="f in docType?.fields || []"
-          :key="f.name"
-          :field="f"
-          :path="f.name"
-          :block-defs="sch?.blocks || []"
-          :model-value="body[f.name]"
-          @update:model-value="(v: unknown) => setField(f.name, v)"
-        />
+        <FieldForm :fields="docType?.fields || []" :values="body" :block-defs="sch?.blocks || []" @update="setField" />
         <p v-if="!docType" class="rz-field__hint">{{ t('Unknown document type "{type}": not in the schema.', { type: doc.type }) }}</p>
       </div>
     </div>
@@ -505,23 +478,6 @@ watch(
 }
 .ve-editor {
   padding-left: 8px;
-}
-/* The block list leads without a field label, as in the prototype. */
-.ve-blocks > :deep(.rz-field > .rz-field__label) {
-  display: none;
-}
-.ve-details {
-  margin-top: 24px;
-  border-top: 1px solid var(--rz-border);
-  padding-top: 12px;
-}
-.ve-details > summary {
-  cursor: pointer;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  font-weight: 600;
-  color: var(--rz-text);
 }
 .ve-form {
   max-width: 720px;

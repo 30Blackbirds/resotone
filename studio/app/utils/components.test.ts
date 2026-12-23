@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { t } from '~/test/nuxt'
-import { activeFields, defaultLabel, fieldLabel, isEmptyValue, problemsFrom, problemText } from './components'
+import { activeFields, defaultLabel, fieldAt, fieldLabel, problemsFrom, problemText, type ComponentField } from './components'
 
 describe('defaultLabel', () => {
   it.each([
@@ -25,7 +25,7 @@ describe('fieldLabel', () => {
 
 describe('activeFields', () => {
   it('leaves out removed fields', () => {
-    const fields = [
+    const fields: ComponentField[] = [
       { name: 'a', type: 'string' },
       { name: 'b', type: 'string', removed: true },
     ]
@@ -51,8 +51,27 @@ describe('problemsFrom', () => {
   })
 })
 
+describe('fieldAt', () => {
+  const context = {
+    fields: [{ name: 'body', type: 'blocks' as const }, { name: 'tags', type: 'array' as const }],
+    components: [{ name: 'card', fields: [{ name: 'heading' }] }],
+    body: { body: [{ _type: 'card' }, { _type: 'gone' }], tags: ['a'] },
+  }
+  it.each([
+    ['body[0].heading', 'body.0.heading'],
+    ['body.0.heading.da', 'body.0.heading'],
+    ['body.0.eyebrow', 'body.0'],
+    ['body.1.heading', 'body.1'],
+    ['body.7', 'body'],
+    ['tags.0', 'tags'],
+    ['gone', ''],
+  ])('%s is in %s', (path, want) => {
+    expect(fieldAt(path, context).path).toBe(want)
+  })
+})
+
 describe('problemText', () => {
-  const fields = [{ name: 'genre', type: 'string', label: 'Genre of music' }]
+  const fields = [{ name: 'genre', type: 'string' as const, label: 'Genre of music' }]
   it('names a top-level field by its label', () => {
     expect(problemText(t, { path: 'genre', field: 'genre', rule: 'choice', message: 'genre is not a choice' }, { fields })).toBe(
       'Genre of music: genre is not a choice',
@@ -74,6 +93,18 @@ describe('problemText', () => {
     expect(problemText(t, required('body[0].cards[0].heading', 'heading'), context)).toBe('Headline is required')
     expect(problemText(t, required('body[4].cover_image', 'cover_image'), context)).toBe('Cover image is required')
   })
+  it('names a required field inside a single Component field by its label', () => {
+    const components = [
+      { name: 'hero', fields: [{ name: 'action', type: 'component' as const, component: 'button' }] },
+      { name: 'button', fields: [{ name: 'action_text', label: 'Button text' }] },
+    ]
+    const fields = [{ name: 'hero', type: 'component' as const, component: 'hero' }]
+    const p = { path: 'hero.action.action_text', field: 'action_text', rule: 'required', message: 'x' }
+    // A page from before the field was added holds nothing there yet.
+    for (const body of [{}, { hero: { _type: 'hero', action: { _type: 'button' } } }]) {
+      expect(problemText(t, p, { fields, components, body })).toBe('Button text is required')
+    }
+  })
   it('uses the default label for a field without a path', () => {
     expect(problemText(t, { field: 'cover_image', rule: 'alt', message: 'needs alt text' })).toBe('Cover image: needs alt text')
   })
@@ -81,30 +112,5 @@ describe('problemText', () => {
     expect(problemText(t, { rule: 'unknownComponent', message: 'the project has no component x' })).toBe(
       'the project has no component x',
     )
-  })
-})
-
-describe('isEmptyValue', () => {
-  const text = { type: 'string', i18n: true }
-  it.each([
-    [{ type: 'string' }, undefined, true],
-    [{ type: 'string' }, ' ', true],
-    [{ type: 'string' }, 'a', false],
-    [{ type: 'number' }, 0, false],
-    [{ type: 'boolean' }, false, false],
-    [{ type: 'array' }, [], true],
-    [{ type: 'blocks' }, [{ _type: 'card' }], false],
-    [{ type: 'link' }, { kind: 'url', target: '' }, true],
-    [{ type: 'link' }, { kind: 'url', target: 'https://example.com' }, false],
-    [{ type: 'component' }, {}, false],
-    [text, { da: '', en: 'a' }, true],
-    [text, { da: 'a' }, false],
-    [text, {}, true],
-  ])('%o with %o: %s', (field, value, want) => {
-    expect(isEmptyValue(field, value, 'da')).toBe(want)
-  })
-  it('takes a text in any language until the default one is known', () => {
-    expect(isEmptyValue(text, { da: '', en: 'a' })).toBe(false)
-    expect(isEmptyValue(text, { da: '', en: '' })).toBe(true)
   })
 })

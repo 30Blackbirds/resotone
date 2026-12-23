@@ -33,6 +33,20 @@ export type EventName =
   | 'navigation.item_added'
   | 'navigation.item_removed'
   | 'navigation.reordered'
+  | 'components.viewed'
+  | 'components.unused_listed'
+  | 'component.created'
+  | 'component.renamed'
+  | 'component.saved'
+  | 'component.deleted'
+  | 'component.delete_refused'
+  | 'field.added'
+  | 'field.updated'
+  | 'field.reordered'
+  | 'field.renamed'
+  | 'field.type_changed'
+  | 'field.deleted'
+  | 'media.alt_required'
 
 export function track(name: EventName, data?: Record<string, string | number>): void {
   addBreadcrumb({ category: 'studio', message: name, data, level: 'info' })

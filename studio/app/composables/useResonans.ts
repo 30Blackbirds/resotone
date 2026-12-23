@@ -2,7 +2,7 @@
 // is schema-driven: it fetches the registry and renders nav + forms from it, so
 // there are no hardcoded content types here.
 
-import type { FieldTypeInfo, ModelComponent, Problem } from '~/utils/components'
+import type { Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
 import type {
   Comment, DraftInput, EditorDocument, HistoryEntry, Member, Schedule, TreeItem,
@@ -26,6 +26,9 @@ export type FieldType =
   | 'reference'
   | 'blocks'
   | 'array'
+  | 'link'
+  | 'component'
+  | 'navigation'
 
 export interface Field {
   name: string
@@ -47,6 +50,40 @@ export interface Field {
   label?: string
   /** Shown under the field. */
   help?: string
+  /** Filled in on new documents. */
+  default?: unknown
+
+  // What the type needs (US-R221 to US-R237); the API checks them when a
+  // component is saved and applies them when a document is published.
+  minLength?: number
+  maxLength?: number
+  min?: number
+  max?: number
+  integer?: boolean
+  includeTime?: boolean
+  earliest?: string
+  latest?: string
+  formatting?: string[]
+  assetKinds?: string[]
+  requireAlt?: boolean
+  /** asset: a gallery; enum: several choices */
+  multiple?: boolean
+  display?: 'dropdown' | 'radio' | 'checkboxes'
+  minItems?: number
+  maxItems?: number
+  component?: string
+  refs?: string[]
+  linkKinds?: string[]
+  newTab?: boolean
+  sites?: string[]
+
+  // How the field sits in the editor (US-R238 to US-R241).
+  /** The tab it is under; empty is Content. */
+  group?: string
+  width?: 'full' | 'half'
+  useAsTitle?: boolean
+  /** Shown only when this other field is filled in. */
+  showWhen?: string
 }
 
 // GET /api/v1/me: who is signed in, their organisations and the projects they
@@ -403,8 +440,6 @@ export function useResonans() {
     // breaks (US-R209). Saving is never blocked by them.
     documentProblems: (id: string) =>
       req<{ problems: Problem[] }>(`/api/v1/documents/${id}/problems`).then((r) => r.problems),
-    listComponents: () => req<{ components: ModelComponent[] }>('/api/v1/components').then((r) => r.components),
-    fieldTypes: () => req<{ fieldTypes: FieldTypeInfo[] }>('/api/v1/field-types').then((r) => r.fieldTypes),
     // The media library (docs/api/openapi.yaml, /api/v1/assets and /api/v1/asset-folders).
     listAssets: (q: ListQuery = {}) => req<MediaPage>(`/api/v1/assets${listQuery(q)}`),
     getAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}`),

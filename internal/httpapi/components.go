@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -48,6 +49,7 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 		settings *schema.SettingsError
 		inUse    *components.InUseError
 		loss     *components.LossError
+		cond     *components.ConditionError
 	)
 	switch {
 	case errors.As(err, &settings):
@@ -56,6 +58,8 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 		writeJSON(w, http.StatusConflict, map[string]any{"error": inUse.Error(), "usage": inUse.Usage})
 	case errors.As(err, &loss):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": loss.Error(), "field": loss.Field, "setting": loss.Setting, "preview": loss.Preview})
+	case errors.As(err, &cond):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "field_is_condition", "error": cond.Error(), "fields": cond.Fields})
 	case errors.Is(err, components.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, errBody("no such component"))
 	case errors.Is(err, components.ErrFieldNotFound):
@@ -63,7 +67,7 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 	case errors.Is(err, components.ErrNameTaken):
 		writeJSON(w, http.StatusConflict, errBody("a component of that name already exists in this project"))
 	case errors.Is(err, components.ErrFieldTaken):
-		writeJSON(w, http.StatusConflict, errBody("the component already has a field of that name; restore it if it was removed"))
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "field_taken", "error": "the component already has a field of that name; restore it if it was removed"})
 	case errors.Is(err, components.ErrStale):
 		writeJSON(w, http.StatusConflict, errBody("the component changed since you read it; reload it and make your change again"))
 	case errors.Is(err, components.ErrKindChange):
@@ -105,6 +109,15 @@ func (h *Handlers) listComponents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	switch r.URL.Query().Get("include") {
+	case "":
+	case "usage":
+		h.listComponentsWithUsage(w, r, tenant)
+		return
+	default:
+		writeJSON(w, http.StatusBadRequest, errBody("include can only be usage"))
+		return
+	}
 	cs, err := h.components.List(r.Context(), tenant)
 	if err != nil {
 		h.componentError(w, r, err)
@@ -112,6 +125,17 @@ func (h *Handlers) listComponents(w http.ResponseWriter, r *http.Request) {
 	}
 	if cs == nil {
 		cs = []schema.Component{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"components": cs})
+}
+
+// listComponentsWithUsage is the list with where each component is used, so
+// the unused ones can be marked and filtered (US-R207).
+func (h *Handlers) listComponentsWithUsage(w http.ResponseWriter, r *http.Request, tenant uuid.UUID) {
+	cs, err := h.components.ListWithUsage(r.Context(), tenant)
+	if err != nil {
+		h.componentError(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"components": cs})
 }
@@ -254,6 +278,21 @@ func (h *Handlers) addComponentField(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, c)
 }
 
+// readVersion is the component version a change was made from, 0 when the
+// request does not say. ok is false after it answered 400.
+func readVersion(w http.ResponseWriter, r *http.Request) (version int, ok bool) {
+	v := r.URL.Query().Get("version")
+	if v == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		writeJSON(w, http.StatusBadRequest, errBody("version must be a positive whole number"))
+		return 0, false
+	}
+	return n, true
+}
+
 // removeComponentField takes a field off the form. Its values stay in the
 // documents and the field can be restored (US-R213); the answer says how many
 // documents hold a value.
@@ -262,8 +301,12 @@ func (h *Handlers) removeComponentField(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	version, ok := readVersion(w, r)
+	if !ok {
+		return
+	}
 	field := r.PathValue("field")
-	c, held, err := h.components.RemoveField(r.Context(), tenant, id, field)
+	c, held, err := h.components.RemoveField(r.Context(), tenant, id, field, version)
 	if err != nil {
 		h.componentError(w, r, err)
 		return
@@ -277,8 +320,12 @@ func (h *Handlers) restoreComponentField(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	version, ok := readVersion(w, r)
+	if !ok {
+		return
+	}
 	field := r.PathValue("field")
-	c, err := h.components.RestoreField(r.Context(), tenant, id, field)
+	c, err := h.components.RestoreField(r.Context(), tenant, id, field, version)
 	if err != nil {
 		h.componentError(w, r, err)
 		return
@@ -346,14 +393,24 @@ func (h *Handlers) documentProblems(w http.ResponseWriter, r *http.Request) {
 // type the project no longer has is one problem, not an error: it stays
 // readable and savable, and cannot be published.
 func (h *Handlers) problems(ctx context.Context, tenant uuid.UUID, docType string, body json.RawMessage) ([]schema.Problem, error) {
+	return h.check(ctx, tenant, docType, body, schema.RuleOptions{})
+}
+
+// check is problems with options of its own; the project's are filled in.
+func (h *Handlers) check(ctx context.Context, tenant uuid.UUID, docType string, body json.RawMessage, opt schema.RuleOptions) ([]schema.Problem, error) {
 	reg := schema.FromContext(ctx)
 	if _, ok := reg.DocType(docType); !ok {
 		return []schema.Problem{{Rule: "unknownComponent", Message: "the project has no component " + docType}}, nil
 	}
-	problems, err := schema.CheckRules(reg, docType, body, schema.RuleOptions{
-		DefaultLocale: h.defaultLocale,
-		Lookups:       &lookups{h: h, ctx: ctx, tenant: tenant},
-	})
+	opt.DefaultLocale, opt.Lookups = h.defaultLocale, &lookups{h: h, ctx: ctx, tenant: tenant}
+	if h.media != nil {
+		rules, err := h.media.Rules(ctx, tenant)
+		if err != nil {
+			return nil, err
+		}
+		opt.ProjectRequiresAlt = rules.RequireAlt
+	}
+	problems, err := schema.CheckRules(reg, docType, body, opt)
 	if err != nil {
 		return nil, err
 	}

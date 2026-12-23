@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -127,7 +128,14 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type")}
+	reg := schema.FromContext(r.Context())
+	titles := map[string]schema.Field{}
+	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type"), TitleFields: map[string]string{}}
+	for _, dt := range reg.DocTypes() {
+		if t, ok := schema.MarkedTitle(dt.Fields); ok {
+			titles[dt.Type], f.TitleFields[dt.Type] = t, t.Name
+		}
+	}
 	items, err := h.editorial.Tree(r.Context(), tid, f)
 	if err != nil {
 		h.writeErr(w, err)
@@ -135,11 +143,15 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	}
 	// Global settings never show in the tree (US-R110): a singleton type's
 	// document is edited in Global settings.
-	reg := schema.FromContext(r.Context())
 	out := items[:0]
 	for _, it := range items {
 		if dt, ok := reg.DocType(it.Type); ok && dt.Singleton {
 			continue
+		}
+		// The title field names the document (US-R240). While it is empty the
+		// document's own title does.
+		if t := schema.TitleText(titles[it.Type], it.TitleValue, h.defaultLocale); t != "" {
+			it.Title = t
 		}
 		out = append(out, it)
 	}
@@ -192,6 +204,9 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		if h.altRefused(w, r, tid, cur.Type, cur.Body, clean) {
+			return
+		}
 		in.Body = &clean
 	}
 	d, err := h.editorial.SaveDraft(r.Context(), tid, id, content.DraftInput{
@@ -204,12 +219,55 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
+// altRefused answers 422 alt_required when a save puts an image without alt
+// text in a field that requires it, by its own setting or the project's rule
+// (US-R229). An image the document already had, shown or hidden by a condition,
+// is no reason to refuse: it was there before the rule was.
+func (h *Handlers) altRefused(w http.ResponseWriter, r *http.Request, tenant uuid.UUID, docType string, before, after json.RawMessage) bool {
+	next, err := h.problems(r.Context(), tenant, docType, after)
+	if err != nil {
+		h.writeErr(w, err)
+		return true
+	}
+	missing := altProblems(next)
+	if len(missing) == 0 {
+		return false
+	}
+	prev, err := h.check(r.Context(), tenant, docType, before, schema.RuleOptions{IncludeHidden: true})
+	if err != nil {
+		h.writeErr(w, err)
+		return true
+	}
+	had := map[[2]string]bool{}
+	for _, p := range altProblems(prev) {
+		had[[2]string{p.Field, p.Asset}] = true
+	}
+	missing = slices.DeleteFunc(missing, func(p schema.Problem) bool { return had[[2]string{p.Field, p.Asset}] })
+	if len(missing) == 0 {
+		return false
+	}
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+		"code": "alt_required", "error": "the image needs alt text before it can be used here", "problems": missing,
+	})
+	return true
+}
+
+func altProblems(problems []schema.Problem) []schema.Problem {
+	var out []schema.Problem
+	for _, p := range problems {
+		if p.Rule == "alt" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // ruleBroken is the 422 a publish or schedule answers while the draft breaks
 // a rule of its component (US-R132, US-R209). The draft is kept.
 func ruleBroken(problems []schema.Problem) map[string]any {
 	return map[string]any{
 		"code":     "rule_broken",
-		"error":    problemsMessage(len(problems)),
+		"error":    problemsMessage(len(schema.Blocking(problems))),
 		"problems": problems,
 	}
 }
@@ -239,7 +297,7 @@ func (h *Handlers) publishDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	if len(problems) > 0 {
+	if schema.Blocks(problems) {
 		writeJSON(w, http.StatusUnprocessableEntity, ruleBroken(problems))
 		return
 	}
@@ -421,7 +479,7 @@ func (h *Handlers) setSchedule(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	if problems, err := h.problems(r.Context(), tid, cur.Type, cur.Body); err == nil && len(problems) > 0 {
+	if problems, err := h.problems(r.Context(), tid, cur.Type, cur.Body); err == nil && schema.Blocks(problems) {
 		writeJSON(w, http.StatusUnprocessableEntity, ruleBroken(problems))
 		return
 	}
@@ -462,8 +520,8 @@ func ScheduleCheck(d Deps) content.ScheduleCheck {
 		if err != nil {
 			return err
 		}
-		if len(problems) > 0 {
-			return errors.New(problemsMessage(len(problems)))
+		if n := len(schema.Blocking(problems)); n > 0 {
+			return errors.New(problemsMessage(n))
 		}
 		return nil
 	}

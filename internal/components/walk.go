@@ -1,5 +1,7 @@
 package components
 
+import "encoding/json"
+
 // The functions here read and rewrite decoded document bodies. A component
 // appears in a body in two ways: as the document itself (the root object,
 // when the document's type is the component), and nested, as any object whose
@@ -88,13 +90,18 @@ func eachValue(v any, s scope, field string, fn func(any)) {
 	})
 }
 
-// containsNested reports whether a body holds the component nested anywhere.
-func containsNested(v any, name string) bool {
-	found := false
+// nestedTypes names every component a body holds nested, at any depth. A body
+// that is not JSON holds none.
+func nestedTypes(raw json.RawMessage) map[string]bool {
+	out := map[string]bool{}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return out
+	}
 	visitObjects(v, func(obj map[string]any, isRoot bool) {
-		if !isRoot && obj["_type"] == name {
-			found = true
+		if t, ok := obj["_type"].(string); ok && !isRoot {
+			out[t] = true
 		}
 	})
-	return found
+	return out
 }

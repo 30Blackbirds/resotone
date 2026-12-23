@@ -368,7 +368,7 @@ func (h *Handlers) patchDocument(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			clean, ok := h.sanitizeBody(w, r, existing.Type, raw)
-			if !ok {
+			if !ok || h.altRefused(w, r, tid, existing.Type, existing.Body, clean) {
 				return
 			}
 			in.Body = &clean

@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { GTIcon } from '@grundtone/vue'
+import FieldForm from '~/components/editor/FieldForm.vue'
+import LinkField from '~/components/editor/LinkField.vue'
+import OptionField from '~/components/editor/OptionField.vue'
+import { CONTENT_LOCALES, fieldLabel, MARK_EMPTY } from '~/utils/components'
+import { filledIn } from '~/utils/fieldLayout'
 import type { BlockType, Field } from '~/composables/useResonans'
-import { isEmptyValue, MARK_EMPTY } from '~/utils/components'
 
 // SchemaField renders ONE schema field into an input, driven entirely by the
 // field definition (type + i18n). This is the core of the schema-driven editor:
@@ -18,18 +22,20 @@ const { t } = useT()
 const props = defineProps<{ field: Field; modelValue: unknown; blockDefs?: BlockType[]; path?: string; locale?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [unknown] }>()
 
-// Active locales — v1 hardcoded; later resolved from the tenant config.
-const LOCALES = ['da', 'en'] as const
-// The field's name as editors see it; every input of the field is named by it.
-const fieldName = computed(() => props.field.label?.trim() || props.field.name)
+// The field's label as editors see it; every input of the field is named by it.
+const fieldName = computed(() => fieldLabel(props.field))
 const labelId = useId()
-const shownLocales = computed(() => (props.locale ? [props.locale] : [...LOCALES]))
+const shownLocales = computed(() => (props.locale ? [props.locale] : [...CONTENT_LOCALES]))
 
 // The field is empty and blocks publishing (US-R132).
 const markEmpty = inject(MARK_EMPTY, null)
 const { info } = useInstallation()
 const missing = computed(
-  () => !!markEmpty?.value && !!props.field.required && isEmptyValue(props.field, props.modelValue, info.value?.defaultLocale),
+  () =>
+    !!markEmpty?.value &&
+    !!props.field.required &&
+    props.field.type !== 'component' && // its own fields are what is empty
+    !filledIn(props.field, props.modelValue, info.value?.defaultLocale),
 )
 
 // i18n string/text render as per-locale inputs; i18n richtext gets its own
@@ -48,10 +54,13 @@ function i18nVal(loc: string): string {
   const o = props.modelValue as Record<string, string> | undefined
   return (o && typeof o === 'object' ? o[loc] : '') ?? ''
 }
+// A text that is emptied is no value, so it does not stand in the way of
+// another type for the field later (US-R219).
 function setI18n(loc: string, v: string) {
   const o = { ...((props.modelValue as Record<string, string>) || {}) }
-  o[loc] = v
-  set(o)
+  if (v) o[loc] = v
+  else delete o[loc]
+  set(Object.keys(o).length ? o : undefined)
 }
 
 // `array` of strings (`items: string`): chips + add box, or a multi-select when
@@ -117,6 +126,29 @@ function setAsset(id: string, alt: string) {
   set(alt ? { asset: id, alt } : id)
 }
 
+// A gallery (several files, US-R228): a list of file ids, in order.
+const gallery = computed(() =>
+  (Array.isArray(props.modelValue) ? props.modelValue : []).map((v) =>
+    typeof v === 'string' ? v : ((v as { asset?: string } | null)?.asset ?? ''),
+  ),
+)
+function setGallery(i: number, id: string) {
+  const next = Array.isArray(props.modelValue) ? [...props.modelValue] : []
+  if (id) next[i] = id
+  else next.splice(i, 1)
+  set(next)
+}
+
+// The one component a Component field holds (US-R233).
+const component = computed(() => props.blockDefs?.find((b) => b.name === props.field.component))
+const componentValue = computed(() => (props.modelValue && typeof props.modelValue === 'object' ? (props.modelValue as Record<string, unknown>) : {}))
+function setInside(name: string, v: unknown) {
+  set({ ...componentValue.value, _type: props.field.component, [name]: v })
+}
+
+// A reference says which types it takes: several, or the older single one.
+const refTypes = computed(() => (props.field.refs?.length ? props.field.refs : [props.field.ref ?? '']).join(', '))
+
 // datetime: the form uses a local `datetime-local` input; the stored value is
 // RFC 3339 (UTC). An unparseable stored value shows as empty rather than throwing.
 const datetimeLocal = computed(() => {
@@ -127,7 +159,7 @@ const datetimeLocal = computed(() => {
 })
 function setDatetime(v: string) {
   const d = new Date(v)
-  set(v && !Number.isNaN(d.getTime()) ? d.toISOString() : '')
+  set(v && !Number.isNaN(d.getTime()) ? d.toISOString() : undefined)
 }
 
 // mediaEmbed: the editor pastes a URL (or an embed snippet); the server
@@ -225,30 +257,32 @@ const urlInvalid = computed(() => {
       class="rz-input"
       :type="field.format === 'email' ? 'email' : 'text'"
       :value="scalar"
-      @input="set(($event.target as HTMLInputElement).value)"
+      @input="set(($event.target as HTMLInputElement).value || undefined)"
     />
     <textarea :aria-labelledby="labelId"
       v-else-if="field.type === 'text'"
       class="rz-textarea"
       :value="scalar"
-      @input="set(($event.target as HTMLTextAreaElement).value)"
+      @input="set(($event.target as HTMLTextAreaElement).value || undefined)"
     />
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'number'"
       class="rz-input"
       type="number"
       :value="scalar"
-      @input="set(Number(($event.target as HTMLInputElement).value))"
+      @input="set(($event.target as HTMLInputElement).value === '' ? undefined : Number(($event.target as HTMLInputElement).value))"
     />
     <input :aria-labelledby="labelId"
-      v-else-if="field.type === 'date'"
+      v-else-if="field.type === 'date' && !field.includeTime"
+      :min="field.earliest"
+      :max="field.latest"
       class="rz-input"
       type="date"
       :value="scalar"
       @input="set(($event.target as HTMLInputElement).value || undefined)"
     />
     <input :aria-labelledby="labelId"
-      v-else-if="field.type === 'datetime'"
+      v-else-if="field.type === 'datetime' || field.type === 'date'"
       class="rz-input"
       type="datetime-local"
       :value="datetimeLocal"
@@ -260,7 +294,7 @@ const urlInvalid = computed(() => {
         type="url"
         placeholder="https://"
         :value="scalar"
-        @input="set(($event.target as HTMLInputElement).value)"
+        @input="set(($event.target as HTMLInputElement).value || undefined)"
       />
       <p v-if="urlInvalid" class="rz-field__hint" style="color: var(--rz-danger)">
         {{ t('Not an allowed URL for this field') }}
@@ -281,15 +315,20 @@ const urlInvalid = computed(() => {
       </p>
       <p class="rz-field__hint">{{ t('For Bandcamp, paste the embed code from Share / Embed.') }}</p>
     </template>
-    <select :aria-labelledby="labelId"
-      v-else-if="field.type === 'enum'"
-      class="rz-input"
-      :value="scalar"
-      @change="set(($event.target as HTMLSelectElement).value || undefined)"
-    >
-      <option value="">—</option>
-      <option v-for="o in field.options ?? []" :key="o" :value="o">{{ o }}</option>
-    </select>
+    <OptionField v-else-if="field.type === 'enum'" :field="field" :labelled-by="labelId" :model-value="modelValue" @update:model-value="set" />
+    <LinkField v-else-if="field.type === 'link'" :field="field" :name="fieldName" :model-value="modelValue" @update:model-value="set" />
+    <div v-else-if="field.type === 'component'" class="rz-field__inside">
+      <FieldForm
+        v-if="component"
+        :fields="component.fields"
+        :values="componentValue"
+        :block-defs="blockDefs"
+        :path="path"
+        :locale="locale"
+        @update="setInside"
+      />
+      <p v-else class="rz-field__hint">{{ t('unknown block, not in the schema') }}</p>
+    </div>
     <label v-else-if="field.type === 'boolean'" style="display: flex; gap: 8px; align-items: center">
       <input
         type="checkbox"
@@ -298,8 +337,17 @@ const urlInvalid = computed(() => {
       />
       <span>{{ fieldName }}</span>
     </label>
+    <div v-else-if="field.type === 'asset' && field.multiple" class="rz-field__gallery">
+      <EditorAssetPicker
+        v-for="(id, i) in [...gallery, '']"
+        :key="`${i}-${id}`"
+        :model-value="id"
+        :require-alt="field.requireAlt"
+        @update:model-value="(v: string) => setGallery(i, v)"
+      />
+    </div>
     <template v-else-if="field.type === 'asset'">
-      <EditorAssetPicker :model-value="assetId" @update:model-value="(id: string) => setAsset(id, assetAlt)" />
+      <EditorAssetPicker :model-value="assetId" :require-alt="field.requireAlt && !assetAlt" @update:model-value="(id: string) => setAsset(id, assetAlt)" />
       <input
         v-if="showAssetAlt && !assetAltLocked"
         class="rz-input"
@@ -313,7 +361,7 @@ const urlInvalid = computed(() => {
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'reference'"
       class="rz-input"
-      :placeholder="t('{ref} id', { ref: field.ref ?? '' })"
+      :placeholder="t('{ref} id', { ref: refTypes })"
       :value="scalar"
       @input="set(($event.target as HTMLInputElement).value)"
     />
@@ -325,6 +373,7 @@ const urlInvalid = computed(() => {
       :allow="field.allow"
       :block-defs="blockDefs || []"
       :path="path"
+      :locale="locale"
       @update:model-value="(v: unknown) => set(v)"
     />
 
@@ -365,3 +414,15 @@ const urlInvalid = computed(() => {
     <p v-if="field.help" class="rz-field__hint">{{ field.help }}</p>
   </div>
 </template>
+
+<style scoped>
+.rz-field__inside {
+  padding-left: 12px;
+  border-left: 2px solid var(--rz-border);
+}
+.rz-field__gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+</style>

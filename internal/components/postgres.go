@@ -190,6 +190,86 @@ func (t *pgTx) Delete(id uuid.UUID) error {
 	return nil
 }
 
+// bodyQuery reads the bodies of one table as (row id, document id, type,
+// deleted, body). $1 is a document type, or "" for every type.
+type bodyQuery struct{ table, sql string }
+
+var (
+	documentBodies = bodyQuery{"documents", `select d.id, d.id, d.type, d.deleted_at is not null, d.body
+	  from resonans_app.documents d
+	 where $1 = '' or d.type = $1
+	 order by d.id`}
+	historyBodies = bodyQuery{"document_versions", `select v.id, v.document_id, d.type, d.deleted_at is not null, v.body
+	  from resonans_app.document_versions v
+	  join resonans_app.documents d on d.id = v.document_id
+	 where $1 = '' or d.type = $1
+	 order by v.id`}
+	// A draft's row is its document (one draft per document).
+	draftBodies = bodyQuery{"document_drafts", `select dr.document_id, dr.document_id, d.type, d.deleted_at is not null, dr.body
+	  from resonans_app.document_drafts dr
+	  join resonans_app.documents d on d.id = dr.document_id
+	 where $1 = '' or d.type = $1
+	 order by dr.document_id`}
+)
+
+func (t *pgTx) read(q bodyQuery, docType string, fn func(rowID uuid.UUID, b content.Body) error) error {
+	rows, err := t.tx.Query(t.ctx, q.sql, docType)
+	if err != nil {
+		return fmt.Errorf("components: read bodies: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		b := content.Body{History: q.table == historyBodies.table, Draft: q.table == draftBodies.table}
+		var rowID uuid.UUID
+		if err := rows.Scan(&rowID, &b.DocumentID, &b.Type, &b.Deleted, &b.Raw); err != nil {
+			return fmt.Errorf("components: scan body: %w", err)
+		}
+		if err := fn(rowID, b); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func (t *pgTx) Current(docType string, fn func(content.Body) error) error {
+	for _, q := range []bodyQuery{documentBodies, draftBodies} {
+		if err := t.read(q, docType, func(_ uuid.UUID, b content.Body) error { return fn(b) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Held counts in the database, so no body leaves it. A component inside a
+// document is an object below the root whose "_type" names it.
+func (t *pgTx) Held() (map[string]Held, error) {
+	rows, err := t.tx.Query(t.ctx, `
+	select name, count(distinct id) filter (where root), count(distinct id) filter (where not root), count(distinct id)
+	  from (select id, type as name, true as root from resonans_app.documents
+	        union all
+	        select b.id, v #>> '{}', false
+	          from (select id, body from resonans_app.documents
+	                union all
+	                select document_id, body from resonans_app.document_drafts) b
+	         cross join lateral jsonb_path_query(b.body, '$.*.**."_type"') v
+	         where jsonb_typeof(v) = 'string') held
+	 group by name`)
+	if err != nil {
+		return nil, fmt.Errorf("components: count documents: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]Held{}
+	for rows.Next() {
+		var name string
+		var h Held
+		if err := rows.Scan(&name, &h.AsDocument, &h.Inside, &h.Either); err != nil {
+			return nil, fmt.Errorf("components: count documents: %w", err)
+		}
+		out[name] = h
+	}
+	return out, rows.Err()
+}
+
 // Bodies reads every body first and writes the changed ones after, so the
 // visitor never runs while a result set is open on the connection.
 func (t *pgTx) Bodies(fn content.BodyVisitor) error {
@@ -199,45 +279,19 @@ func (t *pgTx) Bodies(fn content.BodyVisitor) error {
 		body  json.RawMessage
 	}
 	var changes []change
-	visit := func(sql, table string) error {
-		rows, err := t.tx.Query(t.ctx, sql)
-		if err != nil {
-			return fmt.Errorf("components: read bodies: %w", err)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b content.Body
-			var rowID uuid.UUID
-			if err := rows.Scan(&rowID, &b.DocumentID, &b.Type, &b.Deleted, &b.Raw); err != nil {
-				return fmt.Errorf("components: scan body: %w", err)
-			}
-			b.History = table == "document_versions"
-			b.Draft = table == "document_drafts"
+	visit := func(q bodyQuery) error {
+		return t.read(q, "", func(rowID uuid.UUID, b content.Body) error {
 			nb, changed, err := fn(b)
-			if err != nil {
-				return err
-			}
 			if changed {
-				changes = append(changes, change{table: table, id: rowID, body: nb})
+				changes = append(changes, change{table: q.table, id: rowID, body: nb})
 			}
+			return err
+		})
+	}
+	for _, q := range []bodyQuery{documentBodies, historyBodies, draftBodies} {
+		if err := visit(q); err != nil {
+			return err
 		}
-		return rows.Err()
-	}
-	if err := visit(`select id, id, type, deleted_at is not null, body from resonans_app.documents order by id`, "documents"); err != nil {
-		return err
-	}
-	if err := visit(`select v.id, v.document_id, d.type, d.deleted_at is not null, v.body
-	                   from resonans_app.document_versions v
-	                   join resonans_app.documents d on d.id = v.document_id
-	                  order by v.id`, "document_versions"); err != nil {
-		return err
-	}
-	// A draft's row is its document (one draft per document).
-	if err := visit(`select dr.document_id, dr.document_id, d.type, d.deleted_at is not null, dr.body
-	                   from resonans_app.document_drafts dr
-	                   join resonans_app.documents d on d.id = dr.document_id
-	                  order by dr.document_id`, "document_drafts"); err != nil {
-		return err
 	}
 	for _, c := range changes {
 		var sql string

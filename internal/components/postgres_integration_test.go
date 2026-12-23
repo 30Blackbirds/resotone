@@ -272,14 +272,14 @@ func TestPostgresRemovedFieldKeepsValuesAndRestores(t *testing.T) {
 	post = mustAdd(t, p.svc, project, post.ID, field("genre", schema.TypeString))
 	d := mustDoc(t, p.docs, project, "post", "a", `{"genre":"jazz"}`)
 
-	_, held, err := p.svc.RemoveField(ctx, project, post.ID, "genre")
+	_, held, err := p.svc.RemoveField(ctx, project, post.ID, "genre", 0)
 	if err != nil || held != 1 {
 		t.Fatalf("RemoveField = %d, %v; want 1 document holding a value", held, err)
 	}
 	if got, _ := p.docs.Get(ctx, project, d.ID); !strings.Contains(string(got.Body), "jazz") {
 		t.Fatalf("value gone after remove: %s", got.Body)
 	}
-	c, err := p.svc.RestoreField(ctx, project, post.ID, "genre")
+	c, err := p.svc.RestoreField(ctx, project, post.ID, "genre", 0)
 	if err != nil || len(c.ActiveFields()) != 1 {
 		t.Fatalf("RestoreField = %+v, %v", c, err)
 	}
@@ -302,5 +302,109 @@ func TestPostgresRegistriesServeTheStoredModel(t *testing.T) {
 	other, err := regs.Registry(ctx, uuid.New())
 	if err != nil || len(other.DocTypes()) != 0 {
 		t.Fatalf("an empty project's registry = %d types, %v", len(other.DocTypes()), err)
+	}
+}
+
+// US-R207: usage is counted within the project. The same component names and
+// a document using one of them in another project change nothing here.
+func TestPostgresUsageStaysInItsProject(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	a, b := uuid.New(), uuid.New()
+	for _, project := range []uuid.UUID{a, b} {
+		mustCreate(t, p.svc, project, "quote", schema.KindNestable)
+		mustCreate(t, p.svc, project, "page", schema.KindContentType)
+	}
+	mustDoc(t, p.docs, b, "page", "home", `{"body":[{"_type":"quote"}]}`)
+	for project, unused := range map[uuid.UUID]bool{a: true, b: false} {
+		got, err := p.svc.ListWithUsage(ctx, project)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("ListWithUsage = %+v, %v", got, err)
+		}
+		for _, c := range got {
+			if c.Usage.Unused != unused {
+				t.Errorf("%s unused = %v, want %v", c.Name, c.Usage.Unused, unused)
+			}
+		}
+	}
+}
+
+// US-R242: a duplicated field is a new field. No document gets a value in it.
+func TestPostgresDuplicatedFieldIsEmpty(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	c := mustCreate(t, p.svc, project, "release", schema.KindContentType)
+	front := field("coverFront", schema.TypeString)
+	front.Group, front.Width = "SEO", schema.WidthHalf
+	c = mustAdd(t, p.svc, project, c.ID, front)
+	d := mustDoc(t, p.docs, project, "release", "a", `{"coverFront":"kept"}`)
+
+	back := front
+	back.Name = "coverBack"
+	if _, err := p.svc.Save(ctx, project, c.ID, components.SaveInput{Version: c.Version, Fields: []components.FieldInput{{Field: front}, {Field: back}}}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := p.svc.Get(ctx, project, c.ID)
+	if err != nil || len(saved.Fields) != 2 || saved.Fields[1].Name != "coverBack" || saved.Fields[1].Group != "SEO" || saved.Fields[1].Width != schema.WidthHalf {
+		t.Fatalf("saved = %+v, %v", saved.Fields, err)
+	}
+	got, _ := p.docs.Get(ctx, project, d.ID)
+	var body map[string]any
+	_ = json.Unmarshal(got.Body, &body)
+	if len(body) != 1 || body["coverFront"] != "kept" {
+		t.Fatalf("body after duplicating a field = %s", got.Body)
+	}
+}
+
+// US-R207: the database counts what the rules say: the bin and unpublished
+// drafts count, the history does not, a document counts once however often it
+// holds a component, and a "_type" on the document itself is not a component
+// inside it.
+func TestPostgresUsageCounts(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	for name, kind := range map[string]schema.Kind{
+		"quote": schema.KindNestable, "card": schema.KindNestable, "gone": schema.KindNestable, "odd": schema.KindNestable,
+		"band": schema.KindUniversal, "page": schema.KindContentType,
+	} {
+		mustCreate(t, p.svc, project, name, kind)
+	}
+	home := mustDoc(t, p.docs, project, "page", "home", `{"body":[{"_type":"gone"}]}`)
+	bodies := func(raw string) content.UpdateInput {
+		b := json.RawMessage(raw)
+		return content.UpdateInput{Body: &b}
+	}
+	if _, err := p.docs.Update(ctx, project, home.ID, bodies(`{"_type":"odd","body":[{"_type":"quote","in":{"_type":"card"}},{"_type":"quote"},{"_type":7}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	mustDoc(t, p.docs, project, "band", "a", `{"with":{"_type":"band"}}`)
+	bin := mustDoc(t, p.docs, project, "page", "bin", `{"lead":{"_type":"band"}}`)
+	if _, err := p.docs.SoftDelete(ctx, project, bin.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A published page whose draft alone holds a card.
+	live := mustDoc(t, p.docs, project, "page", "live", `{}`)
+	if _, err := p.docs.Publish(ctx, project, live.ID); err != nil {
+		t.Fatal(err)
+	}
+	draft := json.RawMessage(`{"body":[{"_type":"card"}]}`)
+	if _, err := p.docs.SaveDraft(ctx, project, live.ID, content.DraftInput{Body: &draft}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := p.svc.ListWithUsage(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"quote": 1, "card": 2, "gone": 0, "odd": 0, "band": 2, "page": 3}
+	for _, c := range got {
+		if c.Usage.Documents != want[c.Name] {
+			t.Errorf("%s is in %d documents, want %d", c.Name, c.Usage.Documents, want[c.Name])
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("listed %d components, want %d", len(got), len(want))
 	}
 }
