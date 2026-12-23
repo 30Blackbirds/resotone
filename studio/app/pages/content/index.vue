@@ -239,7 +239,6 @@ function cap(s: string) {
 }
 .ct__row--bin {
   cursor: default;
-  opacity: 0.85;
 }
 .ct__restore {
   margin-left: 10px;
