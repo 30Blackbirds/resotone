@@ -209,6 +209,8 @@ Given('the first upload fails', async ({ page, world }) => {
 
 Then('the first image is not uploaded and the second is', async ({ page, world }) => {
   await expect(row(page, second(world))).toContainText('Uploaded')
+  // Its details open once it is in the library, and move what is beside them.
+  await expect(details(page)).toBeVisible()
   await expect(row(page, first(world)).getByRole('button', { name: /Try again/ })).toBeVisible()
   await expect(row(page, first(world))).not.toContainText('Uploaded')
 })
