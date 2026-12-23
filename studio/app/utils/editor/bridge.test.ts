@@ -47,6 +47,11 @@ describe('bridge protocol v1 and v2', () => {
     expect(next.body).toEqual([{ _key: 'h', heading: { da: 'Hallo', en: 'Hi' } }])
     expect((body.body[0]!.heading as Record<string, string>).da).toBe('Hej') // the input is not changed
     expect(setText(body, 'new', 'x', 'da')!.new).toBe('x')
+    // An emptied text stores no value, as in the form; a list keeps its places.
+    expect(setText({ title: 'a' }, 'title', '', 'da')).toEqual({})
+    expect(setText({ lead: { da: 'a', en: 'b' } }, 'lead', '', 'da')).toEqual({ lead: { en: 'b' } })
+    expect(setText({ lead: { da: 'a' } }, 'lead', '', 'da')).toEqual({})
+    expect(setText({ words: ['a', 'b'] }, 'words.0', '', 'da')).toEqual({ words: ['', 'b'] })
     expect(setText(body, 'tags', 'x', 'da')).toBeNull()
     expect(setText(body, 'missing.deep', 'x', 'da')).toBeNull()
     expect(setText(body, 'title.x', 'x', 'da')).toBeNull()

@@ -906,6 +906,9 @@ export const da: Record<string, string> = {
   'The component already has a field with this name.': 'Komponenten har allerede et felt med dette navn.',
   'Stored values: {n}. They are no longer shown to editors or delivered, but they are kept, and you can restore the field.': 'Gemte værdier: {n}. De vises ikke længere for redaktører og leveres ikke, men de bevares, og du kan gendanne feltet.',
   'No document has a value in it.': 'Intet dokument har en værdi i det.',
+  'How many documents have a value in it could not be counted. Values are no longer shown to editors or delivered, but they are kept, and you can restore the field.':
+    'Det kunne ikke tælles, hvor mange dokumenter der har en værdi i det. Værdier vises ikke længere for redaktører og leveres ikke, men de gemmes, og du kan gendanne feltet.',
+  '{name} is shown only when {first} is filled in. Restore {first} first.': '{name} vises kun, når {first} er udfyldt. Gendan {first} først.',
   'Field deleted': 'Feltet er slettet',
   'Field restored': 'Feltet er gendannet',
   'Component renamed': 'Komponenten er omdøbt',

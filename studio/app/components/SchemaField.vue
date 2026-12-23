@@ -147,7 +147,7 @@ const datetimeLocal = computed(() => {
 })
 function setDatetime(v: string) {
   const d = new Date(v)
-  set(v && !Number.isNaN(d.getTime()) ? d.toISOString() : '')
+  set(v && !Number.isNaN(d.getTime()) ? d.toISOString() : undefined)
 }
 
 // mediaEmbed: the editor pastes a URL (or an embed snippet); the server
@@ -282,7 +282,7 @@ const urlInvalid = computed(() => {
         type="url"
         placeholder="https://"
         :value="scalar"
-        @input="set(($event.target as HTMLInputElement).value)"
+        @input="set(($event.target as HTMLInputElement).value || undefined)"
       />
       <p v-if="urlInvalid" class="rz-field__hint" style="color: var(--rz-danger)">
         {{ t('Not an allowed URL for this field') }}

@@ -4,7 +4,7 @@ import type { ComponentField, FieldTypeInfo } from '~/utils/components'
 import { moveItem } from '~/utils/globals'
 import {
   addField, changeField, changedSettings, conditionChoices, dependsOn, dropField, droppedSettings, duplicateField, fieldNameProblem,
-  groupChoices, isChanged, isReordered, sharedNames, titleState, toDraft, toFields, typeDefaults, withType,
+  groupChoices, isChanged, isReordered, namedComponents, rebase, sharedNames, titleState, toDraft, toFields, typeDefaults, withType,
 } from './componentDraft'
 
 const f = (name: string, over: Partial<ComponentField> = {}): ComponentField => ({ name, type: 'string', ...over })
@@ -34,6 +34,34 @@ describe('the draft', () => {
     const d = changeField(toDraft(hero), 'heading', { help: 'secret', label: 'x' })
     expect(changedSettings(hero, addField(d, { name: 'new', type: 'text' }))).toEqual(['help', 'label'])
   })
+})
+
+describe('a draft changed while it was being saved', () => {
+  const sent = addField(changeField(toDraft(hero), 'image', { name: 'picture' }), { name: 'cards', type: 'text' })
+  const saved = { fields: [...toFields(sent).map(({ renamedFrom: _r, ...x }) => x as ComponentField), f('old', { removed: true })] }
+
+  it('is what was saved when nothing was typed since', () => {
+    expect(rebase(sent, sent, saved)).toEqual(toDraft(saved))
+  })
+  it('keeps later changes on top, under the saved names', () => {
+    const cards = sent.at(-1)!.key
+    let now = changeField(sent, cards, { name: 'tiles', showWhen: 'image' })
+    now = addField(now, { name: 'later', type: 'string', showWhen: cards })
+    const next = rebase(moveItem(now, 0, 1), sent, saved)
+    expect(next.map((x) => [x.name, x.was])).toEqual([['picture', 'picture'], ['heading', 'heading'], ['caption', 'caption'], ['tiles', 'cards'], ['later', '']])
+    expect(toFields(next).slice(2)).toEqual([
+      { name: 'caption', type: 'string', showWhen: 'picture' },
+      { name: 'tiles', type: 'text', showWhen: 'picture', renamedFrom: 'cards' },
+      { name: 'later', type: 'string', showWhen: 'tiles' },
+    ])
+  })
+})
+
+it('usage can only move when a field that names a component changes', () => {
+  const c = { fields: [f('heading'), f('body', { type: 'blocks', allow: ['hero'] })] }
+  expect(namedComponents({ fields: [c.fields[1]!, f('title')] })).toBe(namedComponents(c))
+  expect(namedComponents({ fields: [f('body', { type: 'blocks', allow: ['hero', 'quote'] })] })).not.toBe(namedComponents(c))
+  expect(namedComponents({ fields: [{ ...c.fields[1]!, removed: true }] })).not.toBe(namedComponents(c))
 })
 
 describe('the order (US-R215)', () => {

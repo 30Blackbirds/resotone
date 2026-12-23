@@ -17,7 +17,7 @@ import { useLists, type List } from '~/composables/useLists'
 import type { Field, FieldType } from '~/composables/useResonans'
 import {
   addField, changeField, changedSettings, dependsOn, dropField, droppedSettings, duplicateField, fieldNameProblem, isChanged, isReordered,
-  sharedNames, toDraft, toFields, typeDefaults, withType, type DraftField,
+  namedComponents, rebase, savedNames, sharedNames, toDraft, toFields, typeDefaults, withType, type DraftField,
 } from '~/utils/componentDraft'
 import type { ComponentKind, FieldTypeInfo, ModelComponent } from '~/utils/components'
 import { apiError } from '~/utils/editor/errors'
@@ -83,8 +83,24 @@ function filterUnused(on: boolean) {
 }
 
 // --- the component ----------------------------------------------------------------
-const current = ref<ModelComponent | null>(null)
-const draft = ref<DraftField[]>([])
+// What is open: a component as it was read, with the version it had then, and
+// the draft made from it. They change together or not at all, so a save always
+// says which version its draft came from. The list may be newer.
+interface Opened {
+  component: ModelComponent
+  draft: DraftField[]
+}
+const opened = shallowRef<Opened | null>(null)
+const current = computed(() => {
+  const c = opened.value?.component
+  return c ? { ...c, usage: components.value.find((x) => x.id === c.id)?.usage } : null
+})
+const draft = computed({
+  get: () => opened.value?.draft ?? [],
+  set: (d) => {
+    if (opened.value) opened.value = { ...opened.value, draft: d }
+  },
+})
 const fieldKey = ref('')
 const field = computed(() => draft.value.find((f) => f.key === fieldKey.value) ?? draft.value[0])
 const dirty = computed(() => !!current.value && isChanged(current.value, draft.value))
@@ -93,8 +109,7 @@ const removed = computed(() => current.value?.fields.filter((f) => f.removed) ??
 const wanted = computed(() => components.value.find((c) => c.name === route.query.tab) ?? groups.value[0]?.items[0])
 
 function show(c: ModelComponent | undefined, fieldName = '') {
-  current.value = c ?? null
-  draft.value = c ? toDraft(c) : []
+  opened.value = c ? { component: { ...c }, draft: toDraft(c) } : null
   fieldKey.value = draft.value.find((f) => f.name === fieldName)?.key ?? draft.value[0]?.key ?? ''
   clearErrors()
 }
@@ -117,12 +132,30 @@ async function openComponent(name: string, fieldName = '') {
   await router.replace({ query: { ...route.query, tab: name } })
 }
 
-/** Takes the API's answer for a component. Usage counts are read again: a
- *  field that names a component changes that one's too. */
-async function take(c: ModelComponent) {
-  current.value = { ...c, usage: current.value?.usage }
-  components.value = await api.list().catch(() => components.value.map((x) => (x.id === c.id ? c : x)))
-  current.value = components.value.find((x) => x.id === c.id) ?? current.value
+/** Whether `c` is still what is open, and not opened anew since: every opening
+ *  has an object of its own. */
+const isOpen = (c: ModelComponent) => opened.value?.component === c
+
+/** Takes the API's answer to a change of `from`. The open draft goes on from
+ *  it, unless another component was opened while the answer was on its way. */
+function take(from: ModelComponent, answer: ModelComponent, next: (now: DraftField[]) => DraftField[]) {
+  components.value = components.value.map((x) => (x.id === answer.id ? { ...answer, usage: x.usage } : x))
+  if (isOpen(from)) opened.value = { component: answer, draft: next(draft.value) }
+  else if (current.value?.id === answer.id && !dirty.value) show(answer, field.value?.name)
+  if (namedComponents(from) !== namedComponents(answer)) void readUsage()
+}
+
+/** Reads again where every component is used. It costs a look through all
+ *  documents, so only a change that can move it asks. */
+async function readUsage() {
+  const list = await api.list().catch(() => null)
+  if (!list) return
+  const have = new Map(components.value.map((c) => [c.id, c]))
+  // An answer to a later change may have overtaken this one.
+  components.value = list.map((c) => {
+    const mine = have.get(c.id)
+    return mine && mine.version > c.version ? { ...mine, usage: c.usage } : c
+  })
 }
 
 const usedBy = computed(() => (current.value?.usage?.fields ?? []).map((ref) => ({ ref, component: ref.split('.')[0]!, field: ref.split('.').slice(1).join('.') })))
@@ -139,9 +172,13 @@ function clearErrors() {
   stale.value = false
   problems.value = []
 }
-/** What a refused change says. What was typed stays on screen. */
-function refuse(e: unknown) {
+/** What a refused change of a component says. What was typed stays on screen. */
+function refuse(e: unknown, c: ModelComponent) {
   const err = apiError(e)
+  if (!isOpen(c)) {
+    toast.error(`${c.name}: ${err.message}`)
+    return
+  }
   const { data } = err
   if (Array.isArray(data.problems)) {
     problems.value = data.problems as typeof problems.value
@@ -186,20 +223,17 @@ function save() {
 
 async function send() {
   askRename.value = false
-  const c = current.value
-  if (!c || busy.value) return
-  const was = draft.value
+  if (!opened.value || busy.value) return
+  const { component: c, draft: sent } = opened.value
   busy.value = 'save'
   try {
-    const saved = await api.save(c, toFields(was))
-    const at = was.findIndex((f) => f.key === field.value?.key)
-    report(c, was)
-    draft.value = toDraft(saved)
-    fieldKey.value = draft.value[at]?.key ?? ''
-    await take(saved)
+    const saved = await api.save(c, toFields(sent))
+    report(c, sent)
+    if (isOpen(c)) fieldKey.value = savedNames(sent).get(fieldKey.value) ?? fieldKey.value
+    take(c, saved, (now) => rebase(now, sent, saved))
     toast.success(t('Saved'))
   } catch (e) {
-    refuse(e)
+    refuse(e, c)
   } finally {
     busy.value = ''
   }
@@ -211,7 +245,8 @@ function report(c: ModelComponent, was: DraftField[]) {
   track('component.saved', { fields: was.length })
   for (const f of was.filter((x) => !x.was)) track('field.added', { type: f.type })
   if (isReordered(c, was)) track('field.reordered', { fields: was.length })
-  if (renames.value.length) track('field.renamed', { fields: renames.value.length })
+  const renamed = was.filter((f) => f.was && f.was !== f.name).length
+  if (renamed) track('field.renamed', { fields: renamed })
   for (const f of was) {
     const from = c.fields.find((x) => x.name === f.was)?.type
     if (from && from !== f.type) track('field.type_changed', { from, to: f.type })
@@ -221,9 +256,9 @@ function report(c: ModelComponent, was: DraftField[]) {
 }
 
 async function reload() {
-  const { name } = current.value!
+  const { id } = opened.value!.component
   await load()
-  show(components.value.find((c) => c.name === name) ?? components.value[0])
+  if (!loadError.value) show(components.value.find((c) => c.id === id) ?? components.value[0])
 }
 
 // --- fields -----------------------------------------------------------------------------
@@ -277,6 +312,7 @@ function add() {
 // would lose values cannot be made.
 const retype = reactive({ open: false, next: null as DraftField | null, preview: null as TypePreview | null, dropped: [] as string[] })
 async function changeType(type: FieldType) {
+  const c = opened.value!.component
   const f = field.value!
   const to = types.value.find((x) => x.type === type)
   if (!to || type === f.type) return
@@ -286,11 +322,12 @@ async function changeType(type: FieldType) {
   if (f.was) {
     try {
       const [input] = toFields([{ ...nextField, was: '', showWhen: undefined }])
-      preview = await api.previewType(current.value!.id, f.was, input!)
+      preview = await api.previewType(c.id, f.was, input!)
     } catch (e) {
-      refuse(e)
+      refuse(e, c)
       return
     }
+    if (!isOpen(c)) return
   }
   Object.assign(retype, { next: nextField, preview, dropped: droppedSettings(f, nextField).map((s) => settingName[s] ?? s) })
   if (preview?.values || retype.dropped.length) retype.open = true
@@ -303,8 +340,9 @@ function applyType() {
 }
 
 // Deleting a field acts at once, so it asks and says how many values are in it.
-const dropping = reactive({ open: false, message: '', busy: false })
+const dropping = reactive({ open: false, key: '', name: '', message: '', busy: false })
 async function askDrop() {
+  const c = opened.value!.component
   const f = field.value!
   clearErrors()
   const waiting = dependsOn(draft.value, f.key)
@@ -312,49 +350,63 @@ async function askDrop() {
     error.value = t('Other fields are shown only when this one is filled in: {fields}. Change them and save first.', { fields: waiting.join(', ') })
     return
   }
-  let values = 0
-  if (f.was) {
-    const saved = current.value!.fields.find((x) => x.name === f.was)!
-    values = await api.previewType(current.value!.id, f.was, saved).then((p) => p.values).catch(() => 0)
+  const values = f.was ? await countValues(c, f.was) : 0
+  if (!isOpen(c)) return
+  Object.assign(dropping, { open: true, busy: false, key: f.key, name: f.name, message: dropMessage(values) })
+}
+/** How many values a saved field has, or null when they cannot be counted. */
+const countValues = (c: ModelComponent, name: string) =>
+  api.previewType(c.id, name, c.fields.find((x) => x.name === name)!).then((p) => p.values).catch(() => null)
+function dropMessage(values: number | null) {
+  if (values === null) {
+    return t('How many documents have a value in it could not be counted. Values are no longer shown to editors or delivered, but they are kept, and you can restore the field.')
   }
-  Object.assign(dropping, {
-    open: true,
-    busy: false,
-    message: values
-      ? t('Stored values: {n}. They are no longer shown to editors or delivered, but they are kept, and you can restore the field.', { n: values })
-      : t('No document has a value in it.'),
-  })
+  return values
+    ? t('Stored values: {n}. They are no longer shown to editors or delivered, but they are kept, and you can restore the field.', { n: values })
+    : t('No document has a value in it.')
 }
 async function drop() {
-  const f = field.value!
-  const at = draft.value.indexOf(f)
+  const c = opened.value!.component
+  const { key } = dropping
+  const at = draft.value.findIndex((f) => f.key === key)
+  const f = draft.value[at]!
   dropping.busy = true
   try {
     if (f.was) {
-      const { component } = await api.removeField(current.value!.id, f.was)
-      await take(component)
+      const { component } = await api.removeField(c, f.was)
+      take(c, component, (now) => dropField(now, key))
       track('field.deleted', { type: f.type })
       toast.success(t('Field deleted'))
+    } else {
+      draft.value = dropField(draft.value, key)
     }
-    draft.value = dropField(draft.value, f.key)
     fieldKey.value = draft.value[Math.min(at, draft.value.length - 1)]?.key ?? ''
   } catch (e) {
-    refuse(e)
+    refuse(e, c)
   } finally {
     dropping.open = false
     dropping.busy = false
   }
 }
 async function restore(name: string) {
+  if (busy.value) return
+  const c = opened.value!.component
   clearErrors()
+  const first = removed.value.find((f) => f.name === name)?.showWhen
+  if (first && removed.value.some((f) => f.name === first)) {
+    error.value = t('{name} is shown only when {first} is filled in. Restore {first} first.', { name, first })
+    return
+  }
+  busy.value = 'restore'
   try {
-    const c = await api.restoreField(current.value!.id, name)
-    await take(c)
-    draft.value = [...draft.value, toDraft(c).find((f) => f.name === name)!]
-    fieldKey.value = name
+    const answer = await api.restoreField(c, name)
+    if (isOpen(c)) fieldKey.value = name
+    take(c, answer, (now) => [...now, toDraft(answer).find((f) => f.name === name)!])
     toast.success(t('Field restored'))
   } catch (e) {
-    refuse(e)
+    refuse(e, c)
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -434,16 +486,17 @@ function askDelete() {
   deleting.open = true
 }
 async function remove() {
+  const c = opened.value!.component
   deleting.busy = true
   try {
-    await api.remove(current.value!.id)
+    await api.remove(c.id)
     track('component.deleted')
     toast.success(t('Component deleted'))
     components.value = await api.list()
     show(groups.value[0]?.items[0])
     await router.replace({ query: { ...route.query, tab: current.value?.name } })
   } catch (e) {
-    refuse(e)
+    refuse(e, c)
   } finally {
     deleting.open = false
     deleting.busy = false
@@ -495,8 +548,8 @@ async function remove() {
           <GTBadge v-if="dirty" variant="neutral" size="sm">{{ t('Unsaved changes') }}</GTBadge>
           <span class="cs__sp" />
           <template v-if="canEdit">
-            <GTButton variant="outlined" size="sm" :disabled="dirty" :title="dirty ? t('Save first') : undefined" @click="askDelete">{{ t('Delete') }}</GTButton>
-            <GTButton variant="outlined" size="sm" :disabled="dirty" :title="dirty ? t('Save first') : undefined" @click="startRename">{{ t('Rename') }}</GTButton>
+            <GTButton variant="outlined" size="sm" :disabled="dirty || !!busy" :title="dirty ? t('Save first') : undefined" @click="askDelete">{{ t('Delete') }}</GTButton>
+            <GTButton variant="outlined" size="sm" :disabled="dirty || !!busy" :title="dirty ? t('Save first') : undefined" @click="startRename">{{ t('Rename') }}</GTButton>
             <GTButton variant="primary" size="sm" :disabled="!dirty || !!busy" :loading="busy === 'save'" @click="save">{{ t('Save') }}</GTButton>
           </template>
         </GTCluster>
@@ -537,7 +590,7 @@ async function remove() {
               <ul>
                 <li v-for="f in removed" :key="f.name">
                   <code>{{ f.name }}</code>
-                  <GTButton variant="link" size="sm" :aria-label="t('Restore {name}', { name: f.name })" @click="restore(f.name)">{{ t('Restore') }}</GTButton>
+                  <GTButton variant="link" size="sm" :aria-label="t('Restore {name}', { name: f.name })" :disabled="!!busy" @click="restore(f.name)">{{ t('Restore') }}</GTButton>
                 </li>
               </ul>
             </details>
@@ -552,6 +605,7 @@ async function remove() {
             :lists="lists"
             :project-alt="projectAlt"
             :can-edit="canEdit"
+            :busy="!!busy"
             :errors="errors"
             @change="change"
             @type="changeType"
@@ -609,7 +663,7 @@ async function remove() {
 
     <GTConfirmDialog
       v-model:open="dropping.open"
-      :title="t('Delete the field {name}?', { name: field?.name ?? '' })"
+      :title="t('Delete the field {name}?', { name: dropping.name })"
       :message="dropping.message"
       :confirm-label="t('Delete field')"
       :cancel-label="t('Cancel')"

@@ -13,7 +13,8 @@ import { band, text } from '../../../test/fake'
 
 stubNuxt()
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'en' }) }))
-vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: { tree: async () => [] } }))
+const tree = vi.fn(async () => [{ id: 'p1', title: band(0).name, slug: 'a' }])
+vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: { tree } }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const FieldForm = (await import('./FieldForm.vue')).default
 const BlockEditor = (await import('../BlockEditor.vue')).default
@@ -25,7 +26,10 @@ function make(fields: Field[], values: Record<string, unknown> = {}, selected = 
 }
 const shown = (w: ReturnType<typeof make>) => w.findAll('[data-field-path]').map((x) => x.attributes('data-field-path'))
 
-beforeEach(resetNuxt)
+beforeEach(() => {
+  resetNuxt()
+  tree.mockClear()
+})
 
 describe('the form', () => {
   it('shows the fields in the saved order, with no tabs for one group', () => {
@@ -149,5 +153,46 @@ describe('a Link field', () => {
     expect(w.find('select').exists()).toBe(false)
     await w.get('input[type="checkbox"]').setValue(true)
     expect(w.emitted('update')![0]![1]).toMatchObject({ newTab: true })
+  })
+  it('lets a stored new tab be cleared when the field no longer allows it', async () => {
+    const cta = { kind: 'url', target: 'https://example.com', newTab: true }
+    const w = make([f('cta', { type: 'link' })], { cta })
+    await w.get('input[type="checkbox"]').setValue(false)
+    await w.get('input[type="url"]').setValue('https://example.org')
+    expect(w.emitted('update')).toEqual([
+      ['cta', { kind: 'url', target: 'https://example.com' }],
+      ['cta', { kind: 'url', target: 'https://example.org' }],
+    ])
+  })
+  it('reads the pages once for the whole form, and only when a field needs them', async () => {
+    const link = (name: string) => f(name, { type: 'link' })
+    const inner = { name: 'card', label: 'Card', fields: [link('more')] } as never
+    const w = mount(FieldForm, {
+      props: { fields: [link('one'), link('two'), f('card', { type: 'component', component: 'card' })], values: {}, blockDefs: [inner] },
+      global: { plugins: [plugins], components: { BlockEditor }, stubs },
+    })
+    await flushPromises()
+    expect(tree).not.toHaveBeenCalled()
+    for (const select of w.findAll('.lf select:nth-of-type(2)')) await select.trigger('focus')
+    await flushPromises()
+    expect(tree).toHaveBeenCalledTimes(1)
+    expect(w.findAll('.lf select:nth-of-type(2)').map((x) => x.text())).toEqual(Array(3).fill(expect.stringContaining(band(0).name)))
+  })
+  it('names the page a link already goes to', async () => {
+    const w = make([f('cta', { type: 'link' })], { cta: { kind: 'page', target: 'p1' } })
+    await flushPromises()
+    expect(w.get<HTMLSelectElement>('.lf select:nth-of-type(2)').element.selectedOptions[0]!.text).toBe(band(0).name)
+  })
+})
+
+describe('an emptied field', () => {
+  it.each([
+    ['a date with a time', { type: 'date', includeTime: true }, '2026-12-23T10:00:00Z', 'input[type="datetime-local"]'],
+    ['the older date and time', { type: 'datetime' }, '2026-12-23T10:00:00Z', 'input[type="datetime-local"]'],
+    ['a web address', { type: 'url' }, 'https://example.com', 'input[type="url"]'],
+  ] as const)('%s stores no value', async (_name, over, value, sel) => {
+    const w = make([f('it', over as Partial<Field>)], { it: value })
+    await w.get(sel).setValue('')
+    expect(w.emitted('update')).toEqual([['it', undefined]])
   })
 })

@@ -27,10 +27,10 @@ export function componentsClient(request: Request) {
     save: (c: Pick<ModelComponent, 'id' | 'version'>, fields: (Field & { renamedFrom?: string })[]) =>
       request<ModelComponent>(at(c.id), { method: 'PUT', body: { version: c.version, fields }, headers: json }),
     remove: (id: string) => request<void>(at(id), { method: 'DELETE' }),
-    removeField: (id: string, field: string) =>
-      request<{ component: ModelComponent; documentsWithValues: number }>(at(id, `/fields/${enc(field)}`), { method: 'DELETE' }),
-    restoreField: (id: string, field: string) =>
-      request<ModelComponent>(at(id, `/fields/${enc(field)}/restore`), { method: 'POST' }),
+    removeField: (c: Pick<ModelComponent, 'id' | 'version'>, field: string) =>
+      request<{ component: ModelComponent; documentsWithValues: number }>(at(c.id, `/fields/${enc(field)}?version=${c.version}`), { method: 'DELETE' }),
+    restoreField: (c: Pick<ModelComponent, 'id' | 'version'>, field: string) =>
+      request<ModelComponent>(at(c.id, `/fields/${enc(field)}/restore?version=${c.version}`), { method: 'POST' }),
     previewType: (id: string, field: string, to: Field) =>
       request<TypePreview>(at(id, `/fields/${enc(field)}/type-preview`), { method: 'POST', body: to, headers: json }),
   }

@@ -24,6 +24,12 @@ let store: ModelComponent[]
 let requireAlt = false
 const find = (id: string) => store.find((c) => c.id === id)!
 const refused = (status: number, data: object) => Object.assign(new Error('refused'), { status, statusCode: status, data })
+/** The stored component, refused when it changed since `version` was read. */
+function at(c: Pick<ModelComponent, 'id' | 'version'>) {
+  const s = find(c.id)
+  if (s.version !== c.version) throw refused(409, { error: 'the component changed since you read it' })
+  return s
+}
 const api = {
   list: vi.fn(async () => copy(store)),
   fieldTypes: vi.fn(async () => fieldTypes),
@@ -34,20 +40,20 @@ const api = {
   }),
   rename: vi.fn(async (c: ModelComponent, name: string) => Object.assign(find(c.id), { name })),
   save: vi.fn(async (c: ModelComponent, fields: ModelComponent['fields']) => {
-    const s = find(c.id)
+    const s = at(c)
     s.fields = [...fields.map(({ renamedFrom: _r, ...f }: any) => f), ...s.fields.filter((f) => f.removed)]
     s.version++
     return copy(s)
   }),
   remove: vi.fn(async (id: string) => void (store = store.filter((c) => c.id !== id))),
-  removeField: vi.fn(async (id: string, name: string) => {
-    const s = find(id)
+  removeField: vi.fn(async (c: ModelComponent, name: string) => {
+    const s = at(c)
     s.fields.find((f) => f.name === name)!.removed = true
     s.version++
     return { component: copy(s), documentsWithValues: 2 }
   }),
-  restoreField: vi.fn(async (id: string, name: string) => {
-    const s = find(id)
+  restoreField: vi.fn(async (c: ModelComponent, name: string) => {
+    const s = at(c)
     delete s.fields.find((f) => f.name === name)!.removed
     s.version++
     return copy(s)
@@ -513,6 +519,162 @@ describe('a refused save', () => {
     await press('Save')
     expect(page()).toContain('The component already has a field with this name.')
     expect(api.save).not.toHaveBeenCalled()
+  })
+})
+
+/** Holds the next answer of a call back until it is let go. */
+function hold(call: { mockImplementationOnce: (fn: any) => unknown; getMockImplementation: () => any }) {
+  const real = call.getMockImplementation()!
+  let go = () => {}
+  const gate = new Promise<void>((r) => (go = r))
+  call.mockImplementationOnce(async (...args: unknown[]) => {
+    const answer = await real(...args)
+    await gate
+    return answer
+  })
+  return async () => {
+    go()
+    await flushPromises()
+  }
+}
+const allow = async (name: string) => {
+  all('.fs__set label').find((l) => l.textContent!.trim() === name)!.click()
+  await flushPromises()
+}
+const title = () => document.querySelector('.cs__title')!.textContent
+/** Someone else changes the help of the heading of "hero". */
+function changedElsewhere() {
+  store[1]!.fields[0]!.help = 'theirs'
+  store[1]!.version++
+}
+
+describe('a component, its draft and its version stay together', () => {
+  it('another component opened while the list is read again stays open, with its own fields', async () => {
+    await open('page')
+    await pick('body')
+    await tab('Rules')
+    await allow('quote')
+    const letGo = hold(api.list)
+    await press('Save')
+    await press('hero')
+    await letGo()
+    expect(title()).toBe('hero')
+    await tab('General')
+    await type_('field-help', 'typed')
+    await press('Save')
+    expect(api.save.mock.calls.at(-1)![0].id).toBe('id-hero')
+    expect(find('id-page').fields.map((f) => f.name)).toEqual(['body'])
+  })
+
+  it('another component opened while a save is on its way is left alone by the answer', async () => {
+    await open('quote')
+    await type_('field-help', 'typed')
+    const letGo = hold(api.save)
+    await press('Save')
+    await press('hero')
+    await press('Leave')
+    await letGo()
+    expect(title()).toBe('hero')
+    expect(fields()).toEqual(['heading', 'cover_image', 'caption'])
+    expect(useShell().overlayDirty.value).toBe(false)
+    await press('quote Unused')
+    expect(input('field-help')!.value).toBe('typed')
+  })
+
+  it('a component left and opened again while its save is on its way shows what was saved', async () => {
+    await open('quote')
+    await type_('field-help', 'typed')
+    const letGo = hold(api.save)
+    await press('Save')
+    await press('hero')
+    await press('Leave')
+    await press('quote Unused')
+    await letGo()
+    expect(input('field-help')!.value).toBe('typed')
+    expect(page()).not.toContain('Unsaved changes')
+  })
+
+  it('a refused save of a component that was left says which one it was', async () => {
+    await open('quote')
+    await type_('field-help', 'typed')
+    let refuse = (_: unknown) => {}
+    api.save.mockImplementationOnce(() => new Promise((_ok, no) => (refuse = no)))
+    await press('Save')
+    await press('hero')
+    await press('Leave')
+    refuse(refused(500, { error: 'the database is away' }))
+    await flushPromises()
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^quote: /))
+    expect(document.querySelector('.cs__panel [role="alert"]')).toBeNull()
+  })
+
+  it.each([
+    ['deleting', async () => {
+      await pick('caption')
+      await press('Delete field')
+      await press('Delete field', ':is([role="dialog"], [role="alertdialog"])')
+    }],
+    ['restoring', () => press('Restore old')],
+  ])('%s a field is refused when someone else changed the component, and nothing of theirs is overwritten', async (_what, act) => {
+    await open('hero')
+    changedElsewhere()
+    await act()
+    expect(page()).toContain('Someone else changed this component')
+    await type_('field-help', 'mine')
+    await press('Save')
+    expect(find('id-hero').fields[0]!.help).toBe('theirs')
+    expect(find('id-hero').fields.filter((f) => f.removed).map((f) => f.name)).toEqual(['old'])
+  })
+
+  it('what is typed while a save is on its way is kept, marked and saved next', async () => {
+    await open('hero')
+    await type_('field-help', 'first')
+    const letGo = hold(api.save)
+    await press('Save')
+    await type_('field-help', 'second')
+    await pick('caption')
+    await type_('field-label', 'Below the picture')
+    await letGo()
+    expect(document.querySelector('.fs__name')!.textContent).toBe('caption')
+    expect(page()).toContain('Unsaved changes')
+    await press('Save')
+    expect(find('id-hero').fields[0]!.help).toBe('second')
+    expect(find('id-hero').fields[2]!.label).toBe('Below the picture')
+    expect(page()).not.toContain('Unsaved changes')
+  })
+
+  it('reads the usage again only when a change can move it', async () => {
+    await open('hero')
+    await type_('field-help', 'typed')
+    await press('Save')
+    await press('Restore old')
+    expect(api.list).toHaveBeenCalledTimes(1)
+    await press('page')
+    await tab('Rules')
+    await allow('quote')
+    await press('Save')
+    expect(api.list).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('deleting and restoring say what they know', () => {
+  it('the number of values is unknown when it cannot be counted', async () => {
+    api.previewType.mockRejectedValueOnce(refused(500, { error: 'x' }))
+    await open('hero')
+    await press('Delete field')
+    expect(page()).toContain('How many documents have a value in it could not be counted')
+    expect(page()).not.toContain('No document has a value in it')
+  })
+
+  it('a field whose condition is deleted too says which to restore first', async () => {
+    store[1]!.fields.push({ name: 'older', type: 'string', showWhen: 'old', removed: true } as never)
+    await open('hero')
+    await press('Restore older')
+    expect(page()).toContain('older is shown only when old is filled in. Restore old first.')
+    expect(api.restoreField).not.toHaveBeenCalled()
+    await press('Restore old')
+    await press('Restore older')
+    expect(fields()).toEqual(['heading', 'cover_image', 'caption', 'old', 'older'])
   })
 })
 

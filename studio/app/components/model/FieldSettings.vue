@@ -20,6 +20,8 @@ const props = defineProps<{
   /** The project requires alt text on every image. */
   projectAlt: boolean
   canEdit: boolean
+  /** A change is on its way: the field cannot be deleted under it. */
+  busy?: boolean
   /** What is wrong with a setting, by its name, after a refused save. */
   errors: Record<string, string>
 }>()
@@ -183,7 +185,7 @@ const lede = computed(() => (info.value ? (labels[f.value.type] ?? info.value.la
       <span class="fs__sp" />
       <template v-if="canEdit">
         <GTButton variant="outlined" size="sm" :aria-label="t('Duplicate')" :title="t('Duplicate')" @click="emit('duplicate')"><GTIcon name="copy" size="sm" /></GTButton>
-        <GTButton variant="outlined" size="sm" :aria-label="t('Delete field')" :title="t('Delete field')" @click="emit('remove')"><GTIcon name="trash" size="sm" /></GTButton>
+        <GTButton variant="outlined" size="sm" :aria-label="t('Delete field')" :title="t('Delete field')" :disabled="busy" @click="emit('remove')"><GTIcon name="trash" size="sm" /></GTButton>
       </template>
     </GTCluster>
 

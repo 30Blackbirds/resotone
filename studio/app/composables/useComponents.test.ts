@@ -14,8 +14,8 @@ describe('the components client', () => {
     ['rename', () => api.rename(c, 'intro'), '/api/v1/components/c%201', { method: 'PATCH', body: { name: 'intro', version: 3 } }],
     ['save', () => api.save(c, []), '/api/v1/components/c%201', { method: 'PUT', body: { version: 3, fields: [] } }],
     ['remove', () => api.remove('c1'), '/api/v1/components/c1', { method: 'DELETE' }],
-    ['remove a field', () => api.removeField('c1', 'a'), '/api/v1/components/c1/fields/a', { method: 'DELETE' }],
-    ['restore a field', () => api.restoreField('c1', 'a'), '/api/v1/components/c1/fields/a/restore', { method: 'POST' }],
+    ['remove a field', () => api.removeField(c, 'a'), '/api/v1/components/c%201/fields/a?version=3', { method: 'DELETE' }],
+    ['restore a field', () => api.restoreField(c, 'a'), '/api/v1/components/c%201/fields/a/restore?version=3', { method: 'POST' }],
     ['preview a type', () => api.previewType('c1', 'a', { name: 'a', type: 'text' }), '/api/v1/components/c1/fields/a/type-preview', { method: 'POST', body: { name: 'a', type: 'text' } }],
   ])('%s', async (_name, call, url, options) => {
     request.mockClear()

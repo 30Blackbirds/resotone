@@ -6,6 +6,7 @@
 // inside either, so all of them follow the same settings.
 import { GTTabPanel, GTTabs } from '@grundtone/vue'
 import SchemaField from '~/components/SchemaField.vue'
+import { usePages } from '~/composables/usePages'
 import { SELECTED_PATH, groupFields, groupOf, visibleFields } from '~/utils/fieldLayout'
 import type { BlockType, Field } from '~/composables/useResonans'
 
@@ -21,6 +22,8 @@ const emit = defineEmits<{ update: [name: string, value: unknown] }>()
 
 const { t } = useT()
 const { info } = useInstallation()
+// Every Link field in here, however deep, shares one list of pages.
+usePages()
 
 const shown = computed(() => visibleFields(props.fields, props.values, info.value?.defaultLocale))
 const groups = computed(() => groupFields(shown.value))

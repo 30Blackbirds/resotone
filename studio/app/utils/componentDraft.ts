@@ -21,6 +21,36 @@ export function toDraft(c: Pick<ModelComponent, 'fields'>): DraftField[] {
   return c.fields.filter((f) => !f.removed).map((f) => ({ ...cloneJson(f), key: f.name, was: f.name }))
 }
 
+/** The draft on top of what a save stored. `sent` is the draft as it was sent:
+ *  a field changed since then keeps the change, still to be saved, and every
+ *  other one is as the API stored it. */
+export function rebase(now: DraftField[], sent: DraftField[], saved: Pick<ModelComponent, 'fields'>): DraftField[] {
+  const names = savedNames(sent)
+  const before = new Map(sent.map((f) => [f.key, f]))
+  const stored = new Map(toDraft(saved).map((f) => [f.key, f]))
+  return now.map((f) => {
+    const was = names.get(f.key)
+    const same = was && JSON.stringify(f) === JSON.stringify(before.get(f.key)) && stored.get(was)
+    if (same) return same
+    const showWhen = f.showWhen && (names.get(f.showWhen) ?? f.showWhen)
+    return { ...f, ...(was && { key: was, was }), ...(showWhen && { showWhen }) }
+  })
+}
+
+/** What each field of a sent draft is called once saved, by its key: a saved
+ *  field's key is its name. */
+export const savedNames = (sent: DraftField[]): Map<string, string> => new Map(sent.map((f) => [f.key, f.name]))
+
+/** What a component's fields say about other components. While this is the
+ *  same, a change cannot move where any component is used. */
+export const namedComponents = (c: Pick<ModelComponent, 'fields'>): string =>
+  JSON.stringify(
+    c.fields
+      .filter((f) => !f.removed && (f.allow || f.component || f.refs || f.ref || f.of))
+      .map((f) => [f.name, f.allow, f.component, f.refs, f.ref, f.of])
+      .sort(([a], [b]) => String(a).localeCompare(String(b))),
+  )
+
 /** An empty setting is no setting: it is left out, as the API stores it. */
 const isSet = (v: unknown): boolean => v !== undefined && v !== null && v !== '' && v !== false
 
