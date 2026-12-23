@@ -210,6 +210,14 @@ async function uploadFiles(files: File[]) {
   await afterUpload((await Promise.all(rows.map(send))).filter((a): a is MediaAsset => !!a))
 }
 
+/** The upload box takes the files dropped on it itself, and the drop goes on to
+ *  the library around it, which then leaves them. */
+let tookDrop = false
+function dropped(files: File[]) {
+  if (!tookDrop) void uploadFiles(files)
+  tookDrop = false
+}
+
 async function retryUpload(id: string | number) {
   const u = uploads.value.find((x) => x.id === id)
   if (u) await afterUpload([await send(u)].filter((a): a is MediaAsset => !!a))
@@ -318,7 +326,7 @@ function changed(a: MediaAsset) {
 </script>
 
 <template>
-  <GTDropZone class="ml" :disabled="!canEdit || bin" @files="uploadFiles">
+  <GTDropZone class="ml" :disabled="!canEdit || bin" @files="dropped">
     <div class="ml__side">
       <MediaFolderList
         :folders="folders"
@@ -358,7 +366,7 @@ function changed(a: MediaAsset) {
       </div>
 
       <input ref="filePicker" type="file" multiple hidden @change="onPicked" />
-      <div v-if="showUpload && canEdit && !bin" class="ml__upload">
+      <div v-if="showUpload && canEdit && !bin" class="ml__upload" @drop="(e: DragEvent) => (tookDrop = e.defaultPrevented)">
         <GTFileUpload
           multiple
           :label="t('Add files')"

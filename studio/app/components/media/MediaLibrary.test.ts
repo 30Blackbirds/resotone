@@ -97,9 +97,9 @@ describe('the grid', () => {
 })
 
 describe('upload', () => {
-  const drop = async (w: ReturnType<typeof make>, files: File[]) => {
+  const drop = async (w: ReturnType<typeof make>, files: File[], on = '.gt-drop-zone') => {
     const dataTransfer = { files, types: ['Files'], items: files.map((f) => ({ kind: 'file', type: f.type, getAsFile: () => f })), dropEffect: 'none' }
-    const zone = w.find('.gt-drop-zone')
+    const zone = w.get(on)
     for (const type of ['dragenter', 'dragover', 'drop']) {
       const e = new Event(type, { bubbles: true, cancelable: true })
       Object.defineProperty(e, 'dataTransfer', { value: dataTransfer })
@@ -121,6 +121,18 @@ describe('upload', () => {
     // The project's limit does not change by trying again, so the row has no retry.
     expect(rows.find((r) => r.includes(big.name))).toContain('Larger than 1.0 MB, the limit for this project.')
     expect(w.findAll('button').some((b) => b.text().startsWith('Try again'))).toBe(false)
+    w.unmount()
+  })
+
+  it('uploads a file once wherever it is dropped: on the upload box, beside it, or on the grid', async () => {
+    const w = make({ startUpload: true })
+    await flushPromises()
+    const file = new File(['x'], `${slug(band(3).name)}.png`, { type: 'image/png' })
+    for (const [i, on] of ['.gt-file-upload__dropzone', '.ml__upload', '.ml__grid'].entries()) {
+      await drop(w, [file], on)
+      expect(api.uploadAsset, on).toHaveBeenCalledTimes(i + 1)
+      expect(w.find('.gt-drop-zone--dragging').exists()).toBe(false)
+    }
     w.unmount()
   })
 
