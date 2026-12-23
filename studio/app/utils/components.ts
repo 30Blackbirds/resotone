@@ -2,11 +2,18 @@
 // the publish problems a document can have. Kept out of the pages so the rules
 // can be tested without a browser. What the Components screen does with a
 // component being changed is in componentDraft.ts.
+import type { InjectionKey, Ref } from 'vue'
 import type { Field, FieldType } from '~/composables/useResonans'
+import type { Translate } from '~/utils/shell'
 
 /** The languages content is written in. Fixed for now; a project's own
  *  languages are a later milestone. */
 export const CONTENT_LOCALES = ['da', 'en'] as const
+
+/** Whether the empty required fields are marked: once a saved draft has any
+ *  (US-R132). SchemaField looks at the value on screen, so a mark goes when its
+ *  field is filled in and stays with a component that moves. */
+export const MARK_EMPTY: InjectionKey<Ref<boolean>> = Symbol('mark-empty')
 
 export type ComponentKind = 'content_type' | 'global' | 'nestable' | 'universal'
 
@@ -84,11 +91,56 @@ export function problemsFrom(e: unknown): Problem[] {
   )
 }
 
-// problemText is one line for a problem: which field, and what is wrong. The
+type NamedField = Pick<ComponentField, 'name' | 'label'> & Partial<Pick<ComponentField, 'type' | 'component'>>
+
+/** A document as problemText reads it: its type's fields, the components they
+ *  hold, and the values, which say which component is where. */
+export interface ProblemContext {
+  fields: NamedField[]
+  components?: { name: string; fields: NamedField[] }[]
+  body?: unknown
+}
+
+/** The innermost field or block on a path ("body.2.heading", "body[2].heading"):
+ *  its own path, which the form marks it with, and the last field on the way.
+ *  A list is followed by the _type of each block, a single component by its
+ *  field. */
+export function fieldAt(path: string, { fields, components = [], body }: ProblemContext): { path: string; field?: NamedField } {
+  const inside = (name?: string) => components.find((c) => c.name === name)?.fields
+  let here: NamedField[] | undefined = fields
+  let value = body
+  let field: NamedField | undefined
+  const own: string[] = []
+  for (const seg of path.split(/[.[\]]+/).filter(Boolean)) {
+    value = (value as Record<string, unknown> | null | undefined)?.[seg]
+    if (/^\d+$/.test(seg)) {
+      const type = (value as { _type?: string } | null | undefined)?._type
+      if (!type) break
+      here = inside(type)
+    } else {
+      const f: NamedField | undefined = here?.find((x) => x.name === seg)
+      if (!f) break
+      field = f
+      here = f.type === 'component' ? inside(f.component) : undefined
+    }
+    own.push(seg)
+  }
+  return { path: own.join('.'), field }
+}
+
+function problemLabel(p: Problem, context: ProblemContext): string {
+  const { field } = fieldAt(p.path ?? '', context)
+  return field && field.name === p.field ? fieldLabel(field) : defaultLabel(p.field ?? '')
+}
+
+// problemText is one line for a problem: which field, and what is wrong. An
+// empty required field is named by its label (US-R132). For other rules the
 // path names the place inside a block ("body[2].heading"); a top-level field
 // shows its label.
-export function problemText(p: Problem, fields: Pick<ComponentField, 'name' | 'label'>[] = []): string {
+export function problemText(t: Translate, p: Problem, context: ProblemContext = { fields: [] }): string {
   if (!p.path && !p.field) return p.message
+  if (p.rule === 'required') return t('{field} is required', { field: problemLabel(p, context) })
+  const { fields } = context
   const top = p.path && !/[.[]/.test(p.path) ? fields.find((f) => f.name === p.path) : undefined
   const where = top ? fieldLabel(top) : p.path || defaultLabel(p.field ?? '')
   return `${where}: ${p.message}`

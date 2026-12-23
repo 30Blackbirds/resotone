@@ -119,14 +119,34 @@ export const seed = {
     call<{ document: { status: string; version: number; body: Record<string, unknown> } }>(inst, 'GET', `globals/${name}`, undefined, s, p),
 
   /** A page of a content type, published or left a draft. */
-  async page(inst: Installation, s: Session, p: Project, type: string, title: string, pageSlug: string, publish: boolean) {
-    const d = await call<{ id: string }>(inst, 'POST', 'documents', { type, title, slug: pageSlug, body: {} }, s, p)
+  async page(inst: Installation, s: Session, p: Project, type: string, title: string, pageSlug: string, publish: boolean, body: Record<string, unknown> = {}) {
+    const d = await call<{ id: string }>(inst, 'POST', 'documents', { type, title, slug: pageSlug, body }, s, p)
     if (publish) await call(inst, 'POST', `documents/${d.id}/publish`, {}, s, p)
     return d
   },
 
-  /** Uploads an image to a project and moves it to the bin. */
-  async fileInBin(inst: Installation, s: Session, project: Project, filename: string, bytes: Uint8Array<ArrayBuffer>): Promise<Asset> {
+  /** Takes away the content types a new project starts with, after the
+   *  references that keep them in use. */
+  async noContentTypes(inst: Installation, s: Session, p: Project) {
+    const { components } = await call<{ components: { id: string; kind: string; fields: { name: string }[] }[] }>(inst, 'GET', 'components', undefined, s, p)
+    for (const c of components) {
+      for (const f of c.fields.filter((x) => JSON.stringify(x).includes('"ref"'))) await call(inst, 'DELETE', `components/${c.id}/fields/${f.name}`, undefined, s, p)
+    }
+    for (const c of components.filter((x) => x.kind === 'content_type')) await call(inst, 'DELETE', `components/${c.id}`, undefined, s, p)
+  },
+
+  /** Saves what is given as the page's draft, on top of its newest version. */
+  async saveDraft(inst: Installation, s: Session, p: Project, id: string, change: { title?: string; body?: Record<string, unknown> }) {
+    const { version } = await seed.draft(inst, s, p, id)
+    return call(inst, 'PUT', `documents/${id}/draft`, { ...change, baseVersion: version }, s, p)
+  },
+
+  /** A page as the editor opens it: its draft and its status. */
+  draft: (inst: Installation, s: Session, p: Project, id: string) =>
+    call<{ title: string; status: string; version: number; body: Record<string, unknown> }>(inst, 'GET', `documents/${id}/draft`, undefined, s, p),
+
+  /** Uploads an image to a project. */
+  async file(inst: Installation, s: Session, project: Project, filename: string, bytes: Uint8Array<ArrayBuffer>): Promise<Asset> {
     const form = new FormData()
     form.append('file', new Blob([bytes], { type: 'image/png' }), filename)
     const res = await fetch(`${inst.api}/api/v1/assets`, {
@@ -135,9 +155,26 @@ export const seed = {
       body: form,
     })
     if (!res.ok) throw new Error(`POST /api/v1/assets answered ${res.status}: ${await res.text()}`)
-    const asset = (await res.json()) as Asset
+    return (await res.json()) as Asset
+  },
+
+  /** Uploads an image to a project and moves it to the bin. */
+  async fileInBin(inst: Installation, s: Session, project: Project, filename: string, bytes: Uint8Array<ArrayBuffer>): Promise<Asset> {
+    const asset = await seed.file(inst, s, project, filename, bytes)
     await call(inst, 'DELETE', `assets/${asset.id}`, undefined, s, project)
     return asset
+  },
+
+  folder: (inst: Installation, s: Session, project: Project, name: string) =>
+    call<{ id: string }>(inst, 'POST', 'asset-folders', { name }, s, project),
+
+  /** Moves a page to the bin. */
+  binPage: (inst: Installation, s: Session, p: Project, id: string) => call(inst, 'DELETE', `documents/${id}`, undefined, s, p),
+
+  /** Removes a member from an organisation. */
+  async removeMember(inst: Installation, s: Session, org: Org, member: Session) {
+    const { person } = await call<{ person: { id: string } }>(inst, 'GET', 'me', undefined, member)
+    await call(inst, 'DELETE', `organisations/${org.id}/members/${person.id}`, undefined, s)
   },
 
   /** The HTTP status of a project's file, as its administrator asks for it. */

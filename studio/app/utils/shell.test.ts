@@ -76,10 +76,11 @@ describe('the sections (US-R100, US-R101)', () => {
 })
 
 describe('New (US-R102)', () => {
-  const ctx = (role: Parameters<typeof newMenuItems>[1]['role'], projectOpen = true, canCreateOrg = true) => ({
+  const ctx = (role: Parameters<typeof newMenuItems>[1]['role'], projectOpen = true, canCreateOrg = true, canCreateProject = true) => ({
     role,
     projectOpen,
     canCreateOrg,
+    canCreateProject,
   })
 
   it('offers an admin everything, project items first', () => {
@@ -102,6 +103,10 @@ describe('New (US-R102)', () => {
     expect(ids(newMenuItems(t, ctx(null, false, false)))).toEqual(['project'])
   })
 
+  it('offers no project to someone who may not create one (US-R043)', () => {
+    expect(ids(newMenuItems(t, ctx('admin', true, true, false)))).toEqual(['document', 'upload', 'component', 'organisation'])
+  })
+
   it('groups the project items apart from the workspace items', () => {
     expect(newMenuItems(t, ctx('admin')).map((i) => i.group)).toEqual(['project', 'project', 'project', 'workspace', 'workspace'])
   })
@@ -109,8 +114,8 @@ describe('New (US-R102)', () => {
 
 describe('the palette (US-R103, US-R104)', () => {
   const orgs: WorkspaceOrg[] = [
-    { id: 'o1', name: ORG, projects: [{ id: 'p1', name: P1, orgId: 'o1', role: 'admin' }, { id: 'p2', name: P2, orgId: 'o1', role: 'viewer' }] },
-    { id: 'o2', name: ORG2, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
+    { id: 'o1', name: ORG, canCreateProject: true, projects: [{ id: 'p1', name: P1, orgId: 'o1', role: 'admin' }, { id: 'p2', name: P2, orgId: 'o1', role: 'viewer' }] },
+    { id: 'o2', name: ORG2, canCreateProject: true, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
   ]
 
   it('lists every other project, with its organisation as detail', () => {
@@ -132,14 +137,14 @@ describe('the palette (US-R103, US-R104)', () => {
   })
 
   it('lists the sections only inside a project, as the role allows', () => {
-    expect(paletteSections(t, { role: 'admin', projectOpen: false, canCreateOrg: true })).toEqual([])
-    expect(paletteSections(t, { role: 'editor', projectOpen: true, canCreateOrg: true }).map((s) => s.key)).not.toContain('goto:settings')
-    expect(paletteSections(t, { role: 'admin', projectOpen: true, canCreateOrg: true }).map((s) => s.key)).toContain('goto:settings')
+    expect(paletteSections(t, { role: 'admin', projectOpen: false, canCreateOrg: true, canCreateProject: true })).toEqual([])
+    expect(paletteSections(t, { role: 'editor', projectOpen: true, canCreateOrg: true, canCreateProject: true }).map((s) => s.key)).not.toContain('goto:settings')
+    expect(paletteSections(t, { role: 'admin', projectOpen: true, canCreateOrg: true, canCreateProject: true }).map((s) => s.key)).toContain('goto:settings')
   })
 
   it('offers each action only where it can run', () => {
     const keys = (c: Parameters<typeof paletteActions>[1]) => paletteActions(t, c).map((a) => a.key)
-    const inDoc = { role: 'publisher' as const, projectOpen: true, canCreateOrg: true, documentOpen: true }
+    const inDoc = { role: 'publisher' as const, projectOpen: true, canCreateOrg: true, canCreateProject: true, documentOpen: true }
     expect(keys(inDoc)).toEqual([
       'action:new-document',
       'action:publish',
@@ -152,6 +157,7 @@ describe('the palette (US-R103, US-R104)', () => {
     expect(keys({ ...inDoc, role: 'editor' })).not.toContain('action:publish')
     expect(keys({ ...inDoc, documentOpen: false })).not.toContain('action:publish')
     expect(keys({ ...inDoc, role: 'viewer' })).toEqual(['action:new-project', 'action:new-organisation', 'action:shortcuts', 'action:log-out'])
+    expect(keys({ ...inDoc, canCreateProject: false })).not.toContain('action:new-project')
     expect(keys({ ...inDoc, projectOpen: false, canCreateOrg: false })).toEqual(['action:new-project', 'action:shortcuts', 'action:log-out'])
   })
 

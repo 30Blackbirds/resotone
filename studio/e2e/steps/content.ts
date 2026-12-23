@@ -1,0 +1,386 @@
+// Steps about pages: creating one, saving and publishing it in the editor, and
+// what stops a publish. The project's content types and pages are arranged
+// through the API; titles and texts come from rockfaker (seed 42).
+import { expect, type Page } from '@playwright/test'
+import { album, text } from '../../test/fake'
+import { seed, slug } from '../support/seed'
+import { Given, Then, When, type World } from '../support/fixtures'
+import { escape } from './common'
+import { project } from './globals'
+
+/** The content type most scenarios use: one plain text field. */
+const TYPE = 'release'
+/** A content type whose page holds a component with two required fields. */
+const CAMPAIGN = 'campaign'
+
+/** The page a scenario is about, and what was typed in it. */
+interface Subject {
+  id: string
+  title: string
+}
+const subjects = new WeakMap<World, Subject>()
+const subject = (world: World): Subject => {
+  const s = subjects.get(world)
+  if (!s) throw new Error('no page was made in this scenario')
+  return s
+}
+
+const NEW_TITLE = album(3).title
+const TYPED = text(0)
+const TYPED_LATER = text(1)
+
+// --- Arranging the project ------------------------------------------------------
+
+async function contentType(world: World) {
+  const { s, p, inst } = project(world)
+  await seed.component(inst, s, p, TYPE, 'content_type', [
+    { name: 'summary', type: 'string', label: 'Summary' },
+    { name: 'related', type: 'reference', label: 'Related release', ref: TYPE },
+  ])
+}
+
+async function makePage(world: World, type: string, index: number, publish: boolean, body?: Record<string, unknown>) {
+  const { s, p, inst } = project(world)
+  const title = album(index).title
+  const { id } = await seed.page(inst, s, p, type, title, slug(title, world.tag), publish, body)
+  return { id, title }
+}
+
+Given('the project has a content type', async ({ world }) => {
+  await contentType(world)
+})
+
+Given('the project has no content types', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.noContentTypes(inst, s, p)
+})
+
+Given('the project has a page that is a draft', async ({ world }) => {
+  await contentType(world)
+  subjects.set(world, await makePage(world, TYPE, 0, false))
+})
+
+Given('the project has a page that is published', async ({ world }) => {
+  await contentType(world)
+  subjects.set(world, await makePage(world, TYPE, 0, true))
+})
+
+Given('the project has a published page with unpublished changes', async ({ world }) => {
+  await contentType(world)
+  const page = await makePage(world, TYPE, 0, true)
+  const { s, p, inst } = project(world)
+  await seed.saveDraft(inst, s, p, page.id, { body: { summary: TYPED } })
+  subjects.set(world, page)
+})
+
+Given('the project has a page that links to an unpublished page', async ({ world }) => {
+  await contentType(world)
+  const other = await makePage(world, TYPE, 1, false)
+  subjects.set(world, await makePage(world, TYPE, 0, false, { related: other.id }))
+})
+
+Given('the project has a page with a banner whose required fields are empty', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.component(inst, s, p, 'banner', 'nestable', [
+    { name: 'headline', type: 'string', label: 'Headline', required: true },
+    { name: 'intro', type: 'string', label: 'Intro', required: true },
+  ])
+  await seed.component(inst, s, p, CAMPAIGN, 'content_type', [{ name: 'sections', type: 'blocks', label: 'Sections', allow: ['banner'] }])
+  subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { sections: [{ _type: 'banner' }] }))
+})
+
+// Everything between the page and the field is closed: the page's second tab,
+// the grid, and the second tab of the single component in it.
+Given('the project has a page with a required field in the second tab of a nested component', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.component(inst, s, p, 'button', 'nestable', [
+    { name: 'address', type: 'string', label: 'Address' },
+    { name: 'button_text', type: 'string', label: 'Button text', required: true, group: 'SEO' },
+  ])
+  await seed.component(inst, s, p, 'panel', 'nestable', [{ name: 'action', type: 'component', label: 'Action', component: 'button' }])
+  await seed.component(inst, s, p, 'grid', 'nestable', [{ name: 'panels', type: 'blocks', label: 'Panels', allow: ['panel'] }])
+  await seed.component(inst, s, p, CAMPAIGN, 'content_type', [
+    { name: 'lead', type: 'string', label: 'Lead', group: 'Page' },
+    { name: 'sections', type: 'blocks', label: 'Sections', allow: ['grid'], group: 'Sections' },
+  ])
+  subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { sections: [{ _type: 'grid', panels: [{ _type: 'panel' }] }] }))
+})
+
+When('I press the tab {string}', async ({ page }, name: string) => {
+  await page.getByRole('tab', { name, exact: true }).click()
+})
+
+Then('I do not see the field {string}', async ({ page }, label: string) => {
+  await expect(input(page, label)).toHaveCount(0)
+})
+
+// --- Creating a page ----------------------------------------------------------------
+
+When('I choose {string} in the New menu', async ({ page }, item: string) => {
+  await page.getByRole('banner').getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: item, exact: true }).click()
+})
+
+When('I run {string} from the command palette', async ({ page }, action: string) => {
+  await page.getByRole('banner').getByRole('button', { name: /Search/ }).click()
+  await page.getByRole('combobox', { name: 'Search pages, projects and actions' }).fill(action)
+  await page.getByRole('option', { name: action, exact: true }).click()
+})
+
+const newPage = (page: Page) => page.getByRole('heading', { name: 'Create new', exact: true })
+
+Then('I can create a page', async ({ page }) => {
+  await expect(newPage(page)).toBeVisible()
+  await expect(typeChoice(page)).toBeVisible()
+})
+
+Then('I am no longer creating a page', async ({ page }) => {
+  await expect(newPage(page)).toHaveCount(0)
+})
+
+const typeChoice = (page: Page) => page.getByRole('main').getByRole('button', { name: new RegExp(`^${TYPE}\\b`) })
+
+When('I choose the content type', async ({ page }) => {
+  await typeChoice(page).click()
+})
+
+When('I give the page a title', async ({ page }) => {
+  await page.getByRole('main').getByLabel(/^Title/).fill(NEW_TITLE)
+})
+
+Then('the title is still there', async ({ page }) => {
+  await expect(page.getByRole('main').getByLabel(/^Title/)).toHaveValue(NEW_TITLE)
+})
+
+Then('the dialog {string} asks for {string} and {string}', async ({ page }, title: string, a: string, b: string) => {
+  const dialog = page.getByRole('dialog', { name: title })
+  for (const label of [a, b]) await expect(dialog.getByLabel(label)).toBeVisible()
+})
+
+Then('the button {string} is disabled', async ({ page }, name: string) => {
+  await expect(page.getByRole('button', { name, exact: true })).toBeDisabled()
+})
+
+Then('the button {string} is enabled', async ({ page }, name: string) => {
+  await expect(page.getByRole('button', { name, exact: true })).toBeEnabled()
+})
+
+Then('the new page is open in the editor as {string}', async ({ page }, state: string) => {
+  await expect(inTree(page, NEW_TITLE)).toHaveAttribute('aria-current', 'page')
+  await expect(inTree(page, NEW_TITLE)).toContainText(state)
+})
+
+When('I select a folder in the page tree', async ({ page }) => {
+  await tree(page).getByRole('button', { name: /folder/i }).first().click()
+})
+
+// --- The page tree and the editor ---------------------------------------------------
+
+const tree = (page: Page) => page.getByRole('navigation', { name: 'Pages' })
+/** A page's row in the tree: its title and its lamp's word. */
+const inTree = (page: Page, title: string) => tree(page).getByRole('button', { name: new RegExp(`^${escape(title)}`) })
+
+When('I open the page in the editor', async ({ page, world }) => {
+  await inContent(page, subject(world).title).click()
+  await expect(inTree(page, subject(world).title)).toHaveAttribute('aria-current', 'page')
+})
+
+Then('the page tree shows the page as {string}', async ({ page, world }, state: string) => {
+  await expect(inTree(page, subject(world).title)).toContainText(state)
+})
+
+const input = (page: Page, label: string) => page.getByRole('main').getByRole('textbox', { name: new RegExp(`^${escape(label)}`) })
+
+When('I change the page', async ({ page }) => {
+  await input(page, 'Summary').fill(TYPED)
+})
+
+When('I change the page again', async ({ page }) => {
+  await input(page, 'Summary').fill(TYPED_LATER)
+})
+
+Then('my change is still on screen', async ({ page }) => {
+  await expect(input(page, 'Summary')).toHaveValue(TYPED)
+})
+
+/** What the project's own copy of the page holds: a save that only looked
+ *  like one is seen here. */
+async function expectStored(world: World, summary: string, status?: string) {
+  const { s, p, inst } = project(world)
+  await expect
+    .poll(async () => {
+      const draft = await seed.draft(inst, s, p, subject(world).id)
+      return { summary: draft.body.summary, status: draft.status }
+    })
+    .toMatchObject({ summary, ...(status && { status }) })
+}
+
+Then('my change is saved', async ({ world }) => {
+  await expectStored(world, TYPED)
+})
+
+Then('my second change is saved', async ({ world }) => {
+  await expectStored(world, TYPED_LATER)
+})
+
+Then('my change is published', async ({ world }) => {
+  await expectStored(world, TYPED, 'published')
+})
+
+/** Presses a shortcut as this browser's Studio writes it: with ⌘ on a Mac, with
+ *  Ctrl elsewhere. The Search button shows which. */
+async function shortcut(page: Page, keys: string) {
+  const search = await page.getByRole('banner').getByRole('button', { name: 'Search' }).innerText()
+  await page.keyboard.press(`${search.includes('Ctrl') ? 'Control' : 'Meta'}+${keys}`)
+}
+
+When('I press the keys for Save', async ({ page }) => {
+  await shortcut(page, 's')
+})
+
+/** Each way to publish, as a scenario names it. */
+When('I publish with {string}', async ({ page }, how: string) => {
+  if (how === 'the button') await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  else if (how === 'the keyboard') await shortcut(page, 'Shift+p')
+  else if (how === 'the command palette') {
+    await page.getByRole('banner').getByRole('button', { name: /Search/ }).click()
+    await page.getByRole('combobox', { name: 'Search pages, projects and actions' }).fill('Publish this page')
+    await page.getByRole('option', { name: 'Publish this page', exact: true }).click()
+  } else if (how === 'Publish later') {
+    await page.getByRole('button', { name: 'More publishing actions' }).click()
+    await page.getByRole('menuitem', { name: 'Publish later…' }).click()
+    await page.getByRole('dialog', { name: 'Publish later' }).getByRole('button', { name: 'Schedule', exact: true }).click()
+  } else throw new Error(`no way to publish called "${how}"`)
+})
+
+Then('I am not asked to confirm', async ({ page }) => {
+  await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toHaveCount(0)
+})
+
+When('I open the publishing menu', async ({ page }) => {
+  await page.getByRole('button', { name: 'More publishing actions' }).click()
+})
+
+Then('the publishing menu has {string}', async ({ page }, item: string) => {
+  await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible()
+})
+
+Then('the publishing menu does not have {string}', async ({ page }, item: string) => {
+  await expect(page.getByRole('menuitem').first()).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: item, exact: true })).toHaveCount(0)
+})
+
+// --- When something goes wrong --------------------------------------------------------
+
+/** The calls a scenario can break, as the address and method they go to. */
+const CALLS: Record<string, { url: string; method: string }> = {
+  'creating a page': { url: '**/api/v1/documents', method: 'POST' },
+  saving: { url: '**/api/v1/documents/*/draft', method: 'PUT' },
+}
+
+Given('the connection is lost while {string}', async ({ page }, what: string) => {
+  const call = CALLS[what]
+  if (!call) throw new Error(`no call for "${what}"; known: ${Object.keys(CALLS).join(', ')}`)
+  await page.route(call.url, (route) => (route.request().method() === call.method ? route.abort('failed') : route.fallback()))
+})
+
+When('the connection is back', async ({ page }) => {
+  await page.unrouteAll()
+})
+
+Given('the server fails to publish', async ({ page }) => {
+  await page.route('**/api/v1/documents/*/publish', (route) => route.fulfill({ status: 500, json: { error: 'internal error' } }))
+})
+
+// --- Leaving with unsaved changes ----------------------------------------------------------
+
+When('I choose {string} in the project menu', async ({ page, world }, item: string) => {
+  const { name } = project(world).p
+  await page.getByRole('banner').getByRole('button', { name: new RegExp(escape(name)) }).click()
+  await page.getByRole('menuitem', { name: item, exact: true }).or(page.getByRole('menuitemcheckbox', { name: item, exact: true })).click()
+})
+
+Then('the browser asks before it closes the tab', async ({ page }) => {
+  const asked = page.waitForEvent('dialog')
+  await page.close({ runBeforeUnload: true })
+  const dialog = await asked
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+})
+
+// --- Required fields ------------------------------------------------------------------------
+
+When('I fill in {string}', async ({ page }, label: string) => {
+  await input(page, label).fill(TYPED)
+})
+
+When('I open the banner', async ({ page }) => {
+  await page.getByRole('main').getByRole('button', { name: 'banner' }).click()
+})
+
+Then('the banner is open with the cursor in {string}', async ({ page }, label: string) => {
+  await expect(input(page, label)).toBeFocused()
+})
+
+Then('the cursor is in {string}', async ({ page }, label: string) => {
+  await expect(input(page, label)).toBeFocused()
+})
+
+Then('the page is not published', async ({ page, world }) => {
+  const { s, p, inst } = project(world)
+  await expect(inTree(page, subject(world).title)).toContainText('Draft')
+  expect((await seed.draft(inst, s, p, subject(world).id)).status).toBe('draft')
+})
+
+Then('the list {string} has {string} and {string}', async ({ page }, heading: string, a: string, b: string) => {
+  const list = page.getByRole('listitem').filter({ has: page.getByRole('button') })
+  await expect(page.getByText(heading).filter({ visible: true }).first()).toBeVisible()
+  for (const line of [a, b]) await expect(list.getByRole('button', { name: line, exact: true })).toBeVisible()
+})
+
+Then('the field {string} is marked {string}', async ({ page }, label: string, words: string) => {
+  await expect(page.getByText(`${label} is required. ${words}`, { exact: false })).toBeVisible()
+})
+
+// --- The Bin --------------------------------------------------------------------------------
+
+/** A page's row in Content: a link, or in the Bin a line with Restore. */
+const inContent = (page: Page, title: string) => page.getByRole('main').getByRole('link', { name: new RegExp(escape(title)) })
+
+Given('the project has a {word} page in the Bin', async ({ world }, state: string) => {
+  await contentType(world)
+  const page = await makePage(world, TYPE, 0, state === 'published')
+  const { s, p, inst } = project(world)
+  await seed.binPage(inst, s, p, page.id)
+  subjects.set(world, page)
+})
+
+Then('I am asked whether to move the page to the Bin', async ({ page, world }) => {
+  const question = page.getByRole('dialog').or(page.getByRole('alertdialog'))
+  await expect(question).toContainText(`Move ${subject(world).title} to the Bin?`)
+  for (const name of ['Cancel', 'Move to Bin']) await expect(question.getByRole('button', { name, exact: true })).toBeVisible()
+})
+
+When('I delete the page from the page tree', async ({ page }) => {
+  await tree(page).getByRole('button', { name: /Delete/ }).click()
+})
+
+Then('the page is not in Content', async ({ page, world }) => {
+  await expect(page.getByRole('heading', { name: 'Content', exact: true })).toBeVisible()
+  await expect(page.getByText('No content yet.')).toBeVisible()
+  await expect(inContent(page, subject(world).title)).toHaveCount(0)
+})
+
+Then('the page is in Content as {string}', async ({ page, world }, state: string) => {
+  await expect(inContent(page, subject(world).title)).toContainText(state)
+})
+
+When('I press the page in Content', async ({ page, world }) => {
+  await inContent(page, subject(world).title).click()
+})
+
+Then('the page is in the Bin', async ({ page, world }) => {
+  await expect(page.getByRole('main').getByText(subject(world).title, { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible()
+  await expect(inContent(page, subject(world).title)).toHaveCount(0)
+})

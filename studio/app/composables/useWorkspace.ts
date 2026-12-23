@@ -15,6 +15,9 @@ import {
 
 const LS_ORG = 'resotone.activeOrg'
 
+/** One question at a time, however many calls got a 404. */
+let checking = false
+
 export function useWorkspace() {
   const auth = useAuth()
   const { t } = useT()
@@ -38,6 +41,7 @@ export function useWorkspace() {
   const projectOpen = computed(() => project.value !== null)
   /** Dev mode has one made-up organisation; only a signed-in person makes real ones. */
   const canCreateOrg = computed(() => auth.enabled.value)
+  const canCreateProject = computed(() => !!org.value?.canCreateProject)
 
   async function loadMe(): Promise<void> {
     if (!auth.enabled.value || !auth.user.value) {
@@ -67,6 +71,7 @@ export function useWorkspace() {
   /** Shows another organisation's projects, leaving the open project. */
   async function switchOrg(orgId: string) {
     if (orgId === org.value?.id && !projectOpen.value) return
+    if (!(await mayLeavePage())) return
     leaveProject()
     remember(orgId === DEV_ORG_ID ? null : orgId)
     track('organisation.switched')
@@ -76,6 +81,7 @@ export function useWorkspace() {
   /** Opens a project in the editor, switching organisation when it is in
    *  another one (US-R042, US-R103). */
   async function openProject(p: WorkspaceProject) {
+    if (!(await mayLeavePage())) return
     if (auth.enabled.value) spacesApi.pickProject({ id: p.id, name: p.name })
     else spacesApi.enter(p.id)
     remember(p.orgId === DEV_ORG_ID ? null : p.orgId)
@@ -83,11 +89,34 @@ export function useWorkspace() {
     await navigateTo('/content')
   }
 
+  /** Back to the projects when the person can no longer open this one: they
+   *  were removed, or it was deleted (US-R031). Asked after a 404, which may
+   *  as well be about one page. A window over the page with unsaved changes says
+   *  itself that they are kept, so it stays; the next 404 after it asks again. */
+  async function leaveIfGone() {
+    const open = openId.value
+    if (checking || !auth.enabled.value || !open) return
+    checking = true
+    try {
+      const fresh = await useResonans().me()
+      if (openId.value !== open || findProject(workspaceFromMe(fresh), open)) return
+      if (useShell().overlayDirty.value || !(await mayLeavePage({ askOnce: true }))) return
+      me.value = fresh
+      leaveProject()
+      await navigateTo('/')
+    } catch {
+      // The call that got the 404 already says what is wrong.
+    } finally {
+      checking = false
+    }
+  }
+
   /** Back to the open organisation's projects. */
   async function allProjects() {
+    if (!(await mayLeavePage())) return
     leaveProject()
     await navigateTo('/')
   }
 
-  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, loadMe, switchOrg, openProject, allProjects, leaveProject }
+  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openProject, allProjects, leaveProject, leaveIfGone }
 }

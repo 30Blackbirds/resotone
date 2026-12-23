@@ -52,7 +52,7 @@ const MediaFolderList = (await import('./MediaFolderList.vue')).default
 function make(props: Record<string, unknown> = {}) {
   return mount(MediaLibrary, {
     props,
-    global: { plugins: [plugins], components: { MediaFolderList, MediaDetails: { name: 'MediaDetails', props: ['asset'], template: '<aside class="details">{{ asset.filename }}</aside>' } } },
+    global: { plugins: [plugins], components: { MediaFolderList, MediaDetails: { name: 'MediaDetails', props: ['asset'], emits: ['changed', 'close'], template: '<aside class="details">{{ asset.filename }}</aside>' } } },
     attachTo: document.body,
   })
 }
@@ -97,9 +97,9 @@ describe('the grid', () => {
 })
 
 describe('upload', () => {
-  const drop = async (w: ReturnType<typeof make>, files: File[]) => {
+  const drop = async (w: ReturnType<typeof make>, files: File[], on = '.gt-drop-zone') => {
     const dataTransfer = { files, types: ['Files'], items: files.map((f) => ({ kind: 'file', type: f.type, getAsFile: () => f })), dropEffect: 'none' }
-    const zone = w.find('.gt-drop-zone')
+    const zone = w.get(on)
     for (const type of ['dragenter', 'dragover', 'drop']) {
       const e = new Event(type, { bubbles: true, cancelable: true })
       Object.defineProperty(e, 'dataTransfer', { value: dataTransfer })
@@ -116,7 +116,6 @@ describe('upload', () => {
     await drop(w, [small, big])
     expect(api.uploadAsset).toHaveBeenCalledTimes(1)
     expect(api.uploadAsset.mock.calls[0]![0]).toBe(small)
-    await w.findAll('button').find((b) => b.text() === 'Upload')!.trigger('click')
     const rows = w.findAll('.gt-file-upload__upload').map((r) => r.text())
     expect(rows.find((r) => r.includes(small.name))).toContain('Uploaded')
     // The project's limit does not change by trying again, so the row has no retry.
@@ -125,12 +124,55 @@ describe('upload', () => {
     w.unmount()
   })
 
+  it('uploads a file once wherever it is dropped: on the upload box, beside it, or on the grid', async () => {
+    const w = make({ startUpload: true })
+    await flushPromises()
+    const file = new File(['x'], `${slug(band(3).name)}.png`, { type: 'image/png' })
+    for (const [i, on] of ['.gt-file-upload__dropzone', '.ml__upload', '.ml__grid'].entries()) {
+      await drop(w, [file], on)
+      expect(api.uploadAsset, on).toHaveBeenCalledTimes(i + 1)
+      expect(w.find('.gt-drop-zone--dragging').exists()).toBe(false)
+    }
+    w.unmount()
+  })
+
+  it('opens the file picker on Upload, and puts the rows away on Clear list', async () => {
+    const w = make()
+    await flushPromises()
+    const picker = vi.spyOn(w.get<HTMLInputElement>('input[type="file"][hidden]').element, 'click')
+    await w.findAll('button').find((b) => b.text() === 'Upload')!.trigger('click')
+    expect(picker).toHaveBeenCalledTimes(1)
+    await drop(w, [new File(['x'], `${slug(band(3).name)}.png`, { type: 'image/png' })])
+    await w.findAll('button').find((b) => b.text() === 'Clear list')!.trigger('click')
+    expect(w.find('.gt-file-upload').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('asks for the alt text of each uploaded image without it, one at a time (US-R275)', async () => {
+    const w = make()
+    await flushPromises()
+    const images = [0, 1, 2].map((i) => asset(i, { id: `n${i}`, alt: '' }))
+    for (const a of images) api.uploadAsset.mockResolvedValueOnce(a)
+    await drop(w, images.map((a) => new File(['x'], a.filename, { type: a.mime })))
+    const details = () => w.getComponent({ name: 'MediaDetails' })
+    expect(details().text()).toBe(images[0]!.filename)
+    details().vm.$emit('changed', { ...images[0]!, alt: text(0) })
+    await flushPromises()
+    expect(details().text()).toBe(images[1]!.filename)
+    details().vm.$emit('close')
+    await flushPromises()
+    expect(details().text()).toBe(images[2]!.filename)
+    details().vm.$emit('close')
+    await flushPromises()
+    expect(w.find('.details').exists()).toBe(false)
+    w.unmount()
+  })
+
   it('sends a refused file again on Try again', async () => {
     const w = make()
     await flushPromises()
     api.uploadAsset.mockRejectedValueOnce(Object.assign(new Error('down'), { statusCode: 503 }))
     await drop(w, [new File(['x'], `${slug(band(5).name)}.png`, { type: 'image/png' })])
-    await w.findAll('button').find((b) => b.text() === 'Upload')!.trigger('click')
     await w.findAll('button').find((b) => b.text().startsWith('Try again'))!.trigger('click')
     await flushPromises()
     expect(api.uploadAsset).toHaveBeenCalledTimes(2)
@@ -147,6 +189,13 @@ describe('upload', () => {
 })
 
 describe('folders', () => {
+  it('goes back to All media when the folder it was given is gone', async () => {
+    const w = make({ folder: 'gone' })
+    await flushPromises()
+    expect(w.emitted('update:folder')?.at(-1)).toEqual([null])
+    w.unmount()
+  })
+
   it('moves the files dragged onto a folder', async () => {
     const w = make()
     await flushPromises()

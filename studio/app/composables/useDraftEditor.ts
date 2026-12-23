@@ -26,6 +26,8 @@ export interface DraftApi {
 export interface Notice {
   kind: 'success' | 'error' | 'info'
   text: string
+  /** Runs the failed action again, where that can help. */
+  retry?: () => void
 }
 
 const editable = (d: EditorDocument): Editable => ({
@@ -108,12 +110,17 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     }
   }
 
-  /** Saves what changed. Returns false when the save did not happen. */
-  async function save(): Promise<boolean> {
+  /** Saves what changed. Returns false when the save did not happen; "Try again"
+   *  then runs `again`, the whole action the save was part of. */
+  async function save(again: () => unknown = save): Promise<boolean> {
     if (!doc.value || !dirty.value) return true
     const patch = draftPatch(editable(doc.value), current.value)
     const saved = await run('save', 'save', () => api.saveDraft(id(), { ...patch, baseVersion: doc.value!.version }))
-    if (!saved) return false
+    if (!saved) {
+      // A conflict is settled in its own dialog; saving again would only meet it again.
+      if (notice.value && !conflict.value) notice.value.retry = () => void again()
+      return false
+    }
     const onScreen = current.value
     doc.value = saved
     current.value = onScreen // what was typed while saving stays
@@ -122,8 +129,8 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
   }
 
   /** Saves first, then publishes that version. */
-  async function publish() {
-    if (!(await save())) return
+  async function publish(again: () => unknown = publish) {
+    if (!(await save(again))) return
     const r = await run('publish', 'publish', () => api.publish(id(), doc.value?.version))
     if (!r) return
     take(r.document)
@@ -156,8 +163,8 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     }
   }
 
-  async function schedule(at: Date) {
-    if (!(await save())) return false
+  async function schedule(at: Date, again: () => unknown = () => schedule(at)) {
+    if (!(await save(again))) return false
     const ok = await run('schedule', 'schedule', () => api.schedule(id(), at.toISOString()))
     if (ok === undefined) return false
     await load()

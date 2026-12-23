@@ -75,10 +75,12 @@ export interface ShellContext {
   projectOpen: boolean
   /** Whether new organisations may be made here (not in dev mode). */
   canCreateOrg: boolean
+  /** Whether the person may create projects in the open organisation. */
+  canCreateProject: boolean
 }
 
 /** The New menu: the project's items for the roles that may make them, then
- *  a project and an organisation. */
+ *  a project and an organisation, for those who may create them. */
 export function newMenuItems(t: Translate, ctx: ShellContext): MenuItem<NewItemId>[] {
   const items: MenuItem<NewItemId>[] = []
   if (ctx.projectOpen && atLeast(ctx.role, 'editor')) {
@@ -88,7 +90,7 @@ export function newMenuItems(t: Translate, ctx: ShellContext): MenuItem<NewItemI
   if (ctx.projectOpen && atLeast(ctx.role, 'admin')) {
     items.push({ id: 'component', label: t('Component or content type'), icon: 'box', group: 'project' })
   }
-  items.push({ id: 'project', label: t('Project'), icon: 'app-window', group: 'workspace' })
+  if (ctx.canCreateProject) items.push({ id: 'project', label: t('Project'), icon: 'app-window', group: 'workspace' })
   if (ctx.canCreateOrg) items.push({ id: 'organisation', label: t('Organisation'), icon: 'building-2', group: 'workspace' })
   return items
 }
@@ -134,7 +136,7 @@ export function paletteActions(t: Translate, ctx: PaletteContext): PaletteItem[]
   if (ctx.projectOpen && atLeast(ctx.role, 'editor')) out.push(a('new-document', t('New document'), 'file-text'))
   if (ctx.projectOpen && ctx.documentOpen && atLeast(ctx.role, 'publisher')) out.push(a('publish', t('Publish this page'), 'send'))
   if (ctx.projectOpen && atLeast(ctx.role, 'editor')) out.push(a('upload', t('Upload media'), 'upload'))
-  out.push(a('new-project', t('New project'), 'app-window'))
+  if (ctx.canCreateProject) out.push(a('new-project', t('New project'), 'app-window'))
   if (ctx.canCreateOrg) out.push(a('new-organisation', t('New organisation'), 'building-2'))
   out.push(a('shortcuts', t('Keyboard shortcuts'), 'keyboard'))
   out.push(a('log-out', t('Log out'), 'log-out'))

@@ -7,7 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
-import type { Field } from '~/composables/useResonans'
+import type { BlockType, Field } from '~/composables/useResonans'
 import { SELECTED_PATH } from '~/utils/fieldLayout'
 import { band, text } from '../../../test/fake'
 
@@ -21,8 +21,8 @@ const BlockEditor = (await import('../BlockEditor.vue')).default
 
 const f = (name: string, over: Partial<Field> = {}): Field => ({ name, type: 'string', ...over })
 const stubs = { EditorAssetPicker: true, RichTextField: true, transition: true }
-function make(fields: Field[], values: Record<string, unknown> = {}, selected = ref<string | null>(null)) {
-  return mount(FieldForm, { props: { fields, values }, global: { plugins: [plugins], components: { BlockEditor }, stubs, provide: { [SELECTED_PATH as symbol]: selected } } })
+function make(fields: Field[], values: Record<string, unknown> = {}, selected = ref<string | null>(null), blockDefs: BlockType[] = []) {
+  return mount(FieldForm, { props: { fields, values, blockDefs }, global: { plugins: [plugins], components: { BlockEditor }, stubs, provide: { [SELECTED_PATH as symbol]: selected } } })
 }
 const shown = (w: ReturnType<typeof make>) => w.findAll('[data-field-path]').map((x) => x.attributes('data-field-path'))
 
@@ -62,6 +62,15 @@ describe('the form', () => {
     selected.value = 'meta'
     await flushPromises()
     expect(shown(w)).toEqual(['meta'])
+  })
+
+  it('opens the tabs of a field at every level, also of a component drawn after it was selected', async () => {
+    const selected = ref<string | null>(null)
+    const blockDefs = [{ name: 'hero', fields: [f('heading'), f('meta', { group: 'SEO' })] }]
+    const w = make([f('intro'), f('hero', { type: 'component', component: 'hero', group: 'Top' })], {}, selected, blockDefs)
+    selected.value = 'hero.meta'
+    await flushPromises()
+    expect(shown(w)).toEqual(['hero', 'hero.meta'])
   })
 
   it('gives a half-width field half the form, also when it stands alone, and every other the whole', () => {

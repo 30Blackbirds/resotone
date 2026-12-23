@@ -90,7 +90,7 @@ function cap(s: string) {
 
     <div class="ct__tools">
       <input v-model="q" class="rz-input" :placeholder="t('Search content…')" style="flex: 1" />
-      <select v-model="typeFilter" class="rz-input" style="width: 170px">
+      <select v-model="typeFilter" :aria-label="t('Type')" class="rz-input" style="width: 170px">
         <option value="">{{ t('All types') }}</option>
         <option v-for="t in data?.types || []" :key="t" :value="t">{{ cap(t) }}</option>
       </select>
@@ -103,7 +103,7 @@ function cap(s: string) {
       >
         {{ showBin ? t('Active content') : t('Bin') }}
       </button>
-      <select v-show="!showBin" v-model="statusFilter" class="rz-input" style="width: 150px">
+      <select v-show="!showBin" v-model="statusFilter" :aria-label="t('Status')" class="rz-input" style="width: 150px">
         <option value="">{{ t('All statuses') }}</option>
         <option value="published">{{ t('Published') }}</option>
         <option value="draft">{{ t('Draft') }}</option>
@@ -148,7 +148,7 @@ function cap(s: string) {
       <span style="width: 90px">
         <span
           class="rz-chip"
-          :style="d.status === 'published' ? 'color: var(--rz-success, #198754)' : ''"
+          :style="d.status === 'published' ? 'color: var(--rz-success-text)' : ''"
         >{{ d.status === 'published' ? t('Published') : t('Draft') }}</span>
       </span>
       <span v-if="showBin" class="ct__time">
@@ -242,7 +242,6 @@ function cap(s: string) {
 }
 .ct__row--bin {
   cursor: default;
-  opacity: 0.85;
 }
 .ct__restore {
   margin-left: 10px;

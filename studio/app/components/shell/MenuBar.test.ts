@@ -30,12 +30,13 @@ const orgs = ref<WorkspaceOrg[]>([
   {
     id: 'o1',
     name: ORG,
+    canCreateProject: true,
     projects: [
       { id: 'p1', name: P1, orgId: 'o1', role: 'admin' },
       { id: 'p2', name: P2, orgId: 'o1', role: 'viewer' },
     ],
   },
-  { id: 'o2', name: ORG2, projects: [] },
+  { id: 'o2', name: ORG2, canCreateProject: false, projects: [] },
 ])
 const project = ref<WorkspaceProject | null>(null)
 const ws = reactive({
@@ -45,6 +46,7 @@ const ws = reactive({
   role: ref<string | null>(null),
   projectOpen: ref(false),
   canCreateOrg: ref(true),
+  canCreateProject: ref(true),
   switchOrg: vi.fn(),
   openProject: vi.fn(),
   allProjects: vi.fn(),
@@ -63,6 +65,7 @@ vi.stubGlobal('useWorkspace', () => ({
   role: { get value() { return ws.role } },
   projectOpen: { get value() { return ws.projectOpen } },
   canCreateOrg: { get value() { return ws.canCreateOrg } },
+  canCreateProject: { get value() { return ws.canCreateProject } },
   switchOrg: ws.switchOrg,
   openProject: ws.openProject,
   allProjects: ws.allProjects,
@@ -112,6 +115,7 @@ beforeEach(() => {
   auth.canSwitch.value = false
   auth.signOut.mockReset().mockResolvedValue(false)
   ws.canCreateOrg = true
+  ws.canCreateProject = true
   installation.info.value = INFO
   installation.failed.value = false
   ws.switchOrg.mockClear()
@@ -207,6 +211,14 @@ describe('inside a project', () => {
     expect(w.get('button.rz-mi.on').text()).toBe('Lists')
     await w.get('[aria-label="Activity"]').trigger('click')
     expect(route.query.overlay).toBe('activity')
+    w.unmount()
+  })
+
+  it('offers no new project to someone who may not create one (US-R043)', async () => {
+    ws.canCreateProject = false
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    expect(await openMenu(w, P1)).toEqual([P1, P2, 'All projects'])
     w.unmount()
   })
 

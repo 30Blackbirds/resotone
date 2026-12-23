@@ -57,7 +57,8 @@ const api = useResonans()
 
 const PAGE = 60
 const folders = ref<MediaFolder[]>([])
-const folder = ref<string | null>(null)
+/** The open folder; whoever hosts the library may keep it (US-R276). */
+const folder = defineModel<string | null>('folder', { default: null })
 const query = ref('')
 const kindFilter = ref<KindFilter>(props.kind)
 const unused = ref(false)
@@ -77,6 +78,8 @@ const kindLabel = (k: KindFilter) =>
 async function loadFolders() {
   try {
     folders.value = await api.listFolders()
+    // Someone else may have deleted the folder since it was open here.
+    if (!folders.value.some((f) => f.id === folder.value)) folder.value = null
   } catch (e) {
     problem.value = problemOf(e)
   }
@@ -201,9 +204,18 @@ async function send(u: Upload): Promise<MediaAsset | null> {
 }
 
 async function uploadFiles(files: File[]) {
+  showUpload.value = true // the rows show each file's progress
   const rows = files.map((file) => reactive<Upload>({ id: ++uploadSeq, file, progress: 0, state: 'sending' }))
   uploads.value.push(...rows)
   await afterUpload((await Promise.all(rows.map(send))).filter((a): a is MediaAsset => !!a))
+}
+
+/** The upload box takes the files dropped on it itself, and the drop goes on to
+ *  the library around it, which then leaves them. */
+let tookDrop = false
+function dropped(files: File[]) {
+  if (!tookDrop) void uploadFiles(files)
+  tookDrop = false
 }
 
 async function retryUpload(id: string | number) {
@@ -214,13 +226,21 @@ async function retryUpload(id: string | number) {
 async function afterUpload(uploaded: MediaAsset[]) {
   if (!uploaded.length) return
   await Promise.all([load(), loadFolders()])
-  // Ask for alt text right after upload (US-R275): open the first image without it.
-  const first = uploaded.find(needsAlt)
-  if (first && props.canEdit) open.value = first
+  const asking = toDescribe.value.length > 0
+  if (props.canEdit) toDescribe.value.push(...uploaded.filter(needsAlt))
+  if (!asking && toDescribe.value.length) open.value = toDescribe.value[0]!
   if (props.mode === 'choose' && !props.multiple && uploaded.length === 1) toggle(uploaded[0]!)
 }
-// The shell's "Upload media" (New menu, Go to) calls this from the person's own
-// click, so the browser opens its file picker (US-R276).
+// The images just uploaded without alt text, asked about one at a time in the
+// details (US-R275): saving the text or closing the details asks for the next.
+const toDescribe = ref<MediaAsset[]>([])
+function closeDetails() {
+  toDescribe.value.shift()
+  open.value = toDescribe.value[0] ?? null
+}
+
+// "Upload", and the shell's "Upload media" (New menu, Go to), call this from the
+// person's own click, so the browser opens its file picker (US-R276).
 const filePicker = ref<HTMLInputElement | null>(null)
 function pickFiles() {
   showUpload.value = true
@@ -233,8 +253,10 @@ function onPicked(e: Event) {
   if (files.length) uploadFiles(files)
 }
 defineExpose({ pickFiles })
-const clearUploads = () => (uploads.value = uploads.value.filter((u) => u.state === 'sending'))
-
+function clearUploads() {
+  uploads.value = uploads.value.filter((u) => u.state === 'sending')
+  showUpload.value = uploads.value.length > 0
+}
 
 // ---- tiles ----
 function choosable(a: MediaAsset) {
@@ -267,6 +289,7 @@ const gridSelected = computed<MediaId[] | MediaId | null>(() =>
 function onSelect(v: MediaId | MediaId[] | null) {
   const ids = (Array.isArray(v) ? v : v === null ? [] : [v]).map(String)
   const chosen = ids.map((id) => byId.value.get(id)).filter((a): a is MediaAsset => !!a && choosable(a))
+  toDescribe.value = [] // the person went on to something else
   if (props.mode === 'choose') picked.value = chosen
   else open.value = chosen[0] ?? (ids.length ? (byId.value.get(ids[0]!) ?? null) : null)
 }
@@ -287,19 +310,23 @@ function replaced(a: MediaAsset) {
 function removed(a: MediaAsset) {
   assets.value = assets.value.filter((x) => x.id !== a.id)
   total.value = Math.max(0, total.value - 1)
-  open.value = null
+  closeDetails()
   loadFolders()
 }
 function changed(a: MediaAsset) {
   // A restore or a move out of the folder shown takes the file out of this view.
   if ((bin.value && !a.deletedAt) || (folder.value && a.folderId !== folder.value)) removed(a)
   else replaced(a)
+  if (toDescribe.value[0]?.id === a.id && !needsAlt(a)) {
+    toDescribe.value.shift()
+    if (toDescribe.value[0]) open.value = toDescribe.value[0]
+  }
   loadFolders()
 }
 </script>
 
 <template>
-  <GTDropZone class="ml" :disabled="!canEdit || bin" @files="uploadFiles">
+  <GTDropZone class="ml" :disabled="!canEdit || bin" @files="dropped">
     <div class="ml__side">
       <MediaFolderList
         :folders="folders"
@@ -317,12 +344,16 @@ function changed(a: MediaAsset) {
     <div class="ml__main">
       <div class="ml__bar">
         <GTSearchField v-model="query" :label="t('Search media')" :placeholder="t('Search by name, alt text or tag')" :button-label="t('Search')" :debounce="250" />
-        <GTButton v-if="canEdit && !bin" type="button" variant="primary" @click="showUpload = !showUpload">{{ t('Upload') }}</GTButton>
+        <GTButton v-if="canEdit && !bin" type="button" variant="primary" @click="pickFiles">{{ t('Upload') }}</GTButton>
       </div>
       <div class="ml__filters" role="group" :aria-label="t('Show')">
+        <!-- Each is a switch of its own; GTTag alone calls itself an option of a list. -->
         <GTTag
           v-for="k in KIND_FILTERS"
           :key="k"
+          role="button"
+          :aria-pressed="kindFilter === k"
+          :aria-selected="undefined"
           :label="kindLabel(k)"
           :value="k"
           :selected="kindFilter === k"
@@ -330,12 +361,12 @@ function changed(a: MediaAsset) {
           size="sm"
           @click="kindFilter = k"
         />
-        <GTTag :label="t('Unused')" :selected="unused" size="sm" @click="unused = !unused" />
+        <GTTag role="button" :aria-pressed="unused" :aria-selected="undefined" :label="t('Unused')" :selected="unused" size="sm" @click="unused = !unused" />
         <span class="ml__total" role="status">{{ t('{n} files', { n: total }) }}</span>
       </div>
 
       <input ref="filePicker" type="file" multiple hidden @change="onPicked" />
-      <div v-if="showUpload && canEdit && !bin" class="ml__upload">
+      <div v-if="showUpload && canEdit && !bin" class="ml__upload" @drop="(e: DragEvent) => (tookDrop = e.defaultPrevented)">
         <GTFileUpload
           multiple
           :label="t('Add files')"
@@ -387,7 +418,7 @@ function changed(a: MediaAsset) {
     </div>
 
     <div v-if="open" class="ml__details">
-      <MediaDetails :asset="open" :folders="folders" :can-edit="canEdit" :can-purge="canPurge" @changed="changed" @removed="removed" @close="open = null" />
+      <MediaDetails :asset="open" :folders="folders" :can-edit="canEdit" :can-purge="canPurge" @changed="changed" @removed="removed" @close="closeDetails" />
     </div>
 
     <GTConfirmDialog

@@ -44,12 +44,16 @@ const tab = computed(() => (tabs.value.some((x) => x.id === chosen.value) ? chos
 const pathOf = (f: Field) => (props.path ? `${props.path}.${f.name}` : f.name)
 
 // A field picked elsewhere (the preview, a problem to fix) is in some tab:
-// that tab opens.
+// that tab opens, also when this form is drawn because the tab around it did.
 const selected = inject(SELECTED_PATH, ref<string | null>(null))
-watch(selected, (at) => {
-  const f = at && props.fields.find((x) => at === pathOf(x) || at.startsWith(`${pathOf(x)}.`))
-  if (f) choose(idOf(groupOf(f)))
-})
+watch(
+  selected,
+  (at) => {
+    const f = at && props.fields.find((x) => at === pathOf(x) || at.startsWith(`${pathOf(x)}.`))
+    if (f) choose(idOf(groupOf(f)))
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

@@ -295,6 +295,8 @@ export function useResonans() {
         auth.user.value = null
         await navigateTo({ path: '/login', query: { next: globalThis.location.pathname + globalThis.location.search } })
       }
+      // A project the person no longer has answers 404 to everything.
+      if (status === 404) void useWorkspace().leaveIfGone()
       throw e
     }
   }

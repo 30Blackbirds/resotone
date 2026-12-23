@@ -3,7 +3,8 @@ import { GTIcon } from '@grundtone/vue'
 import FieldForm from '~/components/editor/FieldForm.vue'
 import LinkField from '~/components/editor/LinkField.vue'
 import OptionField from '~/components/editor/OptionField.vue'
-import { CONTENT_LOCALES, fieldLabel } from '~/utils/components'
+import { CONTENT_LOCALES, fieldLabel, MARK_EMPTY } from '~/utils/components'
+import { filledIn } from '~/utils/fieldLayout'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 // SchemaField renders ONE schema field into an input, driven entirely by the
@@ -25,6 +26,17 @@ const emit = defineEmits<{ 'update:modelValue': [unknown] }>()
 const fieldName = computed(() => fieldLabel(props.field))
 const labelId = useId()
 const shownLocales = computed(() => (props.locale ? [props.locale] : [...CONTENT_LOCALES]))
+
+// The field is empty and blocks publishing (US-R132).
+const markEmpty = inject(MARK_EMPTY, null)
+const { info } = useInstallation()
+const missing = computed(
+  () =>
+    !!markEmpty?.value &&
+    !!props.field.required &&
+    props.field.type !== 'component' && // its own fields are what is empty
+    !filledIn(props.field, props.modelValue, info.value?.defaultLocale),
+)
 
 // i18n string/text render as per-locale inputs; i18n richtext gets its own
 // per-locale rich-text editors (handled separately below).
@@ -396,6 +408,9 @@ const urlInvalid = computed(() => {
     </template>
 
     <p v-else class="rz-field__hint">{{ t('Unknown field type: {type}', { type: field.type }) }}</p>
+    <p v-if="missing" class="rz-field__hint rz-field__missing">
+      {{ t('{field} is required. The document cannot be published while it is empty.', { field: fieldName }) }}
+    </p>
     <p v-if="field.help" class="rz-field__hint">{{ field.help }}</p>
   </div>
 </template>

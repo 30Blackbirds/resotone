@@ -68,6 +68,11 @@ also starts it by hand before a release (`gh workflow run ci-e2e.yml`). A night 
 not pass opens an issue. To run one project of the full set, install its browser and use
 `pnpm e2e:full --project=firefox-dark`.
 
+A scenario for something Studio does not do yet is tagged `@fail`: it is expected to fail,
+and goes red when it passes, so the tag is removed with the gap. These run in Chromium only,
+at night too. A gap is the same in every browser, and each one costs up to 15 seconds,
+because it waits for something that is not there.
+
 `pnpm e2e` starts the test stack itself (`scripts/e2e-stack.sh run`): Postgres, two API
 installations (one with mail and single sign-on, one without) with the test fakes of
 `cmd/resotone-e2efake`, and Studio for each. Postgres runs in Docker when Docker answers

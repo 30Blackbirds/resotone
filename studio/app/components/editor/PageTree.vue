@@ -5,11 +5,11 @@
 // TODO(grundtone): 3.9.0 has no tree or list-of-links-with-status component
 // (reported 2026-12-21);
 // the rows are GTButton "unstyled" in a plain list until one exists.
-import { GTButton, GTSearchField, GTSelect, GTSpinner } from '@grundtone/vue'
+import { GTButton, GTIcon, GTSearchField, GTSelect, GTSpinner } from '@grundtone/vue'
 import { LEGEND } from '~/utils/editor/status'
 import type { TreeItem } from '~/utils/editor/types'
 
-const props = defineProps<{ currentId?: string; types: string[] }>()
+const props = defineProps<{ currentId?: string; types: string[]; canEdit?: boolean }>()
 const emit = defineEmits<{ open: [item: TreeItem] }>()
 const { t } = useT()
 const { editor } = useResonans()
@@ -35,6 +35,8 @@ watch([q, type], load)
 onMounted(load)
 defineExpose({ reload: load })
 
+const newDocument = () => navigateTo('/content/new')
+
 const typeOptions = computed(() => [
   { value: '', label: t('All types') },
   ...props.types.map((v) => ({ value: v, label: v })),
@@ -43,6 +45,9 @@ const typeOptions = computed(() => [
 
 <template>
   <nav class="pt" :aria-label="t('Pages')">
+    <GTButton v-if="canEdit" variant="outlined" size="sm" @click="newDocument">
+      <GTIcon name="plus" size="sm" /> {{ t('New document') }}
+    </GTButton>
     <GTSearchField v-model="q" :label="t('Find a page')" :placeholder="t('Title or slug')" :button-label="t('Search')" :debounce="250" />
     <GTSelect v-model="type" :label="t('Type')" :options="typeOptions" size="sm" />
     <GTSpinner v-if="loading" size="sm" />

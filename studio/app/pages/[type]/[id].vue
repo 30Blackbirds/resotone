@@ -13,8 +13,9 @@ import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
 import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
 import { atLeast } from '~/utils/workspace'
 import { saveRefusal } from '~/utils/shell'
+import { openBlocksAround } from '~/utils/editor/openBlocks'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
-import { problemText } from '~/utils/components'
+import { fieldAt, MARK_EMPTY, problemText, type Problem } from '~/utils/components'
 import { SELECTED_PATH } from '~/utils/fieldLayout'
 
 const { t } = useT()
@@ -63,29 +64,7 @@ function setMeta(key: 'title' | 'slug', v: string) {
 }
 
 // Leaving with unsaved changes warns first (US-R130).
-function onUnload(e: BeforeUnloadEvent) {
-  if (ed.dirty.value) e.preventDefault()
-}
-onMounted(() => window.addEventListener('beforeunload', onUnload))
-onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload))
-const leaveTo = ref<string | null>(null)
-let leaving = false
-onBeforeRouteLeave((to) => {
-  if (leaving || !ed.dirty.value) return true
-  leaveTo.value = to.fullPath
-  return false
-})
-function leaveAnyway() {
-  const to = leaveTo.value
-  leaveTo.value = null
-  leaving = true
-  if (to) router.push(to)
-}
-onBeforeRouteUpdate((to) => {
-  if (to.params.id === route.params.id || !ed.dirty.value) return true
-  leaveTo.value = to.fullPath
-  return false
-})
+const leave = useLeaveGuard(ed.dirty)
 
 const tree = ref<{ reload: () => void } | null>(null)
 watch(() => [doc.value?.status, doc.value?.title, doc.value?.schedule?.publishAt], () => tree.value?.reload())
@@ -97,13 +76,13 @@ const deleting = ref(false)
 const askDelete = ref(false)
 const canDelete = computed(() => (doc.value?.status === 'draft' ? canEdit.value : canPublish.value))
 const deleteError = ref('')
-const deleteTitle = computed(() => t('Move "{title}" to the bin?', { title: doc.value?.title ?? '' }))
+const deleteTitle = computed(() => t('Move {title} to the Bin?', { title: doc.value?.title || t('Untitled') }))
 async function remove() {
   if (!doc.value || deleting.value) return
   deleting.value = true
   try {
     await deleteDocument(doc.value.id)
-    leaving = true
+    leave.release()
     await navigateTo('/content')
   } catch (e: unknown) {
     deleteError.value = t('Could not delete: {message}', { message: (e as { message?: string })?.message ?? t('unknown error') })
@@ -123,10 +102,9 @@ watch(
   },
 )
 
-// A problem names "body[2].heading"; the form selects "body.2.heading".
-function problemPath(path: string): string {
-  return path.replace(/\[(\d+)\]/g, '.$1')
-}
+const problemContext = computed(() => ({ fields: docType.value?.fields ?? [], components: sch.value?.blocks, body: body.value }))
+const textOf = (p: Problem) =>
+  problemText(t, p, problemContext.value)
 
 async function duplicate() {
   if (!doc.value) return
@@ -134,8 +112,24 @@ async function duplicate() {
   await navigateTo(`/${copy.type}/${copy.id}`)
 }
 
+// The empty required fields say so where they are (US-R132).
+provide(MARK_EMPTY, computed(() => ed.problems.value.some((p) => p.rule === 'required')))
+
+/** Whether broken rules stopped the last action; then the first is selected. */
+function blocked(): boolean {
+  const first = ed.notice.value?.kind === 'error' ? ed.problems.value[0] : undefined
+  if (first?.path) void select(first.path)
+  return !!first
+}
+
+async function publish() {
+  await ed.publish(publish)
+  blocked()
+}
+
 async function onSchedule(at: Date, done: (ok: boolean) => void) {
-  done(await ed.schedule(at))
+  // Blocked by a rule, the dialog closes too: the field is behind it.
+  done((await ed.schedule(at, () => onSchedule(at, done))) || blocked())
 }
 
 // ⌘S, ⌘⇧P, ⌘Z and ⌘⇧Z, and "Publish this page" in ⌘K (US-R104, US-R105,
@@ -144,7 +138,7 @@ async function onSchedule(at: Date, done: (ok: boolean) => void) {
 // overlay (US-R101).
 useEditorCommands().register({
   save: () => { if (canEdit.value) void ed.save() },
-  publish: () => { if (canPublish.value) void ed.publish() },
+  publish: () => { if (canPublish.value) void publish() },
   undo: () => ed.undo(),
   redo: () => ed.redo(),
 })
@@ -223,38 +217,48 @@ function fieldEl(path: string) {
   return editorPane.value?.querySelector<HTMLElement>(`[data-field-path="${CSS.escape(path)}"]`) ?? null
 }
 
-// Preview click → nearest ancestor that has a field in the editor (a click on a
-// block's inner element without its own field lands on the block).
-async function onPreviewSelect(envPath: string) {
-  const bodyPath = envelopeToBodyPath(envPath, blocksField.value)
-  if (!bodyPath) return
-  const segs = bodyPath.split('.')
-  if (!fieldEl(segs[0]!)) {
-    // The field is under another tab: selecting it opens the tab, which takes
-    // the length of the tab's transition.
-    selected.value = bodyPath
-    for (let i = 0; i < 40 && !fieldEl(segs[0]!); i++) await new Promise((done) => setTimeout(done, 25))
+/** Selects a field or a block and shows it: the tabs and the closed blocks
+ *  around it open, and the field takes the cursor. */
+async function select(at: string) {
+  const { path } = fieldAt(at, problemContext.value)
+  if (!path) return
+  // Selecting it opens its tabs. Again, too, when another tab was opened since.
+  if (selected.value === path) {
+    selected.value = null
+    await nextTick()
   }
+  selected.value = path
+  await nextTick()
+  // A tab takes the length of its transition to show its fields.
+  for (let i = 0; i < 40 && !fieldEl(path); i++) await new Promise((done) => setTimeout(done, 25))
+  if (selected.value !== path) return // something else was picked meanwhile
+  // A field that is not shown (US-R241) leaves the nearest one around it.
+  const segs = path.split('.')
   for (let n = segs.length; n > 0; n--) {
     const p = segs.slice(0, n).join('.')
     const el = fieldEl(p)
-    if (el) {
-      // A collapsed block row opens when its element is picked in the preview.
-      const row = el.closest<HTMLElement>('.rz-be__block')?.querySelector<HTMLElement>('.rz-be__row')
-      if (row?.getAttribute('aria-expanded') === 'false') row.click()
-      selected.value = p
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      el.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]')?.focus({ preventScroll: true })
-      return
-    }
+    if (!el) continue
+    openBlocksAround(el)
+    selected.value = p
+    await nextTick() // a field in a closed block cannot take the cursor
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]')?.focus({ preventScroll: true })
+    return
   }
+}
+
+// Preview click → the innermost field under it (a click on a block's inner
+// element without its own field lands on the block).
+function onPreviewSelect(envPath: string) {
+  const path = envelopeToBodyPath(envPath, blocksField.value)
+  if (path) void select(path)
 }
 
 // A v2 bridge selects a component by its _key; one Studio does not know is
 // ignored (US-R112).
 function onPreviewSelectKey(key: string) {
   const path = pathOfKey(body.value, key)
-  if (path) onPreviewSelect(bodyToEnvelopePath(path, blocksField.value) ?? '')
+  if (path) void select(path)
 }
 
 // Text typed on the page (US-R114): the field in the panel follows it.
@@ -297,6 +301,7 @@ watch(
       ref="tree"
       class="ed__tree"
       :current-id="doc.id"
+      :can-edit="canEdit"
       :types="(sch?.docTypes || []).filter((d) => !d.singleton).map((d) => d.type)"
       @open="(it: TreeItem) => navigateTo(`/${it.type}/${it.id}`)"
     />
@@ -305,7 +310,7 @@ watch(
         <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
           <NuxtLink :to="`/${doc.type}`">{{ typeLabel(doc.type) }}</NuxtLink>
           <span aria-hidden="true"> / </span>
-          <span class="ve-crumb__here">{{ ed.current.value.title || t('Untitled') }}</span>
+          <h1 class="ve-crumb__here">{{ ed.current.value.title || t('Untitled') }}</h1>
         </nav>
         <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
         <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
@@ -316,7 +321,7 @@ watch(
         <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" :aria-label="t('Undo')" @click="ed.undo()">{{ t('Undo') }}</GTButton>
         <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" :aria-label="t('Redo')" @click="ed.redo()">{{ t('Redo') }}</GTButton>
         <GTButton v-if="canEdit" variant="outlined" size="sm" @click="duplicate">{{ t('Duplicate') }}</GTButton>
-        <GTButton v-if="canDelete" variant="negative" size="sm" :loading="deleting" :title="t('Move to the bin')" @click="askDelete = true">{{ t('Delete') }}</GTButton>
+        <GTButton v-if="canDelete" variant="negative" size="sm" :loading="deleting" :title="t('Move to Bin')" @click="askDelete = true">{{ t('Delete') }}</GTButton>
         <GTButton
           v-if="canEdit"
           variant="secondary"
@@ -332,7 +337,7 @@ watch(
           :busy="ed.busy.value"
           :can-publish="canPublish"
           :can-edit="canEdit"
-          @publish="ed.publish()"
+          @publish="publish()"
           @schedule="onSchedule"
           @cancel-schedule="ed.cancelSchedule()"
           @unpublish="ed.unpublish()"
@@ -345,13 +350,14 @@ watch(
       </GTAlert>
       <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
         {{ t(ed.notice.value.text) }}
+        <GTButton v-if="ed.notice.value.retry" variant="link" size="sm" @click="ed.notice.value.retry()">{{ t('Try again') }}</GTButton>
       </GTAlert>
       <!-- The rules the saved draft breaks block publishing only (US-R244). -->
       <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
         <ul class="ed__missing">
           <li v-for="(p, i) in ed.problems.value" :key="i">
-            <GTButton v-if="p.path" variant="link" size="sm" @click="selected = problemPath(p.path)">{{ problemText(p, docType?.fields || []) }}</GTButton>
-            <span v-else>{{ problemText(p, docType?.fields || []) }}</span>
+            <GTButton v-if="p.path" variant="link" size="sm" @click="select(p.path)">{{ textOf(p) }}</GTButton>
+            <span v-else>{{ textOf(p) }}</span>
           </li>
         </ul>
       </GTAlert>
@@ -414,7 +420,7 @@ watch(
       :open="askDelete"
       :title="deleteTitle"
       :message="t('It disappears from the list and from your sites right away. You can restore it from the Bin filter in Content.')"
-      :confirm-label="t('Move to the bin')"
+      :confirm-label="t('Move to Bin')"
       :cancel-label="t('Cancel')"
       destructive
       :loading="deleting"
@@ -422,14 +428,14 @@ watch(
       @confirm="remove"
     />
     <GTConfirmDialog
-      :open="!!leaveTo"
+      :open="leave.asking.value"
       :title="t('Leave without saving?')"
       :message="t('Your unsaved changes will be lost.')"
       :confirm-label="t('Leave')"
       :cancel-label="t('Stay')"
       destructive
-      @update:open="(v: boolean) => { if (!v) leaveTo = null }"
-      @confirm="leaveAnyway"
+      @update:open="(v: boolean) => { if (!v) leave.settle(false) }"
+      @confirm="leave.settle(true)"
     />
   </div>
   <p v-else class="rz-field__hint">{{ t('Loading…') }}</p>
@@ -461,6 +467,9 @@ watch(
   color: var(--rz-primary-dark);
 }
 .ve-crumb__here {
+  display: inline;
+  margin: 0;
+  font: inherit;
   color: var(--rz-text);
 }
 .ve-msg {

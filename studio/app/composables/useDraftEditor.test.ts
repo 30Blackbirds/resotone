@@ -88,12 +88,41 @@ describe('useDraftEditor', () => {
     expect(ed.current.value.title).toBe('Mine')
     expect(ed.conflict.value).toEqual({ version: 7, editor: 'u2', updatedAt: 't2' })
     expect(ed.notice.value?.kind).toBe('error')
+    expect(ed.notice.value?.retry).toBeUndefined()
 
     await ed.resolveConflict('mine')
     expect(ed.current.value.title).toBe('Mine')
     expect(ed.conflict.value).toBeNull()
     await ed.resolveConflict('theirs')
     expect(ed.current.value.title).toBe('Home')
+  })
+
+  it('offers to save again when a save failed (US-R130)', async () => {
+    const api = fakeApi({ saveDraft: vi.fn(async () => { throw new Error('offline') }) })
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    ed.current.value = { ...ed.current.value, title: 'Mine' }
+    expect(await ed.save()).toBe(false)
+    api.saveDraft = vi.fn(async (_id, input) => ({ ...base, ...input, version: 4 }))
+    ed.notice.value!.retry!()
+    await vi.waitFor(() => expect(ed.notice.value?.text).toBe('Saved as draft'))
+    expect(ed.doc.value?.title).toBe('Mine')
+  })
+
+  it.each([
+    ['publish', 'Published', (ed: ReturnType<typeof useDraftEditor>) => ed.publish()],
+    ['schedule', 'Scheduled', (ed: ReturnType<typeof useDraftEditor>) => ed.schedule(new Date(Date.now() + 60_000))],
+  ] as const)('tries the whole action again when its save failed: %s', async (action, done, run) => {
+    const api = fakeApi({ saveDraft: vi.fn(async () => { throw new Error('offline') }) })
+    const ed = useDraftEditor(api, () => 'd1')
+    await ed.load()
+    ed.current.value = { ...ed.current.value, title: 'Mine' }
+    await run(ed)
+    expect(api[action]).not.toHaveBeenCalled()
+    api.saveDraft = vi.fn(async (_id, input) => ({ ...base, ...input, version: 4 }))
+    ed.notice.value!.retry!()
+    await vi.waitFor(() => expect(ed.notice.value?.text).toBe(done))
+    expect(api[action]).toHaveBeenCalledOnce()
   })
 
   it('keeps what was typed when access changed under the editor (US-R057)', async () => {

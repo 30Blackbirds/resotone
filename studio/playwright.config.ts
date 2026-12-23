@@ -5,9 +5,9 @@
 //
 // There is a project per browser and theme. `pnpm e2e`, which a pull request
 // runs, picks Chromium in both themes; `pnpm e2e:full`, which runs every night,
-// takes Chromium, Firefox and WebKit. Both start the stack
-// (scripts/e2e-stack.sh) unless one is already up, and write JUnit to
-// test-results/junit.xml.
+// takes Chromium, Firefox and WebKit. Known gaps (@fail) run in Chromium only.
+// Both start the stack (scripts/e2e-stack.sh) unless one is already up, and
+// write JUnit to test-results/junit.xml.
 import {
   defineConfig,
   devices,
@@ -62,6 +62,8 @@ export default defineConfig<Options>({
     themes.map(
       (theme): Project<PlaywrightTestOptions & Options, PlaywrightWorkerOptions> => ({
         name: `${browser}-${theme}`,
+        // A known gap is missing in every browser: Chromium says so for all.
+        grepInvert: browser === 'chromium' ? undefined : /@fail\b/,
         use: { ...device, colorScheme: theme, theme },
       }),
     ),
