@@ -1,3 +1,23 @@
+# [3.26.0](https://github.com/30blackbirds/resotone/compare/v3.25.0...v3.26.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** require alt text in direct writes, not for revealed images ([6bfaba9](https://github.com/30blackbirds/resotone/commit/6bfaba94d9bf0d672f1f1a67be8198f4c8f76fc1))
+* **studio:** an emptied text stores no value, and counts of one read right ([d1caeed](https://github.com/30blackbirds/resotone/commit/d1caeedfdb593fd1dfa973b39c4d4e25d19e150c))
+* **studio:** keep a component, its version and its draft together ([501ab95](https://github.com/30blackbirds/resotone/commit/501ab95166b6ce15d3a014338bc791fe9a8826e4))
+
+
+### Features
+
+* **components:** field groups, width, title, conditions and usage in the API ([66e7fbe](https://github.com/30blackbirds/resotone/commit/66e7fbe40230046500230c5f17c88e63693e117d))
+* **studio:** the Components screen with field settings per type, and Lists as designed ([52254b6](https://github.com/30blackbirds/resotone/commit/52254b6bc1fae3542f7b0e288e985a5e886578a4))
+
+
+### Performance Improvements
+
+* **api:** count component usage in the database, without the history ([c46b4a5](https://github.com/30blackbirds/resotone/commit/c46b4a53509ebd1cf772fb44552cc8f2ec9fa727))
+
 # [3.25.0](https://github.com/30blackbirds/resotone/compare/v3.24.0...v3.25.0) (2026-12-22)
 
 
