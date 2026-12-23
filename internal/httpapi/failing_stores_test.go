@@ -125,6 +125,10 @@ func (failingContent) SoftDelete(context.Context, uuid.UUID, uuid.UUID) (content
 	return content.Document{}, errStoreDown
 }
 
+func (failingContent) SoftDeleteDraft(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
+	return content.Document{}, errStoreDown
+}
+
 func (failingContent) Restore(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }
@@ -138,6 +142,12 @@ func (failingMedia) Create(context.Context, uuid.UUID, media.Asset) (media.Asset
 func (failingMedia) Get(context.Context, uuid.UUID, uuid.UUID) (media.Asset, error) {
 	return media.Asset{}, errStoreDown
 }
+
+func (failingMedia) GetAny(context.Context, uuid.UUID, uuid.UUID) (media.Asset, error) {
+	return media.Asset{}, errStoreDown
+}
+
+func (failingMedia) LiveKey(context.Context, string) (bool, error) { return false, errStoreDown }
 
 func (failingMedia) List(context.Context, uuid.UUID, media.ListFilter) (media.Page, error) {
 	return media.Page{}, errStoreDown
@@ -417,8 +427,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 105 {
-		t.Fatalf("checked %d store routes, want 105 (112 routes, 7 not walked here)", checked)
+	if checked != 106 {
+		t.Fatalf("checked %d store routes, want 106 (113 routes, 7 not walked here)", checked)
 	}
 }
 

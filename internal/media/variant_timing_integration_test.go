@@ -32,7 +32,7 @@ func TestVariantTimingOnThisMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET "+AssetPath+"{key...}", AssetHandler(b))
+	mux.Handle("GET "+AssetPath+"{key...}", NewAssetServer(b, everyKey{}, nil))
 	call := func(q string) (int, int) {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, AssetPath+key+q, nil))

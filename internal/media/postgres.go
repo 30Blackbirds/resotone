@@ -98,6 +98,35 @@ func (s *PostgresStore) Get(ctx context.Context, tenantID, id uuid.UUID) (Asset,
 	return out, err
 }
 
+// GetAny implements Store.
+func (s *PostgresStore) GetAny(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
+	var out Asset
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		out, err = scanAsset(tx.QueryRow(ctx, "select "+assetColumns+" from resonans_app.assets a where id = $1", id))
+		return err
+	})
+	return out, err
+}
+
+// liveKeyQuery is answered from assets_tenant_live_key_idx (0044).
+const liveKeyQuery = `select exists(select 1 from resonans_app.assets
+	where tenant_id = $1 and storage_key = $2 and deleted_at is null)`
+
+// LiveKey implements LiveKeys. The key starts with its project's id
+// (storageKey), which is the context the row is read in.
+func (s *PostgresStore) LiveKey(ctx context.Context, key string) (bool, error) {
+	tenantID, ok := keyTenant(key)
+	if !ok {
+		return false, nil
+	}
+	var live bool
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, liveKeyQuery, tenantID, key).Scan(&live)
+	})
+	return live, err
+}
+
 // getLive reads a live asset, telling "in the bin" from "not ours or never
 // existed" in the SAME transaction, so RLS still scopes the second look.
 func getLive(ctx context.Context, tx pgx.Tx, id uuid.UUID, lock string) (Asset, error) {

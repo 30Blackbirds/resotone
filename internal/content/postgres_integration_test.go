@@ -202,37 +202,91 @@ func TestPostgresListFilters(t *testing.T) {
 	}
 }
 
-// A drafts-only edit that arrives while a publish is being committed waits for
-// it and is refused: the status is read under the row's lock.
-func TestPostgresDraftOnlyWaitsForAPublish(t *testing.T) {
-	ctx := context.Background()
+// A conditional write that arrives while another change is being committed
+// waits for it and is refused: the condition is read under the row's lock.
+func TestPostgresConditionalWritesWaitForAChange(t *testing.T) {
 	app, migrator := stores(t)
-	tenant := uuid.New()
-	d := pgDraft(t, app, tenant, "page", "race")
-	tx, err := migrator.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `update resonans_app.documents set status = 'published', published_at = now() where id = $1`, d.ID); err != nil {
-		t.Fatal(err)
-	}
 	title := testfake.Album(0).Title
-	done := make(chan error, 1)
-	go func() {
-		_, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: &title, DraftOnly: true})
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		t.Fatalf("the edit did not wait for the publish: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	const publish = "status = 'published', published_at = now()"
+	for name, c := range map[string]struct {
+		change string
+		write  func(ctx context.Context, tenant uuid.UUID, d Document) error
+		want   error
+	}{
+		"a drafts-only edit and a publish": {publish, func(ctx context.Context, tenant uuid.UUID, d Document) error {
+			_, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: &title, DraftOnly: true})
+			return err
+		}, ErrPublished},
+		"a drafts-only delete and a publish": {publish, func(ctx context.Context, tenant uuid.UUID, d Document) error {
+			_, err := app.SoftDeleteDraft(ctx, tenant, d.ID)
+			return err
+		}, ErrPublished},
+		"a publish of one version and a save": {"version = version + 1", func(ctx context.Context, tenant uuid.UUID, d Document) error {
+			_, err := app.PublishDraft(ctx, tenant, d.ID, &d.Version, ActionPublished)
+			return err
+		}, ErrVersionConflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			tenant := uuid.New()
+			d := pgDraft(t, app, tenant, "page", "race")
+			tx, err := migrator.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			var status string
+			if err := tx.QueryRow(ctx, `update resonans_app.documents set `+c.change+` where id = $1 returning status`, d.ID).Scan(&status); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- c.write(ctx, tenant, d) }()
+			select {
+			case err := <-done:
+				t.Fatalf("the write did not wait for the change: %v", err)
+			case <-time.After(300 * time.Millisecond):
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; !errors.Is(err, c.want) {
+				t.Errorf("the write after the change = %v, want %v", err, c.want)
+			}
+			if now, err := app.Get(ctx, tenant, d.ID); err != nil || now.IsDeleted() || now.Status != status || now.Title != d.Title {
+				t.Errorf("a refused write changed the document: %+v, %v", now, err)
+			}
+		})
 	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; !errors.Is(err, ErrPublished) {
-		t.Errorf("Update after the publish = %v, want ErrPublished", err)
+}
+
+// A delete waits for a restore under way and then deletes what it restored: a
+// document is never found in one state and changed in another.
+func TestPostgresDeleteWaitsForARestore(t *testing.T) {
+	app, migrator := stores(t)
+	for name, del := range map[string]func(context.Context, uuid.UUID, uuid.UUID) (Document, error){
+		"delete":             app.SoftDelete,
+		"drafts-only delete": app.SoftDeleteDraft,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			tenant := uuid.New()
+			d := pgDraft(t, app, tenant, "page", "back")
+			if _, err := app.SoftDelete(ctx, tenant, d.ID); err != nil {
+				t.Fatal(err)
+			}
+			restore := gate(t, migrator, `update resonans_app.documents set deleted_at = null where id = $1`, d.ID)
+			res := goUntilBlocked(t, migrator, 1, func() error {
+				got, err := del(ctx, tenant, d.ID)
+				if err == nil && !got.IsDeleted() {
+					return errors.New("the document is not in the bin")
+				}
+				return err
+			})
+			restore()
+			if err := <-res; err != nil {
+				t.Errorf("%s after the restore: %v", name, err)
+			}
+		})
 	}
 }
 
@@ -258,7 +312,7 @@ func TestPostgresBin(t *testing.T) {
 	if _, err := app.SoftDelete(ctx, tenant, d.ID); !errors.Is(err, ErrDeleted) {
 		t.Errorf("second SoftDelete err = %v, want ErrDeleted", err)
 	}
-	// classifyMiss: a write to a deleted document says so, not "not found".
+	// A write to a deleted document says so, not "not found".
 	if _, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("x")}); !errors.Is(err, ErrDeleted) {
 		t.Errorf("Update(deleted) err = %v, want ErrDeleted", err)
 	}

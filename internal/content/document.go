@@ -50,8 +50,8 @@ var (
 	// (UpdateInput.IfVersion) when the document has moved past it. The caller
 	// reads the document again and decides; nothing was written.
 	ErrVersionConflict = errors.New("content: document changed since the given version")
-	// ErrPublished is an edit limited to drafts (UpdateInput.DraftOnly) of a
-	// document that is live: nothing was written.
+	// ErrPublished is a write limited to drafts (UpdateInput.DraftOnly,
+	// SoftDeleteDraft) of a document that is live: nothing was written.
 	ErrPublished = errors.New("content: document is published")
 	// ErrUnknownTag is a document given a tag its project does not have. The
 	// Postgres store gets it from a trigger, so no code path can store one.
@@ -336,6 +336,10 @@ type Store interface {
 	// Deleting an already-deleted document is ErrDeleted rather than a silent
 	// success, so a double click is visible.
 	SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
+	// SoftDeleteDraft is SoftDelete for a document that is not live: a
+	// published one is ErrPublished and stays. The status is the one the
+	// document has when it is written, not one read before.
+	SoftDeleteDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
 	// Restore takes a document back out of the bin, always as a draft: a
 	// published document's pending draft becomes its content, its planned
 	// publish is dropped, and nobody is told of a change. It fails with

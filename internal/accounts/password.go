@@ -84,6 +84,7 @@ func CheckPassword(encoded, pw string) (bool, error) {
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
-// dummyHash is checked against when there is no account, so a sign-in for an
-// unknown address takes as long as one for a known address.
-var dummyHash = HashPassword("resotone-no-such-account")
+// dummyHash is checked against when no account can sign in with a password, so
+// a sign-in for such an address takes as long as one for a known address. It is
+// of a random password nobody has.
+var dummyHash = HashPassword(rand.Text())

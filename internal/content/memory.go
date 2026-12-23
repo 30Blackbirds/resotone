@@ -317,6 +317,15 @@ func cloneDoc(d Document) Document {
 // edit of the content, and bumping it would make the ETag change for a
 // document nobody can read any more.
 func (s *MemoryStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+	return s.softDelete(ctx, tenantID, id, false)
+}
+
+// SoftDeleteDraft implements Store.
+func (s *MemoryStore) SoftDeleteDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+	return s.softDelete(ctx, tenantID, id, true)
+}
+
+func (s *MemoryStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, draftOnly bool) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -326,6 +335,9 @@ func (s *MemoryStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (D
 	}
 	if d.DeletedAt != nil {
 		return Document{}, ErrDeleted
+	}
+	if draftOnly && d.Status == StatusPublished {
+		return Document{}, ErrPublished
 	}
 	now := s.now().UTC()
 	d.DeletedAt = &now

@@ -51,8 +51,6 @@ export function refusalText(t: Translate, a: Pick<AccountAnswer, 'status' | 'cod
   switch (a.code) {
     case 'credentials':
       return t('Wrong email or password.')
-    case 'unconfirmed':
-      return t('Confirm your email address first. We can send the link again.')
     case 'link_invalid':
       return t('This link is not valid. Check that you opened the whole link from the email.')
     case 'link_expired':

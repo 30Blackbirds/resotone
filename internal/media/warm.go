@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"strconv"
 	"time"
@@ -13,7 +12,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/imagevariant"
 )
 
-// AssetServer serves stored bytes at /_assets (see AssetHandler) and makes an
+// AssetServer serves stored bytes at /_assets (see ServeHTTP) and makes an
 // image's WebP and AVIF versions right after it is stored, so the first
 // visitor does not wait for them. Both go through the same variant pipeline,
 // workers, flights and cache: warming is a request nobody is waiting for.
@@ -22,8 +21,8 @@ import (
 // on request, and a page that asks for the original gets the original. So a
 // warm that fails costs speed, never a picture.
 type AssetServer struct {
-	http.Handler
 	bytes    ByteServer
+	live     LiveKeys
 	variants *variantConfig
 	log      *slog.Logger
 	attempts int
@@ -42,10 +41,10 @@ func WithWarmRetry(attempts int, backoff time.Duration) WarmOption {
 // WithWarmLogger logs each version made and each that keeps failing.
 func WithWarmLogger(l *slog.Logger) WarmOption { return func(s *AssetServer) { s.log = l } }
 
-// NewAssetServer builds the asset route and its warmer on one pipeline.
-func NewAssetServer(b ByteServer, opts []AssetOption, warm ...WarmOption) *AssetServer {
-	v := newVariantConfig(opts)
-	s := &AssetServer{Handler: assetHandler(b, v), bytes: b, variants: v, attempts: 3, backoff: 5 * time.Second}
+// NewAssetServer builds the asset route and its warmer on one pipeline. The
+// route serves the files live names.
+func NewAssetServer(b ByteServer, live LiveKeys, opts []AssetOption, warm ...WarmOption) *AssetServer {
+	s := &AssetServer{bytes: b, live: live, variants: newVariantConfig(opts), attempts: 3, backoff: 5 * time.Second}
 	for _, o := range warm {
 		o(s)
 	}

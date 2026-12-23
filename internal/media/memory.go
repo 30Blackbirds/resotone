@@ -71,6 +71,29 @@ func (s *MemoryStore) Create(_ context.Context, tenantID uuid.UUID, a Asset) (As
 	return clone(a), nil
 }
 
+// GetAny implements Store.
+func (s *MemoryStore) GetAny(_ context.Context, tenantID, id uuid.UUID) (Asset, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	a, ok := s.byID[id]
+	if !ok || a.TenantID != tenantID {
+		return Asset{}, ErrNotFound
+	}
+	return clone(a), nil
+}
+
+// LiveKey implements LiveKeys.
+func (s *MemoryStore) LiveKey(_ context.Context, key string) (bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, a := range s.byID {
+		if a.StorageKey == key && a.DeletedAt == nil {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // live returns the tenant's live asset, or why there is none.
 func (s *MemoryStore) live(tenantID, id uuid.UUID) (Asset, error) {
 	a, ok := s.byID[id]

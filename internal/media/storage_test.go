@@ -110,7 +110,7 @@ func TestStorageKeysThatClimbOutOfTheRootAreRefused(t *testing.T) {
 func serveAsset(t *testing.T, b ByteServer, key string) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.Handle("GET "+AssetPath+"{key...}", AssetHandler(b))
+	mux.Handle("GET "+AssetPath+"{key...}", NewAssetServer(b, everyKey{}, nil))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, AssetPath+key, nil))
 	return rec

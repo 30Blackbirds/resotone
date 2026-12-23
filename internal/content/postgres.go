@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -369,54 +368,46 @@ func scanDocRow(row pgx.Row) (Document, error) {
 	return d, nil
 }
 
-// classifyMiss turns "the update matched no row" into the RIGHT error. Without
-// it, an operation on a deleted document would report ErrNotFound — truthful
-// about the query, misleading about the world: the editor would recreate
-// content that is one click from coming back. The lookup runs in the SAME
-// transaction, so RLS scopes it exactly like the statement that missed.
-func classifyMiss(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	var deleted *time.Time
-	err := tx.QueryRow(ctx, "select deleted_at from resonans_app.documents where id = $1", id).Scan(&deleted)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return ErrNotFound
-	case err != nil:
-		return fmt.Errorf("content: classify miss: %w", err)
-	case deleted != nil:
-		return ErrDeleted
-	default:
-		// The row exists, is live, and still did not match: that is not a
-		// state this code knows, so it must not be reported as one it does.
-		return fmt.Errorf("content: update matched no row for a live document %s", id)
-	}
-}
-
 // SoftDelete puts a document in the bin. `version` is deliberately NOT bumped:
 // deleting is not an edit of the content, and the version numbers the history
 // snapshots. The row, its versions and its history stay.
 func (s *PostgresStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+	return s.softDelete(ctx, tenantID, id, false)
+}
+
+// SoftDeleteDraft implements Store.
+func (s *PostgresStore) SoftDeleteDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+	return s.softDelete(ctx, tenantID, id, true)
+}
+
+func (s *PostgresStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, draftOnly bool) (Document, error) {
 	var d Document
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row := tx.QueryRow(ctx, `
-			update resonans_app.documents set
-			  deleted_at = now(),
-			  updated_at = now()
-			where id = $1 and deleted_at is null
-			returning `+documentColumns, id)
-		var scanErr error
-		d, scanErr = scanDocRow(row)
-		if errors.Is(scanErr, ErrNotFound) {
-			return classifyMiss(ctx, tx, id)
+		// The row is locked first, so what is decided here still holds when the
+		// document is moved.
+		st, err := loadState(ctx, tx, id)
+		if err != nil {
+			return err
 		}
-		if scanErr != nil {
-			return scanErr
+		if draftOnly && st.doc.Status == StatusPublished {
+			return ErrPublished
+		}
+		d, err = scanDocRow(tx.QueryRow(ctx, `
+			update resonans_app.documents set deleted_at = now(), updated_at = now()
+			where id = $1
+			returning `+documentColumns, id))
+		if err != nil {
+			return err
 		}
 		if d.Status == StatusPublished {
 			return s.emit(ctx, tx, EventDeleted, d)
 		}
 		return nil
 	})
-	return d, err
+	if err != nil {
+		return Document{}, err
+	}
+	return d, nil
 }
 
 // Restore implements Store. The unique index is partial, so a slug that a live

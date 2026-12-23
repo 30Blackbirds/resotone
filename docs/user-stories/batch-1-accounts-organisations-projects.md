@@ -28,7 +28,7 @@ As a new person, I want to create an account with my name, email and a password,
 - The form has Name, Email and Password; the password hint says at least 12 characters (E2E).
 - A password shorter than 12 characters is refused with a message under the field and the form keeps what I typed (assumed message) (E2E, API).
 - Submitting shows "Check your email" (US-R002) and creates an unconfirmed account that cannot sign in (Integration).
-- If the email already has an account, the screen is the same "Check your email" and the mail says "you already have an account"; no screen or status reveals which addresses are registered (assumed) (API, Integration).
+- If the email already has an account, the screen is the same "Check your email" and the mail says "you already have an account"; no screen or status reveals which addresses are registered (assumed) (API, Integration). Signing in with the same email and password afterwards gives the same answer too, whether the address was free or not (Unit).
 - The password is stored hashed with argon2id; it is never logged or returned (Unit, Integration).
 - The screen links to "Sign in" and says that I can create an organisation once I am in (E2E).
 - An account made here is a person with issuer `resotone`; it is never linked automatically to a person of the same human from another provider (OQ-16) (Integration).
@@ -113,7 +113,7 @@ As an account holder, I want to sign in with my email and password, so that I ca
 - The screen "Sign in to Resotone" has Email, Password, "Sign in", "Email me a sign-in link", "Forgot password" and "Create an account" (E2E).
 - After a correct sign-in Studio opens the projects overview of my organisation (US-R040) (E2E).
 - A wrong email or a wrong password gives one and the same message that does not say which was wrong, and the screen stays (assumed) (E2E, API).
-- An account whose email is not confirmed is not signed in; Studio offers to send the confirmation link again (US-R002) (assumed) (E2E, API).
+- An account whose email is not confirmed is not signed in and gets the same message as a wrong password; next to it Studio offers to send the confirmation link again (US-R002) (E2E, API).
 - A disabled person gets "account disabled" and is not signed in (US-R032) (API).
 - A session is created on success; the browser never holds the token itself (Integration).
 - Which organisation opens first when I belong to several is not stated; the draft opens the one I used last. [CLARIFY C-7: confirm "last used organisation first"; what if I have never used one, or it was deleted?]
@@ -134,13 +134,13 @@ Scenario: A failed sign-in reveals nothing
 Scenario: Email not confirmed
   Given I created an account but did not confirm it
   When I enter my email and password and press "Sign in"
-  Then I am told the address is not confirmed
+  Then I see the same sign-in error as for a wrong password
   And I can ask for the confirmation link again
 ```
 
 **Operations**
 - Role: none.
-- API: `POST /api/v1/auth/sign-in`; `401` same body for every credential failure, `403` unconfirmed or disabled, `429` throttled.
+- API: `POST /api/v1/auth/sign-in`; `401` same body for every credential failure and for an unconfirmed address, `403` disabled, `429` throttled.
 - User feedback: spinner; one neutral error; throttling shows a waiting time (US-R004).
 - Activity: `account.signed_in`, `account.sign_in_failed` (account id when known, never the typed email).
 - Telemetry and errors: `auth.signin.ok`, `auth.signin.failed`; Sentry only unexpected errors; no email or password in either.

@@ -69,29 +69,36 @@ type ProjectGate interface {
 }
 
 // gate answers 404 for a request about a deleted project, before any handler.
-func gate(projects ProjectGate, logger *slog.Logger, next http.Handler) http.Handler {
-	if projects == nil {
-		return next
-	}
+// A preview link names its project itself, so previewDraft asks serves again.
+func (h *Handlers) gate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if actor, ok := auth.ActorFromContext(r.Context()); ok {
-			if project, err := uuid.Parse(actor.Tenant); err == nil {
-				deleted, err := projects.Deleted(r.Context(), project)
-				if err != nil {
-					if logger != nil {
-						logger.Error("delivery_project_lookup_failed", "err", err)
-					}
-					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "project lookup unavailable"})
-					return
-				}
-				if deleted {
-					writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
-					return
-				}
+			if project, err := uuid.Parse(actor.Tenant); err == nil && !h.serves(w, r, project) {
+				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// serves reports whether the project's content is delivered. When it is not,
+// or that cannot be looked up, the refusal has been written.
+func (h *Handlers) serves(w http.ResponseWriter, r *http.Request, project uuid.UUID) bool {
+	if h.projects == nil {
+		return true
+	}
+	deleted, err := h.projects.Deleted(r.Context(), project)
+	if err != nil {
+		if h.log != nil {
+			h.log.Error("delivery_project_lookup_failed", "err", err)
+		}
+		writeJSON(w, http.StatusServiceUnavailable, errBody("project lookup unavailable"))
+		return false
+	}
+	if deleted {
+		writeJSON(w, http.StatusNotFound, errBody("not found"))
+	}
+	return !deleted
 }
 
 // Handlers holds the wired dependencies.
@@ -99,6 +106,7 @@ type Handlers struct {
 	store         content.Store
 	schemas       schema.Source
 	assets        AssetResolver
+	projects      ProjectGate
 	previewSecret []byte
 	defaultLocale string
 	log           *slog.Logger
@@ -107,7 +115,7 @@ type Handlers struct {
 // NewRouter builds the delivery handler: published-only read routes wrapped in
 // the service-auth middleware (which resolves the tenant onto the context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, schemas: d.Schemas, assets: d.Assets, previewSecret: []byte(d.PreviewSecret), log: d.Logger}
+	h := &Handlers{store: d.Store, schemas: d.Schemas, assets: d.Assets, projects: d.Projects, previewSecret: []byte(d.PreviewSecret), log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = DefaultLocale
@@ -134,7 +142,7 @@ func NewRouter(d Deps) http.Handler {
 	// segment cannot hide a real type's documents.
 	mux.HandleFunc("GET /delivery/v1/singleton/{type}", h.getSingleton)
 
-	return counted(auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(gate(d.Projects, d.Logger, h.withRegistry(observability.Routes(mux)))))
+	return counted(auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(h.gate(h.withRegistry(observability.Routes(mux)))))
 }
 
 // counted counts every request to the delivery API, answered or refused.
@@ -700,6 +708,9 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 	tid, err := uuid.Parse(claims.Tenant)
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, errBody("invalid tenant in token"))
+		return
+	}
+	if !h.serves(w, r, tid) {
 		return
 	}
 	d, err := h.store.GetBySlug(r.Context(), tid, typ, slug)

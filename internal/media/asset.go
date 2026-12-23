@@ -158,8 +158,11 @@ type Content struct {
 
 // Store is the tenant-scoped persistence contract for asset metadata.
 type Store interface {
+	LiveKeys
 	Create(ctx context.Context, tenantID uuid.UUID, a Asset) (Asset, error)
 	Get(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)
+	// GetAny is Get for a file that may be in the bin.
+	GetAny(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)
 	// List returns one page. Without a Limit it is every match.
 	List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (Page, error)
 	// Update applies a patch to a live asset.

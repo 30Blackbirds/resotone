@@ -9,7 +9,7 @@
 // x-resotone-project names the project a request is for; the API answers 404
 // unless the signed-in person has a role in it, so forwarding it grants nothing.
 const FORWARD_REQUEST = ['accept', 'content-type', 'if-none-match', 'if-match', 'x-resotone-project']
-const FORWARD_RESPONSE = ['content-type', 'content-disposition', 'cache-control', 'etag', 'location']
+const FORWARD_RESPONSE = ['content-type', 'content-disposition', 'cache-control', 'etag', 'location', 'retry-after']
 
 export default defineEventHandler(async (event) => {
   const s = editorSettings()

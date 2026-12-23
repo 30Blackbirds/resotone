@@ -241,7 +241,7 @@ func (brokenReader) Close() error                     { return nil }
 func TestAssetHandlerBackendFailures(t *testing.T) {
 	serve := func(b ByteServer) *httptest.ResponseRecorder {
 		mux := http.NewServeMux()
-		mux.Handle("GET "+AssetPath+"{key...}", AssetHandler(b))
+		mux.Handle("GET "+AssetPath+"{key...}", NewAssetServer(b, everyKey{}, nil))
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, AssetPath+"t/x.png", nil))
 		return rec
@@ -271,7 +271,7 @@ func TestAssetHandlerSeekFailure(t *testing.T) {
 	png := pngBytes(t, 1, 1)
 	r := &seekFailing{data: png}
 	mux := http.NewServeMux()
-	mux.Handle("GET "+AssetPath+"{key...}", AssetHandler(byteServerStub{r: r}))
+	mux.Handle("GET "+AssetPath+"{key...}", NewAssetServer(byteServerStub{r: r}, everyKey{}, nil))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, AssetPath+"t/x.png", nil))
 	if rec.Code != http.StatusInternalServerError {

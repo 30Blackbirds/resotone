@@ -35,10 +35,10 @@ func countingTransform(n *atomic.Int64) func([]byte, string, imagevariant.Params
 // handlerWith builds the asset route over b with the config exposed, so a
 // test can see the flights.
 func handlerWith(b ByteServer, opts ...AssetOption) (http.Handler, *variantConfig) {
-	c := newVariantConfig(opts)
+	s := NewAssetServer(b, everyKey{}, opts)
 	mux := http.NewServeMux()
-	mux.Handle("GET "+AssetPath+"{key...}", assetHandler(b, c))
-	return mux, c
+	mux.Handle("GET "+AssetPath+"{key...}", s)
+	return mux, s.variants
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {

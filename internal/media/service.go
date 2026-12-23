@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -33,6 +35,9 @@ type Service struct {
 	// its cached variants go too. An error keeps the file queued, and the
 	// whole delete is tried again. Nil does nothing.
 	deleted func(key string) error
+	// preview answers the small picture of an image; nil when the backend
+	// cannot read bytes back.
+	preview func(http.ResponseWriter, *http.Request, Asset)
 	// deletions is the store's queue of files to delete; nil when the store
 	// keeps none.
 	deletions DeletionQueue
@@ -56,6 +61,11 @@ func WithStoredHook(f func(Asset)) ServiceOption { return func(s *Service) { s.s
 // WithDeletedHook is told about each stored file whose bytes were deleted.
 func WithDeletedHook(f func(key string) error) ServiceOption {
 	return func(s *Service) { s.deleted = f }
+}
+
+// WithPreview answers an image's small picture (AssetServer.ServePreview).
+func WithPreview(f func(http.ResponseWriter, *http.Request, Asset)) ServiceOption {
+	return func(s *Service) { s.preview = f }
 }
 
 // DefaultMaxBytes is the installation's largest file (25 MiB): what the upload
@@ -346,6 +356,23 @@ func (s *Service) Open(ctx context.Context, tenantID, id uuid.UUID) (Asset, io.R
 	return a, f, nil
 }
 
+// ServePreview answers the small picture of an image, in the bin or not. The
+// error, before anything is written, is ErrNotFound for a file that has no
+// picture and ErrNotServable as for Open.
+func (s *Service) ServePreview(w http.ResponseWriter, r *http.Request, tenantID, id uuid.UUID) (Asset, error) {
+	a, err := s.store.GetAny(r.Context(), tenantID, id)
+	switch {
+	case err != nil:
+		return Asset{}, err
+	case a.Kind != KindImage:
+		return Asset{}, ErrNotFound
+	case s.preview == nil:
+		return a, ErrNotServable
+	}
+	s.preview(w, r, a)
+	return a, nil
+}
+
 // URL builds the CDN URL for an asset with an optional transform.
 func (s *Service) URL(a Asset, t Transform) string { return s.url.AssetURL(a, t) }
 
@@ -369,6 +396,17 @@ func storageKey(tenantID uuid.UUID, filename, ext string) string {
 		base = base[:120-len(ext)]
 	}
 	return tenantID.String() + "/" + uuid.NewString() + "-" + base + ext
+}
+
+// keyTenant is the project a storage key belongs to. A key that Postgres
+// cannot hold as text belongs to none.
+func keyTenant(key string) (uuid.UUID, bool) {
+	if !utf8.ValidString(key) || strings.ContainsRune(key, 0) {
+		return uuid.Nil, false
+	}
+	prefix, _, _ := strings.Cut(key, "/")
+	id, err := uuid.Parse(prefix)
+	return id, err == nil
 }
 
 // sanitizeFilename keeps a safe subset of characters for an object key segment.

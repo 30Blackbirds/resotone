@@ -12,7 +12,6 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
-	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -362,27 +361,9 @@ func (h *Handlers) publishGlobal(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptional(w, r, &in) {
 		return
 	}
-	problems, err := h.problems(r.Context(), tid, c.Name, cur.Body)
-	if err != nil {
-		h.writeErr(w, err)
-		return
+	if h.publishChecked(w, r, tid, cur, in.BaseVersion) {
+		h.globalEvent(r, "global.published", c)
 	}
-	if schema.Blocks(problems) {
-		writeJSON(w, http.StatusUnprocessableEntity, ruleBroken(problems))
-		return
-	}
-	d, err := h.editorial.PublishDraft(r.Context(), tid, cur.ID, in.BaseVersion, content.ActionPublished)
-	if errors.Is(err, content.ErrAlreadyPublished) {
-		writeJSON(w, http.StatusOK, map[string]any{"document": cur, "alreadyPublished": true})
-		return
-	}
-	if err != nil {
-		h.writeEditorErr(w, err)
-		return
-	}
-	observability.DocumentsPublished(r.Context(), "editor", 1)
-	h.globalEvent(r, "global.published", c)
-	writeJSON(w, http.StatusOK, map[string]any{"document": d, "alreadyPublished": false})
 }
 
 // discardGlobal drops the unpublished changes (US-R156).

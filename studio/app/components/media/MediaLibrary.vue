@@ -269,13 +269,14 @@ function toggle(a: MediaAsset) {
   else picked.value = has ? [] : [a]
 }
 
+const picture = useAssetPictures(() => assets.value)
 /** The files as GTMediaGrid's tiles, an image cropped round its focus point. */
 const tiles = computed<MediaItem[]>(() =>
   assets.value.map((a) => ({
     id: a.id,
     name: a.filename,
     alt: a.alt,
-    src: a.kind === 'image' ? a.previewUrl || a.url : undefined,
+    src: picture(a),
     focus: a.focus,
     meta: sizeLine(a, locale),
     disabled: props.mode === 'choose' && !choosable(a),

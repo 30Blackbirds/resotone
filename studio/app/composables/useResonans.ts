@@ -463,6 +463,11 @@ export function useResonans() {
     restoreAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}/restore`, { method: 'POST' }),
     // Removes a file in the bin for good, its stored bytes included. Admin only.
     purgeAsset: (id: string) => req<void>(`/api/v1/assets/${id}/permanent`, { method: 'DELETE' }),
+    // An image's small picture, for a file in the bin too. Null when the API
+    // sends the person to the picture's public address instead: that redirect
+    // is not followed, since a CDN need not let this page read its answer.
+    assetPreview: (id: string, signal?: AbortSignal) =>
+      req<Blob | undefined>(`/api/v1/assets/${id}/preview`, { responseType: 'blob', redirect: 'manual', retry: 0, signal }).then((b) => b ?? null),
     // The original's address for a download link; the route answers with the
     // file as an attachment (or a redirect to the CDN).
     assetDownloadUrl: (id: string) => `${auth.enabled.value ? '/proxy' : base}/api/v1/assets/${id}/original`,

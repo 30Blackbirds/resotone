@@ -11,7 +11,6 @@ const en = (key: string, params?: Record<string, string | number>) => translate(
 describe('refusalText', () => {
   it.each([
     ['credentials', 'Wrong email or password.'],
-    ['unconfirmed', 'Confirm your email address first. We can send the link again.'],
     ['link_invalid', 'This link is not valid. Check that you opened the whole link from the email.'],
     ['link_expired', 'This link has expired or was already used. Ask for a new one.'],
     ['email_taken', 'This address cannot be used.'],
