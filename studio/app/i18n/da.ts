@@ -312,7 +312,8 @@ export const da: Record<string, string> = {
   Status: 'Status',
   Updated: 'Opdateret',
   'No {type} documents yet.': 'Ingen {type}-dokumenter endnu.',
-  'Move "{title}" to the bin?': 'Flyt "{title}" til papirkurven?',
+  'Move {title} to the Bin?': 'Flyt {title} til papirkurven?',
+  'Move to Bin': 'Flyt til papirkurven',
   'It disappears from the list and from your sites right away. You can restore it from the Bin filter in Content.':
     'Den forsvinder fra listen og fra jeres sites med det samme. Du kan gendanne den fra Papirkurv-filteret i Content.',
   'Could not delete: {message}': 'Kunne ikke slette: {message}',
@@ -325,7 +326,6 @@ export const da: Record<string, string> = {
   Visual: 'Visuel',
   Save: 'Gem',
   Publish: 'Udgiv',
-  'Move to the bin': 'Flyt til papirkurven',
   'Unknown document type "{type}": not in the schema.': 'Ukendt doc-type «{type}» — ikke i schemaet.',
   'Loading…': 'Indlæser…',
 

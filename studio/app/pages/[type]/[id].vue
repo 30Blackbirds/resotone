@@ -99,7 +99,7 @@ const deleting = ref(false)
 const askDelete = ref(false)
 const canDelete = computed(() => (doc.value?.status === 'draft' ? canEdit.value : canPublish.value))
 const deleteError = ref('')
-const deleteTitle = computed(() => t('Move "{title}" to the bin?', { title: doc.value?.title ?? '' }))
+const deleteTitle = computed(() => t('Move {title} to the Bin?', { title: doc.value?.title || t('Untitled') }))
 async function remove() {
   if (!doc.value || deleting.value) return
   deleting.value = true
@@ -341,7 +341,7 @@ watch(
         <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" :aria-label="t('Undo')" @click="ed.undo()">{{ t('Undo') }}</GTButton>
         <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" :aria-label="t('Redo')" @click="ed.redo()">{{ t('Redo') }}</GTButton>
         <GTButton v-if="canEdit" variant="outlined" size="sm" @click="duplicate">{{ t('Duplicate') }}</GTButton>
-        <GTButton v-if="canDelete" variant="negative" size="sm" :loading="deleting" :title="t('Move to the bin')" @click="askDelete = true">{{ t('Delete') }}</GTButton>
+        <GTButton v-if="canDelete" variant="negative" size="sm" :loading="deleting" :title="t('Move to Bin')" @click="askDelete = true">{{ t('Delete') }}</GTButton>
         <GTButton
           v-if="canEdit"
           variant="secondary"
@@ -470,7 +470,7 @@ watch(
       :open="askDelete"
       :title="deleteTitle"
       :message="t('It disappears from the list and from your sites right away. You can restore it from the Bin filter in Content.')"
-      :confirm-label="t('Move to the bin')"
+      :confirm-label="t('Move to Bin')"
       :cancel-label="t('Cancel')"
       destructive
       :loading="deleting"
