@@ -310,3 +310,68 @@ func TestAltTextIsRequiredInGlobalSettings(t *testing.T) {
 		t.Errorf("refusal = %+v", got)
 	}
 }
+
+// US-R229, US-R241: an image the draft already holds is not newly placed when
+// the condition that hid it is met.
+func TestRevealingAnImageIsNotPlacingIt(t *testing.T) {
+	rule := &projectAlt{}
+	e := newCompEnv(t, media.WithRules(rule))
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+	a, err := e.media.Upload(context.Background(), uuid.MustParse(tenantA), "old.png", "", png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.createComp(t, "hero", schema.KindContentType,
+		map[string]any{"name": "video", "type": "string"},
+		map[string]any{"name": "poster", "type": "asset", "showWhen": "video"})
+	d := e.createDoc(t, "hero", "a", map[string]any{"poster": a.ID.String()})
+	rule.on = true
+	save := func(body map[string]any, want int, what string) {
+		t.Helper()
+		wantStatus(t, do(t, e.h, http.MethodPut, path(d.ID, "/draft"), tenantA, map[string]any{"body": body}), want, what)
+	}
+	save(map[string]any{"poster": a.ID.String(), "video": testfake.Text(0)}, http.StatusOK, "revealing the image the draft had")
+	b, err := e.media.Upload(context.Background(), uuid.MustParse(tenantA), "new.png", "", append(png, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(map[string]any{"poster": b.ID.String(), "video": testfake.Text(0)}, http.StatusUnprocessableEntity, "a new image")
+}
+
+// US-R229: the rule holds for every way a document is written, not only the
+// editor's draft.
+func TestAltTextIsRequiredInDirectWrites(t *testing.T) {
+	e := newCompEnv(t, media.WithRules(&projectAlt{}))
+	a, err := e.media.Upload(context.Background(), uuid.MustParse(tenantA), "plain.png", "", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.createComp(t, "hero", schema.KindContentType,
+		map[string]any{"name": "heading", "type": "string"},
+		map[string]any{"name": "image", "type": "asset", "requireAlt": true})
+	d := e.createDoc(t, "hero", "a", map[string]any{})
+	image := a.ID.String()
+	set := func(v any) map[string]any {
+		return map[string]any{"ops": []map[string]any{{"op": "set", "path": "image", "value": v}}}
+	}
+	for _, tc := range []struct {
+		name, method, path string
+		body               map[string]any
+		ok                 int
+	}{
+		{"create", http.MethodPost, "/api/v1/documents", map[string]any{"type": "hero", "slug": "b", "title": "b", "body": map[string]any{"image": image}}, http.StatusCreated},
+		{"put", http.MethodPut, path(d.ID, ""), map[string]any{"body": map[string]any{"image": image}}, http.StatusOK},
+		{"patch", http.MethodPatch, path(d.ID, ""), set(image), http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := do(t, e.h, tc.method, tc.path, tenantA, tc.body)
+			wantStatus(t, rec, http.StatusUnprocessableEntity, tc.name)
+			if got := decodeInto[altRefusal](t, rec); got.Code != "alt_required" || len(got.Problems) != 1 || got.Problems[0].Asset != image {
+				t.Errorf("refusal = %+v", got)
+			}
+		})
+	}
+	// Alt text on the value itself meets the rule.
+	withAlt := map[string]any{"asset": image, "alt": testfake.Text(0)}
+	wantStatus(t, do(t, e.h, http.MethodPatch, path(d.ID, ""), tenantA, set(withAlt)), http.StatusOK, "patch with alt text")
+}

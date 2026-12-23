@@ -829,6 +829,9 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 	if body, ok = h.sanitizeBody(w, r, in.Type, body); !ok {
 		return
 	}
+	if h.altRefused(w, r, tid, in.Type, json.RawMessage(`{}`), body) {
+		return
+	}
 	in.Body = body
 	var d content.Document
 	if in.Slug == "" && !singleton {
@@ -918,7 +921,7 @@ func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		clean, ok := h.sanitizeBody(w, r, existing.Type, kept)
-		if !ok {
+		if !ok || h.altRefused(w, r, tid, existing.Type, existing.Body, clean) {
 			return
 		}
 		in.Body = &clean

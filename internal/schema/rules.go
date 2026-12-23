@@ -71,6 +71,9 @@ type RuleOptions struct {
 	// and the fewest components of an empty list), so a half-written draft
 	// can be saved while a value that is there must still be right.
 	SkipRequired bool
+	// IncludeHidden checks fields a condition hides as well. It answers what a
+	// document already holds, shown or not.
+	IncludeHidden bool
 }
 
 // CheckRules reports every broken field rule of a document at once (US-R244),
@@ -135,7 +138,7 @@ func (c *ruleCheck) fields(fields []Field, obj map[string]any, prefix string) {
 	for _, f := range fields {
 		// A hidden field keeps its value, and nobody can fill it in or fix it
 		// while it is hidden, so none of its rules apply (US-R241).
-		if !shown[f.Name] {
+		if !shown[f.Name] && !c.opt.IncludeHidden {
 			continue
 		}
 		path := join(prefix, f.Name)

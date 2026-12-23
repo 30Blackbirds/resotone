@@ -785,6 +785,7 @@ Scenario: Project rule is a floor
 **Operations**
 - Role: Admin sets both rules; the project rule is US-R314.
 - API: file selection returns 422 `alt_required` when a file without alt text is chosen under a rule.
+- API: the same holds for a direct create, replace or patch of a document. An image the document already holds, shown or hidden by a condition, is not newly chosen.
 - User feedback: alt text prompt in the picker.
 - Activity: none extra.
 - Telemetry and errors: `media.alt_required`.

@@ -221,8 +221,8 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 
 // altRefused answers 422 alt_required when a save puts an image without alt
 // text in a field that requires it, by its own setting or the project's rule
-// (US-R229). An image the draft already had is no reason to refuse: it was
-// there before the rule was.
+// (US-R229). An image the document already had, shown or hidden by a condition,
+// is no reason to refuse: it was there before the rule was.
 func (h *Handlers) altRefused(w http.ResponseWriter, r *http.Request, tenant uuid.UUID, docType string, before, after json.RawMessage) bool {
 	next, err := h.problems(r.Context(), tenant, docType, after)
 	if err != nil {
@@ -233,7 +233,7 @@ func (h *Handlers) altRefused(w http.ResponseWriter, r *http.Request, tenant uui
 	if len(missing) == 0 {
 		return false
 	}
-	prev, err := h.problems(r.Context(), tenant, docType, before)
+	prev, err := h.check(r.Context(), tenant, docType, before, schema.RuleOptions{IncludeHidden: true})
 	if err != nil {
 		h.writeErr(w, err)
 		return true
