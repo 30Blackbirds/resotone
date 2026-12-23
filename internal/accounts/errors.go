@@ -40,11 +40,8 @@ var (
 	// ErrSignUpClosed is creating an account where self-registration is off.
 	ErrSignUpClosed = refusal(http.StatusForbidden, "sign_up_closed", "this installation does not let people create accounts")
 	// ErrCredentials is every failed password sign-in: unknown address, wrong
-	// password, erased account.
+	// password, an address not confirmed yet, erased account.
 	ErrCredentials = refusal(http.StatusUnauthorized, "credentials", "wrong email or password")
-	// ErrUnconfirmed is a correct password on an account whose address is
-	// not confirmed yet.
-	ErrUnconfirmed = refusal(http.StatusForbidden, "unconfirmed", "confirm your email address first")
 	// ErrLinkInvalid is a link token that is malformed or unknown.
 	ErrLinkInvalid = refusal(http.StatusBadRequest, "link_invalid", "this link is not valid")
 	// ErrLinkExpired is a link that expired or was used.

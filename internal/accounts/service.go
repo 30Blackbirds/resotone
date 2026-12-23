@@ -535,20 +535,21 @@ func (s *Service) SignIn(ctx context.Context, source, email, password string) (S
 	if err != nil && !errors.Is(err, errNoAccount) {
 		return SignedIn{}, err
 	}
-	hash := a.PasswordHash
+	// No password opens an account that is missing, erased or not confirmed.
+	// Checking it against dummyHash keeps the answer, the count and the time
+	// those of a wrong password.
+	usable := err == nil && !a.Erased && a.ConfirmedAt != nil
+	hash := dummyHash
+	if usable {
+		hash = a.PasswordHash
+	}
+	ok, err := s.checkPassword(ctx, email, hash, password)
 	if err != nil {
-		hash = dummyHash
+		return SignedIn{}, err
 	}
-	ok, cerr := s.checkPassword(ctx, email, hash, password)
-	if cerr != nil {
-		return SignedIn{}, cerr
-	}
-	if err != nil || !ok || a.Erased {
+	if !ok || !usable {
 		s.log.InfoContext(ctx, "auth.signin.failed")
 		return SignedIn{}, ErrCredentials
-	}
-	if a.ConfirmedAt == nil {
-		return SignedIn{}, ErrUnconfirmed
 	}
 	return s.startSession(ctx, a, "password")
 }

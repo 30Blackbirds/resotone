@@ -272,7 +272,7 @@ func TestChangesEndOlderLinks(t *testing.T) {
 	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{
 		"currentPassword": "a second long password", "newPassword": "a third long password", "signOutOthers": true,
 	})
-	reset(http.StatusGone, stale, "the attacker's password")
+	reset(http.StatusGone, stale, "another person's password")
 	e.must(http.StatusUnauthorized, other, "GET", "/api/v1/me", nil)
 	e.must(http.StatusOK, s, "GET", "/api/v1/me", nil)
 
@@ -282,7 +282,7 @@ func TestChangesEndOlderLinks(t *testing.T) {
 	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": newcomerPerson.Email, "currentPassword": "a third long password"})
 	_, token := e.lastMail(newcomerPerson.Email)
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
-	reset(http.StatusGone, stale, "the attacker's password")
+	reset(http.StatusGone, stale, "another person's password")
 
 	// A link that was never ended but went to the old address does not work.
 	var person uuid.UUID
@@ -293,8 +293,8 @@ func TestChangesEndOlderLinks(t *testing.T) {
 	if err := e.store.IssueLink(e.ctx, accounts.Link{Person: person, Purpose: accounts.PurposeReset, Hash: hash, Email: mPerson.Email, Expires: e.clock.Now().Add(time.Hour)}, e.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	reset(http.StatusGone, raw, "the attacker's password")
-	reset(http.StatusBadRequest, "not a token", "the attacker's password")
+	reset(http.StatusGone, raw, "another person's password")
+	reset(http.StatusBadRequest, "not a token", "another person's password")
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": newcomerPerson.Email, "password": "a third long password"})
 }
 
@@ -311,12 +311,12 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 		t.Helper()
 		e.must(want, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": ownerPerson.Email, "password": pw})
 	}
-	signUp("the attacker's password")
-	signIn(http.StatusForbidden, "the attacker's password")
-	// The owner signs up too, and the attacker again before the owner confirms.
+	signUp("another person's password")
+	signIn(http.StatusUnauthorized, "another person's password")
+	// The owner signs up too, and the other person again before the owner confirms.
 	signUp(password)
 	_, first := e.lastMail(ownerPerson.Email)
-	signUp("the attacker's password")
+	signUp("another person's password")
 	e.must(http.StatusGone, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": first, "password": password})
 	// The owner asks for a sign-in link and gets a confirmation link.
 	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": ownerPerson.Email})
@@ -327,7 +327,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 	e.must(http.StatusBadRequest, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
 	e.must(http.StatusBadRequest, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token, "password": password})
-	signIn(http.StatusUnauthorized, "the attacker's password")
+	signIn(http.StatusUnauthorized, "another person's password")
 	signIn(http.StatusOK, password)
 	var open int
 	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.auth_links l join resonans_app.accounts a on a.person_id = l.person_id

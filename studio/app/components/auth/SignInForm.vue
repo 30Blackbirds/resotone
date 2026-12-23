@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Email and password, as on the sign-in screen and on an invitation. A
-// refusal shows above the button; "confirm your address first" offers to send
-// the confirmation link again, since that is the only way forward.
+// refusal shows above the button. A failed sign-in never says why, so where
+// mail works it also offers the confirmation link again: an address that is
+// not confirmed yet is one of the reasons.
 import { GTAlert, GTButton, GTInput, GTPasswordInput, useToast } from '@grundtone/vue'
 import { NuxtLink } from '#components'
 import type { AuthUser } from '~/composables/useAuth'
@@ -27,7 +28,7 @@ async function signIn() {
 
 async function sendAgain() {
   const a = await resend.submit('resend-confirmation', { email: email.value.trim() })
-  if (a?.ok) toast.success(t('Sent again. Check your email.'))
+  if (a?.ok) toast.success(t('If your address is waiting to be confirmed, a new link is on its way.'))
 }
 </script>
 
@@ -58,9 +59,10 @@ async function sendAgain() {
     </div>
     <GTAlert v-if="form.formError.value" variant="error" class="sif__alert" role="alert">
       {{ form.formError.value }}
-      <template v-if="form.answer.value?.code === 'unconfirmed' && config?.email">
+      <p v-if="form.answer.value?.code === 'credentials' && config?.email" class="sif__help">
+        {{ t('Have you not confirmed your address yet?') }}
         <GTButton variant="link" :disabled="resend.busy.value" @click="sendAgain">{{ t('Send the link again') }}</GTButton>
-      </template>
+      </p>
       <!-- Without mail there is no reset link to offer (US-R381). -->
       <p v-if="form.answer.value?.code === 'credentials' && config && !config.email && config.supportAddress" class="sif__help">
         {{ t('Forgot your password? Ask {address} for help.', { address: config.supportAddress }) }}

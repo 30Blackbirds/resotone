@@ -204,9 +204,9 @@ func TestSignInRefusals(t *testing.T) {
 	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: newcomerPerson.Email, Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
-	// Not confirmed: the right password says so, a wrong one does not.
+	// Not confirmed: the right password answers as a wrong one does.
 	_, err := f.s.SignIn(ctx, "s", newcomerPerson.Email, goodPassword)
-	if !errors.Is(err, ErrUnconfirmed) {
+	if !errors.Is(err, ErrCredentials) {
 		t.Errorf("unconfirmed sign-in = %v", err)
 	}
 	_, err = f.s.SignIn(ctx, "s", newcomerPerson.Email, "wrong password!")
@@ -389,7 +389,7 @@ func TestResetPassword(t *testing.T) {
 	if err := f.s.ResetPassword(ctx, tokenIn(f.mail.last().Body), "a brand new password"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.SignIn(ctx, "s", uPerson.Email, "a brand new password"); !errors.Is(err, ErrUnconfirmed) {
+	if _, err := f.s.SignIn(ctx, "s", uPerson.Email, "a brand new password"); !errors.Is(err, ErrCredentials) {
 		t.Errorf("a reset confirmed the address: %v", err)
 	}
 }
@@ -659,7 +659,7 @@ func TestNewPasswordEndsLinks(t *testing.T) {
 	if _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{NewPassword: str("a changed password"), CurrentPassword: "a brand new password"}); err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, f.s.ResetPassword(ctx, reset, "the attacker's password"), http.StatusGone)
+	wantStatus(t, f.s.ResetPassword(ctx, reset, "another person's password"), http.StatusGone)
 	_, err = f.s.RedeemSignInLink(ctx, link)
 	wantStatus(t, err, http.StatusGone)
 	_, err = f.s.ConfirmEmail(ctx, move)
@@ -674,7 +674,7 @@ func TestNewPasswordEndsLinks(t *testing.T) {
 	if _, err := f.s.ConfirmEmail(ctx, tokenIn(f.mail.last().Body)); err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, f.s.ResetPassword(ctx, reset, "the attacker's password"), http.StatusGone)
+	wantStatus(t, f.s.ResetPassword(ctx, reset, "another person's password"), http.StatusGone)
 
 	// A reset link sent to an address the account no longer has does not
 	// work, even if it was never ended.
@@ -682,7 +682,7 @@ func TestNewPasswordEndsLinks(t *testing.T) {
 	if err := f.store.IssueLink(ctx, Link{Person: signed.Person.ID, Purpose: PurposeReset, Hash: HashToken(stale), Email: mPerson.Email, Expires: f.clock.Now().Add(time.Hour)}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, f.s.ResetPassword(ctx, stale, "the attacker's password"), http.StatusGone)
+	wantStatus(t, f.s.ResetPassword(ctx, stale, "another person's password"), http.StatusGone)
 	if _, err := f.s.SignIn(ctx, "s", newcomerPerson.Email, "a changed password"); err != nil {
 		t.Errorf("the password changed: %v", err)
 	}
@@ -825,8 +825,8 @@ func TestFailuresPartWay(t *testing.T) {
 // password chosen there is the account's, and the other one never works.
 func TestConfirmingChoosesThePassword(t *testing.T) {
 	ctx := context.Background()
-	const theirs, mine = "the attacker's password", "the owner's own password"
-	attacker := func(f *fixture) {
+	const theirs, mine = "another person's password", "the owner's own password"
+	otherSignsUp := func(f *fixture) {
 		t.Helper()
 		if _, err := f.s.CreateAccount(ctx, "203.0.113.9", NewAccount{Name: otherPerson.Name, Email: ownerPerson.Email, Password: theirs}); err != nil {
 			t.Fatal(err)
@@ -843,31 +843,31 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 	owns := func(f *fixture) {
 		t.Helper()
 		if _, err := f.s.SignIn(ctx, "s", ownerPerson.Email, theirs); !errors.Is(err, ErrCredentials) {
-			t.Errorf("the attacker's password works after the owner confirmed: %v", err)
+			t.Errorf("another person's password works after the owner confirmed: %v", err)
 		}
 		if _, err := f.s.SignIn(ctx, "s", ownerPerson.Email, mine); err != nil {
 			t.Errorf("the owner's password does not work: %v", err)
 		}
 	}
 
-	t.Run("the attacker signs up first, then the owner confirms", func(t *testing.T) {
+	t.Run("another person signs up first, then the owner confirms", func(t *testing.T) {
 		f := newFixture(t)
-		attacker(f)
+		otherSignsUp(f)
 		// The stored password is never usable before confirmation.
-		if _, err := f.s.SignIn(ctx, "s", ownerPerson.Email, theirs); !errors.Is(err, ErrUnconfirmed) {
+		if _, err := f.s.SignIn(ctx, "s", ownerPerson.Email, theirs); !errors.Is(err, ErrCredentials) {
 			t.Fatalf("sign-in before confirmation = %v", err)
 		}
 		confirm(f, tokenIn(f.mail.last().Body))
 		owns(f)
 	})
 
-	t.Run("the attacker signs up again between the owner's sign-up and confirmation", func(t *testing.T) {
+	t.Run("another person signs up again between the owner's sign-up and confirmation", func(t *testing.T) {
 		f := newFixture(t)
 		if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: ownerPerson.Name, Email: ownerPerson.Email, Password: mine}); err != nil {
 			t.Fatal(err)
 		}
 		first := tokenIn(f.mail.last().Body)
-		attacker(f)
+		otherSignsUp(f)
 		_, err := f.s.ConfirmAccount(ctx, first, mine)
 		wantStatus(t, err, http.StatusGone)
 		confirm(f, tokenIn(f.mail.last().Body))
@@ -876,7 +876,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 
 	t.Run("the owner asks for a sign-in link for an unconfirmed address", func(t *testing.T) {
 		f := newFixture(t)
-		attacker(f)
+		otherSignsUp(f)
 		if err := f.s.RequestSignInLink(ctx, "s", ownerPerson.Email); err != nil {
 			t.Fatal(err)
 		}
@@ -889,7 +889,7 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 
 	t.Run("confirming ends every other link and session, and needs a good password", func(t *testing.T) {
 		f := newFixture(t)
-		attacker(f)
+		otherSignsUp(f)
 		token := tokenIn(f.mail.last().Body)
 		if err := f.s.ForgotPassword(ctx, "s", ownerPerson.Email); err != nil {
 			t.Fatal(err)

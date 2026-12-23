@@ -39,10 +39,11 @@ Feature: Sign in with a password
     Given I signed up but did not confirm my address
     And I open "Sign in"
     When I sign in with my email and password
-    Then I see "Confirm your email address first"
+    Then I see "Wrong email or password."
+    And I see "Have you not confirmed your address yet?"
     And I am on the sign-in screen
     When I press "Send the link again"
-    Then I see "Sent again"
+    Then I see "a new link is on its way"
     And I have received 2 confirmation mails
 
   @AC-8
