@@ -36,7 +36,10 @@ jobs:
   e2e:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # The full run took 36 to 39 minutes in December 2026. Up to 14 of them went to
+    # system libraries from a slow package mirror, which a browser cache does not
+    # hold, so the full run gets twice the time.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 80 || 40 }}
     env:
       FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     defaults:
