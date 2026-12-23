@@ -8,7 +8,7 @@ import { Given, Then, When, type World } from '../support/fixtures'
 import { pressable } from './common'
 
 /** A small PNG of one colour: real image bytes for the upload. */
-function png(width: number, height: number, [r, g, b]: [number, number, number]): Uint8Array<ArrayBuffer> {
+export function png(width: number, height: number, [r, g, b]: [number, number, number]): Uint8Array<ArrayBuffer> {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1

@@ -76,13 +76,25 @@ const drawnTheme = (page: Page): Promise<Options['theme']> =>
     return r + g + b < 384 ? 'dark' : 'light'
   })
 
+/** What axe finds in Grundtone 3.10 itself, reported there: its search field has
+ *  aria-expanded on a plain search box, and a media tile's name leaves out the
+ *  badge drawn on it. Take these away with the version that fixes them. */
+const KNOWN_IN_GRUNDTONE: Record<string, string> = {
+  'aria-allowed-attr': 'gt-search-field__input',
+  'label-content-name-mismatch': 'gt-media-tile',
+}
+const knownInGrundtone = (rule: string, html: string) => !!KNOWN_IN_GRUNDTONE[rule] && html.includes(KNOWN_IN_GRUNDTONE[rule])
+
 /** WCAG 2.1 A and AA, as axe-core checks them, on the page or one part of it,
  *  in the theme of the project. */
 async function expectAccessible(page: Page, theme: Options['theme'], include?: string) {
   expect(await drawnTheme(page), 'the theme the page is drawn in').toBe(theme)
   const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
   const result = await (include ? axe.include(include) : axe).analyze()
-  const found = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+  const found = result.violations
+    .map((v) => ({ ...v, nodes: v.nodes.filter((n) => !knownInGrundtone(v.id, n.html)) }))
+    .filter((v) => v.nodes.length)
+    .map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
   expect(found, 'axe violations').toEqual([])
 }
 

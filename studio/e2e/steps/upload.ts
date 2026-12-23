@@ -1,0 +1,306 @@
+// Steps about uploading files to Media and working with them there. The files
+// are small real images named after rockfaker bands (seed 42).
+import { expect, type FileChooser, type Page } from '@playwright/test'
+import { band, person, text, venue } from '../../test/fake'
+import { seed, slug } from '../support/seed'
+import { Given, Then, When, type World } from '../support/fixtures'
+import { escape } from './common'
+import { project } from './globals'
+import { png } from './media'
+
+const FOLDER = venue(0).name
+const DESCRIPTION = text(0)
+
+/** The files a scenario talks about: a name, and bytes of that kind. */
+interface Sample {
+  name: string
+  mimeType: string
+  buffer: Buffer
+}
+const image = (world: World, index: number): Sample => ({
+  name: `${slug(band(index).name, world.tag)}.png`,
+  mimeType: 'image/png',
+  buffer: Buffer.from(png(64, 48, [40, 90 + index * 40, 160])),
+})
+const first = (world: World) => image(world, 0)
+const second = (world: World) => image(world, 1)
+/** One byte over the installation's largest file, 25 MiB. */
+const tooLarge = (world: World): Sample => ({ name: `${slug(band(2).name, world.tag)}.png`, mimeType: 'image/png', buffer: Buffer.alloc(25 * 1024 * 1024 + 1) })
+const wrongType = (world: World): Sample => ({ name: `${slug(band(3).name, world.tag)}.exe`, mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') })
+
+// --- Media, its files and folders --------------------------------------------------
+
+const media = (page: Page) => page.getByRole('dialog', { name: 'Media' })
+const inLibrary = (page: Page, file: Sample) => media(page).getByRole('option', { name: new RegExp(escape(file.name)) })
+const details = (page: Page) => page.getByRole('complementary', { name: 'File details' })
+const folder = (page: Page) => media(page).getByRole('list', { name: 'Folders' }).getByRole('button', { name: new RegExp(`^${escape(FOLDER)}`) })
+/** The rows under Upload: a name with its progress, "Uploaded" or an error. */
+const row = (page: Page, file: Sample) => media(page).getByRole('listitem').filter({ hasText: file.name })
+
+When('I open Media', async ({ page }) => {
+  await page.getByRole('banner').getByRole('button', { name: 'Media', exact: true }).click()
+  await expect(media(page)).toBeVisible()
+})
+
+Then('Media is open', async ({ page }) => {
+  await expect(media(page)).toBeVisible()
+})
+
+Given('the project has an image', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  const file = first(world)
+  await seed.file(inst, s, p, file.name, new Uint8Array(file.buffer))
+})
+
+Given('the project has a page that uses the image', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  const file = first(world)
+  const asset = await seed.file(inst, s, p, file.name, new Uint8Array(file.buffer))
+  await seed.component(inst, s, p, 'gig', 'content_type', [{ name: 'poster', type: 'asset', label: 'Poster' }])
+  await seed.page(inst, s, p, 'gig', venue(1).name, slug(venue(1).name, world.tag), false, { poster: asset.id })
+})
+
+Given('the project has a folder in Media', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.folder(inst, s, p, FOLDER)
+})
+
+When('I open the folder', async ({ page }) => {
+  await folder(page).click()
+  await expect(folder(page)).toHaveAttribute('aria-current', 'true')
+})
+
+When('I open All media', async ({ page }) => {
+  await media(page).getByRole('button', { name: /^All media/ }).click()
+})
+
+Then('the folder has {int} file(s)', async ({ page }, n: number) => {
+  await expect(folder(page)).toContainText(`${n} files`)
+})
+
+When('I open the image', async ({ page, world }) => {
+  await inLibrary(page, first(world)).click()
+  await expect(details(page)).toBeVisible()
+})
+
+When('I search Media for the image', async ({ page, world }) => {
+  await media(page).getByRole('searchbox', { name: 'Search media' }).fill(first(world).name)
+})
+
+Then('the image is in Media', async ({ page, world }) => {
+  await expect(inLibrary(page, first(world))).toBeVisible()
+})
+
+Then('the image is not in Media', async ({ page, world }) => {
+  await expect(details(page)).toHaveCount(0)
+  await expect(media(page).getByText('No files yet. Upload the first one.')).toBeVisible()
+  await expect(inLibrary(page, first(world))).toHaveCount(0)
+})
+
+// --- Uploading -----------------------------------------------------------------------
+
+/** Drops files on the open library, as a drag from the desktop does. */
+async function drop(page: Page, files: Sample[]) {
+  const data = await page.evaluateHandle(
+    (list) => {
+      const transfer = new DataTransfer()
+      for (const f of list) {
+        const bytes = f.size === undefined ? Uint8Array.from(atob(f.base64!), (c) => c.charCodeAt(0)) : new Uint8Array(f.size)
+        transfer.items.add(new File([bytes], f.name, { type: f.mimeType }))
+      }
+      return transfer
+    },
+    // A large file is all zeros: its size says enough.
+    files.map((f) => ({ name: f.name, mimeType: f.mimeType, ...(f.buffer.length > 1e6 ? { size: f.buffer.length } : { base64: f.buffer.toString('base64') }) })),
+  )
+  const target = media(page).getByRole('listbox', { name: 'Files' })
+  for (const type of ['dragenter', 'dragover', 'drop']) await target.dispatchEvent(type, { dataTransfer: data })
+}
+
+When('I drop two images on Media', async ({ page, world }) => {
+  await drop(page, [first(world), second(world)])
+})
+
+When('I drop an image on Media', async ({ page, world }) => {
+  await drop(page, [first(world)])
+})
+
+When('I drop a file that is too large, a program and an image on Media', async ({ page, world }) => {
+  await drop(page, [tooLarge(world), wrongType(world), first(world)])
+})
+
+const choosers = new WeakMap<World, FileChooser>()
+
+/** Runs what should open the browser's file picker, and keeps the picker. */
+async function opensPicker(page: Page, world: World, act: () => Promise<void>) {
+  const opened = page.waitForEvent('filechooser')
+  await act()
+  choosers.set(world, await opened)
+}
+
+When('I press Upload and the file picker opens', async ({ page, world }) => {
+  await opensPicker(page, world, () => media(page).getByRole('button', { name: 'Upload', exact: true }).click())
+})
+
+When('I choose Upload media from {string} and the file picker opens', async ({ page, world }, from: string) => {
+  await opensPicker(page, world, async () => {
+    if (from === 'the New menu') {
+      await page.getByRole('banner').getByRole('button', { name: 'New', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Upload media', exact: true }).click()
+    } else if (from === 'the command palette') {
+      await page.getByRole('banner').getByRole('button', { name: /Search/ }).click()
+      await page.getByRole('combobox', { name: 'Search pages, projects and actions' }).fill('Upload media')
+      await page.getByRole('option', { name: 'Upload media', exact: true }).click()
+    } else throw new Error(`no entry called "${from}"`)
+  })
+})
+
+When('I pick an image', async ({ world }) => {
+  await choosers.get(world)!.setFiles([first(world)])
+})
+
+When('I pick two images', async ({ world }) => {
+  await choosers.get(world)!.setFiles([first(world), second(world)])
+})
+
+Then('the image is uploaded', async ({ page, world }) => {
+  await expect(row(page, first(world))).toContainText('Uploaded')
+  await expect(inLibrary(page, first(world))).toBeVisible()
+})
+
+Then('both images are uploaded', async ({ page, world }) => {
+  for (const file of [first(world), second(world)]) {
+    await expect(row(page, file)).toContainText('Uploaded')
+    await expect(inLibrary(page, file)).toBeVisible()
+  }
+})
+
+const UPLOADS = '**/api/v1/assets*'
+const held = new WeakMap<World, () => void>()
+
+Given('uploads take a while', async ({ page, world }) => {
+  const go = new Promise<void>((resolve) => held.set(world, resolve))
+  await page.route(UPLOADS, async (route) => {
+    if (route.request().method() === 'POST') await go
+    await route.fallback()
+  })
+})
+
+When('the uploads are let through', async ({ world }) => {
+  held.get(world)!()
+})
+
+Then('each image shows its own progress', async ({ page, world }) => {
+  for (const file of [first(world), second(world)]) {
+    await expect(media(page).getByRole('progressbar', { name: `Uploading ${file.name}` })).toBeVisible()
+  }
+})
+
+Given('the first upload fails', async ({ page, world }) => {
+  const { name } = first(world)
+  let failed = false
+  await page.route(UPLOADS, (route) => {
+    const body = route.request().postDataBuffer()?.toString('latin1') ?? ''
+    if (failed || route.request().method() !== 'POST' || !body.includes(name)) return route.fallback()
+    failed = true
+    return route.fulfill({ status: 500, json: { error: 'internal error' } })
+  })
+})
+
+Then('the first image is not uploaded and the second is', async ({ page, world }) => {
+  await expect(row(page, second(world))).toContainText('Uploaded')
+  await expect(row(page, first(world)).getByRole('button', { name: /Try again/ })).toBeVisible()
+  await expect(row(page, first(world))).not.toContainText('Uploaded')
+})
+
+When('I try the first image again', async ({ page, world }) => {
+  await row(page, first(world)).getByRole('button', { name: /Try again/ }).click()
+})
+
+Then('the large file is refused as {string}', async ({ page, world }, words: string) => {
+  await expect(row(page, tooLarge(world))).toContainText(words)
+})
+
+Then('the program is refused as {string}', async ({ page, world }, words: string) => {
+  await expect(row(page, wrongType(world))).toContainText(words)
+})
+
+// --- A file's details ------------------------------------------------------------------
+
+const alt = (page: Page) => details(page).getByRole('textbox', { name: /^Alt text/ })
+
+/** The image Studio is asking about, by the heading of its details. */
+const askedAbout = async (page: Page, world: World): Promise<Sample> => {
+  await expect(details(page).getByText('This image has no alt text yet.')).toBeVisible()
+  const name = await details(page).getByRole('heading', { level: 2 }).innerText()
+  return [first(world), second(world)].find((f) => f.name === name)!
+}
+const asked = new WeakMap<World, Sample>()
+
+Then('I am asked for the alt text of an image', async ({ page, world }) => {
+  asked.set(world, await askedAbout(page, world))
+})
+
+Then('I am asked for the alt text of the other image', async ({ page, world }) => {
+  const other = asked.get(world)!.name === first(world).name ? second(world) : first(world)
+  await expect(details(page).getByRole('heading', { name: other.name })).toBeVisible()
+  await expect(details(page).getByText('This image has no alt text yet.')).toBeVisible()
+})
+
+When('I describe the image', async ({ page }) => {
+  await alt(page).fill(DESCRIPTION)
+  await details(page).getByRole('button', { name: 'Save', exact: true }).click()
+})
+
+When('I skip the alt text', async ({ page }) => {
+  await details(page).getByRole('button', { name: 'Close details' }).click()
+  await expect(details(page)).toHaveCount(0)
+})
+
+Then('the image is in Media, flagged {string}', async ({ page, world }, flag: string) => {
+  await expect(inLibrary(page, first(world))).toContainText(flag)
+})
+
+When('I change the copyright of the image', async ({ page }) => {
+  await details(page).getByRole('textbox', { name: /^Copyright/ }).fill(person(0).name)
+  await details(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible()
+})
+
+When('I add a folder', async ({ page }) => {
+  await media(page).getByRole('button', { name: 'New folder' }).click()
+  await media(page).getByRole('textbox', { name: 'Folder name' }).fill(FOLDER)
+  await page.keyboard.press('Enter')
+  await expect(folder(page)).toBeVisible()
+})
+
+When('I replace the image', async ({ page, world }) => {
+  await opensPicker(page, world, () => details(page).getByRole('button', { name: 'Replace file' }).click())
+  const answered = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/content'))
+  await choosers.get(world)!.setFiles([second(world)])
+  expect((await answered).status()).toBe(200)
+})
+
+When('I delete the image', async ({ page }) => {
+  await details(page).getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Delete this file?' }).or(page.getByRole('alertdialog', { name: 'Delete this file?' })).getByRole('button', { name: 'Delete', exact: true }).click()
+})
+
+Then('I cannot change the details of the image', async ({ page }) => {
+  const boxes = details(page).getByRole('textbox')
+  await expect(boxes.first()).toBeVisible()
+  for (const box of await boxes.all()) await expect(box).not.toBeEditable()
+})
+
+Then('Media offers me no {string}', async ({ page }, name: string) => {
+  await expect(media(page).getByRole('button', { name, exact: true })).toHaveCount(0)
+})
+
+Then('I see that the image is used on the page', async ({ page }) => {
+  await expect(details(page).getByRole('listitem').filter({ hasText: venue(1).name })).toBeVisible()
+})
+
+Then('I cannot delete the image', async ({ page }) => {
+  await expect(details(page).getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
+  await expect(details(page).getByText('A file that is used cannot be deleted.')).toBeVisible()
+})

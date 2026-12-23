@@ -3,6 +3,28 @@ Feature: Delete a file permanently
   As a project administrator, I want to remove a file in the bin for good,
   so that a file that must go is gone, bytes included.
 
+  @AC-1
+  Scenario: Deleting an unused file asks first, and takes it out of the library
+    Given I have an organisation with a project
+    And the project has an image
+    And I am signed in in this browser
+    And I open the project
+    When I open Media
+    And I open the image
+    And I delete the image
+    Then the image is not in Media
+
+  @AC-1
+  Scenario: A used file says where it is used, and is not deleted
+    Given I have an organisation with a project
+    And the project has a page that uses the image
+    And I am signed in in this browser
+    And I open the project
+    When I open Media
+    And I open the image
+    Then I see that the image is used on the page
+    And I cannot delete the image
+
   @AC-4
   Scenario: "Delete permanently" asks first, saying it cannot be undone, and removes the file
     Given I have an organisation with a project

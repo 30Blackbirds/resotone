@@ -40,10 +40,10 @@ const TRANSLATED_FIELDS = [{ name: 'tagline', type: 'string', label: 'Tagline', 
 
 /** The part whose project the scenario is about: the inviter's when there is
  *  one, else mine. */
-function owner(world: World): string {
+export function owner(world: World): string {
   return world.workspaces.has('the inviter') ? 'the inviter' : 'I'
 }
-function project(world: World) {
+export function project(world: World) {
   const who = owner(world)
   return { s: world.session(who), p: world.workspace(who).project, inst: world.installation }
 }
@@ -355,6 +355,16 @@ Then('the item linking to an address shows it marked {string}', async ({ page },
 
 Then('the item linking to an unpublished page is flagged {string}', async ({ page }, flag: string) => {
   await expect(row(page, band(4).name)).toContainText(flag)
+  await expect(table(page).locator('tbody tr')).toHaveCount(3)
+})
+
+Given('the page a menu item links to is in the Bin', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.binPage(inst, s, p, pages.get(world)!.published!.id)
+})
+
+Then('the item linking to a binned page is flagged {string}', async ({ page }, flag: string) => {
+  await expect(row(page, band(2).name)).toContainText(flag)
   await expect(table(page).locator('tbody tr')).toHaveCount(3)
 })
 
