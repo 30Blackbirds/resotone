@@ -2,7 +2,7 @@
 // (US-R130).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { stubNuxt } from '~/test/nuxt'
 
 type Guard = (to: { path: string }, from: { path: string }) => boolean | Promise<boolean>
@@ -56,6 +56,26 @@ describe('useLeaveGuard', () => {
     guard.settle(true)
     expect(await asked).toBe(true)
     expect(await leave(other, page)).toBe(true)
+    w.unmount()
+  })
+
+  it('takes one "stay" for every call that finds the project gone, until nothing is unsaved', async () => {
+    const { w, guard } = make()
+    dirty.value = true
+    const asked = mayLeavePage({ askOnce: true })
+    guard.settle(false)
+    expect(await asked).toBe(false)
+    void mayLeavePage({ askOnce: true })
+    expect(guard.asking.value).toBe(false)
+    // A way out the person takes themselves still asks.
+    void leave(other, page)
+    expect(guard.asking.value).toBe(true)
+    guard.settle(false)
+    dirty.value = false
+    await nextTick()
+    dirty.value = true
+    void mayLeavePage({ askOnce: true })
+    expect(guard.asking.value).toBe(true)
     w.unmount()
   })
 

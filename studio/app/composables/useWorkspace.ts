@@ -91,7 +91,8 @@ export function useWorkspace() {
 
   /** Back to the projects when the person can no longer open this one: they
    *  were removed, or it was deleted (US-R031). Asked after a 404, which may
-   *  as well be about one page. */
+   *  as well be about one page. A window over the page with unsaved changes says
+   *  itself that they are kept, so it stays; the next 404 after it asks again. */
   async function leaveIfGone() {
     const open = openId.value
     if (checking || !auth.enabled.value || !open) return
@@ -99,7 +100,7 @@ export function useWorkspace() {
     try {
       const fresh = await useResonans().me()
       if (openId.value !== open || findProject(workspaceFromMe(fresh), open)) return
-      if (!(await mayLeavePage())) return
+      if (useShell().overlayDirty.value || !(await mayLeavePage({ askOnce: true }))) return
       me.value = fresh
       leaveProject()
       await navigateTo('/')

@@ -5,12 +5,14 @@
 import type { Ref } from 'vue'
 
 // Module state, as in useEditorCommands: one editor is on screen at a time.
-let guard: (() => Promise<boolean>) | null = null
+let guard: ((opts: { askOnce?: boolean }) => Promise<boolean>) | null = null
 
 /** Whether the page on screen may be left for another project. Once it may,
- *  the navigation that follows does not ask again. */
-export async function mayLeavePage(): Promise<boolean> {
-  return guard ? guard() : true
+ *  the navigation that follows does not ask again. With askOnce, "Stay" is the
+ *  answer until nothing is unsaved: for a caller that is not the person, and
+ *  would ask again and again. */
+export async function mayLeavePage(opts: { askOnce?: boolean } = {}): Promise<boolean> {
+  return guard ? guard(opts) : true
 }
 
 /** Guards the page that calls it for as long as it is mounted. */
@@ -19,6 +21,8 @@ export function useLeaveGuard(dirty: Readonly<Ref<boolean>>) {
   const asking = ref(false)
   let answer: ((leave: boolean) => void) | null = null
   let leaving = false
+  let stayed = false
+  watch(dirty, () => (stayed = false))
 
   function settle(leave: boolean) {
     asking.value = false
@@ -36,8 +40,10 @@ export function useLeaveGuard(dirty: Readonly<Ref<boolean>>) {
     return new Promise((resolve) => (answer = resolve))
   }
 
-  async function forSwitch() {
+  async function forSwitch({ askOnce }: { askOnce?: boolean }) {
+    if (askOnce && stayed) return false
     const leave = await mayLeave()
+    if (askOnce) stayed = !leave
     if (leave) release()
     return leave
   }
