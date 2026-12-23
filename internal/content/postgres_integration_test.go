@@ -24,6 +24,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/query"
+	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
 
@@ -216,9 +217,10 @@ func TestPostgresDraftOnlyWaitsForAPublish(t *testing.T) {
 	if _, err := tx.Exec(ctx, `update resonans_app.documents set status = 'published', published_at = now() where id = $1`, d.ID); err != nil {
 		t.Fatal(err)
 	}
+	title := testfake.Album(0).Title
 	done := make(chan error, 1)
 	go func() {
-		_, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("late"), DraftOnly: true})
+		_, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: &title, DraftOnly: true})
 		done <- err
 	}()
 	select {

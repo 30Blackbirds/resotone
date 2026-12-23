@@ -559,6 +559,10 @@ func (s *PostgresStore) SetSchedule(ctx context.Context, tenantID, id uuid.UUID,
 	}
 	var sc Schedule
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		// A schedule it replaces is locked before the document, as runSchedule does.
+		if _, err := tx.Exec(ctx, `select 1 from resonans_app.document_schedules where document_id = $1 for update`, id); err != nil {
+			return fmt.Errorf("content: lock schedule: %w", err)
+		}
 		if _, err := loadState(ctx, tx, id); err != nil {
 			return err
 		}

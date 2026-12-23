@@ -16,10 +16,19 @@ var documentTables = []string{"document_comments", "document_schedules", "docume
 // PurgeBin removes for good the documents of one project that went to the bin
 // before before, with their versions, drafts, schedules and comments, in one
 // transaction. It reports how many documents went.
+//
+// The schedules are locked before the documents, the order every path that
+// takes both keeps, so a purge waits for a restore or a planned publish of the
+// same document.
 func (s *PostgresStore) PurgeBin(ctx context.Context, tenantID uuid.UUID, before time.Time) (int, error) {
 	var n int
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select id from resonans_app.documents where deleted_at < $1 for update`, before)
+		if _, err := tx.Exec(ctx, `select 1 from resonans_app.document_schedules
+			where document_id in (select id from resonans_app.documents where deleted_at < $1)
+			order by document_id for update`, before); err != nil {
+			return fmt.Errorf("content: lock expired schedules: %w", err)
+		}
+		rows, err := tx.Query(ctx, `select id from resonans_app.documents where deleted_at < $1 order by id for update`, before)
 		if err != nil {
 			return fmt.Errorf("content: expired documents: %w", err)
 		}

@@ -200,6 +200,9 @@ func TestProtocol(t *testing.T) {
 	if !strings.Contains(lines[0], `"version":"test"`) {
 		t.Errorf("initialize lacks the server version: %s", lines[0])
 	}
+	if !strings.Contains(lines[0], "Edits to a published document are live at once and need the publisher role") {
+		t.Errorf("the instructions do not say who may edit a published document: %s", lines[0])
+	}
 }
 
 func TestWorkflowAgainstRealAPI(t *testing.T) {
