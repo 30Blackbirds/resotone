@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { GTIcon } from '@grundtone/vue'
 import type { BlockType, Field } from '~/composables/useResonans'
-import { MISSING_FIELDS } from '~/utils/components'
+import { isEmptyValue, MARK_EMPTY } from '~/utils/components'
 
 // SchemaField renders ONE schema field into an input, driven entirely by the
 // field definition (type + i18n). This is the core of the schema-driven editor:
@@ -25,9 +25,12 @@ const fieldName = computed(() => props.field.label?.trim() || props.field.name)
 const labelId = useId()
 const shownLocales = computed(() => (props.locale ? [props.locale] : [...LOCALES]))
 
-// The field is empty and blocked a publish (US-R132).
-const missingFields = inject(MISSING_FIELDS, null)
-const missing = computed(() => !!props.path && !!missingFields?.value.has(props.path))
+// The field is empty and blocks publishing (US-R132).
+const markEmpty = inject(MARK_EMPTY, null)
+const { info } = useInstallation()
+const missing = computed(
+  () => !!markEmpty?.value && !!props.field.required && isEmptyValue(props.field, props.modelValue, info.value?.defaultLocale),
+)
 
 // i18n string/text render as per-locale inputs; i18n richtext gets its own
 // per-locale rich-text editors (handled separately below).

@@ -5,9 +5,10 @@
 import type { InjectionKey, Ref } from 'vue'
 import type { Translate } from '~/utils/shell'
 
-/** The empty required fields that blocked a publish, by body path, for
- *  SchemaField to mark (US-R132). */
-export const MISSING_FIELDS: InjectionKey<Ref<Set<string>>> = Symbol('missing-fields')
+/** Whether the empty required fields are marked: once a saved draft has any
+ *  (US-R132). SchemaField looks at the value on screen, so a mark goes when its
+ *  field is filled in and stays with a component that moves. */
+export const MARK_EMPTY: InjectionKey<Ref<boolean>> = Symbol('mark-empty')
 
 export type ComponentKind = 'content_type' | 'global' | 'nestable' | 'universal'
 
@@ -68,6 +69,20 @@ export function fieldLabel(f: Pick<ComponentField, 'name' | 'label'>): string {
 // not on the form.
 export function activeFields(c: Pick<ModelComponent, 'fields'>): ComponentField[] {
   return c.fields.filter((f) => !f.removed)
+}
+
+/** Whether a required field counts as empty: the server's rule, ruleCheck.empty
+ *  in internal/schema/rules.go. A translated text is judged by the default
+ *  locale, or by all of them until that is known. */
+export function isEmptyValue(f: Pick<ComponentField, 'type' | 'i18n'>, v: unknown, defaultLocale?: string): boolean {
+  if (v === undefined || v === null) return true
+  if (typeof v === 'string') return !v.trim()
+  if (Array.isArray(v)) return !v.length
+  if (typeof v !== 'object') return false
+  if (f.type === 'link') return isEmptyValue({ type: 'string' }, (v as { target?: unknown }).target)
+  if (!f.i18n || !['string', 'text', 'richtext'].includes(f.type)) return false
+  const texts = v as Record<string, unknown>
+  return (defaultLocale ? [texts[defaultLocale]] : Object.values(texts)).every((x) => isEmptyValue({ type: 'string' }, x))
 }
 
 // problemsFrom reads the problems out of a refused publish (422 with

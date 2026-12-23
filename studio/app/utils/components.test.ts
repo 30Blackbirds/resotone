@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { t } from '~/test/nuxt'
-import { activeFields, defaultLabel, fieldLabel, problemsFrom, problemText } from './components'
+import { activeFields, defaultLabel, fieldLabel, isEmptyValue, problemsFrom, problemText } from './components'
 
 describe('defaultLabel', () => {
   it.each([
@@ -81,5 +81,30 @@ describe('problemText', () => {
     expect(problemText(t, { rule: 'unknownComponent', message: 'the project has no component x' })).toBe(
       'the project has no component x',
     )
+  })
+})
+
+describe('isEmptyValue', () => {
+  const text = { type: 'string', i18n: true }
+  it.each([
+    [{ type: 'string' }, undefined, true],
+    [{ type: 'string' }, ' ', true],
+    [{ type: 'string' }, 'a', false],
+    [{ type: 'number' }, 0, false],
+    [{ type: 'boolean' }, false, false],
+    [{ type: 'array' }, [], true],
+    [{ type: 'blocks' }, [{ _type: 'card' }], false],
+    [{ type: 'link' }, { kind: 'url', target: '' }, true],
+    [{ type: 'link' }, { kind: 'url', target: 'https://example.com' }, false],
+    [{ type: 'component' }, {}, false],
+    [text, { da: '', en: 'a' }, true],
+    [text, { da: 'a' }, false],
+    [text, {}, true],
+  ])('%o with %o: %s', (field, value, want) => {
+    expect(isEmptyValue(field, value, 'da')).toBe(want)
+  })
+  it('takes a text in any language until the default one is known', () => {
+    expect(isEmptyValue(text, { da: '', en: 'a' })).toBe(false)
+    expect(isEmptyValue(text, { da: '', en: '' })).toBe(true)
   })
 })

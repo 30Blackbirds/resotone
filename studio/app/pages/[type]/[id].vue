@@ -12,8 +12,9 @@ import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
 import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
 import { atLeast } from '~/utils/workspace'
 import { saveRefusal } from '~/utils/shell'
+import { openBlocksAround } from '~/utils/editor/openBlocks'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
-import { MISSING_FIELDS, problemText, type Problem } from '~/utils/components'
+import { MARK_EMPTY, problemText, type Problem } from '~/utils/components'
 
 const { t } = useT()
 const route = useRoute()
@@ -118,7 +119,7 @@ async function duplicate() {
 }
 
 // The empty required fields say so where they are (US-R132).
-provide(MISSING_FIELDS, computed(() => new Set(ed.problems.value.filter((p) => p.rule === 'required').map((p) => problemPath(p.path ?? '')))))
+provide(MARK_EMPTY, computed(() => ed.problems.value.some((p) => p.rule === 'required')))
 
 /** Selects the field a problem is about, in the component that holds it. */
 async function jumpTo(path: string) {
@@ -138,13 +139,13 @@ function blocked(): boolean {
 }
 
 async function publish() {
-  await ed.publish()
+  await ed.publish(publish)
   blocked()
 }
 
 async function onSchedule(at: Date, done: (ok: boolean) => void) {
   // Blocked by a rule, the dialog closes too: the field is behind it.
-  done((await ed.schedule(at)) || blocked())
+  done((await ed.schedule(at, () => onSchedule(at, done))) || blocked())
 }
 
 // ⌘S, ⌘⇧P, ⌘Z and ⌘⇧Z, and "Publish this page" in ⌘K (US-R104, US-R105,
@@ -241,9 +242,7 @@ function onPreviewSelect(envPath: string) {
     const p = segs.slice(0, n).join('.')
     const el = fieldEl(p)
     if (el) {
-      // A collapsed block row opens when its element is picked in the preview.
-      const row = el.closest<HTMLElement>('.rz-be__block')?.querySelector<HTMLElement>('.rz-be__row')
-      if (row?.getAttribute('aria-expanded') === 'false') row.click()
+      openBlocksAround(el)
       selected.value = p
       el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       el.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]')?.focus({ preventScroll: true })
