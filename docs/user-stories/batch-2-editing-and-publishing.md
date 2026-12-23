@@ -783,7 +783,7 @@ Scenario: Empty comment
 As an editor, I want to delete a document and be able to get it back, so that a mistake is not final.
 - **Not yet designed.** The Bin shows at the bottom of the page tree but has no action; there is no delete in the prototype. The criteria below are the smallest reading. The bin exists in Resotone's API today. [CLARIFY: C25 full design]
 - A document can be deleted from the page tree and from its menu; it moves to the **Bin** and is no longer in the tree or the delivery API (E2E, API). [CLARIFY: where is the delete action? C25]
-- Deleting a published document needs a Publisher or Admin; an Editor may delete drafts only (Assumed in the use case) (API). [CLARIFY: C26]
+- Deleting a published document needs a Publisher or Admin; an Editor may delete drafts only (Assumed in the use case) (API). The status counts as it is when the document is moved, so an Editor's delete is refused if someone published the document a moment before (API, Integration). [CLARIFY: C26]
 - Deleting asks for confirmation naming the document: "Move Midnat Havn to the Bin?" with **Cancel** and **Move to Bin** (E2E). [CLARIFY: confirmations are not designed. C27]
 - In the Bin each document has **Restore** (back in its folder, as a draft with any unpublished changes; a planned publish is dropped) and **Delete for good** (E2E, API).
 - **Delete for good** asks "Delete Midnat Havn for good? This cannot be undone." and needs a Publisher or Admin (E2E, API). [CLARIFY: C26, C27]
@@ -975,6 +975,7 @@ As a Publisher, I want to be told which field stops me publishing, so that I can
 - The rule text from field settings shows: "The document cannot be published while it is empty" (E2E).
 - All empty required fields are listed, not only the first, with a click to jump to each (E2E, API). [CLARIFY: the use case names one field; confirm listing all. C41]
 - Saving a draft with empty required fields is allowed (E2E, API).
+- A draft saved while **Publish** runs is checked against the rules before it goes live (API).
 - The same block applies from ⌘⇧P, ⌘K and Publish later (US-R133) (E2E).
 - A required field inside a nested component that the page uses is checked too (Unit).
 - A required field in a language other than the one being edited: all languages must be filled, or only the default? [CLARIFY: C42] (Unit)

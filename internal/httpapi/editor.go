@@ -292,26 +292,53 @@ func (h *Handlers) publishDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	problems, err := h.problems(r.Context(), tid, cur.Type, cur.Body)
-	if err != nil {
-		h.writeErr(w, err)
-		return
+	h.publishChecked(w, r, tid, cur, in.BaseVersion)
+}
+
+// publishChecked publishes cur and answers the request; it reports whether the
+// document went live now. The version whose rules were checked is the one that
+// goes live: the store compares it under the document's lock. A change to the
+// component in between writes no new version, so it is not seen here. A save in between is a 409
+// when the caller named a version; otherwise the newer draft is checked and
+// published instead.
+func (h *Handlers) publishChecked(w http.ResponseWriter, r *http.Request, tid uuid.UUID, cur content.EditorDocument, baseVersion *int) bool {
+	for attempt := 1; ; attempt++ {
+		problems, err := h.problems(r.Context(), tid, cur.Type, cur.Body)
+		if err != nil {
+			h.writeErr(w, err)
+			return false
+		}
+		if schema.Blocks(problems) {
+			writeJSON(w, http.StatusUnprocessableEntity, ruleBroken(problems))
+			return false
+		}
+		if baseVersion != nil && *baseVersion > cur.Version {
+			// Not the version that was checked, so it is not published either.
+			h.writeEditorErr(w, &content.VersionConflictError{Version: cur.Version, UpdatedAt: cur.UpdatedAt})
+			return false
+		}
+		base := cur.Version
+		if baseVersion != nil {
+			base = *baseVersion
+		}
+		d, err := h.editorial.PublishDraft(r.Context(), tid, cur.ID, &base, content.ActionPublished)
+		if errors.Is(err, content.ErrVersionConflict) && baseVersion == nil && attempt < updateAttempts {
+			if cur, err = h.editorial.Draft(r.Context(), tid, cur.ID); err == nil {
+				continue
+			}
+		}
+		if errors.Is(err, content.ErrAlreadyPublished) {
+			writeJSON(w, http.StatusOK, map[string]any{"document": cur, "alreadyPublished": true})
+			return false
+		}
+		if err != nil {
+			h.writeEditorErr(w, err)
+			return false
+		}
+		observability.DocumentsPublished(r.Context(), "editor", 1)
+		writeJSON(w, http.StatusOK, map[string]any{"document": d, "alreadyPublished": false})
+		return true
 	}
-	if schema.Blocks(problems) {
-		writeJSON(w, http.StatusUnprocessableEntity, ruleBroken(problems))
-		return
-	}
-	d, err := h.editorial.PublishDraft(r.Context(), tid, id, in.BaseVersion, content.ActionPublished)
-	if errors.Is(err, content.ErrAlreadyPublished) {
-		writeJSON(w, http.StatusOK, map[string]any{"document": cur, "alreadyPublished": true})
-		return
-	}
-	if err != nil {
-		h.writeEditorErr(w, err)
-		return
-	}
-	observability.DocumentsPublished(r.Context(), "editor", 1)
-	writeJSON(w, http.StatusOK, map[string]any{"document": d, "alreadyPublished": false})
 }
 
 func (h *Handlers) unpublishDraft(w http.ResponseWriter, r *http.Request) {

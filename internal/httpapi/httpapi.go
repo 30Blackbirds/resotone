@@ -239,6 +239,9 @@ func (h *Handlers) Routes() []Route {
 		{"PUT /api/v1/assets/{id}/content", editor, h.replaceAsset},
 		{"GET /api/v1/assets/{id}/usage", viewer, h.assetUsage},
 		{"GET /api/v1/assets/{id}/original", viewer, h.downloadAsset},
+		// The small picture, for a file in the bin too: its public address
+		// answers 404 until it is restored.
+		{"GET /api/v1/assets/{id}/preview", viewer, h.previewAsset},
 		{"DELETE /api/v1/assets/{id}", editor, h.deleteAsset},
 		{"POST /api/v1/assets/{id}/restore", editor, h.restoreAsset},
 		// Removing a file in the bin for good, bytes included, cannot be undone:
@@ -926,21 +929,18 @@ func (h *Handlers) deleteDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// An Editor may bin a draft; a document visitors see takes a Publisher.
+	del := h.store.SoftDelete
 	if !isPublisher(r) {
-		cur, err := h.store.Get(r.Context(), tid, id)
-		if err != nil {
-			h.writeErr(w, err)
-			return
-		}
-		if cur.Status == content.StatusPublished && !cur.IsDeleted() {
-			writeJSON(w, http.StatusForbidden, errBody("requires role publisher to delete a published document"))
-			return
-		}
+		del = h.store.SoftDeleteDraft
 	}
 	// The deleted document is returned, not an empty 204: the editor needs
 	// `deletedAt` to show "in the bin since …" and to offer the undo without a
 	// second round trip.
-	d, err := h.store.SoftDelete(r.Context(), tid, id)
+	d, err := del(r.Context(), tid, id)
+	if errors.Is(err, content.ErrPublished) {
+		writeJSON(w, http.StatusForbidden, errBody("requires role publisher to delete a published document"))
+		return
+	}
 	if err != nil {
 		h.writeErr(w, err)
 		return

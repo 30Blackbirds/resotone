@@ -49,6 +49,7 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 		"a refused restore changes nothing":              contractRestoreFromBinRefused,
 		"an edit of live content is in history":          contractLiveEditHistory,
 		"a drafts-only edit never changes live content":  contractDraftOnly,
+		"a drafts-only delete never takes a page down":   contractDeleteDraftOnly,
 	}
 	for name, cell := range cells {
 		t.Run(name, func(t *testing.T) { cell(t, newStore(t)) })
@@ -641,6 +642,29 @@ func contractLiveEditHistory(t *testing.T, s editorialStore) {
 	}
 	if v, err := s.VersionBody(ctxEd, tenantE, d.ID, got.Version); err != nil || !jsonEqual(v.Body, json.RawMessage(edited)) {
 		t.Errorf("history holds %s, %v; want the edited body", v.Body, err)
+	}
+}
+
+func contractDeleteDraftOnly(t *testing.T, s editorialStore) {
+	live := edCreate(t, s, tenantE, "gig")
+	if _, err := s.Publish(ctxEd, tenantE, live.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SoftDeleteDraft(ctxEd, tenantE, live.ID); !errors.Is(err, ErrPublished) {
+		t.Errorf("a published document = %v, want ErrPublished", err)
+	}
+	if now, err := s.Get(ctxEd, tenantE, live.ID); err != nil || now.IsDeleted() || now.Status != StatusPublished {
+		t.Errorf("a refused delete changed the document: %+v, %v", now, err)
+	}
+	draft := edCreate(t, s, tenantE, "draft-gig")
+	if d, err := s.SoftDeleteDraft(ctxEd, tenantE, draft.ID); err != nil || !d.IsDeleted() {
+		t.Errorf("a draft = %+v, %v; want it in the bin", d, err)
+	}
+	if _, err := s.SoftDeleteDraft(ctxEd, tenantE, draft.ID); !errors.Is(err, ErrDeleted) {
+		t.Errorf("a second delete = %v, want ErrDeleted", err)
+	}
+	if _, err := s.SoftDeleteDraft(ctxEd, uuid.New(), live.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another project's document = %v, want ErrNotFound", err)
 	}
 }
 
