@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { t } from '~/test/nuxt'
 import { activeFields, defaultLabel, fieldLabel, problemsFrom, problemText } from './components'
 
 describe('defaultLabel', () => {
@@ -53,20 +54,31 @@ describe('problemsFrom', () => {
 describe('problemText', () => {
   const fields = [{ name: 'genre', type: 'string', label: 'Genre of music' }]
   it('names a top-level field by its label', () => {
-    expect(problemText({ path: 'genre', field: 'genre', rule: 'required', message: 'is required' }, fields)).toBe(
-      'Genre of music: is required',
+    expect(problemText(t, { path: 'genre', field: 'genre', rule: 'choice', message: 'genre is not a choice' }, { fields })).toBe(
+      'Genre of music: genre is not a choice',
     )
   })
   it('names a place inside a block by its path', () => {
-    expect(problemText({ path: 'body[2].heading', field: 'heading', rule: 'required', message: 'is required' }, fields)).toBe(
-      'body[2].heading: is required',
+    expect(problemText(t, { path: 'body[2].heading', field: 'heading', rule: 'maxLength', message: 'heading is too long' }, { fields })).toBe(
+      'body[2].heading: heading is too long',
     )
   })
+  it('says which required field is empty by its label, also inside components (US-R132)', () => {
+    const required = (path: string, field: string) => ({ path, field, rule: 'required', message: `${field} is required` })
+    expect(problemText(t, required('genre', 'genre'), { fields })).toBe('Genre of music is required')
+    const components = [
+      { name: 'grid', fields: [{ name: 'cards' }] },
+      { name: 'card', fields: [{ name: 'heading', label: 'Headline' }] },
+    ]
+    const context = { fields: [{ name: 'body' }], components, body: { body: [{ _type: 'grid', cards: [{ _type: 'card' }] }] } }
+    expect(problemText(t, required('body[0].cards[0].heading', 'heading'), context)).toBe('Headline is required')
+    expect(problemText(t, required('body[4].cover_image', 'cover_image'), context)).toBe('Cover image is required')
+  })
   it('uses the default label for a field without a path', () => {
-    expect(problemText({ field: 'cover_image', rule: 'alt', message: 'needs alt text' })).toBe('Cover image: needs alt text')
+    expect(problemText(t, { field: 'cover_image', rule: 'alt', message: 'needs alt text' })).toBe('Cover image: needs alt text')
   })
   it('is the message alone for a problem of the whole document', () => {
-    expect(problemText({ rule: 'unknownComponent', message: 'the project has no component x' })).toBe(
+    expect(problemText(t, { rule: 'unknownComponent', message: 'the project has no component x' })).toBe(
       'the project has no component x',
     )
   })

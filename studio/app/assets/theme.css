@@ -205,6 +205,10 @@ button {
   margin-top: 3px;
 }
 
+.rz-field__missing {
+  color: var(--rz-danger);
+}
+
 .rz-chip {
   display: inline-block;
   padding: 2px 8px;

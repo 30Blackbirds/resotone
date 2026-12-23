@@ -13,7 +13,7 @@ import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/ut
 import { atLeast } from '~/utils/workspace'
 import { saveRefusal } from '~/utils/shell'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
-import { problemText } from '~/utils/components'
+import { MISSING_FIELDS, problemText, type Problem } from '~/utils/components'
 
 const { t } = useT()
 const route = useRoute()
@@ -125,6 +125,9 @@ watch(
   },
 )
 
+const textOf = (p: Problem) =>
+  problemText(t, p, { fields: docType.value?.fields ?? [], components: sch.value?.blocks, body: body.value })
+
 // A problem names "body[2].heading"; the form selects "body.2.heading".
 function problemPath(path: string): string {
   return path.replace(/\[(\d+)\]/g, '.$1')
@@ -136,8 +139,34 @@ async function duplicate() {
   await navigateTo(`/${copy.type}/${copy.id}`)
 }
 
+// The empty required fields say so where they are (US-R132).
+provide(MISSING_FIELDS, computed(() => new Set(ed.problems.value.filter((p) => p.rule === 'required').map((p) => problemPath(p.path ?? '')))))
+
+/** Selects the field a problem is about, in the component that holds it. */
+async function jumpTo(path: string) {
+  const inPreview = bodyToEnvelopePath(problemPath(path), blocksField.value)
+  if (!inPreview) return
+  onPreviewSelect(inPreview)
+  // The component's row opens first; its field can take the focus after that.
+  await nextTick()
+  onPreviewSelect(inPreview)
+}
+
+/** Whether broken rules stopped the last action; then the first is selected. */
+function blocked(): boolean {
+  const first = ed.notice.value?.kind === 'error' ? ed.problems.value[0] : undefined
+  if (first?.path) void jumpTo(first.path)
+  return !!first
+}
+
+async function publish() {
+  await ed.publish()
+  blocked()
+}
+
 async function onSchedule(at: Date, done: (ok: boolean) => void) {
-  done(await ed.schedule(at))
+  // Blocked by a rule, the dialog closes too: the field is behind it.
+  done((await ed.schedule(at)) || blocked())
 }
 
 // ⌘S, ⌘⇧P, ⌘Z and ⌘⇧Z, and "Publish this page" in ⌘K (US-R104, US-R105,
@@ -146,7 +175,7 @@ async function onSchedule(at: Date, done: (ok: boolean) => void) {
 // overlay (US-R101).
 useEditorCommands().register({
   save: () => { if (canEdit.value) void ed.save() },
-  publish: () => { if (canPublish.value) void ed.publish() },
+  publish: () => { if (canPublish.value) void publish() },
   undo: () => ed.undo(),
   redo: () => ed.redo(),
 })
@@ -327,7 +356,7 @@ watch(
           :busy="ed.busy.value"
           :can-publish="canPublish"
           :can-edit="canEdit"
-          @publish="ed.publish()"
+          @publish="publish()"
           @schedule="onSchedule"
           @cancel-schedule="ed.cancelSchedule()"
           @unpublish="ed.unpublish()"
@@ -345,8 +374,8 @@ watch(
       <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
         <ul class="ed__missing">
           <li v-for="(p, i) in ed.problems.value" :key="i">
-            <GTButton v-if="p.path" variant="link" size="sm" @click="selected = problemPath(p.path)">{{ problemText(p, docType?.fields || []) }}</GTButton>
-            <span v-else>{{ problemText(p, docType?.fields || []) }}</span>
+            <GTButton v-if="p.path" variant="link" size="sm" @click="jumpTo(p.path)">{{ textOf(p) }}</GTButton>
+            <span v-else>{{ textOf(p) }}</span>
           </li>
         </ul>
       </GTAlert>

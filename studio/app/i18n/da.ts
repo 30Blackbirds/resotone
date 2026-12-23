@@ -750,6 +750,8 @@ export const da: Record<string, string> = {
   'The example is not available right now.': 'Eksemplet er ikke tilgængeligt lige nu.',
   'This project or page no longer exists. Your text is still here; copy it before you leave the page.': 'Projektet eller siden findes ikke længere. Din tekst er her stadig; kopiér den, før du forlader siden.',
   'Try again': 'Prøv igen',
+  '{field} is required': '{field} skal udfyldes',
+  '{field} is required. The document cannot be published while it is empty.': '{field} skal udfyldes. Dokumentet kan ikke udgives, mens feltet er tomt.',
   'Upload media': 'Upload medier',
   'Version not available': 'Versionen er ikke tilgængelig',
   'Viewer': 'Læser',

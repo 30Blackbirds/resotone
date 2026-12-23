@@ -304,7 +304,7 @@ function openComponents() {
           </GTAlert>
           <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
             <ul class="gs__problems">
-              <li v-for="(p, i) in ed.problems.value" :key="i">{{ problemText(p, current.component.fields) }}</li>
+              <li v-for="(p, i) in ed.problems.value" :key="i">{{ problemText(t, p, { fields: current.component.fields }) }}</li>
             </ul>
           </GTAlert>
 

@@ -2,6 +2,12 @@
 // the publish problems a document can have. Kept out of the pages so the rules
 // can be tested without a browser. The Components screens are a later
 // milestone; this is what the editor needs now.
+import type { InjectionKey, Ref } from 'vue'
+import type { Translate } from '~/utils/shell'
+
+/** The empty required fields that blocked a publish, by body path, for
+ *  SchemaField to mark (US-R132). */
+export const MISSING_FIELDS: InjectionKey<Ref<Set<string>>> = Symbol('missing-fields')
 
 export type ComponentKind = 'content_type' | 'global' | 'nestable' | 'universal'
 
@@ -76,11 +82,38 @@ export function problemsFrom(e: unknown): Problem[] {
   )
 }
 
-// problemText is one line for a problem: which field, and what is wrong. The
+type LabelledField = Pick<ComponentField, 'name' | 'label'>
+
+/** A document as problemText reads it: its type's fields, the components they
+ *  hold, and the values, which say which component is where. */
+export interface ProblemContext {
+  fields: LabelledField[]
+  components?: { name: string; fields: LabelledField[] }[]
+  body?: unknown
+}
+
+/** The label of the field a problem is about, followed into components by the
+ *  _type of each. */
+function problemLabel(p: Problem, { fields, components = [], body }: ProblemContext): string {
+  let here = fields
+  let value = body
+  let found: LabelledField | undefined
+  for (const seg of (p.path ?? '').split(/[.[\]]+/).filter(Boolean)) {
+    value = (value as Record<string, unknown> | undefined)?.[seg]
+    if (/^\d+$/.test(seg)) here = components.find((c) => c.name === (value as { _type?: string } | undefined)?._type)?.fields ?? []
+    else found = here.find((f) => f.name === seg) ?? found
+  }
+  return found && found.name === p.field ? fieldLabel(found) : defaultLabel(p.field ?? '')
+}
+
+// problemText is one line for a problem: which field, and what is wrong. An
+// empty required field is named by its label (US-R132). For other rules the
 // path names the place inside a block ("body[2].heading"); a top-level field
 // shows its label.
-export function problemText(p: Problem, fields: Pick<ComponentField, 'name' | 'label'>[] = []): string {
+export function problemText(t: Translate, p: Problem, context: ProblemContext = { fields: [] }): string {
   if (!p.path && !p.field) return p.message
+  if (p.rule === 'required') return t('{field} is required', { field: problemLabel(p, context) })
+  const { fields } = context
   const top = p.path && !/[.[]/.test(p.path) ? fields.find((f) => f.name === p.path) : undefined
   const where = top ? fieldLabel(top) : p.path || defaultLabel(p.field ?? '')
   return `${where}: ${p.message}`
