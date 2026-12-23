@@ -27,6 +27,7 @@
   --color-surface-raised: var(--rz-raised);
   --color-text: var(--rz-text);
   --color-text-secondary: var(--rz-text-muted);
+  --color-text-tertiary: var(--rz-text-muted);
   --color-border-light: var(--rz-border);
   --color-border-medium: var(--rz-border-strong);
   --color-border-strong: var(--rz-border-strong);

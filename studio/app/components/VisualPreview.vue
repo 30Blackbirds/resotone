@@ -335,7 +335,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   background: color-mix(in srgb, #ffc107 30%, transparent);
-  color: #7a5b00;
+  color: var(--rz-warning-text);
 }
 .pv__render--generic {
   flex-direction: column;
@@ -351,7 +351,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, #ffc107 16%, transparent);
   border: 1px solid color-mix(in srgb, #ffc107 40%, transparent);
   font-size: 13px;
-  color: #7a5b00;
+  color: var(--rz-warning-text);
   margin-bottom: 12px;
 }
 .pv__gbanner a {
@@ -405,14 +405,14 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-weight: 500;
   background: color-mix(in srgb, #ffc107 22%, transparent);
-  color: #8a6d00;
+  color: var(--rz-warning-text);
 }
 .pv__status {
   font-size: 11px;
   color: var(--rz-text-muted);
 }
 .pv__status--on {
-  color: #198754;
+  color: var(--rz-success-text);
 }
 .pv__sp {
   flex: 1;

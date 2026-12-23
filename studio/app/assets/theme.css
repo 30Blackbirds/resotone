@@ -29,6 +29,8 @@
   --rz-danger: color-mix(in srgb, var(--rz-accent) 85%, #000);
   /* Success as text, for the same reason. */
   --rz-success-text: color-mix(in srgb, var(--rz-success) 75%, #000);
+  /* A warning as text, on a pale yellow. */
+  --rz-warning-text: #6b5000;
 
   --rz-bg: #ffffff;
   --rz-bg-subtle: #f6f7f9;
@@ -73,6 +75,7 @@
     --rz-selection-soft: color-mix(in srgb, var(--rz-theme-selection) 28%, #16181c);
     --rz-danger: color-mix(in srgb, var(--rz-accent) 70%, #fff);
     --rz-success-text: var(--rz-success);
+    --rz-warning-text: #ffd866;
     --rz-primary-contrast: #16181c;
     --rz-primary-dark: color-mix(in srgb, var(--rz-ink) 85%, #16181c);
     --rz-primary-tint-text: var(--rz-ink);
@@ -209,7 +212,8 @@ button {
 }
 
 .rz-field__missing {
-  color: var(--rz-danger);
+  /* Also read on the selection's background, where the danger colour is too pale. */
+  color: color-mix(in srgb, var(--rz-danger) 75%, var(--rz-text));
 }
 
 .rz-chip {

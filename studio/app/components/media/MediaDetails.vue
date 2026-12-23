@@ -280,7 +280,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
 }
 .md__ok {
   font-size: 12px;
-  color: var(--rz-success, #198754);
+  color: var(--rz-success-text);
 }
 .md__h3 {
   margin: 0 0 4px;
