@@ -975,11 +975,11 @@ As a Publisher, I want to be told which field stops me publishing, so that I can
 - The rule text from field settings shows: "The document cannot be published while it is empty" (E2E).
 - All empty required fields are listed, not only the first, with a click to jump to each (E2E, API). [CLARIFY: the use case names one field; confirm listing all. C41]
 - Saving a draft with empty required fields is allowed (E2E, API).
-- A draft saved while **Publish** runs is checked against the rules before it goes live (API).
 - The same block applies from ⌘⇧P, ⌘K and Publish later (US-R133) (E2E).
 - A required field inside a nested component that the page uses is checked too (Unit).
 - A required field in a language other than the one being edited: all languages must be filled, or only the default? [CLARIFY: C42] (Unit)
 - Fields with "Show only when" that are hidden are not required (Unit).
+- A draft saved while **Publish** runs is checked against the rules before it goes live (API).
 
 ```gherkin
 Scenario: Required headline empty
