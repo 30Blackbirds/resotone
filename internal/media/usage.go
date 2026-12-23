@@ -15,7 +15,7 @@ import (
 //
 // A document in the bin still counts: until it is emptied from the bin, a
 // restore would bring the reference back. History versions do not count; only
-// the document as it is now.
+// the document as it is now, with its unpublished changes.
 type Use struct {
 	DocumentID uuid.UUID `json:"documentId"`
 	Type       string    `json:"type"`
@@ -43,7 +43,7 @@ type UsageFinder interface {
 	UsedIDs(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)
 }
 
-// DocumentRef is a document as usage needs it: who it is and its body.
+// DocumentRef is a document as usage needs it: who it is and what it holds.
 type DocumentRef struct {
 	ID      uuid.UUID
 	Type    string
@@ -51,7 +51,19 @@ type DocumentRef struct {
 	Slug    string
 	Status  string
 	Deleted bool
-	Body    json.RawMessage
+	// Bodies is the document as it is now: its stored body and, for a published
+	// document with unpublished changes, the body of its pending draft.
+	Bodies []json.RawMessage
+}
+
+// fields are the paths that hold the file in any of the document's bodies.
+func (d DocumentRef) fields(id string) []string {
+	var out []string
+	for _, b := range d.Bodies {
+		out = append(out, FieldPaths(b, id)...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // DocumentSource returns the documents that may use one of the given assets.
@@ -76,7 +88,7 @@ func (u DocumentUsage) Uses(ctx context.Context, tenantID, assetID uuid.UUID) ([
 	}
 	out := make([]Use, 0)
 	for _, d := range docs {
-		fields := FieldPaths(d.Body, assetID.String())
+		fields := d.fields(assetID.String())
 		if len(fields) == 0 {
 			continue
 		}
@@ -109,15 +121,17 @@ func (u DocumentUsage) UsedIDs(ctx context.Context, tenantID uuid.UUID, ids []uu
 		want[id.String()] = id
 	}
 	for _, d := range docs {
-		var body any
-		if json.Unmarshal(d.Body, &body) != nil {
-			continue
-		}
-		walkStrings(body, "", func(_ string, s string) {
-			if id, ok := want[s]; ok {
-				used[id] = true
+		for _, b := range d.Bodies {
+			var body any
+			if json.Unmarshal(b, &body) != nil {
+				continue
 			}
-		})
+			walkStrings(body, "", func(_ string, s string) {
+				if id, ok := want[s]; ok {
+					used[id] = true
+				}
+			})
+		}
 	}
 	return used, nil
 }
@@ -178,7 +192,7 @@ func (f DocumentLister) Candidates(ctx context.Context, tenantID uuid.UUID, ids 
 	out := docs[:0:0]
 	for _, d := range docs {
 		for _, id := range ids {
-			if strings.Contains(string(d.Body), id.String()) {
+			if slices.ContainsFunc(d.Bodies, func(b json.RawMessage) bool { return strings.Contains(string(b), id.String()) }) {
 				out = append(out, d)
 				break
 			}
