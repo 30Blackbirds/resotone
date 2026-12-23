@@ -14,11 +14,11 @@ import type { RouteLocationNormalized } from 'vue-router'
 export type Leaving = 'overlay' | 'page'
 
 // Module state, as in useEditorCommands: one editor is on screen at a time.
-let pageDirty: Readonly<Ref<boolean>> | null = null
+const pageDirty = shallowRef<(() => boolean) | null>(null)
 let answer: ((leave: boolean) => void) | null = null
 /** The person said "Leave": nothing more is asked until that has happened. */
 let released = false
-/** "Stay" was the answer to a caller that asks once. */
+/** "Stay" was the answer to a caller that asks once, until nothing is unsaved. */
 let stayed = false
 
 /** Set by a section that holds unsaved changes, for as long as it does. */
@@ -26,9 +26,8 @@ export const useOverlayDirty = () => useState<boolean>('shell-overlay-dirty', ()
 /** The question on screen: what it is about, or null. */
 const useAsking = () => useState<Leaving | null>('leave-asking', () => null)
 
-function unsaved(what: Leaving): boolean {
-  return !released && (useOverlayDirty().value || (what === 'page' && !!pageDirty?.value))
-}
+const isDirty = (what: Leaving) => useOverlayDirty().value || (what === 'page' && !!pageDirty.value?.())
+const unsaved = (what: Leaving) => !released && isDirty(what)
 
 function settle(leave: boolean) {
   useAsking().value = null
@@ -51,7 +50,8 @@ export async function mayLeavePage({ askOnce = false } = {}): Promise<boolean> {
   if (askOnce && stayed) return false
   const leave = await mayLeave('page')
   if (askOnce) stayed = !leave
-  released = leave && unsaved('page')
+  // Asked again before the page is gone, the answer still stands.
+  released ||= leave && unsaved('page')
   return leave
 }
 
@@ -62,13 +62,10 @@ export function stayOnPage() {
 
 /** Guards the page that calls it for as long as it is mounted. */
 export function useLeaveGuard(dirty: Readonly<Ref<boolean>>) {
-  watch(dirty, () => (stayed = false))
-  onMounted(() => {
-    pageDirty = dirty
-    stayed = false
-  })
+  const read = () => dirty.value
+  onMounted(() => (pageDirty.value = read))
   onBeforeUnmount(() => {
-    if (pageDirty === dirty) pageDirty = null
+    if (pageDirty.value === read) pageDirty.value = null
   })
   /** Lets the page be left without asking, as when it was just deleted. */
   function release() {
@@ -89,6 +86,8 @@ export function useLeaveQuestion() {
   const router = useRouter()
   const asking = useAsking()
   const off: (() => void)[] = []
+  // At once: another page may be dirty before the next tick.
+  watch(() => isDirty('page'), (dirty) => { if (!dirty) stayed = false }, { immediate: true, flush: 'sync' })
 
   function onUnload(e: BeforeUnloadEvent) {
     if (unsaved('page')) e.preventDefault()
@@ -102,10 +101,13 @@ export function useLeaveQuestion() {
       router.afterEach(stayOnPage),
     )
     window.addEventListener('beforeunload', onUnload)
+    // The browser's back/forward cache brings a page back as it was left.
+    window.addEventListener('pageshow', stayOnPage)
   })
   onBeforeUnmount(() => {
     for (const stop of off) stop()
     window.removeEventListener('beforeunload', onUnload)
+    window.removeEventListener('pageshow', stayOnPage)
   })
   return { asking, settle }
 }

@@ -1,5 +1,5 @@
 // Log out on the profile page is the shell's own: it asks about unsaved changes
-// before the session ends (US-R010), and says when it failed.
+// before the session ends (US-R010), and the menu bar says when it failed.
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -37,9 +37,10 @@ it('keeps the session until the person has answered for unsaved changes', async 
   expect(signOut).not.toHaveBeenCalled()
 })
 
-it('says when it failed', async () => {
+it('leaves it to the menu bar to say that it failed, and can be pressed again', async () => {
   signOut.mockRejectedValue(new Error('down'))
   const w = await logOut()
-  expect(w.text()).toContain('Logout failed. You are still logged in.')
+  expect(useShell().logoutFailed.value).toBe(true)
+  expect(w.text()).not.toContain('Logout failed')
   expect(w.get('button').attributes('disabled')).toBeUndefined()
 })

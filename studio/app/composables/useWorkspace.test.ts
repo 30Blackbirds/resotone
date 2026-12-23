@@ -27,11 +27,12 @@ const me = {
 const other = { id: 'p2', name: band(1).name, orgId: 'o1', role: 'admin' as const }
 
 let question!: ReturnType<typeof useLeaveQuestion>
+const editorOpen = ref(true)
+const Editor = defineComponent({ setup: () => (useLeaveGuard(pageDirty), () => h('div')) })
 const Studio = defineComponent({
   setup() {
     question = useLeaveQuestion()
-    useLeaveGuard(pageDirty)
-    return () => h('div')
+    return () => (editorOpen.value ? h(Editor) : null)
   },
 })
 let studio: VueWrapper
@@ -41,6 +42,7 @@ beforeEach(() => {
   resetNuxt()
   route.path = '/page/1'
   pageDirty.value = false
+  editorOpen.value = true
   studio = mount(Studio)
   useWorkspace().me.value = me as never
 })
@@ -107,6 +109,26 @@ describe('a project the person can no longer open', () => {
     expect(readMe).toHaveBeenCalledTimes(3)
     expect(navigateTo).not.toHaveBeenCalled()
     expect(ws.projectOpen.value).toBe(true)
+  })
+
+  it('asks anew once the page the person stayed on is left', async () => {
+    const ws = useWorkspace()
+    readMe.mockResolvedValue(without)
+    pageDirty.value = true
+    const asked = ws.leaveIfGone()
+    await flushPromises()
+    question.settle(false)
+    await asked
+    // They leave it themselves; it goes with what was typed in it.
+    const going = navigateTo('/content')
+    await flushPromises()
+    question.settle(true)
+    await going
+    editorOpen.value = false
+    await flushPromises()
+    await ws.leaveIfGone()
+    expect(route.path).toBe('/')
+    expect(ws.projectOpen.value).toBe(false)
   })
 
   it('keeps what was typed in a window over the page, and goes once that is closed', async () => {

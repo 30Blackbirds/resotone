@@ -292,8 +292,13 @@ export function useResonans() {
       // surfaces as the error it is.
       const status = (e as { statusCode?: number; status?: number })?.statusCode ?? (e as { status?: number })?.status
       if (status === 401 && auth.enabled.value && globalThis.location.pathname !== '/login') {
-        auth.user.value = null
-        await navigateTo({ path: '/login', query: { next: globalThis.location.pathname + globalThis.location.search } })
+        // Signed out here only once the page is left: with unsaved changes the
+        // person may stay, and what they typed is in the project still open.
+        const stayed = await navigateTo({ path: '/login', query: { next: globalThis.location.pathname + globalThis.location.search } })
+        if (!stayed) {
+          auth.user.value = null
+          await useWorkspace().loadMe()
+        }
       }
       // A project the person no longer has answers 404 to everything.
       if (status === 404) void useWorkspace().leaveIfGone()

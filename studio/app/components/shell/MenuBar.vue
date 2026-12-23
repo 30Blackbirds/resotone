@@ -287,9 +287,14 @@ function onUser(e: MenuEntry) {
   color: var(--rz-text-muted);
   padding: 0 8px;
 }
+/* An open overlay starts under this line too (assets/grundtone.css). */
 .rz-mbar__error {
+  flex: none;
+  box-sizing: border-box;
+  height: 28px;
   margin: 0;
   padding: 4px 12px;
+  white-space: nowrap;
   font-size: 13px;
   color: var(--rz-danger);
   background: var(--rz-surface);

@@ -30,7 +30,6 @@ async function logOut() {
           </div>
           <button type="button" class="rz-btn" :disabled="loggingOut" @click="logOut">{{ t('Log out') }}</button>
         </div>
-        <p v-if="shell.logoutFailed.value" class="rz-field__hint" style="color: var(--rz-danger)">{{ t('Logout failed. You are still logged in.') }}</p>
         <p v-if="auth.kind.value === 'account'" class="rz-field__hint" style="margin-top: 16px">
           <NuxtLink to="/account">{{ t('Change your name, address or password') }}</NuxtLink>
         </p>

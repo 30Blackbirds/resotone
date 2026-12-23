@@ -106,6 +106,25 @@ describe('a page with unsaved changes', () => {
     await answer(false)
   })
 
+  it('is asked about once however often the same way out is taken', async () => {
+    dirty.value = true
+    const first = mayLeavePage()
+    await answer(true)
+    expect(await first).toBe(true)
+    expect(await mayLeavePage()).toBe(true)
+    await navigateTo('/login')
+    expect(route.path).toBe('/login')
+  })
+
+  it('is asked about again when the browser brings it back as it was left', async () => {
+    dirty.value = true
+    const asked = mayLeavePage()
+    await answer(true)
+    await asked
+    window.dispatchEvent(new Event('pageshow'))
+    expect(closeTab()).toBe(false)
+  })
+
   it('takes a second way out as "stay" for the first', async () => {
     dirty.value = true
     const first = mayLeavePage()
@@ -154,6 +173,15 @@ describe('a window with unsaved changes', () => {
     await answer(true)
     await going
     expect(route.path).toBe('/content')
+  })
+
+  it('takes "stay" only until the window is discarded', async () => {
+    const asked = mayLeavePage({ askOnce: true })
+    await answer(false)
+    expect(await asked).toBe(false)
+    useOverlayDirty().value = false
+    await nextTick()
+    expect(await mayLeavePage({ askOnce: true })).toBe(true)
   })
 
   it('leaves the page under it out when only the window closes', async () => {
