@@ -29,8 +29,11 @@ const inBin: MediaAsset = {
   url: '/_assets/a1.jpg',
 }
 
+const inUse: MediaAsset = { ...inBin, deletedAt: null }
+
 const api = {
   assetUsage: vi.fn(async () => []),
+  patchAsset: vi.fn(async (_id: string, patch: Partial<MediaAsset>) => ({ ...inUse, ...patch })),
   restoreAsset: vi.fn(async () => ({ ...inBin, deletedAt: null })),
   purgeAsset: vi.fn(async () => undefined),
   assetDownloadUrl: (id: string) => `/api/v1/assets/${id}/original`,
@@ -39,7 +42,7 @@ vi.stubGlobal('useResonans', () => api)
 
 const MediaDetails = (await import('./MediaDetails.vue')).default
 
-function make(props: { canEdit: boolean; canPurge?: boolean }) {
+function make(props: { canEdit: boolean; canPurge?: boolean; asset?: MediaAsset }) {
   return mount(MediaDetails, {
     props: { asset: inBin, folders: [], ...props },
     global: { plugins: [plugins], stubs: { MediaFocusPoint: true } },
@@ -114,6 +117,50 @@ describe('a file in the bin', () => {
     await flushPromises()
     expect(button('Restore')).toBeUndefined()
     expect(button('Delete permanently')).toBeUndefined()
+    w.unmount()
+  })
+})
+
+describe('the file opened after this one', () => {
+  const next: MediaAsset = { ...inUse, id: 'a2', filename: `${slug(band(4).name)}.jpg`, alt: '' }
+  const saveAlt = async (w: ReturnType<typeof make>) => {
+    await w.get('textarea').setValue(text(3))
+    await w.get('form').trigger('submit')
+    await flushPromises()
+  }
+
+  it('does not say Saved', async () => {
+    const w = make({ canEdit: true, asset: inUse })
+    await flushPromises()
+    await saveAlt(w)
+    await w.setProps({ asset: { ...inUse, alt: text(3) } })
+    expect(w.find('.md__ok').text()).toBe('Saved')
+    await w.setProps({ asset: next })
+    expect(w.find('.md__ok').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('does not say Saved when the save ends after it opened', async () => {
+    let end!: (a: MediaAsset) => void
+    api.patchAsset.mockReturnValueOnce(new Promise((resolve) => (end = resolve)))
+    const w = make({ canEdit: true, asset: inUse })
+    await flushPromises()
+    await saveAlt(w)
+    await w.setProps({ asset: next })
+    end({ ...inUse, alt: text(3) })
+    await flushPromises()
+    expect(w.find('.md__ok').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('does not show why the other was refused', async () => {
+    api.patchAsset.mockRejectedValueOnce(Object.assign(new Error('down'), { statusCode: 503 }))
+    const w = make({ canEdit: true, asset: inUse })
+    await flushPromises()
+    await saveAlt(w)
+    expect(w.find('[role="alert"]').exists()).toBe(true)
+    await w.setProps({ asset: next })
+    expect(w.find('[role="alert"]').exists()).toBe(false)
     w.unmount()
   })
 })

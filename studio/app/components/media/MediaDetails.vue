@@ -51,7 +51,16 @@ async function loadUses() {
     uses.value = []
   }
 }
-watch(() => props.asset.id, loadUses, { immediate: true })
+watch(
+  () => props.asset.id,
+  () => {
+    // What the last action said was about the other file.
+    saved.value = false
+    problem.value = null
+    void loadUses()
+  },
+  { immediate: true },
+)
 
 const patch = computed(() => diffDetails(props.asset, { ...form, tags: parseTags(form.tags) }))
 const dirty = computed(() => Object.keys(patch.value).length > 0)
@@ -60,9 +69,10 @@ async function run(fn: () => Promise<MediaAsset>) {
   busy.value = true
   problem.value = null
   saved.value = false
+  const { id } = props.asset
   try {
     emit('changed', await fn())
-    saved.value = true
+    saved.value = props.asset.id === id
   } catch (e) {
     problem.value = problemOf(e)
   } finally {
