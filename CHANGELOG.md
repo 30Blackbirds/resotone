@@ -1,3 +1,21 @@
+## [3.26.2](https://github.com/30blackbirds/resotone/compare/v3.26.1...v3.26.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** only a Publisher changes live content, and a restored document is a draft ([5eb11c7](https://github.com/30blackbirds/resotone/commit/5eb11c79ed8e73bc3ccc487aff908e48654497a1))
+* **content:** take a document's schedule and row in one order everywhere ([15a213e](https://github.com/30blackbirds/resotone/commit/15a213e69187ba5e8ec680d98b94cee3f8c61f37))
+* **media:** a file used in unpublished changes counts as used ([af3ef9e](https://github.com/30blackbirds/resotone/commit/af3ef9e8968197ec59f33909eac20048582f8cab))
+* **studio:** ask before unsaved changes are lost, and keep shortcuts on what is on screen ([450d586](https://github.com/30blackbirds/resotone/commit/450d58692012eb765aef3cee1312ffcf5d411270))
+* **studio:** keep a media answer with the file it belongs to ([be2ca17](https://github.com/30blackbirds/resotone/commit/be2ca17372cfcf9be995bf5a0b35b89269ac7077))
+* **studio:** keep an open window and its text when the session ends and the person stays ([56e24c7](https://github.com/30blackbirds/resotone/commit/56e24c7944fbbf2df22a34c36dcac6ba83e76469))
+
+
+### ACTION REQUIRED
+
+* **api:** if an integration edits published documents with an editor key, give it
+a publisher key, or let it save to PUT /api/v1/documents/{id}/draft. Until then it gets 403.
+
 ## [3.26.1](https://github.com/30blackbirds/resotone/compare/v3.26.0...v3.26.1) (2026-12-23)
 
 
