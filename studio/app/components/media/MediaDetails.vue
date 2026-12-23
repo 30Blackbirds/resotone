@@ -129,6 +129,7 @@ const folderOptions = computed(() => [
   { value: '', label: t('No folder') },
   ...props.folders.map((f) => ({ value: f.id, label: f.name })),
 ])
+const picture = useAssetPictures(() => [props.asset])
 const isImage = computed(() => props.asset.kind === 'image')
 const inBin = computed(() => !!props.asset.deletedAt)
 const editable = computed(() => props.canEdit && !inBin.value)
@@ -142,8 +143,8 @@ const editable = computed(() => props.canEdit && !inBin.value)
     </header>
 
     <MediaFocusPoint
-      v-if="isImage"
-      :src="asset.previewUrl || asset.url"
+      v-if="picture(asset)"
+      :src="picture(asset)!"
       :alt="asset.alt"
       :model-value="asset.focus"
       :disabled="!editable || busy"

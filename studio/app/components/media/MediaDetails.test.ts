@@ -4,6 +4,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { useAssetPictures } from '~/composables/useAssetPictures'
 import type { MediaAsset } from '~/utils/media'
 import { album, band, text } from '../../../test/fake'
 
@@ -32,6 +33,7 @@ const inBin: MediaAsset = {
 const inUse: MediaAsset = { ...inBin, deletedAt: null }
 
 const api = {
+  assetPreview: vi.fn(async (_id: string) => new Blob(['picture'])),
   assetUsage: vi.fn(async () => []),
   patchAsset: vi.fn(async (_id: string, patch: Partial<MediaAsset>) => ({ ...inUse, ...patch })),
   restoreAsset: vi.fn(async () => ({ ...inBin, deletedAt: null })),
@@ -39,6 +41,7 @@ const api = {
   assetDownloadUrl: (id: string) => `/api/v1/assets/${id}/original`,
 }
 vi.stubGlobal('useResonans', () => api)
+vi.stubGlobal('useAssetPictures', useAssetPictures)
 
 const MediaDetails = (await import('./MediaDetails.vue')).default
 
@@ -60,6 +63,15 @@ beforeEach(() => {
 })
 
 describe('a file in the bin', () => {
+  it('shows its picture, which has no public address', async () => {
+    const w = make({ canEdit: true })
+    await flushPromises()
+    expect(w.get('media-focus-point-stub').attributes('src')).toMatch(/^blob:/)
+    await w.setProps({ asset: inUse })
+    expect(w.get('media-focus-point-stub').attributes('src')).toBe(inUse.url)
+    w.unmount()
+  })
+
   it('offers an Admin Delete permanently, and asks first, saying it cannot be undone', async () => {
     const w = make({ canEdit: true, canPurge: true })
     await flushPromises()

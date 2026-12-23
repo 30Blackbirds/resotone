@@ -47,7 +47,7 @@ func warmServer(t *testing.T, tr *warmTransform, cache *VariantCache, log *bytes
 	if err := b.Put(context.Background(), variantKey, "image/png", photoPNG(t)); err != nil {
 		t.Fatal(err)
 	}
-	return NewAssetServer(b, []AssetOption{withTransform(tr.fn), WithVariantCache(cache)},
+	return NewAssetServer(b, everyKey{}, []AssetOption{withTransform(tr.fn), WithVariantCache(cache)},
 		WithWarmRetry(3, time.Millisecond), WithWarmLogger(slog.New(slog.NewTextHandler(log, nil))))
 }
 

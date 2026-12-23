@@ -3,8 +3,6 @@ package media
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -102,24 +100,23 @@ func newVariantConfig(opts []AssetOption) *variantConfig {
 }
 
 // serveVariant answers a transform request for the asset at key, whose bytes
-// are open in f and were sniffed as mime.
-func (c *variantConfig) serveVariant(w http.ResponseWriter, r *http.Request, key string, f io.Reader, mime string, p imagevariant.Params) {
+// are open in f and were sniffed as mime. cache is a success's Cache-Control.
+func (c *variantConfig) serveVariant(w http.ResponseWriter, r *http.Request, key string, f io.Reader, mime string, p imagevariant.Params, cache string) {
 	source, ok := imagevariant.SourceFormat(mime)
 	if !ok {
-		http.Error(w, "this asset is not an image that can be transformed", http.StatusUnsupportedMediaType)
+		refuse(w, "this asset is not an image that can be transformed", http.StatusUnsupportedMediaType)
 		return
 	}
 	out, variesOnAccept, err := p.Resolve(source, r.Header.Get("Accept"))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		refuse(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
 	// The key names one immutable upload, and the canonical parameters name
 	// one rendering of it, so the pair names the bytes. That lets a
 	// revalidation be answered before any pixel is decoded.
-	sum := sha256.Sum256([]byte(variantVersion + "\x00" + key + "\x00" + p.Canonical(out)))
-	etag := `"v` + hex.EncodeToString(sum[:16]) + `"`
+	etag := etagOf("v", variantVersion, key, p.Canonical(out))
 
 	h := w.Header()
 	if variesOnAccept {
@@ -128,7 +125,7 @@ func (c *variantConfig) serveVariant(w http.ResponseWriter, r *http.Request, key
 	h.Set("ETag", etag)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	h.Set("Cache-Control", cache)
 	if etagMatches(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -158,25 +155,25 @@ func (c *variantConfig) serveVariant(w http.ResponseWriter, r *http.Request, key
 	switch {
 	case err == nil:
 	case errors.Is(err, errSourceUnreadable):
-		c.fail(w, "asset unavailable", http.StatusInternalServerError)
+		refuse(w, "asset unavailable", http.StatusInternalServerError)
 		return
 	case errors.Is(err, errSourceTooLarge):
-		c.fail(w, "this asset is too large to transform", http.StatusUnprocessableEntity)
+		refuse(w, "this asset is too large to transform", http.StatusUnprocessableEntity)
 		return
 	case errors.Is(err, imagevariant.ErrBusy), errors.Is(err, errDeadline):
 		w.Header().Set("Retry-After", "5")
-		c.fail(w, "image transforms are busy, try again shortly", http.StatusServiceUnavailable)
+		refuse(w, "image transforms are busy, try again shortly", http.StatusServiceUnavailable)
 		return
 	case errors.Is(err, context.Canceled):
 		return // the client left; nobody to answer
 	case errors.Is(err, imagevariant.ErrTooLarge):
-		c.fail(w, "this image has too many pixels to transform", http.StatusUnprocessableEntity)
+		refuse(w, "this image has too many pixels to transform", http.StatusUnprocessableEntity)
 		return
 	case errors.Is(err, imagevariant.ErrNotImage):
-		c.fail(w, "this image could not be decoded", http.StatusUnprocessableEntity)
+		refuse(w, "this image could not be decoded", http.StatusUnprocessableEntity)
 		return
 	default:
-		c.fail(w, "image transform failed", http.StatusInternalServerError)
+		refuse(w, "image transform failed", http.StatusInternalServerError)
 		return
 	}
 
@@ -189,16 +186,6 @@ func (c *variantConfig) write(w http.ResponseWriter, r *http.Request, out imagev
 	// original bytes take.
 	w.Header().Set("Content-Type", out.ContentType())
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
-}
-
-// fail answers an error. An error must not inherit the success headers already
-// set: an immutable, year-long cache entry for a 503 would pin a passing
-// overload on every cache between here and the visitor.
-func (c *variantConfig) fail(w http.ResponseWriter, msg string, status int) {
-	h := w.Header()
-	h.Del("ETag")
-	h.Set("Cache-Control", "no-store")
-	http.Error(w, msg, status)
 }
 
 var (

@@ -444,6 +444,26 @@ func (h *Handlers) downloadAsset(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", a.UpdatedAt, f)
 }
 
+// previewAsset answers an image's small picture, in the bin or not. Where the
+// backend cannot read bytes back, the person is sent to the picture's URL.
+func (h *Handlers) previewAsset(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	a, err := h.media.ServePreview(w, r, tid, id)
+	switch {
+	case errors.Is(err, media.ErrNotServable):
+		http.Redirect(w, r, h.media.PreviewURL(a), http.StatusFound)
+	case err != nil:
+		h.writeMediaErr(w, r, err)
+	}
+}
+
 // deleteAsset moves an unused file to the bin; a used one is refused with the
 // documents that use it. The bytes stay in storage, which is what makes the
 // undo real — see media.Service.Delete for the non-goals.

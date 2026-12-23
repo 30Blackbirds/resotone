@@ -5,6 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MEDIA_DRAG_MIME } from '@grundtone/vue'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { useAssetPictures } from '~/composables/useAssetPictures'
 import type { MediaAsset, MediaFolder } from '~/utils/media'
 import { album, band, text } from '../../../test/fake'
 
@@ -36,6 +37,7 @@ const folders: MediaFolder[] = [{ id: 'f1', name: album(1).title, count: 0 }]
 const rules = { maxBytes: 1024 * 1024, allowedTypes: [], requireAlt: false }
 
 const api = {
+  assetPreview: vi.fn(async (_id: string) => new Blob(['picture'])),
   listFolders: vi.fn(async () => folders),
   listAssets: vi.fn(async () => ({ assets: [asset(0, { focus: { x: 0.72, y: 0.35 } }), asset(1), pdf], total: 3, nextCursor: null, rules })),
   uploadAsset: vi.fn(async (file: File, _folder: string | null, progress: (f: number) => void) => {
@@ -45,6 +47,7 @@ const api = {
   patchAsset: vi.fn(async (id: string, patch: { folderId: string | null }) => asset(Number(id.slice(1)), { folderId: patch.folderId })),
 }
 vi.stubGlobal('useResonans', () => api)
+vi.stubGlobal('useAssetPictures', useAssetPictures)
 
 const MediaLibrary = (await import('./MediaLibrary.vue')).default
 const MediaFolderList = (await import('./MediaFolderList.vue')).default
@@ -72,6 +75,15 @@ describe('the grid', () => {
     expect(tiles[0]!.find('.gt-media-tile__meta').text()).toBe('1.5 MB · 1600×900')
     expect(tiles[0]!.get<HTMLImageElement>('img').element.style.objectPosition).toBe('72% 35%')
     expect(tiles[2]!.find('.ml__ext').text()).toBe('PDF')
+    w.unmount()
+  })
+
+  it('draws the pictures of files in the bin from the API', async () => {
+    const page = { assets: [asset(0, { deletedAt: '2026-12-01T10:00:00Z' })], total: 1, nextCursor: null, rules }
+    api.listAssets.mockResolvedValueOnce(page)
+    const w = make()
+    await flushPromises()
+    expect(w.get('.gt-media-tile img').attributes('src')).toMatch(/^blob:/)
     w.unmount()
   })
 

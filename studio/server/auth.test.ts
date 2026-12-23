@@ -855,12 +855,12 @@ describe('/proxy', () => {
     upstream.mockResolvedValue(
       new Response('{}', {
         status: 200,
-        headers: { 'content-type': 'application/json', etag: '"v1"', 'set-cookie': 'a=b', 'x-internal': 'c' },
+        headers: { 'content-type': 'application/json', etag: '"v1"', 'retry-after': '5', 'set-cookie': 'a=b', 'x-internal': 'c' },
       }),
     )
     const event = fakeEvent({ path: 'api/v1/schema', sessions: loggedIn })
     await proxy(event)
-    expect(Object.keys(event.response.headers).sort()).toEqual(['content-type', 'etag'])
+    expect(Object.keys(event.response.headers).sort()).toEqual(['content-type', 'etag', 'retry-after'])
   })
 
   it.each([

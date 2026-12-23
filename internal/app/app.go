@@ -260,7 +260,7 @@ func Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		assetServer = media.NewAssetServer(server, []media.AssetOption{media.WithVariantCache(cache)}, media.WithWarmLogger(logger))
+		assetServer = media.NewAssetServer(server, mediaStore, []media.AssetOption{media.WithVariantCache(cache)}, media.WithWarmLogger(logger))
 	}
 	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend), mediaOptions(mediaStore, store, assetServer, logger)...)
 
@@ -719,7 +719,7 @@ func mediaOptions(store media.Store, docs content.Store, warm *media.AssetServer
 	}
 	opts = append(opts, media.WithUsage(usage))
 	if warm != nil {
-		opts = append(opts, media.WithStoredHook(warm.Warm), media.WithDeletedHook(warm.ForgetVariants))
+		opts = append(opts, media.WithStoredHook(warm.Warm), media.WithDeletedHook(warm.ForgetVariants), media.WithPreview(warm.ServePreview))
 	}
 	return opts
 }

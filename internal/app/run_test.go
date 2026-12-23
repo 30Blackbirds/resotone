@@ -1,10 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -93,12 +96,43 @@ func fetch(t *testing.T, method, url string, header map[string]string) (int, str
 	return resp.StatusCode, string(b)
 }
 
+// uploadPNG uploads png and returns its id and the path of its public address.
+func uploadPNG(t *testing.T, base, tenant string, png []byte) (id, path string) {
+	t.Helper()
+	var form bytes.Buffer
+	mw := multipart.NewWriter(&form)
+	part, err := mw.CreateFormFile("file", "x.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write(png)
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, base+"/api/v1/assets", &form)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("X-Dev-Tenant", tenant)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var a struct{ ID, URL string }
+	if err := json.NewDecoder(resp.Body).Decode(&a); err != nil || a.ID == "" {
+		t.Fatalf("upload = %d, %+v, %v", resp.StatusCode, a, err)
+	}
+	i := strings.Index(a.URL, "/_assets/")
+	if i < 0 {
+		t.Fatalf("the file's URL is %q", a.URL)
+	}
+	return a.ID, a.URL[i:]
+}
+
 // Run wires every surface onto one listener and stops cleanly on cancel. Each
 // route is asked for something only its own handler answers, so a mux that
 // mounted the wrong thing (or nothing) cannot pass on a generic 200.
 func TestRunServesEverySurfaceAndStopsOnCancel(t *testing.T) {
 	base, storageDir := devEnv(t)
-	// A real PNG on the volume, so the asset route has bytes to serve.
+	// A PNG on the volume that no upload recorded: the asset route has nothing
+	// to say it may be served.
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
 	if err := os.MkdirAll(filepath.Join(storageDir, "t"), 0o700); err != nil {
 		t.Fatal(err)
@@ -123,12 +157,31 @@ func TestRunServesEverySurfaceAndStopsOnCancel(t *testing.T) {
 		{"/delivery/v1/schema", scope, 200, `"components":[]`},
 		{"/bridge/v1/resotone-bridge.js", nil, 200, "resotone"},
 		{"/docs/v1/openapi.yaml", nil, 200, "openapi:"},
-		{"/_assets/t/x.png", nil, 200, "PNG"},
+		{"/_assets/t/x.png", nil, 404, ""},
 		{"/_assets/t/missing.png", nil, 404, ""},
 	} {
 		code, body := fetch(t, http.MethodGet, base+c.path, c.header)
 		if code != c.code || !strings.Contains(body, c.want) {
 			t.Errorf("GET %s = %d %.80q; want %d containing %q", c.path, code, body, c.code, c.want)
+		}
+	}
+
+	// An uploaded file is served at its public address while it is live
+	// (US-R289): the route and the API share one store.
+	id, assetPath := uploadPNG(t, base, tenant["X-Dev-Tenant"], png)
+	for _, step := range []struct {
+		method, path string
+		served       int
+	}{
+		{http.MethodGet, "/api/v1/assets/" + id, 200},
+		{http.MethodDelete, "/api/v1/assets/" + id, 404},
+		{http.MethodPost, "/api/v1/assets/" + id + "/restore", 200},
+	} {
+		if code, body := fetch(t, step.method, base+step.path, tenant); code != http.StatusOK {
+			t.Fatalf("%s %s = %d %.80q", step.method, step.path, code, body)
+		}
+		if code, _ := fetch(t, http.MethodGet, base+assetPath, nil); code != step.served {
+			t.Errorf("GET %s after %s %s = %d, want %d", assetPath, step.method, step.path, code, step.served)
 		}
 	}
 

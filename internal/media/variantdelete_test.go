@@ -29,7 +29,7 @@ type diskVariantRig struct {
 
 func newDiskVariantRig(t *testing.T, hook func(*AssetServer) func(string) error) *diskVariantRig {
 	t.Helper()
-	r := &diskVariantRig{dir: t.TempDir()}
+	r := &diskVariantRig{dir: t.TempDir(), store: NewMemoryStore()}
 	var err error
 	if r.disk, err = NewDiskBackend(r.dir); err != nil {
 		t.Fatal(err)
@@ -41,11 +41,10 @@ func newDiskVariantRig(t *testing.T, hook func(*AssetServer) func(string) error)
 	t.Cleanup(func() { _ = r.cache.Close() })
 	variant := solidPNG(t, color.RGBA{B: 255, A: 255})
 	stub := func([]byte, string, imagevariant.Params, imagevariant.Format) ([]byte, error) { return variant, nil }
-	r.server = NewAssetServer(r.disk, []AssetOption{withTransform(stub), WithVariantCache(r.cache)})
+	r.server = NewAssetServer(r.disk, r.store, []AssetOption{withTransform(stub), WithVariantCache(r.cache)})
 	mux := http.NewServeMux()
 	mux.Handle("GET "+AssetPath+"{key...}", r.server)
 	r.route = mux
-	r.store = NewMemoryStore()
 	r.svc = NewService(r.store, r.disk, NewURLBuilder("https://cdn.test"),
 		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), WithDeletedHook(hook(r.server)))
 	return r
@@ -155,7 +154,7 @@ func TestAFailedVariantDeleteIsRetried(t *testing.T) {
 
 // A server without a variant cache has nothing to forget.
 func TestForgetVariantsWithoutACache(t *testing.T) {
-	s := NewAssetServer(NewMemoryBackend(), nil)
+	s := NewAssetServer(NewMemoryBackend(), everyKey{}, nil)
 	if err := s.ForgetVariants(tenantA.String() + "/a-stage.png"); err != nil {
 		t.Fatal(err)
 	}

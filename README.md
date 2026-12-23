@@ -1263,9 +1263,14 @@ the number of variants per image is bounded; the full list is in the API referen
 most two transforms run at once and eight more may wait; past that the route answers 503
 with `Retry-After`. A URL without these parameters serves the original, as before.
 
+A file in the bin answers 404 at `/_assets`, image versions included, until it is
+restored. Browsers and CDNs may keep a copy for an hour. See
+[docs/images.md](docs/images.md#files-in-the-bin), also for Bunny, which serves the bytes
+itself.
+
 Computed variants are cached, so a repeated request is answered without decoding (`X-Cache:
-HIT`): measured 0.2–0.3 ms per hit against 0.2–3.5 s to compute one. With the disk backend
-they live in `.variants` inside `RESONANS_STORAGE_DIR` and survive a restart; with the
+HIT`): measured 0.4–0.5 ms per hit, the lookup in the database included, against 0.2–3.5 s
+to compute one. With the disk backend they live in `.variants` inside `RESONANS_STORAGE_DIR` and survive a restart; with the
 in-memory backend they are held in memory (at most 64 MB). The cache holds at most
 `RESONANS_VARIANT_CACHE_MB` megabytes (default 1024; `0` turns it off) and evicts the least
 recently used variant first. `RESONANS_VARIANT_CACHE_DIR` puts it somewhere else, such as
@@ -1273,7 +1278,7 @@ its own volume; a directory set there that cannot be used stops the boot, while 
 one that cannot be used is logged and the variants are computed each time. Requests for the
 same variant that arrive together share one transform. The cache sits on the storage
 volume by default, so leave room for it there. The cache directory is never served through
-`/_assets`, and a variant is only served while its source exists.
+`/_assets`, and a variant is only served while its source exists and is not in the bin.
 
 **Give the container at least 1 GB of memory** when images are transformed. AVIF is the
 expensive format: one AVIF variant peaked at 0.4–0.5 GB of RSS (1200–1600 px wide, from

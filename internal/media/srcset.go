@@ -1,6 +1,7 @@
 package media
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -92,9 +93,18 @@ func (u *URLBuilder) PreviewURL(a Asset) string {
 		return ""
 	}
 	base := u.AssetURL(a, Transform{})
-	if _, ok := imagevariant.SourceFormat(a.Mime); !ok || !u.variants || a.Mime == "image/gif" ||
-		a.Width == nil || *a.Width <= previewWidth {
-		return base
+	if q := previewQuery(a); u.variants && q != nil {
+		// Written out, not encoded: the tile shares its URL with the srcset.
+		return base + "?w=" + q.Get("w") + "&fm=" + q.Get("fm")
 	}
-	return base + "?w=" + strconv.Itoa(previewWidth) + "&fm=webp"
+	return base
+}
+
+// previewQuery is the variant that is the image's small picture, or nil when
+// that is the image itself.
+func previewQuery(a Asset) url.Values {
+	if _, ok := imagevariant.SourceFormat(a.Mime); !ok || a.Mime == "image/gif" || a.Width == nil || *a.Width <= previewWidth {
+		return nil
+	}
+	return url.Values{"w": {strconv.Itoa(previewWidth)}, "fm": {"webp"}}
 }

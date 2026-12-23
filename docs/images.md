@@ -220,27 +220,46 @@ which one answered.
 - The cache is keyed on the result, not the spelling: `fm=auto` that resolves to AVIF
   shares its entry with `fm=avif`.
 
-On one arm64 machine under load, a hit took 0.2–0.3 ms at the median. A miss took 0.8 s
-for a 480 px WebP and 3.6 s for a 1200 px AVIF from a 4000 × 3000 JPEG.
+On one arm64 machine with Postgres beside it, a hit took 0.4–0.5 ms at the median, the
+lookup in the database included. A miss took 0.3 s for a 480 px WebP and 1.0 s for a
+1200 px AVIF from a 4000 × 3000 JPEG, and up to 3.6 s with the machine under load.
 
-**In browsers and CDNs.** A key names one upload forever, because a new upload gets a new
-key. So originals and variants are sent with `Cache-Control: public, max-age=31536000,
-immutable` and an `ETag`. A revalidation with `If-None-Match` is answered `304` before any
-pixel is decoded. `fm=auto` adds `Vary: Accept`. A cache that ignores `Vary` should be
-given explicit formats instead.
+**In browsers and CDNs.** Originals and variants are sent with `Cache-Control: public,
+max-age=3600` and an `ETag`. A key names one upload forever, because a new upload gets a
+new key, so a revalidation with `If-None-Match` is answered `304` before any pixel is
+decoded. `fm=auto` adds `Vary: Accept`. A cache that ignores `Vary` should be given
+explicit formats instead.
+
+## Files in the bin
+
+A file in the bin has no public address: its original and every variant answer `404`, also
+to a `HEAD`, a `Range` or a revalidation, and whatever the variant cache holds. Restoring
+the file serves it again at the same address.
+
+- A browser or a CDN that already has a copy may show it until the copy is an hour old.
+  To stop it sooner, purge the address in the CDN, with every query string. A purge does
+  not reach browsers.
+- Answers from versions up to 3.26.2 said a copy may be kept for a year. Those copies are
+  not asked about again. Purge the CDN once after the upgrade.
+- With Bunny, the CDN serves the stored files itself, so a file stays at its address until
+  it is deleted permanently and the CDN's own copy has expired.
+- Studio shows the pictures in the bin through `GET /api/v1/assets/{id}/preview`, which
+  needs a login and is never cached.
+- Each request to `/_assets` asks the database whether the file is live. While the
+  database does not answer, neither does `/_assets`: `503`.
 
 ## Limits and errors
 
 | Answer | When |
 | --- | --- |
 | `400` | A parameter is wrong. The message lists the allowed values. |
-| `404` | No such key. A key that is not well-formed is also a `404`. |
+| `404` | No such key, or the file is in the bin. A key that is not well-formed is also a `404`. |
 | `415` | The asset is not an image that can be transformed (a PDF, say). |
 | `422` | The source is larger than 32 MiB, has more than 50 million pixels, or cannot be decoded. |
-| `503` with `Retry-After: 5` | Transforms are busy. Two run at once, with one AVIF encode at a time. Eight more may wait up to 10 s for a turn, and a request waits at most 30 s for its result. |
+| `503` with `Retry-After: 5` | Transforms are busy. Two run at once, with one AVIF encode at a time. Eight more may wait up to 10 s for a turn, and a request waits at most 30 s for its result. Also when the database does not answer. |
 
-Every error is sent with `Cache-Control: no-store`, so a CDN does not keep a `503` for a
-year. Only new variants are limited: originals and cache hits are always served.
+Every error is sent with `Cache-Control: no-store`, so a CDN keeps neither a `503`
+nor the `404` of a file that is restored later. Only new variants are limited: originals and cache hits never wait for a turn.
 
 ## Security
 

@@ -40,6 +40,11 @@ func photoPNG(t *testing.T) []byte {
 
 const variantKey = "tenant-a/0f8c-photo.png"
 
+// everyKey serves every stored file, for tests of what the route answers.
+type everyKey struct{}
+
+func (everyKey) LiveKey(context.Context, string) (bool, error) { return true, nil }
+
 func variantServer(t *testing.T, opts ...AssetOption) (http.Handler, []byte) {
 	t.Helper()
 	b := NewMemoryBackend()
@@ -51,7 +56,7 @@ func variantServer(t *testing.T, opts ...AssetOption) (http.Handler, []byte) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET "+AssetPath+"{key...}", AssetHandler(b, opts...))
+	mux.Handle("GET "+AssetPath+"{key...}", NewAssetServer(b, everyKey{}, opts))
 	return mux, data
 }
 
@@ -75,8 +80,8 @@ func TestAssetRouteWithoutParametersServesTheOriginal(t *testing.T) {
 		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), data) {
 			t.Errorf("%q: status %d, %d bytes; want the %d original bytes", q, rec.Code, rec.Body.Len(), len(data))
 		}
-		if rec.Header().Get("ETag") != "" || rec.Header().Get("Vary") != "" {
-			t.Errorf("%q: original grew variant headers: %v", q, rec.Header())
+		if rec.Header().Get("Vary") != "" || rec.Header().Get("Cache-Control") != publicCache || !strings.HasPrefix(rec.Header().Get("ETag"), `"o`) {
+			t.Errorf("%q: headers of an original = %v", q, rec.Header())
 		}
 	}
 }
@@ -101,7 +106,7 @@ func TestAssetRouteServesAVariant(t *testing.T) {
 		t.Errorf("variant %d bytes is not smaller than the %d byte original", rec.Body.Len(), len(data))
 	}
 	for k, want := range map[string]string{
-		"Cache-Control":           "public, max-age=31536000, immutable",
+		"Cache-Control":           publicCache,
 		"X-Content-Type-Options":  "nosniff",
 		"Content-Security-Policy": "default-src 'none'; sandbox",
 		"Vary":                    "",
@@ -216,8 +221,8 @@ func TestAssetRouteRefusals(t *testing.T) {
 		if rec.Code != c.status {
 			t.Errorf("%s: %d, want %d (%s)", c.target, rec.Code, c.status, strings.TrimSpace(rec.Body.String()))
 		}
-		if rec.Header().Get("Cache-Control") == "public, max-age=31536000, immutable" {
-			t.Errorf("%s: an error is cached for a year", c.target)
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: an error has Cache-Control %q, want no-store", c.target, got)
 		}
 	}
 }
@@ -348,7 +353,7 @@ func TestAssetRouteRefusesAnOversizedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET "+AssetPath+"{key...}", AssetHandler(b))
+	mux.Handle("GET "+AssetPath+"{key...}", NewAssetServer(b, everyKey{}, nil))
 	if rec := get(mux, AssetPath+variantKey+"?w=320"); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("oversized source: %d, want 422", rec.Code)
 	}

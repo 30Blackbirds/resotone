@@ -12,9 +12,11 @@ package media
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/testpg"
@@ -147,5 +149,40 @@ func TestPostgresAssetBin(t *testing.T) {
 	}
 	if _, err := app.SoftDelete(ctx, tenant, uuid.New()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("SoftDelete(unknown) err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestPostgresLiveKey(t *testing.T) {
+	app, _ := assetStores(t)
+	contractLiveKey(t, app)
+}
+
+// Every request for a public file asks LiveKey, so it may not read through the
+// project's files: the plan is an index lookup on the key, under row level
+// security, and stays one in a large project.
+func TestPostgresLiveKeyUsesItsIndex(t *testing.T) {
+	ctx := context.Background()
+	app, migrator := assetStores(t)
+	var plan string
+	if err := app.inTx(ctx, tenantA, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `insert into resonans_app.assets (tenant_id, kind, storage_key, filename, mime, size_bytes)
+			select $1::uuid, 'image', $1::uuid::text || '/' || gen_random_uuid() || '-x.jpg', 'x.jpg', 'image/jpeg', 1
+			from generate_series(1, 5000)`, tenantA); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.pool.Exec(ctx, "analyze resonans_app.assets"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.inTx(ctx, tenantA, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "explain (analyze, format json) "+liveKeyQuery, tenantA, tenantA.String()+"/none").Scan(&plan)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan, "assets_tenant_live_key_idx") || !strings.Contains(plan, "storage_key = ") || strings.Contains(plan, "Rows Removed by Filter") {
+		t.Errorf("the lookup does not go straight to the key:\n%s", plan)
 	}
 }

@@ -693,7 +693,8 @@ paths:
         resized, cropped or re-encoded; each parameter takes only the listed values, so the number of
         variants an asset can have is bounded. A variant has no metadata (EXIF orientation is applied
         first), is never larger than the source unless `up=1`, and is never wider or taller than 2400
-        pixels. An animated GIF yields its first frame.
+        pixels. An animated GIF yields its first frame. A file in the bin answers 404 in every form
+        until it is restored.
       security: []
       parameters:
       - name: w
@@ -739,7 +740,8 @@ paths:
           enum: ['1']
       responses:
         '200':
-          description: OK. A variant carries an ETag and the same immutable caching as the original.
+          description: OK. Originals and variants carry an ETag and may be kept for an hour before they are
+            asked about again.
           headers:
             X-Cache:
               description: '`HIT` when the variant came from the server''s variant cache,
@@ -749,17 +751,17 @@ paths:
                 type: string
                 enum: [HIT, MISS]
         '304':
-          description: The If-None-Match tag names this variant. Answered without transforming.
+          description: The If-None-Match tag names this file or variant. Answered without transforming.
         '400':
           description: A transform parameter is unknown in value, repeated, or does not fit the others
         '404':
-          description: No such asset
+          description: 'No such asset, or it is in the bin. Comes with `Cache-Control: no-store`.'
         '415':
           description: Transform parameters on an asset that is not a transformable image
         '422':
           description: The image is too large (over 50 million pixels or 32 MiB) or cannot be decoded
         '503':
-          description: 'All transform workers are busy, or the transform overran. Comes with
+          description: 'All transform workers are busy, the transform overran, or the asset could not be looked up. Comes with
             Retry-After and `Cache-Control: no-store`.'
     parameters:
     - $ref: '#/components/parameters/AssetKey'
@@ -1208,9 +1210,7 @@ paths:
         '200':
           description: 'Signed in: `token`, `expiresAt` and `person`'
         '401':
-          description: 'Wrong email or password'
-        '403':
-          description: 'The address is not confirmed yet (`code` is `unconfirmed`)'
+          description: 'Wrong email or password, or an address that is not confirmed yet. The answer is the same for each and does not say which'
         '429':
           description: 'Too many attempts (Retry-After)'
         '501':
@@ -2395,6 +2395,27 @@ paths:
           description: In the bin
     parameters:
     - $ref: '#/components/parameters/AssetID'
+  /api/v1/assets/{id}/preview:
+    get:
+      summary: The small picture of an image
+      description: At most 320 pixels wide, or the image itself when it is no wider or cannot be
+        transformed. Also for a file in the bin, which has no public address. Never cached. Where
+        storage cannot read bytes back (a CDN storage zone), a 302 to the picture's URL. Viewer.
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: The picture
+        '302':
+          description: Fetch it from its URL
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant, or not an image
+        '503':
+          description: All transform workers are busy, or the transform overran. Comes with Retry-After.
+    parameters:
+    - $ref: '#/components/parameters/AssetID'
   /api/v1/assets/{id}/permanent:
     delete:
       summary: Remove a file in the bin for good
@@ -2592,6 +2613,9 @@ paths:
           description: OK
         '401':
           description: No or invalid credentials
+        '403':
+          description: A published document needs role publisher. The status is read as the document
+            is moved, so one published a moment before counts.
         '404':
           description: Not found for this tenant
         '409':
@@ -2710,7 +2734,9 @@ paths:
       description: Optional baseVersion, as for saving. Refused with 422 and code rule_broken while
         the draft breaks a rule of its component; problems lists each, as GET
         /api/v1/documents/{id}/problems does. An up-to-date published document answers 200 with
-        alreadyPublished true. The answer is {document, alreadyPublished}.
+        alreadyPublished true. A draft saved between the check of the rules and the publish does not
+        go live on that check. It is checked in its turn, or answers 409 when baseVersion named another.
+        A change to the component itself in that moment is not checked. The answer is {document, alreadyPublished}.
       security:
       - editorJWT: []
       responses:
@@ -2720,6 +2746,8 @@ paths:
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
+        '409':
+          description: baseVersion is not the current version, or the document kept changing
         '422':
           description: The draft breaks rules of its component
           content:
@@ -4770,13 +4798,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: Preview is not enabled, or the draft is not found
+          description: Preview is not enabled, the draft is not found, or the token's project was deleted
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
+        '503':
+          description: Whether the token's project still exists could not be looked up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     parameters:
     - $ref: '#/components/parameters/DocType'
     - $ref: '#/components/parameters/Slug'

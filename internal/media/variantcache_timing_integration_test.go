@@ -18,13 +18,15 @@ import (
 )
 
 // TestVariantCacheTimingOnThisMachine logs what the variant cache saves on the
-// machine running it, with real transforms and a disk cache, alongside
+// machine running it, with real transforms, a disk cache and the lookup in
+// Postgres that every request makes, alongside
 // TestVariantTimingOnThisMachine in the `Tenant isolation` job. Lines start
 // with CACHE.
 func TestVariantCacheTimingOnThisMachine(t *testing.T) {
 	src := grainyJPEG(t, 4000, 3000)
 	b := NewMemoryBackend()
-	const key = "tenant-a/0002-grainy.jpg"
+	store, _ := assetStores(t)
+	key := pgAsset(t, store, tenantA, "0002-grainy.jpg").StorageKey
 	if err := b.Put(context.Background(), key, "image/jpeg", src); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +36,7 @@ func TestVariantCacheTimingOnThisMachine(t *testing.T) {
 	}
 	defer func() { _ = cache.Close() }()
 	mux := http.NewServeMux()
-	mux.Handle("GET "+AssetPath+"{key...}", AssetHandler(b, WithVariantCache(cache)))
+	mux.Handle("GET "+AssetPath+"{key...}", NewAssetServer(b, store, []AssetOption{WithVariantCache(cache)}))
 	call := func(q string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, AssetPath+key+q, nil))
@@ -130,7 +132,7 @@ func TestVariantCacheHitRateOnASimulatedSite(t *testing.T) {
 	for _, capMB := range []int64{1024, 64, 8, 2} {
 		cache := NewMemoryVariantCache(capMB << 20)
 		mux := http.NewServeMux()
-		mux.Handle("GET "+AssetPath+"{key...}", AssetHandler(b, withTransform(stub), WithVariantCache(cache)))
+		mux.Handle("GET "+AssetPath+"{key...}", NewAssetServer(b, everyKey{}, []AssetOption{withTransform(stub), WithVariantCache(cache)}))
 		for _, r := range trace {
 			req := httptest.NewRequest(http.MethodGet, AssetPath+r.key+r.q, nil)
 			req.Header.Set("Accept", r.accept)

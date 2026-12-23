@@ -394,6 +394,45 @@ func TestMediaDownloadRedirectsWhenStorageCannotServe(t *testing.T) {
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != a.URL {
 		t.Errorf("download = %d to %q, want 302 to %q", rec.Code, rec.Header().Get("Location"), a.URL)
 	}
+	rec = do(t, h, http.MethodGet, "/api/v1/assets/"+a.ID.String()+"/preview", tenantA, nil)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != a.PreviewURL {
+		t.Errorf("preview = %d to %q, want 302 to %q", rec.Code, rec.Header().Get("Location"), a.PreviewURL)
+	}
+}
+
+// A file in the bin has no public address, so the people who may restore it
+// see its picture here (US-R289).
+func TestMediaPreviewShowsAFileInTheBin(t *testing.T) {
+	store, backend := media.NewMemoryStore(), media.NewMemoryBackend()
+	files := media.NewAssetServer(backend, store, nil)
+	svc := media.NewService(store, backend, media.NewURLBuilder("https://cdn.test"), media.WithPreview(files.ServePreview))
+	h := NewRouter(Deps{Store: content.NewMemoryStore(), Schemas: schema.Static{R: mustRegistry(t)}, Media: svc, Settings: settings.NewMemoryStore()})
+	small, wide := pngFixture(t, 3, 3), upload(t, h, "wide.png", pngFixture(t, 800, 4), "")
+	a := upload(t, h, "small.png", small, "")
+	preview := func(id uuid.UUID, tenant string) *httptest.ResponseRecorder {
+		return do(t, h, http.MethodGet, "/api/v1/assets/"+id.String()+"/preview", tenant, nil)
+	}
+	for _, when := range []string{"live", "in the bin"} {
+		rec := preview(a.ID, tenantA)
+		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), small) || rec.Header().Get("Cache-Control") != "private, no-store" {
+			t.Errorf("%s: a small image = %d %v", when, rec.Code, rec.Header())
+		}
+		if rec := preview(wide.ID, tenantA); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/webp" || rec.Header().Get("Cache-Control") != "private, no-store" {
+			t.Errorf("%s: a wide image = %d %v", when, rec.Code, rec.Header())
+		}
+		if rec := preview(a.ID, tenantB); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: across projects = %d", when, rec.Code)
+		}
+		if when == "live" {
+			for _, id := range []uuid.UUID{a.ID, wide.ID} {
+				wantStatus(t, do(t, h, http.MethodDelete, "/api/v1/assets/"+id.String(), tenantA, nil), http.StatusOK, "delete")
+			}
+		}
+	}
+	doc := upload(t, h, "rider.pdf", []byte("%PDF-1.4\n%fake but sniffable\n"), "")
+	if rec := preview(doc.ID, tenantA); rec.Code != http.StatusNotFound {
+		t.Errorf("a file with no picture = %d, want 404", rec.Code)
+	}
 }
 
 func TestMediaFolders(t *testing.T) {
