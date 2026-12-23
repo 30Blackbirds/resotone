@@ -310,7 +310,7 @@ function replaced(a: MediaAsset) {
 function removed(a: MediaAsset) {
   assets.value = assets.value.filter((x) => x.id !== a.id)
   total.value = Math.max(0, total.value - 1)
-  closeDetails()
+  if (open.value?.id === a.id) closeDetails()
   loadFolders()
 }
 function changed(a: MediaAsset) {

@@ -52,7 +52,7 @@ const MediaFolderList = (await import('./MediaFolderList.vue')).default
 function make(props: Record<string, unknown> = {}) {
   return mount(MediaLibrary, {
     props,
-    global: { plugins: [plugins], components: { MediaFolderList, MediaDetails: { name: 'MediaDetails', props: ['asset'], emits: ['changed', 'close'], template: '<aside class="details">{{ asset.filename }}</aside>' } } },
+    global: { plugins: [plugins], components: { MediaFolderList, MediaDetails: { name: 'MediaDetails', props: ['asset'], emits: ['changed', 'removed', 'close'], template: '<aside class="details">{{ asset.filename }}</aside>' } } },
     attachTo: document.body,
   })
 }
@@ -92,6 +92,22 @@ describe('the grid', () => {
     await tiles[1]!.trigger('click', { metaKey: true, ctrlKey: true })
     await w.findAll('button').find((b) => b.text() === 'Choose')!.trigger('click')
     expect(w.emitted('choose')?.[0]?.[0]).toEqual([expect.objectContaining({ id: 'a0' }), expect.objectContaining({ id: 'a1' })])
+    w.unmount()
+  })
+
+  it('keeps the file on screen when another one is removed late', async () => {
+    const w = make()
+    await flushPromises()
+    await w.findAll('.gt-media-tile__name')[1]!.trigger('click')
+    await flushPromises()
+    expect(w.get('.details').text()).toBe(asset(1).filename)
+    w.getComponent({ name: 'MediaDetails' }).vm.$emit('removed', asset(0))
+    await flushPromises()
+    expect(w.get('.details').text()).toBe(asset(1).filename)
+    expect(w.findAll('.gt-media-tile')).toHaveLength(2)
+    w.getComponent({ name: 'MediaDetails' }).vm.$emit('removed', asset(1))
+    await flushPromises()
+    expect(w.find('.details').exists()).toBe(false)
     w.unmount()
   })
 })
