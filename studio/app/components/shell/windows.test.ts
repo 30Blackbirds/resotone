@@ -39,6 +39,7 @@ vi.stubGlobal('useWorkspace', () => ({
   project,
   role: ref('admin'),
   canCreateOrg: ref(true),
+  canCreateProject: ref(true),
   org: ref({ id: 'o1', name: ORG, projects: [woody] }),
   orgs: ref([
     { id: 'o1', name: ORG, projects: [woody] },

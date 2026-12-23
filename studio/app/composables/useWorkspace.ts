@@ -38,6 +38,7 @@ export function useWorkspace() {
   const projectOpen = computed(() => project.value !== null)
   /** Dev mode has one made-up organisation; only a signed-in person makes real ones. */
   const canCreateOrg = computed(() => auth.enabled.value)
+  const canCreateProject = computed(() => !!org.value?.canCreateProject)
 
   async function loadMe(): Promise<void> {
     if (!auth.enabled.value || !auth.user.value) {
@@ -89,5 +90,5 @@ export function useWorkspace() {
     await navigateTo('/')
   }
 
-  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, loadMe, switchOrg, openProject, allProjects, leaveProject }
+  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openProject, allProjects, leaveProject }
 }

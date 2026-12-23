@@ -18,7 +18,12 @@ const installation = useInstallation()
 // tenant until one is open, and the server refuses it until then.
 watch(() => ws.project.value?.id, () => void installation.load(), { immediate: true })
 
-const ctx = computed(() => ({ role: ws.role.value, projectOpen: ws.projectOpen.value, canCreateOrg: ws.canCreateOrg.value }))
+const ctx = computed(() => ({
+  role: ws.role.value,
+  projectOpen: ws.projectOpen.value,
+  canCreateOrg: ws.canCreateOrg.value,
+  canCreateProject: ws.canCreateProject.value,
+}))
 const bar = computed(() => menuBarSections(t, ws.role.value))
 const pages = computed(() => desktopPages(t))
 
@@ -43,7 +48,7 @@ const projectItems = computed<MenuEntry[]>(() => [
     checked: p.id === ws.project.value?.id,
   })),
   { id: 'all-projects', label: t('All projects'), group: 'new' },
-  { id: 'new-project', label: t('New project'), icon: 'plus', group: 'new' },
+  ...(ws.canCreateProject.value ? [{ id: 'new-project', label: t('New project'), icon: 'plus', group: 'new' }] : []),
 ])
 
 function onOrg(e: MenuEntry) {

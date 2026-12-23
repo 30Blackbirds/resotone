@@ -47,6 +47,7 @@ const ctx = computed(() => ({
   role: ws.role.value,
   projectOpen: ws.projectOpen.value,
   canCreateOrg: ws.canCreateOrg.value,
+  canCreateProject: ws.canCreateProject.value,
   documentOpen: editor.has('publish'),
 }))
 

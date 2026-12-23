@@ -28,8 +28,8 @@ describe('roles', () => {
 describe('signed in', () => {
   const me = {
     orgs: [
-      { id: 'o1', name: ORG, projects: [{ id: 'p1', name: P1, role: 'editor' }, { id: 'p2', name: P2, role: 'superuser' }] },
-      { id: 'o2', name: ORG2, projects: [] },
+      { id: 'o1', name: ORG, role: 'admin', projects: [{ id: 'p1', name: P1, role: 'editor' }, { id: 'p2', name: P2, role: 'superuser' }] },
+      { id: 'o2', name: ORG2, role: 'member', projects: [] },
     ],
   } as unknown as Me
 
@@ -39,6 +39,10 @@ describe('signed in', () => {
       ['o1', [['p1', 'o1', 'editor'], ['p2', 'o1', null]]],
       ['o2', []],
     ])
+  })
+
+  it('lets only an owner or admin of an organisation create projects (US-R043)', () => {
+    expect(workspaceFromMe(me).map((o) => o.canCreateProject)).toEqual([true, false])
   })
 
   it('has nothing before /me has answered', () => {
@@ -54,6 +58,7 @@ describe('dev mode', () => {
     expect(org).toEqual({
       id: DEV_ORG_ID,
       name: 'Development',
+      canCreateProject: true,
       projects: [{ id: 's1', name: 'Marketing', orgId: DEV_ORG_ID, role: 'admin' }],
     })
   })
@@ -61,8 +66,8 @@ describe('dev mode', () => {
 
 describe('the open organisation', () => {
   const orgs = [
-    { id: 'o1', name: 'A', projects: [{ id: 'p1', name: 'P1', orgId: 'o1', role: 'admin' as const }] },
-    { id: 'o2', name: 'B', projects: [{ id: 'p2', name: 'P2', orgId: 'o2', role: 'admin' as const }] },
+    { id: 'o1', name: 'A', canCreateProject: true, projects: [{ id: 'p1', name: 'P1', orgId: 'o1', role: 'admin' as const }] },
+    { id: 'o2', name: 'B', canCreateProject: true, projects: [{ id: 'p2', name: 'P2', orgId: 'o2', role: 'admin' as const }] },
   ]
 
   it('finds a project in any organisation', () => {

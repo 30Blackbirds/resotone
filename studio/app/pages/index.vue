@@ -47,7 +47,7 @@ function open(p: WorkspaceProject) {
             {{ count === 1 ? t('{n} project', { n: count }) : t('{n} projects', { n: count }) }}
           </p>
         </div>
-        <GTButton variant="primary" size="sm" @click="shell.newProject()">
+        <GTButton v-if="ws.canCreateProject.value" variant="primary" size="sm" @click="shell.newProject()">
           <GTIcon name="plus" size="sm" />
           {{ t('New project') }}
         </GTButton>
@@ -80,7 +80,7 @@ function open(p: WorkspaceProject) {
           >
             <span v-if="p.role" class="ov__role">{{ ROLE_LABELS[p.role] }}</span>
           </GTCard>
-          <button type="button" class="ov__new" @click="shell.newProject()">
+          <button v-if="ws.canCreateProject.value" type="button" class="ov__new" @click="shell.newProject()">
             <GTIcon name="plus" size="sm" />
             {{ t('New project') }}
           </button>

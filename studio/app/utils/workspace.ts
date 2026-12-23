@@ -24,6 +24,9 @@ export interface WorkspaceProject {
 export interface WorkspaceOrg {
   id: string
   name: string
+  /** Whether the person may create projects in it: an owner or admin of it
+   *  (US-R043). */
+  canCreateProject: boolean
   projects: WorkspaceProject[]
 }
 
@@ -35,6 +38,7 @@ export function workspaceFromMe(me: Me | null | undefined): WorkspaceOrg[] {
   return (me?.orgs ?? []).map((o) => ({
     id: o.id,
     name: o.name,
+    canCreateProject: o.role === 'owner' || o.role === 'admin',
     projects: o.projects.map((p) => ({
       id: p.id,
       name: p.name,
@@ -51,6 +55,7 @@ export function workspaceFromSpaces(spaces: { id: string; name: string }[], orgN
     {
       id: DEV_ORG_ID,
       name: orgName,
+      canCreateProject: true,
       projects: spaces.map((s) => ({ id: s.id, name: s.name, orgId: DEV_ORG_ID, role: 'admin' as const })),
     },
   ]
