@@ -59,12 +59,13 @@ An event is a change to **what the delivery API serves**. Nothing a draft does i
 
 | Event | When |
 | --- | --- |
-| `published` | A document is published. A published document is edited (`PUT` or `PATCH`): an edit of a published document is live at once, so it is a publication. A published document is restored from the bin. |
+| `published` | A document is published. A published document is edited (`PUT` or `PATCH`): an edit of a published document is live at once, so it is a publication. |
 | `unpublished` | A published document goes back to a draft (rollback). |
 | `deleted` | A published document is put in the bin. |
 | `test` | An administrator [sent a test](#sending-a-test-event). A target cannot subscribe to it. |
 
-Creating, editing, deleting or restoring a draft sends nothing.
+Creating, editing or deleting a draft sends nothing. Restoring a document from the bin sends
+nothing either: it comes back as a draft.
 
 The event is stored in the same database transaction as the change. A change that happened
 has its event, and an event exists only for a change that happened.

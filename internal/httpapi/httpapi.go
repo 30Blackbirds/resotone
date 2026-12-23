@@ -894,44 +894,25 @@ func (h *Handlers) updateDocument(w http.ResponseWriter, r *http.Request) {
 	if !h.checkDocumentTags(w, r, tid, in.Tags) {
 		return
 	}
-	// A document cannot be moved INTO a singleton type: its slug would not be
-	// the fixed one, and the type could end up with two documents.
-	if in.Type != nil {
-		if dt, known := schema.FromContext(r.Context()).DocType(*in.Type); known && dt.Singleton {
-			existing, err := h.store.Get(r.Context(), tid, id)
-			if err != nil {
-				h.writeErr(w, err)
-				return
-			}
-			if existing.Type != *in.Type {
+	h.applyUpdate(w, r, tid, id, in.IfVersion, func(existing content.Document) (content.UpdateInput, bool) {
+		next := in
+		// A document cannot be moved INTO a singleton type: its slug would not be
+		// the fixed one, and the type could end up with two documents.
+		if in.Type != nil && *in.Type != existing.Type {
+			if dt, known := schema.FromContext(r.Context()).DocType(*in.Type); known && dt.Singleton {
 				writeJSON(w, http.StatusBadRequest, errBody("cannot change a document's type to the singleton type "+*in.Type))
-				return
+				return next, false
 			}
 		}
-	}
-	// A replaced body must satisfy the document's doc-type schema.
-	if in.Body != nil {
-		existing, err := h.store.Get(r.Context(), tid, id)
-		if err != nil {
-			h.writeErr(w, err)
-			return
+		if in.Body == nil {
+			return next, true
 		}
+		// A replaced body must satisfy the document's doc-type schema.
 		kept := schema.KeepRemoved(schema.FromContext(r.Context()), existing.Type, existing.Body, *in.Body)
-		if !h.validateBody(w, r, existing.Type, kept) {
-			return
-		}
-		clean, ok := h.sanitizeBody(w, r, existing.Type, kept)
-		if !ok || h.altRefused(w, r, tid, existing.Type, existing.Body, clean) {
-			return
-		}
-		in.Body = &clean
-	}
-	d, err := h.store.Update(r.Context(), tid, id, in)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
+		var ok bool
+		next.Body, ok = h.checkedBody(w, r, tid, existing, kept)
+		return next, ok
+	})
 }
 
 func (h *Handlers) deleteDocument(w http.ResponseWriter, r *http.Request) {
@@ -945,7 +926,7 @@ func (h *Handlers) deleteDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// An Editor may bin a draft; a document visitors see takes a Publisher.
-	if actor, _ := auth.ActorFromContext(r.Context()); !actor.Role.AtLeast(auth.RolePublisher) {
+	if !isPublisher(r) {
 		cur, err := h.store.Get(r.Context(), tid, id)
 		if err != nil {
 			h.writeErr(w, err)
@@ -998,6 +979,8 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, errBody("document is deleted; restore it first"))
 	case errors.Is(err, content.ErrNotDeleted):
 		writeJSON(w, http.StatusConflict, errBody("document is not deleted"))
+	case errors.Is(err, content.ErrPublished):
+		writeJSON(w, http.StatusForbidden, errBody("requires role publisher to change a published document; save a draft with PUT /api/v1/documents/{id}/draft"))
 	case errors.Is(err, content.ErrVersionConflict):
 		writeJSON(w, http.StatusConflict, errBody("document changed since that version; read it again"))
 	case errors.Is(err, content.ErrUnknownTag):

@@ -10,9 +10,8 @@ import (
 // The changes a store reports. Each one is a change to what the delivery API
 // serves, never an edit of a draft:
 //
-//   - published: a document was published, a published document was edited
-//     (an edit of a published document is live at once), or a published
-//     document was restored from the bin.
+//   - published: a document was published, or a published document was edited
+//     (an edit of a published document is live at once).
 //   - unpublished: a published document went back to a draft (rollback).
 //   - deleted: a published document was put in the bin.
 const (

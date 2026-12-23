@@ -24,12 +24,18 @@ type memSchedule struct {
 // holds s.mu for writing.
 
 func (s *MemoryStore) mstate(tenantID, id uuid.UUID) (editState, error) {
+	st, err := s.mread(tenantID, id)
+	if err == nil && st.doc.DeletedAt != nil {
+		return editState{}, ErrDeleted
+	}
+	return st, err
+}
+
+// mread is mstate for a document that may be in the bin.
+func (s *MemoryStore) mread(tenantID, id uuid.UUID) (editState, error) {
 	d, ok := s.byID[id]
 	if !ok || d.TenantID != tenantID {
 		return editState{}, ErrNotFound
-	}
-	if d.DeletedAt != nil {
-		return editState{}, ErrDeleted
 	}
 	st := editState{doc: cloneDoc(d)}
 	if dr, ok := s.drafts[id]; ok {
@@ -78,6 +84,17 @@ func (s *MemoryStore) mslugFree(d Document, slug string) error {
 	return nil
 }
 
+// mslugIndex is the unique index on live slugs: ErrSlugConflict when another
+// document outside the bin has slug.
+func (s *MemoryStore) mslugIndex(d Document, slug string) error {
+	for _, o := range s.byID {
+		if o.ID != d.ID && o.TenantID == d.TenantID && o.Dataset == d.Dataset && o.Type == d.Type && o.Slug == slug && o.DeletedAt == nil {
+			return ErrSlugConflict
+		}
+	}
+	return nil
+}
+
 func (s *MemoryStore) mwriteDraft(ctx context.Context, st editState, title, slug string, body json.RawMessage, action string) error {
 	if _, cur, _ := st.current(); slug != cur {
 		if err := s.mslugFree(st.doc, slug); err != nil {
@@ -109,12 +126,8 @@ func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string,
 		return st.doc, ErrAlreadyPublished
 	}
 	title, slug, body := st.current()
-	if slug != st.doc.Slug {
-		for _, o := range s.byID {
-			if o.ID != st.doc.ID && o.TenantID == st.doc.TenantID && o.Type == st.doc.Type && o.Slug == slug && o.DeletedAt == nil {
-				return Document{}, ErrSlugConflict
-			}
-		}
+	if err := s.mslugIndex(st.doc, slug); err != nil {
+		return Document{}, err
 	}
 	d := s.byID[st.doc.ID]
 	now := s.now().UTC()
@@ -128,21 +141,30 @@ func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string,
 	return cloneDoc(d), nil
 }
 
-func (s *MemoryStore) munpublish(ctx context.Context, st editState) Document {
-	wasPublished := st.doc.Status == StatusPublished
+func (s *MemoryStore) munpublish(ctx context.Context, st editState) (Document, error) {
+	d, err := s.mtoDraft(ctx, st, ActionUnpublished)
+	if err == nil && st.doc.Status == StatusPublished {
+		s.emit(ctx, EventUnpublished, d)
+	}
+	return d, err
+}
+
+func (s *MemoryStore) mtoDraft(ctx context.Context, st editState, action string) (Document, error) {
 	title, slug, body := st.current()
+	if err := s.mslugIndex(st.doc, slug); err != nil {
+		return Document{}, err
+	}
 	d := s.byID[st.doc.ID]
 	d.Title, d.Slug, d.Body = title, slug, append(json.RawMessage(nil), body...)
-	d.Status = StatusDraft
+	d.Status, d.DeletedAt = StatusDraft, nil
 	d.Version++
 	d.UpdatedAt = s.now().UTC()
 	s.byID[d.ID] = d
 	delete(s.drafts, d.ID)
-	if wasPublished {
-		s.mhistory(ctx, d, ActionUnpublished, d.Title, d.Slug, d.Body, d.Status)
-		s.emit(ctx, EventUnpublished, d)
+	if st.doc.Status == StatusPublished {
+		s.mhistory(ctx, d, action, d.Title, d.Slug, d.Body, d.Status)
 	}
-	return cloneDoc(d)
+	return cloneDoc(d), nil
 }
 
 func (s *MemoryStore) meditor(tenantID, id uuid.UUID) (EditorDocument, error) {
@@ -217,8 +239,8 @@ func (s *MemoryStore) UnpublishDraft(ctx context.Context, tenantID, id uuid.UUID
 		if st.doc.Status != StatusPublished {
 			return ErrNotPublished
 		}
-		s.munpublish(ctx, st)
-		return nil
+		_, err := s.munpublish(ctx, st)
+		return err
 	})
 }
 

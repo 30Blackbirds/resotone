@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 // editorialStore is a store with both faces, as the app wires it.
@@ -22,26 +24,31 @@ type editorialStore interface {
 func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialStore) {
 	t.Helper()
 	cells := map[string]func(t *testing.T, s editorialStore){
-		"draft of a published document is not live":   contractDraftNotLive,
-		"publish makes the draft live":                contractPublishDraft,
-		"already published does nothing":              contractAlreadyPublished,
-		"a stale version is a conflict":               contractVersionConflict,
-		"discard drops the draft and keeps history":   contractDiscard,
-		"discard needs a published document":          contractDiscardNeverPublished,
-		"unpublish keeps the draft":                   contractUnpublishKeepsDraft,
-		"restore makes an old version the new draft":  contractRestore,
-		"slug in another document's draft is taken":   contractSlugTakenByDraft,
-		"tree shows draft titles and lamps":           contractTree,
-		"history pages newest first":                  contractHistoryPages,
-		"schedule replaces and cancels":               contractSchedule,
-		"due schedule publishes once":                 contractRunSchedule,
-		"refused schedule is kept with the reason":    contractScheduleRefused,
-		"preview reads the draft":                     contractPreviewReadsDraft,
-		"saving the live content back clears changed": contractSaveBackToLive,
-		"tenants do not see each other":               contractIsolation,
-		"a binned document drops its schedule":        contractScheduleBinned,
-		"a taken slug fails the schedule":             contractScheduleSlugTaken,
-		"an unknown version is not found":             contractUnknownVersion,
+		"draft of a published document is not live":      contractDraftNotLive,
+		"publish makes the draft live":                   contractPublishDraft,
+		"already published does nothing":                 contractAlreadyPublished,
+		"a stale version is a conflict":                  contractVersionConflict,
+		"discard drops the draft and keeps history":      contractDiscard,
+		"discard needs a published document":             contractDiscardNeverPublished,
+		"unpublish keeps the draft":                      contractUnpublishKeepsDraft,
+		"restore makes an old version the new draft":     contractRestore,
+		"slug in another document's draft is taken":      contractSlugTakenByDraft,
+		"tree shows draft titles and lamps":              contractTree,
+		"history pages newest first":                     contractHistoryPages,
+		"schedule replaces and cancels":                  contractSchedule,
+		"due schedule publishes once":                    contractRunSchedule,
+		"refused schedule is kept with the reason":       contractScheduleRefused,
+		"preview reads the draft":                        contractPreviewReadsDraft,
+		"saving the live content back clears changed":    contractSaveBackToLive,
+		"tenants do not see each other":                  contractIsolation,
+		"a binned document drops its schedule":           contractScheduleBinned,
+		"a taken slug fails the schedule":                contractScheduleSlugTaken,
+		"an unknown version is not found":                contractUnknownVersion,
+		"a published document leaves the bin as a draft": contractRestoreFromBin,
+		"a draft leaves the bin as it was":               contractRestoreDraftFromBin,
+		"a refused restore changes nothing":              contractRestoreFromBinRefused,
+		"an edit of live content is in history":          contractLiveEditHistory,
+		"a drafts-only edit never changes live content":  contractDraftOnly,
 	}
 	for name, cell := range cells {
 		t.Run(name, func(t *testing.T) { cell(t, newStore(t)) })
@@ -505,5 +512,161 @@ func contractUnknownVersion(t *testing.T, s editorialStore) {
 	}
 	if _, err := s.VersionBody(ctxEd, tenantE, uuid.New(), 1); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown document = %v, want ErrNotFound", err)
+	}
+}
+
+// published -> pending draft with its own title, slug and body -> planned
+// publish -> bin -> restore: the person's latest work is the draft, nothing is
+// live and nothing goes live by itself (US-R125).
+func contractRestoreFromBin(t *testing.T, s editorialStore) {
+	band, album := testfake.Band(0), testfake.Album(0)
+	d := edPublished(t, s, "band")
+	pending := `{"h":"` + album.Title + `"}`
+	edSave(t, s, d.ID, DraftInput{Title: &band.Name, Slug: strp("band-draft"), Body: body(pending)})
+	at := time.Now().Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	binned, err := s.SoftDelete(ctxEd, tenantE, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.History(ctxEd, tenantE, d.ID, HistoryPage{})
+
+	got, err := s.Restore(ctxEd, tenantE, d.ID)
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if got.Status != StatusDraft || got.IsDeleted() || got.Title != band.Name || got.Slug != "band-draft" || !jsonEqual(got.Body, json.RawMessage(pending)) {
+		t.Fatalf("restored = %s %q %q %s, want the pending draft as a draft", got.Status, got.Title, got.Slug, got.Body)
+	}
+	if got.Version != binned.Version+1 {
+		t.Errorf("version = %d, want %d: an editor holding the published version must get a conflict", got.Version, binned.Version+1)
+	}
+	for _, slug := range []string{"band", "band-draft"} {
+		if _, err := s.GetPublished(ctxEd, tenantE, "page", slug); !errors.Is(err, ErrNotFound) {
+			t.Errorf("GetPublished(%s) after restore = %v, want ErrNotFound", slug, err)
+		}
+	}
+	if ed, err := s.Draft(ctxEd, tenantE, d.ID); err != nil || ed.Status != StatusDraft || ed.Schedule != nil {
+		t.Errorf("editor sees %+v, %v; want a draft without a schedule", ed, err)
+	}
+	if run, err := s.RunDueSchedules(context.Background(), at.Add(time.Second), nil); err != nil || run.Published != 0 {
+		t.Errorf("run after restore = %+v, %v; want nothing published", run, err)
+	}
+	after, _ := s.History(ctxEd, tenantE, d.ID, HistoryPage{})
+	if len(after) != len(before)+1 || after[0].Action != ActionRestored || after[0].Editor != "user-1" || after[0].Version != got.Version {
+		t.Errorf("history = %+v, want the %d earlier entries and a restored one", after, len(before))
+	}
+
+	// Publishing it is still one step away.
+	if _, err := s.Publish(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if live, err := s.GetPublished(ctxEd, tenantE, "page", "band-draft"); err != nil || !jsonEqual(live.Body, json.RawMessage(pending)) {
+		t.Errorf("published after restore = %+v, %v", live, err)
+	}
+}
+
+func contractRestoreDraftFromBin(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "sketch")
+	at := time.Now().Add(time.Hour)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SoftDelete(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Restore(ctxEd, tenantE, d.ID)
+	if err != nil || got.Status != StatusDraft || got.Version != d.Version || !jsonEqual(got.Body, d.Body) {
+		t.Fatalf("restored = %+v, %v; want the draft unchanged", got, err)
+	}
+	if run, err := s.RunDueSchedules(context.Background(), at.Add(time.Second), nil); err != nil || run.Published != 0 {
+		t.Errorf("run after restore = %+v, %v; want nothing published", run, err)
+	}
+	if h, _ := s.History(ctxEd, tenantE, d.ID, HistoryPage{}); len(h) != 1 {
+		t.Errorf("history = %+v, want only created", h)
+	}
+}
+
+// The pending draft's slug is the one the restored document takes, so that is
+// the one that must be free. A refusal keeps the draft and the plan.
+func contractRestoreFromBinRefused(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "band")
+	edSave(t, s, d.ID, DraftInput{Slug: strp("tour")})
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Restore(ctxEd, tenantE, d.ID); !errors.Is(err, ErrNotDeleted) {
+		t.Fatalf("restore of a live document = %v, want ErrNotDeleted", err)
+	}
+	if _, err := s.GetSchedule(ctxEd, tenantE, d.ID); err != nil {
+		t.Errorf("a refused restore dropped the schedule: %v", err)
+	}
+	if _, err := s.SoftDelete(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	other := edCreate(t, s, tenantE, "tour")
+	if _, err := s.Restore(ctxEd, tenantE, d.ID); !errors.Is(err, ErrSlugConflict) {
+		t.Fatalf("restore onto a taken draft slug = %v, want ErrSlugConflict", err)
+	}
+	if _, err := s.SoftDelete(ctxEd, tenantE, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Restore(ctxEd, tenantE, d.ID); err != nil || got.Slug != "tour" {
+		t.Errorf("restore once the slug is free = %q, %v", got.Slug, err)
+	}
+}
+
+func contractLiveEditHistory(t *testing.T, s editorialStore) {
+	album := testfake.Album(1)
+	d := edCreate(t, s, tenantE, "album")
+	if _, err := s.Update(ctxEd, tenantE, d.ID, UpdateInput{Title: &album.Artist}); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := s.History(ctxEd, tenantE, d.ID, HistoryPage{}); len(h) != 1 {
+		t.Errorf("control: an edit of a draft recorded %+v", h)
+	}
+	if _, err := s.Publish(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	edited := `{"h":"` + album.Label + `"}`
+	got, err := s.Update(ctxEd, tenantE, d.ID, UpdateInput{Title: &album.Title, Body: body(edited)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.History(ctxEd, tenantE, d.ID, HistoryPage{Limit: 1})
+	if err != nil || len(h) != 1 || h[0].Action != ActionPublished || h[0].Version != got.Version || h[0].Title != album.Title || h[0].Editor != "user-1" {
+		t.Fatalf("newest history entry = %+v, %v; want published at version %d", h, err, got.Version)
+	}
+	if v, err := s.VersionBody(ctxEd, tenantE, d.ID, got.Version); err != nil || !jsonEqual(v.Body, json.RawMessage(edited)) {
+		t.Errorf("history holds %s, %v; want the edited body", v.Body, err)
+	}
+}
+
+func contractDraftOnly(t *testing.T, s editorialStore) {
+	d := edCreate(t, s, tenantE, "gig")
+	title := testfake.Tour(0).Name
+	in := UpdateInput{Title: &title, DraftOnly: true}
+	if got, err := s.Update(ctxEd, tenantE, d.ID, in); err != nil || got.Title != title {
+		t.Fatalf("a draft = %+v, %v; want it edited", got, err)
+	}
+	pub, err := s.Publish(ctxEd, tenantE, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := testfake.Tour(1).Name
+	for name, in := range map[string]UpdateInput{
+		"title": {Title: &other, DraftOnly: true},
+		"body":  {Body: body(`{"h":"z"}`), DraftOnly: true},
+		"tags":  {Tags: &[]string{}, DraftOnly: true},
+		"stale": {Title: &other, DraftOnly: true, IfVersion: &d.Version},
+	} {
+		if _, err := s.Update(ctxEd, tenantE, d.ID, in); !errors.Is(err, ErrPublished) {
+			t.Errorf("%s of a published document = %v, want ErrPublished", name, err)
+		}
+	}
+	if now, _ := s.Get(ctxEd, tenantE, d.ID); now.Version != pub.Version || now.Title != title {
+		t.Errorf("a refused edit changed the document: %+v", now)
 	}
 }

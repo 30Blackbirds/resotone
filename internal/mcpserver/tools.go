@@ -569,7 +569,7 @@ func patch(ctx context.Context, c *Client, id string, ifVersion *int, title *str
 
 const ifVersionHelp = "The `version` from get. The change is refused with a conflict if the document has changed since; omit only when a concurrent edit of the same field does not matter."
 
-const liveNote = " Editing a published document is live on the website at once; editing a draft changes only the draft."
+const liveNote = " Editing a published document is live on the website at once and needs the publisher role; editing a draft changes only the draft and needs the editor role."
 
 func patchFieldsTool(c *Client) Tool {
 	type in struct {
@@ -584,7 +584,7 @@ func patchFieldsTool(c *Client) Tool {
 		Description: "Change single fields of a document without replacing the rest. `set` maps a path to a new value; a path reaches into a nested object " +
 			"(`headline.en`) or into one array item by its _key (`links[k3f9].label`), so one key inside an object is set while its siblings stay. " +
 			"`unset` removes fields. Missing objects on the way are created. The result is validated against the type like a full replace." +
-			liveNote + " Needs the editor role. Returns the document after the change, with its new version.",
+			liveNote + " Returns the document after the change, with its new version.",
 		InputSchema: object(props{
 			"id": str("Document id (UUID)."),
 			"set": props{
@@ -634,7 +634,7 @@ func arrayInsertTool(c *Client) Tool {
 		Name: "array_insert",
 		Description: "Insert one item into a list field of a document, at the start, at the end (default), or before or after an existing item named by its `_key`. " +
 			"An item that is an object gets a generated `_key` if it has none; the key is returned in `insertedKey` so you can address the item later with array_patch." +
-			liveNote + " Needs the editor role. Returns the document after the change, with its new version.",
+			liveNote + " Returns the document after the change, with its new version.",
 		InputSchema: object(props{
 			"id":        str("Document id (UUID)."),
 			"path":      str("The list field, e.g. links or sections.items (a nested path may pass through an item as `sections[k3f9].items`)."),
@@ -705,7 +705,7 @@ func arrayPatchTool(c *Client) Tool {
 		Name: "array_patch",
 		Description: "Replace or remove ONE item of a list field, addressed by its `_key` (not by position, so it is safe when the list changes). " +
 			"action `set` replaces the whole item with `value` (the item keeps its _key); to change only one key inside an item use patch_fields with a path like `links[k3f9].label`. " +
-			"action `remove` deletes the item." + liveNote + " Needs the editor role. Returns the document after the change, with its new version.",
+			"action `remove` deletes the item." + liveNote + " Returns the document after the change, with its new version.",
 		InputSchema: object(props{
 			"id":        str("Document id (UUID)."),
 			"path":      str("The list field, e.g. links."),

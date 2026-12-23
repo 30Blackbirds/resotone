@@ -96,7 +96,8 @@ func TestEditorActionsBecomeEvents(t *testing.T) {
 		{"patch while published", "PATCH", path, `{"title":"Hello 4"}`, "published"},
 		{"a read", "GET", path, "", ""},
 		{"delete", "DELETE", path, "", "deleted"},
-		{"restore", "POST", path + "/restore", "", "published"},
+		{"restore", "POST", path + "/restore", "", ""},
+		{"publish after restore", "POST", path + "/publish", "", "published"},
 		{"restore a version", "POST", path + "/versions/3/restore", "", ""},
 		{"unpublish", "POST", path + "/unpublish", "", "unpublished"},
 	}

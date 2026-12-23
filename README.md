@@ -403,8 +403,8 @@ request, whatever role they hold.
 | Role | Can |
 | --- | --- |
 | `viewer` | Read documents, versions, schema, assets and settings. |
-| `editor` | + create and edit drafts, upload assets, preview. |
-| `publisher` | + publish, delete and restore, roll back to an earlier version. |
+| `editor` | + create and edit drafts, the draft of a published document included, upload assets, preview. |
+| `publisher` | + publish, edit a published document directly, delete and restore, roll back to an earlier version. |
 | `developer` | + change the project's settings, and manage its API keys and webhook targets. |
 | `admin` | + manage the project's people and their roles. |
 
@@ -502,11 +502,11 @@ What to know before you hand one out:
 - **The key is shown once.** Resotone stores only a hash of it. If it is lost, revoke it and
   make another. Keep it where you keep other secrets, never in a repository.
 - **A key holds `viewer`, `editor` or `publisher`, never `admin`.** It can therefore not manage
-  users or keys, whoever holds it. An `editor` key creates and changes documents; a
-  `publisher` key can also publish, delete and roll back.
-- **An edit to a published document is live at once**, with a key as with a person. Give a key
-  `editor` only if that is acceptable for the content it can reach: an editor key cannot
-  publish a new document, but it can change one that is already published.
+  users or keys, whoever holds it. An `editor` key creates and changes drafts; a
+  `publisher` key can also publish, edit what is published, delete and roll back.
+- **Only a `publisher` key changes what is live**, as with a person. An `editor` key that sends
+  `PUT` or `PATCH` to a published document gets `403`; it saves the change as a draft with
+  `PUT /api/v1/documents/{id}/draft`, and a publisher publishes it.
 - **A key is its tenant.** It names the tenant it was created in and works nowhere else. It is
   not a user: it creates no user record, and the audit log names it by its id.
 - **A leaked key works until you revoke it** (or until `expiresAt`). Set an expiry for
@@ -1011,7 +1011,7 @@ target, enabled or not; it is sent like any other event and its outcome is in th
 
 | Event | When |
 | --- | --- |
-| `published` | A document is published; a published document is edited (`PUT`, `PATCH`: the edit is live at once); a published document is restored from the bin. |
+| `published` | A document is published; a published document is edited (`PUT`, `PATCH`: the edit is live at once). |
 | `unpublished` | A published document goes back to a draft (rollback). |
 | `deleted` | A published document is put in the bin. |
 
@@ -1136,8 +1136,13 @@ again to the newer document, so two patches to different fields both land. Send 
 (the `version` you read) to refuse the patch instead when anything has changed since: the
 answer is then `409` and nothing is written. `PUT` takes the same `ifVersion`.
 
-The answer is the document after the change. A patch to a published document is live at
-once, like a `PUT`.
+The answer is the document after the change.
+
+**A published document.** A `PATCH` or `PUT` to it is live at once, so it needs the
+`publisher` role; an editor gets `403` and saves a draft instead (`PUT …/draft`). The edit
+passes the same rules as publishing: one that breaks a rule is a `422` with code
+`rule_broken` and the list of problems, and nothing is written. It is recorded in the
+document's history as a publication.
 
 **Delivery API** — `/delivery/v1`, published content only, for your own server-side
 front-ends. The caller authenticates with `RESONANS_DELIVERY_TOKEN` and passes the tenant
@@ -1178,7 +1183,11 @@ A deleted item answers `409`, not `404`. "In the bin" and "never existed" are di
 answers, and an editor who gets a 404 goes looking for something that is one click from
 returning. Across tenants it *is* a `404`, because a 409 would confirm that the id exists.
 
-**Documents:** the slug is freed while a document sits in the bin, because a full unique
+**Documents:** a restored document is always a draft. A document that was published is not
+live again until someone publishes it: its unpublished changes become its content, a
+planned publish is dropped, and its history is kept.
+
+The slug is freed while a document sits in the bin, because a full unique
 index would let a deleted page hold its own address hostage forever. The cost is named:
 restoring into a slug someone has since taken fails with a conflict rather than silently
 renaming anything.

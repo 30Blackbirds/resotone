@@ -165,6 +165,13 @@ func TestAPIKeyRolesAndTenants(t *testing.T) {
 	if w := fx.call("POST", "/api/v1/documents/"+d.ID.String()+"/publish", publisher.Key, ""); w.Code != 200 {
 		t.Fatalf("publisher key publishes = %d %s", w.Code, w.Body.String())
 	}
+	// What is live is changed by the publisher key alone; the editor key saves a draft.
+	editor := fx.create(t, adminToken, "editor")
+	for _, method := range []string{"PUT", "PATCH"} {
+		wantLiveRefusal(t, fx.call(method, "/api/v1/documents/"+d.ID.String(), editor.Key, `{"title":"By key"}`), method+" with an editor key")
+		wantStatus(t, fx.call(method, "/api/v1/documents/"+d.ID.String(), publisher.Key, `{"title":"By key"}`), http.StatusOK, method+" with a publisher key")
+	}
+	wantStatus(t, fx.call("PUT", "/api/v1/documents/"+d.ID.String()+"/draft", editor.Key, `{"title":"Draft by key"}`), http.StatusOK, "draft with an editor key")
 	if w := fx.call("GET", "/api/v1/api-keys", publisher.Key, ""); w.Code != http.StatusForbidden {
 		t.Fatalf("publisher key lists keys = %d", w.Code)
 	}

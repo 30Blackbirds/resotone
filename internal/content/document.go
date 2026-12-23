@@ -50,6 +50,9 @@ var (
 	// (UpdateInput.IfVersion) when the document has moved past it. The caller
 	// reads the document again and decides; nothing was written.
 	ErrVersionConflict = errors.New("content: document changed since the given version")
+	// ErrPublished is an edit limited to drafts (UpdateInput.DraftOnly) of a
+	// document that is live: nothing was written.
+	ErrPublished = errors.New("content: document is published")
 	// ErrUnknownTag is a document given a tag its project does not have. The
 	// Postgres store gets it from a trigger, so no code path can store one.
 	ErrUnknownTag = errors.New("content: unknown tag")
@@ -254,8 +257,12 @@ type UpdateInput struct {
 	Tags *[]string
 	// IfVersion, when set, makes the update conditional: it is applied only if
 	// the document is still at this version, and is ErrVersionConflict
-	// otherwise. The check and the write are one statement.
+	// otherwise. The check and the write are one transaction.
 	IfVersion *int
+	// DraftOnly refuses the update with ErrPublished when the document is
+	// published. The store decides it in the transaction that writes, so a
+	// publish that lands first is seen. It is the caller's role, never input.
+	DraftOnly bool `json:"-"`
 }
 
 // Validate rejects an update whose provided body is not valid JSON.
@@ -269,6 +276,18 @@ func (in *UpdateInput) Validate() error {
 			return err
 		}
 		in.Tags = &tags
+	}
+	return nil
+}
+
+// allowed checks the update's conditions against the document it is about to
+// change; the store holds that document until the write is done.
+func (in *UpdateInput) allowed(d Document) error {
+	if in.DraftOnly && d.Status == StatusPublished {
+		return ErrPublished
+	}
+	if in.IfVersion != nil && *in.IfVersion != d.Version {
+		return ErrVersionConflict
 	}
 	return nil
 }
@@ -317,7 +336,9 @@ type Store interface {
 	// Deleting an already-deleted document is ErrDeleted rather than a silent
 	// success, so a double click is visible.
 	SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
-	// Restore takes a document back out of the bin. It fails with
+	// Restore takes a document back out of the bin, always as a draft: a
+	// published document's pending draft becomes its content, its planned
+	// publish is dropped, and nobody is told of a change. It fails with
 	// ErrSlugConflict when a live document has taken the slug in the meantime
 	// — the live one keeps it, and the editor is told which one collides.
 	Restore(ctx context.Context, tenantID, id uuid.UUID) (Document, error)

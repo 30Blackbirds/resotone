@@ -132,7 +132,8 @@ func TestPostgresLifecycle(t *testing.T) {
 		t.Fatalf("GetBySlug = %v, %v; want %s", got.ID, err, d.ID)
 	}
 
-	// A second edit and publish, so there are two snapshots to choose from.
+	// An edit of the live document is a publication of its own, so with the
+	// second publish there are three snapshots to choose from.
 	if _, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("About 30blackbirds")}); err != nil {
 		t.Fatalf("second Update: %v", err)
 	}
@@ -146,14 +147,14 @@ func TestPostgresLifecycle(t *testing.T) {
 			published = append(published, e)
 		}
 	}
-	if err != nil || len(published) != 2 || published[0].Version <= published[1].Version {
-		t.Fatalf("History = %+v (%v); want two publishes, newest first", h, err)
+	if err != nil || len(published) != 3 || published[0].Version <= published[1].Version || published[1].Version <= published[2].Version {
+		t.Fatalf("History = %+v (%v); want three publications, newest first", h, err)
 	}
-	if published[1].Title != "About us" || published[0].Title != "About 30blackbirds" {
-		t.Fatalf("snapshot titles = %q, %q", published[1].Title, published[0].Title)
+	if published[2].Title != "About us" || published[1].Title != "About 30blackbirds" || published[0].Title != "About 30blackbirds" {
+		t.Fatalf("snapshot titles = %q, %q, %q", published[2].Title, published[1].Title, published[0].Title)
 	}
 
-	r, err := app.RestoreVersion(ctx, tenant, d.ID, published[1].Version, nil)
+	r, err := app.RestoreVersion(ctx, tenant, d.ID, published[2].Version, nil)
 	if err != nil || r.Title != "About us" || r.Status != StatusChanged {
 		t.Fatalf("RestoreVersion = title %q status %q, %v; want the first snapshot as a pending draft", r.Title, r.Status, err)
 	}
@@ -197,6 +198,39 @@ func TestPostgresListFilters(t *testing.T) {
 	all, _ := app.List(ctx, tenant, ListFilter{})
 	if len(all) == 0 || all[0].ID != newest.ID {
 		t.Errorf("List order: first is not the newest document")
+	}
+}
+
+// A drafts-only edit that arrives while a publish is being committed waits for
+// it and is refused: the status is read under the row's lock.
+func TestPostgresDraftOnlyWaitsForAPublish(t *testing.T) {
+	ctx := context.Background()
+	app, migrator := stores(t)
+	tenant := uuid.New()
+	d := pgDraft(t, app, tenant, "page", "race")
+	tx, err := migrator.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `update resonans_app.documents set status = 'published', published_at = now() where id = $1`, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("late"), DraftOnly: true})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the edit did not wait for the publish: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, ErrPublished) {
+		t.Errorf("Update after the publish = %v, want ErrPublished", err)
 	}
 }
 
@@ -255,8 +289,8 @@ func TestPostgresBin(t *testing.T) {
 		t.Fatalf("SoftDelete(fresh): %v", err)
 	}
 	r, err := app.Restore(ctx, tenant, d.ID)
-	if err != nil || r.IsDeleted() {
-		t.Fatalf("Restore once the slug is free = deleted:%v, %v", r.IsDeleted(), err)
+	if err != nil || r.IsDeleted() || r.Status != StatusDraft {
+		t.Fatalf("Restore once the slug is free = deleted:%v status:%s, %v; want a draft", r.IsDeleted(), r.Status, err)
 	}
 	if _, err := app.Restore(ctx, tenant, uuid.New()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Restore(unknown id) err = %v, want ErrNotFound", err)

@@ -79,16 +79,25 @@ func jsonEqual(a, b json.RawMessage) bool {
 	return bytes.Equal(ja, jb)
 }
 
-// loadState reads the live row (locked) and its draft. A binned document is
-// ErrDeleted, so nothing edits it before it is restored.
+// loadState is readState for a document that is not in the bin. A binned one
+// is ErrDeleted, so nothing edits it before it is restored.
 func loadState(ctx context.Context, tx pgx.Tx, id uuid.UUID) (editState, error) {
+	st, err := readState(ctx, tx, id)
+	if err != nil {
+		return editState{}, err
+	}
+	if st.doc.DeletedAt != nil {
+		return editState{}, ErrDeleted
+	}
+	return st, nil
+}
+
+// readState reads the document's row (locked) and its draft, binned or not.
+func readState(ctx context.Context, tx pgx.Tx, id uuid.UUID) (editState, error) {
 	row := tx.QueryRow(ctx, "select "+documentColumns+" from resonans_app.documents where id = $1 for update", id)
 	d, err := scanDocRow(row)
 	if err != nil {
 		return editState{}, err
-	}
-	if d.DeletedAt != nil {
-		return editState{}, ErrDeleted
 	}
 	st := editState{doc: d}
 	var dr draftRow
@@ -322,27 +331,33 @@ func (s *PostgresStore) PublishDraft(ctx context.Context, tenantID, id uuid.UUID
 
 // unpublishTx takes the document off the live site; its draft becomes the row.
 func (s *PostgresStore) unpublishTx(ctx context.Context, tx pgx.Tx, st editState) (Document, error) {
-	wasPublished := st.doc.Status == StatusPublished
+	d, err := toDraftTx(ctx, tx, st, ActionUnpublished)
+	if err != nil || st.doc.Status != StatusPublished {
+		return d, err
+	}
+	return d, s.emit(ctx, tx, EventUnpublished, d)
+}
+
+// toDraftTx makes the document a draft outside the bin, holding its pending
+// draft when it has one. If it was published, History records action.
+func toDraftTx(ctx context.Context, tx pgx.Tx, st editState, action string) (Document, error) {
 	title, slug, body := st.current()
-	row := tx.QueryRow(ctx, `
+	d, err := scanDocRow(tx.QueryRow(ctx, `
 		update resonans_app.documents set
-		  title = $2, slug = $3, body = $4, status = 'draft', version = version + 1, updated_at = now()
+		  title = $2, slug = $3, body = $4, status = 'draft', deleted_at = null,
+		  version = version + 1, updated_at = now()
 		where id = $1
-		returning `+documentColumns, st.doc.ID, title, slug, []byte(body))
-	d, err := scanDocRow(row)
+		returning `+documentColumns, st.doc.ID, title, slug, []byte(body)))
 	if err != nil {
 		return Document{}, err
 	}
 	if _, err := tx.Exec(ctx, `delete from resonans_app.document_drafts where document_id = $1`, d.ID); err != nil {
 		return Document{}, fmt.Errorf("content: clear draft: %w", err)
 	}
-	if !wasPublished {
+	if st.doc.Status != StatusPublished {
 		return d, nil
 	}
-	if err := recordHistory(ctx, tx, d, ActionUnpublished, d.Title, d.Slug, d.Body, d.Status); err != nil {
-		return Document{}, err
-	}
-	return d, s.emit(ctx, tx, EventUnpublished, d)
+	return d, recordHistory(ctx, tx, d, action, d.Title, d.Slug, d.Body, d.Status)
 }
 
 // UnpublishDraft implements Editorial.

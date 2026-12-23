@@ -326,7 +326,7 @@ func TestPatchIfVersion(t *testing.T) {
 // back with only their own item.
 func TestPatchConcurrentInsertsAllLand(t *testing.T) {
 	fx := newPatchFixture(t)
-	const n = patchAttempts - 1 // each may lose at most this many races and still retry
+	const n = updateAttempts - 1 // each may lose at most this many races and still retry
 	var wg sync.WaitGroup
 	codes := make([]int, n)
 	for i := range n {
@@ -383,7 +383,7 @@ func TestPatchDoesNotDropAConcurrentWrite(t *testing.T) {
 	reg, _ := schema.Load(os.DirFS("../query/testdata/schema"))
 	body := ops(map[string]any{"op": "set", "path": "order", "value": 5})
 
-	rs := &racingStore{MemoryStore: fx.s, races: patchAttempts - 1}
+	rs := &racingStore{MemoryStore: fx.s, races: updateAttempts - 1}
 	h := NewRouter(Deps{Store: rs, Schemas: schema.Static{R: reg}})
 	rec := do(t, h, http.MethodPatch, fx.url, patchTenant, body)
 	var d patchedDoc
@@ -391,10 +391,10 @@ func TestPatchDoesNotDropAConcurrentWrite(t *testing.T) {
 	// Both changes are in the result: the patch's order and the other
 	// writer's last lang.
 	if rec.Code != http.StatusOK || d.Body["order"] != 5.0 || d.Body["lang"] != "raced-0" {
-		t.Fatalf("a patch that lost %d races: %d order=%v lang=%v", patchAttempts-1, rec.Code, d.Body["order"], d.Body["lang"])
+		t.Fatalf("a patch that lost %d races: %d order=%v lang=%v", updateAttempts-1, rec.Code, d.Body["order"], d.Body["lang"])
 	}
 
-	rs.races = patchAttempts
+	rs.races = updateAttempts
 	if rec := do(t, h, http.MethodPatch, fx.url, patchTenant, body); rec.Code != http.StatusConflict {
 		t.Errorf("a patch that lost every attempt = %d, want 409", rec.Code)
 	}
