@@ -308,7 +308,7 @@ watch(
         <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
           <NuxtLink :to="`/${doc.type}`">{{ typeLabel(doc.type) }}</NuxtLink>
           <span aria-hidden="true"> / </span>
-          <span class="ve-crumb__here">{{ ed.current.value.title || t('Untitled') }}</span>
+          <h1 class="ve-crumb__here">{{ ed.current.value.title || t('Untitled') }}</h1>
         </nav>
         <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
         <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
@@ -495,6 +495,9 @@ watch(
   color: var(--rz-primary-dark);
 }
 .ve-crumb__here {
+  display: inline;
+  margin: 0;
+  font: inherit;
   color: var(--rz-text);
 }
 .ve-msg {
