@@ -2,12 +2,15 @@
 // "Create new", in two steps: the content TYPE is chosen HERE (step 1, cards from the
 // active profile of the space, not in the nav), then title + auto slug (step 2) →
 // the editor.
-import { GTIcon } from '@grundtone/vue'
+import { GTButton, GTIcon } from '@grundtone/vue'
+import { atLeast } from '~/utils/workspace'
 import type { StudioIcon } from '~/utils/icons'
 
 const { t } = useT()
 const { schema, createDocument, listDocuments } = useResonans()
 const { activeId } = useSpaces()
+const ws = useWorkspace()
+const shell = useShell()
 const cfgPub = useRuntimeConfig().public
 // With no space context (no active space and no dev tenant) the API would answer
 // 403, so send the user to the Spaces landing page instead.
@@ -76,8 +79,18 @@ async function submit() {
     <NuxtLink to="/content" class="cn__back"><GTIcon name="arrow-left" size="sm" /> {{ t('Back to Content') }}</NuxtLink>
     <h1 style="margin: 10px 0 4px; font-size: 32px; font-weight: 600">{{ t('Create new') }}</h1>
 
+    <!-- Nothing to choose from yet (US-R111) -->
+    <template v-if="sch && !sch.docTypes.length">
+      <p>{{ t('This project has no content types yet') }}</p>
+      <template v-if="atLeast(ws.role.value, 'admin')">
+        <p class="rz-field__hint">{{ t('Add a content type in Components first.') }}</p>
+        <GTButton variant="primary" @click="shell.openSection('components')">{{ t('Open Components') }}</GTButton>
+      </template>
+      <p v-else class="rz-field__hint">{{ t('Ask an administrator of the project to add one.') }}</p>
+    </template>
+
     <!-- Step 1: choose a content type -->
-    <template v-if="step === 1">
+    <template v-else-if="step === 1">
       <p class="rz-field__hint" style="margin: 0 0 18px">{{ t('Choose which type of content you want to create.') }}</p>
       <div class="cn__grid">
         <button

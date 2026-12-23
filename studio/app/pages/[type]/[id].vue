@@ -321,6 +321,7 @@ watch(
       ref="tree"
       class="ed__tree"
       :current-id="doc.id"
+      :can-edit="canEdit"
       :types="(sch?.docTypes || []).filter((d) => !d.singleton).map((d) => d.type)"
       @open="(it: TreeItem) => navigateTo(`/${it.type}/${it.id}`)"
     />
