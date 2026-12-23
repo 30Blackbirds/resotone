@@ -15,6 +15,10 @@ const library = ref<InstanceType<typeof MediaLibrary> | null>(null)
 const canEdit = computed(() => !ws.role.value || canEditMedia(ws.role.value))
 const canPurge = computed(() => !ws.role.value || canPurgeMedia(ws.role.value))
 
+// The folder last open in this project: an upload from New or Go to lands
+// there (US-R276).
+const folder = useState<string | null>(`media-folder:${ws.project.value?.id ?? ''}`, () => null)
+
 // One upload entry (US-R276): the request waits until the library is there.
 watch(
   [() => shell.uploadRequest.value, library],
@@ -31,6 +35,7 @@ watch(
 <template>
   <MediaLibrary
     ref="library"
+    v-model:folder="folder"
     :mode="media.state.open ? 'choose' : 'browse'"
     :kind="media.state.options.kind"
     :multiple="media.state.options.multiple"

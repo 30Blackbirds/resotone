@@ -57,7 +57,8 @@ const api = useResonans()
 
 const PAGE = 60
 const folders = ref<MediaFolder[]>([])
-const folder = ref<string | null>(null)
+/** The open folder; whoever hosts the library may keep it (US-R276). */
+const folder = defineModel<string | null>('folder', { default: null })
 const query = ref('')
 const kindFilter = ref<KindFilter>(props.kind)
 const unused = ref(false)
@@ -77,6 +78,8 @@ const kindLabel = (k: KindFilter) =>
 async function loadFolders() {
   try {
     folders.value = await api.listFolders()
+    // Someone else may have deleted the folder since it was open here.
+    if (!folders.value.some((f) => f.id === folder.value)) folder.value = null
   } catch (e) {
     problem.value = problemOf(e)
   }

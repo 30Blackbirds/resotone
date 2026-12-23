@@ -177,6 +177,13 @@ describe('upload', () => {
 })
 
 describe('folders', () => {
+  it('goes back to All media when the folder it was given is gone', async () => {
+    const w = make({ folder: 'gone' })
+    await flushPromises()
+    expect(w.emitted('update:folder')?.at(-1)).toEqual([null])
+    w.unmount()
+  })
+
   it('moves the files dragged onto a folder', async () => {
     const w = make()
     await flushPromises()

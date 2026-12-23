@@ -9,8 +9,8 @@ const pickFiles = vi.fn()
 vi.mock('~/components/media/MediaLibrary.vue', () => ({
   __esModule: true,
   default: defineComponent({
-    props: ['mode', 'kind', 'multiple', 'startUpload', 'canEdit'],
-    emits: ['choose', 'cancel'],
+    props: ['mode', 'kind', 'multiple', 'startUpload', 'canEdit', 'folder'],
+    emits: ['choose', 'cancel', 'update:folder'],
     setup(props, { expose }) {
       expose({ pickFiles })
       return () => h('div', { class: 'lib', 'data-mode': props.mode, 'data-edit': String(props.canEdit) })
@@ -20,7 +20,7 @@ vi.mock('~/components/media/MediaLibrary.vue', () => ({
 
 stubNuxt()
 const role = ref<string | null>('admin')
-vi.stubGlobal('useWorkspace', () => ({ role, projectOpen: ref(true) }))
+vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 const { useMediaOverlay } = await import('~/composables/useMediaOverlay')
 vi.stubGlobal('useMediaOverlay', useMediaOverlay)
 const { useShell } = await stubShell()
@@ -45,6 +45,13 @@ describe('the Media overlay body', () => {
     expect(pickFiles).toHaveBeenCalledTimes(1)
     expect(track).toHaveBeenCalledWith('media.upload_started', { entry: 'new_menu' })
     expect(useShell().uploadRequest.value).toBeNull()
+  })
+
+  it('opens again in the folder that was open last', async () => {
+    const first = make()
+    first.getComponent(Library).vm.$emit('update:folder', 'f1')
+    first.unmount()
+    expect(make().getComponent(Library).props('folder')).toBe('f1')
   })
 
   it('takes an upload asked while it is open', async () => {
