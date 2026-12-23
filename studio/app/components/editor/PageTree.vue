@@ -9,7 +9,7 @@ import { GTButton, GTIcon, GTSearchField, GTSelect, GTSpinner } from '@grundtone
 import { LEGEND } from '~/utils/editor/status'
 import type { TreeItem } from '~/utils/editor/types'
 
-const props = defineProps<{ currentId?: string; types: string[]; canEdit: boolean }>()
+const props = defineProps<{ currentId?: string; types: string[]; canEdit?: boolean }>()
 const emit = defineEmits<{ open: [item: TreeItem] }>()
 const { t } = useT()
 const { editor } = useResonans()
