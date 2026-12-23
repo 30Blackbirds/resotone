@@ -23,6 +23,25 @@ type Problem struct {
 	// reference, site, assetKind, alt, formatting.
 	Rule    string `json:"rule"`
 	Message string `json:"message"`
+	// Asset is the file an alt problem is about.
+	Asset string `json:"asset,omitempty"`
+	// Advice marks a problem that is shown but does not stop a publish: an
+	// image without alt text under the project's rule alone (US-R229).
+	Advice bool `json:"advice,omitempty"`
+}
+
+// Blocks reports whether any of the problems stops a publish.
+func Blocks(problems []Problem) bool { return len(Blocking(problems)) > 0 }
+
+// Blocking returns the problems that stop a publish.
+func Blocking(problems []Problem) []Problem {
+	var out []Problem
+	for _, p := range problems {
+		if !p.Advice {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Lookups answers what the rules need to know about other records. Either
@@ -44,7 +63,8 @@ type RuleOptions struct {
 	// must be filled in. "" accepts any language.
 	DefaultLocale string
 	// ProjectRequiresAlt is the project rule "Require alt text on images":
-	// a floor that a field can only add to (US-R229).
+	// a floor that a field can only add to (US-R229). Alone it gives advice:
+	// images chosen before the rule was switched on stay publishable.
 	ProjectRequiresAlt bool
 	Lookups            Lookups
 	// SkipRequired checks a draft: every rule but "fill this in" (required,
@@ -111,7 +131,13 @@ func (c *ruleCheck) fields(fields []Field, obj map[string]any, prefix string) {
 	}
 	c.depth++
 	defer func() { c.depth-- }()
+	shown := c.visible(fields, obj)
 	for _, f := range fields {
+		// A hidden field keeps its value, and nobody can fill it in or fix it
+		// while it is hidden, so none of its rules apply (US-R241).
+		if !shown[f.Name] {
+			continue
+		}
 		path := join(prefix, f.Name)
 		v := obj[f.Name]
 		if f.Type == TypeComponent && v == nil && c.within[f.Component] == 0 {
@@ -147,6 +173,14 @@ func (c *ruleCheck) empty(f Field, v any) bool {
 	case []any:
 		return len(t) == 0
 	case map[string]any:
+		if f.Type == TypeLink {
+			target, _ := t["target"].(string)
+			return strings.TrimSpace(target) == ""
+		}
+		if f.Type == TypeAsset {
+			id, _ := assetValue(t)
+			return id == ""
+		}
 		if f.I18n && isI18nScalar(f.Type) {
 			if c.opt.DefaultLocale != "" {
 				return c.empty(Field{Type: f.Type}, t[c.opt.DefaultLocale])
@@ -352,6 +386,8 @@ func (c *ruleCheck) asset(f Field, v any, path string) {
 	// The project rule is a floor; a field can only add to it (US-R229).
 	if kind == AssetImages && (f.RequireAlt || c.opt.ProjectRequiresAlt) && !fieldAlt && !hasAlt {
 		c.add(path, f.Name, "alt", "needs alt text")
+		p := &c.problems[len(c.problems)-1]
+		p.Asset, p.Advice = id, !f.RequireAlt
 	}
 }
 

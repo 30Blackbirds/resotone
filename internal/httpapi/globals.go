@@ -280,6 +280,13 @@ func (h *Handlers) saveGlobalDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
+	before := json.RawMessage(`{}`)
+	if found {
+		before = cur.Body
+	}
+	if h.altRefused(w, r, tid, c.Name, before, clean) {
+		return
+	}
 	var d content.EditorDocument
 	if found {
 		d, err = h.editorial.SaveDraft(r.Context(), tid, cur.ID, content.DraftInput{Body: &clean, BaseVersion: in.BaseVersion})
@@ -360,7 +367,7 @@ func (h *Handlers) publishGlobal(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	if len(problems) > 0 {
+	if schema.Blocks(problems) {
 		writeJSON(w, http.StatusUnprocessableEntity, ruleBroken(problems))
 		return
 	}

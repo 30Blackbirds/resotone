@@ -32,13 +32,13 @@ type compEnv struct {
 	logs  *bytes.Buffer
 }
 
-func newCompEnv(t *testing.T) compEnv {
+func newCompEnv(t *testing.T, opts ...media.ServiceOption) compEnv {
 	t.Helper()
 	docs := content.NewMemoryStore()
 	store := components.NewMemoryStore(docs)
 	regs := &components.Registries{Store: store}
 	svc := &components.Service{Store: store, Changed: regs.Invalidate}
-	mediaSvc := media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))
+	mediaSvc := media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"), opts...)
 	var logs bytes.Buffer
 	h := NewRouter(Deps{
 		Store:      docs,

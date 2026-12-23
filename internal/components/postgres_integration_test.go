@@ -304,3 +304,55 @@ func TestPostgresRegistriesServeTheStoredModel(t *testing.T) {
 		t.Fatalf("an empty project's registry = %d types, %v", len(other.DocTypes()), err)
 	}
 }
+
+// US-R207: usage is counted within the project. The same component names and
+// a document using one of them in another project change nothing here.
+func TestPostgresUsageStaysInItsProject(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	a, b := uuid.New(), uuid.New()
+	for _, project := range []uuid.UUID{a, b} {
+		mustCreate(t, p.svc, project, "quote", schema.KindNestable)
+		mustCreate(t, p.svc, project, "page", schema.KindContentType)
+	}
+	mustDoc(t, p.docs, b, "page", "home", `{"body":[{"_type":"quote"}]}`)
+	for project, unused := range map[uuid.UUID]bool{a: true, b: false} {
+		got, err := p.svc.ListWithUsage(ctx, project)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("ListWithUsage = %+v, %v", got, err)
+		}
+		for _, c := range got {
+			if c.Usage.Unused != unused {
+				t.Errorf("%s unused = %v, want %v", c.Name, c.Usage.Unused, unused)
+			}
+		}
+	}
+}
+
+// US-R242: a duplicated field is a new field. No document gets a value in it.
+func TestPostgresDuplicatedFieldIsEmpty(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	c := mustCreate(t, p.svc, project, "release", schema.KindContentType)
+	front := field("coverFront", schema.TypeString)
+	front.Group, front.Width = "SEO", schema.WidthHalf
+	c = mustAdd(t, p.svc, project, c.ID, front)
+	d := mustDoc(t, p.docs, project, "release", "a", `{"coverFront":"kept"}`)
+
+	back := front
+	back.Name = "coverBack"
+	if _, err := p.svc.Save(ctx, project, c.ID, components.SaveInput{Version: c.Version, Fields: []components.FieldInput{{Field: front}, {Field: back}}}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := p.svc.Get(ctx, project, c.ID)
+	if err != nil || len(saved.Fields) != 2 || saved.Fields[1].Name != "coverBack" || saved.Fields[1].Group != "SEO" || saved.Fields[1].Width != schema.WidthHalf {
+		t.Fatalf("saved = %+v, %v", saved.Fields, err)
+	}
+	got, _ := p.docs.Get(ctx, project, d.ID)
+	var body map[string]any
+	_ = json.Unmarshal(got.Body, &body)
+	if len(body) != 1 || body["coverFront"] != "kept" {
+		t.Fatalf("body after duplicating a field = %s", got.Body)
+	}
+}

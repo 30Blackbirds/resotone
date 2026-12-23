@@ -329,6 +329,27 @@ components:
           type: boolean
         removed:
           type: boolean
+        group:
+          type: string
+          maxLength: 40
+          description: The tab the field is under in the editor. Empty is Content.
+        width:
+          type: string
+          enum: [full, half]
+          description: The field's width in the editor. Full when left out.
+        useAsTitle:
+          type: boolean
+          description: The field names the component in lists. At most one field of a component,
+            of type string, text, number, date or enum. With none, the first field that can be a
+            title names a component inside a document, and a document keeps its own title.
+        showWhen:
+          type: string
+          description: Another field of the same component. The field is shown only when that one
+            is filled in. A hidden field keeps its value and none of its rules apply.
+        requireAlt:
+          type: boolean
+          description: Asset fields. An image needs alt text before it can be used here. The
+            project's own rule is a floor; this can only add to it.
         renamedFrom:
           type: string
           description: On save only. The field's previous name; its values move with it.
@@ -360,7 +381,7 @@ components:
     Problem:
       type: object
       description: A rule of the component that a document breaks. It blocks publishing, not
-        saving.
+        saving, unless advice is true.
       required: [rule, message]
       properties:
         path:
@@ -371,6 +392,13 @@ components:
           type: string
         message:
           type: string
+        asset:
+          type: string
+          description: The file an alt problem is about.
+        advice:
+          type: boolean
+          description: Shown, but does not stop a publish. An image without alt text where only the
+            project requires it.
     WebhookTarget:
       type: object
       description: A webhook target. The signing secret and the header value are never returned; only whether one is stored and the end of it.
@@ -2716,7 +2744,7 @@ paths:
   /api/v1/documents/tree:
     get:
       summary: "The page tree"
-      description: "Every document with its status (draft, published, changed) and any scheduled publish. ?q searches title and slug, ?type filters. Singleton types are left out."
+      description: "Every document with its status (draft, published, changed) and any scheduled publish. ?q searches title and slug, ?type filters. A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out."
       security:
       - editorJWT: []
       responses:
@@ -2739,7 +2767,7 @@ paths:
           description: "Not found for this tenant"
     put:
       summary: "Save the draft"
-      description: "Nothing goes live. A published document becomes \"changed\". Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken. Empty required fields are allowed; a value that breaks a field rule is a 422."
+      description: "Nothing goes live. A published document becomes \"changed\". Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken. Empty required fields are allowed; a value that breaks a field rule is a 422. An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
       security:
       - editorJWT: []
       responses:
@@ -3625,7 +3653,7 @@ paths:
   /api/v1/globals/{component}/draft:
     put:
       summary: "Save the draft of a global component"
-      description: "Editor and up. The first save makes the component's document. Empty required fields do not stop a save. A navigation item with a bad address or a link to a page that does not exist is refused (422 with problems). baseVersion as for documents."
+      description: "Editor and up. The first save makes the component's document. Empty required fields do not stop a save. A navigation item with a bad address or a link to a page that does not exist is refused (422 with problems), and so is an image without the alt text its field requires (422 alt_required). baseVersion as for documents."
       security:
       - editorJWT: []
       requestBody:
@@ -3778,9 +3806,15 @@ paths:
   /api/v1/components:
     get:
       summary: "The project's components"
-      description: "Viewer and up."
+      description: "Viewer and up. With include=usage each component also says where it is used, and whether it is unused: no field allows or refers to it and no document is of its type or holds it."
       security:
       - editorJWT: []
+      parameters:
+      - name: include
+        in: query
+        schema:
+          type: string
+          enum: [usage]
       responses:
         '200':
           description: OK
@@ -3793,7 +3827,12 @@ paths:
                   components:
                     type: array
                     items:
-                      $ref: '#/components/schemas/Component'
+                      allOf:
+                      - $ref: '#/components/schemas/Component'
+                      - type: object
+                        properties:
+                          usage:
+                            $ref: '#/components/schemas/ComponentUsage'
         '400':
           description: Bad id or body; the message names the member
         '401':
@@ -4054,6 +4093,8 @@ paths:
           description: Below the role this route needs
         '404':
           description: No such component or field in this project
+        '409':
+          description: Another field is shown only when this one is filled in (code field_is_condition, fields names them)
         '501':
           description: Components are not wired on this server
     parameters:

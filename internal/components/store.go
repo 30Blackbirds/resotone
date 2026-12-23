@@ -30,6 +30,9 @@ var (
 	ErrFieldTaken = errors.New("components: the component already has a field of that name")
 	// ErrFieldNotFound: no field of that name (or not a removed one, on restore).
 	ErrFieldNotFound = errors.New("components: field not found")
+	// ErrCondition: a field another field's "Show only when" names cannot
+	// be deleted before that is changed (US-R243). See ConditionError.
+	ErrCondition = errors.New("components: another field is shown only when this one is filled in")
 	// ErrFieldDropped: a save left out an existing field. Fields are deleted
 	// one at a time with Delete field, which keeps their values.
 	ErrFieldDropped = errors.New("components: a save cannot leave out a field; delete it with Delete field")
