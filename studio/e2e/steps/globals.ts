@@ -391,10 +391,18 @@ When('I reopen Global settings on the navigation', async ({ page }) => {
   await tab(page, tabLabel(NAV)).click()
 })
 
+/** The dialog, once it has the focus. It takes it a frame after it opens, and
+ *  text typed before that is lost. */
+async function openDialog(page: Page, name: string): Promise<Locator> {
+  const dialog = page.getByRole('dialog', { name })
+  await expect(dialog.locator(':focus')).toHaveCount(1)
+  return dialog
+}
+
 When('I add an item linking to a page', async ({ page, world }) => {
   const pg = pages.get(world)!.spare!
   await pressable(page, 'Add item').click()
-  const dialog = page.getByRole('dialog', { name: 'Add item' })
+  const dialog = await openDialog(page, 'Add item')
   await dialog.getByLabel('Label', { exact: true }).fill(band(5).name)
   await dialog.getByLabel('Page', { exact: true }).selectOption({ label: `${pg.title} · /${pg.slug}` })
   await dialog.getByRole('button', { name: 'Add', exact: true }).click()
@@ -402,7 +410,7 @@ When('I add an item linking to a page', async ({ page, world }) => {
 
 When('I add an item linking to an address', async ({ page }) => {
   await pressable(page, 'Add item').click()
-  const dialog = page.getByRole('dialog', { name: 'Add item' })
+  const dialog = await openDialog(page, 'Add item')
   await dialog.getByLabel('Label', { exact: true }).fill(album(3).title)
   await dialog.getByLabel('A web address').check()
   await dialog.getByLabel('Web address', { exact: true }).fill('https://example.com/shop')
@@ -420,7 +428,7 @@ When('I choose {string} on the item {int}', async ({ page }, action: string, n: 
 })
 
 When('I change its label', async ({ page }) => {
-  const dialog = page.getByRole('dialog', { name: 'Edit item' })
+  const dialog = await openDialog(page, 'Edit item')
   await dialog.getByLabel('Label', { exact: true }).fill(album(4).title)
   await dialog.getByRole('button', { name: 'Done' }).click()
 })
@@ -436,7 +444,8 @@ Then('the item {int} is gone', async ({ page }, n: number) => {
 // --- Adding and renaming navigations ------------------------------------------------------
 
 When('I type the name of a new navigation', async ({ page }) => {
-  await page.getByRole('dialog', { name: 'Add navigation' }).getByLabel('Name').fill(NEW_NAV)
+  const dialog = await openDialog(page, 'Add navigation')
+  await dialog.getByLabel('Name').fill(NEW_NAV)
 })
 
 Then('the dialog {string} asks for {string} with the hint {string}', async ({ page }, title: string, label: string, hint: string) => {
@@ -462,7 +471,8 @@ Then('the rename dialog holds the current name', async ({ page }) => {
 })
 
 When('I type a new name for the navigation', async ({ page }) => {
-  await page.getByRole('dialog', { name: 'Rename navigation' }).getByLabel('Name').fill(RENAMED_NAV)
+  const dialog = await openDialog(page, 'Rename navigation')
+  await dialog.getByLabel('Name').fill(RENAMED_NAV)
 })
 
 Then('the navigation has its new name', async ({ page }) => {
