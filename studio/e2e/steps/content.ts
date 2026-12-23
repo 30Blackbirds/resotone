@@ -89,6 +89,31 @@ Given('the project has a page with a banner whose required fields are empty', as
   subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { sections: [{ _type: 'banner' }] }))
 })
 
+// Everything between the page and the field is closed: the page's second tab,
+// the grid, and the second tab of the single component in it.
+Given('the project has a page with a required field in the second tab of a nested component', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.component(inst, s, p, 'button', 'nestable', [
+    { name: 'address', type: 'string', label: 'Address' },
+    { name: 'button_text', type: 'string', label: 'Button text', required: true, group: 'SEO' },
+  ])
+  await seed.component(inst, s, p, 'panel', 'nestable', [{ name: 'action', type: 'component', label: 'Action', component: 'button' }])
+  await seed.component(inst, s, p, 'grid', 'nestable', [{ name: 'panels', type: 'blocks', label: 'Panels', allow: ['panel'] }])
+  await seed.component(inst, s, p, CAMPAIGN, 'content_type', [
+    { name: 'lead', type: 'string', label: 'Lead', group: 'Page' },
+    { name: 'sections', type: 'blocks', label: 'Sections', allow: ['grid'], group: 'Sections' },
+  ])
+  subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { sections: [{ _type: 'grid', panels: [{ _type: 'panel' }] }] }))
+})
+
+When('I press the tab {string}', async ({ page }, name: string) => {
+  await page.getByRole('tab', { name, exact: true }).click()
+})
+
+Then('I do not see the field {string}', async ({ page }, label: string) => {
+  await expect(input(page, label)).toHaveCount(0)
+})
+
 // --- Creating a page ----------------------------------------------------------------
 
 When('I choose {string} in the New menu', async ({ page }, item: string) => {
@@ -294,6 +319,10 @@ When('I open the banner', async ({ page }) => {
 })
 
 Then('the banner is open with the cursor in {string}', async ({ page }, label: string) => {
+  await expect(input(page, label)).toBeFocused()
+})
+
+Then('the cursor is in {string}', async ({ page }, label: string) => {
   await expect(input(page, label)).toBeFocused()
 })
 

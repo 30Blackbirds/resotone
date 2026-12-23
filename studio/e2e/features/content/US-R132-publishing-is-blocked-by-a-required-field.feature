@@ -38,6 +38,21 @@ Feature: Publishing is blocked by a required field
     When I press "Intro is required"
     Then the banner is open with the cursor in "Intro"
 
+  @AC-1 @AC-3
+  Scenario: The field is found in the second tab of a component inside a closed one
+    Given I have an organisation with a project
+    And the project has a page with a required field in the second tab of a nested component
+    And I am signed in in this browser
+    And I open the project
+    And I open the page in the editor
+    When I press "Publish"
+    Then the cursor is in "Button text"
+    And I see "Button text is required"
+    When I press the tab "Page"
+    Then I do not see the field "Button text"
+    When I press "Button text is required"
+    Then the cursor is in "Button text"
+
   @AC-4
   Scenario: The same draft can be saved
     Given I have an organisation with a project
