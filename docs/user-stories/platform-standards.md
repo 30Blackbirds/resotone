@@ -282,7 +282,7 @@ The delivery API serves published documents only and is read-only; preview docum
 
 ## 11. Testing
 
-Every acceptance criterion in a story ends with its layer in brackets: **Unit**, **Integration**, **API**, **E2E**.
+Every acceptance criterion in a story ends with its layer in brackets: **Unit**, **Integration**, **API**, **E2E**. The marker says where the criterion can be seen. It asks for an automated test in CI, at the lowest layer that proves it. **E2E** asks for a browser scenario only when the criterion belongs to a key flow (below); any other criterion marked E2E gets a unit, integration or API test.
 
 | Layer | What it is in Resotone (measured) | Where it runs |
 |---|---|---|
@@ -291,12 +291,13 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 | API | Go tests that call the HTTP handlers (`internal/httpapi/*_test.go`, `internal/delivery/*_test.go`, `internal/app/routes_test.go`) and the contract tests in `internal/apidocs` (route drift, OpenAPI validity, delivery response shapes). | `Lint + Test` |
 | E2E | Playwright with playwright-bdd: `studio/e2e/features/**/*.feature`, run with `pnpm e2e` in `studio/` against the stack `scripts/e2e-stack.sh` starts. | CI job `E2E (Playwright)` |
 
-**Rule: E2E (decided 2026-12-21).**
+**Rule: E2E (decided 2026-12-21, changed 2026-12-23).**
+- Browser tests cover the key flows only: signing in, creating and publishing a page, uploading a file, roles and access, and deletion. A fix needs a unit, integration or API test; only a change to a key flow needs a browser scenario.
 - Tool: Playwright with playwright-bdd; Cypress and Nightwatch were rejected.
-- Each criterion is one Gherkin scenario in a `.feature` file, tagged with its story id (`@US-R…`). The scenarios describe what a person sees: visible text and roles, no selectors.
-- The scenarios run on Playwright's own runner: in parallel, with retries and traces, in Chromium, Firefox and WebKit, in the light and dark theme, with axe.
-- CI starts the stack (`scripts/e2e-stack.sh`: Postgres, the API with fakes, and Studio), runs `pnpm e2e`, publishes JUnit results, and keeps the trace and HTML report on failure.
-- A coverage check (`pnpm e2e:coverage`) reads the stories in this folder and fails when a criterion in scope has no scenario.
+- Each key-flow criterion is one Gherkin scenario in a `.feature` file, tagged with its story and criterion (`@US-R… @AC-…`). The scenarios describe what a person sees: visible text and roles, no selectors.
+- The scenarios run on Playwright's own runner: in parallel, with retries and traces, with axe. A pull request and a push to main run Chromium in the light and dark theme (`pnpm e2e`). Chromium, Firefox and WebKit in both themes run every night and when started by hand (`pnpm e2e:full`); a night that does not pass opens an issue.
+- CI starts the stack (`scripts/e2e-stack.sh`: Postgres, the API with fakes, and Studio), runs the scenarios, publishes JUnit results, and keeps the trace and HTML report on failure.
+- A coverage check (`pnpm e2e:coverage`) reads the stories in this folder and fails when a criterion of a key flow has no scenario. The key flows are listed in `studio/e2e/story-coverage.json`.
 
 **Rule: fixtures and test data.**
 - Tests build their own data. Names such as Musikskolen Gasolin', Kobber Natbus or Agnes Hedegaard may appear as data only.

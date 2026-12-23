@@ -5,8 +5,9 @@
 // app/assets/theme.css) rather than following the system setting, and Studio
 // has no switch for it yet. The dark projects therefore set the attribute
 // before the page's own scripts run, so each scenario and its accessibility
-// check also cover the dark ramp. colorScheme is emulated as well, for
-// anything that does follow the system.
+// check also cover the dark ramp; that check asserts the theme is really on
+// (steps/common.ts). colorScheme is emulated as well, for anything that does
+// follow the system.
 import { randomBytes } from 'node:crypto'
 import type { Cookie, Request } from '@playwright/test'
 import { test as base, createBdd } from 'playwright-bdd'
@@ -75,7 +76,13 @@ export const test = base.extend<Options & { world: World }>({
   theme: ['light', { option: true }],
   page: async ({ page, theme }, use) => {
     if (theme === 'dark') {
-      await page.addInitScript(() => document.documentElement.setAttribute('data-theme', 'dark'))
+      // In Chromium and WebKit this runs before <html> exists, so it is marked
+      // as soon as it is added.
+      await page.addInitScript(() => {
+        const mark = () => document.documentElement?.setAttribute('data-theme', 'dark')
+        mark()
+        new MutationObserver(mark).observe(document, { childList: true })
+      })
     }
     await use(page)
   },

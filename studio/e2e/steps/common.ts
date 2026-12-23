@@ -3,7 +3,7 @@
 // does, by role and visible text, never by CSS class.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
-import { Given, Then, When } from '../support/fixtures'
+import { Given, Then, When, type Options } from '../support/fixtures'
 
 /** The screens a scenario opens by name, and where they are. */
 export const SCREENS: Record<string, string> = {
@@ -68,27 +68,37 @@ Then('I am on the sign-in screen', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
 })
 
-/** WCAG 2.1 A and AA, as axe-core checks them, on the page or one part of it. */
-async function expectAccessible(page: Page, include?: string) {
+/** The theme the page is drawn in, read from its background, so that a theme
+ *  that was asked for but did not take effect is seen. */
+const drawnTheme = (page: Page): Promise<Options['theme']> =>
+  page.evaluate(() => {
+    const [r = 0, g = 0, b = 0] = (getComputedStyle(document.body).backgroundColor.match(/\d+/g) ?? []).map(Number)
+    return r + g + b < 384 ? 'dark' : 'light'
+  })
+
+/** WCAG 2.1 A and AA, as axe-core checks them, on the page or one part of it,
+ *  in the theme of the project. */
+async function expectAccessible(page: Page, theme: Options['theme'], include?: string) {
+  expect(await drawnTheme(page), 'the theme the page is drawn in').toBe(theme)
   const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
   const result = await (include ? axe.include(include) : axe).analyze()
   const found = result.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
   expect(found, 'axe violations').toEqual([])
 }
 
-Then('the screen passes the accessibility check', async ({ page }) => {
+Then('the screen passes the accessibility check', async ({ page, theme }) => {
   await expect(page.getByRole('heading').first()).toBeVisible()
   await settle(page)
-  await expectAccessible(page)
+  await expectAccessible(page, theme)
 })
 
 /** The open dialogs alone (a window may open over another), once the top one
  *  has finished appearing: colours measured halfway through its transition are
  *  not the ones a person reads. */
-Then('the dialog passes the accessibility check', async ({ page }) => {
+Then('the dialog passes the accessibility check', async ({ page, theme }) => {
   await expect(page.getByRole('dialog').or(page.getByRole('alertdialog')).last()).toBeVisible()
   await settle(page)
-  await expectAccessible(page, '[role="dialog"], [role="alertdialog"]')
+  await expectAccessible(page, theme, '[role="dialog"], [role="alertdialog"]')
 })
 
 /** The page at rest for a contrast check: no pointer over a control (a hover

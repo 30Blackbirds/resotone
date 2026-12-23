@@ -1,10 +1,14 @@
-# Browser tests of the acceptance criteria: `pnpm e2e` in studio/ starts the
-# test stack (scripts/e2e-stack.sh: Postgres, the API with the e2e fakes, and
-# Studio) and runs every Gherkin scenario in Chromium, Firefox and WebKit, each
-# in the light and the dark theme.
+# Browser tests: `pnpm e2e` in studio/ starts the test stack
+# (scripts/e2e-stack.sh: Postgres, the API with the e2e fakes, and Studio) and
+# runs every Gherkin scenario in Chromium, in the light and the dark theme.
+# That is what a pull request and a push to main get.
+#
+# Every night, and when started by hand (do so before a release), the same job
+# runs `pnpm e2e:full` instead: Chromium, Firefox and WebKit, in both themes. A
+# night that does not pass opens an issue, or comments on the one still open.
 #
 # `pnpm e2e:coverage` runs first: it needs no browser and fails when a criterion
-# in scope (docs/user-stories, studio/e2e/story-coverage.json) has no scenario.
+# of a key flow (studio/e2e/story-coverage.json) has no scenario.
 name: CI (E2E)
 
 on:
@@ -12,6 +16,9 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '43 2 * * *'
+  workflow_dispatch:
 
 # No `paths:` filter, for the reason ci-studio.yml gives: a required check that
 # is never produced blocks a pull request forever.
@@ -19,8 +26,10 @@ on:
 permissions:
   contents: read
 
+# The event is part of the group: a push to main and the nightly run share a
+# ref, and neither may cancel the other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,6 +37,8 @@ jobs:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     defaults:
       run:
         working-directory: studio
@@ -50,18 +61,18 @@ jobs:
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
-      - name: Every criterion in scope has a scenario
+      - name: Every key-flow criterion has a scenario
         run: pnpm e2e:coverage
 
       # The browsers of the Playwright version the lockfile pins, with the
       # system libraries they need.
       - name: Install browsers
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
+        run: pnpm exec playwright install --with-deps chromium ${{ env.FULL == 'true' && 'firefox webkit' || '' }}
 
       # The stack script builds the API, the fakes and Studio, then starts them;
       # Postgres runs in Docker (scripts/e2e-compose.yml).
       - name: Run the scenarios
-        run: pnpm e2e
+        run: pnpm ${{ env.FULL == 'true' && 'e2e:full' || 'e2e' }}
 
       - name: Summarise the results
         if: always()
@@ -91,3 +102,35 @@ jobs:
           # .e2e/ is a hidden folder, which the action skips by default.
           include-hidden-files: true
           retention-days: 14
+
+  # GitHub mails a failed scheduled run only to whoever last edited the
+  # schedule, so the failure is also an issue everyone can see. `!= 'success'`
+  # and not failure(): a job stopped by its timeout counts as cancelled.
+  report-nightly:
+    name: Report a failed night
+    needs: e2e
+    if: always() && github.event_name == 'schedule' && needs.e2e.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The nightly browser tests did not pass
+          BODY: |
+            Result: ${{ needs.e2e.result }}, on ${{ github.sha }}.
+            Run, with the report and traces: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Close this issue when a full run passes again.
+        run: |
+          set -euo pipefail
+          open="$(gh issue list --state open --app github-actions --limit 100 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY" --label bug
+          fi

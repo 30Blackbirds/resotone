@@ -287,7 +287,9 @@ Then('it shows the new address as not confirmed yet', async ({ page, world }) =>
 
 When('I open the address change link sent to the new address', async ({ page, world }) => {
   await openLink(page, world, newAddress(world), 'address change')
-  await expect(page.getByRole('alert')).toHaveCount(0)
+  // The page goes to the account by itself once the address is confirmed;
+  // opening another screen before that aborts one of the two navigations.
+  await expect(page).toHaveURL(/\/account$/)
 })
 
 Then('my account shows the new email', async ({ page, world }) => {

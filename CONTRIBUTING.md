@@ -39,18 +39,34 @@ from a locally-green branch.
 
 Go version comes from `go.mod` and is pinned; don't bump it in a feature PR.
 
+### Which test your change needs
+
+- **A fix or a feature needs a unit, integration or API test**: the lowest layer that
+  proves it. You do not need to write a browser test.
+- **Only a change to a key flow needs a browser scenario.** The key flows are signing in,
+  creating and publishing a page, uploading a file, roles and access, and deletion.
+
+Every acceptance criterion in a [user story](docs/user-stories/README.md) has an automated
+test in CI on the same terms. A criterion marked `(E2E)` outside the key flows is proved at
+a lower layer.
+
 ### Browser tests
 
-Every acceptance criterion marked `(E2E)` in a [user story](docs/user-stories/README.md) that is in scope has a Gherkin scenario in
-`studio/e2e/features`, tagged with the story and the criterion (`@US-R007 @AC-2`). They
-run on Playwright, in Chromium, Firefox and WebKit, each in the light and the dark theme,
-with an accessibility check (axe) on the screens that ask for one:
+A browser scenario is Gherkin in `studio/e2e/features`, tagged with the story and the
+criterion (`@US-R007 @AC-2`). It runs on Playwright, with an accessibility check (axe) on
+the screens that ask for one:
 
 ```bash
 cd studio
-pnpm exec playwright install chromium firefox webkit   # once
-pnpm e2e                                               # JUnit in test-results/junit.xml
+pnpm exec playwright install chromium   # once
+pnpm e2e                                # JUnit in test-results/junit.xml
 ```
+
+`pnpm e2e` runs Chromium in the light and the dark theme, as a pull request does. Every
+night CI runs `pnpm e2e:full`: Chromium, Firefox and WebKit, in both themes. A maintainer
+also starts it by hand before a release (`gh workflow run ci-e2e.yml`). A night that does
+not pass opens an issue. To run one project of the full set, install its browser and use
+`pnpm e2e:full --project=firefox-dark`.
 
 `pnpm e2e` starts the test stack itself (`scripts/e2e-stack.sh run`): Postgres, two API
 installations (one with mail and single sign-on, one without) with the test fakes of
@@ -64,9 +80,12 @@ scripts/e2e-stack.sh status
 scripts/e2e-stack.sh down
 ```
 
-`pnpm e2e:coverage` fails when a criterion in scope has no scenario, or a scenario's tags
-point at no criterion. The stories' directory and the scope are in
-`studio/e2e/story-coverage.json`; `E2E_STORIES_DIR` points it at another directory.
+`pnpm e2e:coverage` fails when a criterion of a key flow has no scenario, or a scenario's
+tags point at no criterion marked `(E2E)`. `studio/e2e/story-coverage.json` holds the
+stories' directory and the key flows, as stories (`US-R010`), ranges (`US-R001..US-R007`)
+and single criteria (`US-R289 @AC-4`). A key flow that is not built or not covered yet is
+not in the file: add its criteria in the pull request that adds their scenarios.
+`E2E_STORIES_DIR` points the check at another directory.
 
 ## The one rule that is really ours
 
