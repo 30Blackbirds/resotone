@@ -1,3 +1,20 @@
+## [3.26.3](https://github.com/30blackbirds/resotone/compare/v3.26.2...v3.26.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **accounts:** give one answer to every sign-in that does not succeed ([3949c52](https://github.com/30blackbirds/resotone/commit/3949c527f7f7a811df5382f672c53783374b9dfe))
+* **content:** decide a delete and a publish on what is written ([e572f5b](https://github.com/30blackbirds/resotone/commit/e572f5b219595596c19fa23cf0531c02f7b8d510))
+* **delivery:** a preview link follows its own project ([d221669](https://github.com/30blackbirds/resotone/commit/d221669810451f4c946e7a6c58819221c5c52ba0))
+* **media:** a file in the bin has no public address until it is restored ([1b8c10d](https://github.com/30blackbirds/resotone/commit/1b8c10dbdb1b1fa8bb6541c351e8a91d09457d2d))
+
+
+### ACTION REQUIRED
+
+* **media:** purge the CDN in front of /_assets once after the upgrade, so it takes
+over the new cache time. The upgrade adds an index to the assets table; uploads wait
+while it is built.
+
 ## [3.26.2](https://github.com/30blackbirds/resotone/compare/v3.26.1...v3.26.2) (2026-12-23)
 
 
