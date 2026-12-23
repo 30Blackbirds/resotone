@@ -9,7 +9,7 @@ import {
   linkView,
   moveItem,
   navigationField,
-  navigationNameProblem,
+  componentNameProblem,
   newKey,
   pickTab,
   validAddress,
@@ -40,20 +40,20 @@ const item = (key: string, label: string, link: NavItem['link']): NavItem => ({ 
 
 describe('navigation names (US-R152, US-R155)', () => {
   it('takes a component name', () => {
-    expect(navigationNameProblem(main, [])).toBe('')
-    expect(navigationNameProblem(`${main}_2`, [])).toBe('')
+    expect(componentNameProblem(main, [])).toBe('')
+    expect(componentNameProblem(`${main}_2`, [])).toBe('')
   })
 
   it('refuses an empty name, a name of the wrong shape and a taken one', () => {
-    expect(navigationNameProblem('  ', [])).toBe('empty')
-    expect(navigationNameProblem(`2${main}`, [])).toBe('shape')
-    expect(navigationNameProblem(`${main}-menu`, [])).toBe('shape')
-    expect(navigationNameProblem(main.toLowerCase(), [main])).toBe('taken')
+    expect(componentNameProblem('  ', [])).toBe('empty')
+    expect(componentNameProblem(`2${main}`, [])).toBe('shape')
+    expect(componentNameProblem(`${main}-menu`, [])).toBe('shape')
+    expect(componentNameProblem(main.toLowerCase(), [main])).toBe('taken')
   })
 
   it('lets a rename keep its own name', () => {
-    expect(navigationNameProblem(main, [main, footer], main)).toBe('')
-    expect(navigationNameProblem(footer, [main, footer], main)).toBe('taken')
+    expect(componentNameProblem(main, [main, footer], main)).toBe('')
+    expect(componentNameProblem(footer, [main, footer], main)).toBe('taken')
   })
 })
 

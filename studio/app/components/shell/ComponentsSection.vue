@@ -1,0 +1,849 @@
+<script setup lang="ts">
+// Components (US-R200 to US-R243): the project's content types and the
+// components that go inside them, grouped by kind, with the fields of the
+// chosen one and the settings of the chosen field. Everything done to the
+// fields is a draft until Save, which sends it in one step; only deleting or
+// restoring a field acts at once, after asking. Below Admin it can be read.
+//
+// The component is in the address (?tab=), so it survives a reload.
+import {
+  GTAlert, GTBadge, GTButton, GTCheckbox, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTRadioGroup, GTSelect, GTSpinner,
+  GTStack, useToast,
+} from '@grundtone/vue'
+import FieldList from '~/components/model/FieldList.vue'
+import FieldSettings from '~/components/model/FieldSettings.vue'
+import { useComponents, type TypePreview } from '~/composables/useComponents'
+import { useLists, type List } from '~/composables/useLists'
+import type { Field, FieldType } from '~/composables/useResonans'
+import {
+  addField, changeField, changedSettings, dependsOn, dropField, droppedSettings, duplicateField, fieldNameProblem, isChanged, isReordered,
+  sharedNames, toDraft, toFields, typeDefaults, withType, type DraftField,
+} from '~/utils/componentDraft'
+import type { ComponentKind, FieldTypeInfo, ModelComponent } from '~/utils/components'
+import { apiError } from '~/utils/editor/errors'
+import { componentKinds, settingLabels, typeLabels } from '~/utils/fieldOptions'
+import { componentNameProblem, moveItem } from '~/utils/globals'
+import { track } from '~/utils/telemetry'
+import { atLeast } from '~/utils/workspace'
+
+const { t } = useT()
+const toast = useToast()
+const route = useRoute()
+const router = useRouter()
+const shell = useShell()
+const ws = useWorkspace()
+const api = useComponents()
+const { listAssets } = useResonans()
+
+// In development mode there is no role, so everything is offered; the server
+// still decides.
+const canEdit = computed(() => !ws.role.value || atLeast(ws.role.value, 'admin'))
+
+const KINDS = componentKinds(t)
+const kindOf = (k: ComponentKind) => KINDS.find((x) => x.value === k)!
+const typeName = typeLabels(t)
+const settingName = settingLabels(t)
+
+const components = ref<ModelComponent[]>([])
+const types = ref<FieldTypeInfo[]>([])
+const lists = ref<List[]>([])
+const projectAlt = ref(false)
+const loading = ref(true)
+const loadError = ref('')
+
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    ;[components.value, types.value] = await Promise.all([api.list(), api.fieldTypes()])
+    track('components.viewed', { components: components.value.length })
+    show(wanted.value)
+  } catch (e) {
+    loadError.value = apiError(e).message
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(() => {
+  void load()
+  // Both only fill in choices; the screen works without them.
+  useLists().lists().then((l) => (lists.value = l)).catch(() => {})
+  listAssets({ limit: 1 }).then((p) => (projectAlt.value = p.rules.requireAlt)).catch(() => {})
+})
+
+// --- the list -------------------------------------------------------------------
+const onlyUnused = ref(false)
+const unused = computed(() => components.value.filter((c) => c.usage?.unused).length)
+const groups = computed(() =>
+  KINDS.map((k) => ({ ...k, items: components.value.filter((c) => c.kind === k.value && (!onlyUnused.value || c.usage?.unused)) })).filter((g) => g.items.length),
+)
+function filterUnused(on: boolean) {
+  onlyUnused.value = on
+  if (on) track('components.unused_listed', { components: unused.value })
+}
+
+// --- the component ----------------------------------------------------------------
+const current = ref<ModelComponent | null>(null)
+const draft = ref<DraftField[]>([])
+const fieldKey = ref('')
+const field = computed(() => draft.value.find((f) => f.key === fieldKey.value) ?? draft.value[0])
+const dirty = computed(() => !!current.value && isChanged(current.value, draft.value))
+const removed = computed(() => current.value?.fields.filter((f) => f.removed) ?? [])
+
+const wanted = computed(() => components.value.find((c) => c.name === route.query.tab) ?? groups.value[0]?.items[0])
+
+function show(c: ModelComponent | undefined, fieldName = '') {
+  current.value = c ?? null
+  draft.value = c ? toDraft(c) : []
+  fieldKey.value = draft.value.find((f) => f.name === fieldName)?.key ?? draft.value[0]?.key ?? ''
+  clearErrors()
+}
+
+// The window asks before closing with unsaved changes; so does another component.
+watch(dirty, (d) => (shell.overlayDirty.value = d), { immediate: true })
+onBeforeUnmount(() => (shell.overlayDirty.value = false))
+const next = ref<{ name: string; field: string } | null>(null)
+function choose(name: string, fieldName = '') {
+  if (name === current.value?.name) {
+    fieldKey.value = draft.value.find((f) => f.name === fieldName)?.key ?? fieldKey.value
+    return
+  }
+  if (dirty.value) next.value = { name, field: fieldName }
+  else void openComponent(name, fieldName)
+}
+async function openComponent(name: string, fieldName = '') {
+  next.value = null
+  show(components.value.find((c) => c.name === name), fieldName)
+  await router.replace({ query: { ...route.query, tab: name } })
+}
+
+/** Takes the API's answer for a component. Usage counts are read again: a
+ *  field that names a component changes that one's too. */
+async function take(c: ModelComponent) {
+  current.value = { ...c, usage: current.value?.usage }
+  components.value = await api.list().catch(() => components.value.map((x) => (x.id === c.id ? c : x)))
+  current.value = components.value.find((x) => x.id === c.id) ?? current.value
+}
+
+const usedBy = computed(() => (current.value?.usage?.fields ?? []).map((ref) => ({ ref, component: ref.split('.')[0]!, field: ref.split('.').slice(1).join('.') })))
+
+// --- what went wrong ----------------------------------------------------------------
+const error = ref('')
+const stale = ref(false)
+const problems = ref<{ field?: string; setting: string; message: string }[]>([])
+const errors = computed(() =>
+  Object.fromEntries(problems.value.filter((p) => p.field === field.value?.name).map((p) => [p.setting, p.message])),
+)
+function clearErrors() {
+  error.value = ''
+  stale.value = false
+  problems.value = []
+}
+/** What a refused change says. What was typed stays on screen. */
+function refuse(e: unknown) {
+  const err = apiError(e)
+  const { data } = err
+  if (Array.isArray(data.problems)) {
+    problems.value = data.problems as typeof problems.value
+    error.value = t('Fix this before saving')
+    return
+  }
+  if (err.code === 'field_is_condition') {
+    error.value = t('Other fields are shown only when this one is filled in: {fields}. Change them and save first.', { fields: (data.fields as string[]).join(', ') })
+  } else if (err.code === 'field_taken') {
+    error.value = t('The component already has a field with this name. A deleted field keeps its name.')
+  } else if (typeof data.setting === 'string') {
+    const p = data.preview as TypePreview
+    const setting = data.setting === 'type' ? t('Type') : (settingName[data.setting] ?? data.setting)
+    error.value = t('Changing "{setting}" of {field} would lose {lost} of {values} stored values, so it is not saved.', { setting, field: String(data.field), lost: p.lost, values: p.values })
+  } else if (err.status === 409) {
+    stale.value = true
+    error.value = t('Someone else changed this component. Load it again and make your change once more.')
+  } else if (err.status === 0) {
+    error.value = t('Could not save, your changes are kept')
+  } else {
+    error.value = err.message
+  }
+}
+
+// --- save -----------------------------------------------------------------------------
+const busy = ref('')
+const askRename = ref(false)
+const renames = computed(() => draft.value.filter((f) => f.was && f.was !== f.name))
+
+function save() {
+  clearErrors()
+  const shared = sharedNames(draft.value)
+  problems.value = draft.value.flatMap((f) => {
+    const why = fieldNameProblem(f.name, shared)
+    return why ? [{ field: f.name, setting: 'name', message: nameMessage(why) }] : []
+  })
+  if (problems.value.length) error.value = t('Fix this before saving')
+  // A site that reads the old name stops finding the value: that is said first.
+  else if (renames.value.length) askRename.value = true
+  else void send()
+}
+
+async function send() {
+  askRename.value = false
+  const c = current.value
+  if (!c || busy.value) return
+  const was = draft.value
+  busy.value = 'save'
+  try {
+    const saved = await api.save(c, toFields(was))
+    const at = was.findIndex((f) => f.key === field.value?.key)
+    report(c, was)
+    draft.value = toDraft(saved)
+    fieldKey.value = draft.value[at]?.key ?? ''
+    await take(saved)
+    toast.success(t('Saved'))
+  } catch (e) {
+    refuse(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
+/** One event for each kind of change in a save: names of settings and types,
+ *  never what was typed. */
+function report(c: ModelComponent, was: DraftField[]) {
+  track('component.saved', { fields: was.length })
+  for (const f of was.filter((x) => !x.was)) track('field.added', { type: f.type })
+  if (isReordered(c, was)) track('field.reordered', { fields: was.length })
+  if (renames.value.length) track('field.renamed', { fields: renames.value.length })
+  for (const f of was) {
+    const from = c.fields.find((x) => x.name === f.was)?.type
+    if (from && from !== f.type) track('field.type_changed', { from, to: f.type })
+  }
+  const changed = changedSettings(c, was).filter((x) => x !== 'name' && x !== 'type')
+  if (changed.length) track('field.updated', { settings: changed.join(',') })
+}
+
+async function reload() {
+  const { name } = current.value!
+  await load()
+  show(components.value.find((c) => c.name === name) ?? components.value[0])
+}
+
+// --- fields -----------------------------------------------------------------------------
+const change = (c: Partial<Field>) => (draft.value = changeField(draft.value, field.value!.key, c))
+const move = (from: number, to: number) => (draft.value = moveItem(draft.value, from, to))
+const takenNames = computed(() => [...draft.value.map((f) => f.name), ...removed.value.map((f) => f.name)])
+
+const nestable = computed(() => components.value.filter((c) => c.kind === 'nestable' || c.kind === 'universal').map((c) => c.name))
+const contentTypes = computed(() => components.value.filter((c) => c.kind === 'content_type').map((c) => c.name))
+const defaultsFor = (type: FieldType) => typeDefaults(type, nestable.value, contentTypes.value)
+
+const nameMessage = (why: 'empty' | 'shape' | 'taken') =>
+  why === 'empty' ? t('Enter a name.') : why === 'shape' ? t('Start with a letter; then letters, digits and _ only.') : t('The component already has a field with this name.')
+
+// Add field, and the name of a copy: one dialog.
+const adding = reactive({ open: false, copyOf: '', name: '', type: 'string' as FieldType, required: false, i18n: true, tried: false })
+const addingInfo = computed(() => types.value.find((x) => x.type === adding.type))
+const addingError = computed(() => {
+  const why = adding.tried ? fieldNameProblem(adding.name, takenNames.value) : ''
+  return why ? nameMessage(why) : ''
+})
+const offered = computed(() => types.value.filter((x) => x.offered).map((x) => ({ value: x.type, label: typeName[x.type] ?? x.label })))
+function startAdd() {
+  Object.assign(adding, { open: true, copyOf: '', name: '', type: 'string', required: false, i18n: true, tried: false })
+}
+function startCopy() {
+  Object.assign(adding, { open: true, copyOf: field.value!.key, name: '', tried: false })
+}
+watch(() => adding.type, () => (adding.i18n = !!addingInfo.value?.translatedByDefault))
+function add() {
+  adding.tried = true
+  if (addingError.value) return
+  const name = adding.name.trim()
+  if (adding.copyOf) {
+    draft.value = duplicateField(draft.value, adding.copyOf, name)
+  } else {
+    draft.value = addField(draft.value, {
+      name,
+      type: adding.type,
+      ...(adding.required && { required: true }),
+      ...(addingInfo.value?.translatable && adding.i18n && { i18n: true }),
+      ...defaultsFor(adding.type),
+    })
+  }
+  fieldKey.value = draft.value.find((f) => f.name === name)!.key
+  adding.open = false
+}
+
+// Another type: what it does to stored values and which rules go is shown
+// before it is done. The API never converts by dropping data, so a change that
+// would lose values cannot be made.
+const retype = reactive({ open: false, next: null as DraftField | null, preview: null as TypePreview | null, dropped: [] as string[] })
+async function changeType(type: FieldType) {
+  const f = field.value!
+  const to = types.value.find((x) => x.type === type)
+  if (!to || type === f.type) return
+  clearErrors()
+  const nextField = withType(f, to, defaultsFor(type))
+  let preview: TypePreview | null = null
+  if (f.was) {
+    try {
+      const [input] = toFields([{ ...nextField, was: '', showWhen: undefined }])
+      preview = await api.previewType(current.value!.id, f.was, input!)
+    } catch (e) {
+      refuse(e)
+      return
+    }
+  }
+  Object.assign(retype, { next: nextField, preview, dropped: droppedSettings(f, nextField).map((s) => settingName[s] ?? s) })
+  if (preview?.values || retype.dropped.length) retype.open = true
+  else applyType()
+}
+function applyType() {
+  const to = retype.next!
+  draft.value = draft.value.map((f) => (f.key === to.key ? to : f))
+  retype.open = false
+}
+
+// Deleting a field acts at once, so it asks and says how many values are in it.
+const dropping = reactive({ open: false, message: '', busy: false })
+async function askDrop() {
+  const f = field.value!
+  clearErrors()
+  const waiting = dependsOn(draft.value, f.key)
+  if (waiting.length) {
+    error.value = t('Other fields are shown only when this one is filled in: {fields}. Change them and save first.', { fields: waiting.join(', ') })
+    return
+  }
+  let values = 0
+  if (f.was) {
+    const saved = current.value!.fields.find((x) => x.name === f.was)!
+    values = await api.previewType(current.value!.id, f.was, saved).then((p) => p.values).catch(() => 0)
+  }
+  Object.assign(dropping, {
+    open: true,
+    busy: false,
+    message: values
+      ? t('{n} stored values are no longer shown to editors or delivered. They are kept, and you can restore the field.', { n: values })
+      : t('No document has a value in it.'),
+  })
+}
+async function drop() {
+  const f = field.value!
+  const at = draft.value.indexOf(f)
+  dropping.busy = true
+  try {
+    if (f.was) {
+      const { component } = await api.removeField(current.value!.id, f.was)
+      await take(component)
+      track('field.deleted', { type: f.type })
+      toast.success(t('Field deleted'))
+    }
+    draft.value = dropField(draft.value, f.key)
+    fieldKey.value = draft.value[Math.min(at, draft.value.length - 1)]?.key ?? ''
+  } catch (e) {
+    refuse(e)
+  } finally {
+    dropping.open = false
+    dropping.busy = false
+  }
+}
+async function restore(name: string) {
+  clearErrors()
+  try {
+    const c = await api.restoreField(current.value!.id, name)
+    await take(c)
+    draft.value = [...draft.value, toDraft(c).find((f) => f.name === name)!]
+    fieldKey.value = name
+    toast.success(t('Field restored'))
+  } catch (e) {
+    refuse(e)
+  }
+}
+
+// --- create, rename and delete a component --------------------------------------------------
+const form = reactive({ open: false, renaming: false, name: '', kind: 'nestable' as ComponentKind, tried: false, warned: false, error: '', busy: false })
+const formError = computed(() => {
+  if (!form.tried) return ''
+  const why = componentNameProblem(form.name, components.value.map((c) => c.name), form.renaming ? current.value?.name : '')
+  if (why === 'taken') return t('The project already has a component with this name.')
+  return why ? nameMessage(why) : ''
+})
+function startCreate() {
+  Object.assign(form, { open: true, renaming: false, name: '', kind: 'nestable', tried: false, warned: false, error: '', busy: false })
+}
+function startRename() {
+  Object.assign(form, { open: true, renaming: true, name: current.value!.name, tried: false, warned: false, error: '', busy: false })
+}
+async function submit() {
+  form.tried = true
+  form.error = ''
+  if (formError.value) return
+  const name = form.name.trim()
+  if (form.renaming && name === current.value!.name) {
+    form.open = false
+    return
+  }
+  // Renaming changes what the site asks for: the warning takes a second click.
+  if (form.renaming && !form.warned) {
+    form.warned = true
+    return
+  }
+  form.busy = true
+  try {
+    if (form.renaming) {
+      await api.rename(current.value!, name)
+      track('component.renamed')
+      toast.success(t('Component renamed'))
+    } else {
+      await api.create(name, form.kind)
+      track('component.created', { kind: form.kind })
+      toast.success(t('Component created'))
+    }
+    form.open = false
+    onlyUnused.value = false
+    components.value = await api.list()
+    await openComponent(name)
+  } catch (e) {
+    const err = apiError(e)
+    form.error = err.status === 409 ? t('The project already has a component with this name.') : err.message
+  } finally {
+    form.busy = false
+  }
+}
+// "Component or content type" in the New menu opens the dialog (US-R202).
+watch(
+  [() => shell.newComponent.value, loading],
+  ([asked, wait]) => {
+    if (!asked || wait) return
+    shell.newComponent.value = false
+    if (canEdit.value) startCreate()
+  },
+  { immediate: true },
+)
+
+const deleting = reactive({ open: false, busy: false })
+const inUse = computed(() => !!current.value?.usage && (current.value.usage.fields.length > 0 || current.value.usage.documents > 0))
+function askDelete() {
+  clearErrors()
+  if (inUse.value) {
+    track('component.delete_refused')
+    error.value = t('A component that is used cannot be deleted. Used by {fields} fields and {documents} documents.', {
+      fields: current.value!.usage!.fields.length,
+      documents: current.value!.usage!.documents,
+    })
+    return
+  }
+  deleting.open = true
+}
+async function remove() {
+  deleting.busy = true
+  try {
+    await api.remove(current.value!.id)
+    track('component.deleted')
+    toast.success(t('Component deleted'))
+    components.value = await api.list()
+    show(groups.value[0]?.items[0])
+    await router.replace({ query: { ...route.query, tab: current.value?.name } })
+  } catch (e) {
+    refuse(e)
+  } finally {
+    deleting.open = false
+    deleting.busy = false
+  }
+}
+</script>
+
+<template>
+  <GTStack as="section" class="cs" :aria-label="t('Components')">
+    <GTCluster as="header" align="start" justify="between">
+      <p class="cs__lede">{{ t('This project\'s content types and the components that go inside them') }}</p>
+      <GTButton v-if="canEdit && components.length" variant="primary" @click="startCreate"><GTIcon name="plus" size="sm" aria-hidden="true" /> {{ t('New component') }}</GTButton>
+    </GTCluster>
+
+    <GTAlert v-if="loadError" variant="error" role="alert">
+      {{ loadError }}
+      <GTButton variant="link" size="sm" @click="load">{{ t('Try again') }}</GTButton>
+    </GTAlert>
+    <GTCluster v-else-if="loading" as="p" gap="sm" class="cs__lede" role="status"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+    <GTEmptyState v-else-if="!components.length" :heading-level="3" :title="t('No components yet')" :text="canEdit ? t('Create the first one.') : ''">
+      <GTButton v-if="canEdit" variant="primary" @click="startCreate">{{ t('New component') }}</GTButton>
+    </GTEmptyState>
+
+    <div v-else class="cs__two">
+      <div class="cs__side">
+        <GTCheckbox v-if="unused || onlyUnused" :model-value="onlyUnused" name="only-unused" :label="t('Only unused ({n})', { n: unused })" @update:model-value="filterUnused" />
+        <nav class="cs__list" :aria-label="t('Components')">
+          <p v-if="!groups.length" class="cs__muted cs__none">{{ t('Every component is used') }}</p>
+          <section v-for="g in groups" :key="g.value" :aria-label="g.label">
+            <h3 class="cs__kind">{{ g.label }}</h3>
+            <ul>
+              <li v-for="c in g.items" :key="c.id">
+                <button type="button" class="cs__item" :class="{ 'cs__item--on': c.id === current?.id }" :aria-current="c.id === current?.id ? 'true' : undefined" @click="choose(c.name)">
+                  <GTIcon :name="g.icon" size="sm" aria-hidden="true" />
+                  <span class="cs__name">{{ c.name }}</span>{{ ' ' }}
+                  <span v-if="c.usage?.unused" class="cs__muted cs__unused">{{ t('Unused') }}</span>
+                </button>
+              </li>
+            </ul>
+          </section>
+        </nav>
+      </div>
+
+      <div v-if="current" class="cs__panel">
+        <GTCluster align="center" gap="sm">
+          <GTIcon :name="kindOf(current.kind).icon" size="sm" aria-hidden="true" />
+          <h3 class="cs__title">{{ current.name }}</h3>
+          <span class="cs__muted">{{ kindOf(current.kind).label }}</span>
+          <GTBadge v-if="dirty" variant="neutral" size="sm">{{ t('Unsaved changes') }}</GTBadge>
+          <span class="cs__sp" />
+          <template v-if="canEdit">
+            <GTButton variant="outlined" size="sm" :disabled="dirty" :title="dirty ? t('Save first') : undefined" @click="askDelete">{{ t('Delete') }}</GTButton>
+            <GTButton variant="outlined" size="sm" :disabled="dirty" :title="dirty ? t('Save first') : undefined" @click="startRename">{{ t('Rename') }}</GTButton>
+            <GTButton variant="primary" size="sm" :disabled="!dirty || !!busy" :loading="busy === 'save'" @click="save">{{ t('Save') }}</GTButton>
+          </template>
+        </GTCluster>
+        <p class="cs__used">
+          <template v-if="usedBy.length">
+            {{ t('Used by') }}
+            <template v-for="(u, i) in usedBy" :key="u.ref">
+              <template v-if="i">, </template>
+              <button type="button" class="cs__ref" @click="choose(u.component, u.field)">{{ u.ref }}</button>
+            </template>
+            <span aria-hidden="true"> · </span>
+          </template>
+          <template v-if="current.usage?.documents">{{ t('In {n} documents', { n: current.usage.documents }) }}</template>
+          <template v-else-if="usedBy.length">{{ t('In no documents') }}</template>
+          <template v-else>{{ t('Not used') }}</template>
+        </p>
+
+        <GTAlert v-if="error" variant="error" role="alert">
+          {{ error }}
+          <GTButton v-if="stale" variant="link" size="sm" @click="reload">{{ t('Load it again') }}</GTButton>
+          <ul v-if="problems.length" class="cs__problems">
+            <li v-for="(p, i) in problems" :key="i">
+              <button v-if="p.field" type="button" class="cs__ref" @click="fieldKey = draft.find((f) => f.name === p.field)?.key ?? fieldKey">{{ p.field }}</button>
+              {{ p.message }}
+            </li>
+          </ul>
+        </GTAlert>
+
+        <div class="cs__fields">
+          <div class="cs__fieldlist">
+            <p v-if="!draft.length" class="cs__muted cs__none">{{ t('No fields yet') }}</p>
+            <FieldList :fields="draft" :selected="field?.key ?? ''" :can-edit="canEdit" @select="(k) => (fieldKey = k)" @move="move" />
+            <button v-if="canEdit" type="button" class="cs__add" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add field') }}</button>
+            <p v-if="canEdit" class="cs__note"><GTIcon name="info-circle" size="sm" aria-hidden="true" /><span>{{ t('Drag to change the order editors see. A change takes effect at once, with no new release') }}</span></p>
+            <p v-if="current.kind === 'global'" class="cs__note"><GTIcon name="info-circle" size="sm" aria-hidden="true" /><span>{{ t('A global component is edited in Global settings, not as a page') }}</span></p>
+            <details v-if="removed.length && canEdit" class="cs__removed">
+              <summary>{{ t('Deleted fields ({n})', { n: removed.length }) }}</summary>
+              <ul>
+                <li v-for="f in removed" :key="f.name">
+                  <code>{{ f.name }}</code>
+                  <GTButton variant="link" size="sm" :aria-label="t('Restore {name}', { name: f.name })" @click="restore(f.name)">{{ t('Restore') }}</GTButton>
+                </li>
+              </ul>
+            </details>
+          </div>
+          <FieldSettings
+            v-if="field"
+            class="cs__settings"
+            :draft="draft"
+            :field="field"
+            :types="types"
+            :components="components"
+            :lists="lists"
+            :project-alt="projectAlt"
+            :can-edit="canEdit"
+            :errors="errors"
+            @change="change"
+            @type="changeType"
+            @duplicate="startCopy"
+            @remove="askDrop"
+          />
+        </div>
+      </div>
+    </div>
+
+    <GTModal v-model:open="form.open" :title="form.renaming ? t('Rename component') : t('New component')" :close-label="t('Close')">
+      <GTStack as="form" @submit.prevent="submit">
+        <GTAlert v-if="form.error" variant="error" role="alert">{{ form.error }}</GTAlert>
+        <GTInput v-model="form.name" :label="t('Technical name')" name="component-name" block required :error-text="formError" @input="form.warned = false" />
+        <GTRadioGroup v-if="!form.renaming" v-model="form.kind" :label="t('Kind')" name="component-kind" :options="KINDS.map((k) => ({ value: k.value, label: k.about }))" />
+        <GTAlert v-if="form.renaming && form.warned" variant="warning" role="alert">
+          {{ t('The site reads this component by name. {n} documents follow the new name; change the site as well, or it will stop finding it.', { n: current?.usage?.documents ?? 0 }) }}
+        </GTAlert>
+      </GTStack>
+      <template #footer>
+        <GTButton variant="outlined" @click="form.open = false">{{ t('Cancel') }}</GTButton>
+        <GTButton variant="primary" :loading="form.busy" @click="submit">{{ form.renaming ? (form.warned ? t('Rename anyway') : t('Rename')) : t('Create') }}</GTButton>
+      </template>
+    </GTModal>
+
+    <GTModal v-model:open="adding.open" :title="adding.copyOf ? t('Duplicate field') : t('Add field')" :close-label="t('Close')">
+      <GTStack as="form" @submit.prevent="add">
+        <GTInput v-model="adding.name" :label="t('Name')" name="new-field-name" block required :error-text="addingError" />
+        <template v-if="!adding.copyOf">
+          <GTSelect placeholder="" v-model="adding.type" :label="t('Type')" name="new-field-type" :options="offered" />
+          <GTCheckbox v-model="adding.required" name="new-field-required" :label="t('Required')" />
+          <GTCheckbox v-if="addingInfo?.translatable" v-model="adding.i18n" name="new-field-i18n" :label="t('Translated')" />
+        </template>
+        <p v-else class="cs__muted">{{ t('The copy has the same type, rules and display. No values are copied') }}</p>
+      </GTStack>
+      <template #footer>
+        <GTButton variant="outlined" @click="adding.open = false">{{ t('Cancel') }}</GTButton>
+        <GTButton variant="primary" @click="add">{{ adding.copyOf ? t('Duplicate') : t('Add') }}</GTButton>
+      </template>
+    </GTModal>
+
+    <GTModal v-model:open="retype.open" :title="t('Change the type?')" :close-label="t('Close')">
+      <GTStack>
+        <GTAlert v-if="retype.preview?.lost" variant="warning">
+          {{ t('{lost} of {values} stored values do not fit the new type and would be lost. Change or empty them first.', { lost: retype.preview.lost, values: retype.preview.values }) }}
+        </GTAlert>
+        <p v-else-if="retype.preview?.values">{{ t('All {n} stored values fit the new type. Nothing is lost.', { n: retype.preview.values }) }}</p>
+        <p v-if="retype.dropped.length">{{ t('These settings do not apply to the new type and are removed: {settings}', { settings: retype.dropped.join(', ') }) }}</p>
+      </GTStack>
+      <template #footer>
+        <GTButton variant="outlined" @click="retype.open = false">{{ t('Cancel') }}</GTButton>
+        <GTButton variant="primary" :disabled="!!retype.preview?.lost" @click="applyType">{{ t('Change the type') }}</GTButton>
+      </template>
+    </GTModal>
+
+    <GTConfirmDialog
+      v-model:open="dropping.open"
+      :title="t('Delete the field {name}?', { name: field?.name ?? '' })"
+      :message="dropping.message"
+      :confirm-label="t('Delete field')"
+      :cancel-label="t('Cancel')"
+      :loading="dropping.busy"
+      destructive
+      @confirm="drop"
+    />
+    <GTConfirmDialog
+      v-model:open="deleting.open"
+      :title="t('Delete the component {name}?', { name: current?.name ?? '' })"
+      :message="t('No field and no document uses it. It cannot be restored.')"
+      :confirm-label="t('Delete')"
+      :cancel-label="t('Cancel')"
+      :loading="deleting.busy"
+      destructive
+      @confirm="remove"
+    />
+    <GTConfirmDialog
+      v-model:open="askRename"
+      :title="t('Rename fields?')"
+      :message="t('Stored values follow the new names: {names}. A site that reads the old names stops finding them.', { names: renames.map((f) => t('{from} to {to}', { from: f.was, to: f.name })).join(', ') })"
+      :confirm-label="t('Save')"
+      :cancel-label="t('Cancel')"
+      @confirm="send"
+    />
+    <GTConfirmDialog
+      :open="!!next"
+      :title="t('Leave without saving?')"
+      :message="t('Your changes in {name} are not saved.', { name: current?.name ?? '' })"
+      :confirm-label="t('Leave')"
+      :cancel-label="t('Stay')"
+      destructive
+      @update:open="(v: boolean) => { if (!v) next = null }"
+      @confirm="openComponent(next!.name, next!.field)"
+    />
+  </GTStack>
+</template>
+
+<style scoped>
+.cs {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+.cs__lede {
+  margin: 0;
+  color: var(--rz-text-muted);
+}
+.cs__two {
+  display: flex;
+  gap: var(--space-lg, 24px);
+  align-items: flex-start;
+}
+.cs__side {
+  width: 220px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm, 8px);
+}
+.cs__list {
+  padding: 4px;
+  border: 1px solid var(--rz-border);
+  border-radius: var(--rz-radius-sm);
+  background: var(--rz-surface);
+}
+.cs__list ul,
+.cs__removed ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cs__kind {
+  margin: 0;
+  padding: 8px 8px 4px;
+  color: var(--rz-text-muted);
+  font-size: 0.87em;
+  font-weight: 500;
+}
+.cs__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--rz-radius-sm);
+  background: none;
+  color: var(--rz-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cs__item:hover {
+  background: var(--rz-bg-subtle);
+}
+.cs__item--on,
+.cs__item--on:hover {
+  background: var(--rz-selection-soft);
+  color: var(--rz-ink);
+}
+.cs__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs__unused {
+  font-size: 0.87em;
+}
+.cs__item--on .cs__unused {
+  color: inherit;
+}
+.cs__muted {
+  color: var(--rz-text-muted);
+}
+.cs__none {
+  margin: 0;
+  padding: 8px;
+}
+.cs__panel {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-lg, 20px);
+  border: 1px solid var(--rz-border);
+  border-radius: var(--rz-radius-sm);
+  background: var(--rz-surface);
+}
+.cs__title {
+  margin: 0;
+}
+.cs__sp {
+  flex: 1;
+}
+.cs__used {
+  margin: 4px 0 0;
+  color: var(--rz-text-muted);
+  font-size: 0.92em;
+}
+.cs__ref {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rz-text);
+  font-family: var(--rz-font-mono);
+  font-size: 0.95em;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.cs__problems {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+.cs__fields {
+  display: flex;
+  gap: 16px;
+  margin-top: 16px;
+  align-items: flex-start;
+}
+.cs__fieldlist {
+  width: 304px;
+  flex: none;
+}
+.cs__settings {
+  flex: 1;
+  min-width: 0;
+  padding-left: 16px;
+  border-left: 1px solid var(--rz-border);
+}
+.cs__add {
+  width: 100%;
+  height: 36px;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--rz-border);
+  border-radius: var(--rz-radius-sm);
+  background: none;
+  color: var(--rz-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.cs__add:hover {
+  border-color: var(--rz-ink);
+  color: var(--rz-text);
+}
+.cs__item:focus-visible,
+.cs__add:focus-visible,
+.cs__ref:focus-visible {
+  outline: 2px solid var(--rz-focus);
+  outline-offset: 1px;
+}
+.cs__note {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: var(--rz-text-muted);
+  font-size: 0.92em;
+}
+.cs__removed {
+  margin-top: 12px;
+}
+.cs__removed summary {
+  cursor: pointer;
+}
+.cs__removed li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+@media (max-width: 1100px) {
+  .cs__fields {
+    flex-direction: column;
+  }
+  .cs__fieldlist {
+    width: 100%;
+  }
+  .cs__settings {
+    width: 100%;
+    padding: 16px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--rz-border);
+  }
+}
+@media (max-width: 720px) {
+  .cs__two {
+    flex-direction: column;
+  }
+  .cs__side,
+  .cs__panel {
+    width: 100%;
+  }
+}
+</style>

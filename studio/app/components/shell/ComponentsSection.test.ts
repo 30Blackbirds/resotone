@@ -1,0 +1,569 @@
+// The Components screen (US-R200 to US-R243) against a small API in memory:
+// what each control does to the draft, what a save sends, and what is asked
+// before something is lost.
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
+import type { FieldTypeInfo, ModelComponent } from '~/utils/components'
+
+const { track, toast } = vi.hoisted(() => ({ track: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('~/utils/telemetry', () => ({ track }))
+vi.mock('@grundtone/vue', async (real) => ({ ...(await real<object>()), useToast: () => toast }))
+
+const type = (t: string, translatable = false, offered = true) => ({ type: t, label: t, translatable, translatedByDefault: translatable, offered, defaultable: true }) as unknown as FieldTypeInfo
+const fieldTypes = [
+  type('string', true), type('text', true), type('richtext', true), type('number'), type('boolean'), type('date'), type('asset'), type('enum'),
+  type('link'), type('reference'), type('blocks'), type('component'), type('mediaEmbed'), type('url', false, false),
+]
+const comp = (name: string, kind: ModelComponent['kind'], fields: ModelComponent['fields'], used: string[] = [], documents = 0) =>
+  ({ id: `id-${name}`, name, kind, fields, version: 1, createdAt: '', updatedAt: '', usage: { fields: used, documents, unused: !used.length && !documents } }) as unknown as ModelComponent
+
+const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+let store: ModelComponent[]
+let requireAlt = false
+const find = (id: string) => store.find((c) => c.id === id)!
+const refused = (status: number, data: object) => Object.assign(new Error('refused'), { status, statusCode: status, data })
+const api = {
+  list: vi.fn(async () => copy(store)),
+  fieldTypes: vi.fn(async () => fieldTypes),
+  create: vi.fn(async (name: string, kind: ModelComponent['kind']) => {
+    const c = comp(name, kind, [])
+    store.push(c)
+    return copy(c)
+  }),
+  rename: vi.fn(async (c: ModelComponent, name: string) => Object.assign(find(c.id), { name })),
+  save: vi.fn(async (c: ModelComponent, fields: ModelComponent['fields']) => {
+    const s = find(c.id)
+    s.fields = [...fields.map(({ renamedFrom: _r, ...f }: any) => f), ...s.fields.filter((f) => f.removed)]
+    s.version++
+    return copy(s)
+  }),
+  remove: vi.fn(async (id: string) => void (store = store.filter((c) => c.id !== id))),
+  removeField: vi.fn(async (id: string, name: string) => {
+    const s = find(id)
+    s.fields.find((f) => f.name === name)!.removed = true
+    s.version++
+    return { component: copy(s), documentsWithValues: 2 }
+  }),
+  restoreField: vi.fn(async (id: string, name: string) => {
+    const s = find(id)
+    delete s.fields.find((f) => f.name === name)!.removed
+    s.version++
+    return copy(s)
+  }),
+  previewType: vi.fn(async () => ({ values: 0, convert: 0, lost: 0 })),
+}
+vi.mock('~/composables/useComponents', () => ({ useComponents: () => api }))
+vi.mock('~/composables/useLists', async (real) => ({
+  ...(await real<object>()),
+  useLists: () => ({ lists: async () => [{ id: 'l1', name: 'genres', label: 'Genres' }], entries: async () => ({ entries: [{ value: 'rock', names: {} }], total: 1 }) }),
+}))
+
+stubNuxt()
+const role = ref<string | null>('admin')
+vi.stubGlobal('useWorkspace', () => ({ role, projectOpen: ref(true) }))
+vi.stubGlobal('useResonans', () => ({ listAssets: async () => ({ rules: { requireAlt } }) }))
+vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
+const { useShell } = await stubShell()
+const ComponentsSection = (await import('./ComponentsSection.vue')).default
+
+let w: VueWrapper
+async function open(tab?: string) {
+  if (tab) route.query = { tab }
+  w = mount(ComponentsSection, { global: { plugins: [plugins], stubs: { transition: true } }, attachTo: document.body })
+  await flushPromises()
+  return w
+}
+
+// What is on screen, dialogs included, found the way a person finds it.
+const all = (sel: string) => [...document.body.querySelectorAll<HTMLElement>(sel)]
+const nameOf = (el: HTMLElement) => (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
+const button = (name: string, within = 'body') => all(`${within} button`).find((b) => nameOf(b) === name)
+async function press(name: string, within?: string) {
+  const b = button(name, within)
+  if (!b) throw new Error(`no button "${name}"; there are: ${all('button').map(nameOf).join(' | ')}`)
+  b.click()
+  await flushPromises()
+}
+const input = (name: string) => document.body.querySelector<HTMLInputElement & HTMLSelectElement>(`input[name="${name}"], textarea[name="${name}"], select[name="${name}"]`)
+async function type_(name: string, value: string) {
+  const el = input(name)!
+  el.value = value
+  el.dispatchEvent(new Event('input'))
+  el.dispatchEvent(new Event('change'))
+  await flushPromises()
+}
+async function tick(name: string) {
+  input(name)!.click()
+  await flushPromises()
+}
+const fields = () => all('.fl__name').map((x) => x.textContent)
+const pick = (name: string) => {
+  all('.fl__open').find((b) => b.textContent!.trim().startsWith(name))!.click()
+  return flushPromises()
+}
+const tab = (name: string) => {
+  all('[role="tab"]').find((b) => b.textContent!.trim() === name)!.click()
+  return flushPromises()
+}
+const sent = () => api.save.mock.calls.at(-1)![1]
+const page = () => document.body.textContent!.replace(/\s+/g, ' ')
+
+beforeEach(() => {
+  resetNuxt()
+  document.body.innerHTML = ''
+  vi.clearAllMocks()
+  role.value = 'admin'
+  requireAlt = false
+  store = [
+    comp('page', 'content_type', [{ name: 'body', type: 'blocks', allow: ['hero'] }], [], 4),
+    comp('hero', 'nestable', [
+      { name: 'heading', type: 'string', maxLength: 80, required: true },
+      { name: 'cover_image', type: 'asset' },
+      { name: 'caption', type: 'text', i18n: true },
+      { name: 'old', type: 'string', removed: true },
+    ], ['page.body'], 3),
+    comp('quote', 'nestable', [{ name: 'words', type: 'text' }]),
+    comp('site', 'global', [{ name: 'footer', type: 'string' }], [], 1),
+  ]
+})
+afterEach(() => w.unmount())
+
+describe('the list', () => {
+  it('groups the components by kind, leaves out a kind with none, and opens the one in the address', async () => {
+    await open('hero')
+    expect(all('.cs__kind').map((x) => x.textContent)).toEqual(['Content type', 'Global', 'Nestable'])
+    expect(document.querySelector('.cs__title')!.textContent).toBe('hero')
+    expect(page()).toContain('In 3 documents')
+  })
+
+  it('marks what nothing uses and can show only that, without changing anything (US-R207)', async () => {
+    await open()
+    const marks = () => all('.cs__item').filter((x) => x.textContent!.includes('Unused')).map((x) => x.querySelector('.cs__name')!.textContent)
+    expect(marks()).toEqual(['quote'])
+    await tick('only-unused')
+    expect(all('.cs__item .cs__name').map((x) => x.textContent)).toEqual(['quote'])
+    expect(track).toHaveBeenCalledWith('components.unused_listed', { components: 1 })
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.remove).not.toHaveBeenCalled()
+  })
+
+  it('opens where a component is used, with that field selected (US-R206)', async () => {
+    await open('hero')
+    await press('page.body')
+    expect(document.querySelector('.cs__title')!.textContent).toBe('page')
+    expect(route.query.tab).toBe('page')
+    expect(document.querySelector('.fs__name')!.textContent).toBe('body')
+  })
+
+  it('says when there is none, and offers the first (US-R201)', async () => {
+    store = []
+    await open()
+    expect(page()).toContain('No components yet')
+    await press('New component')
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+
+  it('can only be read below Admin (US-R201)', async () => {
+    role.value = 'developer'
+    await open('hero')
+    for (const b of ['New component', 'Save', 'Rename', 'Delete', 'Add field', 'Duplicate', 'Delete field']) expect(button(b), b).toBeUndefined()
+    expect(document.querySelector('.fl__grip')).toBeNull()
+    expect(document.querySelector('.fl__row')!.getAttribute('draggable')).toBe('false')
+    expect(input('field-name')!.disabled).toBe(true)
+  })
+
+  it('says what went wrong when it cannot be loaded, and tries again', async () => {
+    api.list.mockRejectedValueOnce(refused(500, { error: 'the database is away' }))
+    await open()
+    expect(document.querySelector('[role="alert"]')).not.toBeNull()
+    await press('Try again')
+    expect(all('.cs__item')).toHaveLength(4)
+  })
+})
+
+describe('the order of the fields (US-R215)', () => {
+  const key = async (name: string, k: string) => {
+    document.querySelector(`[data-grip="${name}"]`)!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+    await flushPromises()
+  }
+
+  it('is changed with the arrow keys on the grip, which keeps the focus and says where the field is', async () => {
+    await open('hero')
+    document.querySelector<HTMLElement>('[data-grip="caption"]')!.focus()
+    await key('caption', 'ArrowUp')
+    expect(fields()).toEqual(['heading', 'caption', 'cover_image'])
+    expect(document.activeElement!.getAttribute('data-grip')).toBe('caption')
+    expect(document.querySelector('.fl + [role="status"]')!.textContent).toBe('caption is number 2 of 3')
+    await press('Save')
+    expect(sent().map((f) => f.name)).toEqual(['heading', 'caption', 'cover_image'])
+    expect(toast.success).toHaveBeenCalledWith('Saved')
+    expect(track).toHaveBeenCalledWith('field.reordered', { fields: 3 })
+  })
+
+  it('is changed by dragging, with a line where the field lands', async () => {
+    await open('hero')
+    const rows = () => w.findAll('.fl__row')
+    await rows()[0]!.trigger('dragstart')
+    await rows()[2]!.trigger('dragover', { clientY: 10 })
+    expect(rows()[2]!.classes()).toContain('fl__row--below')
+    await w.get('.fl').trigger('drop')
+    expect(fields()).toEqual(['cover_image', 'caption', 'heading'])
+    expect(w.find('.fl__row--below').exists()).toBe(false)
+  })
+
+  it('does not change past the ends, or with one field', async () => {
+    await open('quote')
+    await key('words', 'ArrowDown')
+    await key('words', 'ArrowUp')
+    expect(fields()).toEqual(['words'])
+    expect(button('Save')!.hasAttribute('disabled')).toBe(true)
+  })
+})
+
+describe('the settings of a field (US-R216)', () => {
+  it('are three tabs beside the list, with the name, the type, Duplicate and Delete field over them', async () => {
+    await open('hero')
+    expect(all('.fs [role="tab"]').map((x) => x.textContent!.trim())).toEqual(['General', 'Rules', 'Display'])
+    expect(document.querySelector('.fs__head')!.textContent).toMatch(/heading\s*Text/)
+    expect(button('Duplicate', '.fs__head')).toBeDefined()
+    expect(button('Delete field', '.fs__head')).toBeDefined()
+  })
+
+  it('say so when a type has no more rules', async () => {
+    store[2]!.fields = [{ name: 'dark', type: 'boolean' }]
+    await open('quote')
+    await tab('Rules')
+    expect(input('field-required')).not.toBeNull()
+    expect(input('field-default')).not.toBeNull()
+    expect(page()).toContain('This type has no further rules')
+  })
+
+  it('keep what was changed when another field is opened, and are saved together', async () => {
+    await open('hero')
+    await type_('field-help', 'Short')
+    await pick('caption')
+    await type_('field-label', 'Lead')
+    await pick('heading')
+    expect(input('field-help')!.value).toBe('Short')
+    expect(page()).toContain('Unsaved changes')
+    await press('Save')
+    expect(sent().find((f) => f.name === 'heading')).toMatchObject({ help: 'Short', maxLength: 80 })
+    expect(sent().find((f) => f.name === 'caption')).toMatchObject({ label: 'Lead' })
+    expect(track).toHaveBeenCalledWith('field.updated', { settings: 'help,label' })
+    expect(page()).not.toContain('Unsaved changes')
+  })
+
+  it('show the label editors see while it is typed (US-R217)', async () => {
+    await open('hero')
+    await pick('cover_image')
+    expect(input('field-label')!.placeholder).toBe('Cover image')
+    expect(page()).toContain('Editors see: Cover image')
+    await type_('field-label', 'Cover')
+    expect(page()).toContain('Editors see: Cover')
+  })
+
+  const rules: [string, Record<string, unknown>, string[]][] = [
+    ['string', {}, ['min-length', 'max-length', 'pattern']],
+    ['text', {}, ['min-length', 'max-length', 'pattern']],
+    ['richtext', {}, ['formatting']],
+    ['number', {}, ['min', 'max', 'integer']],
+    ['date', {}, ['include-time']],
+    ['asset', {}, ['asset-kinds', 'require-alt', 'multiple']],
+    ['enum', { options: ['a'] }, ['choices-from', 'choices', 'multiple', 'display']],
+    ['link', {}, ['link-kinds', 'new-tab']],
+    ['reference', { refs: ['page'] }, ['refs']],
+    ['blocks', { allow: ['hero'] }, ['allow', 'min-items', 'max-items']],
+    ['component', { component: 'hero' }, ['component']],
+    ['mediaEmbed', {}, ['sites']],
+  ]
+  it.each(rules)('has the rules of %s', async (t, over, want) => {
+    store[2]!.fields = [{ name: 'x', type: t, ...over } as never]
+    await open('quote')
+    await tab('Rules')
+    for (const n of want) expect(document.body.querySelector(`[name="${n}"], [name="${n}[]"]`), n).not.toBeNull()
+    expect(page()).not.toContain('This type has no further rules')
+  })
+
+  it('a rule is sent as the API takes it, and an emptied one is left out', async () => {
+    await open('hero')
+    await tab('Rules')
+    await type_('min-length', '3')
+    await type_('max-length', '')
+    await press('Save')
+    expect(sent()[0]).toEqual({ name: 'heading', type: 'string', required: true, minLength: 3 })
+  })
+
+  it('a default of a translated field goes to every language, and follows when that is turned off', async () => {
+    await open('hero')
+    await pick('caption')
+    await tab('Rules')
+    await type_('field-default', 'Hi')
+    await press('Save')
+    expect(sent()[2]!.default).toEqual({ da: 'Hi', en: 'Hi' })
+    await tab('General')
+    await tick('field-i18n')
+    await press('Save')
+    expect(sent()[2]).toEqual({ name: 'caption', type: 'text', default: 'Hi' })
+  })
+
+  it('locks the alt text rule when the project has it, and leaves it to the field when not (US-R229)', async () => {
+    requireAlt = true
+    await open('hero')
+    await pick('cover_image')
+    await tab('Rules')
+    expect(input('require-alt')).toMatchObject({ checked: true, disabled: true })
+    expect(page()).toContain('Required by the project')
+    w.unmount()
+    requireAlt = false
+    await open('hero')
+    await pick('cover_image')
+    await tab('Rules')
+    expect(input('require-alt')).toMatchObject({ checked: false, disabled: false })
+    await tick('require-alt')
+    await press('Save')
+    expect(sent()[1]).toEqual({ name: 'cover_image', type: 'asset', requireAlt: true })
+  })
+})
+
+describe('the display settings', () => {
+  const options = (name: string) => [...input(name)!.options].map((o) => o.textContent!.trim())
+
+  it('group: the three, then a new one that asks for its name (US-R238)', async () => {
+    await open('hero')
+    await tab('Display')
+    expect(options('group')).toEqual(['Content', 'SEO', 'Settings', 'New group…'])
+    await type_('group', ':new')
+    await press('Add')
+    expect(page()).toContain('Enter a name.')
+    await type_('group-name', 'Press')
+    await press('Add')
+    expect(options('group')).toEqual(['Content', 'SEO', 'Settings', 'Press', 'New group…'])
+    await press('Save')
+    expect(sent()[0]!.group).toBe('Press')
+    // No field uses it any more: it is gone.
+    await type_('group', 'SEO')
+    expect(options('group')).toEqual(['Content', 'SEO', 'Settings', 'New group…'])
+  })
+
+  it('width: full until half is chosen (US-R239)', async () => {
+    await open('hero')
+    await tab('Display')
+    expect(options('width')).toEqual(['Full', 'Half'])
+    expect(input('width')!.value).toBe('full')
+    await type_('width', 'half')
+    await press('Save')
+    expect(sent()[0]!.width).toBe('half')
+  })
+
+  it('title: the first field until another takes over, which says so (US-R240)', async () => {
+    await open('hero')
+    await tab('Display')
+    expect(input('use-as-title')).toMatchObject({ checked: true, disabled: true })
+    await pick('cover_image')
+    expect(input('use-as-title')).toBeNull()
+    await pick('caption')
+    expect(input('use-as-title')!.checked).toBe(false)
+    await tick('use-as-title')
+    expect(page()).toContain('Replaces heading as the title')
+    await press('Save')
+    expect(sent().filter((f) => f.useAsTitle).map((f) => f.name)).toEqual(['caption'])
+  })
+
+  it('condition: always, or another field that does not wait for this one (US-R241)', async () => {
+    await open('hero')
+    await pick('caption')
+    await tab('Display')
+    expect(options('show-when')).toEqual(['Always', 'heading is filled in', 'cover_image is filled in'])
+    await type_('show-when', 'cover_image')
+    await pick('cover_image')
+    expect(options('show-when')).toEqual(['Always', 'heading is filled in'])
+    // The condition follows the other field's new name.
+    await tab('General')
+    await type_('field-name', 'image')
+    await press('Save')
+    await press('Save', ':is([role="dialog"], [role="alertdialog"])')
+    expect(sent()[1]).toMatchObject({ name: 'image', renamedFrom: 'cover_image' })
+    expect(sent()[2]).toMatchObject({ name: 'caption', showWhen: 'image' })
+  })
+})
+
+describe('adding, copying and deleting fields', () => {
+  it('adds one with what its type needs, not required, translated as the type is by default', async () => {
+    await open('hero')
+    await press('Add field')
+    await type_('new-field-type', 'blocks')
+    await press('Add')
+    expect(page()).toContain('Enter a name.')
+    await type_('new-field-name', 'heading')
+    expect(page()).toContain('The component already has a field with this name.')
+    await type_('new-field-name', 'cards')
+    await press('Add')
+    expect(document.querySelector('.fs__name')!.textContent).toBe('cards')
+    await press('Save')
+    expect(sent().at(-1)).toEqual({ name: 'cards', type: 'blocks', allow: ['hero', 'quote'] })
+    expect(track).toHaveBeenCalledWith('field.added', { type: 'blocks' })
+  })
+
+  it('duplicates right after the original, asks for a new name, and selects the copy (US-R242)', async () => {
+    await open('hero')
+    await press('Duplicate')
+    await type_('new-field-name', 'old')
+    await press('Duplicate', '[role="dialog"]')
+    expect(page()).toContain('The component already has a field with this name.')
+    await type_('new-field-name', 'subheading')
+    await press('Duplicate', '[role="dialog"]')
+    expect(fields()).toEqual(['heading', 'subheading', 'cover_image', 'caption'])
+    expect(document.querySelector('.fs__name')!.textContent).toBe('subheading')
+    await press('Save')
+    expect(sent()[1]).toEqual({ name: 'subheading', type: 'string', maxLength: 80, required: true })
+  })
+
+  it('asks before deleting, with the number of values, and can restore', async () => {
+    api.previewType.mockResolvedValueOnce({ values: 2, convert: 2, lost: 0 })
+    await open('hero')
+    await type_('field-help', 'kept')
+    await pick('caption')
+    await press('Delete field')
+    expect(page()).toContain('2 stored values are no longer shown')
+    await press('Cancel', ':is([role="dialog"], [role="alertdialog"])')
+    expect(api.removeField).not.toHaveBeenCalled()
+    await press('Delete field')
+    await press('Delete field', ':is([role="dialog"], [role="alertdialog"])')
+    expect(fields()).toEqual(['heading', 'cover_image'])
+    await press('Restore caption')
+    expect(fields()).toEqual(['heading', 'cover_image', 'caption'])
+    // What was typed on another field is still there to save.
+    await press('Save')
+    expect(sent()[0]!.help).toBe('kept')
+  })
+
+  it('does not delete a field others wait for (US-R241)', async () => {
+    store[1]!.fields[2]!.showWhen = 'cover_image'
+    await open('hero')
+    await pick('cover_image')
+    await press('Delete field')
+    expect(page()).toContain('Other fields are shown only when this one is filled in: caption')
+    expect(api.removeField).not.toHaveBeenCalled()
+  })
+})
+
+describe('another type (US-R219)', () => {
+  it('says what fits and which rules go, and changes it when confirmed', async () => {
+    api.previewType.mockResolvedValueOnce({ values: 3, convert: 3, lost: 0 })
+    await open('hero')
+    await type_('field-type', 'number')
+    expect(page()).toContain('All 3 stored values fit the new type')
+    expect(page()).toContain('removed: Longest')
+    await press('Change the type')
+    await press('Save')
+    expect(sent()[0]).toEqual({ name: 'heading', type: 'number', required: true })
+    expect(track).toHaveBeenCalledWith('field.type_changed', { from: 'string', to: 'number' })
+  })
+
+  it('is not offered when values would be lost, and Cancel leaves the type', async () => {
+    api.previewType.mockResolvedValueOnce({ values: 3, convert: 1, lost: 2 })
+    await open('hero')
+    await type_('field-type', 'number')
+    expect(page()).toContain('2 of 3 stored values do not fit')
+    expect(button('Change the type')!.hasAttribute('disabled')).toBe(true)
+    await press('Cancel', '[role="dialog"]')
+    expect(input('field-type')!.value).toBe('string')
+  })
+})
+
+describe('a refused save', () => {
+  async function failing(e: unknown) {
+    api.save.mockRejectedValueOnce(e)
+    await open('hero')
+    await type_('field-help', 'typed')
+    await press('Save')
+  }
+
+  it('shows each problem at its setting and keeps what was typed', async () => {
+    await failing(refused(422, { error: 'x', problems: [{ field: 'heading', setting: 'help', message: 'is too long' }] }))
+    expect(page()).toContain('Fix this before saving')
+    expect(page()).toContain('is too long')
+    expect(input('field-help')!.value).toBe('typed')
+    expect(button('Save')!.hasAttribute('disabled')).toBe(false)
+  })
+
+  it.each([
+    [refused(409, { error: 'x', field: 'heading', setting: 'i18n', preview: { values: 3, convert: 1, lost: 2 } }), 'Changing "Translated" of heading would lose 2 of 3 stored values'],
+    [refused(409, { error: 'x', code: 'field_taken' }), 'A deleted field keeps its name'],
+    [refused(409, { error: 'x', code: 'field_is_condition', fields: ['caption'] }), 'filled in: caption'],
+    [refused(0, {}), 'Could not save, your changes are kept'],
+  ])('says why: %#', async (e, want) => {
+    await failing(e)
+    expect(page()).toContain(want)
+    expect(input('field-help')!.value).toBe('typed')
+  })
+
+  it('offers to load the component again when someone else changed it', async () => {
+    await failing(refused(409, { error: 'the component changed since you read it' }))
+    expect(page()).toContain('Someone else changed this component')
+    await press('Load it again')
+    expect(input('field-help')!.value).toBe('')
+  })
+
+  it('is stopped here when two fields share a name', async () => {
+    await open('hero')
+    await type_('field-name', 'caption')
+    await press('Save')
+    expect(page()).toContain('The component already has a field with this name.')
+    expect(api.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('components', () => {
+  it('New component opens from the New menu, asks for a name and a kind, and selects the new one (US-R202)', async () => {
+    useShell().newComponent.value = true
+    await open()
+    expect(useShell().newComponent.value).toBe(false)
+    await type_('component-name', 'Hero')
+    await press('Create')
+    expect(page()).toContain('The project already has a component with this name.')
+    await type_('component-name', 'teaser')
+    await press('Create')
+    expect(api.create).toHaveBeenCalledWith('teaser', 'nestable')
+    expect(document.querySelector('.cs__title')!.textContent).toBe('teaser')
+    expect(page()).toContain('No fields yet')
+  })
+
+  it('Rename warns first, then renames (US-R203)', async () => {
+    await open('hero')
+    await press('Rename')
+    await type_('component-name', 'intro')
+    await press('Rename', '[role="dialog"]')
+    expect(page()).toContain('3 documents follow the new name')
+    expect(api.rename).not.toHaveBeenCalled()
+    await press('Rename anyway')
+    expect(document.querySelector('.cs__title')!.textContent).toBe('intro')
+  })
+
+  it('Delete is refused while it is used, and asks when it is not (US-R204)', async () => {
+    await open('hero')
+    await press('Delete')
+    expect(page()).toContain('Used by 1 fields and 3 documents')
+    await press('quote Unused')
+    await press('Delete')
+    await press('Delete', ':is([role="dialog"], [role="alertdialog"])')
+    expect(api.remove).toHaveBeenCalledWith('id-quote')
+    expect(all('.cs__item .cs__name').map((x) => x.textContent)).toEqual(['page', 'site', 'hero'])
+  })
+
+  it('leaving with unsaved changes is asked about, by the window too (US-R208)', async () => {
+    await open('hero')
+    await type_('field-help', 'typed')
+    expect(useShell().overlayDirty.value).toBe(true)
+    await press('page')
+    await press('Stay')
+    expect(document.querySelector('.cs__title')!.textContent).toBe('hero')
+    expect(input('field-help')!.value).toBe('typed')
+    await press('page')
+    await press('Leave')
+    expect(document.querySelector('.cs__title')!.textContent).toBe('page')
+    expect(useShell().overlayDirty.value).toBe(false)
+  })
+})

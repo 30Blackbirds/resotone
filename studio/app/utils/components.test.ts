@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeFields, defaultLabel, fieldLabel, problemsFrom, problemText } from './components'
+import { activeFields, defaultLabel, fieldLabel, problemsFrom, problemText, type ComponentField } from './components'
 
 describe('defaultLabel', () => {
   it.each([
@@ -24,7 +24,7 @@ describe('fieldLabel', () => {
 
 describe('activeFields', () => {
   it('leaves out removed fields', () => {
-    const fields = [
+    const fields: ComponentField[] = [
       { name: 'a', type: 'string' },
       { name: 'b', type: 'string', removed: true },
     ]

@@ -4,6 +4,7 @@
 // recently updated documents across types).
 import { GTIcon } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
+import { documentTitle } from '~/utils/fieldLayout'
 
 const { t, locale } = useT()
 const { active } = useSpaces()
@@ -23,6 +24,8 @@ const { data, pending } = await useAsyncData('dashboard', async () => {
   const recent = [...allDocs]
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
     .slice(0, 8)
+    // Named by the type's title field when it has one (US-R240).
+    .map((d) => ({ ...d, title: documentTitle(d, sch.docTypes.find((x) => x.type === d.type)?.fields) }))
   return {
     types,
     blocks: sch.blocks.length,

@@ -5,6 +5,9 @@ import { slugify } from '@grundtone/utils'
 
 /** The longest name of a list or a tag. The API refuses longer ones. */
 export const MAX_NAME = 63
+/** The name of a component or a field: a letter, then letters, digits or
+ *  underscores, at most 64 (the API checks the same). */
+export const TECHNICAL_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/
 /** The longest document slug (content.ValidSlug). */
 export const MAX_SLUG = 200
 

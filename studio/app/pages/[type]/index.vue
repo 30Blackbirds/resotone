@@ -2,6 +2,8 @@
 // Document list for one doc-type — a generic CMS list (not LMS-specific). v1
 // shows title/status/updatedAt metadata; per-type list.columns (schema-driven)
 // is a follow-up refinement.
+import { documentTitle } from '~/utils/fieldLayout'
+
 const { t } = useT()
 const route = useRoute()
 const type = computed(() => route.params.type as string)
@@ -71,7 +73,7 @@ async function create() {
       <tbody>
         <tr v-for="d in docs" :key="d.id" style="border-bottom: 1px solid var(--rz-border)">
           <td style="padding: 8px">
-            <NuxtLink :to="`/${type}/${d.id}`" style="color: var(--rz-primary)">{{ d.title }}</NuxtLink>
+            <NuxtLink :to="`/${type}/${d.id}`" style="color: var(--rz-primary)">{{ documentTitle(d, docType?.fields) }}</NuxtLink>
           </td>
           <td style="padding: 8px; color: var(--rz-text-muted)">{{ d.slug }}</td>
           <td style="padding: 8px"><span class="rz-chip">{{ d.status }}</span></td>
