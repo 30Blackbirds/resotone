@@ -7,6 +7,12 @@
 - **Scope:** `internal/users` (store), `internal/auth` (login), `internal/httpapi` (admin
   routes), the editor's Members page, and migration `0015-invitations.sql`. Builds on
   ADR 0001 §5 as amended on 2026-11-18: Resotone keeps its own users and assigns roles itself.
+- **Amended 2026-12-24:** invitations belong to an organisation and are mailed where the
+  installation can send mail (ADR 0003). Studio invites through
+  `/api/v1/organisations/{orgId}/invitations` and shows the invitation's own link when no mail
+  was sent, so §4 describes only the project routes of §5, which stay for API clients. A
+  person with no membership joins every open invitation to their verified address when they
+  first sign in; anyone else accepts or declines each one in Studio.
 
 ## Context
 
@@ -140,3 +146,4 @@ Audit lines carry ids and the role, never the address.
   `email_verified`, and otherwise the user falls back to today's path (log in, get a role
   assigned).
 - No UI shows accepted or revoked invitations; the API does. Add one if administrators ask.
+  (Studio shows pending, expired and declined ones.)

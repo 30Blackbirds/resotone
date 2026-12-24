@@ -35,8 +35,7 @@ Feature: Confirm the email address
     And I choose a password of 14 characters and press "Confirm and sign in"
     Then I am signed in
 
-  # Known gap, expected to fail until Studio does it: The confirmation page says the link expired but offers no "Send again".
-  @AC-7 @fail
+  @AC-7
   Scenario: A link older than 24 hours says it expired and offers "Send again"
     Given I signed up but did not confirm my address
     And my confirmation link is past its lifetime
@@ -45,8 +44,7 @@ Feature: Confirm the email address
     Then I see "This link has expired or was already used"
     And I see a button "Send again"
 
-  # Known gap, expected to fail until Studio does it: The confirmation page does not tell a used link from an expired one, and offers no "Sign in".
-  @AC-8 @fail
+  @AC-8
   Scenario: A link that was already used says so and offers "Sign in"
     Given I signed up but did not confirm my address
     When I open the confirmation link from my mail
@@ -54,7 +52,7 @@ Feature: Confirm the email address
     Then I am signed in
     When I open the same link again
     And I choose a password of 14 characters and press "Confirm and sign in"
-    Then I see "This link has expired or was already used"
+    Then I see "This link was already used"
     And I see a button "Sign in"
 
   @AC-9
@@ -71,8 +69,7 @@ Feature: Confirm the email address
     Then I see that I am not in an organisation yet
     And the screen passes the accessibility check
 
-  # Known gap, expected to fail until Studio does it: After accepting, Studio opens the projects overview, not the project in the editor.
-  @AC-10 @fail
+  @AC-10
   Scenario: An invited person lands in the project they were invited to
     Given "the inviter" has an organisation with a project
     And "the inviter" invited me as an editor of the project

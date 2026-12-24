@@ -30,14 +30,16 @@ const orgs = ref<WorkspaceOrg[]>([
   {
     id: 'o1',
     name: ORG,
+    role: 'owner',
     canCreateProject: true,
     projects: [
       { id: 'p1', name: P1, orgId: 'o1', role: 'admin' },
       { id: 'p2', name: P2, orgId: 'o1', role: 'viewer' },
     ],
   },
-  { id: 'o2', name: ORG2, canCreateProject: false, projects: [] },
+  { id: 'o2', name: ORG2, role: 'member', canCreateProject: false, projects: [] },
 ])
+const me = ref<{ invitations: unknown[] } | null>(null)
 const project = ref<WorkspaceProject | null>(null)
 const ws = reactive({
   orgs,
@@ -63,6 +65,7 @@ vi.stubGlobal('useWorkspace', () => ({
   org: { get value() { return ws.org } },
   project,
   role: { get value() { return ws.role } },
+  me,
   projectOpen: { get value() { return ws.projectOpen } },
   canCreateOrg: { get value() { return ws.canCreateOrg } },
   canCreateProject: { get value() { return ws.canCreateProject } },
@@ -113,6 +116,7 @@ beforeEach(() => {
   document.body.innerHTML = ''
   auth.enabled.value = true
   auth.canSwitch.value = false
+  me.value = null
   auth.signOut.mockReset().mockResolvedValue(false)
   ws.canCreateOrg = true
   ws.canCreateProject = true
@@ -131,6 +135,18 @@ describe('outside a project', () => {
     expect(texts(w)).toEqual(expect.arrayContaining(['Projects', 'Members']))
     expect(w.find('[aria-label="Activity"]').exists()).toBe(false)
     expect(w.text()).not.toContain('Media')
+    w.unmount()
+  })
+
+  it('shows how many invitations wait for the person, and opens them (US-R037)', async () => {
+    const w = make()
+    const button = () => w.findAll('button').find((b) => b.text().startsWith('Invitations'))
+    expect(button()).toBeUndefined()
+    me.value = { invitations: [{}, {}] }
+    await w.vm.$nextTick()
+    expect(button()!.text()).toBe('Invitations2')
+    await button()!.trigger('click')
+    expect(useShell().dialog.value).toBe('invitations')
     w.unmount()
   })
 

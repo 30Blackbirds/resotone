@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   apiExample,
+  errorCode,
   errorStatus,
   helpItems,
   isSection,
@@ -114,8 +115,8 @@ describe('New (US-R102)', () => {
 
 describe('the palette (US-R103, US-R104)', () => {
   const orgs: WorkspaceOrg[] = [
-    { id: 'o1', name: ORG, canCreateProject: true, projects: [{ id: 'p1', name: P1, orgId: 'o1', role: 'admin' }, { id: 'p2', name: P2, orgId: 'o1', role: 'viewer' }] },
-    { id: 'o2', name: ORG2, canCreateProject: true, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
+    { id: 'o1', name: ORG, role: 'owner', canCreateProject: true, projects: [{ id: 'p1', name: P1, orgId: 'o1', role: 'admin' }, { id: 'p2', name: P2, orgId: 'o1', role: 'viewer' }] },
+    { id: 'o2', name: ORG2, role: 'owner', canCreateProject: true, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
   ]
 
   it('lists every other project, with its organisation as detail', () => {
@@ -307,5 +308,8 @@ describe('a refused save (US-R057)', () => {
     expect(errorStatus({ response: { status: 409 } })).toBe(409)
     expect(errorStatus(new Error('x'))).toBeUndefined()
     expect(errorStatus(null)).toBeUndefined()
+    expect(errorCode({ data: { code: 'already_invited' } })).toBe('already_invited')
+    expect(errorCode(new Error('x'))).toBeUndefined()
+    expect(errorCode(null)).toBeUndefined()
   })
 })

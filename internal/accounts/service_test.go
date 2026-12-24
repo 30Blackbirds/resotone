@@ -315,6 +315,95 @@ func TestConfirmationLinks(t *testing.T) {
 	wantStatus(t, f.s.ResendConfirmation(ctx, "s", "not an address"), http.StatusBadRequest)
 }
 
+// US-R002 AC-7 and AC-8: a confirmation link that no longer works says whether
+// it was used (sign in) or expired (send again), and an expired one is enough
+// to ask for a new one, which goes to the address the link was sent to.
+func TestAConfirmationLinkThatNoLongerWorks(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword}); err != nil {
+		t.Fatal(err)
+	}
+	first := tokenIn(f.mail.last().Body)
+	f.clock.advance(25 * time.Hour)
+	_, err := f.s.ConfirmAccount(ctx, first, goodPassword)
+	wantCode(t, err, "link_expired")
+
+	n := f.mail.count()
+	if err := f.s.ResendConfirmationByLink(ctx, "s", first); err != nil {
+		t.Fatal(err)
+	}
+	if f.mail.count() != n+1 || f.mail.last().To != mPerson.Email || f.mail.last().Kind != "confirm" {
+		t.Fatalf("send again = %d mails, last %+v", f.mail.count()-n, f.mail.last())
+	}
+	second := tokenIn(f.mail.last().Body)
+	if _, err := f.s.ConfirmAccount(ctx, second, goodPassword); err != nil {
+		t.Fatal(err)
+	}
+	for _, used := range []string{second, first} { // the account is confirmed: both lead to signing in
+		_, err = f.s.ConfirmAccount(ctx, used, goodPassword)
+		wantStatus(t, err, http.StatusGone)
+		wantCode(t, err, "link_used")
+	}
+
+	// A used link sends nothing, and an unknown or malformed one is refused.
+	n = f.mail.count()
+	if err := f.s.ResendConfirmationByLink(ctx, "s", second); err != nil || f.mail.count() != n {
+		t.Errorf("send again for a confirmed account = %v, %d mails", err, f.mail.count()-n)
+	}
+	unknown, _ := newToken()
+	wantCode(t, f.s.ResendConfirmationByLink(ctx, "s", unknown), "link_invalid")
+	wantCode(t, f.s.ResendConfirmationByLink(ctx, "s", "garbage"), "link_invalid")
+}
+
+// "Send again" over a limit leaves the link it came from working.
+func TestSendAgainOverALimitKeepsTheLink(t *testing.T) {
+	for name, exhaust := range map[string]func(*fixture) string{
+		"mails to the address": func(f *fixture) string {
+			for range 4 { // the sign-up mail was the first of five
+				_ = f.s.ForgotPassword(context.Background(), "other", mPerson.Email)
+			}
+			return "s"
+		},
+		"requests from the source": func(f *fixture) string {
+			for range 100 {
+				_ = f.s.gate(context.Background(), "busy")
+			}
+			return "busy"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword}); err != nil {
+				t.Fatal(err)
+			}
+			link := tokenIn(f.mail.last().Body)
+			wantStatus(t, f.s.ResendConfirmationByLink(ctx, exhaust(f), link), http.StatusTooManyRequests)
+			if _, err := f.s.ConfirmAccount(ctx, link, goodPassword); err != nil {
+				t.Errorf("the link no longer works: %v", err)
+			}
+		})
+	}
+}
+
+func wantCode(t *testing.T, err error, code string) {
+	t.Helper()
+	if e, ok := AsError(err); !ok || e.Code != code {
+		t.Errorf("error = %v, want code %s", err, code)
+	}
+}
+
+// US-R020 AC-3 and AC-5, US-R022: sign-in says whether people may create
+// organisations here.
+func TestCapabilitiesSayWhoCreatesOrganisations(t *testing.T) {
+	for _, open := range []bool{true, false} {
+		if c := New(Deps{Settings: Settings{OrganisationCreation: open}}).Capabilities(); c.OrganisationCreation != open {
+			t.Errorf("organisationCreation = %t, want %t", c.OrganisationCreation, open)
+		}
+	}
+}
+
 // US-R005: a sign-in link works once within 15 minutes.
 func TestSignInLink(t *testing.T) {
 	f := newFixture(t)
@@ -540,6 +629,65 @@ func TestMailInvitation(t *testing.T) {
 	f.s.queue = nil
 	if link, mailed, err := f.s.MailInvitation(ctx, in, "tok", ""); err != nil || mailed || link == "" {
 		t.Errorf("without mail = %q, %v, %v", link, mailed, err)
+	}
+}
+
+// Invitations count as mails to the address: over the limit none is sent, and
+// the inviter gets the link as on an installation without mail (US-R035).
+func TestInvitationMailIsLimitedPerAddress(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	in := orgs.Invitation{Email: xPerson.Email, OrgName: acme.Name}
+	for i := range DefaultLimits.Mail.Limit {
+		if _, mailed, err := f.s.MailInvitation(ctx, in, "tok", ""); err != nil || !mailed {
+			t.Fatalf("invitation %d = %v, %v", i+1, mailed, err)
+		}
+	}
+	n := f.mail.count()
+	link, mailed, err := f.s.MailInvitation(ctx, in, "tok", "")
+	if err != nil || mailed || link != "https://studio.example.test/invite#tok" || f.mail.count() != n {
+		t.Errorf("over the limit = %q, %v, %v, %d more mails", link, mailed, err, f.mail.count()-n)
+	}
+	if err := f.s.mailGate(ctx, in.Email); err != nil {
+		t.Errorf("the address's own mail = %v", err)
+	}
+	in.Email = adaPerson.Email
+	if _, mailed, err := f.s.MailInvitation(ctx, in, "tok", ""); err != nil || !mailed {
+		t.Errorf("another address = %v, %v", mailed, err)
+	}
+}
+
+// brokenLimiter cannot say whether a limit is reached.
+type brokenLimiter struct{ Limiter }
+
+func (brokenLimiter) Take(context.Context, []byte, Rule, time.Time) (time.Duration, error) {
+	return 0, errors.New("limiter down")
+}
+
+// A limiter that fails is an error, not a limit that was reached: nothing is
+// sent on a guess, and the caller is not told to wait.
+func TestALimiterThatFailsIsAnError(t *testing.T) {
+	f := newFixture(t, func(d *Deps) { d.Limiter = brokenLimiter{} })
+	ctx := context.Background()
+	token := strings.Repeat("a", 43)
+	link, mailed, invite := f.s.MailInvitation(ctx, orgs.Invitation{Email: xPerson.Email}, "tok", "")
+	if mailed || link == "" {
+		t.Errorf("invitation = %q, %v", link, mailed)
+	}
+	_, signIn := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword)
+	for name, err := range map[string]error{
+		"invite":         invite,
+		"sign in":        signIn,
+		"resend":         f.s.ResendConfirmation(ctx, "s", mPerson.Email),
+		"resend by link": f.s.ResendConfirmationByLink(ctx, "s", token),
+		"forgot":         f.s.ForgotPassword(ctx, "s", mPerson.Email),
+	} {
+		if _, shown := AsError(err); err == nil || shown {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if f.mail.count() != 0 {
+		t.Errorf("%d mails sent", f.mail.count())
 	}
 }
 

@@ -54,7 +54,8 @@ async function acceptWithSingleSignOn(page: Page, world: World, which: 'first' |
     world.inBrowser = 'I'
   }
   await pressable(page, 'Accept').click()
-  await expect(page.getByRole('heading', { name: 'Projects', exact: true, level: 1 })).toBeVisible()
+  // Accepting opens the project the invitation gave.
+  await expect(page).toHaveURL(/\/content/)
 }
 
 Given('I joined through the invitation with single sign-on', async ({ page, world }) => {

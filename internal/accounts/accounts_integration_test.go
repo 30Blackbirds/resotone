@@ -327,6 +327,9 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 	e.must(http.StatusBadRequest, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token})
 	e.must(http.StatusBadRequest, "", "POST", "/api/v1/auth/email/confirm", map[string]string{"token": token})
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token, "password": password})
+	if r := e.must(http.StatusGone, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token, "password": password}); r.body["code"] != "link_used" {
+		t.Errorf("a used confirmation link = %s", r.raw)
+	}
 	signIn(http.StatusUnauthorized, "another person's password")
 	signIn(http.StatusOK, password)
 	var open int
@@ -334,6 +337,27 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 		where a.email = '`+ownerPerson.Email+`' and l.used_at is null`).Scan(&open); err != nil || open != 0 {
 		t.Errorf("%d links still open after confirming, %v", open, err)
 	}
+}
+
+// US-R002 AC-7: an expired confirmation link says so, and is enough to have a
+// new one sent to its address.
+func TestAnExpiredConfirmationLinkCanBeSentAgain(t *testing.T) {
+	e := newEnv(t, true)
+	const password = "a password of my own"
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/accounts", map[string]string{"name": mPerson.Name, "email": mPerson.Email, "password": password})
+	_, old := e.lastMail(mPerson.Email)
+	e.clock.advance(25 * time.Hour)
+	r := e.must(http.StatusGone, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": old, "password": password})
+	if r.body["code"] != "link_expired" {
+		t.Errorf("expired link = %s", r.raw)
+	}
+	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/confirm/resend", map[string]string{"token": old})
+	_, token := e.lastMail(mPerson.Email)
+	if token == old {
+		t.Fatal("no new link was sent")
+	}
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/confirm", map[string]string{"token": token, "password": password})
+	e.must(http.StatusBadRequest, "", "POST", "/api/v1/auth/confirm/resend", map[string]string{"token": "garbage"})
 }
 
 // Expiry is measured with the service's clock, in the database too.

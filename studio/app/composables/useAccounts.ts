@@ -16,6 +16,8 @@ export interface AuthConfig {
   sso: boolean
   ssoName?: string
   supportAddress?: string
+  /** Whether anyone signed in may create an organisation; else only the operator. */
+  organisationCreation: boolean
   minPasswordLength: number
 }
 
@@ -55,6 +57,8 @@ export function refusalText(t: Translate, a: Pick<AccountAnswer, 'status' | 'cod
       return t('This link is not valid. Check that you opened the whole link from the email.')
     case 'link_expired':
       return t('This link has expired or was already used. Ask for a new one.')
+    case 'link_used':
+      return t('This link was already used. Sign in with the password you chose.')
     case 'email_taken':
       return t('This address cannot be used.')
     case 'current_password':

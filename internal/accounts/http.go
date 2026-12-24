@@ -99,6 +99,13 @@ type emailBody struct {
 	Email string `json:"email"`
 }
 
+// resendBody asks for a new confirmation link: by address on "Check your
+// email", by the old link on its own page.
+type resendBody struct {
+	Email string `json:"email"`
+	Token string `json:"token"`
+}
+
 type tokenBody struct {
 	Token string `json:"token"`
 }
@@ -165,7 +172,10 @@ func (a *API) ConfirmEmail(w http.ResponseWriter, r *http.Request) {
 
 // ResendConfirmation answers POST /api/v1/auth/confirm/resend (US-R002).
 func (a *API) ResendConfirmation(w http.ResponseWriter, r *http.Request) {
-	handle(a, w, r, http.StatusAccepted, func(ctx context.Context, s *Service, src string, in emailBody) (any, error) {
+	handle(a, w, r, http.StatusAccepted, func(ctx context.Context, s *Service, src string, in resendBody) (any, error) {
+		if in.Token != "" {
+			return checkEmail, s.ResendConfirmationByLink(ctx, src, in.Token)
+		}
 		return checkEmail, s.ResendConfirmation(ctx, src, in.Email)
 	})
 }

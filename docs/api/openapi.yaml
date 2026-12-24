@@ -867,7 +867,7 @@ paths:
       description: Admin only. Invites the address to the project's organisation as a member, with this
         role in this project (see POST /api/v1/organisations/{orgId}/invitations for the general form).
         Whoever first logs in with this address, verified by the identity provider (`email_verified`, from the access token or the provider's UserInfo endpoint), gets
-        the role. Resotone sends no email; pass the editor's address on yourself. The address is
+        the role. This route sends no email and returns no link; the organisation route does. The address is
         stored lower-cased. A tenant holds at most 200 open invitations.
       security:
       - editorJWT: []
@@ -939,7 +939,7 @@ paths:
   /api/v1/me:
     get:
       summary: 'The signed-in person'
-      description: 'You, every organisation you belong to with your role there, the projects you can open in each (`via` is `direct` for a project role, `organisation` when your organisation role gives it), and the open invitations to your provider-verified address. At most 200 projects; `truncated` says there are more (GET /api/v1/projects lists them all). Never cached.'
+      description: 'You, every organisation you belong to with your role there, the projects you can open in each (`via` is `direct` for a project role, `organisation` when your organisation role gives it), and the open invitations to your provider-verified address (a grant on a project that is no longer there has `gone: true`). When you belong to no organisation yet, this request first accepts every open invitation to that address, and `accepted` says what each gave (`orgId`, `orgRole`, `granted`, `skipped`); it is absent when nothing was accepted. At most 200 projects; `truncated` says there are more (GET /api/v1/projects lists them all). Never cached.'
       security:
       - editorJWT: []
       responses:
@@ -967,7 +967,7 @@ paths:
         '404':
           description: 'No open invitation with this id to your verified address'
         '409':
-          description: 'The invitation is no longer open, the organisation was deleted, or you belong to the most organisations a person can (20)'
+          description: 'The invitation is no longer open, the organisation was deleted, or you belong to the most organisations a person can (20; `code` is then `too_many_organisations`)'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:
@@ -1059,7 +1059,7 @@ paths:
   /api/v1/auth/config:
     get:
       summary: 'What sign-in offers'
-      description: 'Public: whether accounts, email, self-registration and single sign-on are available, the installation name, a support address and the password rule. Holds no secret.'
+      description: 'Public: whether accounts, email, self-registration and single sign-on are available, whether anyone signed in may create an organisation (`organisationCreation`; false when only the operator may), the installation name, a support address and the password rule. Holds no secret.'
       security: []
       responses:
         '200':
@@ -1151,7 +1151,7 @@ paths:
         '400':
           description: 'The link is not valid, or the password is too short (`field`)'
         '410':
-          description: 'The link expired or was used'
+          description: 'The link no longer works. `code` is `link_used` when the address is already confirmed (sign in), otherwise `link_expired` (ask for a new link)'
         '501':
           description: 'Accounts are not configured (no database)'
   /api/v1/auth/email/confirm:
@@ -1175,15 +1175,26 @@ paths:
   /api/v1/auth/confirm/resend:
     post:
       summary: 'Send the confirmation link again'
-      description: 'The same 202 for every address. An unconfirmed account gets a new link, which ends the earlier one.'
+      description: 'The same 202 for every address. An unconfirmed account gets a new link, which ends the earlier one. Name the account by `email`, or by the `token` of a confirmation link it was sent, also an expired one; the new link goes to the address that link was sent to, and that link ends.'
       security: []
       requestBody:
-        $ref: '#/components/requestBodies/Email'
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                token:
+                  type: string
+                  description: The token from an earlier confirmation link. Used instead of `email` when both are given.
       responses:
         '202':
           description: 'Check your email'
         '400':
-          description: 'Not one email address'
+          description: 'Not one email address, or not a confirmation link'
         '429':
           description: 'Too many attempts (Retry-After)'
         '501':
@@ -1414,7 +1425,7 @@ paths:
         '403':
           description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
         '409':
-          description: 'The slug is taken, or you belong to the most organisations a person can (20)'
+          description: 'The slug is taken, or you belong to the most organisations a person can (20; `code` is then `too_many_organisations`)'
         '501':
           description: 'Organisations are not configured (no database)'
   /api/v1/organisations/{orgId}:
@@ -1750,7 +1761,7 @@ paths:
   /api/v1/organisations/{orgId}/invitations:
     get:
       summary: 'Invitations of an organisation'
-      description: 'Admins. Every invitation with its status (pending, accepted, revoked, declined, expired) and grants, newest first. Never cached.'
+      description: 'Admins: every invitation with its status (pending, accepted, revoked, declined, expired) and grants, newest first. A project admin who is an organisation member gets the invitations with a grant on a project they administer, with only those grants. A grant on a project that was deleted or moved since has `gone: true`: it gives nothing on acceptance, and cannot be part of a new invitation. Never cached.'
       security:
       - editorJWT: []
       responses:
@@ -1766,7 +1777,7 @@ paths:
           description: 'Organisations are not configured (no database)'
     post:
       summary: 'Invite an address'
-      description: 'Whoever signs in with this address, verified by the identity provider, can accept it. An admin invites with any organisation role up to their own (owner only by an owner) and grants up to their role in each project; a project admin who is an organisation member invites only as member, with grants on projects they administer. The invitation has a link (GET /api/v1/invitation-links/{token}); it is mailed when the installation can send email (`mailed`), and otherwise returned once as `link` for the inviter to pass on.'
+      description: 'Whoever signs in with this address, verified by the identity provider, can accept it. An admin invites with any organisation role up to their own (owner only by an owner) and grants up to their role in each project; a project admin who is an organisation member invites only as member, with grants on projects they administer. The invitation has a link (GET /api/v1/invitation-links/{token}); it is mailed when the installation can send email and the address is under its mail limit (`RESONANS_LIMIT_MAIL`), and `mailed` is then true. Otherwise it is returned once as `link` for the inviter to pass on.'
       security:
       - editorJWT: []
       requestBody:
@@ -1804,7 +1815,7 @@ paths:
         '201':
           description: 'Created'
         '400':
-          description: 'The address, role, grant or expiry cannot be used'
+          description: 'The address, role, grant or expiry cannot be used. `code` is `invalid_email` for the address'
         '401':
           description: 'No or invalid credentials'
         '403':
@@ -1812,7 +1823,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'already invited, a member already has this address, or the organisation has the most open invitations it can (200)'
+          description: '`code` says which: `already_invited`, `already_member` (change their role instead), or `too_many_invitations` (an organisation can have 200 open)'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:
@@ -1825,7 +1836,7 @@ paths:
   /api/v1/organisations/{orgId}/invitations/{invId}:
     delete:
       summary: 'Revoke an invitation'
-      description: 'Admins, or the person who sent it. Revoking a closed invitation changes nothing; an accepted one cannot be revoked.'
+      description: 'Admins, the person who sent it, or an admin of a project it has a grant on. Revoking a closed invitation changes nothing; an accepted one cannot be revoked.'
       security:
       - editorJWT: []
       responses:

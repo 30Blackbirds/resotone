@@ -32,7 +32,7 @@ func TestRunWithAccountsOnly(t *testing.T) {
 	stop := start(t, ctx, base)
 
 	code, body := fetch(t, http.MethodGet, base+"/api/v1/auth/config", nil)
-	if code != http.StatusOK || !strings.Contains(body, `"email":true`) || !strings.Contains(body, `"selfRegistration":true`) {
+	if code != http.StatusOK || !strings.Contains(body, `"email":true`) || !strings.Contains(body, `"selfRegistration":true`) || !strings.Contains(body, `"organisationCreation":true`) {
 		t.Fatalf("config = %d %s", code, body)
 	}
 	if code, _ := fetch(t, http.MethodGet, base+"/api/v1/me", map[string]string{"X-Dev-Tenant": "00000000-0000-0000-0000-000000000001"}); code != http.StatusUnauthorized {
@@ -66,17 +66,19 @@ func TestRunWithAccountsOnly(t *testing.T) {
 }
 
 // Without a mail server the accounts still work for invitations by link, and
-// the config says mail is off.
+// the config says mail is off, and that only the operator makes organisations.
 func TestRunWithAccountsWithoutMail(t *testing.T) {
 	ctx := context.Background()
 	base, _ := devEnv(t)
 	_, scopedDSN := testpg.PoolDSN(t)
 	t.Setenv("DATABASE_URL", scopedDSN)
 	t.Setenv("PUBLIC_URL", base)
+	t.Setenv("RESONANS_ORG_CREATION", "operator")
 	stop := start(t, ctx, base)
 	defer func() { _ = stop() }()
 	code, body := fetch(t, http.MethodGet, base+"/api/v1/auth/config", nil)
-	if code != http.StatusOK || !strings.Contains(body, `"email":false`) || !strings.Contains(body, `"accounts":true`) {
+	if code != http.StatusOK || !strings.Contains(body, `"email":false`) || !strings.Contains(body, `"accounts":true`) ||
+		!strings.Contains(body, `"organisationCreation":false`) {
 		t.Errorf("config = %d %s", code, body)
 	}
 }

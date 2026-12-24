@@ -271,6 +271,9 @@ type Me struct {
 	Person      MePerson     `json:"person"`
 	Orgs        []MeOrg      `json:"orgs"`
 	Invitations []Invitation `json:"invitations"`
+	// Accepted is what this very request accepted for a person who belonged to
+	// nothing: their open invitations (US-R037).
+	Accepted []Acceptance `json:"accepted,omitempty"`
 	// Truncated is set when the person holds more projects than one answer
 	// carries (MaxMeProjects); the rest come from GET /api/v1/projects.
 	Truncated bool `json:"truncated"`

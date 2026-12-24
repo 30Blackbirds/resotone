@@ -33,7 +33,7 @@ async function sendAgain() {
     @back="navigateTo('/login')"
     @resend="sendAgain"
   />
-  <AuthFrame v-else :heading="t('Create an account')" :lead="t('You can create an organisation once you are in')">
+  <AuthFrame v-else :heading="t('Create an account')" :lead="config?.organisationCreation ? t('You can create an organisation once you are in') : undefined">
     <GTAlert v-if="config && !config.selfRegistration" variant="info">
       {{ t('This installation does not let people create accounts. Ask an administrator to invite you.') }}
     </GTAlert>

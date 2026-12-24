@@ -28,13 +28,14 @@ func newAccounts(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, or
 		Limiter: store,
 		Logger:  logger,
 		Settings: accounts.Settings{
-			Installation:     a.Installation,
-			EditorURL:        a.EditorURL,
-			Support:          a.SupportAddress,
-			SelfRegistration: a.SelfRegistration,
-			SSO:              sso,
-			SSOName:          a.SSOName,
-			Limits:           a.Limits,
+			Installation:         a.Installation,
+			EditorURL:            a.EditorURL,
+			Support:              a.SupportAddress,
+			SelfRegistration:     a.SelfRegistration,
+			SSO:                  sso,
+			SSOName:              a.SSOName,
+			OrganisationCreation: cfg.OrgCreation == orgs.CreationOpen,
+			Limits:               a.Limits,
 		},
 	}
 	if orgStore != nil {

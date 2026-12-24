@@ -78,6 +78,7 @@ As a person who has just created an account, I want to confirm my email address 
 - A person with no membership lands on the empty state of US-R020; a person who was invited lands where US-R008 says (E2E).
 - C-5 answered: the person chooses the password on the confirmation page and is then signed in.
 - [CLARIFY C-6: how often may "Send again" be used? No limit is designed.]
+- "Send again" on an expired link sends the new one to the address that link was sent to; the person types nothing (assumed) (API).
 
 ```gherkin
 Scenario: Confirm and arrive
@@ -440,6 +441,7 @@ As an installation operator, I want Studio to behave sensibly when the installat
 - When mail is not configured the sign-in link button is hidden and the screens that need mail explain that the administrator must set up email (assumed) (E2E).
 - The operator can still create an organisation owner and projects through the command line without mail (US-R073) (Integration).
 - [CLARIFY C-13: what happens to create-account and invitations when mail is not configured is not stated: blocked, or allowed without confirmation? The draft blocks self-registration and shows the invitation link to the inviter to pass on.]
+- Studio shows an invitation's link once, to copy, when no mail was sent (US-R035) (assumed).
 
 ```gherkin
 Scenario: No mail configured
@@ -671,6 +673,7 @@ As an organisation admin or owner, I want to see who is in the organisation, so 
 - The page note that "sign-in goes through any OpenID Connect provider" is out of date and is not shown; the page says a member's project role is set in project settings (E2E).
 - The page is shown outside a project, from the menu bar "Members" (E2E).
 - The organisation roles are Owner, Admin and Member; the prototype shows only Owner and Member. [CLARIFY C-15: confirm that the prototype and Studio labels get "Admin" (the use case file leaves an organisation Admin open).]
+- An invitation that expired or was declined says so in the table, with "Renew"; an open one has "Withdraw" (US-R036) (assumed).
 
 ```gherkin
 Scenario: A member sees a count
@@ -891,6 +894,7 @@ As an organisation admin or owner, I want to invite a person by email, with a ro
 - Compatibility: `POST /api/v1/invitations {email, role}` creates the same thing with one grant (API).
 - [CLARIFY OQ-6: one project grant per invitation or many? Recommendation: "Many (grants table)."]
 - [CLARIFY OQ-22: invitation to an email that already has an account. Recommendation: "Auto for a person with no memberships, explicit otherwise."]
+- Invitation mails count toward the address's mail limit (US-R004). Over it the invitation is still made, no mail is sent, and the inviter gets the link to pass on (assumed) (API).
 
 ```gherkin
 Scenario: Invite with a grant
@@ -921,6 +925,9 @@ As an organisation admin or owner, I want to see my invitations and withdraw or 
 - Expired invitations stay listed as expired; inviting the same address again closes the expired one and creates a new one ("renew") (API, E2E).
 - "Resend" is not designed in the use cases; the draft treats resend as sending a new invitation. [CLARIFY C-16: confirm resend equals a new invitation, and whether a one-click "Send again" button is wanted.]
 - The accepted history is kept (the record of who let whom in) (Integration).
+- "Renew" sends the same address a new invitation with the same roles and the same lifetime; the table shows each address once, by its newest invitation (assumed).
+- A project admin who is an ordinary member sees and withdraws only invitations with a grant on a project they administer, and sees only those grants (assumed) (API, Integration).
+- "Renew" leaves out a project that was deleted or moved since, and says which (assumed) (API).
 
 ```gherkin
 Scenario: Withdraw
@@ -952,6 +959,7 @@ As an invited person, I want my invitation to join me to the organisation with t
 - Two organisations inviting the same address give two invitations; a person with no membership gets both automatically, others see them listed (API).
 - The inviter's rights are not re-checked at redemption (OQ-18 covers removed inviters) (Integration).
 - Declining closes the invitation (US-R009) (API).
+- The menu bar shows "Invitations" with a count while any wait; it opens the list with "Accept" and "Decline" (assumed).
 
 ```gherkin
 Scenario: First invitation is automatic

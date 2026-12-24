@@ -13,6 +13,7 @@ describe('refusalText', () => {
     ['credentials', 'Wrong email or password.'],
     ['link_invalid', 'This link is not valid. Check that you opened the whole link from the email.'],
     ['link_expired', 'This link has expired or was already used. Ask for a new one.'],
+    ['link_used', 'This link was already used. Sign in with the password you chose.'],
     ['email_taken', 'This address cannot be used.'],
     ['current_password', 'Your current password is wrong.'],
     ['sign_up_closed', 'This installation does not let people create accounts. Ask an administrator to invite you.'],

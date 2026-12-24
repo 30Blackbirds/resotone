@@ -1,7 +1,8 @@
 // Where a person is (US-R023, US-R042), in one shape for both modes.
 import { describe, expect, it } from 'vitest'
 import type { Me } from '~/composables/useResonans'
-import { atLeast, currentOrg, DEV_ORG_ID, findProject, initials, workspaceFromMe, workspaceFromSpaces } from './workspace'
+import { atLeast, currentOrg, DEV_ORG_ID, findProject, initials, orgRoleLabel, projectRoleLabel, workspaceFromMe, workspaceFromSpaces } from './workspace'
+import { t } from '~/test/nuxt'
 import { band, organisation, person } from '../../test/fake'
 
 // Fake names from rockfaker (seed 42); ids and roles stay structural.
@@ -25,6 +26,18 @@ describe('roles', () => {
   })
 })
 
+describe('role names', () => {
+  it('names the three organisation roles (US-R027)', () => {
+    expect(['owner', 'admin', 'member'].map((r) => orgRoleLabel(t, r))).toEqual(['Owner', 'Admin', 'Member'])
+  })
+
+  it('names the project roles, and shows one it does not know as it is', () => {
+    expect(['viewer', 'editor', 'publisher', 'developer', 'admin', 'guest'].map((r) => projectRoleLabel(t, r))).toEqual([
+      'Viewer', 'Editor', 'Publisher', 'Developer', 'Admin', 'guest',
+    ])
+  })
+})
+
 describe('signed in', () => {
   const me = {
     orgs: [
@@ -43,6 +56,7 @@ describe('signed in', () => {
 
   it('lets only an owner or admin of an organisation create projects (US-R043)', () => {
     expect(workspaceFromMe(me).map((o) => o.canCreateProject)).toEqual([true, false])
+    expect(workspaceFromMe(me).map((o) => o.role)).toEqual(['admin', 'member'])
   })
 
   it('has nothing before /me has answered', () => {
@@ -58,6 +72,7 @@ describe('dev mode', () => {
     expect(org).toEqual({
       id: DEV_ORG_ID,
       name: 'Development',
+      role: 'owner',
       canCreateProject: true,
       projects: [{ id: 's1', name: 'Marketing', orgId: DEV_ORG_ID, role: 'admin' }],
     })
@@ -66,8 +81,8 @@ describe('dev mode', () => {
 
 describe('the open organisation', () => {
   const orgs = [
-    { id: 'o1', name: 'A', canCreateProject: true, projects: [{ id: 'p1', name: 'P1', orgId: 'o1', role: 'admin' as const }] },
-    { id: 'o2', name: 'B', canCreateProject: true, projects: [{ id: 'p2', name: 'P2', orgId: 'o2', role: 'admin' as const }] },
+    { id: 'o1', name: 'A', role: 'owner' as const, canCreateProject: true, projects: [{ id: 'p1', name: 'P1', orgId: 'o1', role: 'admin' as const }] },
+    { id: 'o2', name: 'B', role: 'owner' as const, canCreateProject: true, projects: [{ id: 'p2', name: 'P2', orgId: 'o2', role: 'admin' as const }] },
   ]
 
   it('finds a project in any organisation', () => {

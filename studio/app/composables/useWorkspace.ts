@@ -23,6 +23,7 @@ export function useWorkspace() {
   const auth = useAuth()
   const { t } = useT()
   const spacesApi = useSpaces()
+  const { config, loadConfig } = useAccounts()
   const me = useState<Me | null>('me', () => null)
   const meError = useState<boolean>('me-error', () => false)
   const rememberedOrg = useState<string | null>('active-org', () =>
@@ -40,8 +41,9 @@ export function useWorkspace() {
   const org = computed<WorkspaceOrg | null>(() => pickOrg(orgs.value, openId.value, rememberedOrg.value))
   const role = computed(() => project.value?.role ?? null)
   const projectOpen = computed(() => project.value !== null)
-  /** Dev mode has one made-up organisation; only a signed-in person makes real ones. */
-  const canCreateOrg = computed(() => auth.enabled.value)
+  /** Dev mode has one made-up organisation; signed in, the installation says
+   *  whether anyone may make one or only its operator (US-R022). */
+  const canCreateOrg = computed(() => auth.enabled.value && config.value?.organisationCreation === true)
   const canCreateProject = computed(() => !!org.value?.canCreateProject)
 
   async function loadMe(): Promise<void> {
@@ -50,7 +52,8 @@ export function useWorkspace() {
       return
     }
     try {
-      me.value = await useResonans().me()
+      const [fresh] = await Promise.all([useResonans().me(), loadConfig()])
+      me.value = fresh
       meError.value = false
     } catch {
       meError.value = true
@@ -72,11 +75,17 @@ export function useWorkspace() {
   /** Shows another organisation's projects, leaving the open project. */
   async function switchOrg(orgId: string) {
     if (orgId === org.value?.id && !projectOpen.value) return
-    if (!(await mayLeavePage())) return
+    if (await openOrg(orgId)) track('organisation.switched')
+  }
+
+  /** Goes to an organisation's projects; false when the person stayed with
+   *  unsaved changes. */
+  async function openOrg(orgId: string): Promise<boolean> {
+    if (!(await mayLeavePage())) return false
     leaveProject()
     remember(orgId === DEV_ORG_ID ? null : orgId)
-    track('organisation.switched')
     await navigateTo('/')
+    return true
   }
 
   /** Opens a project in the editor, switching organisation when it is in
@@ -119,5 +128,5 @@ export function useWorkspace() {
     await navigateTo('/')
   }
 
-  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openProject, allProjects, leaveProject, leaveIfGone }
+  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openOrg, openProject, allProjects, leaveProject, leaveIfGone }
 }

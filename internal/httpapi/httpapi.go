@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/30blackbirds/resotone/internal/accounts"
@@ -380,6 +381,7 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.Invitations != nil { // likewise
 		opts.Invitations = d.Invitations
+		opts.AnswersInvitations = answersInvitations
 		opts.UserInfo = d.UserInfo
 	}
 	outer := http.NewServeMux()
@@ -388,6 +390,13 @@ func NewRouter(d Deps) http.Handler {
 	}
 	outer.Handle("/", auth.NewMiddleware(d.Verifier, opts)(observability.Routes(mux)))
 	return observability.Routes(outer)
+}
+
+// answersInvitations reports whether a request is to a route where a person's
+// invitations are accepted or declined (auth.Options.AnswersInvitations).
+func answersInvitations(r *http.Request) bool {
+	p := r.URL.Path
+	return p == "/api/v1/me" || strings.HasPrefix(p, "/api/v1/me/invitations/") || strings.HasPrefix(p, "/api/v1/invitation-links/")
 }
 
 // previewToken issues a short-lived signed token granting draft-read for one

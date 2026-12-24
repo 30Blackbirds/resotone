@@ -119,6 +119,22 @@ func (s *PostgresStore) UseLink(ctx context.Context, hash []byte, purposes []Pur
 	return l, err
 }
 
+// LinkEmail reads where a link was sent, without spending it.
+func (s *PostgresStore) LinkEmail(ctx context.Context, hash []byte, purpose Purpose) (string, error) {
+	var email string
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select email from resonans_app.auth_links where token_hash = $1 and purpose = $2`,
+			hash, string(purpose)).Scan(&email)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errNoLink
+	}
+	if err != nil {
+		return "", fmt.Errorf("accounts: read link: %w", err)
+	}
+	return email, nil
+}
+
 // useLink spends a link in tx.
 func useLink(ctx context.Context, tx pgx.Tx, hash []byte, purposes []Purpose, now time.Time) (Link, error) {
 	l := Link{Hash: hash}

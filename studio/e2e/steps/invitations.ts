@@ -103,6 +103,21 @@ Then('the invitation of {string} is no longer pending', async ({ page, world }, 
   await expect(page.getByRole('listitem').filter({ hasText: world.workspace(inviter).org.name })).toHaveCount(0)
 })
 
+When('{string} invites me as an editor of the project on the members page', async ({ page, world }, inviter: string) => {
+  await page.getByRole('banner').getByRole('link', { name: 'Members' }).click()
+  await pressable(page, 'Invite member').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Email').fill(world.cast.get('I').email)
+  await dialog.getByLabel(world.workspace(inviter).project.name).selectOption('editor')
+  await dialog.getByRole('button', { name: 'Send invitation' }).click()
+})
+
+Then('the members page shows me as invited, as an editor of the project of {string}', async ({ page, world }, inviter: string) => {
+  const row = page.getByRole('row').filter({ hasText: world.cast.get('I').email })
+  await expect(row).toContainText('Invited')
+  await expect(row).toContainText(`${world.workspace(inviter).project.name}, editor`)
+})
+
 When('I open the invitation link', async ({ page, world }) => {
   await openLink(page, world, world.cast.get('I').email, 'invitation')
 })

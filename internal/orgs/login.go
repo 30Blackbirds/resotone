@@ -171,46 +171,71 @@ func (s *Store) HasOpen(ctx context.Context, _ uuid.UUID) (bool, error) {
 	return open, nil
 }
 
-// Redeem accepts, for a person who belongs to nothing yet, every open
-// invitation to their verified address, and returns their role in project
-// afterwards. Somebody who already belongs to an organisation accepts or
-// declines each invitation themselves (GET /api/v1/me), so nothing is accepted
-// for them here.
+// Redeem is AcceptOpen for a request about a project: it returns the person's
+// role in project afterwards.
 func (s *Store) Redeem(ctx context.Context, project, person uuid.UUID, email string) (auth.Role, error) {
-	email, ok := normalizeEmail(email)
-	if !ok {
-		return auth.RoleNone, nil
-	}
 	role := auth.RoleNone
 	err := s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.person_id", person.String()); err != nil {
+		acc, err := t.acceptOpen(person, email)
+		if err != nil || len(acc) == 0 {
 			return err
 		}
-		var any bool
-		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members where person_id = $1)`,
-			person).Scan(&any); err != nil {
-			return fmt.Errorf("orgs: memberships: %w", err)
-		}
-		if any {
-			return nil
-		}
-		ids, err := t.openInvitationsFor(email)
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			if _, err := t.accept(id, person, email); err != nil && !errors.Is(err, ErrConflict) && !errors.Is(err, ErrNotFound) {
-				return err
-			}
-		}
-		if project == uuid.Nil {
-			return nil
-		}
-		a, err := t.requireProject(project, person, false)
-		if err == nil {
+		if a, err := t.requireProject(project, person, false); err == nil {
 			role = a.role
 		}
 		return nil
 	})
 	return role, err
+}
+
+// AcceptOpen accepts, for a person who belongs to nothing yet, every open
+// invitation to their verified address, oldest first, and returns what each
+// gave (US-R037). Somebody who already belongs to an organisation accepts or
+// declines each invitation themselves (GET /api/v1/me), so nothing is accepted
+// for them here.
+func (s *Store) AcceptOpen(ctx context.Context, person uuid.UUID, email string) ([]Acceptance, error) {
+	var out []Acceptance
+	err := s.inTx(ctx, func(t *txn) error {
+		var err error
+		out, err = t.acceptOpen(person, email)
+		return err
+	})
+	if err != nil {
+		return nil, err // rolled back: nothing was accepted
+	}
+	return out, nil
+}
+
+func (t *txn) acceptOpen(person uuid.UUID, email string) ([]Acceptance, error) {
+	email, ok := normalizeEmail(email)
+	if !ok {
+		return nil, nil
+	}
+	if err := t.scope("app.person_id", person.String()); err != nil {
+		return nil, err
+	}
+	var any bool
+	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members where person_id = $1)`,
+		person).Scan(&any); err != nil {
+		return nil, fmt.Errorf("orgs: memberships: %w", err)
+	}
+	if any {
+		return nil, nil
+	}
+	ids, err := t.openInvitationsFor(email)
+	if err != nil {
+		return nil, err
+	}
+	var out []Acceptance
+	for _, id := range ids {
+		acc, err := t.accept(id, person, email)
+		switch {
+		case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
+			continue // answered or withdrawn in the meantime, or its organisation is gone
+		case err != nil:
+			return nil, err
+		}
+		out = append(out, acc)
+	}
+	return out, nil
 }

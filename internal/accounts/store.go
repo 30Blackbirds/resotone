@@ -97,6 +97,9 @@ type Store interface {
 	// one of purposes: errNoLink when there is none, errLinkUsed when it was
 	// used or expired.
 	UseLink(ctx context.Context, hash []byte, purposes []Purpose, now time.Time) (Link, error)
+	// LinkEmail is the address the link with hash was sent to, used, expired
+	// or neither, and leaves the link as it is: errNoLink when there is none.
+	LinkEmail(ctx context.Context, hash []byte, purpose Purpose) (string, error)
 	// SetPasswordByLink spends a reset or confirmation link of purpose and,
 	// in the same transaction, sets the password to what password returns,
 	// ends every session and every other unused link of the person, and for

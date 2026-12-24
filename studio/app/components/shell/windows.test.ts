@@ -439,6 +439,17 @@ describe('the create dialogs', () => {
     w.unmount()
   })
 
+  it('says that only the administrator creates organisations when the server refuses one (US-R022)', async () => {
+    api.createOrganisation.mockRejectedValue({ statusCode: 403 })
+    const w = await mountIt('./CreateDialog.vue', { kind: 'organisation' })
+    useShell().dialog.value = 'new-organisation'
+    await tick()
+    await fill(ORG3)
+    await submit()
+    expect(document.body.textContent).toContain('Only the administrator of this installation can create organisations.')
+    w.unmount()
+  })
+
   it('sends nothing without a name', async () => {
     const w = await mountIt('./CreateDialog.vue', { kind: 'project' })
     useShell().dialog.value = 'new-project'

@@ -46,6 +46,8 @@ var (
 	ErrLinkInvalid = refusal(http.StatusBadRequest, "link_invalid", "this link is not valid")
 	// ErrLinkExpired is a link that expired or was used.
 	ErrLinkExpired = refusal(http.StatusGone, "link_expired", "this link has expired or was already used")
+	// ErrLinkUsed is a confirmation link of an account that is confirmed.
+	ErrLinkUsed = refusal(http.StatusGone, "link_used", "this link was already used; sign in")
 	// ErrEmailTaken is a change of address to one that has an account.
 	ErrEmailTaken = refusal(http.StatusConflict, "email_taken", "this address cannot be used")
 	// ErrCurrentPassword is a password change with the wrong current password.

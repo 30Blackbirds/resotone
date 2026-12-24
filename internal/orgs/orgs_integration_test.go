@@ -50,7 +50,7 @@ func TestOrganisationCreationCanBeOperatorOnly(t *testing.T) {
 	e := newEnv(t, func(e *env) { e.creation = orgs.CreationOperator })
 	e.person("ada")
 	r := e.must(http.StatusForbidden, "ada", "POST", "/api/v1/organisations", "", map[string]string{"name": "X"})
-	if !strings.Contains(r.errMsg(), "operator") {
+	if r.errMsg() != "only the administrator of this installation can create organisations" {
 		t.Errorf("message = %q", r.errMsg())
 	}
 }
@@ -515,10 +515,9 @@ func TestInvitationsFlow(t *testing.T) {
 	}
 	e.must(http.StatusConflict, "bo", "POST", "/api/v1/me/invitations/"+inv2.ID.String()+"/accept", "", nil)
 	// Decline and revoke.
+	e.org("cy", "Cy's own") // cy belongs to something: no auto-accept
 	var inv3 orgs.Invitation
 	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": cyPerson.Email, "expiresInDays": 3}).json(t, &inv3)
-	e.ver.set("cy", identity{email: cyPerson.Email, verified: true})
-	e.org("cy", "Cy's own") // cy belongs to something: no auto-accept
 	e.must(http.StatusNoContent, "cy", "POST", "/api/v1/me/invitations/"+inv3.ID.String()+"/decline", "", nil)
 	e.must(http.StatusConflict, "cy", "POST", "/api/v1/me/invitations/"+inv3.ID.String()+"/decline", "", nil)
 	var inv4 orgs.Invitation
@@ -540,13 +539,12 @@ func TestInvitationGrantOnAMovedProjectIsSkipped(t *testing.T) {
 	x := e.org("ada", "X")
 	y := e.org("ada", "Y")
 	a := e.project("ada", x, "A")
+	e.org("bo", boPerson.Name+"'s") // explicit acceptance
 	var inv orgs.Invitation
 	e.must(http.StatusCreated, "ada", "POST", "/api/v1/organisations/"+x.String()+"/invitations", "", map[string]any{
 		"email": boPerson.Email, "grants": []map[string]any{{"projectId": a.ID, "role": "editor"}},
 	}).json(t, &inv)
 	e.must(http.StatusOK, "ada", "POST", "/api/v1/projects/"+a.ID.String()+"/move", "", map[string]any{"orgId": y})
-	e.ver.set("bo", identity{email: boPerson.Email, verified: true})
-	e.org("bo", boPerson.Name+"'s") // explicit acceptance
 	var acc orgs.Acceptance
 	e.must(http.StatusOK, "bo", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil).json(t, &acc)
 	if len(acc.Granted) != 0 || len(acc.Skipped) != 1 {

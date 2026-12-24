@@ -51,7 +51,9 @@ async function create() {
     const status = errorStatus(e)
     error.value =
       status === 403
-        ? t('You may not create this here. Ask an organisation admin.')
+        ? props.kind === 'organisation'
+          ? t('Only the administrator of this installation can create organisations.')
+          : t('You may not create this here. Ask an organisation admin.')
         : status === 409
           ? t('That name is taken. Try another.')
           : t('Could not create it. Try again.')

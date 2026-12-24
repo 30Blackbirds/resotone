@@ -27,7 +27,6 @@ const showForm = ref(false)
 const name = ref('')
 const role = ref<(typeof ROLES)[number]>('viewer')
 const fresh = ref('')
-const copied = ref(false)
 const msg = ref('')
 
 async function create() {
@@ -36,21 +35,11 @@ async function create() {
   try {
     const k = await createApiKey({ name: name.value.trim(), role: role.value })
     fresh.value = k.key
-    copied.value = false
     name.value = ''
     showForm.value = false
     await refresh()
   } catch (e) {
     msg.value = t('Error: {message}', { message: (e as Error).message })
-  }
-}
-
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(fresh.value)
-    copied.value = true
-  } catch {
-    copied.value = false
   }
 }
 
@@ -70,13 +59,7 @@ async function revoke(k: ApiKey) {
   <div style="max-width: 680px">
     <SettingsTabs />
 
-    <div v-if="fresh" class="rz-secret" role="status">
-      <span class="rz-secret__head">{{ t('Copy your new token now. It is shown only once.') }}</span>
-      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-        <code>{{ fresh }}</code>
-        <button type="button" class="rz-btn rz-btn--gold" @click="copy">{{ copied ? t('Copied') : t('Copy') }}</button>
-      </div>
-    </div>
+    <CopyBox v-if="fresh" :heading="t('Copy your new token now. It is shown only once.')" :value="fresh" />
 
     <section>
       <div class="rz-sechead">
