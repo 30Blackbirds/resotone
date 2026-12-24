@@ -86,8 +86,9 @@ export function useAuth() {
   /** Ends the session, at the provider too. Resolves to true when the browser
    *  is being sent away, so the caller should not navigate itself. Throws when
    *  the server could not end it: then the editor is still logged in, and the
-   *  user stays shown as such. */
-  async function signOut(): Promise<boolean> {
+   *  user stays shown as such. `next` is where to go instead of the sign-in
+   *  screen. */
+  async function signOut(next?: string): Promise<boolean> {
     if (mode.value !== 'login') {
       user.value = null
       return false
@@ -95,7 +96,7 @@ export function useAuth() {
     const r = await $fetch<{ redirect: string }>('/auth/logout', { method: 'POST' })
     user.value = null
     kind.value = null
-    window.location.assign(r.redirect)
+    window.location.assign(next ?? r.redirect)
     return true
   }
 

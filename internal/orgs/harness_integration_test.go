@@ -70,18 +70,20 @@ func (v *verifier) Verify(_ context.Context, token string) (auth.Actor, error) {
 }
 
 type env struct {
-	t        *testing.T
-	ctx      context.Context
-	admin    *pgxpool.Pool // the migrator: superuser, for arranging rows only
-	app      *pgxpool.Pool // the app role: nobypassrls
-	store    *orgs.Store
-	api      *orgs.API
-	ver      *verifier
-	h        http.Handler
-	claims   bool
-	creation string
-	userInfo auth.EmailLookup
-	links    orgs.InvitationLinks
+	t      *testing.T
+	ctx    context.Context
+	admin  *pgxpool.Pool // the migrator: superuser, for arranging rows only
+	app    *pgxpool.Pool // the app role: nobypassrls
+	store  *orgs.Store
+	api    *orgs.API
+	ver    *verifier
+	h      http.Handler
+	claims bool
+	// fixedProject is single-tenant mode.
+	fixedProject bool
+	creation     string
+	userInfo     auth.EmailLookup
+	links        orgs.InvitationLinks
 }
 
 func newEnv(t *testing.T, opts ...func(*env)) *env {
@@ -109,17 +111,18 @@ func (e *env) rebuild() {
 	}
 	legacy := e.store.Legacy()
 	e.h = httpapi.NewRouter(httpapi.Deps{
-		Store:       content.NewPostgresStore(e.app),
-		Schemas:     schema.Static{R: reg},
-		Verifier:    e.ver,
-		Users:       e.store,
-		UserAdmin:   legacy,
-		Invitations: legacy,
-		Keys:        orgs.LiveKeys{KeyAdmin: users.NewPostgresStore(e.app), Projects: e.store},
-		Orgs:        e.api,
-		ClaimGrants: e.claims,
-		UserInfo:    e.userInfo,
-		Settings:    settings.NewPostgresStore(e.app),
+		Store:        content.NewPostgresStore(e.app),
+		Schemas:      schema.Static{R: reg},
+		Verifier:     e.ver,
+		Users:        e.store,
+		UserAdmin:    legacy,
+		Invitations:  legacy,
+		Keys:         orgs.LiveKeys{KeyAdmin: users.NewPostgresStore(e.app), Projects: e.store},
+		Orgs:         e.api,
+		ClaimGrants:  e.claims,
+		FixedProject: e.fixedProject,
+		UserInfo:     e.userInfo,
+		Settings:     settings.NewPostgresStore(e.app),
 	})
 }
 

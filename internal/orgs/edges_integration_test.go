@@ -3,9 +3,11 @@
 package orgs_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -71,6 +73,8 @@ func TestPersonRoutesWithTheStoreDown(t *testing.T) {
 	}
 	dead.Close()
 	e.api.Store = orgs.NewStore(dead)
+	var logs bytes.Buffer
+	e.api.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	id := uuid.NewString()
 	fivehundreds := 0
 	token, _ := secret.New()
@@ -99,6 +103,10 @@ func TestPersonRoutesWithTheStoreDown(t *testing.T) {
 	}
 	if fivehundreds < 20 {
 		t.Errorf("only %d routes reached the store", fivehundreds)
+	}
+	// The log names the route: the path of an invitation link is its secret.
+	if strings.Contains(logs.String(), token) || !strings.Contains(logs.String(), "/api/v1/invitation-links/{token}") {
+		t.Errorf("log of the failures:\n%s", logs.String())
 	}
 }
 
@@ -179,6 +187,7 @@ func TestInvitationRefusals(t *testing.T) {
 	e := newEnv(t)
 	org := e.org("ada", "X")
 	path := "/api/v1/organisations/" + org.String() + "/invitations"
+	e.org("bo", boPerson.Name+"'s") // answers invitations themselves
 	var inv orgs.Invitation
 	e.must(http.StatusCreated, "ada", "POST", path, "", map[string]any{"email": boPerson.Email}).json(t, &inv)
 	// Somebody else's invitation is not found by them.
@@ -196,8 +205,6 @@ func TestInvitationRefusals(t *testing.T) {
 	if _, err := e.admin.Exec(e.ctx, `update resonans_app.org_invitations set expires_at = now() - interval '1 day' where id = $1`, inv.ID); err != nil {
 		t.Fatal(err)
 	}
-	e.ver.set("bo", identity{email: boPerson.Email, verified: true})
-	e.org("bo", boPerson.Name+"'s")
 	e.must(http.StatusConflict, "bo", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
 	var list struct{ Invitations []orgs.Invitation }
 	e.must(http.StatusOK, "ada", "GET", path+"?status=expired", "", nil).json(t, &list)
@@ -292,9 +299,8 @@ func TestLegacyRevoke(t *testing.T) {
 		t.Errorf("revoked twice = %+v", inv)
 	}
 
-	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", a.ID.String(), map[string]any{"email": diPerson.Email, "role": "editor"}).json(t, &inv)
-	e.ver.set("di", identity{email: diPerson.Email, verified: true})
 	e.org("di", "Di's")
+	e.must(http.StatusCreated, "ada", "POST", "/api/v1/invitations", a.ID.String(), map[string]any{"email": diPerson.Email, "role": "editor"}).json(t, &inv)
 	e.must(http.StatusOK, "di", "POST", "/api/v1/me/invitations/"+inv.ID.String()+"/accept", "", nil)
 	e.must(http.StatusConflict, "ada", "DELETE", "/api/v1/invitations/"+inv.ID.String(), a.ID.String(), nil)
 	var revoked int

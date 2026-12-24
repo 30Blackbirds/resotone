@@ -14,7 +14,11 @@ stubNuxt()
 const { useLeaveGuard, useLeaveQuestion, useOverlayDirty } = await import('./useLeaveGuard')
 vi.stubGlobal('useShell', () => ({ overlayDirty: useOverlayDirty() }))
 vi.stubGlobal('useResonans', () => ({ me: readMe }))
-vi.stubGlobal('useAuth', () => ({ enabled: ref(true), user: ref({}) }))
+const enabled = ref(true)
+vi.stubGlobal('useAuth', () => ({ enabled, user: ref({}) }))
+const config = ref<{ organisationCreation: boolean } | null>(null)
+const loadConfig = vi.fn()
+vi.stubGlobal('useAccounts', () => ({ config, loadConfig }))
 vi.stubGlobal('useSpaces', () => ({ projectId, pickProject, spaces: ref([]), activeId: ref('') }))
 const { useWorkspace } = await import('./useWorkspace')
 
@@ -142,4 +146,42 @@ describe('a project the person can no longer open', () => {
     await ws.leaveIfGone()
     expect(navigateTo).toHaveBeenCalledWith('/')
   })
+})
+
+describe('who may create organisations', () => {
+  it('follows what the installation says (US-R020, US-R022)', () => {
+    const ws = useWorkspace()
+    config.value = { organisationCreation: true }
+    expect(ws.canCreateOrg.value).toBe(true)
+    config.value = { organisationCreation: false }
+    expect(ws.canCreateOrg.value).toBe(false)
+    config.value = null
+    expect(ws.canCreateOrg.value).toBe(false)
+  })
+
+  it('knows it before it shows where the person is, so no button comes and goes', async () => {
+    let answer!: () => void
+    loadConfig.mockReturnValueOnce(new Promise<void>((done) => (answer = done)))
+    readMe.mockResolvedValue(me)
+    const ws = useWorkspace()
+    ws.me.value = null
+    const loading = ws.loadMe()
+    await flushPromises()
+    expect(ws.me.value).toBeNull()
+    answer()
+    await loading
+    expect(ws.me.value).toEqual(me)
+  })
+})
+
+it('opens an organisation\'s projects even when it is the open one', async () => {
+  projectId.value = ''
+  const ws = useWorkspace()
+  await ws.openOrg('o1')
+  navigateTo.mockClear()
+  await ws.switchOrg('o1')
+  expect(navigateTo).not.toHaveBeenCalled()
+  await ws.openOrg('o1')
+  expect(navigateTo).toHaveBeenCalledWith('/')
+  projectId.value = 'p1'
 })

@@ -9,6 +9,7 @@ import { GTToastContainer } from '@grundtone/vue'
 const route = useRoute()
 const auth = useAuth()
 const ws = useWorkspace()
+const { enter } = useArrival()
 const bare = computed(() => route.meta.bare === true)
 
 // The page's language and a title for every screen (WCAG 3.1.1, 2.4.2): a
@@ -19,12 +20,13 @@ useHead({
   titleTemplate: (title?: string) => (title ? `${title} · Resotone` : 'Resotone'),
 })
 
-// Who the signed-in person is and what they can open. An account signs in
+// Who the signed-in person is and what they can open; a first sign-in goes to
+// what it was invited to. An account signs in
 // without leaving the page, so this follows the user.
 watch(
   () => [bare.value, auth.user.value?.sub] as const,
   ([isBare]) => {
-    if (!isBare) void ws.loadMe()
+    if (!isBare) void enter()
   },
   { immediate: true },
 )
@@ -46,6 +48,7 @@ useShellKeys(computed(() => !bare.value))
     <ShellApiReferenceDialog />
     <ShellCreateDialog kind="project" />
     <ShellCreateDialog kind="organisation" />
+    <ShellInvitationsDialog />
     <ShellLeaveDialog />
   </div>
 </template>

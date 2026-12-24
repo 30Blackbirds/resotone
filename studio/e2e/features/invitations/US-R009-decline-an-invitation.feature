@@ -23,8 +23,7 @@ Feature: Decline an invitation
     Then I see "This invitation was declined"
     And I see no button "Accept and sign in"
 
-  # Known gap, expected to fail until Studio does it: Studio has no list of pending invitations (US-R037).
-  @AC-4 @fail
+  @AC-4
   Scenario: A signed-in person with memberships declines from the pending list
     Given I have an organisation with a project
     And I am signed in in this browser

@@ -162,6 +162,26 @@ func forbidden(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrForbidden, fmt.Sprintf(format, a...))
 }
 
+// codedError is a refusal a client can tell from others with the same status.
+type codedError struct {
+	error
+	code string
+}
+
+func (e *codedError) Unwrap() error { return e.error }
+
+// coded gives a refusal a stable code. The message may change; the code may not.
+func coded(code string, err error) error { return &codedError{error: err, code: code} }
+
+// Code is a refusal's stable code, or "" for one without.
+func Code(err error) string {
+	var e *codedError
+	if errors.As(err, &e) {
+		return e.code
+	}
+	return ""
+}
+
 // Message is the part of an error a caller is shown: the text after the
 // sentinel, or the sentinel's text.
 func Message(err error) string {

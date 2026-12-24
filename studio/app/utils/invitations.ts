@@ -1,21 +1,59 @@
-// Invitations on the Members page. Kept out of the page so the rules can be
-// tested without a browser.
-import type { Invitation } from '~/composables/useResonans'
+// Invitations to an organisation, as the two Members pages show them. Kept
+// out of the pages so the rules can be tested without a browser.
+import type { NewInvitation, OrgInvitation } from '~/composables/useResonans'
+import { errorCode, errorStatus } from '~/utils/shell'
+import { projectRoleLabel } from '~/utils/workspace'
 
-// The link an admin passes on. It carries no secret: the invitation is matched
-// on the address the identity provider verified at login (ADR 0002), so the link
-// is simply the editor's login page.
-export function inviteLink(origin: string): string {
-  return `${origin.replace(/\/+$/, '')}/login`
+/** The invitations still worth showing beside the members, one per address:
+ *  its newest, when it waits, expired or was declined. An accepted one is a
+ *  member now, and a withdrawn one was put away on purpose. `list` is newest
+ *  first, as the server sends it. */
+export function openInvitations(list: OrgInvitation[], projectId?: string): OrgInvitation[] {
+  const seen = new Set<string>()
+  return list
+    .filter((i) => !seen.has(i.email) && !!seen.add(i.email))
+    .filter((i) => i.status !== 'accepted' && i.status !== 'revoked')
+    .filter((i) => !projectId || i.grants.some((g) => g.projectId === projectId))
 }
 
-// Invitations still worth showing beside the members: waiting ones, and expired
-// ones (so the admin sees why someone got no role). An accepted invitation is
-// a member now; a revoked one was put away on purpose.
-export function openInvitations(list: Invitation[]): Invitation[] {
-  return list.filter((i) => i.status === 'pending' || i.status === 'expired')
+/** Projects with the role in each, as "Album, editor; Tour, viewer", without
+ *  the ones that are gone. */
+export function grantList(
+  t: (key: string) => string,
+  grants: { name?: string; projectName?: string; role: string; gone?: boolean }[],
+): string {
+  return grants.filter((g) => !g.gone).map((g) => `${g.name ?? g.projectName ?? t('a project')}, ${projectRoleLabel(t, g.role).toLocaleLowerCase()}`).join('; ')
 }
 
-// The choices for how long an invitation stays open, in days. The server
-// accepts 1-90 and defaults to 14.
+const DAY = 24 * 60 * 60 * 1000
+
+/** The same invitation once more, for one that expired or was declined,
+ *  without the projects that are gone: the server refuses those. */
+export function renewal(i: OrgInvitation): NewInvitation {
+  return {
+    email: i.email,
+    orgRole: i.orgRole,
+    grants: i.grants.filter((g) => !g.gone).map(({ projectId, role }) => ({ projectId, role })),
+    expiresInDays: Math.round((Date.parse(i.expiresAt) - Date.parse(i.createdAt)) / DAY),
+  }
+}
+
+/** Why an invitation was refused, as a sentence for the inviter. */
+export function inviteRefusal(t: (key: string) => string, e: unknown): string {
+  switch (errorCode(e)) {
+    case 'already_invited':
+      return t('This address already has an open invitation.')
+    case 'already_member':
+      return t('A member already has this address. Change their role instead.')
+    case 'too_many_invitations':
+      return t('The organisation has too many open invitations. Withdraw some first.')
+    case 'invalid_email':
+      return t('Enter one email address.')
+  }
+  return errorStatus(e) === 403 ? t('You may not give this role.') : t('The invitation could not be sent. Try again.')
+}
+
+/** The choices for how long an invitation stays open, in days. The server
+ *  accepts 1-90 and defaults to 14. */
 export const INVITE_DAYS = [7, 14, 30, 90] as const
+export const DEFAULT_INVITE_DAYS = 14

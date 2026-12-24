@@ -8,6 +8,30 @@ import type { Me } from '~/composables/useResonans'
 export const PROJECT_ROLES = ['viewer', 'editor', 'publisher', 'developer', 'admin'] as const
 export type ProjectRole = (typeof PROJECT_ROLES)[number]
 
+/** The project roles Studio offers when it gives someone access. */
+export const GIVEN_ROLES = ['viewer', 'editor', 'publisher', 'admin'] as const satisfies readonly ProjectRole[]
+
+/** An organisation role, lowest first (US-R027). */
+export const ORG_ROLES = ['member', 'admin', 'owner'] as const
+export type OrgRole = (typeof ORG_ROLES)[number]
+
+type Translate = (key: string) => string
+
+export function projectRoleLabel(t: Translate, role: string): string {
+  const labels: Record<string, string> = {
+    viewer: t('Viewer'),
+    editor: t('Editor'),
+    publisher: t('Publisher'),
+    developer: t('Developer'),
+    admin: t('Admin'),
+  }
+  return labels[role] ?? role
+}
+
+export function orgRoleLabel(t: Translate, role: string): string {
+  return role === 'owner' ? t('Owner') : role === 'admin' ? t('Admin') : t('Member')
+}
+
 /** Whether `role` may do what needs `min`. An unknown role may do nothing. */
 export function atLeast(role: string | null | undefined, min: ProjectRole): boolean {
   const have = PROJECT_ROLES.indexOf(role as ProjectRole)
@@ -24,6 +48,8 @@ export interface WorkspaceProject {
 export interface WorkspaceOrg {
   id: string
   name: string
+  /** The person's own role in it. */
+  role: OrgRole
   /** Whether the person may create projects in it: an owner or admin of it
    *  (US-R043). */
   canCreateProject: boolean
@@ -38,6 +64,7 @@ export function workspaceFromMe(me: Me | null | undefined): WorkspaceOrg[] {
   return (me?.orgs ?? []).map((o) => ({
     id: o.id,
     name: o.name,
+    role: o.role === 'owner' || o.role === 'admin' ? o.role : 'member',
     canCreateProject: o.role === 'owner' || o.role === 'admin',
     projects: o.projects.map((p) => ({
       id: p.id,
@@ -55,6 +82,7 @@ export function workspaceFromSpaces(spaces: { id: string; name: string }[], orgN
     {
       id: DEV_ORG_ID,
       name: orgName,
+      role: 'owner',
       canCreateProject: true,
       projects: spaces.map((s) => ({ id: s.id, name: s.name, orgId: DEV_ORG_ID, role: 'admin' as const })),
     },

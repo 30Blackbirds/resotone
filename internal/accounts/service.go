@@ -31,7 +31,10 @@ type Settings struct {
 	// SSO is whether single sign-on is configured, and SSOName its button text.
 	SSO     bool
 	SSOName string
-	Limits  Limits
+	// OrganisationCreation is whether a signed-in person may create an
+	// organisation, or only the operator (RESONANS_ORG_CREATION).
+	OrganisationCreation bool
+	Limits               Limits
 }
 
 // Invitations is what an account created from an invitation link needs of
@@ -93,21 +96,25 @@ type Capabilities struct {
 	SelfRegistration bool   `json:"selfRegistration"`
 	SSO              bool   `json:"sso"`
 	SSOName          string `json:"ssoName,omitempty"`
-	Support          string `json:"supportAddress,omitempty"`
-	MinPasswordLen   int    `json:"minPasswordLength"`
+	// OrganisationCreation is false where only the operator creates
+	// organisations (US-R022).
+	OrganisationCreation bool   `json:"organisationCreation"`
+	Support              string `json:"supportAddress,omitempty"`
+	MinPasswordLen       int    `json:"minPasswordLength"`
 }
 
 // Capabilities says what this installation offers.
 func (s *Service) Capabilities() Capabilities {
 	return Capabilities{
-		Installation:     s.cfg.Installation,
-		Accounts:         s.store != nil,
-		Email:            s.mailOn(),
-		SelfRegistration: s.selfRegistration(),
-		SSO:              s.cfg.SSO,
-		SSOName:          s.cfg.SSOName,
-		Support:          s.cfg.Support,
-		MinPasswordLen:   MinPasswordLen,
+		Installation:         s.cfg.Installation,
+		Accounts:             s.store != nil,
+		Email:                s.mailOn(),
+		SelfRegistration:     s.selfRegistration(),
+		SSO:                  s.cfg.SSO,
+		SSOName:              s.cfg.SSOName,
+		OrganisationCreation: s.cfg.OrganisationCreation,
+		Support:              s.cfg.Support,
+		MinPasswordLen:       MinPasswordLen,
 	}
 }
 
@@ -431,6 +438,12 @@ func (s *Service) ResendConfirmation(ctx context.Context, source, email string) 
 	if err := s.gate(ctx, source); err != nil {
 		return err
 	}
+	return s.confirmAgain(ctx, email)
+}
+
+// confirmAgain mails a new confirmation link to email, if an unconfirmed
+// account has it and the address is under its mail limit.
+func (s *Service) confirmAgain(ctx context.Context, email string) error {
 	if err := s.mailGate(ctx, email); err != nil {
 		return err
 	}
@@ -450,6 +463,27 @@ func (s *Service) ResendConfirmation(ctx context.Context, source, email string) 
 	}
 	s.log.InfoContext(ctx, "account.confirm_sent")
 	return nil
+}
+
+// ResendConfirmationByLink is "Send again" on the page of a confirmation link
+// that expired (US-R002): the page knows only the link, and the new one goes to
+// the address that link was sent to. The old link ends with the new one's
+// issue, so a refusal leaves it as it was.
+func (s *Service) ResendConfirmationByLink(ctx context.Context, source, token string) error {
+	if err := s.needMail(); err != nil {
+		return err
+	}
+	if !wellFormed(token) {
+		return ErrLinkInvalid
+	}
+	if err := s.gate(ctx, source); err != nil {
+		return err
+	}
+	email, err := s.store.LinkEmail(ctx, HashToken(token), PurposeConfirm)
+	if err != nil {
+		return linkError(err)
+	}
+	return s.confirmAgain(ctx, email)
 }
 
 // use spends a link token for one of purposes.
@@ -490,6 +524,9 @@ type Confirmed struct {
 // the person in: the link proves the mailbox, as a sign-in link does.
 func (s *Service) ConfirmAccount(ctx context.Context, token, password string) (Confirmed, error) {
 	l, err := s.setPasswordByLink(ctx, token, password, PurposeConfirm)
+	if errors.Is(err, ErrLinkExpired) {
+		return Confirmed{}, s.deadConfirmation(ctx, l)
+	}
 	if err != nil {
 		return Confirmed{}, err
 	}
@@ -503,6 +540,22 @@ func (s *Service) ConfirmAccount(ctx context.Context, token, password string) (C
 		return Confirmed{}, err
 	}
 	return Confirmed{Purpose: PurposeConfirm, SignedIn: &signed}, nil
+}
+
+// deadConfirmation tells the holder of a confirmation link that no longer works
+// what to do next: sign in when the account is confirmed, and otherwise have a
+// new link sent.
+func (s *Service) deadConfirmation(ctx context.Context, l Link) error {
+	a, err := s.store.AccountByID(ctx, l.Person)
+	switch {
+	case errors.Is(err, errNoAccount):
+		return ErrLinkExpired
+	case err != nil:
+		return err
+	case a.ConfirmedAt != nil && !a.Erased:
+		return ErrLinkUsed
+	}
+	return ErrLinkExpired
 }
 
 // ConfirmEmail spends an address change link (US-R011): the account moves to
@@ -806,12 +859,20 @@ func (s *Service) checkPassword(ctx context.Context, email, hash, pw string) (bo
 }
 
 // MailInvitation sends an invitation's link (orgs.InvitationLinks). Without
-// mail it sends nothing and returns the link for the inviter to pass on
-// (decision on C-13).
+// mail, or when the address is over its limit of invitations, it sends nothing and
+// returns the link for the inviter to pass on (decision on C-13).
 func (s *Service) MailInvitation(ctx context.Context, in orgs.Invitation, token, inviter string) (string, bool, error) {
 	link := s.link(pathInvite, token)
 	if !s.mailOn() {
 		return link, false, nil
+	}
+	// Counted apart from the links people ask for themselves, so invitations
+	// never use up the mail that resets a password.
+	if err := s.take(ctx, throttleKey("invitation", in.Email), s.cfg.Limits.Mail); err != nil {
+		if _, limited := AsError(err); limited {
+			return link, false, nil
+		}
+		return link, false, err
 	}
 	org := in.OrgName
 	if org == "" {

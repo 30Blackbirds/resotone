@@ -113,6 +113,43 @@ func TestServerNamesSpansAfterTheInnermostRoute(t *testing.T) {
 	}
 }
 
+// A path can hold a secret (an invitation's link), so a server span carries
+// the route's template in its place, also when no route matched or it panicked.
+func TestServerSpansCarryNoRawPath(t *testing.T) {
+	tm := memoryTelemetry(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /links/{token}", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("GET /panics/{token}", func(http.ResponseWriter, *http.Request) { panic("boom") })
+	h := Server(Routes(mux), slog.New(slog.DiscardHandler))
+	want := map[string]string{"/links/s3cret": "/links/{token}", "/links/s3cret/typo": "", "/panics/s3cret": "/panics/{token}"}
+	for path, template := range want {
+		tm.spans.Reset()
+		func() {
+			defer func() { _ = recover() }()
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+		}()
+		spans := tm.spans.GetSpans()
+		if len(spans) != 1 {
+			t.Fatalf("%s: %d spans", path, len(spans))
+		}
+		seen := false
+		for _, a := range spans[0].Attributes {
+			if strings.Contains(a.Value.String(), "s3cret") {
+				t.Errorf("%s: %s = %q", path, a.Key, a.Value.String())
+			}
+			if a.Key == "url.path" {
+				seen = true
+				if a.Value.AsString() != template {
+					t.Errorf("%s: url.path = %q, want %q", path, a.Value.AsString(), template)
+				}
+			}
+		}
+		if !seen {
+			t.Errorf("%s: no url.path", path)
+		}
+	}
+}
+
 func TestTransportStartsAClientSpanAndPropagates(t *testing.T) {
 	tm := memoryTelemetry(t)
 	var traceparent string

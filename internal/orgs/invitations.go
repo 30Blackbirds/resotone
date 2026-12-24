@@ -5,11 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/secret"
 	"github.com/30blackbirds/resotone/internal/users"
 )
@@ -25,6 +27,9 @@ type Grant struct {
 	ProjectID   uuid.UUID `json:"projectId"`
 	ProjectName string    `json:"projectName,omitempty"`
 	Role        string    `json:"role"`
+	// Gone is set when the project was deleted or moved to another
+	// organisation after the invitation was sent: accepting gives nothing there.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // Invitation is an invitation to an organisation, with its project grants.
@@ -80,9 +85,9 @@ const openInvitation = `i.accepted_at is null and i.revoked_at is null and i.dec
 // The refusals both invitation routes share; the project route maps them to
 // its own errors.
 var (
-	errAlreadyMember      = conflict("a member already has this address")
-	errTooManyInvitations = conflict("an organisation can have at most %d open invitations", MaxOpenInvitationsPerOrg)
-	errAlreadyInvited     = conflict("already invited")
+	errAlreadyMember      = coded("already_member", conflict("a member already has this address; change their role instead"))
+	errTooManyInvitations = coded("too_many_invitations", conflict("an organisation can have at most %d open invitations", MaxOpenInvitationsPerOrg))
+	errAlreadyInvited     = coded("already_invited", conflict("already invited"))
 	errAlreadyAccepted    = conflict("the invitation was already accepted")
 )
 
@@ -224,7 +229,8 @@ func (t *txn) grantsOf(invs []Invitation) error {
 		ids[i] = in.ID
 	}
 	rows, err := t.Query(t.ctx, `
-		select g.invitation_id, g.project_id, coalesce(p.name, ''), g.role
+		select g.invitation_id, g.project_id, coalesce(p.name, ''), g.role,
+		       p.id is null or p.deleted_at is not null or p.org_id <> g.org_id
 		from resonans_app.org_invitation_grants g
 		left join resonans_app.projects p on p.id = g.project_id
 		where g.invitation_id = any($1)
@@ -236,7 +242,7 @@ func (t *txn) grantsOf(invs []Invitation) error {
 	for rows.Next() {
 		var inv uuid.UUID
 		var g Grant
-		if err := rows.Scan(&inv, &g.ProjectID, &g.ProjectName, &g.Role); err != nil {
+		if err := rows.Scan(&inv, &g.ProjectID, &g.ProjectName, &g.Role, &g.Gone); err != nil {
 			return fmt.Errorf("orgs: scan grant: %w", err)
 		}
 		invs[idx[inv]].Grants = append(invs[idx[inv]].Grants, g)
@@ -366,7 +372,7 @@ func (t *txn) orgCap(person uuid.UUID) error {
 		return fmt.Errorf("orgs: count organisations: %w", err)
 	}
 	if n >= MaxOrgsPerPerson {
-		return conflict("a person can belong to at most %d organisations", MaxOrgsPerPerson)
+		return coded("too_many_organisations", conflict("a person can belong to at most %d organisations", MaxOrgsPerPerson))
 	}
 	return nil
 }
@@ -451,7 +457,7 @@ func (t *txn) myInvitations(email string) ([]Invitation, error) {
 func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in NewInvitation) (Invitation, error) {
 	email, ok := normalizeEmail(in.Email)
 	if !ok {
-		return Invitation{}, invalid("email must be one email address")
+		return Invitation{}, coded("invalid_email", invalid("email must be one email address"))
 	}
 	if in.OrgRole == "" {
 		in.OrgRole = "member"
@@ -505,15 +511,57 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 	return out, err
 }
 
-// ListInvitations lists an organisation's invitations, newest first. Admins.
+// administers lists the projects of org that caller, an ordinary member of it,
+// administers, and leaves the transaction scoped to org.
+func (t *txn) administers(org, caller uuid.UUID) ([]uuid.UUID, error) {
+	projects, _, err := t.myProjects(caller, 0)
+	if err != nil {
+		return nil, err
+	}
+	var out []uuid.UUID
+	for _, p := range projects {
+		if p.OrgID == org && p.Role == auth.RoleAdmin.String() {
+			out = append(out, p.ID)
+		}
+	}
+	return out, t.scope("app.org_id", org.String(), "app.person_id", caller.String())
+}
+
+// grantedIn holds for an invitation i with a grant on one of the projects in
+// the given parameter.
+const grantedIn = `exists (select 1 from resonans_app.org_invitation_grants g where g.invitation_id = i.id and g.project_id = any(%s))`
+
+// onlyGrantsIn leaves the grants on projects: a project admin is not told
+// which other projects an invitation reaches.
+func onlyGrantsIn(in *Invitation, projects []uuid.UUID) {
+	in.Grants = slices.DeleteFunc(in.Grants, func(g Grant) bool { return !slices.Contains(projects, g.ProjectID) })
+}
+
+// ListInvitations lists an organisation's invitations, newest first. An admin
+// gets all of them; a project admin who is an ordinary member gets those to
+// the projects they administer.
 func (s *Store) ListInvitations(ctx context.Context, caller, org uuid.UUID) ([]Invitation, error) {
 	var out []Invitation
 	err := s.inTx(ctx, func(t *txn) error {
-		if _, err := t.requireOrg(org, caller, OrgAdmin, false); err != nil {
+		m, err := t.requireOrg(org, caller, OrgMember, false)
+		if err != nil {
 			return err
 		}
-		var err error
-		out, err = t.invitationsWhere(`i.org_id = $1`, org)
+		if m.role.AtLeast(OrgAdmin) {
+			out, err = t.invitationsWhere(`i.org_id = $1`, org)
+			return err
+		}
+		projects, err := t.administers(org, caller)
+		if err != nil {
+			return err
+		}
+		if len(projects) == 0 {
+			return forbidden("requires organisation role admin, or project admin")
+		}
+		out, err = t.invitationsWhere(`i.org_id = $1 and `+fmt.Sprintf(grantedIn, "$2"), org, projects)
+		for i := range out {
+			onlyGrantsIn(&out[i], projects)
+		}
 		return err
 	})
 	return out, err
@@ -534,8 +582,9 @@ func (t *txn) invitationsWhere(where string, args ...any) ([]Invitation, error) 
 }
 
 // RevokeInvitation closes an open invitation. An admin revokes any; the person
-// who sent it revokes their own. Revoking a revoked one changes nothing; an
-// accepted one is a conflict.
+// who sent it revokes their own, and a project admin one to a project they
+// administer. Revoking a revoked one changes nothing; an accepted one is a
+// conflict.
 func (s *Store) RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID) (Invitation, error) {
 	var out Invitation
 	err := s.inTx(ctx, func(t *txn) error {
@@ -543,14 +592,25 @@ func (s *Store) RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID)
 		if err != nil {
 			return err
 		}
-		in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2`, id, org)
+		if m.role.AtLeast(OrgAdmin) {
+			in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2`, id, org)
+			if err != nil {
+				return err
+			}
+			out, err = t.revoke(in)
+			return err
+		}
+		projects, err := t.administers(org, caller)
 		if err != nil {
 			return err
 		}
-		if m.role < OrgAdmin && (in.CreatedBy == nil || *in.CreatedBy != caller) {
-			return ErrNotFound
+		in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2 and (i.created_by = $3 or `+fmt.Sprintf(grantedIn, "$4")+`)`,
+			id, org, caller, projects)
+		if err != nil {
+			return err
 		}
 		out, err = t.revoke(in)
+		onlyGrantsIn(&out, projects)
 		return err
 	})
 	return out, err

@@ -63,6 +63,10 @@ type Options struct {
 	// Invitations, when set, lets a user who holds no role redeem an open
 	// invitation for their verified email address (ADR 0002).
 	Invitations Invitations
+	// AnswersInvitations, when set, says which requests accept or decline
+	// invitations in their own handler. None is redeemed ahead of those: the
+	// handler reports what was accepted, and a person may be declining.
+	AnswersInvitations func(*http.Request) bool
 	// UserInfo, when set with Invitations, is asked for the verified email of a
 	// user who holds no role, whose token carries none, while the tenant has an
 	// open invitation.
@@ -278,7 +282,7 @@ func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Act
 	if tenant == uuid.Nil {
 		return actor, true
 	}
-	if rec.Role == RoleNone && opts.Invitations != nil {
+	if rec.Role == RoleNone && opts.Invitations != nil && (opts.AnswersInvitations == nil || !opts.AnswersInvitations(r)) {
 		rec.Role = redeemInvitation(r.Context(), opts, actor, tenant, rec.ID, token)
 	}
 	switch {

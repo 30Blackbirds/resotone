@@ -1,0 +1,128 @@
+<script setup lang="ts">
+// Invites a person by email (US-R035). From the organisation: a role there,
+// and one in each project they should reach. From a project: a role in it.
+// Nobody is offered a role above their own; the server checks it again.
+import { GTAlert, GTButton, GTInput, GTModal, GTSelect } from '@grundtone/vue'
+import type { SentInvitation } from '~/composables/useResonans'
+import { DEFAULT_INVITE_DAYS, INVITE_DAYS, inviteRefusal } from '~/utils/invitations'
+import {
+  GIVEN_ROLES,
+  ORG_ROLES,
+  orgRoleLabel,
+  projectRoleLabel,
+  type OrgRole,
+  type WorkspaceOrg,
+  type WorkspaceProject,
+} from '~/utils/workspace'
+
+const props = defineProps<{ org: WorkspaceOrg; project?: WorkspaceProject | null }>()
+const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ sent: [invitation: SentInvitation] }>()
+const { t } = useT()
+
+const email = ref('')
+const orgRole = ref<OrgRole>('member')
+/** The role in each project by id; '' is no access. */
+const roles = ref<Record<string, string>>({})
+const days = ref('')
+const busy = ref(false)
+const error = ref('')
+watch(
+  open,
+  (o) => {
+    if (!o) return
+    email.value = ''
+    orgRole.value = 'member'
+    roles.value = props.project ? { [props.project.id]: 'editor' } : {}
+    days.value = String(DEFAULT_INVITE_DAYS)
+    error.value = ''
+  },
+  { immediate: true },
+)
+
+const projects = computed(() => (props.project ? [props.project] : props.org.projects))
+const orgRoles = computed(() =>
+  ORG_ROLES.slice(0, ORG_ROLES.indexOf(props.org.role) + 1).map((r) => ({ value: r, label: orgRoleLabel(t, r) })),
+)
+const projectRoles = computed(() => [
+  ...(props.project ? [] : [{ value: '', label: t('No access') }]),
+  ...GIVEN_ROLES.map((r) => ({ value: r, label: projectRoleLabel(t, r) })),
+])
+const lifetimes = computed(() => INVITE_DAYS.map((d) => ({ value: String(d), label: t('{count} days', { count: d }) })))
+
+async function send() {
+  const to = email.value.trim()
+  if (!to || busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const invitation = await useResonans().createInvitation(props.org.id, {
+      email: to,
+      orgRole: orgRole.value,
+      grants:
+        orgRole.value === 'member'
+          ? projects.value.flatMap((p) => (roles.value[p.id] ? [{ projectId: p.id, role: roles.value[p.id]! }] : []))
+          : [],
+      expiresInDays: Number(days.value),
+    })
+    open.value = false
+    emit('sent', invitation)
+  } catch (e) {
+    error.value = inviteRefusal(t, e)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <GTModal v-model:open="open" :title="project ? t('Invite to project') : t('Invite member')" :close-label="t('Close')">
+    <form id="invite" class="inv" novalidate @submit.prevent="send">
+      <p class="inv__lead">
+        {{ project ? t('They join {org} and get access to {project}', { org: org.name, project: project.name }) : t('In {org}', { org: org.name }) }}
+      </p>
+      <GTInput v-model="email" type="email" name="invite-email" :label="t('Email')" required block autocomplete="off" />
+      <GTSelect v-if="!project" v-model="orgRole" placeholder="" name="invite-org-role" :label="t('Role in organisation')" :options="orgRoles" />
+      <template v-if="orgRole === 'member'">
+        <h3 v-if="!project && projects.length" class="inv__h">{{ t('Role in each project') }}</h3>
+        <GTSelect
+          v-for="p in projects"
+          :key="p.id"
+          :model-value="roles[p.id] ?? ''"
+          placeholder=""
+          :name="`invite-role-${p.id}`"
+          :label="project ? t('Role') : p.name"
+          :options="projectRoles"
+          @update:model-value="roles[p.id] = String($event)"
+        />
+      </template>
+      <p v-else class="inv__lead">{{ t('Owners and admins can open every project.') }}</p>
+      <GTSelect v-model="days" placeholder="" name="invite-days" :label="t('Valid for')" :options="lifetimes" />
+      <GTAlert v-if="error" variant="error" role="alert">{{ error }}</GTAlert>
+    </form>
+    <template #footer>
+      <GTButton variant="secondary" size="sm" @click="open = false">{{ t('Cancel') }}</GTButton>
+      <GTButton variant="primary" size="sm" type="submit" form="invite" :loading="busy" :disabled="!email.trim()">
+        {{ t('Send invitation') }}
+      </GTButton>
+    </template>
+  </GTModal>
+</template>
+
+<style scoped>
+.inv {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.inv__lead {
+  margin: 0;
+  color: var(--rz-text-muted);
+}
+.inv__h {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--rz-text);
+}
+</style>

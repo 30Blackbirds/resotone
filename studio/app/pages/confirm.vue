@@ -11,6 +11,7 @@ definePageMeta({ bare: true })
 const { t } = useT()
 const { config, loadConfig } = useAccounts()
 const form = useAccountForm()
+const resend = useAccountForm()
 const toast = useToast()
 
 const token = ref('')
@@ -22,6 +23,18 @@ onMounted(async () => {
   await loadConfig()
 })
 
+/** Why the link itself no longer works: then there is no password to choose. */
+const dead = computed(() => {
+  const code = form.answer.value?.code
+  return code === 'link_expired' || code === 'link_used' ? code : null
+})
+
+async function sendAgain() {
+  const a = await resend.submit('resend-confirmation', { token: token.value })
+  if (a?.ok) toast.success(t('Sent again. Check your email.'))
+  else if (resend.error.value) toast.error(resend.error.value)
+}
+
 async function confirm() {
   const a = await form.submit('confirm', { token: token.value, password: password.value })
   if (a?.ok) {
@@ -32,10 +45,15 @@ async function confirm() {
 </script>
 
 <template>
-  <AuthFrame :heading="t('Confirm your address')" :lead="token ? t('Choose the password you will sign in with.') : undefined">
+  <AuthFrame :heading="t('Confirm your address')" :lead="token && !dead ? t('Choose the password you will sign in with.') : undefined">
     <GTAlert v-if="!token" variant="error">
       {{ t('This link is not valid. Check that you opened the whole link from the email.') }}
     </GTAlert>
+    <div v-else-if="dead" class="cf">
+      <GTAlert variant="error" role="alert">{{ form.error.value }}</GTAlert>
+      <GTButton v-if="dead === 'link_used'" variant="primary" block @click="navigateTo('/login')">{{ t('Sign in') }}</GTButton>
+      <GTButton v-else variant="primary" block :loading="resend.busy.value" @click="sendAgain">{{ t('Send again') }}</GTButton>
+    </div>
     <form v-else class="cf" novalidate @submit.prevent="confirm">
       <GTPasswordInput
         v-model="password"

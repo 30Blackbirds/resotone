@@ -122,18 +122,55 @@ export interface AccountChange {
   signOutOthers: boolean
 }
 
-/** What accepting an invitation gave. */
+/** A role in one project, as an invitation carries it. */
+export interface ProjectGrant {
+  projectId: string
+  projectName?: string
+  role: string
+  /** The project was deleted or moved since: the invitation gives nothing there. */
+  gone?: boolean
+}
+
+/** What accepting an invitation gave. `skipped` are projects that were gone. */
 export interface Acceptance {
   orgId: string
   orgRole: string
-  granted: { projectId: string; projectName?: string; role: string }[]
-  skipped: { projectId: string; projectName?: string; role: string }[]
+  granted: ProjectGrant[]
+  skipped: ProjectGrant[]
+}
+
+/** An invitation to an organisation, with roles in its projects. */
+export interface OrgInvitation {
+  id: string
+  orgId: string
+  orgName?: string
+  email: string
+  orgRole: string
+  status: 'pending' | 'accepted' | 'revoked' | 'declined' | 'expired'
+  grants: ProjectGrant[]
+  createdAt: string
+  expiresAt: string
+}
+export interface NewInvitation {
+  email: string
+  orgRole: string
+  grants: { projectId: string; role: string }[]
+  expiresInDays?: number
+}
+/** A new invitation. `link` is there when no mail was sent: the inviter
+ *  passes it on. */
+export interface SentInvitation extends OrgInvitation {
+  mailed: boolean
+  link?: string
 }
 
 export interface Me {
   person: { id: string; displayName: string; email?: string }
   orgs: MeOrganisation[]
-  invitations: { id: string; orgId: string; orgName: string }[]
+  /** Open invitations to the person, to accept or decline. */
+  invitations: OrgInvitation[]
+  /** What this request accepted: a first sign-in joins what waited for it. */
+  accepted?: Acceptance[]
   truncated?: boolean
 }
 
@@ -163,19 +200,6 @@ export interface SpaceUser {
   role: string
   createdAt: string
   lastLoginAt?: string
-}
-
-// An invitation: a role waiting for the first login of whoever the identity
-// provider verifies has this address (ADR 0002).
-export interface Invitation {
-  id: string
-  email: string
-  role: string
-  status: 'pending' | 'accepted' | 'revoked' | 'expired'
-  createdAt: string
-  expiresAt: string
-  acceptedAt?: string
-  revokedAt?: string
 }
 
 export interface ApiKey {
@@ -406,6 +430,20 @@ export function useResonans() {
         headers: { 'Content-Type': 'application/json' },
       }),
     orgMembers: (orgId: string) => req<OrgMemberList>(`/api/v1/organisations/${encodeURIComponent(orgId)}/members`),
+    // The organisation's invitations, newest first (US-R035, US-R036).
+    listInvitations: (orgId: string) =>
+      req<{ invitations: OrgInvitation[] }>(`/api/v1/organisations/${encodeURIComponent(orgId)}/invitations`).then((r) => r.invitations),
+    createInvitation: (orgId: string, input: NewInvitation) =>
+      req<SentInvitation>(`/api/v1/organisations/${encodeURIComponent(orgId)}/invitations`, {
+        method: 'POST',
+        body: input,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    revokeInvitation: (orgId: string, id: string) =>
+      req<OrgInvitation>(`/api/v1/organisations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    // The person's own pending invitations (US-R037, US-R009).
+    acceptPending: (id: string) => req<Acceptance>(`/api/v1/me/invitations/${encodeURIComponent(id)}/accept`, { method: 'POST' }),
+    declinePending: (id: string) => req<unknown>(`/api/v1/me/invitations/${encodeURIComponent(id)}/decline`, { method: 'POST' }),
     // The signed-in person's own Resotone account (US-R010, US-R011).
     myAccount: () => req<Account>('/api/v1/me/account'),
     changeAccount: (change: AccountChange) => req<Account>('/api/v1/me/account', { method: 'PATCH', body: change }),
@@ -541,16 +579,6 @@ export function useResonans() {
         headers: { 'Content-Type': 'application/json' },
       }),
     revokeApiKey: (id: string) => req<ApiKey>(`/api/v1/api-keys/${id}`, { method: 'DELETE' }),
-    // Invitations (admin only): an address and a role, redeemed at first login.
-    listInvitations: () =>
-      req<{ invitations: Invitation[] }>('/api/v1/invitations').then((r) => r.invitations),
-    createInvitation: (input: { email: string; role: string; expiresInDays?: number }) =>
-      req<Invitation>('/api/v1/invitations', {
-        method: 'POST',
-        body: input,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    revokeInvitation: (id: string) => req<Invitation>(`/api/v1/invitations/${id}`, { method: 'DELETE' }),
     getSettings: () =>
       req<{ enabledTypes: string[]; allTypes: string[] }>('/api/v1/settings'),
     putSettings: (enabledTypes: string[]) =>

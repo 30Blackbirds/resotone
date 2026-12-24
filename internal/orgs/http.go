@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/secret"
 )
 
@@ -85,7 +86,8 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch status := Status(err); status {
 	case 0:
 		if a.Logger != nil {
-			a.Logger.Error("orgs_store_failed", "path", r.URL.Path, "err", err)
+			// The route, not the path: an invitation link's path holds its token.
+			a.Logger.Error("orgs_store_failed", "route", observability.RouteOf(r.Pattern), "err", err)
 		}
 		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
 	case http.StatusNotFound:
@@ -93,7 +95,11 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case http.StatusPreconditionFailed:
 		writeJSON(w, status, errBody("the resource changed; reload and try again"))
 	default:
-		writeJSON(w, status, errBody(Message(err)))
+		body := errBody(Message(err))
+		if code := Code(err); code != "" {
+			body["code"] = code
+		}
+		writeJSON(w, status, body)
 	}
 }
 
@@ -212,17 +218,38 @@ func (a *API) audit(r *http.Request, event string, attrs ...any) {
 	a.Logger.Info(event, append([]any{"person", actor.UserID.String()}, attrs...)...)
 }
 
-// Me answers GET /api/v1/me.
+// acceptOpen accepts the open invitations of a caller who belongs to nothing
+// yet. A failure leaves them as they were: they see the page of somebody
+// without an organisation, not an error.
+func (a *API) acceptOpen(r *http.Request, caller uuid.UUID, email string) []Acceptance {
+	if email == "" {
+		return nil
+	}
+	accepted, err := a.Store.AcceptOpen(r.Context(), caller, email)
+	if err != nil && a.Logger != nil {
+		a.Logger.Warn("invitation_redeem_failed", "person", caller.String(), "err", err)
+	}
+	for _, acc := range accepted {
+		a.audit(r, "invitation_accepted", "org", acc.OrgID.String(), "granted", len(acc.Granted), "skipped", len(acc.Skipped))
+	}
+	return accepted
+}
+
+// Me answers GET /api/v1/me. A person who belongs to nothing yet first gets
+// the open invitations to their verified address accepted (US-R037).
 func (a *API) Me(w http.ResponseWriter, r *http.Request) {
 	caller, ok := a.begin(w, r)
 	if !ok {
 		return
 	}
-	me, err := a.Store.Me(r.Context(), caller, a.verifiedEmail(r.Context(), r))
+	email := a.verifiedEmail(r.Context(), r)
+	accepted := a.acceptOpen(r, caller, email)
+	me, err := a.Store.Me(r.Context(), caller, email)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
+	me.Accepted = accepted
 	noStore(w)
 	writeJSON(w, http.StatusOK, me)
 }
@@ -280,7 +307,7 @@ func (a *API) CreateOrganisation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Creation == CreationOperator {
-		writeJSON(w, http.StatusForbidden, errBody("organisations are created by the operator on this installation"))
+		writeJSON(w, http.StatusForbidden, errBody("only the administrator of this installation can create organisations"))
 		return
 	}
 	var in struct {

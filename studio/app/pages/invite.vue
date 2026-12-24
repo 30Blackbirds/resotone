@@ -5,29 +5,20 @@
 //
 // The token is kept in this tab's sessionStorage while the person signs in, so
 // a single sign-on round trip (which loses the #fragment) comes back to it.
-import { GTAlert, GTAvatar, GTButton, GTDivider, GTSummaryItem, GTSummaryList, useToast } from '@grundtone/vue'
+import { GTAlert, GTAvatar, GTButton, GTDivider, GTSummaryItem, GTSummaryList } from '@grundtone/vue'
+import type { OrgInvitation } from '~/composables/useResonans'
 
 definePageMeta({ bare: true })
 
-interface Grant {
-  projectId: string
-  projectName?: string
-  role: string
-}
-interface Invitation {
-  orgName?: string
-  email: string
-  status: string
-  grants: Grant[]
-  inviterName?: string
-}
+/** The invitation as its link shows it. */
+type Invitation = OrgInvitation & { inviterName?: string }
 
 const KEY = 'resotone-invitation'
 const { t } = useT()
 const auth = useAuth()
 const { config, loadConfig } = useAccounts()
 const { acceptInvitation } = useResonans()
-const toast = useToast()
+const { arrive } = useArrival()
 
 const token = ref('')
 const invitation = ref<Invitation | null>(null)
@@ -97,10 +88,9 @@ async function accept() {
   busy.value = true
   failed.value = ''
   try {
-    await acceptInvitation(token.value)
+    const joined = await acceptInvitation(token.value)
     sessionStorage.removeItem(KEY)
-    toast.success(t('Welcome to {org}.', { org: org.value }))
-    await navigateTo('/')
+    await arrive([joined])
   } catch {
     failed.value = t('The invitation could not be accepted. It may be for another address, or no longer open.')
   } finally {
@@ -127,8 +117,22 @@ function singleSignOn() {
 // After creating the account with the invitation, it is already accepted.
 async function created() {
   sessionStorage.removeItem(KEY)
-  toast.success(t('Welcome to {org}.', { org: org.value }))
-  await navigateTo('/')
+  const { orgId, grants } = invitation.value!
+  await arrive([{ orgId, granted: grants }])
+}
+
+/** Comes back to the invitation, which the tab keeps, as someone else: the
+ *  provider asks who, or where it cannot, this session ends first. */
+async function switchAccount() {
+  if (auth.canSwitch.value) return auth.switchProject('/invite')
+  busy.value = true
+  failed.value = ''
+  try {
+    await auth.signOut('/invite')
+  } catch {
+    failed.value = t('Logout failed. You are still logged in.')
+    busy.value = false
+  }
 }
 </script>
 
@@ -161,7 +165,8 @@ async function created() {
         <GTAlert v-if="otherPerson" variant="warning" class="iv__alert">
           {{ t('You are signed in as {email}. This invitation is for {invited}.', { email: auth.user.value?.email ?? '', invited: invitation.email }) }}
         </GTAlert>
-        <GTButton variant="primary" block :loading="busy" @click="accept">{{ t('Accept') }}</GTButton>
+        <GTButton v-if="otherPerson" variant="primary" block :loading="busy" @click="switchAccount">{{ t('Switch account') }}</GTButton>
+        <GTButton v-else variant="primary" block :loading="busy" @click="accept">{{ t('Accept') }}</GTButton>
       </template>
 
       <template v-else-if="step === 'sign-in'">
@@ -212,6 +217,7 @@ async function created() {
   color: var(--rz-text-muted);
   font-family: var(--rz-font-mono);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .iv__grants {
   margin: 0 0 16px;

@@ -1,20 +1,17 @@
 <script setup lang="ts">
 // Members: the people who have signed in to this space, and their roles, and
-// the invitations still waiting for someone's first sign-in. An admin changes a
-// role or invites someone here; the server checks that the caller is an admin.
-import type { Invitation } from '~/composables/useResonans'
-import { INVITE_DAYS, inviteLink, openInvitations } from '~/utils/invitations'
+// the invitations to it that wait. An admin changes a role or invites someone
+// here; an invitation goes through the project's organisation, which sends
+// the mail (US-R035). The server checks that the caller is an admin.
+import { GTButton } from '@grundtone/vue'
+import type { OrgInvitation } from '~/composables/useResonans'
+import { GIVEN_ROLES as ROLES } from '~/utils/workspace'
 
 const { t } = useT()
-const { listUsers, setUserRole, listInvitations, createInvitation, revokeInvitation } = useResonans()
+const auth = useAuth()
+const ws = useWorkspace()
+const { listUsers, setUserRole } = useResonans()
 const { data: users, error, refresh } = await useAsyncData('members', () => listUsers())
-const {
-  data: invitations,
-  error: inviteError,
-  refresh: refreshInvites,
-} = await useAsyncData('invitations', () => listInvitations().then(openInvitations))
-
-const ROLES = ['viewer', 'editor', 'publisher', 'admin'] as const
 const roleLabel = (role: string) =>
   ({ viewer: t('Can read'), editor: t('Can edit'), publisher: t('Can publish'), admin: t('Admin'), none: t('No role') })[role] ?? role
 
@@ -30,58 +27,19 @@ async function changeRole(id: string, role: string) {
   }
 }
 
-// The server says why it refused (an open invitation, a member already has the
-// address); show that rather than the bare status.
-const reason = (e: unknown) => (e as { data?: { error?: string } }).data?.error ?? (e as Error).message
-
 // --- Invitations ---
-const showForm = ref(false)
-const email = ref('')
-const role = ref<(typeof ROLES)[number]>('editor')
-const days = ref<number>(14)
-const inviteMsg = ref('')
-const link = ref('')
-const copied = ref(false)
+/** The project, when people can be invited to it: dev mode has no sign-in. */
+const project = computed(() => (auth.enabled.value ? ws.project.value : null))
+const invitations = useInvitations(() => project.value?.orgId, () => project.value?.id)
+const inviting = ref(false)
+watch(() => project.value?.id, () => void invitations.load(), { immediate: true })
 
 const fmt = (iso: string) => new Date(iso).toLocaleDateString()
-function detail(i: Invitation) {
-  const when = i.status === 'expired' ? t('expired {date}', { date: fmt(i.expiresAt) }) : t('expires {date}', { date: fmt(i.expiresAt) })
-  return `${roleLabel(i.role)} · ${when}`
-}
-
-async function invite() {
-  inviteMsg.value = ''
-  if (!email.value.trim()) return
-  try {
-    await createInvitation({ email: email.value.trim(), role: role.value, expiresInDays: days.value })
-    link.value = inviteLink(window.location.origin)
-    copied.value = false
-    email.value = ''
-    showForm.value = false
-    await refreshInvites()
-  } catch (e) {
-    inviteMsg.value = t('Error: {message}', { message: reason(e) })
-  }
-}
-
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(link.value)
-    copied.value = true
-  } catch {
-    copied.value = false
-  }
-}
-
-async function revoke(i: Invitation) {
-  if (!confirm(t('Withdraw the invitation for {email}?', { email: i.email }))) return
-  inviteMsg.value = ''
-  try {
-    await revokeInvitation(i.id)
-    await refreshInvites()
-  } catch (e) {
-    inviteMsg.value = t('Error: {message}', { message: reason(e) })
-  }
+function detail(i: OrgInvitation) {
+  const role = roleLabel(i.grants.find((g) => g.projectId === project.value?.id)?.role ?? '')
+  if (i.status === 'declined') return `${role} · ${t('Invitation declined')}`
+  const date = fmt(i.expiresAt)
+  return `${role} · ${i.status === 'expired' ? t('expired {date}', { date }) : t('expires {date}', { date })}`
 }
 </script>
 
@@ -89,42 +47,14 @@ async function revoke(i: Invitation) {
   <div style="max-width: 680px">
     <SettingsTabs />
 
-    <div v-if="link" class="rz-secret" role="status">
-      <span class="rz-secret__head">{{ t('Invitation saved. Send this link to the person you invited:') }}</span>
-      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-        <code>{{ link }}</code>
-        <button type="button" class="rz-btn rz-btn--gold" @click="copy">{{ copied ? t('Copied') : t('Copy') }}</button>
-      </div>
-      <span class="rz-field__hint">{{ t('They get the role when they sign in with the invited email address.') }}</span>
-    </div>
+    <InvitationsPassOn v-if="invitations.passOn.value" :invitation="invitations.passOn.value" />
 
     <section>
       <div class="rz-sechead">
         <h2>{{ t('Members') }}</h2>
         <span class="rz-field__hint" role="status">{{ msg }}</span>
-        <button type="button" class="rz-btn rz-btn--primary" @click="showForm = !showForm">{{ t('Invite') }}</button>
+        <button v-if="project" type="button" class="rz-btn rz-btn--primary" @click="inviting = true">{{ t('Invite to project') }}</button>
       </div>
-      <form v-if="showForm" class="rz-row" style="align-items: flex-end; flex-wrap: wrap" @submit.prevent="invite">
-        <label class="rz-row__main" style="gap: 4px">
-          <span class="rz-field__hint">{{ t('Email') }}</span>
-          <input v-model="email" class="rz-input" type="email" required autocomplete="off" :placeholder="t('name@example.com')">
-        </label>
-        <label style="display: flex; flex-direction: column; gap: 4px">
-          <span class="rz-field__hint">{{ t('Role') }}</span>
-          <select v-model="role" class="rz-select">
-            <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
-          </select>
-        </label>
-        <label style="display: flex; flex-direction: column; gap: 4px">
-          <span class="rz-field__hint">{{ t('Valid for') }}</span>
-          <select v-model.number="days" class="rz-select">
-            <option v-for="d in INVITE_DAYS" :key="d" :value="d">{{ t('{count} days', { count: d }) }}</option>
-          </select>
-        </label>
-        <button type="submit" class="rz-btn rz-btn--primary">{{ t('Send invitation') }}</button>
-      </form>
-      <p v-if="inviteMsg" class="rz-field__hint" style="color: var(--rz-danger)">{{ inviteMsg }}</p>
-
       <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">
         {{ t('Could not load members: {message}', { message: error.message }) }}
       </p>
@@ -145,25 +75,27 @@ async function revoke(i: Invitation) {
       </div>
     </section>
 
-    <section v-if="inviteError || (invitations && invitations.length)" style="margin-top: 24px">
+    <section v-if="invitations.failed.value || invitations.open.value.length" style="margin-top: 24px">
       <div class="rz-sechead">
         <h2>{{ t('Invitations') }}</h2>
       </div>
-      <p v-if="inviteError" class="rz-field__hint" style="color: var(--rz-danger)">
-        {{ t('Could not load invitations: {message}', { message: inviteError.message }) }}
+      <p v-if="invitations.failed.value" class="rz-field__hint" style="color: var(--rz-danger)">
+        {{ t('Could not load the invitations. Try again.') }}
       </p>
-      <div v-for="i in invitations || []" :key="i.id" class="rz-row" :style="i.status === 'expired' ? 'opacity: 0.6' : ''">
+      <div v-for="i in invitations.open.value" :key="i.id" class="rz-row" :style="i.status === 'pending' ? '' : 'opacity: 0.6'">
         <span class="rz-row__tile" aria-hidden="true">{{ i.email.slice(0, 1) }}</span>
         <div class="rz-row__main">
           <span class="rz-row__name">{{ i.email }}</span>
           <span class="rz-row__detail">{{ detail(i) }}</span>
         </div>
-        <button type="button" class="rz-btn rz-btn--revoke" @click="revoke(i)">{{ t('Withdraw') }}</button>
+        <InvitationsWithdraw v-if="i.status === 'pending'" :invitation="i" @withdraw="invitations.withdraw(i)" />
+        <GTButton v-else variant="outlined" size="sm" @click="invitations.renew(i)">{{ t('Renew') }}</GTButton>
       </div>
     </section>
 
-    <p class="rz-field__hint" style="margin-top: 16px">
-      {{ t('Invite someone by email, or let them sign in first and give them a role here. Resotone sends no email: copy the link and send it yourself.') }}
+    <p v-if="project" class="rz-field__hint" style="margin-top: 16px">
+      {{ t('Invite someone by email, or let them sign in first and give them a role here.') }}
     </p>
+    <InvitationsInviteDialog v-if="project && ws.org.value" v-model:open="inviting" :org="ws.org.value" :project="project" @sent="invitations.sent" />
   </div>
 </template>

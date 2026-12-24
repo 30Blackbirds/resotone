@@ -333,3 +333,8 @@ export function errorStatus(e: unknown): number | undefined {
   const x = e as { statusCode?: number; status?: number; response?: { status?: number } } | null
   return x?.statusCode ?? x?.status ?? x?.response?.status
 }
+
+/** The API's stable code for a refusal, if it gave one. */
+export function errorCode(e: unknown): string | undefined {
+  return (e as { data?: { code?: string } } | null)?.data?.code
+}

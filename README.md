@@ -324,7 +324,8 @@ the collector.
 
 **Personal data.** Before anything leaves the process, a scrubber drops or redacts email
 addresses, tokens, passwords, cookies, `Authorization` headers, query strings and client
-addresses on spans, log lines and Sentry events. Opaque ids (the tenant, the user's `sub`)
+addresses on spans, log lines and Sentry events. A server span and a Sentry event name the
+route (`/api/v1/invitation-links/{token}`), never the path that was asked for. Opaque ids (the tenant, the user's `sub`)
 stay on spans and logs, never on metrics.
 
 ## Login and roles
@@ -355,7 +356,10 @@ it stores users and assigns roles itself. The decisions are in
   the current password.
 - **Invitations** open a page that shows who invited you, to which organisation and
   projects, with which role. Accept by signing in or by creating an account there; the
-  invited address needs no separate confirmation.
+  invited address needs no separate confirmation. Accepting opens the project the
+  invitation gives. Signed in as someone else, the page offers to switch account.
+- **A confirmation link that no longer works** says why: an expired one offers a new link, a
+  used one the sign-in screen.
 - **Passwords** are stored as argon2id hashes. Sessions and links are random tokens of
   which the database keeps only a SHA-256. The one exception is a mail still waiting to be
   sent: the outbox keeps its text, link included, until the mail is sent or given up, then
@@ -455,20 +459,42 @@ Without a database (the in-memory development mode) these answer `501`.
 
 #### Inviting people
 
-An admin can give someone a role **before** they first log in: invite their email address
-with a role, on the Members page or through the API. When someone logs in and the provider
-vouches for that address (`email_verified`), they get the role on that first request and the
-invitation is used up. With a mail server configured, Resotone mails the invitation; without
-one, copy the invitation's link and send it yourself. The link carries no secret; the address is what matches.
+An organisation owner or admin invites people on the organisation's **Members** page: an email
+address, a role in the organisation and a role in each project. A project admin invites to
+their own project from its settings. Nobody can give a role above their own. The page lists
+the invitations that wait, expired or were declined, to withdraw or renew. Renewing leaves
+out a project that was deleted or moved since.
+
+With a mail server configured, Resotone mails the invitation. Without one, or when the address
+has had its invitation mails for the hour (`RESONANS_LIMIT_MAIL`, counted apart from other mail), Studio shows its link once, to copy and send
+yourself. The link shows the invitation and lets its holder decline
+it or create the invited account, so treat it as private; an account that exists accepts only
+when its verified address is the invited one.
+
+- **A person in no organisation yet** joins everything their verified address is invited to
+  when they first sign in, and lands in the project they were given.
+- **A person who is already in an organisation** is asked: *Invitations* in Studio's menu bar
+  lists what waits for them, to accept or decline (`GET /api/v1/me`,
+  `POST /api/v1/me/invitations/{id}/accept` or `/decline`).
+
+Only an address the sign-in provider vouches for (`email_verified`) matches an invitation.
 
 The address comes from the access token when it carries `email` with `email_verified: true`.
 Many providers put it only in the ID token, so otherwise Resotone asks the provider's
 **UserInfo endpoint** with the user's own access token, read from the issuer's discovery
-document (or set `RESONANS_USERINFO_URL`). It asks only while the user has no role and the
-tenant has an open invitation. An answer about another `sub`, or one without
+document (or set `RESONANS_USERINFO_URL`). An answer about another `sub`, or one without
 `email_verified: true`, matches nothing. `RESONANS_REQUIRE_EMAIL_VERIFIED=0` never lets an
 unverified address redeem an invitation. If none of this works with your provider, people
 still get in the old way: they log in once, and an admin assigns their role.
+
+| Route | Does |
+| --- | --- |
+| `POST /api/v1/organisations/{orgId}/invitations` | Invite: `{"email": "eve@example.org", "orgRole": "member", "grants": [{"projectId": "…", "role": "editor"}], "expiresInDays": 14}`. The answer says whether it was `mailed`, and holds the `link` when it was not. A refusal has a `code`: `already_invited`, `already_member`, `too_many_invitations`, `invalid_email`. |
+| `GET /api/v1/organisations/{orgId}/invitations` | Its invitations, newest first. A project admin who is an ordinary member gets those to their own projects. |
+| `DELETE /api/v1/organisations/{orgId}/invitations/{id}` | Withdraw an open invitation. |
+
+The older project routes stay for API clients. They invite to one project, send no mail and
+return no link; Studio does not use them.
 
 | Route | Does |
 | --- | --- |
@@ -576,7 +602,8 @@ counts for the token's own project, never for one the header names. The editor s
 header when you pick a project under your account; it lists them from `GET /api/v1/me`.
 
 **Who creates organisations.** `RESONANS_ORG_CREATION=open` (the default) lets any signed-in
-person create one and become its owner. `operator` leaves it to the command line:
+person create one and become its owner. `operator` leaves it to the command line, and Studio
+then offers no "New organisation" and tells a newcomer to ask the administrator:
 
 ```bash
 docker compose run --rm api admin org-create --name "Agency" --slug agency --sub <owner-sub>

@@ -66,6 +66,9 @@ function onProject(e: MenuEntry) {
   }
 }
 
+/** How many organisations the person is invited to join (US-R037). */
+const invited = computed(() => ws.me.value?.invitations.length ?? 0)
+
 // --- New, Help and me (US-R102, US-R160-R163) ---
 
 const newItems = computed(() => newMenuItems(t, ctx.value))
@@ -162,6 +165,12 @@ function onUser(e: MenuEntry) {
     </nav>
 
     <span class="rz-mbar__space" />
+
+    <button v-if="invited" type="button" class="rz-mi" aria-haspopup="dialog" @click="shell.openDialog('invitations')">
+      <GTIcon name="mail" size="sm" />
+      <span>{{ t('Invitations') }}</span>
+      <span class="rz-mbar__muted">{{ invited }}</span>
+    </button>
 
     <button type="button" class="rz-mi" :title="t('Search and go to')" @click="shell.togglePalette()">
       <GTIcon name="search" size="sm" />

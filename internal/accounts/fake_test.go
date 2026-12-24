@@ -103,6 +103,20 @@ func (m *memStore) IssueLink(_ context.Context, l Link, _ time.Time) error {
 	return nil
 }
 
+func (m *memStore) LinkEmail(_ context.Context, hash []byte, purpose Purpose) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail != nil {
+		return "", m.fail
+	}
+	for _, l := range m.links {
+		if bytes.Equal(l.Hash, hash) && l.Purpose == purpose {
+			return l.Email, nil
+		}
+	}
+	return "", errNoLink
+}
+
 func (m *memStore) UseLink(_ context.Context, hash []byte, purposes []Purpose, now time.Time) (Link, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

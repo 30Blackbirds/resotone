@@ -73,8 +73,8 @@ func InitSentry(opts SentryOptions) (Sentry, error) {
 
 // scrubEvent removes request and user data before an event leaves the
 // process. What remains is the error, its stack trace, the method and the
-// URL path: enough to find the bug, without headers, cookies, tokens, query
-// strings, bodies or client addresses. Email addresses and tokens in the
+// route's template: enough to find the bug, without paths, headers, cookies,
+// tokens, query strings, bodies or client addresses. Email addresses and tokens in the
 // error text are masked as on spans and logs. The active trace is added as the
 // tag trace_id, so an error leads to its trace.
 func scrubEvent(event *sentry.Event, hint *sentry.EventHint) *sentry.Event {
@@ -89,10 +89,13 @@ func scrubEvent(event *sentry.Event, hint *sentry.EventHint) *sentry.Event {
 		event.Exception[i].Value = MaskString(event.Exception[i].Value)
 	}
 	if event.Request != nil {
-		event.Request = &sentry.Request{
-			URL:    event.Request.URL,
-			Method: event.Request.Method,
+		route := ""
+		if hint != nil && hint.Context != nil {
+			if slot, ok := hint.Context.Value(routeKey{}).(*routeSlot); ok {
+				route = RouteOf(slot.pattern)
+			}
 		}
+		event.Request = &sentry.Request{URL: route, Method: event.Request.Method}
 	}
 	event.User = sentry.User{}
 	event.ServerName = "resotone"

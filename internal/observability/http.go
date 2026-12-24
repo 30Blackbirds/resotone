@@ -28,10 +28,13 @@ func Server(h http.Handler, logger *slog.Logger) http.Handler {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		slot := &routeSlot{}
 		ctx := context.WithValue(r.Context(), routeKey{}, slot)
+		span := trace.SpanFromContext(ctx)
+		// A path can hold a secret, so the span has the template in its place;
+		// deferred, so a panic does not leave the path behind.
+		defer func() { span.SetAttributes(semconv.URLPath(RouteOf(slot.pattern))) }()
 		m := httpsnoop.CaptureMetrics(h, w, r.WithContext(ctx))
 
 		route := RouteOf(slot.pattern)
-		span := trace.SpanFromContext(ctx)
 		if route != "" {
 			span.SetName(r.Method + " " + route)
 			span.SetAttributes(semconv.HTTPRoute(route))
@@ -50,14 +53,17 @@ func Server(h http.Handler, logger *slog.Logger) http.Handler {
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method }))
 }
 
-// Routes records the pattern mux matched for Server. Wrap every ServeMux the
-// request passes through: the innermost match wins.
+// Routes records the pattern mux matched for Server, also when the handler
+// panics. Wrap every ServeMux the request passes through: the innermost match
+// wins.
 func Routes(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if slot, ok := r.Context().Value(routeKey{}).(*routeSlot); ok && slot.pattern == "" {
+				slot.pattern = r.Pattern
+			}
+		}()
 		mux.ServeHTTP(w, r)
-		if slot, ok := r.Context().Value(routeKey{}).(*routeSlot); ok && slot.pattern == "" {
-			slot.pattern = r.Pattern
-		}
 	})
 }
 
