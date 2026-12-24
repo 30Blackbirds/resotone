@@ -894,7 +894,7 @@ As an organisation admin or owner, I want to invite a person by email, with a ro
 - Compatibility: `POST /api/v1/invitations {email, role}` creates the same thing with one grant (API).
 - [CLARIFY OQ-6: one project grant per invitation or many? Recommendation: "Many (grants table)."]
 - [CLARIFY OQ-22: invitation to an email that already has an account. Recommendation: "Auto for a person with no memberships, explicit otherwise."]
-- Invitation mails count toward the address's mail limit (US-R004). Over it the invitation is still made, no mail is sent, and the inviter gets the link to pass on (assumed) (API).
+- An address gets as many invitation mails an hour as the mail limit allows (US-R004), counted apart from the links a person asks for. Over it the invitation is still made, no mail is sent, and the inviter gets the link to pass on (assumed) (API).
 
 ```gherkin
 Scenario: Invite with a grant

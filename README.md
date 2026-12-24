@@ -466,7 +466,7 @@ the invitations that wait, expired or were declined, to withdraw or renew. Renew
 out a project that was deleted or moved since.
 
 With a mail server configured, Resotone mails the invitation. Without one, or when the address
-is over its mail limit (`RESONANS_LIMIT_MAIL`), Studio shows its link once, to copy and send
+has had its invitation mails for the hour (`RESONANS_LIMIT_MAIL`, counted apart from other mail), Studio shows its link once, to copy and send
 yourself. The link shows the invitation and lets its holder decline
 it or create the invited account, so treat it as private; an account that exists accepts only
 when its verified address is the invited one.
