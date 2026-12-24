@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -105,6 +106,32 @@ func TestPanicIsReportedScrubbedAndRepanicked(t *testing.T) {
 	}
 	if e.User.IPAddress != "" || e.User.ID != "" || e.User.Email != "" {
 		t.Errorf("user data left in event: %+v", e.User)
+	}
+}
+
+// The report of a panic names the route, never the path: it can hold a token.
+func TestPanicReportCarriesTheRouteNotThePath(t *testing.T) {
+	tr := &recordingTransport{}
+	if err := sentry.Init(sentry.ClientOptions{Dsn: "https://public@example.invalid/1", Transport: tr, BeforeSend: scrubEvent}); err != nil {
+		t.Fatalf("sentry.Init: %v", err)
+	}
+	t.Cleanup(func() { _ = sentry.Init(sentry.ClientOptions{}) })
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /links/{token}", func(http.ResponseWriter, *http.Request) { panic("boom") })
+	h := Server(Sentry{enabled: true}.Middleware(Routes(mux)), slog.New(slog.DiscardHandler))
+	func() {
+		defer func() { _ = recover() }()
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/links/s3cret", nil))
+	}()
+	events := tr.all()
+	if len(events) != 1 || events[0].Request == nil {
+		t.Fatalf("events = %+v", events)
+	}
+	if got := events[0].Request.URL; !strings.HasSuffix(got, "/links/{token}") {
+		t.Errorf("url = %q", got)
+	}
+	if b, _ := json.Marshal(events[0]); strings.Contains(string(b), "s3cret") {
+		t.Errorf("the token reached the report: %s", b)
 	}
 }
 
