@@ -1,3 +1,15 @@
+# [3.27.0](https://github.com/30blackbirds/resotone/compare/v3.26.3...v3.27.0) (2026-12-24)
+
+
+### Bug Fixes
+
+* **observability:** name the route in place of the path in spans and error reports ([3340d5e](https://github.com/30blackbirds/resotone/commit/3340d5ed04588d544e8190d6b992e0454462296d))
+
+
+### Features
+
+* **invitations:** invite, answer and renew invitations in Studio ([0b52af2](https://github.com/30blackbirds/resotone/commit/0b52af2420b657e22ab1edcdb8e35c4216f62300))
+
 ## [3.26.3](https://github.com/30blackbirds/resotone/compare/v3.26.2...v3.26.3) (2026-12-23)
 
 
