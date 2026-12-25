@@ -22,5 +22,5 @@ When('{string} removes me from the organisation', async ({ world }, role: string
 })
 
 Then('I am asked to type the address of what I delete', async ({ page }) => {
-  await expect(page.getByRole('dialog').or(page.getByRole('alertdialog')).getByRole('textbox')).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: /^Type \S+ to confirm$/ })).toBeVisible()
 })
