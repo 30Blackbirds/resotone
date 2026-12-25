@@ -61,6 +61,9 @@ type NewInvitation struct {
 	OrgRole string  `json:"orgRole"`
 	Grants  []Grant `json:"grants"`
 	Days    int     `json:"expiresInDays"`
+	// Replaces is an open invitation to the same address that this one takes
+	// the place of: it is withdrawn when, and only when, this one is made.
+	Replaces *uuid.UUID `json:"replaces"`
 }
 
 // Acceptance is what accepting an invitation did.
@@ -470,7 +473,8 @@ func (t *txn) myInvitations(email string) ([]Invitation, error) {
 // An organisation admin invites with any organisation role up to their own
 // (owner only by an owner) and any grants up to their role in each project. A
 // project admin who is a plain organisation member may invite only as member,
-// and only with grants on projects they administer.
+// and only with grants on projects they administer. With in.Replaces it also
+// withdraws that invitation, in the same transaction.
 func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in NewInvitation) (Invitation, error) {
 	email, ok := normalizeEmail(in.Email)
 	if !ok {
@@ -522,10 +526,41 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 		if err := t.scope("app.org_id", org.String(), "app.person_id", caller.String()); err != nil {
 			return err
 		}
+		if in.Replaces != nil {
+			if err := t.replace(org, caller, *in.Replaces, m.role, email); err != nil {
+				return err
+			}
+		}
 		out, err = t.newInvitation(org, email, orgRole, &caller, days, in.Grants)
 		return err
 	})
 	return out, err
+}
+
+// replace withdraws the open invitation to email that a new one takes the
+// place of. A project admin is refused one that also reaches projects they do
+// not administer: they are not shown those grants, so the new one would lack
+// them without anybody being told.
+func (t *txn) replace(org, caller, id uuid.UUID, role OrgRole, email string) error {
+	old, projects, err := t.lockRevocable(org, caller, id, role)
+	if err != nil {
+		return err
+	}
+	if old.Email != email {
+		return invalid("replaces must be an invitation to the same address")
+	}
+	if old.Status != "pending" && old.Status != "expired" {
+		return coded("invitation_closed", conflict("the invitation is %s", old.Status))
+	}
+	if old, err = t.revoke(old); err != nil {
+		return err
+	}
+	if !role.AtLeast(OrgAdmin) && slices.ContainsFunc(old.Grants, func(g Grant) bool {
+		return !g.Gone && !slices.Contains(projects, g.ProjectID)
+	}) {
+		return coded("other_projects", forbidden("the invitation also has grants on projects you do not administer"))
+	}
+	return nil
 }
 
 // administers lists the projects of org that caller, an ordinary member of it,
@@ -598,10 +633,25 @@ func (t *txn) invitationsWhere(where string, args ...any) ([]Invitation, error) 
 	return out, t.grantsOf(out)
 }
 
-// RevokeInvitation closes an open invitation. An admin revokes any; the person
-// who sent it revokes their own, and a project admin one to a project they
-// administer. Revoking a revoked one changes nothing; an accepted one is a
-// conflict.
+// lockRevocable locks an invitation that caller, with role in org, may
+// withdraw: an admin any; anybody else one they sent, or one to a project they
+// administer. For the latter it returns those projects.
+func (t *txn) lockRevocable(org, caller, id uuid.UUID, role OrgRole) (Invitation, []uuid.UUID, error) {
+	if role.AtLeast(OrgAdmin) {
+		in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2`, id, org)
+		return in, nil, err
+	}
+	projects, err := t.administers(org, caller)
+	if err != nil {
+		return Invitation{}, nil, err
+	}
+	in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2 and (i.created_by = $3 or `+fmt.Sprintf(grantedIn, "$4")+`)`,
+		id, org, caller, projects)
+	return in, projects, err
+}
+
+// RevokeInvitation closes an open invitation (see lockRevocable for whose).
+// Revoking a revoked one changes nothing; an accepted one is a conflict.
 func (s *Store) RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID) (Invitation, error) {
 	var out Invitation
 	err := s.inTx(ctx, func(t *txn) error {
@@ -609,25 +659,14 @@ func (s *Store) RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID)
 		if err != nil {
 			return err
 		}
-		if m.role.AtLeast(OrgAdmin) {
-			in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2`, id, org)
-			if err != nil {
-				return err
-			}
-			out, err = t.revoke(in)
-			return err
-		}
-		projects, err := t.administers(org, caller)
-		if err != nil {
-			return err
-		}
-		in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2 and (i.created_by = $3 or `+fmt.Sprintf(grantedIn, "$4")+`)`,
-			id, org, caller, projects)
+		in, projects, err := t.lockRevocable(org, caller, id, m.role)
 		if err != nil {
 			return err
 		}
 		out, err = t.revoke(in)
-		onlyGrantsIn(&out, projects)
+		if !m.role.AtLeast(OrgAdmin) {
+			onlyGrantsIn(&out, projects)
+		}
 		return err
 	})
 	return out, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -222,7 +223,7 @@ func (t *txn) acceptOpen(person uuid.UUID, email string) ([]Acceptance, error) {
 	if any {
 		return nil, nil
 	}
-	ids, orgs, err := t.openInvitationsFor(email)
+	_, orgs, err := t.openInvitationsFor(email)
 	if err != nil {
 		return nil, err
 	}
@@ -231,8 +232,17 @@ func (t *txn) acceptOpen(person uuid.UUID, email string) ([]Acceptance, error) {
 	if err := t.lockOrgs(orgs...); err != nil && Status(err) == 0 {
 		return nil, err
 	}
+	// Read again under the locks: one that was sent again while this waited is
+	// another invitation now. One of an organisation not locked here waits.
+	ids, now, err := t.openInvitationsFor(email)
+	if err != nil {
+		return nil, err
+	}
 	var out []Acceptance
-	for _, id := range ids {
+	for i, id := range ids {
+		if !slices.Contains(orgs, now[i]) {
+			continue
+		}
 		acc, err := t.accept(id, person, email)
 		switch {
 		case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):

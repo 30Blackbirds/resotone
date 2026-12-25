@@ -1785,7 +1785,7 @@ paths:
           description: 'Organisations are not configured (no database)'
     post:
       summary: 'Invite an address'
-      description: 'Whoever signs in with this address, verified by the identity provider, can accept it. An admin invites with any organisation role up to their own (owner only by an owner) and grants up to their role in each project; a project admin who is an organisation member invites only as member, with grants on projects they administer. The invitation has a link (GET /api/v1/invitation-links/{token}); it is mailed when the installation can send email and the address is under its mail limit (`RESONANS_LIMIT_MAIL`), and `mailed` is then true. Otherwise it is returned once as `link` for the inviter to pass on.'
+      description: 'Whoever signs in with this address, verified by the identity provider, can accept it. An admin invites with any organisation role up to their own (owner only by an owner) and grants up to their role in each project; a project admin who is an organisation member invites only as member, with grants on projects they administer. The invitation has a link (GET /api/v1/invitation-links/{token}); it is mailed when the installation can send email and the address is under its mail limit (`RESONANS_LIMIT_MAIL`), and `mailed` is then true. Otherwise it is returned once as `link` for the inviter to pass on. With `replaces`, an open invitation to the same address is sent again: it is withdrawn and its link stops working when the new one is made, in one transaction, and a refusal leaves it open.'
       security:
       - editorJWT: []
       requestBody:
@@ -1819,19 +1819,23 @@ paths:
                 expiresInDays:
                   type: integer
                   description: '1-90, default 14'
+                replaces:
+                  type: string
+                  format: uuid
+                  description: 'The id of an open invitation to the same address, one you may withdraw, that this one takes the place of'
       responses:
         '201':
           description: 'Created'
         '400':
-          description: 'The address, role, grant or expiry cannot be used. `code` is `invalid_email` for the address'
+          description: 'The address, role, grant or expiry cannot be used, or `replaces` is an invitation to another address. `code` is `invalid_email` for the address'
         '401':
           description: 'No or invalid credentials'
         '403':
-          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
+          description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project. `code` is `other_projects` when the invitation in `replaces` also has grants on projects you do not administer'
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: '`code` says which: `already_invited`, `already_member` (change their role instead), or `too_many_invitations` (an organisation can have 200 open)'
+          description: '`code` says which: `already_invited`, `already_member` (change their role instead), `too_many_invitations` (an organisation can have 200 open), or `invitation_closed` (the one in `replaces` was accepted, declined or withdrawn)'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:

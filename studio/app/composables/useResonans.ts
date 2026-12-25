@@ -156,6 +156,8 @@ export interface NewInvitation {
   orgRole: string
   grants: { projectId: string; role: string }[]
   expiresInDays?: number
+  /** An open invitation to the same address, withdrawn when this one is made. */
+  replaces?: string
 }
 /** A new invitation. `link` is there when no mail was sent: the inviter
  *  passes it on. */

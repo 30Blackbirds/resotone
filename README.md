@@ -462,8 +462,10 @@ Without a database (the in-memory development mode) these answer `501`.
 An organisation owner or admin invites people on the organisation's **Members** page: an email
 address, a role in the organisation and a role in each project. A project admin invites to
 their own project from its settings. Nobody can give a role above their own. The page lists
-the invitations that wait, expired or were declined, to withdraw or renew. Renewing leaves
-out a project that was deleted or moved since.
+the invitations that wait, expired or were declined. One that waits can be withdrawn or sent
+again; the others are renewed. Sending again makes a new invitation with the same roles, and
+the earlier link stops working. Renewing and sending again leave out a project that was
+deleted or moved since.
 
 With a mail server configured, Resotone mails the invitation. Without one, or when the address
 has had its invitation mails for the hour (`RESONANS_LIMIT_MAIL`, counted apart from other mail), Studio shows its link once, to copy and send
@@ -489,7 +491,7 @@ still get in the old way: they log in once, and an admin assigns their role.
 
 | Route | Does |
 | --- | --- |
-| `POST /api/v1/organisations/{orgId}/invitations` | Invite: `{"email": "eve@example.org", "orgRole": "member", "grants": [{"projectId": "…", "role": "editor"}], "expiresInDays": 14}`. The answer says whether it was `mailed`, and holds the `link` when it was not. A refusal has a `code`: `already_invited`, `already_member`, `too_many_invitations`, `invalid_email`. |
+| `POST /api/v1/organisations/{orgId}/invitations` | Invite: `{"email": "eve@example.org", "orgRole": "member", "grants": [{"projectId": "…", "role": "editor"}], "expiresInDays": 14}`. The answer says whether it was `mailed`, and holds the `link` when it was not. A refusal has a `code`: `already_invited`, `already_member`, `too_many_invitations`, `invalid_email`. Add `"replaces": "<id>"` to send an open invitation to the same address again: the new one takes its place in one step. The refusals are then also `invitation_closed` and `other_projects`. |
 | `GET /api/v1/organisations/{orgId}/invitations` | Its invitations, newest first. A project admin who is an ordinary member gets those to their own projects. |
 | `DELETE /api/v1/organisations/{orgId}/invitations/{id}` | Withdraw an open invitation. |
 

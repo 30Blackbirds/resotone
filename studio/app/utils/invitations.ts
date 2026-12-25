@@ -27,14 +27,15 @@ export function grantList(
 
 const DAY = 24 * 60 * 60 * 1000
 
-/** The same invitation once more, for one that expired or was declined,
- *  without the projects that are gone: the server refuses those. */
+/** The same invitation once more, without the projects that are gone: the
+ *  server refuses those. It takes the place of one that still waits. */
 export function renewal(i: OrgInvitation): NewInvitation {
   return {
     email: i.email,
     orgRole: i.orgRole,
     grants: i.grants.filter((g) => !g.gone).map(({ projectId, role }) => ({ projectId, role })),
     expiresInDays: Math.round((Date.parse(i.expiresAt) - Date.parse(i.createdAt)) / DAY),
+    ...(i.status === 'pending' ? { replaces: i.id } : {}),
   }
 }
 
@@ -47,6 +48,10 @@ export function inviteRefusal(t: (key: string) => string, e: unknown): string {
       return t('A member already has this address. Change their role instead.')
     case 'too_many_invitations':
       return t('The organisation has too many open invitations. Withdraw some first.')
+    case 'invitation_closed':
+      return t('This invitation is no longer open.')
+    case 'other_projects':
+      return t('This invitation is also to projects you do not administer. Ask an organisation admin to send it again.')
     case 'invalid_email':
       return t('Enter one email address.')
   }

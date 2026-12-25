@@ -34,7 +34,7 @@ vi.stubGlobal('useInvitations', (await import('~/composables/useInvitations')).u
 const components = {
   CopyBox: (await import('~/components/CopyBox.vue')).default,
   InvitationsInviteDialog: (await import('~/components/invitations/InviteDialog.vue')).default,
-  InvitationsWithdraw: (await import('~/components/invitations/Withdraw.vue')).default,
+  InvitationsActions: (await import('~/components/invitations/Actions.vue')).default,
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
 }
 const Page = (await import('./members.vue')).default
@@ -84,6 +84,16 @@ it('invites to the project as a member of its organisation, and shows the link w
   await press('Send invitation')
   expect(api.createInvitation).toHaveBeenCalledWith('o1', expect.objectContaining({ orgRole: 'member', grants: [{ projectId: 'p1', role: 'editor' }] }))
   expect(w.get('code').text()).toBe(link)
+})
+
+it('sends an invitation again in the organisation (US-R036)', async () => {
+  api.createInvitation.mockResolvedValue({ ...invitation('i3', EMAIL, 'p1'), mailed: true })
+  await open()
+  await press('Send again')
+  expect(api.createInvitation).toHaveBeenCalledWith('o1', {
+    email: EMAIL, orgRole: 'member', grants: [{ projectId: 'p1', role: 'publisher' }], expiresInDays: 14, replaces: 'i1',
+  })
+  expect(toast.success).toHaveBeenCalledWith('Invitation sent')
 })
 
 it('withdraws an invitation in the organisation', async () => {

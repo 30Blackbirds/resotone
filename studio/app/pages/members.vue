@@ -3,7 +3,6 @@
 // comes from the organisation (US-R050), and the invitations to it that wait.
 // An admin changes a role or invites someone here; an invitation goes through the project's organisation, which sends
 // the mail (US-R035). The server checks that the caller is an admin.
-import { GTButton } from '@grundtone/vue'
 import type { OrgInvitation } from '~/composables/useResonans'
 import type { ProjectMember } from '~/composables/useOrganisations'
 import { changeRefusal } from '~/utils/organisations'
@@ -111,8 +110,7 @@ function detail(i: OrgInvitation) {
           <span class="rz-row__name">{{ i.email }}</span>
           <span class="rz-row__detail">{{ detail(i) }}</span>
         </div>
-        <InvitationsWithdraw v-if="i.status === 'pending'" :invitation="i" @withdraw="invitations.withdraw(i)" />
-        <GTButton v-else variant="outlined" size="sm" @click="invitations.renew(i)">{{ t('Renew') }}</GTButton>
+        <InvitationsActions :invitation="i" :busy="invitations.renewing.value" @renew="invitations.renew(i)" @withdraw="invitations.withdraw(i)" />
       </div>
     </section>
 

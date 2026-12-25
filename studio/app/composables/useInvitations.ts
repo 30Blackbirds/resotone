@@ -47,7 +47,11 @@ export function useInvitations(orgId: () => string | undefined, projectId: () =>
     await load()
   }
 
+  /** Set while an invitation is sent again, so a second click sends no other. */
+  const renewing = ref(false)
   async function renew(i: OrgInvitation) {
+    if (renewing.value) return
+    renewing.value = true
     try {
       await sent(await api.createInvitation(i.orgId, renewal(i)))
       for (const g of i.grants.filter((x) => x.gone)) {
@@ -56,8 +60,10 @@ export function useInvitations(orgId: () => string | undefined, projectId: () =>
     } catch (e) {
       toast.error(inviteRefusal(t, e))
       await load() // what it was refused for may be new here
+    } finally {
+      renewing.value = false
     }
   }
 
-  return { open, failed, passOn, load, sent, withdraw, renew }
+  return { open, failed, passOn, load, sent, withdraw, renew, renewing }
 }
