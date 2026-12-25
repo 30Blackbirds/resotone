@@ -1,3 +1,21 @@
+# [3.30.0](https://github.com/30blackbirds/resotone/compare/v3.29.0...v3.30.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** move to Grundtone 3.13 and Node 24, and lift the packages ([ebf9ffb](https://github.com/30blackbirds/resotone/commit/ebf9ffbdc097e1ba5377258f5d89168efe8c8812))
+
+
+### Features
+
+* **studio:** draw the icons from the pixel set ([c448825](https://github.com/30blackbirds/resotone/commit/c448825c1a6e2ea674a4cddd4678a8fa6760f239))
+
+
+### ACTION REQUIRED
+
+* **deps:** only if you build Studio yourself outside its Dockerfile, use Node 24.15 or
+newer (22.22.3 or newer also works). The published images need nothing.
+
 # [3.29.0](https://github.com/30blackbirds/resotone/compare/v3.28.0...v3.29.0) (2026-12-25)
 
 
