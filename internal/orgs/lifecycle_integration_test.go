@@ -483,7 +483,8 @@ func TestAKeySaysWhoMadeIt(t *testing.T) {
 	site := e.project("ada", x, testfake.Band(0).Name)
 	pid := site.ID.String()
 	keys := map[string]string{}
-	bo, cy := e.join("ada", x, "bo", "admin"), e.join("ada", x, "cy", "admin")
+	bo := e.join("ada", x, "bo", "admin")
+	e.join("ada", x, "cy", "admin")
 	for _, sub := range []string{"ada", "bo", "cy"} {
 		var k struct{ Key string }
 		e.must(http.StatusCreated, sub, "POST", "/api/v1/api-keys", pid, map[string]string{"name": sub, "role": "viewer"}).json(t, &k)
@@ -510,7 +511,6 @@ func TestAKeySaysWhoMadeIt(t *testing.T) {
 	for sub := range keys {
 		e.must(http.StatusOK, keys[sub], "GET", "/api/v1/documents", "", nil)
 	}
-	_ = cy
 }
 
 // A change made from an old version deletes, moves and renames nothing.

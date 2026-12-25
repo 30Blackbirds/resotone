@@ -52,6 +52,9 @@ vi.stubGlobal('useGlobals', () => ({
 
 const { useEditorCommands, useShellKeys } = await stubShell()
 const ShellOverlay = (await import('./ShellOverlay.vue')).default
+// The window loads its section when it opens. Loaded here, the first test does
+// not wait for it to compile.
+await import('./GlobalSection.vue')
 
 const page = { save: vi.fn(), publish: vi.fn(), undo: vi.fn(), redo: vi.fn() }
 // Studio with a page in the editor and the window over it.
