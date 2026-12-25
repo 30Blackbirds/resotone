@@ -56,9 +56,10 @@ const who = (id?: string) => props.members.find((m) => m.id === id)?.name || t('
         <GTButton v-if="canEdit && canRestore(e, newest)" variant="outlined" size="sm" @click="pending = e">{{ t('Restore') }}</GTButton>
       </li>
     </ol>
-    <GTSpinner v-if="loading" size="sm" />
+    <GTSpinner v-if="loading" size="sm" :aria-label="t('Loading…')" />
     <GTButton v-else-if="more" variant="link" size="sm" @click="load(more)">{{ t('Show older') }}</GTButton>
     <GTConfirmDialog
+      :close-label="t('Close')"
       :open="!!pending"
       :title="t('Restore version {n}?', { n: pending?.version ?? 0 })"
       :message="t('It becomes the draft. Nothing goes live until you publish.')"

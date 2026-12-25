@@ -6,6 +6,7 @@
 // closes it too (useShellKeys).
 import { GTCommandPalette, type CommandPaletteItem } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
+import { keyNames } from '~/utils/grundtoneTexts'
 import { paletteActions, paletteGroups, palettePages, paletteProjects, paletteSections, type PaletteItem } from '~/utils/shell'
 
 const { t } = useT()
@@ -58,8 +59,6 @@ const all = computed<PaletteItem[]>(() => [
   ...paletteProjects(ws.orgs.value, ws.project.value?.id ?? null),
   ...paletteActions(t, ctx.value),
 ])
-// The keys' spoken names in the interface language (GTKbd's own are Danish).
-const keyNames = computed(() => ({ up: t('Arrow up'), down: t('Arrow down'), enter: t('Enter'), esc: t('Escape') }))
 const byKey = computed(() => new Map(all.value.map((i) => [i.key, i])))
 const groups = computed(() => paletteGroups(t, all.value))
 
@@ -70,15 +69,12 @@ function open(item: CommandPaletteItem) {
 </script>
 
 <template>
-  <!-- TODO(grundtone): GTCommandPalette (3.9.0) does not follow the dialog
-       defaults (plugins/grundtone.ts), so it names the window variant itself. -->
   <GTCommandPalette
     :open="shell.palette.value"
     :groups="groups"
     :loading="searching"
     :error="searchFailed"
     :title="t('Go to')"
-    variant="window"
     search-icon
     :input-label="t('Search pages, projects and actions')"
     :placeholder="t('Search pages, projects and actions')"
@@ -88,7 +84,7 @@ function open(item: CommandPaletteItem) {
     :move-hint="t('move')"
     :select-hint="t('open')"
     :close-hint="t('close')"
-    :key-names="keyNames"
+    :key-names="keyNames(t)"
     :close-label="t('Close')"
     :close-on-select="false"
     @update:open="(v: boolean) => (shell.palette.value = v)"

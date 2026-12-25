@@ -38,7 +38,7 @@ const tabs = computed(() => [
 <template>
   <section class="jp" :aria-label="t('JSON')">
     <GTTabs v-model="state" :tabs="tabs" variant="segment" :aria-label="t('Which version')" />
-    <GTSpinner v-if="loading" size="sm" />
+    <GTSpinner v-if="loading" size="sm" :aria-label="t('Loading…')" />
     <p v-else-if="message" class="jp__empty">{{ message }}</p>
     <template v-else-if="value">
       <GTCodeBlock :code="pretty(value)" language="json" copyable :copy-label="t('Copy')" :copied-label="t('Copied')" />

@@ -767,6 +767,9 @@ export const da: Record<string, string> = {
   'Arrow down': 'Pil ned',
   'Enter': 'Enter',
   'Escape': 'Escape',
+  'Shift': 'Skift',
+  'Characters left: {n}': 'Tegn tilbage: {n}',
+  'Characters over the limit: {n}': 'Tegn over grænsen: {n}',
   'Click the picture to set the focus point. Move it with the arrow keys (Shift for bigger steps), and remove it with Delete.': 'Klik på billedet for at sætte fokuspunktet. Flyt det med piletasterne (Skift for større skridt), og fjern det med Delete.',
   // Global settings (US-R150–R156)
   'Give the item a label.': 'Giv punktet en tekst.',

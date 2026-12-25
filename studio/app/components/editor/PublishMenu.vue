@@ -86,6 +86,7 @@ const dialog = computed(() => {
     <GTOverflowMenu v-if="items.length" :items="items" align="right" :aria-label="t('More publishing actions')" @select="pick" />
 
     <GTConfirmDialog
+      :close-label="t('Close')"
       :open="!!confirm"
       :title="dialog.title"
       :message="dialog.message"

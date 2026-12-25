@@ -2,9 +2,9 @@
 // The page tree (US-R110–R112): every document with its lamp, a search, a type
 // filter and the legend. Singleton types are not here: they live in Global
 // settings, and the server leaves them out.
-// TODO(grundtone): 3.9.0 has no tree or list-of-links-with-status component
-// (reported 2026-12-21);
-// the rows are GTButton "unstyled" in a plain list until one exists.
+// The rows are GTButton "unstyled" in a plain list. GTTreeView (3.13.0) could draw
+// them, with the lamp in its #marker slot, but it is a tree to a screen reader
+// and the keyboard, where this is a list of links.
 import { GTButton, GTIcon, GTSearchField, GTSelect, GTSpinner } from '@grundtone/vue'
 import { LEGEND } from '~/utils/editor/status'
 import type { TreeItem } from '~/utils/editor/types'
@@ -49,8 +49,8 @@ const typeOptions = computed(() => [
       <GTIcon name="plus" size="sm" /> {{ t('New document') }}
     </GTButton>
     <GTSearchField v-model="q" :label="t('Find a page')" :placeholder="t('Title or slug')" :button-label="t('Search')" :debounce="250" />
-    <GTSelect v-model="type" :label="t('Type')" :options="typeOptions" size="sm" />
-    <GTSpinner v-if="loading" size="sm" />
+    <GTSelect placeholder="" v-model="type" :label="t('Type')" :options="typeOptions" size="sm" />
+    <GTSpinner v-if="loading" size="sm" :aria-label="t('Loading…')" />
     <p v-else-if="failed" class="pt__empty">{{ t('Could not load the pages') }}</p>
     <p v-else-if="!items.length" class="pt__empty">{{ q || type ? t('No pages match') : t('No pages yet') }}</p>
     <ul v-else class="pt__list">

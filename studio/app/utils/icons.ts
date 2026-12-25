@@ -1,6 +1,6 @@
 // The icons Studio's grundtone components draw, by name, for GTIcon's
 // registry (plugins/grundtone.ts). Only these are bundled.
-import { iconRegistry } from '@grundtone/icons'
+import { pixelIconRegistry as iconRegistry } from '@grundtone/icons'
 import type { IconRegistry } from '@grundtone/vue'
 
 /** Every icon Studio draws. All are grundtone's: a missing one is made there. */
@@ -45,6 +45,7 @@ export const STUDIO_ICONS = {
   'arrow-left': iconRegistry['arrow-left'],
   'arrow-right': iconRegistry['arrow-right'],
   'chevron-up': iconRegistry['chevron-up'],
+  'grip-vertical': iconRegistry['grip-vertical'],
 } satisfies IconRegistry
 
 /** The names Studio may pass to GTIcon. */

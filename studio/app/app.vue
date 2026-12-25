@@ -14,7 +14,7 @@ const bare = computed(() => route.meta.bare === true)
 
 // The page's language and a title for every screen (WCAG 3.1.1, 2.4.2): a
 // screen reader picks its voice from the first and announces the second.
-const { locale } = useT()
+const { t, locale } = useT()
 useHead({
   htmlAttrs: { lang: locale },
   titleTemplate: (title?: string) => (title ? `${title} · Resotone` : 'Resotone'),
@@ -35,7 +35,7 @@ useShellKeys(computed(() => !bare.value))
 </script>
 
 <template>
-  <GTToastContainer position="bottom-right" />
+  <GTToastContainer position="bottom-right" :close-label="t('Close')" />
   <NuxtPage v-if="bare" />
   <div v-else class="rz-app">
     <ShellMenuBar />
