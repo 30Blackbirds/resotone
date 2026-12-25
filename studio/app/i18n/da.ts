@@ -1010,6 +1010,7 @@ export const da: Record<string, string> = {
   'This address already has an open invitation.': 'Adressen har allerede en åben invitation.',
   'A member already has this address. Change their role instead.': 'Et medlem har allerede denne adresse. Skift deres rolle i stedet.',
   'The organisation has too many open invitations. Withdraw some first.': 'Organisationen har for mange åbne invitationer. Træk nogle tilbage først.',
+  'This invitation is also to projects you do not administer. Ask an organisation admin to send it again.': 'Invitationen gælder også projekter, du ikke administrerer. Bed en administrator af organisationen om at sende den igen.',
   'You may not give this role.': 'Du må ikke give denne rolle.',
   'The invitation could not be sent. Try again.': 'Invitationen kunne ikke sendes. Prøv igen.',
   // Removing, leaving, deleting and moving

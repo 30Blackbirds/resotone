@@ -1,0 +1,39 @@
+<script setup lang="ts">
+// What the inviter can do with an invitation that is not answered: send it
+// again, or withdraw one that waits (US-R036). Withdrawing asks first: the
+// link stops working and no other is sent.
+import { GTButton, GTConfirmDialog } from '@grundtone/vue'
+import type { OrgInvitation } from '~/composables/useResonans'
+
+defineProps<{ invitation: OrgInvitation; busy: boolean }>()
+defineEmits<{ renew: []; withdraw: [] }>()
+const { t } = useT()
+const asking = ref(false)
+</script>
+
+<template>
+  <span class="ia">
+    <GTButton variant="outlined" size="sm" :disabled="busy" @click="$emit('renew')">
+      {{ invitation.status === 'pending' ? t('Send again') : t('Renew') }}
+    </GTButton>
+    <template v-if="invitation.status === 'pending'">
+      <GTButton variant="outlined" size="sm" :disabled="busy" @click="asking = true">{{ t('Withdraw') }}</GTButton>
+      <GTConfirmDialog
+        v-model:open="asking"
+        :title="t('Withdraw the invitation?')"
+        :message="t('The link {email} got stops working.', { email: invitation.email })"
+        :confirm-label="t('Withdraw invitation')"
+        :cancel-label="t('Cancel')"
+        destructive
+        @confirm="$emit('withdraw')"
+      />
+    </template>
+  </span>
+</template>
+
+<style scoped>
+.ia {
+  display: flex;
+  gap: 8px;
+}
+</style>

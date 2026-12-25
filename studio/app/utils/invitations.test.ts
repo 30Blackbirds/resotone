@@ -68,6 +68,9 @@ describe('renewal', () => {
       expiresInDays: 30,
     })
   })
+  it('takes the place of one that still waits (US-R036)', () => {
+    expect(renewal(inv(0, 'pending')).replaces).toBe('inv-0')
+  })
 })
 
 describe('inviteRefusal', () => {
@@ -79,6 +82,10 @@ describe('inviteRefusal', () => {
     )
     expect(refused(409, 'too_many_invitations')).toBe(
       'The organisation has too many open invitations. Withdraw some first.',
+    )
+    expect(refused(409, 'invitation_closed')).toBe('This invitation is no longer open.')
+    expect(refused(403, 'other_projects')).toBe(
+      'This invitation is also to projects you do not administer. Ask an organisation admin to send it again.',
     )
     expect(refused(400, 'invalid_email')).toBe('Enter one email address.')
     expect(refused(400)).toBe('The invitation could not be sent. Try again.')

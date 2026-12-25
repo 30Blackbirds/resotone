@@ -551,7 +551,11 @@ func (a *API) CreateInvitation(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	a.audit(r, "invitation_created", "org", org.String(), "invitation", out.ID.String(), "grants", len(out.Grants))
+	attrs := []any{"org", org.String(), "invitation", out.ID.String(), "grants", len(out.Grants)}
+	if in.Replaces != nil {
+		attrs = append(attrs, "replaces", in.Replaces.String())
+	}
+	a.audit(r, "invitation_created", attrs...)
 	res := createdInvitation{Invitation: out}
 	if a.Links != nil {
 		actor, _ := auth.ActorFromContext(r.Context())

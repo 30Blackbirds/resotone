@@ -163,8 +163,7 @@ function ask(m: OrgMember) {
           <template #cell-email="{ value }"><span class="mem__mail">{{ value }}</span></template>
           <template #cell-action="{ row }">
             <template v-for="i in [invited(row)]" :key="i?.id">
-              <InvitationsWithdraw v-if="i?.status === 'pending'" :invitation="i" @withdraw="invitations.withdraw(i)" />
-              <GTButton v-else-if="i" variant="outlined" size="sm" @click="invitations.renew(i)">{{ t('Renew') }}</GTButton>
+              <InvitationsActions v-if="i" :invitation="i" :busy="invitations.renewing.value" @renew="invitations.renew(i)" @withdraw="invitations.withdraw(i)" />
             </template>
             <span v-for="m in memberOf(row)" :key="m.personId" class="mem__acts">
               <GTButton

@@ -476,6 +476,35 @@ func TestInvitationLinks(t *testing.T) {
 	e.must(http.StatusConflict, other, "POST", "/api/v1/invitation-links/"+otherToken+"/accept", nil)
 }
 
+// US-R036 AC-4: an invitation sent again counts as a mail to the address like
+// any other (US-R035). Over the limit it is still made, and the inviter gets
+// its link to pass on.
+func TestSendingAgainIsLimitedPerAddress(t *testing.T) {
+	e := newEnv(t, true)
+	owner := e.account(ownerPerson)
+	org := e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations", map[string]string{"name": acme.Name}).body["id"].(string)
+	body := map[string]any{"email": ivyPerson.Email}
+	for i := range accounts.DefaultLimits.Mail.Limit {
+		in := e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org+"/invitations", body)
+		if in.body["mailed"] != true || in.body["link"] != nil {
+			t.Fatalf("invitation %d = %s", i+1, in.raw)
+		}
+		body["replaces"] = in.body["id"]
+	}
+	_, mailed := e.lastMail(ivyPerson.Email)
+	in := e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations/"+org+"/invitations", body)
+	link, _ := in.body["link"].(string)
+	_, token, _ := strings.Cut(link, "#")
+	if in.body["mailed"] != false || token == "" {
+		t.Fatalf("over the limit = %s", in.raw)
+	}
+	for tok, want := range map[string]string{mailed: "revoked", token: "pending"} {
+		if v := e.must(http.StatusOK, "", "GET", "/api/v1/invitation-links/"+tok, nil); v.body["status"] != want {
+			t.Errorf("link = %s, want %s", v.raw, want)
+		}
+	}
+}
+
 // Without mail the inviter gets the link to pass on (C-13), and the routes
 // that need mail say so.
 func TestWithoutMail(t *testing.T) {

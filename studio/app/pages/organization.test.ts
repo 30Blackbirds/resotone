@@ -56,7 +56,7 @@ const components = {
   ...(await manageComponents()),
   CopyBox: (await import('~/components/CopyBox.vue')).default,
   InvitationsInviteDialog: (await import('~/components/invitations/InviteDialog.vue')).default,
-  InvitationsWithdraw: (await import('~/components/invitations/Withdraw.vue')).default,
+  InvitationsActions: (await import('~/components/invitations/Actions.vue')).default,
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
 }
 const Page = (await import('./organization.vue')).default
@@ -169,6 +169,29 @@ describe('the invited', () => {
     expect(api.revokeInvitation).toHaveBeenCalledWith('o1', 'i1')
     expect(rows()).toHaveLength(3)
     expect(toast.success).toHaveBeenCalledWith('Invitation withdrawn')
+  })
+
+  it('are sent the invitation again with one click, and a second click sends no other (US-R036)', async () => {
+    api.listInvitations.mockResolvedValue([invitation('pending')])
+    await open()
+    let answered!: (i: unknown) => void
+    api.createInvitation.mockReturnValue(new Promise((r) => (answered = r)))
+    const again = button('Send again')!
+    again.click()
+    again.click()
+    await flushPromises()
+    expect(again.disabled).toBe(true)
+    expect(api.createInvitation.mock.calls).toEqual([
+      ['o1', { email: INVITED.email, orgRole: 'member', grants: [{ projectId: 'p1', role: 'editor' }], expiresInDays: 14, replaces: 'i1' }],
+    ])
+    const link = 'https://cms.example.com/invite#token'
+    api.listInvitations.mockResolvedValue([invitation('pending', { id: 'i2' }), invitation('revoked')])
+    answered({ ...invitation('pending', { id: 'i2' }), mailed: false, link })
+    await flushPromises()
+    expect(rows()).toHaveLength(4)
+    expect(page.get('code').text()).toBe(link)
+    expect(button('Send again')!.disabled).toBe(false)
+    expect(button('Withdraw')).toBeDefined()
   })
 
   it.each([

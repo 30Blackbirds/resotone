@@ -674,7 +674,7 @@ As an organisation admin or owner, I want to see who is in the organisation, so 
 - The page note that "sign-in goes through any OpenID Connect provider" is out of date and is not shown; the page says a member's project role is set in project settings (E2E).
 - The page is shown outside a project, from the menu bar "Members" (E2E).
 - The organisation roles are Owner, Admin and Member; the prototype shows only Owner and Member. These three labels stay (decided 2026-12-25).
-- An invitation that expired or was declined says so in the table, with "Renew"; an open one has "Withdraw" (US-R036) (assumed).
+- An invitation that expired or was declined says so in the table, with "Renew"; an open one has "Send again" and "Withdraw" (US-R036) (assumed).
 
 ```gherkin
 Scenario: A member sees a count
@@ -926,11 +926,13 @@ As an organisation admin or owner, I want to see my invitations and withdraw or 
 - The list shows status `pending`, `accepted`, `revoked` or `expired` with the grants of each; it holds emails so it is `no-store` and admin-only (API).
 - Withdrawing an open invitation closes it; withdrawing one already withdrawn is a no-op; withdrawing an accepted one is `409` (API).
 - Expired invitations stay listed as expired; inviting the same address again closes the expired one and creates a new one ("renew") (API, E2E).
-- Sending again is a new invitation, and the earlier link stops working. A pending invitation gets a one-click "Send again" (decided 2026-12-25; the button is not built yet).
+- Sending again is a new invitation, and the earlier link stops working. A pending invitation has a one-click "Send again" beside "Withdraw", with the same roles and lifetime (decided 2026-12-25) (Unit, Integration).
 - The accepted history is kept (the record of who let whom in) (Integration).
 - "Renew" sends the same address a new invitation with the same roles and the same lifetime; the table shows each address once, by its newest invitation (assumed).
 - A project admin who is an ordinary member sees and withdraws only invitations with a grant on a project they administer, and sees only those grants (assumed) (API, Integration).
 - "Renew" leaves out a project that was deleted or moved since, and says which (assumed) (API).
+- "Send again" is one step: when it is refused, the earlier invitation stays open and its link works. Two people who press it at once leave one open invitation, and an invitation that is accepted at the same moment is either accepted or replaced (Integration).
+- A project admin who is an ordinary member sends again only an invitation whose grants are all on projects they administer; for another they are told to ask an organisation admin (assumed) (Unit, Integration).
 
 ```gherkin
 Scenario: Withdraw
@@ -941,7 +943,7 @@ Scenario: Withdraw
 
 **Operations**
 - Role: org `admin`.
-- API: `GET /api/v1/organisations/{id}/invitations`, `DELETE /api/v1/organisations/{id}/invitations/{invitationId}`; `409` accepted.
+- API: `GET /api/v1/organisations/{id}/invitations`, `DELETE /api/v1/organisations/{id}/invitations/{invitationId}`; `409` accepted. Sending again: `POST /api/v1/organisations/{id}/invitations` with `replaces`; `409` `invitation_closed`, `403` `other_projects`.
 - User feedback: status chip changes at once.
 - Activity: `invitation.revoked`, `invitation.renewed`.
 - Telemetry and errors: same names.
