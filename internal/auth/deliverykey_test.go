@@ -17,6 +17,23 @@ func (f *fakeKeys) VerifyDeliveryKey(ctx context.Context, key string) (Actor, er
 	return f.VerifyKey(ctx, key)
 }
 
+// US-R336 AC-4: the prefix says what a key is for, and only two accesses exist.
+func TestDeliveryAccessPrefixes(t *testing.T) {
+	for access, want := range map[DeliveryAccess]struct {
+		prefix string
+		valid  bool
+	}{
+		DeliveryPublished: {"rk_pub_", true},
+		DeliveryPreview:   {"rk_prv_", true},
+		"":                {APIKeyPrefix, false},
+		"admin":           {APIKeyPrefix, false},
+	} {
+		if access.KeyPrefix() != want.prefix || access.Valid() != want.valid {
+			t.Errorf("%q: prefix %q, valid %t; want %q, %t", access, access.KeyPrefix(), access.Valid(), want.prefix, want.valid)
+		}
+	}
+}
+
 // A delivery key stands for its own project on the delivery API, whatever else
 // the request says, and with or without a service token configured.
 func TestDeliveryKeyAuthenticatesItsOwnProject(t *testing.T) {
@@ -93,8 +110,10 @@ func TestRefusedDeliveryKeyIsNeverWrittenDown(t *testing.T) {
 // looks at it, also in development and without a key store.
 func TestEditorAPIRefusesDeliveryKeys(t *testing.T) {
 	keys := &fakeKeys{actors: map[string]Actor{"rk_pub_good": {Tenant: "t-1", Role: RoleAdmin}}}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	for name, h := range map[string]func(http.Handler) http.Handler{
-		"with keys":      NewMiddleware(neverVerifier{t}, Options{Keys: keys}),
+		"with keys":      NewMiddleware(neverVerifier{t}, Options{Keys: keys, Logger: logger}),
 		"without keys":   NewMiddleware(neverVerifier{t}, Options{}),
 		"in development": NewMiddleware(nil, Options{Keys: keys, DevHeader: true}),
 	} {
@@ -111,5 +130,8 @@ func TestEditorAPIRefusesDeliveryKeys(t *testing.T) {
 	}
 	if len(keys.asked) != 0 {
 		t.Errorf("the key store was asked %d times", len(keys.asked))
+	}
+	if out := logs.String(); !strings.Contains(out, "api_key_refused") || strings.Contains(out, "rk_pub_") {
+		t.Errorf("log = %q, want the refusal without the key", out)
 	}
 }
