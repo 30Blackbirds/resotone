@@ -17,9 +17,8 @@ Feature: Remove a member or leave the organisation
     Then I see "You are not in an organisation yet"
     And I do not see the organisation of "the inviter"
 
-  @AC-7 @fail
+  @AC-7
   Scenario: Removing a member asks first, saying what is lost and what is kept
-    # Known gap: Members lists people, and has no Remove.
     Given "the inviter" has an organisation with a project
     And "the inviter" gave me the role "editor" in the project
     And I accepted the invitation

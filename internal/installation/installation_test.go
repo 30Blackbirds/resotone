@@ -135,13 +135,13 @@ func get(t *testing.T, h http.HandlerFunc, v any) *httptest.ResponseRecorder {
 func TestInfoServesTheSettingsAndTheServerVersion(t *testing.T) {
 	a := &API{Version: "3.10.0", Settings: Settings{
 		Name: "Acme CMS", PublicURL: "https://cms.example.test", DefaultLocale: "en",
-		SupportAddress: helpPerson.Email, Links: Links{Documentation: "https://docs.example.test"},
+		SupportAddress: helpPerson.Email, BinRetentionDays: 14, Links: Links{Documentation: "https://docs.example.test"},
 		Theme: Theme{Ink: "#000000", Selection: "#4fd1c5", SelectionSoft: "#e6fffa", Accent: "#e94560", Success: "#2f9e44"},
 	}}
 	var got Info
 	rec := get(t, a.Info, &got)
 	if got.Version != "3.10.0" || got.Name != "Acme CMS" || got.SupportAddress != helpPerson.Email ||
-		got.PublicURL != "https://cms.example.test" || got.DefaultLocale != "en" || got.Theme.Selection != "#4fd1c5" ||
+		got.PublicURL != "https://cms.example.test" || got.DefaultLocale != "en" || got.BinRetentionDays != 14 || got.Theme.Selection != "#4fd1c5" ||
 		got.Links.Documentation != "https://docs.example.test" {
 		t.Fatalf("info = %+v", got)
 	}

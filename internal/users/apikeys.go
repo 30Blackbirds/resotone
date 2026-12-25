@@ -64,6 +64,11 @@ type APIKey struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	// CreatorName and CreatorFormerMember say who made the key, in a list: a
+	// member of the project's organisation by name, anyone else as a former
+	// member. This store knows no people; orgs.LiveKeys fills them in.
+	CreatorName         string `json:"creatorName,omitempty"`
+	CreatorFormerMember bool   `json:"creatorFormerMember,omitempty"`
 }
 
 // NewAPIKey is what an administrator chooses for a new key.

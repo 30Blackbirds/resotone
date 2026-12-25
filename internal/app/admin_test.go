@@ -91,8 +91,10 @@ func TestProjectGateKeepsANilStoreNil(t *testing.T) {
 
 // fakeOperator records the calls and fails the ones named in fail.
 type fakeOperator struct {
-	calls []string
-	fail  string
+	calls     []string
+	fail      string
+	lastOwner bool
+	move      orgs.MoveOptions
 }
 
 func (f *fakeOperator) do(name string) error {
@@ -131,7 +133,8 @@ func (f *fakeOperator) OperatorRestoreOrg(context.Context, uuid.UUID) error {
 	return f.do("RestoreOrg")
 }
 
-func (f *fakeOperator) OperatorRemoveMember(context.Context, uuid.UUID, string, string) error {
+func (f *fakeOperator) OperatorRemoveMember(_ context.Context, _ uuid.UUID, _, _ string, lastOwner bool) error {
+	f.lastOwner = lastOwner
 	return f.do("RemoveMember")
 }
 
@@ -139,7 +142,8 @@ func (f *fakeOperator) OperatorCreateProject(context.Context, uuid.UUID, uuid.UU
 	return uuid.New(), true, f.do("CreateProject")
 }
 
-func (f *fakeOperator) OperatorMoveProject(context.Context, uuid.UUID, uuid.UUID, bool, bool) (orgs.Move, error) {
+func (f *fakeOperator) OperatorMoveProject(_ context.Context, _, _ uuid.UUID, o orgs.MoveOptions) (orgs.Move, error) {
+	f.move = o
 	return orgs.Move{}, f.do("MoveProject")
 }
 
@@ -198,6 +202,32 @@ func TestAdminCommandDispatch(t *testing.T) {
 				t.Errorf("%s: a failing %s was not reported", c.cmd, step)
 			}
 		}
+	}
+}
+
+// The recovery flag and the move's flags reach the store; the last owner is
+// removed only when asked for, and that is logged as forced.
+func TestAdminFlagsReachTheStore(t *testing.T) {
+	var log strings.Builder
+	logger := slog.New(slog.NewTextHandler(&log, nil))
+	f := &fakeOperator{}
+	run := func(cmd string, o AdminOptions) {
+		t.Helper()
+		if err := runAdmin(context.Background(), f, cmd, o, &config.Config{}, logger); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("org-remove-member", AdminOptions{Org: "acme", Sub: "s"})
+	if f.lastOwner || strings.Contains(log.String(), "organisation_owner_forced") {
+		t.Errorf("without the flag: last owner %t, log %s", f.lastOwner, log.String())
+	}
+	run("org-remove-member", AdminOptions{Org: "acme", Sub: "s", LastOwner: true})
+	if !f.lastOwner || !strings.Contains(log.String(), "organisation_owner_forced") {
+		t.Errorf("with the flag: last owner %t, log %s", f.lastOwner, log.String())
+	}
+	run("project-move", AdminOptions{Project: uuid.NewString(), To: "other", Slug: "site-2", DryRun: true, AddMissing: true})
+	if want := (orgs.MoveOptions{Slug: "site-2", DryRun: true, AddMissing: true}); f.move != want {
+		t.Errorf("move options = %+v, want %+v", f.move, want)
 	}
 }
 

@@ -3,7 +3,7 @@
 // it reads GET /api/v1/me; in dev mode, the local spaces. Switching changes
 // only what this page names in X-Resotone-Project: never the session.
 import type { Me } from '~/composables/useResonans'
-import { mayLeavePage } from '~/composables/useLeaveGuard'
+import { mayLeavePage, stayOnPage } from '~/composables/useLeaveGuard'
 import {
   currentOrg as pickOrg,
   DEV_ORG_ID,
@@ -121,6 +121,32 @@ export function useWorkspace() {
     }
   }
 
+  /** Does what ends the person's access to the open project or organisation,
+   *  and goes to the projects they still have. Unsaved changes are asked about
+   *  first: false when the person stayed, and then nothing was done. */
+  async function endAccess(act: () => Promise<unknown>): Promise<boolean> {
+    if (!(await mayLeavePage())) return false
+    try {
+      await act()
+    } catch (e) {
+      stayOnPage()
+      throw e
+    }
+    const at = org.value?.id ?? null
+    // Read before the page is left, so the projects show no name that is gone.
+    await loadMe()
+    leaveProject()
+    remember(orgs.value.some((o) => o.id === at) ? at : null)
+    await navigateTo('/')
+    return true
+  }
+
+  /** The open project is in another organisation now; the page stays. */
+  async function moved(orgId: string) {
+    remember(orgId)
+    await loadMe()
+  }
+
   /** Back to the open organisation's projects. */
   async function allProjects() {
     if (!(await mayLeavePage())) return
@@ -128,5 +154,5 @@ export function useWorkspace() {
     await navigateTo('/')
   }
 
-  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openOrg, openProject, allProjects, leaveProject, leaveIfGone }
+  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openOrg, openProject, allProjects, leaveProject, leaveIfGone, endAccess, moved }
 }

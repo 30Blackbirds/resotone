@@ -656,7 +656,7 @@ Scenario: Delete an empty organisation
 
 **Operations**
 - Role: org `owner` (or operator).
-- API: `DELETE /api/v1/organisations/{id}?confirm=<slug>`; `400`, `403`, `404`, `409`.
+- API: `DELETE /api/v1/organisations/{id}?confirm=<slug>` with optional `If-Match`; `400`, `403`, `404`, `409`, `412`.
 - User feedback: confirm dialog naming what happens; success returns to another organisation or the empty state.
 - Activity: `organisation.deleted`, `organisation.restored`.
 - Telemetry and errors: same names; no names.
@@ -780,8 +780,8 @@ As an organisation admin or owner, or as a member myself, I want to remove a per
 - An admin removing an owner gets `403` (API).
 - The response lists what the removal did not do: documents and versions keep their author id, API keys they created keep working and show "former member", webhooks they configured keep running, invitations they created stay valid (API, E2E). [CLARIFY OQ-18: open invitations created by a removed member. Recommendation: "Keep; they record an admin's decision."]
 - A person's current session gets `404` on that organisation's projects at the next request, and Studio returns to the picker (E2E).
-- A pending invitation addressed to the leaver's email is unaffected (API).
-- The confirmation dialog says what the person loses and what is kept (E2E).
+- The organisation's open invitations to the person are withdrawn in the same transaction, also when they leave by themselves or are added directly as a member; those of other organisations are untouched (Integration).
+- The confirmation dialog says what the person loses, that open invitations to them are withdrawn, and what is kept (E2E).
 
 ```gherkin
 Scenario: Remove and see what stays
@@ -834,8 +834,8 @@ Scenario: Disabled in one organisation only
 As an organisation owner, I want the organisation always to have an active owner, so that it is never stranded.
 - An organisation always has at least one active owner (API, Integration).
 - Demoting, removing, disabling or erasing the last active owner, or the last owner leaving, is `409 last owner`; the message says "promote another owner first, or delete the organisation" (API, E2E).
-- The count locks the organisation's active owner rows before it counts (Integration).
-- An operator may remove the last owner only with an explicit recovery flag (US-R073) (Integration).
+- The organisation's row is locked before the owners are counted, so two changes at once leave an owner (Integration).
+- An operator may remove the last owner only with an explicit recovery flag, `--last-owner` (US-R073) (Integration).
 - The ownerless state can exist only after the upgrade of US-R064 and ends when the operator names an owner; the API never creates it (Integration).
 
 ```gherkin
@@ -1194,7 +1194,7 @@ Scenario: Project admin cannot delete
 
 **Operations**
 - Role: org `owner`.
-- API: `GET /api/v1/projects/{id}?counts=1`; `DELETE /api/v1/projects/{id}?confirm=<slug>`; `400`, `403`, `404`.
+- API: `GET /api/v1/projects/{id}?counts=1`; `DELETE /api/v1/projects/{id}?confirm=<slug>` with optional `If-Match`; `400`, `403`, `404`, `412`.
 - User feedback: counts dialog; success returns to the picker.
 - Activity: `project.deleted`.
 - Telemetry and errors: same name.
@@ -1229,12 +1229,12 @@ Scenario: Restore exactly
 ### US-R047 - Move a project to another organisation
 As an owner of two organisations, I want to move a project between them, so that sites sit in the right place without being rebuilt.
 - Allowed to an owner of both organisations, or the operator (API).
-- One transaction changes the organisation under the project row lock; the project id, content, keys, webhooks, storage, preview and delivery URLs are unchanged (Integration).
+- One transaction changes the organisation under the lock of both organisations' rows and the project's; the project id, content, keys, webhooks, storage, preview and delivery URLs are unchanged (Integration).
 - What changes is access: owners and admins of the old organisation lose implicit project admin; those of the new organisation gain it. A dry run (`dryRun=true`) lists "gains" and "loses" before confirming (API, E2E).
 - Explicit project members who are not members of the target organisation make the move `409` with a count unless "add missing members" is chosen, which adds them as `member` only (API). [CLARIFY OQ-20: block, add as `member`, or drop? Recommendation: "Block with count, `addMissingMembers=true` to add as `member`."]
 - The confirmation says that the new organisation's admins get access to the project's settings, webhooks and keys, and that the old organisation's admins lose it (E2E). [CLARIFY OQ-21: are keys and webhooks confirmed again on a move?]
 - A key's creator who is not in the new organisation shows as "former member" (API).
-- Errors: `403` not owner of both, `404`, `409` address taken in target, target organisation deleted, single-tenant mode (API).
+- Errors: `403` not owner of both, `404`, `409` address taken in target (another can be sent as `slug`), target organisation deleted, single-tenant mode (API).
 - Nobody can reach the project differently before the transaction commits; it is never half in either organisation (Integration).
 
 ```gherkin
@@ -1251,7 +1251,7 @@ Scenario: Members outside the target
 
 **Operations**
 - Role: org `owner` of both; operator.
-- API: `POST /api/v1/projects/{id}/move {orgId, addMissingMembers?}` and `?dryRun=true`.
+- API: `POST /api/v1/projects/{id}/move {orgId, addMissingMembers?, slug?}` and `?dryRun=true`, with optional `If-Match`; `412`.
 - User feedback: preview list; confirmation text about the security consequence.
 - Activity: `project.moved`.
 - Telemetry and errors: same name.

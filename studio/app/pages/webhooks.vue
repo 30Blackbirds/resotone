@@ -5,6 +5,7 @@
 import { deliveryResult, emptyForm, formFrom, toInput, type WebhookDelivery, type WebhookForm, type WebhookTarget } from '~/utils/webhooks'
 
 const { t } = useT()
+const ws = useWorkspace()
 const { listWebhooks, createWebhook, updateWebhook, deleteWebhook, testWebhook, listWebhookDeliveries, getSettings } = useResonans()
 
 const { data, error, refresh } = await useAsyncData('webhooks', () => listWebhooks())
@@ -148,6 +149,7 @@ async function remove(w: WebhookTarget) {
 
     <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">
       {{ t('Could not load webhooks. Only an administrator can manage them.') }}
+      <OrganisationContacts v-if="ws.project.value && ws.org.value" :org-id="ws.org.value.id" />
     </p>
 
     <template v-else>

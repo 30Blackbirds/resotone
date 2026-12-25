@@ -2,7 +2,6 @@ package orgs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -33,22 +32,14 @@ var projectTables = []string{"org_invitation_grants", "project_members", "projec
 func (s *Store) OperatorPurgeProject(ctx context.Context, project uuid.UUID) (Purged, error) {
 	var out Purged
 	err := s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.operator", "on"); err != nil {
+		p, err := t.readProject(project, true)
+		if err != nil {
 			return err
 		}
-		var org uuid.UUID
-		var deleted bool
-		err := t.QueryRow(t.ctx, `select org_id, deleted_at is not null from resonans_app.projects where id = $1`, project).Scan(&org, &deleted)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("orgs: read project: %w", err)
-		}
-		if !deleted {
+		if !p.deleted {
 			return conflict("only a deleted project can be purged")
 		}
-		out, err = t.purgeProject(org, project)
+		out, err = t.purgeProject(p.org, project)
 		return err
 	})
 	return out, err
@@ -82,16 +73,12 @@ func (p OrgPurged) Files() int64 {
 func (s *Store) OperatorPurgeOrganisation(ctx context.Context, org uuid.UUID) (OrgPurged, error) {
 	out := OrgPurged{OrgID: org}
 	err := s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.operator", "on"); err != nil {
+		if err := t.lockOrgs(org); err != nil {
 			return err
 		}
-		var deleted bool
-		err := t.QueryRow(t.ctx, `select deleted_at is not null from resonans_app.organisations where id = $1`, org).Scan(&deleted)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+		deleted, err := t.orgDeleted(org)
 		if err != nil {
-			return fmt.Errorf("orgs: read organisation: %w", err)
+			return err
 		}
 		if !deleted {
 			return conflict("only a deleted organisation can be purged")
@@ -140,7 +127,7 @@ type orgProject struct {
 	deleted bool
 }
 
-// orgProjects lists an organisation's projects, under the operator scope.
+// orgProjects lists an organisation's projects, under its scope.
 func (t *txn) orgProjects(org uuid.UUID) ([]orgProject, error) {
 	rows, err := t.Query(t.ctx, `select id, deleted_at is not null from resonans_app.projects where org_id = $1 order by id`, org)
 	if err != nil {

@@ -50,6 +50,8 @@ const projectItems = computed<MenuEntry[]>(() => [
   })),
   { id: 'all-projects', label: t('All projects'), group: 'new' },
   ...(ws.canCreateProject.value ? [{ id: 'new-project', label: t('New project'), icon: 'plus', group: 'new' }] : []),
+  // Access through the organisation cannot be left here (US-R049).
+  ...(ws.project.value?.via === 'direct' ? [{ id: 'leave-project', label: t('Leave project'), icon: 'log-out', group: 'leave' }] : []),
 ])
 
 function onOrg(e: MenuEntry) {
@@ -60,6 +62,7 @@ function onOrg(e: MenuEntry) {
 function onProject(e: MenuEntry) {
   if (e.id === 'all-projects') void ws.allProjects()
   else if (e.id === 'new-project') shell.newProject()
+  else if (e.id === 'leave-project') shell.openDialog('leave-project')
   else {
     const p = ws.org.value?.projects.find((x) => `project:${x.id}` === e.id)
     if (p && p.id !== ws.project.value?.id) void ws.openProject(p)

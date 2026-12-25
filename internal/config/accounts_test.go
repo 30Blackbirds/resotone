@@ -151,12 +151,13 @@ func TestInstallationSettings(t *testing.T) {
 	t.Setenv("RESONANS_DOCS_URL", "ftp://docs")
 	t.Setenv("RESONANS_THEME_SELECTION", "#4fd1c5")
 	t.Setenv("RESONANS_THEME_ACCENT", "coral")
+	t.Setenv("RESONANS_BIN_RETENTION_DAYS", "14")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	in := cfg.Installation
-	if in.Name != "Resotone" || in.SupportAddress != "help@example.test" || in.PublicURL != "http://localhost:3000" {
+	if in.Name != "Resotone" || in.SupportAddress != "help@example.test" || in.BinRetentionDays != 14 || in.PublicURL != "http://localhost:3000" {
 		t.Errorf("installation = %+v", in)
 	}
 	if in.Links.Documentation != "" || in.Links.ReportProblem != "https://github.com/example/resotone/issues/new" {

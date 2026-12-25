@@ -32,6 +32,11 @@ export function orgRoleLabel(t: Translate, role: string): string {
   return role === 'owner' ? t('Owner') : role === 'admin' ? t('Admin') : t('Member')
 }
 
+/** What a person whose membership is disabled is told (US-R032). */
+export function disabledNote(t: (key: string, params?: Record<string, string>) => string, org: string): string {
+  return t('Your account is disabled in {org}. Ask one of its owners or admins to enable it. Your other organisations are not affected.', { org })
+}
+
 /** Whether `role` may do what needs `min`. An unknown role may do nothing. */
 export function atLeast(role: string | null | undefined, min: ProjectRole): boolean {
   const have = PROJECT_ROLES.indexOf(role as ProjectRole)
@@ -43,6 +48,9 @@ export interface WorkspaceProject {
   name: string
   orgId: string
   role: ProjectRole | null
+  /** Where the role comes from: given in the project, or through a role in the
+   *  organisation (US-R050). Not known in dev mode. */
+  via?: 'direct' | 'organisation'
 }
 
 export interface WorkspaceOrg {
@@ -53,6 +61,8 @@ export interface WorkspaceOrg {
   /** Whether the person may create projects in it: an owner or admin of it
    *  (US-R043). */
   canCreateProject: boolean
+  /** The person's membership is disabled: they can do nothing here (US-R032). */
+  disabled?: boolean
   projects: WorkspaceProject[]
 }
 
@@ -65,12 +75,14 @@ export function workspaceFromMe(me: Me | null | undefined): WorkspaceOrg[] {
     id: o.id,
     name: o.name,
     role: o.role === 'owner' || o.role === 'admin' ? o.role : 'member',
-    canCreateProject: o.role === 'owner' || o.role === 'admin',
+    canCreateProject: o.status !== 'disabled' && (o.role === 'owner' || o.role === 'admin'),
+    disabled: o.status === 'disabled',
     projects: o.projects.map((p) => ({
       id: p.id,
       name: p.name,
       orgId: o.id,
       role: PROJECT_ROLES.includes(p.role as ProjectRole) ? (p.role as ProjectRole) : null,
+      via: p.via,
     })),
   }))
 }

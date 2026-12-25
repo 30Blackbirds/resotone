@@ -25,8 +25,11 @@ type Settings struct {
 	DefaultLocale string
 	// SupportAddress is where Contact support writes to; empty hides it.
 	SupportAddress string
-	Links          Links
-	Theme          Theme
+	// BinRetentionDays is how long what is deleted can be restored
+	// (RESONANS_BIN_RETENTION_DAYS); 0 is until the operator removes it.
+	BinRetentionDays int
+	Links            Links
+	Theme            Theme
 }
 
 // linkSetting is one Help link: its environment variable and its default,
@@ -85,13 +88,14 @@ func httpURL(raw string) bool {
 // Info is GET /api/v1/installation: what any signed-in person may know about
 // the installation. It holds no secret.
 type Info struct {
-	Name           string `json:"name"`
-	Version        string `json:"version"`
-	PublicURL      string `json:"publicUrl"`
-	DefaultLocale  string `json:"defaultLocale"`
-	SupportAddress string `json:"supportAddress,omitempty"`
-	Links          Links  `json:"links"`
-	Theme          Theme  `json:"theme"`
+	Name             string `json:"name"`
+	Version          string `json:"version"`
+	PublicURL        string `json:"publicUrl"`
+	DefaultLocale    string `json:"defaultLocale"`
+	SupportAddress   string `json:"supportAddress,omitempty"`
+	BinRetentionDays int    `json:"binRetentionDays"`
+	Links            Links  `json:"links"`
+	Theme            Theme  `json:"theme"`
 }
 
 // PublicInfo is GET /api/v1/installation/theme: the part the sign-in screens

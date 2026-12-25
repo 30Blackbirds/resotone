@@ -222,8 +222,13 @@ func (t *txn) acceptOpen(person uuid.UUID, email string) ([]Acceptance, error) {
 	if any {
 		return nil, nil
 	}
-	ids, err := t.openInvitationsFor(email)
+	ids, orgs, err := t.openInvitationsFor(email)
 	if err != nil {
+		return nil, err
+	}
+	// All of them now, in the lock order; accept takes them one by one. One that
+	// was deleted meanwhile is refused there.
+	if err := t.lockOrgs(orgs...); err != nil && Status(err) == 0 {
 		return nil, err
 	}
 	var out []Acceptance

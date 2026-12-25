@@ -16,7 +16,7 @@ import { isSection, matchShortcut, type ActionId, type NewItemId, type PaletteIt
 export const IN_OVERLAY: InjectionKey<boolean> = Symbol('in-overlay')
 
 /** The dialogs the shell itself opens. */
-export type DialogId = 'shortcuts' | 'api' | 'new-project' | 'new-organisation' | 'invitations'
+export type DialogId = 'shortcuts' | 'api' | 'new-project' | 'new-organisation' | 'invitations' | 'leave-project'
 
 /** Where an upload was started from, for `media.upload_started`. */
 export type UploadEntry = 'new_menu' | 'palette'

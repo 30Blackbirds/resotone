@@ -594,6 +594,18 @@ An organisation always keeps one active owner: demoting, disabling or removing t
 one is refused with `409`. Disabling someone in one organisation changes nothing in
 another.
 
+**Removing and leaving.** Anyone may leave an organisation or a project, and an admin
+removes others. Removing somebody from an organisation takes away their role in each of
+its projects and withdraws its open invitations to them. What they made stays: content,
+versions, webhooks and API keys, which keep working until somebody revokes them.
+
+**Deleting and moving.** An owner deletes a project, or an organisation without projects,
+by typing its address. Owners can restore it until the [retention](#deleting-content)
+removes it. An owner of two organisations moves a project between them: content, keys,
+webhooks and ids stay the same, and the new organisation's owners and admins take over from
+the old one's. An address already used in the new organisation stops the move until another
+is chosen.
+
 **Which project a request is for.** In this order: an API key's own project; in
 single-tenant mode, `RESONANS_TENANT_ID`; the `X-Resotone-Project` header; the token's
 tenant claim. A header naming a project the person has no role in gets the same `404
@@ -613,8 +625,9 @@ docker compose run --rm api admin project-create --org agency --name "Site" [--i
 `project-create --id` adopts an existing tenant id, which is how content written before
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
-`org-rename`, `org-owner`, `org-restore`, `org-purge`, `org-remove-member`, `project-move`
-(`--dry-run`, `--add-missing-members`), `project-restore`, `project-purge` and `person-erase`; `resotone
+`org-rename`, `org-owner`, `org-restore`, `org-purge`, `org-remove-member` (the last owner
+only with `--last-owner`), `project-move` (`--dry-run`, `--add-missing-members`, `--slug`),
+`project-restore`, `project-purge` and `person-erase`; `resotone
 help` lists their flags.
 
 The management routes (`/api/v1/me`, `/api/v1/organisations/...`, `/api/v1/projects/...`)

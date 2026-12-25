@@ -1,8 +1,10 @@
 // A project's Members page: inviting to the project through its organisation
-// (US-R035), and the invitations that wait (US-R036).
+// (US-R035), the invitations that wait (US-R036), and who can open it and why
+// (US-R050).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, Suspense } from 'vue'
+import { answer, clearRequests, refuse, request, stubManage, writes } from '~/test/manage'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import type { OrgInvitation } from '~/composables/useResonans'
 import { band, organisation, person } from '../../test/fake'
@@ -17,20 +19,17 @@ const org = { id: 'o1', name: organisation(0).name, role: 'member' as const, can
 vi.stubGlobal('useWorkspace', () => ({ org: ref(org), project: ref(project) }))
 const enabled = ref(true)
 vi.stubGlobal('useAuth', () => ({ enabled }))
-vi.stubGlobal('useAsyncData', async (_: string, get: () => Promise<unknown>) => ({ data: ref(await get()), error: ref(null), refresh: vi.fn() }))
 const invitation = (id: string, email: string, projectId: string): OrgInvitation => ({
   id, orgId: 'o1', email, orgRole: 'member', status: 'pending',
   grants: [{ projectId, projectName: projectId === 'p1' ? P1 : P2, role: 'publisher' }],
   createdAt: '2026-12-01T00:00:00Z', expiresAt: '2026-12-15T00:00:00Z',
 })
 const api = {
-  listUsers: vi.fn(async () => []),
-  setUserRole: vi.fn(),
   listInvitations: vi.fn(async () => [invitation('i1', EMAIL, 'p1'), invitation('i2', person(4).email, 'p2')]),
   createInvitation: vi.fn(),
   revokeInvitation: vi.fn(async () => ({})),
 }
-vi.stubGlobal('useResonans', () => api)
+await stubManage(api)
 vi.stubGlobal('useInvitations', (await import('~/composables/useInvitations')).useInvitations)
 const components = {
   CopyBox: (await import('~/components/CopyBox.vue')).default,
@@ -39,6 +38,10 @@ const components = {
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
 }
 const Page = (await import('./members.vue')).default
+
+const MEMBERS = '/api/v1/projects/p1/members'
+const members = (...list: { via: string; role: string; status?: string }[]) =>
+  answer(`GET ${MEMBERS}`, { members: list.map((m, i) => ({ personId: `m${i}`, displayName: person(i).name, email: person(i).email, status: 'active', ...m })) })
 
 let w: VueWrapper
 async function open() {
@@ -57,6 +60,8 @@ beforeEach(() => {
   document.body.innerHTML = ''
   resetNuxt()
   vi.clearAllMocks()
+  clearRequests()
+  members({ via: 'direct', role: 'editor' }, { via: 'organisation', role: 'admin' })
   enabled.value = true
 })
 
@@ -93,4 +98,36 @@ it('has nobody to invite in development mode', async () => {
   await open()
   expect(w.text()).not.toContain('Invite to project')
   expect(api.listInvitations).not.toHaveBeenCalled()
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('says who has access through the organisation, and offers no role for them', async () => {
+  await open()
+  const [direct, implicit] = w.findAll('.rz-row')
+  expect(direct!.text()).not.toContain('through the organisation')
+  expect(direct!.get('select').element.value).toBe('editor')
+  expect(implicit!.text()).toContain('Admin, through the organisation')
+  expect(implicit!.find('select').exists()).toBe(false)
+})
+
+it('changes a role, and shows what the server then says', async () => {
+  answer(`PUT ${MEMBERS}/m0`, {})
+  await open()
+  members({ via: 'direct', role: 'viewer', status: 'disabled' })
+  await w.get('select').setValue('viewer')
+  await flushPromises()
+  expect(writes()).toEqual([[`PUT ${MEMBERS}/m0`, { role: 'viewer' }, undefined]])
+  expect(w.get('select').element.value).toBe('viewer')
+  expect(w.get('.rz-row').text()).toContain('Disabled')
+  expect(w.text()).toContain('Saved')
+})
+
+it('says why a role was refused, and when the members could not be read', async () => {
+  refuse(`PUT ${MEMBERS}/m0`, 403)
+  await open()
+  refuse(`GET ${MEMBERS}`, 500)
+  await w.get('select').setValue('viewer')
+  await flushPromises()
+  expect(w.text()).toContain('You may not do this.')
+  expect(w.text()).toContain('Could not load the members. Try again.')
 })

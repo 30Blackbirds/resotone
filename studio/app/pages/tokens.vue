@@ -20,6 +20,8 @@ function detail(k: ApiKey) {
   else if (k.lastUsedAt) parts.push(t('last used {date}', { date: fmt(k.lastUsedAt) }))
   else parts.push(t('never used'))
   if (k.expiresAt && !k.revokedAt) parts.push(t('expires {date}', { date: fmt(k.expiresAt) }))
+  if (k.creatorFormerMember) parts.push(t('made by a former member'))
+  else if (k.creatorName) parts.push(t('made by {name}', { name: k.creatorName }))
   return parts.join(' · ')
 }
 

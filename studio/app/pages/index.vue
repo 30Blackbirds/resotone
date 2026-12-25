@@ -3,7 +3,7 @@
 // as windows on the desk. A click opens the project in the editor. A normal
 // page, not an overlay: no project is open here.
 import { GTAlert, GTButton, GTCard, GTIcon, GTInput } from '@grundtone/vue'
-import { projectRoleLabel, type WorkspaceProject } from '~/utils/workspace'
+import { disabledNote, projectRoleLabel, type WorkspaceProject } from '~/utils/workspace'
 
 const { t } = useT()
 const shell = useShell()
@@ -61,6 +61,8 @@ function open(p: WorkspaceProject) {
         <p v-else class="ov__empty">{{ t('You are not in an organisation yet. Ask the administrator of this installation to let you in.') }}</p>
       </template>
 
+      <GTAlert v-else-if="ws.org.value?.disabled" variant="warning" class="ov__alert">{{ disabledNote(t, ws.org.value.name) }}</GTAlert>
+
       <template v-else-if="ws.orgs.value.length">
         <GTInput v-if="count > 1" v-model="q" type="search" :label="t('Search projects')" :placeholder="t('Search')" block class="ov__search" />
         <div class="ov__grid">
@@ -74,13 +76,16 @@ function open(p: WorkspaceProject) {
             class="ov__card"
             @click.prevent="open(p)"
           >
-            <span v-if="p.role" class="ov__role">{{ projectRoleLabel(t, p.role) }}</span>
+            <span v-if="p.role" class="ov__role">{{ projectRoleLabel(t, p.role) }}<template v-if="p.via === 'organisation'"> · {{ t('through the organisation') }}</template></span>
           </GTCard>
           <button v-if="ws.canCreateProject.value" type="button" class="ov__new" @click="shell.newProject()">
             <GTIcon name="plus" size="sm" />
             {{ t('New project') }}
           </button>
         </div>
+        <p v-if="ws.org.value?.role === 'member' && !count" class="ov__empty">
+          {{ t('You have no access to a project here yet.') }} <OrganisationContacts :org-id="ws.org.value.id" />
+        </p>
         <p v-if="q && !projects.length" class="ov__empty">{{ t('No projects match the search.') }}</p>
       </template>
     </GTCard>

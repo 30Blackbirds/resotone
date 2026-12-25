@@ -49,6 +49,7 @@ useShellKeys(computed(() => !bare.value))
     <ShellCreateDialog kind="project" />
     <ShellCreateDialog kind="organisation" />
     <ShellInvitationsDialog />
+    <ShellLeaveProjectDialog />
     <ShellLeaveDialog />
   </div>
 </template>

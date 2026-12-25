@@ -373,7 +373,11 @@ func (a *API) DeleteOrganisation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.Store.DeleteOrganisation(r.Context(), caller, org, r.URL.Query().Get("confirm")); err != nil {
+	version, ok := ifMatch(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Store.DeleteOrganisation(r.Context(), caller, org, r.URL.Query().Get("confirm"), version); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -761,7 +765,11 @@ func (a *API) DeleteProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.Store.DeleteProject(r.Context(), caller, project, r.URL.Query().Get("confirm")); err != nil {
+	version, ok := ifMatch(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Store.DeleteProject(r.Context(), caller, project, r.URL.Query().Get("confirm"), version); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -790,15 +798,21 @@ func (a *API) MoveProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	version, ok := ifMatch(w, r)
+	if !ok {
+		return
+	}
 	var in struct {
 		OrgID             uuid.UUID `json:"orgId"`
 		AddMissingMembers bool      `json:"addMissingMembers"`
+		Slug              string    `json:"slug"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	dry := r.URL.Query().Get("dryRun") == "true"
-	mv, err := a.Store.MoveProject(r.Context(), caller, project, in.OrgID, in.AddMissingMembers, dry)
+	mv, err := a.Store.MoveProject(r.Context(), caller, project, in.OrgID,
+		MoveOptions{AddMissing: in.AddMissingMembers, DryRun: dry, Slug: in.Slug, Version: version})
 	if err != nil {
 		a.fail(w, r, err)
 		return

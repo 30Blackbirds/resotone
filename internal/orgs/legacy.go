@@ -56,6 +56,19 @@ func (t *txn) projectOrg(project uuid.UUID) (uuid.UUID, error) {
 	return org, t.scope("app.tenant_id", project.String(), "app.org_id", org.String())
 }
 
+// changeProjectOrg is projectOrg for a write: the organisation and the project
+// are locked.
+func (t *txn) changeProjectOrg(project uuid.UUID) (uuid.UUID, error) {
+	org, err := t.projectOrg(project)
+	if err != nil {
+		return org, err
+	}
+	if err := t.lockProject(project, org); err != nil {
+		return org, err
+	}
+	return t.projectOrg(project)
+}
+
 func (t *txn) legacyUsers(project uuid.UUID, person uuid.UUID) ([]users.User, error) {
 	rows, err := t.Query(t.ctx, `
 		select p.id, p.issuer, p.sub, p.display_name, coalesce(p.email, ''),
@@ -122,7 +135,7 @@ func (l *Legacy) SetRole(ctx context.Context, project, id uuid.UUID, role auth.R
 		return fmt.Errorf("orgs: invalid role %d", role)
 	}
 	return l.s.inTx(ctx, func(t *txn) error {
-		org, err := t.projectOrg(project)
+		org, err := t.changeProjectOrg(project)
 		if err != nil {
 			return err
 		}
@@ -154,7 +167,7 @@ func (l *Legacy) SetDisabled(ctx context.Context, project, id uuid.UUID, disable
 		status = "disabled"
 	}
 	return l.s.inTx(ctx, func(t *txn) error {
-		if _, err := t.projectOrg(project); err != nil {
+		if _, err := t.changeProjectOrg(project); err != nil {
 			return err
 		}
 		tag, err := t.Exec(t.ctx, `update resonans_app.project_members set status = $3, updated_at = now()
@@ -174,7 +187,7 @@ func (l *Legacy) SetDisabled(ctx context.Context, project, id uuid.UUID, disable
 // erased through the organisation (DELETE .../members/{id}?erase=true).
 func (l *Legacy) Erase(ctx context.Context, project, id uuid.UUID) error {
 	return l.s.inTx(ctx, func(t *txn) error {
-		if _, err := t.projectOrg(project); err != nil {
+		if _, err := t.changeProjectOrg(project); err != nil {
 			return err
 		}
 		tag, err := t.Exec(t.ctx, `delete from resonans_app.project_members where project_id = $1 and person_id = $2`, project, id)
@@ -224,7 +237,7 @@ func (l *Legacy) CreateInvitation(ctx context.Context, project uuid.UUID, in use
 	}
 	var out users.Invitation
 	err = l.s.inTx(ctx, func(t *txn) error {
-		org, err := t.projectOrg(project)
+		org, err := t.changeProjectOrg(project)
 		if err != nil {
 			return err
 		}
@@ -286,7 +299,7 @@ func (l *Legacy) ListInvitations(ctx context.Context, project uuid.UUID) ([]user
 func (l *Legacy) RevokeInvitation(ctx context.Context, project, id uuid.UUID) (users.Invitation, error) {
 	var out users.Invitation
 	err := l.s.inTx(ctx, func(t *txn) error {
-		org, err := t.projectOrg(project)
+		org, err := t.changeProjectOrg(project)
 		if err != nil {
 			return err
 		}

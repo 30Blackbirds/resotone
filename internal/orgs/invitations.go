@@ -178,8 +178,8 @@ func (t *txn) revoke(in Invitation) (Invitation, error) {
 	return in, t.fill(&in)
 }
 
-// invitationOrg finds the organisation of an invitation to email, and scopes
-// the transaction to it, so the invitation can be locked.
+// invitationOrg finds and locks the organisation of an invitation to email, and
+// scopes the transaction to it, so the invitation can be locked.
 func (t *txn) invitationOrg(id uuid.UUID, email string, also ...string) (uuid.UUID, error) {
 	if err := t.scope("app.person_email", email); err != nil {
 		return uuid.Nil, err
@@ -191,6 +191,9 @@ func (t *txn) invitationOrg(id uuid.UUID, email string, also ...string) (uuid.UU
 			return uuid.Nil, ErrNotFound
 		}
 		return uuid.Nil, fmt.Errorf("orgs: find invitation: %w", err)
+	}
+	if err := t.lockOrgs(org); err != nil {
+		return uuid.Nil, err
 	}
 	return org, t.scope(append([]string{"app.org_id", org.String()}, also...)...)
 }
@@ -250,19 +253,25 @@ func (t *txn) grantsOf(invs []Invitation) error {
 	return rows.Err()
 }
 
-// openInvitationsFor lists the open invitations to an address, oldest first.
-func (t *txn) openInvitationsFor(email string) ([]uuid.UUID, error) {
+// openInvitationsFor lists the open invitations to an address, oldest first,
+// and the organisation of each.
+func (t *txn) openInvitationsFor(email string) (ids, orgs []uuid.UUID, err error) {
 	if err := t.scope("app.person_email", email); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows, err := t.Query(t.ctx, `
-		select i.id from resonans_app.org_invitations i
+		select i.id, i.org_id from resonans_app.org_invitations i
 		where i.email = $1 and `+openInvitation+` and i.expires_at > now()
 		order by i.created_at, i.id`, email)
 	if err != nil {
-		return nil, fmt.Errorf("orgs: open invitations: %w", err)
+		return nil, nil, fmt.Errorf("orgs: open invitations: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	var id, org uuid.UUID
+	_, err = pgx.ForEachRow(rows, []any{&id, &org}, func() error {
+		ids, orgs = append(ids, id), append(orgs, org)
+		return nil
+	})
+	return ids, orgs, err
 }
 
 const (
@@ -279,7 +288,8 @@ func (t *txn) fill(in *Invitation) error {
 }
 
 // accept accepts one invitation for person, whose verified address is email:
-// it locks the invitation, checks it is still open and for that address, adds
+// it locks the organisation, the person and the invitation, checks the
+// invitation is still open and for that address, adds
 // the organisation role and each grant whose project is still live and still
 // in the organisation, and never lowers a role the person already holds.
 func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
@@ -307,7 +317,7 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 		return acc, err
 	}
 	if orgDeleted {
-		return acc, conflict("the organisation was deleted")
+		return acc, errOrgDeleted
 	}
 	var mStatus *string
 	if err := t.QueryRow(t.ctx, `select status from resonans_app.org_members where org_id = $1 and person_id = $2`,
@@ -472,7 +482,7 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 	}
 	var out Invitation
 	err = s.inTx(ctx, func(t *txn) error {
-		m, err := t.requireOrg(org, caller, OrgMember, false)
+		m, err := t.changeOrg(org, caller, OrgMember, false)
 		if err != nil {
 			return err
 		}
@@ -588,7 +598,7 @@ func (t *txn) invitationsWhere(where string, args ...any) ([]Invitation, error) 
 func (s *Store) RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID) (Invitation, error) {
 	var out Invitation
 	err := s.inTx(ctx, func(t *txn) error {
-		m, err := t.requireOrg(org, caller, OrgMember, false)
+		m, err := t.changeOrg(org, caller, OrgMember, false)
 		if err != nil {
 			return err
 		}

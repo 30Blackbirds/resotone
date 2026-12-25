@@ -41,7 +41,7 @@ func (t *txn) changeOrgSlug(org uuid.UUID, slug string) error {
 		return err
 	}
 	if !ok {
-		return conflict("slug %q is taken", slug)
+		return errSlugTaken(slug, "")
 	}
 	if _, err := t.Exec(t.ctx, `update resonans_app.organisations set slug = $2 where id = $1`, org, slug); err != nil {
 		return fmt.Errorf("orgs: change slug: %w", err)
@@ -186,7 +186,7 @@ type OrgPatch struct {
 func (s *Store) UpdateOrganisation(ctx context.Context, caller, org uuid.UUID, p OrgPatch) (Organisation, error) {
 	var out Organisation
 	err := s.inTx(ctx, func(t *txn) error {
-		m, err := t.requireOrg(org, caller, OrgAdmin, false)
+		m, err := t.changeOrg(org, caller, OrgAdmin, false)
 		if err != nil {
 			return err
 		}
@@ -222,12 +222,16 @@ func (s *Store) UpdateOrganisation(ctx context.Context, caller, org uuid.UUID, p
 
 // DeleteOrganisation soft-deletes an organisation. Owner only, the address
 // typed back as confirm, and only once it holds no project: a project is
-// deleted (and later purged) on its own first.
-func (s *Store) DeleteOrganisation(ctx context.Context, caller, org uuid.UUID, confirm string) error {
+// deleted (and later purged) on its own first. version, when set, must be the
+// organisation's current version (If-Match).
+func (s *Store) DeleteOrganisation(ctx context.Context, caller, org uuid.UUID, confirm string, version *int) error {
 	return s.inTx(ctx, func(t *txn) error {
-		m, err := t.requireOrg(org, caller, OrgOwner, false)
+		m, err := t.changeOrg(org, caller, OrgOwner, false)
 		if err != nil {
 			return err
+		}
+		if version != nil && *version != m.version {
+			return ErrPrecondition
 		}
 		if confirm != m.orgSlug {
 			return invalid("confirm must be the organisation's slug")
@@ -249,7 +253,7 @@ func (s *Store) DeleteOrganisation(ctx context.Context, caller, org uuid.UUID, c
 func (s *Store) RestoreOrganisation(ctx context.Context, caller, org uuid.UUID) (Organisation, error) {
 	var out Organisation
 	err := s.inTx(ctx, func(t *txn) error {
-		m, err := t.requireOrg(org, caller, OrgOwner, true)
+		m, err := t.changeOrg(org, caller, OrgOwner, true)
 		if err != nil {
 			return err
 		}

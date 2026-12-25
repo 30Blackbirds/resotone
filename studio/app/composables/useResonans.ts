@@ -192,16 +192,6 @@ export interface OrgMemberList {
   members?: OrgMember[]
 }
 
-export interface SpaceUser {
-  id: string
-  displayName: string
-  email?: string
-  status: string
-  role: string
-  createdAt: string
-  lastLoginAt?: string
-}
-
 export interface ApiKey {
   id: string
   name: string
@@ -210,6 +200,10 @@ export interface ApiKey {
   lastUsedAt?: string
   expiresAt?: string
   revokedAt?: string
+  /** Who made it; nobody for a key made on the command line. */
+  creatorName?: string
+  /** Who made it is no longer in the project's organisation. */
+  creatorFormerMember?: boolean
 }
 
 export interface DocType {
@@ -421,15 +415,14 @@ export function useResonans() {
     // The installation's name, version, Help links and support address.
     installation: () => req<InstallationInfo>('/api/v1/installation'),
     // Organisations and projects (US-R021, US-R043).
-    createOrganisation: (name: string) =>
-      req<{ id: string; name: string }>('/api/v1/organisations', { method: 'POST', body: { name }, headers: { 'Content-Type': 'application/json' } }),
+    createOrganisation: (name: string, slug?: string) =>
+      req<{ id: string; name: string }>('/api/v1/organisations', { method: 'POST', body: { name, slug }, headers: { 'Content-Type': 'application/json' } }),
     createProject: (orgId: string, name: string) =>
       req<{ id: string; name: string; orgId: string }>(`/api/v1/organisations/${encodeURIComponent(orgId)}/projects`, {
         method: 'POST',
         body: { name },
         headers: { 'Content-Type': 'application/json' },
       }),
-    orgMembers: (orgId: string) => req<OrgMemberList>(`/api/v1/organisations/${encodeURIComponent(orgId)}/members`),
     // The organisation's invitations, newest first (US-R035, US-R036).
     listInvitations: (orgId: string) =>
       req<{ invitations: OrgInvitation[] }>(`/api/v1/organisations/${encodeURIComponent(orgId)}/invitations`).then((r) => r.invitations),
@@ -561,14 +554,6 @@ export function useResonans() {
     testWebhook: (id: string) => req<WebhookDelivery>(`/api/v1/webhooks/${id}/test`, { method: 'POST' }),
     listWebhookDeliveries: (id: string) =>
       req<{ deliveries: WebhookDelivery[] }>(`/api/v1/webhooks/${id}/deliveries?limit=50`).then((r) => r.deliveries),
-    // People in this space and their roles (admin only: the list is personal data).
-    listUsers: () => req<{ users: SpaceUser[] }>('/api/v1/users').then((r) => r.users),
-    setUserRole: (id: string, role: string) =>
-      req<SpaceUser>(`/api/v1/users/${id}/role`, {
-        method: 'PUT',
-        body: { role },
-        headers: { 'Content-Type': 'application/json' },
-      }),
     // Access tokens for build jobs and agents (admin only). The key itself comes
     // back once, from create, and is never stored by the server.
     listApiKeys: () => req<{ apiKeys: ApiKey[] }>('/api/v1/api-keys').then((r) => r.apiKeys),

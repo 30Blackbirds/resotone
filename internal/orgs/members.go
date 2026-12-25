@@ -176,7 +176,8 @@ func (t *txn) sharesOrg(caller, person uuid.UUID) (bool, error) {
 
 // AddMember adds a person the caller already works with to an organisation.
 // Adding someone who has the same role already changes nothing; a different
-// role is a conflict (change the role instead).
+// role is a conflict (change the role instead). The organisation's open
+// invitations to the person are withdrawn.
 func (s *Store) AddMember(ctx context.Context, caller, org, person uuid.UUID, role string) (Member, bool, error) {
 	r, ok := ParseOrgRole(role)
 	if !ok {
@@ -185,7 +186,7 @@ func (s *Store) AddMember(ctx context.Context, caller, org, person uuid.UUID, ro
 	var out Member
 	created := false
 	err := s.inTx(ctx, func(t *txn) error {
-		m, err := t.requireOrg(org, caller, OrgAdmin, false)
+		m, err := t.changeOrg(org, caller, OrgAdmin, false)
 		if err != nil {
 			return err
 		}
@@ -223,6 +224,9 @@ func (s *Store) AddMember(ctx context.Context, caller, org, person uuid.UUID, ro
 			values ($1, $2, $3, 'manual', $4, $4)`, org, person, r.String(), caller); err != nil {
 			return fmt.Errorf("orgs: add member: %w", err)
 		}
+		if _, err := t.withdrawInvitations(org, person); err != nil {
+			return err
+		}
 		created = true
 		out, err = t.member(org, person)
 		return err
@@ -230,10 +234,10 @@ func (s *Store) AddMember(ctx context.Context, caller, org, person uuid.UUID, ro
 	return out, created, err
 }
 
-// target reads and locks one member of the organisation in scope.
+// target reads one member of the organisation in scope.
 func (t *txn) target(org, person uuid.UUID) (OrgRole, string, error) {
 	var role, status string
-	err := t.QueryRow(t.ctx, `select role, status from resonans_app.org_members where org_id = $1 and person_id = $2 for update`,
+	err := t.QueryRow(t.ctx, `select role, status from resonans_app.org_members where org_id = $1 and person_id = $2`,
 		org, person).Scan(&role, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OrgNone, "", ErrNotFound
@@ -245,25 +249,21 @@ func (t *txn) target(org, person uuid.UUID) (OrgRole, string, error) {
 	return r, status, nil
 }
 
+var errLastOwner = coded("last_owner", conflict("last owner: promote another owner first, or delete the organisation"))
+
 // guardLastOwner refuses a change that would leave the organisation without an
-// active owner. The owners' rows are locked first, so two owners demoting each
-// other at once cannot both succeed.
+// active owner. The caller holds the organisation's lock, so of two owners who
+// step down at once the second is refused.
 func (t *txn) guardLastOwner(org, person uuid.UUID) error {
-	rows, err := t.Query(t.ctx, `select person_id from resonans_app.org_members
-		where org_id = $1 and role = 'owner' and status = 'active' order by person_id for update`, org)
-	if err != nil {
-		return fmt.Errorf("orgs: lock owners: %w", err)
+	var another bool
+	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members
+		where org_id = $1 and role = 'owner' and status = 'active' and person_id <> $2)`, org, person).Scan(&another); err != nil {
+		return fmt.Errorf("orgs: count owners: %w", err)
 	}
-	owners, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return err
+	if !another {
+		return errLastOwner
 	}
-	for _, o := range owners {
-		if o != person {
-			return nil
-		}
-	}
-	return conflict("last owner")
+	return nil
 }
 
 // SetMemberRole changes a member's organisation role. An admin moves people
@@ -276,7 +276,7 @@ func (s *Store) SetMemberRole(ctx context.Context, caller, org, person uuid.UUID
 	}
 	var out Member
 	err := s.inTx(ctx, func(t *txn) error {
-		m, err := t.requireOrg(org, caller, OrgAdmin, false)
+		m, err := t.changeOrg(org, caller, OrgAdmin, false)
 		if err != nil {
 			return err
 		}
@@ -310,7 +310,7 @@ func (s *Store) SetMemberRole(ctx context.Context, caller, org, person uuid.UUID
 func (s *Store) SetMemberDisabled(ctx context.Context, caller, org, person uuid.UUID, disabled bool) (Member, error) {
 	var out Member
 	err := s.inTx(ctx, func(t *txn) error {
-		m, err := t.requireOrg(org, caller, OrgAdmin, false)
+		m, err := t.changeOrg(org, caller, OrgAdmin, false)
 		if err != nil {
 			return err
 		}
@@ -344,20 +344,59 @@ func (s *Store) SetMemberDisabled(ctx context.Context, caller, org, person uuid.
 
 // Removal is what removing a member did, and what it left in place.
 type Removal struct {
-	MembershipRemoved  bool     `json:"membershipRemoved"`
-	ProjectsRemoved    int      `json:"projectsRemoved"`
-	PersonalDataErased bool     `json:"personalDataErased"`
-	Remains            []string `json:"remains"`
+	MembershipRemoved bool `json:"membershipRemoved"`
+	ProjectsRemoved   int  `json:"projectsRemoved"`
+	// InvitationsWithdrawn is how many open invitations to the person this
+	// organisation had.
+	InvitationsWithdrawn int      `json:"invitationsWithdrawn"`
+	PersonalDataErased   bool     `json:"personalDataErased"`
+	Remains              []string `json:"remains"`
+}
+
+// dropMember removes a person from an organisation, whose lock and scope the
+// caller holds, and withdraws its open invitations to them. The project
+// memberships go with the organisation membership: the foreign key cascades, so
+// no project role can outlive it.
+func (t *txn) dropMember(org, person uuid.UUID, out *Removal) error {
+	if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.project_members where org_id = $1 and person_id = $2`,
+		org, person).Scan(&out.ProjectsRemoved); err != nil {
+		return fmt.Errorf("orgs: count project roles: %w", err)
+	}
+	var err error
+	if out.InvitationsWithdrawn, err = t.withdrawInvitations(org, person); err != nil {
+		return err
+	}
+	if _, err := t.Exec(t.ctx, `delete from resonans_app.org_members where org_id = $1 and person_id = $2`, org, person); err != nil {
+		return fmt.Errorf("orgs: remove member: %w", err)
+	}
+	out.MembershipRemoved = true
+	return nil
+}
+
+// withdrawInvitations revokes an organisation's open invitations to a member:
+// those to their address and to an address they accepted an invitation with
+// here. A person who is in, or was just removed, has no use for one that waits.
+func (t *txn) withdrawInvitations(org, person uuid.UUID) (int, error) {
+	tag, err := t.Exec(t.ctx, `update resonans_app.org_invitations i set revoked_at = now()
+		where i.org_id = $1 and `+openInvitation+` and i.expires_at > now()
+		  and (i.email = (select lower(email) from resonans_app.people where id = $2)
+		       or i.email in (select email from resonans_app.org_invitations where org_id = $1 and accepted_by = $2))`, org, person)
+	if err != nil {
+		return 0, fmt.Errorf("orgs: withdraw invitations: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // RemoveMember removes a person from an organisation and from every project in
-// it, in one transaction. Anyone may leave, except the last owner; admins remove
+// it, and withdraws the organisation's open invitations to them, in one
+// transaction. Anyone may leave, except the last owner; admins remove
 // members and admins, owners remove anyone. With erase, the person's name,
 // address and identity are erased too, but only once they belong to nothing
 // else anywhere.
 func (s *Store) RemoveMember(ctx context.Context, caller, org, person uuid.UUID, erase bool) (Removal, error) {
 	out := Removal{Remains: []string{
 		"API keys the person created keep working until revoked",
+		"webhooks the person set up keep running",
 		"authorship of content, versions and webhook events stays",
 		"invitations the person sent stay open until revoked or expired",
 	}}
@@ -366,7 +405,7 @@ func (s *Store) RemoveMember(ctx context.Context, caller, org, person uuid.UUID,
 		if caller == person {
 			min = OrgMember
 		}
-		m, err := t.requireOrg(org, caller, min, false)
+		m, err := t.changeOrg(org, caller, min, false)
 		if err != nil {
 			return err
 		}
@@ -382,16 +421,9 @@ func (s *Store) RemoveMember(ctx context.Context, caller, org, person uuid.UUID,
 				return err
 			}
 		}
-		if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.project_members where org_id = $1 and person_id = $2`,
-			org, person).Scan(&out.ProjectsRemoved); err != nil {
-			return fmt.Errorf("orgs: count project roles: %w", err)
+		if err := t.dropMember(org, person, &out); err != nil {
+			return err
 		}
-		// The project memberships go with the organisation membership: the
-		// foreign key cascades, so no project role can outlive it.
-		if _, err := t.Exec(t.ctx, `delete from resonans_app.org_members where org_id = $1 and person_id = $2`, org, person); err != nil {
-			return fmt.Errorf("orgs: remove member: %w", err)
-		}
-		out.MembershipRemoved = true
 		if erase {
 			out.PersonalDataErased, err = t.eraseIfAlone(person)
 		}

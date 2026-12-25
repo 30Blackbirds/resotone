@@ -185,3 +185,62 @@ it('opens an organisation\'s projects even when it is the open one', async () =>
   expect(navigateTo).toHaveBeenCalledWith('/')
   projectId.value = 'p1'
 })
+
+describe('ending one\'s own access (US-R026, US-R031, US-R045, US-R049)', () => {
+  const act = vi.fn(async () => {})
+
+  it('does it, reads what is left, and goes to the projects', async () => {
+    readMe.mockResolvedValue({ orgs: [me.orgs[1]!] })
+    const ws = useWorkspace()
+    expect(await ws.endAccess(act)).toBe(true)
+    expect(act).toHaveBeenCalledOnce()
+    expect(pickProject).toHaveBeenCalledWith(null)
+    expect(ws.org.value?.id).toBe('o2')
+    expect(localStorage.getItem('resotone.activeOrg')).toBeNull()
+    expect(route.path).toBe('/')
+  })
+
+  it('stays in the organisation when only the project is gone', async () => {
+    readMe.mockResolvedValue({ orgs: [me.orgs[1]!, { ...me.orgs[0]!, projects: [] }] })
+    const ws = useWorkspace()
+    await ws.endAccess(act)
+    projectId.value = ''
+    expect(ws.org.value?.id).toBe('o1')
+    projectId.value = 'p1'
+  })
+
+  it('does nothing until the person answers about unsaved changes, or when they stay', async () => {
+    pageDirty.value = true
+    const ending = useWorkspace().endAccess(act)
+    await flushPromises()
+    expect(act).not.toHaveBeenCalled()
+    question.settle(false)
+    expect(await ending).toBe(false)
+    expect(act).not.toHaveBeenCalled()
+    expect(navigateTo).not.toHaveBeenCalled()
+  })
+
+  it('stays, and asks about the changes again, when it was refused', async () => {
+    pageDirty.value = true
+    const ws = useWorkspace()
+    const ending = ws.endAccess(() => Promise.reject(new Error('refused')))
+    await flushPromises()
+    question.settle(true)
+    await expect(ending).rejects.toThrow('refused')
+    expect(pickProject).not.toHaveBeenCalled()
+    const again = ws.allProjects()
+    await flushPromises()
+    expect(question.asking.value).toBe('page')
+    question.settle(false)
+    await again
+  })
+
+  it('follows a project that was moved, without leaving it', async () => {
+    readMe.mockResolvedValue({ orgs: [{ ...me.orgs[0]!, projects: [] }, { ...me.orgs[1]!, projects: me.orgs[0]!.projects }] })
+    const ws = useWorkspace()
+    await ws.moved('o2')
+    expect(ws.org.value?.id).toBe('o2')
+    expect(ws.projectOpen.value).toBe(true)
+    expect(navigateTo).not.toHaveBeenCalled()
+  })
+})

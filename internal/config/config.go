@@ -393,12 +393,13 @@ func (c *Config) loadInstallation() {
 	links, lw := installation.LoadLinks(getenvOptional, c.SourceURL)
 	theme, tw := installation.LoadTheme(getenvOptional)
 	c.Installation = installation.Settings{
-		Name:           c.Accounts.Installation,
-		PublicURL:      c.PublicURL,
-		DefaultLocale:  c.DefaultLocale,
-		SupportAddress: c.Accounts.SupportAddress,
-		Links:          links,
-		Theme:          theme,
+		Name:             c.Accounts.Installation,
+		PublicURL:        c.PublicURL,
+		DefaultLocale:    c.DefaultLocale,
+		SupportAddress:   c.Accounts.SupportAddress,
+		BinRetentionDays: c.BinRetentionDays,
+		Links:            links,
+		Theme:            theme,
 	}
 	c.Warnings = append(c.Warnings, lw...)
 	c.Warnings = append(c.Warnings, tw...)

@@ -228,7 +228,7 @@ func TestLastOwnerIsProtected(t *testing.T) {
 			body = map[string]string{"role": "admin"}
 		}
 		r := e.must(http.StatusConflict, "ada", c.method, path+c.suffix, "", body)
-		if r.errMsg() != "last owner" {
+		if r.errMsg() != "last owner: promote another owner first, or delete the organisation" || r.refusal() != "last_owner" {
 			t.Errorf("%s = %q", c.method, r.errMsg())
 		}
 	}

@@ -150,6 +150,7 @@ func runAdmin(args []string) int {
 	fs.StringVar(&o.ID, "id", "", "project-create: adopt this id (an existing tenant id)")
 	fs.BoolVar(&o.DryRun, "dry-run", false, "project-move: describe the move only")
 	fs.BoolVar(&o.AddMissing, "add-missing-members", false, "project-move: make project members who are not in the target organisation members there")
+	fs.BoolVar(&o.LastOwner, "last-owner", false, "org-remove-member: remove the person even if they are the last owner")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
@@ -220,12 +221,14 @@ Usage:
   resotone admin org-purge --org ID|SLUG
                         remove a deleted organisation for good, its projects
                         included; their files are deleted by the running server
-  resotone admin org-remove-member --org ID|SLUG --sub SUB [--issuer URL]
-                        remove a member, even the last owner (recovery)
+  resotone admin org-remove-member --org ID|SLUG --sub SUB [--issuer URL] [--last-owner]
+                        remove a member; --last-owner also removes the last
+                        owner (recovery: name a new one with org-owner)
   resotone admin project-create --org ID|SLUG --name NAME [--slug SLUG] [--id UUID]
                         create a project; --id adopts an existing tenant id
                         (refused for an organisation's id)
-  resotone admin project-move --project UUID --to ID|SLUG [--add-missing-members] [--dry-run]
+  resotone admin project-move --project UUID --to ID|SLUG [--slug SLUG] [--add-missing-members] [--dry-run]
+                        move a project; --slug gives it another address there
   resotone admin project-restore --project UUID
   resotone admin project-purge --project UUID
                         remove a deleted project for good; its files are

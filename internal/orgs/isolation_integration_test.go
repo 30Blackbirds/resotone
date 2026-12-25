@@ -133,10 +133,10 @@ func TestOperatorCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.store.OperatorMoveProject(ctx, legacy, other, false, false); err == nil {
+	if _, err := e.store.OperatorMoveProject(ctx, legacy, other, orgs.MoveOptions{}); err == nil {
 		t.Error("move without --add-missing-members succeeded with a member missing")
 	}
-	mv, err := e.store.OperatorMoveProject(ctx, legacy, other, true, false)
+	mv, err := e.store.OperatorMoveProject(ctx, legacy, other, orgs.MoveOptions{AddMissing: true})
 	if err != nil || mv.To != other {
 		t.Fatalf("move = %+v %v", mv, err)
 	}
@@ -152,7 +152,7 @@ func TestOperatorCommands(t *testing.T) {
 	}
 
 	// Ownership recovery: remove the only owner, then name a new one.
-	if err := e.store.OperatorRemoveMember(ctx, id, issuer, "ops"); err != nil {
+	if err := e.store.OperatorRemoveMember(ctx, id, issuer, "ops", true); err != nil {
 		t.Fatalf("remove owner: %v", err)
 	}
 	if err := e.store.OperatorSetOwner(ctx, id, auth.Identity{Issuer: issuer, Sub: "newbie"}); err != nil {

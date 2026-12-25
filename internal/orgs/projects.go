@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -126,6 +128,12 @@ func (t *txn) claimProjectSlug(org, project uuid.UUID, slug string) (bool, error
 	return mine, err
 }
 
+// errSlugTaken refuses an address that belongs, or belonged, to another;
+// where ends the sentence.
+func errSlugTaken(slug, where string) error {
+	return coded("address_taken", conflict("slug %q is taken%s", slug, where))
+}
+
 // pickSlug claims slug, or, when derived, the first free candidate after it.
 // taken ends the refusal of a slug that was asked for.
 func pickSlug(slug string, derived bool, taken string, claim func(string) (bool, error)) (string, error) {
@@ -139,7 +147,7 @@ func pickSlug(slug string, derived bool, taken string, claim func(string) (bool,
 			return candidate, nil
 		}
 		if !derived {
-			return "", conflict("slug %q is taken%s", slug, taken)
+			return "", errSlugTaken(slug, taken)
 		}
 	}
 	return "", conflict("no free slug for %q", slug)
@@ -188,13 +196,15 @@ type NewProject struct {
 	Slug string `json:"slug"`
 }
 
+var errSingle = conflict("this installation runs one project (single-tenant mode)")
+
 // CreateProject creates a project in an organisation. Organisation admins. The
 // id is minted here and becomes the project's tenant id; the creator also gets
 // an explicit admin role, so the project stays theirs if their organisation role
 // changes.
 func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in NewProject) (Project, error) {
 	if s.Single != uuid.Nil {
-		return Project{}, conflict("this installation runs one project (single-tenant mode)")
+		return Project{}, errSingle
 	}
 	name, err := NormalizeName(in.Name)
 	if err != nil {
@@ -206,7 +216,7 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 	}
 	var out Project
 	err = s.inTx(ctx, func(t *txn) error {
-		if _, err := t.requireOrg(org, caller, OrgAdmin, false); err != nil {
+		if _, err := t.changeOrg(org, caller, OrgAdmin, false); err != nil {
 			return err
 		}
 		if err := t.projectCap(org); err != nil {
@@ -242,7 +252,7 @@ type ProjectPatch struct {
 func (s *Store) UpdateProject(ctx context.Context, caller, project uuid.UUID, p ProjectPatch) (Project, error) {
 	var out Project
 	err := s.inTx(ctx, func(t *txn) error {
-		a, err := t.requireProject(project, caller, false)
+		a, err := t.changeProject(project, caller, false)
 		if err != nil {
 			return err
 		}
@@ -282,15 +292,19 @@ func (s *Store) UpdateProject(ctx context.Context, caller, project uuid.UUID, p 
 
 // DeleteProject soft-deletes a project: it disappears from every list, its API
 // keys stop verifying, delivery answers 404 for it and its pending webhook
-// deliveries are failed. Organisation owners, with the slug typed back.
-func (s *Store) DeleteProject(ctx context.Context, caller, project uuid.UUID, confirm string) error {
+// deliveries are failed. Organisation owners, with the slug typed back. version,
+// when set, must be the project's current version (If-Match).
+func (s *Store) DeleteProject(ctx context.Context, caller, project uuid.UUID, confirm string, version *int) error {
 	return s.inTx(ctx, func(t *txn) error {
-		a, err := t.requireProject(project, caller, false)
+		a, err := t.changeProject(project, caller, false)
 		if err != nil {
 			return err
 		}
 		if a.orgRole < OrgOwner {
 			return forbidden("deleting a project requires organisation role owner")
+		}
+		if version != nil && *version != a.version {
+			return ErrPrecondition
 		}
 		if confirm != a.slug {
 			return invalid("confirm must be the project's slug")
@@ -299,12 +313,43 @@ func (s *Store) DeleteProject(ctx context.Context, caller, project uuid.UUID, co
 			version = version + 1 where id = $1`, project, caller); err != nil {
 			return fmt.Errorf("orgs: delete project: %w", err)
 		}
-		if _, err := t.Exec(t.ctx, `update resonans_app.webhook_deliveries set state = 'failed', last_error = 'project deleted',
-			completed_at = now(), updated_at = now() where tenant_id = $1 and state = 'pending'`, project); err != nil {
-			return fmt.Errorf("orgs: fail deliveries: %w", err)
-		}
-		return nil
+		return t.failDeliveries(project)
 	})
+}
+
+// failDeliveries fails the webhook deliveries of a deleted project that wait,
+// so a restore sends nothing old. A restore does it again, for one that was on
+// its way when the project was deleted and is to be retried.
+func (t *txn) failDeliveries(project uuid.UUID) error {
+	if _, err := t.Exec(t.ctx, `update resonans_app.webhook_deliveries set state = 'failed', last_error = 'project deleted',
+		completed_at = now(), updated_at = now() where tenant_id = $1 and state = 'pending'`, project); err != nil {
+		return fmt.Errorf("orgs: fail deliveries: %w", err)
+	}
+	return nil
+}
+
+// restoreProject clears the deletion of a locked project in org, under a scope
+// that covers both. by is nil for the operator.
+func (t *txn) restoreProject(org, project uuid.UUID, deleted bool, by *uuid.UUID) (Project, error) {
+	orgDeleted, err := t.orgDeleted(org)
+	if err != nil {
+		return Project{}, err
+	}
+	if orgDeleted {
+		return Project{}, conflict("the organisation is deleted; restore it first")
+	}
+	if !deleted {
+		return Project{}, conflict("the project is not deleted")
+	}
+	if err := t.failDeliveries(project); err != nil {
+		return Project{}, err
+	}
+	p, err := scanProject(t.QueryRow(t.ctx, `update resonans_app.projects p set deleted_at = null, updated_at = now(),
+		updated_by = $2, version = version + 1 where p.id = $1 returning `+projectCols, project, by))
+	if err != nil {
+		return p, fmt.Errorf("orgs: restore project: %w", err)
+	}
+	return p, nil
 }
 
 // RestoreProject brings a deleted project back. Organisation owners; not while
@@ -312,25 +357,14 @@ func (s *Store) DeleteProject(ctx context.Context, caller, project uuid.UUID, co
 func (s *Store) RestoreProject(ctx context.Context, caller, project uuid.UUID) (Project, error) {
 	var out Project
 	err := s.inTx(ctx, func(t *txn) error {
-		a, err := t.requireProject(project, caller, true)
+		a, err := t.changeProject(project, caller, true)
 		if err != nil {
 			return err
 		}
 		if a.orgRole < OrgOwner {
 			return forbidden("restoring a project requires organisation role owner")
 		}
-		orgDeleted, err := t.orgDeleted(a.org)
-		if err != nil {
-			return err
-		}
-		if orgDeleted {
-			return conflict("the organisation is deleted; restore it first")
-		}
-		if !a.deleted {
-			return conflict("the project is not deleted")
-		}
-		out, err = scanProject(t.QueryRow(t.ctx, `update resonans_app.projects p set deleted_at = null, updated_at = now(),
-			updated_by = $2, version = version + 1 where p.id = $1 returning `+projectCols, project, caller))
+		out, err = t.restoreProject(a.org, project, a.deleted, &caller)
 		out.Role = a.role.String()
 		return err
 	})
@@ -353,60 +387,178 @@ type Move struct {
 	// organisation; AddedMembers those the move made members there.
 	Missing      []uuid.UUID `json:"missing"`
 	AddedMembers []uuid.UUID `json:"addedMembers"`
+	// SlugTaken says that Slug belongs, or belonged, to another project of the
+	// target organisation, which stops the move.
+	SlugTaken bool `json:"slugTaken"`
+	// People are the names of everybody in Gains, Loses and Missing.
+	People []MovePerson `json:"people"`
 }
+
+// MovePerson is somebody whose access a move is about.
+type MovePerson struct {
+	PersonID    uuid.UUID `json:"personId"`
+	DisplayName string    `json:"displayName"`
+}
+
+// MoveOptions is how a project is moved.
+type MoveOptions struct {
+	// AddMissing makes the project members who are not in the target
+	// organisation plain members there; without it they stop the move.
+	AddMissing bool
+	// DryRun describes the move and changes nothing.
+	DryRun bool
+	// Slug is the project's address in the target; "" keeps the one it has.
+	Slug string
+	// Version, when set, must be the project's current version (If-Match).
+	Version *int
+}
+
+// newMove is a move of project to to, before anything is known about it.
+func newMove(project, to uuid.UUID, o MoveOptions) (Move, error) {
+	mv := Move{
+		ProjectID: project, To: to, Slug: o.Slug, DryRun: o.DryRun, Gains: []uuid.UUID{}, Loses: []uuid.UUID{},
+		Missing: []uuid.UUID{}, AddedMembers: []uuid.UUID{}, People: []MovePerson{},
+	}
+	if o.Slug != "" {
+		return mv, CheckProjectSlug(o.Slug)
+	}
+	return mv, nil
+}
+
+// canMove checks that caller may move project to to: an owner of both live
+// organisations.
+func (t *txn) canMove(caller, project, to uuid.UUID) (projectAccess, error) {
+	notBoth := forbidden("moving a project requires organisation role owner in both organisations")
+	a, err := t.requireProject(project, caller, false)
+	if err != nil {
+		return a, err
+	}
+	if a.orgRole < OrgOwner {
+		return a, notBoth
+	}
+	if a.org == to {
+		return a, errSameOrg
+	}
+	if _, err := t.requireOrg(to, caller, OrgOwner, false); errors.Is(err, ErrForbidden) {
+		return a, notBoth
+	} else if err != nil {
+		return a, err
+	}
+	return a, nil
+}
+
+var errSameOrg = conflict("the project is already in that organisation")
 
 // MoveProject moves a project to another organisation. The caller must own both.
 // Project members who are not in the target organisation stop the move (409)
-// unless addMissing makes them plain members there.
-func (s *Store) MoveProject(ctx context.Context, caller, project, to uuid.UUID, addMissing, dryRun bool) (Move, error) {
-	mv := Move{
-		ProjectID: project, To: to, DryRun: dryRun, Gains: []uuid.UUID{}, Loses: []uuid.UUID{},
-		Missing: []uuid.UUID{}, AddedMembers: []uuid.UUID{},
+// unless they are added, and so does an address another project has or had
+// there. Both organisations and the project are locked, so the move is judged
+// on what is true when it commits.
+func (s *Store) MoveProject(ctx context.Context, caller, project, to uuid.UUID, o MoveOptions) (Move, error) {
+	mv, err := newMove(project, to, o)
+	if err != nil {
+		return mv, err
 	}
-	err := s.inTx(ctx, func(t *txn) error {
-		a, err := t.requireProject(project, caller, false)
+	if s.Single != uuid.Nil {
+		return mv, errSingle
+	}
+	err = s.inTx(ctx, func(t *txn) error {
+		a, err := t.canMove(caller, project, to)
 		if err != nil {
 			return err
 		}
-		mv.From, mv.Slug = a.org, a.slug
-		if a.orgRole < OrgOwner {
-			return forbidden("moving a project requires organisation role owner in both organisations")
-		}
-		if a.org == to {
-			return conflict("the project is already in that organisation")
-		}
-		explicit, err := t.idsWhere(`select person_id from resonans_app.project_members where project_id = $1 order by person_id`, project)
-		if err != nil {
-			return err
-		}
-		fromAdmins, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`, a.org)
-		if err != nil {
-			return err
-		}
-		if _, err := t.requireOrg(to, caller, OrgOwner, false); err != nil {
-			if errors.Is(err, ErrForbidden) {
-				return forbidden("moving a project requires organisation role owner in both organisations")
+		if !o.DryRun {
+			if err := t.lockProject(project, a.org, to); err != nil {
+				return err
 			}
+			if a, err = t.canMove(caller, project, to); err != nil {
+				return err
+			}
+		}
+		if o.Version != nil && *o.Version != a.version {
+			return ErrPrecondition
+		}
+		if err := t.describe(&mv, a.org, a.slug); err != nil || o.DryRun {
 			return err
 		}
-		toMembers, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 order by person_id`, to)
-		if err != nil {
-			return err
-		}
-		toAdmins, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`, to)
-		if err != nil {
-			return err
-		}
-		mv.plan(explicit, fromAdmins, toMembers, toAdmins)
-		if dryRun {
-			return nil
-		}
-		return t.relocate(&mv, project, relocation{
-			addMissing: addMissing, hint: "pass addMissingMembers to add them as members",
+		return t.relocate(&mv, relocation{
+			addMissing: o.AddMissing, hint: "pass addMissingMembers to add them as members",
 			source: "manual", by: &caller, capped: true,
 		})
 	})
 	return mv, err
+}
+
+// describe fills in what a move from from does: the address, who gains, loses
+// and lacks access, and their names. It leaves the target's scope set.
+func (t *txn) describe(mv *Move, from uuid.UUID, slug string) error {
+	mv.From = from
+	if mv.Slug == "" {
+		mv.Slug = slug
+	}
+	const admins = `select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`
+	if err := t.scope("app.tenant_id", mv.ProjectID.String(), "app.org_id", from.String()); err != nil {
+		return err
+	}
+	explicit, err := t.idsWhere(`select person_id from resonans_app.project_members where project_id = $1 order by person_id`, mv.ProjectID)
+	if err != nil {
+		return err
+	}
+	fromAdmins, err := t.idsWhere(admins, from)
+	if err != nil {
+		return err
+	}
+	leaving, err := t.names(slices.Concat(explicit, fromAdmins))
+	if err != nil {
+		return err
+	}
+	if err := t.scope("app.org_id", mv.To.String()); err != nil {
+		return err
+	}
+	toMembers, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 order by person_id`, mv.To)
+	if err != nil {
+		return err
+	}
+	toAdmins, err := t.idsWhere(admins, mv.To)
+	if err != nil {
+		return err
+	}
+	mv.plan(explicit, fromAdmins, toMembers, toAdmins)
+	names, err := t.names(mv.Gains)
+	if err != nil {
+		return err
+	}
+	maps.Copy(names, leaving)
+	for _, id := range slices.Concat(mv.Gains, mv.Loses, mv.Missing) {
+		if name, ok := names[id]; ok {
+			mv.People = append(mv.People, MovePerson{PersonID: id, DisplayName: name})
+			delete(names, id) // once each
+		}
+	}
+	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.project_slugs where org_id = $1 and slug = $2 and project_id <> $3)`,
+		mv.To, mv.Slug, mv.ProjectID).Scan(&mv.SlugTaken); err != nil {
+		return fmt.Errorf("orgs: read address: %w", err)
+	}
+	return nil
+}
+
+// names are the display names of people the current scope sees.
+func (t *txn) names(ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := t.Query(t.ctx, `select id, display_name from resonans_app.people where id = any($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("orgs: names: %w", err)
+	}
+	out := map[uuid.UUID]string{}
+	var id uuid.UUID
+	var name string
+	_, err = pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+		out[id] = name
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("orgs: names: %w", err)
+	}
+	return out, nil
 }
 
 // plan fills in who a move concerns: the explicit project members who are not
@@ -448,9 +600,9 @@ type relocation struct {
 }
 
 // relocate moves a planned project into mv.To: it adds the missing members or
-// refuses, takes a free slug in the target, and rescopes to the target before
+// refuses, takes the address in the target, and rescopes to the target before
 // the update, which row security checks against the new organisation.
-func (t *txn) relocate(mv *Move, project uuid.UUID, r relocation) error {
+func (t *txn) relocate(mv *Move, r relocation) error {
 	if len(mv.Missing) > 0 && !r.addMissing {
 		return conflict("%d project member(s) are not members of the target organisation; %s", len(mv.Missing), r.hint)
 	}
@@ -466,15 +618,14 @@ func (t *txn) relocate(mv *Move, project uuid.UUID, r relocation) error {
 			return err
 		}
 	}
-	var err error
-	if mv.Slug, err = t.pickProjectSlug(mv.To, project, mv.Slug, true); err != nil {
+	if _, err := t.pickProjectSlug(mv.To, mv.ProjectID, mv.Slug, false); err != nil {
 		return err
 	}
-	if err := t.scope("app.tenant_id", project.String(), "app.org_id", mv.To.String()); err != nil {
+	if err := t.scope("app.tenant_id", mv.ProjectID.String(), "app.org_id", mv.To.String()); err != nil {
 		return err
 	}
 	if _, err := t.Exec(t.ctx, `update resonans_app.projects set org_id = $2, slug = $3, updated_at = now(), updated_by = $4,
-		version = version + 1 where id = $1`, project, mv.To, mv.Slug, r.by); err != nil {
+		version = version + 1 where id = $1`, mv.ProjectID, mv.To, mv.Slug, r.by); err != nil {
 		return fmt.Errorf("orgs: move: %w", err)
 	}
 	return nil
@@ -593,7 +744,7 @@ func (s *Store) SetProjectMember(ctx context.Context, caller, project, person uu
 	}
 	var out ProjectMember
 	err := s.inTx(ctx, func(t *txn) error {
-		a, err := t.requireProject(project, caller, false)
+		a, err := t.changeProject(project, caller, false)
 		if err != nil {
 			return err
 		}
@@ -630,7 +781,7 @@ func (s *Store) SetProjectMember(ctx context.Context, caller, project, person uu
 // person == caller it is leaving, which any role may do.
 func (s *Store) RemoveProjectMember(ctx context.Context, caller, project, person uuid.UUID) error {
 	return s.inTx(ctx, func(t *txn) error {
-		a, err := t.requireProject(project, caller, false)
+		a, err := t.changeProject(project, caller, false)
 		if err != nil {
 			return err
 		}

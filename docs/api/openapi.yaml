@@ -769,7 +769,8 @@ paths:
     get:
       summary: The tenant's API keys
       description: Developer and up (a project admin included). Name, role, creation, last use, expiry and revocation of every key,
-        revoked ones included. Never the key itself.
+        revoked ones included. `creatorName` is who made it; when they are no longer a member of the project's
+        organisation, `creatorFormerMember` is true instead. Never the key itself.
       security:
       - editorJWT: []
       responses:
@@ -1075,7 +1076,7 @@ paths:
   /api/v1/installation:
     get:
       summary: 'About this installation'
-      description: 'For any signed-in caller, whatever their role: the installation name, the running server''s version, its public address and default content language, the Help links (`documentation`, `changelog`, `reportProblem`; a missing one is hidden), the support address (absent when none is set) and the color theme. Holds no secret.'
+      description: 'For any signed-in caller, whatever their role: the installation name, the running server''s version, its public address and default content language, the Help links (`documentation`, `changelog`, `reportProblem`; a missing one is hidden), the support address (absent when none is set), `binRetentionDays` (how many days what is deleted can be restored; 0 is until the operator removes it) and the color theme. Holds no secret.'
       security:
       - editorJWT: []
       responses:
@@ -1425,7 +1426,7 @@ paths:
         '403':
           description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
         '409':
-          description: 'The slug is taken, or you belong to the most organisations a person can (20; `code` is then `too_many_organisations`)'
+          description: 'The slug is taken (`code` is `address_taken`), or you belong to the most organisations a person can (20; `code` is then `too_many_organisations`)'
         '501':
           description: 'Organisations are not configured (no database)'
   /api/v1/organisations/{orgId}:
@@ -1474,7 +1475,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'The slug is taken'
+          description: 'The slug is taken (`code` is `address_taken`), or the organisation was deleted meanwhile (`organisation_deleted`)'
         '412':
           description: 'The organisation changed since the ETag you sent'
         '501':
@@ -1491,6 +1492,12 @@ paths:
         description: 'The organisation''s slug'
         schema:
           type: string
+      - name: If-Match
+        in: header
+        required: false
+        description: 'The ETag you read; a stale one is refused with 412 and nothing changes'
+        schema:
+          type: string
       responses:
         '204':
           description: 'Deleted'
@@ -1503,7 +1510,9 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'The organisation still has projects'
+          description: 'The organisation still has projects, or was deleted meanwhile (`code` is `organisation_deleted`)'
+        '412':
+          description: 'The organisation changed since the ETag you sent'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:
@@ -1558,7 +1567,7 @@ paths:
           description: 'Organisations are not configured (no database)'
     post:
       summary: 'Add a person to an organisation'
-      description: 'Admins. The person must already share an organisation with you. An admin gives member or admin; an owner any role. Adding a member with the same role again changes nothing (200).'
+      description: 'Admins. The person must already share an organisation with you. An admin gives member or admin; an owner any role. Adding a member with the same role again changes nothing (200). Adding withdraws the organisation''s open invitations to the person.'
       security:
       - editorJWT: []
       requestBody:
@@ -1630,12 +1639,12 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'last owner'
+          description: 'The last active owner (`code` is `last_owner`): promote another owner first, or delete the organisation'
         '501':
           description: 'Organisations are not configured (no database)'
     delete:
       summary: 'Remove a member'
-      description: 'Removes the organisation membership and every project role in the organisation, in one transaction. Anyone may leave (their own id), except the last owner; admins remove members and admins, owners anyone. With `erase=true` the person''s name, address and identity are erased too, but only once they belong to no organisation at all (`personalDataErased`). The answer lists what stays in place.'
+      description: 'Removes the organisation membership and every project role in the organisation, in one transaction. Anyone may leave (their own id), except the last owner; admins remove members and admins, owners anyone. With `erase=true` the person''s name, address and identity are erased too, but only once they belong to no organisation at all (`personalDataErased`). The organisation''s open invitations to the person are withdrawn in the same transaction (`invitationsWithdrawn`), so none of them lets the person back in. The answer lists what stays in place (`remains`): their API keys and webhooks, authorship, and the invitations they sent.'
       security:
       - editorJWT: []
       parameters:
@@ -1656,7 +1665,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'last owner'
+          description: 'The last active owner (`code` is `last_owner`): promote another owner first, or delete the organisation'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:
@@ -1688,7 +1697,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'last owner'
+          description: 'The last active owner (`code` is `last_owner`): promote another owner first, or delete the organisation'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:
@@ -1999,7 +2008,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'The slug is taken in this organisation'
+          description: 'The slug is taken in this organisation (`code` is `address_taken`), or the project was moved meanwhile (`project_moved`)'
         '412':
           description: 'The project changed since the ETag you sent'
         '501':
@@ -2016,6 +2025,12 @@ paths:
         description: 'The project''s slug'
         schema:
           type: string
+      - name: If-Match
+        in: header
+        required: false
+        description: 'The ETag you read; a stale one is refused with 412 and nothing changes'
+        schema:
+          type: string
       responses:
         '204':
           description: 'Deleted'
@@ -2026,7 +2041,11 @@ paths:
         '403':
           description: 'Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or too low a role in the organisation or project'
         '404':
-          description: 'Not found, or not visible to you (the same answer for both)'
+          description: 'Not found, or not visible to you (the same answer for both); also for a project already deleted'
+        '409':
+          description: 'The project was moved meanwhile (`code` is `project_moved`)'
+        '412':
+          description: 'The project changed since the ETag you sent'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:
@@ -2039,7 +2058,7 @@ paths:
   /api/v1/projects/{projectId}/restore:
     post:
       summary: 'Restore a deleted project'
-      description: 'Organisation owners; not while the organisation is deleted.'
+      description: 'Organisation owners; not while the organisation is deleted. No webhook delivery from before the delete is sent.'
       security:
       - editorJWT: []
       responses:
@@ -2065,7 +2084,7 @@ paths:
   /api/v1/projects/{projectId}/move:
     post:
       summary: 'Move a project to another organisation'
-      description: 'You must own both organisations. The answer lists who gains and who loses admin access through their organisation role. Project members who are not in the target organisation stop the move unless `addMissingMembers` makes them plain members there. `dryRun=true` only describes the move.'
+      description: 'You must own both organisations. The answer lists who gains and who loses admin access through their organisation role (`gains`, `loses`) and the project members who are not in the target organisation (`missing`), by id, with a name for each in `people`. The missing members stop the move unless `addMissingMembers` makes them plain members there. The project keeps its `slug`; one that another project has or had there stops the move, so send another in `slug`. `dryRun=true` only describes the move, and marks such a slug with `slugTaken`.'
       security:
       - editorJWT: []
       parameters:
@@ -2076,6 +2095,12 @@ paths:
         schema:
           type: string
           enum: ['true']
+      - name: If-Match
+        in: header
+        required: false
+        description: 'The ETag you read; a stale one is refused with 412 and nothing changes'
+        schema:
+          type: string
       requestBody:
         required: true
         content:
@@ -2090,9 +2115,14 @@ paths:
                   format: uuid
                 addMissingMembers:
                   type: boolean
+                slug:
+                  type: string
+                  description: 'The address in the target organisation; the one it has when absent'
       responses:
         '200':
           description: 'OK'
+        '400':
+          description: 'The slug cannot be used'
         '401':
           description: 'No or invalid credentials'
         '403':
@@ -2100,7 +2130,9 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'Members are missing from the target organisation, the target holds the most projects it can, or the project is already there'
+          description: 'Members are missing from the target organisation, the slug is taken there (`code` is `address_taken`), the target holds the most projects it can or was deleted meanwhile (`organisation_deleted`), the project is already there, or the installation runs one project (single-tenant mode)'
+        '412':
+          description: 'The project changed since the ETag you sent'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:
