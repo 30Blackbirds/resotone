@@ -2,6 +2,7 @@
 // Keyboard shortcuts (US-R106): the list, with keys as this platform writes
 // them. Opened from Help, the palette, or ? outside a text field.
 import { GTButton, GTKbd, GTModal } from '@grundtone/vue'
+import { keyNames } from '~/utils/grundtoneTexts'
 import { shortcuts } from '~/utils/shell'
 
 const { t } = useT()
@@ -17,7 +18,7 @@ const close = () => (shell.dialog.value = null)
         <tr v-for="s in list" :key="s.id">
           <td>{{ s.label }}</td>
           <td class="rz-keys__k">
-            <GTKbd :keys="s.keys" />
+            <GTKbd :keys="s.keys" :key-names="keyNames(t)" />
           </td>
         </tr>
       </tbody>

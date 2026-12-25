@@ -11,8 +11,8 @@
 // reason it does there.
 //
 // 🔴 THE RENDERER IS NOT EMBEDDED, AND THAT IS DELIBERATE. The Scalar bundle
-// is 4.4 MB raw (1.20 MB gzipped, measured 2026-10-02 for 1.72.4). Vendoring
-// it would put 1.20 MB into a git history that is about to become public, for
+// is 4.9 MB raw (1.41 MB gzipped, measured 2026-12-25 for 1.89.0). Vendoring
+// it would put 1.41 MB into a git history that is about to become public, for
 // a repository whose .git is 4.2 MB and whose largest tracked file is 244 KB.
 // So it is fetched at IMAGE build time against a pinned sha256 and served
 // from disk. That keeps `go build` offline and reproducible -- the binary does
@@ -166,8 +166,9 @@ func (a *Asset) Renderer(w http.ResponseWriter, r *http.Request) {
 // The Content-Security-Policy is restrictive on purpose, and one line of it is
 // load-bearing: `font-src 'self' data:`. Vendoring or pinning a bundle stops
 // it being FETCHED from a third party; it does not stop it REACHING OUT.
-// [backstage] measured fourteen requests to fonts.scalar.com from this very
-// bundle, all blocked by exactly this directive. Self-hosted is not
+// Fourteen requests to fonts.scalar.com were measured from the 1.72.4 bundle,
+// all blocked by exactly this directive; 1.89.0 makes none (measured
+// 2026-12-25), and the next version may again. Self-hosted is not
 // self-contained.
 //
 // style-src keeps 'unsafe-inline' because the bundle injects a <style> element

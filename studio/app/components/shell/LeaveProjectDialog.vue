@@ -32,6 +32,7 @@ async function leave() {
 
 <template>
   <GTConfirmDialog
+    :close-label="t('Close')"
     :open="open"
     :title="t('Leave {name}?', { name })"
     :message="t('You can no longer open the project. What you made stays, and API keys and webhooks you set up keep working. Only an admin can let you in again.')"

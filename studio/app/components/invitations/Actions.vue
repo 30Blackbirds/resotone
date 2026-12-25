@@ -19,6 +19,7 @@ const asking = ref(false)
     <template v-if="invitation.status === 'pending'">
       <GTButton variant="outlined" size="sm" :disabled="busy" @click="asking = true">{{ t('Withdraw') }}</GTButton>
       <GTConfirmDialog
+        :close-label="t('Close')"
         v-model:open="asking"
         :title="t('Withdraw the invitation?')"
         :message="t('The link {email} got stops working.', { email: invitation.email })"

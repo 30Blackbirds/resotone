@@ -21,7 +21,7 @@ import {
   type MediaId,
   type MediaItem,
 } from '@grundtone/vue'
-import { uploadTexts } from '~/utils/uploadTexts'
+import { uploadTexts } from '~/utils/grundtoneTexts'
 import {
   appendPage,
   checkUpload,
@@ -358,13 +358,9 @@ function changed(a: MediaAsset) {
         <GTButton v-if="canEdit && !bin" type="button" variant="primary" @click="pickFiles">{{ t('Upload') }}</GTButton>
       </div>
       <div class="ml__filters" role="group" :aria-label="t('Show')">
-        <!-- Each is a switch of its own; GTTag alone calls itself an option of a list. -->
         <GTTag
           v-for="k in KIND_FILTERS"
           :key="k"
-          role="button"
-          :aria-pressed="kindFilter === k"
-          :aria-selected="undefined"
           :label="kindLabel(k)"
           :value="k"
           :selected="kindFilter === k"
@@ -372,7 +368,7 @@ function changed(a: MediaAsset) {
           size="sm"
           @click="kindFilter = k"
         />
-        <GTTag role="button" :aria-pressed="unused" :aria-selected="undefined" :label="t('Unused')" :selected="unused" size="sm" @click="unused = !unused" />
+        <GTTag :label="t('Unused')" :selected="unused" size="sm" @click="unused = !unused" />
         <span class="ml__total" role="status">{{ t('{n} files', { n: total }) }}</span>
       </div>
 
@@ -433,6 +429,7 @@ function changed(a: MediaAsset) {
     </div>
 
     <GTConfirmDialog
+      :close-label="t('Close')"
       :open="!!folderToDelete"
       :title="t('Delete the folder {name}?', { name: folderToDelete?.name ?? '' })"
       :message="t('Only an empty folder can be deleted. Files in the bin move to All media.')"

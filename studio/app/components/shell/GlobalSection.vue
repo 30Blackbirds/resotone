@@ -95,8 +95,9 @@ async function openTab(name: string) {
 }
 
 // Arrow keys move along the tabs, as in any tab list.
-// TODO(grundtone): GTTabs with a vertical orientation; until it ships the
-// tabs are drawn here.
+// TODO(grundtone): GTTabs (3.13.0) marks a tab as chosen before its owner has
+// agreed, and leaving unsaved changes asks first; until it can wait for the
+// answer the tabs are drawn here.
 function onTabKey(e: KeyboardEvent) {
   const names = globals.value.map((g) => g.component.name)
   const at = names.indexOf(tab.value)
@@ -257,7 +258,7 @@ function openComponents() {
     </GTCluster>
 
     <GTAlert v-if="loadError" variant="error" role="alert">{{ loadError }}</GTAlert>
-    <GTCluster v-else-if="loading" as="p" gap="sm" class="gs__wait" role="status"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+    <GTCluster v-else-if="loading" as="p" gap="sm" class="gs__wait" role="status"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
 
     <GTEmptyState
       v-else-if="!globals.length"
@@ -298,13 +299,13 @@ function openComponents() {
       </div>
 
       <div id="gs-panel" role="tabpanel" :aria-labelledby="`gs-tab-${tab}`" class="gs__panel">
-        <GTCluster v-if="ed.busy.value === 'load'" as="p" gap="sm" class="gs__wait" role="status"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+        <GTCluster v-if="ed.busy.value === 'load'" as="p" gap="sm" class="gs__wait" role="status"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
         <GTStack v-else-if="current" gap="md">
           <GTCluster align="center" gap="sm" class="gs__panelhead">
             <h3 class="gs__name">{{ current.navigation ? current.component.name : tabLabel(current.component.name) }}</h3>
             <span v-if="current.navigation" class="gs__mono gs__muted">{{ t('navigation') }}</span>
             <span class="gs__sp" />
-            <GTSelect v-if="translated" v-model="locale" :label="t('Language')" :options="localeOptions" size="sm" class="gs__lang" />
+            <GTSelect v-if="translated" placeholder="" v-model="locale" :label="t('Language')" :options="localeOptions" size="sm" class="gs__lang" />
             <GTButton v-if="current.navigation && canAdmin" variant="outlined" size="sm" :disabled="ed.dirty.value" :title="ed.dirty.value ? t('Save first') : undefined" @click="startRename">{{ t('Rename') }}</GTButton>
           </GTCluster>
 
@@ -382,6 +383,7 @@ function openComponents() {
     </GTModal>
 
     <GTConfirmDialog
+      :close-label="t('Close')"
       :open="!!switchTo"
       :title="t('Leave without saving?')"
       :message="t('Your changes in {name} are not saved.', { name: tab })"
@@ -392,6 +394,7 @@ function openComponents() {
       @confirm="openTab(switchTo!)"
     />
     <GTConfirmDialog
+      :close-label="t('Close')"
       v-model:open="askDiscard"
       :title="t('Discard changes?')"
       :message="t('The draft goes back to what is published.')"

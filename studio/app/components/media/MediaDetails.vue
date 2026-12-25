@@ -3,6 +3,7 @@
 // point, folder, where it is used, and replace, download, delete. A Viewer
 // reads all of it and may download; every change is for those who may edit.
 import { GTAlert, GTButton, GTConfirmDialog, GTIcon, GTInput, GTSelect, GTTextarea } from '@grundtone/vue'
+import { counterTexts } from '~/utils/grundtoneTexts'
 import {
   diffDetails,
   needsAlt,
@@ -166,6 +167,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
         :help-text="t('Describes the image for people who cannot see it. Used wherever the image appears.')"
         :readonly="!editable"
         :max-chars="1000"
+        v-bind="counterTexts(t)"
         :rows="3"
         block
       />
@@ -178,6 +180,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
         block
       />
       <GTSelect
+        placeholder=""
         :label="t('Folder')"
         :model-value="asset.folderId ?? ''"
         :options="folderOptions"
@@ -229,6 +232,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
     <p v-if="editable && uses?.length" class="md__muted">{{ t('A file that is used cannot be deleted. Remove it where it is used first.') }}</p>
 
     <GTConfirmDialog
+      :close-label="t('Close')"
       v-model:open="confirming"
       :title="t('Delete this file?')"
       :message="t('It moves to the bin, where it can be restored.')"
@@ -238,6 +242,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
       @confirm="remove"
     />
     <GTConfirmDialog
+      :close-label="t('Close')"
       v-model:open="confirmingPurge"
       :title="t('Delete {name} permanently?', { name: asset.filename })"
       :message="t('The file and its stored copies are removed for good. This cannot be undone.')"

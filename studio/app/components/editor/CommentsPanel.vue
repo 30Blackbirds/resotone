@@ -2,6 +2,7 @@
 // Comments on the selected component (US-R124) with mentions, replies and
 // resolving (US-R128). Comments are plain text: shown with {{ }}, never v-html.
 import { GTAlert, GTAvatar, GTButton, GTCheckbox, GTTextarea } from '@grundtone/vue'
+import { counterTexts } from '~/utils/grundtoneTexts'
 import {
   componentKeys, componentLabel, initials, insertMention, mentionedIds, mentionQuery, relativeTime,
   resolvedCount, suggestMembers, threads,
@@ -96,7 +97,7 @@ const when = (iso: string) => t(relativeTime(iso))
           </GTButton>
         </div>
         <form v-if="replyTo === th.comment.id" class="cm__form" @submit.prevent="send(th.comment.id)">
-          <GTTextarea v-model="replyText" :label="t('Reply')" :rows="2" :max-chars="5000" block />
+          <GTTextarea v-model="replyText" :label="t('Reply')" :rows="2" :max-chars="5000" v-bind="counterTexts(t)" block />
           <GTButton type="submit" size="sm" :disabled="!replyText.trim()" :loading="sending">{{ t('Reply') }}</GTButton>
         </form>
       </li>
@@ -104,7 +105,7 @@ const when = (iso: string) => t(relativeTime(iso))
     <GTCheckbox v-if="resolved" v-model="showResolved" :label="t('Show resolved ({n})', { n: resolved })" />
 
     <form class="cm__form" @submit.prevent="send()">
-      <GTTextarea v-model="text" :label="t('Comment on {target}', { target })" :rows="3" :max-chars="5000" block />
+      <GTTextarea v-model="text" :label="t('Comment on {target}', { target })" :rows="3" :max-chars="5000" v-bind="counterTexts(t)" block />
       <ul v-if="suggestions.length" class="cm__suggest" :aria-label="t('People you can mention')">
         <li v-for="m in suggestions" :key="m.id">
           <GTButton variant="unstyled" size="sm" @click="text = insertMention(text, m)">{{ m.name }}</GTButton>

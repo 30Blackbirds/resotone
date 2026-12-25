@@ -35,6 +35,7 @@ import {
   validListName,
 } from '~/composables/useLists'
 import type { FieldRef, List, ListEntry } from '~/composables/useLists'
+import { uploadTexts } from '~/utils/grundtoneTexts'
 import { listName } from '~/utils/names'
 
 const props = withDefaults(
@@ -386,7 +387,7 @@ onMounted(loadLists)
     </GTCluster>
 
     <GTAlert v-if="loadError" variant="error" role="alert">{{ loadError }}</GTAlert>
-    <GTCluster v-else-if="loading" as="p" gap="sm" class="lo__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+    <GTCluster v-else-if="loading" as="p" gap="sm" class="lo__wait"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
     <GTEmptyState
       v-else-if="!lists.length"
       :heading-level="3"
@@ -430,7 +431,7 @@ onMounted(loadLists)
           @update:model-value="runSearch"
         />
 
-        <GTCluster v-if="entriesLoading" as="p" gap="sm" class="lo__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+        <GTCluster v-if="entriesLoading" as="p" gap="sm" class="lo__wait"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
         <GTEmptyState
           v-else-if="!entries.length"
           :heading-level="4"
@@ -546,6 +547,7 @@ onMounted(loadLists)
     </GTModal>
 
     <GTConfirmDialog
+      :close-label="t('Close')"
       v-model:open="confirm.open"
       :title="confirm.title"
       :message="confirm.message"
