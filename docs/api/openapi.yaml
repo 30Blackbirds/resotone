@@ -903,8 +903,7 @@ paths:
         '403':
           description: Not an administrator (an API key never is)
         '409':
-          description: The address already has an open invitation, a member already has it, or the
-            tenant holds the most open invitations it can
+          description: 'The address already has an open invitation, a member already has it, the tenant holds the most open invitations it can, the project was moved meanwhile (`code` is `project_moved`), or its organisation was deleted meanwhile (`organisation_deleted`)'
         '501':
           description: Invitations are not configured (no database)
   /api/v1/invitations/{id}:
@@ -927,7 +926,7 @@ paths:
         '404':
           description: No such invitation in this tenant
         '409':
-          description: The invitation was already accepted
+          description: 'The invitation was already accepted, the project was moved meanwhile (`code` is `project_moved`), or its organisation was deleted meanwhile (`organisation_deleted`)'
         '501':
           description: Invitations are not configured (no database)
     parameters:
@@ -2084,7 +2083,7 @@ paths:
   /api/v1/projects/{projectId}/move:
     post:
       summary: 'Move a project to another organisation'
-      description: 'You must own both organisations. The answer lists who gains and who loses admin access through their organisation role (`gains`, `loses`) and the project members who are not in the target organisation (`missing`), by id, with a name for each in `people`. The missing members stop the move unless `addMissingMembers` makes them plain members there. The project keeps its `slug`; one that another project has or had there stops the move, so send another in `slug`. `dryRun=true` only describes the move, and marks such a slug with `slugTaken`.'
+      description: 'You must own both organisations. The answer lists who gains and who loses admin access through their organisation role (`gains`, `loses`) and the project members who are not in the target organisation (`missing`), by id, with a name for each in `people`, and `disabled` for a disabled membership. The missing members stop the move unless `addMissingMembers` makes them plain members there; a disabled one stays disabled, and the target''s open invitations to them are withdrawn. The project keeps its `slug`; one that another project has or had there stops the move, so send another in `slug`. `dryRun=true` only describes the move, and marks such a slug with `slugTaken`.'
       security:
       - editorJWT: []
       parameters:
@@ -2130,7 +2129,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'Members are missing from the target organisation, the slug is taken there (`code` is `address_taken`), the target holds the most projects it can or was deleted meanwhile (`organisation_deleted`), the project is already there, or the installation runs one project (single-tenant mode)'
+          description: 'Members are missing from the target organisation (`code` is `members_missing`), the slug is taken there (`address_taken`), the target holds the most projects it can or was deleted meanwhile (`organisation_deleted`), the project is already there, or the installation runs one project (single-tenant mode)'
         '412':
           description: 'The project changed since the ETag you sent'
         '501':
@@ -4571,7 +4570,7 @@ paths:
         '404':
           description: No such user in this tenant
         '409':
-          description: Would remove the tenant's last active admin, or the user's data was erased
+          description: 'Would remove the tenant''s last active admin, the user''s data was erased, the project was moved meanwhile (`code` is `project_moved`), or its organisation was deleted meanwhile (`organisation_deleted`)'
         '501':
           description: No database, so no user store
     parameters:
@@ -4617,7 +4616,7 @@ paths:
         '404':
           description: No such user in this tenant
         '409':
-          description: Would remove the tenant's last active admin, or the user's data was erased
+          description: 'Would remove the tenant''s last active admin, the user''s data was erased, the project was moved meanwhile (`code` is `project_moved`), or its organisation was deleted meanwhile (`organisation_deleted`)'
         '501':
           description: No database, so no user store
     parameters:
@@ -4640,7 +4639,7 @@ paths:
         '404':
           description: No such user in this tenant
         '409':
-          description: Would remove the tenant's last active admin, or the user's data was erased
+          description: 'Would remove the tenant''s last active admin, the user''s data was erased, the project was moved meanwhile (`code` is `project_moved`), or its organisation was deleted meanwhile (`organisation_deleted`)'
         '501':
           description: No database, so no user store
     parameters:
@@ -4663,7 +4662,7 @@ paths:
         '404':
           description: No such user in this tenant
         '409':
-          description: Would remove the tenant's last active admin, or the user's data was erased
+          description: 'Would remove the tenant''s last active admin, the user''s data was erased, the project was moved meanwhile (`code` is `project_moved`), or its organisation was deleted meanwhile (`organisation_deleted`)'
         '501':
           description: No database, so no user store
     parameters:

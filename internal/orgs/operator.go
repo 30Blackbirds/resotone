@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -148,6 +149,8 @@ func (t *txn) lockLiveOrg(org uuid.UUID) error {
 	return err
 }
 
+// makeOwner makes a person an active owner, whatever they were, and withdraws
+// the organisation's open invitations to them.
 func (t *txn) makeOwner(org uuid.UUID, id auth.Identity) error {
 	if err := t.lockOrgs(org); err != nil {
 		return err
@@ -164,7 +167,8 @@ func (t *txn) makeOwner(org uuid.UUID, id auth.Identity) error {
 	if err != nil {
 		return fmt.Errorf("orgs: make owner: %w", err)
 	}
-	return nil
+	_, err = t.withdrawInvitations(org, pid)
+	return err
 }
 
 // OperatorSetOwner makes a person an active owner of an organisation: the way
@@ -386,10 +390,20 @@ func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, 
 	return mv, err
 }
 
+// Erasure is what OperatorErasePerson did.
+type Erasure struct {
+	// Found is false when no such identity exists.
+	Found bool
+	// Ownerless are the organisations left without an active owner.
+	Ownerless []uuid.UUID
+}
+
 // OperatorErasePerson removes a person from every organisation and project and
-// erases their personal data. found is false when no such identity exists.
-func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string) (bool, error) {
-	found := false
+// erases their personal data. While they are the last active owner of any
+// organisation, a deleted one included, it is a conflict that names each, and
+// nothing changes, unless lastOwner is set.
+func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string, lastOwner bool) (Erasure, error) {
+	var out Erasure
 	err := s.inTx(ctx, func(t *txn) error {
 		pid, err := t.personByIdentity(issuer, sub)
 		if errors.Is(err, ErrNotFound) {
@@ -398,7 +412,7 @@ func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string) (bo
 		if err != nil {
 			return err
 		}
-		found = true
+		out.Found = true
 		if err := t.scope("app.person_id", pid.String()); err != nil {
 			return err
 		}
@@ -409,18 +423,35 @@ func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string) (bo
 		if err := t.lockOrgs(orgs...); err != nil && Status(err) == 0 {
 			return err // a deleted organisation loses the member too
 		}
+		var names []string
 		for _, o := range orgs {
 			if err := t.scope("app.org_id", o.String()); err != nil {
 				return err
+			}
+			if err := t.guardActiveOwner(o, pid); errors.Is(err, errLastOwner) {
+				name, err := t.texts(`select name || ' (' || slug || ')' from resonans_app.organisations where id = $1`, o)
+				if err != nil {
+					return fmt.Errorf("orgs: read organisation: %w", err)
+				}
+				out.Ownerless, names = append(out.Ownerless, o), append(names, name...)
+			} else if err != nil && !errors.Is(err, ErrNotFound) {
+				return err // not found: they left while this waited for the lock
 			}
 			if err := t.dropMember(o, pid, &Removal{}); err != nil {
 				return err
 			}
 		}
+		if len(names) > 0 && !lastOwner {
+			return coded("last_owner", conflict("last owner of %s: name another owner with org-owner first, or pass --last-owner",
+				strings.Join(names, ", ")))
+		}
 		_, err = t.eraseIfAlone(pid)
 		return err
 	})
-	return found, err
+	if err != nil {
+		return Erasure{}, err
+	}
+	return out, nil
 }
 
 // personByIdentity finds the person of an identity under its own scope, or is
@@ -456,14 +487,8 @@ func (s *Store) OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer,
 		if err := t.scope("app.org_id", org.String()); err != nil {
 			return err
 		}
-		role, status, err := t.target(org, pid)
-		if err != nil {
+		if err := t.guardActiveOwner(org, pid); err != nil && (!lastOwner || !errors.Is(err, errLastOwner)) {
 			return err
-		}
-		if role == OrgOwner && status == "active" && !lastOwner {
-			if err := t.guardLastOwner(org, pid); err != nil {
-				return err
-			}
 		}
 		return t.dropMember(org, pid, &Removal{})
 	})
@@ -503,9 +528,8 @@ func (s *Store) OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Id
 		if err := t.scope("app.tenant_id", project.String(), "app.org_id", org.String()); err != nil {
 			return err
 		}
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source) values ($1, $2, 'member', 'operator')
-			on conflict (org_id, person_id) do nothing`, org, pid); err != nil {
-			return fmt.Errorf("orgs: add member: %w", err)
+		if err := t.addMember(org, pid, newMember{role: OrgMember, source: "operator"}); err != nil {
+			return err
 		}
 		if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source)
 			values ($1, $2, $3, 'admin', 'operator')

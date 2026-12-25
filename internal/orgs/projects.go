@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -390,7 +389,7 @@ type Move struct {
 	// SlugTaken says that Slug belongs, or belonged, to another project of the
 	// target organisation, which stops the move.
 	SlugTaken bool `json:"slugTaken"`
-	// People are the names of everybody in Gains, Loses and Missing.
+	// People are everybody in Gains, Loses and Missing.
 	People []MovePerson `json:"people"`
 }
 
@@ -398,12 +397,16 @@ type Move struct {
 type MovePerson struct {
 	PersonID    uuid.UUID `json:"personId"`
 	DisplayName string    `json:"displayName"`
+	// Disabled says that their membership is disabled: a Missing member's
+	// stays so in the target.
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // MoveOptions is how a project is moved.
 type MoveOptions struct {
 	// AddMissing makes the project members who are not in the target
-	// organisation plain members there; without it they stop the move.
+	// organisation plain members there, disabled if they were in the source;
+	// without it they stop the move.
 	AddMissing bool
 	// DryRun describes the move and changes nothing.
 	DryRun bool
@@ -496,7 +499,6 @@ func (t *txn) describe(mv *Move, from uuid.UUID, slug string) error {
 	if mv.Slug == "" {
 		mv.Slug = slug
 	}
-	const admins = `select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`
 	if err := t.scope("app.tenant_id", mv.ProjectID.String(), "app.org_id", from.String()); err != nil {
 		return err
 	}
@@ -504,37 +506,18 @@ func (t *txn) describe(mv *Move, from uuid.UUID, slug string) error {
 	if err != nil {
 		return err
 	}
-	fromAdmins, err := t.idsWhere(admins, from)
-	if err != nil {
-		return err
-	}
-	leaving, err := t.names(slices.Concat(explicit, fromAdmins))
+	source, err := t.members(from, uuid.Nil)
 	if err != nil {
 		return err
 	}
 	if err := t.scope("app.org_id", mv.To.String()); err != nil {
 		return err
 	}
-	toMembers, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 order by person_id`, mv.To)
+	target, err := t.members(mv.To, uuid.Nil)
 	if err != nil {
 		return err
 	}
-	toAdmins, err := t.idsWhere(admins, mv.To)
-	if err != nil {
-		return err
-	}
-	mv.plan(explicit, fromAdmins, toMembers, toAdmins)
-	names, err := t.names(mv.Gains)
-	if err != nil {
-		return err
-	}
-	maps.Copy(names, leaving)
-	for _, id := range slices.Concat(mv.Gains, mv.Loses, mv.Missing) {
-		if name, ok := names[id]; ok {
-			mv.People = append(mv.People, MovePerson{PersonID: id, DisplayName: name})
-			delete(names, id) // once each
-		}
-	}
+	mv.plan(explicit, source, target)
 	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.project_slugs where org_id = $1 and slug = $2 and project_id <> $3)`,
 		mv.To, mv.Slug, mv.ProjectID).Scan(&mv.SlugTaken); err != nil {
 		return fmt.Errorf("orgs: read address: %w", err)
@@ -564,28 +547,37 @@ func (t *txn) names(ids []uuid.UUID) (map[uuid.UUID]string, error) {
 // plan fills in who a move concerns: the explicit project members who are not
 // in the target organisation (Missing), and the organisation admins who gain or
 // lose implicit admin of the project. Each list is in the order of its source.
-func (mv *Move) plan(explicit, fromAdmins, toMembers, toAdmins []uuid.UUID) {
-	set := func(ids []uuid.UUID) map[uuid.UUID]bool {
-		m := make(map[uuid.UUID]bool, len(ids))
-		for _, id := range ids {
-			m[id] = true
-		}
-		return m
-	}
-	isExplicit, inTo, fromAdmin, toAdmin := set(explicit), set(toMembers), set(fromAdmins), set(toAdmins)
+func (mv *Move) plan(explicit []uuid.UUID, source, target []Member) {
+	isExplicit := map[uuid.UUID]bool{}
 	for _, p := range explicit {
-		if !inTo[p] {
-			mv.Missing = append(mv.Missing, p)
+		isExplicit[p] = true
+	}
+	index := func(ms []Member) map[uuid.UUID]Member {
+		out := make(map[uuid.UUID]Member, len(ms))
+		for _, m := range ms {
+			out[m.PersonID] = m
+		}
+		return out
+	}
+	inSource, inTarget := index(source), index(target)
+	isAdmin := func(m Member) bool { return m.Role == "owner" || m.Role == "admin" }
+	add := func(list *[]uuid.UUID, m Member) {
+		*list = append(*list, m.PersonID)
+		mv.People = append(mv.People, MovePerson{PersonID: m.PersonID, DisplayName: m.DisplayName, Disabled: m.Status == "disabled"})
+	}
+	for _, m := range target {
+		if isAdmin(m) && !isAdmin(inSource[m.PersonID]) && !isExplicit[m.PersonID] {
+			add(&mv.Gains, m)
 		}
 	}
-	for _, p := range toAdmins {
-		if !fromAdmin[p] && !isExplicit[p] {
-			mv.Gains = append(mv.Gains, p)
+	for _, m := range source {
+		if isAdmin(m) && !isAdmin(inTarget[m.PersonID]) && !isExplicit[m.PersonID] {
+			add(&mv.Loses, m)
 		}
 	}
-	for _, p := range fromAdmins {
-		if !toAdmin[p] && !isExplicit[p] {
-			mv.Loses = append(mv.Loses, p)
+	for _, p := range explicit {
+		if _, ok := inTarget[p]; !ok {
+			add(&mv.Missing, inSource[p])
 		}
 	}
 }
@@ -604,14 +596,16 @@ type relocation struct {
 // the update, which row security checks against the new organisation.
 func (t *txn) relocate(mv *Move, r relocation) error {
 	if len(mv.Missing) > 0 && !r.addMissing {
-		return conflict("%d project member(s) are not members of the target organisation; %s", len(mv.Missing), r.hint)
+		return coded("members_missing", conflict("%d project member(s) are not members of the target organisation; %s", len(mv.Missing), r.hint))
 	}
-	for _, p := range mv.Missing {
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source, created_by, updated_by)
-			values ($1, $2, 'member', $3, $4, $4)`, mv.To, p, r.source, r.by); err != nil {
-			return fmt.Errorf("orgs: add missing member: %w", err)
+	for _, p := range mv.People {
+		if !slices.Contains(mv.Missing, p.PersonID) {
+			continue
 		}
-		mv.AddedMembers = append(mv.AddedMembers, p)
+		if err := t.addMember(mv.To, p.PersonID, newMember{role: OrgMember, disabled: p.Disabled, source: r.source, by: r.by}); err != nil {
+			return err
+		}
+		mv.AddedMembers = append(mv.AddedMembers, p.PersonID)
 	}
 	if r.capped {
 		if err := t.projectCap(mv.To); err != nil {

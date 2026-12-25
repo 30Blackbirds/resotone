@@ -427,19 +427,94 @@ func TestAcceptingWhileBeingRemoved(t *testing.T) {
 	}
 }
 
-// Somebody added directly has no use for an invitation that waits.
+// Somebody who becomes a member in another way has no use for an invitation
+// that waits.
 func TestAddingAMemberWithdrawsTheirInvitations(t *testing.T) {
+	bo := auth.Identity{Issuer: issuer, Sub: "bo"}
+	for name, add := range map[string]func(e *env, org, person uuid.UUID, site, there orgs.Project) error{
+		"added directly": func(e *env, org, person uuid.UUID, _, _ orgs.Project) error {
+			e.must(http.StatusCreated, "ada", "POST", orgPath(org)+"/members", "", map[string]any{"personId": person, "role": "member"})
+			return nil
+		},
+		"added by a move": func(e *env, org, _ uuid.UUID, site, _ orgs.Project) error {
+			e.must(http.StatusOK, "ada", "POST", projectPath(site)+"/move", "", map[string]any{"orgId": org, "addMissingMembers": true})
+			return nil
+		},
+		"named owner by the operator": func(e *env, org, _ uuid.UUID, _, _ orgs.Project) error {
+			return e.store.OperatorSetOwner(e.ctx, org, bo)
+		},
+		"granted a project by the operator": func(e *env, _, _ uuid.UUID, _, there orgs.Project) error {
+			_, err := e.store.OperatorGrant(e.ctx, there.ID, bo)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			shared, org := e.org("ada", acme.Name), e.org("ada", agency.Name)
+			person := e.join("ada", shared, "bo", "member")
+			site, there := e.project("ada", shared, testfake.Band(0).Name), e.project("ada", org, testfake.Band(1).Name)
+			e.grant("ada", site.ID, person, "editor")
+			e.inviteTo("ada", org, boPerson.Email, "admin")
+			e.invite(org, cyPerson.Email)
+			if err := add(e, org, person, site, there); err != nil {
+				t.Fatal(err)
+			}
+			if n := e.count(`org_members where org_id = $1 and person_id = $2`, org, person); n != 1 {
+				t.Fatalf("memberships = %d, want 1", n)
+			}
+			if n := e.openTo(org, boPerson.Email); n != 0 {
+				t.Errorf("%d open invitation(s) to a member", n)
+			}
+			if n := e.openTo(org, cyPerson.Email); n != 1 {
+				t.Errorf("somebody else's invitation: %d open, want 1", n)
+			}
+		})
+	}
+}
+
+// An address the person once accepted with is left alone when it is somebody
+// else's now, in the organisation or not; their own is withdrawn as always.
+func TestAnInvitationToAnAddressWithANewHolderStays(t *testing.T) {
 	e := newEnv(t)
-	shared, org := e.org("ada", acme.Name), e.org("ada", agency.Name)
-	bo := e.join("ada", shared, "bo", "member")
-	e.inviteTo("ada", org, boPerson.Email, "admin")
-	e.invite(org, cyPerson.Email)
+	org := e.org("ada", acme.Name)
+	bo := e.join("ada", org, "bo", "member")
+	inv := e.inviteTo("ada", org, oldPerson.Email, "member")
+	if _, err := e.admin.Exec(e.ctx, `update resonans_app.org_invitations set accepted_at = now(), accepted_by = $2 where id = $1`, inv.ID, bo); err != nil {
+		t.Fatal(err)
+	}
+	e.ver.set("cy", identity{email: oldPerson.Email, verified: true})
+	e.person("cy")
+	e.invite(org, oldPerson.Email)
+	e.invite(org, boPerson.Email)
+	e.must(http.StatusOK, "ada", "DELETE", memberPath(org, bo), "", nil)
+	if n := e.openTo(org, oldPerson.Email); n != 1 {
+		t.Errorf("the new holder's invitation: %d open, want 1", n)
+	}
+	if n := e.openTo(org, boPerson.Email); n != 0 {
+		t.Errorf("%d open invitation(s) to the person removed", n)
+	}
+}
+
+// US-R031 AC-6 where the token carries no address: the one the provider told
+// when an invitation was accepted is kept, a later sign-in included, so other
+// organisations' invitations to it are found too.
+func TestAnAddressFromUserInfoIsKept(t *testing.T) {
+	e := newEnv(t, func(e *env) { e.userInfo = &lookup{email: boPerson.Email} })
+	first, org := e.org("ada", acme.Name), e.org("ada", agency.Name)
+	e.inviteTo("ada", first, boPerson.Email, "member")
+	e.ver.set("bo", identity{})
+	bo := e.person("bo")
+	if n := e.count(`org_members where org_id = $1 and person_id = $2`, first, bo); n != 1 {
+		t.Fatalf("memberships after signing in = %d, want 1", n)
+	}
+	e.person("bo")
+	if n := e.count(`people where id = $1 and email = $2`, bo, boPerson.Email); n != 1 {
+		t.Error("the address is not kept")
+	}
+	e.invite(org, boPerson.Email)
 	e.must(http.StatusCreated, "ada", "POST", orgPath(org)+"/members", "", map[string]any{"personId": bo, "role": "member"})
 	if n := e.openTo(org, boPerson.Email); n != 0 {
 		t.Errorf("%d open invitation(s) to a member", n)
-	}
-	if n := e.openTo(org, cyPerson.Email); n != 1 {
-		t.Errorf("somebody else's invitation: %d open, want 1", n)
 	}
 }
 
@@ -634,25 +709,46 @@ func (e *env) delivery(id uuid.UUID) (state, reason string) {
 	return state, reason
 }
 
-// US-R045 AC-4, AC-5 and AC-7: deleting fails the deliveries that wait and
-// touches nothing else, a second delete finds nothing, and a restore brings
-// back exactly what was there and sends nothing old.
-func TestDeletingAProjectKeepsItsData(t *testing.T) {
-	e := newEnv(t)
-	org := e.org("ada", acme.Name)
-	site := e.project("ada", org, testfake.Band(0).Name)
+// furnished is a project of ada's in org with something of everything a project
+// holds, bo as its editor, and a webhook delivery that waits.
+func (e *env) furnished(org uuid.UUID) (site orgs.Project, waiting uuid.UUID) {
+	e.t.Helper()
+	site = e.project("ada", org, testfake.Band(0).Name)
 	e.grant("ada", site.ID, e.join("ada", org, "bo", "member"), "editor")
 	svc, _ := e.mediaRig()
 	e.upload(svc, site.ID, "stage.png")
 	e.binDocument(site.ID, "tour", 1)
 	e.must(http.StatusCreated, "ada", "POST", "/api/v1/api-keys", site.ID.String(), map[string]string{"name": "ci", "role": "viewer"})
-	waiting := e.webhook(site.ID)
-	before := e.snapshot(site.ID)
+	waiting = e.webhook(site.ID)
+	rows := e.snapshot(site.ID)
 	for _, table := range []string{"documents", "document_versions", "assets", "api_keys", "webhook_targets", "project_members"} {
-		if before[table] == "" {
-			t.Fatalf("the project has no %s to keep", table)
+		if rows[table] == "" {
+			e.t.Fatalf("the project has no %s to keep", table)
 		}
 	}
+	return site, waiting
+}
+
+// sameRows compares two snapshots.
+func sameRows(t *testing.T, before, after map[string]string) {
+	t.Helper()
+	if len(after) != len(before) {
+		t.Errorf("tables with rows: %d before, %d after", len(before), len(after))
+	}
+	for table, rows := range before {
+		if after[table] != rows {
+			t.Errorf("%s changed:\n%s\n%s", table, rows, after[table])
+		}
+	}
+}
+
+// US-R045 AC-4, AC-5 and AC-7: deleting fails the deliveries that wait and
+// touches nothing else, a second delete finds nothing, and a restore brings
+// back exactly what was there and sends nothing old.
+func TestDeletingAProjectKeepsItsData(t *testing.T) {
+	e := newEnv(t)
+	site, waiting := e.furnished(e.org("ada", acme.Name))
+	before := e.snapshot(site.ID)
 
 	del := projectPath(site) + "?confirm=" + site.Slug
 	e.must(http.StatusNoContent, "ada", "DELETE", del, "", nil)
@@ -670,15 +766,7 @@ func TestDeletingAProjectKeepsItsData(t *testing.T) {
 	if state, _ := e.delivery(waiting); state != "failed" {
 		t.Errorf("after the restore an old delivery is %s", state)
 	}
-	after := e.snapshot(site.ID)
-	if len(after) != len(before) {
-		t.Errorf("tables with rows: %d before, %d after", len(before), len(after))
-	}
-	for table, rows := range before {
-		if after[table] != rows {
-			t.Errorf("%s changed:\n%s\n%s", table, rows, after[table])
-		}
-	}
+	sameRows(t, before, e.snapshot(site.ID))
 }
 
 // US-R045 AC-6: a request that was let in before the delete finishes; the next
@@ -758,11 +846,15 @@ func TestTheDryRunNamesPeople(t *testing.T) {
 	e.grant("ada", site.ID, cy, "editor")
 	dee := e.join("ada", y, "dee", "admin")
 	e.join("ada", y, "eve", "member")
+	e.must(http.StatusOK, "ada", "POST", memberPath(x, cy)+"/disable", "", nil)
 	var mv orgs.Move
 	e.must(http.StatusOK, "ada", "POST", projectPath(site)+"/move?dryRun=true", "", map[string]any{"orgId": y}).json(t, &mv)
 	got := map[uuid.UUID]string{}
 	for _, p := range mv.People {
 		got[p.PersonID] = p.DisplayName
+		if p.Disabled != (p.PersonID == cy) {
+			t.Errorf("%s: disabled = %t", p.DisplayName, p.Disabled)
+		}
 	}
 	want := map[uuid.UUID]string{bo: boPerson.Name, cy: cyPerson.Name, dee: deePerson.Name}
 	if len(got) != len(want) {
@@ -771,6 +863,119 @@ func TestTheDryRunNamesPeople(t *testing.T) {
 	for id, name := range want {
 		if got[id] != name {
 			t.Errorf("person %s = %q, want %q", id, got[id], name)
+		}
+	}
+}
+
+// US-R047 AC-4: a member added by a move is a plain member, and disabled there
+// if they were disabled where they came from.
+func TestAMoveKeepsAMemberDisabled(t *testing.T) {
+	e := newEnv(t)
+	x, y := e.org("ada", acme.Name), e.org("ada", agency.Name)
+	site := e.project("ada", x, testfake.Band(0).Name)
+	bo, cy := e.join("ada", x, "bo", "member"), e.join("ada", x, "cy", "admin")
+	for _, p := range []uuid.UUID{bo, cy} {
+		e.grant("ada", site.ID, p, "editor")
+	}
+	e.must(http.StatusOK, "ada", "POST", memberPath(x, bo)+"/disable", "", nil)
+	e.must(http.StatusOK, "ada", "POST", projectPath(site)+"/move", "", map[string]any{"orgId": y, "addMissingMembers": true})
+	for p, status := range map[uuid.UUID]string{bo: "disabled", cy: "active"} {
+		if n := e.count(`org_members where org_id = $1 and person_id = $2 and role = 'member' and status = $3`, y, p, status); n != 1 {
+			t.Errorf("%s is not a plain member who is %s", p, status)
+		}
+	}
+	if r := e.call("bo", "GET", "/api/v1/documents", site.ID.String(), nil); r.code != http.StatusForbidden {
+		t.Errorf("a disabled member reads the project: %d %s", r.code, r.body)
+	}
+	e.must(http.StatusOK, "cy", "GET", "/api/v1/documents", site.ID.String(), nil)
+}
+
+// US-R047 AC-2: a move changes which organisation the project is in and its
+// address there, and nothing else the project holds.
+func TestAMoveKeepsTheProjectsData(t *testing.T) {
+	e := newEnv(t)
+	x, y := e.org("ada", acme.Name), e.org("ada", agency.Name)
+	site, waiting := e.furnished(x)
+	before := e.snapshot(site.ID)
+	e.must(http.StatusOK, "ada", "POST", projectPath(site)+"/move", "", map[string]any{"orgId": y, "addMissingMembers": true})
+	after := e.snapshot(site.ID)
+	for _, table := range []string{"project_members", "project_slugs"} { // they name the organisation
+		delete(before, table)
+		delete(after, table)
+	}
+	sameRows(t, before, after)
+	if state, _ := e.delivery(waiting); state != "pending" {
+		t.Errorf("the waiting delivery is %s", state)
+	}
+	if n := e.count(`project_members where project_id = $1 and org_id = $2 and role = 'editor'`, site.ID, y); n != 1 {
+		t.Errorf("editors after the move = %d, want 1", n)
+	}
+}
+
+// US-R047 AC-2: a move that stops after it has added the missing members
+// leaves both organisations and the project as they were.
+func TestAMoveThatStopsHalfwayChangesNothing(t *testing.T) {
+	e := newEnv(t)
+	x, y := e.org("ada", acme.Name), e.org("ada", agency.Name)
+	site, waiting := e.furnished(x)
+	e.project("ada", y, testfake.Band(0).Name) // the same address there
+	e.invite(y, boPerson.Email)
+	members := func() int { return e.count(`org_members where org_id = $1`, y) }
+	before, had := e.snapshot(site.ID), members()
+	r := e.must(http.StatusConflict, "ada", "POST", projectPath(site)+"/move", "", map[string]any{"orgId": y, "addMissingMembers": true})
+	if r.refusal() != "address_taken" {
+		t.Fatalf("refusal = %s", r.body)
+	}
+	sameRows(t, before, e.snapshot(site.ID))
+	if n := members(); n != had {
+		t.Errorf("members of the target = %d, want %d", n, had)
+	}
+	if n := e.openTo(y, boPerson.Email); n != 1 {
+		t.Errorf("open invitations in the target = %d, want 1", n)
+	}
+	if n := e.count(`projects where id = $1 and org_id = $2`, site.ID, x); n != 1 {
+		t.Error("the project left its organisation")
+	}
+	if state, _ := e.delivery(waiting); state != "pending" {
+		t.Errorf("the waiting delivery is %s", state)
+	}
+}
+
+// The per-project routes of earlier releases answer a project that moves, or
+// whose organisation is deleted, at that moment as the newer routes do.
+func TestTheProjectRoutesSayWhyTheyStop(t *testing.T) {
+	e := newEnv(t)
+	x, y := e.org("ada", acme.Name), e.org("ada", agency.Name)
+	site := e.project("ada", x, testfake.Band(0).Name)
+	bo := e.join("ada", x, "bo", "member")
+	e.join("ada", y, "bo", "member")
+	e.grant("ada", site.ID, bo, "editor")
+	user := "/api/v1/users/" + bo.String()
+	for _, route := range []struct {
+		method, path string
+		body         any
+	}{
+		{"PUT", user + "/role", map[string]string{"role": "viewer"}},
+		{"POST", user + "/disable", nil},
+		{"POST", user + "/enable", nil},
+		{"DELETE", user, nil},
+		{"POST", "/api/v1/invitations", map[string]string{"email": evePerson.Email, "role": "viewer"}},
+		{"DELETE", "/api/v1/invitations/" + uuid.NewString(), nil},
+	} {
+		for code, c := range map[string]struct{ change, back string }{
+			"project_moved":        {`projects set org_id = '` + y.String() + `'`, `projects set org_id = '` + x.String() + `'`},
+			"organisation_deleted": {`organisations set deleted_at = now() where id = '` + x.String() + `'`, `organisations set deleted_at = null`},
+		} {
+			r := e.during(func(tx pgx.Tx) error {
+				_, err := tx.Exec(e.ctx, `update resonans_app.`+c.change)
+				return err
+			}, func() resp { return e.call("ada", route.method, route.path, site.ID.String(), route.body) })
+			if r.code != http.StatusConflict || r.refusal() != code {
+				t.Errorf("%s %s = %d %s, want 409 %s", route.method, route.path, r.code, r.body, code)
+			}
+			if _, err := e.admin.Exec(e.ctx, `update resonans_app.`+c.back); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -825,6 +1030,47 @@ func TestTheOperatorRemovesTheLastOwnerOnlyWhenToldTo(t *testing.T) {
 	e.join("ada", org, "bo", "owner")
 	if err := e.store.OperatorRemoveMember(e.ctx, org, issuer, "bo", false); err != nil {
 		t.Errorf("one of two owners = %v", err)
+	}
+}
+
+// US-R033 AC-4: erasing a person everywhere stops at the organisations they
+// are the last owner of, names them all, and changes nothing until told to.
+func TestTheOperatorErasesTheLastOwnerOnlyWhenToldTo(t *testing.T) {
+	e := newEnv(t)
+	first, second, shared := e.org("bo", acme.Name), e.org("bo", agency.Name), e.org("bo", label.Name)
+	e.join("bo", shared, "ada", "owner")
+	bo := e.person("bo")
+	_, err := e.store.OperatorErasePerson(e.ctx, issuer, "bo", false)
+	if !errors.Is(err, orgs.ErrConflict) || orgs.Code(err) != "last_owner" {
+		t.Fatalf("without the flag = %v, want a last owner conflict", err)
+	}
+	for name, want := range map[string]bool{acme.Name: true, agency.Name: true, label.Name: false} {
+		if strings.Contains(err.Error(), name) != want {
+			t.Errorf("%q names %s: %t, want %t", err, name, !want, want)
+		}
+	}
+	if n := e.count(`org_members where person_id = $1`, bo); n != 3 {
+		t.Errorf("%d memberships after a refusal, want 3", n)
+	}
+	if n := e.count(`people where id = $1 and status = 'active' and email = $2`, bo, boPerson.Email); n != 1 {
+		t.Error("a refusal erased the person")
+	}
+	done, err := e.store.OperatorErasePerson(e.ctx, issuer, "bo", true)
+	if err != nil || !done.Found || len(done.Ownerless) != 2 || !slices.Contains(done.Ownerless, first) || !slices.Contains(done.Ownerless, second) {
+		t.Errorf("with the flag = %+v %v", done, err)
+	}
+	if n := e.count(`org_members where person_id = $1`, bo); n != 0 {
+		t.Errorf("%d memberships after erasing", n)
+	}
+	// One of two owners, and an owner who is disabled, need no flag.
+	e.join("ada", shared, "cy", "owner")
+	if _, err := e.store.OperatorErasePerson(e.ctx, issuer, "cy", false); err != nil {
+		t.Errorf("one of two owners = %v", err)
+	}
+	dee := e.join("ada", shared, "dee", "owner")
+	e.must(http.StatusOK, "ada", "POST", memberPath(shared, dee)+"/disable", "", nil)
+	if _, err := e.store.OperatorErasePerson(e.ctx, issuer, "dee", false); err != nil {
+		t.Errorf("a disabled owner = %v", err)
 	}
 }
 

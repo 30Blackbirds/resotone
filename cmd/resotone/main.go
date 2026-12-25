@@ -150,7 +150,7 @@ func runAdmin(args []string) int {
 	fs.StringVar(&o.ID, "id", "", "project-create: adopt this id (an existing tenant id)")
 	fs.BoolVar(&o.DryRun, "dry-run", false, "project-move: describe the move only")
 	fs.BoolVar(&o.AddMissing, "add-missing-members", false, "project-move: make project members who are not in the target organisation members there")
-	fs.BoolVar(&o.LastOwner, "last-owner", false, "org-remove-member: remove the person even if they are the last owner")
+	fs.BoolVar(&o.LastOwner, "last-owner", false, "org-remove-member, person-erase: remove the person even if they are the last owner")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
@@ -233,8 +233,10 @@ Usage:
   resotone admin project-purge --project UUID
                         remove a deleted project for good; its files are
                         deleted by the running server
-  resotone admin person-erase --sub SUB [--issuer URL]
-                        remove a person everywhere and erase their personal data
+  resotone admin person-erase --sub SUB [--issuer URL] [--last-owner]
+                        remove a person everywhere and erase their personal
+                        data; refused while they are the last owner of an
+                        organisation, unless --last-owner is given
   resotone seed         insert the explainers demo dataset (RESONANS_SEED_TENANT) and exit
   resotone sanitize-backfill [--apply]
                         clean stored rich text in documents + document_versions

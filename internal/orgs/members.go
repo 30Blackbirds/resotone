@@ -220,11 +220,7 @@ func (s *Store) AddMember(ctx context.Context, caller, org, person uuid.UUID, ro
 		if err := t.scope("app.org_id", org.String(), "app.person_id", caller.String()); err != nil {
 			return err
 		}
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source, created_by, updated_by)
-			values ($1, $2, $3, 'manual', $4, $4)`, org, person, r.String(), caller); err != nil {
-			return fmt.Errorf("orgs: add member: %w", err)
-		}
-		if _, err := t.withdrawInvitations(org, person); err != nil {
+		if err := t.addMember(org, person, newMember{role: r, source: "manual", by: &caller}); err != nil {
 			return err
 		}
 		created = true
@@ -232,6 +228,38 @@ func (s *Store) AddMember(ctx context.Context, caller, org, person uuid.UUID, ro
 		return err
 	})
 	return out, created, err
+}
+
+// newMember is how somebody is added to an organisation.
+type newMember struct {
+	role     OrgRole
+	disabled bool
+	source   string     // org_members.source
+	by       *uuid.UUID // the person adding them; nil for the operator
+}
+
+// addMember adds a person to the organisation in scope and withdraws its open
+// invitations to them. Somebody who is a member already stays as they are.
+func (t *txn) addMember(org, person uuid.UUID, m newMember) error {
+	tag, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, status, source, created_by, updated_by)
+		values ($1, $2, $3, $4, $5, $6, $6) on conflict (org_id, person_id) do nothing`,
+		org, person, m.role.String(), memberStatus(m.disabled), m.source, m.by)
+	if err != nil {
+		return fmt.Errorf("orgs: add member: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	_, err = t.withdrawInvitations(org, person)
+	return err
+}
+
+// memberStatus is org_members.status.
+func memberStatus(disabled bool) string {
+	if disabled {
+		return "disabled"
+	}
+	return "active"
 }
 
 // target reads one member of the organisation in scope.
@@ -264,6 +292,16 @@ func (t *txn) guardLastOwner(org, person uuid.UUID) error {
 		return errLastOwner
 	}
 	return nil
+}
+
+// guardActiveOwner is guardLastOwner for a member of any role and status:
+// only an active owner is counted on.
+func (t *txn) guardActiveOwner(org, person uuid.UUID) error {
+	role, status, err := t.target(org, person)
+	if err != nil || role != OrgOwner || status != "active" {
+		return err
+	}
+	return t.guardLastOwner(org, person)
 }
 
 // SetMemberRole changes a member's organisation role. An admin moves people
@@ -321,10 +359,7 @@ func (s *Store) SetMemberDisabled(ctx context.Context, caller, org, person uuid.
 		if !CanRemoveOrgMember(m.role, cur) {
 			return forbidden("blocking an owner requires organisation role owner")
 		}
-		want := "active"
-		if disabled {
-			want = "disabled"
-		}
+		want := memberStatus(disabled)
 		if status != want {
 			if disabled && cur == OrgOwner {
 				if err := t.guardLastOwner(org, person); err != nil {
@@ -375,12 +410,38 @@ func (t *txn) dropMember(org, person uuid.UUID, out *Removal) error {
 
 // withdrawInvitations revokes an organisation's open invitations to a member:
 // those to their address and to an address they accepted an invitation with
-// here. A person who is in, or was just removed, has no use for one that waits.
+// here, unless that is somebody else's address now. A person who is in, or was
+// just removed, has no use for one that waits. It leaves the organisation's
+// scope set.
 func (t *txn) withdrawInvitations(org, person uuid.UUID) (int, error) {
+	own, err := t.texts(`select lower(email) from resonans_app.people where id = $1 and email is not null`, person)
+	if err != nil {
+		return 0, fmt.Errorf("orgs: member address: %w", err)
+	}
+	former, err := t.texts(`select distinct i.email from resonans_app.org_invitations i
+		where i.org_id = $1 and `+openInvitation+` and i.expires_at > now() and i.email <> all($3)
+		  and i.email in (select email from resonans_app.org_invitations where org_id = $1 and accepted_by = $2)`, org, person, own)
+	if err != nil {
+		return 0, fmt.Errorf("orgs: former addresses: %w", err)
+	}
+	for _, email := range former {
+		if err := t.scope("app.person_email", email); err != nil {
+			return 0, err
+		}
+		var anothers bool
+		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.people where lower(email) = $1 and id <> $2)`,
+			email, person).Scan(&anothers); err != nil {
+			return 0, fmt.Errorf("orgs: whose address: %w", err)
+		}
+		if !anothers {
+			own = append(own, email)
+		}
+	}
+	if err := t.scope("app.org_id", org.String()); err != nil {
+		return 0, err
+	}
 	tag, err := t.Exec(t.ctx, `update resonans_app.org_invitations i set revoked_at = now()
-		where i.org_id = $1 and `+openInvitation+` and i.expires_at > now()
-		  and (i.email = (select lower(email) from resonans_app.people where id = $2)
-		       or i.email in (select email from resonans_app.org_invitations where org_id = $1 and accepted_by = $2))`, org, person)
+		where i.org_id = $1 and `+openInvitation+` and i.expires_at > now() and i.email = any($2)`, org, own)
 	if err != nil {
 		return 0, fmt.Errorf("orgs: withdraw invitations: %w", err)
 	}

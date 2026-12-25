@@ -1,10 +1,9 @@
 <script setup lang="ts">
 // Renames an organisation (its admins) and changes its address (its owners)
 // (US-R025).
-import { GTAlert, GTButton, GTInput, GTModal } from '@grundtone/vue'
+import { GTButton, GTInput, GTModal } from '@grundtone/vue'
 import type { OrganisationDetail } from '~/composables/useOrganisations'
 import { addressRefusal, changeRefusal } from '~/utils/organisations'
-import { errorStatus } from '~/utils/shell'
 
 const props = defineProps<{ orgId: string; owner: boolean }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -15,14 +14,11 @@ const ws = useWorkspace()
 const name = ref('')
 const address = ref('')
 const addressError = ref('')
-const stale = ref(false)
-const { item: org, busy, error, load, run } = useConfirmed<OrganisationDetail>(open, () => api.organisation(props.orgId), (e) => {
-  stale.value = errorStatus(e) === 412
+const { item: org, busy, error, stale, load, run } = useConfirmed<OrganisationDetail>(open, () => api.organisation(props.orgId), (e) => {
   addressError.value = addressRefusal(t, e)
   return addressError.value ? '' : changeRefusal(t, e)
 })
 watch(org, (o) => {
-  stale.value = false
   addressError.value = ''
   name.value = o?.name ?? ''
   address.value = o?.slug ?? ''
@@ -55,10 +51,7 @@ const save = () =>
           autocomplete="off"
         />
       </template>
-      <GTAlert v-if="error" variant="error" role="alert">
-        {{ error }}
-        <GTButton v-if="stale" variant="link" size="sm" @click="load">{{ t('Reload') }}</GTButton>
-      </GTAlert>
+      <DangerRefusal :error="error" :stale="stale" @reload="load" />
     </form>
     <template #footer>
       <GTButton variant="secondary" size="sm" @click="open = false">{{ t('Cancel') }}</GTButton>

@@ -2,7 +2,7 @@
 // The question before an organisation or a project is deleted: the slot says
 // what is lost and what can be restored, and the button works once the address
 // is typed. The server compares the address too.
-import { GTAlert, GTButton, GTInput, GTModal } from '@grundtone/vue'
+import { GTButton, GTInput, GTModal } from '@grundtone/vue'
 
 const props = defineProps<{
   title: string
@@ -11,15 +11,17 @@ const props = defineProps<{
   confirmLabel: string
   busy: boolean
   error: string
+  /** Somebody else changed it: it must be reloaded first. */
+  stale: boolean
 }>()
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ confirm: [typed: string] }>()
+const emit = defineEmits<{ confirm: [typed: string]; reload: [] }>()
 const { t } = useT()
 const id = useId()
 
 const typed = ref('')
 watch(open, () => (typed.value = ''))
-const ready = computed(() => !!props.address && typed.value.trim() === props.address && !props.busy)
+const ready = computed(() => !!props.address && typed.value.trim() === props.address && !props.busy && !props.stale)
 function confirm() {
   if (ready.value) emit('confirm', typed.value.trim())
 }
@@ -37,7 +39,7 @@ function confirm() {
         required
         autocomplete="off"
       />
-      <GTAlert v-if="error" variant="error" role="alert">{{ error }}</GTAlert>
+      <DangerRefusal :error="error" :stale="stale" @reload="$emit('reload')" />
     </form>
     <template #footer>
       <GTButton variant="secondary" size="sm" @click="open = false">{{ t('Cancel') }}</GTButton>

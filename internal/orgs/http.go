@@ -83,13 +83,22 @@ func Status(err error) int {
 
 // fail answers an error from the store with its status.
 func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if Refuse(w, err) {
+		return
+	}
+	if a.Logger != nil {
+		// The route, not the path: an invitation link's path holds its token.
+		a.Logger.Error("orgs_store_failed", "route", observability.RouteOf(r.Pattern), "err", err)
+	}
+	writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+}
+
+// Refuse answers one of the store's refusals with its status, message and
+// code. It reports false, and answers nothing, for any other error.
+func Refuse(w http.ResponseWriter, err error) bool {
 	switch status := Status(err); status {
 	case 0:
-		if a.Logger != nil {
-			// The route, not the path: an invitation link's path holds its token.
-			a.Logger.Error("orgs_store_failed", "route", observability.RouteOf(r.Pattern), "err", err)
-		}
-		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+		return false
 	case http.StatusNotFound:
 		writeJSON(w, status, errBody("not found"))
 	case http.StatusPreconditionFailed:
@@ -101,6 +110,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		}
 		writeJSON(w, status, body)
 	}
+	return true
 }
 
 // begin checks the API is configured and returns the caller's person id.

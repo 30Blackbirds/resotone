@@ -77,7 +77,7 @@ As a person who has just created an account, I want to confirm my email address 
 - "Back to sign in" returns to the sign-in screen (E2E).
 - A person with no membership lands on the empty state of US-R020; a person who was invited lands where US-R008 says (E2E).
 - C-5 answered: the person chooses the password on the confirmation page and is then signed in.
-- [CLARIFY C-6: how often may "Send again" be used? No limit is designed.]
+- "Send again" counts toward the limit of 5 mails per address an hour, which the operator can change (decided 2026-12-25).
 - "Send again" on an expired link sends the new one to the address that link was sent to; the person types nothing (assumed) (API).
 
 ```gherkin
@@ -440,7 +440,7 @@ As an installation operator, I want Studio to behave sensibly when the installat
 - Sign-in links, confirmation, reset and invitations depend on mail (Integration).
 - When mail is not configured the sign-in link button is hidden and the screens that need mail explain that the administrator must set up email (assumed) (E2E).
 - The operator can still create an organisation owner and projects through the command line without mail (US-R073) (Integration).
-- [CLARIFY C-13: what happens to create-account and invitations when mail is not configured is not stated: blocked, or allowed without confirmation? The draft blocks self-registration and shows the invitation link to the inviter to pass on.]
+- Without mail nobody can create an account by themselves, and an inviter gets the invitation link to pass on (decided 2026-12-25).
 - Studio shows an invitation's link once, to copy, when no mail was sent (US-R035) (assumed).
 
 ```gherkin
@@ -470,7 +470,7 @@ As a person who has no organisation yet, I want a clear first screen, so that I 
 - When the installation allows only the operator to create organisations, the screen says "Ask the administrator of this installation" and never shows an error page (E2E, API).
 - A person whose email matches an open invitation does not see this screen: the invitation is accepted first (US-R037) (Integration).
 - The sign-up screen's promise "You can create an organisation once you are in" is true for every installation that allows it (E2E).
-- [CLARIFY C-14: neither source shows this screen; its text and whether it also explains invitations are open.]
+- The text of the screen stays as built (decided 2026-12-25).
 
 ```gherkin
 Scenario: Nobody invited me
@@ -506,6 +506,7 @@ As a signed-in person, I want to create an organisation, so that I can hold proj
 - Creating an organisation creates no project and ships no content types (API).
 - It is reachable from the organisation menu, "New" in the menu bar, and the command palette (E2E).
 - [CLARIFY OQ-13: are slugs needed in PR 1? Recommendation: "Yes (Studio URLs in PR 5); project unique per org, organisation per installation, reserved after change/delete."]
+- While the dialog saves it cannot be closed, so the invitation links it gets are always shown (Unit).
 
 ```gherkin
 Scenario: Create an organisation
@@ -672,7 +673,7 @@ As an organisation admin or owner, I want to see who is in the organisation, so 
 - The response holds personal data: `Cache-Control: no-store`, admins only (API).
 - The page note that "sign-in goes through any OpenID Connect provider" is out of date and is not shown; the page says a member's project role is set in project settings (E2E).
 - The page is shown outside a project, from the menu bar "Members" (E2E).
-- The organisation roles are Owner, Admin and Member; the prototype shows only Owner and Member. [CLARIFY C-15: confirm that the prototype and Studio labels get "Admin" (the use case file leaves an organisation Admin open).]
+- The organisation roles are Owner, Admin and Member; the prototype shows only Owner and Member. These three labels stay (decided 2026-12-25).
 - An invitation that expired or was declined says so in the table, with "Renew"; an open one has "Withdraw" (US-R036) (assumed).
 
 ```gherkin
@@ -780,8 +781,9 @@ As an organisation admin or owner, or as a member myself, I want to remove a per
 - An admin removing an owner gets `403` (API).
 - The response lists what the removal did not do: documents and versions keep their author id, API keys they created keep working and show "former member", webhooks they configured keep running, invitations they created stay valid (API, E2E). [CLARIFY OQ-18: open invitations created by a removed member. Recommendation: "Keep; they record an admin's decision."]
 - A person's current session gets `404` on that organisation's projects at the next request, and Studio returns to the picker (E2E).
-- The organisation's open invitations to the person are withdrawn in the same transaction, also when they leave by themselves or are added directly as a member; those of other organisations are untouched (Integration).
+- The organisation's open invitations to the person are withdrawn in the same transaction, also when they leave by themselves or become a member in another way (added directly, by a move or by the operator); those of other organisations are untouched (Integration).
 - The confirmation dialog says what the person loses, that open invitations to them are withdrawn, and what is kept (E2E).
+- An invitation to an address the person once accepted with stays when that address is somebody else's now (Integration).
 
 ```gherkin
 Scenario: Remove and see what stays
@@ -837,6 +839,7 @@ As an organisation owner, I want the organisation always to have an active owner
 - The organisation's row is locked before the owners are counted, so two changes at once leave an owner (Integration).
 - An operator may remove the last owner only with an explicit recovery flag, `--last-owner` (US-R073) (Integration).
 - The ownerless state can exist only after the upgrade of US-R064 and ends when the operator names an owner; the API never creates it (Integration).
+- Erasing a person everywhere (US-R034) is refused while they are the last active owner of any organisation, names each of them and changes nothing, unless the operator gives `--last-owner` (Integration).
 
 ```gherkin
 Scenario: Last owner demotion
@@ -923,7 +926,7 @@ As an organisation admin or owner, I want to see my invitations and withdraw or 
 - The list shows status `pending`, `accepted`, `revoked` or `expired` with the grants of each; it holds emails so it is `no-store` and admin-only (API).
 - Withdrawing an open invitation closes it; withdrawing one already withdrawn is a no-op; withdrawing an accepted one is `409` (API).
 - Expired invitations stay listed as expired; inviting the same address again closes the expired one and creates a new one ("renew") (API, E2E).
-- "Resend" is not designed in the use cases; the draft treats resend as sending a new invitation. [CLARIFY C-16: confirm resend equals a new invitation, and whether a one-click "Send again" button is wanted.]
+- Sending again is a new invitation, and the earlier link stops working. A pending invitation gets a one-click "Send again" (decided 2026-12-25; the button is not built yet).
 - The accepted history is kept (the record of who let whom in) (Integration).
 - "Renew" sends the same address a new invitation with the same roles and the same lifetime; the table shows each address once, by its newest invitation (assumed).
 - A project admin who is an ordinary member sees and withdraws only invitations with a grant on a project they administer, and sees only those grants (assumed) (API, Integration).
@@ -1236,6 +1239,8 @@ As an owner of two organisations, I want to move a project between them, so that
 - A key's creator who is not in the new organisation shows as "former member" (API).
 - Errors: `403` not owner of both, `404`, `409` address taken in target (another can be sent as `slug`), target organisation deleted, single-tenant mode (API).
 - Nobody can reach the project differently before the transaction commits; it is never half in either organisation (Integration).
+- A member added by the move is disabled in the target organisation if they were in the old one, and the preview marks who is (Integration, Unit).
+- When the address is taken, or members come to be missing, after the preview, the dialog shows what must be answered now and keeps what was typed (Unit).
 
 ```gherkin
 Scenario: Dry run
@@ -1301,6 +1306,7 @@ As any project member, I want to leave a project, so that I am not stuck in it.
 - A person with only implicit access gets `409 access comes from the organisation role` (API).
 - A project admin who reaches the project implicitly and "leaves" changes nothing (API).
 - After leaving, my next request is `404` and Studio returns to the picker (E2E).
+- Studio offers it to organisation members only: an owner or admin of the organisation keeps access through it (Unit).
 
 ```gherkin
 Scenario: A viewer leaves
@@ -2009,17 +2015,17 @@ New clarifications from the accounts, organisations and project use cases (assum
 | C-3 | Any password rule beyond "at least 12 characters"? | US-R001 |
 | C-4 | How mail sending is made durable (queue, retry, give-up) is not designed. | US-R001 |
 | C-5 | Answered: the person chooses the password on the confirmation page and is then signed in. | US-R002 |
-| C-6 | How often may "Send again" be used, and is it wanted on the email-link screen? | US-R002, R005 |
+| C-6 | Answered for US-R002: 5 mails per address an hour. Open: is "Send again" wanted on the email-link screen? | US-R002, R005 |
 | C-7 | "Last used organisation opens first": confirm, and what if none or deleted. | US-R003 |
 | C-8 | Single sign-on with no matching account: create the person or require an invitation first? (Draft creates a person with no membership.) | US-R006 |
 | C-9 | Lifetime of the reset link, and do all other sessions end after a reset? | US-R007 |
 | C-10 | Does resetting a password confirm an unconfirmed address? (Assumed no.) | US-R007 |
 | C-11 | Warning on log out with unsaved editor changes: not designed. | US-R010 |
 | C-12 | The "My account" screen and language list are not designed. | US-R011 |
-| C-13 | Behaviour of create-account and invitations when mail is not configured. | US-R014 |
-| C-14 | The text and content of the no-organisation screen. | US-R020 |
-| C-15 | Studio labels for the organisation role "Admin" (the prototype shows Owner and Member only). | US-R027 |
-| C-16 | Is "resend" a new invitation, and is a one-click "Send again" wanted? | US-R036 |
+| C-13 | Answered: no self-registration without mail; the inviter passes the invitation link on. | US-R014, R381 |
+| C-14 | Answered: the text stays as built. | US-R020 |
+| C-15 | Answered: Owner, Admin and Member. | US-R027 |
+| C-16 | Answered: a new invitation, with a one-click "Send again" on pending ones. | US-R036 |
 | C-17 | The proposed caps (20 organisations per person, 200 projects, 200 open invitations, 100 keys). | US-R038 |
 | C-18 | Which document is "home": slug `home` or a start page in project settings? | US-R041 |
 | C-19 | Does "Site URL" become the first preview URL; are locales free text? | US-R043 |

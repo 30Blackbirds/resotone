@@ -159,8 +159,13 @@ func (f *fakeOperator) OperatorPurgeOrganisation(context.Context, uuid.UUID) (or
 	return orgs.OrgPurged{}, f.do("PurgeOrg")
 }
 
-func (f *fakeOperator) OperatorErasePerson(context.Context, string, string) (bool, error) {
-	return true, f.do("ErasePerson")
+func (f *fakeOperator) OperatorErasePerson(_ context.Context, _, _ string, lastOwner bool) (orgs.Erasure, error) {
+	f.lastOwner = lastOwner
+	done := orgs.Erasure{Found: true}
+	if lastOwner {
+		done.Ownerless = []uuid.UUID{uuid.New(), uuid.New()}
+	}
+	return done, f.do("ErasePerson")
 }
 
 // Each command calls what it should, and stops at the first failure.
@@ -206,7 +211,8 @@ func TestAdminCommandDispatch(t *testing.T) {
 }
 
 // The recovery flag and the move's flags reach the store; the last owner is
-// removed only when asked for, and that is logged as forced.
+// removed only when asked for, and that is logged as forced, once for each
+// organisation.
 func TestAdminFlagsReachTheStore(t *testing.T) {
 	var log strings.Builder
 	logger := slog.New(slog.NewTextHandler(&log, nil))
@@ -217,13 +223,18 @@ func TestAdminFlagsReachTheStore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run("org-remove-member", AdminOptions{Org: "acme", Sub: "s"})
-	if f.lastOwner || strings.Contains(log.String(), "organisation_owner_forced") {
-		t.Errorf("without the flag: last owner %t, log %s", f.lastOwner, log.String())
-	}
-	run("org-remove-member", AdminOptions{Org: "acme", Sub: "s", LastOwner: true})
-	if !f.lastOwner || !strings.Contains(log.String(), "organisation_owner_forced") {
-		t.Errorf("with the flag: last owner %t, log %s", f.lastOwner, log.String())
+	for cmd, forced := range map[string]int{"org-remove-member": 1, "person-erase": 2} {
+		for _, lastOwner := range []bool{false, true} {
+			log.Reset()
+			run(cmd, AdminOptions{Org: "acme", Sub: "s", LastOwner: lastOwner})
+			want := 0
+			if lastOwner {
+				want = forced
+			}
+			if n := strings.Count(log.String(), "organisation_owner_forced"); f.lastOwner != lastOwner || n != want {
+				t.Errorf("%s: last owner %t, want %t; logged as forced %d times, want %d", cmd, f.lastOwner, lastOwner, n, want)
+			}
+		}
 	}
 	run("project-move", AdminOptions{Project: uuid.NewString(), To: "other", Slug: "site-2", DryRun: true, AddMissing: true})
 	if want := (orgs.MoveOptions{Slug: "site-2", DryRun: true, AddMissing: true}); f.move != want {

@@ -169,12 +169,12 @@ func TestOperatorCommands(t *testing.T) {
 	}
 
 	// Erase everywhere.
-	found, err := e.store.OperatorErasePerson(ctx, issuer, "newbie")
-	if err != nil || !found {
-		t.Fatalf("erase = %v %v", found, err)
+	done, err := e.store.OperatorErasePerson(ctx, issuer, "newbie", true)
+	if err != nil || !done.Found {
+		t.Fatalf("erase = %+v %v", done, err)
 	}
-	if found, err := e.store.OperatorErasePerson(ctx, issuer, "newbie"); err != nil || found {
-		t.Errorf("erase again = %v %v", found, err)
+	if done, err := e.store.OperatorErasePerson(ctx, issuer, "newbie", false); err != nil || done.Found {
+		t.Errorf("erase again = %+v %v", done, err)
 	}
 }
 

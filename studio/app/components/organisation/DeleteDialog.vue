@@ -11,7 +11,7 @@ const { t } = useT()
 const api = useOrganisations()
 const ws = useWorkspace()
 const installation = useInstallation()
-const { item: org, busy, error, run } = useConfirmed<OrganisationDetail>(open, () => api.organisation(props.orgId), refusal)
+const { item: org, busy, error, stale, load, run } = useConfirmed<OrganisationDetail>(open, () => api.organisation(props.orgId), refusal)
 
 function refusal(e: unknown) {
   return errorStatus(e) === 409 && !errorCode(e)
@@ -29,6 +29,8 @@ const remove = (typed: string) => run((o) => ws.endAccess(() => api.deleteOrgani
     :confirm-label="t('Delete organisation')"
     :busy="busy"
     :error="error"
+    :stale="stale"
+    @reload="load"
     @confirm="remove"
   >
     <p>{{ t('It disappears for everyone in it, and its open invitations stop working. Its address stays reserved.') }}</p>

@@ -32,6 +32,10 @@ watch(open, (o) => {
   left.value = null
 })
 watch(address, () => (addressError.value = ''))
+/** Not while it saves: the links it may have to show would be lost. */
+function close() {
+  if (!busy.value) shell.dialog.value = null
+}
 
 const title = computed(() =>
   left.value ? t('Organisation created') : props.kind === 'project' ? t('New project') : t('New organisation'),
@@ -102,7 +106,7 @@ function refusal(status: number | undefined): string {
 </script>
 
 <template>
-  <GTModal :open="open" :title="title" :close-label="t('Close')" @update:open="(v: boolean) => !v && (shell.dialog.value = null)">
+  <GTModal :open="open" :title="title" :close-label="t('Close')" @update:open="(v: boolean) => !v && close()">
     <div v-if="left" class="rz-create">
       <InvitationsPassOn v-for="i in left.links" :key="i.id" :invitation="i" />
       <GTAlert v-if="left.failed.length" variant="warning">
@@ -137,9 +141,9 @@ function refusal(status: number | undefined): string {
       </GTAlert>
     </form>
     <template #footer>
-      <GTButton v-if="left" variant="primary" size="sm" @click="shell.dialog.value = null">{{ t('Done') }}</GTButton>
+      <GTButton v-if="left" variant="primary" size="sm" :disabled="busy" @click="close">{{ t('Done') }}</GTButton>
       <template v-else>
-        <GTButton variant="secondary" size="sm" @click="shell.dialog.value = null">{{ t('Cancel') }}</GTButton>
+        <GTButton variant="secondary" size="sm" :disabled="busy" @click="close">{{ t('Cancel') }}</GTButton>
         <GTButton variant="primary" size="sm" type="submit" :form="`create-${kind}`" :loading="busy" :disabled="!name.trim()">
           {{ kind === 'project' ? t('Create project') : t('Create organisation') }}
         </GTButton>

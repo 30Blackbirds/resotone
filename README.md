@@ -604,7 +604,8 @@ by typing its address. Owners can restore it until the [retention](#deleting-con
 removes it. An owner of two organisations moves a project between them: content, keys,
 webhooks and ids stay the same, and the new organisation's owners and admins take over from
 the old one's. An address already used in the new organisation stops the move until another
-is chosen.
+is chosen. Project members who join the new organisation with the move are plain members there,
+and stay disabled if they were.
 
 **Which project a request is for.** In this order: an API key's own project; in
 single-tenant mode, `RESONANS_TENANT_ID`; the `X-Resotone-Project` header; the token's
@@ -625,10 +626,12 @@ docker compose run --rm api admin project-create --org agency --name "Site" [--i
 `project-create --id` adopts an existing tenant id, which is how content written before
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
-`org-rename`, `org-owner`, `org-restore`, `org-purge`, `org-remove-member` (the last owner
-only with `--last-owner`), `project-move` (`--dry-run`, `--add-missing-members`, `--slug`),
-`project-restore`, `project-purge` and `person-erase`; `resotone
-help` lists their flags.
+`org-rename`, `org-owner`, `org-restore`, `org-purge`, `org-remove-member`, `project-move`
+(`--dry-run`, `--add-missing-members`, `--slug`), `project-restore`, `project-purge` and
+`person-erase`; `resotone help` lists their flags. `org-remove-member` and `person-erase`
+refuse the last active owner of an organisation unless `--last-owner` is given; name a new
+owner with `org-owner`. `project-move` stops at an address that is taken in the target;
+pass another in `--slug`.
 
 The management routes (`/api/v1/me`, `/api/v1/organisations/...`, `/api/v1/projects/...`)
 are for signed-in people only; an API key gets `403`. They are listed in
@@ -808,7 +811,7 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 
 | Field | Where | Source | Why |
 | --- | --- | --- | --- |
-| `sub`, `issuer`, `display_name`, `email`, `last_login_at` | `people` | as for `users` below, once per person rather than per tenant | Identify the person across organisations and projects. Earlier releases kept this in `users`, which this release keeps, read-only, for one release. |
+| `sub`, `issuer`, `display_name`, `email`, `last_login_at` | `people` | as for `users` below, once per person rather than per tenant; `email` also from the provider's user information, when an invitation is accepted with it | Identify the person across organisations and projects. Earlier releases kept this in `users`, which this release keeps, read-only, for one release. |
 | `role`, `status` | `org_members`, `project_members` | an owner or admin, `admin` commands, or an invitation | What the person may do in an organisation and in each project. |
 | `email`, roles, `created_by`, `accepted_by`, dates | `org_invitations` | an organisation admin | An invitation to an address; kept after it closes, as the record of who let whom in. |
 | `sub` and `issuer` | `users` | the access token | Identify the user. |

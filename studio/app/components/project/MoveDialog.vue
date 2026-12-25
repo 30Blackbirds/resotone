@@ -5,6 +5,7 @@
 import { GTAlert, GTButton, GTCheckbox, GTInput, GTModal, GTSelect, useToast } from '@grundtone/vue'
 import type { ProjectDetail, ProjectMove } from '~/composables/useOrganisations'
 import { addressRefusal, changeRefusal } from '~/utils/organisations'
+import { errorCode } from '~/utils/shell'
 import type { WorkspaceOrg, WorkspaceProject } from '~/utils/workspace'
 
 const props = defineProps<{ project: WorkspaceProject; from: WorkspaceOrg; targets: WorkspaceOrg[] }>()
@@ -19,18 +20,23 @@ const plan = ref<ProjectMove | null>(null)
 const addMissing = ref(false)
 const address = ref('')
 const addressError = ref('')
-const { item, busy, error, run } = useConfirmed<ProjectDetail>(open, () => api.project(props.project.id), (e) => {
+const { item, busy, error, stale, load, run } = useConfirmed<ProjectDetail>(open, () => api.project(props.project.id), (e) => {
   addressError.value = addressRefusal(t, e)
   return addressError.value ? '' : changeRefusal(t, e)
 })
 const target = computed(() => props.targets.find((o) => o.id === to.value))
 watch(open, () => (to.value = ''))
-watch(to, async (orgId) => {
+watch(to, () => {
   plan.value = null
   addMissing.value = false
   address.value = ''
   addressError.value = ''
-  error.value = ''
+  if (!stale.value) error.value = ''
+  void preview()
+})
+/** Asks what the move would do now. The choices already made stay. */
+async function preview() {
+  const orgId = to.value
   if (!orgId) return
   try {
     const p = await api.previewMove(props.project.id, orgId)
@@ -38,19 +44,35 @@ watch(to, async (orgId) => {
   } catch (e) {
     if (to.value === orgId) error.value = changeRefusal(t, e)
   }
-})
+}
+const reload = () => Promise.all([load(), preview()])
 
 const names = (ids: string[]) =>
-  ids.map((id) => plan.value?.people.find((p) => p.personId === id)?.displayName || t('Somebody without a name')).join(', ')
+  ids
+    .map((id) => {
+      const p = plan.value?.people.find((x) => x.personId === id)
+      const name = p?.displayName || t('Somebody without a name')
+      return p?.disabled ? t('{name} (disabled)', { name }) : name
+    })
+    .join(', ')
 const ready = computed(
-  () => !!item.value && !!plan.value && !busy.value && (!plan.value.missing.length || addMissing.value) && (!plan.value.slugTaken || !!address.value.trim()),
+  () => !!item.value && !!plan.value && !busy.value && !stale.value && (!plan.value.missing.length || addMissing.value) && (!plan.value.slugTaken || !!address.value.trim()),
 )
 const move = () =>
   ready.value &&
   run(async (p) => {
-    const slug = address.value.trim()
     addressError.value = ''
-    await api.moveProject(p, { orgId: to.value, ...(addMissing.value && { addMissingMembers: true }), ...(slug && { slug }) })
+    try {
+      await api.moveProject(p, {
+        orgId: to.value,
+        ...(addMissing.value && { addMissingMembers: true }),
+        ...(plan.value?.slugTaken && { slug: address.value.trim() }),
+      })
+    } catch (e) {
+      // Not as the preview said any more: show what must be answered now.
+      if (['address_taken', 'members_missing'].includes(errorCode(e) ?? '')) await preview()
+      throw e
+    }
     toast.success(t('{project} is now in {org}', { project: p.name, org: target.value?.name ?? '' }))
     await ws.moved(to.value)
   })
@@ -94,7 +116,7 @@ const move = () =>
         />
         <p class="mv__same">{{ t('Content, files, API keys, webhooks and the project id stay the same.') }}</p>
       </template>
-      <GTAlert v-if="error || (addressError && !plan?.slugTaken)" variant="error" role="alert">{{ error || addressError }}</GTAlert>
+      <DangerRefusal :error="error || (plan?.slugTaken ? '' : addressError)" :stale="stale" @reload="reload" />
     </form>
     <template #footer>
       <GTButton variant="secondary" size="sm" @click="open = false">{{ t('Cancel') }}</GTButton>

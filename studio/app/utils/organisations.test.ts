@@ -24,6 +24,7 @@ it.each([
   [refused(409, 'last_owner'), /Promote another owner first, or delete the organisation/],
   [refused(409, 'organisation_deleted'), /just been deleted/],
   [refused(409, 'project_moved'), /just been moved/],
+  [refused(409, 'members_missing'), /members of the project have changed/],
   [refused(403), /You may not do this/],
   [refused(404), /no longer there/],
   [refused(412), /Changed by someone else/],

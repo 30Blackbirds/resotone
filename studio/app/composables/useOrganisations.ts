@@ -53,7 +53,7 @@ export interface ProjectMove {
   gains: string[]
   loses: string[]
   missing: string[]
-  people: { personId: string; displayName: string }[]
+  people: { personId: string; displayName: string; disabled?: boolean }[]
 }
 
 export interface MoveInput {

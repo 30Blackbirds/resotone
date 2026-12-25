@@ -259,6 +259,7 @@ describe('inside a project', () => {
 
   it('offers Leave project where the access is the person\'s own (US-R049)', async () => {
     open({ ...orgs.value[0]!.projects[1]!, via: 'direct' })
+    ws.org = { ...orgs.value[0]!, role: 'member' }
     const w = make()
     expect(await openMenu(w, P2)).toContain('Leave project')
     await w.findAll('[role^="menuitem"]').find((i) => i.text() === 'Leave project')!.trigger('click')
@@ -266,8 +267,13 @@ describe('inside a project', () => {
     w.unmount()
   })
 
-  it('does not offer it for access through the organisation', async () => {
-    open({ ...orgs.value[0]!.projects[1]!, via: 'organisation' })
+  it.each([
+    ['member', 'organisation'],
+    ['admin', 'direct'],
+    ['owner', 'direct'],
+  ] as const)('does not offer it to an organisation %s with access that is %s: they would keep it', async (role, via) => {
+    open({ ...orgs.value[0]!.projects[1]!, via })
+    ws.org = { ...orgs.value[0]!, role }
     const w = make()
     const items = await openMenu(w, P2)
     expect(items).toContain('All projects')

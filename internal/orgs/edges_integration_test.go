@@ -163,7 +163,7 @@ func TestOperatorRefusals(t *testing.T) {
 	}
 	_, err = e.store.OperatorGrant(ctx, unknown, owner)
 	check("grant in unknown project", err, orgs.ErrNotFound)
-	if _, err := e.store.OperatorErasePerson(ctx, issuer, ""); err == nil {
+	if _, err := e.store.OperatorErasePerson(ctx, issuer, "", false); err == nil {
 		t.Error("erased an empty subject")
 	}
 	if _, _, err := e.store.OperatorCreateOrg(ctx, "", "", nil); !errors.Is(err, orgs.ErrInvalid) {

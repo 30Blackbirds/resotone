@@ -230,7 +230,9 @@ export function useShellKeys(enabled: Ref<boolean>) {
       e.preventDefault()
       shell.togglePalette()
     } else if (id === 'help') {
+      // It would take the place of a dialog that is open, and what it holds.
       e.preventDefault()
+      if (behindDialog()) return
       shell.openDialog('shortcuts')
     } else if (!behindDialog() && editor.run(id)) {
       e.preventDefault()

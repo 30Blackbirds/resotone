@@ -372,6 +372,13 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 		id, person); err != nil {
 		return acc, fmt.Errorf("orgs: mark accepted: %w", err)
 	}
+	// The provider may tell the address only when asked (UserInfo), and never in
+	// the token: this is when it is known. Like the token's, it is contact data;
+	// what a person may accept is always asked of the provider.
+	if _, err := t.Exec(t.ctx, `update resonans_app.people set email = $2 where id = $1 and lower(email) is distinct from $2`,
+		person, email); err != nil {
+		return acc, fmt.Errorf("orgs: keep address: %w", err)
+	}
 	return acc, nil
 }
 

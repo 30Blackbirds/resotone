@@ -522,6 +522,27 @@ describe('the create dialogs', () => {
     w.unmount()
   })
 
+  it('stays open while it saves, so the links it gets are shown', async () => {
+    const link = 'https://cms.example.com/invite#token'
+    let sent!: (i: unknown) => void
+    api.createInvitation.mockReturnValueOnce(new Promise((r) => (sent = r)))
+    const w = await newOrganisation()
+    await type('Invite members', person(0).email)
+    await submit()
+    await press('Close')
+    await press('Cancel')
+    $('.gt-modal')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await tick()
+    expect(useShell().dialog.value).toBe('new-organisation')
+    sent({ id: 'i1', email: person(0).email, mailed: false, link })
+    await tick()
+    await tick()
+    expect($('code')!.textContent).toBe(link)
+    await press('Done')
+    expect(useShell().dialog.value).toBeNull()
+    w.unmount()
+  })
+
   it.each([
     [403, 'You may not create this here. Ask an organisation admin.'],
     [409, 'That name is taken. Try another.'],

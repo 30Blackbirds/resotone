@@ -34,6 +34,7 @@ export async function stubManage(api: Record<string, unknown> = {}) {
 }
 
 export const manageComponents = async () => ({
+  DangerRefusal: (await import('~/components/danger/Refusal.vue')).default,
   DangerRow: (await import('~/components/danger/Row.vue')).default,
   DangerConfirmAddress: (await import('~/components/danger/ConfirmAddress.vue')).default,
   OrganisationContacts: (await import('~/components/organisation/Contacts.vue')).default,

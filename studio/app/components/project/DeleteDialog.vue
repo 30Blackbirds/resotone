@@ -10,7 +10,7 @@ const { t } = useT()
 const api = useOrganisations()
 const ws = useWorkspace()
 const installation = useInstallation()
-const { item: project, busy, error, run } = useConfirmed<ProjectDetail>(open, () => api.project(props.projectId), (e) => changeRefusal(t, e))
+const { item: project, busy, error, stale, load, run } = useConfirmed<ProjectDetail>(open, () => api.project(props.projectId), (e) => changeRefusal(t, e))
 
 const holds = computed(() => {
   const c = project.value?.counts
@@ -34,6 +34,8 @@ const remove = (typed: string) => run((p) => ws.endAccess(() => api.deleteProjec
     :confirm-label="t('Delete project')"
     :busy="busy"
     :error="error"
+    :stale="stale"
+    @reload="load"
     @confirm="remove"
   >
     <template v-if="holds.length">

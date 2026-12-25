@@ -85,6 +85,24 @@ describe('Delete organisation', () => {
     expect(dialogText()).toContain(say)
   })
 
+  it('asks to reload when someone else changed it, and then deletes what is there now', async () => {
+    refuse(DELETE, 412)
+    await open('owner')
+    await press('Delete organisation')
+    await type('Type org-one to confirm', 'org-one')
+    await submit()
+    expect(button('Delete organisation')!.disabled).toBe(true)
+    answer('GET /api/v1/organisations/o1', { ...detail, slug: 'org-two', version: 5 })
+    answer('DELETE /api/v1/organisations/o1?confirm=org-two', null)
+    await press('Reload')
+    expect(dialogText()).not.toContain('Changed by someone else.')
+    expect(button('Delete organisation')!.disabled).toBe(true)
+    await type('Type org-two to confirm', 'org-two')
+    await submit()
+    expect(writes()[1]).toEqual(['DELETE /api/v1/organisations/o1?confirm=org-two', undefined, '"5"'])
+    expect(dialogText()).toBe('')
+  })
+
   it('stays open when the person stayed with unsaved changes', async () => {
     endAccess.mockResolvedValueOnce(false)
     await open('owner')

@@ -50,8 +50,8 @@ const projectItems = computed<MenuEntry[]>(() => [
   })),
   { id: 'all-projects', label: t('All projects'), group: 'new' },
   ...(ws.canCreateProject.value ? [{ id: 'new-project', label: t('New project'), icon: 'plus', group: 'new' }] : []),
-  // Access through the organisation cannot be left here (US-R049).
-  ...(ws.project.value?.via === 'direct' ? [{ id: 'leave-project', label: t('Leave project'), icon: 'log-out', group: 'leave' }] : []),
+  // An owner or admin of the organisation keeps access through it (US-R049).
+  ...(ws.project.value?.via === 'direct' && ws.org.value?.role === 'member' ? [{ id: 'leave-project', label: t('Leave project'), icon: 'log-out', group: 'leave' }] : []),
 ])
 
 function onOrg(e: MenuEntry) {

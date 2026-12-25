@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
@@ -29,7 +30,21 @@ func (h *Handlers) userTarget(w http.ResponseWriter, r *http.Request) (tenant, i
 	return tenant, id, true
 }
 
-// userError maps the store's answers; anything else is a 500 that says nothing.
+// storeFailed answers an error neither route family has its own words for: a
+// refusal by the project's organisation (the project is moving, the
+// organisation is being deleted) as the organisation routes answer it, and
+// anything else as a logged 500 that says nothing.
+func (h *Handlers) storeFailed(w http.ResponseWriter, r *http.Request, event string, err error) {
+	if orgs.Refuse(w, err) {
+		return
+	}
+	if h.log != nil {
+		h.log.Error(event, "path", r.URL.Path, "err", err)
+	}
+	writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+}
+
+// userError maps the store's answers.
 func (h *Handlers) userError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, users.ErrNotFound):
@@ -39,10 +54,7 @@ func (h *Handlers) userError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, users.ErrErased):
 		writeJSON(w, http.StatusConflict, errBody("this user's data has been erased"))
 	default:
-		if h.log != nil {
-			h.log.Error("users_api_failed", "path", r.URL.Path, "err", err)
-		}
-		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+		h.storeFailed(w, r, "users_api_failed", err)
 	}
 }
 

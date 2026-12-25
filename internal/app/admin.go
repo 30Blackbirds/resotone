@@ -24,7 +24,7 @@ type AdminOptions struct {
 	Org, To            string // an organisation, by id or slug
 	Name, Slug, ID     string
 	DryRun, AddMissing bool
-	LastOwner          bool // org-remove-member: also the last owner
+	LastOwner          bool // org-remove-member, person-erase: also the last owner
 }
 
 // AdminCommands are the operator's commands, for usage text and dispatch.
@@ -102,6 +102,12 @@ func (r adminRun) project() (uuid.UUID, error) {
 		return uuid.Nil, fmt.Errorf("--project must be a project uuid: %w", err)
 	}
 	return id, nil
+}
+
+// ownerForced logs that --last-owner may have left an organisation ownerless.
+func (r adminRun) ownerForced(org uuid.UUID) {
+	r.log.Warn("organisation_owner_forced", "org", org,
+		"detail", "the organisation may be without an owner; name one with `resotone admin org-owner`")
 }
 
 // inOrg is a command about the organisation --org names.
@@ -216,8 +222,7 @@ var adminCommands = []adminCommand{
 		}
 		r.log.Info("organisation_member_removed_by_operator", "org", org)
 		if r.o.LastOwner {
-			r.log.Warn("organisation_owner_forced", "org", org,
-				"detail", "the organisation may be without an owner; name one with `resotone admin org-owner`")
+			r.ownerForced(org)
 		}
 		return nil
 	})},
@@ -290,11 +295,14 @@ var adminCommands = []adminCommand{
 		return nil
 	}},
 	{"person-erase", all(needPerson), func(ctx context.Context, r adminRun) error {
-		found, err := r.s.OperatorErasePerson(ctx, r.person.Issuer, r.person.Sub)
+		done, err := r.s.OperatorErasePerson(ctx, r.person.Issuer, r.person.Sub, r.o.LastOwner)
 		if err != nil {
 			return err
 		}
-		r.log.Info("person_erased", "found", found)
+		r.log.Info("person_erased", "found", done.Found)
+		for _, org := range done.Ownerless {
+			r.ownerForced(org)
+		}
 		return nil
 	}},
 }
@@ -370,7 +378,7 @@ type operator interface {
 	OperatorRestoreProject(ctx context.Context, project uuid.UUID) error
 	OperatorPurgeProject(ctx context.Context, project uuid.UUID) (orgs.Purged, error)
 	OperatorPurgeOrganisation(ctx context.Context, org uuid.UUID) (orgs.OrgPurged, error)
-	OperatorErasePerson(ctx context.Context, issuer, sub string) (bool, error)
+	OperatorErasePerson(ctx context.Context, issuer, sub string, lastOwner bool) (orgs.Erasure, error)
 }
 
 var _ operator = (*orgs.Store)(nil)
