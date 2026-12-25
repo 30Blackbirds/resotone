@@ -1865,7 +1865,7 @@ Scenario: Bad sender
 As a person using an installation without email, I want Studio to say what is not possible, so that I do not wait for a mail that never comes.
 - Password sign-in works with no SMTP (E2E, API).
 - Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
-- With no SMTP, a new account is usable without confirmation, or the first administrator confirms accounts by hand (E2E). [CLARIFY: the use case does not say how accounts are confirmed without mail.]
+- With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line (US-R014) (decided 2026-12-25) (E2E).
 - A password cannot be reset without email; the person is told to contact the installation administrator or the support address (E2E). [CLARIFY]
 - The invitation dialog explains the missing mail and offers no sending (E2E, US-R317).
 - The state is read from the server's configuration, not guessed from a failed send (Integration).
@@ -2140,7 +2140,7 @@ Delivery
 
 Installation
 55. Does any installation setting ever get a Studio screen? Where are settings documented? Restart or reload? (US-R387)
-56. Accounts and password reset without email. (US-R381)
+56. Password reset without email; accounts are answered (US-R014). (US-R381)
 57. OIDC scopes, linking existing accounts, role mapping, removal on loss of a group, unknown organisations. (US-R382, US-R383)
 58. How theme tokens are supplied; contrast warnings. (US-R384)
 59. Is a usage limit built at all, and what happens at a limit? (US-R386)

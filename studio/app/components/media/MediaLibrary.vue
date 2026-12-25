@@ -100,11 +100,11 @@ async function load(more = false) {
       cursor: more ? (next.value ?? undefined) : undefined,
       limit: PAGE,
     })
+    rules.value = page.rules
     if (mine !== seq) return // a newer search answered first
     assets.value = more ? appendPage(assets.value, page.assets) : page.assets
     total.value = page.total
     next.value = page.nextCursor
-    rules.value = page.rules
     emit('count', page.total)
   } catch (e) {
     if (mine === seq) problem.value = problemOf(e)
@@ -113,9 +113,12 @@ async function load(more = false) {
   }
 }
 
+/** The first answer about the project's rules, or that there is none: a file
+ *  chosen before it is checked against them once they are known. */
+let rulesKnown: Promise<void> | undefined
 onMounted(() => {
   loadFolders()
-  load()
+  rulesKnown = load()
 })
 watch([folder, kindFilter, unused, bin], () => load())
 // GTSearchField waits 250 ms after the last key before it changes the query.
@@ -177,17 +180,24 @@ const uploadRows = computed<FileUploadProgress[]>(() =>
 )
 const showUpload = ref(props.startUpload)
 
+const tooLarge = (maxBytes: number) => t('Larger than {max}, the limit for this project.', { max: formatBytes(maxBytes, locale) })
+const wrongType = () => t('This type of file is not allowed in this project.')
 function refusal(file: File): string | null {
   const r = checkUpload(file, rules.value)
   if (!r) return null
-  return r.reason === 'too_large'
-    ? t('Larger than {max}, the limit for this project.', { max: formatBytes(r.maxBytes, locale) })
-    : t('This type of file is not allowed in this project.')
+  return r.reason === 'too_large' ? tooLarge(r.maxBytes) : wrongType()
+}
+/** Why the server refused a file, in the words used here when it is one of the
+ *  project's rules: they are unknown when the library could not be read. */
+function serverRefusal(e: unknown): string {
+  const p = problemOf(e)
+  return p.maxBytes ? tooLarge(p.maxBytes) : p.allowed ? wrongType() : p.message
 }
 
 /** Sends one file, its row showing the progress; the asset, or null when refused. */
 async function send(u: Upload): Promise<MediaAsset | null> {
   Object.assign(u, { state: 'sending', progress: 0, message: undefined })
+  await rulesKnown
   const early = refusal(u.file)
   if (early) {
     Object.assign(u, { state: 'refused', message: early, final: true })
@@ -198,7 +208,7 @@ async function send(u: Upload): Promise<MediaAsset | null> {
     Object.assign(u, { state: 'done', progress: 1 })
     return a
   } catch (e) {
-    Object.assign(u, { state: 'refused', message: problemOf(e).message })
+    Object.assign(u, { state: 'refused', message: serverRefusal(e) })
     return null
   }
 }

@@ -1,48 +1,96 @@
 <script setup lang="ts">
 // The organisation's members (US-R027): who is in it, with their role there
 // and in its projects, and who is invited (US-R036). An organisation admin sees
-// everyone and invites more (US-R035); a member sees how many there are. A
-// normal page, not an overlay. In dev mode there is no sign-in, so there are
+// everyone, invites more (US-R035), and disables and removes people (US-R031,
+// US-R032); a member sees how many there are and whom to ask (US-R028). A normal
+// page, not an overlay. In dev mode there is no sign-in, so there are
 // no members to show.
-import { GTAlert, GTAvatar, GTButton, GTCard, GTIcon, GTTable } from '@grundtone/vue'
-import type { OrgInvitation, OrgMemberList } from '~/composables/useResonans'
+import { GTAlert, GTAvatar, GTButton, GTCard, GTIcon, GTTable, useToast } from '@grundtone/vue'
+import type { OrgInvitation, OrgMember, OrgMemberList } from '~/composables/useResonans'
 import { grantList } from '~/utils/invitations'
-import { orgRoleLabel } from '~/utils/workspace'
+import { changeRefusal } from '~/utils/organisations'
+import { disabledNote, orgRoleLabel } from '~/utils/workspace'
 
 const { t } = useT()
 const auth = useAuth()
 const ws = useWorkspace()
+const api = useOrganisations()
+const toast = useToast()
 
 /** Whether the person runs the organisation: sees its members and invites. */
-const admin = computed(() => auth.enabled.value && !!ws.org.value && ws.org.value.role !== 'member')
+const admin = computed(() => auth.enabled.value && !!ws.org.value && !ws.org.value.disabled && ws.org.value.role !== 'member')
 const invitations = useInvitations(() => (admin.value ? ws.org.value?.id : undefined))
 const inviting = ref(false)
 
 const list = ref<OrgMemberList | null>(null)
 const failed = ref(false)
+/** Reads the members of the open organisation; an answer about one that was
+ *  left meanwhile is dropped. */
+async function load() {
+  const id = ws.org.value?.id
+  failed.value = false
+  if (!auth.enabled.value || !id || ws.org.value?.disabled) return
+  try {
+    const answer = await api.members(id)
+    if (ws.org.value?.id === id) list.value = answer
+  } catch {
+    if (ws.org.value?.id === id) failed.value = true
+  }
+}
 watch(
   () => ws.org.value?.id,
-  async (id) => {
+  () => {
     list.value = null
-    failed.value = false
     invitations.passOn.value = null
-    if (!auth.enabled.value || !id) return
     void invitations.load()
-    try {
-      list.value = await useResonans().orgMembers(id)
-    } catch {
-      failed.value = true
-    }
+    void load()
   },
   { immediate: true },
 )
+
+// --- Disabling and removing (US-R031, US-R032) ---
+
+/** The member asked about, and whether the question is on screen. */
+const removing = ref<OrgMember | null>(null)
+const asking = ref(false)
+/** The person a change is on its way for. */
+const changing = ref('')
+
+/** Oneself leaves below the table; an owner is changed by owners only. */
+const mayChange = (m: OrgMember) =>
+  admin.value && m.personId !== ws.me.value?.person.id && (m.role !== 'owner' || ws.org.value?.role === 'owner')
+
+/** Makes the change, says how it went, and reads the list again either way. */
+async function change(m: OrgMember, act: (orgId: string) => Promise<unknown>, done: string) {
+  const id = ws.org.value?.id
+  if (!id || changing.value) return
+  changing.value = m.personId
+  try {
+    await act(id)
+    toast.success(done)
+  } catch (e) {
+    toast.error(changeRefusal(t, e))
+  } finally {
+    changing.value = ''
+  }
+  await Promise.all([load(), invitations.load()])
+}
+const nameOf = (m: OrgMember) => m.displayName || m.email || ''
+const setDisabled = (m: OrgMember, disabled: boolean) =>
+  change(m, (org) => api.setMemberDisabled(org, m.personId, disabled), disabled ? t('{name} is disabled', { name: nameOf(m) }) : t('{name} is enabled', { name: nameOf(m) }))
+async function remove() {
+  const m = removing.value
+  if (!m) return
+  await change(m, (org) => api.removeMember(org, m.personId), t('{name} is removed. API keys they created keep working.', { name: nameOf(m) }))
+  asking.value = false
+}
 
 const columns = computed(() => [
   { key: 'name', label: t('Name') },
   { key: 'email', label: t('Email') },
   { key: 'role', label: t('Role in organisation') },
   { key: 'projects', label: t('Projects') },
-  ...(invitations.open.value.length ? [{ key: 'action', label: t('Invitation'), width: '120px' }] : []),
+  ...(rows.value.some((r) => r.invitation || r.member) ? [{ key: 'action', label: t('Actions'), width: '200px' }] : []),
 ])
 /** What someone reaches: an owner or admin every project. */
 const reach = (role: string, grants: Parameters<typeof grantList>[1]) =>
@@ -52,11 +100,16 @@ const waiting = (i: OrgInvitation) =>
 
 interface Row extends Record<string, unknown> {
   name: string
+  disabled?: boolean
+  /** Set when the person may change the member. */
+  member?: OrgMember
   invitation?: OrgInvitation
 }
 const rows = computed<Row[]>(() => [
   ...(list.value?.members ?? []).map((m) => ({
-    name: m.displayName || m.email || '',
+    name: nameOf(m),
+    disabled: m.status === 'disabled',
+    member: mayChange(m) ? m : undefined,
     email: m.email ?? '',
     role: orgRoleLabel(t, m.role),
     projects: reach(m.role, m.projects),
@@ -70,6 +123,11 @@ const rows = computed<Row[]>(() => [
   })),
 ])
 const invited = (row: Record<string, unknown>) => (row as Row).invitation
+const memberOf = (row: Record<string, unknown>) => ((row as Row).member ? [(row as Row).member!] : [])
+function ask(m: OrgMember) {
+  removing.value = m
+  asking.value = true
+}
 </script>
 
 <template>
@@ -91,6 +149,7 @@ const invited = (row: Record<string, unknown>) => (row as Row).invitation
       <GTAlert v-if="!auth.enabled.value" variant="info" class="mem__gap">
         {{ t('Development mode has no sign-in, so there are no members. Every space is open to you.') }}
       </GTAlert>
+      <GTAlert v-else-if="ws.org.value?.disabled" variant="warning" class="mem__gap">{{ disabledNote(t, ws.org.value.name) }}</GTAlert>
       <GTAlert v-else-if="failed" variant="error" class="mem__gap">{{ t('Could not load the members. Try again.') }}</GTAlert>
       <template v-else-if="list">
         <GTTable v-if="list.members?.length" class="mem__gap" :columns="columns" :rows="rows" :caption="t('Members')">
@@ -98,6 +157,7 @@ const invited = (row: Record<string, unknown>) => (row as Row).invitation
             <span class="mem__who" :class="{ 'mem__who--invited': invited(row) }">
               <GTAvatar v-bind="invited(row) ? { initials: '?' } : { name: (row as Row).name }" size="xs" decorative />
               {{ (row as Row).name }}
+              <span v-if="(row as Row).disabled" class="mem__off">{{ t('Disabled') }}</span>
             </span>
           </template>
           <template #cell-email="{ value }"><span class="mem__mail">{{ value }}</span></template>
@@ -106,11 +166,24 @@ const invited = (row: Record<string, unknown>) => (row as Row).invitation
               <InvitationsWithdraw v-if="i?.status === 'pending'" :invitation="i" @withdraw="invitations.withdraw(i)" />
               <GTButton v-else-if="i" variant="outlined" size="sm" @click="invitations.renew(i)">{{ t('Renew') }}</GTButton>
             </template>
+            <span v-for="m in memberOf(row)" :key="m.personId" class="mem__acts">
+              <GTButton
+                variant="outlined"
+                size="sm"
+                :disabled="!!changing"
+                :aria-label="m.status === 'disabled' ? t('Enable {name}', { name: nameOf(m) }) : t('Disable {name}', { name: nameOf(m) })"
+                @click="setDisabled(m, m.status !== 'disabled')"
+              >
+                {{ m.status === 'disabled' ? t('Enable') : t('Disable') }}
+              </GTButton>
+              <GTButton variant="outlined" size="sm" :disabled="!!changing" @click="ask(m)">{{ t('Remove') }}</GTButton>
+            </span>
           </template>
         </GTTable>
         <p v-else class="mem__gap mem__sub">
           {{ list.memberCount === 1 ? t('{n} member', { n: list.memberCount }) : t('{n} members', { n: list.memberCount }) }}.
           {{ t('Only an organisation admin sees who they are.') }}
+          <OrganisationContacts v-if="ws.org.value" :org-id="ws.org.value.id" />
         </p>
         <GTAlert v-if="invitations.failed.value" variant="error" class="mem__gap">
           {{ t('Could not load the invitations. Try again.') }}
@@ -119,7 +192,9 @@ const invited = (row: Record<string, unknown>) => (row as Row).invitation
           <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ t('A member\'s role per project is set in the project\'s settings') }}
         </p>
       </template>
+      <OrganisationManage v-if="auth.enabled.value && ws.org.value && !ws.org.value.disabled" :org="ws.org.value" />
     </GTCard>
+    <OrganisationRemoveDialog v-if="removing && ws.org.value" v-model:open="asking" :name="nameOf(removing)" :org="ws.org.value.name" :busy="!!changing" @confirm="remove" />
     <InvitationsInviteDialog v-if="admin && ws.org.value" v-model:open="inviting" :org="ws.org.value" @sent="invitations.sent" />
   </div>
 </template>
@@ -161,6 +236,14 @@ const invited = (row: Record<string, unknown>) => (row as Row).invitation
 }
 .mem__who--invited :deep(.gt-avatar) {
   border-style: dashed;
+}
+.mem__off {
+  font-size: 13px;
+  color: var(--rz-text-muted);
+}
+.mem__acts {
+  display: flex;
+  gap: 8px;
 }
 .mem__mail {
   font: 13px var(--rz-font-mono);

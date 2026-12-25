@@ -1,8 +1,10 @@
 // The organisation's Members page (US-R027): who is in it and what they may
-// do, who is invited, and inviting someone (US-R035, US-R036).
+// do, who is invited, and inviting someone (US-R035, US-R036), and disabling
+// and removing someone (US-R031, US-R032).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
+import { clearRequests, dialogText, manageComponents, refuse, request, stubManage, writes, answer } from '~/test/manage'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import type { OrgInvitation, OrgMember, OrgMemberList } from '~/composables/useResonans'
 import type { WorkspaceOrg } from '~/utils/workspace'
@@ -17,7 +19,8 @@ const P2 = band(1).name
 const [OWNER, ADMIN, MEMBER, INVITED] = [person(0), person(1), person(2), person(3)]
 
 const org = ref<WorkspaceOrg>()
-vi.stubGlobal('useWorkspace', () => ({ org }))
+vi.stubGlobal('useWorkspace', () => ({ org, me: ref({ person: { id: OWNER.email } }), endAccess: vi.fn(), loadMe: vi.fn() }))
+vi.stubGlobal('useInstallation', () => ({ info: ref(null) }))
 const enabled = ref(true)
 vi.stubGlobal('useAuth', () => ({ enabled }))
 const member = (p: { name: string; email: string }, role: string, projects: OrgMember['projects'] = []): OrgMember => ({
@@ -41,14 +44,16 @@ const invitation = (status: OrgInvitation['status'], more: Partial<OrgInvitation
   ...more,
 })
 const api = {
-  orgMembers: vi.fn(async (): Promise<OrgMemberList> => ({ memberCount: 3 })),
   listInvitations: vi.fn(async (): Promise<OrgInvitation[]> => []),
   createInvitation: vi.fn(),
   revokeInvitation: vi.fn(async () => ({})),
 }
-vi.stubGlobal('useResonans', () => api)
+const MEMBERS = 'GET /api/v1/organisations/o1/members'
+const members = (list: OrgMemberList) => answer(MEMBERS, list)
+await stubManage(api)
 vi.stubGlobal('useInvitations', (await import('~/composables/useInvitations')).useInvitations)
 const components = {
+  ...(await manageComponents()),
   CopyBox: (await import('~/components/CopyBox.vue')).default,
   InvitationsInviteDialog: (await import('~/components/invitations/InviteDialog.vue')).default,
   InvitationsWithdraw: (await import('~/components/invitations/Withdraw.vue')).default,
@@ -57,7 +62,7 @@ const components = {
 const Page = (await import('./organization.vue')).default
 
 let page: VueWrapper
-async function open(role: WorkspaceOrg['role'] = 'owner') {
+async function open(role: WorkspaceOrg['role'] = 'owner', more: Partial<WorkspaceOrg> = {}) {
   org.value = {
     id: 'o1',
     name: ORG,
@@ -67,6 +72,7 @@ async function open(role: WorkspaceOrg['role'] = 'owner') {
       { id: 'p1', name: P1, orgId: 'o1', role: 'admin' },
       { id: 'p2', name: P2, orgId: 'o1', role: 'admin' },
     ],
+    ...more,
   }
   page = mount(Page, { global: { plugins: [plugins], components }, attachTo: document.body })
   await flushPromises()
@@ -90,7 +96,9 @@ beforeEach(() => {
   resetNuxt()
   vi.clearAllMocks()
   enabled.value = true
-  api.orgMembers.mockResolvedValue({
+  clearRequests()
+  answer('GET /api/v1/organisations/o1/contacts', { contacts: [{ personId: 'x', displayName: OWNER.name, role: 'owner' }] })
+  members({
     memberCount: 3,
     members: [
       member(OWNER, 'owner'),
@@ -113,7 +121,7 @@ describe('the members', () => {
   })
 
   it('says None for a member with no project', async () => {
-    api.orgMembers.mockResolvedValue({ memberCount: 1, members: [member(MEMBER, 'member')] })
+    members({ memberCount: 1, members: [member(MEMBER, 'member')] })
     await open()
     expect(rows()[0]![3]).toBe('None')
   })
@@ -125,9 +133,10 @@ describe('the members', () => {
   })
 
   it('shows a plain member only how many there are, and asks for no invitations', async () => {
-    api.orgMembers.mockResolvedValue({ memberCount: 3 })
+    members({ memberCount: 3 })
     await open('member')
     expect(page.text()).toContain('3 members')
+    expect(page.text()).toContain(`Owners and admins: ${OWNER.name}`)
     expect(page.find('table').exists()).toBe(false)
     expect(button('Invite member')).toBeUndefined()
     expect(api.listInvitations).not.toHaveBeenCalled()
@@ -237,5 +246,68 @@ describe('Invite member', () => {
     expect(page.get('code').text()).toBe(link)
     expect(page.text()).toContain(`No email was sent. Send this link to ${INVITED.email}:`)
     expect(toast.success).not.toHaveBeenCalled()
+  })
+})
+
+describe('disabling and removing', () => {
+  /** The actions offered in each member's row. */
+  const actions = () => page.findAll('tbody tr').map((r) => r.findAll('button').map((b) => b.text()))
+
+  it.each([
+    ['owner', [[], ['Disable', 'Remove'], ['Disable', 'Remove']]],
+    ['admin', [[], ['Disable', 'Remove'], ['Disable', 'Remove']]],
+  ] as const)('offers an %s what they may do, and nothing about themselves', async (role, want) => {
+    await open(role)
+    expect(actions()).toEqual(want)
+  })
+
+  it('offers an admin nothing about an owner', async () => {
+    members({ memberCount: 2, members: [member(MEMBER, 'owner'), member(ADMIN, 'admin')] })
+    await open('admin')
+    expect(actions()).toEqual([[], ['Disable', 'Remove']])
+  })
+
+  it('asks before it removes, saying what is lost and what is kept', async () => {
+    const REMOVE = `DELETE /api/v1/organisations/o1/members/${encodeURIComponent(MEMBER.email)}`
+    answer(REMOVE, {})
+    await open()
+    page.findAll('tbody tr')[2]!.findAll('button')[1]!.element.click()
+    await flushPromises()
+    expect(writes()).toEqual([])
+    for (const say of [`${MEMBER.name} loses access`, 'Open invitations to them are withdrawn', 'What they made stays', 'API keys they created keep working']) expect(dialogText()).toContain(say)
+    members({ memberCount: 2, members: [member(OWNER, 'owner'), member(ADMIN, 'admin')] })
+    await press('Remove member')
+    expect(writes().map(([k]) => k)).toEqual([REMOVE])
+    expect(rows()).toHaveLength(2)
+    expect(api.listInvitations).toHaveBeenCalledTimes(2)
+    expect(toast.success).toHaveBeenCalledWith(`${MEMBER.name} is removed. API keys they created keep working.`)
+  })
+
+  it('disables and enables, and the row says so', async () => {
+    const path = `POST /api/v1/organisations/o1/members/${encodeURIComponent(MEMBER.email)}`
+    answer(`${path}/disable`, {})
+    answer(`${path}/enable`, {})
+    await open()
+    members({ memberCount: 1, members: [{ ...member(MEMBER, 'member'), status: 'disabled' }] })
+    page.findAll('tbody tr')[2]!.findAll('button')[0]!.element.click()
+    await flushPromises()
+    expect(rows()[0]![0]).toContain('Disabled')
+    await press('Enable')
+    expect(writes().map(([k]) => k)).toEqual([`${path}/disable`, `${path}/enable`])
+  })
+
+  it('says why a change was refused', async () => {
+    refuse(`POST /api/v1/organisations/o1/members/${encodeURIComponent(ADMIN.email)}/disable`, 409, 'last_owner')
+    await open()
+    page.findAll('tbody tr')[1]!.findAll('button')[0]!.element.click()
+    await flushPromises()
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Promote another owner first'))
+  })
+
+  it('tells a disabled member so, asks for nothing, and offers nothing', async () => {
+    await open('admin', { disabled: true })
+    expect(page.text()).toContain(`Your account is disabled in ${ORG}.`)
+    expect(page.findAll('button')).toEqual([])
+    expect(request).not.toHaveBeenCalled()
   })
 })

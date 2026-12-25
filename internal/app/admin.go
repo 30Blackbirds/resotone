@@ -24,6 +24,7 @@ type AdminOptions struct {
 	Org, To            string // an organisation, by id or slug
 	Name, Slug, ID     string
 	DryRun, AddMissing bool
+	LastOwner          bool // org-remove-member, person-erase: also the last owner
 }
 
 // AdminCommands are the operator's commands, for usage text and dispatch.
@@ -101,6 +102,12 @@ func (r adminRun) project() (uuid.UUID, error) {
 		return uuid.Nil, fmt.Errorf("--project must be a project uuid: %w", err)
 	}
 	return id, nil
+}
+
+// ownerForced logs that --last-owner may have left an organisation ownerless.
+func (r adminRun) ownerForced(org uuid.UUID) {
+	r.log.Warn("organisation_owner_forced", "org", org,
+		"detail", "the organisation may be without an owner; name one with `resotone admin org-owner`")
 }
 
 // inOrg is a command about the organisation --org names.
@@ -210,11 +217,13 @@ var adminCommands = []adminCommand{
 		return nil
 	})},
 	{"org-remove-member", all(needOrg, needPerson), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
-		if err := r.s.OperatorRemoveMember(ctx, org, r.person.Issuer, r.person.Sub); err != nil {
+		if err := r.s.OperatorRemoveMember(ctx, org, r.person.Issuer, r.person.Sub, r.o.LastOwner); err != nil {
 			return err
 		}
-		r.log.Warn("organisation_member_removed_by_operator", "org", org,
-			"detail", "an owner removed this way may leave the organisation without one; name one with `resotone admin org-owner`")
+		r.log.Info("organisation_member_removed_by_operator", "org", org)
+		if r.o.LastOwner {
+			r.ownerForced(org)
+		}
 		return nil
 	})},
 	{"project-create", all(needOrg, needName, func(o *AdminOptions) error {
@@ -254,11 +263,11 @@ var adminCommands = []adminCommand{
 		if err != nil {
 			return err
 		}
-		mv, err := r.s.OperatorMoveProject(ctx, project, to, r.o.AddMissing, r.o.DryRun)
+		mv, err := r.s.OperatorMoveProject(ctx, project, to, orgs.MoveOptions{AddMissing: r.o.AddMissing, DryRun: r.o.DryRun, Slug: r.o.Slug})
 		if err != nil {
 			return err
 		}
-		r.log.Info("project_moved", "project", mv.ProjectID, "from", mv.From, "to", mv.To, "slug", mv.Slug,
+		r.log.Info("project_moved", "project", mv.ProjectID, "from", mv.From, "to", mv.To, "slug", mv.Slug, "slugTaken", mv.SlugTaken,
 			"dryRun", mv.DryRun, "missingMembers", len(mv.Missing), "addedMembers", len(mv.AddedMembers))
 		return nil
 	}},
@@ -286,11 +295,14 @@ var adminCommands = []adminCommand{
 		return nil
 	}},
 	{"person-erase", all(needPerson), func(ctx context.Context, r adminRun) error {
-		found, err := r.s.OperatorErasePerson(ctx, r.person.Issuer, r.person.Sub)
+		done, err := r.s.OperatorErasePerson(ctx, r.person.Issuer, r.person.Sub, r.o.LastOwner)
 		if err != nil {
 			return err
 		}
-		r.log.Info("person_erased", "found", found)
+		r.log.Info("person_erased", "found", done.Found)
+		for _, org := range done.Ownerless {
+			r.ownerForced(org)
+		}
 		return nil
 	}},
 }
@@ -360,13 +372,13 @@ type operator interface {
 	OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) error
 	OperatorSetOwner(ctx context.Context, org uuid.UUID, id auth.Identity) error
 	OperatorRestoreOrg(ctx context.Context, org uuid.UUID) error
-	OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string) error
+	OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string, lastOwner bool) error
 	OperatorCreateProject(ctx context.Context, org, id uuid.UUID, name, slug string) (uuid.UUID, bool, error)
-	OperatorMoveProject(ctx context.Context, project, to uuid.UUID, addMissing, dryRun bool) (orgs.Move, error)
+	OperatorMoveProject(ctx context.Context, project, to uuid.UUID, o orgs.MoveOptions) (orgs.Move, error)
 	OperatorRestoreProject(ctx context.Context, project uuid.UUID) error
 	OperatorPurgeProject(ctx context.Context, project uuid.UUID) (orgs.Purged, error)
 	OperatorPurgeOrganisation(ctx context.Context, org uuid.UUID) (orgs.OrgPurged, error)
-	OperatorErasePerson(ctx context.Context, issuer, sub string) (bool, error)
+	OperatorErasePerson(ctx context.Context, issuer, sub string, lastOwner bool) (orgs.Erasure, error)
 }
 
 var _ operator = (*orgs.Store)(nil)

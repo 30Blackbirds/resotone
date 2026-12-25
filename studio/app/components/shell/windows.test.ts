@@ -4,9 +4,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
+import { answer, clearRequests, dialogText, field, manageComponents, press, refuse, stubManage, type, writes } from '~/test/manage'
 import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { WorkspaceProject } from '~/utils/workspace'
-import { album, band, organisation } from '../../../test/fake'
+import { album, band, organisation, person } from '../../../test/fake'
 
 // Fake names from rockfaker (seed 42); ids, slugs and keys stay structural.
 const DOC = album(0).title
@@ -34,6 +35,10 @@ const project = ref<WorkspaceProject | null>(woody)
 const loadMe = vi.fn(async () => {})
 const openProject = vi.fn(async () => {})
 const switchOrg = vi.fn(async () => {})
+const endAccess = vi.fn(async (act: () => Promise<unknown>) => {
+  await act()
+  return true
+})
 vi.stubGlobal('useWorkspace', () => ({
   projectOpen,
   project,
@@ -48,6 +53,7 @@ vi.stubGlobal('useWorkspace', () => ({
   loadMe,
   openProject,
   switchOrg,
+  endAccess,
 }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 const api = {
@@ -57,8 +63,9 @@ const api = {
   ),
   createProject: vi.fn(async () => ({ id: 'new', name: P4, orgId: 'o1' })),
   createOrganisation: vi.fn(async () => ({ id: 'o9', name: ORG3 })),
+  createInvitation: vi.fn(),
 }
-vi.stubGlobal('useResonans', () => api)
+await stubManage(api)
 const installation = {
   info: ref({ name: 'Resotone', version: '1', publicUrl: 'https://cms.example.com/', defaultLocale: 'da', links: {} }),
   failed: ref(false),
@@ -71,6 +78,9 @@ const { useMediaOverlay } = await import('~/composables/useMediaOverlay')
 vi.stubGlobal('useMediaOverlay', useMediaOverlay)
 const { useShell, useEditorCommands, IN_OVERLAY } = await stubShell()
 const components = {
+  ...(await manageComponents()),
+  CopyBox: (await import('~/components/CopyBox.vue')).default,
+  InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
   ShellStatusLamp: (await import('./StatusLamp.vue')).default,
 }
 const mountIt = async (path: string, props: Record<string, unknown> = {}) => {
@@ -93,6 +103,11 @@ beforeEach(() => {
   api.schema.mockClear()
   api.listDocuments.mockClear()
   api.createProject.mockReset().mockResolvedValue({ id: 'new', name: P4, orgId: 'o1' })
+  clearRequests()
+  answer('GET /api/v1/organisations/o1/contacts', { contacts: [] })
+  switchOrg.mockClear()
+  endAccess.mockClear()
+  api.createInvitation.mockReset().mockResolvedValue({ mailed: true })
   api.createOrganisation.mockReset().mockResolvedValue({ id: 'o9', name: ORG3 })
   loadMe.mockClear()
   openProject.mockClear()
@@ -416,10 +431,115 @@ describe('the create dialogs', () => {
     const w = await mountIt('./CreateDialog.vue', { kind: 'organisation' })
     useShell().dialog.value = 'new-organisation'
     await tick()
+    expect(document.body.textContent).toContain('An organisation holds projects and the people who work on them')
     await fill(ORG3)
+    expect(field('Address in Studio').value).toBe('kulturskolen-nephew')
+    expect(field('Invite members').placeholder).toBe('Emails, separated by commas')
+    expect(document.body.textContent).toContain('You can do this later')
     await submit()
-    expect(api.createOrganisation).toHaveBeenCalledWith(ORG3)
+    expect(api.createOrganisation).toHaveBeenCalledWith(ORG3, 'kulturskolen-nephew')
+    expect(api.createInvitation).not.toHaveBeenCalled()
     expect(switchOrg).toHaveBeenCalledWith('o9')
+    expect(useShell().dialog.value).toBeNull()
+    w.unmount()
+  })
+
+  async function newOrganisation() {
+    const w = await mountIt('./CreateDialog.vue', { kind: 'organisation' })
+    useShell().dialog.value = 'new-organisation'
+    await tick()
+    await fill(ORG3)
+    return w
+  }
+
+  it.each([
+    [409, 'address_taken', 'This address is taken. Choose another.'],
+    [400, undefined, 'Use 2 to 40 lowercase letters'],
+  ])('says under the address what is wrong with it (US-R021): %s', async (statusCode, code, say) => {
+    api.createOrganisation.mockRejectedValue({ statusCode, data: { code } })
+    const w = await newOrganisation()
+    await type('Address in Studio', 'api')
+    await submit()
+    expect(field('Address in Studio').getAttribute('aria-invalid')).toBe('true')
+    expect(document.body.textContent).toContain(say)
+    expect(useShell().dialog.value).toBe('new-organisation')
+    await type('Address in Studio', 'other')
+    expect(document.body.textContent).not.toContain(say)
+    w.unmount()
+  })
+
+  it('invites the addresses as members with no projects', async () => {
+    const w = await newOrganisation()
+    await type('Invite members', `${person(0).email}, ${person(1).email}`)
+    await submit()
+    expect(api.createInvitation.mock.calls).toEqual(
+      [0, 1].map((i) => ['o9', { email: person(i).email, orgRole: 'member', grants: [], expiresInDays: 14 }]),
+    )
+    expect(useShell().dialog.value).toBeNull()
+    w.unmount()
+  })
+
+  it('creates nothing while something typed is not an address', async () => {
+    const w = await newOrganisation()
+    await type('Invite members', `${person(0).email}, nobody`)
+    await submit()
+    expect(document.body.textContent).toContain('Not an email address: nobody')
+    expect(api.createOrganisation).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('shows the links no mail carried, and whom it could not invite, before it closes', async () => {
+    const link = 'https://cms.example.com/invite#token'
+    api.createInvitation.mockResolvedValueOnce({ id: 'i1', email: person(0).email, mailed: false, link }).mockRejectedValueOnce({ statusCode: 500 })
+    const w = await newOrganisation()
+    await type('Invite members', `${person(0).email}, ${person(1).email}`)
+    await submit()
+    expect($('code')!.textContent).toBe(link)
+    expect(document.body.textContent).toContain(`Not invited: ${person(1).email}.`)
+    expect(switchOrg).toHaveBeenCalledWith('o9')
+    await press('Done')
+    expect(useShell().dialog.value).toBeNull()
+    w.unmount()
+  })
+
+  it.each([
+    ['Cancel', () => press('Cancel')],
+    ['the close box', () => press('Close')],
+    ['Esc', async () => {
+      $('.gt-modal input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await tick()
+    }],
+    ['a click outside', async () => {
+      const outside = $('.gt-modal')!
+      for (const e of ['mousedown', 'mouseup', 'click']) outside.dispatchEvent(new MouseEvent(e, { bubbles: true }))
+      await tick()
+    }],
+  ])('closes with %s and creates nothing (US-R021)', async (_, close) => {
+    const w = await newOrganisation()
+    await close()
+    expect(useShell().dialog.value).toBeNull()
+    expect(api.createOrganisation).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('stays open while it saves, so the links it gets are shown', async () => {
+    const link = 'https://cms.example.com/invite#token'
+    let sent!: (i: unknown) => void
+    api.createInvitation.mockReturnValueOnce(new Promise((r) => (sent = r)))
+    const w = await newOrganisation()
+    await type('Invite members', person(0).email)
+    await submit()
+    await press('Close')
+    await press('Cancel')
+    $('.gt-modal')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await tick()
+    expect(useShell().dialog.value).toBe('new-organisation')
+    sent({ id: 'i1', email: person(0).email, mailed: false, link })
+    await tick()
+    await tick()
+    expect($('code')!.textContent).toBe(link)
+    await press('Done')
+    expect(useShell().dialog.value).toBeNull()
     w.unmount()
   })
 
@@ -457,6 +577,37 @@ describe('the create dialogs', () => {
     await fill('   ')
     await submit()
     expect(api.createProject).not.toHaveBeenCalled()
+    w.unmount()
+  })
+})
+
+describe('Leave project (US-R049)', () => {
+  const LEAVE = 'DELETE /api/v1/projects/p1/members/me'
+  async function ask() {
+    const w = await mountIt('./LeaveProjectDialog.vue')
+    useShell().dialog.value = 'leave-project'
+    await tick()
+    return w
+  }
+
+  it('asks first, and then leaves', async () => {
+    answer(LEAVE, null)
+    const w = await ask()
+    expect(dialogText()).toContain(`Leave ${P1}?`)
+    expect(dialogText()).toContain('You can no longer open the project.')
+    expect(writes()).toEqual([])
+    await press('Leave')
+    expect(writes().map(([k]) => k)).toEqual([LEAVE])
+    expect(endAccess).toHaveBeenCalledOnce()
+    expect(useShell().dialog.value).toBeNull()
+    w.unmount()
+  })
+
+  it('closes when it was refused, and stays in the project', async () => {
+    refuse(LEAVE, 409)
+    const w = await ask()
+    await press('Leave')
+    expect(useShell().dialog.value).toBeNull()
     w.unmount()
   })
 })

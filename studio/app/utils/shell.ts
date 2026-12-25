@@ -256,6 +256,8 @@ export interface InstallationInfo {
   publicUrl: string
   defaultLocale: string
   supportAddress?: string
+  /** Days that what is deleted can be restored; 0 is until it is removed by hand. */
+  binRetentionDays: number
   links: { documentation?: string; changelog?: string; reportProblem?: string }
 }
 

@@ -37,22 +37,24 @@ func (t *txn) eraseIfAlone(person uuid.UUID) (bool, error) {
 	if err := t.scope("app.person_id", person.String()); err != nil {
 		return false, err
 	}
-	var any bool
-	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members where person_id = $1)`, person).Scan(&any); err != nil {
-		return false, fmt.Errorf("orgs: remaining memberships: %w", err)
-	}
-	if any {
-		return false, nil
-	}
+	// The person is locked before their memberships are counted, so an
+	// invitation accepted at this moment is either counted or refused.
 	var issuer, sub, status string
 	var email *string
-	err := t.QueryRow(t.ctx, `select issuer, sub, email, status from resonans_app.people where id = $1`, person).
+	err := t.QueryRow(t.ctx, `select issuer, sub, email, status from resonans_app.people where id = $1 for update`, person).
 		Scan(&issuer, &sub, &email, &status)
 	if errors.Is(err, pgx.ErrNoRows) || status == "erased" {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("orgs: read person: %w", err)
+	}
+	var any bool
+	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members where person_id = $1)`, person).Scan(&any); err != nil {
+		return false, fmt.Errorf("orgs: remaining memberships: %w", err)
+	}
+	if any {
+		return false, nil
 	}
 	addrs, err := t.eraseAccount(person)
 	if err != nil {

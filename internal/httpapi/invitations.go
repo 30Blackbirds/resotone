@@ -43,10 +43,7 @@ func (h *Handlers) invitationError(w http.ResponseWriter, r *http.Request, err e
 		// The store's own text after its sentinel: it names the field.
 		writeJSON(w, http.StatusBadRequest, errBody(strings.TrimPrefix(err.Error(), users.ErrInvitationInvalid.Error()+": ")))
 	default:
-		if h.log != nil {
-			h.log.Error("invitations_failed", "path", r.URL.Path, "err", err)
-		}
-		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+		h.storeFailed(w, r, "invitations_failed", err)
 	}
 }
 

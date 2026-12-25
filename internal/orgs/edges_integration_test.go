@@ -138,7 +138,7 @@ func TestOperatorRefusals(t *testing.T) {
 	check("restore live org", e.store.OperatorRestoreOrg(ctx, org), orgs.ErrConflict)
 	check("restore unknown project", e.store.OperatorRestoreProject(ctx, unknown), orgs.ErrNotFound)
 	check("owner of unknown org", e.store.OperatorSetOwner(ctx, unknown, owner), orgs.ErrNotFound)
-	check("remove a non-member", e.store.OperatorRemoveMember(ctx, org, issuer, "nobody"), orgs.ErrNotFound)
+	check("remove a non-member", e.store.OperatorRemoveMember(ctx, org, issuer, "nobody", false), orgs.ErrNotFound)
 	_, _, err = e.store.OperatorCreateProject(ctx, unknown, uuid.Nil, "P", "")
 	check("project in unknown org", err, orgs.ErrNotFound)
 	_, _, err = e.store.OperatorCreateProject(ctx, org, uuid.Nil, "P", "-bad")
@@ -151,19 +151,19 @@ func TestOperatorRefusals(t *testing.T) {
 	}
 	_, _, err = e.store.OperatorCreateProject(ctx, other, p, "Site", "")
 	check("adopt a project of another organisation", err, orgs.ErrConflict)
-	_, err = e.store.OperatorMoveProject(ctx, unknown, other, false, false)
+	_, err = e.store.OperatorMoveProject(ctx, unknown, other, orgs.MoveOptions{})
 	check("move unknown project", err, orgs.ErrNotFound)
-	_, err = e.store.OperatorMoveProject(ctx, p, unknown, false, false)
+	_, err = e.store.OperatorMoveProject(ctx, p, unknown, orgs.MoveOptions{})
 	check("move to unknown org", err, orgs.ErrNotFound)
-	_, err = e.store.OperatorMoveProject(ctx, p, org, false, false)
+	_, err = e.store.OperatorMoveProject(ctx, p, org, orgs.MoveOptions{})
 	check("move to its own org", err, orgs.ErrConflict)
-	mv, err := e.store.OperatorMoveProject(ctx, p, other, false, true)
+	mv, err := e.store.OperatorMoveProject(ctx, p, other, orgs.MoveOptions{DryRun: true})
 	if err != nil || !mv.DryRun || mv.To != other {
 		t.Errorf("dry run = %+v %v", mv, err)
 	}
 	_, err = e.store.OperatorGrant(ctx, unknown, owner)
 	check("grant in unknown project", err, orgs.ErrNotFound)
-	if _, err := e.store.OperatorErasePerson(ctx, issuer, ""); err == nil {
+	if _, err := e.store.OperatorErasePerson(ctx, issuer, "", false); err == nil {
 		t.Error("erased an empty subject")
 	}
 	if _, _, err := e.store.OperatorCreateOrg(ctx, "", "", nil); !errors.Is(err, orgs.ErrInvalid) {
@@ -327,7 +327,7 @@ func TestMoveLosesAndCap(t *testing.T) {
 	if len(mv.Loses) != 1 || mv.Loses[0] != bo || len(mv.Missing) != 1 || mv.Missing[0] != cy {
 		t.Errorf("dry run = %+v", mv)
 	}
-	op, err := e.store.OperatorMoveProject(e.ctx, a.ID, y, false, true)
+	op, err := e.store.OperatorMoveProject(e.ctx, a.ID, y, orgs.MoveOptions{DryRun: true})
 	if err != nil || fmt.Sprint(op.Loses, op.Missing) != fmt.Sprint(mv.Loses, mv.Missing) {
 		t.Errorf("operator dry run = %+v, %v; want the plan %+v", op, err, mv)
 	}
@@ -347,7 +347,7 @@ func TestMoveLosesAndCap(t *testing.T) {
 	}
 
 	// The operator is not capped; the members it adds say so.
-	if _, err := e.store.OperatorMoveProject(e.ctx, a.ID, y, true, false); err != nil {
+	if _, err := e.store.OperatorMoveProject(e.ctx, a.ID, y, orgs.MoveOptions{AddMissing: true}); err != nil {
 		t.Fatalf("operator move: %v", err)
 	}
 	var source string

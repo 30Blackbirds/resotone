@@ -196,6 +196,32 @@ describe('upload', () => {
     w.unmount()
   })
 
+  it('checks a file dropped before the project\'s rules are known once they are (US-R274)', async () => {
+    let known!: () => void
+    const page = await api.listAssets()
+    api.listAssets.mockReturnValueOnce(new Promise((done) => (known = () => done(page))))
+    const w = make()
+    await drop(w, [new File([new Uint8Array(2 * 1024 * 1024)], `${slug(band(4).name)}.png`, { type: 'image/png' })])
+    known()
+    await flushPromises()
+    expect(api.uploadAsset).not.toHaveBeenCalled()
+    expect(w.get('.gt-file-upload__upload').text()).toContain('Larger than 1.0 MB, the limit for this project.')
+    w.unmount()
+  })
+
+  it.each([
+    [{ code: 'too_large', error: 'the file is larger than 1 MB', maxBytes: 1024 * 1024 }, 'Larger than 1.0 MB, the limit for this project.'],
+    [{ code: 'type_not_allowed', error: 'this type of file is not allowed', allowed: ['image/png'] }, 'This type of file is not allowed in this project.'],
+  ])('says it in its own words when the rules could not be read and the server refuses', async (data, say) => {
+    api.listAssets.mockRejectedValueOnce(new Error('down'))
+    const w = make()
+    await flushPromises()
+    api.uploadAsset.mockRejectedValueOnce({ data })
+    await drop(w, [new File(['x'], `${slug(band(4).name)}.png`, { type: 'image/png' })])
+    expect(w.get('.gt-file-upload__upload').text()).toContain(say)
+    w.unmount()
+  })
+
   it('sends a refused file again on Try again', async () => {
     const w = make()
     await flushPromises()

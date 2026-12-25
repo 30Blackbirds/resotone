@@ -3,6 +3,7 @@
 // grouping is PRESENTATION only; the backend stays type-agnostic, and types outside
 // the groups (from future schemas) land in "Other".
 const { t } = useT()
+const auth = useAuth()
 const { getSettings, putSettings, getPreviewSettings, putPreviewSettings } = useResonans()
 
 const GROUPS: { label: string; types: string[] }[] = [
@@ -137,6 +138,8 @@ async function savePreview() {
       {{ t('Send a request to an address you choose when content changes, for example to rebuild a site.') }}
     </p>
     <NuxtLink to="/webhooks" class="rz-btn">{{ t('Manage webhooks') }}</NuxtLink>
+
+    <ProjectDanger v-if="auth.enabled.value" />
   </div>
 </template>
 

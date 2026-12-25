@@ -1,38 +1,62 @@
 <script setup lang="ts">
-// Members: the people who have signed in to this space, and their roles, and
-// the invitations to it that wait. An admin changes a role or invites someone
-// here; an invitation goes through the project's organisation, which sends
+// Members: the people who can open this project, their role and whether it
+// comes from the organisation (US-R050), and the invitations to it that wait.
+// An admin changes a role or invites someone here; an invitation goes through the project's organisation, which sends
 // the mail (US-R035). The server checks that the caller is an admin.
 import { GTButton } from '@grundtone/vue'
 import type { OrgInvitation } from '~/composables/useResonans'
-import { GIVEN_ROLES as ROLES } from '~/utils/workspace'
+import type { ProjectMember } from '~/composables/useOrganisations'
+import { changeRefusal } from '~/utils/organisations'
+import { GIVEN_ROLES as ROLES, projectRoleLabel } from '~/utils/workspace'
 
 const { t } = useT()
 const auth = useAuth()
 const ws = useWorkspace()
-const { listUsers, setUserRole } = useResonans()
-const { data: users, error, refresh } = await useAsyncData('members', () => listUsers())
+const api = useOrganisations()
+/** The project, when it can have members: dev mode has no sign-in. */
+const project = computed(() => (auth.enabled.value ? ws.project.value : null))
+const members = ref<ProjectMember[]>([])
+const failed = ref(false)
+async function load() {
+  const id = project.value?.id
+  failed.value = false
+  if (!id) return
+  try {
+    const list = await api.projectMembers(id)
+    if (project.value?.id === id) members.value = list
+  } catch {
+    if (project.value?.id === id) failed.value = true
+  }
+}
 const roleLabel = (role: string) =>
-  ({ viewer: t('Can read'), editor: t('Can edit'), publisher: t('Can publish'), admin: t('Admin'), none: t('No role') })[role] ?? role
+  ({ viewer: t('Can read'), editor: t('Can edit'), publisher: t('Can publish'), admin: t('Admin') })[role] ?? role
 
 const msg = ref('')
 async function changeRole(id: string, role: string) {
   msg.value = ''
+  const p = project.value
+  if (!p) return
   try {
-    await setUserRole(id, role)
-    await refresh()
+    await api.setProjectRole(p.id, id, role)
     msg.value = t('Saved')
   } catch (e) {
-    msg.value = t('Error: {message}', { message: (e as Error).message })
+    msg.value = changeRefusal(t, e)
   }
+  await load()
 }
 
 // --- Invitations ---
-/** The project, when people can be invited to it: dev mode has no sign-in. */
-const project = computed(() => (auth.enabled.value ? ws.project.value : null))
 const invitations = useInvitations(() => project.value?.orgId, () => project.value?.id)
 const inviting = ref(false)
-watch(() => project.value?.id, () => void invitations.load(), { immediate: true })
+watch(
+  () => project.value?.id,
+  () => {
+    members.value = []
+    void load()
+    void invitations.load()
+  },
+  { immediate: true },
+)
 
 const fmt = (iso: string) => new Date(iso).toLocaleDateString()
 function detail(i: OrgInvitation) {
@@ -55,20 +79,19 @@ function detail(i: OrgInvitation) {
         <span class="rz-field__hint" role="status">{{ msg }}</span>
         <button v-if="project" type="button" class="rz-btn rz-btn--primary" @click="inviting = true">{{ t('Invite to project') }}</button>
       </div>
-      <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">
-        {{ t('Could not load members: {message}', { message: error.message }) }}
-      </p>
-      <p v-else-if="users && !users.length" class="rz-field__hint">{{ t('Nobody has signed in yet.') }}</p>
-      <div v-for="u in users || []" :key="u.id" class="rz-row">
+      <p v-if="failed" class="rz-field__hint" style="color: var(--rz-danger)">{{ t('Could not load the members. Try again.') }}</p>
+      <p v-else-if="!auth.enabled.value" class="rz-field__hint">{{ t('Development mode has no sign-in, so there are no members. Every space is open to you.') }}</p>
+      <div v-for="u in members" :key="u.personId" class="rz-row">
         <span class="rz-row__tile" aria-hidden="true">{{ (u.displayName || u.email || '?').slice(0, 1) }}</span>
         <div class="rz-row__main">
           <span class="rz-row__name">{{ u.displayName || u.email }}</span>
-          <span class="rz-row__detail">{{ u.email }}<template v-if="u.status !== 'active'"> · {{ u.status }}</template></span>
+          <span class="rz-row__detail">{{ u.email }}<template v-if="u.status === 'disabled'"> · {{ t('Disabled') }}</template></span>
         </div>
-        <label class="rz-field__hint" style="display: flex; align-items: center; gap: 8px">
+        <span v-if="u.via === 'organisation'" class="rz-row__detail">{{ roleLabel(u.role) }}, {{ t('through the organisation') }}</span>
+        <label v-else class="rz-field__hint" style="display: flex; align-items: center; gap: 8px">
           <span class="rz-visually-hidden">{{ t('Role for {name}', { name: u.displayName || u.email || '' }) }}</span>
-          <select class="rz-select" :value="u.role" @change="changeRole(u.id, ($event.target as HTMLSelectElement).value)">
-            <option v-if="u.role === 'none'" value="none" disabled>{{ roleLabel('none') }}</option>
+          <select class="rz-select" :value="u.role" @change="changeRole(u.personId, ($event.target as HTMLSelectElement).value)">
+            <option v-if="u.role === 'developer'" value="developer" disabled>{{ projectRoleLabel(t, u.role) }}</option>
             <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
           </select>
         </label>

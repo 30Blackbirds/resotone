@@ -16,13 +16,14 @@ type API struct {
 func (a *API) Info(w http.ResponseWriter, _ *http.Request) {
 	s := a.settings()
 	writeJSON(w, Info{
-		Name:           s.Name,
-		Version:        a.Version,
-		PublicURL:      s.PublicURL,
-		DefaultLocale:  s.DefaultLocale,
-		SupportAddress: s.SupportAddress,
-		Links:          s.Links,
-		Theme:          s.Theme,
+		Name:             s.Name,
+		Version:          a.Version,
+		PublicURL:        s.PublicURL,
+		DefaultLocale:    s.DefaultLocale,
+		SupportAddress:   s.SupportAddress,
+		BinRetentionDays: s.BinRetentionDays,
+		Links:            s.Links,
+		Theme:            s.Theme,
 	})
 }
 

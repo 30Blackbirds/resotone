@@ -83,13 +83,22 @@ func Status(err error) int {
 
 // fail answers an error from the store with its status.
 func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if Refuse(w, err) {
+		return
+	}
+	if a.Logger != nil {
+		// The route, not the path: an invitation link's path holds its token.
+		a.Logger.Error("orgs_store_failed", "route", observability.RouteOf(r.Pattern), "err", err)
+	}
+	writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+}
+
+// Refuse answers one of the store's refusals with its status, message and
+// code. It reports false, and answers nothing, for any other error.
+func Refuse(w http.ResponseWriter, err error) bool {
 	switch status := Status(err); status {
 	case 0:
-		if a.Logger != nil {
-			// The route, not the path: an invitation link's path holds its token.
-			a.Logger.Error("orgs_store_failed", "route", observability.RouteOf(r.Pattern), "err", err)
-		}
-		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+		return false
 	case http.StatusNotFound:
 		writeJSON(w, status, errBody("not found"))
 	case http.StatusPreconditionFailed:
@@ -101,6 +110,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		}
 		writeJSON(w, status, body)
 	}
+	return true
 }
 
 // begin checks the API is configured and returns the caller's person id.
@@ -373,7 +383,11 @@ func (a *API) DeleteOrganisation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.Store.DeleteOrganisation(r.Context(), caller, org, r.URL.Query().Get("confirm")); err != nil {
+	version, ok := ifMatch(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Store.DeleteOrganisation(r.Context(), caller, org, r.URL.Query().Get("confirm"), version); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -761,7 +775,11 @@ func (a *API) DeleteProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.Store.DeleteProject(r.Context(), caller, project, r.URL.Query().Get("confirm")); err != nil {
+	version, ok := ifMatch(w, r)
+	if !ok {
+		return
+	}
+	if err := a.Store.DeleteProject(r.Context(), caller, project, r.URL.Query().Get("confirm"), version); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -790,15 +808,21 @@ func (a *API) MoveProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	version, ok := ifMatch(w, r)
+	if !ok {
+		return
+	}
 	var in struct {
 		OrgID             uuid.UUID `json:"orgId"`
 		AddMissingMembers bool      `json:"addMissingMembers"`
+		Slug              string    `json:"slug"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	dry := r.URL.Query().Get("dryRun") == "true"
-	mv, err := a.Store.MoveProject(r.Context(), caller, project, in.OrgID, in.AddMissingMembers, dry)
+	mv, err := a.Store.MoveProject(r.Context(), caller, project, in.OrgID,
+		MoveOptions{AddMissing: in.AddMissingMembers, DryRun: dry, Slug: in.Slug, Version: version})
 	if err != nil {
 		a.fail(w, r, err)
 		return

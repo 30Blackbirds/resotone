@@ -91,8 +91,10 @@ func TestProjectGateKeepsANilStoreNil(t *testing.T) {
 
 // fakeOperator records the calls and fails the ones named in fail.
 type fakeOperator struct {
-	calls []string
-	fail  string
+	calls     []string
+	fail      string
+	lastOwner bool
+	move      orgs.MoveOptions
 }
 
 func (f *fakeOperator) do(name string) error {
@@ -131,7 +133,8 @@ func (f *fakeOperator) OperatorRestoreOrg(context.Context, uuid.UUID) error {
 	return f.do("RestoreOrg")
 }
 
-func (f *fakeOperator) OperatorRemoveMember(context.Context, uuid.UUID, string, string) error {
+func (f *fakeOperator) OperatorRemoveMember(_ context.Context, _ uuid.UUID, _, _ string, lastOwner bool) error {
+	f.lastOwner = lastOwner
 	return f.do("RemoveMember")
 }
 
@@ -139,7 +142,8 @@ func (f *fakeOperator) OperatorCreateProject(context.Context, uuid.UUID, uuid.UU
 	return uuid.New(), true, f.do("CreateProject")
 }
 
-func (f *fakeOperator) OperatorMoveProject(context.Context, uuid.UUID, uuid.UUID, bool, bool) (orgs.Move, error) {
+func (f *fakeOperator) OperatorMoveProject(_ context.Context, _, _ uuid.UUID, o orgs.MoveOptions) (orgs.Move, error) {
+	f.move = o
 	return orgs.Move{}, f.do("MoveProject")
 }
 
@@ -155,8 +159,13 @@ func (f *fakeOperator) OperatorPurgeOrganisation(context.Context, uuid.UUID) (or
 	return orgs.OrgPurged{}, f.do("PurgeOrg")
 }
 
-func (f *fakeOperator) OperatorErasePerson(context.Context, string, string) (bool, error) {
-	return true, f.do("ErasePerson")
+func (f *fakeOperator) OperatorErasePerson(_ context.Context, _, _ string, lastOwner bool) (orgs.Erasure, error) {
+	f.lastOwner = lastOwner
+	done := orgs.Erasure{Found: true}
+	if lastOwner {
+		done.Ownerless = []uuid.UUID{uuid.New(), uuid.New()}
+	}
+	return done, f.do("ErasePerson")
 }
 
 // Each command calls what it should, and stops at the first failure.
@@ -198,6 +207,38 @@ func TestAdminCommandDispatch(t *testing.T) {
 				t.Errorf("%s: a failing %s was not reported", c.cmd, step)
 			}
 		}
+	}
+}
+
+// The recovery flag and the move's flags reach the store; the last owner is
+// removed only when asked for, and that is logged as forced, once for each
+// organisation.
+func TestAdminFlagsReachTheStore(t *testing.T) {
+	var log strings.Builder
+	logger := slog.New(slog.NewTextHandler(&log, nil))
+	f := &fakeOperator{}
+	run := func(cmd string, o AdminOptions) {
+		t.Helper()
+		if err := runAdmin(context.Background(), f, cmd, o, &config.Config{}, logger); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for cmd, forced := range map[string]int{"org-remove-member": 1, "person-erase": 2} {
+		for _, lastOwner := range []bool{false, true} {
+			log.Reset()
+			run(cmd, AdminOptions{Org: "acme", Sub: "s", LastOwner: lastOwner})
+			want := 0
+			if lastOwner {
+				want = forced
+			}
+			if n := strings.Count(log.String(), "organisation_owner_forced"); f.lastOwner != lastOwner || n != want {
+				t.Errorf("%s: last owner %t, want %t; logged as forced %d times, want %d", cmd, f.lastOwner, lastOwner, n, want)
+			}
+		}
+	}
+	run("project-move", AdminOptions{Project: uuid.NewString(), To: "other", Slug: "site-2", DryRun: true, AddMissing: true})
+	if want := (orgs.MoveOptions{Slug: "site-2", DryRun: true, AddMissing: true}); f.move != want {
+		t.Errorf("move options = %+v, want %+v", f.move, want)
 	}
 }
 

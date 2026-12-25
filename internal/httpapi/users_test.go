@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
@@ -151,6 +152,8 @@ func TestUserRoutesMapStoreAnswers(t *testing.T) {
 		users.ErrNotFound:  http.StatusNotFound,
 		users.ErrLastAdmin: http.StatusConflict,
 		users.ErrErased:    http.StatusConflict,
+		orgs.ErrConflict:   http.StatusConflict,
+		orgs.ErrNotFound:   http.StatusNotFound,
 	} {
 		w := userRequest(t, &recordingUsers{err: err}, admin, "POST", "/api/v1/users/"+userID+"/disable", "")
 		if w.Code != want {

@@ -59,6 +59,11 @@ describe('signed in', () => {
     expect(workspaceFromMe(me).map((o) => o.role)).toEqual(['admin', 'member'])
   })
 
+  it('says where a role comes from, and lets a disabled admin create nothing (US-R050, US-R032)', () => {
+    const [org] = workspaceFromMe({ orgs: [{ id: 'o1', name: ORG, role: 'admin', status: 'disabled', projects: [{ id: 'p1', name: P1, role: 'admin', via: 'organisation' }] }] } as unknown as Me)
+    expect([org!.disabled, org!.canCreateProject, org!.projects[0]!.via]).toEqual([true, false, 'organisation'])
+  })
+
   it('has nothing before /me has answered', () => {
     expect(workspaceFromMe(null)).toEqual([])
     expect(workspaceFromMe({} as Me)).toEqual([])

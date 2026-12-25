@@ -178,7 +178,12 @@ func TestMovePlan(t *testing.T) {
 	// ann and bea hold project roles; ann is not in the target organisation.
 	// cid administers the source only, dov the target only, eli both, and bea
 	// is also an admin in the target, which her explicit role makes moot.
-	mv.plan([]uuid.UUID{ann, bea}, []uuid.UUID{cid, eli}, []uuid.UUID{bea, dov, eli}, []uuid.UUID{bea, dov, eli})
+	member := func(id uuid.UUID, role string) Member { return Member{PersonID: id, Role: role, Status: "active"} }
+	away := member(ann, "member")
+	away.Status = "disabled"
+	mv.plan([]uuid.UUID{ann, bea},
+		[]Member{away, member(bea, "member"), member(cid, "admin"), member(eli, "owner")},
+		[]Member{member(bea, "admin"), member(dov, "owner"), member(eli, "admin")})
 	if fmt.Sprint(mv.Missing) != fmt.Sprint([]uuid.UUID{ann}) {
 		t.Errorf("missing = %v", mv.Missing)
 	}
@@ -188,8 +193,16 @@ func TestMovePlan(t *testing.T) {
 	if fmt.Sprint(mv.Loses) != fmt.Sprint([]uuid.UUID{cid}) {
 		t.Errorf("loses = %v", mv.Loses)
 	}
+	for _, p := range mv.People {
+		if p.Disabled != (p.PersonID == ann) {
+			t.Errorf("%s: disabled = %t", p.PersonID, p.Disabled)
+		}
+	}
+	if len(mv.People) != 3 {
+		t.Errorf("people = %+v, want ann, cid and dov", mv.People)
+	}
 	var none Move
-	none.plan(nil, nil, nil, nil)
+	none.plan(nil, nil, nil)
 	if none.Missing != nil || none.Gains != nil || none.Loses != nil {
 		t.Errorf("a move of nobody = %+v", none)
 	}

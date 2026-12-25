@@ -318,6 +318,19 @@ describe('the keyboard (US-R105, US-R106)', () => {
     w.unmount()
   })
 
+  it('leaves an open dialog in place on ?', () => {
+    const { w } = withKeys()
+    const shell = useShell()
+    shell.dialog.value = 'new-organisation'
+    const dialog = document.body.appendChild(document.createElement('div'))
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    expect(key('?').defaultPrevented).toBe(true)
+    expect(shell.dialog.value).toBe('new-organisation')
+    dialog.remove()
+    w.unmount()
+  })
+
   it("runs the editor's save, and never lets the browser save the page", () => {
     const { w } = withKeys()
     const save = vi.fn()

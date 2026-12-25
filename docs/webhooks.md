@@ -215,7 +215,9 @@ the delivery API answers.
 | Latency | The queue is read once a second, so a delivery normally leaves within about a second of the change. |
 
 A target that is disabled after an event was recorded is not sent that event. Deleting a
-target removes its pending deliveries and its log.
+target removes its pending deliveries and its log. Deleting a project fails its pending
+deliveries with `project deleted`, and restoring it sends none of them; one that was on its
+way at that moment may still arrive once.
 
 The **delivery log** of a target (`GET /api/v1/webhooks/{id}/deliveries`, or the Log button in
 the Studio) has one row per event for that target: state (`pending`, `succeeded`, `failed`),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -84,7 +85,7 @@ func (t *txn) ensureOrg(slug, name string) (uuid.UUID, bool, error) {
 	}
 	if ok, err := t.claimOrgSlug(id, slug); err != nil || !ok {
 		if err == nil {
-			err = conflict("slug %q is taken", slug)
+			err = errSlugTaken(slug, "")
 		}
 		return uuid.Nil, false, err
 	}
@@ -121,8 +122,6 @@ func (s *Store) OperatorCreateOrg(ctx context.Context, name, slug string, owner 
 	return id, created, err
 }
 
-// orgExists locks the organisation's row (deleted or not), or is ErrNotFound.
-// The caller has set the organisation's scope.
 // orgDeleted reports whether org was deleted, under a scope that sees it; an
 // organisation that does not exist is ErrNotFound.
 func (t *txn) orgDeleted(org uuid.UUID) (bool, error) {
@@ -137,9 +136,12 @@ func (t *txn) orgDeleted(org uuid.UUID) (bool, error) {
 	return deleted, nil
 }
 
-// liveOrg is ErrNotFound for an organisation that does not exist or was
-// deleted.
-func (t *txn) liveOrg(org uuid.UUID) error {
+// lockLiveOrg locks an organisation and leaves its scope set; one that does not
+// exist or was deleted is ErrNotFound.
+func (t *txn) lockLiveOrg(org uuid.UUID) error {
+	if err := t.lockOrgs(org); err != nil {
+		return err
+	}
 	deleted, err := t.orgDeleted(org)
 	if err == nil && deleted {
 		return ErrNotFound
@@ -147,19 +149,12 @@ func (t *txn) liveOrg(org uuid.UUID) error {
 	return err
 }
 
-func (t *txn) orgExists(org uuid.UUID) error {
-	var id uuid.UUID
-	err := t.QueryRow(t.ctx, `select id from resonans_app.organisations where id = $1 for update`, org).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("orgs: organisation: %w", err)
-	}
-	return nil
-}
-
+// makeOwner makes a person an active owner, whatever they were, and withdraws
+// the organisation's open invitations to them.
 func (t *txn) makeOwner(org uuid.UUID, id auth.Identity) error {
+	if err := t.lockOrgs(org); err != nil {
+		return err
+	}
 	pid, err := t.personAt(id, false)
 	if err != nil {
 		return err
@@ -167,15 +162,13 @@ func (t *txn) makeOwner(org uuid.UUID, id auth.Identity) error {
 	if err := t.scope("app.org_id", org.String()); err != nil {
 		return err
 	}
-	if err := t.orgExists(org); err != nil {
-		return err
-	}
 	_, err = t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source) values ($1, $2, 'owner', 'operator')
 		on conflict (org_id, person_id) do update set role = 'owner', status = 'active', updated_at = now()`, org, pid)
 	if err != nil {
 		return fmt.Errorf("orgs: make owner: %w", err)
 	}
-	return nil
+	_, err = t.withdrawInvitations(org, pid)
+	return err
 }
 
 // OperatorSetOwner makes a person an active owner of an organisation: the way
@@ -188,10 +181,7 @@ func (s *Store) OperatorSetOwner(ctx context.Context, org uuid.UUID, id auth.Ide
 // OperatorRenameOrg renames an organisation and, optionally, changes its address.
 func (s *Store) OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) error {
 	return s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.org_id", org.String()); err != nil {
-			return err
-		}
-		if err := t.orgExists(org); err != nil {
+		if err := t.lockOrgs(org); err != nil {
 			return err
 		}
 		if name != "" {
@@ -221,41 +211,70 @@ func (s *Store) OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug
 // OperatorRestoreOrg clears an organisation's deletion.
 func (s *Store) OperatorRestoreOrg(ctx context.Context, org uuid.UUID) error {
 	return s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.org_id", org.String()); err != nil {
+		if err := t.lockOrgs(org); err != nil {
 			return err
 		}
-		var deleted bool
-		if err := t.QueryRow(t.ctx, `select deleted_at is not null from resonans_app.organisations where id = $1 for update`, org).Scan(&deleted); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
+		deleted, err := t.orgDeleted(org)
+		if err != nil {
 			return err
 		}
 		if !deleted {
 			return conflict("the organisation is not deleted")
 		}
-		_, err := t.Exec(t.ctx, `update resonans_app.organisations set deleted_at = null, version = version + 1, updated_at = now() where id = $1`, org)
+		_, err = t.Exec(t.ctx, `update resonans_app.organisations set deleted_at = null, version = version + 1, updated_at = now() where id = $1`, org)
 		return err
 	})
 }
 
-// OperatorRestoreProject clears a project's deletion.
-func (s *Store) OperatorRestoreProject(ctx context.Context, project uuid.UUID) error {
-	return s.inTx(ctx, func(t *txn) error {
+// projectRow is a project as it is stored, whoever asks.
+type projectRow struct {
+	org     uuid.UUID
+	slug    string
+	deleted bool
+}
+
+// readProject reads a project and locks it, with its organisation and the
+// ones in also, unless it is only looked at. It leaves the project's and its
+// organisation's scope set.
+func (t *txn) readProject(project uuid.UUID, lock bool, also ...uuid.UUID) (projectRow, error) {
+	var p projectRow
+	read := func() error {
 		if err := t.scope("app.tenant_id", project.String()); err != nil {
 			return err
 		}
-		var deleted bool
-		if err := t.QueryRow(t.ctx, `select deleted_at is not null from resonans_app.projects where id = $1 for update`, project).Scan(&deleted); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
+		err := t.QueryRow(t.ctx, `select org_id, slug, deleted_at is not null from resonans_app.projects where id = $1`, project).
+			Scan(&p.org, &p.slug, &p.deleted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("orgs: read project: %w", err)
+		}
+		return nil
+	}
+	if err := read(); err != nil {
+		return p, err
+	}
+	if lock {
+		if err := t.lockProject(project, p.org, also...); err != nil {
+			return p, err
+		}
+		if err := read(); err != nil {
+			return p, err
+		}
+	}
+	return p, t.scope("app.tenant_id", project.String(), "app.org_id", p.org.String())
+}
+
+// OperatorRestoreProject clears a project's deletion; not while its
+// organisation is deleted.
+func (s *Store) OperatorRestoreProject(ctx context.Context, project uuid.UUID) error {
+	return s.inTx(ctx, func(t *txn) error {
+		p, err := t.readProject(project, true)
+		if err != nil {
 			return err
 		}
-		if !deleted {
-			return conflict("the project is not deleted")
-		}
-		_, err := t.Exec(t.ctx, `update resonans_app.projects set deleted_at = null, version = version + 1, updated_at = now() where id = $1`, project)
+		_, err = t.restoreProject(p.org, project, p.deleted, nil)
 		return err
 	})
 }
@@ -298,10 +317,7 @@ func (s *Store) OperatorCreateProject(ctx context.Context, org uuid.UUID, id uui
 			}
 			return nil
 		}
-		if err := t.scope("app.org_id", org.String()); err != nil {
-			return err
-		}
-		if err := t.liveOrg(org); err != nil {
+		if err := t.lockLiveOrg(org); err != nil {
 			return err
 		}
 		if err := t.insertProject(id, org, name, slug, derived, nil); err != nil {
@@ -343,64 +359,51 @@ func (s *Store) EnsureProject(ctx context.Context, id uuid.UUID) (bool, error) {
 
 // OperatorMoveProject moves a project between organisations without a person:
 // the same rules as MoveProject, minus the ownership check.
-func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, addMissing, dryRun bool) (Move, error) {
-	mv := Move{
-		ProjectID: project, To: to, DryRun: dryRun, Gains: []uuid.UUID{}, Loses: []uuid.UUID{},
-		Missing: []uuid.UUID{}, AddedMembers: []uuid.UUID{},
+func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, o MoveOptions) (Move, error) {
+	mv, err := newMove(project, to, o)
+	if err != nil {
+		return mv, err
 	}
-	err := s.inTx(ctx, func(t *txn) error {
-		if err := t.scope("app.tenant_id", project.String()); err != nil {
-			return err
-		}
-		if err := t.QueryRow(t.ctx, `select org_id, slug from resonans_app.projects where id = $1`, project).Scan(&mv.From, &mv.Slug); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			return fmt.Errorf("orgs: read project: %w", err)
-		}
-		if mv.From == to {
-			return conflict("the project is already in that organisation")
-		}
-		explicit, err := t.idsWhere(`select person_id from resonans_app.project_members where project_id = $1 order by person_id`, project)
+	err = s.inTx(ctx, func(t *txn) error {
+		p, err := t.readProject(project, !o.DryRun, to)
 		if err != nil {
 			return err
 		}
-		if err := t.scope("app.org_id", mv.From.String()); err != nil {
-			return err
-		}
-		fromAdmins, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`, mv.From)
-		if err != nil {
-			return err
+		if p.org == to {
+			return errSameOrg
 		}
 		if err := t.scope("app.org_id", to.String()); err != nil {
 			return err
 		}
-		if err := t.liveOrg(to); err != nil {
+		if deleted, err := t.orgDeleted(to); err != nil {
+			return err
+		} else if deleted {
+			return ErrNotFound
+		}
+		if err := t.describe(&mv, p.org, p.slug); err != nil || o.DryRun {
 			return err
 		}
-		toMembers, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 order by person_id`, to)
-		if err != nil {
-			return err
-		}
-		toAdmins, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and role in ('owner','admin') order by person_id`, to)
-		if err != nil {
-			return err
-		}
-		mv.plan(explicit, fromAdmins, toMembers, toAdmins)
-		if dryRun {
-			return nil
-		}
-		return t.relocate(&mv, project, relocation{
-			addMissing: addMissing, hint: "pass --add-missing-members", source: "operator",
+		return t.relocate(&mv, relocation{
+			addMissing: o.AddMissing, hint: "pass --add-missing-members", source: "operator",
 		})
 	})
 	return mv, err
 }
 
+// Erasure is what OperatorErasePerson did.
+type Erasure struct {
+	// Found is false when no such identity exists.
+	Found bool
+	// Ownerless are the organisations left without an active owner.
+	Ownerless []uuid.UUID
+}
+
 // OperatorErasePerson removes a person from every organisation and project and
-// erases their personal data. found is false when no such identity exists.
-func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string) (bool, error) {
-	found := false
+// erases their personal data. While they are the last active owner of any
+// organisation, a deleted one included, it is a conflict that names each, and
+// nothing changes, unless lastOwner is set.
+func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string, lastOwner bool) (Erasure, error) {
+	var out Erasure
 	err := s.inTx(ctx, func(t *txn) error {
 		pid, err := t.personByIdentity(issuer, sub)
 		if errors.Is(err, ErrNotFound) {
@@ -409,7 +412,7 @@ func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string) (bo
 		if err != nil {
 			return err
 		}
-		found = true
+		out.Found = true
 		if err := t.scope("app.person_id", pid.String()); err != nil {
 			return err
 		}
@@ -417,23 +420,40 @@ func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string) (bo
 		if err != nil {
 			return err
 		}
+		if err := t.lockOrgs(orgs...); err != nil && Status(err) == 0 {
+			return err // a deleted organisation loses the member too
+		}
+		var names []string
 		for _, o := range orgs {
 			if err := t.scope("app.org_id", o.String()); err != nil {
 				return err
 			}
-			if _, err := t.Exec(t.ctx, `delete from resonans_app.org_members where org_id = $1 and person_id = $2`, o, pid); err != nil {
-				return fmt.Errorf("orgs: remove membership: %w", err)
+			if err := t.guardActiveOwner(o, pid); errors.Is(err, errLastOwner) {
+				name, err := t.texts(`select name || ' (' || slug || ')' from resonans_app.organisations where id = $1`, o)
+				if err != nil {
+					return fmt.Errorf("orgs: read organisation: %w", err)
+				}
+				out.Ownerless, names = append(out.Ownerless, o), append(names, name...)
+			} else if err != nil && !errors.Is(err, ErrNotFound) {
+				return err // not found: they left while this waited for the lock
 			}
+			if err := t.dropMember(o, pid, &Removal{}); err != nil {
+				return err
+			}
+		}
+		if len(names) > 0 && !lastOwner {
+			return coded("last_owner", conflict("last owner of %s: name another owner with org-owner first, or pass --last-owner",
+				strings.Join(names, ", ")))
 		}
 		_, err = t.eraseIfAlone(pid)
 		return err
 	})
-	return found, err
+	if err != nil {
+		return Erasure{}, err
+	}
+	return out, nil
 }
 
-// OperatorRemoveMember removes a member, an owner too and even the last one: the
-// recovery path for an organisation whose only owner is gone. The organisation
-// is left without an owner until OperatorSetOwner names one.
 // personByIdentity finds the person of an identity under its own scope, or is
 // ErrNotFound.
 func (t *txn) personByIdentity(issuer, sub string) (uuid.UUID, error) {
@@ -451,8 +471,15 @@ func (t *txn) personByIdentity(issuer, sub string) (uuid.UUID, error) {
 	return pid, nil
 }
 
-func (s *Store) OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string) error {
+// OperatorRemoveMember removes a member, an owner too. The last active owner is
+// a conflict unless lastOwner is set: the recovery path for an organisation
+// whose only owner is gone, which is then without one until OperatorSetOwner
+// names one.
+func (s *Store) OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string, lastOwner bool) error {
 	return s.inTx(ctx, func(t *txn) error {
+		if err := t.lockOrgs(org); err != nil {
+			return err
+		}
 		pid, err := t.personByIdentity(issuer, sub)
 		if err != nil {
 			return err
@@ -460,11 +487,10 @@ func (s *Store) OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer,
 		if err := t.scope("app.org_id", org.String()); err != nil {
 			return err
 		}
-		tag, err := t.Exec(t.ctx, `delete from resonans_app.org_members where org_id = $1 and person_id = $2`, org, pid)
-		if err == nil && tag.RowsAffected() == 0 {
-			return ErrNotFound
+		if err := t.guardActiveOwner(org, pid); err != nil && (!lastOwner || !errors.Is(err, errLastOwner)) {
+			return err
 		}
-		return err
+		return t.dropMember(org, pid, &Removal{})
 	})
 }
 
@@ -481,7 +507,14 @@ type GrantResult struct {
 func (s *Store) OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Identity) (GrantResult, error) {
 	var res GrantResult
 	err := s.inTx(ctx, func(t *txn) error {
-		_, err := t.personByIdentity(id.Issuer, id.Sub)
+		p, err := t.readProject(project, true)
+		if errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("%w: no project %s; create it with `resotone admin project-create --id`", ErrNotFound, project)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = t.personByIdentity(id.Issuer, id.Sub)
 		existed := err == nil
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return err
@@ -491,22 +524,12 @@ func (s *Store) OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Id
 			return err
 		}
 		res.PersonID, res.PersonCreated = pid, !existed
-		if err := t.scope("app.tenant_id", project.String()); err != nil {
-			return err
-		}
-		var org uuid.UUID
-		if err := t.QueryRow(t.ctx, `select org_id from resonans_app.projects where id = $1`, project).Scan(&org); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return fmt.Errorf("%w: no project %s; create it with `resotone admin project-create --id`", ErrNotFound, project)
-			}
-			return fmt.Errorf("orgs: read project: %w", err)
-		}
+		org := p.org
 		if err := t.scope("app.tenant_id", project.String(), "app.org_id", org.String()); err != nil {
 			return err
 		}
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source) values ($1, $2, 'member', 'operator')
-			on conflict (org_id, person_id) do nothing`, org, pid); err != nil {
-			return fmt.Errorf("orgs: add member: %w", err)
+		if err := t.addMember(org, pid, newMember{role: OrgMember, source: "operator"}); err != nil {
+			return err
 		}
 		if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source)
 			values ($1, $2, $3, 'admin', 'operator')
@@ -530,15 +553,49 @@ func (s *Store) OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Id
 // has no row (written before this release) keeps working.
 type LiveKeys struct {
 	users.KeyAdmin
-	Projects DeletedProjects
+	Projects KeyProjects
 }
 
-// DeletedProjects answers whether a project was deleted; *Store is one.
-type DeletedProjects interface {
+// KeyProjects is what LiveKeys asks about a key's project; *Store answers it.
+type KeyProjects interface {
+	// Deleted reports whether the project was deleted.
 	Deleted(ctx context.Context, project uuid.UUID) (bool, error)
+	// MemberNames are the names of the people among ids who belong to the
+	// project's organisation; ok is false for a project without one.
+	MemberNames(ctx context.Context, project uuid.UUID, ids []uuid.UUID) (names map[uuid.UUID]string, ok bool, err error)
 }
 
-var _ DeletedProjects = (*Store)(nil)
+var _ KeyProjects = (*Store)(nil)
+
+// ListKeys lists the keys with who made each: the name of a member of the
+// project's organisation, and only that they are a former member otherwise.
+func (k LiveKeys) ListKeys(ctx context.Context, project uuid.UUID) ([]users.APIKey, error) {
+	keys, err := k.KeyAdmin.ListKeys(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	var ids []uuid.UUID
+	for _, key := range keys {
+		if key.CreatedBy != nil {
+			ids = append(ids, *key.CreatedBy)
+		}
+	}
+	if len(ids) == 0 {
+		return keys, nil
+	}
+	names, ok, err := k.Projects.MemberNames(ctx, project, ids)
+	if err != nil || !ok {
+		return keys, err
+	}
+	for i, key := range keys {
+		if key.CreatedBy != nil {
+			var member bool
+			keys[i].CreatorName, member = names[*key.CreatedBy]
+			keys[i].CreatorFormerMember = !member
+		}
+	}
+	return keys, nil
+}
 
 // VerifyKey verifies the key, then its project.
 func (k LiveKeys) VerifyKey(ctx context.Context, key string) (auth.Actor, error) {
@@ -565,4 +622,27 @@ func (k LiveKeys) VerifyKey(ctx context.Context, key string) (auth.Actor, error)
 func (s *Store) Deleted(ctx context.Context, project uuid.UUID) (bool, error) {
 	st, err := s.State(ctx, project)
 	return st == ProjectDeleted, err
+}
+
+// MemberNames implements KeyProjects.
+func (s *Store) MemberNames(ctx context.Context, project uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]string, bool, error) {
+	var names map[uuid.UUID]string
+	found := false
+	err := s.inTx(ctx, func(t *txn) error {
+		p, err := t.readProject(project, false)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		members, err := t.idsWhere(`select person_id from resonans_app.org_members where org_id = $1 and person_id = any($2)`, p.org, ids)
+		if err != nil {
+			return err
+		}
+		names, err = t.names(members)
+		return err
+	})
+	return names, found, err
 }

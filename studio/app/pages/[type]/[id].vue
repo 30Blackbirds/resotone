@@ -346,6 +346,7 @@ watch(
       </header>
       <GTAlert v-if="refusal" variant="warning">
         {{ refusal }}
+        <OrganisationContacts v-if="ed.refused.value === 403 && ws.org.value" :org-id="ws.org.value.id" />
         <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
       </GTAlert>
       <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">

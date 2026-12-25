@@ -238,6 +238,7 @@ describe('Help (US-R160-R163)', () => {
     publicUrl: 'https://cms.example.com/',
     defaultLocale: 'da',
     supportAddress: 'support@example.com',
+    binRetentionDays: 30,
     links: {
       documentation: 'https://example.com/docs',
       changelog: 'https://example.com/changes',

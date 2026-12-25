@@ -125,8 +125,7 @@ type orgMembership struct {
 }
 
 // requireOrg sets the organisation scope (with the caller as person) and reads
-// the caller's membership, locked, together with the organisation. A person
-// who is not a member gets ErrNotFound: they are not told the organisation
+// the caller's membership together with the organisation. A person who is not a member gets ErrNotFound: they are not told the organisation
 // exists. A disabled member is refused. A deleted organisation is ErrNotFound
 // unless allowDeleted (its owners restore it).
 func (t *txn) requireOrg(org, person uuid.UUID, min OrgRole, allowDeleted bool) (orgMembership, error) {
@@ -140,8 +139,7 @@ func (t *txn) requireOrg(org, person uuid.UUID, min OrgRole, allowDeleted bool) 
 		select m.role, m.status, o.slug, o.deleted_at, o.version
 		from resonans_app.org_members m
 		join resonans_app.organisations o on o.id = m.org_id
-		where m.org_id = $1 and m.person_id = $2
-		for update of m`, org, person).Scan(&role, &status, &m.orgSlug, &deletedAt, &m.version)
+		where m.org_id = $1 and m.person_id = $2`, org, person).Scan(&role, &status, &m.orgSlug, &deletedAt, &m.version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}

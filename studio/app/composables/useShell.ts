@@ -16,7 +16,7 @@ import { isSection, matchShortcut, type ActionId, type NewItemId, type PaletteIt
 export const IN_OVERLAY: InjectionKey<boolean> = Symbol('in-overlay')
 
 /** The dialogs the shell itself opens. */
-export type DialogId = 'shortcuts' | 'api' | 'new-project' | 'new-organisation' | 'invitations'
+export type DialogId = 'shortcuts' | 'api' | 'new-project' | 'new-organisation' | 'invitations' | 'leave-project'
 
 /** Where an upload was started from, for `media.upload_started`. */
 export type UploadEntry = 'new_menu' | 'palette'
@@ -230,7 +230,9 @@ export function useShellKeys(enabled: Ref<boolean>) {
       e.preventDefault()
       shell.togglePalette()
     } else if (id === 'help') {
+      // It would take the place of a dialog that is open, and what it holds.
       e.preventDefault()
+      if (behindDialog()) return
       shell.openDialog('shortcuts')
     } else if (!behindDialog() && editor.run(id)) {
       e.preventDefault()
