@@ -1,3 +1,10 @@
+# [3.29.0](https://github.com/30blackbirds/resotone/compare/v3.28.0...v3.29.0) (2026-12-25)
+
+
+### Features
+
+* **invitations:** send a pending invitation again ([67718c5](https://github.com/30blackbirds/resotone/commit/67718c56fe0a3250c84f67f14b231f6d31f3a2aa))
+
 # [3.28.0](https://github.com/30blackbirds/resotone/compare/v3.27.0...v3.28.0) (2026-12-25)
 
 
