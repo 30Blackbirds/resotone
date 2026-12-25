@@ -159,7 +159,7 @@ onMounted(load)
     </GTCluster>
 
     <GTAlert v-if="loadError" variant="error" role="alert">{{ loadError }}</GTAlert>
-    <GTCluster v-else-if="loading" as="p" gap="sm" class="to__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+    <GTCluster v-else-if="loading" as="p" gap="sm" class="to__wait"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
     <GTEmptyState v-else-if="!tags.length" :heading-level="3" :title="t('No tags yet')" :text="t('Create the tags editors may use.')" />
     <template v-else>
       <GTSearchField v-model="query" :label="t('Search tags')" :placeholder="t('Search tags')" :button-label="t('Search')" />
@@ -202,6 +202,7 @@ onMounted(load)
     </GTModal>
 
     <GTConfirmDialog
+      :close-label="t('Close')"
       v-model:open="confirm.open"
       :title="t('Delete the tag {label}?', { label: confirm.tag?.label ?? '' })"
       :message="t('It is taken off {n} documents and files. This cannot be undone.', {

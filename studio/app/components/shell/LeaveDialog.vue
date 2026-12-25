@@ -24,6 +24,7 @@ watch(asking, (what) => what && (words.value = WORDS[what]), { immediate: true }
 
 <template>
   <GTConfirmDialog
+    :close-label="t('Close')"
     :open="asking !== null"
     v-bind="words"
     destructive

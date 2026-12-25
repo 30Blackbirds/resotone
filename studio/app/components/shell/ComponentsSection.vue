@@ -515,7 +515,7 @@ async function remove() {
       {{ loadError }}
       <GTButton variant="link" size="sm" @click="load">{{ t('Try again') }}</GTButton>
     </GTAlert>
-    <GTCluster v-else-if="loading" as="p" gap="sm" class="cs__lede" role="status"><GTSpinner size="sm" /> {{ t('One moment…') }}</GTCluster>
+    <GTCluster v-else-if="loading" as="p" gap="sm" class="cs__lede" role="status"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
     <GTEmptyState v-else-if="!components.length" :heading-level="3" :title="t('No components yet')" :text="canEdit ? t('Create the first one.') : ''">
       <GTButton v-if="canEdit" variant="primary" @click="startCreate">{{ t('New component') }}</GTButton>
     </GTEmptyState>
@@ -662,6 +662,7 @@ async function remove() {
     </GTModal>
 
     <GTConfirmDialog
+      :close-label="t('Close')"
       v-model:open="dropping.open"
       :title="t('Delete the field {name}?', { name: dropping.name })"
       :message="dropping.message"
@@ -672,6 +673,7 @@ async function remove() {
       @confirm="drop"
     />
     <GTConfirmDialog
+      :close-label="t('Close')"
       v-model:open="deleting.open"
       :title="t('Delete the component {name}?', { name: current?.name ?? '' })"
       :message="t('No field and no document uses it. It cannot be restored.')"
@@ -682,6 +684,7 @@ async function remove() {
       @confirm="remove"
     />
     <GTConfirmDialog
+      :close-label="t('Close')"
       v-model:open="askRename"
       :title="t('Rename fields?')"
       :message="t('Stored values follow the new names: {names}. A site that reads the old names stops finding them.', { names: renames.map((f) => t('{from} to {to}', { from: f.was, to: f.name })).join(', ') })"
@@ -690,6 +693,7 @@ async function remove() {
       @confirm="send"
     />
     <GTConfirmDialog
+      :close-label="t('Close')"
       :open="!!next"
       :title="t('Leave without saving?')"
       :message="t('Your changes in {name} are not saved.', { name: current?.name ?? '' })"

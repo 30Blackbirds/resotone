@@ -158,8 +158,7 @@ function onDrop(i: number) {
             @drop.prevent="onDrop(i)"
             @dragend="dragFrom = null; dragOver = null"
           >
-            <!-- TODO(grundtone): a grip icon; "menu" stands in until it ships. -->
-            <td class="ne__grip" aria-hidden="true"><GTIcon v-if="canEdit" name="menu" size="sm" /></td>
+            <td class="ne__grip" aria-hidden="true"><GTIcon v-if="canEdit" name="grip-vertical" size="sm" /></td>
             <td>{{ it.label }}</td>
             <td>
               <span v-if="view.kind === 'url'" class="ne__link">

@@ -418,6 +418,7 @@ watch(
     <!-- Hosts the media library for asset fields until the shell's Media overlay does. -->
     <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
     <GTConfirmDialog
+      :close-label="t('Close')"
       :open="askDelete"
       :title="deleteTitle"
       :message="t('It disappears from the list and from your sites right away. You can restore it from the Bin filter in Content.')"

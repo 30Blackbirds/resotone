@@ -2,8 +2,8 @@
 // The fields of a component in the order editors see them (US-R215): dragged
 // by the grip, or moved with the arrow keys while the grip has focus. A line
 // shows where a dragged field lands. The order is the draft's until Save.
-// TODO(grundtone): a reorderable list with drag and keyboard moves, and a grip
-// icon; until they ship the rows are drawn here and "menu" is the grip.
+// TODO(grundtone): GTSortableList (3.13.0) always draws Move up and Move down
+// buttons and has no selected row, so the rows are drawn here.
 import { GTIcon } from '@grundtone/vue'
 import type { DraftField } from '~/utils/componentDraft'
 import { typeLabels } from '~/utils/fieldOptions'
@@ -80,7 +80,7 @@ function onDragEnd() {
           :title="t('Drag, or use the arrow keys')"
           @keydown="onKey(i, $event)"
         >
-          <GTIcon name="menu" size="sm" aria-hidden="true" />
+          <GTIcon name="grip-vertical" size="sm" aria-hidden="true" />
         </button>
         <button type="button" class="fl__open" :aria-current="f.key === selected ? 'true' : undefined" @click="emit('select', f.key)">
           <span class="fl__name">{{ f.name }}</span>{{ ' ' }}

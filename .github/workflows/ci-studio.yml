@@ -38,10 +38,10 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # 22 to match studio/Dockerfile's `FROM node:22-slim`. A gate that
+          # 24 to match studio/Dockerfile's `FROM node:24-slim`. A gate that
           # builds on a different major than the image does not answer the
           # question the image asks.
-          node-version: '22'
+          node-version: '24'
 
       # corepack, not a pinned pnpm version here: it reads
       # `packageManager: pnpm@10.0.0` from studio/package.json, which is the

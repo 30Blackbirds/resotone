@@ -29,7 +29,7 @@ onMounted(async () => {
       {{ t('This link is not valid. Check that you opened the whole link from the email.') }}
     </GTAlert>
     <GTAlert v-else-if="form.error.value" variant="error" role="alert">{{ form.error.value }}</GTAlert>
-    <p v-else class="ll__wait"><GTSpinner size="sm" /> {{ t('One moment…') }}</p>
+    <p v-else class="ll__wait"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</p>
     <GTButton v-if="missing || form.error.value" variant="outlined" block class="ll__back" @click="navigateTo('/login')">
       {{ t('Back to sign in') }}
     </GTButton>
