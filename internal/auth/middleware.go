@@ -105,6 +105,14 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 	logger := opts.Logger
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := deliveryKeyIn(r); ok {
+				// A delivery key reads the delivery API and nothing here.
+				if logger != nil {
+					logger.Warn("api_key_refused")
+				}
+				unauthorized(w, "invalid token")
+				return
+			}
 			bearer := bearerRe.FindStringSubmatch(r.Header.Get("Authorization"))
 			if opts.Keys != nil && bearer != nil && strings.HasPrefix(bearer[1], APIKeyPrefix) {
 				serveAPIKey(w, r, next, opts, bearer[1])

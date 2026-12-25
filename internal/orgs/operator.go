@@ -599,7 +599,16 @@ func (k LiveKeys) ListKeys(ctx context.Context, project uuid.UUID) ([]users.APIK
 
 // VerifyKey verifies the key, then its project.
 func (k LiveKeys) VerifyKey(ctx context.Context, key string) (auth.Actor, error) {
-	actor, err := k.KeyAdmin.VerifyKey(ctx, key)
+	return k.live(ctx, key, k.KeyAdmin.VerifyKey)
+}
+
+// VerifyDeliveryKey verifies the key, then its project.
+func (k LiveKeys) VerifyDeliveryKey(ctx context.Context, key string) (auth.Actor, error) {
+	return k.live(ctx, key, k.KeyAdmin.VerifyDeliveryKey)
+}
+
+func (k LiveKeys) live(ctx context.Context, key string, verify func(context.Context, string) (auth.Actor, error)) (auth.Actor, error) {
+	actor, err := verify(ctx, key)
 	if err != nil {
 		return actor, err
 	}

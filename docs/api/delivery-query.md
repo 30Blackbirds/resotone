@@ -24,7 +24,7 @@ filter would answer with every document.
 ```bash
 # Danish posts in a category, newest event first, 20 per page, with the total
 curl -G "$RESOTONE/delivery/v1/post" \
-  -H "Authorization: Bearer $RESONANS_DELIVERY_TOKEN" -H "X-Scope-OrgID: $TENANT" \
+  -H "Authorization: Bearer $RESOTONE_DELIVERY_KEY" \
   --data-urlencode 'filter=lang == "da" and category.slug == "release"' \
   --data-urlencode 'sort=-publishedAt' \
   --data-urlencode 'limit=20' --data-urlencode 'total=true'

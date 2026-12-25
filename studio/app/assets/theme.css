@@ -226,7 +226,7 @@ button {
   color: var(--rz-text-muted);
 }
 
-/* Settings rows (prototype: Members, Access tokens): a tile, a name with a
+/* Settings rows (prototype: Members, API keys): a tile, a name with a
    quiet detail line, and the row's action at the end. */
 .rz-row {
   display: flex;

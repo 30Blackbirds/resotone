@@ -61,7 +61,7 @@ func TestServiceMiddleware(t *testing.T) {
 				seen, hasActor = ActorFromContext(r.Context())
 				w.WriteHeader(http.StatusOK)
 			})
-			h := ServiceMiddleware(c.token, c.trust, slog.New(slog.NewTextHandler(&logBuf, nil)))(next)
+			h := ServiceMiddleware(ServiceOptions{Token: c.token, TrustHeaderWithoutToken: c.trust, Logger: slog.New(slog.NewTextHandler(&logBuf, nil))})(next)
 			r := httptest.NewRequest(http.MethodGet, "/delivery/v1/page", nil)
 			if c.authz != "" {
 				r.Header.Set("Authorization", c.authz)

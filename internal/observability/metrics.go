@@ -42,6 +42,17 @@ func AssetUploaded(ctx context.Context, kind string) {
 		attribute.String("kind", kind))
 }
 
+// APIKeyCreated and APIKeyRevoked count keys by access: what a delivery key
+// reads (published or preview), or the role of a key for scripts and agents.
+func APIKeyCreated(ctx context.Context, access string) {
+	count(ctx, "resotone.apikey.created", "{key}", "API keys created, by access.", 1, attribute.String("access", access))
+}
+
+// APIKeyRevoked counts one revoked key; see APIKeyCreated.
+func APIKeyRevoked(ctx context.Context, access string) {
+	count(ctx, "resotone.apikey.revoked", "{key}", "API keys revoked, by access.", 1, attribute.String("access", access))
+}
+
 // DeliveryRequest counts one request to the delivery API.
 func DeliveryRequest(ctx context.Context) {
 	count(ctx, "resotone.delivery.request", "{request}", "Requests to the delivery API.", 1)

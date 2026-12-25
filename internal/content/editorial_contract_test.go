@@ -425,6 +425,18 @@ func contractPreviewReadsDraft(t *testing.T, s editorialStore) {
 	if err != nil || !jsonEqual(p.Body, json.RawMessage(`{"h":"b"}`)) {
 		t.Errorf("preview = %s %v", p.Body, err)
 	}
+	if byID, err := s.GetDraft(ctxEd, tenantE, d.ID); err != nil || byID.Slug != "home-2" || !jsonEqual(byID.Body, p.Body) {
+		t.Errorf("the draft by id = %s %s %v", byID.Slug, byID.Body, err)
+	}
+	if _, err := s.GetDraft(ctxEd, tenantF, d.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another tenant reads the draft by id: %v", err)
+	}
+	if _, err := s.SoftDelete(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetDraft(ctxEd, tenantE, d.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the draft of a document in the bin: %v", err)
+	}
 }
 
 func contractSaveBackToLive(t *testing.T, s editorialStore) {

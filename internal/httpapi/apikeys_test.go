@@ -51,6 +51,8 @@ func newKeyFixture(t *testing.T) keyFixture {
 	v := tokenVerifier{actors: map[string]auth.Actor{
 		adminToken:      {Sub: "ada", Tenant: tenantA, Role: auth.RoleAdmin, UserID: uuid.New()},
 		"person-editor": {Sub: "eve", Tenant: tenantA, Role: auth.RoleEditor},
+		"person-dev":    {Sub: "dee", Tenant: tenantA, Role: auth.RoleDeveloper, UserID: uuid.New()},
+		"person-pub":    {Sub: "pia", Tenant: tenantA, Role: auth.RolePublisher},
 		"other-admin":   {Sub: "bob", Tenant: tenantB, Role: auth.RoleAdmin},
 	}}
 	h := NewRouter(Deps{
@@ -246,5 +248,108 @@ func TestAPIKeysNotConfigured(t *testing.T) {
 		if w.Code != http.StatusNotImplemented {
 			t.Errorf("%s %s = %d, want 501", c.method, c.path, w.Code)
 		}
+	}
+}
+
+func deliveryKeyBody(name, access string) string {
+	return `{"name":` + quoted(name) + `,"access":"` + access + `"}`
+}
+
+// US-R336 AC-1, AC-4, AC-5 and AC-10, US-R337 AC-5: a Developer or Admin makes
+// a delivery key and sees it once. The list has it masked, the log its access,
+// and only a revocation ends it.
+func TestDeliveryKeyLifecycle(t *testing.T) {
+	name := testfake.Tour(0).Name
+	for _, who := range []string{adminToken, "person-dev"} {
+		for access, prefix := range map[string]string{"published": "rk_pub_", "preview": "rk_prv_"} {
+			fx := newKeyFixture(t)
+			w := fx.call("POST", "/api/v1/api-keys", who, deliveryKeyBody(name, access))
+			wantStatus(t, w, http.StatusCreated, who+" creates a "+access+" key")
+			var made struct{ ID, Key, Access, Masked, ExpiresAt string }
+			if err := json.Unmarshal(w.Body.Bytes(), &made); err != nil {
+				t.Fatal(err)
+			}
+			secret := made.Key[len(made.Key)-43:]
+			if !strings.HasPrefix(made.Key, prefix) || made.Access != access || made.ExpiresAt != "" || strings.Contains(w.Body.String(), `"role"`) {
+				t.Errorf("a %s key: access %q, expires %q", access, made.Access, made.ExpiresAt)
+			}
+			if w.Header().Get("Cache-Control") != "no-store" {
+				t.Error("the answer with the key may be stored")
+			}
+			list := fx.call("GET", "/api/v1/api-keys", who, "").Body.String()
+			if strings.Contains(list, secret) || !strings.Contains(list, prefix+"••••"+secret[39:]) || !strings.Contains(list, name) {
+				t.Error("the list does not show the key masked")
+			}
+			revoked := fx.call("DELETE", "/api/v1/api-keys/"+made.ID, who, "")
+			wantStatus(t, revoked, http.StatusOK, "revoke")
+			if again := fx.call("DELETE", "/api/v1/api-keys/"+made.ID, who, ""); !strings.Contains(again.Body.String(), "revokedAt") {
+				t.Error("a revoked key came back")
+			}
+			log := fx.logs.String()
+			if strings.Contains(log, secret) || strings.Contains(log, name) || strings.Count(log, "access="+access) < 2 {
+				t.Errorf("log = %s", log)
+			}
+		}
+	}
+}
+
+// US-R336 AC-6: the name is required and used once among the live keys.
+func TestDeliveryKeyRequestsThatAreRefused(t *testing.T) {
+	fx := newKeyFixture(t)
+	name := testfake.Tour(0).Name
+	wantStatus(t, fx.call("POST", "/api/v1/api-keys", adminToken, deliveryKeyBody(name, "published")), http.StatusCreated, "the first")
+	for what, c := range map[string]struct {
+		body, want string
+		code       int
+	}{
+		"the name again":     {deliveryKeyBody(name, "preview"), `"code":"name_taken"`, http.StatusConflict},
+		"no name":            {deliveryKeyBody(" ", "published"), "name must be", http.StatusBadRequest},
+		"an unknown access":  {deliveryKeyBody("x", "everything"), "access must be", http.StatusBadRequest},
+		"an access and role": {`{"name":"x","access":"published","role":"viewer"}`, "not both", http.StatusBadRequest},
+		"neither":            {`{"name":"x"}`, "role must be", http.StatusBadRequest},
+	} {
+		w := fx.call("POST", "/api/v1/api-keys", adminToken, c.body)
+		if w.Code != c.code || !strings.Contains(w.Body.String(), c.want) || strings.Contains(w.Body.String(), `"key"`) {
+			t.Errorf("%s = %d %s", what, w.Code, w.Body.String())
+		}
+	}
+	wantStatus(t, fx.call("POST", "/api/v1/api-keys", "other-admin", deliveryKeyBody(name, "published")), http.StatusCreated, "the name in another project")
+}
+
+// US-R336 AC-7: no route of the editor API takes a delivery key, to read or to
+// write. The routes are the router's own table.
+func TestDeliveryKeyOpensNoEditorRoute(t *testing.T) {
+	fx := newKeyFixture(t)
+	for _, access := range []string{"published", "preview"} {
+		var made createdKey
+		_ = json.Unmarshal(fx.call("POST", "/api/v1/api-keys", adminToken, deliveryKeyBody(access, access)).Body.Bytes(), &made)
+		tried := 0
+		for _, route := range (&Handlers{}).Routes() {
+			method, path, _ := strings.Cut(route.Pattern, " ")
+			tried++
+			if w := fx.call(method, strings.NewReplacer("{", "", "}", "").Replace(path), made.Key, `{}`); w.Code != http.StatusUnauthorized {
+				t.Errorf("%s key, %s = %d, want 401", access, route.Pattern, w.Code)
+			}
+		}
+		if tried < 20 {
+			t.Fatalf("tried %d routes: the table was not read", tried)
+		}
+	}
+}
+
+// US-R337 AC-6: only a Developer or Admin of the project manages its keys; a
+// Publisher does not see them, and another project's Admin finds none.
+func TestDeliveryKeysAreForDevelopersAndAdmins(t *testing.T) {
+	fx := newKeyFixture(t)
+	var made createdKey
+	_ = json.Unmarshal(fx.call("POST", "/api/v1/api-keys", adminToken, deliveryKeyBody(testfake.Tour(0).Name, "published")).Body.Bytes(), &made)
+	for _, who := range []string{"person-pub", "person-editor"} {
+		wantStatus(t, fx.call("GET", "/api/v1/api-keys", who, ""), http.StatusForbidden, who+" lists")
+		wantStatus(t, fx.call("POST", "/api/v1/api-keys", who, deliveryKeyBody("x", "published")), http.StatusForbidden, who+" creates")
+		wantStatus(t, fx.call("DELETE", "/api/v1/api-keys/"+made.ID, who, ""), http.StatusForbidden, who+" revokes")
+	}
+	wantStatus(t, fx.call("DELETE", "/api/v1/api-keys/"+made.ID, "other-admin", ""), http.StatusNotFound, "another project's admin revokes")
+	if w := fx.call("GET", "/api/v1/api-keys", "other-admin", ""); strings.Contains(w.Body.String(), made.ID) {
+		t.Error("another project's admin sees the key")
 	}
 }

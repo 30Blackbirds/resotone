@@ -184,9 +184,14 @@ func TestKeyShape(t *testing.T) {
 	if err != nil || len(secret) != 43 || len(hash) != 32 {
 		t.Fatalf("secret %d chars, hash %d bytes, %v", len(secret), len(hash), err)
 	}
-	gotT, gotID, gotHash, ok := parseKey(formatKey(tenant, id, secret))
-	if !ok || gotT != tenant || gotID != id || string(gotHash) != string(hash) {
-		t.Fatalf("a formatted key did not parse back")
+	for _, access := range []auth.DeliveryAccess{"", auth.DeliveryPublished, auth.DeliveryPreview} {
+		p, ok := parseKey(formatKey(access, tenant, id, secret))
+		if !ok || p.tenant != tenant || p.id != id || string(p.hash) != string(hash) || p.forDelivery() != (access != "") {
+			t.Fatalf("a formatted key of access %q did not parse back", access)
+		}
+	}
+	if got := maskedKey(auth.DeliveryPreview, ""); got != "" {
+		t.Errorf("a key stored without its last characters is shown as %q", got)
 	}
 	other, _, _ := newSecret()
 	if other == secret {

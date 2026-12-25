@@ -41,6 +41,20 @@ describe('prepareReport', () => {
 })
 
 describe('scrub', () => {
+  // US-R336 AC-10
+  it.each(['rsk_', 'rk_pub_', 'rk_prv_'])('masks a key that starts with %s, whole or cut short', (prefix) => {
+    const secret = 'ab12'.repeat(8)
+    for (const key of [prefix + secret, `${prefix}${secret}_${secret}_${'Zz-_'.repeat(10)}`]) {
+      const out = JSON.stringify(scrub({ message: `Could not use ${key}`, breadcrumbs: [{ data: { value: key } }] }))
+      expect(out).not.toContain('ab12')
+      expect(out).toContain('Could not use [key]')
+    }
+  })
+
+  it('keeps the masked form of a key, which says nothing', () => {
+    expect(scrub('rk_pub_••••3f9a')).toBe('rk_pub_••••3f9a')
+  })
+
   it('keeps what is not personal', () => {
     expect(scrub({ count: 3, ok: true, none: null, list: ['a'] })).toEqual({ count: 3, ok: true, none: null, list: ['a'] })
   })

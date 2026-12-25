@@ -3,10 +3,12 @@
 // Every report names the trace it belongs to (the `trace_id` tag), so an error
 // leads to its trace. Before a report leaves the page it is scrubbed: no
 // cookie, no Authorization header, no query string or fragment, and no
-// email-shaped text anywhere in it. Studio's own data (titles, documents) is not in a report to
+// email-shaped text and no API key anywhere in it. Studio's own data (titles, documents) is not in a report to
 // begin with; this is the net under that.
 
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g
+/** An API key of Resotone's own, whole or cut short. */
+const API_KEY = /(rsk|rk_pub|rk_prv)_[\w-]{8,}/g
 const DROPPED_HEADERS = new Set(['authorization', 'cookie', 'set-cookie'])
 const DROPPED_KEYS = /^(email|password|token|cookie|authorization)$|\.email$/i
 // Keys whose value is an address: a query string or fragment may hold search
@@ -27,9 +29,9 @@ export interface ReportEvent {
   }
 }
 
-/** A copy of value with email-shaped text masked and known personal keys dropped. */
+/** A copy of value with email-shaped text and API keys masked and known personal keys dropped. */
 export function scrub(value: unknown): unknown {
-  if (typeof value === 'string') return value.replace(EMAIL, '[email]')
+  if (typeof value === 'string') return value.replace(API_KEY, '[key]').replace(EMAIL, '[email]')
   if (Array.isArray(value)) return value.map(scrub)
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {}

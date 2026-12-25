@@ -11,7 +11,7 @@ const router = useRouter()
 const tabs = computed(() => [
   { id: 'general', label: t('General') },
   { id: 'members', label: t('Members') },
-  { id: 'tokens', label: t('Access tokens') },
+  { id: 'tokens', label: t('API keys') },
   { id: 'webhooks', label: t('Webhooks') },
   { id: 'profile', label: t('Profile') },
 ])

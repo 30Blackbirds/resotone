@@ -45,6 +45,8 @@ export class World {
   switchedTo?: Workspace
   /** The file each part put in its project's bin. */
   binned = new Map<string, Asset>()
+  /** The delivery key the scenario made. */
+  deliveryKey = ''
   /** Requests the page made, when a step records them. */
   requests: Request[] = []
 

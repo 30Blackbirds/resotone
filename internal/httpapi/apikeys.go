@@ -9,10 +9,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
-// API keys: credentials for non-interactive clients. The three routes are for
+// API keys: credentials for non-interactive clients, with a role in this API or
+// read-only access to the delivery API. The three routes are for
 // administrators, and a key can never be one (auth.serveAPIKey), so a key can
 // neither list keys nor make another.
 
@@ -32,6 +34,8 @@ func (h *Handlers) keyError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, users.ErrKeyNotFound):
 		writeJSON(w, http.StatusNotFound, errBody("no such API key"))
+	case errors.Is(err, users.ErrKeyNameTaken):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a key with this name already exists", "code": "name_taken"})
 	case errors.Is(err, users.ErrTooManyKeys):
 		writeJSON(w, http.StatusConflict, errBody("this tenant has the most API keys it can hold; revoke one first"))
 	case errors.Is(err, users.ErrKeyInvalid):
@@ -45,14 +49,23 @@ func (h *Handlers) keyError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// auditKey records who created or revoked which key: ids and the role, never
-// the key and never its name (a name is free text an administrator typed).
+// auditKey records who created or revoked which key: ids and the role or
+// access, never the key and never its name (a name is free text an
+// administrator typed).
 func (h *Handlers) auditKey(r *http.Request, event string, key users.APIKey) {
 	if h.log == nil {
 		return
 	}
 	actor, _ := auth.ActorFromContext(r.Context())
-	h.log.Info(event, "tenant", actor.Tenant, "by", actor.UserID.String(), "key", key.ID.String(), "role", key.Role)
+	h.log.Info(event, "tenant", actor.Tenant, "by", actor.UserID.String(), "key", key.ID.String(), "role", key.Role, "access", string(key.Access))
+}
+
+// keyAccess is the one label a key is counted under.
+func keyAccess(key users.APIKey) string {
+	if key.Access != "" {
+		return string(key.Access)
+	}
+	return key.Role
 }
 
 func (h *Handlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
@@ -78,27 +91,29 @@ func (h *Handlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name      string     `json:"name"`
-		Role      string     `json:"role"`
-		ExpiresAt *time.Time `json:"expiresAt"`
+		Name      string              `json:"name"`
+		Role      string              `json:"role"`
+		Access    auth.DeliveryAccess `json:"access"`
+		ExpiresAt *time.Time          `json:"expiresAt"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
 	}
 	role, known := auth.ParseRole(in.Role)
-	if !known {
-		writeJSON(w, http.StatusBadRequest, errBody("role must be viewer, editor or publisher"))
+	if !known && (in.Role != "" || in.Access == "") {
+		writeJSON(w, http.StatusBadRequest, errBody("role must be viewer, editor or publisher; a delivery key has access published or preview instead"))
 		return
 	}
 	actor, _ := auth.ActorFromContext(r.Context())
 	key, secret, err := h.keys.CreateKey(r.Context(), tenant, users.NewAPIKey{
-		Name: in.Name, Role: role, ExpiresAt: in.ExpiresAt, CreatedBy: actor.UserID,
+		Name: in.Name, Role: role, Access: in.Access, ExpiresAt: in.ExpiresAt, CreatedBy: actor.UserID,
 	})
 	if err != nil {
 		h.keyError(w, r, err)
 		return
 	}
 	h.auditKey(r, "api_key_created", key)
+	observability.APIKeyCreated(r.Context(), keyAccess(key))
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, struct {
 		users.APIKey
@@ -122,6 +137,7 @@ func (h *Handlers) revokeAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.auditKey(r, "api_key_revoked", key)
+	observability.APIKeyRevoked(r.Context(), keyAccess(key))
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, key)
 }

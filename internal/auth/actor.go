@@ -25,6 +25,8 @@ type Actor struct {
 	Sub    string
 	Tenant string
 	Role   Role
+	// Delivery is what a delivery key may read; empty for every other sender.
+	Delivery DeliveryAccess
 	// Issuer is the provider the token came from (the verifier's configured
 	// issuer, which the token was validated against). With Sub it identifies the
 	// user. Empty for dev and service actors.

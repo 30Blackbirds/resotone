@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/getsentry/sentry-go"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -148,5 +150,38 @@ func TestScrubLogs(t *testing.T) {
 	}
 	if !l.Enabled(context.Background(), slog.LevelInfo) {
 		t.Error("Enabled did not pass through")
+	}
+}
+
+// US-R336 AC-10: an API key is masked wherever text leaves the process: a log
+// line, a span and an error report.
+func TestAPIKeysAreMaskedEverywhere(t *testing.T) {
+	for _, prefix := range []string{"rsk_", "rk_pub_", "rk_prv_"} {
+		body := strings.Repeat("ab12", 8)
+		for _, key := range []string{prefix + body, prefix + body + "_" + body + "_" + strings.Repeat("Zz-_", 10)} {
+			text := "call with " + key + " failed"
+			if got := MaskString(text); got != "call with [redacted] failed" {
+				t.Errorf("%s: masked = %q", prefix, got)
+			}
+
+			var logs bytes.Buffer
+			slog.New(ScrubLogs(slog.NewTextHandler(&logs, nil))).Error(text, "path", "/x/"+key, "err", errors.New(text))
+			if strings.Contains(logs.String(), body) {
+				t.Errorf("%s: logged: %s", prefix, logs.String())
+			}
+
+			attrs, _ := scrubAttributes([]attribute.KeyValue{attribute.String("app.note", text), attribute.StringSlice("app.notes", []string{text})})
+			if out := fmt.Sprint(attrs); strings.Contains(out, body) {
+				t.Errorf("%s: on a span: %s", prefix, out)
+			}
+
+			event := scrubEvent(&sentry.Event{Message: text, Exception: []sentry.Exception{{Value: text}}}, nil)
+			if strings.Contains(event.Message+event.Exception[0].Value, body) {
+				t.Errorf("%s: reported: %s", prefix, event.Message)
+			}
+		}
+		if masked := prefix + "••••81c2"; MaskString(masked) != masked {
+			t.Errorf("the masked form of %s is masked again", prefix)
+		}
 	}
 }

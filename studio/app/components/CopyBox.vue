@@ -4,13 +4,16 @@ const props = defineProps<{ heading: string; value: string; hint?: string }>()
 const { t } = useT()
 
 const copied = ref(false)
-watch(() => props.value, () => (copied.value = false))
+const failed = ref(false)
+watch(() => props.value, () => (copied.value = failed.value = false))
 async function copy() {
   try {
     await navigator.clipboard.writeText(props.value)
     copied.value = true
+    failed.value = false
   } catch {
     copied.value = false
+    failed.value = true
   }
 }
 </script>
@@ -22,6 +25,7 @@ async function copy() {
       <code>{{ value }}</code>
       <button type="button" class="rz-btn rz-btn--gold" @click="copy">{{ copied ? t('Copied') : t('Copy') }}</button>
     </div>
+    <span v-if="failed" class="rz-field__hint">{{ t('Select and copy the text') }}</span>
     <span v-if="hint" class="rz-field__hint">{{ hint }}</span>
   </div>
 </template>

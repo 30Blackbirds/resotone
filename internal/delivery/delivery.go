@@ -1,11 +1,14 @@
 // Package delivery is the tenant-scoped, read-only content delivery API that a
-// tenant's site calls server-side to render its published content. It serves
-// ONLY published documents.
+// tenant's site calls server-side to render its content.
 //
-// It is a trusted service-to-service path: the caller authenticates as a
-// service (auth.ServiceMiddleware) and conveys the tenant via X-Scope-OrgID.
-// The tenant is never taken from an end-user/browser request, and RLS enforces
-// isolation in the database regardless.
+// The caller authenticates (auth.ServiceMiddleware) with one of the project's
+// delivery keys, which names the project itself, or with the installation's
+// service token, which conveys the tenant via X-Scope-OrgID. The tenant is
+// never taken from an end-user/browser request, and RLS enforces isolation in
+// the database regardless.
+//
+// It serves published documents. A draft is served to a preview key that asks
+// for one (drafts.go) and for a signed preview token.
 package delivery
 
 import (
@@ -49,10 +52,12 @@ type Deps struct {
 	// Schemas yields each project's content model (its components).
 	Schemas      schema.Source
 	Assets       AssetResolver // may be nil (asset ids then pass through unresolved)
-	ServiceToken string        // "" in dev/test, together with TrustHeaderWithoutToken
+	ServiceToken string        // "" accepts no service token
+	// Keys verifies the projects' delivery keys; nil accepts none.
+	Keys auth.DeliveryKeyVerifier
 	// TrustHeaderWithoutToken lets X-Scope-OrgID through with no service token.
-	// Dev/test only: app.Run sets it from config.DeliveryDevAuth(). Without it an
-	// empty ServiceToken refuses every request.
+	// Dev/test only: app.Run sets it from config.DeliveryDevAuth(). Without it
+	// and with an empty ServiceToken, only a delivery key gets in.
 	TrustHeaderWithoutToken bool
 	PreviewSecret           string // verifies preview tokens; empty disables preview
 	DefaultLocale           string // "" means DefaultLocale
@@ -142,7 +147,30 @@ func NewRouter(d Deps) http.Handler {
 	// segment cannot hide a real type's documents.
 	mux.HandleFunc("GET /delivery/v1/singleton/{type}", h.getSingleton)
 
-	return counted(auth.ServiceMiddleware(d.ServiceToken, d.TrustHeaderWithoutToken, d.Logger)(h.gate(h.withRegistry(observability.Routes(mux)))))
+	authenticate := auth.ServiceMiddleware(auth.ServiceOptions{
+		Token: d.ServiceToken, TrustHeaderWithoutToken: d.TrustHeaderWithoutToken, Keys: d.Keys, Logger: d.Logger,
+	})
+	return counted(varied(authenticate(keyed(h.gate(h.withRegistry(observability.Routes(mux)))))))
+}
+
+// varied says on every answer, refusals included, which request headers it
+// depends on: the credential and the project.
+func varied(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Authorization, "+auth.ScopeOrgHeader)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// keyed keeps every answer to a delivery key out of caches; writeRevalidated
+// alone lifts that, for published content to a published key.
+func keyed(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if actor, ok := auth.ActorFromContext(r.Context()); ok && actor.Delivery != "" {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // counted counts every request to the delivery API, answered or refused.
@@ -228,6 +256,14 @@ func (h *Handlers) tenant(w http.ResponseWriter, r *http.Request) (uuid.UUID, bo
 func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 	tid, ok := h.tenant(w, r)
 	if !ok {
+		return
+	}
+	draft, ok := wantsDraft(w, r)
+	if !ok {
+		return
+	}
+	if draft {
+		writeJSON(w, http.StatusBadRequest, errBody("a list holds published documents; read a draft on its own, by slug or id"))
 		return
 	}
 	limit, after, msg := pageParams(r)
@@ -358,11 +394,13 @@ func (h *Handlers) writeRevalidated(w http.ResponseWriter, r *http.Request, v an
 		h.writeErr(w, err)
 		return
 	}
-	etag := bodyETag(buf.Bytes(), request...)
-	setRevalidate(w, etag)
-	if etagMatches(r.Header.Get("If-None-Match"), etag) {
-		w.WriteHeader(http.StatusNotModified)
-		return
+	if !mayPreview(r) { // an answer to a preview key is never stored
+		etag := bodyETag(buf.Bytes(), request...)
+		setRevalidate(w, etag)
+		if etagMatches(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
@@ -461,12 +499,7 @@ func (h *Handlers) getPublished(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, err := h.store.GetPublished(r.Context(), tid, r.PathValue("type"), r.PathValue("slug"))
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	h.writeDocument(w, r, tid, d)
+	h.serveBySlug(w, r, tid, r.PathValue("type"), r.PathValue("slug"))
 }
 
 // getSingleton serves a singleton type's one published document. 404 when the
@@ -481,7 +514,21 @@ func (h *Handlers) getSingleton(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errBody("not found"))
 		return
 	}
-	d, err := h.store.GetPublished(r.Context(), tid, dt.Type, dt.Slug)
+	h.serveBySlug(w, r, tid, dt.Type, dt.Slug)
+}
+
+// serveBySlug answers with the published document, or its draft for a caller
+// who may and does ask for it.
+func (h *Handlers) serveBySlug(w http.ResponseWriter, r *http.Request, tid uuid.UUID, typ, slug string) {
+	draft, ok := wantsDraft(w, r)
+	if !ok {
+		return
+	}
+	read := h.store.GetPublished
+	if draft {
+		read = h.draftBySlug
+	}
+	d, err := read(r.Context(), tid, typ, slug)
 	if err != nil {
 		h.writeErr(w, err)
 		return
@@ -494,7 +541,15 @@ func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, err := h.publishedByID(r.Context(), tid, r.PathValue("id"))
+	draft, ok := wantsDraft(w, r)
+	if !ok {
+		return
+	}
+	read := h.publishedByID
+	if draft {
+		read = h.draftByID
+	}
+	d, err := read(r.Context(), tid, r.PathValue("id"))
 	if err == nil && d.Type != r.PathValue("type") {
 		// The id names a document of another type: not this route's document.
 		err = content.ErrNotFound
@@ -506,7 +561,7 @@ func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {
 	h.writeDocument(w, r, tid, d)
 }
 
-// writeDocument answers with one published document, or 304 when the request
+// writeDocument answers with one document, or 304 when the request
 // already holds its ETag. Both single-document routes end here, so a document
 // has one ETag and one body whichever key fetched it.
 func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uuid.UUID, d content.Document) {
@@ -689,7 +744,8 @@ func summarize(d content.Document, env Envelope) map[string]any {
 
 // previewDraft serves a DRAFT document, authorized by a preview token (which
 // carries the tenant + doc scope). Unlike the published paths, the tenant comes
-// from the verified token, not X-Scope-OrgID.
+// from the verified token, not X-Scope-OrgID. A caller with a delivery key also
+// needs a preview key, of the token's project.
 func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 	if len(h.previewSecret) == 0 {
 		writeJSON(w, http.StatusNotFound, errBody("preview not enabled"))
@@ -708,6 +764,10 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 	tid, err := uuid.Parse(claims.Tenant)
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, errBody("invalid tenant in token"))
+		return
+	}
+	if actor, _ := auth.ActorFromContext(r.Context()); actor.Delivery != "" && (!mayPreview(r) || actor.Tenant != tid.String()) {
+		writeJSON(w, http.StatusForbidden, errBody("the key does not read this draft"))
 		return
 	}
 	if !h.serves(w, r, tid) {

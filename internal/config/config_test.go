@@ -94,14 +94,14 @@ func TestDevAuthRequiresPositiveOptIn(t *testing.T) {
 		{name: "(a) opt-in ' 1 ' (whitespace) opens", nodeEnv: "", devAuth: " 1 ", wantEditor: true, wantDelivery: true},
 		{name: "(b) opt-in, no JWT", nodeEnv: "", devAuth: "1", wantEditor: true, wantDelivery: true},
 		{name: "(c) JWT set: header ignored even with opt-in", nodeEnv: "development", devAuth: "1", jwt: true, deliveryToken: true},
-		{name: "JWT set, no delivery token, no opt-in", nodeEnv: "development", jwt: true, wantErr: ErrNoDeliveryAuth},
+		{name: "JWT set, no delivery token, no opt-in", nodeEnv: "development", jwt: true},
 		{name: "opt-in in production", nodeEnv: "production", devAuth: "1", jwt: true, deliveryToken: true, wantErr: ErrDevAuthInProd},
 		{name: "production, no JWT", nodeEnv: "production", wantErr: ErrNoEditorAuth},
 		{name: "production, fully configured", nodeEnv: "production", jwt: true, deliveryToken: true},
-		{name: "production, JWT set, no delivery token", nodeEnv: "production", jwt: true, wantErr: ErrNoDeliveryAuth},
-		// A blank value is not a token: it is read as unset, so it refuses.
-		{name: "delivery token of spaces is no token", nodeEnv: "production", jwt: true, rawDeliveryToken: "   ", wantErr: ErrNoDeliveryAuth},
-		{name: "delivery token of a tab is no token", nodeEnv: "development", jwt: true, rawDeliveryToken: "\t", wantErr: ErrNoDeliveryAuth},
+		{name: "production, JWT set, no delivery token", nodeEnv: "production", jwt: true},
+		// A blank value is not a token: it is read as unset, and the header is not trusted.
+		{name: "delivery token of spaces is no token", nodeEnv: "production", jwt: true, rawDeliveryToken: "   "},
+		{name: "delivery token of a tab is no token", nodeEnv: "development", jwt: true, rawDeliveryToken: "\t"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

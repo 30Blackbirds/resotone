@@ -14,8 +14,9 @@ info:
     role claim counts only if the operator opted in, and only for the token''s own project. The routes
     about organisations, projects and the person themself (/api/v1/me, /api/v1/organisations,
     /api/v1/projects) need a signed-in person; an API key is refused there. /delivery/v1 is a trusted server-to-server read surface for
-    your own front-ends: the caller authenticates with a service token and passes the tenant in X-Scope-OrgID,
-    which is trusted ONLY because the token matched. Never call /delivery from a browser.
+    your own front-ends: the caller authenticates with a read-only delivery key of the project, which names
+    the project itself, or with the installation''s service token and the tenant in X-Scope-OrgID, which is
+    trusted ONLY because the token matched. Never call /delivery from a browser.
 
     A deleted document or asset answers 409, not 404. "In the bin" and "never existed" are different answers,
     and an editor who gets a 404 goes looking for something one click from returning. Across tenants it
@@ -43,7 +44,15 @@ components:
     deliveryToken:
       type: http
       scheme: bearer
-      description: RESONANS_DELIVERY_TOKEN. Server-to-server only.
+      description: RESONANS_DELIVERY_TOKEN, the installation-wide service token, with the tenant in
+        X-Scope-OrgID. Server-to-server only.
+    deliveryKey:
+      type: http
+      scheme: bearer
+      description: A read-only key of one project, created under /api/v1/api-keys with an access. A
+        key that starts with `rk_pub_` reads what is published; one that starts with `rk_prv_` also
+        reads drafts. The key names its project, so X-Scope-OrgID can be left out; one that names
+        another project is refused. The editor API accepts neither. Server-to-server only.
   requestBodies:
     Email:
       required: true
@@ -69,6 +78,15 @@ components:
                 type: string
                 description: The token from the mailed link.
   parameters:
+    Draft:
+      name: draft
+      in: query
+      required: false
+      description: With `true`, a preview key gets the document as it was last saved, published or not.
+        Any other caller gets the published version. An answer to a preview key has no ETag and is
+        `Cache-Control` no-store.
+      schema:
+        type: boolean
     InvitationToken:
       name: token
       in: path
@@ -268,11 +286,12 @@ components:
     ScopeOrgID:
       name: X-Scope-OrgID
       in: header
-      required: true
+      required: false
       schema:
         type: string
         format: uuid
-      description: The tenant. Trusted only because the service token matched.
+      description: The tenant. Required with the service token, and trusted only because the token matched.
+        A delivery key names its own project; sent with one, the header must name the same.
     Slug:
       name: slug
       in: path
@@ -659,19 +678,26 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     DeliveryUnauthorized:
-      description: No or invalid service token
+      description: No credential, or a service token or delivery key that is wrong, revoked or expired
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     DeliveryForbidden:
-      description: The X-Scope-OrgID header is missing or is not a UUID
+      description: The X-Scope-OrgID header is missing or is not a UUID, or names another project than
+        the delivery key's
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     DeliveryNotFound:
       description: Not found for this tenant
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    DeliveryUnavailable:
+      description: The delivery key could not be looked up. Try again.
       content:
         application/json:
           schema:
@@ -768,8 +794,8 @@ paths:
   /api/v1/api-keys:
     get:
       summary: The tenant's API keys
-      description: Developer and up (a project admin included). Name, role, creation, last use, expiry and revocation of every key,
-        revoked ones included. `creatorName` is who made it; when they are no longer a member of the project's
+      description: Developer and up (a project admin included). Name, role or access, creation, last use, expiry and revocation of
+        every key, revoked ones included. A delivery key also has `masked`, its prefix and last four characters. `creatorName` is who made it; when they are no longer a member of the project's
         organisation, `creatorFormerMember` is true instead. Never the key itself.
       security:
       - editorJWT: []
@@ -785,8 +811,10 @@ paths:
     post:
       summary: Create an API key
       description: Developer and up (a project admin included). The answer carries `key`, once; only a hash is stored. A key belongs to
-        the caller's tenant and holds viewer, editor or publisher, never admin. A tenant holds at most
-        100 keys that are not revoked.
+        the caller's tenant. It has a `role` in this API (viewer, editor or publisher, never admin) or an
+        `access` to the delivery API (published, or preview for drafts and published), and exactly one of
+        them. A delivery key is read-only, and its name is used once among the tenant's delivery keys
+        that are not revoked, whatever the case of its letters. A tenant holds at most 100 keys that are not revoked.
       security:
       - editorJWT: []
       requestBody:
@@ -795,7 +823,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, role]
+              required: [name]
+              oneOf:
+              - required: [role]
+              - required: [access]
               additionalProperties: false
               properties:
                 name:
@@ -804,6 +835,9 @@ paths:
                 role:
                   type: string
                   enum: [viewer, editor, publisher]
+                access:
+                  type: string
+                  enum: [published, preview]
                 expiresAt:
                   type: string
                   format: date-time
@@ -811,13 +845,14 @@ paths:
         '201':
           description: Created. The only response that ever holds the key.
         '400':
-          description: The name, role or expiry cannot be used
+          description: The name, role, access or expiry cannot be used, or both a role and an access are given
         '401':
           description: No or invalid credentials
         '403':
           description: Not an administrator (an API key never is)
         '409':
-          description: The tenant already holds the most keys it can
+          description: The tenant already holds the most keys it can, or a delivery key has the name (code
+            `name_taken`)
         '501':
           description: API keys are not configured
   /api/v1/api-keys/{id}:
@@ -4783,8 +4818,10 @@ paths:
         holds a reference ({type, id}) rather than a slug.
       security:
       - deliveryToken: []
+      - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
+      - $ref: '#/components/parameters/Draft'
       - $ref: '#/components/parameters/Fields'
       - $ref: '#/components/parameters/Expand'
       responses:
@@ -4814,6 +4851,8 @@ paths:
           $ref: '#/components/responses/DeliveryNotFound'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
+        '503':
+          $ref: '#/components/responses/DeliveryUnavailable'
     parameters:
     - $ref: '#/components/parameters/DocType'
     - $ref: '#/components/parameters/DeliveryDocumentID'
@@ -4822,6 +4861,7 @@ paths:
       summary: One draft, with a preview token
       security:
       - deliveryToken: []
+      - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
       responses:
@@ -4832,13 +4872,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Envelope'
         '401':
-          description: No or invalid service token, or an invalid or expired preview token
+          description: No or invalid credential, or an invalid or expired preview token
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The preview token is for another document, or names no valid tenant
+          description: The preview token is for another document or names no valid tenant, or the delivery
+            key reads published content only or belongs to another project than the token
           content:
             application/json:
               schema:
@@ -4852,7 +4893,7 @@ paths:
         '500':
           $ref: '#/components/responses/DeliveryServerError'
         '503':
-          description: Whether the token's project still exists could not be looked up
+          description: Whether the token's project still exists, or the delivery key, could not be looked up
           content:
             application/json:
               schema:
@@ -4867,6 +4908,7 @@ paths:
         are left out. The legacy docTypes and blocks maps carry the same model in the older shape.
       security:
       - deliveryToken: []
+      - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
       responses:
@@ -4886,10 +4928,14 @@ paths:
             by weak comparison.
         '401':
           $ref: '#/components/responses/DeliveryUnauthorized'
+        '403':
+          $ref: '#/components/responses/DeliveryForbidden'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
+        '503':
+          $ref: '#/components/responses/DeliveryUnavailable'
   /delivery/v1/singleton/{type}:
     get:
       summary: The one published document of a singleton type
@@ -4900,8 +4946,10 @@ paths:
         is left out.
       security:
       - deliveryToken: []
+      - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
+      - $ref: '#/components/parameters/Draft'
       - $ref: '#/components/parameters/Fields'
       responses:
         '200':
@@ -4930,6 +4978,8 @@ paths:
           $ref: '#/components/responses/DeliveryNotFound'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
+        '503':
+          $ref: '#/components/responses/DeliveryUnavailable'
     parameters:
     - $ref: '#/components/parameters/DocType'
   /delivery/v1/{type}:
@@ -4937,6 +4987,7 @@ paths:
       summary: Published documents of a type, one page at a time
       security:
       - deliveryToken: []
+      - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
       - $ref: '#/components/parameters/CatalogLimit'
@@ -4980,6 +5031,8 @@ paths:
           $ref: '#/components/responses/DeliveryNotFound'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
+        '503':
+          $ref: '#/components/responses/DeliveryUnavailable'
     parameters:
     - $ref: '#/components/parameters/DocType'
   /delivery/v1/{type}/{slug}:
@@ -4987,8 +5040,10 @@ paths:
       summary: One published document
       security:
       - deliveryToken: []
+      - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
+      - $ref: '#/components/parameters/Draft'
       - $ref: '#/components/parameters/Fields'
       - $ref: '#/components/parameters/Expand'
       responses:
@@ -5018,6 +5073,8 @@ paths:
           $ref: '#/components/responses/DeliveryNotFound'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
+        '503':
+          $ref: '#/components/responses/DeliveryUnavailable'
     parameters:
     - $ref: '#/components/parameters/DocType'
     - $ref: '#/components/parameters/Slug'

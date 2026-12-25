@@ -47,6 +47,8 @@ export type EventName =
   | 'field.type_changed'
   | 'field.deleted'
   | 'media.alt_required'
+  | 'apikey.created'
+  | 'apikey.revoked'
 
 export function track(name: EventName, data?: Record<string, string | number>): void {
   addBreadcrumb({ category: 'studio', message: name, data, level: 'info' })

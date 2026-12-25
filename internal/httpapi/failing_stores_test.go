@@ -53,6 +53,10 @@ func (failingContent) GetBySlug(context.Context, uuid.UUID, string, string) (con
 	return content.Document{}, errStoreDown
 }
 
+func (failingContent) GetDraft(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
+	return content.Document{}, errStoreDown
+}
+
 func (failingContent) Create(context.Context, uuid.UUID, content.CreateInput) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }
@@ -247,6 +251,10 @@ func (failingComments) Mentioning(context.Context, uuid.UUID, uuid.UUID, int) ([
 type failingKeys struct{}
 
 func (failingKeys) VerifyKey(context.Context, string) (auth.Actor, error) {
+	return auth.Actor{}, errStoreDown
+}
+
+func (failingKeys) VerifyDeliveryKey(context.Context, string) (auth.Actor, error) {
 	return auth.Actor{}, errStoreDown
 }
 

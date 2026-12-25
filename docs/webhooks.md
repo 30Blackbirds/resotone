@@ -320,14 +320,12 @@ jobs:
       - name: Fetch what is published now
         env:
           RESOTONE_URL: ${{ vars.RESOTONE_URL }}
-          RESOTONE_TENANT: ${{ vars.RESOTONE_TENANT }}
-          RESOTONE_DELIVERY_TOKEN: ${{ secrets.RESOTONE_DELIVERY_TOKEN }}
+          RESOTONE_DELIVERY_KEY: ${{ secrets.RESOTONE_DELIVERY_KEY }}
           CONTENT_TYPE: ${{ github.event.client_payload.contentType }}
           DOCUMENT_ID: ${{ github.event.client_payload.documentId }}
         run: |
           curl --fail-with-body -sS \
-            -H "Authorization: Bearer $RESOTONE_DELIVERY_TOKEN" \
-            -H "X-Scope-OrgID: $RESOTONE_TENANT" \
+            -H "Authorization: Bearer $RESOTONE_DELIVERY_KEY" \
             "$RESOTONE_URL/delivery/v1/by-id/$CONTENT_TYPE/$DOCUMENT_ID" -o document.json
 ```
 
