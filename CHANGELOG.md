@@ -1,3 +1,24 @@
+# [3.28.0](https://github.com/30blackbirds/resotone/compare/v3.27.0...v3.28.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* **organisations:** keep a member's status and invitations right in every move ([afe2a10](https://github.com/30blackbirds/resotone/commit/afe2a10e34a31d721528acd8af2b5d4e2d6c40fc))
+
+
+### Features
+
+* **organisations:** leave, remove, delete and move from Studio ([e65c1a8](https://github.com/30blackbirds/resotone/commit/e65c1a8c828163612c2c56703de7779083147865))
+
+
+### ACTION REQUIRED
+
+* **organisations:** resotone admin org-remove-member and person-erase now refuse the last
+active owner of an organisation; name another owner with org-owner first, or pass
+--last-owner. Moving a project stops when its address is taken in the target organisation
+and no longer picks the next free one; choose another with --slug, or slug in the API,
+which answers 409 address_taken. Scripts must handle the refusal: nothing was changed.
+
 # [3.27.0](https://github.com/30blackbirds/resotone/compare/v3.26.3...v3.27.0) (2026-12-24)
 
 
