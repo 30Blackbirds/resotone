@@ -3,7 +3,7 @@
 // used instead. These cells read the source, so a new one is caught.
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { iconRegistry } from '@grundtone/icons'
+import { pixelIconRegistry as iconRegistry } from '@grundtone/icons'
 import { describe, expect, it } from 'vitest'
 import { STUDIO_ICONS } from './icons'
 
