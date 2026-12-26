@@ -1,3 +1,10 @@
+# [3.38.0](https://github.com/30blackbirds/resotone/compare/v3.37.0...v3.38.0) (2026-12-26)
+
+
+### Features
+
+* **seed:** make the demo content and help text neutral ([2a8eabc](https://github.com/30blackbirds/resotone/commit/2a8eabc746617ddc0b7ac2ee5f137af108351f68))
+
 # [3.37.0](https://github.com/30blackbirds/resotone/compare/v3.36.0...v3.37.0) (2026-12-26)
 
 
