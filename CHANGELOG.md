@@ -1,3 +1,16 @@
+# [3.37.0](https://github.com/30blackbirds/resotone/compare/v3.36.0...v3.37.0) (2026-12-26)
+
+
+### Features
+
+* sign in with a code from an app on Resotone's own accounts ([33f93ef](https://github.com/30blackbirds/resotone/commit/33f93ef122ae4ca7f2264371e7b2839419f87292))
+
+
+### ACTION REQUIRED
+
+* run `resotone migrate` (0050) if you do not migrate at start.
+Set RESONANS_APP_CODE_KEY (32 characters or more) to let people set up an app.
+
 # [3.36.0](https://github.com/30blackbirds/resotone/compare/v3.35.0...v3.36.0) (2026-12-26)
 
 
