@@ -166,7 +166,6 @@ func TestUserInfoURLIsOptionalAndHttpsInProduction(t *testing.T) {
 	}
 
 	t.Setenv("NODE_ENV", "production")
-	t.Setenv("RESONANS_DELIVERY_TOKEN", "t")
 	t.Setenv("RESONANS_STORAGE_DIR", "/tmp/resotone-assets")
 	t.Setenv("DATABASE_URL", "postgres://x@localhost:5432/x")
 	if _, err := Load(); err != nil {

@@ -1517,7 +1517,7 @@ As a developer, I want the project's API address, id and an example call, so tha
 - It shows an example call for the home page: `curl <installation address>/delivery/v1/documents/home?locale=da -H "Authorization: Bearer rk_pub_…"`, with the installation's real address and the project's default language (E2E, Assumed in the use case).
 - **Full reference** opens the full API reference; **Close** and Esc close (E2E).
 - The example key is a placeholder; Studio never prints a real key here (E2E).
-- How a call picks the project (key, header or path) is not stated; the example must match whichever is chosen. [CLARIFY: C67; the dialog shows a project id but the example call does not use it]
+- The key names the project (US-R366), so the example call does not use the project id.
 - If the project has no document `home`, the example uses the slug of the first published document (Unit). [CLARIFY: C67]
 
 ```gherkin
@@ -1665,7 +1665,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C64 Save and Publish cover all tabs or one (US-R155).
 - C65 Status lamp, History and Discard for global settings (US-R155, US-R156).
 - C66 Where the documentation and changelog live (US-R160).
-- C67 How a delivery call names its project, and who may see the project id in the API dialog (US-R161).
+- C67 Who may see the project id in the API dialog (US-R161).
 - C68 Support address missing; "Report a problem" pointing elsewhere; what the issue is filled with (US-R162).
 - C69 Show a version mismatch between server and Studio (US-R163).
 

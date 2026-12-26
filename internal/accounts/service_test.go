@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
 
 const goodPassword = "correct horse battery"
@@ -28,7 +29,7 @@ func newFixture(t *testing.T, opts ...func(*Deps)) *fixture {
 	t.Helper()
 	f := &fixture{store: newMemStore(), mail: &outbox{}, clock: &clock{now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}, inv: &invitations{}}
 	d := Deps{
-		Store: f.store, Limiter: NewMemoryLimiter(), Mail: f.mail, Clock: f.clock, Invitations: f.inv,
+		Store: f.store, Limiter: ratelimit.NewMemory(1000), Mail: f.mail, Clock: f.clock, Invitations: f.inv,
 		Settings: Settings{Installation: "Test Studio", EditorURL: "https://studio.example.test/", SelfRegistration: true},
 	}
 	for _, o := range opts {
@@ -253,7 +254,7 @@ func TestSignInThrottle(t *testing.T) {
 
 func TestSourceThrottle(t *testing.T) {
 	f := newFixture(t, func(d *Deps) {
-		d.Settings.Limits = Limits{Account: DefaultLimits.Account, Source: Rule{Limit: 2, Window: time.Minute}, Mail: DefaultLimits.Mail}
+		d.Settings.Limits = Limits{Account: DefaultLimits.Account, Source: ratelimit.Rule{Limit: 2, Window: time.Minute}, Mail: DefaultLimits.Mail}
 	})
 	ctx := context.Background()
 	for range 2 {
@@ -660,7 +661,7 @@ func TestInvitationMailIsLimitedPerAddress(t *testing.T) {
 // brokenLimiter cannot say whether a limit is reached.
 type brokenLimiter struct{ Limiter }
 
-func (brokenLimiter) Take(context.Context, []byte, Rule, time.Time) (time.Duration, error) {
+func (brokenLimiter) Take(context.Context, []byte, ratelimit.Rule, time.Time) (time.Duration, error) {
 	return 0, errors.New("limiter down")
 }
 
@@ -958,7 +959,7 @@ func TestFailuresPartWay(t *testing.T) {
 		t.Errorf("sign-in link with the store down part way = %v", err)
 	}
 
-	g := newFixture(t, func(d *Deps) { d.Limiter = givelessLimiter{NewMemoryLimiter()} })
+	g := newFixture(t, func(d *Deps) { d.Limiter = givelessLimiter{ratelimit.NewMemory(1000)} })
 	g.signUp(t, mPerson.Email)
 	if _, err := g.s.SignIn(ctx, "s", mPerson.Email, goodPassword); err == nil {
 		t.Error("a sign-in whose count could not be given back succeeded")

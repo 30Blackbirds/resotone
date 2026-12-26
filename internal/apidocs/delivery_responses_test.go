@@ -25,10 +25,14 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/preview"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/testfake"
+	"github.com/30blackbirds/resotone/internal/users"
 )
 
 // The delivery surface is what other teams build against, so its responses are
@@ -205,8 +209,8 @@ func deliveryHandlerStatuses(t *testing.T) map[string]map[int]bool {
 	for pattern, handler := range src.routes {
 		w := &statusWalker{t: t, src: src, codes: codes, seen: map[string]bool{}, out: map[int]bool{}}
 		w.walk(handler)
-		// The service-token middleware wraps every route: 401.
-		w.out[http.StatusUnauthorized] = true
+		// The key middleware wraps every route: 401, and 429 for too many wrong keys.
+		w.out[http.StatusUnauthorized], w.out[http.StatusTooManyRequests] = true, true
 		out[pattern] = w.out
 	}
 	return out
@@ -304,8 +308,6 @@ func TestEnvelopeSchemaMatchesTheType(t *testing.T) {
 	}
 }
 
-const responsesToken = "responses-service-token-not-a-secret"
-
 // checkAgainstSpec validates one recorded response against the operation the
 // spec gives for routePath. An undocumented status is an error too.
 func checkAgainstSpec(t *testing.T, doc *openapi3.T, routePath string, req *http.Request, rec *httptest.ResponseRecorder) error {
@@ -329,9 +331,15 @@ func checkAgainstSpec(t *testing.T, doc *openapi3.T, routePath string, req *http
 
 var responsesTenant = uuid.MustParse("11111111-1111-1111-1111-111111111111")
 
+// responsesAPI is a delivery API and responsesTenant's two keys for it.
+type responsesAPI struct {
+	http.Handler
+	published, preview string
+}
+
 // responsesRouter is the real delivery router over a memory store holding one
 // published and one draft course for responsesTenant, with preview enabled.
-func responsesRouter(t *testing.T, secret []byte) http.Handler {
+func responsesRouter(t *testing.T, secret []byte) responsesAPI {
 	t.Helper()
 	reg, err := fixture.Registry()
 	if err != nil {
@@ -357,24 +365,38 @@ func responsesRouter(t *testing.T, secret []byte) http.Handler {
 	if _, err := store.Publish(ctx, responsesTenant, more.ID); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	return delivery.NewRouter(delivery.Deps{Store: store, Schemas: schema.Static{R: reg}, ServiceToken: responsesToken, PreviewSecret: string(secret)})
+	keys := users.NewMemoryStore()
+	_, publishedKey, err := keys.CreateKey(ctx, responsesTenant, users.NewAPIKey{Name: testfake.Venue(0).Name, Access: auth.DeliveryPublished})
+	if err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	_, previewKey, err := keys.CreateKey(ctx, responsesTenant, users.NewAPIKey{Name: testfake.Venue(1).Name, Access: auth.DeliveryPreview})
+	if err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	// One wrong key is let off with 401; the next is over the limit.
+	wrongKeys := ratelimit.PerSource(ratelimit.Rule{Limit: 1, Window: time.Minute}, nil, time.Now)
+	return responsesAPI{published: publishedKey, preview: previewKey, Handler: delivery.NewRouter(delivery.Deps{
+		Store: store, Schemas: schema.Static{R: reg}, Keys: keys, WrongKeys: wrongKeys, PreviewSecret: string(secret),
+	})}
 }
 
 type deliveryCall struct {
 	name, routePath, url string
-	token, scope         bool
+	key                  bool // send the project's key
 	header               map[string]string
 	want                 int
 }
 
 // send makes c's request against h and returns the request and its response.
-func send(h http.Handler, c deliveryCall) (*http.Request, *httptest.ResponseRecorder) {
+func send(h responsesAPI, c deliveryCall) (*http.Request, *httptest.ResponseRecorder) {
 	req := httptest.NewRequest(http.MethodGet, c.url, nil)
-	if c.token {
-		req.Header.Set("Authorization", "Bearer "+responsesToken)
-	}
-	if c.scope {
-		req.Header.Set("X-Scope-OrgID", responsesTenant.String())
+	if c.key {
+		key := h.published
+		if strings.HasPrefix(c.routePath, "/delivery/v1/preview/") {
+			key = h.preview
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	for k, v := range c.header {
 		req.Header.Set(k, v)
@@ -386,7 +408,7 @@ func send(h http.Handler, c deliveryCall) (*http.Request, *httptest.ResponseReco
 
 // expectDocumented sends c and fails unless it gets c.want and a response the
 // spec accepts. It returns the response for callers that need its headers.
-func expectDocumented(t *testing.T, doc *openapi3.T, h http.Handler, c deliveryCall) *httptest.ResponseRecorder {
+func expectDocumented(t *testing.T, doc *openapi3.T, h responsesAPI, c deliveryCall) *httptest.ResponseRecorder {
 	t.Helper()
 	req, rec := send(h, c)
 	if rec.Code != c.want {
@@ -410,29 +432,30 @@ func TestDeliveryResponsesMatchTheSpec(t *testing.T) {
 	exp := time.Now().Add(time.Minute).Unix()
 	good := preview.Sign(secret, preview.Claims{Tenant: responsesTenant.String(), Type: "course", Slug: "draft", Exp: exp})
 	other := preview.Sign(secret, preview.Claims{Tenant: responsesTenant.String(), Type: "course", Slug: "intro", Exp: exp})
+	otherProject := map[string]string{"X-Scope-OrgID": uuid.NewString()}
 	calls := []deliveryCall{
-		{"schema", "/delivery/v1/schema", "/delivery/v1/schema", true, true, nil, 200},
-		{"catalog", "/delivery/v1/{type}", "/delivery/v1/course", true, true, nil, 200},
-		{"catalog, a page with a next page", "/delivery/v1/{type}", "/delivery/v1/course?limit=1", true, true, nil, 200},
-		{"catalog, a limit out of range", "/delivery/v1/{type}", "/delivery/v1/course?limit=0", true, true, nil, 400},
-		{"one document", documentRoute, documentURL, true, true, nil, 200},
-		{"no service token", documentRoute, documentURL, false, true, nil, 401},
-		{"no tenant", "/delivery/v1/{type}", "/delivery/v1/course", true, false, nil, 403},
-		{"no tenant, one document", documentRoute, documentURL, true, false, nil, 403},
-		{"a draft is not delivered", documentRoute, "/delivery/v1/course/draft", true, true, nil, 404},
-		{"preview", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=" + good, true, true, nil, 200},
-		{"preview, bad token", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=x.y", true, true, nil, 401},
-		{"preview, token for another document", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=" + other, true, true, nil, 403},
+		{"schema", "/delivery/v1/schema", "/delivery/v1/schema", true, nil, 200},
+		{"catalog", "/delivery/v1/{type}", "/delivery/v1/course", true, nil, 200},
+		{"catalog, a page with a next page", "/delivery/v1/{type}", "/delivery/v1/course?limit=1", true, nil, 200},
+		{"catalog, a limit out of range", "/delivery/v1/{type}", "/delivery/v1/course?limit=0", true, nil, 400},
+		{"one document", documentRoute, documentURL, true, nil, 200},
+		{"no key", documentRoute, documentURL, false, nil, 401},
+		{"another project", "/delivery/v1/{type}", "/delivery/v1/course", true, otherProject, 403},
+		{"another project, one document", documentRoute, documentURL, true, otherProject, 403},
+		{"a draft is not delivered", documentRoute, "/delivery/v1/course/draft", true, nil, 404},
+		{"preview", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=" + good, true, nil, 200},
+		{"preview, bad token", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=x.y", true, nil, 401},
+		{"preview, token for another document", "/delivery/v1/preview/{type}/{slug}", "/delivery/v1/preview/course/draft?token=" + other, true, nil, 403},
 		// New cases go below: the cells after this table name some calls by index.
-		{"catalog, filtered, sorted, counted", "/delivery/v1/{type}", "/delivery/v1/course?filter=slug%20%3D%3D%20%22intro%22&sort=-slug&limit=1&total=true", true, true, nil, 200},
-		{"catalog, a filter on an unknown field", "/delivery/v1/{type}", "/delivery/v1/course?filter=nope%20%3D%3D%201", true, true, nil, 400},
-		{"catalog, with fields", "/delivery/v1/{type}", "/delivery/v1/course?fields=title,modules", true, true, nil, 200},
-		{"catalog, an unknown field name", "/delivery/v1/{type}", "/delivery/v1/course?fields=nope", true, true, nil, 400},
-		{"document, with fields", documentRoute, documentURL + "?fields=title", true, true, nil, 200},
-		{"document, an unknown field name", documentRoute, documentURL + "?fields=nope", true, true, nil, 400},
-		{"document, an expand that is not a reference", documentRoute, documentURL + "?expand=subject", true, true, nil, 400},
-		{"catalog, expand without fields", "/delivery/v1/{type}", "/delivery/v1/module?expand=course", true, true, nil, 400},
-		{"catalog, expanded", "/delivery/v1/{type}", "/delivery/v1/module?fields=course&expand=course", true, true, nil, 200},
+		{"catalog, filtered, sorted, counted", "/delivery/v1/{type}", "/delivery/v1/course?filter=slug%20%3D%3D%20%22intro%22&sort=-slug&limit=1&total=true", true, nil, 200},
+		{"catalog, a filter on an unknown field", "/delivery/v1/{type}", "/delivery/v1/course?filter=nope%20%3D%3D%201", true, nil, 400},
+		{"catalog, with fields", "/delivery/v1/{type}", "/delivery/v1/course?fields=title,modules", true, nil, 200},
+		{"catalog, an unknown field name", "/delivery/v1/{type}", "/delivery/v1/course?fields=nope", true, nil, 400},
+		{"document, with fields", documentRoute, documentURL + "?fields=title", true, nil, 200},
+		{"document, an unknown field name", documentRoute, documentURL + "?fields=nope", true, nil, 400},
+		{"document, an expand that is not a reference", documentRoute, documentURL + "?expand=subject", true, nil, 400},
+		{"catalog, expand without fields", "/delivery/v1/{type}", "/delivery/v1/module?expand=course", true, nil, 400},
+		{"catalog, expanded", "/delivery/v1/{type}", "/delivery/v1/module?fields=course&expand=course", true, nil, 200},
 	}
 	for _, c := range calls {
 		t.Run(c.name, func(t *testing.T) { expectDocumented(t, doc, h, c) })
@@ -445,7 +468,7 @@ func TestDeliveryResponsesMatchTheSpec(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || page.NextCursor == "" {
 			t.Fatalf("no nextCursor on a one-document page of two (%v): %s", err, rec.Body.String())
 		}
-		expectDocumented(t, doc, h, deliveryCall{"next page", "/delivery/v1/{type}", "/delivery/v1/course?limit=1&cursor=" + page.NextCursor, true, true, nil, 200})
+		expectDocumented(t, doc, h, deliveryCall{"next page", "/delivery/v1/{type}", "/delivery/v1/course?limit=1&cursor=" + page.NextCursor, true, nil, 200})
 	})
 	t.Run("not modified", func(t *testing.T) {
 		_, rec := send(h, calls[4])
@@ -453,7 +476,7 @@ func TestDeliveryResponsesMatchTheSpec(t *testing.T) {
 		if etag == "" {
 			t.Fatal("no ETag from the document request, so the 304 cannot be requested")
 		}
-		expectDocumented(t, doc, h, deliveryCall{"not modified", documentRoute, documentURL, true, true, map[string]string{"If-None-Match": etag}, 304})
+		expectDocumented(t, doc, h, deliveryCall{"not modified", documentRoute, documentURL, true, map[string]string{"If-None-Match": etag}, 304})
 	})
 	t.Run("catalog, not modified", func(t *testing.T) {
 		_, rec := send(h, calls[1])
@@ -461,18 +484,23 @@ func TestDeliveryResponsesMatchTheSpec(t *testing.T) {
 		if etag == "" {
 			t.Fatal("no ETag from the catalog request, so the 304 cannot be requested")
 		}
-		expectDocumented(t, doc, h, deliveryCall{"catalog, not modified", "/delivery/v1/{type}", "/delivery/v1/course", true, true, map[string]string{"If-None-Match": etag}, 304})
+		expectDocumented(t, doc, h, deliveryCall{"catalog, not modified", "/delivery/v1/{type}", "/delivery/v1/course", true, map[string]string{"If-None-Match": etag}, 304})
 	})
 	t.Run("CONTROL: an envelope with an extra field is refused", func(t *testing.T) {
 		validatorRefusesAnExtraField(t, doc, h, calls[4])
 	})
+	t.Run("too many wrong keys", func(t *testing.T) {
+		wrong := map[string]string{"Authorization": "Bearer " + h.published + "x"}
+		expectDocumented(t, doc, h, deliveryCall{"wrong key", documentRoute, documentURL, false, wrong, 401})
+		expectDocumented(t, doc, h, deliveryCall{"over the limit", documentRoute, documentURL, false, wrong, 429})
+	})
 	t.Run("one document by id", func(t *testing.T) {
 		url := "/delivery/v1/by-id/course/" + catalogID(t, h, "intro")
-		rec := expectDocumented(t, doc, h, deliveryCall{"by id", byIDRoute, url, true, true, nil, 200})
-		expectDocumented(t, doc, h, deliveryCall{"by id, not modified", byIDRoute, url, true, true, map[string]string{"If-None-Match": rec.Header().Get("ETag")}, 304})
-		expectDocumented(t, doc, h, deliveryCall{"by id, not a uuid", byIDRoute, "/delivery/v1/by-id/course/intro", true, true, nil, 404})
-		expectDocumented(t, doc, h, deliveryCall{"by id, no tenant", byIDRoute, url, true, false, nil, 403})
-		validatorRefusesAnExtraField(t, doc, h, deliveryCall{"by id", byIDRoute, url, true, true, nil, 200})
+		rec := expectDocumented(t, doc, h, deliveryCall{"by id", byIDRoute, url, true, nil, 200})
+		expectDocumented(t, doc, h, deliveryCall{"by id, not modified", byIDRoute, url, true, map[string]string{"If-None-Match": rec.Header().Get("ETag")}, 304})
+		expectDocumented(t, doc, h, deliveryCall{"by id, not a uuid", byIDRoute, "/delivery/v1/by-id/course/intro", true, nil, 404})
+		expectDocumented(t, doc, h, deliveryCall{"by id, another project", byIDRoute, url, true, otherProject, 403})
+		validatorRefusesAnExtraField(t, doc, h, deliveryCall{"by id", byIDRoute, url, true, nil, 200})
 	})
 }
 
@@ -480,9 +508,9 @@ const byIDRoute = "/delivery/v1/by-id/{type}/{id}"
 
 // catalogID reads a published course's id from the catalog, the way a consumer
 // learns it.
-func catalogID(t *testing.T, h http.Handler, slug string) string {
+func catalogID(t *testing.T, h responsesAPI, slug string) string {
 	t.Helper()
-	_, rec := send(h, deliveryCall{url: "/delivery/v1/course", token: true, scope: true})
+	_, rec := send(h, deliveryCall{url: "/delivery/v1/course", key: true})
 	var page struct {
 		Items []struct{ ID, Slug string } `json:"items"`
 	}
@@ -501,7 +529,7 @@ func catalogID(t *testing.T, h http.Handler, slug string) string {
 // validatorRefusesAnExtraField shows the validator can fail, or the cells above
 // prove nothing: a document response with a field the schema does not list must
 // be refused.
-func validatorRefusesAnExtraField(t *testing.T, doc *openapi3.T, h http.Handler, c deliveryCall) {
+func validatorRefusesAnExtraField(t *testing.T, doc *openapi3.T, h responsesAPI, c deliveryCall) {
 	t.Helper()
 	req, rec := send(h, c)
 	body := bytes.Replace(rec.Body.Bytes(), []byte(`{"id"`), []byte(`{"notInTheSchema":1,"id"`), 1)

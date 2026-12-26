@@ -18,27 +18,15 @@ import (
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
-// The delivery surface is trusted server-to-server: the caller authenticates with
-// a delivery key of the project, or with a service token and the tenant from
-// X-Scope-OrgID, trusted ONLY because the token matched. Until today that surface was reachable only from inside a
-// compose network. Infra's production wiring publishes it on the internet, with a
-// named reason and a named expiry — so "is the token required on EVERY route"
-// stopped being a design detail and became the thing standing between the open
-// internet and a tenant header nobody verified.
+// Every delivery route needs a delivery key of the project it reads.
 //
-// It IS required today, structurally: NewRouter wraps the whole mux in the
-// middleware, so a route added to that mux inherits the guard. But that is a
-// property you confirm by READING, and the existing test exercises exactly ONE of
-// the four routes. Move a route out of that mux — into app.go, say — and the
-// existing test still passes while the route answers without a token.
+// NewRouter wraps the whole mux in the middleware, so a route added to that mux
+// inherits the guard. A route registered anywhere else would not.
 //
 // So this cell enumerates the delivery routes from the SOURCE of every package
 // that registers one, not from the router it is testing. A route registered
 // somewhere else is therefore in the denominator.
-const (
-	probeToken  = "probe-service-token-not-a-secret"
-	probeTenant = "11111111-1111-1111-1111-111111111111"
-)
+const probeTenant = "11111111-1111-1111-1111-111111111111"
 
 // concrete fills a route pattern's wildcards so it can actually be requested.
 // Unknown wildcards are a FAILURE rather than a guess: a pattern this cannot
@@ -75,10 +63,9 @@ func TestEveryDeliveryRouteRequiresACredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := delivery.NewRouter(delivery.Deps{
-		Store:        content.NewMemoryStore(),
-		Schemas:      schema.Static{R: reg},
-		ServiceToken: probeToken,
-		Keys:         keys,
+		Store:   content.NewMemoryStore(),
+		Schemas: schema.Static{R: reg},
+		Keys:    keys,
 	})
 
 	var paths []string
@@ -98,7 +85,7 @@ func TestEveryDeliveryRouteRequiresACredential(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
 		// A tenant scope on purpose: without it a refusal could be the SCOPE
-		// check rather than the token check, and the two answer differently (403
+		// check rather than the key check, and the two answer differently (403
 		// against 401). The cell has to fail for the reason it names.
 		r.Header.Set("X-Scope-OrgID", probeTenant)
 		rec := httptest.NewRecorder()
@@ -110,24 +97,21 @@ func TestEveryDeliveryRouteRequiresACredential(t *testing.T) {
 		url := concrete(t, p)
 		t.Run(p, func(t *testing.T) {
 			if got := req(url, ""); got != http.StatusUnauthorized {
-				t.Errorf("no token: status = %d, want 401 — this route answers without a credential", got)
+				t.Errorf("no key: status = %d, want 401 — this route answers without a credential", got)
 			}
-			if got := req(url, "wrong-"+probeToken); got != http.StatusUnauthorized {
-				t.Errorf("wrong token: status = %d, want 401", got)
+			if got := req(url, key+"x"); got != http.StatusUnauthorized {
+				t.Errorf("wrong key: status = %d, want 401", got)
 			}
 			if got := req(url, revokedKey); got != http.StatusUnauthorized {
 				t.Errorf("revoked delivery key: status = %d, want 401", got)
 			}
-			if got := req(url, key); got == http.StatusUnauthorized {
-				t.Errorf("delivery key: status = 401, so this route takes no delivery key")
-			}
 			// Positive control, per route. Without it a router that refused
 			// everything — a broken mount, a panic recovered into 401 — would
-			// satisfy both assertions above and read as a guarded surface.
-			if got := req(url, probeToken); got == http.StatusUnauthorized {
-				t.Errorf("correct token: status = 401, so this route refuses a VALID token and the two assertions above prove nothing")
+			// satisfy the assertions above and read as a guarded surface.
+			if got := req(url, key); got == http.StatusUnauthorized {
+				t.Errorf("right key: status = 401, so this route refuses a VALID key and the assertions above prove nothing")
 			}
 		})
 	}
-	t.Logf("%d delivery routes, each refused without the token and reached with it", len(paths))
+	t.Logf("%d delivery routes, each refused without a key and reached with it", len(paths))
 }

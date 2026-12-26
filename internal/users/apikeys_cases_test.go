@@ -204,17 +204,23 @@ func TestKeyShape(t *testing.T) {
 	for name, c := range map[string]struct {
 		presented        []byte
 		revoked, expires *time.Time
-		want             bool
+		want             error
 	}{
-		"live":            {hash, nil, nil, true},
-		"expires later":   {hash, nil, &future, true},
-		"expired":         {hash, nil, &past, false},
-		"revoked":         {hash, &past, nil, false},
-		"wrong hash":      {wrong, nil, nil, false},
-		"wrong and short": {hash[:8], nil, nil, false},
+		"live":                {hash, nil, nil, nil},
+		"expires later":       {hash, nil, &future, nil},
+		"expired":             {hash, nil, &past, auth.ErrKeyExpired},
+		"revoked":             {hash, &past, nil, auth.ErrKeyRevoked},
+		"revoked and expired": {hash, &past, &past, auth.ErrKeyRevoked},
+		"wrong hash":          {wrong, nil, nil, auth.ErrInvalidKey},
+		"wrong and short":     {hash[:8], nil, nil, auth.ErrInvalidKey},
+		// Only the right secret is told that the key was revoked or expired.
+		"wrong hash, revoked": {wrong, &past, nil, auth.ErrInvalidKey},
+		"wrong hash, expired": {wrong, nil, &past, auth.ErrInvalidKey},
 	} {
-		if got := usable(hash, c.presented, c.revoked, c.expires, now); got != c.want {
-			t.Errorf("%s: usable = %v, want %v", name, got, c.want)
+		k := storedKey{hash: hash, access: auth.DeliveryPublished, revoked: c.revoked, expires: c.expires}
+		p := presentedKey{hash: c.presented, prefix: auth.DeliveryPublished.KeyPrefix()}
+		if got := k.refusal(p, now); got != c.want { //nolint:errorlint // the exact reason, not one it wraps
+			t.Errorf("%s: refusal = %v, want %v", name, got, c.want)
 		}
 	}
 }

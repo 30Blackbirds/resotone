@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/rls"
 )
 
@@ -346,7 +347,7 @@ func (s *PostgresStore) EndSession(ctx context.Context, hash []byte, now time.Ti
 }
 
 // Take counts one event against key.
-func (s *PostgresStore) Take(ctx context.Context, key []byte, r Rule, now time.Time) (time.Duration, error) {
+func (s *PostgresStore) Take(ctx context.Context, key []byte, r ratelimit.Rule, now time.Time) (time.Duration, error) {
 	var (
 		count int
 		start time.Time
@@ -361,11 +362,11 @@ func (s *PostgresStore) Take(ctx context.Context, key []byte, r Rule, now time.T
 	if err != nil {
 		return 0, fmt.Errorf("accounts: throttle: %w", err)
 	}
-	return wait(count, start, r, now), nil
+	return r.Wait(count, start.Add(r.Window), now), nil
 }
 
 // Give takes one event back from key's current window.
-func (s *PostgresStore) Give(ctx context.Context, key []byte, r Rule, now time.Time) error {
+func (s *PostgresStore) Give(ctx context.Context, key []byte, r ratelimit.Rule, now time.Time) error {
 	return s.exec(ctx, "throttle", `update resonans_app.auth_throttle set count = count - 1
 		where key = $1 and count > 0 and window_start + $3 > $2`, key, now, r.Window)
 }

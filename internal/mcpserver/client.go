@@ -30,7 +30,7 @@ type Config struct {
 	// Tenant is the tenant id sent as X-Scope-OrgID on published reads. It is
 	// only used with DeliveryToken.
 	Tenant string
-	// DeliveryToken is the server's delivery credential. Optional: without it
+	// DeliveryToken is a delivery key of the same project (rk_pub_...). Optional: without it
 	// the published query/count tools say what is missing instead of failing.
 	DeliveryToken string
 	// UploadDir is the one directory upload_asset may read from. Empty turns

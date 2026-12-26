@@ -22,7 +22,6 @@ func TestRunWithAccountsOnly(t *testing.T) {
 	pool, scopedDSN := testpg.PoolDSN(t)
 	t.Setenv("DATABASE_URL", scopedDSN)
 	t.Setenv("RESONANS_DEV_AUTH", "")
-	t.Setenv("RESONANS_DELIVERY_TOKEN", "test-delivery-token-0123456789abcdef")
 	t.Setenv("PUBLIC_URL", base)
 	// Nobody listens on port 1: every send fails and is retried later.
 	t.Setenv("RESONANS_SMTP_HOST", "127.0.0.1")

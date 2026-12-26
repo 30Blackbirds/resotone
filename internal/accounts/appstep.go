@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/secret"
 )
 
@@ -135,7 +136,7 @@ func (s *Service) FinishSignIn(ctx context.Context, source, token, code string) 
 // The check counts before it runs, per person, and only a code that worked
 // gives its count back: neither a new sign-in nor the password resets it.
 func (s *Service) prove(ctx context.Context, a Account, code string, use func(Proof, time.Time) error) error {
-	key, rule := throttleKey("code", a.ID.String()), s.cfg.Limits.Account
+	key, rule := ratelimit.Key("code", a.ID.String()), s.cfg.Limits.Account
 	if err := s.take(ctx, key, rule); err != nil {
 		return err
 	}

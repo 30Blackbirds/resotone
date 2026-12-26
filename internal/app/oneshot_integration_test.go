@@ -163,7 +163,7 @@ func prodAuth(t *testing.T) (sign func(tenant, role string) string) {
 	for k, v := range map[string]string{
 		"NODE_ENV": "production", "RESONANS_DEV_AUTH": "",
 		"RESONANS_JWT_ISSUER": issuer, "RESONANS_JWKS_URL": srv.URL, "RESONANS_ALLOW_INSECURE_JWKS": "1",
-		"RESONANS_JWT_AUDIENCE": audience, "RESONANS_DELIVERY_TOKEN": "delivery-token",
+		"RESONANS_JWT_AUDIENCE":   audience,
 		"RESONANS_PREVIEW_SECRET": "preview-secret-of-sufficient-length-0123456789",
 		"RESONANS_VIDEO_PROVIDER": "",
 	} {

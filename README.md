@@ -66,6 +66,22 @@ this stack only listens on 127.0.0.1 and is for your own machine. CI boots this 
 from a clean clone on every pull request. If your browser cannot resolve `dex.localhost`,
 add `127.0.0.1 dex.localhost` to `/etc/hosts`.
 
+To read content from a site you need a
+[delivery key](#read-only-keys-for-the-delivery-api). Give the try stack's one user their role in
+the project first, so that the editor lists it; the value is Dex's fixed id for that user:
+
+```bash
+docker compose --env-file deploy/try/env -f compose.yml -f compose.try.yml \
+  run --rm api admin grant --sub Cg0wLTM4NS0yODA4OS0wEgRtb2Nr
+```
+
+Reload the editor, open the project, then **Project settings > API keys > New key** with access
+**Published**. The key is shown once. Try it:
+
+```bash
+curl http://localhost:3000/delivery/v1/schema -H "Authorization: Bearer rk_pub_..."
+```
+
 To remove it and its data, run the same command with `down -v` in place of `up -d --build`.
 
 ### Run it with your own settings
@@ -85,7 +101,8 @@ RESONANS_DEV_AUTH=1 go run ./cmd/resotone
 ```
 
 That runs with an in-memory store and no login, taking the tenant from an `X-Dev-Tenant`
-header in the editor API and from `X-Scope-OrgID` in the delivery API, from any caller. With
+header in the editor API and from `X-Scope-OrgID` in the delivery API when the request holds
+no key, from any caller. With
 a database, an id it does not know becomes a project of the default organisation.
 It is for development only, and `RESONANS_DEV_AUTH=1` together with
 `NODE_ENV=production` is refused rather than honoured.
@@ -221,7 +238,6 @@ them with the reasoning. The ones that decide whether the server starts at all:
 | `RESONANS_JWT_ISSUER` + `RESONANS_JWKS_URL` | only for single sign-on; both, and **https** | Optional single sign-on. Either one missing and the server exits rather than exposing the editor API to an unauthenticated header. In production both must be `https`, because the JWKS is the trust anchor — over plain http anyone on the path can substitute the signing keys. `RESONANS_ALLOW_INSECURE_JWKS=1` waives it deliberately, and every boot then logs the URL. |
 | `RESONANS_JWT_AUDIENCE` | yes, with the two above | The `aud` your provider puts in Resotone's access tokens. Without it the server exits: it would otherwise accept a token minted for any other service at the same provider. |
 | `RESONANS_TENANT_MODE` + `RESONANS_TENANT_ID` | for one organisation | `single` with a UUID serves one tenant and never reads a tenant claim. Default `multi` reads the tenant from `RESONANS_TENANT_CLAIM` (`org`). |
-| `RESONANS_DELIVERY_TOKEN` | no | The installation's own credential for `/delivery`; the caller names the project in `X-Scope-OrgID`. Unset or blank, `/delivery` accepts only the projects' own [read-only keys](#read-only-keys-for-the-delivery-api), and a tenant header alone is refused. |
 | `RESONANS_STORAGE_DIR` *or* all three `BUNNY_STORAGE_*` | yes, one of them | Where asset bytes live. Neither set, the server exits instead of accepting uploads it will drop on restart. |
 | `PUBLIC_URL` | recommended | The API's externally reachable base URL. Asset URLs are built from it, so a wrong value shows up as broken images, not as an error. |
 | `RESONANS_DEV_AUTH` | never | The single value `1` opens the unauthenticated development paths, outside production only. |
@@ -379,7 +395,8 @@ it stores users and assigns roles itself. The decisions are in
   sent: the outbox keeps its text, link included, until the mail is sent or given up, then
   clears it. Sessions last eight hours; signing out ends the session at the API.
 - **Rate limits:** 10 failed sign-ins per account and 100 per source address per 15
-  minutes, 5 mails per address per hour. Change them with `RESONANS_LIMIT_*`. Behind a
+  minutes, 5 mails per address per hour. Change them with `RESONANS_LIMIT_*`. Wrong
+  [delivery keys](#read-only-keys-for-the-delivery-api) have a limit of their own. Behind a
   reverse proxy, `RESONANS_TRUSTED_PROXIES` says whose `X-Forwarded-For` to believe.
 - **Mail** is plain text over SMTP (`RESONANS_SMTP_*`, `RESONANS_MAIL_FROM`). Queued mail
   goes out every 10 seconds; `RESONANS_MAIL_POLL` changes that (a duration from `100ms`
@@ -540,12 +557,36 @@ curl "$RESOTONE/delivery/v1/page/home" -H "Authorization: Bearer $RESOTONE_DELIV
   Another key with the name is `409` with code `name_taken`.
 - It is read-only and opens `/delivery` alone; the editor API answers it with `401`.
 - `X-Scope-OrgID` can be left out. One that names another project is `403`.
-- A revoked or expired key gets `401` from the next call. Resotone caches no key. A published
-  answer may be kept by a cache but is checked with Resotone each time; an answer to a preview
-  key is `no-store`.
+- A key that is missing, malformed, unknown, revoked or expired gets `401`, and the body says
+  which. A revoked or expired key gets it from the next call: Resotone caches no key.
+- A published answer may be kept by a cache but is checked with Resotone each time. An answer
+  to a preview key, and every refusal, is `no-store`.
+- **Wrong keys are limited** to 100 per source address in 15 minutes
+  (`RESONANS_LIMIT_DELIVERY_SOURCE`). Over the limit a wrong key gets `429` with `Retry-After`
+  instead of `401`. A right key always gets in, because several sites can share an address. A
+  missing key is not counted. Each API process counts for itself and starts over when it
+  restarts, so with three processes an address can send up to three times as many. A process
+  counts up to 10,000 addresses at a time; while all are in use, a wrong key from one more
+  address gets `429` too. `RESONANS_TRUSTED_PROXIES` says whose `X-Forwarded-For` to believe.
 - `?draft=true` is for one document: by slug, by id or a singleton. A list holds published
   documents, and refuses `draft=true` from a preview key with `400`.
 - Keep a key on the server, preview keys above all. Never call `/delivery` from a browser.
+
+How a delivery request is let in:
+
+```mermaid
+flowchart TD
+    R[Request to /delivery] --> H{Holds a key?}
+    H -- no --> M[401 missing]
+    H -- yes --> V{Is the key right?}
+    V -- yes --> P{X-Scope-OrgID names<br/>another project?}
+    P -- no, or left out --> OK[Reads the key's project]
+    P -- yes --> F[403]
+    V -- no --> C[Count it for the source address]
+    C --> L{Over the limit?}
+    L -- no --> W[401 malformed, unknown,<br/>revoked or expired]
+    L -- yes --> T[429 with Retry-After]
+```
 
 #### API keys for scripts and agents
 
@@ -836,7 +877,19 @@ the logout, and editors stay logged in with a message saying so.
 6. After migrating a database you manage yourself, run
    [deploy/assert-rls-coverage.sql](deploy/assert-rls-coverage.sql) again. It now also
    checks the organisation, project and person tables.
-7. Take a [backup](#backups) first. Releases are not guaranteed to be reversible.
+7. **ACTION REQUIRED when `RESONANS_DELIVERY_TOKEN` is set.** The delivery API accepts only
+   the projects' own [read-only keys](#read-only-keys-for-the-delivery-api). In this order:
+   1. Make a key for each project: **Project settings > API keys > New key**, or
+      `POST /api/v1/api-keys`. An MCP server that used the token needs one too, as
+      `RESOTONE_DELIVERY_TOKEN`.
+   2. Give each site the key of its own project, in the `Authorization: Bearer` header where
+      it sent the token. It can keep sending `X-Scope-OrgID` with its own project's id.
+   3. Upgrade.
+   4. Remove `RESONANS_DELIVERY_TOKEN`. While a server still has it, the server starts as
+      usual and logs one warning, `config_setting_ignored`.
+
+   Delivery keys exist since 3.31.0. From an older version, upgrade to the newest 3.x first.
+8. Take a [backup](#backups) first. Releases are not guaranteed to be reversible.
 
 ## Reference
 
@@ -1277,9 +1330,7 @@ document's history as a publication.
 
 **Delivery API** — `/delivery/v1`, read-only, for your own server-side front-ends. The
 caller authenticates with a [read-only key](#read-only-keys-for-the-delivery-api) of its
-project, or with `RESONANS_DELIVERY_TOKEN` and the tenant in `X-Scope-OrgID`, which is
-trusted *only* because the token matched. It serves published content; a preview key also
-gets a draft with `?draft=true`. Never call this from a browser.
+project. It serves published content; a preview key also gets a draft with `?draft=true`. Never call this from a browser.
 
 | Method | Route |
 | --- | --- |

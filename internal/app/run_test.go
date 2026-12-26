@@ -260,7 +260,7 @@ func TestRunRefusesProductionWithoutADatabase(t *testing.T) {
 	for k, v := range map[string]string{
 		"NODE_ENV": "production", "RESONANS_DEV_AUTH": "",
 		"RESONANS_JWT_ISSUER": "https://auth.example", "RESONANS_JWKS_URL": "https://auth.example/jwks",
-		"RESONANS_JWT_AUDIENCE": "https://cms.example", "RESONANS_DELIVERY_TOKEN": "delivery-token",
+		"RESONANS_JWT_AUDIENCE":   "https://cms.example",
 		"RESONANS_PREVIEW_SECRET": "preview-secret-of-sufficient-length-0123456789",
 	} {
 		t.Setenv(k, v)
@@ -270,6 +270,46 @@ func TestRunRefusesProductionWithoutADatabase(t *testing.T) {
 	err := Run(ctx)
 	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL not set in production") {
 		t.Fatalf("Run = %v, want the refusal to run production on the in-memory store", err)
+	}
+}
+
+// An installation that upgrades with RESONANS_DELIVERY_TOKEN still set starts,
+// is told once in the log, and the old token opens nothing. Wrong keys are
+// counted by the limit it set (US-R366 AC-4, AC-7).
+func TestRunIgnoresTheOldDeliveryToken(t *testing.T) {
+	const old = "old-token-not-a-secret"
+	base, _ := devEnv(t)
+	t.Setenv("RESONANS_DELIVERY_TOKEN", old)
+	t.Setenv("RESONANS_LIMIT_DELIVERY_SOURCE", "2/1m")
+	t.Setenv("LOG_LEVEL", "warn")
+	log, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = log
+	defer func() { os.Stdout = stdout }()
+	stop := start(t, context.Background(), base)
+
+	project := map[string]string{"X-Scope-OrgID": "11111111-1111-1111-1111-111111111111"}
+	if code, _ := fetch(t, http.MethodGet, base+"/delivery/v1/page", project); code != http.StatusUnauthorized {
+		t.Errorf("the header alone = %d, want 401", code)
+	}
+	project["Authorization"] = "Bearer " + old
+	for i, want := range []int{http.StatusUnauthorized, http.StatusUnauthorized, http.StatusTooManyRequests} {
+		if code, _ := fetch(t, http.MethodGet, base+"/delivery/v1/page", project); code != want {
+			t.Errorf("the old token, call %d = %d, want %d", i+1, code, want)
+		}
+	}
+	if err := stop(); err != nil {
+		t.Errorf("Run = %v", err)
+	}
+	out, err := os.ReadFile(log.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(out), "RESONANS_DELIVERY_TOKEN"); n != 1 || strings.Contains(string(out), old) {
+		t.Errorf("the log names the variable %d times, want 1, and never its value:\n%s", n, out)
 	}
 }
 

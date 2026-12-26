@@ -2,7 +2,6 @@
 # stack binds to 127.0.0.1. Do not copy them into a real deployment.
 POSTGRES_PASSWORD=try-local-only-migrator
 RESONANS_APP_PASSWORD=try-local-only-app
-RESONANS_DELIVERY_TOKEN=try-local-only-delivery
 EDITOR_SESSION_SECRET=try-local-only-session-secret-32-characters
 
 RESONANS_JWT_ISSUER=http://dex.localhost:5556/dex

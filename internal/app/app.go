@@ -32,6 +32,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/persistence"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/retention"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
@@ -202,13 +203,11 @@ func Run(ctx context.Context) error {
 		commentStore = comments.NewMemoryStore()
 	}
 
-	// --- Delivery service-auth (Beslutning: trusted service-to-service) ---
+	// --- Delivery without a key, in development ---
 	// Decided above with the editor gate (DeliveryDevAuth), before any I/O.
 	if deliveryDevAuth {
 		logger.Warn("dev_auth_active", "surface", "delivery", "header", "X-Scope-OrgID",
-			"detail", "RESONANS_DEV_AUTH=1 and no RESONANS_DELIVERY_TOKEN — /delivery trusts the header (dev/test only)")
-	} else if cfg.DeliveryToken == "" {
-		logger.Info("delivery_keys_only", "detail", "no RESONANS_DELIVERY_TOKEN — /delivery accepts the projects' own delivery keys and nothing else")
+			"detail", "RESONANS_DEV_AUTH=1 — /delivery trusts the header of a request without a key (dev/test only)")
 	}
 
 	// --- Content model: each project's components, from the database (M3) ---
@@ -461,11 +460,11 @@ func Run(ctx context.Context) error {
 
 	// --- Delivery read router (published-only, service-auth'd) ---
 	deliveryRouter := delivery.NewRouter(delivery.Deps{
-		Store:        store,
-		Schemas:      registries,
-		Assets:       &mediaAssetResolver{media: mediaSvc},
-		ServiceToken: cfg.DeliveryToken,
-		Keys:         keyAdmin,
+		Store:     store,
+		Schemas:   registries,
+		Assets:    &mediaAssetResolver{media: mediaSvc},
+		Keys:      keyAdmin,
+		WrongKeys: ratelimit.PerSource(cfg.DeliveryLimit, cfg.Accounts.TrustedProxies, time.Now),
 		// Only the dev opt-in, decided before any I/O above, opens the header.
 		TrustHeaderWithoutToken: deliveryDevAuth,
 		PreviewSecret:           cfg.PreviewSecret,

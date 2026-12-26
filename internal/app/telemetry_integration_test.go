@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/httpapi"
@@ -31,6 +32,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
 	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/testpg"
+	"github.com/30blackbirds/resotone/internal/users"
 )
 
 // One delivery request, then one editor request, through the server's
@@ -76,12 +78,16 @@ func TestDeliveryRequestIsTracedWithoutPersonalData(t *testing.T) {
 		t.Fatalf("Registry: %v", err)
 	}
 
-	const serviceToken = "delivery-token-not-a-secret"
+	keys := users.NewMemoryStore()
+	_, key, err := keys.CreateKey(ctx, tenant, users.NewAPIKey{Name: testfake.Venue(0).Name, Access: auth.DeliveryPublished})
+	if err != nil {
+		t.Fatalf("CreateKey: %v", err)
+	}
 	var logs bytes.Buffer
 	logger := newTestLogger(&logs)
 	mux := http.NewServeMux()
 	mux.Handle("/delivery/", delivery.NewRouter(delivery.Deps{
-		Store: store, Schemas: schema.Static{R: reg}, ServiceToken: serviceToken, Logger: logger,
+		Store: store, Schemas: schema.Static{R: reg}, Keys: keys, Logger: logger,
 	}))
 	mux.Handle("/api/", httpapi.NewRouter(httpapi.Deps{
 		Store: store, Schemas: schema.Static{R: reg}, DevHeader: true, Logger: logger,
@@ -92,8 +98,7 @@ func TestDeliveryRequestIsTracedWithoutPersonalData(t *testing.T) {
 	email := testfake.Person(0).Email
 	req := httptest.NewRequest(http.MethodGet,
 		"/delivery/v1/course/"+slug+"?token=preview-not-a-secret&email="+url.QueryEscape(email), nil)
-	req.Header.Set("Authorization", "Bearer "+serviceToken)
-	req.Header.Set("X-Scope-OrgID", tenant.String())
+	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Cookie", "session=cookie-not-a-secret")
 	req.RemoteAddr = "203.0.113.7:4711"
 	rec := httptest.NewRecorder()
@@ -116,7 +121,7 @@ func TestDeliveryRequestIsTracedWithoutPersonalData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal telemetry: %v", err)
 	}
-	for _, secret := range []string{email, url.QueryEscape(email), serviceToken, "preview-not-a-secret", "cookie-not-a-secret", "203.0.113.7"} {
+	for _, secret := range []string{email, url.QueryEscape(email), key, "preview-not-a-secret", "cookie-not-a-secret", "203.0.113.7"} {
 		if bytes.Contains(exported, []byte(secret)) {
 			t.Errorf("exported spans or metrics contain %q", secret)
 		}

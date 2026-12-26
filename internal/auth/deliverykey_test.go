@@ -3,12 +3,15 @@ package auth
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -35,9 +38,8 @@ func TestDeliveryAccessPrefixes(t *testing.T) {
 }
 
 // A delivery key stands for its own project on the delivery API, whatever else
-// the request says, and with or without a service token configured.
+// the request says.
 func TestDeliveryKeyAuthenticatesItsOwnProject(t *testing.T) {
-	const token = "service-token-for-tests"
 	project, other := uuid.NewString(), uuid.NewString()
 	keys := &fakeKeys{actors: map[string]Actor{"rk_pub_good": {Sub: "apikey:1", Tenant: project, Delivery: DeliveryPublished}}}
 	for _, c := range []struct {
@@ -47,16 +49,16 @@ func TestDeliveryKeyAuthenticatesItsOwnProject(t *testing.T) {
 		scope []string
 		want  int
 	}{
-		{"key alone", ServiceOptions{Token: token, Keys: keys}, "Bearer rk_pub_good", nil, 204},
-		{"no service token configured", ServiceOptions{Keys: keys}, "Bearer rk_pub_good", nil, 204},
+		{"key alone", ServiceOptions{Keys: keys}, "Bearer rk_pub_good", nil, 204},
 		{"its own project in the header", ServiceOptions{Keys: keys}, "Bearer rk_pub_good", []string{strings.ToUpper(project)}, 204},
 		{"another project in the header", ServiceOptions{Keys: keys}, "Bearer rk_pub_good", []string{other}, 403},
 		{"another project in a second header", ServiceOptions{Keys: keys}, "Bearer rk_pub_good", []string{project, other}, 403},
 		{"no project in the header", ServiceOptions{Keys: keys}, "Bearer rk_pub_good", []string{"nonsense"}, 403},
-		{"unknown key", ServiceOptions{Token: token, Keys: keys}, "Bearer rk_pub_unknown", nil, 401},
+		{"unknown key", ServiceOptions{Keys: keys}, "Bearer rk_pub_unknown", nil, 401},
 		{"unknown key where the header is trusted", ServiceOptions{TrustHeaderWithoutToken: true, Keys: keys}, "Bearer rk_prv_unknown", []string{project}, 401},
-		{"no key store", ServiceOptions{Token: token}, "Bearer rk_pub_good", nil, 401},
-		{"script key", ServiceOptions{Token: token, Keys: keys}, "Bearer rsk_any", []string{project}, 401},
+		{"another credential where the header is trusted", ServiceOptions{TrustHeaderWithoutToken: true, Keys: keys}, "Bearer something-else", []string{project}, 401},
+		{"no key store", ServiceOptions{}, "Bearer rk_pub_good", nil, 401},
+		{"script key", ServiceOptions{Keys: keys}, "Bearer rsk_any", []string{project}, 401},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var seen Actor
@@ -102,6 +104,89 @@ func TestRefusedDeliveryKeyIsNeverWrittenDown(t *testing.T) {
 		}
 		if out := logs.String() + w.Body.String(); logs.Len() == 0 || strings.Contains(out, "not-a-real-key") || strings.Contains(w.Body.String(), "10.0.0.7") {
 			t.Errorf("%s: written: %s", name, out)
+		}
+	}
+}
+
+// US-R366 AC-2: a refusal says what is wrong, and a cause the store does not
+// name is an unknown key. AC-7: every one of them counts, a missing key does
+// not, and over the limit the answer is 429 with the time to wait.
+func TestRefusedDeliveryKeySaysWhy(t *testing.T) {
+	for name, c := range map[string]struct {
+		authz, reason, body string
+		err                 error
+		counted             int
+	}{
+		"missing":      {"", "missing", "missing delivery key: send it as Authorization: Bearer <key>", nil, 0},
+		"blank":        {"Bearer  ", "missing", "missing delivery key: send it as Authorization: Bearer <key>", nil, 0},
+		"other scheme": {"Basic abc", "missing", "missing delivery key: send it as Authorization: Bearer <key>", nil, 0},
+		"malformed":    {"Bearer x", "malformed", "malformed delivery key: a whole key starts with rk_pub_ or rk_prv_", ErrKeyMalformed, 1},
+		"unknown":      {"Bearer x", "unknown", "unknown delivery key", ErrInvalidKey, 1},
+		"revoked":      {"Bearer x", "revoked", "revoked delivery key", ErrKeyRevoked, 1},
+		"expired":      {"Bearer x", "expired", "expired delivery key", ErrKeyExpired, 1},
+	} {
+		for _, wait := range []time.Duration{0, 1500 * time.Millisecond} {
+			var logs bytes.Buffer
+			var seen Actor
+			var reached bool
+			counted := 0
+			opts := ServiceOptions{
+				Keys: &fakeKeys{err: c.err}, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+				WrongKeys: func(*http.Request) time.Duration { counted++; return wait },
+			}
+			r := httptest.NewRequest(http.MethodGet, "/delivery/v1/page", nil)
+			r.Header.Set("Authorization", c.authz)
+			w := httptest.NewRecorder()
+			ServiceMiddleware(opts)(capture(&seen, &reached)).ServeHTTP(w, r)
+
+			want, body, retry := http.StatusUnauthorized, c.body, ""
+			if wait > 0 && c.counted > 0 {
+				want, body, retry = http.StatusTooManyRequests, "too many wrong delivery keys from this address, try again later", "2"
+			}
+			var got struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatalf("%s: %s: %v", name, w.Body, err)
+			}
+			if w.Code != want || got.Error != body || w.Header().Get("Retry-After") != retry || counted != c.counted || reached {
+				t.Errorf("%s, wait %s: %d %q, Retry-After %q, counted %d, reached %t", name, wait, w.Code, got.Error, w.Header().Get("Retry-After"), counted, reached)
+			}
+			if !strings.Contains(logs.String(), "delivery_key_refused reason="+c.reason) || !strings.Contains(logs.String(), fmt.Sprintf("limited=%t", retry != "")) {
+				t.Errorf("%s, wait %s: log %q", name, wait, logs.String())
+			}
+		}
+	}
+}
+
+// US-R366 AC-7: a right key is not counted, nor is a key nobody could check or
+// one that names another project in the header.
+func TestOnlyWrongDeliveryKeysCount(t *testing.T) {
+	project := uuid.NewString()
+	good := map[string]Actor{"rk_pub_good": {Tenant: project, Delivery: DeliveryPublished}}
+	for name, c := range map[string]struct {
+		keys  *fakeKeys
+		scope string
+		want  int
+	}{
+		"right key":         {&fakeKeys{actors: good}, "", 204},
+		"another project":   {&fakeKeys{actors: good}, uuid.NewString(), 403},
+		"store unavailable": {&fakeKeys{err: errors.New("down")}, "", 503},
+	} {
+		var seen Actor
+		var reached bool
+		r := httptest.NewRequest(http.MethodGet, "/delivery/v1/page", nil)
+		r.Header.Set("Authorization", "Bearer rk_pub_good")
+		if c.scope != "" {
+			r.Header.Set(ScopeOrgHeader, c.scope)
+		}
+		w := httptest.NewRecorder()
+		ServiceMiddleware(ServiceOptions{Keys: c.keys, WrongKeys: func(*http.Request) time.Duration {
+			t.Errorf("%s was counted", name)
+			return time.Hour
+		}})(capture(&seen, &reached)).ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s = %d, want %d", name, w.Code, c.want)
 		}
 	}
 }

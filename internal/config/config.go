@@ -15,12 +15,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/installation"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
@@ -128,7 +130,7 @@ type Config struct {
 	// claim is not read. Empty = multi-tenant, tenant from the claim.
 	TenantID string
 	// DevAuth is the POSITIVE opt-in for the unauthenticated dev paths:
-	// X-Dev-Tenant on /api and X-Scope-OrgID without a service token on
+	// X-Dev-Tenant on /api and X-Scope-OrgID without a delivery key on
 	// /delivery. It used to be implied by NODE_ENV != "production" — and an
 	// empty NODE_ENV defaults to "development", so a prod deploy that forgot one
 	// variable opened both paths. A missing value must never open a gate.
@@ -159,11 +161,12 @@ type Config struct {
 	// RESONANS_WEBHOOK_ALLOW_PRIVATE=1.
 	WebhookAllowPrivate bool
 
-	// DeliveryToken is the installation-wide credential of the delivery path:
-	// a caller that holds it reads the tenant it names in X-Scope-OrgID.
-	// Optional. Without it /delivery accepts the projects' own delivery keys,
-	// and the header is trusted from nobody (auth.ServiceMiddleware).
-	DeliveryToken string
+	// DeliveryLimit is how many wrong delivery keys one source address may
+	// send (RESONANS_LIMIT_DELIVERY_SOURCE), counted in each API process.
+	DeliveryLimit ratelimit.Rule
+	// oldDeliveryToken reports that RESONANS_DELIVERY_TOKEN, which is no longer
+	// read, is still set. See DeliveryDevAuth.
+	oldDeliveryToken bool
 
 	// Media / object storage (Fase 3). Bunny Storage holds asset bytes; the CDN
 	// base is the pull-zone URL used to build public asset URLs. No Bunny and no
@@ -240,6 +243,10 @@ const defaultVariantCacheMB = 1024
 // defaultBinRetentionDays is how long the bin keeps what was deleted.
 const defaultBinRetentionDays = 30
 
+// defaultDeliveryLimit leaves room for a site that was given a wrong key and
+// keeps asking, and is the same as the limit for sign-in.
+var defaultDeliveryLimit = ratelimit.Rule{Limit: 100, Window: 15 * time.Minute}
+
 func getenv(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
@@ -281,8 +288,9 @@ func Load() (*Config, error) {
 		RoleClaim:   getenv("RESONANS_ROLE_CLAIM", auth.DefaultRoleClaim),
 		// Exactly "1" opens it: "true", "yes" and "" stay closed, so
 		// only one positively declared value can open an auth gate.
-		DevAuth:       strings.TrimSpace(os.Getenv("RESONANS_DEV_AUTH")) == "1",
-		DeliveryToken: getenvOptional("RESONANS_DELIVERY_TOKEN"),
+		DevAuth:          strings.TrimSpace(os.Getenv("RESONANS_DEV_AUTH")) == "1",
+		DeliveryLimit:    defaultDeliveryLimit,
+		oldDeliveryToken: getenvOptional("RESONANS_DELIVERY_TOKEN") != "",
 		// Exactly "1", like DevAuth: "true", "yes" and "" all stay closed, so only
 		// one positively declared value can waive a security property.
 		AllowInsecureJWKS: strings.TrimSpace(os.Getenv("RESONANS_ALLOW_INSECURE_JWKS")) == "1",
@@ -313,6 +321,11 @@ func Load() (*Config, error) {
 	}
 	if cfg.SentryEnvironment == "" {
 		cfg.SentryEnvironment = cfg.NodeEnv
+	}
+
+	if cfg.oldDeliveryToken {
+		cfg.Warnings = append(cfg.Warnings, "RESONANS_DELIVERY_TOKEN: is no longer used and opens nothing. "+
+			"Give each site a delivery key of its own project (Studio, Project settings > API keys) and remove this variable")
 	}
 
 	if err := cfg.validateBasics(); err != nil {
@@ -583,13 +596,14 @@ func (c *Config) EditorDevAuth() (bool, error) {
 }
 
 // DeliveryDevAuth decides whether /delivery trusts X-Scope-OrgID from a caller
-// without a credential: only by the same explicit opt-in, only without a
-// service token, and never in production.
+// without a key: only by the same explicit opt-in and never in production.
+// While RESONANS_DELIVERY_TOKEN is still set the header stays closed, as it
+// was when the variable was read: an upgrade opens nothing by itself.
 func (c *Config) DeliveryDevAuth() (bool, error) {
 	if c.DevAuth && c.IsProduction() {
 		return false, ErrDevAuthInProd
 	}
-	return c.DevAuth && c.DeliveryToken == "", nil
+	return c.DevAuth && !c.oldDeliveryToken, nil
 }
 
 // ListenAddr returns the host:port the HTTP server binds to.

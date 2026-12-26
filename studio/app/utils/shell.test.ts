@@ -282,15 +282,14 @@ describe('Help (US-R160-R163)', () => {
     expect(versionLine(t, null, false)).toBe('')
   })
 
-  it('writes the example call against the delivery API, never with a real token', () => {
-    expect(apiExample(info, 'p1')).toBe(
+  it('writes the example call against the delivery API, never with a real key', () => {
+    expect(apiExample(info)).toBe(
       [
         'curl "https://cms.example.com/delivery/v1/page/home?locale=da" \\',
-        '  -H "Authorization: Bearer <delivery token>" \\',
-        '  -H "X-Scope-OrgID: p1"',
+        '  -H "Authorization: Bearer rk_pub_…"',
       ].join('\n'),
     )
-    expect(apiExample({ publicUrl: 'https://x.test', defaultLocale: '' }, 'p', 'a b')).toContain('/page/a%20b?locale=en')
+    expect(apiExample({ publicUrl: 'https://x.test', defaultLocale: '' }, 'a b')).toContain('/page/a%20b?locale=en')
   })
 })
 

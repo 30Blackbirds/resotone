@@ -14,6 +14,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/mail"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/secret"
 	"github.com/30blackbirds/resotone/internal/users"
 )
@@ -158,15 +159,15 @@ func (s *Service) needMail() error {
 
 // gate counts a request from source and refuses it over the source limit.
 func (s *Service) gate(ctx context.Context, source string) error {
-	return s.take(ctx, throttleKey("source", source), s.cfg.Limits.Source)
+	return s.take(ctx, ratelimit.Key("source", source), s.cfg.Limits.Source)
 }
 
 // mailGate counts a mail asked for to email and refuses it over the limit.
 func (s *Service) mailGate(ctx context.Context, email string) error {
-	return s.take(ctx, throttleKey("mail", email), s.cfg.Limits.Mail)
+	return s.take(ctx, ratelimit.Key("mail", email), s.cfg.Limits.Mail)
 }
 
-func (s *Service) take(ctx context.Context, key []byte, r Rule) error {
+func (s *Service) take(ctx context.Context, key []byte, r ratelimit.Rule) error {
 	after, err := s.limiter.Take(ctx, key, r, s.clock.Now())
 	if err != nil {
 		return err
@@ -913,7 +914,7 @@ func (s *Service) checkCurrent(ctx context.Context, a Account, pw string) error 
 // The check counts before it runs, so concurrent guesses cannot all get in
 // under the limit; a right password gives its count back.
 func (s *Service) checkPassword(ctx context.Context, email, hash, pw string) (bool, error) {
-	key, rule := throttleKey("account", email), s.cfg.Limits.Account
+	key, rule := ratelimit.Key("account", email), s.cfg.Limits.Account
 	if err := s.take(ctx, key, rule); err != nil {
 		return false, err
 	}
@@ -934,7 +935,7 @@ func (s *Service) MailInvitation(ctx context.Context, in orgs.Invitation, token,
 	}
 	// Counted apart from the links people ask for themselves, so invitations
 	// never use up the mail that resets a password.
-	if err := s.take(ctx, throttleKey("invitation", in.Email), s.cfg.Limits.Mail); err != nil {
+	if err := s.take(ctx, ratelimit.Key("invitation", in.Email), s.cfg.Limits.Mail); err != nil {
 		if _, limited := AsError(err); limited {
 			return link, false, nil
 		}

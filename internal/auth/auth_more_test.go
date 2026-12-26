@@ -18,50 +18,29 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
-// The delivery path's gate. With a token configured, only that exact bearer
-// passes; the tenant then comes from X-Scope-OrgID, and nowhere else.
-func TestServiceMiddleware(t *testing.T) {
-	const token = "s3cret-service-token"
+// The delivery path without a key: closed, except that development may name the
+// project in X-Scope-OrgID.
+func TestServiceMiddlewareWithoutAKey(t *testing.T) {
 	const org = "11111111-1111-1111-1111-111111111111"
 	for _, c := range []struct {
 		name       string
-		token      string
-		trust      bool // trustHeaderWithoutToken
+		trust      bool // TrustHeaderWithoutToken
 		authz      string
 		scope      string
 		wantStatus int
 		wantActor  *Actor
 	}{
-		{"no credential", token, false, "", org, http.StatusUnauthorized, nil},
-		{"wrong token", token, false, "Bearer nope", org, http.StatusUnauthorized, nil},
-		{"a prefix of the token", token, false, "Bearer s3cret", org, http.StatusUnauthorized, nil},
-		{"the token plus a suffix", token, false, "Bearer " + token + "x", org, http.StatusUnauthorized, nil},
-		{"not a bearer", token, false, "Basic " + token, org, http.StatusUnauthorized, nil},
-		{"valid", token, false, "Bearer " + token, org, http.StatusOK, &Actor{Sub: "service", Tenant: org}},
-		// A valid service with no scope header is let through WITHOUT a tenant;
-		// the delivery handlers refuse a tenantless actor themselves (403).
-		{"valid, no scope", token, false, "Bearer " + token, "", http.StatusOK, &Actor{Sub: "service"}},
-		{"dev, scope", "", true, "", org, http.StatusOK, &Actor{Sub: "service-dev", Tenant: org}},
-		{"dev, no scope", "", true, "", "", http.StatusOK, nil},
-		// No token and no dev opt-in: closed, whatever the request carries. The
-		// middleware does not depend on the boot gate to refuse.
-		{"no token, no opt-in, scope", "", false, "", org, http.StatusUnauthorized, nil},
-		{"no token, no opt-in, no scope", "", false, "", "", http.StatusUnauthorized, nil},
-		{"no token, no opt-in, an empty bearer", "", false, "Bearer ", org, http.StatusUnauthorized, nil},
-		// With a token the flag changes nothing: it cannot stand in for the token.
-		{"token and opt-in, no credential", token, true, "", org, http.StatusUnauthorized, nil},
-		{"token and opt-in, valid", token, true, "Bearer " + token, org, http.StatusOK, &Actor{Sub: "service", Tenant: org}},
+		{"scope", false, "", org, http.StatusUnauthorized, nil},
+		{"no scope", false, "", "", http.StatusUnauthorized, nil},
+		{"an empty bearer", false, "Bearer ", org, http.StatusUnauthorized, nil},
+		{"not a bearer", false, "Basic abc", org, http.StatusUnauthorized, nil},
+		{"dev, scope", true, "", org, http.StatusOK, &Actor{Sub: "service-dev", Tenant: org}},
+		// Let through WITHOUT a tenant: the handlers refuse it themselves (403).
+		{"dev, no scope", true, "", "", http.StatusOK, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			var logBuf bytes.Buffer
 			var seen Actor
-			var reached, hasActor bool
-			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				reached = true
-				seen, hasActor = ActorFromContext(r.Context())
-				w.WriteHeader(http.StatusOK)
-			})
-			h := ServiceMiddleware(ServiceOptions{Token: c.token, TrustHeaderWithoutToken: c.trust, Logger: slog.New(slog.NewTextHandler(&logBuf, nil))})(next)
+			var hasActor bool
 			r := httptest.NewRequest(http.MethodGet, "/delivery/v1/page", nil)
 			if c.authz != "" {
 				r.Header.Set("Authorization", c.authz)
@@ -70,25 +49,18 @@ func TestServiceMiddleware(t *testing.T) {
 				r.Header.Set(ScopeOrgHeader, c.scope)
 			}
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
+			ServiceMiddleware(ServiceOptions{TrustHeaderWithoutToken: c.trust})(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				seen, hasActor = ActorFromContext(r.Context())
+			})).ServeHTTP(w, r)
 
 			if w.Code != c.wantStatus {
 				t.Fatalf("status = %d, want %d", w.Code, c.wantStatus)
 			}
-			if c.wantStatus == http.StatusUnauthorized {
-				if reached {
-					t.Fatal("the handler ran behind a refused credential")
-				}
-				if w.Header().Get("WWW-Authenticate") != "Bearer" || !strings.Contains(logBuf.String(), "delivery_service_auth_failed") {
-					t.Errorf("refusal: WWW-Authenticate %q, log %q", w.Header().Get("WWW-Authenticate"), logBuf.String())
-				}
-				return
+			if c.wantStatus == http.StatusUnauthorized && w.Header().Get("WWW-Authenticate") != "Bearer" {
+				t.Errorf("WWW-Authenticate = %q", w.Header().Get("WWW-Authenticate"))
 			}
-			switch {
-			case c.wantActor == nil && hasActor:
-				t.Errorf("an actor was set: %+v", seen)
-			case c.wantActor != nil && (!hasActor || seen != *c.wantActor):
-				t.Errorf("actor = %+v (set %v), want %+v", seen, hasActor, *c.wantActor)
+			if hasActor != (c.wantActor != nil) || (hasActor && seen != *c.wantActor) {
+				t.Errorf("actor = %+v (set %v), want %+v", seen, hasActor, c.wantActor)
 			}
 		})
 	}

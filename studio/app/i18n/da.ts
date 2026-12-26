@@ -749,7 +749,7 @@ export const da: Record<string, string> = {
   'Could not load your projects. Try again.': 'Dine projekter kunne ikke hentes. Prøv igen.',
   'Create organisation': 'Opret organisation',
   'Create project': 'Opret projekt',
-  'Delivery API for {project}. Read-only, with the delivery token your site already uses.': 'Leverings-API for {project}. Kun læsning, med det leveringstoken, dit site allerede bruger.',
+  'Delivery API for {project}. Read-only, with a key from Project settings.': 'Leverings-API for {project}. Kun læsning, med en nøgle fra Projektindstillinger.',
   'Developer': 'Udvikler',
   'Development': 'Udvikling',
   'Development mode': 'Udviklingstilstand',

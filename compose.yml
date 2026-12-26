@@ -71,9 +71,6 @@ services:
       # set) the server REFUSES to start in production, because the in-memory
       # fallback loses every upload on restart.
       RESONANS_STORAGE_DIR: /var/lib/resotone/assets
-      # The installation's own credential for /delivery. Optional: a site reads
-      # with a key of its own project, made in Studio.
-      RESONANS_DELIVERY_TOKEN: ${RESONANS_DELIVERY_TOKEN:-}
       RESONANS_PREVIEW_SECRET: ${RESONANS_PREVIEW_SECRET:-}
       # Encrypts webhook targets' secrets at rest. Optional; see .env.example.
       RESONANS_WEBHOOK_KEY: ${RESONANS_WEBHOOK_KEY:-}
@@ -94,6 +91,7 @@ services:
       RESONANS_LIMIT_SIGNIN_ACCOUNT: ${RESONANS_LIMIT_SIGNIN_ACCOUNT:-}
       RESONANS_LIMIT_SIGNIN_SOURCE: ${RESONANS_LIMIT_SIGNIN_SOURCE:-}
       RESONANS_LIMIT_MAIL: ${RESONANS_LIMIT_MAIL:-}
+      RESONANS_LIMIT_DELIVERY_SOURCE: ${RESONANS_LIMIT_DELIVERY_SOURCE:-}
       RESONANS_TRUSTED_PROXIES: ${RESONANS_TRUSTED_PROXIES:-}
       # Optional single sign-on (ADR 0001). Set issuer, JWKS and audience
       # together or the server refuses to start; see .env.example.

@@ -93,13 +93,15 @@ func TestDevAuthRequiresPositiveOptIn(t *testing.T) {
 		{name: "(a) opt-in 'true' is not an opt-in", nodeEnv: "", devAuth: "true", wantErr: ErrNoEditorAuth},
 		{name: "(a) opt-in ' 1 ' (whitespace) opens", nodeEnv: "", devAuth: " 1 ", wantEditor: true, wantDelivery: true},
 		{name: "(b) opt-in, no JWT", nodeEnv: "", devAuth: "1", wantEditor: true, wantDelivery: true},
+		// The variable is ignored, except that an upgrade does not open the header.
+		{name: "opt-in, RESONANS_DELIVERY_TOKEN still set", nodeEnv: "", devAuth: "1", deliveryToken: true, wantEditor: true},
 		{name: "(c) JWT set: header ignored even with opt-in", nodeEnv: "development", devAuth: "1", jwt: true, deliveryToken: true},
 		{name: "JWT set, no delivery token, no opt-in", nodeEnv: "development", jwt: true},
 		{name: "opt-in in production", nodeEnv: "production", devAuth: "1", jwt: true, deliveryToken: true, wantErr: ErrDevAuthInProd},
 		{name: "production, no JWT", nodeEnv: "production", wantErr: ErrNoEditorAuth},
 		{name: "production, fully configured", nodeEnv: "production", jwt: true, deliveryToken: true},
 		{name: "production, JWT set, no delivery token", nodeEnv: "production", jwt: true},
-		// A blank value is not a token: it is read as unset, and the header is not trusted.
+		// A blank value is read as unset.
 		{name: "delivery token of spaces is no token", nodeEnv: "production", jwt: true, rawDeliveryToken: "   "},
 		{name: "delivery token of a tab is no token", nodeEnv: "development", jwt: true, rawDeliveryToken: "\t"},
 	}
@@ -158,6 +160,31 @@ func checkDevAuth(t *testing.T, c devAuthCase, cfg *Config) {
 	}
 	if c.wantErr == nil && (editor != c.wantEditor || delivery != c.wantDelivery) {
 		t.Errorf("editor=%v delivery=%v, want %v/%v", editor, delivery, c.wantEditor, c.wantDelivery)
+	}
+}
+
+// RESONANS_DELIVERY_TOKEN does nothing any more: the start goes on, with one
+// warning that says what to do and never the value.
+func TestOldDeliveryTokenIsIgnoredWithOneWarning(t *testing.T) {
+	const old = "old-token-not-a-secret"
+	for value, want := range map[string]int{old: 1, "": 0, "  ": 0} {
+		t.Setenv("RESONANS_DELIVERY_TOKEN", value)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, w := range cfg.Warnings {
+			if strings.Contains(w, old) {
+				t.Errorf("the warning holds the value: %q", w)
+			}
+			if strings.HasPrefix(w, "RESONANS_DELIVERY_TOKEN: ") && strings.Contains(w, "Project settings > API keys") {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("%q: %d warnings, want %d: %q", value, n, want, cfg.Warnings)
+		}
 	}
 }
 
@@ -293,7 +320,6 @@ func TestProductionDemandsHTTPSForTheTrustAnchor(t *testing.T) {
 			t.Setenv("RESONANS_JWKS_URL", tc.jwks)
 			t.Setenv("RESONANS_JWT_AUDIENCE", "resotone")
 			t.Setenv("RESONANS_ALLOW_INSECURE_JWKS", tc.waive)
-			t.Setenv("RESONANS_DELIVERY_TOKEN", "t")
 			t.Setenv("RESONANS_STORAGE_DIR", "/tmp/resotone-assets")
 			t.Setenv("DATABASE_URL", "postgres://x@localhost:5432/x")
 

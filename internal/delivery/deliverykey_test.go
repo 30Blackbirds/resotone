@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/preview"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/users"
@@ -24,8 +27,7 @@ import (
 const keyedPreviewSecret = "preview-secret-for-tests"
 
 // keyedAPI is the delivery API over two projects with the same kinds of content,
-// each with a key of both accesses, and no service token configured. The
-// project's "tour" is published and has a newer draft at another address;
+// each with a key of both accesses. The project's "tour" is published and has a newer draft at another address;
 // "wip" was never published.
 type keyedAPI struct {
 	h         http.Handler
@@ -225,7 +227,11 @@ func TestDeliveryKeyCacheHeaders(t *testing.T) {
 	if h := send("/delivery/v1/post/none", k.published[tenantA]); h.Get("Cache-Control") != "no-store" {
 		t.Errorf("published key, a missing document: Cache-Control %q", h.Get("Cache-Control"))
 	}
-	send("/delivery/v1/post/tour", "rk_pub_unknown")
+	for name, key := range map[string]string{"missing": "", "malformed": "rk_pub_unknown"} {
+		if h := send("/delivery/v1/post/tour", key); h.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s key: Cache-Control %q", name, h.Get("Cache-Control"))
+		}
+	}
 }
 
 // US-R337 AC-2: the next call with a revoked key is refused, also when it asks
@@ -264,5 +270,105 @@ func TestDeliveryNeverWritesTheKey(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// limitedKeys is newKeyed's API with a limit on wrong keys and a clock the test
+// moves. 10.0.0.0/8 is the trusted proxy.
+type limitedKeys struct {
+	keyedAPI
+	now time.Time
+}
+
+func newLimited(t *testing.T, limit int) *limitedKeys {
+	t.Helper()
+	l := &limitedKeys{keyedAPI: newKeyed(t), now: time.Unix(1_000_000, 0)}
+	l.h = NewRouter(Deps{
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: reg(t)}, Keys: l.keys,
+		WrongKeys: ratelimit.PerSource(
+			ratelimit.Rule{Limit: limit, Window: time.Minute},
+			[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
+			func() time.Time { return l.now },
+		),
+	})
+	return l
+}
+
+// from asks for the post list with key, from a peer address that may forward
+// for another one.
+func (l *limitedKeys) from(remote, forwardedFor, key string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, "/delivery/v1/post", nil)
+	r.RemoteAddr = remote + ":4711"
+	r.Header.Set("Authorization", "Bearer "+key)
+	if forwardedFor != "" {
+		r.Header.Set("X-Forwarded-For", forwardedFor)
+	}
+	rec := httptest.NewRecorder()
+	l.h.ServeHTTP(rec, r)
+	return rec
+}
+
+// US-R366 AC-2 and AC-7, with the real keys: each kind of wrong key is named
+// and counted, the one over the limit is told to wait, a right key gets in all
+// the same, another address is not affected, and the window ends.
+func TestWrongDeliveryKeysAreLimitedPerAddress(t *testing.T) {
+	l := newLimited(t, 4)
+	ctx := t.Context()
+	soon := time.Now().Add(20 * time.Millisecond)
+	_, expired, err := l.keys.CreateKey(ctx, tenantA, users.NewAPIKey{Name: testfake.Venue(2).Name, Access: auth.DeliveryPublished, ExpiresAt: &soon})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Until(soon))
+	revoked := l.published[tenantA]
+	if _, err := l.keys.RevokeKey(ctx, tenantA, l.keyIDs[tenantA]); err != nil {
+		t.Fatal(err)
+	}
+	unknown := strings.Repeat("A", 43)
+	unknown = l.preview[tenantA][:len(l.preview[tenantA])-43] + unknown
+
+	const site, other = "203.0.113.7", "203.0.113.8"
+	for _, c := range []struct{ key, want string }{
+		{"rsk_not-a-delivery-key", "malformed"},
+		{unknown, "unknown"},
+		{revoked, "revoked"},
+		{expired, "expired"},
+	} {
+		if rec := l.from(site, "", c.key); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), c.want) {
+			t.Errorf("%s key = %d %s", c.want, rec.Code, rec.Body)
+		}
+	}
+	l.now = l.now.Add(20 * time.Second)
+	rec := l.from(site, "", revoked)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "40" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("over the limit = %d, Retry-After %q, Cache-Control %q", rec.Code, rec.Header().Get("Retry-After"), rec.Header().Get("Cache-Control"))
+	}
+	if rec := l.from(site, "", l.published[tenantB]); rec.Code != http.StatusOK {
+		t.Errorf("a right key from the same address = %d, want 200", rec.Code)
+	}
+	if rec := l.from(other, "", revoked); rec.Code != http.StatusUnauthorized {
+		t.Errorf("another address = %d, want 401", rec.Code)
+	}
+	l.now = l.now.Add(40 * time.Second)
+	if rec := l.from(site, "", revoked); rec.Code != http.StatusUnauthorized {
+		t.Errorf("after the window = %d, want 401", rec.Code)
+	}
+}
+
+// Only a trusted proxy says whom it forwards for.
+func TestWrongDeliveryKeysAreCountedForTheRealAddress(t *testing.T) {
+	l := newLimited(t, 1)
+	for i, want := range []int{http.StatusUnauthorized, http.StatusTooManyRequests} {
+		if rec := l.from("203.0.113.7", fmt.Sprintf("198.51.100.%d", i), "wrong"); rec.Code != want {
+			t.Errorf("a new forged address, call %d = %d, want %d", i+1, rec.Code, want)
+		}
+	}
+	for i := range 2 {
+		if rec := l.from("10.0.0.2", fmt.Sprintf("198.51.100.%d", i), "wrong"); rec.Code != http.StatusUnauthorized {
+			t.Errorf("client %d behind the proxy = %d, want 401", i+1, rec.Code)
+		}
+	}
+	if rec := l.from("10.0.0.2", "198.51.100.0", "wrong"); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("the same client behind the proxy = %d, want 429", rec.Code)
 	}
 }

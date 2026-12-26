@@ -14,6 +14,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/accounts"
 	resmail "github.com/30blackbirds/resotone/internal/mail"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
 
 // Accounts are the settings of Resotone's own sign-in and mail (US-R380,
@@ -117,14 +118,15 @@ func (c *Config) loadAccounts() problems {
 	}
 	for _, l := range []struct {
 		name string
-		rule *accounts.Rule
+		rule *ratelimit.Rule
 	}{
 		{"RESONANS_LIMIT_SIGNIN_ACCOUNT", &a.Limits.Account},
 		{"RESONANS_LIMIT_SIGNIN_SOURCE", &a.Limits.Source},
 		{"RESONANS_LIMIT_MAIL", &a.Limits.Mail},
+		{"RESONANS_LIMIT_DELIVERY_SOURCE", &c.DeliveryLimit},
 	} {
 		if v := getenvOptional(l.name); v != "" {
-			r, err := accounts.ParseRule(v)
+			r, err := ratelimit.ParseRule(v)
 			if err != nil {
 				p.warn(l.name, "%v; using %s", err, l.rule)
 				continue
@@ -132,7 +134,7 @@ func (c *Config) loadAccounts() problems {
 			*l.rule = r
 		}
 	}
-	a.TrustedProxies = accounts.DefaultTrustedProxies
+	a.TrustedProxies = ratelimit.DefaultTrustedProxies
 	if v := getenvOptional("RESONANS_TRUSTED_PROXIES"); v == "none" {
 		a.TrustedProxies = nil
 	} else if v != "" {

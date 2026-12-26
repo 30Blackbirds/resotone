@@ -15,8 +15,7 @@ info:
     about organisations, projects and the person themself (/api/v1/me, /api/v1/organisations,
     /api/v1/projects) need a signed-in person; an API key is refused there. /delivery/v1 is a trusted server-to-server read surface for
     your own front-ends: the caller authenticates with a read-only delivery key of the project, which names
-    the project itself, or with the installation''s service token and the tenant in X-Scope-OrgID, which is
-    trusted ONLY because the token matched. Never call /delivery from a browser.
+    the project itself. Never call /delivery from a browser.
 
     Where the operator requires a second sign-in step, a person whose role is organisation owner or
     admin, or project publisher, developer or admin, gets 403 with the code `second_step_required` on
@@ -46,11 +45,6 @@ components:
         viewer, editor and publisher, and is created under /api/v1/api-keys. A session token of an
         account made in Resotone (it starts with `rss_`, from POST /api/v1/auth/sign-in) is accepted
         in the same header too; Studio's server holds it, never the browser.
-    deliveryToken:
-      type: http
-      scheme: bearer
-      description: RESONANS_DELIVERY_TOKEN, the installation-wide service token, with the tenant in
-        X-Scope-OrgID. Server-to-server only.
     deliveryKey:
       type: http
       scheme: bearer
@@ -295,8 +289,8 @@ components:
       schema:
         type: string
         format: uuid
-      description: The tenant. Required with the service token, and trusted only because the token matched.
-        A delivery key names its own project; sent with one, the header must name the same.
+      description: Optional. A delivery key names its own project; sent with one, the header must name
+        the same.
     Slug:
       name: slug
       in: path
@@ -712,14 +706,27 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     DeliveryUnauthorized:
-      description: No credential, or a service token or delivery key that is wrong, revoked or expired
+      description: No delivery key, or one that is malformed, unknown, revoked or expired. `error` says
+        which.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     DeliveryForbidden:
-      description: The X-Scope-OrgID header is missing or is not a UUID, or names another project than
-        the delivery key's
+      description: The X-Scope-OrgID header is not a UUID, or names another project than the delivery
+        key's
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    DeliveryTooManyWrongKeys:
+      description: A wrong delivery key, from an address that sent too many of them
+        (RESONANS_LIMIT_DELIVERY_SOURCE). A right key from the same address still gets in.
+      headers:
+        Retry-After:
+          description: Seconds until a wrong key is answered with 401 again.
+          schema:
+            type: integer
       content:
         application/json:
           schema:
@@ -5272,7 +5279,6 @@ paths:
       description: The same document, body and ETag as /delivery/v1/{type}/{slug}, for a caller that
         holds a reference ({type, id}) rather than a slug.
       security:
-      - deliveryToken: []
       - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
@@ -5304,6 +5310,8 @@ paths:
           $ref: '#/components/responses/DeliveryForbidden'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
+        '429':
+          $ref: '#/components/responses/DeliveryTooManyWrongKeys'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
         '503':
@@ -5315,7 +5323,6 @@ paths:
     get:
       summary: One draft, with a preview token
       security:
-      - deliveryToken: []
       - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
@@ -5345,6 +5352,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/DeliveryTooManyWrongKeys'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
         '503':
@@ -5362,7 +5371,6 @@ paths:
       description: Every component of the key's project with its active fields. Removed fields
         are left out. The legacy docTypes and blocks maps carry the same model in the older shape.
       security:
-      - deliveryToken: []
       - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
@@ -5387,6 +5395,8 @@ paths:
           $ref: '#/components/responses/DeliveryForbidden'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
+        '429':
+          $ref: '#/components/responses/DeliveryTooManyWrongKeys'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
         '503':
@@ -5400,7 +5410,6 @@ paths:
         page's current slug and newTab when set; an item whose page is not published or is gone
         is left out.
       security:
-      - deliveryToken: []
       - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
@@ -5431,6 +5440,8 @@ paths:
           $ref: '#/components/responses/DeliveryForbidden'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
+        '429':
+          $ref: '#/components/responses/DeliveryTooManyWrongKeys'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
         '503':
@@ -5441,7 +5452,6 @@ paths:
     get:
       summary: Published documents of a type, one page at a time
       security:
-      - deliveryToken: []
       - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
@@ -5484,6 +5494,8 @@ paths:
           $ref: '#/components/responses/DeliveryForbidden'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
+        '429':
+          $ref: '#/components/responses/DeliveryTooManyWrongKeys'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
         '503':
@@ -5494,7 +5506,6 @@ paths:
     get:
       summary: One published document
       security:
-      - deliveryToken: []
       - deliveryKey: []
       parameters:
       - $ref: '#/components/parameters/ScopeOrgID'
@@ -5526,6 +5537,8 @@ paths:
           $ref: '#/components/responses/DeliveryForbidden'
         '404':
           $ref: '#/components/responses/DeliveryNotFound'
+        '429':
+          $ref: '#/components/responses/DeliveryTooManyWrongKeys'
         '500':
           $ref: '#/components/responses/DeliveryServerError'
         '503':
