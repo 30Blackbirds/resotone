@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/accounts"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/config"
@@ -27,6 +28,7 @@ type AdminOptions struct {
 	Project            string // a project id (grant also reads RESONANS_TENANT_ID)
 	Org, To            string // an organisation, by id or slug
 	Name, Slug, ID     string
+	Email              string // person-remove-app: whose
 	DryRun, AddMissing bool
 	LastOwner          bool // org-remove-member, person-erase: also the last owner
 }
@@ -76,7 +78,13 @@ func Admin(ctx context.Context, cmd string, o AdminOptions) error {
 		return fmt.Errorf("connect db: %w", err)
 	}
 	defer pool.Close()
-	if err := runAdmin(ctx, newOrgStore(pool, components.NewPostgresStore(pool), cfg), cmd, o, cfg, logger); err != nil {
+	store := newOrgStore(pool, components.NewPostgresStore(pool), cfg)
+	// Its mails wait in the outbox for the running server to send.
+	own, _, err := newAccountService(cfg, pool, store, cfg.AuthEnabled(), logger)
+	if err != nil {
+		return err
+	}
+	if err := runAdmin(ctx, operators{store, own}, cmd, o, cfg, logger); err != nil {
 		return fmt.Errorf("admin %s: %w", cmd, err)
 	}
 	return nil
@@ -333,6 +341,20 @@ var adminCommands = []adminCommand{
 		}
 		return nil
 	}},
+	{"person-remove-app", all(func(o *AdminOptions) error {
+		if strings.TrimSpace(o.Email) == "" {
+			return errors.New("--email is required: the address the person signs in with")
+		}
+		return nil
+	}), func(ctx context.Context, r adminRun) error {
+		person, err := r.s.OperatorRemoveApp(ctx, r.o.Email)
+		if err != nil {
+			return err
+		}
+		r.log.Warn("person_app_removed_by_operator", "person", person,
+			"detail", "the app and the recovery codes are gone and every session has ended; signing in no longer asks for a code")
+		return nil
+	}},
 }
 
 // checkGrant defaults the project to RESONANS_TENANT_ID, for a one-project
@@ -391,7 +413,8 @@ func checkAdmin(cmd string, o *AdminOptions, cfg *config.Config) error {
 	return c.check(o, cfg)
 }
 
-// operator is the part of orgs.Store the operator's commands use.
+// operator is what the operator's commands use of the organisations and of
+// Resotone's own accounts.
 type operator interface {
 	OrgRef(ctx context.Context, ref string) (uuid.UUID, error)
 	EnsureProject(ctx context.Context, id uuid.UUID) (bool, error)
@@ -408,9 +431,16 @@ type operator interface {
 	OperatorPurgeProject(ctx context.Context, project uuid.UUID) (orgs.Purged, error)
 	OperatorPurgeOrganisation(ctx context.Context, org uuid.UUID) (orgs.OrgPurged, error)
 	OperatorErasePerson(ctx context.Context, issuer, sub string, lastOwner bool) (orgs.Erasure, error)
+	OperatorRemoveApp(ctx context.Context, email string) (uuid.UUID, error)
 }
 
-var _ operator = (*orgs.Store)(nil)
+// operators is the operator on a database.
+type operators struct {
+	*orgs.Store
+	*accounts.Service
+}
+
+var _ operator = operators{}
 
 func runAdmin(ctx context.Context, s operator, cmd string, o AdminOptions, cfg *config.Config, logger *slog.Logger) error {
 	c, err := adminCommandNamed(cmd)

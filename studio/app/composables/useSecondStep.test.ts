@@ -3,7 +3,7 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
-import { plugins, resetNuxt, route, stubNuxt, track } from '~/test/nuxt'
+import { navigateTo, plugins, resetNuxt, route, stubNuxt, track } from '~/test/nuxt'
 
 stubNuxt()
 const kind = ref<'sso' | 'account'>('sso')
@@ -12,9 +12,12 @@ const signInWithStep = vi.fn()
 const project = ref<{ needsSecondStep?: boolean } | null>(null)
 const org = ref<{ needsSecondStep?: boolean } | null>(null)
 const leave = vi.fn(async () => true)
+const loadMe = vi.fn(async () => {})
 vi.mock('~/composables/useLeaveGuard', () => ({ mayLeavePage: () => leave() }))
+const shellDialog = ref<string | null>(null)
+vi.stubGlobal('useShell', () => ({ dialog: shellDialog }))
 vi.stubGlobal('useAuth', () => ({ kind, stepAsked, signInWithStep }))
-vi.stubGlobal('useWorkspace', () => ({ project: computed(() => project.value), org: computed(() => org.value) }))
+vi.stubGlobal('useWorkspace', () => ({ project: computed(() => project.value), org: computed(() => org.value), loadMe }))
 const { isSecondStepRefusal, useSecondStep } = await import('./useSecondStep')
 vi.stubGlobal('useSecondStep', useSecondStep)
 const Notice = (await import('~/components/shell/SecondStepNotice.vue')).default
@@ -27,6 +30,7 @@ beforeEach(() => {
   org.value = null
   leave.mockResolvedValue(true)
   signInWithStep.mockClear()
+  loadMe.mockClear()
 })
 
 describe('where it is needed', () => {
@@ -102,10 +106,27 @@ describe('the way on', () => {
     expect(w.get('button').text()).toBe('Try again')
     expect(signInWithStep).not.toHaveBeenCalled()
   })
-  it("offers an own account no provider, since it has no second step", () => {
+  it('takes a Resotone account to My account to set an app up, and back to where they were (US-R016)', async () => {
     kind.value = 'account'
-    const w = open()
-    expect(w.text()).toContain("Resotone's own accounts have no second step yet.")
-    expect(w.find('button').exists()).toBe(false)
+    window.history.replaceState({}, '', '/page/1?overlay=media')
+    const step = useSecondStep()
+    step.dialog.value = true
+    shellDialog.value = 'new-organisation'
+    leave.mockResolvedValue(false)
+    await step.start()
+    expect(navigateTo).not.toHaveBeenCalled()
+    leave.mockResolvedValue(true)
+    await step.start()
+    expect(navigateTo).toHaveBeenCalledWith({ path: '/account', query: { setup: '1', next: '/page/1?overlay=media' } })
+    expect([step.dialog.value, shellDialog.value]).toEqual([false, null])
+    expect(signInWithStep).not.toHaveBeenCalled()
+  })
+  it('reads the roles again once the code was given, before the window closes', async () => {
+    const step = useSecondStep()
+    step.dialog.value = true
+    loadMe.mockImplementationOnce(async () => void expect(step.dialog.value).toBe(true))
+    await step.used()
+    expect(loadMe).toHaveBeenCalledOnce()
+    expect(step.dialog.value).toBe(false)
   })
 })

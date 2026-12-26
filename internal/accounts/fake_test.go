@@ -20,6 +20,7 @@ type memStore struct {
 	accounts map[uuid.UUID]Account
 	links    []*memLink
 	sessions []*memSession
+	steps    memSteps
 	fail     error // returned by every call when set
 	// failOn is returned by the calls it names, for a failure part way
 	// through a request.
@@ -44,7 +45,9 @@ type memSession struct {
 	ended bool
 }
 
-func newMemStore() *memStore { return &memStore{accounts: map[uuid.UUID]Account{}} }
+func newMemStore() *memStore {
+	return &memStore{accounts: map[uuid.UUID]Account{}, steps: newMemSteps()}
+}
 
 func (m *memStore) AccountByEmail(_ context.Context, email string) (Account, error) {
 	m.mu.Lock()
@@ -174,22 +177,28 @@ func (m *memStore) setPassword(c PasswordChange) error {
 	m.accounts[c.Person] = a
 	m.endLinks(c.Person)
 	if c.EndSessions {
-		for _, s := range m.sessions {
-			if s.Person == c.Person && !bytes.Equal(s.Hash, c.Keep) {
-				s.ended = true
-			}
-		}
+		m.endSessions(c.Person, c.Keep)
 	}
 	return nil
 }
 
-// endLinks ends every unused link of person; m.mu held.
+// endSessions ends every session of person but keep; m.mu held.
+func (m *memStore) endSessions(person uuid.UUID, keep []byte) {
+	for _, s := range m.sessions {
+		if s.Person == person && !bytes.Equal(s.Hash, keep) {
+			s.ended = true
+		}
+	}
+}
+
+// endLinks ends every unused link and half-finished sign-in of person; m.mu held.
 func (m *memStore) endLinks(person uuid.UUID) {
 	for _, l := range m.links {
 		if l.Person == person {
 			l.used = true
 		}
 	}
+	m.endChallenges(person)
 }
 
 func (m *memStore) SetPasswordByLink(_ context.Context, hash []byte, purpose Purpose, password func() string, now time.Time) (Link, error) {
@@ -210,13 +219,13 @@ func (m *memStore) SetPasswordByLink(_ context.Context, hash []byte, purpose Pur
 		if err := m.setPassword(PasswordChange{Person: l.Person, Hash: password(), EndSessions: true}); err != nil {
 			return l.Link, err
 		}
-		if purpose == PurposeConfirm {
-			a = m.accounts[l.Person]
-			if a.ConfirmedAt == nil {
-				a.ConfirmedAt = &now
-			}
-			m.accounts[l.Person] = a
+		a = m.accounts[l.Person]
+		if purpose == PurposeReset {
+			a.RecoveredAt = &now
+		} else if a.ConfirmedAt == nil {
+			a.ConfirmedAt = &now
 		}
+		m.accounts[l.Person] = a
 		return l.Link, nil
 	}
 	return Link{}, errNoLink
@@ -236,7 +245,7 @@ func (m *memStore) SetEmail(_ context.Context, person uuid.UUID, email string, n
 	}
 	m.mu.Unlock()
 	if err := m.update(person, func(a *Account) error {
-		a.Email = email
+		a.Email, a.RecoveredAt = email, &now
 		if a.ConfirmedAt == nil {
 			a.ConfirmedAt = &now
 		}
@@ -255,6 +264,9 @@ func (m *memStore) StartSession(_ context.Context, s Session, _ time.Time) error
 	defer m.mu.Unlock()
 	if m.fail != nil {
 		return m.fail
+	}
+	if _, has := m.steps.apps[s.Person]; has {
+		return errHasApp
 	}
 	m.sessions = append(m.sessions, &memSession{Session: s})
 	return nil

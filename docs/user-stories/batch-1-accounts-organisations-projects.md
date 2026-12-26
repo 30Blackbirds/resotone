@@ -468,7 +468,7 @@ As the person responsible for an installation, I want people in powerful roles t
 - What tells a person who they are and what they belong to stays open, and so do answering an invitation and signing out (Integration).
 - `GET /api/v1/me` says whether the step was used, and which organisations and projects ask for it (Integration).
 - An API key is not a person and keeps working. Making one is done in a role that needs the step (Unit).
-- Resotone's own accounts have no second step (US-R016), so in these roles they are refused, with a text that says why (Unit).
+- Resotone's own accounts use a code from an app (US-R016); without it these roles are refused like any other (Unit, Integration).
 - Studio says why in place of the page, and one button sends the person to the provider with the configured parameters and brings them back to where they were (E2E).
 - When the provider sends the person back without the step, Studio says so and sends nobody on by itself (E2E).
 - A refusal over a page with unsaved work is a dialog, and the work stays (Unit).
@@ -496,23 +496,43 @@ Scenario: I am asked for the step, use it, and come back
 - PR: resotone 2.
 
 ### US-R016 - App codes for Resotone's own accounts
-Status: not built.
-
 As a person with a Resotone account in a powerful role, I want to confirm my sign-in with a code from an app, so that I can work where a second sign-in step is required without single sign-on.
-- I set up an app on "My account" by scanning a code, and it counts once I have entered a code from it (Integration).
-- I get recovery codes once, to keep; each works one time (Integration).
-- With an app set up, sign-in with a password or an email link asks for a code before the session counts as having used the step (Integration).
-- A code works once, and wrong codes are slowed down like wrong passwords (US-R004) (Integration).
-- Removing the app, or replacing it, asks for a code or a recovery code (Integration).
-- The requirement can then be on in an installation without single sign-on (Unit).
-- The operator can remove a person's app from the command line, for someone who lost both (Integration).
+- I set up an app on "My account" with a QR code or its key as text, after my password, and it counts once I have entered a code from it (Unit, Integration).
+- I get ten recovery codes once, to copy or download; each works one time, and making new ones stops the old (Unit, Integration).
+- With an app set up, no way of signing in (password, email link, confirming the address) gives a session until the code is given. The half-finished sign-in lasts ten minutes and opens nothing (Unit, Integration).
+- A code works once, also when it is sent twice at the same time. Wrong codes are limited per person and per address like wrong passwords (US-R004), and starting over does not reset the limit (Integration).
+- Removing or replacing the app, and making new recovery codes, asks for the password and for a code or a recovery code (Integration).
+- The requirement can be on in an installation without single sign-on; the claim settings are then not needed. The start stops when no key is set and nobody could meet it (Unit).
+- The operator can remove a person's app and recovery codes from the command line, for someone who lost both; it ends their sessions (Integration).
+- In a role that needs the step I am led to set up an app, and back to where I was (E2E).
+- I sign in with a code from my app (E2E).
+- I sign in with a recovery code (E2E).
+- With an app but a session from before it, I give the code in place of the page or in the dialog over it, and stay where I am (Unit, Integration).
+- Nothing before the right password says whether an account exists or has an app (Integration).
+- A password reset by mail neither removes the app nor counts as the step. For 24 hours after a reset or a changed address I cannot set up an app without a code from the one I have, and "My account" says from when (Unit, Integration).
+- The app's key is encrypted with `RESONANS_APP_CODE_KEY` and bound to the person. Keys and codes are in no log, export, error or later answer (Unit, Integration).
+- Anybody may set up an app, also when the requirement is off, and is then always asked for it (Integration).
+- Setting up, replacing and removing the app ends my other sessions (Integration).
+- I get a mail when an app is set up, replaced or removed, when new recovery codes are made and when one is used, in English or Danish (Unit, Integration).
+- Erasing a person removes the app, the recovery codes and every half-finished sign-in (Integration).
+- The code field can be filled by the phone or a password manager, takes a paste, and says its errors aloud (Unit).
+
+```gherkin
+Scenario: I set up an app for a role that needs it, and come back
+  Given a second sign-in step is required
+  And I am signed in with a Resotone account without an app
+  When I open something that needs the step
+  And I set up an app with my password and a code from it
+  And I have saved my recovery codes
+  Then I am back where I was and can use it
+```
 
 **Operations**
-- Role: none (own account); operator for the reset.
-- API: to be decided with the build.
-- User feedback: "My account" shows whether an app is set up.
+- Role: none (own account); operator for `resotone admin person-remove-app`.
+- API: `POST /api/v1/auth/second-step`; `POST /api/v1/me/account/app`, `/app/confirm`, `/app/remove`, `/recovery-codes`, `/second-step`; `app` in `GET /api/v1/me/account`.
+- User feedback: "My account" shows whether an app is set up, since when, and how many recovery codes are left.
 - Activity: none.
-- Telemetry and errors: counters for set-up and refused codes, no personal data; Sentry only unexpected.
+- Telemetry and errors: Studio events `account.app_set_up`, `account.app_removed`, `account.recovery_codes_made`; log events with the person's id only; Sentry only unexpected.
 - Background work: no.
 - PR: resotone 2.
 

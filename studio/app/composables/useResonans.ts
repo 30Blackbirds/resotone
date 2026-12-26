@@ -116,6 +116,34 @@ export interface Account {
   email: string
   /** A new address waiting for its confirmation link. */
   pendingEmail?: string
+  /** The second sign-in step of a Resotone account (US-R016). */
+  app?: AppState
+}
+
+export interface AppState {
+  /** This installation has codes from an app. */
+  available: boolean
+  setUp: boolean
+  since?: string
+  recoveryCodesLeft: number
+  /** From when an app can be set up, after a password reset or a new address. */
+  waitUntil?: string
+}
+
+/** What a change of the second step asks for again. */
+export interface Reauth {
+  currentPassword: string
+  /** Needed when an app is set up. */
+  code?: string
+}
+
+/** An app being set up: the only time its secret is told. */
+export interface AppEnrolment {
+  secret: string
+  uri: string
+  /** A picture of uri, as a data: address. */
+  qr: string
+  expiresAt: string
 }
 
 /** A change to one's own account. The current password is always required. */
@@ -180,7 +208,7 @@ export interface Me {
   invitations: OrgInvitation[]
   /** Whether this sign-in used a second step, where the installation asks for
    *  one (US-R015); absent where it does not. */
-  secondStep?: 'used' | 'missing' | 'unavailable'
+  secondStep?: 'used' | 'missing'
   /** What this request accepted: a first sign-in joins what waited for it. */
   accepted?: Acceptance[]
   truncated?: boolean
@@ -485,6 +513,14 @@ export function useResonans() {
     // The signed-in person's own Resotone account (US-R010, US-R011).
     myAccount: () => req<Account>('/api/v1/me/account'),
     changeAccount: (change: AccountChange) => req<Account>('/api/v1/me/account', { method: 'PATCH', body: change }),
+    // Its second sign-in step (US-R016).
+    startApp: (body: Reauth) => req<AppEnrolment>('/api/v1/me/account/app', { method: 'POST', body }),
+    confirmApp: (code: string) =>
+      req<{ recoveryCodes: string[] }>('/api/v1/me/account/app/confirm', { method: 'POST', body: { code } }).then((r) => r.recoveryCodes),
+    removeApp: (body: Reauth) => req<unknown>('/api/v1/me/account/app/remove', { method: 'POST', body }),
+    newRecoveryCodes: (body: Reauth) =>
+      req<{ recoveryCodes: string[] }>('/api/v1/me/account/recovery-codes', { method: 'POST', body }).then((r) => r.recoveryCodes),
+    confirmStep: (code: string) => req<unknown>('/api/v1/me/account/second-step', { method: 'POST', body: { code } }),
     // Accepts an invitation by its link, as the signed-in person.
     acceptInvitation: (token: string) =>
       req<Acceptance>(`/api/v1/invitation-links/${encodeURIComponent(token)}/accept`, { method: 'POST' }),

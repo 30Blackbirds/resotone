@@ -14,6 +14,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/mail"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/secret"
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
@@ -60,6 +61,9 @@ type Deps struct {
 	Invitations Invitations
 	// Standing is nil where there are no organisations: nobody is disabled.
 	Standing Standing
+	// AppCodes seals the secrets of people's apps; nil is an installation
+	// without RESONANS_APP_CODE_KEY, where none can be set up.
+	AppCodes *secret.Sealer
 	Settings Settings
 	Logger   *slog.Logger
 }
@@ -72,6 +76,7 @@ type Service struct {
 	clock       Clock
 	invitations Invitations
 	standing    Standing
+	sealer      *secret.Sealer
 	cfg         Settings
 	log         *slog.Logger
 }
@@ -92,7 +97,7 @@ func New(d Deps) *Service {
 	}
 	return &Service{
 		store: d.Store, limiter: d.Limiter, queue: d.Mail, clock: d.Clock,
-		invitations: d.Invitations, standing: d.Standing, cfg: d.Settings, log: d.Logger,
+		invitations: d.Invitations, standing: d.Standing, sealer: d.AppCodes, cfg: d.Settings, log: d.Logger,
 	}
 }
 
@@ -230,27 +235,27 @@ type Person struct {
 	Email string    `json:"email"`
 }
 
-// startSession signs a in, whichever way they proved who they are. That proof
-// comes first, so only the person learns that they are disabled.
-func (s *Service) startSession(ctx context.Context, a Account, method string) (SignedIn, error) {
-	if s.standing != nil {
-		disabled, err := s.standing.DisabledEverywhere(ctx, a.ID, a.Email)
-		if err != nil {
-			return SignedIn{}, err
-		}
-		if disabled {
-			s.log.InfoContext(ctx, "auth.signin.disabled", "method", method)
-			return SignedIn{}, ErrDisabled
-		}
+// admit refuses a person who is disabled in every organisation they belong to.
+func (s *Service) admit(ctx context.Context, a Account, method string) error {
+	if s.standing == nil {
+		return nil
 	}
+	disabled, err := s.standing.DisabledEverywhere(ctx, a.ID, a.Email)
+	if err != nil {
+		return err
+	}
+	if disabled {
+		s.log.InfoContext(ctx, "auth.signin.disabled", "method", method)
+		return ErrDisabled
+	}
+	return nil
+}
+
+// newSession is a session for a that nobody has stored yet.
+func newSession(a Account, method string, now time.Time) (Session, SignedIn) {
 	raw, hash := newSessionToken()
-	now := s.clock.Now()
 	ss := Session{Hash: hash, Person: a.ID, Method: method, Expires: now.Add(SessionLifetime)}
-	if err := s.store.StartSession(ctx, ss, now); err != nil {
-		return SignedIn{}, err
-	}
-	s.log.InfoContext(ctx, "auth.signin.ok", "method", method)
-	return SignedIn{Token: raw, Expires: ss.Expires, Person: Person{ID: a.ID, Name: a.Name, Email: a.Email}}, nil
+	return ss, SignedIn{Token: raw, Expires: ss.Expires, Person: Person{ID: a.ID, Name: a.Name, Email: a.Email}}
 }
 
 // Verified is a live session's person, for the auth middleware.
@@ -258,6 +263,9 @@ type Verified struct {
 	Person uuid.UUID
 	Name   string
 	Email  string
+	// SecondStep is whether a code from the person's app was given in this
+	// session.
+	SecondStep bool
 }
 
 // ErrNoSession is a session token that does not sign anyone in.
@@ -268,14 +276,14 @@ func (s *Service) VerifySession(ctx context.Context, token string) (Verified, er
 	if s.store == nil || !strings.HasPrefix(token, SessionPrefix) {
 		return Verified{}, errNoSession
 	}
-	_, a, err := s.store.SessionAccount(ctx, HashToken(token), s.clock.Now())
+	ss, a, err := s.store.SessionAccount(ctx, HashToken(token), s.clock.Now())
 	if err != nil {
 		return Verified{}, err
 	}
 	if a.Erased || a.ConfirmedAt == nil {
 		return Verified{}, errNoSession
 	}
-	return Verified{Person: a.ID, Name: a.Name, Email: a.Email}, nil
+	return Verified{Person: a.ID, Name: a.Name, Email: a.Email, SecondStep: ss.StepAt != nil && a.HasApp}, nil
 }
 
 // SignOut ends the session with token (US-R010): only this one.
@@ -420,11 +428,12 @@ func (s *Service) createInvited(ctx context.Context, source, name string, in New
 		return Created{}, invitationError(err)
 	}
 	s.log.InfoContext(ctx, "invitation.accepted")
-	signed, err := s.startSession(ctx, a, "invitation")
+	entry, err := s.enter(ctx, a, "invitation")
 	if err != nil {
 		return Created{}, err
 	}
-	return Created{SignedIn: &signed, Acceptance: &acc}, nil
+	// The account was made a moment ago, so it has no app and this is a session.
+	return Created{SignedIn: entry.SignedIn, Acceptance: &acc}, nil
 }
 
 // invitationError maps the organisations' refusals for a link.
@@ -542,6 +551,8 @@ type Confirmed struct {
 	// Purpose is "confirm" for a new account, "email_change" for a new address.
 	Purpose  Purpose   `json:"purpose"`
 	SignedIn *SignedIn `json:"signedIn,omitempty"`
+	// SecondStep takes the place of SignedIn when the sign-in needs a code.
+	SecondStep *PendingSignIn `json:"secondStep,omitempty"`
 }
 
 // ConfirmAccount spends a new account's confirmation link (US-R002) with the
@@ -563,11 +574,11 @@ func (s *Service) ConfirmAccount(ctx context.Context, token, password string) (C
 		return Confirmed{}, err
 	}
 	s.log.InfoContext(ctx, "account.confirmed")
-	signed, err := s.startSession(ctx, a, "confirm")
+	entry, err := s.enter(ctx, a, "confirm")
 	if err != nil {
 		return Confirmed{}, err
 	}
-	return Confirmed{Purpose: PurposeConfirm, SignedIn: &signed}, nil
+	return Confirmed{Purpose: PurposeConfirm, SignedIn: entry.SignedIn, SecondStep: entry.SecondStep}, nil
 }
 
 // deadConfirmation tells the holder of a confirmation link that no longer works
@@ -604,17 +615,17 @@ func (s *Service) ConfirmEmail(ctx context.Context, token string) (Confirmed, er
 }
 
 // SignIn is US-R003 with US-R004's limits.
-func (s *Service) SignIn(ctx context.Context, source, email, password string) (SignedIn, error) {
+func (s *Service) SignIn(ctx context.Context, source, email, password string) (Entry, error) {
 	if err := s.ready(); err != nil {
-		return SignedIn{}, err
+		return Entry{}, err
 	}
 	if err := s.gate(ctx, source); err != nil {
-		return SignedIn{}, err
+		return Entry{}, err
 	}
 	email, _ = users.NormalizeEmail(email)
 	a, err := s.store.AccountByEmail(ctx, email)
 	if err != nil && !errors.Is(err, errNoAccount) {
-		return SignedIn{}, err
+		return Entry{}, err
 	}
 	// No password opens an account that is missing, erased or not confirmed.
 	// Checking it against dummyHash keeps the answer, the count and the time
@@ -626,13 +637,13 @@ func (s *Service) SignIn(ctx context.Context, source, email, password string) (S
 	}
 	ok, err := s.checkPassword(ctx, email, hash, password)
 	if err != nil {
-		return SignedIn{}, err
+		return Entry{}, err
 	}
 	if !ok || !usable {
 		s.log.InfoContext(ctx, "auth.signin.failed")
-		return SignedIn{}, ErrCredentials
+		return Entry{}, ErrCredentials
 	}
-	return s.startSession(ctx, a, "password")
+	return s.enter(ctx, a, "password")
 }
 
 // RequestSignInLink is US-R005: a link that signs in once within 15 minutes.
@@ -706,20 +717,20 @@ func (s *Service) mailAccount(ctx context.Context, email string, build func(Acco
 	return s.send(ctx, m)
 }
 
-// RedeemSignInLink spends a sign-in link and starts a session.
-func (s *Service) RedeemSignInLink(ctx context.Context, token string) (SignedIn, error) {
+// RedeemSignInLink spends a sign-in link and lets the person in.
+func (s *Service) RedeemSignInLink(ctx context.Context, token string) (Entry, error) {
 	l, err := s.use(ctx, token, PurposeSignIn)
 	if err != nil {
-		return SignedIn{}, err
+		return Entry{}, err
 	}
 	a, err := s.store.AccountByID(ctx, l.Person)
 	if err != nil {
-		return SignedIn{}, err
+		return Entry{}, err
 	}
 	if a.Erased || a.ConfirmedAt == nil || a.Email != l.Email {
-		return SignedIn{}, ErrLinkExpired
+		return Entry{}, ErrLinkExpired
 	}
-	return s.startSession(ctx, a, "email_link")
+	return s.enter(ctx, a, "email_link")
 }
 
 // ResetPassword is US-R007's second half: a new password, and every session
@@ -760,21 +771,35 @@ type Me struct {
 	Provider string `json:"provider"`
 	Name     string `json:"name"`
 	Email    string `json:"email"`
+	// App is the second sign-in step of an account; absent for single sign-on,
+	// whose provider asks for its own.
+	App *AppState `json:"app,omitempty"`
+}
+
+// account is the account of a signed-in person.
+func (s *Service) account(ctx context.Context, person uuid.UUID) (Account, error) {
+	if err := s.ready(); err != nil {
+		return Account{}, err
+	}
+	a, err := s.store.AccountByID(ctx, person)
+	if errors.Is(err, errNoAccount) {
+		return a, ErrNotAccount
+	}
+	return a, err
+}
+
+func (s *Service) me(ctx context.Context, a Account) (Me, error) {
+	app, err := s.appState(ctx, a)
+	return Me{Provider: Issuer, Name: a.Name, Email: a.Email, App: app}, err
 }
 
 // Account reads the account of person.
 func (s *Service) Account(ctx context.Context, person uuid.UUID) (Me, error) {
-	if err := s.ready(); err != nil {
-		return Me{}, err
-	}
-	a, err := s.store.AccountByID(ctx, person)
-	if errors.Is(err, errNoAccount) {
-		return Me{}, ErrNotAccount
-	}
+	a, err := s.account(ctx, person)
 	if err != nil {
 		return Me{}, err
 	}
-	return Me{Provider: Issuer, Name: a.Name, Email: a.Email}, nil
+	return s.me(ctx, a)
 }
 
 // Change is a PATCH of my account: only the fields that are set change.
@@ -797,13 +822,7 @@ type Changed struct {
 // UpdateAccount is US-R011. session is the caller's session token hash, kept
 // when other sessions are ended.
 func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session []byte, c Change) (Changed, error) {
-	if err := s.ready(); err != nil {
-		return Changed{}, err
-	}
-	a, err := s.store.AccountByID(ctx, person)
-	if errors.Is(err, errNoAccount) {
-		return Changed{}, ErrNotAccount
-	}
+	a, err := s.account(ctx, person)
 	if err != nil {
 		return Changed{}, err
 	}
@@ -871,11 +890,11 @@ func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session [
 		}
 		fields = append(fields, "password")
 	}
-	out.Me = Me{Provider: Issuer, Name: a.Name, Email: a.Email}
 	if len(fields) > 0 {
 		s.log.InfoContext(ctx, "account.updated", "fields", strings.Join(fields, ","))
 	}
-	return out, nil
+	out.Me, err = s.me(ctx, a)
+	return out, err
 }
 
 // checkCurrent checks the current password, counted like a sign-in.

@@ -148,6 +148,7 @@ func runAdmin(args []string) int {
 	fs.StringVar(&o.Name, "name", "", "display name")
 	fs.StringVar(&o.Slug, "slug", "", "address (slug)")
 	fs.StringVar(&o.ID, "id", "", "project-create: adopt this id (an existing tenant id)")
+	fs.StringVar(&o.Email, "email", "", "person-remove-app: the address the person signs in with")
 	fs.BoolVar(&o.DryRun, "dry-run", false, "project-move: describe the move only")
 	fs.BoolVar(&o.AddMissing, "add-missing-members", false, "project-move: make project members who are not in the target organisation members there")
 	fs.BoolVar(&o.LastOwner, "last-owner", false, "org-remove-member, person-erase: remove the person even if they are the last owner")
@@ -237,6 +238,10 @@ Usage:
                         remove a person everywhere and erase their personal
                         data; refused while they are the last owner of an
                         organisation, unless --last-owner is given
+  resotone admin person-remove-app --email ADDRESS
+                        remove the app and the recovery codes of a person who
+                        signs in with Resotone's own account and lost both;
+                        ends their sessions
   resotone seed         insert the explainers demo dataset (RESONANS_SEED_TENANT) and exit
   resotone sanitize-backfill [--apply]
                         clean stored rich text in documents + document_versions

@@ -4,7 +4,12 @@ You can require that people in powerful roles used a second step when they signe
 as a code from an app. A stolen password or an open mailbox is then not enough to publish,
 or to give somebody access. It is off by default, and upgrading does not turn it on.
 
+The step happens in one of two places: at your single sign-on provider, or in Resotone
+itself, for people who sign in with Resotone's own accounts. An installation can have
+either or both.
+
 - [Who it is for](#who-it-is-for)
+- [Resotone's own accounts](#resotones-own-accounts)
 - [What your provider must send](#what-your-provider-must-send)
 - [Turn it on](#turn-it-on)
 - [What people see](#what-people-see)
@@ -27,9 +32,81 @@ included, is answered `403` with the code `second_step_required`. The role is no
 one that is allowed. A lower role in another project keeps working. They can still see who
 they are and what they belong to, answer an invitation and sign out.
 
-**Resotone's own accounts have no second step yet.** With the requirement on, a person who
-signed in with an email address and a password cannot use these roles, and is told so. Give
-them access through single sign-on, or a role that does not need the step.
+## Resotone's own accounts
+
+A person with a Resotone account sets up an app, such as an authenticator or a password
+manager, on **My account**. From then on every sign-in asks for a code from it, whether or
+not their role needs one and whether or not the requirement is on.
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant S as Studio
+    participant A as Resotone API
+    P->>S: Password, or the link from the mail
+    S->>A: Signs in
+    A-->>S: A code is needed, and a token for that only
+    S-->>P: Asks for the code
+    P->>S: Code from the app, or a recovery code
+    S->>A: Token and code
+    A->>A: Checks the code, once
+    A-->>S: A session that used the second step
+    S-->>P: The page they were going to
+```
+
+Set one variable for it, on the API:
+
+```bash
+RESONANS_APP_CODE_KEY=   # openssl rand -base64 48
+```
+
+It encrypts the apps' keys in the database (AES-256-GCM, bound to the person). It must be at
+least 32 characters. Without it nobody can set up an app, and everything else works. Keep
+it with your other secrets, and in the same place as your backups' passwords, not in the
+backup.
+
+What people should know:
+
+- **A code works once**, and for about 90 seconds in all, to allow for a clock that is a
+  little off. A server whose clock is wrong refuses everybody's codes.
+- **Ten recovery codes** are shown once, when the app is set up. Each works once in place of
+  a code. New ones can be made on My account, and the old ones then stop.
+- **Wrong codes are limited** per person and per network address, like wrong passwords
+  (`RESONANS_LIMIT_SIGNIN_ACCOUNT` and `RESONANS_LIMIT_SIGNIN_SOURCE`). Starting the sign-in
+  again does not give more attempts. A half-finished sign-in lasts ten minutes.
+- **Changing the app** (set up, replace, remove, new recovery codes) asks for the password,
+  and for a code or a recovery code when there is an app. Setting up, replacing and removing
+  sign the person out everywhere else.
+- **A mail tells the person** when an app is set up, replaced or removed, when new recovery
+  codes are made and when one is used, if the installation sends mail.
+- **Resetting the password by mail does not remove the app** and does not count as the step.
+  For 24 hours after a reset, or after the email address was changed, a person without an
+  app cannot set one up. Otherwise an open mailbox would be enough to get a powerful role.
+  My account says from when it is possible. With an app, a code or recovery code is enough.
+
+### Somebody lost both the app and the recovery codes
+
+Make sure it is really them, then:
+
+```bash
+docker compose run --rm api admin person-remove-app --email <address>
+```
+
+It removes the app and the recovery codes and ends all their sessions, and it is logged with
+the person's id. They sign in with their password and set up a new app. It does not shorten
+the 24 hours after a password reset.
+
+### Changing or losing the key
+
+There is one key at a time. With another key the stored apps cannot be read, and codes from
+them are refused. Recovery codes are not encrypted with it and keep working. So either:
+
+- keep the key, which is the normal thing to do; or
+- change it, and ask everybody with an app to sign in with a recovery code and replace the
+  app on My account. For those who have none, use `person-remove-app`.
+
+The API logs `app_code_unreadable` at the start when a stored app cannot be read with the
+key, and refuses to start when apps are stored and there is no key at all.
 
 ## What your provider must send
 
@@ -52,7 +129,7 @@ sequenceDiagram
     A-->>S: Checks the token and answers
 ```
 
-The step happens at your OpenID Connect provider. Resotone reads from the access token
+This is for single sign-on. The step happens at your OpenID Connect provider. Resotone reads from the access token
 whether it was used in this sign-in. The browser can change what is asked for on the way
 there, so only the token counts. Name one of these claims, or both; when both are named,
 both must say yes:
@@ -94,37 +171,47 @@ person who signs in with a link sent by email, is one.
 
 ## Turn it on
 
+**With Resotone's own accounts:** set `RESONANS_APP_CODE_KEY`, restart, and let owners and
+admins set up an app first. Then set `RESONANS_SECOND_STEP_REQUIRED=1` and restart. The claim
+settings are not needed.
+
+**With single sign-on:**
+
 1. Set up single sign-on, and check that you can sign in with it.
 2. Set up the second step for yourself at the provider.
 3. Look at an access token from a sign-in that used the step, and at one that did not. They
    must differ in the claim you name.
-4. Make sure that every organisation has an owner who signs in with single sign-on. The
-   operator can add one: `docker compose run --rm api admin org-owner --org <slug> --sub <sub>`.
+4. Make sure that every organisation has an owner who can use the step: with single sign-on,
+   or with a Resotone account and `RESONANS_APP_CODE_KEY` set. The operator can add one: `docker compose run --rm api admin org-owner --org <slug> --sub <sub>`.
 5. Set the variables and restart the API and Studio.
 
-The server refuses to start when nobody could meet the requirement: no single sign-on, no
-claim named, or a method claim without accepted values. The line it stops with says which.
+The server refuses to start when nobody could meet the requirement: no single sign-on and no
+`RESONANS_APP_CODE_KEY`, or single sign-on with no claim named, or a method claim without
+accepted values. The line it stops with says which.
 It cannot see whether the claim you named is the right one; step 3 does that. When it is on,
 the log says so at the start (`second_step_required`).
 
 **People who are signed in now** are not signed out. Their next request in a powerful role is
 refused until they used the step, and Studio asks them to. Unsaved work in the editor stays
-on the screen while it says so; save or copy it first, because going to the provider leaves
-the page.
+on the screen while it says so; save or copy it first, because going to the provider, or to
+My account to set up an app, leaves the page. Somebody with an app gives the code there and
+stays.
 
-**A new installation:** the first person signs in with single sign-on, uses the step, and
+**A new installation:** the first person signs in, uses the step or sets up an app, and
 creates the organisation. Or the operator makes it for them, with `admin org-create --sub`.
 
 ## What people see
 
 Studio reads from `GET /api/v1/me` what the person may use. Where the step is missing it
 says why instead of showing the page, with one button that goes to the provider and comes
-back to the same place. If a role is raised while somebody works, the same words come as a
+back to the same place. For a Resotone account it asks for the code there, or leads to
+setting up an app on My account and back. If a role is raised while somebody works, the same words come as a
 dialog over the page. When the provider sends a person back without the step, Studio says so
 and waits; it never sends anybody on by itself.
 
 A refusal is logged as `second_step_refused` with the project or organisation context, the
-person's id, the route and the state (`missing` or `unavailable`), and nothing personal.
+person's id and the route, and nothing personal. A wrong code and a change of an app are
+logged with the person's id, never with the code.
 
 ## API keys, agents and the command line
 
@@ -138,8 +225,9 @@ production.
 
 ## Get back in, or turn it off
 
-If a person lost their app, the provider helps them: with a recovery code, or by having an
-administrator there remove it. Resotone keeps nothing about it.
+If a person lost their app at your provider, the provider helps them: with a recovery code, or
+by having an administrator there remove it. For a Resotone account, see
+[above](#somebody-lost-both-the-app-and-the-recovery-codes).
 
 If nobody can meet the requirement, for instance because the provider stopped sending the
 claim, turn it off:
@@ -147,8 +235,8 @@ claim, turn it off:
 1. Set `RESONANS_SECOND_STEP_REQUIRED=0`, or remove it.
 2. Restart the API: `docker compose up -d api`.
 
-Everything works as before at once. Nothing is stored about it, so nothing has to be cleaned
-up. Before you go back to an older version of your provider that does not send the claim,
+Everything works as before at once, and nothing has to be cleaned up. Apps that people set up
+stay, and are still asked for when they sign in. Before you go back to an older version of your provider that does not send the claim,
 turn it off first.
 
 ## When the sign-in ends

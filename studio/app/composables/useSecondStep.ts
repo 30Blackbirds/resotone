@@ -32,7 +32,8 @@ export function useSecondStep() {
   const inPlaceOfPage = computed(() => needed.value && route.path !== '/')
 
   /** Why the person cannot go on: the step was not used, the provider sent
-   *  them back without it, or their account has none to use (US-R016). */
+   *  them back without it, or it is their Resotone account that needs a code
+   *  from an app (US-R016). */
   const reason = computed<'missing' | 'returned' | 'own'>(() =>
     auth.kind.value === 'account' ? 'own' : auth.stepAsked.value ? 'returned' : 'missing',
   )
@@ -42,12 +43,24 @@ export function useSecondStep() {
     if (!needed.value) dialog.value = true
   }
 
-  /** Sends the person to the provider, and back to where they are. */
+  /** Sends the person to the provider, or to set an app up on My account, and
+   *  back to where they are. */
   async function start() {
     if (!(await mayLeavePage())) return
     track('account.second_step_started')
-    auth.signInWithStep(globalThis.location.pathname + globalThis.location.search + globalThis.location.hash)
+    const here = globalThis.location.pathname + globalThis.location.search + globalThis.location.hash
+    if (reason.value !== 'own') return auth.signInWithStep(here)
+    dialog.value = false
+    useShell().dialog.value = null // this may be shown in one of the shell's own
+    await navigateTo({ path: '/account', query: { setup: '1', next: here } })
   }
 
-  return { needed, inPlaceOfPage, reason, dialog, refused, start }
+  /** The step was used in this session: the page, and what was typed in it,
+   *  is there again. */
+  async function used() {
+    await useWorkspace().loadMe()
+    dialog.value = false
+  }
+
+  return { needed, inPlaceOfPage, reason, dialog, refused, start, used }
 }

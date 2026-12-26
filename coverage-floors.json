@@ -65,9 +65,14 @@
       "outbox, which only a database can reach: coverage-floors-integration.json holds the",
       "real floor, measured by the `Tenant isolation` job."
     ],
+    "github.com/30blackbirds/resotone/internal/secret": [
+      "Not covered: the three error returns of NewSealer. hkdf, aes and gcm cannot fail",
+      "for a 32-byte key; the code returns the error instead of ignoring it."
+    ],
     "github.com/30blackbirds/resotone/internal/accounts": [
-      "77% is the service, the handlers and the rules, run on fakes. postgres.go is the",
-      "store production runs: coverage-floors-integration.json holds the real floor."
+      "74% is the service, the handlers and the rules, run on fakes, of which 96% is",
+      "covered. postgres.go and steppostgres.go are the store production runs:",
+      "coverage-floors-integration.json holds the real floor."
     ],
     "github.com/30blackbirds/resotone/cmd/resotone-e2efake": [
       "Wiring of the browser tests' fakes: environment, listeners, shutdown. Run by",
@@ -84,7 +89,7 @@
     "github.com/30blackbirds/resotone/cmd/resotone": 0,
     "github.com/30blackbirds/resotone/cmd/resotone-e2efake": 0,
     "github.com/30blackbirds/resotone/docs/api": 0,
-    "github.com/30blackbirds/resotone/internal/accounts": 77,
+    "github.com/30blackbirds/resotone/internal/accounts": 74,
     "github.com/30blackbirds/resotone/internal/apidocs": 0,
     "github.com/30blackbirds/resotone/internal/apiref": 91,
     "github.com/30blackbirds/resotone/internal/app": 70,
@@ -115,7 +120,7 @@
     "github.com/30blackbirds/resotone/internal/rls": 100,
     "github.com/30blackbirds/resotone/internal/schema": 97,
     "github.com/30blackbirds/resotone/internal/schema/fixture": 80,
-    "github.com/30blackbirds/resotone/internal/secret": 100,
+    "github.com/30blackbirds/resotone/internal/secret": 90,
     "github.com/30blackbirds/resotone/internal/seed": 98,
     "github.com/30blackbirds/resotone/internal/settings": 44,
     "github.com/30blackbirds/resotone/internal/tags": 63,

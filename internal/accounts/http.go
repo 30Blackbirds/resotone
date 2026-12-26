@@ -204,6 +204,19 @@ func (a *API) RedeemEmailLink(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type secondStepBody struct {
+	Token string `json:"token"`
+	Code  string `json:"code"`
+}
+
+// SecondStep answers POST /api/v1/auth/second-step (US-R016): the code of a
+// half-finished sign-in, for its session.
+func (a *API) SecondStep(w http.ResponseWriter, r *http.Request) {
+	handle(a, w, r, http.StatusOK, func(ctx context.Context, s *Service, src string, in secondStepBody) (any, error) {
+		return s.FinishSignIn(ctx, src, in.Token, in.Code)
+	})
+}
+
 // ForgotPassword answers POST /api/v1/auth/password/forgot (US-R007).
 func (a *API) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	handle(a, w, r, http.StatusAccepted, func(ctx context.Context, s *Service, src string, in emailBody) (any, error) {
@@ -289,8 +302,9 @@ func (a *API) Account(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, me)
 }
 
-// UpdateAccount answers PATCH /api/v1/me/account (US-R011).
-func (a *API) UpdateAccount(w http.ResponseWriter, r *http.Request) {
+// own is the shape of every change a person with an account makes to it:
+// session is the hash of the session they make it in.
+func own[In any](a *API, w http.ResponseWriter, r *http.Request, run func(ctx context.Context, s *Service, source string, person uuid.UUID, session []byte, in In) (any, error)) {
 	actor, ok := person(w, r)
 	if !ok {
 		return
@@ -299,24 +313,63 @@ func (a *API) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, ErrNotAccount)
 		return
 	}
-	s, ok := a.service(w)
-	if !ok {
-		return
-	}
-	var c Change
-	if !read(w, r, &c) {
-		return
-	}
-	var keep []byte
+	var session []byte
 	if t := sessionToken(r); t != "" {
-		keep = HashToken(t)
+		session = HashToken(t)
 	}
-	out, err := s.UpdateAccount(r.Context(), actor.UserID, keep, c)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	handle(a, w, r, http.StatusOK, func(ctx context.Context, s *Service, source string, in In) (any, error) {
+		return run(ctx, s, source, actor.UserID, session, in)
+	})
+}
+
+// UpdateAccount answers PATCH /api/v1/me/account (US-R011).
+func (a *API) UpdateAccount(w http.ResponseWriter, r *http.Request) {
+	own(a, w, r, func(ctx context.Context, s *Service, _ string, person uuid.UUID, session []byte, in Change) (any, error) {
+		return s.UpdateAccount(ctx, person, session, in)
+	})
+}
+
+type codeBody struct {
+	Code string `json:"code"`
+}
+
+// done is the answer of a change that has nothing else to say.
+var done = map[string]string{"status": "ok"}
+
+// StartAppSetup answers POST /api/v1/me/account/app (US-R016).
+func (a *API) StartAppSetup(w http.ResponseWriter, r *http.Request) {
+	own(a, w, r, func(ctx context.Context, s *Service, source string, person uuid.UUID, session []byte, in Reauth) (any, error) {
+		return s.StartAppSetup(ctx, source, person, session, in)
+	})
+}
+
+// FinishAppSetup answers POST /api/v1/me/account/app/confirm (US-R016).
+func (a *API) FinishAppSetup(w http.ResponseWriter, r *http.Request) {
+	own(a, w, r, func(ctx context.Context, s *Service, source string, person uuid.UUID, session []byte, in codeBody) (any, error) {
+		return s.FinishAppSetup(ctx, source, person, session, in.Code)
+	})
+}
+
+// RemoveApp answers POST /api/v1/me/account/app/remove (US-R016).
+func (a *API) RemoveApp(w http.ResponseWriter, r *http.Request) {
+	own(a, w, r, func(ctx context.Context, s *Service, source string, person uuid.UUID, session []byte, in Reauth) (any, error) {
+		return done, s.RemoveApp(ctx, source, person, session, in)
+	})
+}
+
+// NewRecoveryCodes answers POST /api/v1/me/account/recovery-codes (US-R016).
+func (a *API) NewRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	own(a, w, r, func(ctx context.Context, s *Service, source string, person uuid.UUID, _ []byte, in Reauth) (any, error) {
+		return s.NewRecoveryCodes(ctx, source, person, in)
+	})
+}
+
+// ConfirmStep answers POST /api/v1/me/account/second-step (US-R016): the code
+// for the session the person is in.
+func (a *API) ConfirmStep(w http.ResponseWriter, r *http.Request) {
+	own(a, w, r, func(ctx context.Context, s *Service, source string, person uuid.UUID, session []byte, in codeBody) (any, error) {
+		return done, s.ConfirmStep(ctx, source, person, session, in.Code)
+	})
 }
 
 // VerifySession is the auth middleware's check of a session token: the
@@ -332,10 +385,12 @@ func (a *API) VerifySession(ctx context.Context, token string) (auth.Actor, erro
 	if err != nil {
 		return auth.Actor{}, err
 	}
+	step := auth.SecondStepMissing
+	if v.SecondStep {
+		step = auth.SecondStepUsed
+	}
 	return auth.Actor{
 		Sub: v.Person.String(), Issuer: Issuer, DisplayName: v.Name, Email: v.Email, EmailVerified: true,
-		// An account has no second step to use yet. The one that adds it (US-R016)
-		// says here whether this session used it.
-		SecondStep: auth.SecondStepUnavailable,
+		SecondStep: step,
 	}, nil
 }

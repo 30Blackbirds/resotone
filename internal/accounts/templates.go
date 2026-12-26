@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ const (
 	pathSignIn       = "/login/link"
 	pathReset        = "/reset-password"
 	pathInvite       = "/invite"
+	pathAccount      = "/account"
 )
 
 // link is the address of a Studio page with token in its fragment.
@@ -22,18 +24,30 @@ func (s *Service) link(path, token string) string {
 	return strings.TrimRight(s.cfg.EditorURL, "/") + path + "#" + token
 }
 
-// letter is a plain text mail: a greeting line, paragraphs, a link, and the
-// installation's name at the end.
+// frame is the words around every mail, in one language.
+type frame struct{ hello, questions string }
+
+var (
+	english = frame{"Hello,", "Questions: "}
+	danish  = frame{"Hej,", "Spørgsmål: "}
+)
+
+// letter is a plain text mail in English: a greeting line, paragraphs, a link,
+// and the installation's name at the end.
 func (s *Service) letter(kind, to, subject string, paras ...string) mail.Message {
+	return s.framed(english, kind, to, subject, paras...)
+}
+
+func (s *Service) framed(f frame, kind, to, subject string, paras ...string) mail.Message {
 	var b strings.Builder
-	b.WriteString("Hello,\n\n")
+	b.WriteString(f.hello + "\n\n")
 	for _, p := range paras {
 		b.WriteString(p)
 		b.WriteString("\n\n")
 	}
 	b.WriteString("— " + s.cfg.Installation + "\n")
 	if s.cfg.Support != "" {
-		b.WriteString("Questions: " + s.cfg.Support + "\n")
+		b.WriteString(f.questions + s.cfg.Support + "\n")
 	}
 	return mail.Message{Kind: kind, To: to, Subject: subject + " – " + s.cfg.Installation, Body: b.String()}
 }
@@ -87,4 +101,54 @@ func (s *Service) invitationMail(to, inviter, org, token string, expires time.Ti
 		"Open this link to see the invitation and accept or decline it:",
 		s.link(pathInvite, token),
 		"The invitation is open until "+expires.UTC().Format("2 January 2006")+".")
+}
+
+// mailKind is a notice about the second sign-in step: what happened, for the
+// person to see that it was them.
+type mailKind string
+
+const (
+	mailAppSetUp     mailKind = "app_set_up"
+	mailAppReplaced  mailKind = "app_replaced"
+	mailAppRemoved   mailKind = "app_removed"
+	mailRecoveryNew  mailKind = "recovery_codes_new"
+	mailRecoveryUsed mailKind = "recovery_code_used"
+)
+
+// notice is a subject and what it says.
+type notice struct{ subject, text string }
+
+var noticesEnglish = map[mailKind]notice{
+	mailAppSetUp:     {"An app now gives your sign-in codes", "An app was set up for your account. Signing in now also asks for a code from it, and you are signed out everywhere else."},
+	mailAppReplaced:  {"Your sign-in codes come from another app", "The app that gives your sign-in codes was replaced. The old app and the old recovery codes no longer work, and you are signed out everywhere else."},
+	mailAppRemoved:   {"Signing in no longer asks for a code", "The app that gave your sign-in codes was removed, with its recovery codes. Signing in no longer asks for a code, and you are signed out everywhere else."},
+	mailRecoveryNew:  {"You have new recovery codes", "New recovery codes were made for your account. The old ones no longer work."},
+	mailRecoveryUsed: {"A recovery code was used", "One of your recovery codes was used in place of a code from your app. It does not work again."},
+}
+
+var noticesDanish = map[mailKind]notice{
+	mailAppSetUp:     {"En app giver nu dine koder", "Der er sat en app op til din konto. Når du logger ind, skal du nu også bruge en kode fra den, og du er logget ud alle andre steder."},
+	mailAppReplaced:  {"Dine koder kommer fra en anden app", "Den app, der giver dine koder, er skiftet ud. Den gamle app og de gamle gendannelseskoder virker ikke længere, og du er logget ud alle andre steder."},
+	mailAppRemoved:   {"Du bliver ikke længere bedt om en kode", "Den app, der gav dine koder, er fjernet sammen med gendannelseskoderne. Du skal ikke længere bruge en kode for at logge ind, og du er logget ud alle andre steder."},
+	mailRecoveryNew:  {"Du har fået nye gendannelseskoder", "Der er lavet nye gendannelseskoder til din konto. De gamle virker ikke længere."},
+	mailRecoveryUsed: {"En gendannelseskode er brugt", "En af dine gendannelseskoder er brugt i stedet for en kode fra din app. Den virker ikke igen."},
+}
+
+func (s *Service) noticeMail(a Account, kind mailKind) mail.Message {
+	f, n, was, not := english, noticesEnglish[kind], "If it was you, there is nothing to do.",
+		"If it was not you, choose a new password at once and look at your account:"
+	if a.Language == "da" {
+		f, n, was, not = danish, noticesDanish[kind], "Var det dig, skal du ikke gøre noget.",
+			"Var det ikke dig, så vælg straks en ny adgangskode, og se din konto efter:"
+	}
+	return s.framed(f, string(kind), a.Email, n.subject, n.text, was, not, strings.TrimRight(s.cfg.EditorURL, "/")+pathAccount)
+}
+
+// tell mails a notice about something that has happened already: a failure is
+// logged and undoes nothing.
+func (s *Service) tell(ctx context.Context, a Account, kind mailKind) {
+	if !s.mailOn() {
+		return
+	}
+	_ = s.send(ctx, s.noticeMail(a, kind)) // send logs what went wrong
 }

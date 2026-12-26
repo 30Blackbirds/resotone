@@ -86,7 +86,9 @@ export async function startAccountSession(event: H3Event, s: EditorSettings, sig
 
 /** The API's answer as the page may see it. When signIn is set and the answer
  *  signs someone in (a session at the top level or under signedIn), the
- *  session starts here and the page gets `user`. Tokens are removed always. */
+ *  session starts here and the page gets `user`. An answer that wants a code
+ *  first (US-R016) leaves its token in the cookie, in place of a session, and
+ *  the page gets `secondStep: true`. Tokens are removed always. */
 export async function present(
   event: H3Event,
   s: EditorSettings,
@@ -96,7 +98,14 @@ export async function present(
   if (!body) return {}
   const signed = isSignedIn(body) ? body : isSignedIn(body.signedIn) ? body.signedIn : null
   const out: Record<string, unknown> = { ...body }
-  for (const k of ['token', 'expiresAt', 'person', 'signedIn']) delete out[k]
+  for (const k of ['token', 'expiresAt', 'person', 'signedIn', 'secondStep']) delete out[k]
+  const pending = (body.secondStep as { token?: unknown } | undefined)?.token
   if (signed && signIn) out.user = await startAccountSession(event, s, signed)
+  else if (typeof pending === 'string' && signIn) {
+    const session = await editorSession(event, s)
+    await session.clear()
+    await session.update({ pending })
+    out.secondStep = true
+  }
   return out
 }

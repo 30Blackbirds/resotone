@@ -42,7 +42,7 @@ it('US-R100 AC-1: the screens without it are those for someone who is not signed
   const bare = readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter((f) => f.endsWith('.vue') && /definePageMeta\(\{[^}]*bare: true/.test(readFileSync(join(dir, f), 'utf8')))
     .sort()
-  expect(bare).toEqual(['confirm-email.vue', 'confirm.vue', 'forgot-password.vue', 'invite.vue', 'login/index.vue', 'login/link.vue', 'reset-password.vue', 'signup.vue'])
+  expect(bare).toEqual(['confirm-email.vue', 'confirm.vue', 'forgot-password.vue', 'invite.vue', 'login/code.vue', 'login/index.vue', 'login/link.vue', 'reset-password.vue', 'signup.vue'])
 })
 
 it('US-R015: the second sign-in step stands in place of the page and the window over it', () => {

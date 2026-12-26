@@ -2,12 +2,13 @@
 // Email and password, as on the sign-in screen and on an invitation. A
 // refusal shows above the button. A failed sign-in never says why, so where
 // mail works it also offers the confirmation link again: an address that is
-// not confirmed yet is one of the reasons.
+// not confirmed yet is one of the reasons. Where the sign-in needs a code too,
+// the page that asks for it goes on to `next`.
 import { GTAlert, GTButton, GTInput, GTPasswordInput, useToast } from '@grundtone/vue'
 import { NuxtLink } from '#components'
 import type { AuthUser } from '~/composables/useAuth'
 
-const props = defineProps<{ email?: string; lockEmail?: boolean; submitLabel?: string }>()
+const props = defineProps<{ email?: string; lockEmail?: boolean; submitLabel?: string; next?: string }>()
 const emit = defineEmits<{ 'signed-in': [user: AuthUser]; 'update:email': [email: string] }>()
 
 const { t } = useT()
@@ -22,7 +23,7 @@ watch(() => props.email, (v) => { if (v) email.value = v })
 watch(email, (v) => emit('update:email', v))
 
 async function signIn() {
-  const a = await form.submit('sign-in', { email: email.value.trim(), password: password.value })
+  const a = await form.submit('sign-in', { email: email.value.trim(), password: password.value }, props.next)
   if (a?.ok && a.user) emit('signed-in', a.user)
 }
 

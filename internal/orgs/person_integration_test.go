@@ -6,6 +6,7 @@ package orgs_test
 // what is refused past a limit.
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"slices"
@@ -216,6 +217,13 @@ func TestAnExportSaysNothingAboutElsewhere(t *testing.T) {
 	e.join("cy", y, "bo", "admin")
 	e.grant("ada", site.ID, bo, "editor")
 	e.grant("cy", other.ID, bo, "publisher")
+	// Their app for sign-in codes is nobody else's business either (US-R016).
+	const sealed, hashed = "sealed-app-key", "recovery-code-hash"
+	if _, err := e.admin.Exec(e.ctx, `with app as (
+			insert into resonans_app.account_apps (person_id, secret, last_step) values ($1, convert_to($2, 'UTF8'), 987654321))
+		insert into resonans_app.account_recovery_codes (person_id, code_hash) values ($1, convert_to($3, 'UTF8'))`, bo, sealed, hashed); err != nil {
+		t.Fatal(err)
+	}
 
 	r := e.must(http.StatusOK, "ada", "GET", "/api/v1/users/"+bo.String()+"/export", site.ID.String(), nil)
 	for _, want := range []string{boPerson.Name, boPerson.Email, "editor"} {
@@ -223,7 +231,10 @@ func TestAnExportSaysNothingAboutElsewhere(t *testing.T) {
 			t.Errorf("no %q in %s", want, r.body)
 		}
 	}
-	for _, not := range []string{agency.Name, other.Name, y.String(), other.ID.String(), "publisher", `"admin"`} {
+	for _, not := range []string{
+		agency.Name, other.Name, y.String(), other.ID.String(), "publisher", `"admin"`,
+		"987654321", sealed, hashed, base64.StdEncoding.EncodeToString([]byte(sealed)), base64.StdEncoding.EncodeToString([]byte(hashed)),
+	} {
 		if strings.Contains(string(r.body), not) {
 			t.Errorf("%q is in %s", not, r.body)
 		}

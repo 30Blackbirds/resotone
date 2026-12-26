@@ -222,12 +222,13 @@ The delivery API is read-only and serves published documents. A preview key also
 - Resotone must run with one container and Postgres. No required SaaS: no Sentry, no OTel collector, no email provider, no OIDC provider to run.
 - Anything specific to an installation is an **installation setting**: set by the operator through environment or configuration, not a Studio screen unless a story says so. Defaults are safe and visible; a missing required setting stops boot with a clear message.
 - Secrets come from the environment, never from a file in the image (`CLAUDE.md`). Secrets are never returned by the API, never logged and never in telemetry. Write-only fields show a hint of the last four characters.
+- The keys of apps that give sign-in codes (US-R016) are encrypted at rest with `RESONANS_APP_CODE_KEY`, bound to the person. Recovery codes and half-finished sign-ins are stored as hashes.
 - Contact addresses (support, security) are installation settings; no address of a particular company in code.
 - Colours and theme are an installation default, not code.
 
 **Measured: installation settings (all environment variables; `internal/config/`, most of them explained in `.env.example`).**
 - Core: `NODE_ENV`, `LOG_LEVEL`, `PUBLIC_URL`, `DATABASE_URL`.
-- Sign-in with a provider: `RESONANS_JWT_ISSUER`, `RESONANS_JWKS_URL`, `RESONANS_JWT_AUDIENCE`, `RESONANS_TENANT_CLAIM`, `RESONANS_ROLE_CLAIM`, `RESONANS_ROLE_MAP`, `RESONANS_ROLE_CLAIM_GRANTS`, `RESONANS_REQUIRE_EMAIL_VERIFIED`, `RESONANS_USERINFO_URL`, `RESONANS_ALLOW_INSECURE_JWKS`, `RESONANS_SSO_NAME`, `RESONANS_DEV_AUTH`, `RESONANS_SECOND_STEP_REQUIRED`, `_TIME_CLAIM`, `_METHOD_CLAIM`, `_METHODS`; in Studio `NUXT_OIDC_*`.
+- Sign-in with a provider: `RESONANS_JWT_ISSUER`, `RESONANS_JWKS_URL`, `RESONANS_JWT_AUDIENCE`, `RESONANS_TENANT_CLAIM`, `RESONANS_ROLE_CLAIM`, `RESONANS_ROLE_MAP`, `RESONANS_ROLE_CLAIM_GRANTS`, `RESONANS_REQUIRE_EMAIL_VERIFIED`, `RESONANS_USERINFO_URL`, `RESONANS_ALLOW_INSECURE_JWKS`, `RESONANS_SSO_NAME`, `RESONANS_DEV_AUTH`, `RESONANS_SECOND_STEP_REQUIRED`, `_TIME_CLAIM`, `_METHOD_CLAIM`, `_METHODS`; for Resotone's own accounts `RESONANS_APP_CODE_KEY`; in Studio `NUXT_OIDC_*`.
 - Accounts: `RESONANS_SELF_REGISTRATION`, `RESONANS_ORG_CREATION`, `RESONANS_LIMIT_SIGNIN_ACCOUNT`, `RESONANS_LIMIT_SIGNIN_SOURCE`, `RESONANS_LIMIT_MAIL`, `RESONANS_TRUSTED_PROXIES`.
 - How much can be created: `RESONANS_MAX_ORGS_PER_PERSON`, `RESONANS_MAX_PROJECTS_PER_ORG`, `RESONANS_MAX_INVITATIONS_PER_ORG`, `RESONANS_MAX_KEYS_PER_PROJECT`.
 - Mail: `RESONANS_SMTP_HOST`, `_PORT`, `_SECURITY`, `_USER`, `_PASSWORD` (or `_PASSWORD_FILE`), `RESONANS_MAIL_FROM`, `RESONANS_MAIL_FROM_NAME`, `RESONANS_MAIL_POLL`. No host means the installation sends no mail.

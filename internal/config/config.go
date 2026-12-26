@@ -110,6 +110,13 @@ type Config struct {
 	// (RESONANS_SECOND_STEP_TIME_CLAIM, _METHOD_CLAIM and _METHODS).
 	SecondStepRequired bool
 	SecondStep         auth.SecondStepClaims
+
+	// AppCodeKey (RESONANS_APP_CODE_KEY, or a file in RESONANS_APP_CODE_KEY_FILE)
+	// seals the secrets of the apps that give Resotone's own accounts sign-in
+	// codes (US-R016). Empty = nobody can set one up; a key shorter than
+	// secret.MinKeyLen refuses to boot. After a change the apps set up before
+	// it give no more codes that work: their owners use a recovery code.
+	AppCodeKey string
 	// UserInfoURL (RESONANS_USERINFO_URL) is the provider's OpenID Connect
 	// UserInfo endpoint. It is asked for a user's verified email when an
 	// invitation could match and the access token carries none (ADR 0002).

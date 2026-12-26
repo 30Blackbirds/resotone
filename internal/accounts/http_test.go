@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -79,8 +80,8 @@ func TestHTTPSignUpToSignOut(t *testing.T) {
 	if err != nil || actor.Issuer != Issuer || !actor.EmailVerified || actor.Email != mPerson.Email {
 		t.Fatalf("verify = %+v, %v", actor, err)
 	}
-	// US-R015: an account has no second sign-in step to use yet.
-	if actor.SecondStep != auth.SecondStepUnavailable {
+	// Without an app the second step was not used (US-R016).
+	if actor.SecondStep != auth.SecondStepMissing {
 		t.Errorf("second step = %v", actor.SecondStep)
 	}
 	actor.UserID = uuid.MustParse(actor.Sub)
@@ -239,20 +240,89 @@ func TestHTTPEdges(t *testing.T) {
 	}
 }
 
+// US-R016 over HTTP: what each route takes and answers, and that the session
+// of the request is the one it acts on.
+func TestHTTPAppCodes(t *testing.T) {
+	f := newHTTP(t, func(d *Deps) { d.AppCodes = testSealer(t, "k") })
+	a := f.api
+	in := f.signUp(t, majaPerson.Email)
+	me := &auth.Actor{Issuer: Issuer, UserID: in.Person.ID}
+	post := func(h http.HandlerFunc, want int, body map[string]string) map[string]any {
+		t.Helper()
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := call(t, h, "POST", string(b), me, "Authorization", "Bearer "+in.Token)
+		if r.code != want || r.hdr.Get("Cache-Control") != "no-store" {
+			t.Fatalf("answer = %d %v (Cache-Control %q), want %d", r.code, r.body, r.hdr.Get("Cache-Control"), want)
+		}
+		return r.body
+	}
+	step := func() auth.SecondStep {
+		t.Helper()
+		actor, err := a.VerifySession(context.Background(), in.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return actor.SecondStep
+	}
+	setup := post(a.StartAppSetup, http.StatusOK, map[string]string{"currentPassword": goodPassword})
+	appSecret, _ := setup["secret"].(string)
+	if qr, _ := setup["qr"].(string); appSecret == "" || !strings.HasPrefix(qr, "data:image/png;base64,") {
+		t.Fatal("no secret or no picture of it")
+	}
+	code := func() string {
+		f.clock.advance(codePeriod * time.Second)
+		return codeAt(t, appSecret, f.clock.Now())
+	}
+	codes, _ := post(a.FinishAppSetup, http.StatusOK, map[string]string{"code": code()})["recoveryCodes"].([]any)
+	if len(codes) != recoveryCodes || step() != auth.SecondStepUsed {
+		t.Fatalf("%d recovery codes, step %v", len(codes), step())
+	}
+	if again, _ := post(a.NewRecoveryCodes, http.StatusOK, map[string]string{"currentPassword": goodPassword, "code": code()})["recoveryCodes"].([]any); len(again) != recoveryCodes {
+		t.Errorf("%d new recovery codes", len(again))
+	}
+	r := call(t, a.SignIn, "POST", `{"email":"`+majaPerson.Email+`","password":"`+goodPassword+`"}`, nil)
+	pending, _ := r.body["secondStep"].(map[string]any)
+	if r.code != http.StatusOK || r.body["token"] != nil || pending["token"] == nil {
+		t.Fatalf("sign in = %d, keys of a session or no token for the code", r.code)
+	}
+	half, _ := pending["token"].(string)
+	if _, err := a.VerifySession(context.Background(), half); !errors.Is(err, auth.ErrInvalidSession) {
+		t.Errorf("a half-finished sign-in as a session = %v", err)
+	}
+	if got := post(a.SecondStep, http.StatusOK, map[string]string{"token": half, "code": code()}); got["token"] == nil {
+		t.Error("no session for the code")
+	}
+	post(a.ConfirmStep, http.StatusOK, map[string]string{"code": code()})
+	post(a.RemoveApp, http.StatusOK, map[string]string{"currentPassword": goodPassword, "code": code()})
+	if step() != auth.SecondStepMissing {
+		t.Error("the step still counts without an app")
+	}
+	sso := &auth.Actor{Issuer: "https://idp.example.test", UserID: uuid.New()}
+	if r := call(t, a.StartAppSetup, "POST", "{}", sso); r.code != http.StatusConflict {
+		t.Errorf("an app for a single sign-on account = %d", r.code)
+	}
+}
+
 // Without a database every route answers 501, and config says so.
 func TestHTTPNotConfigured(t *testing.T) {
 	var a *API
 	for name, h := range map[string]http.HandlerFunc{
 		"create": a.CreateAccount, "confirm": a.Confirm, "confirm email": a.ConfirmEmail, "resend": a.ResendConfirmation, "sign-in": a.SignIn,
 		"link": a.EmailLink, "redeem": a.RedeemEmailLink, "forgot": a.ForgotPassword, "reset": a.ResetPassword,
-		"sign-out": a.SignOut,
+		"sign-out": a.SignOut, "second step": a.SecondStep,
 	} {
 		if r := call(t, h, "POST", "{}", nil); r.code != http.StatusNotImplemented || r.body["code"] != "no_database" {
 			t.Errorf("%s = %d %v", name, r.code, r.body)
 		}
 	}
 	me := &auth.Actor{Issuer: Issuer, UserID: uuid.New()}
-	for name, h := range map[string]http.HandlerFunc{"account": a.Account, "update": a.UpdateAccount} {
+	for name, h := range map[string]http.HandlerFunc{
+		"account": a.Account, "update": a.UpdateAccount, "app": a.StartAppSetup, "confirm app": a.FinishAppSetup,
+		"remove app": a.RemoveApp, "recovery codes": a.NewRecoveryCodes, "confirm step": a.ConfirmStep,
+	} {
 		if r := call(t, h, "GET", "{}", me); r.code != http.StatusNotImplemented {
 			t.Errorf("%s = %d", name, r.code)
 		}

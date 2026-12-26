@@ -86,7 +86,7 @@ const signupTo = computed(() => (next.value === '/' ? '/signup' : `/signup?next=
       </GTAlert>
 
       <template v-if="accounts">
-        <AuthSignInForm @signed-in="signedIn" @update:email="emailField = $event" />
+        <AuthSignInForm :next="next" @signed-in="signedIn" @update:email="emailField = $event" />
         <template v-if="config?.email">
           <GTDivider spacing="md" :label="t('or')" />
           <GTButton variant="outlined" block :loading="link.busy.value" @click="emailLink">

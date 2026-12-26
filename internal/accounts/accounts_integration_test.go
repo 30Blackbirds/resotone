@@ -69,7 +69,9 @@ type env struct {
 	h     http.Handler
 }
 
-func newEnv(t *testing.T, mailOn bool) *env {
+// newEnv is the API with, or without, a mail server. secondStep requires the
+// second sign-in step.
+func newEnv(t *testing.T, mailOn bool, secondStep ...bool) *env {
 	t.Helper()
 	ctx := context.Background()
 	pool, dsn := testpg.PoolDSN(t)
@@ -81,6 +83,7 @@ func newEnv(t *testing.T, mailOn bool) *env {
 	orgStore := orgs.NewStore(app)
 	deps := accounts.Deps{
 		Store: e.store, Limiter: e.store, Clock: e.clock, Invitations: orgStore, Standing: orgStore,
+		AppCodes: appCodeSealer(t),
 		Settings: accounts.Settings{Installation: "IT", EditorURL: "https://studio.example.test", SelfRegistration: true},
 	}
 	if mailOn {
@@ -100,6 +103,8 @@ func newEnv(t *testing.T, mailOn bool) *env {
 		Accounts: &accounts.API{Service: svc, Logger: log},
 		Settings: settings.NewPostgresStore(app),
 		Logger:   log,
+
+		SecondStepRequired: len(secondStep) > 0 && secondStep[0],
 	})
 	return e
 }
@@ -521,8 +526,12 @@ func TestWithoutMail(t *testing.T) {
 // without any scope.
 func TestAccountsTablesAreScoped(t *testing.T) {
 	e := newEnv(t, true)
-	e.account(mPerson)
-	for _, table := range []string{"accounts", "auth_links", "auth_sessions", "auth_throttle", "mail_outbox"} {
+	// A row in each table: a policy is asked only about rows.
+	session := e.account(mPerson)
+	app := e.setUpApp(session)
+	e.must(http.StatusOK, session, "POST", "/api/v1/me/account/app", map[string]string{"currentPassword": password, "code": app.next()})
+	e.pending(mPerson)
+	for _, table := range []string{"accounts", "auth_links", "auth_sessions", "auth_throttle", "mail_outbox", "auth_challenges", "account_apps", "account_app_setups", "account_recovery_codes"} {
 		err := pgx.BeginFunc(e.ctx, e.app, func(tx pgx.Tx) error {
 			if err := rls.Set(e.ctx, tx, "app.tenant_id", "00000000-0000-0000-0000-000000000001"); err != nil {
 				return err

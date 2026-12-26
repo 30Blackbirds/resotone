@@ -2,7 +2,7 @@
 // (US-R005).
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { navigateTo, plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import type { AccountAction } from '~/composables/useAccounts'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
@@ -13,6 +13,7 @@ vi.stubGlobal('takeLinkToken', takeLinkToken)
 // Studio's own server, which answers for the API.
 const raw = vi.fn()
 vi.stubGlobal('$fetch', Object.assign(vi.fn(), { raw }))
+vi.stubGlobal('useAuth', () => ({ signedIn: vi.fn() }))
 const answers = (status: number, data: object = {}) =>
   raw.mockResolvedValueOnce({ ok: status < 300, status, _data: data, headers: new Headers() })
 vi.stubGlobal('useAccountForm', useAccountForm)
@@ -31,6 +32,15 @@ const sendAgain = (w: Awaited<ReturnType<typeof land>>) => w.findAll('button').f
 beforeEach(() => {
   resetNuxt()
   vi.clearAllMocks()
+})
+
+it('US-R016 AC-3: a link of an account with an app goes to the page that asks for the code', async () => {
+  history.replaceState(null, '', `/login/link#${TOKEN}`)
+  answers(200, { secondStep: true })
+  const w = mount(LinkLanding, { props: { action: 'redeem-link', heading: 'Sign in' }, global: { plugins: [plugins], stubs: { AuthFrame: { template: '<div><slot /></div>' } } } })
+  await flushPromises()
+  expect(navigateTo.mock.calls).toEqual([[{ path: '/login/code', query: { next: '/' } }]])
+  expect(w.emitted('done')).toBeUndefined()
 })
 
 describe('US-R005 AC-3: a sign-in link past its time', () => {

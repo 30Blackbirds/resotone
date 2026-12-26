@@ -295,6 +295,9 @@ export interface EditorSession {
    *  no refresh. Absent is a single sign-on session. */
   kind?: 'account'
   user?: EditorUser
+  /** A Resotone sign-in that waits for a code (US-R016). It opens nothing at
+   *  the API, and a session with only this is nobody's. */
+  pending?: string
   accessToken?: string
   refreshToken?: string
   /** Epoch seconds. */

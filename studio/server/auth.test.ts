@@ -998,6 +998,61 @@ describe('accounts only', () => {
     })
   })
 
+  describe('a sign-in that needs a code (US-R016)', () => {
+    const waiting = { secondStep: { token: 'rsc_half', expiresAt: '2030-01-01T00:00:00Z' } }
+    const code = (sessions: FakeEvent['sessions'], body: unknown = { code: '123456' }) =>
+      fakeEvent({ method: 'POST', path: 'second-step', headers: { origin: 'https://cms.example' }, body: new TextEncoder().encode(JSON.stringify(body)), sessions })
+
+    it.each(['sign-in', 'redeem-link', 'confirm'])('keeps the half-finished %s in the cookie, in place of a session', async (action) => {
+      json(200, waiting)
+      const event = fakeEvent({
+        method: 'POST',
+        path: action,
+        headers: { origin: 'https://cms.example' },
+        body: new TextEncoder().encode('{}'),
+        sessions: { resonans_session: { accessToken: 'old', user: { sub: 'old' } } },
+      })
+      expect(await accountAction(event)).toEqual({ secondStep: true })
+      expect(event.sessions.resonans_session).toEqual({ pending: 'rsc_half' })
+    })
+
+    it('is nobody: /auth/me and the proxy refuse it without asking the API', async () => {
+      const sessions = { resonans_session: { pending: 'rsc_half' } }
+      await expect(me(fakeEvent({ sessions }))).rejects.toMatchObject({ statusCode: 401 })
+      await expect(proxy(fakeEvent({ path: 'api/v1/me', sessions }))).rejects.toMatchObject({ statusCode: 401 })
+      expect(api).not.toHaveBeenCalled()
+    })
+
+    it('starts the session for the code, with the token of the cookie and not one from the page', async () => {
+      json(200, signedIn)
+      const event = code({ resonans_session: { pending: 'rsc_half' } }, { code: '123456', token: 'rsc_other' })
+      expect(await accountAction(event)).toEqual({ user: { sub: 'p1', name: maja.name, email: maja.email } })
+      expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({ code: '123456', token: 'rsc_half' })
+      expect(event.sessions.resonans_session).toMatchObject({ kind: 'account', accessToken: 'rss_secret' })
+      expect(event.sessions.resonans_session).not.toHaveProperty('pending')
+    })
+
+    it('stays for another try after a wrong code', async () => {
+      json(403, { code: 'code' })
+      const event = code({ resonans_session: { pending: 'rsc_half' } })
+      expect(await accountAction(event)).toEqual({ code: 'code' })
+      expect(event.sessions.resonans_session).toEqual({ pending: 'rsc_half' })
+    })
+
+    it('never reaches the page from an action that signs nobody in', async () => {
+      json(200, waiting)
+      const event = fakeEvent({ method: 'POST', path: 'forgot-password', headers: { origin: 'https://cms.example' }, body: new TextEncoder().encode('{}') })
+      expect(await accountAction(event)).toEqual({})
+    })
+
+    it('is over when the cookie holds none', async () => {
+      const event = code({})
+      expect(await accountAction(event)).toEqual({ code: 'sign_in_expired' })
+      expect(event.response.status).toBe(410)
+      expect(api).not.toHaveBeenCalled()
+    })
+  })
+
   it('passes a refusal through with its status and Retry-After, and starts nothing', async () => {
     json(429, { error: 'too many', code: 'throttled' }, { 'retry-after': '60' })
     const event = fakeEvent({
