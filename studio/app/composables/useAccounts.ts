@@ -24,6 +24,7 @@ export interface AuthConfig {
 
 export type AccountAction =
   | 'sign-in'
+  | 'second-step'
   | 'sign-up'
   | 'confirm'
   | 'confirm-email'
@@ -40,6 +41,8 @@ export interface AccountAnswer {
   status: number
   data: Record<string, unknown>
   user?: AuthUser
+  /** The sign-in needs a code first (US-R016). */
+  secondStep?: boolean
   code?: string
   field?: string
   /** Seconds, from Retry-After on a 429. */
@@ -62,6 +65,18 @@ export function refusalText(t: Translate, a: Pick<AccountAnswer, 'status' | 'cod
       return t('This address cannot be used.')
     case 'current_password':
       return t('Your current password is wrong.')
+    case 'code':
+      return t('That code did not work. Each code works once, and a new one comes every 30 seconds.')
+    case 'code_unreadable':
+      return t('Codes from your app cannot be checked right now. Use a recovery code, then replace the app on My account.')
+    case 'sign_in_expired':
+      return t('This sign-in took too long. Sign in again.')
+    case 'app_setup_expired':
+      return t('Setting up the app took too long. Start again.')
+    case 'app_wait':
+      return t('An app cannot be set up yet. My account says from when.')
+    case 'no_app':
+      return t('No app is set up any more. Load the page again.')
     case 'sign_up_closed':
       return t('This installation does not let people create accounts. Ask an administrator to invite you.')
     case 'no_mail':
@@ -122,6 +137,7 @@ export function useAccounts() {
     const retry = Number(res.headers.get('retry-after'))
     const answer: AccountAnswer = { ok: res.ok, status: res.status, data }
     if (res.ok && data.user && typeof data.user === 'object') answer.user = data.user as AuthUser
+    if (res.ok && data.secondStep === true) answer.secondStep = true
     if (!res.ok) {
       if (typeof data.code === 'string') answer.code = data.code
       if (typeof data.field === 'string') answer.field = data.field
@@ -149,13 +165,16 @@ export function useAccountForm() {
   const error = ref('')
   const answer = ref<AccountAnswer | null>(null)
 
-  async function submit(action: AccountAction, body: Record<string, unknown>): Promise<AccountAnswer | null> {
+  /** Runs the action. A sign-in that needs a code first goes to the one page
+   *  that asks for it, and from there to `next`. */
+  async function submit(action: AccountAction, body: Record<string, unknown>, next = '/'): Promise<AccountAnswer | null> {
     busy.value = true
     error.value = ''
     try {
       const a = await act(action, body)
       answer.value = a
       if (!a.ok) error.value = refusalText(t, a, config.value?.minPasswordLength)
+      else if (a.secondStep) await navigateTo({ path: '/login/code', query: { next } })
       return a
     } catch {
       answer.value = null

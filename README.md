@@ -355,6 +355,9 @@ it stores users and assigns roles itself. The decisions are in
   minutes. **Forgot password** mails a link that works once for an hour. Both answer the
   same whether an account uses the address or not. A new password or a confirmed new
   address ends every link mailed before it, and a reset also ends every session.
+- **Codes from an app:** with `RESONANS_APP_CODE_KEY` set, anybody can set up an app on *My
+  account*. Signing in then asks for a code too, or one of ten recovery codes
+  ([how](docs/second-sign-in-step.md#resotones-own-accounts)).
 - **Disabled people:** someone who is disabled in every organisation they belong to cannot
   sign in, and is told so. An open invitation to another organisation lets them in again,
   so that they can accept it.
@@ -620,10 +623,10 @@ role and gets `403`. Do one of the two before you upgrade; for the first, start 
 #### A second sign-in step for powerful roles
 
 With `RESONANS_SECOND_STEP_REQUIRED=1`, an organisation's owners and admins and a project's
-publishers, developers and admins must have used a second step at your provider in this
-sign-in. Until then everything under that role is refused with `403` and the code
-`second_step_required`, and Studio shows the way to the provider. It is off by default, needs
-single sign-on, and does not cover API keys. What to set, what your provider must send and
+publishers, developers and admins must have used a second step in this sign-in: at your
+provider, or a code from an app on their Resotone account. Until then everything under that
+role is refused with `403` and the code `second_step_required`, and Studio shows the way. It
+is off by default and does not cover API keys. What to set, what your provider must send and
 how to turn it off again: [docs/second-sign-in-step.md](docs/second-sign-in-step.md).
 
 ### Organisations and projects
@@ -705,7 +708,8 @@ organisation's id is never accepted as a project id. The other operator commands
 `org-rename`, `org-owner`, `org-restore`, `org-purge`, `org-remove-member`, `project-move`
 (`--dry-run`, `--add-missing-members`, `--slug`), `project-deleted` (the deleted
 projects and when they were deleted, of one organisation with `--org`), `project-restore`,
-`project-purge` and `person-erase`; `resotone help` lists their flags. `org-remove-member` and `person-erase`
+`project-purge`, `person-remove-app` (for somebody who lost their app and their recovery
+codes) and `person-erase`; `resotone help` lists their flags. `org-remove-member` and `person-erase`
 refuse the last active owner of an organisation unless `--last-owner` is given; name a new
 owner with `org-owner`. `project-move` stops at an address that is taken in the target;
 pass another in `--slug`.
@@ -904,6 +908,9 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 | `email`, `password_hash` (argon2id), `confirmed_at`, dates | `accounts` | the person | A Resotone account: sign in, and the address its mails go to. |
 | `email`, `token_hash` (SHA-256), purpose, dates | `auth_links` | Resotone | A mailed link to confirm an address, sign in, reset a password or change the address. |
 | `token_hash` (SHA-256), method, dates | `auth_sessions` | Resotone | A signed-in session; ended at sign-out. |
+| `secret` (encrypted with `RESONANS_APP_CODE_KEY`), the last code used, dates | `account_apps`, `account_app_setups` | the person | The app that gives sign-in codes, and one being set up. |
+| `code_hash` (SHA-256), when used | `account_recovery_codes` | Resotone | Recovery codes. |
+| `token_hash` (SHA-256), method, expiry | `auth_challenges` | Resotone | A sign-in that waits for a code. |
 | `to_addr`, `subject`, `body`, dates | `mail_outbox` | Resotone | A mail to send. The body, which may hold a link, is cleared once the mail is sent or given up. |
 | a SHA-256 of an address or source, counts | `auth_throttle` | Resotone | Rate limits. Holds no address in clear. |
 
@@ -937,6 +944,7 @@ transaction:
 | `accounts` | Deleted: the address and the password hash. |
 | `auth_links` | Deleted: every link mailed to the person, and the addresses they went to. |
 | `auth_sessions` | Deleted: every session ends. |
+| `account_apps`, `account_app_setups`, `account_recovery_codes`, `auth_challenges` | Deleted: the app, the recovery codes and every half-finished sign-in. |
 | `mail_outbox` | Every mail to any of the person's addresses is deleted, sent or not. |
 | `org_invitations` | Invitations sent to one of the person's addresses, or accepted by them, keep their row and dates; the address is replaced with `erased-<id>@erased.invalid`, and an open one is revoked. |
 | `users`, `user_roles` | The per-project user rows of earlier releases that became this person, carry their identity or an address of theirs: name, address and last login are cleared, issuer and `sub` replaced, roles deleted. |

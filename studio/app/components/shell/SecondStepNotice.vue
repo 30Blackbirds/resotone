@@ -11,9 +11,7 @@ const { reason, start } = useSecondStep()
 <template>
   <GTStack gap="md">
     <p class="step__text">{{ t('Your role here can change what the public sees or who has access, so it asks for a second step when you sign in, such as a code from an app.') }}</p>
-    <GTAlert v-if="reason === 'own'" variant="warning">
-      {{ t("Resotone's own accounts have no second step yet. Sign in with single sign-on instead, or ask an owner for a role that does not need it.") }}
-    </GTAlert>
+    <AccountStepHere v-if="reason === 'own'" />
     <template v-else>
       <GTAlert v-if="reason === 'returned'" variant="warning">
         {{ t('You came back without a second step that counts here. A code sent by email may not be enough. Set up an app at your sign-in provider and try again, or ask your administrator.') }}

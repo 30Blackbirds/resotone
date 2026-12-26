@@ -107,6 +107,8 @@ services:
       RESONANS_ROLE_MAP: ${RESONANS_ROLE_MAP:-}
       # Exactly 1 lets the provider's role claim raise a role. See .env.example.
       RESONANS_ROLE_CLAIM_GRANTS: ${RESONANS_ROLE_CLAIM_GRANTS:-}
+      # Encrypts the apps people set up for sign-in codes. See .env.example.
+      RESONANS_APP_CODE_KEY: ${RESONANS_APP_CODE_KEY:-}
       # Exactly 1 requires a second sign-in step in powerful roles. See
       # docs/second-sign-in-step.md before you turn it on.
       RESONANS_SECOND_STEP_REQUIRED: ${RESONANS_SECOND_STEP_REQUIRED:-}

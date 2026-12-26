@@ -292,9 +292,8 @@ type Me struct {
 	// Truncated is set when the person holds more projects than one answer
 	// carries (MaxMeProjects); the rest come from GET /api/v1/projects.
 	Truncated bool `json:"truncated"`
-	// SecondStep is whether this sign-in used a second step: used, missing or
-	// unavailable (Resotone's own accounts have none yet). Absent when the
-	// installation does not require one.
+	// SecondStep is whether this sign-in used a second step: used or missing.
+	// Absent when the installation does not require one.
 	SecondStep string `json:"secondStep,omitempty"`
 }
 

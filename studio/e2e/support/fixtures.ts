@@ -47,6 +47,8 @@ export class World {
   binned = new Map<string, Asset>()
   /** The delivery key the scenario made. */
   deliveryKey = ''
+  /** My app: the key it was set up with, and my recovery codes. */
+  app = { secret: '', recoveryCodes: [] as string[] }
   /** Requests the page made, when a step records them. */
   requests: Request[] = []
 

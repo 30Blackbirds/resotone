@@ -1,8 +1,10 @@
 // The account actions that need no session: each is a fixed API route, and
 // only the ones marked signIn may start a session. A name not on the list is a
-// 404, so this is not a way to reach any other API route.
-const ACTIONS: Record<string, { path: string; signIn?: boolean }> = {
+// 404, so this is not a way to reach any other API route. The one marked
+// pending finishes a sign-in whose token only the cookie holds (US-R016).
+const ACTIONS: Record<string, { path: string; signIn?: boolean; pending?: boolean }> = {
   'sign-in': { path: 'auth/sign-in', signIn: true },
+  'second-step': { path: 'auth/second-step', signIn: true, pending: true },
   'sign-up': { path: 'auth/accounts', signIn: true },
   confirm: { path: 'auth/confirm', signIn: true },
   'confirm-email': { path: 'auth/email/confirm' },
@@ -22,6 +24,14 @@ export default defineEventHandler(async (event) => {
   const body = await readBody(event).catch(() => null)
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw createError({ statusCode: 400, statusMessage: 'a JSON object is expected' })
+  }
+  if (action.pending) {
+    const { pending } = (await editorSession(event, s)).data
+    if (!pending) {
+      setResponseStatus(event, 410)
+      return { code: 'sign_in_expired' }
+    }
+    body.token = pending
   }
   const res = await callApi(event, s, 'POST', action.path, body)
   const retryAfter = Number(res.retryAfter)

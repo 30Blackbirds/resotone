@@ -62,6 +62,8 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"project-purge", AdminOptions{Project: p}, "connect db"},
 		{"person-erase", AdminOptions{Issuer: iss}, "--sub is required"},
 		{"person-erase", AdminOptions{Issuer: iss, Sub: "s"}, "connect db"},
+		{"person-remove-app", AdminOptions{Email: " "}, "--email is required"},
+		{"person-remove-app", AdminOptions{Email: testfake.Person(0).Email}, "connect db"},
 	} {
 		if err := Admin(ctx, c.cmd, c.o); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s %+v = %v, want %q", c.cmd, c.o, err, c.want)
@@ -100,6 +102,7 @@ type fakeOperator struct {
 	move      orgs.MoveOptions
 	deleted   []orgs.DeletedProject
 	org       uuid.UUID
+	email     string
 }
 
 func (f *fakeOperator) do(name string) error {
@@ -178,6 +181,11 @@ func (f *fakeOperator) OperatorErasePerson(_ context.Context, _, _ string, lastO
 	return done, f.do("ErasePerson")
 }
 
+func (f *fakeOperator) OperatorRemoveApp(_ context.Context, email string) (uuid.UUID, error) {
+	f.email = email
+	return uuid.New(), f.do("RemoveApp")
+}
+
 // Each command calls what it should, and stops at the first failure.
 func TestAdminCommandDispatch(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -204,6 +212,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"project-restore", []string{"RestoreProject"}},
 		{"project-purge", []string{"PurgeProject"}},
 		{"person-erase", []string{"ErasePerson"}},
+		{"person-remove-app", []string{"RemoveApp"}},
 	} {
 		f := &fakeOperator{}
 		if err := runAdmin(context.Background(), f, c.cmd, full, cfg, logger); err != nil {
@@ -246,6 +255,11 @@ func TestAdminFlagsReachTheStore(t *testing.T) {
 				t.Errorf("%s: last owner %t, want %t; logged as forced %d times, want %d", cmd, f.lastOwner, lastOwner, n, want)
 			}
 		}
+	}
+	who := testfake.Person(0).Email
+	log.Reset()
+	if run("person-remove-app", AdminOptions{Email: who}); f.email != who || !strings.Contains(log.String(), "person_app_removed_by_operator") || strings.Contains(log.String(), who) {
+		t.Errorf("removed the app of %q, logged %s", f.email, log.String())
 	}
 	run("project-move", AdminOptions{Project: uuid.NewString(), To: "other", Slug: "site-2", DryRun: true, AddMissing: true})
 	if want := (orgs.MoveOptions{Slug: "site-2", DryRun: true, AddMissing: true}); f.move != want {

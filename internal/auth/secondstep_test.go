@@ -84,7 +84,6 @@ func TestSecondStepPerProjectRole(t *testing.T) {
 			refused  bool
 		}{
 			{"missing", true, SecondStepMissing, needs},
-			{"unavailable", true, SecondStepUnavailable, needs},
 			{"used", true, SecondStepUsed, false},
 			{"not required", false, SecondStepMissing, false},
 		} {
@@ -99,9 +98,6 @@ func TestSecondStepPerProjectRole(t *testing.T) {
 				}
 				if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"code":"second_step_required"`) {
 					t.Fatalf("answer = %d %s, want 403 with the code", w.Code, w.Body)
-				}
-				if own := strings.Contains(w.Body.String(), "own accounts"); own != (tc.state == SecondStepUnavailable) {
-					t.Errorf("text = %s", w.Body)
 				}
 			})
 		}

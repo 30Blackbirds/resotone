@@ -3,6 +3,7 @@
 // projects and invitations. What the scenario is about is always done in the
 // browser; this only sets the stage.
 import { band, organisation } from '../../test/fake'
+import { appCode } from './appCode'
 import { editorLink, SUBJECTS, waitForMails } from './mail'
 import type { Actor } from './people'
 import type { Installation } from './stack'
@@ -64,6 +65,13 @@ export const seed = {
     const token = await seed.linkToken(a.email, SUBJECTS.confirm, '/confirm')
     const confirmed = await call<{ signedIn: Session }>(inst, 'POST', 'auth/confirm', { token, password: a.password })
     return confirmed.signedIn
+  },
+
+  /** Sets an app up for the account; the answer is what the person kept. */
+  async app(inst: Installation, s: Session, a: Actor): Promise<{ secret: string; recoveryCodes: string[] }> {
+    const { secret } = await call<{ secret: string }>(inst, 'POST', 'me/account/app', { currentPassword: a.password }, s)
+    const { recoveryCodes } = await call<{ recoveryCodes: string[] }>(inst, 'POST', 'me/account/app/confirm', { code: appCode(secret) }, s)
+    return { secret, recoveryCodes }
   },
 
   signIn: (inst: Installation, a: Actor) => call<Session>(inst, 'POST', 'auth/sign-in', { email: a.email, password: a.password }),

@@ -39,16 +39,11 @@ const (
 	SecondStepMissing SecondStep = iota
 	// SecondStepUsed: used in this sign-in.
 	SecondStepUsed
-	// SecondStepUnavailable: this way of signing in has none to use.
-	SecondStepUnavailable
 )
 
 func (s SecondStep) String() string {
-	switch s {
-	case SecondStepUsed:
+	if s == SecondStepUsed {
 		return "used"
-	case SecondStepUnavailable:
-		return "unavailable"
 	}
 	return "missing"
 }
@@ -61,12 +56,7 @@ func (a Actor) LacksSecondStep() bool {
 }
 
 // SecondStepRefusal is what a refused actor is told.
-func (a Actor) SecondStepRefusal() string {
-	if a.SecondStep == SecondStepUnavailable {
-		return "this role needs a second sign-in step, and Resotone's own accounts do not have one yet"
-	}
-	return "this role needs a second sign-in step"
-}
+const SecondStepRefusal = "this role needs a second sign-in step"
 
 // LogSecondStepRefused records a refusal: who, by id, and the route. Never the
 // path, which can hold a link's token.

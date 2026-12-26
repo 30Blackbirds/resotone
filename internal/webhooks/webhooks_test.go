@@ -2,6 +2,7 @@ package webhooks
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -296,14 +297,11 @@ func TestSealedValueOpensOnlyForItsOwnRowFieldAndKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenant, target := uuid.New(), uuid.New()
-	sealed, err := a.Seal(tenant, target, fieldSecret, "the-value")
-	if err != nil {
-		t.Fatal(err)
-	}
+	sealed := a.Seal(tenant, target, fieldSecret, "the-value")
 	if got, err := a.Open(tenant, target, fieldSecret, sealed); err != nil || got != "the-value" {
 		t.Fatalf("control: %q, %v", got, err)
 	}
-	again, _ := a.Seal(tenant, target, fieldSecret, "the-value")
+	again := a.Seal(tenant, target, fieldSecret, "the-value")
 	if string(again) == string(sealed) {
 		t.Error("two seals of one value are identical: the nonce is not random")
 	}
@@ -327,6 +325,22 @@ func TestSealedValueOpensOnlyForItsOwnRowFieldAndKey(t *testing.T) {
 	}
 	if _, err := NewSealer(strings.Repeat("k", MinKeyLen-1)); err == nil {
 		t.Error("a 31-character key was accepted")
+	}
+}
+
+// A value stored by an earlier release opens: the sealed format did not move.
+func TestAValueSealedByAnEarlierReleaseOpens(t *testing.T) {
+	s, err := NewSealer(strings.Repeat("k", MinKeyLen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := hex.DecodeString("01e71795fdbd916f4019a9fac22410a3e00bef765699990d1b1814a3b5cd8e2e74bf8c672efa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, target := uuid.MustParse("6f1d2a3e-0000-4000-8000-000000000001"), uuid.MustParse("6f1d2a3e-0000-4000-8000-000000000002")
+	if got, err := s.Open(tenant, target, fieldSecret, stored); err != nil || got != "the-value" {
+		t.Errorf("opened %q, %v", got, err)
 	}
 }
 

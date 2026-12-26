@@ -14,7 +14,8 @@
 #   resotone-e2efake mail sink, OpenID Connect provider and link ageing
 #                    (internal/e2efake).
 #   API x3, Studio x3  "full" sends mail and offers single sign-on; "bare" does
-#                    neither; "strict" requires a second sign-in step. The API
+#                    neither; "strict" does both and requires a second
+#                    sign-in step. The API
 #                    instances are one `go build` binary, the Studios run one `nuxt build`, so all compiling is done
 #                    before a browser starts.
 #
@@ -126,7 +127,7 @@ api() {
     DATABASE_URL="postgres://resotone_e2e:e2e@127.0.0.1:$E2E_PG_PORT/$db?sslmode=disable" \
     RESONANS_EDITOR_URL="http://localhost:$studio" RESONANS_DELIVERY_TOKEN="$(secret)" \
     RESONANS_LIMIT_SIGNIN_ACCOUNT=3/15m RESONANS_LIMIT_SIGNIN_SOURCE=100000/15m RESONANS_LIMIT_MAIL=1000/1h \
-    RESONANS_DEFAULT_LOCALE=en LOG_LEVEL=info "$@" "$STATE/bin/resotone"
+    RESONANS_APP_CODE_KEY="$(secret)" RESONANS_DEFAULT_LOCALE=en LOG_LEVEL=info "$@" "$STATE/bin/resotone"
 }
 
 # The node binary itself: a version manager's `node` shim runs it as a child,
@@ -160,12 +161,11 @@ up() {
 
   local sso_api=(RESONANS_JWT_ISSUER="$fake" RESONANS_JWKS_URL="$fake/jwks" RESONANS_JWT_AUDIENCE=resotone-api
     RESONANS_ALLOW_INSECURE_JWKS=1)
-  api api "$E2E_API_PORT" resotone_e2e "$E2E_STUDIO_PORT" \
-    RESONANS_SMTP_HOST=127.0.0.1 RESONANS_SMTP_PORT="$E2E_FAKE_SMTP_PORT" RESONANS_SMTP_SECURITY=none \
-    RESONANS_MAIL_FROM=studio@e2e.test RESONANS_MAIL_POLL=200ms \
-    "${sso_api[@]}"
+  local mail_api=(RESONANS_SMTP_HOST=127.0.0.1 RESONANS_SMTP_PORT="$E2E_FAKE_SMTP_PORT" RESONANS_SMTP_SECURITY=none
+    RESONANS_MAIL_FROM=studio@e2e.test RESONANS_MAIL_POLL=200ms)
+  api api "$E2E_API_PORT" resotone_e2e "$E2E_STUDIO_PORT" "${mail_api[@]}" "${sso_api[@]}"
   api api-bare "$E2E_API_BARE_PORT" resotone_e2e_bare "$E2E_STUDIO_BARE_PORT"
-  api api-strict "$E2E_API_STRICT_PORT" resotone_e2e_strict "$E2E_STUDIO_STRICT_PORT" "${sso_api[@]}" \
+  api api-strict "$E2E_API_STRICT_PORT" resotone_e2e_strict "$E2E_STUDIO_STRICT_PORT" "${mail_api[@]}" "${sso_api[@]}" \
     RESONANS_SECOND_STEP_REQUIRED=1 RESONANS_SECOND_STEP_METHOD_CLAIM=amr RESONANS_SECOND_STEP_METHODS=otp
   wait_for api "http://127.0.0.1:$E2E_API_PORT/healthz"
   wait_for api-bare "http://127.0.0.1:$E2E_API_BARE_PORT/healthz"

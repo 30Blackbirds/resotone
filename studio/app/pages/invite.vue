@@ -170,7 +170,7 @@ async function switchAccount() {
       </template>
 
       <template v-else-if="step === 'sign-in'">
-        <AuthSignInForm :email="invitation.email" lock-email :submit-label="t('Sign in and accept')" @signed-in="accept" />
+        <AuthSignInForm :email="invitation.email" lock-email :submit-label="t('Sign in and accept')" next="/invite" @signed-in="accept" />
         <p v-if="config?.accounts" class="iv__switch">
           {{ t('New here?') }} <GTButton variant="link" @click="step = 'sign-up'">{{ t('Create an account') }}</GTButton>
         </p>

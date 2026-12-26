@@ -37,7 +37,7 @@ async function sendAgain() {
 
 async function confirm() {
   const a = await form.submit('confirm', { token: token.value, password: password.value })
-  if (a?.ok) {
+  if (a?.ok && !a.secondStep) {
     toast.success(t('Your address is confirmed.'))
     await navigateTo(a.user ? '/' : '/login')
   }

@@ -38,6 +38,8 @@ func (r resp) lacksStep() bool {
 var openWithoutStep = map[string]bool{
 	"GET /api/v1/me": true, "PATCH /api/v1/me": true,
 	"GET /api/v1/me/account": true, "PATCH /api/v1/me/account": true, "POST /api/v1/auth/sign-out": true,
+	"POST /api/v1/me/account/app": true, "POST /api/v1/me/account/app/confirm": true, "POST /api/v1/me/account/app/remove": true,
+	"POST /api/v1/me/account/recovery-codes": true, "POST /api/v1/me/account/second-step": true,
 	"POST /api/v1/invitation-links/{token}/accept": true,
 	"POST /api/v1/me/invitations/{id}/accept":      true, "POST /api/v1/me/invitations/{id}/decline": true,
 	"GET /api/v1/organisations": true, "GET /api/v1/projects": true,
@@ -89,30 +91,28 @@ func TestSecondStepGuardsEveryPersonRoute(t *testing.T) {
 		return strings.Contains(p, "{projectId}") || p == "POST /api/v1/organisations/{orgId}/invitations"
 	}
 	routes := (&httpapi.Handlers{}).PersonRoutes()
-	for _, used := range []auth.SecondStep{auth.SecondStepMissing, auth.SecondStepUnavailable} {
-		for sub, needs := range map[string]func(pattern string) bool{
-			"ada": func(string) bool { return true },
-			"bo":  func(string) bool { return true },
-			"cy":  func(p string) bool { return strings.Contains(p, "{projectId}") || projectAdmins[p] },
-			"dee": usesProject,
-			"di":  usesProject,
-			"eve": func(string) bool { return false },
-			"mal": func(string) bool { return false },
-		} {
-			e.step(sub, used)
-			for _, rt := range routes {
-				method, path, _ := strings.Cut(rt.Pattern, " ")
-				if sub != "ada" && sub != "bo" && (method == "DELETE" && strings.HasSuffix(path, "/members/me")) && !needs(rt.Pattern) {
-					continue // it would leave; the ones who may are not what this is about
-				}
-				want := !openWithoutStep[rt.Pattern] && (needs(rt.Pattern) || rt.Pattern == "POST /api/v1/organisations")
-				path = fill.Replace(path)
-				if method == "DELETE" {
-					path += "?confirm=x"
-				}
-				if r := e.call(sub, method, path, "", bodies[rt.Pattern]); r.lacksStep() != want {
-					t.Errorf("%s as %s, step %s = %d %s, refused for the step should be %v", rt.Pattern, sub, used, r.code, r.body, want)
-				}
+	for sub, needs := range map[string]func(pattern string) bool{
+		"ada": func(string) bool { return true },
+		"bo":  func(string) bool { return true },
+		"cy":  func(p string) bool { return strings.Contains(p, "{projectId}") || projectAdmins[p] },
+		"dee": usesProject,
+		"di":  usesProject,
+		"eve": func(string) bool { return false },
+		"mal": func(string) bool { return false },
+	} {
+		e.step(sub, auth.SecondStepMissing)
+		for _, rt := range routes {
+			method, path, _ := strings.Cut(rt.Pattern, " ")
+			if sub != "ada" && sub != "bo" && (method == "DELETE" && strings.HasSuffix(path, "/members/me")) && !needs(rt.Pattern) {
+				continue // it would leave; the ones who may are not what this is about
+			}
+			want := !openWithoutStep[rt.Pattern] && (needs(rt.Pattern) || rt.Pattern == "POST /api/v1/organisations")
+			path = fill.Replace(path)
+			if method == "DELETE" {
+				path += "?confirm=x"
+			}
+			if r := e.call(sub, method, path, "", bodies[rt.Pattern]); r.lacksStep() != want {
+				t.Errorf("%s as %s without the step = %d %s, refused for it should be %v", rt.Pattern, sub, r.code, r.body, want)
 			}
 		}
 	}
@@ -191,7 +191,6 @@ func TestMeTellsTheSecondStep(t *testing.T) {
 	}{
 		{"ada", auth.SecondStepUsed, "used", false, false},
 		{"ada", auth.SecondStepMissing, "missing", true, true},
-		{"ada", auth.SecondStepUnavailable, "unavailable", true, true},
 		{"bo", auth.SecondStepMissing, "missing", false, true},
 	} {
 		e.step(tc.sub, tc.step)

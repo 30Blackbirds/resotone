@@ -110,7 +110,7 @@ func RequireRole(minRole Role, h http.HandlerFunc) http.HandlerFunc {
 		}
 		if actor.LacksSecondStep() && actor.Role.NeedsSecondStep() {
 			LogSecondStepRefused(refusalLogger(r.Context()), r, actor)
-			writeJSONRefusal(w, http.StatusForbidden, actor.SecondStepRefusal(), SecondStepCode)
+			writeJSONRefusal(w, http.StatusForbidden, SecondStepRefusal, SecondStepCode)
 			return
 		}
 		if !ok || !actor.Role.AtLeast(minRole) {

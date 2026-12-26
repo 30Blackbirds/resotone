@@ -71,7 +71,7 @@ func (r OrgRole) NeedsSecondStep() bool { return r == OrgAdmin || r == OrgOwner 
 func secondStep(ctx context.Context, role interface{ NeedsSecondStep() bool }) error {
 	a, _ := auth.ActorFromContext(ctx)
 	if a.LacksSecondStep() && role.NeedsSecondStep() {
-		return coded(auth.SecondStepCode, forbidden("%s", a.SecondStepRefusal()))
+		return coded(auth.SecondStepCode, forbidden("%s", auth.SecondStepRefusal))
 	}
 	return nil
 }

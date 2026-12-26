@@ -1009,7 +1009,7 @@ paths:
   /api/v1/me:
     get:
       summary: 'The signed-in person'
-      description: 'You, every organisation you belong to with your role there, the projects you can open in each (`via` is `direct` for a project role, `organisation` when your organisation role gives it), and the open invitations to your provider-verified address (a grant on a project that is no longer there has `gone: true`). When you belong to no organisation yet, this request first accepts every open invitation to that address, and `accepted` says what each gave (`orgId`, `orgRole`, `granted`, `skipped`); it is absent when nothing was accepted. At most 200 projects; `truncated` says there are more (GET /api/v1/projects lists them all, in pages). `person.language` is the language the person chose for Studio, absent until they choose. Where the operator requires a second sign-in step, `secondStep` is `used`, `missing` or `unavailable` (a Resotone account has none), and an organisation or project whose role asks for it has `needsSecondStep: true` until it was used; both are absent otherwise. This request is never refused for it. Never cached.'
+      description: 'You, every organisation you belong to with your role there, the projects you can open in each (`via` is `direct` for a project role, `organisation` when your organisation role gives it), and the open invitations to your provider-verified address (a grant on a project that is no longer there has `gone: true`). When you belong to no organisation yet, this request first accepts every open invitation to that address, and `accepted` says what each gave (`orgId`, `orgRole`, `granted`, `skipped`); it is absent when nothing was accepted. At most 200 projects; `truncated` says there are more (GET /api/v1/projects lists them all, in pages). `person.language` is the language the person chose for Studio, absent until they choose. Where the operator requires a second sign-in step, `secondStep` is `used` or `missing`, and an organisation or project whose role asks for it has `needsSecondStep: true` until it was used; both are absent otherwise. This request is never refused for it. Never cached.'
       security:
       - editorJWT: []
       responses:
@@ -1105,7 +1105,7 @@ paths:
   /api/v1/me/account:
     get:
       summary: 'My account'
-      description: 'Your name and address. `provider` is `resotone` for an account made here; for a person who signs in through single sign-on it is `sso`, and the name and address belong to the provider.'
+      description: 'Your name and address. `provider` is `resotone` for an account made here; for a person who signs in through single sign-on it is `sso`, and the name and address belong to the provider. `app` is the second sign-in step of an account made here: `available` (this installation has it), `setUp`, `since`, `recoveryCodesLeft`, and `waitUntil`, from when an app can be set up after a password reset by mail or a change of address. It never holds the secret or a recovery code.'
       security:
       - editorJWT: []
       responses:
@@ -1155,6 +1155,180 @@ paths:
           description: 'Too many attempts (Retry-After)'
         '501':
           description: 'No database, or a new address on an installation that cannot send email'
+  /api/v1/me/account/app:
+    post:
+      summary: 'Start setting up an app for codes'
+      description: 'Begins setting up, or replacing, the app that gives sign-in codes (TOTP, RFC 6238). Answers, this once, the `secret`, its `uri` (otpauth) and `qr`, a picture of it as a data: address. Nothing changes until POST /api/v1/me/account/app/confirm, within 30 minutes and in the same session.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword]
+              additionalProperties: false
+              properties:
+                currentPassword:
+                  type: string
+                  description: 'The password, asked for again'
+                code:
+                  type: string
+                  description: 'A code from the app, or a recovery code. Needed when an app is set up'
+      responses:
+        '200':
+          description: '`secret`, `uri`, `qr` and `expiresAt`'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'The password is wrong, the code did not work (`code` is `code`), or not a signed-in person'
+        '409':
+          description: 'The account belongs to a single sign-on provider, or the password was reset by mail or the address changed less than 24 hours ago (`code` is `app_wait`; Retry-After)'
+        '429':
+          description: 'Too many attempts (Retry-After): ten wrong codes for one person in 15 minutes, or too many requests from one source'
+        '501':
+          description: 'The installation has no key for app codes (`code` is `no_app_codes`), or no database'
+        '503':
+          description: '`code` is `code_unreadable`: the installation''s key was changed, so codes from the app cannot be checked; a recovery code works'
+  /api/v1/me/account/app/confirm:
+    post:
+      summary: 'Confirm the app with a code'
+      description: 'Makes the app count, for a code from it, and answers ten recovery codes, this once. Ends every other session of the person; this one counts as signed in with the second step.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  description: 'A code from the new app'
+      responses:
+        '200':
+          description: '`recoveryCodes`'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'The code did not work (`code` is `code`), or not a signed-in person'
+        '409':
+          description: 'The account belongs to a single sign-on provider'
+        '410':
+          description: 'Setting up took too long or began in another session (`code` is `app_setup_expired`)'
+        '429':
+          description: 'Too many attempts (Retry-After): ten wrong codes for one person in 15 minutes, or too many requests from one source'
+        '501':
+          description: 'Accounts are not configured (no database)'
+  /api/v1/me/account/app/remove:
+    post:
+      summary: 'Remove the app'
+      description: 'Removes the app and its recovery codes and ends every other session of the person.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, code]
+              additionalProperties: false
+              properties:
+                currentPassword:
+                  type: string
+                  description: 'The password, asked for again'
+                code:
+                  type: string
+                  description: 'A code from the app, or a recovery code'
+      responses:
+        '200':
+          description: 'Removed'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'The password is wrong, the code did not work (`code` is `code`), or not a signed-in person'
+        '409':
+          description: 'The account belongs to a single sign-on provider, or no app is set up (`code` is `no_app`)'
+        '429':
+          description: 'Too many attempts (Retry-After): ten wrong codes for one person in 15 minutes, or too many requests from one source'
+        '501':
+          description: 'Accounts are not configured (no database)'
+        '503':
+          description: '`code` is `code_unreadable`: the installation''s key was changed, so codes from the app cannot be checked; a recovery code works'
+  /api/v1/me/account/recovery-codes:
+    post:
+      summary: 'Make new recovery codes'
+      description: 'Ten new recovery codes, answered this once. The old ones stop working.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, code]
+              additionalProperties: false
+              properties:
+                currentPassword:
+                  type: string
+                  description: 'The password, asked for again'
+                code:
+                  type: string
+                  description: 'A code from the app, or a recovery code'
+      responses:
+        '200':
+          description: '`recoveryCodes`'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'The password is wrong, the code did not work (`code` is `code`), or not a signed-in person'
+        '409':
+          description: 'The account belongs to a single sign-on provider, or no app is set up (`code` is `no_app`)'
+        '429':
+          description: 'Too many attempts (Retry-After): ten wrong codes for one person in 15 minutes, or too many requests from one source'
+        '501':
+          description: 'Accounts are not configured (no database)'
+        '503':
+          description: '`code` is `code_unreadable`: the installation''s key was changed, so codes from the app cannot be checked; a recovery code works'
+  /api/v1/me/account/second-step:
+    post:
+      summary: 'Give the code in this session'
+      description: 'Makes the session the request is made with one that used the second step, for a session that began before the app was set up.'
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  description: 'A code from the app, or a recovery code'
+      responses:
+        '200':
+          description: 'The session counts as signed in with the second step'
+        '401':
+          description: 'No or invalid credentials'
+        '403':
+          description: 'The code did not work (`code` is `code`), or not a signed-in person'
+        '409':
+          description: 'The account belongs to a single sign-on provider, or no app is set up (`code` is `no_app`)'
+        '429':
+          description: 'Too many attempts (Retry-After): ten wrong codes for one person in 15 minutes, or too many requests from one source'
+        '501':
+          description: 'Accounts are not configured (no database)'
+        '503':
+          description: '`code` is `code_unreadable`: the installation''s key was changed, so codes from the app cannot be checked; a recovery code works'
   /api/v1/auth/config:
     get:
       summary: 'What sign-in offers'
@@ -1227,7 +1401,7 @@ paths:
   /api/v1/auth/confirm:
     post:
       summary: 'Confirm a new account'
-      description: 'Spends a new account''s confirmation link (24 hours, once) with the password the person chooses there, which becomes the account''s password: a password set by whoever signed up with the address never works. In the same transaction it confirms the address and ends every other link and session of the account. Signs the person in (`signedIn`).'
+      description: 'Spends a new account''s confirmation link (24 hours, once) with the password the person chooses there, which becomes the account''s password: a password set by whoever signed up with the address never works. In the same transaction it confirms the address and ends every other link and session of the account. Signs the person in (`signedIn`), or, when the account has an app, starts a sign-in that needs its code (`secondStep`, as POST /api/v1/auth/sign-in).'
       security: []
       requestBody:
         required: true
@@ -1301,7 +1475,7 @@ paths:
   /api/v1/auth/sign-in:
     post:
       summary: 'Sign in with a password'
-      description: 'Starts a session. The token is for a server (Studio keeps it in its sealed cookie) and is sent as a bearer token; it lasts 8 hours. Every wrong address or password gets the same 401. Ten wrong passwords for one address in 15 minutes, or 100 requests from one source, give 429 until the window ends (configurable).'
+      description: 'Starts a session. The token is for a server (Studio keeps it in its sealed cookie) and is sent as a bearer token; it lasts 8 hours. An account with an app gets a sign-in that needs its code instead. Every wrong address or password gets the same 401. Ten wrong passwords for one address in 15 minutes, or 100 requests from one source, give 429 until the window ends (configurable). That an account has an app is told only after the right password.'
       security: []
       requestBody:
         required: true
@@ -1318,7 +1492,7 @@ paths:
                   type: string
       responses:
         '200':
-          description: 'Signed in: `token`, `expiresAt` and `person`'
+          description: 'Signed in: `token`, `expiresAt` and `person`. For an account with an app instead only `secondStep` (`token`, `expiresAt`): no session yet, POST /api/v1/auth/second-step gives it for the code'
         '401':
           description: 'Wrong email or password, or an address that is not confirmed yet. The answer is the same for each and does not say which'
         '403':
@@ -1327,6 +1501,39 @@ paths:
           description: 'Too many attempts (Retry-After)'
         '501':
           description: 'Accounts are not configured (no database)'
+  /api/v1/auth/second-step:
+    post:
+      summary: 'Finish signing in with a code'
+      description: 'For an account with an app: spends the `secondStep.token` of a sign-in, within 10 minutes, with a code from the app or a recovery code, and starts the session. A code works once. The token is not a session and opens nothing else. Wrong codes are counted per person, across sign-ins.'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, code]
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  description: 'The `secondStep.token` of the sign-in'
+                code:
+                  type: string
+                  description: 'A code from the app, or a recovery code'
+      responses:
+        '200':
+          description: 'Signed in: `token`, `expiresAt` and `person`'
+        '403':
+          description: 'The code did not work (`code` is `code`), or the person is disabled everywhere (`account_disabled`)'
+        '410':
+          description: 'The sign-in took too long, was finished already or was ended (`code` is `sign_in_expired`)'
+        '429':
+          description: 'Too many attempts (Retry-After): ten wrong codes for one person in 15 minutes, or too many requests from one source'
+        '501':
+          description: 'Accounts are not configured (no database)'
+        '503':
+          description: '`code` is `code_unreadable`: the installation''s key was changed, so codes from the app cannot be checked; a recovery code works'
   /api/v1/auth/email-link:
     post:
       summary: 'Email me a sign-in link'
@@ -1357,13 +1564,13 @@ paths:
   /api/v1/auth/email-link/redeem:
     post:
       summary: 'Sign in with an emailed link'
-      description: 'Spends a sign-in link and starts a session, as a password sign-in does.'
+      description: 'Spends a sign-in link and starts a session, or a sign-in that needs a code, as a password sign-in does.'
       security: []
       requestBody:
         $ref: '#/components/requestBodies/LinkToken'
       responses:
         '200':
-          description: 'Signed in: `token`, `expiresAt` and `person`'
+          description: 'Signed in: `token`, `expiresAt` and `person`. For an account with an app instead only `secondStep` (`token`, `expiresAt`): no session yet, POST /api/v1/auth/second-step gives it for the code'
         '400':
           description: 'The link is not valid'
         '403':
@@ -1391,7 +1598,7 @@ paths:
   /api/v1/auth/password/reset:
     post:
       summary: 'Choose a new password'
-      description: 'Spends a reset link and, in one transaction, sets the password and ends every session and every other link of the account. A link sent to an address the account no longer has does not work. It does not confirm an unconfirmed address.'
+      description: 'Spends a reset link and, in one transaction, sets the password (the app and its recovery codes stay) and ends every session and every other link of the account. A link sent to an address the account no longer has does not work. It does not confirm an unconfirmed address.'
       security: []
       requestBody:
         required: true

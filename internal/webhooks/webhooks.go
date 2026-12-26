@@ -354,7 +354,7 @@ func (s *Service) seal(t *Target, field, value string) ([]byte, error) {
 	if s.sealer == nil {
 		return nil, ErrNoKey
 	}
-	return s.sealer.Seal(t.TenantID, t.ID, field, value)
+	return s.sealer.Seal(t.TenantID, t.ID, field, value), nil
 }
 
 // Secret opens the target's signing secret; "" when it has none.

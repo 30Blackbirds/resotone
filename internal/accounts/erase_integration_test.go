@@ -42,6 +42,12 @@ func TestEraseLeavesNoPersonalDataInAnyTable(t *testing.T) {
 	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": erasedPerson.Email})
 	e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/password/forgot", map[string]string{"email": erasedPerson.Email})
 
+	// An app with recovery codes, another one being set up, and a sign-in that
+	// waits for a code.
+	app := e.setUpApp(session)
+	e.must(http.StatusOK, session, "POST", "/api/v1/me/account/app", map[string]string{"currentPassword": password, "code": app.recovery[0]})
+	e.pending(erasedPerson)
+
 	// A second, open invitation to the same address in another organisation.
 	var other struct{ ID string }
 	b, _ = json.Marshal(e.must(http.StatusCreated, owner, "POST", "/api/v1/organisations", map[string]string{"name": acme.Name + " Two"}).body)
@@ -89,6 +95,12 @@ func TestEraseLeavesNoPersonalDataInAnyTable(t *testing.T) {
 		}
 	}
 
+	own := []string{"accounts", "auth_links", "auth_sessions", "auth_challenges", "account_apps", "account_app_setups", "account_recovery_codes"}
+	for _, table := range own {
+		if n := e.count(`select count(*) from resonans_app.`+table+` where person_id = $1`, personID); n == 0 {
+			t.Fatalf("arrangement: no row in %s before the erase", table)
+		}
+	}
 	rm := e.must(http.StatusOK, owner, "DELETE", "/api/v1/organisations/"+org.ID+"/members/"+personID+"?erase=true", nil)
 	if rm.body["personalDataErased"] != true {
 		t.Fatalf("removal = %s", rm.raw)
@@ -97,7 +109,7 @@ func TestEraseLeavesNoPersonalDataInAnyTable(t *testing.T) {
 		t.Errorf("personal data left after the erase: %v", after)
 	}
 
-	for _, table := range []string{"accounts", "auth_links", "auth_sessions"} {
+	for _, table := range own {
 		if n := e.count(`select count(*) from resonans_app.`+table+` where person_id = $1`, personID); n != 0 {
 			t.Errorf("%s rows of the erased person = %d", table, n)
 		}

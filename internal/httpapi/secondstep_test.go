@@ -28,7 +28,7 @@ func TestSecondStepGuardsEveryProjectRoute(t *testing.T) {
 		t.Fatalf("the table has only %d routes", len(routes))
 	}
 	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleEditor, auth.RolePublisher, auth.RoleDeveloper, auth.RoleAdmin} {
-		for _, state := range []auth.SecondStep{auth.SecondStepMissing, auth.SecondStepUnavailable, auth.SecondStepUsed} {
+		for _, state := range []auth.SecondStep{auth.SecondStepMissing, auth.SecondStepUsed} {
 			h := NewRouter(Deps{
 				Users: roleStore{role}, SecondStepRequired: true,
 				Verifier: fixedVerifier{auth.Actor{Sub: "u", Issuer: "https://idp.test", SecondStep: state}},

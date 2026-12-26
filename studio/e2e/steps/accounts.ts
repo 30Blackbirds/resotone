@@ -3,6 +3,8 @@
 import { expect, type Page } from '@playwright/test'
 import { age, editorLink, mailsTo, SUBJECTS, waitForMails } from '../support/mail'
 import { passwordOf, tagged } from '../support/people'
+import { organisation } from '../../test/fake'
+import { appCode } from '../support/appCode'
 import { seed } from '../support/seed'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { pressable } from './common'
@@ -302,4 +304,42 @@ When('I type a new password', async ({ page, world }) => {
 
 Then('I am asked for my current password', async ({ page }) => {
   await expect(field(page, 'Current password')).toBeVisible()
+})
+
+// --- Codes from an app ---
+
+Given('I have a confirmed account with an app set up', async ({ world }) => {
+  const me = world.cast.get('I')
+  world.app = await seed.app(world.installation, await seed.account(world.installation, me), me)
+})
+
+When('I set up an app with my password', async ({ page, world }) => {
+  const dialog = page.getByRole('dialog', { name: 'Set up an app' })
+  await field(page, 'Current password').fill(world.cast.get('I').password)
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  await expect(dialog.getByRole('img', { name: 'QR code with the key below' })).toBeVisible()
+  world.app.secret = (await dialog.locator('code').innerText()).replace(/\s/g, '')
+  await field(page, 'Code from your app').fill(appCode(world.app.secret))
+  await dialog.getByRole('button', { name: 'Turn on' }).click()
+})
+
+Then('I see ten recovery codes', async ({ page }) => {
+  await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10)
+})
+
+When('I enter a code from my app', async ({ page, world }) => {
+  // The one that set the app up is used, so the next: a clock may be 30 seconds off.
+  await field(page, 'Code from your app').fill(appCode(world.app.secret, 1))
+})
+
+When('I enter one of my recovery codes', async ({ page, world }) => {
+  await field(page, 'Recovery code').fill(world.app.recoveryCodes[0]!)
+})
+
+Then('I can create an organisation', async ({ page, world }) => {
+  const dialog = page.getByRole('dialog', { name: 'New organisation' })
+  await dialog.getByLabel('Name').fill(`${organisation(0).name} ${world.tag}`)
+  await dialog.getByRole('button', { name: 'Create organisation' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('banner').getByText(`${organisation(0).name} ${world.tag}`)).toBeVisible()
 })

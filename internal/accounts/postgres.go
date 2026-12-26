@@ -30,13 +30,15 @@ func (s *PostgresStore) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	})
 }
 
-const accountCols = `a.person_id, a.email, p.display_name, a.password_hash, a.confirmed_at, p.status = 'erased'`
+const accountCols = `a.person_id, a.email, p.display_name, a.password_hash, a.confirmed_at, p.status = 'erased',
+	coalesce(p.language, ''), a.recovered_at, exists (select 1 from resonans_app.account_apps x where x.person_id = a.person_id)`
 
 const accountFrom = ` from resonans_app.accounts a join resonans_app.people p on p.id = a.person_id`
 
 func scanAccount(row pgx.Row) (Account, error) {
 	var a Account
-	err := row.Scan(&a.ID, &a.Email, &a.Name, &a.PasswordHash, &a.ConfirmedAt, &a.Erased)
+	err := row.Scan(&a.ID, &a.Email, &a.Name, &a.PasswordHash, &a.ConfirmedAt, &a.Erased,
+		&a.Language, &a.RecoveredAt, &a.HasApp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, errNoAccount
 	}
@@ -169,13 +171,25 @@ func purposeNames(purposes []Purpose) []string {
 	return ps
 }
 
-// endLinks ends every unused link of a person: a new password or address
-// makes each one mailed before it useless.
+// endLinks ends every unused link and half-finished sign-in of a person: a new
+// password or address makes each one from before it useless.
 func endLinks(ctx context.Context, tx pgx.Tx, person uuid.UUID, now time.Time) error {
 	_, err := tx.Exec(ctx, `update resonans_app.auth_links set used_at = $2
 		where person_id = $1 and used_at is null`, person, now)
 	if err != nil {
 		return fmt.Errorf("accounts: end links: %w", err)
+	}
+	return endChallenges(ctx, tx, person)
+}
+
+// endSessions ends every session of a person but the one with hash keep.
+func endSessions(ctx context.Context, tx pgx.Tx, person uuid.UUID, keep []byte, now time.Time) error {
+	if keep == nil {
+		keep = []byte{}
+	}
+	if _, err := tx.Exec(ctx, `update resonans_app.auth_sessions set ended_at = $3
+		where person_id = $1 and token_hash <> $2 and ended_at is null`, person, keep, now); err != nil {
+		return fmt.Errorf("accounts: end sessions: %w", err)
 	}
 	return nil
 }
@@ -192,15 +206,7 @@ func setPassword(ctx context.Context, tx pgx.Tx, c PasswordChange, now time.Time
 	if !c.EndSessions {
 		return nil
 	}
-	keep := c.Keep
-	if keep == nil {
-		keep = []byte{}
-	}
-	if _, err := tx.Exec(ctx, `update resonans_app.auth_sessions set ended_at = $3
-		where person_id = $1 and token_hash <> $2 and ended_at is null`, c.Person, keep, now); err != nil {
-		return fmt.Errorf("accounts: end sessions: %w", err)
-	}
-	return nil
+	return endSessions(ctx, tx, c.Person, c.Keep, now)
 }
 
 // SetPasswordByLink spends a reset or confirmation link and sets the
@@ -222,12 +228,12 @@ func (s *PostgresStore) SetPasswordByLink(ctx context.Context, hash []byte, purp
 		if err := setPassword(ctx, tx, PasswordChange{Person: l.Person, Hash: password(), EndSessions: true}, now); err != nil {
 			return err
 		}
-		if purpose != PurposeConfirm {
-			return nil
+		set := `recovered_at = $2`
+		if purpose == PurposeConfirm {
+			set = `confirmed_at = coalesce(confirmed_at, $2), updated_at = $2`
 		}
-		if _, err := tx.Exec(ctx, `update resonans_app.accounts set confirmed_at = coalesce(confirmed_at, $2), updated_at = $2
-			where person_id = $1`, l.Person, now); err != nil {
-			return fmt.Errorf("accounts: confirm: %w", err)
+		if _, err := tx.Exec(ctx, `update resonans_app.accounts set `+set+` where person_id = $1`, l.Person, now); err != nil {
+			return fmt.Errorf("accounts: %s: %w", purpose, err)
 		}
 		return nil
 	})
@@ -267,7 +273,7 @@ func (s *PostgresStore) SetName(ctx context.Context, person uuid.UUID, name stri
 func (s *PostgresStore) SetEmail(ctx context.Context, person uuid.UUID, email string, now time.Time) error {
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `update resonans_app.accounts set email = $2, confirmed_at = coalesce(confirmed_at, $3),
-			updated_at = $3 where person_id = $1`, person, email, now); err != nil {
+			recovered_at = $3, updated_at = $3 where person_id = $1`, person, email, now); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `update resonans_app.people set email = $2 where id = $1`, person, email); err != nil {
@@ -284,10 +290,30 @@ func (s *PostgresStore) SetEmail(ctx context.Context, person uuid.UUID, email st
 	return nil
 }
 
-// StartSession stores a session.
+// StartSession stores a session of a person without an app. The account row is
+// locked first, so an app set up meanwhile is seen, or sees this session.
 func (s *PostgresStore) StartSession(ctx context.Context, ss Session, now time.Time) error {
-	return s.exec(ctx, "start session", `insert into resonans_app.auth_sessions (person_id, token_hash, method, created_at, expires_at)
-		values ($1, $2, $3, $4, $5)`, ss.Person, ss.Hash, ss.Method, now, ss.Expires)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := begin(ctx, tx, ss.Person, nil, now); err != nil {
+			return err
+		}
+		var has bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from resonans_app.account_apps where person_id = $1)`, ss.Person).Scan(&has); err != nil {
+			return fmt.Errorf("accounts: read app: %w", err)
+		}
+		if has {
+			return errHasApp
+		}
+		return startSession(ctx, tx, ss, now)
+	})
+}
+
+func startSession(ctx context.Context, tx pgx.Tx, ss Session, now time.Time) error {
+	if _, err := tx.Exec(ctx, `insert into resonans_app.auth_sessions (person_id, token_hash, method, created_at, expires_at, second_step_at)
+		values ($1, $2, $3, $4, $5, $6)`, ss.Person, ss.Hash, ss.Method, now, ss.Expires, ss.StepAt); err != nil {
+		return fmt.Errorf("accounts: start session: %w", err)
+	}
+	return nil
 }
 
 // SessionAccount finds a live session and its account.
@@ -295,9 +321,9 @@ func (s *PostgresStore) SessionAccount(ctx context.Context, hash []byte, now tim
 	ss := Session{Hash: hash}
 	var a Account
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `select s.person_id, s.method, s.expires_at from resonans_app.auth_sessions s
+		err := tx.QueryRow(ctx, `select s.person_id, s.method, s.expires_at, s.second_step_at from resonans_app.auth_sessions s
 			where s.token_hash = $1 and s.ended_at is null and s.expires_at > $2`, hash, now).
-			Scan(&ss.Person, &ss.Method, &ss.Expires)
+			Scan(&ss.Person, &ss.Method, &ss.Expires, &ss.StepAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNoSession
 		}

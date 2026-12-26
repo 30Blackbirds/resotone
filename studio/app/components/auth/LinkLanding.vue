@@ -30,7 +30,7 @@ onMounted(async () => {
     return
   }
   const a = await form.submit(props.action, { token })
-  if (a?.ok) emit('done', a)
+  if (a?.ok && !a.secondStep) emit('done', a)
 })
 
 async function sendAgain() {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // My account: a Resotone account's name, address and password (US-R010,
-// US-R011). A new address or password asks for the current password. A new address takes
+// US-R011), and the app that gives it sign-in codes (US-R016). A new address or password asks for the current password. A new address takes
 // effect when its confirmation link is opened. An account from a sign-in
 // provider is changed there, and this page says so.
 //
@@ -29,6 +29,16 @@ function fill(a: Account) {
   account.value = a
   name.value = a.name
   email.value = a.email
+}
+
+/** The state of the app again, leaving what is typed in the form. */
+async function reload() {
+  try {
+    const a = await myAccount()
+    if (account.value) account.value = { ...account.value, app: a.app }
+  } catch {
+    loadError.value = t('Your account could not be loaded. Try again in a moment.')
+  }
 }
 
 onMounted(async () => {
@@ -137,6 +147,8 @@ const fieldError = (f: string) => (field.value === f ? error.value : '')
             <GTButton type="submit" variant="primary" :loading="busy">{{ t('Save changes') }}</GTButton>
           </div>
         </form>
+
+        <AccountSignInCodes v-if="own && account.app" :app="account.app" class="acc__codes" @changed="reload" />
       </template>
     </section>
   </div>
@@ -159,6 +171,9 @@ const fieldError = (f: string) => (field.value === f ? error.value : '')
   display: grid;
   gap: 16px;
   margin-top: 24px;
+}
+.acc__codes {
+  margin-top: 40px;
 }
 .acc__h {
   margin: 0;

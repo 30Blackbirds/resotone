@@ -147,7 +147,6 @@ export const API_TEXTS: readonly string[] = [
 
   // The second sign-in step (internal/auth/secondstep.go).
   'this role needs a second sign-in step',
-  "this role needs a second sign-in step, and Resotone's own accounts do not have one yet",
 
   // A file of list entries (internal/lists/csv.go).
   'the file is not UTF-8; save it as CSV UTF-8',

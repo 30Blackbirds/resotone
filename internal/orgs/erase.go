@@ -20,6 +20,10 @@ import (
 //	accounts             deleted (address and password hash)
 //	auth_links           deleted (the addresses links were sent to)
 //	auth_sessions        deleted
+//	auth_challenges      deleted (sign-ins that wait for a code)
+//	account_apps         deleted (the secret of the app that gives codes)
+//	account_app_setups   deleted
+//	account_recovery_codes  deleted
 //	mail_outbox          mails to any of the person's addresses deleted
 //	org_invitations      address replaced, open ones revoked
 //	users (per project)  name, address and identity replaced, roles deleted
@@ -86,8 +90,8 @@ func (t *txn) eraseIfAlone(person uuid.UUID) (bool, error) {
 	return tag.RowsAffected() == 1, nil
 }
 
-// eraseAccount deletes the person's own account, the links mailed to them and
-// their sessions, and returns every address those rows held.
+// eraseAccount deletes the person's own account, the links mailed to them, their
+// sessions and their second sign-in step, and returns every address those rows held.
 func (t *txn) eraseAccount(person uuid.UUID) ([]string, error) {
 	if err := t.scope("app.auth", "on"); err != nil {
 		return nil, err
@@ -97,7 +101,9 @@ func (t *txn) eraseAccount(person uuid.UUID) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("orgs: account addresses: %w", err)
 	}
-	for _, table := range []string{"auth_links", "auth_sessions", "accounts"} {
+	for _, table := range []string{
+		"auth_links", "auth_sessions", "auth_challenges", "account_apps", "account_app_setups", "account_recovery_codes", "accounts",
+	} {
 		if _, err := t.Exec(t.ctx, `delete from resonans_app.`+table+` where person_id = $1`, person); err != nil {
 			return nil, fmt.Errorf("orgs: erase %s: %w", table, err)
 		}

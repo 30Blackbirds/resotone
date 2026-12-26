@@ -345,7 +345,10 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Resotone's own accounts and mail (redesign PR 2) ---
-	accountsAPI, stopMail := newAccounts(ctx, cfg, pool, orgStore, verifier != nil, logger)
+	accountsAPI, stopMail, err := newAccounts(ctx, cfg, pool, orgStore, verifier != nil, logger)
+	if err != nil {
+		return err
+	}
 	defer stopMail()
 	if orgAPI != nil && accountsAPI != nil {
 		orgAPI.Links = accountsAPI.Service
