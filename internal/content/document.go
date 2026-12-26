@@ -323,6 +323,9 @@ type Store interface {
 	// GetBySlug returns the document for (type, slug) regardless of status — the
 	// preview (draft-read) path.
 	GetBySlug(ctx context.Context, tenantID uuid.UUID, typ, slug string) (Document, error)
+	// GetDraft is GetBySlug by id: the document as it was last saved, live or
+	// not. One in the bin is ErrNotFound.
+	GetDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
 	Create(ctx context.Context, tenantID uuid.UUID, in CreateInput) (Document, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, in UpdateInput) (Document, error)
 	Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error)

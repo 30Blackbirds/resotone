@@ -223,6 +223,16 @@ func (s *PostgresStore) GetPublished(ctx context.Context, tenantID uuid.UUID, ty
 // GetBySlug is the preview read: the editor's draft, found by its draft slug,
 // so a preview shows what was saved and not what is live.
 func (s *PostgresStore) GetBySlug(ctx context.Context, tenantID uuid.UUID, typ, slug string) (Document, error) {
+	return s.savedDocument(ctx, tenantID, "d.type = $2 and coalesce(dr.slug, d.slug) = $3", typ, slug)
+}
+
+func (s *PostgresStore) GetDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+	return s.savedDocument(ctx, tenantID, "d.id = $2", id)
+}
+
+// savedDocument reads one document outside the bin with its draft on top.
+// where is a condition of this package's own over $2 and up.
+func (s *PostgresStore) savedDocument(ctx context.Context, tenantID uuid.UUID, where string, args ...any) (Document, error) {
 	var d Document
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, `
@@ -231,8 +241,7 @@ func (s *PostgresStore) GetBySlug(ctx context.Context, tenantID uuid.UUID, typ, 
 			       coalesce(dr.updated_at, d.updated_at), d.deleted_at, d.tags
 			from resonans_app.documents d
 			left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
-			where d.dataset = $1 and d.type = $2 and coalesce(dr.slug, d.slug) = $3 and d.deleted_at is null`,
-			DefaultDataset, typ, slug)
+			where d.dataset = $1 and d.deleted_at is null and `+where, append([]any{DefaultDataset}, args...)...)
 		var scanErr error
 		d, scanErr = scanDocRow(row)
 		return scanErr

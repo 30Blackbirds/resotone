@@ -20,7 +20,7 @@ resotone mcp
 | --- | --- | --- |
 | `RESOTONE_URL` | yes | The Resotone origin. `http://` is accepted only for `localhost`, `127.0.0.1` and `::1`, so a key is never sent in clear. |
 | `RESOTONE_API_KEY` | yes | A Resotone API key. The key belongs to one tenant, which is the tenant every tool acts in. |
-| `RESOTONE_DELIVERY_TOKEN` | for `query` and `count` | The server's delivery credential (`RESONANS_DELIVERY_TOKEN` on the server). Without it the two tools answer with what is missing. |
+| `RESOTONE_DELIVERY_TOKEN` | for `query` and `count` | A read-only key for the delivery API with access **Published**, of the same project as the API key, or the server's `RESONANS_DELIVERY_TOKEN`. Without it the two tools answer with what is missing. |
 | `RESOTONE_TENANT_ID` | with the delivery token | The tenant's id, sent as `X-Scope-OrgID` on published reads. Use the tenant the API key belongs to. |
 | `RESOTONE_UPLOAD_DIR` | for `upload_asset` | The one directory `upload_asset` may read files from. Unset, the tool is off. |
 

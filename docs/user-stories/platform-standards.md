@@ -123,10 +123,10 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 | Surface | Path | Who calls it | How it authenticates | Project comes from |
 |---|---|---|---|---|
 | Management (the editor API) | `/api/v1/...` | Studio, scripts, MCP | A Resotone account's session or an OIDC JWT (and API keys `rsk_...`); role from Resotone's own memberships | The `X-Resotone-Project` header, checked against the person's memberships; without it the token's claim. An API key belongs to one project |
-| Delivery | `/delivery/v1/...` | Sites, server to server | A service token (`RESONANS_DELIVERY_TOKEN`) | `X-Scope-OrgID` header, trusted only because the service token matched |
+| Delivery | `/delivery/v1/...` | Sites, server to server | A read-only delivery key of the project (`rk_pub_...`, `rk_prv_...`), or the installation's service token (`RESONANS_DELIVERY_TOKEN`, optional) | The key itself. With the service token: the `X-Scope-OrgID` header, trusted only because the token matched |
 | Other | `/healthz`, `/readyz`, `/docs/v1/`, `/bridge/v1/resotone-bridge.js`, `/_assets/{key}` | Probes, readers, sites | none | n/a |
 
-The delivery API serves published documents only and is read-only; preview documents come from `/delivery/v1/preview/{type}/{slug}` with a signed preview token. Delivery must never be called from a browser (`openapi.yaml` description).
+The delivery API is read-only and serves published documents. A preview key also gets a document as it was last saved, with `?draft=true`; and `/delivery/v1/preview/{type}/{slug}` serves a draft to a signed preview token. Delivery must never be called from a browser (`openapi.yaml` description).
 
 **Rule: errors.**
 - Every error body is JSON: `{"error": "<plain English message>"}`, and on newer endpoints a stable `code` beside it.

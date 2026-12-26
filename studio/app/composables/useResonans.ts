@@ -2,6 +2,7 @@
 // is schema-driven: it fetches the registry and renders nav + forms from it, so
 // there are no hardcoded content types here.
 
+import type { DeliveryAccess } from '~/utils/apiKeys'
 import type { Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
 import type {
@@ -197,7 +198,12 @@ export interface OrgMemberList {
 export interface ApiKey {
   id: string
   name: string
-  role: string
+  /** What a key for scripts and agents may do; a delivery key has an access. */
+  role?: string
+  /** What a read-only key for the delivery API reads. */
+  access?: DeliveryAccess
+  /** A delivery key's prefix and last four characters. */
+  masked?: string
   createdAt: string
   lastUsedAt?: string
   expiresAt?: string
@@ -556,10 +562,11 @@ export function useResonans() {
     testWebhook: (id: string) => req<WebhookDelivery>(`/api/v1/webhooks/${id}/test`, { method: 'POST' }),
     listWebhookDeliveries: (id: string) =>
       req<{ deliveries: WebhookDelivery[] }>(`/api/v1/webhooks/${id}/deliveries?limit=50`).then((r) => r.deliveries),
-    // Access tokens for build jobs and agents (admin only). The key itself comes
-    // back once, from create, and is never stored by the server.
+    // API keys (developer and up): with an access for the delivery API, with a
+    // role for scripts and agents. The key itself comes back once, from create,
+    // and is never stored by the server.
     listApiKeys: () => req<{ apiKeys: ApiKey[] }>('/api/v1/api-keys').then((r) => r.apiKeys),
-    createApiKey: (input: { name: string; role: string; expiresAt?: string }) =>
+    createApiKey: (input: { name: string; expiresAt?: string } & ({ role: string } | { access: DeliveryAccess })) =>
       req<ApiKey & { key: string }>('/api/v1/api-keys', {
         method: 'POST',
         body: input,

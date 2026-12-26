@@ -1,25 +1,32 @@
 <script setup lang="ts">
-// Access tokens for build jobs and agents. A token can read, edit or publish,
-// never manage the space. The key is shown once, right after it is made: the
+// A project's API keys: first the read-only keys its sites read content with,
+// then the keys for scripts and agents, which can read, edit or publish and
+// never manage the space. A key is shown once, right after it is made: the
 // server keeps only a hash, so it cannot be shown again.
 import { GTIcon } from '@grundtone/vue'
+import CopyBox from '~/components/CopyBox.vue'
+import DeliveryKeys from '~/components/keys/DeliveryKeys.vue'
+import SettingsTabs from '~/components/SettingsTabs.vue'
 import type { ApiKey } from '~/composables/useResonans'
+import { keyDate, keyRefusal } from '~/utils/apiKeys'
 
 const { t } = useT()
 const { listApiKeys, createApiKey, revokeApiKey } = useResonans()
 const { data: keys, error, refresh } = await useAsyncData('tokens', () => listApiKeys())
+// A revoked delivery key leaves the list; a revoked key for scripts stays in its own.
+const deliveryKeys = computed(() => (keys.value ?? []).filter((k) => k.access && !k.revokedAt))
+const scriptKeys = computed(() => (keys.value ?? []).filter((k) => !k.access))
 
 const ROLES = ['viewer', 'editor', 'publisher'] as const
 const roleLabel = (role: string) =>
   ({ viewer: t('Can read'), editor: t('Can edit'), publisher: t('Can publish') })[role] ?? role
 
-const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleDateString() : '')
 function detail(k: ApiKey) {
-  const parts = [roleLabel(k.role)]
-  if (k.revokedAt) parts.push(t('revoked {date}', { date: fmt(k.revokedAt) }))
-  else if (k.lastUsedAt) parts.push(t('last used {date}', { date: fmt(k.lastUsedAt) }))
+  const parts = [roleLabel(k.role ?? '')]
+  if (k.revokedAt) parts.push(t('revoked {date}', { date: keyDate(k.revokedAt) }))
+  else if (k.lastUsedAt) parts.push(t('last used {date}', { date: keyDate(k.lastUsedAt) }))
   else parts.push(t('never used'))
-  if (k.expiresAt && !k.revokedAt) parts.push(t('expires {date}', { date: fmt(k.expiresAt) }))
+  if (k.expiresAt && !k.revokedAt) parts.push(t('expires {date}', { date: keyDate(k.expiresAt) }))
   if (k.creatorFormerMember) parts.push(t('made by a former member'))
   else if (k.creatorName) parts.push(t('made by {name}', { name: k.creatorName }))
   return parts.join(' · ')
@@ -41,7 +48,7 @@ async function create() {
     showForm.value = false
     await refresh()
   } catch (e) {
-    msg.value = t('Error: {message}', { message: (e as Error).message })
+    msg.value = keyRefusal(t, e)
   }
 }
 
@@ -52,21 +59,25 @@ async function revoke(k: ApiKey) {
     await revokeApiKey(k.id)
     await refresh()
   } catch (e) {
-    msg.value = t('Error: {message}', { message: (e as Error).message })
+    msg.value = keyRefusal(t, e)
   }
 }
 </script>
 
 <template>
-  <div style="max-width: 680px">
+  <div class="keys">
     <SettingsTabs />
 
-    <CopyBox v-if="fresh" :heading="t('Copy your new token now. It is shown only once.')" :value="fresh" />
+    <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">
+      {{ t('Could not load the keys: {message}', { message: keyRefusal(t, error) }) }}
+    </p>
+    <DeliveryKeys v-else :keys="deliveryKeys" @changed="refresh()" />
 
-    <section>
+    <section v-if="!error" class="keys__scripts">
+      <CopyBox v-if="fresh" :heading="t('Copy your new key now. It is shown only once.')" :value="fresh" />
       <div class="rz-sechead">
-        <h2>{{ t('Access tokens') }}</h2>
-        <button type="button" class="rz-btn rz-btn--primary" @click="showForm = !showForm">{{ t('New token') }}</button>
+        <h2>{{ t('Keys for scripts and agents') }}</h2>
+        <button type="button" class="rz-btn rz-btn--primary" @click="showForm = !showForm">{{ t('New script key') }}</button>
       </div>
       <form v-if="showForm" class="rz-row" style="align-items: flex-end" @submit.prevent="create">
         <label class="rz-row__main" style="gap: 4px">
@@ -82,11 +93,8 @@ async function revoke(k: ApiKey) {
         <button type="submit" class="rz-btn rz-btn--primary">{{ t('Create') }}</button>
       </form>
       <p v-if="msg" class="rz-field__hint" style="color: var(--rz-danger)">{{ msg }}</p>
-      <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">
-        {{ t('Could not load tokens: {message}', { message: error.message }) }}
-      </p>
-      <p v-else-if="keys && !keys.length" class="rz-field__hint">{{ t('No tokens yet.') }}</p>
-      <div v-for="k in keys || []" :key="k.id" class="rz-row" :style="k.revokedAt ? 'opacity: 0.6' : ''">
+      <p v-if="!scriptKeys.length" class="rz-field__hint">{{ t('No script keys yet.') }}</p>
+      <div v-for="k in scriptKeys" :key="k.id" class="rz-row" :style="k.revokedAt ? 'opacity: 0.6' : ''">
         <span class="rz-row__tile" aria-hidden="true">
           <GTIcon name="key" size="sm" />
         </span>
@@ -96,9 +104,18 @@ async function revoke(k: ApiKey) {
         </div>
         <button v-if="!k.revokedAt" type="button" class="rz-btn rz-btn--revoke" @click="revoke(k)">{{ t('Revoke') }}</button>
       </div>
+      <p class="rz-field__hint" style="margin-top: 16px">
+        {{ t('For build jobs and agents. A key can read, edit or publish, never manage the space.') }}
+      </p>
     </section>
-    <p class="rz-field__hint" style="margin-top: 16px">
-      {{ t('For build jobs and agents. A token can read, edit or publish, never manage the space.') }}
-    </p>
   </div>
 </template>
+
+<style scoped>
+.keys {
+  max-width: 860px;
+}
+.keys__scripts {
+  margin-top: var(--space-2xl);
+}
+</style>

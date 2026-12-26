@@ -24,6 +24,8 @@ var (
 	tokenParam = regexp.MustCompile(`(?i)\b([a-z_]*token|code|key|secret|password)=[^&\s"']+`)
 	// A bearer credential written out in a message.
 	bearerPattern = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9\-._~+/]+=*`)
+	// An API key of Resotone's own, whole or cut short, wherever it stands.
+	apiKeyPattern = regexp.MustCompile(`(rsk|rk_pub|rk_prv)_[A-Za-z0-9_\-]{8,}`)
 )
 
 // sensitiveKeys are attribute and log keys whose last segment names a secret or
@@ -62,8 +64,8 @@ func SensitiveKey(key string) bool {
 	return sensitiveKeys[last]
 }
 
-// MaskString replaces email addresses, bearer credentials and token query
-// parameters inside free text.
+// MaskString replaces email addresses, bearer credentials, API keys and token
+// query parameters inside free text.
 func MaskString(s string) string {
 	if s == "" {
 		return s
@@ -76,6 +78,9 @@ func MaskString(s string) string {
 	}
 	if strings.Contains(strings.ToLower(s), "bearer") {
 		s = bearerPattern.ReplaceAllString(s, "Bearer "+redacted)
+	}
+	if strings.Contains(s, "rsk_") || strings.Contains(s, "rk_p") {
+		s = apiKeyPattern.ReplaceAllString(s, redacted)
 	}
 	return s
 }

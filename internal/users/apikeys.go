@@ -17,12 +17,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/30blackbirds/resotone/internal/auth"
 )
 
-// An API key is  rsk_<tenant>_<key id>_<secret>:
+// An API key is  <prefix><tenant>_<key id>_<secret>:
 //
+//	prefix           rsk_ for scripts and agents, which hold a role in the
+//	                 editor API; rk_pub_ and rk_prv_ for read-only keys to the
+//	                 delivery API (auth.DeliveryAccess)
 //	tenant, key id   32 hex characters each (a uuid without hyphens)
 //	secret           43 characters, base64url of 32 random bytes
 //
@@ -49,16 +53,24 @@ var (
 	ErrKeyInvalid = errors.New("users: invalid API key request")
 	// ErrTooManyKeys: the tenant is at maxKeysPerTenant; revoke one first.
 	ErrTooManyKeys = errors.New("users: too many API keys")
+	// ErrKeyNameTaken: a live delivery key of the tenant has the name.
+	ErrKeyNameTaken = errors.New("users: a key with this name already exists")
 )
 
-var keyPattern = regexp.MustCompile(`^rsk_([0-9a-f]{32})_([0-9a-f]{32})_([A-Za-z0-9_-]{43})$`)
+var keyPattern = regexp.MustCompile(`^(rsk_|rk_pub_|rk_prv_)([0-9a-f]{32})_([0-9a-f]{32})_([A-Za-z0-9_-]{43})$`)
 
 // APIKey is one key as an administrator of its tenant sees it. It never holds
 // the key itself.
 type APIKey struct {
-	ID         uuid.UUID  `json:"id"`
-	Name       string     `json:"name"`
-	Role       string     `json:"role"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Role is what a key for scripts and agents may do; Access is what a
+	// delivery key may read. A key has one of the two.
+	Role   string              `json:"role,omitempty"`
+	Access auth.DeliveryAccess `json:"access,omitempty"`
+	// Masked is the key's prefix and last four characters, to tell keys apart.
+	// Empty for a key stored without them.
+	Masked     string     `json:"masked,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	CreatedBy  *uuid.UUID `json:"createdBy,omitempty"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
@@ -71,10 +83,12 @@ type APIKey struct {
 	CreatorFormerMember bool   `json:"creatorFormerMember,omitempty"`
 }
 
-// NewAPIKey is what an administrator chooses for a new key.
+// NewAPIKey is what an administrator chooses for a new key: a role, or an
+// access for a delivery key.
 type NewAPIKey struct {
 	Name      string
 	Role      auth.Role
+	Access    auth.DeliveryAccess
 	ExpiresAt *time.Time
 	CreatedBy uuid.UUID // the zero value records no creator
 }
@@ -85,7 +99,11 @@ func (in NewAPIKey) validate(now time.Time) error {
 	switch {
 	case name == "" || len([]rune(name)) > maxKeyNameLen:
 		return fmt.Errorf("%w: name must be 1-%d characters", ErrKeyInvalid, maxKeyNameLen)
-	case in.Role != auth.RoleViewer && in.Role != auth.RoleEditor && in.Role != auth.RolePublisher:
+	case in.Access != "" && !in.Access.Valid():
+		return fmt.Errorf("%w: access must be published or preview", ErrKeyInvalid)
+	case in.Access != "" && in.Role != auth.RoleNone:
+		return fmt.Errorf("%w: a key has an access or a role, not both", ErrKeyInvalid)
+	case in.Access == "" && in.Role != auth.RoleViewer && in.Role != auth.RoleEditor && in.Role != auth.RolePublisher:
 		return fmt.Errorf("%w: role must be viewer, editor or publisher (a key cannot be admin)", ErrKeyInvalid)
 	case in.ExpiresAt != nil && !in.ExpiresAt.After(now):
 		return fmt.Errorf("%w: expiresAt must be in the future", ErrKeyInvalid)
@@ -97,6 +115,7 @@ func (in NewAPIKey) validate(now time.Time) error {
 // auth middleware needs to check one.
 type KeyAdmin interface {
 	auth.KeyVerifier
+	auth.DeliveryKeyVerifier
 	// CreateKey stores a new key and returns it with the key itself, which is
 	// not stored and cannot be shown again.
 	CreateKey(ctx context.Context, tenant uuid.UUID, in NewAPIKey) (APIKey, string, error)
@@ -122,23 +141,68 @@ func newSecret() (string, []byte, error) {
 	return secret, sum[:], nil
 }
 
-func formatKey(tenant, id uuid.UUID, secret string) string {
-	return auth.APIKeyPrefix + hex.EncodeToString(tenant[:]) + "_" + hex.EncodeToString(id[:]) + "_" + secret
+func formatKey(access auth.DeliveryAccess, tenant, id uuid.UUID, secret string) string {
+	return access.KeyPrefix() + hex.EncodeToString(tenant[:]) + "_" + hex.EncodeToString(id[:]) + "_" + secret
 }
 
-// parseKey splits a key into the tenant and id it names and the hash of its
-// secret. ok is false for anything that does not have the exact shape.
-func parseKey(key string) (tenant, id uuid.UUID, hash []byte, ok bool) {
+// keyHint is the part of the secret a list may show.
+func keyHint(secret string) string { return secret[len(secret)-4:] }
+
+func maskedKey(access auth.DeliveryAccess, hint string) string {
+	if hint == "" {
+		return ""
+	}
+	return access.KeyPrefix() + "••••" + hint
+}
+
+// presentedKey is what a key says about itself: the kind, tenant and id it
+// names and the hash of its secret.
+type presentedKey struct {
+	prefix     string
+	tenant, id uuid.UUID
+	hash       []byte
+}
+
+// parseKey splits a key. ok is false for anything that does not have the exact
+// shape.
+func parseKey(key string) (p presentedKey, ok bool) {
 	m := keyPattern.FindStringSubmatch(key)
 	if m == nil {
-		return uuid.Nil, uuid.Nil, nil, false
+		return presentedKey{}, false
 	}
-	t, _ := hex.DecodeString(m[1])
-	i, _ := hex.DecodeString(m[2])
-	copy(tenant[:], t)
-	copy(id[:], i)
-	sum := sha256.Sum256([]byte(m[3]))
-	return tenant, id, sum[:], true
+	p.prefix = m[1]
+	t, _ := hex.DecodeString(m[2])
+	i, _ := hex.DecodeString(m[3])
+	copy(p.tenant[:], t)
+	copy(p.id[:], i)
+	sum := sha256.Sum256([]byte(m[4]))
+	p.hash = sum[:]
+	return p, true
+}
+
+// forDelivery reports whether p is a key to the delivery API; the others are
+// for scripts and agents.
+func (p presentedKey) forDelivery() bool { return p.prefix != auth.APIKeyPrefix }
+
+// storedKey is what a store holds about a key that decides whether it
+// authenticates, and as what.
+type storedKey struct {
+	hash             []byte
+	role             string
+	access           auth.DeliveryAccess
+	revoked, expires *time.Time
+	lastUsed         *time.Time
+}
+
+// authenticates reports whether p is the key stored as k, now. A key whose
+// prefix is not the one it was made with is refused like any other.
+func (k storedKey) authenticates(p presentedKey, now time.Time) bool {
+	return usable(k.hash, p.hash, k.revoked, k.expires, now) && k.access.KeyPrefix() == p.prefix
+}
+
+// useIsStale reports whether last_used_at should be written again.
+func (k storedKey) useIsStale(now time.Time) bool {
+	return k.lastUsed == nil || now.Sub(*k.lastUsed) > keyUseRefresh
 }
 
 // usable reports whether a stored key with these facts authenticates now. The
@@ -150,52 +214,62 @@ func usable(stored, presented []byte, revoked, expires *time.Time, now time.Time
 	return revoked == nil && (expires == nil || expires.After(now))
 }
 
-func keyActor(tenant, id uuid.UUID, role string) auth.Actor {
-	return auth.Actor{Sub: "apikey:" + id.String(), Tenant: tenant.String(), Role: parseRole(role)}
+// actor is who the key stands for: its tenant, and its role or its access.
+func (k storedKey) actor(p presentedKey) auth.Actor {
+	return auth.Actor{Sub: "apikey:" + p.id.String(), Tenant: p.tenant.String(), Role: parseRole(k.role), Delivery: k.access}
 }
 
-const keyColumns = `id, name, role, created_at, created_by, last_used_at, expires_at, revoked_at`
+const keyColumns = `id, name, role, coalesce(access, ''), coalesce(key_hint, ''), created_at, created_by, last_used_at, expires_at, revoked_at`
 
 func scanKey(row pgx.Row) (APIKey, error) {
 	var k APIKey
-	err := row.Scan(&k.ID, &k.Name, &k.Role, &k.CreatedAt, &k.CreatedBy, &k.LastUsedAt, &k.ExpiresAt, &k.RevokedAt)
+	var hint string
+	err := row.Scan(&k.ID, &k.Name, &k.Role, &k.Access, &hint, &k.CreatedAt, &k.CreatedBy, &k.LastUsedAt, &k.ExpiresAt, &k.RevokedAt)
+	k.Masked = maskedKey(k.Access, hint)
+	if k.Access != "" {
+		k.Role = "" // stored as 'none'
+	}
 	return k, err
 }
 
 // VerifyKey implements auth.KeyVerifier.
 func (s *PostgresStore) VerifyKey(ctx context.Context, key string) (auth.Actor, error) {
-	tenant, id, hash, ok := parseKey(key)
-	if !ok {
+	return s.verifyKey(ctx, key, false)
+}
+
+// VerifyDeliveryKey implements auth.DeliveryKeyVerifier.
+func (s *PostgresStore) VerifyDeliveryKey(ctx context.Context, key string) (auth.Actor, error) {
+	return s.verifyKey(ctx, key, true)
+}
+
+func (s *PostgresStore) verifyKey(ctx context.Context, key string, delivery bool) (auth.Actor, error) {
+	p, ok := parseKey(key)
+	if !ok || p.forDelivery() != delivery {
 		return auth.Actor{}, auth.ErrInvalidKey
 	}
 	var actor auth.Actor
-	err := s.inTenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		var (
-			stored           []byte
-			role             string
-			revoked, expires *time.Time
-			lastUsed         *time.Time
-			now              time.Time
-		)
+	err := s.inTenantTx(ctx, p.tenant, func(tx pgx.Tx) error {
+		var k storedKey
+		var now time.Time
 		err := tx.QueryRow(ctx, `
-			select secret_hash, role, revoked_at, expires_at, last_used_at, now()
-			from resonans_app.api_keys where id = $1 and tenant_id = $2`, id, tenant).
-			Scan(&stored, &role, &revoked, &expires, &lastUsed, &now)
+			select secret_hash, role, coalesce(access, ''), revoked_at, expires_at, last_used_at, now()
+			from resonans_app.api_keys where id = $1 and tenant_id = $2`, p.id, p.tenant).
+			Scan(&k.hash, &k.role, &k.access, &k.revoked, &k.expires, &k.lastUsed, &now)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return auth.ErrInvalidKey
 		}
 		if err != nil {
 			return fmt.Errorf("users: read key: %w", err)
 		}
-		if !usable(stored, hash, revoked, expires, now) {
+		if !k.authenticates(p, now) {
 			return auth.ErrInvalidKey
 		}
-		if lastUsed == nil || now.Sub(*lastUsed) > keyUseRefresh {
-			if _, err := tx.Exec(ctx, `update resonans_app.api_keys set last_used_at = now() where id = $1 and tenant_id = $2`, id, tenant); err != nil {
+		if k.useIsStale(now) {
+			if _, err := tx.Exec(ctx, `update resonans_app.api_keys set last_used_at = now() where id = $1 and tenant_id = $2`, p.id, p.tenant); err != nil {
 				return fmt.Errorf("users: record key use: %w", err)
 			}
 		}
-		actor = keyActor(tenant, id, role)
+		actor = k.actor(p)
 		return nil
 	})
 	if err != nil {
@@ -227,9 +301,13 @@ func (s *PostgresStore) CreateKey(ctx context.Context, tenant uuid.UUID, in NewA
 			return ErrTooManyKeys
 		}
 		k, err = scanKey(tx.QueryRow(ctx, `
-			insert into resonans_app.api_keys (tenant_id, name, role, secret_hash, created_by, expires_at)
-			values ($1, $2, $3, $4, $5, $6) returning `+keyColumns,
-			tenant, strings.TrimSpace(in.Name), in.Role.String(), hash, createdBy, in.ExpiresAt))
+			insert into resonans_app.api_keys (tenant_id, name, role, access, secret_hash, key_hint, created_by, expires_at)
+			values ($1, $2, $3, nullif($4, ''), $5, $6, $7, $8) returning `+keyColumns,
+			tenant, strings.TrimSpace(in.Name), in.Role.String(), string(in.Access), hash, keyHint(secret), createdBy, in.ExpiresAt))
+		var taken *pgconn.PgError
+		if errors.As(err, &taken) && taken.ConstraintName == "api_keys_delivery_name_idx" {
+			return ErrKeyNameTaken
+		}
 		if err != nil {
 			return fmt.Errorf("users: create key: %w", err)
 		}
@@ -238,7 +316,7 @@ func (s *PostgresStore) CreateKey(ctx context.Context, tenant uuid.UUID, in NewA
 	if err != nil {
 		return APIKey{}, "", err
 	}
-	return k, formatKey(tenant, k.ID, secret), nil
+	return k, formatKey(in.Access, tenant, k.ID, secret), nil
 }
 
 // ListKeys implements KeyAdmin.
@@ -295,6 +373,10 @@ type memKey struct {
 	hash   []byte
 }
 
+func (k *memKey) stored() storedKey {
+	return storedKey{hash: k.hash, role: k.Role, access: k.Access, revoked: k.RevokedAt, expires: k.ExpiresAt, lastUsed: k.LastUsedAt}
+}
+
 func (m *MemoryStore) keyState() *memKeys {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -306,22 +388,34 @@ func (m *MemoryStore) keyState() *memKeys {
 
 // VerifyKey implements auth.KeyVerifier.
 func (m *MemoryStore) VerifyKey(_ context.Context, key string) (auth.Actor, error) {
-	tenant, id, hash, ok := parseKey(key)
-	if !ok {
+	return m.verifyKey(key, false)
+}
+
+// VerifyDeliveryKey implements auth.DeliveryKeyVerifier.
+func (m *MemoryStore) VerifyDeliveryKey(_ context.Context, key string) (auth.Actor, error) {
+	return m.verifyKey(key, true)
+}
+
+func (m *MemoryStore) verifyKey(key string, delivery bool) (auth.Actor, error) {
+	p, ok := parseKey(key)
+	if !ok || p.forDelivery() != delivery {
 		return auth.Actor{}, auth.ErrInvalidKey
 	}
 	st := m.keyState()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	k, found := st.keys[id]
-	now := st.now()
-	if !found || k.tenant != tenant || !usable(k.hash, hash, k.RevokedAt, k.ExpiresAt, now) {
+	found, ok := st.keys[p.id]
+	if !ok || found.tenant != p.tenant {
 		return auth.Actor{}, auth.ErrInvalidKey
 	}
-	if k.LastUsedAt == nil || now.Sub(*k.LastUsedAt) > keyUseRefresh {
-		k.LastUsedAt = &now
+	k, now := found.stored(), st.now()
+	if !k.authenticates(p, now) {
+		return auth.Actor{}, auth.ErrInvalidKey
 	}
-	return keyActor(tenant, id, k.Role), nil
+	if k.useIsStale(now) {
+		found.LastUsedAt = &now
+	}
+	return k.actor(p), nil
 }
 
 // CreateKey implements KeyAdmin.
@@ -333,10 +427,15 @@ func (m *MemoryStore) CreateKey(_ context.Context, tenant uuid.UUID, in NewAPIKe
 	if err := in.validate(now); err != nil {
 		return APIKey{}, "", err
 	}
+	name := strings.TrimSpace(in.Name)
 	active := 0
 	for _, k := range st.keys {
-		if k.tenant == tenant && k.RevokedAt == nil {
-			active++
+		if k.tenant != tenant || k.RevokedAt != nil {
+			continue
+		}
+		active++
+		if in.Access != "" && k.Access != "" && strings.EqualFold(k.Name, name) {
+			return APIKey{}, "", ErrKeyNameTaken
 		}
 	}
 	if active >= maxKeysPerTenant {
@@ -347,13 +446,16 @@ func (m *MemoryStore) CreateKey(_ context.Context, tenant uuid.UUID, in NewAPIKe
 		return APIKey{}, "", err
 	}
 	k := &memKey{tenant: tenant, hash: hash, APIKey: APIKey{
-		ID: uuid.New(), Name: strings.TrimSpace(in.Name), Role: in.Role.String(), CreatedAt: now, ExpiresAt: in.ExpiresAt,
+		ID: uuid.New(), Name: name, Access: in.Access, Masked: maskedKey(in.Access, keyHint(secret)), CreatedAt: now, ExpiresAt: in.ExpiresAt,
 	}}
+	if in.Access == "" {
+		k.Role = in.Role.String()
+	}
 	if in.CreatedBy != uuid.Nil {
 		k.CreatedBy = &in.CreatedBy
 	}
 	st.keys[k.ID] = k
-	return k.APIKey, formatKey(tenant, k.ID, secret), nil
+	return k.APIKey, formatKey(in.Access, tenant, k.ID, secret), nil
 }
 
 // ListKeys implements KeyAdmin.

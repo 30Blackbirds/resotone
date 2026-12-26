@@ -71,9 +71,9 @@ services:
       # set) the server REFUSES to start in production, because the in-memory
       # fallback loses every upload on restart.
       RESONANS_STORAGE_DIR: /var/lib/resotone/assets
-      # Trusted server-to-server read surface. Required in production: unset, it
-      # would trust an unauthenticated tenant header.
-      RESONANS_DELIVERY_TOKEN: ${RESONANS_DELIVERY_TOKEN:?set RESONANS_DELIVERY_TOKEN in .env}
+      # The installation's own credential for /delivery. Optional: a site reads
+      # with a key of its own project, made in Studio.
+      RESONANS_DELIVERY_TOKEN: ${RESONANS_DELIVERY_TOKEN:-}
       RESONANS_PREVIEW_SECRET: ${RESONANS_PREVIEW_SECRET:-}
       # Encrypts webhook targets' secrets at rest. Optional; see .env.example.
       RESONANS_WEBHOOK_KEY: ${RESONANS_WEBHOOK_KEY:-}

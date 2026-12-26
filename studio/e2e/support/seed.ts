@@ -94,6 +94,10 @@ export const seed = {
 
   forgotPassword: (inst: Installation, email: string) => call(inst, 'POST', 'auth/password/forgot', { email }),
 
+  /** A key of the project for the delivery API; the answer is the key. */
+  deliveryKey: async (inst: Installation, s: Session, p: Project, name: string, access: 'published' | 'preview') =>
+    (await call<{ key: string }>(inst, 'POST', 'api-keys', { name, access }, s, p)).key,
+
   /** A component of the project with its fields, as an administrator makes
    *  one in Components. */
   async component(inst: Installation, s: Session, p: Project, name: string, kind: string, fields: Record<string, unknown>[]) {

@@ -141,11 +141,10 @@ type Config struct {
 	// RESONANS_WEBHOOK_ALLOW_PRIVATE=1.
 	WebhookAllowPrivate bool
 
-	// DeliveryToken authenticates the trusted delivery path (server-side Nuxt
-	// consumers). When set, the /delivery endpoints require it and read the
-	// tenant from X-Scope-OrgID. In production it MUST be set or boot fails
-	// (otherwise the delivery surface would trust an unauthenticated tenant
-	// header — a cross-tenant read hole).
+	// DeliveryToken is the installation-wide credential of the delivery path:
+	// a caller that holds it reads the tenant it names in X-Scope-OrgID.
+	// Optional. Without it /delivery accepts the projects' own delivery keys,
+	// and the header is trusted from nobody (auth.ServiceMiddleware).
 	DeliveryToken string
 
 	// Media / object storage (Fase 3). Bunny Storage holds asset bytes; the CDN
@@ -509,14 +508,13 @@ func (c *Config) AuthEnabled() bool { return c.JWTIssuer != "" && c.JWKSURL != "
 // need the database, and are on whenever there is one.
 func (c *Config) AccountsEnabled() bool { return c.DatabaseURL != "" }
 
-// ErrNoEditorAuth and ErrNoDeliveryAuth name the refusal to start with an
-// unauthenticated surface that nobody opted into.
+// The refusals to start. ErrNoEditorAuth is an unauthenticated surface that
+// nobody opted into.
 var (
-	ErrNoAudience     = errors.New("RESONANS_JWT_AUDIENCE not set while JWT auth is configured — refusing to start: without an audience the editor API accepts any token the issuer minted, for any service")
-	ErrNoEditorAuth   = errors.New("no DATABASE_URL (for Resotone's own accounts), no RESONANS_JWT_ISSUER + RESONANS_JWKS_URL, and RESONANS_DEV_AUTH is not 1 — refusing to start with unauthenticated editor endpoints (X-Dev-Tenant)")
-	ErrNoDeliveryAuth = errors.New("RESONANS_DELIVERY_TOKEN not set and RESONANS_DEV_AUTH is not 1 — refusing to start with an unauthenticated content-delivery surface (X-Scope-OrgID)")
-	ErrDevAuthInProd  = errors.New("RESONANS_DEV_AUTH=1 with NODE_ENV=production — refusing to start: dev auth is never allowed in production")
-	ErrNoStorage      = errors.New("neither BUNNY_STORAGE_* nor RESONANS_STORAGE_DIR set with NODE_ENV=production — refusing to start: the in-memory asset backend loses every upload on restart")
+	ErrNoAudience    = errors.New("RESONANS_JWT_AUDIENCE not set while JWT auth is configured — refusing to start: without an audience the editor API accepts any token the issuer minted, for any service")
+	ErrNoEditorAuth  = errors.New("no DATABASE_URL (for Resotone's own accounts), no RESONANS_JWT_ISSUER + RESONANS_JWKS_URL, and RESONANS_DEV_AUTH is not 1 — refusing to start with unauthenticated editor endpoints (X-Dev-Tenant)")
+	ErrDevAuthInProd = errors.New("RESONANS_DEV_AUTH=1 with NODE_ENV=production — refusing to start: dev auth is never allowed in production")
+	ErrNoStorage     = errors.New("neither BUNNY_STORAGE_* nor RESONANS_STORAGE_DIR set with NODE_ENV=production — refusing to start: the in-memory asset backend loses every upload on restart")
 )
 
 // StorageBackendName picks the asset backend and names it. Production must
@@ -557,19 +555,14 @@ func (c *Config) EditorDevAuth() (bool, error) {
 	return true, nil
 }
 
-// DeliveryDevAuth is the same rule for /delivery: no service token requires
-// the explicit opt-in (and never in production).
+// DeliveryDevAuth decides whether /delivery trusts X-Scope-OrgID from a caller
+// without a credential: only by the same explicit opt-in, only without a
+// service token, and never in production.
 func (c *Config) DeliveryDevAuth() (bool, error) {
 	if c.DevAuth && c.IsProduction() {
 		return false, ErrDevAuthInProd
 	}
-	if c.DeliveryToken != "" {
-		return false, nil
-	}
-	if !c.DevAuth {
-		return false, ErrNoDeliveryAuth
-	}
-	return true, nil
+	return c.DevAuth && c.DeliveryToken == "", nil
 }
 
 // ListenAddr returns the host:port the HTTP server binds to.

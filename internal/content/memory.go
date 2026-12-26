@@ -183,15 +183,30 @@ func (s *MemoryStore) GetBySlug(_ context.Context, tenantID uuid.UUID, typ, slug
 		if d.TenantID != tenantID || d.Type != typ || d.DeletedAt != nil {
 			continue
 		}
-		c := cloneDoc(d)
-		if dr, ok := s.drafts[d.ID]; ok {
-			c.Title, c.Slug, c.Body, c.UpdatedAt = dr.Title, dr.Slug, append(json.RawMessage(nil), dr.Body...), dr.UpdatedAt
-		}
-		if c.Slug == slug {
+		if c := s.saved(d); c.Slug == slug {
 			return c, nil
 		}
 	}
 	return Document{}, ErrNotFound
+}
+
+func (s *MemoryStore) GetDraft(_ context.Context, tenantID, id uuid.UUID) (Document, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	d, ok := s.byID[id]
+	if !ok || d.TenantID != tenantID || d.DeletedAt != nil {
+		return Document{}, ErrNotFound
+	}
+	return s.saved(d), nil
+}
+
+// saved is a copy of d with its draft on top. The caller holds the lock.
+func (s *MemoryStore) saved(d Document) Document {
+	c := cloneDoc(d)
+	if dr, ok := s.drafts[d.ID]; ok {
+		c.Title, c.Slug, c.Body, c.UpdatedAt = dr.Title, dr.Slug, append(json.RawMessage(nil), dr.Body...), dr.UpdatedAt
+	}
+	return c
 }
 
 func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateInput) (Document, error) {

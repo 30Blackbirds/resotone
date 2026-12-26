@@ -220,7 +220,7 @@ them with the reasoning. The ones that decide whether the server starts at all:
 | `RESONANS_JWT_ISSUER` + `RESONANS_JWKS_URL` | only for single sign-on; both, and **https** | Optional single sign-on. Either one missing and the server exits rather than exposing the editor API to an unauthenticated header. In production both must be `https`, because the JWKS is the trust anchor — over plain http anyone on the path can substitute the signing keys. `RESONANS_ALLOW_INSECURE_JWKS=1` waives it deliberately, and every boot then logs the URL. |
 | `RESONANS_JWT_AUDIENCE` | yes, with the two above | The `aud` your provider puts in Resotone's access tokens. Without it the server exits: it would otherwise accept a token minted for any other service at the same provider. |
 | `RESONANS_TENANT_MODE` + `RESONANS_TENANT_ID` | for one organisation | `single` with a UUID serves one tenant and never reads a tenant claim. Default `multi` reads the tenant from `RESONANS_TENANT_CLAIM` (`org`). |
-| `RESONANS_DELIVERY_TOKEN` | yes | Authenticates the trusted read surface. Unset or blank, the server exits: without it `/delivery` would trust a tenant header from anyone. Only `RESONANS_DEV_AUTH=1` outside production starts it without one. |
+| `RESONANS_DELIVERY_TOKEN` | no | The installation's own credential for `/delivery`; the caller names the project in `X-Scope-OrgID`. Unset or blank, `/delivery` accepts only the projects' own [read-only keys](#read-only-keys-for-the-delivery-api), and a tenant header alone is refused. |
 | `RESONANS_STORAGE_DIR` *or* all three `BUNNY_STORAGE_*` | yes, one of them | Where asset bytes live. Neither set, the server exits instead of accepting uploads it will drop on restart. |
 | `PUBLIC_URL` | recommended | The API's externally reachable base URL. Asset URLs are built from it, so a wrong value shows up as broken images, not as an error. |
 | `RESONANS_DEV_AUTH` | never | The single value `1` opens the unauthenticated development paths, outside production only. |
@@ -506,6 +506,33 @@ return no link; Studio does not use them.
 
 Admin only, reads included. Why it works this way: [ADR 0002](docs/adr/0002-member-invitations.md).
 
+#### Read-only keys for the delivery API
+
+A site reads its content with a **delivery key** of its project. The key says which project it
+reads, so the site needs nothing else. In Studio: **Project settings > API keys > New key**.
+
+| Access | Key starts with | Reads |
+| --- | --- | --- |
+| `published` | `rk_pub_` | What is published. Asked for a draft, it gets the published version. |
+| `preview` | `rk_prv_` | What is published, and with `?draft=true` a document as it was last saved. |
+
+```bash
+curl "$RESOTONE/delivery/v1/page/home" -H "Authorization: Bearer $RESOTONE_DELIVERY_KEY"
+```
+
+- It is made, listed and revoked on the same three routes as a key for scripts (below), with
+  `access` in place of `role`: `{"name": "Production site", "access": "published"}`.
+- The name is required and used once among the project's delivery keys that are not revoked.
+  Another key with the name is `409` with code `name_taken`.
+- It is read-only and opens `/delivery` alone; the editor API answers it with `401`.
+- `X-Scope-OrgID` can be left out. One that names another project is `403`.
+- A revoked or expired key gets `401` from the next call. Resotone caches no key. A published
+  answer may be kept by a cache but is checked with Resotone each time; an answer to a preview
+  key is `no-store`.
+- `?draft=true` is for one document: by slug, by id or a singleton. A list holds published
+  documents, and refuses `draft=true` from a preview key with `400`.
+- Keep a key on the server, preview keys above all. Never call `/delivery` from a browser.
+
 #### API keys for scripts and agents
 
 A script, a build job or an agent cannot log in through a browser. An administrator gives it
@@ -513,8 +540,8 @@ an **API key** instead: a credential that belongs to one tenant and carries one 
 
 | Route | Does |
 | --- | --- |
-| `POST /api/v1/api-keys` | Create a key: `{"name": "build job", "role": "editor", "expiresAt": "2027-01-01T00:00:00Z"}` (`expiresAt` optional). The answer holds `key`, **once**. |
-| `GET /api/v1/api-keys` | The tenant's keys: name, role, created, last used, expiry, revoked. Never the key. |
+| `POST /api/v1/api-keys` | Create a key: `{"name": "build job", "role": "editor", "expiresAt": "2027-01-01T00:00:00Z"}` (`expiresAt` optional). A delivery key has `access` in place of `role`. The answer holds `key`, **once**. |
+| `GET /api/v1/api-keys` | The tenant's keys: name, role or access, created, last used, expiry, revoked. Never the key; a delivery key has `masked`, its prefix and last four characters. |
 | `DELETE /api/v1/api-keys/{id}` | Revoke a key. It stops working at once and stays in the list as revoked. |
 
 The client sends the key as it would a token:
@@ -542,7 +569,8 @@ What to know before you hand one out:
 - A tenant holds at most 100 keys that are not revoked.
 
 The three routes are admin only, reads included. Creating and revoking are written to the
-log with the administrator's user id, the key's id and its role, never the key or its name.
+log with the administrator's user id, the key's id and its role or access, never the key or its name,
+and counted as `resotone.apikey.created` and `resotone.apikey.revoked` by role or access.
 
 #### The provider's role claim is optional
 
@@ -832,7 +860,7 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 | a SHA-256 of an address or source, counts | `auth_throttle` | Resotone | Rate limits. Holds no address in clear. |
 
 There are no passwords in clear and no provider tokens in these tables. `api_keys` holds a SHA-256 of each
-API key's secret, never the key, and a key's `name` is free text an administrator chose. Beyond
+API key's secret, never the key, and of a delivery key also its last four characters. A key's `name` is free text an administrator chose. Beyond
 them:
 
 - **Content carries no names.** Versions, comments and webhook events record the editor's
@@ -1189,10 +1217,11 @@ passes the same rules as publishing: one that breaks a rule is a `422` with code
 `rule_broken` and the list of problems, and nothing is written. It is recorded in the
 document's history as a publication.
 
-**Delivery API** — `/delivery/v1`, published content only, for your own server-side
-front-ends. The caller authenticates with `RESONANS_DELIVERY_TOKEN` and passes the tenant
-in `X-Scope-OrgID`, which is trusted *only* because the token matched. Never call this
-from a browser.
+**Delivery API** — `/delivery/v1`, read-only, for your own server-side front-ends. The
+caller authenticates with a [read-only key](#read-only-keys-for-the-delivery-api) of its
+project, or with `RESONANS_DELIVERY_TOKEN` and the tenant in `X-Scope-OrgID`, which is
+trusted *only* because the token matched. It serves published content; a preview key also
+gets a draft with `?draft=true`. Never call this from a browser.
 
 | Method | Route |
 | --- | --- |

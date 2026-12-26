@@ -815,16 +815,17 @@ Scenario: Short outage
 
 ### US-R336 - Create an API key
 As a project Admin or developer, I want to create a read-only key with a name and an access, so that a site can read content and nothing else.
-- Project settings > **API keys** says "Read-only keys for the delivery API" and lists keys with **Name**, **Access** and the masked key (for example `rk_pub_••••3f9a`, `rk_prv_••••81c2`) (E2E).
-- **New key** opens a dialog asking for **Name** and **Access**: **Published**, or **Drafts and published** (preview) (E2E). [CLARIFY: dialog not designed; assumed.]
+- Project settings > **API keys** says "Read-only keys for the delivery API" and lists keys with **Name**, **Access**, the masked key (for example `rk_pub_••••3f9a`, `rk_prv_••••81c2`), **Last used** and **Expires** (E2E). The keys for scripts and agents (`rsk_`) follow on the same page under their own heading.
+- **New key** opens a dialog asking for **Name**, **Access**: **Published**, or **Drafts and published** (preview), and an optional end date (E2E).
 - After **Create** the dialog shows the full key once with **Copy** and "You cannot see this again" (E2E).
 - A published key is prefixed `rk_pub_` and a preview key `rk_prv_` (Unit).
-- The key is stored only as a hash; Resotone cannot show it again (Integration, API). [CLARIFY: how the key is stored.]
-- The name is required and unique in the project (Unit, API).
+- The key is stored only as a hash (SHA-256 of its secret), with its last four characters for the list; Resotone cannot show it again (Integration, API).
+- The name is required and unique among the project's delivery keys that are not revoked, whatever the case of its letters (Unit, API).
 - A key is read-only: it cannot create, change or delete anything (API).
 - A key is bound to one project and cannot read another's content (API).
-- Keys have no expiry unless the person sets one (E2E). [CLARIFY: expiry date, last-used time and a key for writing (for a coding agent or a script) are not in the sources.]
-- The key never appears in Activity, logs or telemetry (Unit, Integration).
+- Keys have no expiry unless the person sets one; a key with an end date works to the end of that day (Unit, Integration).
+- The key never appears in logs, traces, error reports or telemetry (Unit, Integration). Waits for M11: the same for Activity, which does not exist yet.
+- The answer to a preview key is never stored by a cache, and every delivery answer varies on the credential and the project (Unit).
 
 ```gherkin
 Scenario: Create a preview key
@@ -841,22 +842,22 @@ Scenario: Name already used
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: `POST /api/v1/projects/{project}/api-keys`; the full key is only in this response. 401, 403, 404, 422.
+- Role: project Developer and Admin. Others do not see the keys.
+- API: `GET` and `POST /api/v1/api-keys` with the project in `X-Resotone-Project`, `access` in the body; the full key is only in the answer to `POST`. 400, 401, 403, 409 (`name_taken`, or as many keys as a project can hold).
 - User feedback: spinner; the key dialog is modal; copy failure says "Select and copy the text"; empty state "No keys yet. Create one so your site can read content".
-- Activity: `apikey.created` ("created the API key").
+- Activity: `apikey.created` ("created the API key"). Waits for M11.
 - Telemetry and errors: `apikey.created` (access only). Never the key.
 - Background work: no.
 - PR: resotone 10 (screen), resotone 1 (keys move to the project).
 
 ### US-R337 - Revoke an API key
-As a project Admin, I want to revoke a key, so that a leaked or unused key stops working.
-- **Revoke** on a row opens a confirmation that names the key and says the sites using it will stop getting content (E2E). [CLARIFY: confirmation not designed; assumed.]
-- After confirming, the key stops working at once; the next delivery call with it gets 401 (API).
-- The row disappears, or shows "Revoked" for a while (E2E). [CLARIFY]
+As a project Admin or developer, I want to revoke a key, so that a leaked or unused key stops working.
+- **Revoke** on a row opens a confirmation that names the key and says the sites using it will stop getting content (E2E).
+- After confirming, the key stops working at once; the next delivery call with it gets 401 (API, E2E).
+- The row disappears (E2E).
 - A revoked key cannot be brought back; a new key is created instead (API).
-- Revoking is written to Activity (Integration).
-- Only an Admin may revoke (API).
+- Revoking is written to Activity (Integration). Waits for M11: Activity does not exist yet. The server's log names who revoked which key.
+- Only a Developer or Admin of the project may revoke (API).
 
 ```gherkin
 Scenario: Revoke
@@ -867,12 +868,12 @@ Scenario: Revoke
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: `DELETE /api/v1/projects/{project}/api-keys/{id}`. 401, 403, 404. Delivery calls with the key then get 401.
+- Role: project Developer and Admin.
+- API: `DELETE /api/v1/api-keys/{id}` with the project in `X-Resotone-Project`. 400, 401, 403, 404. Delivery calls with the key then get 401.
 - User feedback: confirmation dialog; "Key revoked"; failure says why.
-- Activity: `apikey.revoked`.
-- Telemetry and errors: `apikey.revoked`. Sentry only for unexpected errors.
-- Background work: no (any key cache expires at once; see US-R366).
+- Activity: `apikey.revoked`. Waits for M11.
+- Telemetry and errors: `apikey.revoked` (access only). Sentry only for unexpected errors.
+- Background work: no (no key is cached; see US-R366).
 - PR: resotone 10.
 
 ---
@@ -1502,11 +1503,11 @@ Scenario: Missing translation
 
 ### US-R366 - Delivery errors, keys and which project a call is for
 As a developer, I want every call to be clear about which project it reads and why it fails, so that I can debug my site.
-- A call names its project through the key, because a key belongs to one project (API). [CLARIFY: not stated in the use cases (gap): the key, a header, or `RESOTONE_PROJECT`. The getting-started `.env` has `RESOTONE_PROJECT`, so what is it used for?]
+- A call names its project through the key, because a key belongs to one project; an `X-Scope-OrgID` header that names another project is refused with 403 (API). [CLARIFY: the getting-started `.env` has `RESOTONE_PROJECT`; what is it used for?]
 - A missing, malformed or revoked key returns 401 with a body that says which (API).
 - A key with access **Published** that asks for a draft gets the published version only, not an error (API).
 - A key can read only its own project; a different project's slug returns 404 (API, Integration).
-- A revoked key stops working within seconds, not minutes (API). [CLARIFY: how long a key may be cached.]
+- A revoked key stops working at the next call; no key is cached (API).
 - Error bodies never echo the key (Unit).
 - Failed authentications are rate limited per address (API). [CLARIFY: limits.]
 - Delivery calls never need a cookie and are not affected by Studio sessions (API).
@@ -2104,7 +2105,7 @@ Webhooks and keys
 25. Who may Run now (Publisher?); duplicate presses; call timeout; call history beyond the last call. (US-R333)
 26. Failure notification by email? (US-R334)
 27. Retry policy: tries, waits, statuses, Retry-After, scope of the limits. (US-R335)
-28. New key dialog fields; key storage; expiry and last used; a key for writing; Revoked state shown or row removed. (US-R336, US-R337)
+28. Answered in US-R336 and US-R337: the dialog asks for a name, an access and an optional end date; the row of a revoked key goes; keys that write are the `rsk_` keys.
 
 Activity and usage
 29. Target of **Open site** and where the site address is stored. (US-R340)

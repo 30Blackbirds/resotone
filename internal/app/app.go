@@ -206,6 +206,8 @@ func Run(ctx context.Context) error {
 	if deliveryDevAuth {
 		logger.Warn("dev_auth_active", "surface", "delivery", "header", "X-Scope-OrgID",
 			"detail", "RESONANS_DEV_AUTH=1 and no RESONANS_DELIVERY_TOKEN — /delivery trusts the header (dev/test only)")
+	} else if cfg.DeliveryToken == "" {
+		logger.Info("delivery_keys_only", "detail", "no RESONANS_DELIVERY_TOKEN — /delivery accepts the projects' own delivery keys and nothing else")
 	}
 
 	// --- Content model: each project's components, from the database (M3) ---
@@ -449,6 +451,7 @@ func Run(ctx context.Context) error {
 		Schemas:      registries,
 		Assets:       &mediaAssetResolver{media: mediaSvc},
 		ServiceToken: cfg.DeliveryToken,
+		Keys:         keyAdmin,
 		// Only the dev opt-in, decided before any I/O above, opens the header.
 		TrustHeaderWithoutToken: deliveryDevAuth,
 		PreviewSecret:           cfg.PreviewSecret,

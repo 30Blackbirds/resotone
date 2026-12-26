@@ -10,7 +10,7 @@ const route = useRoute()
 const tabs = computed(() => [
   { to: '/settings', label: t('General') },
   { to: '/members', label: t('Members') },
-  { to: '/tokens', label: t('Access tokens') },
+  { to: '/tokens', label: t('API keys') },
   { to: '/webhooks', label: t('Webhooks') },
   { to: '/profile', label: t('Profile') },
 ])

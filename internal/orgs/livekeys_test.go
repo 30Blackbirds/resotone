@@ -25,6 +25,10 @@ func (k fakeKeys) ListKeys(context.Context, uuid.UUID) ([]users.APIKey, error) {
 
 func (k fakeKeys) VerifyKey(context.Context, string) (auth.Actor, error) { return k.actor, k.err }
 
+func (k fakeKeys) VerifyDeliveryKey(context.Context, string) (auth.Actor, error) {
+	return k.actor, k.err
+}
+
 type fakeDeleted struct {
 	deleted bool
 	names   map[uuid.UUID]string // nil: the project has no row
@@ -54,9 +58,12 @@ func TestLiveKeys(t *testing.T) {
 		{"tenant not a project id", fakeKeys{actor: auth.Actor{Tenant: "x"}}, fakeDeleted{}, auth.ErrInvalidKey},
 		{"state unknown", fakeKeys{actor: live}, fakeDeleted{err: boom}, boom},
 	} {
-		got, err := LiveKeys{KeyAdmin: c.keys, Projects: c.projects}.VerifyKey(ctx, "k")
-		if !errors.Is(err, c.want) || (c.want == nil && got.Tenant != project) {
-			t.Errorf("%s: %+v, %v; want %v", c.name, got, err, c.want)
+		keys := LiveKeys{KeyAdmin: c.keys, Projects: c.projects}
+		for kind, verify := range map[string]func(context.Context, string) (auth.Actor, error){"script": keys.VerifyKey, "delivery": keys.VerifyDeliveryKey} {
+			got, err := verify(ctx, "k")
+			if !errors.Is(err, c.want) || (c.want == nil && got.Tenant != project) {
+				t.Errorf("%s, %s key: %+v, %v; want %v", c.name, kind, got, err, c.want)
+			}
 		}
 	}
 }

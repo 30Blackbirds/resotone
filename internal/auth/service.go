@@ -14,28 +14,45 @@ import (
 // X-Scope-OrgID is server-set, never client-controllable.
 const ScopeOrgHeader = "X-Scope-OrgID"
 
-// ServiceMiddleware authenticates a trusted upstream service (the content
-// delivery path) and resolves the tenant from the X-Scope-OrgID header.
+// ServiceOptions configures ServiceMiddleware.
+type ServiceOptions struct {
+	// Token is the installation-wide service token. Empty accepts none.
+	Token string
+	// TrustHeaderWithoutToken (dev/test only) takes the tenant from the header
+	// alone while Token is empty. app.Run sets it only from DeliveryDevAuth(),
+	// which requires RESONANS_DEV_AUTH=1 and is never true in production.
+	TrustHeaderWithoutToken bool
+	// Keys verifies the projects' own delivery keys. nil accepts none.
+	Keys   DeliveryKeyVerifier
+	Logger *slog.Logger
+}
+
+// ServiceMiddleware authenticates the caller of the content delivery path and
+// puts the tenant it reads on the context as the Actor.
 //
-//   - serviceToken != "": an Authorization: Bearer <serviceToken> is required
-//     (constant-time compared). On success the tenant is taken from
-//     X-Scope-OrgID and put on the context as the Actor. A missing/invalid
-//     token → 401. This is the production shape.
-//   - serviceToken == "" and trustHeaderWithoutToken (dev/test only): the
-//     request passes through; if an X-Scope-OrgID header is present a dev service
-//     Actor is set from it. app.Run sets the flag only from DeliveryDevAuth(),
-//     which requires RESONANS_DEV_AUTH=1 and is never true in production.
-//   - serviceToken == "" without the flag: every request is refused with 401.
-//     The middleware does not rely on the boot gate to stay closed: a caller
-//     that passes an empty token by mistake gets a closed surface, not an open one.
+//   - Authorization: Bearer <Token> (constant-time compared): the tenant is
+//     taken from X-Scope-OrgID.
+//   - Authorization: Bearer <delivery key>: the tenant is the key's own
+//     project (serveDeliveryKey).
+//   - no Token configured and TrustHeaderWithoutToken (dev/test only): the
+//     request passes through; if an X-Scope-OrgID header is present a dev
+//     service Actor is set from it.
+//   - anything else is 401. The middleware does not rely on the configuration
+//     to stay closed: with an empty Token and no flag, only a key gets in.
 //
-// With a token configured the flag changes nothing.
-//
-// The delivery path serves ONLY published content (enforced by the handlers).
-func ServiceMiddleware(serviceToken string, trustHeaderWithoutToken bool, logger *slog.Logger) func(http.Handler) http.Handler {
+// Which content the actor may read is the handlers' decision.
+func ServiceMiddleware(opts ServiceOptions) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if serviceToken == "" && trustHeaderWithoutToken {
+			if validServiceToken(r.Header.Get("Authorization"), opts.Token) {
+				serveAs(next, w, r, Actor{Sub: "service", Tenant: r.Header.Get(ScopeOrgHeader)})
+				return
+			}
+			if key, ok := deliveryKeyIn(r); ok {
+				serveDeliveryKey(w, r, next, opts, key)
+				return
+			}
+			if opts.Token == "" && opts.TrustHeaderWithoutToken {
 				if org := r.Header.Get(ScopeOrgHeader); org != "" {
 					serveAs(next, w, r, Actor{Sub: "service-dev", Tenant: org})
 					return
@@ -43,16 +60,17 @@ func ServiceMiddleware(serviceToken string, trustHeaderWithoutToken bool, logger
 				next.ServeHTTP(w, r)
 				return
 			}
-			if !validServiceToken(r.Header.Get("Authorization"), serviceToken) {
-				if logger != nil {
-					logger.Warn("delivery_service_auth_failed")
-				}
-				unauthorized(w, "invalid service credential")
-				return
-			}
-			serveAs(next, w, r, Actor{Sub: "service", Tenant: r.Header.Get(ScopeOrgHeader)})
+			refuseService(w, opts)
 		})
 	}
+}
+
+// refuseService answers a request without a credential the path accepts.
+func refuseService(w http.ResponseWriter, opts ServiceOptions) {
+	if opts.Logger != nil {
+		opts.Logger.Warn("delivery_service_auth_failed")
+	}
+	unauthorized(w, "invalid service credential")
 }
 
 // validServiceToken reports whether authorization is "Bearer <want>". An empty

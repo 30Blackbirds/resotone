@@ -373,7 +373,7 @@ console.log(`${urls.size} files in ${outDir}`)
 Run it after fetching the content, for example:
 
 ```bash
-curl -fsS -H "Authorization: Bearer $RESONANS_DELIVERY_TOKEN" -H "X-Scope-OrgID: $TENANT" \
+curl -fsS -H "Authorization: Bearer $RESOTONE_DELIVERY_KEY" \
   "https://cms.example.com/delivery/v1/post/harbour" > harbour.json
 node download-images.mjs harbour.json public/media
 ```
