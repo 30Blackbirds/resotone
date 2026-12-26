@@ -23,6 +23,10 @@ var Settings = []string{
 	"app.auth", "app.invitation_link", "app.storage_sweep",
 }
 
+// SetSQL sets the settings $1 to the values $2 (Values), for a scope change
+// that is sent in a batch with what it is for.
+const SetSQL = `select set_config(n, v, true) from unnest($1::text[], $2::text[]) as s(n, v)`
+
 // Execer is the part of a transaction Set uses; pgx.Tx is one.
 type Execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
@@ -37,8 +41,7 @@ func Set(ctx context.Context, tx Execer, kv ...string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `select set_config(n, v, true) from unnest($1::text[], $2::text[]) as s(n, v)`,
-		Settings, values); err != nil {
+	if _, err := tx.Exec(ctx, SetSQL, Settings, values); err != nil {
 		return fmt.Errorf("rls: set scope: %w", err)
 	}
 	return nil

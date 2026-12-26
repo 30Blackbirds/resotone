@@ -2,7 +2,7 @@
 // Content: the COMBINED document list. Content types are not nav items; they are a
 // COLUMN here and a CHOICE when creating. Lists all active types with search, type
 // chips and a status filter, most recently updated first.
-import { GTIcon } from '@grundtone/vue'
+import { GTButton, GTEmptyState, GTIcon } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
 import { errorText } from '~/utils/errorText'
 import { documentTitle } from '~/utils/fieldLayout'
@@ -120,13 +120,18 @@ function cap(s: string) {
     </div>
 
     <p v-if="pending" class="rz-field__hint">{{ t('Fetching…') }}</p>
+    <!-- A project with no home page opens here (US-R041). -->
+    <GTEmptyState
+      v-else-if="data && !data.docs.length && !showBin"
+      :heading-level="2"
+      :title="t('No content yet')"
+      :text="t('Create the first document. The project then opens on the page whose address is home, or on the one chosen in Settings.')"
+    >
+      <GTButton variant="primary" @click="navigateTo('/content/new')">{{ t('New document') }}</GTButton>
+    </GTEmptyState>
     <p v-else-if="!rows.length" class="rz-field__hint" style="padding: 18px 0">
       <template v-if="showBin">{{ t('The bin is empty.') }}</template>
-      <template v-else>{{
-        q || typeFilter || statusFilter
-          ? t('No content matches the filters.')
-          : t('No content yet. Create the first with "Create new".')
-      }}</template>
+      <template v-else>{{ t('No content matches the filters.') }}</template>
     </p>
 
     <!--

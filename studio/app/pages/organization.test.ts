@@ -54,7 +54,6 @@ await stubManage(api)
 vi.stubGlobal('useInvitations', (await import('~/composables/useInvitations')).useInvitations)
 const components = {
   ...(await manageComponents()),
-  CopyBox: (await import('~/components/CopyBox.vue')).default,
   InvitationsInviteDialog: (await import('~/components/invitations/InviteDialog.vue')).default,
   InvitationsActions: (await import('~/components/invitations/Actions.vue')).default,
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
@@ -189,7 +188,7 @@ describe('the invited', () => {
     answered({ ...invitation('pending', { id: 'i2' }), mailed: false, link })
     await flushPromises()
     expect(rows()).toHaveLength(4)
-    expect(page.get('code').text()).toBe(link)
+    expect(page.get('.gt-copy-box__value').text()).toBe(link)
     expect(button('Send again')!.disabled).toBe(false)
     expect(button('Withdraw')).toBeDefined()
   })
@@ -258,7 +257,7 @@ describe('Invite member', () => {
     await invite()
     expect(toast.success).toHaveBeenCalledWith('Invitation sent')
     expect(rows()[3]![0]).toBe('Invited')
-    expect(page.find('code').exists()).toBe(false)
+    expect(page.find('.gt-copy-box__value').exists()).toBe(false)
   })
 
   it('shows the link to pass on when no mail was sent (US-R014)', async () => {
@@ -266,7 +265,7 @@ describe('Invite member', () => {
     api.createInvitation.mockResolvedValue({ ...invitation('pending'), mailed: false, link })
     await open()
     await invite()
-    expect(page.get('code').text()).toBe(link)
+    expect(page.get('.gt-copy-box__value').text()).toBe(link)
     expect(page.text()).toContain(`No email was sent. Send this link to ${INVITED.email}:`)
     expect(toast.success).not.toHaveBeenCalled()
   })

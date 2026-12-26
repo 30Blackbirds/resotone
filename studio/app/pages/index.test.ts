@@ -1,11 +1,11 @@
 // The overview for someone with no organisation yet (US-R020, US-R022).
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
 import { answer, clearRequests, manageComponents, stubManage } from '~/test/manage'
 import { plugins, resetNuxt, stubNuxt, stubShell } from '~/test/nuxt'
 import type { WorkspaceOrg } from '~/utils/workspace'
-import { band, organisation, person } from '../../test/fake'
+import { band, organisation, person, venue } from '../../test/fake'
 
 stubNuxt()
 const canCreateOrg = ref(true)
@@ -13,9 +13,11 @@ const me = ref<unknown>({ orgs: [] })
 const meError = ref(false)
 const orgs = ref<WorkspaceOrg[]>([])
 const enter = vi.fn()
+const openProject = vi.fn()
+const canCreateProject = ref(false)
 vi.stubGlobal('useArrival', () => ({ enter }))
 vi.stubGlobal('useWorkspace', () => ({
-  me, canCreateOrg, orgs, org: computed(() => orgs.value[0] ?? null), openProject: vi.fn(), projectOpen: ref(false), meError, canCreateProject: ref(false),
+  me, canCreateOrg, orgs, org: computed(() => orgs.value[0] ?? null), openProject, projectOpen: ref(false), meError, canCreateProject,
 }))
 const { useShell } = await stubShell()
 await stubManage()
@@ -29,6 +31,8 @@ beforeEach(() => {
   me.value = { orgs: [] }
   meError.value = false
   orgs.value = []
+  canCreateProject.value = false
+  openProject.mockClear()
   clearRequests()
   enter.mockClear()
 })
@@ -79,4 +83,74 @@ it('says which access comes through the organisation (US-R050)', () => {
   const p = (i: number, via: 'direct' | 'organisation') => ({ id: `p${i}`, name: band(i).name, orgId: 'o1', role: 'admin' as const, via })
   orgs.value = [org({ projects: [p(0, 'direct'), p(1, 'organisation')] })]
   expect(open().findAll('.ov__role').map((r) => r.text())).toEqual(['Admin', 'Admin · through the organisation'])
+})
+
+describe('the projects (US-R040)', () => {
+  const names = [band(0).name, band(1).name, band(2).name]
+  const projects = names.map((name, i) => ({ id: `p${i}`, name, orgId: 'o1', role: 'viewer' as const }))
+  const summary = (updatedAt: string, more = {}) => ({ domain: '', locales: [], documents: 0, updatedAt, ...more })
+  const cards = (w: VueWrapper) => w.findAll('.ov__card').map((c) => names.find((n) => c.text().includes(n)))
+  const byName = [...names].sort((a, b) => a.localeCompare(b))
+
+  async function show() {
+    orgs.value = [org({ projects })]
+    const w = open()
+    await flushPromises()
+    return w
+  }
+
+  it('shows the organisation, how many there are, and what each one is (AC-1, AC-2)', async () => {
+    answer('GET /api/v1/organisations/o1/projects?summary=1', {
+      projects: [
+        { id: 'p0', summary: summary(new Date(Date.now() - 2 * 3600_000).toISOString(), { domain: 'www.example.com', locales: ['da', 'en'], documents: 12 }) },
+        { id: 'p1', summary: summary('2026-01-02T10:00:00Z', { documents: 1 }) },
+      ],
+    })
+    const w = await show()
+    expect(w.get('.ov__sub').text()).toMatch(new RegExp(`^${organisation(0).name} ·\\s+3 projects$`))
+    const card = (name: string) => w.findAll('.ov__card').find((c) => c.text().includes(name))!
+    expect(card(names[0]!).findAll('.ov__line').map((l) => l.text())).toEqual(['www.example.com', '12 documents · da, en', 'Updated 2 h ago'])
+    expect(card(names[1]!).findAll('.ov__line').map((l) => l.text())).toEqual(['1 document', 'Updated 2 Jan 2026'])
+    expect(card(names[2]!).findAll('.ov__line')).toHaveLength(0)
+    await card(names[1]!).trigger('click')
+    expect(openProject).toHaveBeenCalledWith(projects[1])
+  })
+
+  it('sorts by the last change, or by name (AC-3)', async () => {
+    answer('GET /api/v1/organisations/o1/projects?summary=1', {
+      projects: [
+        { id: 'p0', summary: summary('2026-01-01T00:00:00Z') },
+        { id: 'p1', summary: summary('2026-03-01T00:00:00Z') },
+        { id: 'p2', summary: summary('2026-02-01T00:00:00Z') },
+      ],
+    })
+    const w = await show()
+    expect(cards(w)).toEqual([names[1], names[2], names[0]])
+    await w.get('select').setValue('name')
+    expect(cards(w)).toEqual(byName)
+  })
+
+  it('shows them by name when nothing more is known', async () => {
+    const w = await show()
+    expect(cards(w)).toEqual(byName)
+  })
+
+  it('narrows them with Search, and says when none is left (AC-3, AC-4)', async () => {
+    const w = await show()
+    const search = w.get('input[type="search"]')
+    await search.setValue(names[0]!.toUpperCase())
+    expect(cards(w)).toEqual([names[0]])
+    await search.setValue(venue(0).name)
+    expect(cards(w)).toEqual([])
+    expect(w.text()).toContain('No projects match the search.')
+  })
+
+  it('shows only the dashed "New project" card when there are none (AC-4)', () => {
+    canCreateProject.value = true
+    orgs.value = [org({ role: 'owner', canCreateProject: true })]
+    const w = open()
+    expect(w.findAll('.ov__card')).toHaveLength(0)
+    expect(w.get('.ov__grid').findAll('button').map((b) => b.text())).toEqual(['New project'])
+    expect(w.text()).not.toContain('No projects match the search.')
+  })
 })

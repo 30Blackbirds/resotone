@@ -73,7 +73,7 @@ const WORDS = /\p{L}{2,}/u
 /** Attributes and props whose value a person reads or hears. */
 const SAID = /^(alt|heading|label|lead|message|placeholder|text|title|(.*-)?(label|message|text))$/
 /** What stays the same in every language: names, keys and written examples. */
-const SAME = new Set(['Resotone', 'esc', 'Esc', 'Authorization', 'da', 'https://', 'https://www.example.com/preview/{type}/{slug}?token={token}'])
+const SAME = new Set(['Resotone', 'esc', 'Esc', 'Authorization', 'da', 'da, en', 'https://', 'https://www.example.com/preview/{type}/{slug}?token={token}'])
 /** Names of services and keys, and the version line of a problem report, which
  *  is written for the project's maintainers. */
 const NAMES = new Set(['Bandcamp', 'Vimeo', 'Tidal', 'Qobuz', 'Escape', 'Resotone version: '])

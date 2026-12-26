@@ -80,7 +80,7 @@ func (h *Handlers) withNavigation(ctx context.Context, tid uuid.UUID, env Envelo
 	if reg == nil {
 		return nil
 	}
-	dt, ok := reg.DocType(env.Type)
+	dt, ok := reg.DocType(reg.AskedType(env.Type, true))
 	if !ok {
 		return nil
 	}

@@ -62,17 +62,31 @@ func TestCheckName(t *testing.T) {
 
 func TestCheckComponentName(t *testing.T) {
 	for _, s := range []string{"schema", "preview", "singleton", "documents"} {
-		err := CheckComponentName(s)
+		err := CheckComponentName(s, KindGlobal)
 		if !errors.Is(err, ErrNameReserved) || !strings.Contains(err.Error(), s) {
 			t.Errorf("CheckComponentName(%q) = %v, want ErrNameReserved", s, err)
 		}
 	}
 	// Reserved words are exact: other casing is a different name.
-	if err := CheckComponentName("Schema"); err != nil {
+	if err := CheckComponentName("Schema", KindContentType); err != nil {
 		t.Errorf("Schema: %v", err)
 	}
-	if err := CheckComponentName("bad-name"); !errors.Is(err, ErrNameInvalid) {
-		t.Errorf("bad-name: %v", err)
+	// Only a global component's name may have dashes (US-R153).
+	for _, k := range []Kind{KindContentType, KindNestable, KindUniversal} {
+		if err := CheckComponentName("bad-name", k); !errors.Is(err, ErrNameInvalid) {
+			t.Errorf("bad-name as a %s: %v", k, err)
+		}
+	}
+	if err := CheckComponentName("top-menu", KindGlobal); err != nil {
+		t.Errorf("top-menu: %v", err)
+	}
+	for _, s := range []string{"-menu", "top menu", "2-menu", "a" + strings.Repeat("-", 64)} {
+		if err := CheckComponentName(s, KindGlobal); !errors.Is(err, ErrGlobalNameInvalid) {
+			t.Errorf("%q as a global: %v", s, err)
+		}
+	}
+	if err := CheckComponentName("", KindGlobal); !errors.Is(err, ErrNameRequired) {
+		t.Errorf("no name: %v", err)
 	}
 	// A field may be called what a component may not.
 	if err := CheckName("schema"); err != nil {

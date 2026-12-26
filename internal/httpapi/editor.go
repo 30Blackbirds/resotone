@@ -342,6 +342,10 @@ func (h *Handlers) publishChecked(w http.ResponseWriter, r *http.Request, tid uu
 			return false
 		}
 		observability.DocumentsPublished(r.Context(), "editor", 1)
+		if reg := schema.FromContext(r.Context()); h.components != nil && reg.DeliveredName(cur.Type) != cur.Type {
+			// The site finds it by its new name now; the cached model still says the old one.
+			h.components.Touched(tid)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"document": d, "alreadyPublished": false})
 		return true
 	}

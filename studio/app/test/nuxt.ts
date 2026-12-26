@@ -22,6 +22,7 @@ const VUE = [
   'inject',
   'provide',
   'useId',
+  'useTemplateRef',
 ] as const
 
 export const route = vue.reactive({ path: '/content', query: {} as Record<string, unknown>, meta: {} as Record<string, unknown> })

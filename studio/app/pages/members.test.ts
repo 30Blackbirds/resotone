@@ -32,7 +32,6 @@ const api = {
 await stubManage(api)
 vi.stubGlobal('useInvitations', (await import('~/composables/useInvitations')).useInvitations)
 const components = {
-  CopyBox: (await import('~/components/CopyBox.vue')).default,
   InvitationsInviteDialog: (await import('~/components/invitations/InviteDialog.vue')).default,
   InvitationsActions: (await import('~/components/invitations/Actions.vue')).default,
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
@@ -83,7 +82,7 @@ it('invites to the project as a member of its organisation, and shows the link w
   await flushPromises()
   await press('Send invitation')
   expect(api.createInvitation).toHaveBeenCalledWith('o1', expect.objectContaining({ orgRole: 'member', grants: [{ projectId: 'p1', role: 'editor' }] }))
-  expect(w.get('code').text()).toBe(link)
+  expect(w.get('.gt-copy-box__value').text()).toBe(link)
 })
 
 it('sends an invitation again in the organisation (US-R036)', async () => {

@@ -7,11 +7,12 @@ import { computed, defineComponent, h, ref } from 'vue'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { EditorDocument } from '~/utils/editor/types'
 import type { Global } from '~/utils/globals'
-import { band, text } from '../../../test/fake'
+import { band, person, text } from '../../../test/fake'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@grundtone/vue', async (real) => ({ ...(await real<object>()), useToast: () => toast }))
-vi.mock('~/utils/telemetry', () => ({ track: vi.fn() }))
+const track = vi.hoisted(() => vi.fn())
+vi.mock('~/utils/telemetry', () => ({ track }))
 vi.mock('~/components/editor/HistoryPanel.vue', () => ({ __esModule: true, default: defineComponent({ render: () => null }) }))
 // One text field is enough to change something.
 vi.mock('~/components/editor/FieldForm.vue', () => ({
@@ -28,7 +29,7 @@ stubNuxt()
 const role = ref<string | null>('publisher')
 vi.stubGlobal('useWorkspace', () => ({ role, projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
-vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [] }, schema: async () => ({ blocks: [] }), documentProblems: async () => [] }))
+vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [] }), documentProblems: async () => [] }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
 vi.stubGlobal('useMediaOverlay', (await import('~/composables/useMediaOverlay')).useMediaOverlay)
 
@@ -178,6 +179,80 @@ describe('adding a navigation with unsaved changes', () => {
     expect(document.body.textContent).toContain('Leave without saving?')
     await press('Stay')
     expect(document.querySelector<HTMLInputElement>('[name="tagline"]')!.value).toBe(text(2))
+  })
+})
+
+describe('two people in the same settings (US-R155 AC-8)', () => {
+  const conflict = { statusCode: 409, data: { code: 'version_conflict', version: 7, editor: 'u2' } }
+  async function meet() {
+    await openGlobal()
+    await type(text(2))
+    api.saveDraft.mockRejectedValueOnce(conflict)
+    api.draft.mockResolvedValueOnce(document_({ tagline: text(3) }))
+    await save()
+    expect(document.body.textContent).toContain(`${person(1).name} saved a newer version.`)
+    expect(document.body.textContent).toContain('This changed while you edited it')
+  }
+  const tagline = () => document.querySelector<HTMLInputElement>('[name="tagline"]')!.value
+
+  it('takes theirs with Reload', async () => {
+    await meet()
+    await press('Reload')
+    expect(tagline()).toBe(text(3))
+    expect(button('Save')!.disabled).toBe(true)
+    expect(document.body.textContent).not.toContain('Someone else saved')
+  })
+
+  it('keeps mine on top of theirs, to be saved', async () => {
+    await meet()
+    await press('Keep mine')
+    expect(tagline()).toBe(text(2))
+    await save()
+    expect(api.saveDraft).toHaveBeenLastCalledWith('site', expect.objectContaining({ body: { tagline: text(2) } }))
+  })
+})
+
+describe('a renamed navigation (US-R154 AC-4)', () => {
+  it('is a change to publish, under its old name until then', async () => {
+    globals[0]!.component.liveName = 'header'
+    globals[0]!.document.status = 'published'
+    api.draft.mockResolvedValueOnce({ ...document_({}), status: 'published' })
+    await openGlobal()
+    expect(document.querySelector('[role="tab"]')!.textContent).toContain('Changed')
+    expect(document.body.textContent).toContain('The site still finds this as "header".')
+    // There are no changes to discard: the name is not part of the draft.
+    expect(button('Discard changes')).toBeUndefined()
+    api.publish.mockResolvedValueOnce({ document: { ...document_({}), status: 'published' }, alreadyPublished: false })
+    await press('Publish')
+    expect(track).toHaveBeenCalledWith('global.published', { component: 'site' })
+    expect(document.body.textContent).not.toContain('The site still finds this')
+    expect(document.querySelector('[role="tab"]')!.textContent).toContain('Published')
+  })
+})
+
+describe('who adds a navigation (US-R153 AC-5)', () => {
+  it.each([
+    ['admin', true],
+    ['developer', true],
+    ['publisher', false],
+    ['editor', false],
+    ['viewer', false],
+  ])('%s: %s', async (as, may) => {
+    role.value = as
+    await openGlobal()
+    expect(!!button('Add navigation')).toBe(may)
+  })
+
+  it('takes a name with dashes, and says which signs a name may have (AC-8)', async () => {
+    role.value = 'developer'
+    await openGlobal()
+    await press('Add navigation')
+    await type('foot menu', 'name')
+    await press('Add')
+    expect(document.body.textContent).toContain('Start with a letter; then letters, digits, - and _ only.')
+    await type('foot-menu', 'name')
+    await press('Add')
+    expect(globals.map((g) => g.component.name)).toContain('foot-menu')
   })
 })
 

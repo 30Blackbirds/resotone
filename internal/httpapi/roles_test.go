@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 113 {
+	if len(routes) != 117 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -42,7 +42,8 @@ func TestEveryRouteHasARole(t *testing.T) {
 		isRead := strings.HasPrefix(rt.Pattern, "GET ")
 		isAdminOnly := strings.Contains(rt.Pattern, " /api/v1/users") || strings.Contains(rt.Pattern, " /api/v1/invitations")
 		isDeveloper := strings.Contains(rt.Pattern, " /api/v1/webhooks") || strings.Contains(rt.Pattern, " /api/v1/api-keys") ||
-			rt.Pattern == "PUT /api/v1/settings" || rt.Pattern == "PUT /api/v1/settings/preview"
+			rt.Pattern == "PUT /api/v1/settings" || rt.Pattern == "PUT /api/v1/settings/preview" ||
+			rt.Pattern == "PUT /api/v1/settings/home" || rt.Pattern == "PUT /api/v1/settings/locales"
 		if isAdminOnly && rt.MinRole != auth.RoleAdmin {
 			t.Errorf("%s must be admin only, got %v", rt.Pattern, rt.MinRole)
 		}
@@ -134,7 +135,8 @@ func TestRouterEnforcesRoles(t *testing.T) {
 		// Publisher publishes, and adding or renaming a navigation is an Admin's.
 		{auth.RoleViewer, http.MethodPut, "/api/v1/globals/General/draft", true, http.StatusForbidden},
 		{auth.RoleEditor, http.MethodPost, "/api/v1/globals/General/publish", true, http.StatusForbidden},
-		{auth.RoleDeveloper, http.MethodPost, "/api/v1/globals", true, http.StatusForbidden},
+		{auth.RolePublisher, http.MethodPost, "/api/v1/globals", true, http.StatusForbidden},
+		{auth.RoleDeveloper, http.MethodPost, "/api/v1/globals", false, 0},
 		{auth.RoleDeveloper, http.MethodPatch, "/api/v1/globals/Header", true, http.StatusForbidden},
 		{auth.RoleViewer, http.MethodGet, "/api/v1/globals", false, 0},
 		{auth.RoleEditor, http.MethodPut, "/api/v1/globals/General/draft", false, 0},
@@ -242,8 +244,8 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 		}
 		// The route table has 86 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 109 {
-			t.Fatalf("%s: checked %d routes, want 109", tc.name, checked)
+		if checked != 113 {
+			t.Fatalf("%s: checked %d routes, want 113", tc.name, checked)
 		}
 	}
 }

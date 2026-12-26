@@ -81,7 +81,6 @@ vi.stubGlobal('useMediaOverlay', useMediaOverlay)
 const { useShell, useEditorCommands, IN_OVERLAY } = await stubShell()
 const components = {
   ...(await manageComponents()),
-  CopyBox: (await import('~/components/CopyBox.vue')).default,
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
   ShellStatusLamp: (await import('./StatusLamp.vue')).default,
 }
@@ -559,10 +558,64 @@ describe('the create dialogs', () => {
     expect(document.body.textContent).toContain(`In ${ORG}`)
     await fill(`  ${P4} `)
     await submit()
-    expect(api.createProject).toHaveBeenCalledWith('o1', P4)
+    expect(api.createProject).toHaveBeenCalledWith('o1', { name: P4 })
     expect(loadMe).toHaveBeenCalled()
     expect(openProject).toHaveBeenCalledWith({ id: 'new', name: P4, orgId: 'o1', role: 'admin' })
     expect(useShell().dialog.value).toBeNull()
+    w.unmount()
+  })
+
+  async function newProject() {
+    const w = await mountIt('./CreateDialog.vue', { kind: 'project' })
+    useShell().dialog.value = 'new-project'
+    await tick()
+    await fill(P4)
+    return w
+  }
+  const start = async (label: string) => {
+    ;($$('.gt-modal [role="radio"], .gt-modal input[type="radio"]').find((r) => (r.closest('label') ?? r).textContent!.includes(label)) as HTMLElement).click()
+    await tick()
+  }
+
+  it('sends the site, the languages and the project to copy from (US-R043 AC-1, AC-8)', async () => {
+    const w = await newProject()
+    expect(document.body.textContent).toContain('You can add it later')
+    await type('Site URL', ' kobber.example ')
+    await type('Languages', 'da, en,da')
+    expect(document.body.textContent).not.toContain('Project to copy from')
+    await start('Components from another project')
+    await submit()
+    expect(document.body.textContent).toContain('Choose a project.')
+    expect(api.createProject).not.toHaveBeenCalled()
+    // Only projects the person can open, by organisation.
+    const offered = [...field('Project to copy from').querySelectorAll('option')].map((o) => o.textContent!.trim())
+    expect(offered).toEqual(['Choose a project', woody.name, P3])
+    await type('Project to copy from', 'p3')
+    await submit()
+    expect(api.createProject).toHaveBeenCalledWith('o1', { name: P4, siteUrl: 'kobber.example', locales: ['da', 'en'], componentsFrom: 'p3' })
+    w.unmount()
+  })
+
+  it.each([
+    ['invalid_site_url', 400, 'Enter the address of a site'],
+    ['invalid_locales', 400, 'Use language codes such as da'],
+    ['organisation_deleted', 409, 'The organisation has just been deleted.'],
+  ])('says what is wrong with a new project: %s', async (code, statusCode, say) => {
+    api.createProject.mockRejectedValue({ statusCode, data: { code } })
+    const w = await newProject()
+    await submit()
+    expect(document.body.textContent).toContain(say)
+    expect(useShell().dialog.value).toBe('new-project')
+    w.unmount()
+  })
+
+  it('says when the project to copy from is gone', async () => {
+    api.createProject.mockRejectedValue({ statusCode: 409, data: { code: 'source_not_found' } })
+    const w = await newProject()
+    await start('Components from another project')
+    await type('Project to copy from', 'p3')
+    await submit()
+    expect(document.body.textContent).toContain('That project is gone, or you can no longer open it.')
     w.unmount()
   })
 
@@ -633,7 +686,7 @@ describe('the create dialogs', () => {
     const w = await newOrganisation()
     await type('Invite members', `${person(0).email}, ${person(1).email}`)
     await submit()
-    expect($('code')!.textContent).toBe(link)
+    expect($('.gt-copy-box__value')!.textContent).toBe(link)
     expect(document.body.textContent).toContain(`Not invited: ${person(1).email}.`)
     expect(switchOrg).toHaveBeenCalledWith('o9')
     await press('Done')
@@ -676,7 +729,7 @@ describe('the create dialogs', () => {
     sent({ id: 'i1', email: person(0).email, mailed: false, link })
     await tick()
     await tick()
-    expect($('code')!.textContent).toBe(link)
+    expect($('.gt-copy-box__value')!.textContent).toBe(link)
     await press('Done')
     expect(useShell().dialog.value).toBeNull()
     w.unmount()

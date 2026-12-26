@@ -1369,10 +1369,10 @@ As a developer, I want to add another navigation, so that the site can have a he
 - **Add** creates it and a new tab appears (E2E, API).
 - **Cancel** and Esc close without creating (E2E).
 - A name that is empty or already taken is refused with a message and the dialog stays open (Unit, API).
-- Only Admin (and Developer role) sees **Add navigation**; Assumed in the use case. [CLARIFY: C59 the button is in an overlay editors use]
+- Only Admin (and Developer role) sees **Add navigation** (Unit, API). [CLARIFY: C59 the button is in an overlay editors use]
 - Each navigation is its own component or an entry of one `navigation` component. [CLARIFY: C60; the redesign and the dialog say "component", the Components sample shows one Global `navigation` with a `name` field]
 - Removing a navigation is not designed. [CLARIFY: C61]
-- The name may be used in a URL by the site, so letters, digits and dashes are allowed (Unit). [CLARIFY: C60]
+- The name may be used in a URL by the site, so letters, digits, dashes and underscores are allowed, a letter first (Unit, API).
 
 ```gherkin
 Scenario: Add a sidebar navigation
@@ -1400,7 +1400,7 @@ As a developer, I want to rename a navigation, so that its name matches what the
 - **Rename** on a navigation tab opens a dialog with the current name; the person types a new name and saves (E2E). [CLARIFY: Assumed in the use case; not designed. C62]
 - Studio warns: "The site asks for this navigation by name. Change the site as well, or it will stop finding it." and needs a second click to continue (E2E).
 - A name that is empty or taken is refused (Unit, API).
-- The delivery API serves the navigation under the new name from the next publish; the old name no longer answers. [CLARIFY: C62 does the old name redirect for a while?]
+- The delivery API serves the navigation under the new name from the next publish; the old name no longer answers. Until then only the old name does, the tab shows "Changed" and says so, and the old name stays taken (API, Integration, Unit). [CLARIFY: C62 does the old name redirect for a while?]
 - Admin only (Assumed) (API 403). [CLARIFY: C59]
 - The prototype's **Rename** has no action.
 
@@ -1431,7 +1431,7 @@ As an editor and a Publisher, I want to save and publish the global settings, so
 - Whether **Save** and **Publish** cover all tabs or only the open one is not stated. [CLARIFY: C64]
 - Global settings has draft and published states but the overlay shows no status lamp, no History and no way to discard. [CLARIFY: C65; add them or not in the first version?]
 - Webhooks "Draft saved" and "Published" are called as for documents (Integration).
-- Two people editing the same global settings: as US-R141 (API).
+- Two people editing the same global settings: as US-R141, with **Reload** and **Keep mine** (API, Unit).
 - Closing the overlay with unsaved changes asks first (US-R101) (E2E).
 - A failed save keeps the person's changes and says so (E2E).
 

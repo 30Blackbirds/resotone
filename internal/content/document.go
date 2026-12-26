@@ -135,6 +135,8 @@ func (d Document) IsDeleted() bool { return d.DeletedAt != nil }
 type ListFilter struct {
 	Type   string
 	Status string
+	// Slug keeps only the documents whose slug is exactly this.
+	Slug string
 	// Deleted selects which side of the bin to list. The zero value excludes
 	// deleted documents, so every existing caller keeps its meaning and no
 	// deleted document can appear in a listing by accident.

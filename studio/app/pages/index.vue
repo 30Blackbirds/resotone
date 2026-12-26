@@ -2,10 +2,11 @@
 // The projects overview (US-R100, US-R023): the open organisation's projects
 // as windows on the desk. A click opens the project in the editor. A normal
 // page, not an overlay: no project is open here.
-import { GTAlert, GTButton, GTCard, GTIcon, GTInput } from '@grundtone/vue'
-import { disabledNote, projectRoleLabel, type WorkspaceProject } from '~/utils/workspace'
+import { GTAlert, GTButton, GTCard, GTIcon, GTInput, GTSelect } from '@grundtone/vue'
+import { sortProjects, summaryLines, type ProjectSort, type ProjectSummary } from '~/utils/projects'
+import { DEV_ORG_ID, disabledNote, projectRoleLabel, type WorkspaceProject } from '~/utils/workspace'
 
-const { t } = useT()
+const { t, date } = useT()
 const shell = useShell()
 const ws = useWorkspace()
 const { enter } = useArrival()
@@ -16,11 +17,34 @@ onMounted(() => {
   if (ws.projectOpen.value) ws.leaveProject()
 })
 
+// What the cards say beside the name. Without it, or in dev mode, they are
+// shown with the name alone.
+const summaries = ref<ReadonlyMap<string, ProjectSummary>>(new Map())
+watch(
+  () => [ws.org.value?.id, ws.org.value?.disabled] as const,
+  async ([id, disabled]) => {
+    summaries.value = new Map()
+    if (!id || id === DEV_ORG_ID || disabled) return
+    const found = await useOrganisations().summaries(id).catch(() => null)
+    if (found && id === ws.org.value?.id) summaries.value = found
+  },
+  { immediate: true },
+)
+const lines = (p: WorkspaceProject) => {
+  const s = summaries.value.get(p.id)
+  return s ? summaryLines(t, date, s) : []
+}
+
+const sort = ref<ProjectSort>('updated')
+const sorts = computed(() => [
+  { value: 'updated', label: t('Last updated') },
+  { value: 'name', label: t('Name') },
+])
 const q = ref('')
 const projects = computed(() => {
   const needle = q.value.trim().toLocaleLowerCase()
   const list = ws.org.value?.projects ?? []
-  return needle ? list.filter((p) => p.name.toLocaleLowerCase().includes(needle)) : list
+  return sortProjects(needle ? list.filter((p) => p.name.toLocaleLowerCase().includes(needle)) : list, sort.value, summaries.value)
 })
 const count = computed(() => ws.org.value?.projects.length ?? 0)
 
@@ -64,7 +88,10 @@ function open(p: WorkspaceProject) {
       <GTAlert v-else-if="ws.org.value?.disabled" variant="warning" class="ov__alert">{{ disabledNote(t, ws.org.value.name) }}</GTAlert>
 
       <template v-else-if="ws.orgs.value.length">
-        <GTInput v-if="count > 1" v-model="q" type="search" :label="t('Search projects')" :placeholder="t('Search')" block class="ov__search" />
+        <div v-if="count > 1" class="ov__find">
+          <GTInput v-model="q" type="search" :label="t('Search projects')" :placeholder="t('Search')" block class="ov__search" />
+          <GTSelect v-model="sort" placeholder="" name="sort" :label="t('Sort by')" :options="sorts" />
+        </div>
         <div class="ov__grid">
           <GTCard
             v-for="p in projects"
@@ -76,6 +103,7 @@ function open(p: WorkspaceProject) {
             class="ov__card"
             @click.prevent="open(p)"
           >
+            <span v-for="line in lines(p)" :key="line" class="ov__line">{{ line }}</span>
             <span v-if="p.role" class="ov__role">{{ projectRoleLabel(t, p.role) }}<template v-if="p.via === 'organisation'"> · {{ t('through the organisation') }}</template></span>
           </GTCard>
           <button v-if="ws.canCreateProject.value" type="button" class="ov__new" @click="shell.newProject()">
@@ -111,8 +139,17 @@ function open(p: WorkspaceProject) {
   color: var(--rz-text-muted);
 }
 .ov__alert,
-.ov__search {
+.ov__find {
   margin-top: 24px;
+}
+.ov__find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 16px;
+}
+.ov__search {
+  flex: 1 1 220px;
 }
 .ov__grid {
   display: grid;
@@ -133,7 +170,13 @@ function open(p: WorkspaceProject) {
 .ov__card :deep(.gt-card__arrow) {
   display: none;
 }
+.ov__line {
+  display: block;
+  overflow-wrap: anywhere;
+}
 .ov__role {
+  display: block;
+  margin-top: 8px;
   font: 12px var(--rz-font-mono);
   color: var(--rz-text-muted);
 }

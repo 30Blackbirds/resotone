@@ -2,7 +2,6 @@ package settings
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -44,73 +43,90 @@ func (s *PostgresStore) inTx(ctx context.Context, tenantID uuid.UUID, fn func(pg
 	return nil
 }
 
+// read scans one column of the tenant's row into dest, which stays as it is
+// when there is no row.
+func (s *PostgresStore) read(ctx context.Context, tenantID uuid.UUID, column string, dest any) error {
+	return s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select `+column+` from resonans_app.tenant_settings where tenant_id = $1`, tenantID).Scan(dest)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("settings: read %s: %w", column, err)
+		}
+		return nil
+	})
+}
+
+// write stores one column of the tenant's row, making the row if needed.
+func (s *PostgresStore) write(ctx context.Context, tenantID uuid.UUID, column string, value any) error {
+	return s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx,
+			`insert into resonans_app.tenant_settings (tenant_id, `+column+`, updated_at)
+			 values ($1, $2, now())
+			 on conflict (tenant_id) do update set `+column+` = excluded.`+column+`, updated_at = now()`,
+			tenantID, value); err != nil {
+			return fmt.Errorf("settings: write %s: %w", column, err)
+		}
+		return nil
+	})
+}
+
+// list is a jsonb column's value: an empty list, never null.
+func list(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
+}
+
+// EnabledTypes implements Store. No row = all types enabled (empty).
 func (s *PostgresStore) EnabledTypes(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
 	var out []string
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var raw []byte
-		err := tx.QueryRow(
-			ctx,
-			`select enabled_types from resonans_app.tenant_settings where tenant_id = $1`, tenantID,
-		).Scan(&raw)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // no row = all types enabled (empty slice)
-		}
-		if err != nil {
-			return fmt.Errorf("settings: read: %w", err)
-		}
-		return json.Unmarshal(raw, &out)
-	})
+	err := s.read(ctx, tenantID, "enabled_types", &out)
 	return out, err
 }
 
+// SetEnabledTypes implements Store.
 func (s *PostgresStore) SetEnabledTypes(ctx context.Context, tenantID uuid.UUID, types []string) error {
-	if types == nil {
-		types = []string{}
-	}
-	raw, err := json.Marshal(types)
-	if err != nil {
-		return fmt.Errorf("settings: marshal: %w", err)
-	}
-	return s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx,
-			`insert into resonans_app.tenant_settings (tenant_id, enabled_types, updated_at)
-			 values ($1, $2, now())
-			 on conflict (tenant_id) do update set enabled_types = excluded.enabled_types, updated_at = now()`,
-			tenantID, raw)
-		if err != nil {
-			return fmt.Errorf("settings: upsert: %w", err)
-		}
-		return nil
-	})
+	return s.write(ctx, tenantID, "enabled_types", list(types))
 }
 
+// PreviewURL implements Store.
 func (s *PostgresStore) PreviewURL(ctx context.Context, tenantID uuid.UUID) (string, error) {
 	var out string
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx,
-			`select preview_url from resonans_app.tenant_settings where tenant_id = $1`, tenantID,
-		).Scan(&out)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("settings: read preview url: %w", err)
-		}
-		return nil
-	})
+	err := s.read(ctx, tenantID, "preview_url", &out)
 	return out, err
 }
 
+// SetPreviewURL implements Store.
 func (s *PostgresStore) SetPreviewURL(ctx context.Context, tenantID uuid.UUID, template string) error {
-	return s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx,
-			`insert into resonans_app.tenant_settings (tenant_id, preview_url, updated_at)
-			 values ($1, $2, now())
-			 on conflict (tenant_id) do update set preview_url = excluded.preview_url, updated_at = now()`,
-			tenantID, template)
-		if err != nil {
-			return fmt.Errorf("settings: upsert preview url: %w", err)
-		}
-		return nil
-	})
+	return s.write(ctx, tenantID, "preview_url", template)
+}
+
+// Locales implements Store.
+func (s *PostgresStore) Locales(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	var out []string
+	err := s.read(ctx, tenantID, "locales", &out)
+	return out, err
+}
+
+// SetLocales implements Store.
+func (s *PostgresStore) SetLocales(ctx context.Context, tenantID uuid.UUID, locales []string) error {
+	return s.write(ctx, tenantID, "locales", list(locales))
+}
+
+// HomePage implements Store.
+func (s *PostgresStore) HomePage(ctx context.Context, tenantID uuid.UUID) (uuid.UUID, error) {
+	var out *uuid.UUID
+	if err := s.read(ctx, tenantID, "home_document_id", &out); err != nil || out == nil {
+		return uuid.Nil, err
+	}
+	return *out, nil
+}
+
+// SetHomePage implements Store.
+func (s *PostgresStore) SetHomePage(ctx context.Context, tenantID, document uuid.UUID) error {
+	var id *uuid.UUID
+	if document != uuid.Nil {
+		id = &document
+	}
+	return s.write(ctx, tenantID, "home_document_id", id)
 }

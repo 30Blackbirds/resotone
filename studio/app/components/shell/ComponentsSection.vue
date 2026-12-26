@@ -24,6 +24,7 @@ import { apiError } from '~/utils/editor/errors'
 import { apiText, errorText } from '~/utils/errorText'
 import { componentKinds, settingLabels, typeLabels } from '~/utils/fieldOptions'
 import { componentNameProblem, moveItem } from '~/utils/globals'
+import { GLOBAL_NAME } from '~/utils/names'
 import { track } from '~/utils/telemetry'
 import { atLeast } from '~/utils/workspace'
 
@@ -416,15 +417,16 @@ async function restore(name: string) {
 const form = reactive({ open: false, renaming: false, name: '', kind: 'nestable' as ComponentKind, tried: false, warned: false, error: '', busy: false })
 const formError = computed(() => {
   if (!form.tried) return ''
-  const why = componentNameProblem(form.name, components.value.map((c) => c.name), form.renaming ? current.value?.name : '')
+  const why = componentNameProblem(form.name, components.value.map((c) => c.name), form.renaming ? current.value?.name : '', form.kind === 'global' ? GLOBAL_NAME : undefined)
   if (why === 'taken') return t('The project already has a component with this name.')
+  if (why === 'shape' && form.kind === 'global') return t('Start with a letter; then letters, digits, - and _ only.')
   return why ? nameMessage(why) : ''
 })
 function startCreate() {
   Object.assign(form, { open: true, renaming: false, name: '', kind: 'nestable', tried: false, warned: false, error: '', busy: false })
 }
 function startRename() {
-  Object.assign(form, { open: true, renaming: true, name: current.value!.name, tried: false, warned: false, error: '', busy: false })
+  Object.assign(form, { open: true, renaming: true, name: current.value!.name, kind: current.value!.kind, tried: false, warned: false, error: '', busy: false })
 }
 async function submit() {
   form.tried = true

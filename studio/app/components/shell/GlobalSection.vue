@@ -7,7 +7,8 @@
 //
 // The tab is in the address (?tab=), so it survives a reload. Leaving a tab or
 // the window with unsaved changes asks first.
-import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, GTTabs, useToast } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
+import ConflictDialog from '~/components/editor/ConflictDialog.vue'
 import FieldForm from '~/components/editor/FieldForm.vue'
 import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
 import NavigationEditor from '~/components/globals/NavigationEditor.vue'
@@ -18,7 +19,7 @@ import { lampFor } from '~/utils/editor/status'
 import type { Member } from '~/utils/editor/types'
 import { problemText } from '~/utils/components'
 import { formFields, itemsOf, navigationField, componentNameProblem, pickTab, type Global, type NavItem } from '~/utils/globals'
-import { tabLabel } from '~/utils/names'
+import { GLOBAL_NAME, tabLabel } from '~/utils/names'
 import { track } from '~/utils/telemetry'
 import { atLeast } from '~/utils/workspace'
 
@@ -35,6 +36,8 @@ const { editor, schema, documentProblems } = useResonans()
 // still decides.
 const canEdit = computed(() => !ws.role.value || atLeast(ws.role.value, 'editor'))
 const canPublish = computed(() => !ws.role.value || atLeast(ws.role.value, 'publisher'))
+// A developer adds a navigation; renaming one changes what the site asks for.
+const canAdd = computed(() => !ws.role.value || atLeast(ws.role.value, 'developer'))
 const canAdmin = computed(() => !ws.role.value || atLeast(ws.role.value, 'admin'))
 
 const globals = ref<Global[]>([])
@@ -107,11 +110,6 @@ function leave(yes: boolean) {
   leaving.value = false
   answer(yes)
 }
-// GTTabs also tells of a click on the open tab, without asking mayLeave first:
-// opening it again would throw away what is not saved.
-function onTab(id: string) {
-  if (id !== current.value?.component.id) void openTab(byId(id).component.name)
-}
 async function openTab(name: string) {
   await router.replace({ query: { ...route.query, tab: name } })
   ed.problems.value = []
@@ -121,7 +119,8 @@ async function openTab(name: string) {
 
 const lamp = (id: string) => {
   const g = byId(id)
-  const l = lampFor(t, g.document.status)
+  // A new name the site does not use yet is a change to publish (US-R154).
+  const l = lampFor(t, g.component.liveName ? 'changed' : g.document.status)
   return { state: l.state, label: g.document.version === 0 ? t('Not saved yet') : l.label }
 }
 
@@ -162,10 +161,7 @@ async function save() {
   const was = ed.dirty.value
   if ((await ed.save()) && was) track('global.draft_saved', component())
 }
-async function publish() {
-  await ed.publish()
-  if (ed.notice.value?.did === 'published') track('global.published', component())
-}
+const publish = () => ed.publish()
 useEditorCommands().register({
   save: () => { if (maySave.value) void save() },
   publish: () => { if (mayPublish.value) void publish() },
@@ -174,19 +170,25 @@ const askDiscard = ref(false)
 async function discard() {
   askDiscard.value = false
   await ed.discard()
-  if (ed.notice.value?.did === 'discarded') track('global.changes_discarded', component())
+}
+// Someone else saved the same settings (US-R155): their version, or mine on top.
+async function settle(keep: 'mine' | 'theirs') {
+  await ed.resolveConflict(keep)
+  ed.notice.value = null
 }
 async function restore(version: number) {
   await ed.restore(version)
-  if (ed.notice.value?.kind === 'success') track('global.version_restored', component())
 }
 
+const DONE = { published: 'global.published', discarded: 'global.changes_discarded', restored: 'global.version_restored' } as const
 // Notices say what happened as a toast, the same words as the page editor.
 watch(ed.notice, (n) => {
-  if (n?.kind === 'success') {
-    toast.success(n.text)
-    ed.notice.value = null
-  }
+  if (n?.kind !== 'success') return
+  toast.success(n.text)
+  ed.notice.value = null
+  if (n.did) track(DONE[n.did], component())
+  // Published, the site finds it by its new name.
+  if (n.did === 'published' && current.value) delete current.value.component.liveName
 })
 
 // --- add and rename a navigation -------------------------------------------------
@@ -202,9 +204,9 @@ function startRename() {
 
 const nameError = computed(() => {
   if (!nameForm.tried) return ''
-  const why = componentNameProblem(nameForm.name, names.value, nameForm.renaming ? tab.value : '')
+  const why = componentNameProblem(nameForm.name, names.value, nameForm.renaming ? tab.value : '', GLOBAL_NAME)
   if (why === 'empty') return t('Enter a name.')
-  if (why === 'shape') return t('Start with a letter; then letters, digits and _ only.')
+  if (why === 'shape') return t('Start with a letter; then letters, digits, - and _ only.')
   if (why === 'taken') return t('The project already has a component with this name.')
   return ''
 })
@@ -273,33 +275,31 @@ function openComponents() {
       :title="t('No global components yet')"
       :text="t('The tabs are this project\'s global components, defined in Components. Add a global component and it gets a tab here')"
     >
-      <GTCluster v-if="canAdmin" gap="sm" justify="center">
+      <GTCluster v-if="canAdd" gap="sm" justify="center">
         <GTButton variant="primary" @click="openComponents">{{ t('Open Components') }}</GTButton>
         <GTButton variant="outlined" @click="startAdd">{{ t('Add navigation') }}</GTButton>
       </GTCluster>
     </GTEmptyState>
 
-    <div v-else class="gs__two">
-      <div class="gs__side">
-        <GTTabs
-          class="gs__tabs"
-          orientation="vertical"
-          variant="pill"
-          :tabs="tabs"
-          :model-value="current?.component.id"
-          :before-change="mayLeave"
-          :aria-label="t('Global settings')"
-          @update:model-value="onTab"
-        >
-          <template #trailing="{ tab: { id } }"><ShellStatusLamp v-bind="lamp(id)" /></template>
-        </GTTabs>
-        <button v-if="canAdmin" type="button" class="gs__addrow" @click="startAdd">
+    <GTTabs
+      v-else
+      class="gs__tabs"
+      orientation="vertical"
+      variant="pill"
+      :tabs="tabs"
+      :model-value="current?.component.id"
+      :before-change="mayLeave"
+      :aria-label="t('Global settings')"
+      @update:model-value="(id) => openTab(byId(id).component.name)"
+    >
+      <template #trailing="{ tab: { id } }"><ShellStatusLamp v-bind="lamp(id)" /></template>
+      <template #after-list>
+        <button v-if="canAdd" type="button" class="gs__addrow" @click="startAdd">
           <GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add navigation') }}
         </button>
-      </div>
+      </template>
 
-      <!-- The panel is drawn here and not by GTTabs, so that Add navigation can stand under the tabs. -->
-      <div :id="`panel-${current?.component.id}`" role="tabpanel" :aria-labelledby="`tab-${current?.component.id}`" class="gs__panel">
+      <GTTabPanel v-for="{ id } in tabs" :id="id" :key="id" class="gs__panel">
         <GTCluster v-if="ed.busy.value === 'load'" as="p" gap="sm" class="gs__wait" role="status"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
         <GTStack v-else-if="current" gap="md">
           <GTCluster align="center" gap="sm" class="gs__panelhead">
@@ -310,6 +310,9 @@ function openComponents() {
             <GTButton v-if="current.navigation && canAdmin" variant="outlined" size="sm" :disabled="ed.dirty.value" :title="ed.dirty.value ? t('Save first') : undefined" @click="startRename">{{ t('Rename') }}</GTButton>
           </GTCluster>
 
+          <GTAlert v-if="current.component.liveName" variant="info">
+            {{ t('The site still finds this as "{old}". It answers to "{name}" once you publish.', { old: current.component.liveName, name: current.component.name }) }}
+          </GTAlert>
           <GTAlert v-if="ed.refused.value" variant="warning">{{ t('You can no longer change this. Your changes are kept on screen.') }}</GTAlert>
           <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
             {{ ed.notice.value.text }}
@@ -351,8 +354,8 @@ function openComponents() {
             />
           </details>
         </GTStack>
-      </div>
-    </div>
+      </GTTabPanel>
+    </GTTabs>
 
     <p v-if="globals.length" class="gs__note">
       <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ t('The tabs are this project\'s global components, defined in Components. Add a global component and it gets a tab here') }}
@@ -393,6 +396,7 @@ function openComponents() {
       @update:open="(v: boolean) => { if (!v) leave(false) }"
       @confirm="leave(true)"
     />
+    <ConflictDialog :conflict="ed.conflict.value" :members="members" :title="t('This changed while you edited it')" @resolve="settle" />
     <GTConfirmDialog
       v-model:open="askDiscard"
       :title="t('Discard changes?')"
@@ -418,21 +422,22 @@ function openComponents() {
   margin: var(--space-xs) 0 0;
   color: var(--rz-text-muted);
 }
-.gs__two {
-  display: flex;
-  gap: var(--space-lg, 24px);
-  align-items: flex-start;
-}
-.gs__side {
-  width: 220px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm, 8px);
-}
 .gs__tabs {
-  display: block;
+  grid-template-columns: 220px minmax(0, 1fr);
+  column-gap: var(--space-lg, 24px);
+  row-gap: var(--space-sm, 8px);
   font-size: inherit;
+}
+/* GTTabs' own rows leave a gap below a panel taller than the tabs. */
+.gs .gs__tabs {
+  grid-template-rows: max-content 1fr;
+}
+/* No room for two columns: the tabs above the panel. */
+@media (max-width: 47.99rem) {
+  .gs__tabs {
+    display: flex;
+    flex-direction: column;
+  }
 }
 .gs__tabs :deep(.gt-tabs__list) {
   gap: 2px;
@@ -446,10 +451,6 @@ function openComponents() {
   border-radius: var(--rz-radius-sm);
   font-size: inherit;
   font-weight: inherit;
-  text-align: left;
-  /* A long name takes two lines, so that the lamp stays in sight. */
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .gs__tabs :deep(.gt-tabs__tab:hover) {
   background: var(--rz-surface);
@@ -479,8 +480,6 @@ function openComponents() {
   color: var(--rz-text);
 }
 .gs__panel {
-  flex: 1;
-  min-width: 0;
   padding: var(--space-lg, 20px);
   border: 1px solid var(--rz-border);
   border-radius: var(--rz-radius-sm);

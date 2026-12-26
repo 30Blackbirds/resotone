@@ -17,9 +17,8 @@ import {
 } from '@grundtone/vue'
 import type { OverflowMenuItem, TableColumn } from '@grundtone/vue'
 import NavigationLink from '~/components/globals/NavigationLink.vue'
-import { useRowMoves } from '~/composables/useRowMoves'
 import { linkView, moveItem, newKey, validAddress, type LinkKind, type LinkView, type NavItem, type PageChoice } from '~/utils/globals'
-import { movedText } from '~/utils/grundtoneTexts'
+import { movedText, moveItems } from '~/utils/grundtoneTexts'
 import { track } from '~/utils/telemetry'
 
 const props = defineProps<{ name: string; items: NavItem[]; canEdit: boolean }>()
@@ -41,7 +40,7 @@ const rows = computed(() => props.items.map((it, index) => ({ key: it._key, labe
 const columns = computed<TableColumn[]>(() => [
   { key: 'label', label: t('Label') },
   { key: 'link', label: t('Links to') },
-  ...(props.canEdit ? [{ key: 'index', label: t('Actions'), width: '40px' }] : []),
+  ...(props.canEdit ? [{ key: 'index', label: t('Actions'), labelHidden: true, width: '40px' }] : []),
 ])
 
 function setItems(next: NavItem[]) {
@@ -112,16 +111,16 @@ function move(from: number, to: number) {
   track('navigation.reordered', { component: props.name, items: next.length })
 }
 
-const { said, moveItems, onMoveItem, grips } = useRowMoves(() => props.items.length, move)
+const table = useTemplateRef<{ move: (from: number, to: number) => void }>('table')
 const menu = (i: number): OverflowMenuItem[] => [
   { label: t('Edit'), value: 'edit' },
-  ...moveItems(i),
+  ...moveItems(t, i, props.items.length),
   { label: t('Remove'), value: 'remove', danger: true },
 ]
 function onMenu(i: number, item: OverflowMenuItem) {
   if (item.value === 'edit') startEdit(i)
   else if (item.value === 'remove') remove(i)
-  else void onMoveItem(i, props.items[i]!.label, item)
+  else table.value?.move(i, item.value === 'up' ? i - 1 : i + 1)
 }
 </script>
 
@@ -129,6 +128,7 @@ function onMenu(i: number, item: OverflowMenuItem) {
   <GTStack gap="md" class="ne">
     <GTTable
       v-if="items.length"
+      ref="table"
       class="ne__box"
       :class="{ 'ne__box--menus': canEdit }"
       :columns="columns"
@@ -136,7 +136,7 @@ function onMenu(i: number, item: OverflowMenuItem) {
       row-key="key"
       :reorderable="canEdit"
       hide-moves
-      v-bind="grips"
+      arrow-keys
       :caption="t('Items of {name}', { name })"
       :order-label="t('Move')"
       :handle-label="t('Drag, or use the arrow keys')"
@@ -154,8 +154,6 @@ function onMenu(i: number, item: OverflowMenuItem) {
       </template>
     </GTTable>
     <GTEmptyState v-else :heading-level="3" :title="t('No items yet')" :text="t('Add the pages and addresses this navigation links to.')" />
-
-    <p class="sr-only" role="status">{{ said }}</p>
 
     <button v-if="canEdit" type="button" class="ne__addrow" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add item') }}</button>
 
@@ -203,10 +201,6 @@ function onMenu(i: number, item: OverflowMenuItem) {
   color: var(--rz-text);
   text-transform: none;
   letter-spacing: normal;
-}
-/* The column of menus has its name for screen readers only. */
-.ne__box--menus :deep(th:last-child) {
-  font-size: 0;
 }
 .ne__box--menus :deep(td:last-child) {
   text-align: right;

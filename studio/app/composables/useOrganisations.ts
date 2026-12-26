@@ -2,6 +2,7 @@
 // R026, R028, R031, R032, R045, R047-R050). A change of what the person was
 // shown carries the version it had, so a stale one is refused.
 import type { OrgMemberList } from '~/composables/useResonans'
+import type { ProjectSummary } from '~/utils/projects'
 
 export interface OrganisationDetail {
   id: string
@@ -83,6 +84,11 @@ export function useOrganisations() {
     setMemberDisabled: (orgId: string, personId: string, disabled: boolean) =>
       request<unknown>(org(orgId, `${person(personId)}/${disabled ? 'disable' : 'enable'}`), { method: 'POST' }),
 
+    /** What the cards of an organisation's projects say, by project id. */
+    summaries: (orgId: string) =>
+      request<{ projects: { id: string; summary?: ProjectSummary }[] }>(org(orgId, '/projects?summary=1')).then(
+        (r) => new Map(r.projects.flatMap((p) => (p.summary ? [[p.id, p.summary] as const] : []))),
+      ),
     project: (id: string) => request<ProjectDetail>(project(id, '?counts=1')),
     deleteProject: (p: ProjectDetail, typed: string) =>
       request<unknown>(project(p.id, confirmed(typed)), { method: 'DELETE', headers: at(p.version) }),

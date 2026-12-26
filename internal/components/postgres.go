@@ -26,7 +26,12 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore
 
 var _ Store = (*PostgresStore)(nil)
 
-const componentColumns = `id, name, kind, fields, list_columns, version`
+// componentColumns ends with the name a renamed global component's document is
+// still delivered under, which its document holds (schema.Component.LiveName).
+const componentColumns = `id, name, kind, fields, list_columns, version,
+	coalesce((select d.live_name from resonans_app.documents d
+	           where components.kind = 'global' and d.type = components.name
+	             and d.live_name is not null and d.status = 'published' and d.deleted_at is null limit 1), '')`
 
 // List reads the project's components.
 func (s *PostgresStore) List(ctx context.Context, project uuid.UUID) ([]schema.Component, error) {
@@ -74,7 +79,7 @@ func scanComponent(row pgx.Row) (schema.Component, error) {
 	var c schema.Component
 	var kind string
 	var fields, cols []byte
-	if err := row.Scan(&c.ID, &c.Name, &kind, &fields, &cols, &c.Version); err != nil {
+	if err := row.Scan(&c.ID, &c.Name, &kind, &fields, &cols, &c.Version, &c.LiveName); err != nil {
 		return c, err
 	}
 	c.Kind = schema.Kind(kind)
@@ -310,14 +315,18 @@ func (t *pgTx) Bodies(fn content.BodyVisitor) error {
 	return nil
 }
 
-func (t *pgTx) MoveSingleton(docType, slug string) error {
+func (t *pgTx) MoveSingleton(from, to string) error {
+	slug := schema.SingletonSlug(to)
 	if _, err := t.tx.Exec(t.ctx,
 		`update resonans_app.document_drafts dr set slug = $2
 		   from resonans_app.documents d
-		  where d.id = dr.document_id and d.tenant_id = dr.tenant_id and d.type = $1`, docType, slug); err != nil {
+		  where d.id = dr.document_id and d.tenant_id = dr.tenant_id and d.type = $1`, to, slug); err != nil {
 		return fmt.Errorf("components: move singleton drafts: %w", err)
 	}
-	if _, err := t.tx.Exec(t.ctx, `update resonans_app.documents set slug = $2 where type = $1`, docType, slug); err != nil {
+	if _, err := t.tx.Exec(t.ctx,
+		`update resonans_app.documents
+		    set slug = $2, live_name = case when status = 'published' then nullif(coalesce(live_name, $3), $1) end
+		  where type = $1`, to, slug, from); err != nil {
 		return fmt.Errorf("components: move singleton: %w", err)
 	}
 	return nil

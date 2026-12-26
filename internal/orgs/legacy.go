@@ -129,6 +129,16 @@ func (l *Legacy) Get(ctx context.Context, project, id uuid.UUID) (users.User, er
 	return out, err
 }
 
+// changedBy is the person whose request this is, for a membership's updated_by
+// (US-R051); nil for a client that is nobody.
+func changedBy(ctx context.Context) *uuid.UUID {
+	actor, _ := auth.ActorFromContext(ctx)
+	if actor.UserID == uuid.Nil {
+		return nil
+	}
+	return &actor.UserID
+}
+
 // SetRole gives a member of the project's organisation a role in the project.
 func (l *Legacy) SetRole(ctx context.Context, project, id uuid.UUID, role auth.Role) error {
 	if role == auth.RoleNone || role > auth.RoleAdmin {
@@ -149,10 +159,10 @@ func (l *Legacy) SetRole(ctx context.Context, project, id uuid.UUID, role auth.R
 		if status == "erased" {
 			return users.ErrErased
 		}
-		_, err = t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source)
-			values ($1, $2, $3, $4, 'manual')
-			on conflict (project_id, person_id) do update set role = excluded.role, updated_at = now()`,
-			project, org, id, role.String())
+		_, err = t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
+			values ($1, $2, $3, $4, 'manual', $5, $5)
+			on conflict (project_id, person_id) do update set role = excluded.role, updated_at = now(), updated_by = excluded.updated_by`,
+			project, org, id, role.String(), changedBy(ctx))
 		if isFK(err) {
 			return users.ErrNotFound
 		}
@@ -170,8 +180,8 @@ func (l *Legacy) SetDisabled(ctx context.Context, project, id uuid.UUID, disable
 		if _, err := t.changeProjectOrg(project); err != nil {
 			return err
 		}
-		tag, err := t.Exec(t.ctx, `update resonans_app.project_members set status = $3, updated_at = now()
-			where project_id = $1 and person_id = $2`, project, id, status)
+		tag, err := t.Exec(t.ctx, `update resonans_app.project_members set status = $3, updated_at = now(), updated_by = $4
+			where project_id = $1 and person_id = $2`, project, id, status, changedBy(ctx))
 		if err != nil {
 			return fmt.Errorf("orgs: set status: %w", err)
 		}

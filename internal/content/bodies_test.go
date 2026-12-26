@@ -177,3 +177,56 @@ func TestRenameType(t *testing.T) {
 		t.Errorf("GetBySlug under the new type: %v", err)
 	}
 }
+
+// US-R154: a published singleton that is renamed keeps the name it was
+// published under until it is published again; a draft has no such name.
+func TestARenamedSingletonKeepsItsLiveName(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemoryStore()
+	d := newDraft(t, s, tenantA, "Header", "header")
+	rename := func(from, to, slug, live string) {
+		t.Helper()
+		s.RenameType(tenantA, from, to)
+		s.MoveSingleton(tenantA, from, to, slug)
+		if got := s.LiveName(tenantA, to); got != live {
+			t.Errorf("%s renamed to %s is live as %q, want %q", from, to, got, live)
+		}
+	}
+	publish := func() error {
+		_, err := s.PublishDraft(ctx, tenantA, d.ID, nil, ActionPublished)
+		return err
+	}
+
+	rename("Header", "Top", "top", "")
+	if err := publish(); err != nil {
+		t.Fatal(err)
+	}
+	title := "Edited"
+	if _, err := s.SaveDraft(ctx, tenantA, d.ID, DraftInput{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	rename("Top", "Menu", "menu", "Top")
+	rename("Menu", "Main", "main", "Top") // the first name, not the one in between
+	if got := s.LiveName(tenantB, "Main"); got != "" {
+		t.Errorf("another project sees the live name %q", got)
+	}
+	if err := publish(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetPublished(ctx, tenantA, "Main", "main"); err != nil || got.Title != title {
+		t.Errorf("published under the new name: %+v, %v", got, err)
+	}
+	if got := s.LiveName(tenantA, "Main"); got != "" {
+		t.Errorf("still live as %q after the publish", got)
+	}
+
+	rename("Main", "Foot", "foot", "Main")
+	rename("Foot", "Main", "main", "") // back again: nothing to publish
+	if err := publish(); !errors.Is(err, ErrAlreadyPublished) {
+		t.Errorf("publish of nothing = %v, want ErrAlreadyPublished", err)
+	}
+	rename("Main", "Foot", "foot", "Main")
+	if err := publish(); err != nil {
+		t.Errorf("a new name alone is not something to publish: %v", err)
+	}
+}

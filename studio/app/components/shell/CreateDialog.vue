@@ -1,11 +1,14 @@
 <script setup lang="ts">
-// A new project or organisation (US-R102). A project has only a name; the
+// A new project or organisation (US-R102). A project has a name, and if wanted
+// its site, its languages and another project's components (US-R043); the
 // server derives its address. An organisation also has its address in Studio
 // and, if wanted, the first members to invite (US-R021). What was not carried
 // by mail, or could not be sent, is shown before the dialog closes.
-import { GTAlert, GTButton, GTInput, GTModal } from '@grundtone/vue'
+import { GTAlert, GTButton, GTInput, GTModal, GTRadioGroup, GTSelect } from '@grundtone/vue'
 import type { SentInvitation } from '~/composables/useResonans'
 import { DEFAULT_INVITE_DAYS } from '~/utils/invitations'
+import { errorCode } from '~/utils/shell'
+import { fieldRefusal, localesFrom } from '~/utils/projects'
 import { addressFrom, addressRefusal, emailList } from '~/utils/organisations'
 
 const props = defineProps<{ kind: 'project' | 'organisation' }>()
@@ -19,6 +22,18 @@ const name = ref('')
 const typedAddress = ref<string | null>(null)
 const address = computed({ get: () => typedAddress.value ?? addressFrom(name.value), set: (v) => (typedAddress.value = v) })
 const invite = ref('')
+const site = reactive({ url: '', locales: '', start: 'empty', source: '' })
+const siteErrors = reactive({ siteUrl: '', locales: '', source: '' })
+/** Every project the person can open, in any organisation, to copy from. */
+const sources = computed(() =>
+  ws.orgs.value
+    .filter((o) => o.projects.length)
+    .map((o) => ({ label: o.name, options: o.projects.map((p) => ({ value: p.id, label: p.name })) })),
+)
+const starts = computed(() => [
+  { value: 'empty', label: t('Empty project') },
+  { value: 'components', label: t('Components from another project') },
+])
 const busy = ref(false)
 const error = ref('')
 const addressError = ref('')
@@ -29,9 +44,14 @@ watch(open, (o) => {
   if (!o) return
   name.value = invite.value = error.value = addressError.value = inviteError.value = ''
   typedAddress.value = null
+  Object.assign(site, { url: '', locales: '', start: 'empty', source: '' })
+  clearSiteErrors()
   left.value = null
 })
 watch(address, () => (addressError.value = ''))
+function clearSiteErrors() {
+  Object.assign(siteErrors, { siteUrl: '', locales: '', source: '' })
+}
 /** Not while it saves: the links it may have to show would be lost. */
 function close() {
   if (!busy.value) shell.dialog.value = null
@@ -49,7 +69,13 @@ const lead = computed(() =>
 async function createProject(n: string) {
   const orgId = ws.org.value?.id
   if (!orgId) throw new Error('no organisation')
-  const p = await useResonans().createProject(orgId, n)
+  const locales = localesFrom(site.locales)
+  const p = await useResonans().createProject(orgId, {
+    name: n,
+    ...(site.url.trim() && { siteUrl: site.url.trim() }),
+    ...(locales.length && { locales }),
+    ...(site.start === 'components' && { componentsFrom: site.source }),
+  })
   await ws.loadMe()
   shell.dialog.value = null
   await ws.openProject({ id: p.id, name: p.name, orgId, role: 'admin' })
@@ -80,19 +106,31 @@ async function createOrganisation(n: string) {
 async function create() {
   const n = name.value.trim()
   if (!n || busy.value) return
+  clearSiteErrors()
+  if (props.kind === 'project' && site.start === 'components' && !site.source) {
+    siteErrors.source = t('Choose a project.')
+    return
+  }
   busy.value = true
   error.value = ''
   try {
     await (props.kind === 'project' ? createProject(n) : createOrganisation(n))
   } catch (e) {
+    const why = fieldRefusal(t, e)
+    if (why && why.field !== 'home') {
+      siteErrors[why.field] = why.text
+      return
+    }
     addressError.value = props.kind === 'organisation' ? addressRefusal(t, e) : ''
-    error.value = addressError.value ? '' : refusal(errorStatus(e))
+    error.value = addressError.value ? '' : refusal(e)
   } finally {
     busy.value = false
   }
 }
 
-function refusal(status: number | undefined): string {
+function refusal(e: unknown): string {
+  const status = errorStatus(e)
+  if (errorCode(e) === 'organisation_deleted') return t('The organisation has just been deleted.')
   if (status === 403) {
     return props.kind === 'organisation'
       ? t('Only the administrator of this installation can create organisations.')
@@ -133,6 +171,29 @@ function refusal(status: number | undefined): string {
           :error-text="inviteError"
           block
           autocomplete="off"
+        />
+      </template>
+      <template v-else>
+        <GTInput
+          v-model="site.url"
+          type="url"
+          :label="t('Site URL')"
+          placeholder="https://"
+          :help-text="t('You can add it later')"
+          :error-text="siteErrors.siteUrl"
+          block
+          autocomplete="off"
+        />
+        <GTInput v-model="site.locales" :label="t('Languages')" placeholder="da, en" :help-text="t('Language codes with commas between.')" :error-text="siteErrors.locales" block autocomplete="off" />
+        <GTRadioGroup v-if="sources.length" v-model="site.start" :label="t('Start from')" name="start-from" :options="starts" />
+        <GTSelect
+          v-if="site.start === 'components'"
+          v-model="site.source"
+          :label="t('Project to copy from')"
+          :placeholder="t('Choose a project')"
+          :help-text="t('Copies the components and the lists they use. No documents and no files.')"
+          :error-text="siteErrors.source"
+          :options="sources"
         />
       </template>
       <GTAlert v-if="error" variant="error" role="alert">

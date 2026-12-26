@@ -65,6 +65,28 @@ Given('the project has a page that is published', async ({ world }) => {
   subjects.set(world, await makePage(world, TYPE, 0, true))
 })
 
+Given('that page is chosen as the home page', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.homePage(inst, s, p, subject(world).id)
+})
+
+When('I click the project on the projects overview', async ({ page, world }) => {
+  await page.goto('/')
+  await page.getByRole('main').getByRole('link', { name: new RegExp(escape(world.workspace('I').project.name)) }).click()
+})
+
+Then('its home page is open in the editor', async ({ page, world }) => {
+  const { id, title } = subject(world)
+  await expect(page).toHaveURL(new RegExp(`/${TYPE}/${id}$`))
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+})
+
+Then('the menu bar names my organisation and the project', async ({ page, world }) => {
+  const { org, project: p } = world.workspace('I')
+  await expect(page.getByRole('banner').getByText(org.name)).toBeVisible()
+  await expect(page.getByRole('banner').getByText(p.name)).toBeVisible()
+})
+
 Given('the project has a published page with unpublished changes', async ({ world }) => {
   await contentType(world)
   const page = await makePage(world, TYPE, 0, true)
@@ -367,7 +389,7 @@ When('I delete the page from the page tree', async ({ page }) => {
 
 Then('the page is not in Content', async ({ page, world }) => {
   await expect(page.getByRole('heading', { name: 'Content', exact: true })).toBeVisible()
-  await expect(page.getByText('No content yet.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No content yet' })).toBeVisible()
   await expect(inContent(page, subject(world).title)).toHaveCount(0)
 })
 

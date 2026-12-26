@@ -9,6 +9,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -88,6 +89,8 @@ type Deps struct {
 	// DevHeader is the dev opt-in: X-Dev-Tenant is read when there is no
 	// verifier. Without it and with Accounts, only sessions and keys sign in.
 	DevHeader bool
+	// DevProject makes the tenant of a dev request a project (auth.Options).
+	DevProject func(ctx context.Context, tenant uuid.UUID) error
 	// FixedProject is single-tenant mode: the project header is ignored.
 	FixedProject bool
 	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
@@ -261,7 +264,7 @@ func (h *Handlers) Routes() []Route {
 		// shows them on the site (US-R375). It writes nothing.
 		{"POST /api/v1/preview-token", viewer, h.previewToken},
 		{"POST /api/v1/preview/envelope", editor, h.previewEnvelope},
-	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes())
+	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes())
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -373,7 +376,7 @@ func NewRouter(d Deps) http.Handler {
 	for _, rt := range h.SignedInRoutes() {
 		mux.HandleFunc(rt.Pattern, auth.RequireSignedIn(rt.handler))
 	}
-	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants, FixedProject: d.FixedProject, DevHeader: d.DevHeader}
+	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants, FixedProject: d.FixedProject, DevHeader: d.DevHeader, DevProject: d.DevProject}
 	if d.Accounts != nil && d.Accounts.Service != nil { // likewise a nil interface without accounts
 		opts.Sessions = d.Accounts
 	}

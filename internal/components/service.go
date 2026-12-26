@@ -119,10 +119,11 @@ func find(all []schema.Component, id uuid.UUID) (schema.Component, error) {
 }
 
 // nameUsed reports whether another component already has the name, case
-// ignored: one name means one component (US-R210).
+// ignored: one name means one component (US-R210). A name the site still asks
+// a renamed global component for is not free either.
 func nameUsed(all []schema.Component, name string, except uuid.UUID) bool {
 	for _, c := range all {
-		if c.ID != except && strings.EqualFold(c.Name, name) {
+		if c.ID != except && (strings.EqualFold(c.Name, name) || strings.EqualFold(c.LiveName, name)) {
 			return true
 		}
 	}
@@ -173,7 +174,7 @@ func (s *Service) Rename(ctx context.Context, project, id uuid.UUID, name string
 			out = c
 			return nil
 		}
-		if err := schema.CheckComponentName(name); err != nil {
+		if err := schema.CheckComponentName(name, c.Kind); err != nil {
 			return &schema.SettingsError{Problems: []schema.SettingProblem{{Setting: "name", Message: err.Error()}}}
 		}
 		if nameUsed(all, name, c.ID) {
@@ -203,9 +204,10 @@ func (s *Service) Rename(ctx context.Context, project, id uuid.UUID, name string
 			}
 		}
 		// A global component's one document lives at a slug made from the
-		// name, so it moves with the name (US-R154).
+		// name, so it moves with the name. The site keeps finding it by the
+		// old one until the next publish (US-R154).
 		if c.Kind == schema.KindGlobal {
-			if err := tx.MoveSingleton(name, schema.SingletonSlug(name)); err != nil {
+			if err := tx.MoveSingleton(old, name); err != nil {
 				return err
 			}
 		}
@@ -763,10 +765,16 @@ func (s *Service) change(ctx context.Context, project uuid.UUID, fn func(Tx) err
 	if err := s.Store.Change(ctx, project, fn); err != nil {
 		return err
 	}
+	s.Touched(project)
+	return nil
+}
+
+// Touched reports the project changed: a component was, or a document that a
+// component's LiveName is read from.
+func (s *Service) Touched(project uuid.UUID) {
 	if s.Changed != nil {
 		s.Changed(project)
 	}
-	return nil
 }
 
 // rewrite decodes a body, lets fn change it, and encodes it when it did.

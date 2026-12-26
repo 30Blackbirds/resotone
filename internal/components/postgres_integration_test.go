@@ -201,6 +201,13 @@ func TestPostgresRenamingAGlobalMovesItsDocument(t *testing.T) {
 	if _, err := p.svc.Rename(ctx, project, header.ID, "Top", 0); err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
+	liveName := func(want string) {
+		t.Helper()
+		if c, err := p.svc.Get(ctx, project, header.ID); err != nil || c.LiveName != want {
+			t.Fatalf("live name = %q, %v; want %q", c.LiveName, err, want)
+		}
+	}
+	liveName("Header")
 	live, err := p.docs.GetPublished(ctx, project, "Top", "top")
 	if err != nil || live.ID != d.ID {
 		t.Fatalf("published under the new name = %+v, %v", live, err)
@@ -212,6 +219,31 @@ func TestPostgresRenamingAGlobalMovesItsDocument(t *testing.T) {
 	if _, err := p.docs.GetPublished(ctx, project, "Header", "header"); !errors.Is(err, content.ErrNotFound) {
 		t.Fatalf("old name still answers: %v", err)
 	}
+
+	// The site is told the old name until the next publish. A second rename
+	// keeps the name the site knows, and going back to it clears it.
+	rename := func(to string) {
+		t.Helper()
+		if _, err := p.svc.Rename(ctx, project, header.ID, to, 0); err != nil {
+			t.Fatalf("Rename to %s: %v", to, err)
+		}
+	}
+	rename("Main-menu")
+	liveName("Header")
+	rename("Header")
+	liveName("")
+	rename("Top")
+	if _, err := p.docs.PublishDraft(ctx, project, d.ID, nil, content.ActionPublished); err != nil {
+		t.Fatal(err)
+	}
+	liveName("")
+	// Also when the name is all there is to publish.
+	rename("Bottom")
+	liveName("Top")
+	if _, err := p.docs.PublishDraft(ctx, project, d.ID, nil, content.ActionPublished); err != nil {
+		t.Fatalf("publish of a name = %v", err)
+	}
+	liveName("")
 }
 
 func TestPostgresFieldRenameMovesValues(t *testing.T) {

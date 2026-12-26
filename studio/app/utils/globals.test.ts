@@ -17,7 +17,7 @@ import {
   type GlobalComponent,
   type NavItem,
 } from './globals'
-import { tabLabel } from './names'
+import { GLOBAL_NAME, tabLabel } from './names'
 
 // A component name from a band name: letters and digits only.
 const ident = (s: string) => s.normalize('NFKD').replace(/[^A-Za-z0-9]/g, '')
@@ -48,6 +48,9 @@ describe('navigation names (US-R152, US-R155)', () => {
     expect(componentNameProblem('  ', [])).toBe('empty')
     expect(componentNameProblem(`2${main}`, [])).toBe('shape')
     expect(componentNameProblem(`${main}-menu`, [])).toBe('shape')
+    // A site may put a global's name in an address (US-R153).
+    expect(componentNameProblem(`${main}-menu`, [], '', GLOBAL_NAME)).toBe('')
+    expect(componentNameProblem(`-${main}`, [], '', GLOBAL_NAME)).toBe('shape')
     expect(componentNameProblem(main.toLowerCase(), [main])).toBe('taken')
   })
 
@@ -114,6 +117,7 @@ describe('components (US-R150, US-R151)', () => {
 
   it('names a tab after its component in words', () => {
     expect(tabLabel('SEO_defaults')).toBe('SEO defaults')
+    expect(tabLabel('footer-menu')).toBe('Footer menu')
     expect(tabLabel('mainMenu')).toBe('Main menu')
     expect(tabLabel('General')).toBe('General')
     expect(tabLabel(main)).toBe(tabLabel(main).charAt(0).toUpperCase() + tabLabel(main).slice(1))

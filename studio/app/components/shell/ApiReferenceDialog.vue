@@ -21,7 +21,7 @@ const close = () => (shell.dialog.value = null)
     <p class="rz-api__lead">
       {{ t('Delivery API for {project}. Read-only, with the delivery token your site already uses.', { project: ws.project.value?.name || '' }) }}
     </p>
-    <GTCodeBlock :code="projectId" :label="t('Project id')" copyable :copy-label="t('Copy')" :copied-label="t('Copied')" />
+    <GTCodeBlock :code="projectId" :label="t('Project id')" copyable :copy-label="t('Copy')" :copied-label="t('Copied')" :failed-text="t('Could not copy')" />
     <GTCodeBlock
       v-if="example"
       class="rz-api__example"
@@ -31,6 +31,7 @@ const close = () => (shell.dialog.value = null)
       copyable
       :copy-label="t('Copy')"
       :copied-label="t('Copied')"
+      :failed-text="t('Could not copy')"
     />
     <p v-else-if="installation.failed.value" class="rz-api__lead">{{ t('The example is not available right now.') }}</p>
     <template #footer>
