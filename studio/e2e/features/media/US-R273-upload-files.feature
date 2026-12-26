@@ -74,3 +74,16 @@ Feature: Upload files
     Then the first image is not uploaded and the second is
     When I try the first image again
     Then both images are uploaded
+
+  @AC-7
+  Scenario: A file whose content is in the library already is shown instead of uploaded
+    Given I have an organisation with a project
+    And the project has an image
+    And I am signed in in this browser
+    And I open the project
+    When I open Media
+    And I drop a copy of the image under another name on Media
+    Then I am told that the image is in Media already
+    And the dialog passes the accessibility check
+    When I press "Use the existing file"
+    Then Media has only the image that was there, with its details open

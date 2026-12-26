@@ -2426,12 +2426,15 @@ paths:
     get:
       summary: List the media library, one page
       description: "Newest first. Filters combine: `folder` (one folder; omitted is All media), `q` (file\
-        \ name, alt text and tags; every word must match; case and accents are ignored), `kind` (`image`,\
-        \ `document`, `video`, `audio`), `unused=true` (files no document uses, the bin included), `deleted`.\
+        \ name, alt text in every language and tags; every word must match; case and accents are ignored), `kind`\
+        \ (one or more of `image`, `document`, `video`, `audio`, separated by commas), `unused=true` (files no document uses, the bin included), `deleted`.\
         \ A value the server cannot read is a 400 that names it, never ignored. The body is `{assets, total,\
         \ nextCursor, rules}`: `total` counts every match, `nextCursor` continues the listing (null on the\
         \ last page), `rules` are the project's rules for files (`maxBytes`, `allowedTypes`, `requireAlt`)\
-        \ for the check before an upload. Viewer."
+        \ for the check before an upload. A file has, among its details, `alt` (its alt text in the installation's\
+        \ main language), `altTexts` (the other languages, by language tag), `decorative` (an image that needs\
+        \ no alt text), `pages` (of a PDF, when known) and `variantsFailed` (its WebP and AVIF versions could\
+        \ not be made; the original works). Viewer."
       security:
       - editorJWT: []
       parameters:
@@ -2449,7 +2452,7 @@ paths:
         in: query
         schema:
           type: string
-          enum: [image, document, video, audio]
+          pattern: '^(image|document|video|audio)(,(image|document|video|audio))*$'
       - name: unused
         in: query
         schema:
@@ -2477,7 +2480,9 @@ paths:
           description: Not found for this tenant
     post:
       summary: Upload a file
-      description: "Multipart, field `file`, and optionally `folder` (a folder id). One file per request,\
+      description: "Multipart, field `file`, and optionally `folder` (a folder id) and `duplicate`: `refuse`\
+        \ answers 409 when the project's library has a file with the same content, whatever its name; `keep`,\
+        \ the default, stores it again. Files of other projects are never compared. One file per request,\
         \ so a refused file never stops the others of a drop. The stored type and the object key extension\
         \ come from the CONTENT, never from the filename or the client Content-Type: a PNG-looking name\
         \ on an HTML file cannot make a CDN serve markup. No `text/*` type is accepted, because script-carrying\
@@ -2489,11 +2494,13 @@ paths:
         '201':
           description: Created
         '400':
-          description: No `file` field, or an invalid folder id
+          description: No `file` field, an invalid folder id, or another `duplicate` than `keep` and `refuse`
         '401':
           description: No or invalid credentials
         '404':
           description: The folder does not exist (`code` folder_not_found)
+        '409':
+          description: With `duplicate=refuse`, the library has this file already (`code` duplicate; `asset` is that file)
         '413':
           description: Larger than the project's largest file, or than 25 MiB (`code` too_large, with `maxBytes`).
         '415':
@@ -2532,7 +2539,10 @@ paths:
           description: In the bin
     patch:
       summary: Change a file's details
-      description: "JSON with any of `filename` (the display name; the URL does not change), `alt`, `copyright`,\
+      description: "JSON with any of `filename` (the display name; the URL does not change), `alt` (the alt\
+        \ text in the main language), `altTexts` ({language: text}; changes the languages it names, an empty text\
+        \ takes one away, and the main language is refused here), `decorative` (images only: no alt text is\
+        \ needed, and it is delivered empty), `copyright`,\
         \ `tags` (stored in the shared tag shape: \"Summer 2027\" is `summer-2027`, æ/ø/å become ae/oe/aa; at most 30;\
         \ each one the file did not have must be a tag of the project),\
         \ `folderId` (null moves it to the top level) and `focus` ({x, y}, each 0 to 1; null clears;\

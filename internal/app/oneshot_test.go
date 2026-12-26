@@ -81,22 +81,22 @@ func TestMediaAssetResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, ok := r.ResolveAsset(ctx, tenant, img.ID.String())
+	got, ok := r.ResolveAsset(ctx, tenant, img.ID.String(), "da")
 	if !ok || got["url"] != "https://cdn.example/t/i.png" || got["width"] != 800 || got["height"] != 600 || got["sizeBytes"] != int64(42) {
 		t.Errorf("image = %v, %v", got, ok)
 	}
-	got, ok = r.ResolveAsset(ctx, tenant, file.ID.String())
+	got, ok = r.ResolveAsset(ctx, tenant, file.ID.String(), "da")
 	_, hasW := got["width"]
 	_, hasSize := got["sizeBytes"]
 	if !ok || hasW || hasSize {
 		t.Errorf("file = %v; want a url and no dimensions or size it does not have", got)
 	}
 	for name, id := range map[string]string{"not a uuid": "asset-1", "unknown": uuid.NewString()} {
-		if got, ok := r.ResolveAsset(ctx, tenant, id); ok {
+		if got, ok := r.ResolveAsset(ctx, tenant, id, "da"); ok {
 			t.Errorf("%s resolved to %v", name, got)
 		}
 	}
-	if got, ok := r.ResolveAsset(ctx, other, img.ID.String()); ok {
+	if got, ok := r.ResolveAsset(ctx, other, img.ID.String(), "da"); ok {
 		t.Errorf("another tenant resolved the asset: %v", got)
 	}
 }
@@ -118,12 +118,12 @@ func TestMediaAssetResolverAddsTheSrcSetHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := r.ResolveAsset(ctx, tenant, img.ID.String())
+	got, _ := r.ResolveAsset(ctx, tenant, img.ID.String(), "da")
 	set, ok := got["srcset"].(media.SrcSet)
 	if !ok || set.WebP != "https://cms.example/_assets/t/i.jpg?w=320&fm=webp 320w, https://cms.example/_assets/t/i.jpg?w=640&fm=webp 640w" || set.AVIF == "" {
 		t.Errorf("image srcset = %#v", got["srcset"])
 	}
-	if got, _ := r.ResolveAsset(ctx, tenant, file.ID.String()); got["srcset"] != nil {
+	if got, _ := r.ResolveAsset(ctx, tenant, file.ID.String(), "da"); got["srcset"] != nil {
 		t.Errorf("a file got a srcset: %v", got["srcset"])
 	}
 }

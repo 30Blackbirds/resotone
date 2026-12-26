@@ -10,8 +10,10 @@ package persistence
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
 	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/testpg"
@@ -49,18 +51,28 @@ func TestUpgradeGivesEveryProjectItsCompiledModel(t *testing.T) {
 		t.Fatalf("second migrate = %v, %v", applied, err)
 	}
 
-	// The rows equal the fixture: the model the binary compiled in before.
+	// The rows equal the fixture: the model the binary compiled in before. That
+	// had alt text beside the image, which the fixture has since moved to the
+	// file; a project from then keeps the fields.
+	altBeside := map[string]struct {
+		name string
+		at   int
+	}{"image/nestable": {"alt", 1}, "hero/nestable": {"imageAlt", 4}}
 	want := map[string]string{}
 	model, err := fixture.WithDemo()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range fixture.Components(model) {
+		key := c.Name + "/" + string(c.Kind)
+		if alt, ok := altBeside[key]; ok {
+			c.Fields = slices.Insert(slices.Clone(c.Fields), alt.at, schema.Field{Name: alt.name, Type: "string", I18n: true})
+		}
 		f, err := json.Marshal(c.Fields)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want[c.Name+"/"+string(c.Kind)] = string(f)
+		want[key] = string(f)
 	}
 	demo := map[string]bool{"album/content_type": true, "band/content_type": true, "tour/content_type": true}
 	for _, tc := range []struct {

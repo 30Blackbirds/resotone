@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { GTIcon } from '@grundtone/vue'
+import AssetGallery from '~/components/editor/AssetGallery.vue'
+import AssetPicker from '~/components/editor/AssetPicker.vue'
 import FieldForm from '~/components/editor/FieldForm.vue'
 import LinkField from '~/components/editor/LinkField.vue'
 import OptionField from '~/components/editor/OptionField.vue'
 import { CONTENT_LOCALES, fieldLabel, MARK_EMPTY } from '~/utils/components'
 import { filledIn } from '~/utils/fieldLayout'
+import { fieldKinds } from '~/utils/media'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 // SchemaField renders ONE schema field into an input, driven entirely by the
@@ -100,44 +103,6 @@ function commitJson() {
 }
 
 const scalar = computed(() => String(props.modelValue ?? ''))
-
-// asset: the value is the asset id, or {asset, alt} when the field carries its
-// own alt text. The alt box is offered for document-level fields only (an image
-// block has its own translated alt field next to the asset).
-const assetId = computed(() => {
-  const v = props.modelValue as { asset?: string } | string | undefined
-  return typeof v === 'string' ? v : (v?.asset ?? '')
-})
-const assetAlt = computed(() => {
-  const v = props.modelValue as { alt?: unknown } | string | undefined
-  return typeof v === 'object' && v && typeof v.alt === 'string' ? v.alt : ''
-})
-// A translated alt (set through the API) is kept as it is, not edited here.
-const assetAltLocked = computed(() => {
-  const v = props.modelValue as { alt?: unknown } | string | undefined
-  return typeof v === 'object' && !!v && typeof v.alt === 'object' && v.alt !== null
-})
-const showAssetAlt = computed(() => props.field.type === 'asset' && !props.path?.includes('.'))
-function setAsset(id: string, alt: string) {
-  if (assetAltLocked.value) {
-    set({ ...(props.modelValue as object), asset: id })
-    return
-  }
-  set(alt ? { asset: id, alt } : id)
-}
-
-// A gallery (several files, US-R228): a list of file ids, in order.
-const gallery = computed(() =>
-  (Array.isArray(props.modelValue) ? props.modelValue : []).map((v) =>
-    typeof v === 'string' ? v : ((v as { asset?: string } | null)?.asset ?? ''),
-  ),
-)
-function setGallery(i: number, id: string) {
-  const next = Array.isArray(props.modelValue) ? [...props.modelValue] : []
-  if (id) next[i] = id
-  else next.splice(i, 1)
-  set(next)
-}
 
 // The one component a Component field holds (US-R233).
 const component = computed(() => props.blockDefs?.find((b) => b.name === props.field.component))
@@ -337,27 +302,15 @@ const urlInvalid = computed(() => {
       />
       <span>{{ fieldName }}</span>
     </label>
-    <div v-else-if="field.type === 'asset' && field.multiple" class="rz-field__gallery">
-      <EditorAssetPicker
-        v-for="(id, i) in [...gallery, '']"
-        :key="`${i}-${id}`"
-        :model-value="id"
-        :require-alt="field.requireAlt"
-        @update:model-value="(v: string) => setGallery(i, v)"
-      />
-    </div>
-    <template v-else-if="field.type === 'asset'">
-      <EditorAssetPicker :model-value="assetId" :require-alt="field.requireAlt && !assetAlt" @update:model-value="(id: string) => setAsset(id, assetAlt)" />
-      <input
-        v-if="showAssetAlt && !assetAltLocked"
-        class="rz-input"
-        style="margin-top: 6px"
-        :placeholder="t('Alt text (describe the image)')"
-        :aria-label="t('Alt text (describe the image)')"
-        :value="assetAlt"
-        @input="setAsset(assetId, ($event.target as HTMLInputElement).value)"
-      />
-    </template>
+    <AssetGallery
+      v-else-if="field.type === 'asset' && field.multiple"
+      :name="fieldName"
+      :model-value="modelValue"
+      :require-alt="field.requireAlt"
+      :kinds="fieldKinds(field.assetKinds)"
+      @update:model-value="set"
+    />
+    <AssetPicker v-else-if="field.type === 'asset'" :model-value="modelValue" :require-alt="field.requireAlt" :kinds="fieldKinds(field.assetKinds)" @update:model-value="set" />
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'reference'"
       class="rz-input"
@@ -419,10 +372,5 @@ const urlInvalid = computed(() => {
 .rz-field__inside {
   padding-left: 12px;
   border-left: 2px solid var(--rz-border);
-}
-.rz-field__gallery {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 </style>

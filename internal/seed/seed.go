@@ -41,7 +41,7 @@ func (s *seeder) run() error {
 	imgID, err := s.asset(media.Asset{
 		Kind: "image", StorageKey: "explainers/molekyle-diagram.png",
 		Filename: "molekyle-diagram.png", Mime: "image/png", SizeBytes: 148_000,
-		Width: &w, Height: &h,
+		Width: &w, Height: &h, Alt: "Diagram over et methan-molekyle",
 	})
 	if err != nil {
 		return err
@@ -88,7 +88,6 @@ func (s *seeder) run() error {
 			}),
 			block("image", map[string]any{
 				"asset": imgID.String(),
-				"alt":   i18n("Diagram over et methan-molekyle"),
 			}),
 		},
 	})

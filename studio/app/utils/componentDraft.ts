@@ -190,6 +190,8 @@ export function typeDefaults(type: FieldType, nestable: string[] = [], contentTy
       return { refs: contentTypes.slice(0, 1) }
     case 'richtext':
       return { formatting: [...DEFAULT_FORMATS] }
+    case 'asset':
+      return { assetKinds: ['images'], requireAlt: true }
     default:
       return {}
   }

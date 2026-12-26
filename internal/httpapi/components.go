@@ -527,10 +527,10 @@ func (l *lookups) ListHas(list, value string) bool {
 	return values[value]
 }
 
-// Asset reports a file's kind and whether the file has alt text of its own,
-// which satisfies an alt rule as alt text on the field's value does. Without a
-// media service every file counts as present and of no known kind, so no rule
-// fires on it.
+// Asset reports a file's kind and whether the file has alt text of its own or
+// is marked as needing none, which satisfies an alt rule as alt text on the
+// field's value does. Without a media service every file counts as present and
+// of no known kind, so no rule fires on it.
 func (l *lookups) Asset(id string) (string, bool, bool) {
 	if l.h.media == nil {
 		return "", true, true
@@ -544,7 +544,7 @@ func (l *lookups) Asset(id string) (string, bool, bool) {
 	var f assetFacts
 	if uid, err := uuid.Parse(strings.TrimSpace(id)); err == nil {
 		if a, err := l.h.media.Get(l.ctx, l.tenant, uid); err == nil && !a.IsDeleted() {
-			f = assetFacts{kind: schema.AssetKindOf(a.Mime), hasAlt: a.Alt != ""}
+			f = assetFacts{kind: schema.AssetKindOf(a.Mime), hasAlt: a.Described()}
 		}
 	}
 	l.assets[id] = f

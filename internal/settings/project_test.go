@@ -30,15 +30,15 @@ func TestCheckLocales(t *testing.T) {
 			t.Errorf("CheckLocales(%q) = %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	many := make([]string, maxLocales+1)
+	many := make([]string, MaxLocales+1)
 	for i := range many {
 		many[i] = fmt.Sprintf("en-%02d", i)
 	}
 	if _, err := CheckLocales(many); !errors.Is(err, ErrInvalidLocales) {
 		t.Errorf("%d languages = %v, want refused", len(many), err)
 	}
-	if got, err := CheckLocales(many[1:]); err != nil || len(got) != maxLocales {
-		t.Errorf("%d languages = %d, %v", maxLocales, len(got), err)
+	if got, err := CheckLocales(many[1:]); err != nil || len(got) != MaxLocales {
+		t.Errorf("%d languages = %d, %v", MaxLocales, len(got), err)
 	}
 }
 

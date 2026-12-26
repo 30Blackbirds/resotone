@@ -97,6 +97,9 @@ type UploadInput struct {
 	Data     []byte
 	// Folder puts the file in a folder; nil is the top level.
 	Folder *uuid.UUID
+	// RefuseDuplicate refuses, with *DuplicateError, a file whose content the
+	// project's library has already.
+	RefuseDuplicate bool
 }
 
 // Upload stores the bytes and records the asset for the tenant at the top
@@ -111,7 +114,8 @@ func (s *Service) Upload(ctx context.Context, tenantID uuid.UUID, filename, _ st
 // markup. The project's rules are checked on the sniffed type. For images it
 // records the displayed width/height, read from the header
 // (imagevariant.DisplaySize). The bytes are written before the record, so a
-// failed write leaves no record pointing at nothing.
+// failed write leaves no record pointing at nothing; when the record cannot be
+// written, the bytes are deleted again.
 func (s *Service) Add(ctx context.Context, tenantID uuid.UUID, in UploadInput) (Asset, error) {
 	name, err := CleanName(in.Filename, MaxFilenameLen, "the file name")
 	if err != nil {
@@ -122,15 +126,24 @@ func (s *Service) Add(ctx context.Context, tenantID uuid.UUID, in UploadInput) (
 			return Asset{}, err
 		}
 	}
-	c, err := s.storeBytes(ctx, tenantID, name, in.Data)
+	c, err := s.inspect(ctx, tenantID, name, in.Data)
 	if err != nil {
 		return Asset{}, err
 	}
-	a := Asset{
-		Kind: c.Kind, StorageKey: c.StorageKey, Mime: c.Mime, SizeBytes: c.SizeBytes,
-		Width: c.Width, Height: c.Height, Filename: name, FolderID: in.Folder, Tags: []string{},
+	if in.RefuseDuplicate {
+		if same, ok, err := s.duplicateOf(ctx, tenantID, c); err != nil {
+			return Asset{}, err
+		} else if ok {
+			return Asset{}, &DuplicateError{Asset: same}
+		}
 	}
-	out, err := s.store.Create(ctx, tenantID, a)
+	out, err := s.storeBytes(ctx, tenantID, c, in.Data, func() (Asset, error) {
+		return s.store.Create(ctx, tenantID, Asset{
+			Kind: c.Kind, StorageKey: c.StorageKey, Mime: c.Mime, SizeBytes: c.SizeBytes,
+			Width: c.Width, Height: c.Height, Pages: c.Pages, ContentHash: c.Hash,
+			Filename: name, FolderID: in.Folder, Tags: []string{},
+		})
+	})
 	if err != nil {
 		return Asset{}, err
 	}
@@ -160,11 +173,13 @@ func (s *Service) Replace(ctx context.Context, tenantID, id uuid.UUID, filename 
 	if err != nil {
 		name = cur.Filename
 	}
-	c, err := s.storeBytes(ctx, tenantID, name, data)
+	c, err := s.inspect(ctx, tenantID, name, data)
 	if err != nil {
 		return Asset{}, err
 	}
-	out, err := s.store.SetContent(ctx, tenantID, id, c)
+	out, err := s.storeBytes(ctx, tenantID, c, data, func() (Asset, error) {
+		return s.store.SetContent(ctx, tenantID, id, c)
+	})
 	if err != nil {
 		return Asset{}, err
 	}
@@ -176,9 +191,9 @@ func (s *Service) Replace(ctx context.Context, tenantID, id uuid.UUID, filename 
 	return out, nil
 }
 
-// storeBytes sniffs the type, checks the rules and writes the bytes under a
-// new key.
-func (s *Service) storeBytes(ctx context.Context, tenantID uuid.UUID, filename string, data []byte) (Content, error) {
+// inspect sniffs the type, checks the rules, and reads from the bytes what the
+// record says about them. The key is a new one; nothing is stored yet.
+func (s *Service) inspect(ctx context.Context, tenantID uuid.UUID, filename string, data []byte) (Content, error) {
 	mime, ext, err := DetectType(data)
 	if err != nil {
 		return Content{}, err
@@ -190,7 +205,10 @@ func (s *Service) storeBytes(ctx context.Context, tenantID uuid.UUID, filename s
 	if err := rules.Check(int64(len(data)), mime); err != nil {
 		return Content{}, err
 	}
-	c := Content{Kind: KindFile, Mime: mime, SizeBytes: int64(len(data))}
+	c := Content{Kind: KindFile, Mime: mime, SizeBytes: int64(len(data)), Hash: contentHash(data)}
+	if mime == "application/pdf" {
+		c.Pages = pageCount(data)
+	}
 	if strings.HasPrefix(mime, "image/") {
 		c.Kind = KindImage
 		if w, h, ok := imagevariant.DisplaySize(data, mime); ok {
@@ -198,10 +216,43 @@ func (s *Service) storeBytes(ctx context.Context, tenantID uuid.UUID, filename s
 		}
 	}
 	c.StorageKey = storageKey(tenantID, filename, ext)
-	if err := s.backend.Put(ctx, c.StorageKey, mime, data); err != nil {
-		return Content{}, err
-	}
 	return c, nil
+}
+
+// storeBytes writes the bytes, then the record. A failure of either, or a
+// person who left, leaves no bytes without a record.
+func (s *Service) storeBytes(ctx context.Context, tenantID uuid.UUID, c Content, data []byte, record func() (Asset, error)) (Asset, error) {
+	err := s.backend.Put(ctx, c.StorageKey, c.Mime, data)
+	var out Asset
+	if err == nil {
+		out, err = record()
+	}
+	if err != nil {
+		s.dropUnrecorded(context.WithoutCancel(ctx), tenantID, c.StorageKey)
+		return Asset{}, err
+	}
+	return out, nil
+}
+
+// dropTimeout bounds the cleaning up after a failed upload.
+const dropTimeout = 30 * time.Second
+
+// dropUnrecorded deletes bytes whose record was not written. An answer lost on
+// the way can hide that it was, so the store is asked first, and bytes it
+// cannot answer for are kept.
+func (s *Service) dropUnrecorded(ctx context.Context, tenantID uuid.UUID, key string) {
+	ctx, cancel := context.WithTimeout(ctx, dropTimeout)
+	defer cancel()
+	live, err := s.store.LiveKey(ctx, key)
+	if live {
+		return
+	}
+	if err == nil {
+		err = s.backend.Delete(ctx, key)
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "media_file_left_behind", "tenant", tenantID.String(), "key", key, "err", err)
+	}
 }
 
 func (s *Service) notifyStored(a Asset) {

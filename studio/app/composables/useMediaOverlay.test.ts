@@ -12,9 +12,9 @@ const file = (id: string, kind: 'image' | 'file' = 'image') =>
 describe('useMediaOverlay', () => {
   it('settles with the chosen file, one unless more were asked for', async () => {
     const o = useMediaOverlay()
-    const p = o.open({ kind: 'image' })
+    const p = o.open({ kinds: ['image'] })
     expect(o.state.open).toBe(true)
-    expect(o.state.options.kind).toBe('image')
+    expect(o.state.options.kinds).toEqual(['image'])
     o.choose([file('pdf', 'file'), file('a'), file('b')])
     expect(await p).toEqual([file('a')])
     expect(o.state.open).toBe(false)

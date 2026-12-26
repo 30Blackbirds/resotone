@@ -26,7 +26,6 @@ blocks:
   - name: image
     fields:
       - { name: asset, type: asset, required: true }
-      - { name: alt, type: string, i18n: true } # delivery moves this into `asset`
       - { name: caption, type: string, i18n: true }
 
   - name: callout
@@ -65,7 +64,6 @@ blocks:
       - { name: heading, type: string, i18n: true, required: true }
       - { name: subheading, type: string, i18n: true }
       - { name: image, type: asset }
-      - { name: imageAlt, type: string, i18n: true }
       - { name: ctaLabel, type: string, i18n: true }
       - { name: ctaHref, type: string }
       - { name: secondaryCtaLabel, type: string, i18n: true }

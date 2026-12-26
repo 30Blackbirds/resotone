@@ -20,7 +20,7 @@ const FieldForm = (await import('./FieldForm.vue')).default
 const BlockEditor = (await import('../BlockEditor.vue')).default
 
 const f = (name: string, over: Partial<Field> = {}): Field => ({ name, type: 'string', ...over })
-const stubs = { EditorAssetPicker: true, RichTextField: true, transition: true }
+const stubs = { AssetPicker: true, AssetGallery: true, RichTextField: true, transition: true }
 function make(fields: Field[], values: Record<string, unknown> = {}, selected = ref<string | null>(null), blockDefs: BlockType[] = []) {
   return mount(FieldForm, { props: { fields, values, blockDefs }, global: { plugins: [plugins], components: { BlockEditor }, stubs, provide: { [SELECTED_PATH as symbol]: selected } } })
 }
@@ -203,5 +203,25 @@ describe('an emptied field', () => {
     const w = make([f('it', over as Partial<Field>)], { it: value })
     await w.get(sel).setValue('')
     expect(w.emitted('update')).toEqual([['it', undefined]])
+  })
+})
+
+describe('files (US-R228, US-R290)', () => {
+  it('are chosen among the kinds the field allows, one or several, also for a link', () => {
+    const w = make([
+      f('hero', { type: 'asset', assetKinds: ['images'], requireAlt: true }),
+      f('gallery', { type: 'asset', assetKinds: ['images', 'videos'], multiple: true }),
+      f('any', { type: 'asset' }),
+      f('more', { type: 'link', linkKinds: ['asset'] }),
+    ], { hero: 'a1', gallery: ['a1', 'a2'], more: { kind: 'asset', target: 'a3' } })
+    const [hero, any, link] = w.findAllComponents({ name: 'AssetPicker' })
+    expect(hero!.props()).toMatchObject({ modelValue: 'a1', kinds: ['image'], requireAlt: true })
+    expect(any!.props()).toMatchObject({ kinds: [] })
+    expect(link!.props('modelValue')).toBe('a3')
+    const gallery = w.getComponent({ name: 'AssetGallery' })
+    expect(gallery.props()).toMatchObject({ modelValue: ['a1', 'a2'], kinds: ['image', 'video'] })
+    link!.vm.$emit('update:modelValue', 'a4')
+    gallery.vm.$emit('update:modelValue', ['a2', 'a1'])
+    expect(w.emitted('update')).toEqual([['more', { kind: 'asset', target: 'a4' }], ['gallery', ['a2', 'a1']]])
   })
 })

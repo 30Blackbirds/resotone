@@ -18,7 +18,8 @@ import (
 )
 
 const assetColumns = `id, tenant_id, kind, storage_key, filename, mime, size_bytes, width, height,
-	folder_id, alt, copyright, hotspot, tags, created_at, updated_at, deleted_at`
+	folder_id, alt, copyright, hotspot, tags, created_at, updated_at, deleted_at,
+	alt_texts, decorative, content_hash, pages, variants_failed`
 
 // usedClause is true when a document of the project, or its pending draft,
 // holds the asset's id as a JSON string anywhere in its body. Documents in the
@@ -76,11 +77,13 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, a Asset)
 		row := tx.QueryRow(ctx, `
 			insert into resonans_app.assets as a
 			  (tenant_id, kind, storage_key, filename, mime, size_bytes, width, height,
-			   folder_id, alt, copyright, hotspot, tags, search_text)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			   folder_id, alt, copyright, hotspot, tags, search_text,
+			   alt_texts, decorative, content_hash, pages)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 			returning `+assetColumns,
 			tenantID, a.Kind, a.StorageKey, a.Filename, a.Mime, a.SizeBytes, a.Width, a.Height,
-			a.FolderID, a.Alt, a.Copyright, focusJSON(a.Focus), a.Tags, SearchText(a))
+			a.FolderID, a.Alt, a.Copyright, focusJSON(a.Focus), a.Tags, SearchText(a),
+			mergeTexts(a.AltTexts, nil), a.Decorative, a.ContentHash, a.Pages)
 		var scanErr error
 		out, scanErr = scanAsset(row)
 		return folderErr(scanErr)
@@ -157,11 +160,16 @@ func where(f ListFilter) (string, []any) {
 	if f.Folder != nil {
 		conds = append(conds, "a.folder_id = "+arg(*f.Folder))
 	}
-	switch f.Kind {
-	case FilterImage, FilterVideo, FilterAudio:
-		conds = append(conds, "a.mime like "+arg(string(f.Kind)+"/%"))
-	case FilterDocument:
-		conds = append(conds, "a.mime not like 'image/%' and a.mime not like 'video/%' and a.mime not like 'audio/%'")
+	var kinds []string
+	for _, k := range f.Kinds {
+		if k == FilterDocument {
+			kinds = append(kinds, "(a.mime not like 'image/%' and a.mime not like 'video/%' and a.mime not like 'audio/%')")
+		} else {
+			kinds = append(kinds, "a.mime like "+arg(string(k)+"/%"))
+		}
+	}
+	if len(kinds) > 0 {
+		conds = append(conds, "("+strings.Join(kinds, " or ")+")")
 	}
 	for _, w := range strings.Fields(f.Query) {
 		conds = append(conds, `coalesce(nullif(a.search_text, ''), lower(a.filename)) like `+arg("%"+likeEscape(w)+"%")+` escape '\'`)
@@ -239,10 +247,11 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, p Pa
 		row := tx.QueryRow(ctx, `
 			update resonans_app.assets as a
 			   set filename = $2, alt = $3, copyright = $4, tags = $5, folder_id = $6,
-			       hotspot = $7, search_text = $8, updated_at = now()
+			       hotspot = $7, search_text = $8, alt_texts = $9, decorative = $10, updated_at = now()
 			 where id = $1
 			returning `+assetColumns,
-			id, a.Filename, a.Alt, a.Copyright, a.Tags, a.FolderID, focusJSON(a.Focus), SearchText(a))
+			id, a.Filename, a.Alt, a.Copyright, a.Tags, a.FolderID, focusJSON(a.Focus), SearchText(a),
+			a.AltTexts, a.Decorative)
 		out, err = scanAsset(row)
 		return folderErr(err)
 	})
@@ -263,10 +272,10 @@ func (s *PostgresStore) SetContent(ctx context.Context, tenantID, id uuid.UUID, 
 		row := tx.QueryRow(ctx, `
 			update resonans_app.assets as a
 			   set kind = $2, storage_key = $3, mime = $4, size_bytes = $5, width = $6, height = $7,
-			       updated_at = now()
+			       pages = $8, content_hash = $9, variants_failed = false, updated_at = now()
 			 where id = $1 and deleted_at is null
 			returning `+assetColumns,
-			id, c.Kind, c.StorageKey, c.Mime, c.SizeBytes, c.Width, c.Height)
+			id, c.Kind, c.StorageKey, c.Mime, c.SizeBytes, c.Width, c.Height, c.Pages, c.Hash)
 		if out, err = scanAsset(row); err != nil {
 			return err
 		}
@@ -276,6 +285,39 @@ func (s *PostgresStore) SetContent(ctx context.Context, tenantID, id uuid.UUID, 
 		return queueDeletion(ctx, tx, tenantID, old)
 	})
 	return out, err
+}
+
+// SameContent implements Store.
+func (s *PostgresStore) SameContent(ctx context.Context, tenantID uuid.UUID, hash string, size int64, limit int) ([]Asset, error) {
+	var out []Asset
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "select "+assetColumns+` from resonans_app.assets a
+			where a.tenant_id = $1 and a.size_bytes = $2 and a.deleted_at is null and a.content_hash in ($3, '')
+			order by (a.content_hash = $3) desc, a.created_at desc, a.id limit $4`, tenantID, size, hash, limit)
+		if err != nil {
+			return fmt.Errorf("media: same content: %w", err)
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Asset, error) { return scanAsset(r) })
+		return err
+	})
+	return out, err
+}
+
+// SetFacts implements Store.
+func (s *PostgresStore) SetFacts(ctx context.Context, a Asset, f Facts) error {
+	return s.inTx(ctx, a.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update resonans_app.assets
+			   set content_hash = coalesce($3, content_hash), variants_failed = coalesce($4, variants_failed)
+			 where id = $1 and storage_key = $2`, a.ID, a.StorageKey, f.Hash, f.VariantsFailed)
+		if err != nil {
+			return fmt.Errorf("media: set facts: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 // classifyAssetMiss answers why a lookup found nothing: the row is in the bin,
@@ -588,6 +630,7 @@ func scanAsset(sc scanner) (Asset, error) {
 		&a.ID, &a.TenantID, &a.Kind, &a.StorageKey, &a.Filename, &a.Mime,
 		&a.SizeBytes, &a.Width, &a.Height, &a.FolderID, &a.Alt, &a.Copyright,
 		&focus, &a.Tags, &a.CreatedAt, &a.UpdatedAt, &a.DeletedAt,
+		&a.AltTexts, &a.Decorative, &a.ContentHash, &a.Pages, &a.VariantsFailed,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Asset{}, ErrNotFound

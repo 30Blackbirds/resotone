@@ -141,6 +141,7 @@ describe('another type', () => {
     expect(typeDefaults('component', ['card'])).toEqual({ component: 'card' })
     expect(typeDefaults('reference', [], ['page', 'post'])).toEqual({ refs: ['page'] })
     expect(typeDefaults('richtext').formatting).toHaveLength(4)
+    expect(typeDefaults('asset')).toEqual({ assetKinds: ['images'], requireAlt: true })
     expect(typeDefaults('string')).toEqual({})
   })
 })

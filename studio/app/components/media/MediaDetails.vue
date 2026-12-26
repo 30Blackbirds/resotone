@@ -1,19 +1,25 @@
 <script setup lang="ts">
-// One file's details (US-R283–R289): name, alt text, copyright, tags, focus
-// point, folder, where it is used, and replace, download, delete. A Viewer
-// reads all of it and may download; every change is for those who may edit.
-import { GTAlert, GTButton, GTConfirmDialog, GTIcon, GTInput, GTSelect, GTTextarea } from '@grundtone/vue'
-import { counterTexts } from '~/utils/grundtoneTexts'
+// One file's details (US-R281–R291): name, alt text, copyright, tags, focus
+// point, folder, address, where it is used, and replace, download, delete. A
+// Viewer reads all of it and may download; every change is for those who may
+// edit. There is no Save: a text is saved when the person leaves it.
+import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog, GTCopyButton, GTIcon, GTSelect } from '@grundtone/vue'
+import MediaDetailField from '~/components/media/MediaDetailField.vue'
+import { copyTexts } from '~/utils/grundtoneTexts'
 import {
-  diffDetails,
+  altLanguages,
+  type DetailKey,
+  detailPatch,
+  detailText,
   needsAlt,
-  parseTags,
   problemOf,
+  type AssetPatch,
   type Focus,
   type MediaAsset,
   type MediaFolder,
   type MediaProblem,
   type MediaUse,
+  languageName,
   sizeLine,
 } from '~/utils/media'
 
@@ -21,15 +27,6 @@ const props = defineProps<{ asset: MediaAsset; folders: MediaFolder[]; canEdit: 
 const emit = defineEmits<{ changed: [MediaAsset]; removed: [MediaAsset]; close: [] }>()
 const { t, locale } = useT()
 const api = useResonans()
-
-const form = reactive({ filename: '', alt: '', copyright: '', tags: '' })
-function reset() {
-  form.filename = props.asset.filename
-  form.alt = props.asset.alt
-  form.copyright = props.asset.copyright
-  form.tags = props.asset.tags.join(', ')
-}
-watch(() => props.asset, reset, { immediate: true })
 
 const busy = ref(false)
 // Why the last action was refused, and which file that was about: the answer
@@ -44,46 +41,118 @@ const problemText = computed(() =>
       })
     : problem.value?.message ?? '',
 )
-const saved = ref(false)
+
+/** Changes to a file go one at a time, so each answer is newer than the last. */
+let queue: Promise<unknown> = Promise.resolve()
+function change(id: string, fn: () => Promise<MediaAsset>): Promise<boolean> {
+  const done = queue.then(async () => {
+    refused.value = null
+    try {
+      emit('changed', await fn())
+      return true
+    } catch (e) {
+      refused.value = { id, problem: problemOf(t, e) }
+      return false
+    }
+  })
+  queue = done
+  return done
+}
+async function run(fn: () => Promise<MediaAsset>) {
+  busy.value = true
+  await change(props.asset.id, fn)
+  busy.value = false
+}
+
+// ---- texts ----
+/** What is typed and not saved yet, by field; every other field shows the file. */
+const typed = reactive(new Map<DetailKey, string>())
+/** What is on its way to the server, so leaving twice saves once. */
+const sending = new Map<string, string>()
+const saved = ref<DetailKey | null>(null)
+const textOf = (key: DetailKey) => typed.get(key) ?? detailText(props.asset, key)
+function type(key: DetailKey, text: string) {
+  typed.set(key, text)
+  saved.value = null
+}
+async function save(key: DetailKey, asset = props.asset) {
+  const text = typed.get(key)
+  const sent = `${asset.id} ${key}`
+  if (text === undefined || sending.get(sent) === text) return
+  const patch = detailPatch(asset, key, text)
+  if (!patch) {
+    typed.delete(key)
+    return
+  }
+  sending.set(sent, text)
+  const ok = await change(asset.id, () => api.patchAsset(asset.id, patch))
+  if (sending.get(sent) === text) sending.delete(sent)
+  // A failed save keeps the text on screen; so does one typed on since.
+  if (!ok || props.asset.id !== asset.id || typed.get(key) !== text) return
+  typed.delete(key)
+  saved.value = key
+}
+const saveAll = (asset = props.asset) => Promise.all([...typed.keys()].map((key) => save(key, asset)))
+onBeforeUnmount(() => void saveAll())
+/** Resolves when every change made here has been answered. */
+defineExpose({ settled: () => queue })
+
+// The alt text has a language: the installation's main one, whose text the
+// others fall back to, and the project's own.
+const { info, load: loadInfo } = useInstallation()
+const projectLocales = ref<string[]>([])
+onMounted(() => {
+  void loadInfo()
+  api.locales().then((l) => (projectLocales.value = l), () => {}) // the main language is there without them
+})
+const altFields = computed(() => {
+  const main = info.value?.defaultLocale ?? ''
+  // Until the main language is known, only its own text can be named.
+  const languages = main ? altLanguages(main, projectLocales.value, props.asset) : [main]
+  return languages.map((tag) => ({
+    key: (tag === main ? 'alt' : `alt:${tag}`) as DetailKey,
+    label: languages.length > 1 ? t('Alt text ({language})', { language: languageName(tag, locale.value) }) : t('Alt text'),
+    // The text a site gets for this language while it has none of its own.
+    placeholder: tag === main ? undefined : textOf('alt'),
+  }))
+})
+const patchNow = (patch: AssetPatch) => run(() => api.patchAsset(props.asset.id, patch))
+const setDecorative = (decorative: boolean) => patchNow({ decorative })
+const setFocus = (focus: Focus | null) => patchNow({ focus })
+const move = (folder: string) => patchNow({ folderId: folder || null })
+
+// ---- where it is used ----
 const uses = ref<MediaUse[] | null>(null)
+const usesFailed = ref(false)
+const USES_SHOWN = 5
+const allUses = ref(false)
+const usesShown = computed(() => (allUses.value ? uses.value : uses.value?.slice(0, USES_SHOWN)) ?? [])
+const moreUses = computed(() => (uses.value?.length ?? 0) - usesShown.value.length)
 
 async function loadUses() {
   uses.value = null
+  usesFailed.value = false
   const { id } = props.asset
-  const found = await api.assetUsage(id).catch(() => [])
-  if (props.asset.id === id) uses.value = found
+  try {
+    const found = await api.assetUsage(id)
+    if (props.asset.id === id) uses.value = found
+  } catch {
+    if (props.asset.id === id) usesFailed.value = true
+  }
 }
 watch(
-  () => props.asset.id,
-  () => {
-    // What was saved was the other file.
-    saved.value = false
+  () => props.asset,
+  (now, before) => {
+    if (now.id === before?.id) return
+    // What was typed and saved was the other file.
+    if (before) void saveAll(before)
+    typed.clear()
+    saved.value = null
+    allUses.value = false
     void loadUses()
   },
   { immediate: true },
 )
-
-const patch = computed(() => diffDetails(props.asset, { ...form, tags: parseTags(form.tags) }))
-const dirty = computed(() => Object.keys(patch.value).length > 0)
-
-async function run(fn: () => Promise<MediaAsset>) {
-  busy.value = true
-  refused.value = null
-  saved.value = false
-  const { id } = props.asset
-  try {
-    emit('changed', await fn())
-    saved.value = props.asset.id === id
-  } catch (e) {
-    refused.value = { id, problem: problemOf(t, e) }
-  } finally {
-    busy.value = false
-  }
-}
-
-const save = () => run(() => api.patchAsset(props.asset.id, patch.value))
-const setFocus = (f: Focus | null) => run(() => api.patchAsset(props.asset.id, { focus: f }))
-const move = (folder: string) => run(() => api.patchAsset(props.asset.id, { folderId: folder || null }))
 
 const replaceInput = ref<HTMLInputElement | null>(null)
 const progress = ref<number | null>(null)
@@ -102,6 +171,7 @@ async function takeOut(fn: () => Promise<MediaAsset>) {
   refused.value = null
   const { id } = props.asset
   try {
+    await queue
     emit('removed', await fn())
   } catch (e) {
     refused.value = { id, problem: problemOf(t, e) }
@@ -131,6 +201,12 @@ const folderOptions = computed(() => [
   ...props.folders.map((f) => ({ value: f.id, label: f.name })),
 ])
 const picture = useAssetPictures(() => [props.asset])
+// The address sites get the file at, whole, so it can be pasted anywhere.
+const address = computed(() => new URL(props.asset.url, info.value?.publicUrl || window.location.origin).href)
+const addressTexts = computed(() => {
+  const { copiedText, failedText } = copyTexts(t)
+  return { copyText: t('Copy address'), copiedText, failedText }
+})
 const isImage = computed(() => props.asset.kind === 'image')
 const inBin = computed(() => !!props.asset.deletedAt)
 const editable = computed(() => props.canEdit && !inBin.value)
@@ -152,32 +228,68 @@ const editable = computed(() => props.canEdit && !inBin.value)
       @update:model-value="setFocus"
     />
     <p class="md__facts">
-      {{ asset.mime }} · {{ sizeLine(asset, locale) }}
+      {{ asset.mime }} · {{ sizeLine(t, asset, locale) }}
     </p>
 
     <GTAlert v-if="inBin" variant="warning">{{ t('This file is in the bin.') }}</GTAlert>
     <GTAlert v-else-if="needsAlt(asset)" variant="info">{{ t('This image has no alt text yet.') }}</GTAlert>
+    <GTAlert v-if="asset.variantsFailed" variant="warning">
+      {{ t('Smaller versions of this image could not be made. Sites get the original instead. Replace the file to try again.') }}
+    </GTAlert>
 
-    <form class="md__form" @submit.prevent="save">
-      <GTInput v-model="form.filename" :label="t('Name')" :readonly="!editable" :maxlength="200" block />
-      <GTTextarea
-        v-if="isImage"
-        v-model="form.alt"
-        :label="t('Alt text')"
-        :help-text="t('Describes the image for people who cannot see it. Used wherever the image appears.')"
+    <div class="md__form">
+      <MediaDetailField
+        :label="t('Name')"
+        :model-value="textOf('filename')"
+        :max="200"
         :readonly="!editable"
-        :max-chars="1000"
-        v-bind="counterTexts(t)"
-        :rows="3"
-        block
+        :saved="saved === 'filename'"
+        @update:model-value="type('filename', $event)"
+        @leave="save('filename')"
       />
-      <GTInput v-model="form.copyright" :label="t('Copyright')" :readonly="!editable" :maxlength="300" block />
-      <GTInput
-        v-model="form.tags"
+      <template v-if="isImage">
+        <template v-if="!asset.decorative">
+          <MediaDetailField
+            v-for="(f, i) in altFields"
+            :key="f.key"
+            area
+            :label="f.label"
+            :help-text="i === 0 ? t('Describes the image for people who cannot see it. Used wherever the image appears.') : undefined"
+            :placeholder="f.placeholder"
+            :model-value="textOf(f.key)"
+            :max="1000"
+            :readonly="!editable"
+            :saved="saved === f.key"
+            @update:model-value="type(f.key, $event)"
+            @leave="save(f.key)"
+          />
+          <p v-if="altFields.length > 1" class="md__muted">{{ t('A language without its own text gets the one in the main language.') }}</p>
+        </template>
+        <GTCheckbox
+          :model-value="asset.decorative"
+          :label="t('No alt text needed')"
+          :help-text="t('For an image that is only decoration. Screen readers skip it.')"
+          :disabled="!editable || busy"
+          @update:model-value="setDecorative"
+        />
+      </template>
+      <MediaDetailField
+        :label="t('Copyright')"
+        :model-value="textOf('copyright')"
+        :max="300"
+        :readonly="!editable"
+        :saved="saved === 'copyright'"
+        @update:model-value="type('copyright', $event)"
+        @leave="save('copyright')"
+      />
+      <MediaDetailField
         :label="t('Tags')"
         :help-text="t('Separate tags with commas. Saved in lower case, with - for spaces.')"
+        :model-value="textOf('tags')"
         :readonly="!editable"
-        block
+        :saved="saved === 'tags'"
+        @update:model-value="type('tags', $event)"
+        @leave="save('tags')"
       />
       <GTSelect
         placeholder=""
@@ -187,30 +299,34 @@ const editable = computed(() => props.canEdit && !inBin.value)
         :disabled="!editable || busy"
         @update:model-value="move"
       />
-      <div v-if="editable" class="md__row">
-        <GTButton type="submit" variant="primary" :disabled="!dirty" :loading="busy">{{ t('Save') }}</GTButton>
-        <GTButton v-if="dirty" type="button" variant="link" @click="reset">{{ t('Undo changes') }}</GTButton>
-        <span v-if="saved && !dirty" class="md__ok" role="status">{{ t('Saved') }}</span>
-      </div>
-    </form>
+    </div>
 
-    <GTAlert v-if="problem" variant="error" role="alert">{{ problemText }}</GTAlert>
+    <GTAlert v-if="problem" variant="error" role="alert">
+      {{ problemText }}
+      <GTButton v-if="typed.size" type="button" variant="link" size="sm" @click="saveAll()">{{ t('Try again') }}</GTButton>
+    </GTAlert>
 
     <section class="md__uses">
       <h3 class="md__h3">{{ t('Used in') }}</h3>
-      <p v-if="uses === null" class="md__muted">{{ t('Fetching…') }}</p>
+      <p v-if="usesFailed" class="md__muted">
+        {{ t('Could not read where the file is used.') }}
+        <GTButton type="button" variant="link" size="sm" @click="loadUses">{{ t('Try again') }}</GTButton>
+      </p>
+      <p v-else-if="uses === null" class="md__muted">{{ t('Fetching…') }}</p>
       <p v-else-if="!uses.length" class="md__muted">{{ t('Not used anywhere.') }}</p>
       <ul v-else>
-        <li v-for="u in uses" :key="u.documentId">
+        <li v-for="u in usesShown" :key="u.documentId">
           <NuxtLink :to="`/${u.type}/${u.documentId}`">{{ u.title || u.slug }}</NuxtLink>
           <span class="md__muted"> · {{ u.type }} · {{ u.fields.join(', ') }}</span>
           <span v-if="u.deleted" class="md__muted"> · {{ t('in the bin') }}</span>
         </li>
       </ul>
+      <GTButton v-if="moreUses > 0" type="button" variant="link" size="sm" @click="allUses = true">{{ t('and {n} more', { n: moreUses }) }}</GTButton>
     </section>
 
     <div class="md__row md__actions">
       <GTButton :as="'a'" :href="api.assetDownloadUrl(asset.id)" variant="secondary">{{ t('Download') }}</GTButton>
+      <GTCopyButton v-if="!inBin" :value="address" variant="secondary" v-bind="addressTexts" />
       <template v-if="editable">
         <GTButton type="button" variant="secondary" :disabled="busy" @click="replaceInput?.click()">
           {{ progress !== null ? t('Replacing… {n}%', { n: Math.round(progress * 100) }) : t('Replace file') }}
@@ -293,10 +409,6 @@ const editable = computed(() => props.canEdit && !inBin.value)
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.md__ok {
-  font-size: 12px;
-  color: var(--rz-success-text);
 }
 .md__h3 {
   margin: 0 0 4px;

@@ -237,6 +237,12 @@ Then('the program is refused as {string}', async ({ page, world }, words: string
 
 const alt = (page: Page) => details(page).getByRole('textbox', { name: /^Alt text/ })
 
+/** A text is saved when the person leaves its field; there is no Save. */
+async function leaveField(page: Page) {
+  await page.keyboard.press('Tab')
+  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible()
+}
+
 /** The image Studio is asking about, by the heading of its details. */
 const askedAbout = async (page: Page, world: World): Promise<Sample> => {
   await expect(details(page).getByText('This image has no alt text yet.')).toBeVisible()
@@ -257,7 +263,11 @@ Then('I am asked for the alt text of the other image', async ({ page, world }) =
 
 When('I describe the image', async ({ page }) => {
   await alt(page).fill(DESCRIPTION)
-  await details(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await leaveField(page)
+})
+
+When('I go on to the next image', async ({ page }) => {
+  await media(page).getByRole('button', { name: 'Next image' }).click()
 })
 
 When('I skip the alt text', async ({ page }) => {
@@ -271,8 +281,7 @@ Then('the image is in Media, flagged {string}', async ({ page, world }, flag: st
 
 When('I change the copyright of the image', async ({ page }) => {
   await details(page).getByRole('textbox', { name: /^Copyright/ }).fill(person(0).name)
-  await details(page).getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(details(page).getByText('Saved', { exact: true })).toBeVisible()
+  await leaveField(page)
 })
 
 When('I add a folder', async ({ page }) => {
@@ -311,4 +320,101 @@ Then('I see that the image is used on the page', async ({ page }) => {
 Then('I cannot delete the image', async ({ page }) => {
   await expect(details(page).getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
   await expect(details(page).getByText('A file that is used cannot be deleted.')).toBeVisible()
+})
+
+// --- Several files, and a file that is there already ------------------------------------
+
+Given('the project has an image, and another that a page uses', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  const [unused, used] = [first(world), second(world)]
+  await seed.file(inst, s, p, unused.name, new Uint8Array(unused.buffer))
+  const asset = await seed.file(inst, s, p, used.name, new Uint8Array(used.buffer))
+  await seed.component(inst, s, p, 'gig', 'content_type', [{ name: 'poster', type: 'asset', label: 'Poster' }])
+  await seed.page(inst, s, p, 'gig', venue(1).name, slug(venue(1).name, world.tag), false, { poster: asset.id })
+})
+
+When('I select both images', async ({ page, world }) => {
+  await media(page).getByRole('button', { name: 'Select several' }).click()
+  for (const file of [first(world), second(world)]) await inLibrary(page, file).click()
+})
+
+When('I delete the selected images', async ({ page }) => {
+  await media(page).getByRole('region', { name: 'Selected files' }).getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Delete 2 files?' }).or(page.getByRole('alertdialog', { name: 'Delete 2 files?' })).getByRole('button', { name: 'Delete', exact: true }).click()
+})
+
+Then('only the image in use is left, and I am told why', async ({ page, world }) => {
+  await expect(media(page).getByRole('alert')).toContainText(`Not deleted, because they are in use: ${second(world).name}`)
+  await expect(inLibrary(page, second(world))).toBeVisible()
+  await expect(inLibrary(page, first(world))).toHaveCount(0)
+})
+
+When('I drop a copy of the image under another name on Media', async ({ page, world }) => {
+  await drop(page, [{ ...first(world), name: second(world).name }])
+})
+
+Then('I am told that the image is in Media already', async ({ page, world }) => {
+  await expect(page.getByRole('dialog', { name: 'Already in Media' })).toContainText(first(world).name)
+})
+
+Then('Media has only the image that was there, with its details open', async ({ page, world }) => {
+  await expect(details(page).getByRole('heading', { name: first(world).name })).toBeVisible()
+  await expect(inLibrary(page, second(world))).toHaveCount(0)
+})
+
+// --- A field that takes several files ----------------------------------------------------
+
+const GALLERY = 'Pictures'
+const galleries = new WeakMap<World, string>()
+
+Given('the project has two images and a page with a gallery of images', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  for (const file of [first(world), second(world)]) await seed.file(inst, s, p, file.name, new Uint8Array(file.buffer))
+  await seed.component(inst, s, p, 'gig', 'content_type', [{ name: 'pictures', type: 'asset', label: GALLERY, multiple: true, assetKinds: ['images'] }])
+  const { id } = await seed.page(inst, s, p, 'gig', venue(1).name, slug(venue(1).name, world.tag), false)
+  galleries.set(world, id)
+})
+
+/** The files in the gallery, in order. */
+const inGallery = (page: Page) => page.getByRole('main').getByRole('list', { name: GALLERY }).getByRole('listitem')
+
+When('I add files to the gallery', async ({ page, world }) => {
+  await page.goto(`/gig/${galleries.get(world)}`)
+  await page.getByRole('main').getByRole('button', { name: 'Add files' }).click()
+  await expect(media(page)).toBeVisible()
+})
+
+Then('Media says that the field takes images only', async ({ page }) => {
+  await expect(media(page).getByText('This field takes images only.')).toBeVisible()
+  await expect(media(page).getByRole('button', { name: 'Documents' })).toHaveCount(0)
+})
+
+When('I choose both images', async ({ page, world }) => {
+  for (const file of [first(world), second(world)]) await inLibrary(page, file).click()
+  await media(page).getByRole('button', { name: 'Choose', exact: true }).click()
+  await expect(media(page)).toHaveCount(0)
+})
+
+When('I move the second image up', async ({ page, world }) => {
+  await inGallery(page).nth(1).getByRole('button', { name: `Actions for ${second(world).name}` }).click()
+  await page.getByRole('menuitem', { name: 'Move up' }).click()
+})
+
+const shows = async (page: Page, files: Sample[]) => {
+  await expect(inGallery(page)).toHaveCount(files.length)
+  for (const [i, file] of files.entries()) await expect(inGallery(page).nth(i)).toContainText(file.name)
+}
+
+Then('the gallery has both images in the order I chose them', async ({ page, world }) => {
+  await shows(page, [first(world), second(world)])
+})
+
+Then('the gallery has the second image first, also after I save and reload', async ({ page, world }) => {
+  const order = [second(world), first(world)]
+  await shows(page, order)
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/draft') && r.ok())
+  await page.getByRole('main').getByRole('button', { name: 'Save', exact: true }).click()
+  await saved
+  await page.reload()
+  await shows(page, order)
 })

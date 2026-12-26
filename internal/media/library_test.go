@@ -44,20 +44,16 @@ func TestKindFilter(t *testing.T) {
 		if got := KindOf(mime); got != want {
 			t.Errorf("KindOf(%s) = %s, want %s", mime, got, want)
 		}
-		if !KindFilter("").Matches(mime) || !want.Matches(mime) {
-			t.Errorf("%s should match its own kind and every kind", mime)
-		}
 	}
-	if FilterImage.Matches("application/pdf") {
-		t.Error("a PDF matched Images")
-	}
-	for _, ok := range []string{"", "image", "document", "video", "audio"} {
+	for _, ok := range []string{"", "image", "document", "video", "audio", "image,video"} {
 		if _, err := ParseKindFilter(ok); err != nil {
 			t.Errorf("ParseKindFilter(%q): %v", ok, err)
 		}
 	}
-	if _, err := ParseKindFilter("photos"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("ParseKindFilter(photos) = %v, want ErrInvalid", err)
+	for _, bad := range []string{"photos", "image,", "image,photos"} {
+		if _, err := ParseKindFilter(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("ParseKindFilter(%s) = %v, want ErrInvalid", bad, err)
+		}
 	}
 }
 
@@ -171,11 +167,11 @@ func TestLibraryFiltersCombine(t *testing.T) {
 		want int
 	}{
 		"all":                  {ListFilter{}, 3},
-		"images":               {ListFilter{Kind: FilterImage}, 2},
-		"documents":            {ListFilter{Kind: FilterDocument}, 1},
-		"audio":                {ListFilter{Kind: FilterAudio}, 0},
+		"images":               {ListFilter{Kinds: []KindFilter{FilterImage}}, 2},
+		"documents":            {ListFilter{Kinds: []KindFilter{FilterDocument}}, 1},
+		"audio":                {ListFilter{Kinds: []KindFilter{FilterAudio}}, 0},
 		"folder":               {ListFilter{Folder: &press.ID}, 2},
-		"folder images":        {ListFilter{Folder: &press.ID, Kind: FilterImage}, 1},
+		"folder images":        {ListFilter{Folder: &press.ID, Kinds: []KindFilter{FilterImage}}, 1},
 		"search alt":           {ListFilter{Query: "STAGE"}, 1},
 		"search name + folder": {ListFilter{Query: "cover", Folder: &press.ID}, 0},
 		"unused (no finder)":   {ListFilter{Unused: true}, 3},

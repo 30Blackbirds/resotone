@@ -597,12 +597,12 @@ Scenario: Heading not allowed
 
 ### US-R119 - Choose a file for an asset field
 As an editor, I want to pick a file from the media library for an asset field, so that I can use images and documents.
-- The field shows the current file's thumbnail and name and "From the media library" (E2E).
+- The field shows the current file's thumbnail, name and alt text (Unit).
 - **Change** opens the media library in a picking mode: the person picks a file and returns to the field with the file set, and the editor and the selected component are unchanged (E2E). [CLARIFY: the prototype opens the Media overlay and replaces the editor's panel; there is no "pick and return". The picker is not designed. C3]
 - Media is reached from the menu bar; the picker is the same library in a picking mode (E2E).
-- A file kind the field does not allow is greyed out with the reason (E2E).
-- When alt text is required (field rule or project rule) and the file has none, Studio asks for it before the file is used (E2E). [CLARIFY: Assumed in the use case; also see the duplicate rule in project settings. C17]
-- A gallery field ("Several files") lets the person pick several; it is not shown in the prototype (E2E).
+- The library shows only the kinds the field allows, and says which they are (E2E).
+- When alt text is required (field rule or project rule) and the file has none and is not marked "No alt text needed", Studio asks for it before the file is used (Unit). [CLARIFY: Assumed in the use case; also see the duplicate rule in project settings. C17]
+- A gallery field ("Several files") lets the person pick several in one visit, and put them in order (E2E).
 - Removing the file leaves the field empty (E2E).
 - Same behaviour in Global settings (US-R150) (E2E).
 - **Change** on cards and in SEO defaults has no action in the prototype; it is built in this story (E2E).
@@ -616,7 +616,8 @@ Scenario: Pick an image
 Scenario: File kind not allowed
   Given the field allows images only
   When the library opens from "Change"
-  Then "contract.pdf" is greyed out
+  Then "contract.pdf" is not listed
+  And I read "This field takes images only."
 ```
 
 **Operations** (rules in `platform-standards.md`)

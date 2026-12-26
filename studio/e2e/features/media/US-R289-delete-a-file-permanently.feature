@@ -58,3 +58,15 @@ Feature: Delete a file permanently
     When I open the file in the bin of the media of "the inviter"'s project
     Then I see a button "Restore"
     And I see no button "Delete permanently"
+
+  @AC-7
+  Scenario: Several files are deleted together, except the one in use
+    Given I have an organisation with a project
+    And the project has an image, and another that a page uses
+    And I am signed in in this browser
+    And I open the project
+    When I open Media
+    And I select both images
+    Then the dialog passes the accessibility check
+    When I delete the selected images
+    Then only the image in use is left, and I am told why

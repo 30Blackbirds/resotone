@@ -1630,7 +1630,7 @@ As an editor, I want to upload files by dropping them or picking them, so that t
 - The delivery URL and file details exist after upload (API).
 - A failed upload of one file does not stop the others and can be retried (E2E).
 - An upload that is cancelled or fails leaves no half file (Integration).
-- An identical file already in the library `[CLARIFY: duplicates allowed, or warned about?]`.
+- When a file's content is in the project's library already, whatever its name, Studio shows the file that is there and offers **Use the existing file** or **Upload anyway** (E2E, API). A file of another project is never mentioned (Integration).
 
 ```gherkin
 Scenario: Drop two files
@@ -1677,7 +1677,7 @@ Scenario: File too large
 As an editor, I want to be asked for alt text right after I upload an image, so that the rule is easy to follow.
 - When alt text is required for images (project rule), Studio asks for it after the upload for each image without it (E2E). Assumed.
 - Skipping leaves the image in the library with no alt text, flagged; it cannot be chosen in a field that requires it (US-R229) (E2E, API). `[CLARIFY: or must the alt text be given before the upload completes?]`
-- A decorative image can be marked "No alt text needed" `[CLARIFY: not designed; accessibility practice]`.
+- An image can be marked **No alt text needed**. It then meets the alt text rule in the library and in fields, and is delivered with an empty `alt` and `decorative: true` (Unit, API).
 - Alt text is saved on the file (US-R282).
 
 ```gherkin
@@ -1702,7 +1702,7 @@ As an editor, I want **New** › **Upload media** and ⌘K › **Upload media** 
 - In the prototype both only open the Media overlay and show a toast; they do not open a file picker (gap).
 - Wanted: both open Media and then the file picker (E2E). `[CLARIFY: confirm that the picker opens, or that the overlay opens with the drop zone focused.]`
 - The upload goes to the folder last open, or the top level (E2E).
-- Pasting an image from the clipboard on the overlay uploads it `[CLARIFY: not stated, not wanted unless confirmed]`.
+- Pasting an image while Media is open uploads it to the open folder, as dropping it does; a paste in a text field stays a paste (Unit).
 
 ```gherkin
 Scenario: Upload from the command palette
@@ -1772,7 +1772,7 @@ As an editor, I want to open a folder and move files into folders, so that the l
 - Clicking a folder shows only its files; **All media** shows every file (E2E).
 - A file can be moved to a folder by drag, or from its details (E2E). Assumed. A keyboard way exists (E2E).
 - Moving a file changes nothing about where the file is used; links keep working (Integration).
-- Several files can be selected and moved together `[CLARIFY: multi-select not stated]`.
+- Several files can be selected, with Shift, Cmd or Ctrl or after **Select several**, and moved together (Unit).
 
 ```gherkin
 Scenario: Move a file
@@ -1840,9 +1840,9 @@ Scenario: Alt text written once
 ### US-R282 - Alt text travels with the file in the delivery API
 As a developer of a site, I want alt text in the delivered content without separate fields, so that images are accessible by default.
 - Delivered asset values carry the file and its alt text: assumed `{ asset, alt }` as in the JSON view (API). `[CLARIFY: the full delivered shape: url, alt, title, focus point, copyright, width, height, kind.]`
-- Alt text is no longer a separate block field (Integration).
+- Alt text is written in one place, on the file: a new project's components have no field for it beside the image, and an asset field shows the file's (Unit). Alt text stored beside an image from before is kept, shown in the field and still delivered, until the person uses the file's instead (Unit, API).
 - If alt text is empty, `alt` is an empty string, not missing (API). `[CLARIFY: or null?]`
-- For translated content, alt text per language `[CLARIFY: the use case has one alt text per file; sites in several languages need one per language. Single or per language?]`.
+- A file has one alt text for each content language of the project. A language without one gets the main language's text (Unit, API, Integration).
 
 ```gherkin
 Scenario: Delivered image carries alt text
@@ -2011,7 +2011,7 @@ As an editor, I want to delete a file and be warned if it is used, so that pages
 - In the bin, **Delete permanently** asks for a confirmation that says it cannot be undone, then removes the file's record, its stored bytes and its image versions; cancelling keeps the file (E2E, API, Integration).
 - Only an Admin is offered Delete permanently; other roles see Restore only, and the API refuses them with `403` (E2E, API).
 - A file that has stayed in the bin longer than the retention period (`RESONANS_BIN_RETENTION_DAYS`, default 30 days) is removed for good, bytes included (Integration).
-- Several files can be deleted together `[CLARIFY: not stated]`.
+- Several files can be deleted together. They go to the bin; a file in use stays, and Studio names it (E2E).
 - Restoring the file serves it again at the same address (API).
 - The bin still shows the picture of each image, to people with a role in the project (API, unit).
 
@@ -2039,7 +2039,7 @@ Scenario: Used file
 ### US-R290 - Choose a file from Media for a field
 As an editor, I want **Change** on an asset field to open the Media library and return the file I pick, so that I never type an id.
 - **Change** on an asset field opens the same library in a choose mode with a **Choose** button, and **Cancel** (E2E).
-- The library shows only the kinds the field allows (US-R228) and says so (E2E).
+- The library shows only the kinds the field allows (US-R228) and says which they are (E2E).
 - Picking returns the file to the field and closes the library; the field shows its preview, name and alt text (E2E).
 - A gallery field (Several files) allows picking several in one go and reordering after (E2E).
 - If alt text is required and missing, the person is asked before the file is accepted (US-R229) (E2E).
@@ -2073,7 +2073,7 @@ Scenario: Cancel keeps the old file
 As an editor, I want to download a file from the library, so that I can use it elsewhere.
 - The use case notes the prototype has no download action (gap).
 - `[CLARIFY: wanted? If yes: a **Download** action in the details panel gives the original file under its file name.]`
-- The delivery URL can be copied from the details panel `[CLARIFY: wanted?]`.
+- **Copy address** in the details panel copies the file's delivery URL (Unit).
 
 ```gherkin
 Scenario: Download the original
@@ -2179,21 +2179,20 @@ Media
 51. US-R270: paging of large libraries.
 52. US-R271: matching rules; search scope.
 53. US-R272: Videos and Audio filters.
-54. US-R273: duplicate files.
 55. US-R274: type sniffing.
-56. US-R275: alt text before or after upload completes; decorative images.
-57. US-R276: Upload media entry point behaviour; clipboard paste.
+56. US-R275: alt text before or after upload completes.
+57. US-R276: Upload media entry point behaviour.
 58. US-R277: fallback while versions are made; sizes and URL form.
 59. US-R278: nested folders; folder name rules.
-60. US-R279: multi-select; undo.
+60. US-R279: undo.
 61. US-R280: rename and delete rules; who may; what happens to files.
 62. US-R281: effect of a rename of the file name on the URL; concurrent edits; when detail changes reach published pages.
-63. US-R282: the delivered shape of an asset; empty alt value; alt text per language.
+63. US-R282: the delivered shape of an asset; empty alt value.
 64. US-R284: copyright required by a project rule.
 65. US-R285: file tags shared with document tags; wanted in first version.
 66. US-R286: what counts as a use (history, Bin); how it is tracked.
 67. US-R288: what a replace keeps; immediate or on publish; build hook.
-68. US-R289: delete of a used file; retention; multi-delete; role.
+68. US-R289: delete of a used file; retention; role.
 69. US-R290: nested overlays; upload within the picker.
-70. US-R291: download and copy URL wanted.
+70. US-R291: download wanted.
 71. US-R292: Viewer access to Media; Editor deleting used files.

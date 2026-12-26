@@ -10,11 +10,12 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
 )
 
 type fakeAssets struct{}
 
-func (fakeAssets) ResolveAsset(_ context.Context, _ uuid.UUID, id string) (map[string]any, bool) {
+func (fakeAssets) ResolveAsset(_ context.Context, _ uuid.UUID, id, _ string) (map[string]any, bool) {
 	if id == "asset-1" {
 		return map[string]any{"url": "https://cdn.test/x.jpg", "width": 800, "height": 600}, true
 	}
@@ -38,7 +39,7 @@ func lessonDoc(t *testing.T) content.Document {
 }
 
 func TestBuildEnvelopeLocaleAndAssets(t *testing.T) {
-	env := BuildEnvelope(context.Background(), uuid.New(), lessonDoc(t), reg(t), "da", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), uuid.New(), lessonDoc(t), fixture.WithImageAlt(), "da", "da", fakeAssets{})
 
 	if env.Type != "lesson" || env.Slug != "alkaner" || env.Version != 3 {
 		t.Fatalf("envelope meta = %+v", env)
@@ -72,7 +73,7 @@ func TestBuildEnvelopeLocaleAndAssets(t *testing.T) {
 
 func TestBuildEnvelopeFallbackFlag(t *testing.T) {
 	// Request "en": image.alt only has "da" → fallback flagged.
-	env := BuildEnvelope(context.Background(), uuid.New(), lessonDoc(t), reg(t), "en", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), uuid.New(), lessonDoc(t), fixture.WithImageAlt(), "en", "da", fakeAssets{})
 
 	if env.Data["summary"] != "About chemistry" {
 		t.Errorf("summary = %v (want en)", env.Data["summary"])
@@ -241,6 +242,6 @@ func TestBuildEnvelopeImageFieldAltAndID(t *testing.T) {
 
 type sharedAssets struct{ m map[string]any }
 
-func (s sharedAssets) ResolveAsset(context.Context, uuid.UUID, string) (map[string]any, bool) {
+func (s sharedAssets) ResolveAsset(context.Context, uuid.UUID, string, string) (map[string]any, bool) {
 	return s.m, true
 }

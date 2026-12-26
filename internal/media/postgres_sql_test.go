@@ -18,7 +18,7 @@ func TestListingSQL(t *testing.T) {
 	}
 	folder := uuid.New()
 	cond, args := where(ListFilter{
-		Folder: &folder, Kind: FilterImage, Query: "50% off_x", Unused: true,
+		Folder: &folder, Kinds: []KindFilter{FilterImage}, Query: "50% off_x", Unused: true,
 	})
 	for _, want := range []string{"a.deleted_at is null", "a.folder_id = $1", "a.mime like $2", "like $3", "like $4", "not exists"} {
 		if !strings.Contains(cond, want) {
@@ -31,7 +31,7 @@ func TestListingSQL(t *testing.T) {
 	if strings.Contains(cond, "50") {
 		t.Error("user text reached the SQL itself")
 	}
-	if cond, _ := where(ListFilter{Deleted: DeletedOnly, Kind: FilterDocument}); !strings.Contains(cond, "deleted_at is not null") ||
+	if cond, _ := where(ListFilter{Deleted: DeletedOnly, Kinds: []KindFilter{FilterDocument}}); !strings.Contains(cond, "deleted_at is not null") ||
 		!strings.Contains(cond, "not like 'video/%'") {
 		t.Errorf("bin + documents = %s", cond)
 	}

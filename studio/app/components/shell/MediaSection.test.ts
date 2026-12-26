@@ -64,7 +64,7 @@ describe('the Media overlay body', () => {
   })
 
   it('chooses while someone waits for files, and hands them over', async () => {
-    const asked = useMediaOverlay().open({ kind: 'image' })
+    const asked = useMediaOverlay().open({ kinds: ['image'] })
     const w = make()
     expect(w.get('.lib').attributes('data-mode')).toBe('choose')
     const file = { id: 'a1', mime: 'image/png' }
