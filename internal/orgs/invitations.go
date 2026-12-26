@@ -520,6 +520,9 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 			}
 			seen[g.ProjectID] = true
 			a, err := t.requireProject(g.ProjectID, caller, false)
+			if Code(err) == auth.SecondStepCode {
+				return err
+			}
 			if err != nil || a.org != org {
 				return invalid("project %s is not a live project of this organisation", g.ProjectID)
 			}
@@ -568,7 +571,8 @@ func (t *txn) replace(org, caller, id uuid.UUID, role OrgRole, email string) err
 }
 
 // administers lists the projects of org that caller, an ordinary member of it,
-// administers, and leaves the transaction scoped to org.
+// administers, and leaves the transaction scoped to org. It gives the power of
+// that role, so a missing second sign-in step refuses it.
 func (t *txn) administers(org, caller uuid.UUID) ([]uuid.UUID, error) {
 	projects, err := t.myProjects(caller)
 	if err != nil {
@@ -577,6 +581,9 @@ func (t *txn) administers(org, caller uuid.UUID) ([]uuid.UUID, error) {
 	var out []uuid.UUID
 	for _, p := range projects {
 		if p.OrgID == org && p.Role == auth.RoleAdmin.String() {
+			if err := secondStep(t.ctx, auth.RoleAdmin); err != nil {
+				return nil, err
+			}
 			out = append(out, p.ID)
 		}
 	}

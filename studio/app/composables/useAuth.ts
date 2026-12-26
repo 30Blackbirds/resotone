@@ -38,17 +38,20 @@ export function useAuth() {
   // its discovery document). With organizations, that is switching project.
   const canSwitch = useState<boolean>('auth-can-switch', () => false)
   const kind = useState<SessionKind | null>('auth-kind', () => null)
+  // This sign-in was made to use a second step (US-R015).
+  const stepAsked = useState<boolean>('auth-step-asked', () => false)
   // `enabled` is the single source of truth for "is this a logged-in editor?"
   const enabled = computed(() => mode.value === 'login')
 
   /** Reads the current session. Null means "no session" (or dev mode). */
   async function refresh(): Promise<AuthUser | null> {
     try {
-      const r = await $fetch<{ user: AuthUser; kind?: SessionKind; canSwitch?: boolean }>('/auth/me')
+      const r = await $fetch<{ user: AuthUser; kind?: SessionKind; canSwitch?: boolean; stepAsked?: boolean }>('/auth/me')
       mode.value = 'login'
       user.value = r.user
       kind.value = r.kind ?? 'sso'
       canSwitch.value = r.canSwitch === true
+      stepAsked.value = r.stepAsked === true
     } catch (e: unknown) {
       const status = (e as { statusCode?: number; status?: number })?.statusCode ?? (e as { status?: number })?.status
       if (status === 404) mode.value = 'dev'
@@ -67,6 +70,7 @@ export function useAuth() {
     user.value = u
     kind.value = 'account'
     canSwitch.value = false
+    stepAsked.value = false
     ready.value = true
   }
 
@@ -81,6 +85,11 @@ export function useAuth() {
    *  the API serves follows the new token; nothing here names one. */
   function switchProject(next = '/'): void {
     window.location.assign(`/auth/login?switch=1&next=${encodeURIComponent(next)}`)
+  }
+
+  /** Signs in again with a second step, and comes back to `next` (US-R015). */
+  function signInWithStep(next: string): void {
+    window.location.assign(`/auth/login?step=1&next=${encodeURIComponent(next)}`)
   }
 
   /** Ends the session, at the provider too. Resolves to true when the browser
@@ -100,5 +109,5 @@ export function useAuth() {
     return true
   }
 
-  return { mode, enabled, user, kind, ready, canSwitch, refresh, signedIn, signIn, switchProject, signOut }
+  return { mode, enabled, user, kind, ready, canSwitch, stepAsked, refresh, signedIn, signIn, switchProject, signInWithStep, signOut }
 }

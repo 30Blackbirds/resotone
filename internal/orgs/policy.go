@@ -12,6 +12,7 @@
 package orgs
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -58,6 +59,21 @@ func ParseOrgRole(s string) (OrgRole, bool) {
 		return OrgOwner, true
 	}
 	return OrgNone, false
+}
+
+// NeedsSecondStep is auth.Role.NeedsSecondStep for an organisation role: the
+// ones an installation can require a second sign-in step for.
+func (r OrgRole) NeedsSecondStep() bool { return r == OrgAdmin || r == OrgOwner }
+
+// secondStep refuses the caller of ctx a role that needs a second sign-in step
+// this sign-in did not use. A context without a person (the operator's command
+// line, the server itself) is refused nothing.
+func secondStep(ctx context.Context, role interface{ NeedsSecondStep() bool }) error {
+	a, _ := auth.ActorFromContext(ctx)
+	if a.LacksSecondStep() && role.NeedsSecondStep() {
+		return coded(auth.SecondStepCode, forbidden("%s", a.SecondStepRefusal()))
+	}
+	return nil
 }
 
 // ImplicitProjectRole is what an organisation role gives in each of its

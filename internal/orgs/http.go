@@ -134,6 +134,10 @@ func Status(err error) int {
 
 // fail answers an error from the store with its status.
 func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if Code(err) == auth.SecondStepCode {
+		actor, _ := auth.ActorFromContext(r.Context())
+		auth.LogSecondStepRefused(a.Logger, r, actor)
+	}
 	if Refuse(w, err) {
 		return
 	}
@@ -311,6 +315,8 @@ func (a *API) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me.Accepted = accepted
+	actor, _ := auth.ActorFromContext(r.Context())
+	me.markSecondStep(actor)
 	noStore(w)
 	writeJSON(w, http.StatusOK, me)
 }

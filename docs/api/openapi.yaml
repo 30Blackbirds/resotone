@@ -18,6 +18,11 @@ info:
     the project itself, or with the installation''s service token and the tenant in X-Scope-OrgID, which is
     trusted ONLY because the token matched. Never call /delivery from a browser.
 
+    Where the operator requires a second sign-in step, a person whose role is organisation owner or
+    admin, or project publisher, developer or admin, gets 403 with the code `second_step_required` on
+    every route under that role, reads too, until they used the step in this sign-in. An API key is
+    never asked. GET /api/v1/me says beforehand which organisations and projects ask for it.
+
     A deleted document or asset answers 409, not 404. "In the bin" and "never existed" are different answers,
     and an editor who gets a 404 goes looking for something one click from returning. Across tenants it
     IS 404, because a 409 would confirm that the id exists.'
@@ -1004,7 +1009,7 @@ paths:
   /api/v1/me:
     get:
       summary: 'The signed-in person'
-      description: 'You, every organisation you belong to with your role there, the projects you can open in each (`via` is `direct` for a project role, `organisation` when your organisation role gives it), and the open invitations to your provider-verified address (a grant on a project that is no longer there has `gone: true`). When you belong to no organisation yet, this request first accepts every open invitation to that address, and `accepted` says what each gave (`orgId`, `orgRole`, `granted`, `skipped`); it is absent when nothing was accepted. At most 200 projects; `truncated` says there are more (GET /api/v1/projects lists them all, in pages). `person.language` is the language the person chose for Studio, absent until they choose. Never cached.'
+      description: 'You, every organisation you belong to with your role there, the projects you can open in each (`via` is `direct` for a project role, `organisation` when your organisation role gives it), and the open invitations to your provider-verified address (a grant on a project that is no longer there has `gone: true`). When you belong to no organisation yet, this request first accepts every open invitation to that address, and `accepted` says what each gave (`orgId`, `orgRole`, `granted`, `skipped`); it is absent when nothing was accepted. At most 200 projects; `truncated` says there are more (GET /api/v1/projects lists them all, in pages). `person.language` is the language the person chose for Studio, absent until they choose. Where the operator requires a second sign-in step, `secondStep` is `used`, `missing` or `unavailable` (a Resotone account has none), and an organisation or project whose role asks for it has `needsSecondStep: true` until it was used; both are absent otherwise. This request is never refused for it. Never cached.'
       security:
       - editorJWT: []
       responses:

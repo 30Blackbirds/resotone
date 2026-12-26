@@ -73,6 +73,11 @@ export class World {
 /** Tags that send a scenario to the installation without mail and single
  *  sign-on. */
 export const BARE_TAG = '@bare'
+/** The tag for the installation that requires a second sign-in step. */
+export const STRICT_TAG = '@strict'
+
+const installationOf = (tags: string[]): Installation =>
+  tags.includes(BARE_TAG) ? stack.bare : tags.includes(STRICT_TAG) ? stack.strict : stack.full
 
 export const test = base.extend<Options & { world: World }>({
   theme: ['light', { option: true }],
@@ -88,13 +93,13 @@ export const test = base.extend<Options & { world: World }>({
     }
     await use(page)
   },
-  baseURL: async ({ $tags, baseURL }, use) => {
-    await use($tags.includes(BARE_TAG) ? stack.bare.studio : baseURL)
+  baseURL: async ({ $tags }, use) => {
+    await use(installationOf($tags).studio)
   },
   world: async ({ $tags }, use) => {
     // Lower case: the API stores addresses lower-cased, and the tag ends up in one.
     const tag = randomBytes(4).toString('hex')
-    await use(new World($tags.includes(BARE_TAG) ? stack.bare : stack.full, tag, new Cast(tag)))
+    await use(new World(installationOf($tags), tag, new Cast(tag)))
   },
 })
 

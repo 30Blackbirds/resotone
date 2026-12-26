@@ -94,6 +94,7 @@ The editor API keeps verifying JWTs locally against the issuer's JWKS, with four
 | `RESONANS_TENANT_CLAIM` | `org` | Claim holding the tenant id (multi-tenant mode). |
 | `RESONANS_ROLE_CLAIM` | `resonans_role` | Claim holding the role. A string or an array of strings. |
 | `RESONANS_ROLE_MAP` | *(empty)* | Optional `provider-value=role` pairs, e.g. `cms-admins=admin,cms-writers=editor`, so a Keycloak group or a BetterAuth organization role can be used without changing the provider. |
+| `RESONANS_SECOND_STEP_*` | *(off)* | Added later: the claims that say a second sign-in step was used, for roles that require it ([how](../second-sign-in-step.md)). |
 
 Signature algorithm is pinned to an allowlist (`RS256`, `ES256`, `EdDSA`); `none` and HMAC
 algorithms are refused.

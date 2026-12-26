@@ -1347,4 +1347,15 @@ export const da: Record<string, string> = {
   'Start with a letter; then letters, digits, - and _ only.': 'Start med et bogstav; derefter kun bogstaver, tal, - og _.',
   'The site still finds this as "{old}". It answers to "{name}" once you publish.': 'Webstedet finder den stadig som "{old}". Den svarer på "{name}", når du udgiver.',
   'This changed while you edited it': 'Dette blev ændret, mens du redigerede det',
+  'Second sign-in step needed': 'Der mangler et ekstra trin ved login',
+  'Sign-in': 'Login',
+  'Your role here can change what the public sees or who has access, so it asks for a second step when you sign in, such as a code from an app.':
+    'Din rolle her kan ændre, hvad offentligheden ser, eller hvem der har adgang. Derfor kræver den et ekstra trin, når du logger ind, for eksempel en kode fra en app.',
+  "Resotone's own accounts have no second step yet. Sign in with single sign-on instead, or ask an owner for a role that does not need it.":
+    'Resotones egne konti har ikke noget ekstra trin endnu. Log ind med single sign-on i stedet, eller bed en ejer om en rolle, der ikke kræver det.',
+  'You came back without a second step that counts here. A code sent by email may not be enough. Set up an app at your sign-in provider and try again, or ask your administrator.':
+    'Du kom tilbage uden et ekstra trin, der tæller her. En kode sendt på mail er måske ikke nok. Sæt en app op hos din login-udbyder, og prøv igen, eller spørg din administrator.',
+  'Continue to sign-in': 'Fortsæt til login',
+  'this role needs a second sign-in step': 'Denne rolle kræver et ekstra trin ved login',
+  "this role needs a second sign-in step, and Resotone's own accounts do not have one yet": 'Denne rolle kræver et ekstra trin ved login, og det har Resotones egne konti ikke endnu',
 }

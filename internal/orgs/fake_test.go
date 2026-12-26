@@ -60,7 +60,7 @@ func (f *Fake) Login(_ context.Context, id auth.Identity) (auth.UserRecord, erro
 }
 
 // org is requireOrg.
-func (f *Fake) org(id, person uuid.UUID, min OrgRole, allowDeleted bool) (*fakeOrg, *fakeMember, error) {
+func (f *Fake) org(ctx context.Context, id, person uuid.UUID, min OrgRole, allowDeleted bool) (*fakeOrg, *fakeMember, error) {
 	o := f.orgs[id]
 	if o == nil || o.members[person] == nil || (o.DeletedAt != nil && !allowDeleted) {
 		return nil, nil, ErrNotFound
@@ -69,6 +69,9 @@ func (f *Fake) org(id, person uuid.UUID, min OrgRole, allowDeleted bool) (*fakeO
 	if m.disabled {
 		return nil, nil, forbidden("account disabled")
 	}
+	if err := secondStep(ctx, m.role); err != nil {
+		return nil, nil, err
+	}
 	if !m.role.AtLeast(min) {
 		return nil, nil, forbidden("requires organisation role %s", min)
 	}
@@ -76,7 +79,7 @@ func (f *Fake) org(id, person uuid.UUID, min OrgRole, allowDeleted bool) (*fakeO
 }
 
 // project is requireProject.
-func (f *Fake) project(id, person uuid.UUID, allowDeleted bool) (*fakeOrg, *fakeProject, auth.Role, error) {
+func (f *Fake) project(ctx context.Context, id, person uuid.UUID, allowDeleted bool) (*fakeOrg, *fakeProject, auth.Role, error) {
 	for _, o := range f.orgs {
 		for _, p := range o.projects {
 			m := o.members[person]
@@ -89,6 +92,9 @@ func (f *Fake) project(id, person uuid.UUID, allowDeleted bool) (*fakeOrg, *fake
 			}
 			if m.disabled {
 				return nil, nil, 0, forbidden("account disabled")
+			}
+			if err := secondStep(ctx, role); err != nil {
+				return nil, nil, 0, err
 			}
 			return o, p, role, nil
 		}
@@ -137,7 +143,7 @@ func (f *Fake) Me(_ context.Context, caller uuid.UUID, _ string) (Me, error) {
 }
 
 // CreateOrganisation implements Management.
-func (f *Fake) CreateOrganisation(_ context.Context, caller uuid.UUID, name, slug string) (Organisation, error) {
+func (f *Fake) CreateOrganisation(ctx context.Context, caller uuid.UUID, name, slug string) (Organisation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	name, err := NormalizeName(name)
@@ -148,6 +154,9 @@ func (f *Fake) CreateOrganisation(_ context.Context, caller uuid.UUID, name, slu
 	if derived {
 		slug = SlugFromName(name)
 	} else if err := CheckOrgSlug(slug); err != nil {
+		return Organisation{}, err
+	}
+	if err := secondStep(ctx, OrgOwner); err != nil {
 		return Organisation{}, err
 	}
 	o := &fakeOrg{
@@ -162,7 +171,7 @@ func (f *Fake) CreateOrganisation(_ context.Context, caller uuid.UUID, name, slu
 }
 
 // ListOrganisations implements Management.
-func (f *Fake) ListOrganisations(_ context.Context, caller uuid.UUID, deleted bool, page Page) ([]Organisation, int, error) {
+func (f *Fake) ListOrganisations(ctx context.Context, caller uuid.UUID, deleted bool, page Page) ([]Organisation, int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := []Organisation{}
@@ -172,15 +181,20 @@ func (f *Fake) ListOrganisations(_ context.Context, caller uuid.UUID, deleted bo
 			out = append(out, o.view(m.role))
 		}
 	}
+	if deleted && len(out) > 0 {
+		if err := secondStep(ctx, OrgOwner); err != nil {
+			return nil, 0, err
+		}
+	}
 	slices.SortFunc(out, func(a, b Organisation) int { return strings.Compare(a.Name, b.Name) })
 	return pageOf(out, page), len(out), nil
 }
 
 // GetOrganisation implements Management.
-func (f *Fake) GetOrganisation(_ context.Context, caller, org uuid.UUID) (Organisation, error) {
+func (f *Fake) GetOrganisation(ctx context.Context, caller, org uuid.UUID) (Organisation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, m, err := f.org(org, caller, OrgMember, false)
+	o, m, err := f.org(ctx, org, caller, OrgMember, false)
 	if err != nil {
 		return Organisation{}, err
 	}
@@ -188,10 +202,10 @@ func (f *Fake) GetOrganisation(_ context.Context, caller, org uuid.UUID) (Organi
 }
 
 // UpdateOrganisation implements Management.
-func (f *Fake) UpdateOrganisation(_ context.Context, caller, org uuid.UUID, p OrgPatch) (Organisation, error) {
+func (f *Fake) UpdateOrganisation(ctx context.Context, caller, org uuid.UUID, p OrgPatch) (Organisation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, m, err := f.org(org, caller, OrgAdmin, false)
+	o, m, err := f.org(ctx, org, caller, OrgAdmin, false)
 	if err != nil {
 		return Organisation{}, err
 	}
@@ -220,10 +234,10 @@ func (f *Fake) UpdateOrganisation(_ context.Context, caller, org uuid.UUID, p Or
 }
 
 // DeleteOrganisation implements Management.
-func (f *Fake) DeleteOrganisation(_ context.Context, caller, org uuid.UUID, confirm string, version *int) error {
+func (f *Fake) DeleteOrganisation(ctx context.Context, caller, org uuid.UUID, confirm string, version *int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, _, err := f.org(org, caller, OrgOwner, false)
+	o, _, err := f.org(ctx, org, caller, OrgOwner, false)
 	switch {
 	case err != nil:
 		return err
@@ -241,10 +255,10 @@ func (f *Fake) DeleteOrganisation(_ context.Context, caller, org uuid.UUID, conf
 }
 
 // RestoreOrganisation implements Management.
-func (f *Fake) RestoreOrganisation(_ context.Context, caller, org uuid.UUID) (Organisation, error) {
+func (f *Fake) RestoreOrganisation(ctx context.Context, caller, org uuid.UUID) (Organisation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, m, err := f.org(org, caller, OrgOwner, true)
+	o, m, err := f.org(ctx, org, caller, OrgOwner, true)
 	if err != nil {
 		return Organisation{}, err
 	}
@@ -262,10 +276,10 @@ func (f *Fake) member(o *fakeOrg, person uuid.UUID) Member {
 }
 
 // ListMembers implements Management.
-func (f *Fake) ListMembers(_ context.Context, caller, org uuid.UUID) (MemberList, error) {
+func (f *Fake) ListMembers(ctx context.Context, caller, org uuid.UUID) (MemberList, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, m, err := f.org(org, caller, OrgMember, false)
+	o, m, err := f.org(ctx, org, caller, OrgMember, false)
 	if err != nil {
 		return MemberList{}, err
 	}
@@ -279,14 +293,14 @@ func (f *Fake) ListMembers(_ context.Context, caller, org uuid.UUID) (MemberList
 }
 
 // AddMember implements Management.
-func (f *Fake) AddMember(_ context.Context, caller, org, person uuid.UUID, role string) (Member, bool, error) {
+func (f *Fake) AddMember(ctx context.Context, caller, org, person uuid.UUID, role string) (Member, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r, ok := ParseOrgRole(role)
 	if !ok {
 		return Member{}, false, invalid("role must be member, admin or owner")
 	}
-	o, m, err := f.org(org, caller, OrgAdmin, false)
+	o, m, err := f.org(ctx, org, caller, OrgAdmin, false)
 	if err != nil {
 		return Member{}, false, err
 	}
@@ -321,14 +335,14 @@ func (o *fakeOrg) lastOwner(person uuid.UUID) error {
 }
 
 // SetMemberRole implements Management.
-func (f *Fake) SetMemberRole(_ context.Context, caller, org, person uuid.UUID, role string) (Member, error) {
+func (f *Fake) SetMemberRole(ctx context.Context, caller, org, person uuid.UUID, role string) (Member, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r, ok := ParseOrgRole(role)
 	if !ok {
 		return Member{}, invalid("role must be member, admin or owner")
 	}
-	o, m, err := f.org(org, caller, OrgAdmin, false)
+	o, m, err := f.org(ctx, org, caller, OrgAdmin, false)
 	if err != nil {
 		return Member{}, err
 	}
@@ -351,10 +365,10 @@ func (f *Fake) SetMemberRole(_ context.Context, caller, org, person uuid.UUID, r
 }
 
 // SetMemberDisabled implements Management.
-func (f *Fake) SetMemberDisabled(_ context.Context, caller, org, person uuid.UUID, disabled bool) (Member, error) {
+func (f *Fake) SetMemberDisabled(ctx context.Context, caller, org, person uuid.UUID, disabled bool) (Member, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, m, err := f.org(org, caller, OrgAdmin, false)
+	o, m, err := f.org(ctx, org, caller, OrgAdmin, false)
 	if err != nil {
 		return Member{}, err
 	}
@@ -375,14 +389,14 @@ func (f *Fake) SetMemberDisabled(_ context.Context, caller, org, person uuid.UUI
 }
 
 // RemoveMember implements Management. It erases nobody.
-func (f *Fake) RemoveMember(_ context.Context, caller, org, person uuid.UUID, _ bool) (Removal, error) {
+func (f *Fake) RemoveMember(ctx context.Context, caller, org, person uuid.UUID, _ bool) (Removal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	min := OrgAdmin
 	if caller == person {
 		min = OrgMember
 	}
-	o, m, err := f.org(org, caller, min, false)
+	o, m, err := f.org(ctx, org, caller, min, false)
 	if err != nil {
 		return Removal{}, err
 	}
@@ -410,10 +424,10 @@ func (f *Fake) RemoveMember(_ context.Context, caller, org, person uuid.UUID, _ 
 }
 
 // ListOrgProjects implements Management, without the summaries.
-func (f *Fake) ListOrgProjects(_ context.Context, caller, org uuid.UUID, l ProjectList) ([]Project, error) {
+func (f *Fake) ListOrgProjects(ctx context.Context, caller, org uuid.UUID, l ProjectList) ([]Project, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, m, err := f.org(org, caller, OrgMember, false)
+	o, m, err := f.org(ctx, org, caller, OrgMember, false)
 	if err != nil {
 		return nil, err
 	}
@@ -431,10 +445,10 @@ func (f *Fake) ListOrgProjects(_ context.Context, caller, org uuid.UUID, l Proje
 }
 
 // GetProject implements Management, without the counts.
-func (f *Fake) GetProject(_ context.Context, caller, project uuid.UUID, _ bool) (Project, error) {
+func (f *Fake) GetProject(ctx context.Context, caller, project uuid.UUID, _ bool) (Project, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, p, _, err := f.project(project, caller, false)
+	o, p, _, err := f.project(ctx, project, caller, false)
 	if err != nil {
 		return Project{}, err
 	}
@@ -443,7 +457,7 @@ func (f *Fake) GetProject(_ context.Context, caller, project uuid.UUID, _ bool) 
 
 // CreateProject implements Management. It checks the site URL and the locales
 // and keeps neither.
-func (f *Fake) CreateProject(_ context.Context, caller, org uuid.UUID, in NewProject) (Project, error) {
+func (f *Fake) CreateProject(ctx context.Context, caller, org uuid.UUID, in NewProject) (Project, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	name, err := NormalizeName(in.Name)
@@ -458,11 +472,11 @@ func (f *Fake) CreateProject(_ context.Context, caller, org uuid.UUID, in NewPro
 		return Project{}, err
 	}
 	if in.ComponentsFrom != nil {
-		if _, _, _, err := f.project(*in.ComponentsFrom, caller, false); err != nil {
+		if _, _, _, err := f.project(ctx, *in.ComponentsFrom, caller, false); err != nil {
 			return Project{}, errNoSource
 		}
 	}
-	o, _, err := f.org(org, caller, OrgAdmin, true)
+	o, _, err := f.org(ctx, org, caller, OrgAdmin, true)
 	if err != nil {
 		return Project{}, err
 	}
@@ -481,10 +495,10 @@ func (f *Fake) CreateProject(_ context.Context, caller, org uuid.UUID, in NewPro
 }
 
 // UpdateProject implements Management.
-func (f *Fake) UpdateProject(_ context.Context, caller, project uuid.UUID, in ProjectPatch) (Project, error) {
+func (f *Fake) UpdateProject(ctx context.Context, caller, project uuid.UUID, in ProjectPatch) (Project, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, p, role, err := f.project(project, caller, false)
+	o, p, role, err := f.project(ctx, project, caller, false)
 	if err != nil {
 		return Project{}, err
 	}
@@ -512,10 +526,10 @@ func (f *Fake) UpdateProject(_ context.Context, caller, project uuid.UUID, in Pr
 }
 
 // DeleteProject implements Management.
-func (f *Fake) DeleteProject(_ context.Context, caller, project uuid.UUID, confirm string, version *int) error {
+func (f *Fake) DeleteProject(ctx context.Context, caller, project uuid.UUID, confirm string, version *int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, p, _, err := f.project(project, caller, false)
+	o, p, _, err := f.project(ctx, project, caller, false)
 	switch {
 	case err != nil:
 		return err
@@ -533,10 +547,10 @@ func (f *Fake) DeleteProject(_ context.Context, caller, project uuid.UUID, confi
 }
 
 // RestoreProject implements Management.
-func (f *Fake) RestoreProject(_ context.Context, caller, project uuid.UUID) (Project, error) {
+func (f *Fake) RestoreProject(ctx context.Context, caller, project uuid.UUID) (Project, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, p, role, err := f.project(project, caller, true)
+	o, p, role, err := f.project(ctx, project, caller, true)
 	switch {
 	case err != nil:
 		return Project{}, err
@@ -551,10 +565,10 @@ func (f *Fake) RestoreProject(_ context.Context, caller, project uuid.UUID) (Pro
 }
 
 // ListProjectMembers implements Management.
-func (f *Fake) ListProjectMembers(_ context.Context, caller, project uuid.UUID) ([]ProjectMember, error) {
+func (f *Fake) ListProjectMembers(ctx context.Context, caller, project uuid.UUID) ([]ProjectMember, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, p, role, err := f.project(project, caller, false)
+	o, p, role, err := f.project(ctx, project, caller, false)
 	if err != nil {
 		return nil, err
 	}
@@ -576,14 +590,14 @@ func (f *Fake) projectMember(o *fakeOrg, p *fakeProject, person uuid.UUID) Proje
 }
 
 // SetProjectMember implements Management.
-func (f *Fake) SetProjectMember(_ context.Context, caller, project, person uuid.UUID, role string) (ProjectMember, error) {
+func (f *Fake) SetProjectMember(ctx context.Context, caller, project, person uuid.UUID, role string) (ProjectMember, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r, ok := ParseProjectRole(role)
 	if !ok {
 		return ProjectMember{}, invalid("role must be viewer, editor, publisher, developer or admin")
 	}
-	o, p, mine, err := f.project(project, caller, false)
+	o, p, mine, err := f.project(ctx, project, caller, false)
 	if err != nil {
 		return ProjectMember{}, err
 	}
@@ -598,10 +612,10 @@ func (f *Fake) SetProjectMember(_ context.Context, caller, project, person uuid.
 }
 
 // RemoveProjectMember implements Management.
-func (f *Fake) RemoveProjectMember(_ context.Context, caller, project, person uuid.UUID) error {
+func (f *Fake) RemoveProjectMember(ctx context.Context, caller, project, person uuid.UUID) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o, p, role, err := f.project(project, caller, false)
+	o, p, role, err := f.project(ctx, project, caller, false)
 	if err != nil {
 		return err
 	}

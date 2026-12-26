@@ -27,6 +27,9 @@ resotone mcp
 The key and the token are never written to the log (stderr), to a tool result or to an
 error message.
 
+A key is not a person, so an agent keeps working where people need a
+[second sign-in step](second-sign-in-step.md). Making the key takes a person who used it.
+
 Give the agent the lowest role that does its job:
 
 | Role | Can |

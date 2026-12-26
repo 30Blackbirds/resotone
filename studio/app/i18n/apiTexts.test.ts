@@ -25,6 +25,7 @@ const sentences = [
   ...said('schema/component.go', /ErrName(?:Required|Invalid)\s*= errors\.New\("([^"]*)"\)/g),
   ...said('webhooks/webhooks.go', /invalid\("((?:\\.|[^"\\])*)"/g).filter((s) => !s.startsWith('bodyMode') && !s.startsWith('unknown') && !s.startsWith('contentTypes')),
   ...said('media/details.go', /"%w: ([^"]*)"/g),
+  ...said('auth/secondstep.go', /return "(this role [^"]*)"/g),
   ...said('lists/csv.go', /Msg: (?:fmt\.Sprintf\()?(?:"((?:\\.|[^"\\])*)"|`([^`]*)`)/g),
 ].map(sample)
 

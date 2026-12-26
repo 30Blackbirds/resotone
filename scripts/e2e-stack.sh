@@ -13,9 +13,9 @@
 #                    E2E_STACK_MODE=docker|process forces one.
 #   resotone-e2efake mail sink, OpenID Connect provider and link ageing
 #                    (internal/e2efake).
-#   API x2, Studio x2  "full" sends mail and offers single sign-on; "bare" does
-#                    neither. Both API instances are `go build` binaries, both
-#                    Studios run one `nuxt build`, so all compiling is done
+#   API x3, Studio x3  "full" sends mail and offers single sign-on; "bare" does
+#                    neither; "strict" requires a second sign-in step. The API
+#                    instances are one `go build` binary, the Studios run one `nuxt build`, so all compiling is done
 #                    before a browser starts.
 #
 # Ports: scripts/e2e-stack.env. State, logs and the database: $E2E_STATE_DIR
@@ -98,12 +98,13 @@ postgres_up() {
     LC_ALL=C pg_ctl -D "$STATE/pg" -l "$STATE/logs/postgres.log" -w \
       -o "-p $E2E_PG_PORT -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c fsync=off" start >&2
   fi
-  # One owner role for both installations. Not a superuser and not BYPASSRLS,
+  # One owner role for every installation. Not a superuser and not BYPASSRLS,
   # so row level security binds it: the migrations force RLS on the owner.
   psql_admin -d postgres <<SQL
 create role resotone_e2e login password 'e2e' nosuperuser nobypassrls;
 create database resotone_e2e owner resotone_e2e;
 create database resotone_e2e_bare owner resotone_e2e;
+create database resotone_e2e_strict owner resotone_e2e;
 SQL
   log "postgres is up ($(cat "$STATE/mode"), port $E2E_PG_PORT)"
 }
@@ -143,7 +144,7 @@ studio() {
 up() {
   if [ -f "$STATE/mode" ]; then die "a stack is already up in $STATE; run down first"; fi
   free "$E2E_PG_PORT" "$E2E_FAKE_HTTP_PORT" "$E2E_FAKE_SMTP_PORT" "$E2E_API_PORT" "$E2E_API_BARE_PORT" \
-    "$E2E_STUDIO_PORT" "$E2E_STUDIO_BARE_PORT"
+    "$E2E_API_STRICT_PORT" "$E2E_STUDIO_PORT" "$E2E_STUDIO_BARE_PORT" "$E2E_STUDIO_STRICT_PORT"
   mkdir -p "$STATE/logs" "$STATE/pids"
   mode >"$STATE/mode"
   build
@@ -152,26 +153,33 @@ up() {
   local fake="http://127.0.0.1:$E2E_FAKE_HTTP_PORT"
   start fake env E2EFAKE_HTTP_ADDR="127.0.0.1:$E2E_FAKE_HTTP_PORT" E2EFAKE_SMTP_ADDR="127.0.0.1:$E2E_FAKE_SMTP_PORT" \
     E2EFAKE_ISSUER="$fake" E2EFAKE_CLIENT_ID=resotone-studio E2EFAKE_AUDIENCE=resotone-api \
-    E2EFAKE_REDIRECT_URIS="http://localhost:$E2E_STUDIO_PORT/auth/callback,http://localhost:$E2E_STUDIO_PORT/login" \
+    E2EFAKE_REDIRECT_URIS="http://localhost:$E2E_STUDIO_PORT/auth/callback,http://localhost:$E2E_STUDIO_PORT/login,http://localhost:$E2E_STUDIO_STRICT_PORT/auth/callback,http://localhost:$E2E_STUDIO_STRICT_PORT/login" \
     E2EFAKE_DATABASE_URL="postgres://resotone_e2e:e2e@127.0.0.1:$E2E_PG_PORT/resotone_e2e?sslmode=disable" \
     "$STATE/bin/resotone-e2efake"
   wait_for fake "$fake/healthz"
 
+  local sso_api=(RESONANS_JWT_ISSUER="$fake" RESONANS_JWKS_URL="$fake/jwks" RESONANS_JWT_AUDIENCE=resotone-api
+    RESONANS_ALLOW_INSECURE_JWKS=1)
   api api "$E2E_API_PORT" resotone_e2e "$E2E_STUDIO_PORT" \
     RESONANS_SMTP_HOST=127.0.0.1 RESONANS_SMTP_PORT="$E2E_FAKE_SMTP_PORT" RESONANS_SMTP_SECURITY=none \
     RESONANS_MAIL_FROM=studio@e2e.test RESONANS_MAIL_POLL=200ms \
-    RESONANS_JWT_ISSUER="$fake" RESONANS_JWKS_URL="$fake/jwks" RESONANS_JWT_AUDIENCE=resotone-api \
-    RESONANS_ALLOW_INSECURE_JWKS=1
+    "${sso_api[@]}"
   api api-bare "$E2E_API_BARE_PORT" resotone_e2e_bare "$E2E_STUDIO_BARE_PORT"
+  api api-strict "$E2E_API_STRICT_PORT" resotone_e2e_strict "$E2E_STUDIO_STRICT_PORT" "${sso_api[@]}" \
+    RESONANS_SECOND_STEP_REQUIRED=1 RESONANS_SECOND_STEP_METHOD_CLAIM=amr RESONANS_SECOND_STEP_METHODS=otp
   wait_for api "http://127.0.0.1:$E2E_API_PORT/healthz"
   wait_for api-bare "http://127.0.0.1:$E2E_API_BARE_PORT/healthz"
+  wait_for api-strict "http://127.0.0.1:$E2E_API_STRICT_PORT/healthz"
 
-  studio studio "$E2E_STUDIO_PORT" "$E2E_API_PORT" \
-    NUXT_OIDC_ISSUER="$fake" NUXT_OIDC_CLIENT_ID=resotone-studio NUXT_OIDC_CLIENT_SECRET="$(secret)" \
-    NUXT_OIDC_ALLOW_INSECURE=1
+  local sso_studio=(NUXT_OIDC_ISSUER="$fake" NUXT_OIDC_CLIENT_ID=resotone-studio NUXT_OIDC_CLIENT_SECRET="$(secret)"
+    NUXT_OIDC_ALLOW_INSECURE=1)
+  studio studio "$E2E_STUDIO_PORT" "$E2E_API_PORT" "${sso_studio[@]}"
+  studio studio-strict "$E2E_STUDIO_STRICT_PORT" "$E2E_API_STRICT_PORT" "${sso_studio[@]}" \
+    NUXT_OIDC_SECOND_STEP_PARAMS="acr_values=mfa"
   studio studio-bare "$E2E_STUDIO_BARE_PORT" "$E2E_API_BARE_PORT"
   wait_for studio "http://127.0.0.1:$E2E_STUDIO_PORT/healthz"
   wait_for studio-bare "http://127.0.0.1:$E2E_STUDIO_BARE_PORT/healthz"
+  wait_for studio-strict "http://127.0.0.1:$E2E_STUDIO_STRICT_PORT/healthz"
   log "stack is up; logs in $STATE/logs"
 }
 

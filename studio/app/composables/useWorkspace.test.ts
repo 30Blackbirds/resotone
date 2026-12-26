@@ -108,6 +108,13 @@ describe('where a project opens (US-R041, US-R042)', () => {
     expect(route.path).toBe('/content')
   })
 
+  it('is its content while its role asks for a second sign-in step (US-R015)', async () => {
+    await useWorkspace().openProject({ ...other, needsSecondStep: true })
+    expect(homePage).not.toHaveBeenCalled()
+    expect(pickProject).toHaveBeenCalledWith({ id: 'p2', name: other.name })
+    expect(route.path).toBe('/content')
+  })
+
   it('is its content in a window too narrow for the editor', async () => {
     homePage.mockResolvedValue({ documentId: 'd9', source: 'setting', document: page })
     const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(767)

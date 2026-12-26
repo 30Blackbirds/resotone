@@ -54,6 +54,14 @@ describe('signed in', () => {
     ])
   })
 
+  it('says where a second sign-in step is asked for, and only there (US-R015)', () => {
+    const [first, second] = me.orgs
+    const asked = { orgs: [{ ...first, needsSecondStep: true, projects: [first!.projects[0], { ...first!.projects[1], needsSecondStep: true }] }, second] } as unknown as Me
+    const orgs = workspaceFromMe(asked)
+    expect(orgs.map((o) => o.needsSecondStep)).toEqual([true, false])
+    expect(orgs[0]!.projects.map((p) => p.needsSecondStep)).toEqual([false, true])
+  })
+
   it('lets only an owner or admin of an organisation create projects (US-R043)', () => {
     expect(workspaceFromMe(me).map((o) => o.canCreateProject)).toEqual([true, false])
     expect(workspaceFromMe(me).map((o) => o.role)).toEqual(['admin', 'member'])

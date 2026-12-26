@@ -10,6 +10,7 @@ const route = useRoute()
 const auth = useAuth()
 const ws = useWorkspace()
 const { enter } = useArrival()
+const step = useSecondStep()
 const bare = computed(() => route.meta.bare === true)
 
 // The page's language and a title for every screen (WCAG 3.1.1, 2.4.2): a
@@ -40,9 +41,10 @@ useShellKeys(computed(() => !bare.value))
   <div v-else class="rz-app">
     <ShellMenuBar />
     <main class="rz-main" :class="{ 'rz-main--project': ws.projectOpen.value }">
-      <NuxtPage />
+      <ShellSecondStepScreen v-if="step.inPlaceOfPage.value" />
+      <NuxtPage v-else />
     </main>
-    <ShellOverlay />
+    <ShellOverlay v-if="!step.inPlaceOfPage.value" />
     <ShellCommandPalette />
     <ShellShortcutsDialog />
     <ShellApiReferenceDialog />
@@ -51,6 +53,7 @@ useShellKeys(computed(() => !bare.value))
     <ShellLanguageDialog />
     <ShellInvitationsDialog />
     <ShellLeaveProjectDialog />
+    <ShellSecondStepDialog />
     <ShellLeaveDialog />
   </div>
 </template>

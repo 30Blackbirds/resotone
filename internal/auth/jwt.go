@@ -63,6 +63,8 @@ type VerifierConfig struct {
 	// email_verified = true, so an address the provider never checked is not
 	// stored. RESONANS_REQUIRE_EMAIL_VERIFIED=0 sets this.
 	AllowUnverifiedEmail bool
+	// SecondStep names the claims that say a second sign-in step was used.
+	SecondStep SecondStepClaims
 	// KeySet is a test seam. When set, the verifier uses it directly instead of
 	// fetching/caching the remote JWKS.
 	KeySet jwk.Set
@@ -78,6 +80,7 @@ type jwksVerifier struct {
 	roleMap              map[string]Role
 	fixedTenant          string
 	allowUnverifiedEmail bool
+	secondStep           SecondStepClaims
 	// cache is the jwx auto-refreshing JWKS cache; nil when a static KeySet is
 	// supplied (test seam). Keys are served from local memory and refreshed in
 	// the background, so a transient auth/JWKS outage does NOT take the service
@@ -99,6 +102,7 @@ func NewVerifier(ctx context.Context, cfg VerifierConfig) (Verifier, error) {
 		roleMap:              cfg.RoleMap,
 		fixedTenant:          cfg.FixedTenant,
 		allowUnverifiedEmail: cfg.AllowUnverifiedEmail,
+		secondStep:           cfg.SecondStep,
 	}
 	if v.tenantClaim == "" {
 		v.tenantClaim = DefaultTenantClaim
@@ -197,6 +201,7 @@ func (v *jwksVerifier) Verify(ctx context.Context, token string) (Actor, error) 
 		DisplayName:   truncate(name, maxProfileRunes),
 		Email:         truncate(email, maxProfileRunes),
 		EmailVerified: verified && len([]rune(email)) <= maxProfileRunes,
+		SecondStep:    v.secondStep.read(tok),
 	}, nil
 }
 
@@ -275,30 +280,34 @@ func stringClaim(tok jwt.Token, name string) string {
 	return s
 }
 
-// role reads the role claim — a string or an array of strings, since providers
-// emit groups as arrays — and returns the HIGHEST role any value maps to. A
-// value is looked up in the role map first, then as a role name. Values that
-// map to nothing are ignored; if none map, the result is RoleNone.
-func (v *jwksVerifier) role(tok jwt.Token) Role {
-	raw, ok := tok.Get(v.roleClaim)
-	if !ok {
-		return RoleNone
-	}
-	var values []string
+// stringsClaim returns the values of a claim that is a string or an array of
+// strings, and nothing for any other.
+func stringsClaim(tok jwt.Token, name string) []string {
+	raw, _ := tok.Get(name)
 	switch t := raw.(type) {
 	case string:
-		values = []string{t}
+		return []string{t}
 	case []string:
-		values = t
+		return t
 	case []any:
+		var values []string
 		for _, e := range t {
 			if s, ok := e.(string); ok {
 				values = append(values, s)
 			}
 		}
+		return values
 	}
+	return nil
+}
+
+// role reads the role claim — a string or an array of strings, since providers
+// emit groups as arrays — and returns the HIGHEST role any value maps to. A
+// value is looked up in the role map first, then as a role name. Values that
+// map to nothing are ignored; if none map, the result is RoleNone.
+func (v *jwksVerifier) role(tok jwt.Token) Role {
 	best := RoleNone
-	for _, val := range values {
+	for _, val := range stringsClaim(tok, v.roleClaim) {
 		r, mapped := v.roleMap[val]
 		if !mapped {
 			r, _ = ParseRole(val)

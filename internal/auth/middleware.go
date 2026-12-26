@@ -88,6 +88,9 @@ type Options struct {
 	// DevProject, when set with DevHeader, is told the tenant a dev request
 	// names before it is served, so a new one becomes a project (US-R056).
 	DevProject func(ctx context.Context, tenant uuid.UUID) error
+	// SecondStepRequired refuses a person the powerful roles until this sign-in
+	// used a second step (Role.NeedsSecondStep). API keys are not people.
+	SecondStepRequired bool
 }
 
 // SessionPrefix starts every session token of Resotone's own accounts.
@@ -171,11 +174,16 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 					return
 				}
 			}
-			ctx := WithActor(r.Context(), actor)
-			setSpanActor(ctx, actor)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			servePerson(w, r, next, opts, actor)
 		})
 	}
+}
+
+// servePerson serves a request as a signed-in person.
+func servePerson(w http.ResponseWriter, r *http.Request, next http.Handler, opts Options, actor Actor) {
+	ctx := withRefusalLogger(WithActor(r.Context(), actor), opts.Logger)
+	setSpanActor(ctx, actor)
+	next.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // devProject tells opts.DevProject about the tenant of a dev request. A tenant
@@ -257,9 +265,7 @@ func serveSession(w http.ResponseWriter, r *http.Request, next http.Handler, opt
 			return
 		}
 	}
-	ctx := WithActor(r.Context(), actor)
-	setSpanActor(ctx, actor)
-	next.ServeHTTP(w, r.WithContext(ctx))
+	servePerson(w, r, next, opts, actor)
 }
 
 // resolveUser finds or creates the user record, refuses a disabled user and
@@ -273,6 +279,7 @@ func serveSession(w http.ResponseWriter, r *http.Request, next http.Handler, opt
 func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Actor, token string) (Actor, bool) {
 	claim := actor.Role
 	actor.Role = RoleNone // nothing is granted until the rules below say so
+	actor.SecondStepRequired = opts.SecondStepRequired
 	fromHeader := false
 	if h := r.Header.Get(ProjectHeader); h != "" && !opts.FixedProject {
 		pid, err := uuid.Parse(h)
@@ -385,6 +392,13 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(`{"error":"` + msg + `"}`))
+}
+
+// writeJSONRefusal is writeJSONError with a code a client can act on.
+func writeJSONRefusal(w http.ResponseWriter, status int, msg, code string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(`{"error":"` + msg + `","code":"` + code + `"}`))
 }
 
 func setSpanActor(ctx context.Context, actor Actor) {

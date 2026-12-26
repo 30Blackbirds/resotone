@@ -17,6 +17,13 @@ const shell = useShell()
 const ws = useWorkspace()
 
 const open = computed(() => shell.dialog.value === `new-${props.kind}`)
+/** The role this needs, or the owner's role it gives, asks for a second
+ *  sign-in step first (US-R015). */
+const needsStep = computed(() =>
+  props.kind === 'project'
+    ? ws.org.value?.needsSecondStep === true
+    : (ws.me.value?.secondStep ?? 'used') !== 'used',
+)
 const name = ref('')
 /** The address as typed; until then it follows the name. */
 const typedAddress = ref<string | null>(null)
@@ -151,6 +158,7 @@ function refusal(e: unknown): string {
         {{ t('Not invited: {addresses}. Invite them again from Members.', { addresses: left.failed.join(', ') }) }}
       </GTAlert>
     </div>
+    <ShellSecondStepNotice v-else-if="needsStep" />
     <form v-else :id="`create-${kind}`" class="rz-create" novalidate @submit.prevent="create">
       <p class="rz-create__lead">{{ lead }}</p>
       <GTInput v-model="name" :label="t('Name')" :maxlength="100" required block autocomplete="off" />
@@ -205,7 +213,7 @@ function refusal(e: unknown): string {
       <GTButton v-if="left" variant="primary" size="sm" :disabled="busy" @click="close">{{ t('Done') }}</GTButton>
       <template v-else>
         <GTButton variant="secondary" size="sm" :disabled="busy" @click="close">{{ t('Cancel') }}</GTButton>
-        <GTButton variant="primary" size="sm" type="submit" :form="`create-${kind}`" :loading="busy" :disabled="!name.trim()">
+        <GTButton v-if="!needsStep" variant="primary" size="sm" type="submit" :form="`create-${kind}`" :loading="busy" :disabled="!name.trim()">
           {{ kind === 'project' ? t('Create project') : t('Create organisation') }}
         </GTButton>
       </template>

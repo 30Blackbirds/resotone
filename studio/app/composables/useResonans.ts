@@ -9,6 +9,7 @@ import type {
   Comment, DraftInput, EditorDocument, HistoryEntry, Member, Schedule, TreeItem,
 } from '~/utils/editor/types'
 import { listQuery } from '~/utils/media'
+import { isSecondStepRefusal, useSecondStep } from '~/composables/useSecondStep'
 import { traceHeaders } from '~/utils/traceContext'
 import type { AssetPatch, ListQuery, MediaAsset, MediaFolder, MediaPage, MediaUse } from '~/utils/media'
 
@@ -95,6 +96,7 @@ export interface MeProject {
   slug: string
   role: string
   via: 'direct' | 'organisation'
+  needsSecondStep?: boolean
 }
 export interface MeOrganisation {
   id: string
@@ -102,6 +104,8 @@ export interface MeOrganisation {
   slug: string
   role: string
   status: string
+  /** The role asks for a second sign-in step this sign-in lacks (US-R015). */
+  needsSecondStep?: boolean
   projects: MeProject[]
 }
 /** A Resotone account as its owner sees it. provider is 'resotone' for an
@@ -174,6 +178,9 @@ export interface Me {
   orgs: MeOrganisation[]
   /** Open invitations to the person, to accept or decline. */
   invitations: OrgInvitation[]
+  /** Whether this sign-in used a second step, where the installation asks for
+   *  one (US-R015); absent where it does not. */
+  secondStep?: 'used' | 'missing' | 'unavailable'
   /** What this request accepted: a first sign-in joins what waited for it. */
   accepted?: Acceptance[]
   truncated?: boolean
@@ -349,6 +356,7 @@ export function useResonans() {
       }
       // A project the person no longer has answers 404 to everything.
       if (status === 404) void useWorkspace().leaveIfGone()
+      if (isSecondStepRefusal(e)) useSecondStep().refused()
       throw e
     }
   }
@@ -429,7 +437,11 @@ export function useResonans() {
           // not JSON: data stays null
         }
         if (xhr.status >= 200 && xhr.status < 300) resolve(data as T)
-        else reject(Object.assign(new Error(`upload failed (${xhr.status})`), { status: xhr.status, data }))
+        else {
+          const failed = Object.assign(new Error(`upload failed (${xhr.status})`), { status: xhr.status, data })
+          if (isSecondStepRefusal(failed)) useSecondStep().refused()
+          reject(failed)
+        }
       }
       xhr.onerror = () => reject(new Error('upload failed: no connection'))
       xhr.send(fd)

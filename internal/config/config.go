@@ -104,6 +104,12 @@ type Config struct {
 	// false: an email is stored only with email_verified = true. Resotone sends
 	// no email itself and never verifies one; it trusts the provider.
 	AllowUnverifiedEmail bool
+	// SecondStepRequired (RESONANS_SECOND_STEP_REQUIRED=1) refuses the powerful
+	// roles to a person who did not use a second step in this sign-in, and
+	// SecondStep names the claims that say they did
+	// (RESONANS_SECOND_STEP_TIME_CLAIM, _METHOD_CLAIM and _METHODS).
+	SecondStepRequired bool
+	SecondStep         auth.SecondStepClaims
 	// UserInfoURL (RESONANS_USERINFO_URL) is the provider's OpenID Connect
 	// UserInfo endpoint. It is asked for a user's verified email when an
 	// invitation could match and the access token carries none (ADR 0002).
@@ -364,6 +370,12 @@ func Load() (*Config, error) {
 
 	if err := cfg.validateLoginTrust(); err != nil {
 		return nil, err
+	}
+
+	if p := cfg.loadSecondStep(); len(p.errs) > 0 {
+		return nil, errors.Join(p.errs...)
+	} else {
+		cfg.Warnings = append(cfg.Warnings, p.warnings...)
 	}
 
 	// The source offer is published on /healthz. Today it is a JSON string read

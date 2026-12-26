@@ -21,7 +21,7 @@ vi.stubGlobal('useWorkspace', () => ({
 }))
 const { useShell } = await stubShell()
 await stubManage()
-const components = await manageComponents()
+const components = { ...(await manageComponents()), ShellSecondStepNotice: { template: '<p>the step</p>' } }
 const Page = (await import('./index.vue')).default
 const open = () => mount(Page, { global: { plugins: [plugins], components } })
 
@@ -153,4 +153,14 @@ describe('the projects (US-R040)', () => {
     expect(w.get('.ov__grid').findAll('button').map((b) => b.text())).toEqual(['New project'])
     expect(w.text()).not.toContain('No projects match the search.')
   })
+})
+
+it('asks an owner for the second sign-in step here, and for nothing the API would refuse (US-R015)', async () => {
+  canCreateProject.value = true
+  orgs.value = [org({ role: 'owner', needsSecondStep: true, projects: [{ id: 'p1', name: band(0).name, orgId: 'o1', role: 'admin' }] })]
+  const w = open()
+  await flushPromises()
+  expect(w.text()).toContain('the step')
+  expect(w.text()).not.toContain(band(0).name)
+  expect(w.find('button').exists()).toBe(false)
 })

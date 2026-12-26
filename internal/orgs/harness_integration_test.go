@@ -42,6 +42,7 @@ type identity struct {
 	role     string // the token's role claim
 	email    string
 	verified bool
+	step     auth.SecondStep
 }
 
 type verifier struct {
@@ -65,7 +66,7 @@ func (v *verifier) Verify(_ context.Context, token string) (auth.Actor, error) {
 	role, _ := auth.ParseRole(id.role)
 	return auth.Actor{
 		Sub: token, Issuer: issuer, Tenant: id.tenant, Role: role, DisplayName: handles[token].Name,
-		Email: id.email, EmailVerified: id.verified,
+		Email: id.email, EmailVerified: id.verified, SecondStep: id.step,
 	}, nil
 }
 
@@ -81,9 +82,11 @@ type env struct {
 	claims bool
 	// fixedProject is single-tenant mode.
 	fixedProject bool
-	creation     string
-	userInfo     auth.EmailLookup
-	links        orgs.InvitationLinks
+	// secondStep requires a second sign-in step (US-R015).
+	secondStep bool
+	creation   string
+	userInfo   auth.EmailLookup
+	links      orgs.InvitationLinks
 }
 
 func newEnv(t *testing.T, opts ...func(*env)) *env {
@@ -111,18 +114,19 @@ func (e *env) rebuild() {
 	}
 	legacy := e.store.Legacy()
 	e.h = httpapi.NewRouter(httpapi.Deps{
-		Store:        content.NewPostgresStore(e.app),
-		Schemas:      schema.Static{R: reg},
-		Verifier:     e.ver,
-		Users:        e.store,
-		UserAdmin:    legacy,
-		Invitations:  legacy,
-		Keys:         orgs.LiveKeys{KeyAdmin: users.NewPostgresStore(e.app), Projects: e.store},
-		Orgs:         e.api,
-		ClaimGrants:  e.claims,
-		FixedProject: e.fixedProject,
-		UserInfo:     e.userInfo,
-		Settings:     settings.NewPostgresStore(e.app),
+		Store:              content.NewPostgresStore(e.app),
+		Schemas:            schema.Static{R: reg},
+		Verifier:           e.ver,
+		Users:              e.store,
+		UserAdmin:          legacy,
+		Invitations:        legacy,
+		Keys:               orgs.LiveKeys{KeyAdmin: users.NewPostgresStore(e.app), Projects: e.store},
+		Orgs:               e.api,
+		ClaimGrants:        e.claims,
+		FixedProject:       e.fixedProject,
+		SecondStepRequired: e.secondStep,
+		UserInfo:           e.userInfo,
+		Settings:           settings.NewPostgresStore(e.app),
 	})
 }
 

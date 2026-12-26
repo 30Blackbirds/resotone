@@ -459,6 +459,63 @@ Scenario: No mail configured
 - Background work: no.
 - PR: resotone 2.
 
+### US-R015 - A second sign-in step for powerful roles
+As the person responsible for an installation, I want people in powerful roles to have used a second sign-in step, so that a stolen password or mailbox alone does not change what the public sees or who has access.
+- The requirement is an installation setting, off by default. On, it covers the organisation roles owner and admin and the project roles publisher, developer and admin, and no other. The list is in one place in the code (Unit, Integration).
+- What counts is read from the claims of the provider's token, whose names and accepted methods are settings; the standard `amr` works too. A method that is not listed does not count, and an absent claim means the step was not used (Unit).
+- The requirement on with no way to meet it (no single sign-on, no claim, no accepted method) stops the start with a line that says what is missing (Unit).
+- Without the step the role is refused as a whole: every request under it, reads too, answers 403 with the code `second_step_required`, also when the role is implied by the organisation or comes from the provider's claim or an invitation. A lower role elsewhere keeps working, and a role raised during a session needs the step at once (Unit, Integration).
+- What tells a person who they are and what they belong to stays open, and so do answering an invitation and signing out (Integration).
+- `GET /api/v1/me` says whether the step was used, and which organisations and projects ask for it (Integration).
+- An API key is not a person and keeps working. Making one is done in a role that needs the step (Unit).
+- Resotone's own accounts have no second step (US-R016), so in these roles they are refused, with a text that says why (Unit).
+- Studio says why in place of the page, and one button sends the person to the provider with the configured parameters and brings them back to where they were (E2E).
+- When the provider sends the person back without the step, Studio says so and sends nobody on by itself (E2E).
+- A refusal over a page with unsaved work is a dialog, and the work stays (Unit).
+- Studio's session ends when the provider said the sign-in ends, and at once when the provider refuses a refresh (Unit).
+- A refusal is logged with ids, the route and the state, never a name, an address, a token or a path (Unit).
+- The operator's command line asks for no step, so nobody can be locked out for good (Integration).
+
+```gherkin
+Scenario: I am asked for the step, use it, and come back
+  Given I own an organisation where a second sign-in step is required
+  And I am signed in without the second step
+  When I open the organisation's page
+  Then Studio says that a second sign-in step is needed
+  When I continue to the provider and use it
+  Then I am back on the organisation's page and can use it
+```
+
+**Operations**
+- Role: owner and admin of an organisation; publisher, developer and admin of a project.
+- API: 403 `second_step_required` on every route under such a role; `secondStep` and `needsSecondStep` in `GET /api/v1/me`.
+- User feedback: a screen in place of the page, or a dialog over it, in the person's language.
+- Activity: none.
+- Telemetry and errors: log event `second_step_refused`; Studio event `account.second_step_started`; Sentry only unexpected.
+- Background work: no.
+- PR: resotone 2.
+
+### US-R016 - App codes for Resotone's own accounts
+Status: not built.
+
+As a person with a Resotone account in a powerful role, I want to confirm my sign-in with a code from an app, so that I can work where a second sign-in step is required without single sign-on.
+- I set up an app on "My account" by scanning a code, and it counts once I have entered a code from it (Integration).
+- I get recovery codes once, to keep; each works one time (Integration).
+- With an app set up, sign-in with a password or an email link asks for a code before the session counts as having used the step (Integration).
+- A code works once, and wrong codes are slowed down like wrong passwords (US-R004) (Integration).
+- Removing the app, or replacing it, asks for a code or a recovery code (Integration).
+- The requirement can then be on in an installation without single sign-on (Unit).
+- The operator can remove a person's app from the command line, for someone who lost both (Integration).
+
+**Operations**
+- Role: none (own account); operator for the reset.
+- API: to be decided with the build.
+- User feedback: "My account" shows whether an app is set up.
+- Activity: none.
+- Telemetry and errors: counters for set-up and refused codes, no personal data; Sentry only unexpected.
+- Background work: no.
+- PR: resotone 2.
+
 ---
 
 ## Epic 2: Organisations

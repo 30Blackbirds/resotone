@@ -85,6 +85,13 @@ export default defineNuxtConfig({
       // a verifiable JWT only for a resource-bound grant (BetterAuth's
       // oauthProvider); leave empty for providers that do not ask for it.
       resource: '',
+      // Parameters added to the authorization request when a person is sent to
+      // use a second sign-in step (US-R015), written as a query string:
+      // "acr_values=mfa". Empty asks for nothing extra.
+      secondStepParams: '',
+      // The ID token claim, in Unix seconds, that says when the sign-in ends.
+      // Studio's session never outlives it. Empty: the provider does not say.
+      signInEndsClaim: '',
     },
     public: {
       // The interface language until a person chooses their own: a code from

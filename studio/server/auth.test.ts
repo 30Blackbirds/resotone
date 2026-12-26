@@ -57,6 +57,8 @@ const settings = {
   allowInsecure: '',
   requireProviderLogout: '',
   resource: '',
+  secondStepParams: '',
+  signInEndsClaim: '',
 }
 let runtime: Record<string, unknown>
 let editorRuntime: Record<string, unknown>
@@ -653,7 +655,7 @@ describe('GET /auth/me', () => {
   it('returns the user and never a token', async () => {
     const event = fakeEvent({ sessions: { resonans_session: { accessToken: 'at', user: { sub: 'u' } } } })
     const answer = await me(event)
-    expect(answer).toEqual({ user: { sub: 'u' }, kind: 'sso', canSwitch: false })
+    expect(answer).toEqual({ user: { sub: 'u' }, kind: 'sso', canSwitch: false, stepAsked: false })
     expect(JSON.stringify(answer)).not.toContain('at"')
   })
 
@@ -677,7 +679,7 @@ describe('GET /auth/me', () => {
 
   it('answers without the switch when discovery fails', async () => {
     client.discovery.mockRejectedValue(new Error('down'))
-    expect(await me(loggedIn())).toEqual({ user: { sub: 'u' }, kind: 'sso', canSwitch: false })
+    expect(await me(loggedIn())).toEqual({ user: { sub: 'u' }, kind: 'sso', canSwitch: false, stepAsked: false })
   })
 })
 
@@ -1148,5 +1150,62 @@ describe('accounts only', () => {
     const event = fakeEvent({ sessions: { resonans_session: { accessToken: 'at', refreshToken: 'rt', expiresAt: 1, user: { sub: 'u' } } } })
     await expect(me(event)).rejects.toMatchObject({ statusCode: 401 })
     expect(client.refreshTokenGrant).not.toHaveBeenCalled()
+  })
+})
+
+describe('the second sign-in step (US-R015)', () => {
+  const now = () => Math.floor(Date.now() / 1000)
+  const sent = () => client.buildAuthorizationUrl.mock.calls[0]![1 as never] as unknown as Record<string, string>
+  async function comeBack(step: boolean, claims: Record<string, unknown> = {}) {
+    client.discovery.mockResolvedValue({ serverMetadata: () => ({ issuer: runtime.issuer, jwks_uri: `${runtime.issuer}/jwks` }) })
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ keys: [{ ...trusted.jwk, kid: 'k1', alg: 'ES256' }] }), { headers: { 'content-type': 'application/json' } }))
+    client.authorizationCodeGrant.mockResolvedValue(tokens({ id_token: await idToken(claims) }))
+    const event = fakeEvent({ path: 'auth/callback?code=c&state=s', sessions: { resonans_login: { verifier: 'v', state: 's', nonce: 'n', next: '/members', step } } })
+    expect(redirects(await callback(event))).toBe('/members')
+    return event
+  }
+
+  it('sends the configured parameters only when the step is asked for', async () => {
+    runtime.secondStepParams = 'acr_values=mfa&max_age=60'
+    await login(fakeEvent({ query: {} }))
+    expect(sent()).not.toHaveProperty('acr_values')
+    client.buildAuthorizationUrl.mockClear()
+    const event = fakeEvent({ query: { step: '1', next: '/members' } })
+    await login(event)
+    expect(sent()).toMatchObject({ acr_values: 'mfa', max_age: '60', state: 'the-state' })
+    expect(event.sessions.resonans_login).toMatchObject({ step: true, next: '/members' })
+  })
+
+  it.each(['state=x', 'redirect_uri=https://evil.example', 'acr_values=mfa&nonce=x', 'request=x'])('refuses parameters that would replace the login\'s own: %s', (params) => {
+    runtime.secondStepParams = params
+    expect(() => oidc.oidcSettings()).toThrow('NUXT_OIDC_SECOND_STEP_PARAMS')
+  })
+
+  it('tells the page that a login was made for the step, and only then', async () => {
+    expect(await me(await comeBack(true))).toMatchObject({ stepAsked: true })
+    expect(await me(await comeBack(false))).toMatchObject({ stepAsked: false })
+  })
+
+  it('takes the end of the sign-in from the login and never moves it', async () => {
+    runtime.signInEndsClaim = 'sign_in_ends_at'
+    const end = now() + 600
+    const event = await comeBack(false, { sign_in_ends_at: end })
+    expect(event.sessions.resonans_session!.endsAt).toBe(end)
+    client.refreshTokenGrant.mockResolvedValue(tokens({ id_token: await idToken({ sign_in_ends_at: end + 9999 }) }))
+    event.sessions.resonans_session!.expiresAt = now()
+    expect(await oidc.accessToken(event as never, s())).toBe('the-access-token')
+    expect(event.sessions.resonans_session!.endsAt).toBe(end)
+  })
+
+  it('ends the session at that time, with a token that is still good and without a refresh', async () => {
+    const event = fakeEvent({ sessions: { resonans_session: { accessToken: 'at', refreshToken: 'rt', expiresAt: now() + 3600, endsAt: now() - 1 } } })
+    expect(await oidc.accessToken(event as never, s())).toBeNull()
+    expect(event.sessions.resonans_session).toEqual({})
+    expect(client.refreshTokenGrant).not.toHaveBeenCalled()
+  })
+
+  it.each([[{}], [{ sign_in_ends_at: 'soon' }]])('has no end when the provider does not say one: %j', async (claims) => {
+    runtime.signInEndsClaim = 'sign_in_ends_at'
+    expect((await comeBack(false, claims)).sessions.resonans_session!.endsAt).toBeUndefined()
   })
 })

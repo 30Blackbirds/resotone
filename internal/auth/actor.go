@@ -49,6 +49,12 @@ type Actor struct {
 	// "unknown project", the same for each reason, so the header cannot be used
 	// to learn which projects exist.
 	ProjectUnknown bool
+	// SecondStep is whether this sign-in used a second step, and
+	// SecondStepRequired that the installation requires one of a person with a
+	// powerful role (secondstep.go). The middleware sets the second for people
+	// only.
+	SecondStep         SecondStep
+	SecondStepRequired bool
 }
 
 // HasTenant reports whether a non-empty tenant was present on the JWT.

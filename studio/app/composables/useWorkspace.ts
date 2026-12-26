@@ -109,7 +109,8 @@ export function useWorkspace() {
    *  another one (US-R042, US-R103). */
   async function openProject(p: WorkspaceProject) {
     if (!(await mayLeavePage())) return
-    const to = await homeOf(p.id)
+    // Its home page is not told before the second step is used (US-R015).
+    const to = p.needsSecondStep ? '/content' : await homeOf(p.id)
     if (auth.enabled.value) spacesApi.pickProject({ id: p.id, name: p.name })
     else spacesApi.enter(p.id)
     remember(p.orgId === DEV_ORG_ID ? null : p.orgId)

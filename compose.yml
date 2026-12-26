@@ -107,6 +107,12 @@ services:
       RESONANS_ROLE_MAP: ${RESONANS_ROLE_MAP:-}
       # Exactly 1 lets the provider's role claim raise a role. See .env.example.
       RESONANS_ROLE_CLAIM_GRANTS: ${RESONANS_ROLE_CLAIM_GRANTS:-}
+      # Exactly 1 requires a second sign-in step in powerful roles. See
+      # docs/second-sign-in-step.md before you turn it on.
+      RESONANS_SECOND_STEP_REQUIRED: ${RESONANS_SECOND_STEP_REQUIRED:-}
+      RESONANS_SECOND_STEP_TIME_CLAIM: ${RESONANS_SECOND_STEP_TIME_CLAIM:-}
+      RESONANS_SECOND_STEP_METHOD_CLAIM: ${RESONANS_SECOND_STEP_METHOD_CLAIM:-}
+      RESONANS_SECOND_STEP_METHODS: ${RESONANS_SECOND_STEP_METHODS:-}
       RESONANS_ORG_CREATION: ${RESONANS_ORG_CREATION:-}
       RESONANS_MAX_ORGS_PER_PERSON: ${RESONANS_MAX_ORGS_PER_PERSON:-}
       RESONANS_MAX_PROJECTS_PER_ORG: ${RESONANS_MAX_PROJECTS_PER_ORG:-}
@@ -154,6 +160,11 @@ services:
       NUXT_OIDC_RESOURCE: ${OIDC_RESOURCE:-}
       # Add the scope your provider needs for the role claim, e.g. `groups`.
       NUXT_OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email}
+      # Added to the authorization request when a second step is asked for, as
+      # a query string, e.g. acr_values=mfa.
+      NUXT_OIDC_SECOND_STEP_PARAMS: ${OIDC_SECOND_STEP_PARAMS:-}
+      # The ID token claim that says when the sign-in ends.
+      NUXT_OIDC_SIGN_IN_ENDS_CLAIM: ${OIDC_SIGN_IN_ENDS_CLAIM:-}
       # Exactly 1 allows a provider over plain http. Same waiver as the API's.
       NUXT_OIDC_ALLOW_INSECURE: ${RESONANS_ALLOW_INSECURE_JWKS:-}
       # Exactly 1: logout fails, and you stay logged in, if the provider stops

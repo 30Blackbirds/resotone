@@ -36,6 +36,8 @@ export const stack = {
   full: { studio: `http://localhost:${port('E2E_STUDIO_PORT')}`, api: `http://127.0.0.1:${port('E2E_API_PORT')}` } as Installation,
   /** Sends no mail and offers no single sign-on. */
   bare: { studio: `http://localhost:${port('E2E_STUDIO_BARE_PORT')}`, api: `http://127.0.0.1:${port('E2E_API_BARE_PORT')}` } as Installation,
+  /** Has single sign-on and requires a second sign-in step (US-R015). */
+  strict: { studio: `http://localhost:${port('E2E_STUDIO_STRICT_PORT')}`, api: `http://127.0.0.1:${port('E2E_API_STRICT_PORT')}` } as Installation,
   /** The mail sink, the OpenID Connect provider and the control endpoint. */
   fake: `http://127.0.0.1:${port('E2E_FAKE_HTTP_PORT')}`,
   /** The OTLP receiver the API and Studio export traces to (e2e/support/otlp-sink.mjs). Not in
