@@ -1,3 +1,21 @@
+# [4.0.0](https://github.com/30blackbirds/resotone/compare/v3.38.0...v4.0.0) (2026-12-26)
+
+
+* feat!: accept only project keys on the delivery API and limit wrong ones ([49bf3b1](https://github.com/30blackbirds/resotone/commit/49bf3b18b08a4f43febb4389b42fd8aa77792092))
+
+
+### ACTION REQUIRED
+
+* if RESONANS_DELIVERY_TOKEN is set, make a delivery key for each project (Project
+settings > API keys, or POST /api/v1/api-keys), give each site the key of its own project, then
+upgrade, then remove the variable. Delivery keys exist since 3.31.0; from an older version, upgrade
+to the newest 3.x first.
+
+### BREAKING CHANGES
+
+* the delivery API no longer accepts RESONANS_DELIVERY_TOKEN. It accepts only the
+read-only delivery keys of the projects.
+
 # [3.38.0](https://github.com/30blackbirds/resotone/compare/v3.37.0...v3.38.0) (2026-12-26)
 
 
