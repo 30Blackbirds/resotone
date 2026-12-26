@@ -123,7 +123,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 | Surface | Path | Who calls it | How it authenticates | Project comes from |
 |---|---|---|---|---|
 | Management (the editor API) | `/api/v1/...` | Studio, scripts, MCP | A Resotone account's session or an OIDC JWT (and API keys `rsk_...`); role from Resotone's own memberships | The `X-Resotone-Project` header, checked against the person's memberships; without it the token's claim. An API key belongs to one project |
-| Delivery | `/delivery/v1/...` | Sites, server to server | A read-only delivery key of the project (`rk_pub_...`, `rk_prv_...`), or the installation's service token (`RESONANS_DELIVERY_TOKEN`, optional) | The key itself. With the service token: the `X-Scope-OrgID` header, trusted only because the token matched |
+| Delivery | `/delivery/v1/...` | Sites, server to server | A read-only delivery key of the project (`rk_pub_...`, `rk_prv_...`) | The key itself |
 | Other | `/healthz`, `/readyz`, `/docs/v1/`, `/bridge/v1/resotone-bridge.js`, `/_assets/{key}` | Probes, readers, sites | none | n/a |
 
 The delivery API is read-only and serves published documents. A preview key also gets a document as it was last saved, with `?draft=true`; and `/delivery/v1/preview/{type}/{slug}` serves a draft to a signed preview token. Delivery must never be called from a browser (`openapi.yaml` description).
@@ -148,12 +148,12 @@ The delivery API is read-only and serves published documents. A preview key also
 
 **Gap: error codes.** The account routes (`internal/accounts/errors.go`), the editor routes and comments (`internal/httpapi/editor.go`, `comments.go`) answer with a stable `code`, for example `version_conflict`, `slug_taken`, `throttled`. The other routes return a message only, so a client must match on text. Rule for new endpoints: add a stable `code` beside `error`, additive and backwards compatible, and document it in `openapi.yaml`. `[CLARIFY: when the older routes get one]`.
 
-**Rule: rate limits.** The sign-in routes, the management API and the delivery API are rate limited. A request over a limit answers 429 with `Retry-After`. The operator sets the limits. An account is never locked for good.
+**Rule: rate limits.** The sign-in routes, the management API and the delivery API are rate limited. A request over a limit answers 429 with `Retry-After`. The operator sets the limits. On the delivery API only wrong keys count, per source address and API process; a right key always gets in. An account is never locked for good.
 
 **Rule: versioning.**
 - The URL carries the major version: `/api/v1`, `/delivery/v1`, `/docs/v1`, `/bridge/v1`. A breaking change gets a new major path; additive changes (new fields, new optional parameters, new error `code`) stay in v1. The OpenAPI document's `info.version` is `'1'`.
 - The software is versioned by semantic-release from conventional commits (`release.config.*`, `CHANGELOG.md`). A breaking change needs a `BREAKING CHANGES` footer; an operator action needs an `ACTION REQUIRED:` footer (`CONTRIBUTING.md`, `scripts/release_notes_guard.mjs`).
-- Content routes keep their v1 paths; the project comes from the `X-Resotone-Project` header (management) or `X-Scope-OrgID` (delivery). Routes about one organisation or project name it in the path (`/api/v1/organisations/{orgId}`, `/api/v1/projects/{projectId}`). Whether a delivery call keeps naming its project this way is open. `[CLARIFY]`
+- Content routes keep their v1 paths; the project comes from the `X-Resotone-Project` header (management) or from the delivery key (delivery). Routes about one organisation or project name it in the path (`/api/v1/organisations/{orgId}`, `/api/v1/projects/{projectId}`).
 
 **Rule: documentation cannot go stale.** Every registered route must be in `docs/api/openapi.yaml`, with the right role and response codes. The test `internal/apidocs` compares the registered routes (read from the syntax tree) to the file in both directions and validates the file as OpenAPI 3.1 (`docs/api/README.md`, `internal/apidocs/drift_test.go`, `valid_test.go`, `delivery_guard_test.go`, `delivery_responses_test.go`). A story that adds an endpoint is not done until this test is green.
 
@@ -233,7 +233,7 @@ The delivery API is read-only and serves published documents. A preview key also
 - How much can be created: `RESONANS_MAX_ORGS_PER_PERSON`, `RESONANS_MAX_PROJECTS_PER_ORG`, `RESONANS_MAX_INVITATIONS_PER_ORG`, `RESONANS_MAX_KEYS_PER_PROJECT`.
 - Mail: `RESONANS_SMTP_HOST`, `_PORT`, `_SECURITY`, `_USER`, `_PASSWORD` (or `_PASSWORD_FILE`), `RESONANS_MAIL_FROM`, `RESONANS_MAIL_FROM_NAME`, `RESONANS_MAIL_POLL`. No host means the installation sends no mail.
 - Name, addresses and theme: `RESONANS_INSTALLATION_NAME`, `RESONANS_EDITOR_URL`, `RESONANS_SUPPORT_EMAIL`, `RESONANS_DOCS_URL`, `RESONANS_CHANGELOG_URL`, `RESONANS_ISSUES_URL`, `RESONANS_THEME_INK`, `_SELECTION`, `_SELECTION_SOFT`, `_ACCENT`, `_SUCCESS`.
-- Delivery and preview: `RESONANS_DELIVERY_TOKEN`, `RESONANS_PREVIEW_SECRET`, `RESONANS_DEFAULT_LOCALE` (default `da`).
+- Delivery and preview: `RESONANS_LIMIT_DELIVERY_SOURCE` (default `100/15m`), `RESONANS_PREVIEW_SECRET`, `RESONANS_DEFAULT_LOCALE` (default `da`).
 - Webhooks: `RESONANS_WEBHOOK_KEY`, `RESONANS_WEBHOOK_ALLOW_PRIVATE`.
 - Storage: `RESONANS_STORAGE_DIR` or `BUNNY_STORAGE_*` and `BUNNY_CDN_BASE`; `RESONANS_VARIANT_CACHE_DIR`, `RESONANS_VARIANT_CACHE_MB`; `RESONANS_VIDEO_PROVIDER`.
 - Tenancy: `RESONANS_TENANT_MODE` (default `multi`) and `RESONANS_TENANT_ID` for single-tenant.

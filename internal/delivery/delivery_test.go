@@ -33,9 +33,9 @@ var (
 )
 
 // seeded builds a store with: tenant A published "course/intro" + draft
-// "course/wip"; tenant B published "course/intro". Returns a router (given
-// service token) over that store.
-func seeded(t *testing.T, serviceToken string) http.Handler {
+// "course/wip"; tenant B published "course/intro". Returns a router over
+// that store that trusts X-Scope-OrgID, as in development.
+func seeded(t *testing.T) http.Handler {
 	t.Helper()
 	s := content.NewMemoryStore()
 	ctx := context.Background()
@@ -55,7 +55,7 @@ func seeded(t *testing.T, serviceToken string) http.Handler {
 	}
 	pub(tenantB, "course", "intro")
 
-	return NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, ServiceToken: serviceToken, TrustHeaderWithoutToken: serviceToken == ""})
+	return NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true})
 }
 
 func get(h http.Handler, path, token, scope string) *httptest.ResponseRecorder {
@@ -72,7 +72,7 @@ func get(h http.Handler, path, token, scope string) *httptest.ResponseRecorder {
 }
 
 func TestDeliveryPublishedOnly(t *testing.T) {
-	h := seeded(t, "") // dev mode: X-Scope-OrgID trusted directly
+	h := seeded(t) // dev mode: X-Scope-OrgID trusted directly
 
 	// Catalog returns only published docs.
 	rec := get(h, "/delivery/v1/course", "", tenantA.String())
@@ -101,7 +101,7 @@ func TestDeliveryPublishedOnly(t *testing.T) {
 }
 
 func TestDeliveryTenantIsolation(t *testing.T) {
-	h := seeded(t, "")
+	h := seeded(t)
 	// Tenant B must not see tenant A's documents by id/slug — each only sees
 	// its own. Both have a "course/intro"; ensure scoping returns the caller's.
 	recA := get(h, "/delivery/v1/course/intro", "", tenantA.String())
@@ -244,30 +244,9 @@ func TestDeliveryPreviewDraft(t *testing.T) {
 }
 
 func TestDeliveryNoScopeForbidden(t *testing.T) {
-	h := seeded(t, "")
+	h := seeded(t)
 	if rec := get(h, "/delivery/v1/course", "", ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("no scope = %d, want 403", rec.Code)
-	}
-}
-
-func TestDeliveryServiceToken(t *testing.T) {
-	h := seeded(t, "s3cret")
-
-	// Missing token → 401.
-	if rec := get(h, "/delivery/v1/course", "", tenantA.String()); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("no token = %d, want 401", rec.Code)
-	}
-	// Wrong token → 401.
-	if rec := get(h, "/delivery/v1/course", "nope", tenantA.String()); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong token = %d, want 401", rec.Code)
-	}
-	// Correct token + scope → 200.
-	if rec := get(h, "/delivery/v1/course", "s3cret", tenantA.String()); rec.Code != http.StatusOK {
-		t.Fatalf("valid token = %d, want 200", rec.Code)
-	}
-	// Correct token but no scope → 403.
-	if rec := get(h, "/delivery/v1/course", "s3cret", ""); rec.Code != http.StatusForbidden {
-		t.Fatalf("token without scope = %d, want 403", rec.Code)
 	}
 }
 

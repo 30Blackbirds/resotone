@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pquerna/otp/totp"
 
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/secret"
 )
 
@@ -771,7 +772,7 @@ func TestStoreFailuresInTheStep(t *testing.T) {
 	// A limiter that cannot count refuses.
 	f := newAppFixture(t)
 	token := f.signInPending().Token
-	f.s.limiter = givelessLimiter{NewMemoryLimiter()}
+	f.s.limiter = givelessLimiter{ratelimit.NewMemory(1000)}
 	if _, err := f.s.FinishSignIn(ctx, here, token, f.next()); err == nil {
 		t.Error("a limiter that fails let a code in")
 	}

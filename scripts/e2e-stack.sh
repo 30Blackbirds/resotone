@@ -125,7 +125,7 @@ api() {
   local name="$1" port="$2" db="$3" studio="$4"; shift 4
   start "$name" env NODE_ENV=development PORT="$port" PUBLIC_URL="http://127.0.0.1:$port" \
     DATABASE_URL="postgres://resotone_e2e:e2e@127.0.0.1:$E2E_PG_PORT/$db?sslmode=disable" \
-    RESONANS_EDITOR_URL="http://localhost:$studio" RESONANS_DELIVERY_TOKEN="$(secret)" \
+    RESONANS_EDITOR_URL="http://localhost:$studio" \
     RESONANS_LIMIT_SIGNIN_ACCOUNT=3/15m RESONANS_LIMIT_SIGNIN_SOURCE=100000/15m RESONANS_LIMIT_MAIL=1000/1h \
     RESONANS_APP_CODE_KEY="$(secret)" RESONANS_DEFAULT_LOCALE=en LOG_LEVEL=info "$@" "$STATE/bin/resotone"
 }

@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
 
 	"github.com/google/uuid"
@@ -399,7 +400,7 @@ func TestThrottleInPostgres(t *testing.T) {
 	}
 	e.clock.advance(15 * time.Minute)
 	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": mPerson.Email, "password": password})
-	rule := accounts.Rule{Limit: 1, Window: time.Minute}
+	rule := ratelimit.Rule{Limit: 1, Window: time.Minute}
 	key := []byte("k")
 	if err := e.store.Give(e.ctx, key, rule, e.clock.Now()); err != nil {
 		t.Errorf("give on nothing = %v", err)

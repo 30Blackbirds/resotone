@@ -528,7 +528,7 @@ describe('the API reference', () => {
     const w = await mountIt('./ApiReferenceDialog.vue')
     useShell().dialog.value = 'api'
     await tick()
-    expect(document.body.textContent).toContain(`Delivery API for ${P1}`)
+    expect(document.body.textContent).toContain(`Delivery API for ${P1}. Read-only, with a key from Project settings.`)
     const code = $$('pre, code').map((c) => c.textContent).join('\n')
     expect(code).toContain('p1')
     expect(code).toContain('https://cms.example.com/delivery/v1/page/home?locale=da')

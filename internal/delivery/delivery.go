@@ -2,10 +2,8 @@
 // tenant's site calls server-side to render its content.
 //
 // The caller authenticates (auth.ServiceMiddleware) with one of the project's
-// delivery keys, which names the project itself, or with the installation's
-// service token, which conveys the tenant via X-Scope-OrgID. The tenant is
-// never taken from an end-user/browser request, and RLS enforces isolation in
-// the database regardless.
+// delivery keys, which names the project itself. RLS enforces isolation in the
+// database regardless.
 //
 // It serves published documents. A draft is served to a preview key that asks
 // for one (drafts.go) and for a signed preview token.
@@ -50,14 +48,14 @@ const DefaultLocale = "da"
 type Deps struct {
 	Store content.Store
 	// Schemas yields each project's content model (its components).
-	Schemas      schema.Source
-	Assets       AssetResolver // may be nil (asset ids then pass through unresolved)
-	ServiceToken string        // "" accepts no service token
+	Schemas schema.Source
+	Assets  AssetResolver // may be nil (asset ids then pass through unresolved)
 	// Keys verifies the projects' delivery keys; nil accepts none.
 	Keys auth.DeliveryKeyVerifier
-	// TrustHeaderWithoutToken lets X-Scope-OrgID through with no service token.
-	// Dev/test only: app.Run sets it from config.DeliveryDevAuth(). Without it
-	// and with an empty ServiceToken, only a delivery key gets in.
+	// WrongKeys limits wrong keys per source address (auth.ServiceOptions).
+	WrongKeys func(*http.Request) time.Duration
+	// TrustHeaderWithoutToken takes the tenant from X-Scope-OrgID when there is
+	// no key. Dev/test only: app.Run sets it from config.DeliveryDevAuth().
 	TrustHeaderWithoutToken bool
 	PreviewSecret           string // verifies preview tokens; empty disables preview
 	DefaultLocale           string // "" means DefaultLocale
@@ -148,27 +146,18 @@ func NewRouter(d Deps) http.Handler {
 	mux.HandleFunc("GET /delivery/v1/singleton/{type}", h.getSingleton)
 
 	authenticate := auth.ServiceMiddleware(auth.ServiceOptions{
-		Token: d.ServiceToken, TrustHeaderWithoutToken: d.TrustHeaderWithoutToken, Keys: d.Keys, Logger: d.Logger,
+		Keys: d.Keys, WrongKeys: d.WrongKeys, TrustHeaderWithoutToken: d.TrustHeaderWithoutToken, Logger: d.Logger,
 	})
-	return counted(varied(authenticate(keyed(h.gate(h.withRegistry(observability.Routes(mux)))))))
+	return counted(uncached(authenticate(h.gate(h.withRegistry(observability.Routes(mux))))))
 }
 
-// varied says on every answer, refusals included, which request headers it
-// depends on: the credential and the project.
-func varied(next http.Handler) http.Handler {
+// uncached keeps every answer, refusals included, out of caches, and says which
+// request headers it depends on: the credential and the project. Only
+// writeRevalidated lifts the first, for published content.
+func uncached(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Authorization, "+auth.ScopeOrgHeader)
-		next.ServeHTTP(w, r)
-	})
-}
-
-// keyed keeps every answer to a delivery key out of caches; writeRevalidated
-// alone lifts that, for published content to a published key.
-func keyed(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if actor, ok := auth.ActorFromContext(r.Context()); ok && actor.Delivery != "" {
-			w.Header().Set("Cache-Control", "no-store")
-		}
+		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -798,7 +787,6 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, env)
 }
 

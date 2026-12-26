@@ -5,8 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
 
 // DeliveryAccess is what a read-only delivery key may read.
@@ -57,21 +60,17 @@ func deliveryKeyIn(r *http.Request) (string, bool) {
 	return "", false
 }
 
-// serveDeliveryKey authenticates a delivery request that presented a delivery
-// key. The key names the project; a scope header may repeat it, and one that
-// says anything else is refused.
+// serveDeliveryKey authenticates a delivery request that presented a key. The
+// key names the project; a scope header may repeat it, and one that says
+// anything else is refused.
 func serveDeliveryKey(w http.ResponseWriter, r *http.Request, next http.Handler, opts ServiceOptions, key string) {
-	if opts.Keys == nil {
-		refuseService(w, opts)
-		return
+	actor, err := Actor{}, ErrInvalidKey
+	if opts.Keys != nil {
+		actor, err = opts.Keys.VerifyDeliveryKey(r.Context(), key)
 	}
-	actor, err := opts.Keys.VerifyDeliveryKey(r.Context(), key)
 	switch {
 	case errors.Is(err, ErrInvalidKey):
-		if opts.Logger != nil {
-			opts.Logger.Warn("delivery_key_refused") // never the key, nor why
-		}
-		unauthorized(w, "invalid delivery key")
+		refuseDeliveryKey(w, r, opts, err)
 		return
 	case err != nil:
 		if opts.Logger != nil {
@@ -87,4 +86,29 @@ func serveDeliveryKey(w http.ResponseWriter, r *http.Request, next http.Handler,
 		}
 	}
 	serveAs(next, w, r, actor)
+}
+
+// refuseDeliveryKey counts a wrong key and answers it: 401 with what is wrong
+// with the key, or 429 when its source has sent too many.
+func refuseDeliveryKey(w http.ResponseWriter, r *http.Request, opts ServiceOptions, err error) {
+	reason, msg := "unknown", "unknown delivery key"
+	switch {
+	case errors.Is(err, ErrKeyMalformed):
+		reason, msg = "malformed", "malformed delivery key: a whole key starts with rk_pub_ or rk_prv_"
+	case errors.Is(err, ErrKeyRevoked):
+		reason, msg = "revoked", "revoked delivery key"
+	case errors.Is(err, ErrKeyExpired):
+		reason, msg = "expired", "expired delivery key"
+	}
+	var wait time.Duration
+	if opts.WrongKeys != nil {
+		wait = opts.WrongKeys(r)
+	}
+	opts.logRefused(reason, wait > 0)
+	if wait > 0 {
+		w.Header().Set("Retry-After", ratelimit.RetryAfter(wait))
+		writeJSONError(w, http.StatusTooManyRequests, "too many wrong delivery keys from this address, try again later")
+		return
+	}
+	unauthorized(w, msg)
 }

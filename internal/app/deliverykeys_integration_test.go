@@ -20,10 +20,10 @@ import (
 	"github.com/30blackbirds/resotone/internal/users"
 )
 
-// The server as an operator runs it with no RESONANS_DELIVERY_TOKEN: /delivery
-// answers a project's own key and nobody else, over a real Postgres. US-R336
+// The server as an operator runs it: /delivery answers a project's own key and
+// nobody else, over a real Postgres. US-R336
 // AC-5 and AC-8, US-R337 AC-2, US-R366 AC-4.
-func TestRunServesDeliveryKeysWithoutAServiceToken(t *testing.T) {
+func TestRunServesOnlyDeliveryKeys(t *testing.T) {
 	ctx := context.Background()
 	base, _ := devEnv(t)
 	admin, scopedDSN := testpg.PoolDSN(t)
@@ -102,8 +102,8 @@ func TestRunServesDeliveryKeysWithoutAServiceToken(t *testing.T) {
 	// A revoked key, and a key of a deleted project, stop at the next call.
 	_, err := keys.RevokeKey(ctx, a, keyID[a])
 	must(err)
-	if got := status(tour+doc[a], key[a], ""); got != http.StatusUnauthorized {
-		t.Errorf("a revoked key = %d, want 401", got)
+	if got, body := fetch(t, http.MethodGet, base+tour+doc[a], map[string]string{"Authorization": "Bearer " + key[a]}); got != http.StatusUnauthorized || !strings.Contains(body, "revoked delivery key") {
+		t.Errorf("a revoked key = %d %s, want 401 and the reason", got, body)
 	}
 	if got := status(tour+doc[b], key[b], ""); got != http.StatusOK {
 		t.Fatalf("control, B's key = %d", got)

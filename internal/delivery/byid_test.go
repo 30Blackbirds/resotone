@@ -124,22 +124,6 @@ func TestDeliveryByIDRefusesWhatIsNotPublishedHere(t *testing.T) {
 	}
 }
 
-// The service-auth gate is the one in front of every delivery route.
-func TestDeliveryByIDNeedsTheServiceToken(t *testing.T) {
-	s := content.NewMemoryStore()
-	h := NewRouter(Deps{Store: s, Schemas: schema.Static{R: reg(t)}, ServiceToken: "svc"})
-	path := "/delivery/v1/by-id/course/00000000-0000-4000-8000-0000000000ff"
-	if rec := get(h, path, "", tenantA.String()); rec.Code != http.StatusUnauthorized {
-		t.Errorf("no token = %d, want 401", rec.Code)
-	}
-	if rec := get(h, path, "svc", ""); rec.Code != http.StatusForbidden {
-		t.Errorf("no scope = %d, want 403", rec.Code)
-	}
-	if rec := get(h, path, "svc", tenantA.String()); rec.Code != http.StatusNotFound {
-		t.Errorf("token and scope = %d, want 404 (gate passed, no document)", rec.Code)
-	}
-}
-
 // The course tree resolves its refs through the same lookup, so a binned module
 // drops out of the tree as it drops out of the slug route.
 func TestDeliveryExpandCourseTreeOmitsABinnedModule(t *testing.T) {

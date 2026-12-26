@@ -367,8 +367,8 @@ mechanism that already exists, and a site opts into it by itself:
 1. An editor asks for a preview token: `POST /api/v1/preview-token` with
    `{"type": "post", "slug": "hello"}`. It is valid for 15 minutes and for that one document.
 2. The site reads the draft with it:
-   `GET /delivery/v1/preview/{type}/{slug}?token=<token>`, sent with the delivery token like
-   the other delivery routes. The answer has the same shape as a published document and is
+   `GET /delivery/v1/preview/{type}/{slug}?token=<token>`, sent with a delivery key with
+   access **Preview**. The answer has the same shape as a published document and is
    `no-store`.
 3. A wrong document or a changed token is refused.
 

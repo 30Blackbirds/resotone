@@ -200,24 +200,24 @@ type storedKey struct {
 	lastUsed         *time.Time
 }
 
-// authenticates reports whether p is the key stored as k, now. A key whose
-// prefix is not the one it was made with is refused like any other.
-func (k storedKey) authenticates(p presentedKey, now time.Time) bool {
-	return usable(k.hash, p.hash, k.revoked, k.expires, now) && k.access.KeyPrefix() == p.prefix
+// refusal is why p does not authenticate as the key stored as k now, or nil.
+// The hash is compared in constant time, and before anything else is looked
+// at. A key whose prefix is not the one it was made with is unknown.
+func (k storedKey) refusal(p presentedKey, now time.Time) error {
+	switch {
+	case subtle.ConstantTimeCompare(k.hash, p.hash) != 1 || k.access.KeyPrefix() != p.prefix:
+		return auth.ErrInvalidKey
+	case k.revoked != nil:
+		return auth.ErrKeyRevoked
+	case k.expires != nil && !k.expires.After(now):
+		return auth.ErrKeyExpired
+	}
+	return nil
 }
 
 // useIsStale reports whether last_used_at should be written again.
 func (k storedKey) useIsStale(now time.Time) bool {
 	return k.lastUsed == nil || now.Sub(*k.lastUsed) > keyUseRefresh
-}
-
-// usable reports whether a stored key with these facts authenticates now. The
-// hash is compared in constant time, and before anything else is looked at.
-func usable(stored, presented []byte, revoked, expires *time.Time, now time.Time) bool {
-	if subtle.ConstantTimeCompare(stored, presented) != 1 {
-		return false
-	}
-	return revoked == nil && (expires == nil || expires.After(now))
 }
 
 // actor is who the key stands for: its tenant, and its role or its access.
@@ -251,7 +251,7 @@ func (s *PostgresStore) VerifyDeliveryKey(ctx context.Context, key string) (auth
 func (s *PostgresStore) verifyKey(ctx context.Context, key string, delivery bool) (auth.Actor, error) {
 	p, ok := parseKey(key)
 	if !ok || p.forDelivery() != delivery {
-		return auth.Actor{}, auth.ErrInvalidKey
+		return auth.Actor{}, auth.ErrKeyMalformed
 	}
 	var actor auth.Actor
 	err := s.inTenantTx(ctx, p.tenant, func(tx pgx.Tx) error {
@@ -267,8 +267,8 @@ func (s *PostgresStore) verifyKey(ctx context.Context, key string, delivery bool
 		if err != nil {
 			return fmt.Errorf("users: read key: %w", err)
 		}
-		if !k.authenticates(p, now) {
-			return auth.ErrInvalidKey
+		if err := k.refusal(p, now); err != nil {
+			return err
 		}
 		if k.useIsStale(now) {
 			if _, err := tx.Exec(ctx, `update resonans_app.api_keys set last_used_at = now() where id = $1 and tenant_id = $2`, p.id, p.tenant); err != nil {
@@ -405,7 +405,7 @@ func (m *MemoryStore) VerifyDeliveryKey(_ context.Context, key string) (auth.Act
 func (m *MemoryStore) verifyKey(key string, delivery bool) (auth.Actor, error) {
 	p, ok := parseKey(key)
 	if !ok || p.forDelivery() != delivery {
-		return auth.Actor{}, auth.ErrInvalidKey
+		return auth.Actor{}, auth.ErrKeyMalformed
 	}
 	st := m.keyState()
 	st.mu.Lock()
@@ -415,8 +415,8 @@ func (m *MemoryStore) verifyKey(key string, delivery bool) (auth.Actor, error) {
 		return auth.Actor{}, auth.ErrInvalidKey
 	}
 	k, now := found.stored(), st.now()
-	if !k.authenticates(p, now) {
-		return auth.Actor{}, auth.ErrInvalidKey
+	if err := k.refusal(p, now); err != nil {
+		return auth.Actor{}, err
 	}
 	if k.useIsStale(now) {
 		found.LastUsedAt = &now

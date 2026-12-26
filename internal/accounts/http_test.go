@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
 
 type httpFixture struct {
@@ -24,7 +25,7 @@ type httpFixture struct {
 
 func newHTTP(t *testing.T, opts ...func(*Deps)) *httpFixture {
 	f := newFixture(t, opts...)
-	return &httpFixture{fixture: f, api: &API{Service: f.s, Trusted: DefaultTrustedProxies, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+	return &httpFixture{fixture: f, api: &API{Service: f.s, Trusted: ratelimit.DefaultTrustedProxies, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}}
 }
 
 type reply struct {

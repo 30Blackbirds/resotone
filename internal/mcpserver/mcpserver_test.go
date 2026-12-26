@@ -30,17 +30,15 @@ import (
 
 var update = flag.Bool("update", false, "rewrite testdata/tools.golden.json")
 
-// Generated fakes: nothing here is a real credential.
-const deliveryToken = "fake-delivery-token-0123456789"
-
 var tenant = uuid.MustParse("11111111-1111-1111-1111-111111111111")
 
 // env is the real HTTP API (memory stores, real routers and auth) behind an
 // httptest server, and an MCP server pointed at it.
 type env struct {
-	ts        *httptest.Server
-	keys      *users.MemoryStore
-	uploadDir string
+	ts          *httptest.Server
+	keys        *users.MemoryStore
+	deliveryKey string // a published key of tenant
+	uploadDir   string
 }
 
 func newEnv(t *testing.T) *env {
@@ -53,13 +51,17 @@ func newEnv(t *testing.T) *env {
 	keys := users.NewMemoryStore()
 	mediaSvc := media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"))
 	api := httpapi.NewRouter(httpapi.Deps{Store: store, Schemas: schema.Static{R: reg}, Media: mediaSvc, Keys: keys})
-	del := delivery.NewRouter(delivery.Deps{Store: store, Schemas: schema.Static{R: reg}, ServiceToken: deliveryToken})
+	del := delivery.NewRouter(delivery.Deps{Store: store, Schemas: schema.Static{R: reg}, Keys: keys})
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.Handle("/delivery/", del)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
-	return &env{ts: ts, keys: keys, uploadDir: t.TempDir()}
+	_, deliveryKey, err := keys.CreateKey(t.Context(), tenant, users.NewAPIKey{Name: "mcp", Access: auth.DeliveryPublished})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{ts: ts, keys: keys, deliveryKey: deliveryKey, uploadDir: t.TempDir()}
 }
 
 func (e *env) key(t *testing.T, role auth.Role) string {
@@ -75,7 +77,7 @@ func (e *env) server(t *testing.T, apiKey string, delivered bool) *Server {
 	t.Helper()
 	cfg := Config{BaseURL: e.ts.URL, APIKey: apiKey, UploadDir: e.uploadDir, Version: "test"}
 	if delivered {
-		cfg.DeliveryToken, cfg.Tenant = deliveryToken, tenant.String()
+		cfg.DeliveryToken, cfg.Tenant = e.deliveryKey, tenant.String()
 	}
 	c, err := NewClient(cfg)
 	if err != nil {
@@ -312,7 +314,7 @@ func TestWorkflowAgainstRealAPI(t *testing.T) {
 
 	// no secret ever appears in any output
 	for _, s := range []string{seen.String()} {
-		if strings.Contains(s, "rsk_") || strings.Contains(s, deliveryToken) {
+		if strings.Contains(s, "rsk_") || strings.Contains(s, e.deliveryKey) {
 			t.Error("a credential leaked into a tool result")
 		}
 	}

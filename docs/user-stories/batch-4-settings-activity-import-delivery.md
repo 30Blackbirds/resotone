@@ -1504,12 +1504,12 @@ Scenario: Missing translation
 ### US-R366 - Delivery errors, keys and which project a call is for
 As a developer, I want every call to be clear about which project it reads and why it fails, so that I can debug my site.
 - A call names its project through the key, because a key belongs to one project; an `X-Scope-OrgID` header that names another project is refused with 403 (API). [CLARIFY: the getting-started `.env` has `RESOTONE_PROJECT`; what is it used for?]
-- A missing, malformed or revoked key returns 401 with a body that says which (API).
+- A missing, malformed, unknown, revoked or expired key returns 401 with a body that says which (API). The delivery API accepts nothing but a project's own keys.
 - A key with access **Published** that asks for a draft gets the published version only, not an error (API).
 - A key can read only its own project; a different project's slug returns 404 (API, Integration).
 - A revoked key stops working at the next call; no key is cached (API).
 - Error bodies never echo the key (Unit).
-- Failed authentications are rate limited per address (API). [CLARIFY: limits.]
+- Wrong keys are rate limited per source address: 100 in 15 minutes in each API process, set with `RESONANS_LIMIT_DELIVERY_SOURCE` (API). Malformed, unknown, revoked and expired keys count; a missing key does not. Over the limit a wrong key gets 429 with `Retry-After`; a right key from the same address still gets in.
 - Delivery calls never need a cookie and are not affected by Studio sessions (API).
 - CORS is allowed for sites that read from the browser with a published key and refused for preview keys (API). [CLARIFY: how origins are set; not stated.]
 
@@ -1518,6 +1518,12 @@ Scenario: Revoked key
   Given the key "Production" was revoked
   When the site calls the delivery API with it
   Then it gets 401
+
+Scenario: Too many wrong keys
+  Given an address sent as many wrong keys as the limit allows
+  When it sends another wrong key
+  Then it gets 429 with Retry-After
+  And a site with a right key at the same address still gets its content
 
 Scenario: Wrong project
   Given the key belongs to project A
@@ -1530,7 +1536,7 @@ Scenario: Wrong project
 - API: all delivery calls. 401, 404, 429.
 - User feedback: n/a.
 - Activity: none.
-- Telemetry and errors: `delivery.auth.failed` (reason class). Sentry only for 5xx.
+- Telemetry and errors: the log line `delivery_key_refused` (reason class, and whether the address was over the limit). Sentry only for 5xx.
 - Background work: no.
 - PR: resotone 3 and resotone 10.
 
@@ -2129,7 +2135,7 @@ Import
 45. Report format and how long it is kept. (US-R359)
 
 Delivery
-46. How a call names its project; use of `RESOTONE_PROJECT`; key cache time; CORS; rate limits. (US-R366)
+46. Use of `RESOTONE_PROJECT`; CORS. (US-R366)
 47. Default locale, caching headers, tag filtering. (US-R365)
 48. How a call asks for a draft; how the draft reaches the site. (US-R367)
 49. Preview token design. (US-R375)

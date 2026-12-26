@@ -9,6 +9,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/accounts"
 	resmail "github.com/30blackbirds/resotone/internal/mail"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
 
 // accountsEnv clears every accounts setting, so a test sets only its own.
@@ -53,7 +54,7 @@ func TestAccountsSettings(t *testing.T) {
 	for k, v := range map[string]string{
 		"NODE_ENV": "production", "RESONANS_INSTALLATION_NAME": "Acme CMS", "RESONANS_EDITOR_URL": "https://studio.example.test",
 		"RESONANS_SUPPORT_EMAIL": helpPerson.Email, "RESONANS_SELF_REGISTRATION": "off", "RESONANS_SSO_NAME": "Acme login",
-		"RESONANS_LIMIT_SIGNIN_ACCOUNT": "5/10m", "RESONANS_LIMIT_SIGNIN_SOURCE": "50/1h", "RESONANS_LIMIT_MAIL": "3/1h",
+		"RESONANS_LIMIT_SIGNIN_ACCOUNT": "5/10m", "RESONANS_LIMIT_SIGNIN_SOURCE": "50/1h", "RESONANS_LIMIT_MAIL": "3/1h", "RESONANS_LIMIT_DELIVERY_SOURCE": "7/2m",
 		"RESONANS_TRUSTED_PROXIES": "10.1.0.0/16, 192.0.2.7/32", "RESONANS_SMTP_HOST": "smtp.example.test",
 		"RESONANS_SMTP_SECURITY": "tls", "RESONANS_SMTP_USER": "studio", "RESONANS_SMTP_PASSWORD_FILE": pw,
 		"RESONANS_MAIL_FROM": studioPerson.Email, "RESONANS_MAIL_POLL": "250ms",
@@ -68,8 +69,11 @@ func TestAccountsSettings(t *testing.T) {
 	if a.Installation != "Acme CMS" || a.SelfRegistration || a.SupportAddress != helpPerson.Email || a.SSOName != "Acme login" {
 		t.Errorf("accounts = %+v", a)
 	}
-	if a.Limits.Account != (accounts.Rule{Limit: 5, Window: 10 * time.Minute}) || a.Limits.Mail.Limit != 3 || a.Limits.Source.Window != time.Hour {
+	if a.Limits.Account != (ratelimit.Rule{Limit: 5, Window: 10 * time.Minute}) || a.Limits.Mail.Limit != 3 || a.Limits.Source.Window != time.Hour {
 		t.Errorf("limits = %+v", a.Limits)
+	}
+	if cfg.DeliveryLimit != (ratelimit.Rule{Limit: 7, Window: 2 * time.Minute}) {
+		t.Errorf("delivery limit = %v", cfg.DeliveryLimit)
 	}
 	if len(a.TrustedProxies) != 2 || a.TrustedProxies[1].String() != "192.0.2.7/32" {
 		t.Errorf("proxies = %v", a.TrustedProxies)

@@ -4,7 +4,7 @@
 //
 // Why it is not mounted under /api/: measured, `auth.Middleware` has no
 // exemptions, so every /api/ route needs a JWT. /delivery/ is worse -- the
-// cell in internal/apidocs requires the service token on every delivery
+// cell in internal/apidocs requires a delivery key on every delivery
 // route, so a public route there would break it. The house pattern for a
 // public surface is the outer mux in internal/app, which is what
 // internal/bridge does, and the version lives in the path for the same

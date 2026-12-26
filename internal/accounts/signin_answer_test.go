@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
 
 // steps records the store and limiter calls of a request, in order.
@@ -37,12 +39,12 @@ type recordingLimiter struct {
 	*steps
 }
 
-func (r recordingLimiter) Take(ctx context.Context, key []byte, rule Rule, now time.Time) (time.Duration, error) {
+func (r recordingLimiter) Take(ctx context.Context, key []byte, rule ratelimit.Rule, now time.Time) (time.Duration, error) {
 	r.calls = append(r.calls, "take")
 	return r.Limiter.Take(ctx, key, rule, now)
 }
 
-func (r recordingLimiter) Give(ctx context.Context, key []byte, rule Rule, now time.Time) error {
+func (r recordingLimiter) Give(ctx context.Context, key []byte, rule ratelimit.Rule, now time.Time) error {
 	r.calls = append(r.calls, "give")
 	return r.Limiter.Give(ctx, key, rule, now)
 }

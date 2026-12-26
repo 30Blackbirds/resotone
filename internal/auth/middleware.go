@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -201,8 +202,18 @@ func devProject(ctx context.Context, opts Options, tenant string) error {
 const APIKeyPrefix = "rsk_"
 
 // ErrInvalidKey is an API key that does not authenticate: malformed, unknown,
-// of another tenant, revoked or expired. The caller is told none of which.
+// of another tenant, revoked or expired. The editor API says none of which.
 var ErrInvalidKey = errors.New("auth: invalid API key")
+
+// The reasons a key is an ErrInvalidKey, where the store knows one. The
+// delivery API tells the site's developer. Revoked and expired are said only
+// of a key whose secret was right, so an answer confirms nothing to a caller
+// who guessed.
+var (
+	ErrKeyMalformed = fmt.Errorf("%w: malformed", ErrInvalidKey)
+	ErrKeyRevoked   = fmt.Errorf("%w: revoked", ErrInvalidKey)
+	ErrKeyExpired   = fmt.Errorf("%w: expired", ErrInvalidKey)
+)
 
 // KeyVerifier checks an API key and returns the actor it stands for: the key's
 // tenant and role, and no user. Any reason a key does not authenticate is

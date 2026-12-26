@@ -11,7 +11,6 @@ set -euo pipefail
 editor="${EDITOR_URL:-http://localhost:8080}"
 api="${API_URL:-http://localhost:${API_PORT:-3000}}"
 tenant=00000000-0000-4000-8000-000000000001
-delivery_token=try-local-only-delivery
 slug="smoke-$(date +%s)"
 
 jar="$(mktemp)"
@@ -49,7 +48,7 @@ wait_for "$editor/healthz"
 expect 401 "no session: who am I" "$editor/auth/me"
 expect 401 "no session: editor API through the proxy" "$editor/proxy/api/v1/schema"
 expect 401 "no token: editor API directly" "$api/api/v1/schema"
-expect 401 "no token: delivery API" -H "X-Scope-OrgID: $tenant" "$api/delivery/v1/post"
+expect 401 "no key: delivery API" -H "X-Scope-OrgID: $tenant" "$api/delivery/v1/post"
 
 # ── Log in through the provider ──────────────────────────────────────────────
 # Follows login -> Dex -> mock connector -> /auth/callback -> the editor's start page.
@@ -71,15 +70,23 @@ expect 201 "create a draft" -b "$jar" -X POST \
   "$editor/proxy/api/v1/documents"
 id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$out")"
 
-expect 404 "a draft is not delivered" \
-  -H "Authorization: Bearer $delivery_token" -H "X-Scope-OrgID: $tenant" \
+# The key a site reads with, as Project settings > API keys makes it.
+expect 201 "create a delivery key" -b "$jar" -X POST \
+  -H "Origin: $editor" -H 'Content-Type: application/json' \
+  -d "{\"name\":\"$slug\",\"access\":\"published\"}" \
+  "$editor/proxy/api/v1/api-keys"
+delivery_key="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key"])' "$out")"
+: >"$out" # the key must not end up in a failure's printed body
+
+expect 401 "wrong key: delivery API" -H "Authorization: Bearer ${delivery_key}x" "$api/delivery/v1/post/$slug"
+
+expect 404 "a draft is not delivered" -H "Authorization: Bearer $delivery_key" \
   "$api/delivery/v1/post/$slug"
 
 expect 200 "publish" -b "$jar" -X POST -H "Origin: $editor" \
   "$editor/proxy/api/v1/documents/$id/publish"
 
-expect 200 "delivered once published" \
-  -H "Authorization: Bearer $delivery_token" -H "X-Scope-OrgID: $tenant" \
+expect 200 "delivered once published" -H "Authorization: Bearer $delivery_key" \
   "$api/delivery/v1/post/$slug"
 grep -q 'Quickstart smoke' "$out" || fail "delivery: the document's title is not in the response"
 

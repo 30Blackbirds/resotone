@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/netip"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
 
 // maxBody bounds every request body these routes read.
@@ -48,7 +47,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	if e.RetryAfter > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(e.RetryAfter.Seconds()))))
+		w.Header().Set("Retry-After", ratelimit.RetryAfter(e.RetryAfter))
 	}
 	body := map[string]string{"error": e.Message, "code": e.Code}
 	if e.Field != "" {
@@ -87,7 +86,7 @@ func handle[In any](a *API, w http.ResponseWriter, r *http.Request, status int, 
 	if !read(w, r, &in) {
 		return
 	}
-	out, err := run(r.Context(), s, Source(r, a.Trusted), in)
+	out, err := run(r.Context(), s, ratelimit.Source(r, a.Trusted), in)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -144,7 +143,7 @@ func (a *API) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
-	out, err := s.CreateAccount(r.Context(), Source(r, a.Trusted), in)
+	out, err := s.CreateAccount(r.Context(), ratelimit.Source(r, a.Trusted), in)
 	switch {
 	case err != nil:
 		a.fail(w, r, err)

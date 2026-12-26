@@ -95,7 +95,7 @@ func TestDeliverySchemaFlagsTheQuizAsServerSideOnly(t *testing.T) {
 }
 
 func TestDeliveryETagRevalidation(t *testing.T) {
-	h := seeded(t, "")
+	h := seeded(t)
 	first := get(h, "/delivery/v1/course/intro", "", tenantA.String())
 	etag := first.Header().Get("ETag")
 	if first.Code != http.StatusOK || etag == "" {
@@ -159,7 +159,7 @@ func TestDeliveryStoreFailureIsLoggedNotLeaked(t *testing.T) {
 }
 
 func TestDeliveryRefusesAMalformedTenant(t *testing.T) {
-	h := seeded(t, "")
+	h := seeded(t)
 	rec := get(h, "/delivery/v1/course", "", "not-a-uuid")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("malformed scope = %d, want 403", rec.Code)

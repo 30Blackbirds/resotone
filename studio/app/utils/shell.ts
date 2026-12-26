@@ -307,17 +307,14 @@ export function versionLine(t: Translate, info: InstallationInfo | null, failed:
   return t('Resotone v{version} · self-hosted', { version: info.version })
 }
 
-/** The API reference's example call (US-R161). It follows the delivery API as
- *  it is today: the installation's delivery token, and the project named by
- *  the X-Scope-OrgID header. The token is a placeholder: Studio never prints a
- *  real one. */
-export function apiExample(info: Pick<InstallationInfo, 'publicUrl' | 'defaultLocale'>, projectId: string, slug = 'home'): string {
+/** The API reference's example call (US-R161). The key names the project. It is
+ *  a placeholder: Studio never prints a real one here. */
+export function apiExample(info: Pick<InstallationInfo, 'publicUrl' | 'defaultLocale'>, slug = 'home'): string {
   const base = info.publicUrl.replace(/\/+$/, '')
   const locale = encodeURIComponent(info.defaultLocale || 'en')
   return [
     `curl "${base}/delivery/v1/page/${encodeURIComponent(slug)}?locale=${locale}" \\`,
-    '  -H "Authorization: Bearer <delivery token>" \\',
-    `  -H "X-Scope-OrgID: ${projectId}"`,
+    '  -H "Authorization: Bearer rk_pub_…"',
   ].join('\n')
 }
 

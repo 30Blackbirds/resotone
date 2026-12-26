@@ -11,7 +11,7 @@ const installation = useInstallation()
 
 const open = computed(() => shell.dialog.value === 'api' && !!ws.project.value)
 const projectId = computed(() => ws.project.value?.id ?? '')
-const example = computed(() => (installation.info.value ? apiExample(installation.info.value, projectId.value) : ''))
+const example = computed(() => (installation.info.value ? apiExample(installation.info.value) : ''))
 const reference = computed(() => `${(installation.info.value?.publicUrl || '').replace(/\/+$/, '')}/docs/v1/`)
 const close = () => (shell.dialog.value = null)
 </script>
@@ -19,7 +19,7 @@ const close = () => (shell.dialog.value = null)
 <template>
   <GTModal :open="open" :title="t('API reference')" @update:open="(v: boolean) => !v && close()">
     <p class="rz-api__lead">
-      {{ t('Delivery API for {project}. Read-only, with the delivery token your site already uses.', { project: ws.project.value?.name || '' }) }}
+      {{ t('Delivery API for {project}. Read-only, with a key from Project settings.', { project: ws.project.value?.name || '' }) }}
     </p>
     <GTCodeBlock :code="projectId" :label="t('Project id')" copyable :copy-label="t('Copy')" :copied-label="t('Copied')" :failed-text="t('Could not copy')" />
     <GTCodeBlock

@@ -12,6 +12,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/mail"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
 
 // memStore is a Store in memory, with the same rules as PostgresStore.
@@ -408,9 +409,9 @@ func (f *invitations) AcceptLink(_ context.Context, person uuid.UUID, email stri
 	return orgs.Acceptance{OrgID: f.inv.OrgID, OrgRole: f.inv.OrgRole}, nil
 }
 
-// givelessLimiter is a MemoryLimiter whose Give fails.
-type givelessLimiter struct{ *MemoryLimiter }
+// givelessLimiter is a ratelimit.Memory whose Give fails.
+type givelessLimiter struct{ *ratelimit.Memory }
 
-func (givelessLimiter) Give(context.Context, []byte, Rule, time.Time) error {
+func (givelessLimiter) Give(context.Context, []byte, ratelimit.Rule, time.Time) error {
 	return errors.New("limiter down")
 }
