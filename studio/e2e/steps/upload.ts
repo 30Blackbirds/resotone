@@ -22,8 +22,8 @@ const image = (world: World, index: number): Sample => ({
   mimeType: 'image/png',
   buffer: Buffer.from(png(64, 48, [40, 90 + index * 40, 160])),
 })
-const first = (world: World) => image(world, 0)
-const second = (world: World) => image(world, 1)
+export const first = (world: World) => image(world, 0)
+export const second = (world: World) => image(world, 1)
 /** One byte over the installation's largest file, 25 MiB. */
 const tooLarge = (world: World): Sample => ({ name: `${slug(band(2).name, world.tag)}.png`, mimeType: 'image/png', buffer: Buffer.alloc(25 * 1024 * 1024 + 1) })
 const wrongType = (world: World): Sample => ({ name: `${slug(band(3).name, world.tag)}.exe`, mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') })

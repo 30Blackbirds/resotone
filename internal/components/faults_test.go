@@ -17,7 +17,7 @@ var errFault = errors.New("fault")
 // faultStore wraps a MemoryStore and fails the named step of a transaction.
 type faultStore struct {
 	*MemoryStore
-	fail string // "list", "components", "insert", "update", "bodies", "renameType"
+	fail string // "list", "lock", "components", "insert", "update", "bodies", "renameType"
 	// extra bodies a visitor sees after the store's own (to feed it bodies
 	// the content store would refuse, such as one that is not JSON).
 	extra []content.Body
@@ -41,6 +41,13 @@ type faultTx struct {
 	s *faultStore
 }
 
+func (t *faultTx) Lock() error {
+	if t.s.fail == "lock" {
+		return errFault
+	}
+	return t.Tx.Lock()
+}
+
 func (t *faultTx) Components() ([]schema.Component, error) {
 	if t.s.fail == "components" {
 		return nil, errFault
@@ -62,7 +69,7 @@ func (t *faultTx) Update(c schema.Component, v int) (schema.Component, error) {
 	return t.Tx.Update(c, v)
 }
 
-func (t *faultTx) Bodies(fn content.BodyVisitor) error {
+func (t *faultTx) Bodies(history bool, fn content.BodyVisitor) error {
 	if t.s.fail == "bodies" {
 		return errFault
 	}
@@ -71,7 +78,7 @@ func (t *faultTx) Bodies(fn content.BodyVisitor) error {
 			return err
 		}
 	}
-	return t.Tx.Bodies(fn)
+	return t.Tx.Bodies(history, fn)
 }
 
 func (t *faultTx) Current(docType string, fn func(content.Body) error) error {
@@ -237,7 +244,7 @@ func TestMemoryStore_Tx(t *testing.T) {
 	err := m.Change(ctx, project, func(tx Tx) error {
 		// No content store: bodies and type renames are no-ops.
 		calls := 0
-		if err := tx.Bodies(func(content.Body) (json.RawMessage, bool, error) { calls++; return nil, false, nil }); err != nil || calls != 0 {
+		if err := tx.Bodies(true, func(content.Body) (json.RawMessage, bool, error) { calls++; return nil, false, nil }); err != nil || calls != 0 {
 			t.Errorf("Bodies = %v, %d calls", err, calls)
 		}
 		if err := tx.RenameType("post", "x"); err != nil {

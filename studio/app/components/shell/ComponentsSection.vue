@@ -12,12 +12,13 @@ import {
 } from '@grundtone/vue'
 import FieldList from '~/components/model/FieldList.vue'
 import FieldSettings from '~/components/model/FieldSettings.vue'
-import { useComponents, type TypePreview } from '~/composables/useComponents'
+import SwitchFilesDialog, { type Switched } from '~/components/model/SwitchFilesDialog.vue'
+import { useComponents, type Dropped, type TypePreview } from '~/composables/useComponents'
 import { useLists, type List } from '~/composables/useLists'
 import type { Field, FieldType } from '~/composables/useResonans'
 import {
   addField, changeField, changedSettings, dependsOn, dropField, droppedSettings, duplicateField, fieldNameProblem, isChanged, isReordered,
-  namedComponents, rebase, savedNames, sharedNames, toDraft, toFields, typeDefaults, withType, type DraftField,
+  namedComponents, rebase, savedNames, sharedNames, switchedFields, toDraft, toFields, typeDefaults, withType, type DraftField,
 } from '~/utils/componentDraft'
 import type { ComponentKind, FieldTypeInfo, ModelComponent } from '~/utils/components'
 import { apiError } from '~/utils/editor/errors'
@@ -210,36 +211,86 @@ function refuse(e: unknown, c: ModelComponent) {
 const busy = ref('')
 const askRename = ref(false)
 const renames = computed(() => draft.value.filter((f) => f.was && f.was !== f.name))
+const renamesSay = computed(() =>
+  t('Stored values follow the new names: {names}. A site that reads the old names stops finding them.', { names: renames.value.map((f) => t('{from} to {to}', { from: f.was, to: f.name })).join(', ') }),
+)
 
-function save() {
+// A field with files in it that takes several, or one again: the site gets
+// another shape, and files can go. Both are said before the save.
+const switching = reactive({ open: false, fields: [] as Switched[], again: false })
+
+/** What `to` does to the values stored in the saved field `was`. */
+const previewOf = (c: ModelComponent, was: string, to: DraftField) =>
+  api.previewType(c.id, was, toFields([{ ...to, was: '', showWhen: undefined }])[0]!)
+
+async function save() {
   clearErrors()
   const shared = sharedNames(draft.value)
   problems.value = draft.value.flatMap((f) => {
     const why = fieldNameProblem(f.name, shared)
     return why ? [{ field: f.name, setting: 'name', message: nameMessage(why) }] : []
   })
-  if (problems.value.length) error.value = t('Fix this before saving')
+  if (problems.value.length) {
+    error.value = t('Fix this before saving')
+    return
+  }
+  if (!opened.value || busy.value) return
+  const c = opened.value.component
+  const switched = switchedFields(c, draft.value)
+  switching.fields = []
+  if (switched.length) {
+    busy.value = 'save'
+    try {
+      const previews = await Promise.all(switched.map((f) => previewOf(c, f.was, f)))
+      if (!isOpen(c)) return
+      const fields = switched.map((f, i) => ({ was: f.was, several: !!f.multiple, preview: previews[i]! })).filter((f) => f.preview.values)
+      Object.assign(switching, { fields, again: false, open: fields.length > 0 })
+      if (switching.open) return
+    } catch (e) {
+      refuse(e, c)
+      return
+    } finally {
+      busy.value = ''
+    }
+  }
   // A site that reads the old name stops finding the value: that is said first.
-  else if (renames.value.length) askRename.value = true
+  if (renames.value.length) askRename.value = true
   else void send()
 }
 
-async function send() {
+async function send(confirmed: Record<string, string> = {}) {
   askRename.value = false
   if (!opened.value || busy.value) return
   const { component: c, draft: sent } = opened.value
   busy.value = 'save'
   try {
-    const saved = await api.save(c, toFields(sent))
+    const saved = await api.save(c, toFields(sent, confirmed))
     report(c, sent)
     if (isOpen(c)) fieldKey.value = savedNames(sent).get(fieldKey.value) ?? fieldKey.value
     take(c, saved, (now) => rebase(now, sent, saved))
+    switching.open = false
     toast.success(t('Saved'))
   } catch (e) {
-    refuse(e, c)
+    if (!askAgain(e, c)) {
+      switching.open = false
+      refuse(e, c)
+    }
   } finally {
     busy.value = ''
   }
+}
+
+/** Shows the files again when they are others than the ones confirmed: someone
+ *  saved a document in between. */
+function askAgain(e: unknown, c: ModelComponent): boolean {
+  const { code, data } = apiError(e)
+  if (code !== 'confirm_dropped' || !isOpen(c)) return false
+  const dropped = data.dropped as Dropped
+  const now: Switched = { was: String(data.field), several: false, preview: { values: dropped.places, convert: 0, lost: dropped.places, dropped } }
+  const known = switching.fields.some((f) => f.was === now.was)
+  const fields = known ? switching.fields.map((f) => (f.was === now.was ? { ...now, preview: { ...f.preview, dropped } } : f)) : [...switching.fields, now]
+  Object.assign(switching, { fields, again: true, open: true })
+  return true
 }
 
 /** One event for each kind of change in a save: names of settings and types,
@@ -324,8 +375,7 @@ async function changeType(type: FieldType) {
   let preview: TypePreview | null = null
   if (f.was) {
     try {
-      const [input] = toFields([{ ...nextField, was: '', showWhen: undefined }])
-      preview = await api.previewType(c.id, f.was, input!)
+      preview = await previewOf(c, f.was, nextField)
     } catch (e) {
       refuse(e, c)
       return
@@ -689,9 +739,17 @@ async function remove() {
     <GTConfirmDialog
       v-model:open="askRename"
       :title="t('Rename fields?')"
-      :message="t('Stored values follow the new names: {names}. A site that reads the old names stops finding them.', { names: renames.map((f) => t('{from} to {to}', { from: f.was, to: f.name })).join(', ') })"
+      :message="renamesSay"
       :confirm-label="t('Save')"
       :cancel-label="t('Cancel')"
+      @confirm="send()"
+    />
+    <SwitchFilesDialog
+      v-model:open="switching.open"
+      :fields="switching.fields"
+      :also="renames.length ? renamesSay : ''"
+      :again="switching.again"
+      :loading="busy === 'save'"
       @confirm="send"
     />
     <GTConfirmDialog

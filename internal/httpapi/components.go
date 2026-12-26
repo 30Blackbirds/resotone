@@ -51,6 +51,7 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 		inUse    *components.InUseError
 		loss     *components.LossError
 		cond     *components.ConditionError
+		confirm  *components.ConfirmError
 	)
 	switch {
 	case errors.As(err, &settings):
@@ -59,6 +60,11 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 		writeJSON(w, http.StatusConflict, map[string]any{"error": inUse.Error(), "usage": inUse.Usage})
 	case errors.As(err, &loss):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": loss.Error(), "field": loss.Field, "setting": loss.Setting, "preview": loss.Preview})
+	case errors.As(err, &confirm):
+		h.nameDropped(r, &confirm.Dropped)
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"code": "confirm_dropped", "error": confirm.Error(), "field": confirm.Field, "dropped": confirm.Dropped,
+		})
 	case errors.As(err, &cond):
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "field_is_condition", "error": cond.Error(), "fields": cond.Fields})
 	case errors.Is(err, components.ErrNotFound):
@@ -80,6 +86,33 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 			h.log.Error("components_api_failed", "path", r.URL.Path, "err", err)
 		}
 		writeJSON(w, http.StatusInternalServerError, errBody("internal error"))
+	}
+}
+
+// nameDropped fills in the names of the files in a report. A file that is gone
+// from Media keeps its id only.
+func (h *Handlers) nameDropped(r *http.Request, d *components.Dropped) {
+	actor, _ := auth.ActorFromContext(r.Context())
+	tenant, err := uuid.Parse(actor.Tenant)
+	if err != nil || h.media == nil || d == nil {
+		return
+	}
+	names := map[string]string{}
+	fill := func(f *components.FileRef) {
+		name, known := names[f.ID]
+		if id, err := uuid.Parse(f.ID); err == nil && !known {
+			if a, err := h.media.Get(r.Context(), tenant, id); err == nil {
+				name = a.Filename
+			}
+			names[f.ID] = name
+		}
+		f.Name = name
+	}
+	for i := range d.First {
+		fill(&d.First[i].Kept)
+		for j := range d.First[i].Files {
+			fill(&d.First[i].Files[j])
+		}
 	}
 }
 
@@ -336,7 +369,8 @@ func (h *Handlers) restoreComponentField(w http.ResponseWriter, r *http.Request)
 }
 
 // previewFieldType says, before a save, how many stored values a new field
-// type keeps and how many it would lose (US-R214).
+// type keeps and how many it would lose (US-R214). Switching an asset field to
+// one file, it names the files that are taken out (US-R228).
 func (h *Handlers) previewFieldType(w http.ResponseWriter, r *http.Request) {
 	tenant, id, ok := h.componentTarget(w, r)
 	if !ok {
@@ -351,6 +385,7 @@ func (h *Handlers) previewFieldType(w http.ResponseWriter, r *http.Request) {
 		h.componentError(w, r, err)
 		return
 	}
+	h.nameDropped(r, p.Dropped)
 	writeJSON(w, http.StatusOK, p)
 }
 

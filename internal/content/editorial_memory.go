@@ -267,8 +267,12 @@ func (s *MemoryStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UUID
 		if !ok {
 			return ErrNotFound
 		}
+		body, err := fitVersion(ctx, st.doc.Type, v.Body)
+		if err != nil {
+			return err
+		}
 		_, slug, _ := st.current()
-		return s.mwriteDraft(ctx, st, v.Title, slug, v.Body, ActionRestored)
+		return s.mwriteDraft(ctx, st, v.Title, slug, body, ActionRestored)
 	})
 }
 

@@ -541,6 +541,89 @@ describe('adding, copying and deleting fields', () => {
   })
 })
 
+describe('one file or several (US-R228 AC-7)', () => {
+  const dialog = ':is([role="dialog"], [role="alertdialog"])'
+  const said = () => all(dialog).map((x) => x.textContent!.replace(/\s+/g, ' ')).join(' ')
+  const place = (title: string, files: string[], more = 0) => ({
+    documentId: title, type: 'page', title, path: 'body[1].cover_image', published: true, draft: false, bin: false,
+    kept: { id: 'k', name: 'kept.jpg' }, files: files.map((name) => ({ id: name, name })), more,
+  })
+  const dropped = (confirm: string, title = album) => ({ files: 7, documents: 3, places: 3, first: [place(title, ['b.jpg', 'c.jpg'], 2)], confirm })
+  const album = 'Paranoid'
+  async function switched(several: boolean) {
+    find('id-hero').fields.find((f) => f.name === 'cover_image')!.multiple = !several
+    await open('hero')
+    await pick('cover_image')
+    await tab('Rules')
+    await tick('multiple')
+  }
+  const sentField = () => sent().find((f: any) => f.name === 'cover_image') as any
+
+  it('to several: says the site gets a list and that no file is lost, then saves', async () => {
+    await switched(true)
+    api.previewType.mockResolvedValueOnce({ values: 4, convert: 4, lost: 0 })
+    await press('Save')
+    expect(api.save).not.toHaveBeenCalled()
+    expect(said()).toContain('Stored values: 4. Each becomes a list with its file first. No file is lost.')
+    expect(said()).toContain('The site gets a list instead of one file')
+    await press('Save', dialog)
+    expect(sentField()).toMatchObject({ multiple: true })
+    expect(sentField().confirmDropped).toBeUndefined()
+    expect(all(dialog)).toHaveLength(0)
+  })
+
+  it('saves at once when the field holds nothing', async () => {
+    await switched(true)
+    await press('Save')
+    expect(sentField()).toMatchObject({ multiple: true })
+  })
+
+  it('to one: shows which files go from where, and Cancel saves nothing', async () => {
+    await switched(false)
+    api.previewType.mockResolvedValueOnce({ values: 5, convert: 2, lost: 3, dropped: dropped('sum-1') } as any)
+    await press('Save')
+    for (const text of ['Files taken out: 7. Documents: 3. The files stay in Media.', album, 'body[1].cover_image · published', 'Keeps kept.jpg', 'Takes out b.jpg, c.jpg and 2 more', 'and 2 more', 'The site gets one file instead of a list']) {
+      expect(said()).toContain(text)
+    }
+    await press('Cancel', dialog)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('sends back what was confirmed, and asks again when the files are others by then', async () => {
+    await switched(false)
+    api.previewType.mockResolvedValueOnce({ values: 5, convert: 2, lost: 3, dropped: dropped('sum-1') } as any)
+    api.save.mockRejectedValueOnce(refused(409, { code: 'confirm_dropped', error: 'x', field: 'cover_image', dropped: dropped('sum-2', 'Master of Reality') }))
+    await press('Save')
+    await press('Take them out and save', dialog)
+    expect(sentField().confirmDropped).toBe('sum-1')
+    expect(said()).toContain('A document was saved in the meantime')
+    expect(said()).toContain('Master of Reality')
+    await press('Take them out and save', dialog)
+    expect(sentField().confirmDropped).toBe('sum-2')
+    expect(all(dialog)).toHaveLength(0)
+    expect(toast.success).toHaveBeenCalledWith('Saved')
+  })
+
+  it('says a new name in the same question', async () => {
+    await switched(true)
+    await tab('General')
+    await type_('field-name', 'covers')
+    api.previewType.mockResolvedValueOnce({ values: 1, convert: 1, lost: 0 })
+    await press('Save')
+    expect(said()).toContain('cover_image to covers')
+    await press('Save', dialog)
+    expect(sent().find((f: any) => f.name === 'covers')).toMatchObject({ renamedFrom: 'cover_image', multiple: true })
+  })
+
+  it('keeps the change when the files cannot be looked up', async () => {
+    await switched(false)
+    api.previewType.mockRejectedValueOnce(refused(500, { error: 'x' }))
+    await press('Save')
+    expect(page()).toContain('Something went wrong. Try again.')
+    expect(api.save).not.toHaveBeenCalled()
+  })
+})
+
 describe('another type (US-R219)', () => {
   it('says what fits and which rules go, and changes it when confirmed', async () => {
     api.previewType.mockResolvedValueOnce({ values: 3, convert: 3, lost: 0 })

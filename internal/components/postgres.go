@@ -95,6 +95,9 @@ func scanComponent(row pgx.Row) (schema.Component, error) {
 	return c, nil
 }
 
+// Lock implements Tx.
+func (t *pgTx) Lock() error { return content.LockModel(t.ctx, t.tx, t.project, true) }
+
 func (t *pgTx) Components() ([]schema.Component, error) {
 	rows, err := t.tx.Query(t.ctx, `select `+componentColumns+` from resonans_app.components order by created_at, name`)
 	if err != nil {
@@ -196,25 +199,31 @@ func (t *pgTx) Delete(id uuid.UUID) error {
 }
 
 // bodyQuery reads the bodies of one table as (row id, document id, type,
-// deleted, body). $1 is a document type, or "" for every type.
-type bodyQuery struct{ table, sql string }
+// title, published, deleted, body). $1 is a document type, or "" for every type.
+type bodyQuery struct {
+	table, sql string
+	write      string // stores bodies $2 in the rows with ids $1
+}
 
 var (
-	documentBodies = bodyQuery{"documents", `select d.id, d.id, d.type, d.deleted_at is not null, d.body
+	documentBodies = bodyQuery{"documents", `select d.id, d.id, d.type, d.title, d.status = 'published', d.deleted_at is not null, d.body
 	  from resonans_app.documents d
 	 where $1 = '' or d.type = $1
-	 order by d.id`}
-	historyBodies = bodyQuery{"document_versions", `select v.id, v.document_id, d.type, d.deleted_at is not null, v.body
+	 order by d.id`, `update resonans_app.documents t set body = n.body::jsonb
+	  from unnest($1::uuid[], $2::text[]) n(id, body) where t.id = n.id`}
+	historyBodies = bodyQuery{"document_versions", `select v.id, v.document_id, d.type, v.title, false, d.deleted_at is not null, v.body
 	  from resonans_app.document_versions v
 	  join resonans_app.documents d on d.id = v.document_id
 	 where $1 = '' or d.type = $1
-	 order by v.id`}
+	 order by v.id`, `update resonans_app.document_versions t set body = n.body::jsonb
+	  from unnest($1::uuid[], $2::text[]) n(id, body) where t.id = n.id`}
 	// A draft's row is its document (one draft per document).
-	draftBodies = bodyQuery{"document_drafts", `select dr.document_id, dr.document_id, d.type, d.deleted_at is not null, dr.body
+	draftBodies = bodyQuery{"document_drafts", `select dr.document_id, dr.document_id, d.type, dr.title, false, d.deleted_at is not null, dr.body
 	  from resonans_app.document_drafts dr
 	  join resonans_app.documents d on d.id = dr.document_id
 	 where $1 = '' or d.type = $1
-	 order by dr.document_id`}
+	 order by dr.document_id`, `update resonans_app.document_drafts t set body = n.body::jsonb
+	  from unnest($1::uuid[], $2::text[]) n(id, body) where t.document_id = n.id`}
 )
 
 func (t *pgTx) read(q bodyQuery, docType string, fn func(rowID uuid.UUID, b content.Body) error) error {
@@ -226,7 +235,7 @@ func (t *pgTx) read(q bodyQuery, docType string, fn func(rowID uuid.UUID, b cont
 	for rows.Next() {
 		b := content.Body{History: q.table == historyBodies.table, Draft: q.table == draftBodies.table}
 		var rowID uuid.UUID
-		if err := rows.Scan(&rowID, &b.DocumentID, &b.Type, &b.Deleted, &b.Raw); err != nil {
+		if err := rows.Scan(&rowID, &b.DocumentID, &b.Type, &b.Title, &b.Published, &b.Deleted, &b.Raw); err != nil {
 			return fmt.Errorf("components: scan body: %w", err)
 		}
 		if err := fn(rowID, b); err != nil {
@@ -275,41 +284,36 @@ func (t *pgTx) Held() (map[string]Held, error) {
 	return out, rows.Err()
 }
 
-// Bodies reads every body first and writes the changed ones after, so the
-// visitor never runs while a result set is open on the connection.
-func (t *pgTx) Bodies(fn content.BodyVisitor) error {
-	type change struct {
-		table string // "documents", "document_versions" or "document_drafts"
-		id    uuid.UUID
-		body  json.RawMessage
+// writeBatch is how many bodies one update statement writes. A large project is
+// rewritten while its writers wait, so it is not one round trip per document.
+const writeBatch = 500
+
+// Bodies reads the bodies of a table first and writes the changed ones after,
+// so the visitor never runs while a result set is open on the connection.
+func (t *pgTx) Bodies(history bool, fn content.BodyVisitor) error {
+	queries := []bodyQuery{documentBodies, draftBodies}
+	if history {
+		queries = append(queries, historyBodies)
 	}
-	var changes []change
-	visit := func(q bodyQuery) error {
-		return t.read(q, "", func(rowID uuid.UUID, b content.Body) error {
+	for _, q := range queries {
+		var ids []uuid.UUID
+		var bodies []string
+		err := t.read(q, "", func(rowID uuid.UUID, b content.Body) error {
 			nb, changed, err := fn(b)
 			if changed {
-				changes = append(changes, change{table: q.table, id: rowID, body: nb})
+				ids, bodies = append(ids, rowID), append(bodies, string(nb))
 			}
 			return err
 		})
-	}
-	for _, q := range []bodyQuery{documentBodies, historyBodies, draftBodies} {
-		if err := visit(q); err != nil {
+		if err != nil {
 			return err
 		}
-	}
-	for _, c := range changes {
-		var sql string
-		switch c.table {
-		case "document_versions":
-			sql = `update resonans_app.document_versions set body = $2 where id = $1`
-		case "document_drafts":
-			sql = `update resonans_app.document_drafts set body = $2 where document_id = $1`
-		default:
-			sql = `update resonans_app.documents set body = $2 where id = $1`
-		}
-		if _, err := t.tx.Exec(t.ctx, sql, c.id, []byte(c.body)); err != nil {
-			return fmt.Errorf("components: write body: %w", err)
+		for len(ids) > 0 {
+			n := min(writeBatch, len(ids))
+			if _, err := t.tx.Exec(t.ctx, q.write, ids[:n], bodies[:n]); err != nil {
+				return fmt.Errorf("components: write bodies: %w", err)
+			}
+			ids, bodies = ids[n:], bodies[n:]
 		}
 	}
 	return nil

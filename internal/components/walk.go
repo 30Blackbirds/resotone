@@ -1,6 +1,10 @@
 package components
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/30blackbirds/resotone/internal/schema"
+)
 
 // The functions here read and rewrite decoded document bodies. A component
 // appears in a body in two ways: as the document itself (the root object,
@@ -15,25 +19,6 @@ type scope struct {
 	nested bool // objects with "_type" == name are this component
 }
 
-// visitObjects calls fn for the root object (isRoot) and every object below it.
-func visitObjects(v any, fn func(obj map[string]any, isRoot bool)) {
-	var walk func(v any, isRoot bool)
-	walk = func(v any, isRoot bool) {
-		switch t := v.(type) {
-		case map[string]any:
-			fn(t, isRoot)
-			for _, child := range t {
-				walk(child, false)
-			}
-		case []any:
-			for _, child := range t {
-				walk(child, false)
-			}
-		}
-	}
-	walk(v, true)
-}
-
 // owns reports whether obj holds this component's fields.
 func (s scope) owns(obj map[string]any, isRoot bool) bool {
 	if isRoot {
@@ -42,10 +27,20 @@ func (s scope) owns(obj map[string]any, isRoot bool) bool {
 	return s.nested && obj["_type"] == s.name
 }
 
+// eachOwned calls fn with every object of a decoded body that holds this
+// component's fields, and where it is.
+func (s scope) eachOwned(v any, fn func(obj map[string]any, path string)) {
+	schema.VisitObjects(v, func(obj map[string]any, path string, isRoot bool) {
+		if s.owns(obj, isRoot) {
+			fn(obj, path)
+		}
+	})
+}
+
 // renameType changes every nested "_type": from into to.
 func renameType(v any, from, to string) bool {
 	changed := false
-	visitObjects(v, func(obj map[string]any, isRoot bool) {
+	schema.VisitObjects(v, func(obj map[string]any, _ string, isRoot bool) {
 		if !isRoot && obj["_type"] == from {
 			obj["_type"] = to
 			changed = true
@@ -59,10 +54,7 @@ func renameType(v any, from, to string) bool {
 // at once, so fields that swap names keep both values.
 func renameKeys(v any, s scope, renames [][2]string) bool {
 	changed := false
-	visitObjects(v, func(obj map[string]any, isRoot bool) {
-		if !s.owns(obj, isRoot) {
-			return
-		}
+	s.eachOwned(v, func(obj map[string]any, _ string) {
 		moved := map[string]any{}
 		for _, r := range renames {
 			if val, ok := obj[r[0]]; ok {
@@ -80,10 +72,7 @@ func renameKeys(v any, s scope, renames [][2]string) bool {
 
 // eachValue calls fn with every stored, non-null value of the field.
 func eachValue(v any, s scope, field string, fn func(any)) {
-	visitObjects(v, func(obj map[string]any, isRoot bool) {
-		if !s.owns(obj, isRoot) {
-			return
-		}
+	s.eachOwned(v, func(obj map[string]any, _ string) {
 		if val, ok := obj[field]; ok && val != nil {
 			fn(val)
 		}
@@ -98,7 +87,7 @@ func nestedTypes(raw json.RawMessage) map[string]bool {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return out
 	}
-	visitObjects(v, func(obj map[string]any, isRoot bool) {
+	schema.VisitObjects(v, func(obj map[string]any, _ string, isRoot bool) {
 		if t, ok := obj["_type"].(string); ok && !isRoot {
 			out[t] = true
 		}

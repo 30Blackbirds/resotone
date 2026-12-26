@@ -295,7 +295,7 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 | E2E | Playwright with playwright-bdd: `studio/e2e/features/**/*.feature`, run with `pnpm e2e` in `studio/` against the stack `scripts/e2e-stack.sh` starts. | CI job `E2E (Playwright)` |
 
 **Rule: E2E (decided 2026-12-21, changed 2026-12-23).**
-- Browser tests cover the key flows only: signing in, creating and publishing a page, uploading a file, roles and access, and deletion. A fix needs a unit, integration or API test; only a change to a key flow needs a browser scenario.
+- Browser tests cover the key flows only: signing in, creating and publishing a page, uploading a file, roles and access, deletion, and switching a field between one file and several. A fix needs a unit, integration or API test; only a change to a key flow needs a browser scenario.
 - Tool: Playwright with playwright-bdd; Cypress and Nightwatch were rejected.
 - Each key-flow criterion is one Gherkin scenario in a `.feature` file, tagged with its story and criterion (`@US-R… @AC-…`). The scenarios describe what a person sees: visible text and roles, no selectors.
 - The scenarios run on Playwright's own runner: in parallel, with retries and traces, with axe. A pull request and a push to main run Chromium in the light and dark theme (`pnpm e2e`). Chromium, Firefox and WebKit in both themes run every night and when started by hand (`pnpm e2e:full`); a night that does not pass opens an issue.
