@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   if (!s) throw createError({ statusCode: 404 })
 
   const tx = await loginTransaction(event, s)
-  const { verifier, state, nonce, next } = tx.data
+  const { verifier, state, nonce, next, step } = tx.data
   // One use only: whatever happens below, this transaction is spent.
   await tx.clear()
   if (!verifier || !state || !nonce) {
@@ -37,11 +37,12 @@ export default defineEventHandler(async (event) => {
     return sendRedirect(event, '/login?reason=refused', 302)
   }
 
-  let user
+  let user, endsAt
   try {
     if (!tokens.id_token) throw new Error('no ID token')
     const config = await oidcConfig(s)
     const claims = await verifyIdToken(s, config, tokens.id_token, nonce)
+    endsAt = signInEnds(s, claims)
     // email and name may come only from UserInfo. Its answer for another
     // subject refuses the login: the access token would act for someone else
     // than the editor shows.
@@ -49,7 +50,7 @@ export default defineEventHandler(async (event) => {
   } catch {
     return sendRedirect(event, '/login?reason=refused', 302)
   }
-  await saveTokens(event, s, tokens, user)
+  await saveTokens(event, s, tokens, { user, endsAt, stepAsked: step === true })
   // Checked again here: a transaction stored before this rule existed was
   // checked by an older one.
   return sendRedirect(event, safeNext(next, s.editorUrl), 302)

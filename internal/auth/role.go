@@ -98,12 +98,19 @@ func ParseRoleMap(s string) (map[string]Role, error) {
 
 // RequireRole wraps h so it runs only for an actor with at least minRole.
 // No actor, or too low a role, is 403: the request was authenticated (or the
-// auth middleware would already have said 401), it is just not allowed.
+// auth middleware would already have said 401), it is just not allowed. A role
+// that needs a second sign-in step is refused whole while the step is missing,
+// for what a lower role may do too: it is refused, never lowered.
 func RequireRole(minRole Role, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := ActorFromContext(r.Context())
 		if ok && actor.ProjectUnknown {
 			writeJSONError(w, http.StatusNotFound, "unknown project")
+			return
+		}
+		if actor.LacksSecondStep() && actor.Role.NeedsSecondStep() {
+			LogSecondStepRefused(refusalLogger(r.Context()), r, actor)
+			writeJSONRefusal(w, http.StatusForbidden, actor.SecondStepRefusal(), SecondStepCode)
 			return
 		}
 		if !ok || !actor.Role.AtLeast(minRole) {

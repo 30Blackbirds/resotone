@@ -21,10 +21,10 @@ onMounted(() => {
 // shown with the name alone.
 const summaries = ref<ReadonlyMap<string, ProjectSummary>>(new Map())
 watch(
-  () => [ws.org.value?.id, ws.org.value?.disabled] as const,
-  async ([id, disabled]) => {
+  () => [ws.org.value?.id, ws.org.value?.disabled || ws.org.value?.needsSecondStep] as const,
+  async ([id, closed]) => {
     summaries.value = new Map()
-    if (!id || id === DEV_ORG_ID || disabled) return
+    if (!id || id === DEV_ORG_ID || closed) return
     const found = await useOrganisations().summaries(id).catch(() => null)
     if (found && id === ws.org.value?.id) summaries.value = found
   },
@@ -64,7 +64,7 @@ function open(p: WorkspaceProject) {
             {{ count === 1 ? t('{n} project', { n: count }) : t('{n} projects', { n: count }) }}
           </p>
         </div>
-        <GTButton v-if="ws.canCreateProject.value" variant="primary" size="sm" @click="shell.newProject()">
+        <GTButton v-if="ws.canCreateProject.value && !ws.org.value?.needsSecondStep" variant="primary" size="sm" @click="shell.newProject()">
           <GTIcon name="plus" size="sm" />
           {{ t('New project') }}
         </GTButton>
@@ -86,6 +86,8 @@ function open(p: WorkspaceProject) {
       </template>
 
       <GTAlert v-else-if="ws.org.value?.disabled" variant="warning" class="ov__alert">{{ disabledNote(t, ws.org.value.name) }}</GTAlert>
+
+      <ShellSecondStepNotice v-else-if="ws.org.value?.needsSecondStep" class="ov__alert" />
 
       <template v-else-if="ws.orgs.value.length">
         <div v-if="count > 1" class="ov__find">

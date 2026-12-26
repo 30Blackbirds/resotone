@@ -617,6 +617,15 @@ roles in Resotone, or set `RESONANS_ROLE_CLAIM_GRANTS=1`, every existing editor 
 role and gets `403`. Do one of the two before you upgrade; for the first, start with
 [the first admin](#the-first-admin).
 
+#### A second sign-in step for powerful roles
+
+With `RESONANS_SECOND_STEP_REQUIRED=1`, an organisation's owners and admins and a project's
+publishers, developers and admins must have used a second step at your provider in this
+sign-in. Until then everything under that role is refused with `403` and the code
+`second_step_required`, and Studio shows the way to the provider. It is off by default, needs
+single sign-on, and does not cover API keys. What to set, what your provider must send and
+how to turn it off again: [docs/second-sign-in-step.md](docs/second-sign-in-step.md).
+
 ### Organisations and projects
 
 A **project** is what earlier releases called a tenant: one site's content, settings, API
@@ -1513,5 +1522,6 @@ authors rather than the company. See [NOTICE](NOTICE).
 - [ADR 0001: editor login with standard OIDC](docs/adr/0001-editor-login-with-standard-oidc.md)
 - [ADR 0002: members are invited by verified email address](docs/adr/0002-member-invitations.md)
 - [ADR 0003: Resotone has its own accounts; single sign-on is optional](docs/adr/0003-resotone-accounts.md)
+- [A second sign-in step for powerful roles](docs/second-sign-in-step.md)
 - [OpenAPI document](docs/api/openapi.yaml)
 - [Releases](https://github.com/30Blackbirds/resotone/releases)

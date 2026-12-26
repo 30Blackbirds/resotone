@@ -66,6 +66,10 @@ func (s *Store) CreateOrganisation(ctx context.Context, caller uuid.UUID, name, 
 	} else if err := CheckOrgSlug(slug); err != nil {
 		return Organisation{}, err
 	}
+	// The caller becomes its owner, a role they could not use.
+	if err := secondStep(ctx, OrgOwner); err != nil {
+		return Organisation{}, err
+	}
 	var out Organisation
 	err = s.inTx(ctx, func(t *txn) error {
 		if err := t.scope("app.person_id", caller.String()); err != nil {
@@ -146,6 +150,11 @@ func (s *Store) ListOrganisations(ctx context.Context, caller uuid.UUID, deleted
 			return fmt.Errorf("orgs: scan organisations: %w", err)
 		}
 		total = len(ms)
+		if deleted && total > 0 { // an owner's list
+			if err := secondStep(ctx, OrgOwner); err != nil {
+				return err
+			}
+		}
 		for _, m := range pageOf(ms, page) {
 			if err := t.scope("app.org_id", m.id.String()); err != nil {
 				return err
@@ -283,6 +292,29 @@ type Me struct {
 	// Truncated is set when the person holds more projects than one answer
 	// carries (MaxMeProjects); the rest come from GET /api/v1/projects.
 	Truncated bool `json:"truncated"`
+	// SecondStep is whether this sign-in used a second step: used, missing or
+	// unavailable (Resotone's own accounts have none yet). Absent when the
+	// installation does not require one.
+	SecondStep string `json:"secondStep,omitempty"`
+}
+
+// markSecondStep says, for a person whose installation requires a second
+// sign-in step, whether they used it and what they cannot use without it, so
+// that Studio need not be refused first (US-R015).
+func (me *Me) markSecondStep(a auth.Actor) {
+	if !a.SecondStepRequired {
+		return
+	}
+	me.SecondStep = a.SecondStep.String()
+	for i := range me.Orgs {
+		o := &me.Orgs[i]
+		role, _ := ParseOrgRole(o.Role)
+		o.NeedsSecondStep = a.LacksSecondStep() && role.NeedsSecondStep()
+		for j := range o.Projects {
+			role, _ := auth.ParseRole(o.Projects[j].Role)
+			o.Projects[j].NeedsSecondStep = a.LacksSecondStep() && role.NeedsSecondStep()
+		}
+	}
 }
 
 // MePerson is the person part of Me.
@@ -303,6 +335,9 @@ type MeOrg struct {
 	Role     string    `json:"role"`
 	Status   string    `json:"status"`
 	Projects []Project `json:"projects"`
+	// NeedsSecondStep is set when the role here cannot be used until the
+	// person has used a second sign-in step.
+	NeedsSecondStep bool `json:"needsSecondStep,omitempty"`
 }
 
 // Me returns the caller, their organisations and projects, and, when email is a

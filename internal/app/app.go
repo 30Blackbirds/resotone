@@ -132,6 +132,7 @@ func Run(ctx context.Context) error {
 			RoleMap:              cfg.RoleMap,
 			FixedTenant:          cfg.TenantID,
 			AllowUnverifiedEmail: cfg.AllowUnverifiedEmail,
+			SecondStep:           cfg.SecondStep,
 		})
 		if err != nil {
 			return fmt.Errorf("jwt verifier: %w", err)
@@ -322,6 +323,11 @@ func Run(ctx context.Context) error {
 			"detail", "RESONANS_ROLE_CLAIM_GRANTS=1 — a role claim from the identity provider can raise a user's role above the one assigned in Resotone")
 	}
 
+	if cfg.SecondStepRequired {
+		logger.Info("second_step_required", "timeClaim", cfg.SecondStep.Time, "methodClaim", cfg.SecondStep.Method,
+			"methods", cfg.SecondStep.Methods)
+	}
+
 	// The provider's UserInfo endpoint, asked for a verified email when an
 	// invitation could match and the access token carries none (ADR 0002).
 	var userInfo auth.EmailLookup
@@ -420,33 +426,34 @@ func Run(ctx context.Context) error {
 
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
-		DefaultLocale: cfg.DefaultLocale,
-		Store:         store,
-		Comments:      commentStore,
-		Schemas:       registries,
-		Components:    componentSvc,
-		Media:         mediaSvc,
-		Video:         videoProvider,
-		Verifier:      verifier,
-		Users:         userStore,
-		UserAdmin:     userAdmin,
-		Keys:          keyAdmin,
-		Invitations:   invitations,
-		UserInfo:      userInfo,
-		Orgs:          orgAPI,
-		Accounts:      accountsAPI,
-		Installation:  &installation.API{Settings: cfg.Installation, Version: version},
-		DevHeader:     editorDevAuth,
-		DevProject:    devProjects(orgStore, orgStore != nil && editorDevAuth && !cfg.IsProduction()),
-		FixedProject:  cfg.TenantID != "",
-		Webhooks:      webhookSvc,
-		ClaimGrants:   cfg.RoleClaimGrants,
-		Settings:      settingsStore,
-		Lists:         listSvc,
-		Tags:          tagSvc,
-		PreviewSecret: cfg.PreviewSecret,
-		Assets:        &mediaAssetResolver{media: mediaSvc},
-		Logger:        logger,
+		DefaultLocale:      cfg.DefaultLocale,
+		Store:              store,
+		Comments:           commentStore,
+		Schemas:            registries,
+		Components:         componentSvc,
+		Media:              mediaSvc,
+		Video:              videoProvider,
+		Verifier:           verifier,
+		Users:              userStore,
+		UserAdmin:          userAdmin,
+		Keys:               keyAdmin,
+		Invitations:        invitations,
+		UserInfo:           userInfo,
+		Orgs:               orgAPI,
+		Accounts:           accountsAPI,
+		Installation:       &installation.API{Settings: cfg.Installation, Version: version},
+		DevHeader:          editorDevAuth,
+		DevProject:         devProjects(orgStore, orgStore != nil && editorDevAuth && !cfg.IsProduction()),
+		FixedProject:       cfg.TenantID != "",
+		Webhooks:           webhookSvc,
+		ClaimGrants:        cfg.RoleClaimGrants,
+		SecondStepRequired: cfg.SecondStepRequired,
+		Settings:           settingsStore,
+		Lists:              listSvc,
+		Tags:               tagSvc,
+		PreviewSecret:      cfg.PreviewSecret,
+		Assets:             &mediaAssetResolver{media: mediaSvc},
+		Logger:             logger,
 	})
 
 	// --- Delivery read router (published-only, service-auth'd) ---

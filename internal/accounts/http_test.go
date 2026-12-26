@@ -79,6 +79,10 @@ func TestHTTPSignUpToSignOut(t *testing.T) {
 	if err != nil || actor.Issuer != Issuer || !actor.EmailVerified || actor.Email != mPerson.Email {
 		t.Fatalf("verify = %+v, %v", actor, err)
 	}
+	// US-R015: an account has no second sign-in step to use yet.
+	if actor.SecondStep != auth.SecondStepUnavailable {
+		t.Errorf("second step = %v", actor.SecondStep)
+	}
 	actor.UserID = uuid.MustParse(actor.Sub)
 	r = call(t, a.Account, "GET", "", &actor)
 	if r.code != http.StatusOK || r.body["provider"] != Issuer || r.body["name"] != majaPerson.Name {

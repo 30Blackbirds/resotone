@@ -73,8 +73,9 @@ and goes red when it passes, so the tag is removed with the gap. These run in Ch
 at night too. A gap is the same in every browser, and each one costs up to 15 seconds,
 because it waits for something that is not there.
 
-`pnpm e2e` starts the test stack itself (`scripts/e2e-stack.sh run`): Postgres, two API
-installations (one with mail and single sign-on, one without) with the test fakes of
+`pnpm e2e` starts the test stack itself (`scripts/e2e-stack.sh run`): Postgres, three API
+installations (one with mail and single sign-on, one without, and one that requires a second
+sign-in step) with the test fakes of
 `cmd/resotone-e2efake`, and Studio for each. Postgres runs in Docker when Docker answers
 and as a local `initdb`/`pg_ctl` cluster when it does not; `E2E_STACK_MODE=docker|process`
 picks one. The ports are in `scripts/e2e-stack.env`. To keep a stack up between runs:

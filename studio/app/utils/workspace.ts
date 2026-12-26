@@ -51,6 +51,9 @@ export interface WorkspaceProject {
   /** Where the role comes from: given in the project, or through a role in the
    *  organisation (US-R050). Not known in dev mode. */
   via?: 'direct' | 'organisation'
+  /** The role asks for a second sign-in step this sign-in did not use: the API
+   *  refuses everything in it until then (US-R015). */
+  needsSecondStep?: boolean
 }
 
 export interface WorkspaceOrg {
@@ -63,6 +66,8 @@ export interface WorkspaceOrg {
   canCreateProject: boolean
   /** The person's membership is disabled: they can do nothing here (US-R032). */
   disabled?: boolean
+  /** As for a project, for the person's role in the organisation. */
+  needsSecondStep?: boolean
   projects: WorkspaceProject[]
 }
 
@@ -77,12 +82,14 @@ export function workspaceFromMe(me: Me | null | undefined): WorkspaceOrg[] {
     role: o.role === 'owner' || o.role === 'admin' ? o.role : 'member',
     canCreateProject: o.status !== 'disabled' && (o.role === 'owner' || o.role === 'admin'),
     disabled: o.status === 'disabled',
+    needsSecondStep: o.needsSecondStep === true,
     projects: o.projects.map((p) => ({
       id: p.id,
       name: p.name,
       orgId: o.id,
       role: PROJECT_ROLES.includes(p.role as ProjectRole) ? (p.role as ProjectRole) : null,
       via: p.via,
+      needsSecondStep: p.needsSecondStep === true,
     })),
   }))
 }

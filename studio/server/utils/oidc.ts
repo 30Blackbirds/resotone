@@ -42,6 +42,26 @@ export interface OidcSettings extends EditorSettings {
    *  otherwise, which the API cannot verify. Empty = the parameter is not sent,
    *  since other providers may refuse a resource they do not know. */
   resource: string
+  /** Authorization parameters that ask the provider for a second sign-in step
+   *  (US-R015), sent only when a person is sent there for it. */
+  secondStepParams: Record<string, string>
+  /** The ID token claim that says when the sign-in ends (Unix seconds), or ''. */
+  signInEndsClaim: string
+}
+
+/** What the login itself decides; a setting may not replace any of it. */
+const PROTOCOL_PARAMS = [
+  'client_id', 'client_secret', 'redirect_uri', 'response_type', 'response_mode', 'scope', 'state', 'nonce',
+  'code_challenge', 'code_challenge_method', 'resource', 'request', 'request_uri',
+]
+
+function secondStepParams(raw: string): Record<string, string> {
+  const params = Object.fromEntries(new URLSearchParams(raw))
+  const taken = PROTOCOL_PARAMS.filter((p) => p in params)
+  if (taken.length) {
+    throw createError({ statusCode: 500, statusMessage: `NUXT_OIDC_SECOND_STEP_PARAMS may not set ${taken.join(', ')}` })
+  }
+  return params
 }
 
 /** The settings, or null when OIDC is not configured (dev mode). Throws when
@@ -60,6 +80,8 @@ export function oidcSettings(): OidcSettings | null {
     allowInsecure: str('allowInsecure') === '1',
     requireProviderLogout: str('requireProviderLogout') === '1',
     resource: str('resource'),
+    secondStepParams: secondStepParams(str('secondStepParams')),
+    signInEndsClaim: str('signInEndsClaim'),
   }
   warnIfInsecure(s)
   const missing = (['clientId', 'clientSecret', 'editorUrl', 'apiUrl', 'sessionSecret'] as const).filter((k) => !s[k])
@@ -279,6 +301,11 @@ export interface EditorSession {
   expiresAt?: number
   /** Kept only to end the session at the provider: the id_token_hint on logout. */
   idToken?: string
+  /** Epoch seconds: when the provider said this sign-in ends. Set at login and
+   *  never moved by a refresh. */
+  endsAt?: number
+  /** This login was made to use a second sign-in step. */
+  stepAsked?: boolean
 }
 
 interface LoginTransaction {
@@ -286,6 +313,7 @@ interface LoginTransaction {
   state?: string
   nonce?: string
   next?: string
+  step?: boolean
 }
 
 // A sealed cookie is capped by the browser at about 4 kB. Measured, not hoped:
@@ -328,11 +356,24 @@ export async function loginTransaction(event: H3Event, s: OidcSettings) {
   return useSession<LoginTransaction>(event, loginConfig(s))
 }
 
-export async function saveTokens(event: H3Event, s: OidcSettings, tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers, user?: EditorUser) {
+/** When the provider said the sign-in ends, or undefined when it does not say. */
+export function signInEnds(s: OidcSettings, claims: JWTPayload): number | undefined {
+  const at = s.signInEndsClaim ? claims[s.signInEndsClaim] : undefined
+  return typeof at === 'number' && at > 0 ? at : undefined
+}
+
+/** Seals the provider's tokens into the session. `login` is what only a new
+ *  sign-in decides; a refresh leaves it as it was. */
+export async function saveTokens(
+  event: H3Event,
+  s: OidcSettings,
+  tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers,
+  login?: Pick<EditorSession, 'user' | 'endsAt' | 'stepAsked'>,
+) {
   const session = await editorSession(event, s)
   const expiresIn = tokens.expiresIn()
   await session.update({
-    ...(user ? { user } : {}),
+    ...login,
     accessToken: tokens.access_token,
     // A refresh response may omit the refresh token, meaning "keep the old one".
     refreshToken: tokens.refresh_token ?? session.data.refreshToken,
@@ -354,9 +395,15 @@ export async function saveTokens(event: H3Event, s: OidcSettings, tokens: client
  *  means "log in again"; the session is cleared so the next answer is honest. */
 export async function accessToken(event: H3Event, s: EditorSettings): Promise<string | null> {
   const session = await editorSession(event, s)
-  const { accessToken: at, refreshToken: rt, expiresAt } = session.data
+  const { accessToken: at, refreshToken: rt, expiresAt, endsAt } = session.data
   if (!at) return null
   const now = Math.floor(Date.now() / 1000)
+  // The provider ended the sign-in: a token that is still good does not
+  // prolong it.
+  if (endsAt && endsAt <= now) {
+    await session.clear()
+    return null
+  }
   if (!expiresAt || expiresAt - 30 > now) return at
   if (!rt) {
     await session.clear()

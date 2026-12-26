@@ -332,5 +332,10 @@ func (a *API) VerifySession(ctx context.Context, token string) (auth.Actor, erro
 	if err != nil {
 		return auth.Actor{}, err
 	}
-	return auth.Actor{Sub: v.Person.String(), Issuer: Issuer, DisplayName: v.Name, Email: v.Email, EmailVerified: true}, nil
+	return auth.Actor{
+		Sub: v.Person.String(), Issuer: Issuer, DisplayName: v.Name, Email: v.Email, EmailVerified: true,
+		// An account has no second step to use yet. The one that adds it (US-R016)
+		// says here whether this session used it.
+		SecondStep: auth.SecondStepUnavailable,
+	}, nil
 }

@@ -42,6 +42,8 @@ type Project struct {
 	Counts    *ProjectCounts `json:"counts,omitempty"`
 	// Summary is what a list of projects shows, when asked for.
 	Summary *ProjectSummary `json:"summary,omitempty"`
+	// NeedsSecondStep is MeOrg's for a project. Set in GET /api/v1/me only.
+	NeedsSecondStep bool `json:"needsSecondStep,omitempty"`
 }
 
 // ProjectSummary is a project at a glance (US-R040).
@@ -146,7 +148,8 @@ type orgMembership struct {
 
 // requireOrg sets the organisation scope (with the caller as person) and reads
 // the caller's membership together with the organisation. A person who is not a member gets ErrNotFound: they are not told the organisation
-// exists. A disabled member is refused. A deleted organisation is ErrNotFound
+// exists. A disabled member is refused, and so is a role that needs a second
+// sign-in step without it. A deleted organisation is ErrNotFound
 // unless allowDeleted (its owners restore it).
 func (t *txn) requireOrg(org, person uuid.UUID, min OrgRole, allowDeleted bool) (orgMembership, error) {
 	if err := t.scope("app.org_id", org.String(), "app.person_id", person.String()); err != nil {
@@ -175,6 +178,9 @@ func (t *txn) requireOrg(org, person uuid.UUID, min OrgRole, allowDeleted bool) 
 	if m.disabled {
 		return m, forbidden("account disabled")
 	}
+	if err := secondStep(t.ctx, m.role); err != nil {
+		return m, err
+	}
 	if !m.role.AtLeast(min) {
 		return m, forbidden("requires organisation role %s", min)
 	}
@@ -194,10 +200,20 @@ type projectAccess struct {
 	disabled bool
 }
 
-// requireProject sets the project and organisation scope and reads the
+// requireProject is standingIn for a request made with the caller's role
+// there: a role that needs a second sign-in step is refused without it.
+func (t *txn) requireProject(project, person uuid.UUID, allowDeleted bool) (projectAccess, error) {
+	a, err := t.standingIn(project, person, allowDeleted)
+	if err != nil {
+		return a, err
+	}
+	return a, secondStep(t.ctx, a.role)
+}
+
+// standingIn sets the project and organisation scope and reads the
 // caller's standing there. A project the caller holds no role in, a deleted
 // one (unless allowDeleted), or one that does not exist, is ErrNotFound.
-func (t *txn) requireProject(project, person uuid.UUID, allowDeleted bool) (projectAccess, error) {
+func (t *txn) standingIn(project, person uuid.UUID, allowDeleted bool) (projectAccess, error) {
 	var a projectAccess
 	if err := t.scope("app.tenant_id", project.String(), "app.person_id", person.String()); err != nil {
 		return a, err

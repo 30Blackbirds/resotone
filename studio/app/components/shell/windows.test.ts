@@ -40,13 +40,16 @@ const endAccess = vi.fn(async (act: () => Promise<unknown>) => {
   await act()
   return true
 })
+const org = ref<{ id: string; name: string; projects: WorkspaceProject[]; needsSecondStep?: boolean }>({ id: 'o1', name: ORG, projects: [woody] })
+const me = ref<{ secondStep?: string } | null>(null)
 vi.stubGlobal('useWorkspace', () => ({
+  me,
   projectOpen,
   project,
   role: ref('admin'),
   canCreateOrg: ref(true),
   canCreateProject: ref(true),
-  org: ref({ id: 'o1', name: ORG, projects: [woody] }),
+  org,
   orgs: ref([
     { id: 'o1', name: ORG, projects: [woody] },
     { id: 'o2', name: ORG2, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
@@ -57,7 +60,8 @@ vi.stubGlobal('useWorkspace', () => ({
   switchOrg,
   endAccess,
 }))
-vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
+vi.stubGlobal('useAuth', () => ({ enabled: ref(true), kind: ref('sso'), stepAsked: ref(false) }))
+vi.stubGlobal('useSecondStep', (await import('~/composables/useSecondStep')).useSecondStep)
 const api = {
   schema: vi.fn(async () => ({ docTypes: [{ type: 'page' }, { type: 'post' }] })),
   listDocuments: vi.fn(async (type: string) =>
@@ -82,6 +86,7 @@ const { useShell, useEditorCommands, IN_OVERLAY } = await stubShell()
 const components = {
   ...(await manageComponents()),
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
+  ShellSecondStepNotice: (await import('./SecondStepNotice.vue')).default,
   ShellStatusLamp: (await import('./StatusLamp.vue')).default,
 }
 const mountIt = async (path: string, props: Record<string, unknown> = {}) => {
@@ -101,6 +106,8 @@ beforeEach(() => {
   document.body.innerHTML = ''
   projectOpen.value = true
   project.value = woody
+  org.value = { id: 'o1', name: ORG, projects: [woody] }
+  me.value = null
   api.schema.mockClear()
   api.listDocuments.mockClear()
   api.createProject.mockReset().mockResolvedValue({ id: 'new', name: P4, orgId: 'o1' })
@@ -633,6 +640,25 @@ describe('the create dialogs', () => {
     expect(api.createInvitation).not.toHaveBeenCalled()
     expect(switchOrg).toHaveBeenCalledWith('o9')
     expect(useShell().dialog.value).toBeNull()
+    w.unmount()
+  })
+
+  it.each([
+    ['project', { needsSecondStep: true }, undefined, true],
+    ['project', {}, 'missing', false],
+    ['organisation', {}, 'missing', true],
+    ['organisation', {}, 'unavailable', true],
+    ['organisation', { needsSecondStep: true }, 'used', false],
+    ['organisation', {}, undefined, false],
+  ])('asks for the second sign-in step before a form that would be refused (US-R015): %s %j %s', async (kind, more, secondStep, asks) => {
+    org.value = { ...org.value, ...more }
+    me.value = { secondStep }
+    const w = await mountIt('./CreateDialog.vue', { kind })
+    useShell().dialog.value = kind === 'project' ? 'new-project' : 'new-organisation'
+    await tick()
+    expect(document.body.textContent!.includes('asks for a second step')).toBe(asks)
+    expect($('form') === null).toBe(asks)
+    expect($('button[type=submit]') === null).toBe(asks)
     w.unmount()
   })
 

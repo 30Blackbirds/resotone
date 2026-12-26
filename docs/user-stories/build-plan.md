@@ -21,7 +21,7 @@ Stories (54): US-R012, US-R013, US-R020, US-R021, US-R022, US-R024, US-R025, US-
 
 ## M2 — resotone 2: Accounts and sign-in
 Depends on: 1. Brings `@grundtone/vue` into Studio for the sign-in and account screens (decided 2026-12-19: Grundtone components and the design system in every new screen). Password, email link, invitations accepted with an account, SMTP setting, sign-in rate limits, optional single sign-on.
-Stories (17): US-R001, US-R002, US-R003, US-R004, US-R005, US-R006, US-R007, US-R008, US-R009, US-R010, US-R011, US-R014, US-R380, US-R381, US-R382, US-R383, US-R387.
+Stories (19): US-R001, US-R002, US-R003, US-R004, US-R005, US-R006, US-R007, US-R008, US-R009, US-R010, US-R011, US-R014, US-R015, US-R016, US-R380, US-R381, US-R382, US-R383, US-R387.
 
 ## M3 — resotone 3: Components in the database
 Depends on: 1. Per-project components and field rules, delivery schema endpoint; removes the compiled built-in types.

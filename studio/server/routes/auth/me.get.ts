@@ -2,6 +2,8 @@
 // user to /login on it. It never returns a token. `canSwitch` says whether the
 // provider lets the user choose again at login (the "Switch project" item),
 // which only a single sign-on session can do; `kind` says which it is.
+// `stepAsked` says this login was made to use a second sign-in step, so the page
+// can tell a provider that sent the person back without one (US-R015).
 //
 // A Resotone account's name and address can change after sign-in (on My
 // account, or by a confirmed new address), so for an account session they are
@@ -12,7 +14,7 @@ export default defineEventHandler(async (event) => {
   if (!s) throw createError({ statusCode: 404 })
   const at = await accessToken(event, s)
   const session = await editorSession(event, s)
-  const { user, kind } = session.data
+  const { user, kind, stepAsked } = session.data
   if (!at || !user) throw createError({ statusCode: 401 })
   if (kind === 'account') {
     const res = await callApi(event, s, 'GET', 'me/account', undefined, at)
@@ -30,5 +32,5 @@ export default defineEventHandler(async (event) => {
     return { user, kind, canSwitch: false }
   }
   const o = oidcSettings()
-  return { user, kind: 'sso', canSwitch: o ? await supportsSelectAccount(o) : false }
+  return { user, kind: 'sso', canSwitch: o ? await supportsSelectAccount(o) : false, stepAsked: stepAsked === true }
 })

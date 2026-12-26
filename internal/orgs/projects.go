@@ -80,10 +80,15 @@ func (s *Store) ListOrgProjects(ctx context.Context, caller, org uuid.UUID, l Pr
 }
 
 // summarize fills in the summaries of ps, each read under its own project's
-// scope, all in one round trip. It leaves the last one's scope set.
+// scope, all in one round trip. One whose role lacks its second sign-in step
+// gets none. It leaves the last one's scope set.
 func (t *txn) summarize(ps []Project) error {
 	b := &pgx.Batch{}
 	for i := range ps {
+		// What a project holds is read with the role in it.
+		if role, _ := auth.ParseRole(ps[i].Role); secondStep(t.ctx, role) != nil {
+			continue
+		}
 		values, err := rls.Values([]string{"app.tenant_id", ps[i].ID.String()})
 		if err != nil {
 			return err

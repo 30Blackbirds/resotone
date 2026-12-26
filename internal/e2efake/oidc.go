@@ -24,6 +24,8 @@ import (
 // marked verified; "Cancel" answers access_denied, as a person who backs out
 // at a real provider does. It issues an ID token for the editor (audience: the
 // client id) and an access token for the API (audience: Audience), both RS256.
+// Asked for acr_values=mfa it also offers a second step, which the person may
+// skip, and says in `amr` what was used.
 type Provider struct {
 	Issuer   string
 	ClientID string
@@ -42,6 +44,7 @@ type Provider struct {
 // grant is what an authorization code stands for until it is exchanged.
 type grant struct {
 	redirect, nonce, challenge, email, name string
+	secondStep                              bool
 	expires                                 time.Time
 }
 
@@ -125,11 +128,12 @@ var signInPage = template.Must(template.New("sign-in").Parse(`<!doctype html>
 <body><main>
 <h1>Test identity provider</h1>
 <form method="post" action="/authorize">
-{{range $k, $v := .}}<input type="hidden" name="{{$k}}" value="{{$v}}">
+{{range $k, $v := .Hidden}}<input type="hidden" name="{{$k}}" value="{{$v}}">
 {{end}}<p><label for="email">Email</label> <input id="email" name="email" type="email" required></p>
 <p><label for="name">Name</label> <input id="name" name="name"></p>
 <p><button name="decision" value="allow">Sign in</button>
-<button name="decision" value="deny" formnovalidate>Cancel</button></p>
+{{if .SecondStep}}<button name="decision" value="second-step">Sign in with a second step</button>
+{{end}}<button name="decision" value="deny" formnovalidate>Cancel</button></p>
 </form></main></body></html>`))
 
 // authorizePage checks the request the editor sent and shows the form that
@@ -146,7 +150,7 @@ func (p *Provider) authorizePage(w http.ResponseWriter, r *http.Request) {
 		hidden[k] = q.Get(k)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = signInPage.Execute(w, hidden)
+	_ = signInPage.Execute(w, map[string]any{"Hidden": hidden, "SecondStep": q.Get("acr_values") == "mfa"})
 }
 
 func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
@@ -164,7 +168,8 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	q := back.Query()
 	q.Set("state", f.Get("state"))
 	q.Set("iss", p.Issuer)
-	if f.Get("decision") != "allow" || f.Get("email") == "" {
+	secondStep := f.Get("decision") == "second-step"
+	if (f.Get("decision") != "allow" && !secondStep) || f.Get("email") == "" {
 		q.Set("error", "access_denied")
 	} else {
 		code := randomToken()
@@ -172,7 +177,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 		p.codes[code] = grant{
 			redirect: redirect, nonce: f.Get("nonce"), challenge: f.Get("code_challenge"),
 			email: strings.ToLower(strings.TrimSpace(f.Get("email"))), name: strings.TrimSpace(f.Get("name")),
-			expires: p.now().Add(time.Minute),
+			secondStep: secondStep, expires: p.now().Add(time.Minute),
 		}
 		p.mu.Unlock()
 		q.Set("code", code)
@@ -230,10 +235,14 @@ func Subject(email string) string {
 
 func (p *Provider) sign(g grant, audience string, extra map[string]any) (string, error) {
 	now := p.now()
+	amr := []string{"pwd"}
+	if g.secondStep {
+		amr = append(amr, "otp")
+	}
 	b := jwt.NewBuilder().
 		Issuer(p.Issuer).Subject(Subject(g.email)).Audience([]string{audience}).
 		IssuedAt(now).Expiration(now.Add(time.Hour)).
-		Claim("email", g.email).Claim("email_verified", true)
+		Claim("email", g.email).Claim("email_verified", true).Claim("amr", amr)
 	if g.name != "" {
 		b = b.Claim("name", g.name)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -249,6 +250,28 @@ func TestProviderCodeFlow(t *testing.T) {
 	at, err := jwt.Parse([]byte(tokens["access_token"].(string)), jwt.WithKeySet(set), jwt.WithAudience("api"))
 	if err != nil {
 		t.Fatalf("access token: %v", err)
+	}
+	if amr, _ := at.Get("amr"); fmt.Sprint(amr) != "[pwd]" {
+		t.Fatalf("amr without a second step = %v", amr)
+	}
+	if strings.Contains(string(page), "second step") {
+		t.Fatal("a second step is offered without being asked for")
+	}
+	// Asked for a second step, it offers one and says it was used.
+	q.Set("acr_values", "mfa")
+	if _, page := get(t, srv.URL+"/authorize?"+q.Encode()); !strings.Contains(string(page), "Sign in with a second step") {
+		t.Fatalf("authorize page = %s", page)
+	}
+	form.Set("decision", "second-step")
+	_, issued = exchange(sendsTo(t, srv.URL+"/authorize", form).Query().Get("code"), verifier)
+	var stepped map[string]string
+	_ = json.Unmarshal(issued, &stepped)
+	st, err := jwt.Parse([]byte(stepped["access_token"]), jwt.WithKeySet(set), jwt.WithAudience("api"))
+	if err != nil {
+		t.Fatalf("access token: %v", err)
+	}
+	if amr, _ := st.Get("amr"); fmt.Sprint(amr) != "[pwd otp]" {
+		t.Fatalf("amr with a second step = %v", amr)
 	}
 	if email, _ := at.Get("email"); email != strings.ToLower(reader.Email) {
 		t.Fatalf("access token email = %v", email)

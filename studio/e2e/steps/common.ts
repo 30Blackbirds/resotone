@@ -12,6 +12,7 @@ export const SCREENS: Record<string, string> = {
   'Forgot password': '/forgot-password',
   'My account': '/account',
   'Projects': '/',
+  'Organisation': '/organization',
 }
 
 /** A button, or a link that looks like one: a person cannot tell them apart. */

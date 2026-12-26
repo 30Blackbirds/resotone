@@ -77,7 +77,7 @@ func (s *Store) Login(ctx context.Context, id auth.Identity) (auth.UserRecord, e
 			rec.NoProject = true
 			return nil
 		}
-		a, err := t.requireProject(id.Tenant, pid, false)
+		a, err := t.standingIn(id.Tenant, pid, false)
 		switch {
 		case errors.Is(err, ErrNotFound):
 			rec.NoProject = !t.projectLive(id.Tenant)
@@ -181,7 +181,7 @@ func (s *Store) Redeem(ctx context.Context, project, person uuid.UUID, email str
 		if err != nil || len(acc) == 0 {
 			return err
 		}
-		if a, err := t.requireProject(project, person, false); err == nil {
+		if a, err := t.standingIn(project, person, false); err == nil {
 			role = a.role
 		}
 		return nil

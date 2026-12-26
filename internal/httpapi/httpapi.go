@@ -93,6 +93,9 @@ type Deps struct {
 	DevProject func(ctx context.Context, tenant uuid.UUID) error
 	// FixedProject is single-tenant mode: the project header is ignored.
 	FixedProject bool
+	// SecondStepRequired is the operator's requirement of a second sign-in step
+	// for the powerful roles (auth.Options).
+	SecondStepRequired bool
 	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
 	Webhooks *webhooks.Service
 	Settings settings.Store // per-tenant content profile
@@ -376,7 +379,7 @@ func NewRouter(d Deps) http.Handler {
 	for _, rt := range h.SignedInRoutes() {
 		mux.HandleFunc(rt.Pattern, auth.RequireSignedIn(rt.handler))
 	}
-	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants, FixedProject: d.FixedProject, DevHeader: d.DevHeader, DevProject: d.DevProject}
+	opts := auth.Options{Logger: d.Logger, Users: d.Users, ClaimGrants: d.ClaimGrants, FixedProject: d.FixedProject, DevHeader: d.DevHeader, DevProject: d.DevProject, SecondStepRequired: d.SecondStepRequired}
 	if d.Accounts != nil && d.Accounts.Service != nil { // likewise a nil interface without accounts
 		opts.Sessions = d.Accounts
 	}
