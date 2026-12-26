@@ -46,16 +46,13 @@
   --rz-primary-tint: var(--rz-selection-soft);
   --rz-primary-tint-text: var(--rz-on-selection);
   --rz-primary-border: color-mix(in srgb, var(--rz-accent) 45%, #fff);
-  /* Earlier names for the brand colours, kept for the pages built before M5. */
+  /* An earlier name for the ink, kept for the pages built before M5. */
   --rz-navy: var(--rz-ink);
-  --rz-gold: var(--rz-selection);
   --rz-raised: #ffffff;
   --rz-surface-2: #f1f3f5;
   --rz-shadow-sm: 0 1px 2px rgba(26, 26, 46, 0.06);
   --rz-shadow-md: 0 4px 12px rgba(26, 26, 46, 0.1);
   --rz-border-width-medium: 1px;
-  /* A raised panel on the ink, such as a shown secret. */
-  --rz-ink-raised: color-mix(in srgb, var(--rz-theme-ink) 80%, #fff);
   --rz-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --rz-radius: 8px;
   --rz-radius-md: 8px;
@@ -277,33 +274,6 @@ button {
 .rz-btn--revoke {
   color: var(--rz-primary-dark);
   border-color: var(--rz-primary-border);
-}
-.rz-secret {
-  background: var(--rz-theme-ink);
-  color: #fff;
-  border-radius: 8px;
-  padding: 20px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 28px;
-}
-.rz-secret__head {
-  font-weight: 600;
-  color: var(--rz-gold);
-}
-.rz-secret code {
-  flex: 1 1 240px;
-  font: 14px var(--rz-font-mono);
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: var(--rz-ink-raised);
-  overflow-wrap: anywhere;
-}
-.rz-btn--gold {
-  background: var(--rz-selection);
-  color: var(--rz-on-selection);
-  border-color: var(--rz-selection);
 }
 .rz-visually-hidden {
   position: absolute;

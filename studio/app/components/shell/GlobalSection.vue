@@ -7,7 +7,7 @@
 //
 // The tab is in the address (?tab=), so it survives a reload. Leaving a tab or
 // the window with unsaved changes asks first.
-import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, GTTabs, useToast } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
 import FieldForm from '~/components/editor/FieldForm.vue'
 import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
 import NavigationEditor from '~/components/globals/NavigationEditor.vue'
@@ -106,11 +106,6 @@ function mayLeave(): boolean | Promise<boolean> {
 function leave(yes: boolean) {
   leaving.value = false
   answer(yes)
-}
-// GTTabs also tells of a click on the open tab, without asking mayLeave first:
-// opening it again would throw away what is not saved.
-function onTab(id: string) {
-  if (id !== current.value?.component.id) void openTab(byId(id).component.name)
 }
 async function openTab(name: string) {
   await router.replace({ query: { ...route.query, tab: name } })
@@ -279,27 +274,25 @@ function openComponents() {
       </GTCluster>
     </GTEmptyState>
 
-    <div v-else class="gs__two">
-      <div class="gs__side">
-        <GTTabs
-          class="gs__tabs"
-          orientation="vertical"
-          variant="pill"
-          :tabs="tabs"
-          :model-value="current?.component.id"
-          :before-change="mayLeave"
-          :aria-label="t('Global settings')"
-          @update:model-value="onTab"
-        >
-          <template #trailing="{ tab: { id } }"><ShellStatusLamp v-bind="lamp(id)" /></template>
-        </GTTabs>
+    <GTTabs
+      v-else
+      class="gs__tabs"
+      orientation="vertical"
+      variant="pill"
+      :tabs="tabs"
+      :model-value="current?.component.id"
+      :before-change="mayLeave"
+      :aria-label="t('Global settings')"
+      @update:model-value="(id) => openTab(byId(id).component.name)"
+    >
+      <template #trailing="{ tab: { id } }"><ShellStatusLamp v-bind="lamp(id)" /></template>
+      <template #after-list>
         <button v-if="canAdmin" type="button" class="gs__addrow" @click="startAdd">
           <GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add navigation') }}
         </button>
-      </div>
+      </template>
 
-      <!-- The panel is drawn here and not by GTTabs, so that Add navigation can stand under the tabs. -->
-      <div :id="`panel-${current?.component.id}`" role="tabpanel" :aria-labelledby="`tab-${current?.component.id}`" class="gs__panel">
+      <GTTabPanel v-for="{ id } in tabs" :id="id" :key="id" class="gs__panel">
         <GTCluster v-if="ed.busy.value === 'load'" as="p" gap="sm" class="gs__wait" role="status"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
         <GTStack v-else-if="current" gap="md">
           <GTCluster align="center" gap="sm" class="gs__panelhead">
@@ -351,8 +344,8 @@ function openComponents() {
             />
           </details>
         </GTStack>
-      </div>
-    </div>
+      </GTTabPanel>
+    </GTTabs>
 
     <p v-if="globals.length" class="gs__note">
       <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ t('The tabs are this project\'s global components, defined in Components. Add a global component and it gets a tab here') }}
@@ -418,21 +411,18 @@ function openComponents() {
   margin: var(--space-xs) 0 0;
   color: var(--rz-text-muted);
 }
-.gs__two {
-  display: flex;
-  gap: var(--space-lg, 24px);
-  align-items: flex-start;
-}
-.gs__side {
-  width: 220px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm, 8px);
-}
 .gs__tabs {
-  display: block;
+  grid-template-columns: 220px minmax(0, 1fr);
+  column-gap: var(--space-lg, 24px);
+  row-gap: var(--space-sm, 8px);
   font-size: inherit;
+}
+/* No room for two columns: the tabs above the panel. */
+@media (max-width: 47.99rem) {
+  .gs__tabs {
+    display: flex;
+    flex-direction: column;
+  }
 }
 .gs__tabs :deep(.gt-tabs__list) {
   gap: 2px;
@@ -446,10 +436,6 @@ function openComponents() {
   border-radius: var(--rz-radius-sm);
   font-size: inherit;
   font-weight: inherit;
-  text-align: left;
-  /* A long name takes two lines, so that the lamp stays in sight. */
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .gs__tabs :deep(.gt-tabs__tab:hover) {
   background: var(--rz-surface);
@@ -479,8 +465,6 @@ function openComponents() {
   color: var(--rz-text);
 }
 .gs__panel {
-  flex: 1;
-  min-width: 0;
   padding: var(--space-lg, 20px);
   border: 1px solid var(--rz-border);
   border-radius: var(--rz-radius-sm);

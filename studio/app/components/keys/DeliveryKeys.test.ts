@@ -114,7 +114,7 @@ describe('a new key', () => {
     await set('Name', NAME)
     await press('Create')
     await press('Copy')
-    expect(body()).toContain('Select and copy the text')
+    expect(body()).toContain('The text is selected. Copy it from there.')
   })
 
   it('US-R336 AC-9: works to the end of the day that was chosen', async () => {

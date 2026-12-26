@@ -2,11 +2,11 @@
 // Makes a read-only key for the delivery API (US-R336): a name, what it reads,
 // and an end date if it should have one. Then the same dialog shows the key,
 // once: the server keeps only a hash, and closing the dialog forgets it here.
-import { GTAlert, GTButton, GTDateInput, GTInput, GTModal, GTSelect, GTStack } from '@grundtone/vue'
-import CopyBox from '~/components/CopyBox.vue'
+import { GTAlert, GTButton, GTCopyBox, GTDateInput, GTInput, GTModal, GTSelect, GTStack } from '@grundtone/vue'
 import type { DeliveryAccess } from '~/utils/apiKeys'
 import { accessLabel, keyRefusal } from '~/utils/apiKeys'
 import { toInstant } from '~/utils/editor/schedule'
+import { copyTexts } from '~/utils/grundtoneTexts'
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ created: [] }>()
@@ -19,7 +19,7 @@ const expires = ref(noDate())
 const busy = ref(false)
 const error = ref('')
 const fresh = ref('')
-const shown = ref<HTMLElement>()
+const box = useTemplateRef<InstanceType<typeof GTCopyBox>>('box')
 
 watch(open, () => {
   name.value = ''
@@ -57,7 +57,7 @@ async function create() {
     fresh.value = made.key
     emit('created')
     await nextTick()
-    shown.value?.querySelector('button')?.focus()
+    box.value?.focus()
   } catch (e) {
     error.value = keyRefusal(t, e)
   } finally {
@@ -69,9 +69,14 @@ async function create() {
 <template>
   <!-- With the key on screen only Done closes it, so a stray click does not lose the key. -->
   <GTModal v-model:open="open" :persistent="!!fresh" :title="fresh ? t('Copy your key') : t('New key')">
-    <div v-if="fresh" ref="shown">
-      <CopyBox :heading="t('You cannot see this again')" :value="fresh" :hint="t('Keep it on your server, where you keep other secrets.')" />
-    </div>
+    <GTCopyBox
+      v-if="fresh"
+      ref="box"
+      :heading="t('You cannot see this again')"
+      :value="fresh"
+      :hint="t('Keep it on your server, where you keep other secrets.')"
+      v-bind="copyTexts(t)"
+    />
     <GTStack v-else id="new-delivery-key" as="form" novalidate @submit.prevent="create">
       <GTInput v-model="name" name="key-name" :label="t('Name')" :help-text="t('Say which site uses it.')" required block autocomplete="off" />
       <GTSelect v-model="access" placeholder="" name="key-access" :label="t('Access')" :options="accesses" />

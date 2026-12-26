@@ -3,12 +3,12 @@
 // then the keys for scripts and agents, which can read, edit or publish and
 // never manage the space. A key is shown once, right after it is made: the
 // server keeps only a hash, so it cannot be shown again.
-import { GTIcon } from '@grundtone/vue'
-import CopyBox from '~/components/CopyBox.vue'
+import { GTCopyBox, GTIcon } from '@grundtone/vue'
 import DeliveryKeys from '~/components/keys/DeliveryKeys.vue'
 import SettingsTabs from '~/components/SettingsTabs.vue'
 import type { ApiKey } from '~/composables/useResonans'
 import { keyRefusal } from '~/utils/apiKeys'
+import { copyTexts } from '~/utils/grundtoneTexts'
 
 const { t, date } = useT()
 const { listApiKeys, createApiKey, revokeApiKey } = useResonans()
@@ -36,6 +36,7 @@ const showForm = ref(false)
 const name = ref('')
 const role = ref<(typeof ROLES)[number]>('viewer')
 const fresh = ref('')
+const box = useTemplateRef<InstanceType<typeof GTCopyBox>>('box')
 const msg = ref('')
 
 async function create() {
@@ -47,6 +48,7 @@ async function create() {
     name.value = ''
     showForm.value = false
     await refresh()
+    box.value?.focus()
   } catch (e) {
     msg.value = keyRefusal(t, e)
   }
@@ -74,7 +76,7 @@ async function revoke(k: ApiKey) {
     <DeliveryKeys v-else :keys="deliveryKeys" @changed="refresh()" />
 
     <section v-if="!error" class="keys__scripts">
-      <CopyBox v-if="fresh" :heading="t('Copy your new key now. It is shown only once.')" :value="fresh" />
+      <GTCopyBox v-if="fresh" ref="box" class="keys__fresh" :heading="t('Copy your new key now. It is shown only once.')" :value="fresh" v-bind="copyTexts(t)" />
       <div class="rz-sechead">
         <h2>{{ t('Keys for scripts and agents') }}</h2>
         <button type="button" class="rz-btn rz-btn--primary" @click="showForm = !showForm">{{ t('New script key') }}</button>
@@ -114,6 +116,9 @@ async function revoke(k: ApiKey) {
 <style scoped>
 .keys {
   max-width: 860px;
+}
+.keys__fresh {
+  margin-bottom: 28px;
 }
 .keys__scripts {
   margin-top: var(--space-2xl);

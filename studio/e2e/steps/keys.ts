@@ -15,7 +15,7 @@ When('I name the key {string} and choose {string}', async ({ page }, name: strin
 })
 
 Then('I am shown a key that starts with {string}', async ({ page, world }, prefix: string) => {
-  const shown = page.getByRole('dialog', { name: 'Copy your key' }).locator('code')
+  const shown = page.getByRole('dialog', { name: 'Copy your key' }).locator('.gt-copy-box__value')
   await expect(shown).toBeVisible()
   world.deliveryKey = (await shown.textContent())?.trim() ?? ''
   expect(world.deliveryKey.startsWith(prefix), `the key starts with ${prefix}`).toBe(true)

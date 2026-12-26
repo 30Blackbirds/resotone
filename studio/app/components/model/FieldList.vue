@@ -2,11 +2,10 @@
 // The fields of a component in the order editors see them (US-R215): dragged
 // by the grip, moved with the arrow keys while the grip has focus, or with Move
 // up and Move down in the row's menu. The order is the draft's until Save.
-import { GTOverflowMenu, GTSortableList } from '@grundtone/vue'
+import { GTOverflowMenu, GTSortableList, type OverflowMenuItem } from '@grundtone/vue'
 import type { DraftField } from '~/utils/componentDraft'
 import { typeLabels } from '~/utils/fieldOptions'
-import { movedText } from '~/utils/grundtoneTexts'
-import { useRowMoves } from '~/composables/useRowMoves'
+import { movedText, moveItems } from '~/utils/grundtoneTexts'
 
 const props = defineProps<{ fields: DraftField[]; selected: string; canEdit: boolean }>()
 const emit = defineEmits<{ select: [key: string]; move: [from: number, to: number] }>()
@@ -14,37 +13,37 @@ const emit = defineEmits<{ select: [key: string]; move: [from: number, to: numbe
 const { t } = useT()
 const types = computed(() => typeLabels(t))
 const rows = computed(() => props.fields.map(({ key, name, type }) => ({ key, name, type: types.value[type] ?? type })))
-const { said, moveItems, onMoveItem, grips } = useRowMoves(() => props.fields.length, (from, to) => emit('move', from, to))
+const list = useTemplateRef<{ move: (from: number, to: number) => void }>('list')
+const onMenu = (i: number, item: OverflowMenuItem) => list.value?.move(i, item.value === 'up' ? i - 1 : i + 1)
 </script>
 
 <template>
-  <div>
-    <GTSortableList
-      v-if="rows.length"
-      class="fl"
-      :items="rows"
-      item-key="key"
-      :selected="selected"
-      :disabled="!canEdit"
-      hide-moves
-      v-bind="grips"
-      :aria-label="t('Fields')"
-      :handle-label="t('Drag, or use the arrow keys')"
-      :announce="movedText(t)"
-      @reorder="({ from, to }) => emit('move', from, to)"
-    >
-      <template #item="{ item, selected: on }">
-        <button type="button" class="fl__open" :aria-current="on || undefined" @click="emit('select', item.key)">
-          <span class="fl__name">{{ item.name }}</span>{{ ' ' }}
-          <span class="fl__type">{{ item.type }}</span>
-        </button>
-      </template>
-      <template v-if="canEdit && rows.length > 1" #actions="{ item, index }">
-        <GTOverflowMenu :items="moveItems(index)" :aria-label="t('Actions for {name}', { name: item.name })" @select="onMoveItem(index, item.name, $event)" />
-      </template>
-    </GTSortableList>
-    <p class="sr-only" role="status">{{ said }}</p>
-  </div>
+  <GTSortableList
+    v-if="rows.length"
+    ref="list"
+    class="fl"
+    :items="rows"
+    item-key="key"
+    :selected="selected"
+    :disabled="!canEdit"
+    hide-disabled
+    hide-moves
+    arrow-keys
+    :aria-label="t('Fields')"
+    :handle-label="t('Drag, or use the arrow keys')"
+    :announce="movedText(t)"
+    @reorder="({ from, to }) => emit('move', from, to)"
+  >
+    <template #item="{ item, selected: on }">
+      <button type="button" class="fl__open" :aria-current="on || undefined" @click="emit('select', item.key)">
+        <span class="fl__name">{{ item.name }}</span>{{ ' ' }}
+        <span class="fl__type">{{ item.type }}</span>
+      </button>
+    </template>
+    <template v-if="canEdit && rows.length > 1" #actions="{ item, index }">
+      <GTOverflowMenu :items="moveItems(t, index, rows.length)" :aria-label="t('Actions for {name}', { name: item.name })" @select="onMenu(index, $event)" />
+    </template>
+  </GTSortableList>
 </template>
 
 <style scoped>
@@ -63,10 +62,6 @@ const { said, moveItems, onMoveItem, grips } = useRowMoves(() => props.fields.le
   background: var(--rz-selection-soft);
   box-shadow: none;
   color: var(--rz-ink);
-}
-/* Who cannot move a field sees no grip. */
-.fl :deep(.gt-sortable-list__handle:disabled) {
-  display: none;
 }
 .fl__open {
   width: 100%;

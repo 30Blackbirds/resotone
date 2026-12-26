@@ -81,7 +81,6 @@ vi.stubGlobal('useMediaOverlay', useMediaOverlay)
 const { useShell, useEditorCommands, IN_OVERLAY } = await stubShell()
 const components = {
   ...(await manageComponents()),
-  CopyBox: (await import('~/components/CopyBox.vue')).default,
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
   ShellStatusLamp: (await import('./StatusLamp.vue')).default,
 }
@@ -633,7 +632,7 @@ describe('the create dialogs', () => {
     const w = await newOrganisation()
     await type('Invite members', `${person(0).email}, ${person(1).email}`)
     await submit()
-    expect($('code')!.textContent).toBe(link)
+    expect($('.gt-copy-box__value')!.textContent).toBe(link)
     expect(document.body.textContent).toContain(`Not invited: ${person(1).email}.`)
     expect(switchOrg).toHaveBeenCalledWith('o9')
     await press('Done')
@@ -676,7 +675,7 @@ describe('the create dialogs', () => {
     sent({ id: 'i1', email: person(0).email, mailed: false, link })
     await tick()
     await tick()
-    expect($('code')!.textContent).toBe(link)
+    expect($('.gt-copy-box__value')!.textContent).toBe(link)
     await press('Done')
     expect(useShell().dialog.value).toBeNull()
     w.unmount()

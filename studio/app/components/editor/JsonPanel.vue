@@ -41,7 +41,7 @@ const tabs = computed(() => [
     <GTSpinner v-if="loading" size="sm" :aria-label="t('Loading…')" />
     <p v-else-if="message" class="jp__empty">{{ message }}</p>
     <template v-else-if="value">
-      <GTCodeBlock :code="pretty(value)" language="json" copyable :copy-label="t('Copy')" :copied-label="t('Copied')" />
+      <GTCodeBlock :code="pretty(value)" language="json" copyable :copy-label="t('Copy')" :copied-label="t('Copied')" :failed-text="t('Could not copy')" />
       <GTButton variant="outlined" size="sm" @click="download(fileName(slug, state, locale), value)">{{ t('Download') }}</GTButton>
     </template>
   </section>
