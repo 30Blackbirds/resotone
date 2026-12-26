@@ -1440,7 +1440,7 @@ different set of tools than CI's.
 With [Tilt](https://tilt.dev), `tilt up` runs the same stack as [Try it](#try-it), built
 from your checkout. If ports 8080 and 3000 are taken, use
 `STUDIO_PORT=3010 API_PORT=3015 tilt up`. `tilt up -- --dev` runs the development
-stack instead: no login, the editor as a live-reloading dev server, and the examples.
+stack instead: no login, and the editor as a live-reloading dev server.
 
 ### Demo content and seed script
 
@@ -1474,6 +1474,10 @@ one that exists is left as it is, including edits made since. `--input file.json
 `{"bands": [], "albums": [], "tours": []}` in rockfaker's shape instead of a checkout; `--bands`,
 `--albums`, `--tours`, `--seed` and `--locale` shape the generated set (default 8 bands, 2 albums
 each, 4 tours, seed 42, `da`). The mapping is tested with `node --test scripts/lib/seed-demo.test.mjs`.
+
+**A smaller set.** `resotone seed` puts a chemistry course, a page and three blog posts into the
+project named by `RESONANS_SEED_TENANT`. The blog posts are in Danish and English, the rest in
+Danish. Their people, band and venue are invented, and a test keeps it that way.
 
 **Test data.** Every test takes its fake people, organisations, bands, albums, venues, tours,
 tags and short texts from rockfaker too, with seed 42, through one committed file:

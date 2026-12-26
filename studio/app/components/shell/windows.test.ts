@@ -29,9 +29,9 @@ vi.mock('~/components/shell/SettingsSection.vue', () => ({ __esModule: true, def
 // jsdom lays nothing out, so it has no scrolling.
 Element.prototype.scrollIntoView = vi.fn()
 stubNuxt()
-const woody: WorkspaceProject = { id: 'p1', name: P1, orgId: 'o1', role: 'admin' }
+const bandSite: WorkspaceProject = { id: 'p1', name: P1, orgId: 'o1', role: 'admin' }
 const projectOpen = ref(true)
-const project = ref<WorkspaceProject | null>(woody)
+const project = ref<WorkspaceProject | null>(bandSite)
 const loadMe = vi.fn(async () => {})
 const chooseLanguage = vi.fn(async (_code: string) => {})
 const openProject = vi.fn(async () => {})
@@ -40,7 +40,7 @@ const endAccess = vi.fn(async (act: () => Promise<unknown>) => {
   await act()
   return true
 })
-const org = ref<{ id: string; name: string; projects: WorkspaceProject[]; needsSecondStep?: boolean }>({ id: 'o1', name: ORG, projects: [woody] })
+const org = ref<{ id: string; name: string; projects: WorkspaceProject[]; needsSecondStep?: boolean }>({ id: 'o1', name: ORG, projects: [bandSite] })
 const me = ref<{ secondStep?: string } | null>(null)
 vi.stubGlobal('useWorkspace', () => ({
   me,
@@ -51,7 +51,7 @@ vi.stubGlobal('useWorkspace', () => ({
   canCreateProject: ref(true),
   org,
   orgs: ref([
-    { id: 'o1', name: ORG, projects: [woody] },
+    { id: 'o1', name: ORG, projects: [bandSite] },
     { id: 'o2', name: ORG2, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
   ]),
   loadMe,
@@ -105,8 +105,8 @@ beforeEach(() => {
   resetNuxt()
   document.body.innerHTML = ''
   projectOpen.value = true
-  project.value = woody
-  org.value = { id: 'o1', name: ORG, projects: [woody] }
+  project.value = bandSite
+  org.value = { id: 'o1', name: ORG, projects: [bandSite] }
   me.value = null
   api.schema.mockClear()
   api.listDocuments.mockClear()
@@ -596,7 +596,7 @@ describe('the create dialogs', () => {
     expect(api.createProject).not.toHaveBeenCalled()
     // Only projects the person can open, by organisation.
     const offered = [...field('Project to copy from').querySelectorAll('option')].map((o) => o.textContent!.trim())
-    expect(offered).toEqual(['Choose a project', woody.name, P3])
+    expect(offered).toEqual(['Choose a project', bandSite.name, P3])
     await type('Project to copy from', 'p3')
     await submit()
     expect(api.createProject).toHaveBeenCalledWith('o1', { name: P4, siteUrl: 'kobber.example', locales: ['da', 'en'], componentsFrom: 'p3' })

@@ -244,7 +244,8 @@ The delivery API is read-only and serves published documents. A preview key also
 - Naming: the variable prefix is `RESONANS_` (the product's old name), not `RESOTONE_`.
 
 **Gaps and conflicts with this rule (measured).**
-- The repository contains one real site as an example, under `examples/` and the default locale `da`. The rule above allows example data; it must stay under `examples/` and out of the product and tests that assert behaviour.
+- The default locale is `da`, not a neutral choice.
+- Example code lives under `examples/` and names no real site. The demo content of `resotone seed` and the help text name no company or real person; unit tests check both (`internal/seed`, `cmd/resotone`).
 - Installation settings that the redesign needs and the code lacks: a map from a provider's claim to organisations, and usage limits. `[CLARIFY]` per story where it matters. Default for usage limits: none unless the administrator sets them.
 - Single-tenant mode (`RESONANS_TENANT_MODE=single`) is one project in one organisation: the server creates the project at boot when it is missing, and ignores the project header.
 

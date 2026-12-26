@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// The bin, end to end. Soft delete was Allan's decision (2026-09-20: "soft
-// delete, så det kan fortrydes"), and these cells pin the part of that decision
-// that is easy to get subtly wrong: a deleted document must vanish from every
+// The bin, end to end. A delete is soft, so that it can be undone (decided
+// 2026-09-20), and these cells pin the part of that decision that is easy to
+// get subtly wrong: a deleted document must vanish from every
 // READ an editor or a site can perform, while the row itself stays.
 
 func createDoc(t *testing.T, h http.Handler, tenant, slug string) string {

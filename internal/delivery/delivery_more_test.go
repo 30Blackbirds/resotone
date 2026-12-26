@@ -20,6 +20,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/preview"
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 // errDB stands for a failure the store cannot classify. Its text must reach
@@ -340,13 +341,14 @@ func TestSummarizeChoosesTheTeaserAndThumbnail(t *testing.T) {
 		}
 	}
 
+	author := testfake.Person(0).Name
 	s := summarize(d, Envelope{Data: map[string]any{
-		"author": "Allan", "category": "Studio",
+		"author": author, "category": "Studio",
 		"coverImage": map[string]any{"url": "https://cdn/x.jpg", "alt": "Rummet", "width": 1200},
 		"modules":    []any{"m1", "m2", "m3"},
 	}})
 	thumb, _ := s["thumbnail"].(map[string]any)
-	if s["author"] != "Allan" || s["category"] != "Studio" || s["moduleCount"] != 3 {
+	if s["author"] != author || s["category"] != "Studio" || s["moduleCount"] != 3 {
 		t.Errorf("metadata = author %v category %v moduleCount %v", s["author"], s["category"], s["moduleCount"])
 	}
 	if thumb["url"] != "https://cdn/x.jpg" || thumb["alt"] != "Rummet" || len(thumb) != 2 {

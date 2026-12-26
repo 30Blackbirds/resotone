@@ -3,7 +3,7 @@
 #   tilt up              the README's "Try it" stack: Postgres, migrations, the
 #                        API, the editor and Dex as the login provider
 #   tilt up -- --dev     the development stack instead (dev.Tiltfile): no login,
-#                        the editor as a live-reloading dev server, the examples
+#                        the editor as a live-reloading dev server
 #
 # The default runs compose.yml + compose.try.yml with deploy/try/env, the same
 # files and the same command the README gives an installer, so what you see

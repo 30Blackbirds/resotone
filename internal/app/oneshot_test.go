@@ -34,7 +34,7 @@ func TestOneShotsRequireADatabase(t *testing.T) {
 func TestSeedRequiresATenantUUID(t *testing.T) {
 	t.Setenv("NODE_ENV", "development")
 	t.Setenv("DATABASE_URL", "postgres://nobody@127.0.0.1:1/none?sslmode=disable")
-	for _, bad := range []string{"", "explainers", "1234"} {
+	for _, bad := range []string{"", "not-a-uuid", "1234"} {
 		t.Setenv("RESONANS_SEED_TENANT", bad)
 		if err := Seed(context.Background()); err == nil || !strings.Contains(err.Error(), "RESONANS_SEED_TENANT must be a tenant uuid") {
 			t.Errorf("RESONANS_SEED_TENANT=%q: Seed = %v, want the tenant refusal", bad, err)

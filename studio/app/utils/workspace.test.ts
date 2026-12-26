@@ -118,7 +118,7 @@ describe('initials', () => {
     [organisation(0).slug, 'MU'],
     [person(0).name, 'SG'],
     ['  \u00e5se  \u00f8ster ', '\u00c5\u00d8'],
-    ['30 Blackbirds', '3B'],
+    [`3 ${band(0).name}`, '3K'],
     ['', '?'],
     ['---', '?'],
   ])('writes %j as %j', (name, want) => {

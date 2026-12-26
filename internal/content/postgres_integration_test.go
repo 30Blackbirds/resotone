@@ -135,7 +135,8 @@ func TestPostgresLifecycle(t *testing.T) {
 
 	// An edit of the live document is a publication of its own, so with the
 	// second publish there are three snapshots to choose from.
-	if _, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr("About 30blackbirds")}); err != nil {
+	renamed := "About " + testfake.Organisation(0).Name
+	if _, err := app.Update(ctx, tenant, d.ID, UpdateInput{Title: strPtr(renamed)}); err != nil {
 		t.Fatalf("second Update: %v", err)
 	}
 	if _, err := app.Publish(ctx, tenant, d.ID); err != nil {
@@ -151,7 +152,7 @@ func TestPostgresLifecycle(t *testing.T) {
 	if err != nil || len(published) != 3 || published[0].Version <= published[1].Version || published[1].Version <= published[2].Version {
 		t.Fatalf("History = %+v (%v); want three publications, newest first", h, err)
 	}
-	if published[2].Title != "About us" || published[1].Title != "About 30blackbirds" || published[0].Title != "About 30blackbirds" {
+	if published[2].Title != "About us" || published[1].Title != renamed || published[0].Title != renamed {
 		t.Fatalf("snapshot titles = %q, %q, %q", published[2].Title, published[1].Title, published[0].Title)
 	}
 
@@ -159,7 +160,7 @@ func TestPostgresLifecycle(t *testing.T) {
 	if err != nil || r.Title != "About us" || r.Status != StatusChanged {
 		t.Fatalf("RestoreVersion = title %q status %q, %v; want the first snapshot as a pending draft", r.Title, r.Status, err)
 	}
-	if live, _ := app.GetPublished(ctx, tenant, "page", "about"); live.Title != "About 30blackbirds" {
+	if live, _ := app.GetPublished(ctx, tenant, "page", "about"); live.Title != renamed {
 		t.Fatalf("restore changed the live title to %q", live.Title)
 	}
 	if _, err := app.RestoreVersion(ctx, tenant, d.ID, 999, nil); !errors.Is(err, ErrNotFound) {

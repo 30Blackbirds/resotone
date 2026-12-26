@@ -1,4 +1,4 @@
-// Command resotone is the 30blackbirds headless CMS (Resotone) server.
+// Command resotone is the server of Resotone, a headless CMS.
 //
 // Subcommands:
 //
@@ -14,6 +14,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -117,7 +118,7 @@ func runMigrate() int {
 	return 0
 }
 
-// runSeed inserts the explainers demo dataset (RESONANS_SEED_TENANT) and exits.
+// runSeed inserts the demo dataset (RESONANS_SEED_TENANT) and exits.
 func runSeed() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -203,8 +204,8 @@ func runSlugAudit() int {
 	return 0
 }
 
-func usage(w *os.File) {
-	_, _ = fmt.Fprintln(w, `resotone — 30blackbirds headless CMS server
+func usage(w io.Writer) {
+	_, _ = fmt.Fprintln(w, `resotone — headless CMS server
 
 Usage:
   resotone              run the server
@@ -242,7 +243,7 @@ Usage:
                         remove the app and the recovery codes of a person who
                         signs in with Resotone's own account and lost both;
                         ends their sessions
-  resotone seed         insert the explainers demo dataset (RESONANS_SEED_TENANT) and exit
+  resotone seed         insert the demo dataset (RESONANS_SEED_TENANT) and exit
   resotone sanitize-backfill [--apply]
                         clean stored rich text in documents + document_versions
                         (dry-run unless --apply; as migrator role)

@@ -231,7 +231,7 @@ func (h *Handlers) Routes() []Route {
 		// What keeps a draft from being published (US-R209). Publishing itself
 		// is an editor route (editor.go), which runs the same check.
 		{"GET /api/v1/documents/{id}/problems", viewer, h.documentProblems},
-		// Soft delete (Allan 2026-09-20): the bin, not an erasure. DELETE puts the
+		// Soft delete (decided 2026-09-20): the bin, not an erasure. DELETE puts the
 		// document away; restore takes it back. An Editor may bin a draft; a
 		// published document takes a Publisher (US-R125, checked in the handler).
 		{"DELETE /api/v1/documents/{id}", editor, h.deleteDocument},
