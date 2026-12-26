@@ -35,8 +35,8 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestAuthEnabled(t *testing.T) {
 	t.Setenv("NODE_ENV", "development")
-	t.Setenv("RESONANS_JWT_ISSUER", "https://auth.30blackbirds.dk")
-	t.Setenv("RESONANS_JWKS_URL", "https://auth.30blackbirds.dk/.well-known/jwks.json")
+	t.Setenv("RESONANS_JWT_ISSUER", "https://auth.example.com")
+	t.Setenv("RESONANS_JWKS_URL", "https://auth.example.com/.well-known/jwks.json")
 	t.Setenv("RESONANS_JWT_AUDIENCE", "resotone")
 	cfg, err := Load()
 	if err != nil {
@@ -72,7 +72,7 @@ func TestLoadInvalidIssuerURL(t *testing.T) {
 
 func TestLoadProductionFlag(t *testing.T) {
 	t.Setenv("NODE_ENV", "production")
-	t.Setenv("PUBLIC_URL", "https://indhold.30blackbirds.dk")
+	t.Setenv("PUBLIC_URL", "https://cms.example.com")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)

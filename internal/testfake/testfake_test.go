@@ -62,3 +62,21 @@ func TestOutOfRangePanics(t *testing.T) {
 	}()
 	Person(len(People()))
 }
+
+func TestNotNeutral(t *testing.T) {
+	for text, want := range map[string]int{
+		"Skriv til redaktion@example.com eller web@news.example.com": 0,
+		"Vallan spiller med Nanna Christensen":                       0,
+		"30blackbirds Studio":                                        1,
+		"30 Blackbirds and KlangHaus":                                2,
+		"Asp Productions ApS":                                        1,
+		"by Allan":                                                   1,
+		"Velkommen til Explainers":                                   1,
+		"mailto:hello@example.org":                                   1,
+		"mailto:hello@notexample.com":                                1,
+	} {
+		if got := NotNeutral(text); len(got) != want {
+			t.Errorf("NotNeutral(%q) = %q, want %d", text, got, want)
+		}
+	}
+}

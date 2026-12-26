@@ -1,4 +1,4 @@
-// Package seed inserts a realistic explainers demo dataset (Danish gymnasium
+// Package seed inserts a realistic demo dataset (a Danish upper secondary
 // organic-chemistry course) so consumers can render against real
 // Resotone content instead of mocks. Domain data is realistic, not lorem
 // (rockfaker doctrine). All documents are validated against the schema before
@@ -18,7 +18,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
-// Run seeds the explainers demo course (+ assets) for a tenant. Re-running is
+// Run seeds the demo course (+ assets) for a tenant. Re-running is
 // safe: existing documents (by slug) and assets (by storage key) are reused.
 func Run(ctx context.Context, store content.Store, assets media.Store, reg *schema.Registry, tenantID uuid.UUID) error {
 	s := &seeder{ctx: ctx, store: store, assets: assets, reg: reg, tenant: tenantID}
@@ -35,11 +35,13 @@ type seeder struct {
 
 func i18n(da string) map[string]any { return map[string]any{"da": da} }
 
+func daEn(da, en string) map[string]any { return map[string]any{"da": da, "en": en} }
+
 func (s *seeder) run() error {
 	// --- Assets (image + downloadable PDF) so image/download blocks resolve ---
 	w, h := 1200, 800
 	imgID, err := s.asset(media.Asset{
-		Kind: "image", StorageKey: "explainers/molekyle-diagram.png",
+		Kind: "image", StorageKey: "demo/molekyle-diagram.png",
 		Filename: "molekyle-diagram.png", Mime: "image/png", SizeBytes: 148_000,
 		Width: &w, Height: &h, Alt: "Diagram over et methan-molekyle",
 	})
@@ -47,7 +49,7 @@ func (s *seeder) run() error {
 		return err
 	}
 	pdfID, err := s.asset(media.Asset{
-		Kind: "file", StorageKey: "explainers/opgaver-alkaner.pdf",
+		Kind: "file", StorageKey: "demo/opgaver-alkaner.pdf",
 		Filename: "opgaver-alkaner.pdf", Mime: "application/pdf", SizeBytes: 92_000,
 	})
 	if err != nil {
@@ -165,7 +167,7 @@ func (s *seeder) run() error {
 	}
 
 	// --- Standalone marketing page ---
-	if _, err := s.doc("page", "velkommen", "Velkommen til Explainers", map[string]any{
+	if _, err := s.doc("page", "velkommen", "Velkommen til kemikurset", map[string]any{
 		"body": []any{
 			block("hero", map[string]any{
 				"heading":    i18n("Forstå organisk kemi — trin for trin"),
@@ -174,16 +176,16 @@ func (s *seeder) run() error {
 				"ctaHref":    "/kurser/introduktion-til-organisk-kemi",
 			}),
 			block("rich_text", map[string]any{
-				"value": i18n("Explainers gør svære kemi-emner konkrete med korte videoer, quizzer og opgaver."),
+				"value": i18n("Kurset gør svære kemi-emner konkrete med korte videoer, quizzer og opgaver."),
 			}),
 		},
-		"seoTitle":       i18n("Explainers — organisk kemi for gymnasiet"),
+		"seoTitle":       i18n("Organisk kemi for gymnasiet"),
 		"seoDescription": i18n("Lær organisk kemi med video, quiz og opgaver."),
 	}); err != nil {
 		return err
 	}
 
-	// --- Blog posts (30blackbirds Journal — first real `post`-consumer) ---
+	// --- Blog posts ---
 	if err := s.seedBlog(); err != nil {
 		return err
 	}
@@ -191,66 +193,116 @@ func (s *seeder) run() error {
 	return nil
 }
 
-// seedBlog inserts the 30blackbirds Journal demo posts (post doc-type) so the blog
-// front-end (@30blackbirds/blog) renders real content. Marketing/content blocks;
-// rich_text uses format:html for headings/quotes/lists.
+// seedBlog inserts three blog posts in Danish and English, so a blog front end renders
+// real content. The people, band, album and venue in them are invented: they are taken from
+// internal/testfake (rockfaker, seed 42), and addresses are under example.com.
+// rich_text uses format:html for headings, quotes and emphasis.
 func (s *seeder) seedBlog() error {
+	html := func(da, en string) map[string]any {
+		return block("rich_text", map[string]any{"format": "html", "value": daEn(da, en)})
+	}
 	posts := []struct {
-		slug, title, author, category, excerpt string
-		body                                   []any
+		slug, title, author, category string
+		excerpt                       map[string]any
+		body                          []any
 	}{
 		{
-			slug: "derfor-byggede-vi-vores-eget-cms", title: "Hvorfor vi byggede vores eget CMS i stedet for at bruge Sanity",
-			author: "Allan Asp Christensen", category: "Produkt",
-			excerpt: "Resotone startede som en intern nødvendighed og blev til et produkt. Her er de beslutninger der formede det — og hvad vi lærte om at eje sin egen content-pipeline.",
+			slug: "saadan-er-et-indlaeg-bygget-op", title: "Sådan er et indlæg bygget op",
+			author: "Agnes Hedegaard", category: "Guide",
+			excerpt: daEn(
+				"Et indlæg er en række blokke. Her ser du de mest brugte, og hvordan du ændrer dem.",
+				"A post is a list of blocks. Here are the most used ones, and how to change them.",
+			),
 			body: []any{
-				block("rich_text", map[string]any{"format": "html", "value": i18n(
-					"<p>Vi startede med Sanity, som de fleste. Det er godt værktøj. Men jo mere 30blackbirds voksede, jo tydeligere blev det at vores indhold — kurser, blog, marketing — var kernen i produktet, ikke en detalje vi ville leje plads til hos en tredjepart.</p>" +
-						"<h2>Anti-lock-in er ikke gratis, men det er billigere end alternativet</h2>" +
-						"<p>Selfhost-først er en af vores grunddoktriner. Det handler ikke om at spare et abonnement — det handler om at <strong>eje sin egen skæbne</strong>: data-residens i EU, ingen pludselige pris-ændringer, og friheden til at forme content-modellen præcis som vores domæne kræver.</p>" +
-						"<blockquote><p>Et CMS er ikke et sted man gemmer tekst. Det er den kontrakt mellem dem der skriver og dem der læser.</p><cite>— fra vores interne arkitektur-noter</cite></blockquote>",
+				html(
+					"<p>Dette indlæg er demoindhold. Ret i det, flyt rundt på blokkene, eller slet det, når du har set, hvordan det virker.</p>"+
+						"<h2>En blok har én opgave</h2>"+
+						"<p>Tekst, billeder, kode og knapper er hver sin blok. Derfor kan du <strong>flytte en blok</strong> uden at røre resten af siden.</p>"+
+						"<blockquote><p>Skriv teksten først. Vælg blokke bagefter.</p></blockquote>",
+					"<p>This post is demo content. Edit it, move the blocks around, or delete it once you have seen how it works.</p>"+
+						"<h2>A block has one job</h2>"+
+						"<p>Text, images, code and buttons are separate blocks. That lets you <strong>move one block</strong> without touching the rest of the page.</p>"+
+						"<blockquote><p>Write the text first. Choose blocks afterwards.</p></blockquote>",
+				),
+				block("callout", map[string]any{"variant": "tip", "value": daEn(
+					"Hvert projekt har sine egne komponenter. De redigeres i Studio, og et website kan læse dem på /delivery/v1/schema.",
+					"Each project has its own components. They are edited in Studio, and a website can read them at /delivery/v1/schema.",
 				)}),
-				block("callout", map[string]any{"variant": "tip", "value": i18n("I Resotone har hvert projekt sine egne komponenter. De gemmes i databasen, redigeres i Studio og kan læses af jeres sites på /delivery/v1/schema.")}),
 				block("code", map[string]any{"language": "json", "filename": "GET /api/v1/components", "value": "{\n  \"name\": \"post\",\n  \"kind\": \"content_type\",\n  \"fields\": [\n    { \"name\": \"excerpt\", \"type\": \"text\", \"i18n\": true },\n    { \"name\": \"body\", \"type\": \"blocks\", \"allow\": [\"rich_text\", \"image\", \"callout\", \"code\", \"cta\", \"columns\"] },\n    { \"name\": \"author\", \"type\": \"string\" },\n    { \"name\": \"category\", \"type\": \"string\" }\n  ]\n}"}),
 				block("columns", map[string]any{"columns": []any{
-					map[string]any{"content": []any{block("rich_text", map[string]any{"format": "html", "value": i18n("<p><strong>Hvad vi vandt:</strong> fuld kontrol over leverings-formatet, multi-tenant fra dag ét, og et delivery-API der passer præcis til vores Nuxt-sites.</p>")})}},
-					map[string]any{"content": []any{block("rich_text", map[string]any{"format": "html", "value": i18n("<p><strong>Hvad det kostede:</strong> vi skulle selv bygge editoren, media-pipelinen og RLS-isolationen. Det tog tid — men nu er det vores.</p>")})}},
+					map[string]any{"content": []any{html(
+						"<p><strong>Kladde:</strong> kun redaktører kan se den. Du kan gemme så tit, du vil.</p>",
+						"<p><strong>Draft:</strong> only editors can see it. Save as often as you like.</p>",
+					)}},
+					map[string]any{"content": []any{html(
+						"<p><strong>Udgivet:</strong> websitet viser den. Nye ændringer venter, til du udgiver igen.</p>",
+						"<p><strong>Published:</strong> the website shows it. New changes wait until you publish again.</p>",
+					)}},
 				}}),
-				block("cta", map[string]any{"heading": i18n("Vil du følge med i hvordan Resotone bliver til?"), "label": i18n("Læs flere indlæg"), "href": "/"}),
+				block("cta", map[string]any{
+					"heading": daEn("Vil du se flere eksempler?", "Want to see more examples?"),
+					"label":   daEn("Læs de andre indlæg", "Read the other posts"), "href": "/",
+				}),
 			},
 		},
 		{
-			slug: "30blackbirds-studio-hvor-musikken-bliver-til", title: "30blackbirds Studio: hvor musikken bliver til",
-			author: "Lars Christensen", category: "Håndværk",
-			excerpt: "Et kig ind i maskinrummet — hvordan vi tænker værktøj, akustik og arbejdsflow for musikere der vil eje deres eget lyd.",
+			slug: "kobber-natbus-paa-ekko-klub", title: "Kobber Natbus spiller på Ekko Klub",
+			author: "Jesper Thomsen", category: "Koncert",
+			excerpt: daEn(
+				"Bandet fra Malmö spiller albummet Midnat Havn fra start til slut i Aalborg.",
+				"The band from Malmö plays the album Midnat Havn from start to finish in Aalborg.",
+			),
 			body: []any{
-				block("rich_text", map[string]any{"format": "html", "value": i18n(
-					"<p>Et studie er ikke bare et rum med mikrofoner. Det er en holdning til hvordan musik bliver til — og hvem den tilhører bagefter.</p>" +
-						"<h2>Værktøj der kommer musikeren i møde</h2>" +
-						"<p>Vi bygger vores værktøjer efter ét princip: de skal føles som at spille, ikke som at klikke gennem menuer.</p>",
+				html(
+					"<p>Kobber Natbus blev dannet i Malmö i 1993. Nu tager de Midnat Havn fra 2005 med til Ekko Klub i Aalborg.</p>"+
+						"<h2>Hele albummet</h2>"+
+						"<p>De 12 numre bliver spillet i samme rækkefølge som på pladen. Efter en pause følger ældre sange.</p>",
+					"<p>Kobber Natbus formed in Malmö in 1993. Now they bring Midnat Havn from 2005 to Ekko Klub in Aalborg.</p>"+
+						"<h2>The whole album</h2>"+
+						"<p>The 12 tracks are played in the same order as on the record. Older songs follow after a break.</p>",
+				),
+				block("callout", map[string]any{"variant": "info", "value": daEn(
+					"Der er plads til 270 gæster. Bandet, albummet og stedet er opdigtet.",
+					"There is room for 270 guests. The band, the album and the venue are invented.",
 				)}),
-				block("callout", map[string]any{"variant": "info", "value": i18n("Alt hvad vi bygger til studiet, bygger vi også til os selv først. Hvis det ikke holder i vores egen hverdag, sender vi det ikke videre.")}),
-				block("rich_text", map[string]any{"format": "html", "value": i18n("<p>Fra optagelse til udgivelse holder vi kæden kort og gennemsigtig. Ingen sorte bokse, ingen data der forsvinder ind i en platform vi ikke styrer.</p>")}),
+				html(
+					"<p>Tina Larsen synger, og Bjørk Petersen spiller guitar.</p>",
+					"<p>Tina Larsen sings, and Bjørk Petersen plays the guitar.</p>",
+				),
 			},
 		},
 		{
-			slug: "musikeren-er-kunden-ikke-produktet", title: "Musikeren er kunden — ikke produktet",
-			author: "Allan Asp Christensen", category: "Etik",
-			excerpt: "Vores holdning til AI-scraping, streaming-økonomi og hvem der bør betale. En etik-note fra folkene bag 30blackbirds Backstage.",
+			slug: "tjek-foer-du-udgiver", title: "Tre ting at tjekke, før du udgiver",
+			author: "Agnes Hedegaard", category: "Redaktion",
+			excerpt: daEn(
+				"Læs teksten højt, prøv dine links, og beskriv dine billeder.",
+				"Read the text aloud, try your links and describe your images.",
+			),
 			body: []any{
-				block("rich_text", map[string]any{"format": "html", "value": i18n(
-					"<p>Der er en grundlæggende forskel på at bygge <em>for</em> musikere og at bygge <em>af</em> musikere. Vi insisterer på det sidste.</p>" +
-						"<blockquote><p>Når produktet er gratis, er du produktet. Vi vil hellere have en kunde end en bruger vi kan sælge videre.</p><cite>— 30blackbirds-manifestet</cite></blockquote>",
+				html(
+					"<p>Læs teksten <em>højt</em>. Det, du snubler over, snubler læseren også over. Prøv derefter hvert link.</p>"+
+						"<blockquote><p>Beskriv billedet, som om du fortalte om det i telefonen.</p></blockquote>",
+					"<p>Read the text <em>aloud</em>. Where you stumble, the reader will too. Then try every link.</p>"+
+						"<blockquote><p>Describe the image as if you were on the phone.</p></blockquote>",
+				),
+				block("callout", map[string]any{"variant": "warn", "value": daEn(
+					"Når du udgiver, får dit website den nye version.",
+					"When you publish, your website gets the new version.",
 				)}),
-				block("callout", map[string]any{"variant": "warn", "value": i18n("Vi træner ikke modeller på musik uden samtykke, og vi sælger ikke lytterdata. Det er ikke en feature — det er en grænse.")}),
-				block("rich_text", map[string]any{"format": "html", "value": i18n("<p>Pladeselskabet betaler. Musikeren ejer. Lytteren respekteres. Det er ikke kompliceret — det kræver bare at man mener det.</p>")}),
-				block("cta", map[string]any{"heading": i18n("Enig? Uenig?"), "label": i18n("Skriv til os"), "href": "mailto:hej@30blackbirds.dk"}),
+				html(
+					"<p>Fandt du en fejl bagefter? Ret den, og udgiv igen. Den tidligere version ligger i historikken.</p>",
+					"<p>Found a mistake afterwards? Correct it and publish again. The earlier version is in the history.</p>",
+				),
+				block("cta", map[string]any{
+					"heading": daEn("Mangler der noget på listen?", "Is something missing from the list?"),
+					"label":   daEn("Skriv til redaktionen", "Write to the editors"), "href": "mailto:redaktion@example.com",
+				}),
 			},
 		},
 	}
 	for _, p := range posts {
 		if _, err := s.doc("post", p.slug, p.title, map[string]any{
-			"excerpt": i18n(p.excerpt), "author": p.author, "category": p.category, "body": p.body,
+			"excerpt": p.excerpt, "author": p.author, "category": p.category, "body": p.body,
 		}); err != nil {
 			return err
 		}
@@ -307,7 +359,7 @@ func (s *seeder) doc(typ, slug, title string, body map[string]any) (uuid.UUID, e
 	d, err := s.store.Create(s.ctx, s.tenant, content.CreateInput{Type: typ, Slug: slug, Title: title, Body: raw})
 	if errors.Is(err, content.ErrSlugConflict) {
 		// Idempotent re-seed: a slug that already exists (e.g. re-running seed to
-		// add blog posts to the already-seeded explainers tenant) reuses the
+		// add blog posts to a tenant seeded before) reuses the
 		// existing doc instead of failing the whole run.
 		existing, gerr := s.store.GetBySlug(s.ctx, s.tenant, typ, slug)
 		if gerr != nil {

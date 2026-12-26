@@ -4,7 +4,7 @@
 # in-memory storage backend, boot auto-migrate.
 #
 #   docker compose -f docker-compose.tilt.yml up --build
-#   # seed the explainers demo (once, after it's up):
+#   # seed the demo (once, after it's up):
 #   docker compose -f docker-compose.tilt.yml --profile seed run --rm resotone-seed
 #
 # Production runs the published image behind a reverse proxy, against the shared
@@ -52,7 +52,7 @@ services:
       postgres:
         condition: service_healthy
 
-  # One-shot: seed the explainers demo course for the dev tenant. Opt-in via the
+  # One-shot: seed the demo course for the dev tenant. Opt-in via the
   # `seed` profile so a normal `up` doesn't re-seed (slugs conflict on re-run).
   #   test after seeding, e.g.:
   #   curl -H 'X-Scope-OrgID: 11111111-1111-1111-1111-111111111111' \

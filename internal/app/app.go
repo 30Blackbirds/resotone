@@ -554,7 +554,7 @@ func Run(ctx context.Context) error {
 	return nil
 }
 
-// Seed inserts the explainers demo dataset for the tenant in RESONANS_SEED_TENANT.
+// Seed inserts the demo dataset for the tenant in RESONANS_SEED_TENANT.
 // Run as a one-shot (`resotone seed`) against a staging instance so consumers can
 // render real content. Connects as the app role; the stores set the tenant GUC.
 func Seed(ctx context.Context) error {
