@@ -428,10 +428,6 @@ function openComponents() {
   row-gap: var(--space-sm, 8px);
   font-size: inherit;
 }
-/* GTTabs' own rows leave a gap below a panel taller than the tabs. */
-.gs .gs__tabs {
-  grid-template-rows: max-content 1fr;
-}
 /* No room for two columns: the tabs above the panel. */
 @media (max-width: 47.99rem) {
   .gs__tabs {
