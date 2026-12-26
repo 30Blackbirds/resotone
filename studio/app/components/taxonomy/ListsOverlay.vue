@@ -473,7 +473,7 @@ onMounted(loadLists)
       </GTStack>
     </div>
 
-    <GTModal v-model:open="form.open" :title="form.editing ? t('Rename list') : t('New list')" :close-label="t('Close')">
+    <GTModal v-model:open="form.open" :title="form.editing ? t('Rename list') : t('New list')">
       <GTStack as="form" @submit.prevent="saveList">
         <GTAlert v-if="form.error" variant="error" role="alert">{{ form.error }}</GTAlert>
         <GTInput v-model="form.label" :label="t('Label')" name="label" block required />
@@ -494,7 +494,7 @@ onMounted(loadLists)
       </template>
     </GTModal>
 
-    <GTModal v-model:open="entry.open" :title="entry.editing ? t('Edit value') : t('Add value')" :close-label="t('Close')">
+    <GTModal v-model:open="entry.open" :title="entry.editing ? t('Edit value') : t('Add value')">
       <GTStack as="form" @submit.prevent="saveEntry">
         <GTAlert v-if="entry.error" variant="error" role="alert">{{ entry.error }}</GTAlert>
         <GTInput
@@ -524,7 +524,7 @@ onMounted(loadLists)
       </template>
     </GTModal>
 
-    <GTModal v-model:open="csv.open" :title="t('Import CSV')" :close-label="t('Close')">
+    <GTModal v-model:open="csv.open" :title="t('Import CSV')">
       <GTStack>
         <GTAlert v-if="csv.error" variant="error" role="alert">{{ csv.error }}</GTAlert>
         <p class="lo__lede">
@@ -547,7 +547,6 @@ onMounted(loadLists)
     </GTModal>
 
     <GTConfirmDialog
-      :close-label="t('Close')"
       v-model:open="confirm.open"
       :title="confirm.title"
       :message="confirm.message"

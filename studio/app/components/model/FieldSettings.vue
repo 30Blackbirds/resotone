@@ -392,7 +392,7 @@ const lede = computed(() => (info.value ? (labels[f.value.type] ?? info.value.la
       </GTTabPanel>
     </GTTabs>
 
-    <GTModal v-model:open="group.open" :title="t('New group')" :close-label="t('Close')">
+    <GTModal v-model:open="group.open" :title="t('New group')">
       <GTStack as="form" @submit.prevent="addGroup">
         <GTInput v-model="group.name" name="group-name" :label="t('Name')" block required :maxlength="40" :help-text="t('The group is there as long as a field uses it')" :error-text="group.tried && !group.name.trim() ? t('Enter a name.') : ''" />
       </GTStack>

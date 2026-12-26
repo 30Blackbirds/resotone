@@ -232,7 +232,6 @@ const editable = computed(() => props.canEdit && !inBin.value)
     <p v-if="editable && uses?.length" class="md__muted">{{ t('A file that is used cannot be deleted. Remove it where it is used first.') }}</p>
 
     <GTConfirmDialog
-      :close-label="t('Close')"
       v-model:open="confirming"
       :title="t('Delete this file?')"
       :message="t('It moves to the bin, where it can be restored.')"
@@ -242,7 +241,6 @@ const editable = computed(() => props.canEdit && !inBin.value)
       @confirm="remove"
     />
     <GTConfirmDialog
-      :close-label="t('Close')"
       v-model:open="confirmingPurge"
       :title="t('Delete {name} permanently?', { name: asset.filename })"
       :message="t('The file and its stored copies are removed for good. This cannot be undone.')"

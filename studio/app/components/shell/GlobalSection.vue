@@ -7,7 +7,7 @@
 //
 // The tab is in the address (?tab=), so it survives a reload. Leaving a tab or
 // the window with unsaved changes asks first.
-import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, useToast } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, GTTabs, useToast } from '@grundtone/vue'
 import FieldForm from '~/components/editor/FieldForm.vue'
 import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
 import NavigationEditor from '~/components/globals/NavigationEditor.vue'
@@ -77,42 +77,38 @@ watch(ed.doc, (d) => {
   if (d && g) g.document = d
 })
 
-const switchTo = ref<string | null>(null)
-function chooseTab(name: string) {
-  if (name === tab.value) return
-  if (ed.dirty.value) {
-    switchTo.value = name
-    return
-  }
-  void openTab(name)
+// A tab is known by its component's id: a rename does not change it.
+const tabs = computed(() =>
+  globals.value.map((g) => ({ id: g.component.id, label: tabLabel(g.component.name), icon: g.navigation ? 'menu' : 'sliders-horizontal' })),
+)
+const byId = (id: string) => globals.value.find((g) => g.component.id === id)!
+
+// Leaving a tab with unsaved changes waits for the answer to a question.
+const leaving = ref(false)
+let answer: (leave: boolean) => void = () => {}
+function mayLeave(): boolean | Promise<boolean> {
+  if (!ed.dirty.value) return true
+  leaving.value = true
+  return new Promise((resolve) => (answer = resolve))
+}
+function leave(yes: boolean) {
+  leaving.value = false
+  answer(yes)
+}
+// GTTabs also tells of a click on the open tab, without asking mayLeave first:
+// opening it again would throw away what is not saved.
+function onTab(id: string) {
+  if (id !== current.value?.component.id) void openTab(byId(id).component.name)
 }
 async function openTab(name: string) {
-  switchTo.value = null
   await router.replace({ query: { ...route.query, tab: name } })
   ed.problems.value = []
   ed.notice.value = null
   await ed.load()
 }
 
-// Arrow keys move along the tabs, as in any tab list.
-// TODO(grundtone): GTTabs (3.13.0) marks a tab as chosen before its owner has
-// agreed, and leaving unsaved changes asks first; until it can wait for the
-// answer the tabs are drawn here.
-function onTabKey(e: KeyboardEvent) {
-  const names = globals.value.map((g) => g.component.name)
-  const at = names.indexOf(tab.value)
-  let to = -1
-  if (e.key === 'ArrowDown') to = (at + 1) % names.length
-  else if (e.key === 'ArrowUp') to = (at - 1 + names.length) % names.length
-  else if (e.key === 'Home') to = 0
-  else if (e.key === 'End') to = names.length - 1
-  if (to < 0) return
-  e.preventDefault()
-  chooseTab(names[to]!)
-  nextTick(() => document.getElementById(`gs-tab-${names[to]}`)?.focus())
-}
-
-const lamp = (g: Global) => {
+const lamp = (id: string) => {
+  const g = byId(id)
   const l = lampFor(g.document.status)
   return { state: l.state, label: g.document.version === 0 ? t('Not saved yet') : t(l.label) }
 }
@@ -229,8 +225,7 @@ async function submitName() {
     nameForm.open = false
     await loadList()
     // A renamed tab has nothing unsaved; a new one may be opened from one that has.
-    if (nameForm.renaming) await openTab(name)
-    else chooseTab(name)
+    if (nameForm.renaming || (await mayLeave())) await openTab(name)
   } catch (e) {
     const err = apiError(e)
     nameForm.error = err.status === 409 ? t('The project already has a component with this name.') : err.message
@@ -274,31 +269,25 @@ function openComponents() {
 
     <div v-else class="gs__two">
       <div class="gs__side">
-        <div role="tablist" aria-orientation="vertical" :aria-label="t('Global settings')" class="gs__tabs" @keydown="onTabKey">
-          <button
-            v-for="g in globals"
-            :id="`gs-tab-${g.component.name}`"
-            :key="g.component.id"
-            type="button"
-            role="tab"
-            class="gs__tab"
-            :class="{ 'gs__tab--on': g.component.name === tab }"
-            :aria-selected="g.component.name === tab"
-            :tabindex="g.component.name === tab ? 0 : -1"
-            aria-controls="gs-panel"
-            @click="chooseTab(g.component.name)"
-          >
-            <GTIcon :name="g.navigation ? 'menu' : 'sliders-horizontal'" size="sm" aria-hidden="true" />
-            <span class="gs__tabname">{{ tabLabel(g.component.name) }}</span>
-            <ShellStatusLamp v-bind="lamp(g)" />
-          </button>
-        </div>
+        <GTTabs
+          class="gs__tabs"
+          orientation="vertical"
+          variant="pill"
+          :tabs="tabs"
+          :model-value="current?.component.id"
+          :before-change="mayLeave"
+          :aria-label="t('Global settings')"
+          @update:model-value="onTab"
+        >
+          <template #trailing="{ tab: { id } }"><ShellStatusLamp v-bind="lamp(id)" /></template>
+        </GTTabs>
         <button v-if="canAdmin" type="button" class="gs__addrow" @click="startAdd">
           <GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add navigation') }}
         </button>
       </div>
 
-      <div id="gs-panel" role="tabpanel" :aria-labelledby="`gs-tab-${tab}`" class="gs__panel">
+      <!-- The panel is drawn here and not by GTTabs, so that Add navigation can stand under the tabs. -->
+      <div :id="`panel-${current?.component.id}`" role="tabpanel" :aria-labelledby="`tab-${current?.component.id}`" class="gs__panel">
         <GTCluster v-if="ed.busy.value === 'load'" as="p" gap="sm" class="gs__wait" role="status"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
         <GTStack v-else-if="current" gap="md">
           <GTCluster align="center" gap="sm" class="gs__panelhead">
@@ -357,7 +346,7 @@ function openComponents() {
       <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ t('The tabs are this project\'s global components, defined in Components. Add a global component and it gets a tab here') }}
     </p>
 
-    <GTModal v-model:open="nameForm.open" :title="nameForm.renaming ? t('Rename navigation') : t('Add navigation')" :close-label="t('Close')">
+    <GTModal v-model:open="nameForm.open" :title="nameForm.renaming ? t('Rename navigation') : t('Add navigation')">
       <GTStack as="form" @submit.prevent="submitName">
         <GTAlert v-if="nameForm.error" variant="error" role="alert">{{ nameForm.error }}</GTAlert>
         <GTInput
@@ -383,18 +372,16 @@ function openComponents() {
     </GTModal>
 
     <GTConfirmDialog
-      :close-label="t('Close')"
-      :open="!!switchTo"
+      :open="leaving"
       :title="t('Leave without saving?')"
       :message="t('Your changes in {name} are not saved.', { name: tab })"
       :confirm-label="t('Leave')"
       :cancel-label="t('Stay')"
       destructive
-      @update:open="(v: boolean) => { if (!v) switchTo = null }"
-      @confirm="openTab(switchTo!)"
+      @update:open="(v: boolean) => { if (!v) leave(false) }"
+      @confirm="leave(true)"
     />
     <GTConfirmDialog
-      :close-label="t('Close')"
       v-model:open="askDiscard"
       :title="t('Discard changes?')"
       :message="t('The draft goes back to what is published.')"
@@ -432,44 +419,34 @@ function openComponents() {
   gap: var(--space-sm, 8px);
 }
 .gs__tabs {
-  display: flex;
-  flex-direction: column;
+  display: block;
+  font-size: inherit;
+}
+.gs__tabs :deep(.gt-tabs__list) {
   gap: 2px;
 }
-.gs__tab {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm, 8px);
+.gs__tabs :deep(.gt-tabs__tab) {
   width: 100%;
-  height: 32px;
-  padding: 0 12px;
+  min-height: 32px;
+  gap: var(--space-sm, 8px);
+  padding: 4px 12px;
   border: 1px solid transparent;
   border-radius: var(--rz-radius-sm);
-  background: none;
-  color: var(--rz-text-muted);
-  font: inherit;
+  font-size: inherit;
+  font-weight: inherit;
   text-align: left;
-  cursor: pointer;
+  /* A long name takes two lines, so that the lamp stays in sight. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.gs__tab:hover {
+.gs__tabs :deep(.gt-tabs__tab:hover) {
   background: var(--rz-surface);
-  color: var(--rz-text);
 }
-.gs__tab--on,
-.gs__tab--on:hover {
+.gs__tabs :deep(.gt-tabs__tab--active),
+.gs__tabs :deep(.gt-tabs__tab--active:hover) {
   border-color: var(--rz-ink);
   background: var(--rz-selection-soft);
   color: var(--rz-ink);
-}
-.gs__tab:focus-visible {
-  outline: 2px solid var(--rz-focus);
-  outline-offset: 1px;
-}
-.gs__tabname {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .gs__addrow {
   width: 100%;

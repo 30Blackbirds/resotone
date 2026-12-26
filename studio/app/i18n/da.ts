@@ -855,7 +855,6 @@ export const da: Record<string, string> = {
   'No choices yet': 'Ingen valgmuligheder endnu',
   '{name} is number {n} of {total}': '{name} er nummer {n} af {total}',
   'Fields': 'Felter',
-  'Move {name}, use the arrow keys': 'Flyt {name}, brug piletasterne',
   'Drag, or use the arrow keys': 'Træk, eller brug piletasterne',
   'Rules': 'Regler',
   'Display': 'Visning',

@@ -2,7 +2,7 @@
 // The question before an organisation or a project is deleted: the slot says
 // what is lost and what can be restored, and the button works once the address
 // is typed. The server compares the address too.
-import { GTButton, GTInput, GTModal } from '@grundtone/vue'
+import { GTConfirmDialog, GTInput } from '@grundtone/vue'
 
 const props = defineProps<{
   title: string
@@ -17,7 +17,6 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ confirm: [typed: string]; reload: [] }>()
 const { t } = useT()
-const id = useId()
 
 const typed = ref('')
 watch(open, () => (typed.value = ''))
@@ -28,24 +27,31 @@ function confirm() {
 </script>
 
 <template>
-  <GTModal v-model:open="open" :title="title" :close-label="t('Close')" initial-focus="input">
-    <form :id="id" class="ca" @submit.prevent="confirm">
+  <GTConfirmDialog
+    v-model:open="open"
+    :title="title"
+    :confirm-label="confirmLabel"
+    :cancel-label="t('Cancel')"
+    :confirm-disabled="!ready"
+    :loading="busy"
+    initial-focus="input"
+    destructive
+    @confirm="confirm"
+  >
+    <form class="ca" @submit.prevent="confirm">
       <slot />
+      <!-- There before the address is known, so that it has the focus from the start. -->
       <GTInput
-        v-if="address"
+        v-if="address || !error"
         v-model="typed"
-        :label="t('Type {address} to confirm', { address })"
+        :label="t('Type {address} to confirm', { address: address ?? '…' })"
         block
         required
         autocomplete="off"
       />
       <DangerRefusal :error="error" :stale="stale" @reload="$emit('reload')" />
     </form>
-    <template #footer>
-      <GTButton variant="secondary" size="sm" @click="open = false">{{ t('Cancel') }}</GTButton>
-      <GTButton variant="negative" size="sm" type="submit" :form="id" :loading="busy" :disabled="!ready">{{ confirmLabel }}</GTButton>
-    </template>
-  </GTModal>
+  </GTConfirmDialog>
 </template>
 
 <style scoped>

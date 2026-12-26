@@ -85,7 +85,6 @@ function open(item: CommandPaletteItem) {
     :select-hint="t('open')"
     :close-hint="t('close')"
     :key-names="keyNames(t)"
-    :close-label="t('Close')"
     :close-on-select="false"
     @update:open="(v: boolean) => (shell.palette.value = v)"
     @select="open"

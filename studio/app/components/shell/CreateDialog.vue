@@ -106,7 +106,7 @@ function refusal(status: number | undefined): string {
 </script>
 
 <template>
-  <GTModal :open="open" :title="title" :close-label="t('Close')" @update:open="(v: boolean) => !v && close()">
+  <GTModal :open="open" :title="title" @update:open="(v: boolean) => !v && close()">
     <div v-if="left" class="rz-create">
       <InvitationsPassOn v-for="i in left.links" :key="i.id" :invitation="i" />
       <GTAlert v-if="left.failed.length" variant="warning">

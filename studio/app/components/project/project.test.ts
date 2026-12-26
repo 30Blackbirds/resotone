@@ -69,11 +69,23 @@ describe('Delete project', () => {
     await press('Delete project')
     expect([...document.body.querySelectorAll('[role="dialog"] li')].map((l) => l.textContent)).toEqual(['1 document', '3 files', '1 API key', '0 webhooks', '2 members'])
     expect(dialogText()).toContain('until the administrator of this installation removes it for good')
+    await vi.waitFor(() => expect(document.activeElement).toBe(field('Type band to confirm')))
     expect(button('Delete project')!.disabled).toBe(true)
     await type('Type band to confirm', 'band')
-    await submit()
+    await press('Delete project')
     expect(writes()).toEqual([[DELETE, undefined, '"7"']])
     expect(endAccess).toHaveBeenCalledOnce()
+  })
+
+  it('has the focus in the field from the start, before the address is known', async () => {
+    answer('GET /api/v1/projects/p1?counts=1', () => new Promise(() => {}))
+    await open()
+    await press('Delete project')
+    await vi.waitFor(() => expect(document.activeElement).toBe(field('Type … to confirm')))
+    await type('Type … to confirm', '…')
+    expect(button('Delete project')!.disabled).toBe(true)
+    await submit()
+    expect(writes()).toEqual([])
   })
 
   it('deletes nothing for a version that is no longer the newest, until it is reloaded', async () => {

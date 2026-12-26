@@ -581,7 +581,8 @@ async function remove() {
         <div class="cs__fields">
           <div class="cs__fieldlist">
             <p v-if="!draft.length" class="cs__muted cs__none">{{ t('No fields yet') }}</p>
-            <FieldList :fields="draft" :selected="field?.key ?? ''" :can-edit="canEdit" @select="(k) => (fieldKey = k)" @move="move" />
+            <!-- A list of its own for each component: the rows of the last one would stay a moment. -->
+            <FieldList :key="current.id" :fields="draft" :selected="field?.key ?? ''" :can-edit="canEdit" @select="(k) => (fieldKey = k)" @move="move" />
             <button v-if="canEdit" type="button" class="cs__add" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add field') }}</button>
             <p v-if="canEdit" class="cs__note"><GTIcon name="info-circle" size="sm" aria-hidden="true" /><span>{{ t('Drag to change the order editors see. A change takes effect at once, with no new release') }}</span></p>
             <p v-if="current.kind === 'global'" class="cs__note"><GTIcon name="info-circle" size="sm" aria-hidden="true" /><span>{{ t('A global component is edited in Global settings, not as a page') }}</span></p>
@@ -616,7 +617,7 @@ async function remove() {
       </div>
     </div>
 
-    <GTModal v-model:open="form.open" :title="form.renaming ? t('Rename component') : t('New component')" :close-label="t('Close')">
+    <GTModal v-model:open="form.open" :title="form.renaming ? t('Rename component') : t('New component')">
       <GTStack as="form" @submit.prevent="submit">
         <GTAlert v-if="form.error" variant="error" role="alert">{{ form.error }}</GTAlert>
         <GTInput v-model="form.name" :label="t('Technical name')" name="component-name" block required :error-text="formError" @input="form.warned = false" />
@@ -631,7 +632,7 @@ async function remove() {
       </template>
     </GTModal>
 
-    <GTModal v-model:open="adding.open" :title="adding.copyOf ? t('Duplicate field') : t('Add field')" :close-label="t('Close')">
+    <GTModal v-model:open="adding.open" :title="adding.copyOf ? t('Duplicate field') : t('Add field')">
       <GTStack as="form" @submit.prevent="add">
         <GTInput v-model="adding.name" :label="t('Name')" name="new-field-name" block required :error-text="addingError" />
         <template v-if="!adding.copyOf">
@@ -647,7 +648,7 @@ async function remove() {
       </template>
     </GTModal>
 
-    <GTModal v-model:open="retype.open" :title="t('Change the type?')" :close-label="t('Close')">
+    <GTModal v-model:open="retype.open" :title="t('Change the type?')">
       <GTStack>
         <GTAlert v-if="retype.preview?.lost" variant="warning">
           {{ t('{lost} of {values} stored values do not fit the new type and would be lost. Change or empty them first.', { lost: retype.preview.lost, values: retype.preview.values }) }}
@@ -662,7 +663,6 @@ async function remove() {
     </GTModal>
 
     <GTConfirmDialog
-      :close-label="t('Close')"
       v-model:open="dropping.open"
       :title="t('Delete the field {name}?', { name: dropping.name })"
       :message="dropping.message"
@@ -673,7 +673,6 @@ async function remove() {
       @confirm="drop"
     />
     <GTConfirmDialog
-      :close-label="t('Close')"
       v-model:open="deleting.open"
       :title="t('Delete the component {name}?', { name: current?.name ?? '' })"
       :message="t('No field and no document uses it. It cannot be restored.')"
@@ -684,7 +683,6 @@ async function remove() {
       @confirm="remove"
     />
     <GTConfirmDialog
-      :close-label="t('Close')"
       v-model:open="askRename"
       :title="t('Rename fields?')"
       :message="t('Stored values follow the new names: {names}. A site that reads the old names stops finding them.', { names: renames.map((f) => t('{from} to {to}', { from: f.was, to: f.name })).join(', ') })"
@@ -693,7 +691,6 @@ async function remove() {
       @confirm="send"
     />
     <GTConfirmDialog
-      :close-label="t('Close')"
       :open="!!next"
       :title="t('Leave without saving?')"
       :message="t('Your changes in {name} are not saved.', { name: current?.name ?? '' })"

@@ -11,7 +11,6 @@ const { t } = useT()
 
 <template>
   <GTConfirmDialog
-    :close-label="t('Close')"
     v-model:open="open"
     :title="t('Remove {name} from {org}?', { name, org })"
     :confirm-label="t('Remove member')"

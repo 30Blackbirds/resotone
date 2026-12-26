@@ -86,7 +86,6 @@ const dialog = computed(() => {
     <GTOverflowMenu v-if="items.length" :items="items" align="right" :aria-label="t('More publishing actions')" @select="pick" />
 
     <GTConfirmDialog
-      :close-label="t('Close')"
       :open="!!confirm"
       :title="dialog.title"
       :message="dialog.message"
@@ -97,7 +96,7 @@ const dialog = computed(() => {
       @confirm="confirmed"
     />
 
-    <GTModal :open="later" :title="t('Publish later')" :close-label="t('Close')" @update:open="(v: boolean) => (later = v)">
+    <GTModal :open="later" :title="t('Publish later')" @update:open="(v: boolean) => (later = v)">
       <GTDateInput v-model="date" :label="t('Date')" :day-label="t('Day')" :month-label="t('Month')" :year-label="t('Year')" />
       <GTInput v-model="time" :label="t('Time')" :help-text="t('Your own time zone, for example 09:00')" :char-width="8" />
       <GTAlert v-if="problem" variant="error">{{ problem }}</GTAlert>
