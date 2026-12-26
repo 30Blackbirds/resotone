@@ -12,6 +12,7 @@ Feature: Alt text asked for after upload
     And I drop two images on Media
     Then I am asked for the alt text of an image
     When I describe the image
+    And I go on to the next image
     Then I am asked for the alt text of the other image
 
   @AC-2

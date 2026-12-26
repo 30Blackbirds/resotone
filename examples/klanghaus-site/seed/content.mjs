@@ -2,13 +2,13 @@
 // policy are 30blackbirds.dk's own text, moved unchanged; the bunker page is TEST
 // CONTENT written for this example and says so on the page.
 //
-// `img('name')` is replaced by the uploaded asset id (seed.mjs uploads
+// `img('name', 'alt text')` is replaced by the uploaded asset id (seed.mjs uploads
 // seed/images/<name>.jpg first). i18n fields are { da: '…' }.
 import { readFileSync } from 'node:fs'
 
 const da = (s) => ({ da: s })
 const b = (type, fields) => ({ _type: type, ...fields })
-export const img = (name) => ({ __img: name })
+export const img = (name, alt) => ({ __img: name, alt })
 
 const MAIL = 'mail@30blackbirds.dk'
 const WAITLIST_URL = 'https://forms.clickup.com/90122143481/f/2kxv5hqt-732/JU53YTR3DCQXV9JFHT'
@@ -17,7 +17,7 @@ const studio = (nr, m2, availableFrom = '') =>
   ({ title: da(`Studie ${nr}`), body: da(`${m2} m²`), icon: availableFrom })
 
 const imagesRow = (...names) =>
-  b('columns', { columns: names.map(([name, alt]) => ({ content: [b('image', { asset: img(name), alt: da(alt) })] })) })
+  b('columns', { columns: names.map(([name, alt]) => ({ content: [b('image', { asset: img(name, alt) })] })) })
 
 export const pages = [
   {
@@ -35,8 +35,7 @@ export const pages = [
           subheading: da(
             'Ti lydregulerede studier i ét hus, drevet af musikere siden 2015. Dit eget faste rum — og et hus fuld af folk der laver det samme som dig.',
           ),
-          image: img('studie-lydisolering-1000'),
-          imageAlt: da('Tomt lydstudie hos 30blackbirds med synlig akustik-lamelvæg og vindue'),
+          image: img('studie-lydisolering-1000', 'Tomt lydstudie hos 30blackbirds med synlig akustik-lamelvæg og vindue'),
           ctaLabel: da('Hør om ledige studier →'),
           ctaHref: '#kontakt',
           secondaryCtaLabel: da('Se studierne'),

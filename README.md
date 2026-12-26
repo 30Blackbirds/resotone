@@ -991,8 +991,8 @@ asset · reference · blocks · array`.
 - `array` — a list. With `of:` (sub-fields) each element is an object; with `items: string` each
   element is a string (`{ name: tags, type: array, items: string }`). Add `options: [a, b]` to limit
   the items to those values with no repeats; Studio then shows a multi-select. Arrays nest: an
-  object array may contain string arrays (`timeline[].tech[]`), and an `asset` field next to an
-  `alt` string inside the elements gives an image with its own alt text (`gallery[]` = `{asset, alt}`).
+  object array may contain string arrays (`timeline[].tech[]`). For several files use an `asset`
+  field with `multiple`; each is delivered with the alt text written on the file.
   Errors name the element, e.g. `project.timeline[0].tech[1]`.
 
 - **`_key` on array items.** Every object item of an object array, at any depth (also inside block
@@ -1008,14 +1008,16 @@ asset · reference · blocks · array`.
   URL or an `<iframe>` embed snippet (or send the stored object back); it is stored and delivered as
   `{provider, id, url, options}`. See [Media embeds](#media-embeds). Also available as the
   `media_embed` block (`embed` + optional `title`) in `post`, `page` and `lesson` bodies.
-- `asset` — an asset id, or `{ "asset": "<id>", "alt": "…" }` when the field carries its own alt
-  text (`alt` is a string, or a locale-keyed object such as `{"da": "…", "en": "…"}`, at most 1000
-  bytes each). Delivery returns the resolved asset `{url, width, height, sizeBytes}` plus `id`, and
-  `alt` when one is set. When Resotone serves the asset bytes itself (disk or in-memory backend)
-  an image it can resize also gets `srcset: {avif, webp}`, ready `srcset` values for a `<picture>`
-  element (see [docs/images.md](docs/images.md)) (a translated alt is resolved to the request's locale, with the usual
-  fallback). `id` is also added to the asset of an image block. An asset that does not resolve is
-  passed through as stored.
+- `asset` — an asset id. Alt text is written once, on the file, in each language of the project;
+  delivery returns the resolved asset `{url, width, height, sizeBytes}` plus `id`, `alt` in the
+  request's locale and, for an image, `decorative`. A value with its own alt text, `{ "asset":
+  "<id>", "alt": "…" }`, is still accepted (`alt` is a string, or a locale-keyed object such as
+  `{"da": "…", "en": "…"}`, at most 1000 bytes each) and wins over the file's. When Resotone serves
+  the asset bytes itself (disk or in-memory backend) an image it can resize also gets `srcset:
+  {avif, webp}`, ready `srcset` values for a `<picture>` element (see
+  [docs/images.md](docs/images.md)) (a translated alt is resolved to the request's locale, with the
+  usual fallback). `id` is also added to the asset of an image block. An asset that does not resolve
+  is passed through as stored.
 
 `GET /api/v1/schema` serves the registry so an editor can generate its own forms and
 block palette from it.

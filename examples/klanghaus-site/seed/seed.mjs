@@ -31,11 +31,13 @@ async function call(method, path, body) {
   return text ? JSON.parse(text) : null
 }
 
-async function upload(name) {
+async function upload(name, alt) {
   const form = new FormData()
   const bytes = await readFile(new URL(`./images/${name}.jpg`, import.meta.url))
   form.append('file', new Blob([bytes], { type: 'image/jpeg' }), `${name}.jpg`)
   const asset = await call('POST', '/api/v1/assets', form)
+  // Alt text belongs to the file, and is delivered wherever the image is used.
+  if (alt) await call('PATCH', `/api/v1/assets/${asset.id}`, { alt })
   return asset.id
 }
 
@@ -44,7 +46,7 @@ async function resolveImages(value, ids) {
   if (Array.isArray(value)) return Promise.all(value.map((v) => resolveImages(v, ids)))
   if (value && typeof value === 'object') {
     if ('__img' in value) {
-      if (!ids.has(value.__img)) ids.set(value.__img, await upload(value.__img))
+      if (!ids.has(value.__img)) ids.set(value.__img, await upload(value.__img, value.alt))
       return ids.get(value.__img)
     }
     const out = {}

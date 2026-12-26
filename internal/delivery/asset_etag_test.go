@@ -25,7 +25,7 @@ const (
 // store stops resolving an asset whose row has deleted_at set.
 type binnableAssets struct{ binned bool }
 
-func (b *binnableAssets) ResolveAsset(_ context.Context, _ uuid.UUID, id string) (map[string]any, bool) {
+func (b *binnableAssets) ResolveAsset(_ context.Context, _ uuid.UUID, id, _ string) (map[string]any, bool) {
 	if id != coverID || b.binned {
 		return nil, false
 	}

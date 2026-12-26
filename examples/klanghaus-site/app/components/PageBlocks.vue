@@ -53,7 +53,7 @@ const contactCard = (s: Section) => s.blocks.filter((b) => b._type === 'rich_tex
           </div>
         </div>
         <div v-if="assetUrl(hero(s)!.image)" class="kh-hero__visual" v-bind="ed(hero(s)!._i, 'image')">
-          <img :src="assetUrl(hero(s)!.image)" :alt="str(hero(s)!.imageAlt)" width="1000" height="750" loading="eager" fetchpriority="high" decoding="async" />
+          <img :src="assetUrl(hero(s)!.image)" :alt="str((hero(s)!.image as { alt?: unknown }).alt)" width="1000" height="750" loading="eager" fetchpriority="high" decoding="async" />
         </div>
       </div>
       <div v-if="facts(s)" class="kh-facts">

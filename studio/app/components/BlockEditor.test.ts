@@ -34,7 +34,7 @@ function make(body: unknown[]) {
     global: {
       plugins: [plugins],
       components: { BlockEditor, SchemaField },
-      stubs: { RichTextField: true, EditorAssetPicker: true },
+      stubs: { RichTextField: true, AssetPicker: true },
       provide: { [MARK_EMPTY as symbol]: ref(true) },
     },
     attachTo: document.body,

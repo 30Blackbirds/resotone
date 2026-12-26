@@ -4,9 +4,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -156,6 +158,14 @@ func (h *Handlers) uploadAsset(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Folder = &id
 	}
+	switch r.FormValue("duplicate") {
+	case "", "keep":
+	case "refuse":
+		in.RefuseDuplicate = true
+	default:
+		writeJSON(w, http.StatusBadRequest, errBody("duplicate must be keep or refuse"))
+		return
+	}
 	// The client's Content-Type is not passed on: the media service decides
 	// the type from the bytes (KH-1011).
 	a, err := h.media.Add(r.Context(), tid, in)
@@ -224,11 +234,11 @@ func assetFilter(r *http.Request) (media.ListFilter, error) {
 		}
 		f.Folder = &id
 	}
-	kind, err := media.ParseKindFilter(q.Get("kind"))
+	kinds, err := media.ParseKindFilter(q.Get("kind"))
 	if err != nil {
 		return f, errors.New("kind must be image, document, video or audio")
 	}
-	f.Kind = kind
+	f.Kinds = kinds
 	switch q.Get("unused") {
 	case "", "false":
 	case "true":
@@ -299,16 +309,21 @@ func (h *Handlers) getAsset(w http.ResponseWriter, r *http.Request) {
 // raw so that a key sent as null (move to the top level, clear the point) is
 // told apart from a key not sent.
 type assetPatch struct {
-	Filename  *string         `json:"filename"`
-	Alt       *string         `json:"alt"`
-	Copyright *string         `json:"copyright"`
-	Tags      *[]string       `json:"tags"`
-	FolderID  json.RawMessage `json:"folderId"`
-	Focus     json.RawMessage `json:"focus"`
+	Filename   *string           `json:"filename"`
+	Alt        *string           `json:"alt"`
+	AltTexts   map[string]string `json:"altTexts"`
+	Decorative *bool             `json:"decorative"`
+	Copyright  *string           `json:"copyright"`
+	Tags       *[]string         `json:"tags"`
+	FolderID   json.RawMessage   `json:"folderId"`
+	Focus      json.RawMessage   `json:"focus"`
 }
 
 func (b assetPatch) toPatch() (media.Patch, error) {
-	p := media.Patch{Filename: b.Filename, Alt: b.Alt, Copyright: b.Copyright, Tags: b.Tags}
+	p := media.Patch{
+		Filename: b.Filename, Alt: b.Alt, AltTexts: b.AltTexts, Decorative: b.Decorative,
+		Copyright: b.Copyright, Tags: b.Tags,
+	}
 	if b.FolderID != nil {
 		p.FolderSet = true
 		if err := json.Unmarshal(b.FolderID, &p.Folder); err != nil {
@@ -328,7 +343,8 @@ func (b assetPatch) toPatch() (media.Patch, error) {
 func (b assetPatch) changed() []string {
 	var out []string
 	for name, set := range map[string]bool{
-		"filename": b.Filename != nil, "alt": b.Alt != nil, "copyright": b.Copyright != nil,
+		"filename": b.Filename != nil, "alt": b.Alt != nil, "altTexts": b.AltTexts != nil,
+		"decorative": b.Decorative != nil, "copyright": b.Copyright != nil,
 		"tags": b.Tags != nil, "folder": b.FolderID != nil, "focus": b.Focus != nil,
 	} {
 		if set {
@@ -359,16 +375,21 @@ func (h *Handlers) patchAsset(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
 		return
 	}
+	// The main language has one place, so its text can never be two texts.
+	if _, ok := p.AltTexts[h.defaultLocale]; ok {
+		h.writeMediaErr(w, r, fmt.Errorf("%w: the alt text in %s is alt, not altTexts", media.ErrInvalid, h.defaultLocale))
+		return
+	}
 	a, err := h.media.Update(r.Context(), tid, id, p)
 	if err != nil {
 		h.writeMediaErr(w, r, err)
 		return
 	}
-	event := "media.updated"
-	if p.FolderSet && body.Filename == nil && body.Alt == nil && body.Copyright == nil && body.Tags == nil && body.Focus == nil {
+	event, changed := "media.updated", body.changed()
+	if slices.Equal(changed, []string{"folder"}) {
 		event = "media.moved"
 	}
-	h.auditEvent(r, event, a.ID, "properties", body.changed())
+	h.auditEvent(r, event, a.ID, "properties", changed)
 	writeJSON(w, http.StatusOK, h.assetWithURL(a))
 }
 
@@ -637,6 +658,7 @@ func (h *Handlers) writeKnownMediaErr(w http.ResponseWriter, r *http.Request, er
 		inUse      *media.InUseError
 		notEmpty   *media.FolderNotEmptyError
 		unknownTag *media.UnknownTagError
+		duplicate  *media.DuplicateError
 	)
 	coded := func(status int, code, msg string, extra ...any) {
 		body := map[string]any{"error": msg, "code": code}
@@ -661,6 +683,9 @@ func (h *Handlers) writeKnownMediaErr(w http.ResponseWriter, r *http.Request, er
 	case errors.As(err, &notEmpty):
 		coded(http.StatusConflict, "folder_not_empty",
 			"the folder holds "+strconv.Itoa(notEmpty.Count)+" files; move or delete them first", "count", notEmpty.Count)
+	case errors.As(err, &duplicate):
+		h.auditEvent(r, "media.upload_refused", duplicate.Asset.ID, "reason", "duplicate")
+		coded(http.StatusConflict, "duplicate", "the library has this file already", "asset", h.assetWithURL(duplicate.Asset))
 	case errors.As(err, &tooLarge):
 		h.auditEvent(r, "media.upload_refused", uuid.Nil, "reason", "too_large")
 		writeTooLarge(w, tooLarge.Max)

@@ -58,10 +58,18 @@ type Asset struct {
 	SizeBytes  int64     `json:"sizeBytes"`
 	Width      *int      `json:"width,omitempty"`
 	Height     *int      `json:"height,omitempty"`
+	// Pages is how many pages a PDF has, nil when that is not known.
+	Pages *int `json:"pages,omitempty"`
 	// FolderID is nil at the top level.
-	FolderID  *uuid.UUID `json:"folderId"`
-	Alt       string     `json:"alt"`
-	Copyright string     `json:"copyright"`
+	FolderID *uuid.UUID `json:"folderId"`
+	// Alt is the alt text in the installation's main language, AltTexts the
+	// other languages by language tag. See AltFor.
+	Alt      string            `json:"alt"`
+	AltTexts map[string]string `json:"altTexts"`
+	// Decorative marks an image that needs no alt text. The texts are kept,
+	// and count again when the mark is taken off.
+	Decorative bool   `json:"decorative"`
+	Copyright  string `json:"copyright"`
 	// Focus is where crops keep focus, nil when unset. Images only.
 	Focus     *Focus    `json:"focus"`
 	Tags      []string  `json:"tags"`
@@ -70,7 +78,28 @@ type Asset struct {
 	// DeletedAt is the bin. Omitted when nil so a live asset's JSON is unchanged
 	// for every existing consumer.
 	DeletedAt *time.Time `json:"deletedAt,omitempty"`
+	// VariantsFailed says the image's smaller versions could not be made; the
+	// original is served as ever.
+	VariantsFailed bool `json:"variantsFailed"`
+	// ContentHash is the SHA-256 of the bytes, "" when not known yet.
+	ContentHash string `json:"-"`
 }
+
+// AltFor is the alt text a site gets in a language: the one in that language,
+// or the main language's; none for a decorative image.
+func (a Asset) AltFor(locale string) string {
+	if a.Decorative {
+		return ""
+	}
+	if t := a.AltTexts[locale]; t != "" {
+		return t
+	}
+	return a.Alt
+}
+
+// Described reports whether the image satisfies a rule that asks for alt text:
+// it has one that every language falls back on, or it needs none.
+func (a Asset) Described() bool { return a.Decorative || a.Alt != "" }
 
 // Focus is a point in an image, each coordinate relative: 0 is the left or top
 // edge, 1 the right or bottom one.
@@ -108,8 +137,8 @@ type ListFilter struct {
 	// Query matches the file name, alt text and tags, ignoring case and
 	// accents (see NormalizeSearch).
 	Query string
-	// Kind is one of the KindFilter values; empty lists every kind.
-	Kind KindFilter
+	// Kinds are the kinds to list; empty lists every kind.
+	Kinds []KindFilter
 	// Unused lists only files no document uses (see UsageFinder).
 	Unused bool
 	// Limit caps the page; 0 means no cap. After continues after a cursor.
@@ -135,14 +164,17 @@ type Page struct {
 // distinguishes "move to the top level" (FolderSet with a nil Folder) from
 // "do not move"; FocusSet does the same for clearing the focus point.
 type Patch struct {
-	Filename  *string
-	Alt       *string
-	Copyright *string
-	Tags      *[]string
-	FolderSet bool
-	Folder    *uuid.UUID
-	FocusSet  bool
-	Focus     *Focus
+	Filename *string
+	Alt      *string
+	// AltTexts changes the languages it names; "" takes a language's text away.
+	AltTexts   map[string]string
+	Decorative *bool
+	Copyright  *string
+	Tags       *[]string
+	FolderSet  bool
+	Folder     *uuid.UUID
+	FocusSet   bool
+	Focus      *Focus
 }
 
 // Content is a file's stored bytes as the store records them: what Upload
@@ -154,6 +186,15 @@ type Content struct {
 	SizeBytes  int64
 	Width      *int
 	Height     *int
+	Pages      *int
+	Hash       string
+}
+
+// Facts are what the server learns about a file after it was stored. A nil
+// fact is left as it is.
+type Facts struct {
+	Hash           *string
+	VariantsFailed *bool
 }
 
 // Store is the tenant-scoped persistence contract for asset metadata.
@@ -170,6 +211,12 @@ type Store interface {
 	// SetContent points a live asset at new bytes, keeping its id and details.
 	// The old bytes are queued for deletion in the same step (DeletionQueue).
 	SetContent(ctx context.Context, tenantID, id uuid.UUID, c Content) (Asset, error)
+	// SameContent lists live files that have this hash, or this size and no
+	// hash yet, those with the hash first.
+	SameContent(ctx context.Context, tenantID uuid.UUID, hash string, size int64, limit int) ([]Asset, error)
+	// SetFacts records facts about a's bytes. It is no edit: the file's change
+	// time stays. ErrNotFound when the file is gone or has other bytes by now.
+	SetFacts(ctx context.Context, a Asset, f Facts) error
 	// SoftDelete moves an asset to the bin and returns it. The stored bytes are
 	// NOT touched — see migrations/0009.
 	SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)

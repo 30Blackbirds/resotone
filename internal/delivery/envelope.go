@@ -16,7 +16,7 @@ import (
 // (`{url, width?, height?, sizeBytes?, srcset?}`) so Nitro renders ready URLs.
 // Wired from the media service in app.go.
 type AssetResolver interface {
-	ResolveAsset(ctx context.Context, tenantID uuid.UUID, assetID string) (map[string]any, bool)
+	ResolveAsset(ctx context.Context, tenantID uuid.UUID, assetID, locale string) (map[string]any, bool)
 }
 
 // Envelope is the delivery shape consumers depend on: metadata + resolved
@@ -133,10 +133,19 @@ func shapeImageBlock(m map[string]any) {
 	// A block's own alt text wins over the file's, but only when it says
 	// something: an empty block alt keeps the file's (US-R282).
 	if alt, ok := m["alt"]; ok {
-		if s, isStr := alt.(string); !isStr || s != "" {
-			asset["alt"] = alt
+		if alt != nil && alt != "" {
+			setOwnAlt(asset, alt)
 		}
 		delete(m, "alt")
+	}
+}
+
+// setOwnAlt gives a delivered file the alt text stored beside it, which wins
+// over the file's. An image that is described here is not decorative here.
+func setOwnAlt(asset map[string]any, alt any) {
+	asset["alt"] = alt
+	if _, ok := asset["decorative"]; ok {
+		asset["decorative"] = false
 	}
 }
 
@@ -216,7 +225,7 @@ func (rc *resolveCtx) resolveAsset(v any) any {
 	if !isID || rc.assets == nil {
 		return v
 	}
-	a, ok := rc.assets.ResolveAsset(rc.ctx, rc.tenantID, id)
+	a, ok := rc.assets.ResolveAsset(rc.ctx, rc.tenantID, id, rc.locale)
 	if !ok {
 		return v
 	}
@@ -228,11 +237,11 @@ func (rc *resolveCtx) resolveAsset(v any) any {
 	switch t := alt.(type) {
 	case string:
 		if t != "" {
-			out["alt"] = t
+			setOwnAlt(out, t)
 		}
 	case map[string]any:
 		if s, ok := rc.resolveI18n(t).(string); ok && s != "" {
-			out["alt"] = s
+			setOwnAlt(out, s)
 		}
 	}
 	return out

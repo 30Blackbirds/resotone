@@ -180,7 +180,7 @@ func matches(a Asset, f ListFilter) bool {
 	if f.Folder != nil && (a.FolderID == nil || *a.FolderID != *f.Folder) {
 		return false
 	}
-	return f.Kind.Matches(a.Mime) && MatchesQuery(SearchText(a), f.Query)
+	return (len(f.Kinds) == 0 || slices.Contains(f.Kinds, KindOf(a.Mime))) && MatchesQuery(SearchText(a), f.Query)
 }
 
 func (s *MemoryStore) Update(_ context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error) {
@@ -213,9 +213,47 @@ func (s *MemoryStore) SetContent(_ context.Context, tenantID, id uuid.UUID, c Co
 		s.queueLocked(tenantID, a.StorageKey)
 	}
 	a.Kind, a.StorageKey, a.Mime, a.SizeBytes, a.Width, a.Height = c.Kind, c.StorageKey, c.Mime, c.SizeBytes, c.Width, c.Height
+	a.Pages, a.ContentHash, a.VariantsFailed = c.Pages, c.Hash, false
 	a.UpdatedAt = s.now().UTC()
 	s.byID[id] = a
 	return clone(a), nil
+}
+
+// SameContent implements Store.
+func (s *MemoryStore) SameContent(_ context.Context, tenantID uuid.UUID, hash string, size int64, limit int) ([]Asset, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []Asset{}
+	for _, a := range s.byID {
+		if a.TenantID == tenantID && !a.IsDeleted() && a.SizeBytes == size && (a.ContentHash == hash || a.ContentHash == "") {
+			out = append(out, clone(a))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ContentHash != out[j].ContentHash {
+			return out[i].ContentHash == hash
+		}
+		return before(out[i], out[j])
+	})
+	return out[:min(len(out), limit)], nil
+}
+
+// SetFacts implements Store.
+func (s *MemoryStore) SetFacts(_ context.Context, a Asset, f Facts) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.byID[a.ID]
+	if !ok || cur.TenantID != a.TenantID || cur.StorageKey != a.StorageKey {
+		return ErrNotFound
+	}
+	if f.Hash != nil {
+		cur.ContentHash = *f.Hash
+	}
+	if f.VariantsFailed != nil {
+		cur.VariantsFailed = *f.VariantsFailed
+	}
+	s.byID[a.ID] = cur
+	return nil
 }
 
 // SoftDelete moves the asset to the bin. Idempotence is NOT offered: deleting an
@@ -399,7 +437,9 @@ func clone(a Asset) Asset {
 	if c.Tags == nil {
 		c.Tags = []string{}
 	}
+	c.AltTexts = mergeTexts(a.AltTexts, nil)
 	c.DeletedAt = clonePtr(a.DeletedAt)
+	c.Pages = clonePtr(a.Pages)
 	c.Width = clonePtr(a.Width)
 	c.Height = clonePtr(a.Height)
 	c.FolderID = clonePtr(a.FolderID)

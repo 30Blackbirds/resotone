@@ -8,6 +8,7 @@ package fixture
 import (
 	"embed"
 	"io/fs"
+	"slices"
 
 	"github.com/30blackbirds/resotone/internal/schema"
 )
@@ -25,6 +26,18 @@ func WithDemo() (*schema.Registry, error) {
 		return nil, err
 	}
 	return schema.Load(files, demo)
+}
+
+// WithImageAlt is Registry with an image component that has its own alt text,
+// as projects made before alt text moved to the file still have it.
+func WithImageAlt() *schema.Registry {
+	model := Components(Must())
+	for i, c := range model {
+		if c.Name == "image" {
+			model[i].Fields = append(slices.Clone(c.Fields), schema.Field{Name: "alt", Type: "string", I18n: true})
+		}
+	}
+	return schema.Build(model)
 }
 
 // Must is Registry for tests, panicking on a broken fixture.

@@ -48,11 +48,11 @@ var languageTag = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$`)
 // ValidLocale reports whether s is a language tag.
 func ValidLocale(s string) bool { return languageTag.MatchString(s) }
 
-// maxLocales is more languages than a site is written in.
-const maxLocales = 50
+// MaxLocales is more languages than a site is written in.
+const MaxLocales = 50
 
 // ErrInvalidLocales is returned by CheckLocales.
-var ErrInvalidLocales = fmt.Errorf("locales must be at most %d language tags like da or en-GB", maxLocales)
+var ErrInvalidLocales = fmt.Errorf("locales must be at most %d language tags like da or en-GB", MaxLocales)
 
 // CheckLocales trims a project's languages and leaves out repeats.
 func CheckLocales(in []string) ([]string, error) {
@@ -66,7 +66,7 @@ func CheckLocales(in []string) ([]string, error) {
 			out = append(out, l)
 		}
 	}
-	if len(out) > maxLocales {
+	if len(out) > MaxLocales {
 		return nil, ErrInvalidLocales
 	}
 	return out, nil

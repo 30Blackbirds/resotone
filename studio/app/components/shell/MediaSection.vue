@@ -37,7 +37,7 @@ watch(
     ref="library"
     v-model:folder="folder"
     :mode="media.state.open ? 'choose' : 'browse'"
-    :kind="media.state.options.kind"
+    :kinds="media.state.options.kinds"
     :multiple="media.state.options.multiple"
     :start-upload="media.state.options.startUpload"
     :can-edit="canEdit"

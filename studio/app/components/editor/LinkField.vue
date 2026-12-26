@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A Link field (US-R234): what it links to, among the kinds the field allows,
 // and whether it opens in a new tab. Stored as {kind, target, newTab}.
-import EditorAssetPicker from '~/components/editor/AssetPicker.vue'
+import AssetPicker from '~/components/editor/AssetPicker.vue'
 import type { Field } from '~/composables/useResonans'
 import { usePages } from '~/composables/usePages'
 import { DEFAULT_LINK_KINDS, linkKinds } from '~/utils/fieldOptions'
@@ -64,7 +64,7 @@ function change(part: Partial<Link>) {
       <option v-if="loading" disabled>{{ t('One moment…') }}</option>
       <option v-for="p in pages" :key="p.id" :value="p.id">{{ p.title || p.slug }}</option>
     </select>
-    <EditorAssetPicker v-else-if="link.kind === 'asset'" :model-value="link.target" @update:model-value="(id: string) => change({ target: id })" />
+    <AssetPicker v-else-if="link.kind === 'asset'" :model-value="link.target" @update:model-value="(id: string) => change({ target: id })" />
     <input
       v-else
       class="rz-input"

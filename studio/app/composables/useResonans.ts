@@ -405,13 +405,13 @@ export function useResonans() {
     method: 'POST' | 'PUT',
     path: string,
     file: File,
-    folder: string | null | undefined,
+    fields: Record<string, string>,
     onProgress?: (fraction: number) => void,
   ): Promise<T> {
     const prefix = auth.enabled.value ? '/proxy' : base
     const fd = new FormData()
     fd.append('file', file)
-    if (folder) fd.append('folder', folder)
+    for (const [name, value] of Object.entries(fields)) fd.append(name, value)
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       const url = `${prefix}${path}`
@@ -512,10 +512,12 @@ export function useResonans() {
     // The media library (docs/api/openapi.yaml, /api/v1/assets and /api/v1/asset-folders).
     listAssets: (q: ListQuery = {}) => req<MediaPage>(`/api/v1/assets${listQuery(q)}`),
     getAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}`),
-    uploadAsset: (file: File, folder?: string | null, onProgress?: (fraction: number) => void) =>
-      upload<MediaAsset>('POST', '/api/v1/assets', file, folder, onProgress),
+    /** `keepDuplicate` stores a file the library has already; without it the
+     *  server refuses, and answers with the one it has (US-R273). */
+    uploadAsset: (file: File, folder?: string | null, onProgress?: (fraction: number) => void, keepDuplicate = false) =>
+      upload<MediaAsset>('POST', '/api/v1/assets', file, { ...(folder ? { folder } : {}), duplicate: keepDuplicate ? 'keep' : 'refuse' }, onProgress),
     replaceAsset: (id: string, file: File, onProgress?: (fraction: number) => void) =>
-      upload<MediaAsset>('PUT', `/api/v1/assets/${id}/content`, file, null, onProgress),
+      upload<MediaAsset>('PUT', `/api/v1/assets/${id}/content`, file, {}, onProgress),
     patchAsset: (id: string, patch: AssetPatch) =>
       req<MediaAsset>(`/api/v1/assets/${id}`, {
         method: 'PATCH',

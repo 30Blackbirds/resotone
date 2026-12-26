@@ -42,3 +42,24 @@ func TestTheExampleModelLoads(t *testing.T) {
 		}
 	}
 }
+
+// Alt text is on the file; only a project from before that keeps a field for
+// it beside the image (US-R282).
+func TestImageHasNoAltFieldOfItsOwn(t *testing.T) {
+	hasAlt := func(r *schema.Registry) bool {
+		for _, c := range r.Model() {
+			for _, f := range c.Fields {
+				if c.Name == "image" && f.Name == "alt" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if hasAlt(Must()) {
+		t.Error("the example model has an alt field beside the image")
+	}
+	if !hasAlt(WithImageAlt()) {
+		t.Error("WithImageAlt has no alt field beside the image")
+	}
+}

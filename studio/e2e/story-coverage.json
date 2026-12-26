@@ -12,7 +12,7 @@
     ],
     "Uploading a file": [
       "US-R273 @AC-1", "US-R273 @AC-2", "US-R273 @AC-3", "US-R273 @AC-5", "US-R274 @AC-1", "US-R274 @AC-5",
-      "US-R275 @AC-1", "US-R275 @AC-2", "US-R276 @AC-2", "US-R276 @AC-3"
+      "US-R273 @AC-7", "US-R275 @AC-1", "US-R275 @AC-2", "US-R276 @AC-2", "US-R276 @AC-3", "US-R290 @AC-2", "US-R290 @AC-4"
     ],
     "Roles and access": [
       "US-R008..US-R009", "US-R035 @AC-1", "US-R035 @AC-9", "US-R031 @AC-5", "US-R031 @AC-7", "US-R043 @AC-13", "US-R130 @AC-9", "US-R131 @AC-6", "US-R134 @AC-7",
@@ -23,7 +23,7 @@
     ],
     "Deletion": [
       "US-R026 @AC-1", "US-R045 @AC-2", "US-R125 @AC-2", "US-R125 @AC-4", "US-R125 @AC-5", "US-R125 @AC-6", "US-R125 @AC-8", "US-R125 @AC-11",
-      "US-R289 @AC-1", "US-R289 @AC-4"
+      "US-R289 @AC-1", "US-R289 @AC-4", "US-R289 @AC-7"
     ]
   },
   "marker": "E2E"

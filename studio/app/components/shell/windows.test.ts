@@ -466,7 +466,7 @@ describe('choosing files (US-R290)', () => {
 
   it('opens Media for whoever asks, and closing it answers null', async () => {
     const w = await mountIt('./ShellOverlay.vue')
-    const asked = useMediaOverlay().open({ kind: 'image' })
+    const asked = useMediaOverlay().open({ kinds: ['image'] })
     await tick()
     expect(route.query.overlay).toBe('media')
     $('.gt-modal__close')!.click()

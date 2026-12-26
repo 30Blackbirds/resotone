@@ -737,8 +737,10 @@ func summarize(d content.Document, env Envelope) map[string]any {
 	}
 	if cover, ok := env.Data["coverImage"].(map[string]any); ok {
 		thumb := map[string]any{"url": cover["url"]}
-		if alt, ok := cover["alt"]; ok {
-			thumb["alt"] = alt
+		for _, k := range []string{"alt", "decorative"} {
+			if v, ok := cover[k]; ok {
+				thumb[k] = v
+			}
 		}
 		s["thumbnail"] = thumb
 	}

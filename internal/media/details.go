@@ -2,12 +2,15 @@ package media
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
 // Limits on what a person types into a file's details. They are generous for
@@ -34,14 +37,22 @@ const (
 	FilterAudio    KindFilter = "audio"
 )
 
-// ParseKindFilter accepts "" (every kind) and the four filter kinds.
-func ParseKindFilter(s string) (KindFilter, error) {
-	switch k := KindFilter(s); k {
-	case "", FilterImage, FilterDocument, FilterVideo, FilterAudio:
-		return k, nil
-	default:
-		return "", fmt.Errorf("%w: kind must be image, document, video or audio", ErrInvalid)
+// ParseKindFilter reads one or more of the four filter kinds, separated by
+// commas. "" is every kind.
+func ParseKindFilter(s string) ([]KindFilter, error) {
+	if s == "" {
+		return nil, nil
 	}
+	var out []KindFilter
+	for _, one := range strings.Split(s, ",") {
+		switch k := KindFilter(one); k {
+		case FilterImage, FilterDocument, FilterVideo, FilterAudio:
+			out = append(out, k)
+		default:
+			return nil, fmt.Errorf("%w: kind must be image, document, video or audio", ErrInvalid)
+		}
+	}
+	return out, nil
 }
 
 // KindOf sorts a stored MIME type into a filter kind.
@@ -57,9 +68,6 @@ func KindOf(mime string) KindFilter {
 		return FilterDocument
 	}
 }
-
-// Matches reports whether a file of this MIME type is in the filter kind.
-func (k KindFilter) Matches(mime string) bool { return k == "" || KindOf(mime) == k }
 
 // folds are letters with no decomposition that a person still types without
 // the mark: searching "oresund" finds "Øresund".
@@ -79,10 +87,14 @@ func NormalizeSearch(s string) string {
 	return strings.Join(strings.Fields(folds.Replace(b.String())), " ")
 }
 
-// SearchText is what the store searches for an asset: its name, alt text and
-// tags, normalized.
+// SearchText is what the store searches for an asset: its name, alt text in
+// every language and tags, normalized.
 func SearchText(a Asset) string {
-	return NormalizeSearch(a.Filename + " " + a.Alt + " " + strings.Join(a.Tags, " "))
+	words := []string{a.Filename, a.Alt}
+	for _, l := range slices.Sorted(maps.Keys(a.AltTexts)) {
+		words = append(words, a.AltTexts[l])
+	}
+	return NormalizeSearch(strings.Join(append(words, a.Tags...), " "))
 }
 
 // MatchesQuery reports whether every word of the query is in the search text.
@@ -199,6 +211,12 @@ func CleanPatch(a Asset, p Patch) (Patch, error) {
 		}
 		p.Alt = &v
 	}
+	if p.AltTexts, err = cleanAltTexts(a, p.AltTexts); err != nil {
+		return Patch{}, err
+	}
+	if p.Decorative != nil && *p.Decorative && a.Kind != KindImage {
+		return Patch{}, fmt.Errorf("%w: only an image can be decorative", ErrInvalid)
+	}
 	if p.Copyright != nil {
 		var v string
 		if v, err = cleanText(*p.Copyright, MaxCopyrightLen, "the copyright"); err != nil {
@@ -224,6 +242,39 @@ func CleanPatch(a Asset, p Patch) (Patch, error) {
 	return p, nil
 }
 
+// cleanAltTexts checks the languages and trims the texts of a patch, and that
+// the file has no more languages after it than a project can have.
+func cleanAltTexts(a Asset, in map[string]string) (map[string]string, error) {
+	if in == nil {
+		return nil, nil
+	}
+	out := make(map[string]string, len(in))
+	for l, text := range in {
+		if !settings.ValidLocale(l) {
+			return nil, fmt.Errorf("%w: altTexts is by language, like da or en-GB", ErrInvalid)
+		}
+		v, err := cleanText(text, MaxAltLen, "the alt text")
+		if err != nil {
+			return nil, err
+		}
+		out[l] = v
+	}
+	if len(mergeTexts(a.AltTexts, out)) > settings.MaxLocales {
+		return nil, fmt.Errorf("%w: a file has alt text in at most %d languages", ErrInvalid, settings.MaxLocales)
+	}
+	return out, nil
+}
+
+// mergeTexts is have with the languages of change set, and taken away where
+// the change is empty.
+func mergeTexts(have, change map[string]string) map[string]string {
+	out := make(map[string]string, len(have)+len(change))
+	maps.Copy(out, have)
+	maps.Copy(out, change)
+	maps.DeleteFunc(out, func(_, text string) bool { return text == "" })
+	return out
+}
+
 // apply returns a with the (clean) patch applied and its search text renewed.
 // The stores share it so memory and Postgres cannot disagree on a patch.
 func (p Patch) apply(a Asset) Asset {
@@ -232,6 +283,10 @@ func (p Patch) apply(a Asset) Asset {
 	}
 	if p.Alt != nil {
 		a.Alt = *p.Alt
+	}
+	a.AltTexts = mergeTexts(a.AltTexts, p.AltTexts)
+	if p.Decorative != nil {
+		a.Decorative = *p.Decorative
 	}
 	if p.Copyright != nil {
 		a.Copyright = *p.Copyright

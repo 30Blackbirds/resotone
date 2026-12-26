@@ -7,11 +7,11 @@
 // frame belongs to the shell: ShellOverlay opens Media while a choice is open.
 
 import { kindOf } from '~/utils/media'
-import type { KindFilter, MediaAsset } from '~/utils/media'
+import type { FileKind, MediaAsset } from '~/utils/media'
 
 export interface MediaPickOptions {
-  /** Only files of this kind can be chosen ('' = any). */
-  kind?: KindFilter
+  /** Only files of these kinds can be chosen (none = any). */
+  kinds?: FileKind[]
   /** Allow more than one file. */
   multiple?: boolean
   /** Open the upload at once (a field with no file yet). */
@@ -49,8 +49,8 @@ export function useMediaOverlay() {
     },
     /** The person chose: files outside the asked kind or count are dropped. */
     choose(assets: MediaAsset[]) {
-      const { kind, multiple } = state.options
-      let picked = kind ? assets.filter((a) => kindOf(a.mime) === kind) : assets
+      const { kinds, multiple } = state.options
+      let picked = kinds?.length ? assets.filter((a) => kinds.includes(kindOf(a.mime))) : assets
       if (!multiple) picked = picked.slice(0, 1)
       finish(picked)
     },

@@ -206,13 +206,17 @@ func TestPostgresFiltersAndPaging(t *testing.T) {
 	pgFile(t, app, tenant, Asset{Kind: KindFile, Filename: "d.mp3", Mime: "audio/mpeg"})
 	pgFile(t, app, tenant, Asset{Kind: KindImage, Filename: "e.jpg", Mime: "image/jpeg", FolderID: &f.ID})
 
-	for kind, want := range map[KindFilter]int{FilterImage: 2, FilterDocument: 1, FilterVideo: 1, FilterAudio: 1, "": 5} {
-		page, err := app.List(ctx, tenant, ListFilter{Kind: kind})
+	for kind, want := range map[string]int{"image": 2, "document": 1, "video": 1, "audio": 1, "": 5, "image,document": 3} {
+		kinds, err := ParseKindFilter(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := app.List(ctx, tenant, ListFilter{Kinds: kinds})
 		if err != nil || page.Total != want || len(page.Assets) != want {
 			t.Errorf("kind %q = %d/%d, %v; want %d", kind, len(page.Assets), page.Total, err, want)
 		}
 	}
-	inFolder, _ := app.List(ctx, tenant, ListFilter{Folder: &f.ID, Kind: FilterImage})
+	inFolder, _ := app.List(ctx, tenant, ListFilter{Folder: &f.ID, Kinds: []KindFilter{FilterImage}})
 	if inFolder.Total != 1 || inFolder.Assets[0].Filename != "e.jpg" {
 		t.Errorf("folder + kind = %+v", inFolder)
 	}

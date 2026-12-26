@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -27,6 +28,8 @@ type AssetServer struct {
 	log      *slog.Logger
 	attempts int
 	backoff  time.Duration
+	// failed is told about an image whose versions could not be made.
+	failed func(context.Context, Asset)
 }
 
 // WarmOption adjusts how an AssetServer warms.
@@ -40,6 +43,13 @@ func WithWarmRetry(attempts int, backoff time.Duration) WarmOption {
 
 // WithWarmLogger logs each version made and each that keeps failing.
 func WithWarmLogger(l *slog.Logger) WarmOption { return func(s *AssetServer) { s.log = l } }
+
+// WithWarmFailed is told about each image whose versions could not be made
+// after every attempt. Being too busy to try is not a failure: the asset route
+// makes the version when it is asked for.
+func WithWarmFailed(f func(context.Context, Asset)) WarmOption {
+	return func(s *AssetServer) { s.failed = f }
+}
 
 // NewAssetServer builds the asset route and its warmer on one pipeline. The
 // route serves the files live names.
@@ -102,6 +112,11 @@ func (s *AssetServer) WarmNow(ctx context.Context, a Asset) error {
 		if err := s.warmOne(ctx, a, width, fm); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if s.failed != nil && slices.ContainsFunc(errs, func(err error) bool {
+		return !errors.Is(err, imagevariant.ErrBusy) && ctx.Err() == nil
+	}) {
+		s.failed(ctx, a)
 	}
 	return errors.Join(errs...)
 }

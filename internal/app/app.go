@@ -262,7 +262,7 @@ func Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		assetServer = media.NewAssetServer(server, mediaStore, []media.AssetOption{media.WithVariantCache(cache)}, media.WithWarmLogger(logger))
+		assetServer = media.NewAssetServer(server, mediaStore, []media.AssetOption{media.WithVariantCache(cache)}, media.WithWarmLogger(logger), media.WithWarmFailed(flagFailedVariants(mediaStore, logger)))
 	}
 	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend), mediaOptions(mediaStore, store, assetServer, logger)...)
 
@@ -711,6 +711,18 @@ func projectGate(s *orgs.Store) delivery.ProjectGate {
 	return s
 }
 
+// flagFailedVariants marks a file whose image versions could not be made, so
+// Studio can say so (US-R277).
+func flagFailedVariants(store media.Store, logger *slog.Logger) func(context.Context, media.Asset) {
+	return func(ctx context.Context, a media.Asset) {
+		failed := true
+		// Not found: the file was replaced or deleted meanwhile.
+		if err := store.SetFacts(ctx, a, media.Facts{VariantsFailed: &failed}); err != nil && !errors.Is(err, media.ErrNotFound) {
+			logger.Warn("media_variant_flag_failed", "tenant", a.TenantID.String(), "asset", a.ID.String(), "err", err)
+		}
+	}
+}
+
 // mediaOptions wires where files are used and the image warmer. Postgres finds
 // the documents that may use a file with a query; the in-memory store reads
 // every document of the in-memory content store.
@@ -775,7 +787,7 @@ func documentLister(docs content.Store) media.DocumentLister {
 // delivery envelope carries ready-to-render assets.
 type mediaAssetResolver struct{ media *media.Service }
 
-func (m *mediaAssetResolver) ResolveAsset(ctx context.Context, tenantID uuid.UUID, assetID string) (map[string]any, bool) {
+func (m *mediaAssetResolver) ResolveAsset(ctx context.Context, tenantID uuid.UUID, assetID, locale string) (map[string]any, bool) {
 	id, err := uuid.Parse(assetID)
 	if err != nil {
 		return nil, false
@@ -792,8 +804,11 @@ func (m *mediaAssetResolver) ResolveAsset(ctx context.Context, tenantID uuid.UUI
 		"kind":      string(media.KindOf(a.Mime)),
 		"mime":      a.Mime,
 		"title":     a.Filename,
-		"alt":       a.Alt,
+		"alt":       a.AltFor(locale),
 		"copyright": a.Copyright,
+	}
+	if a.Kind == media.KindImage {
+		out["decorative"] = a.Decorative
 	}
 	if a.Focus != nil {
 		out["focus"] = map[string]any{"x": a.Focus.X, "y": a.Focus.Y}

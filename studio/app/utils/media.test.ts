@@ -5,7 +5,10 @@ import {
   canEditMedia,
   canPurgeMedia,
   checkUpload,
-  diffDetails,
+  altLanguages,
+  detailPatch,
+  fieldKinds,
+  languageName,
   kindOf,
   listQuery,
   type MediaAsset,
@@ -15,34 +18,32 @@ import {
   sizeLine,
 } from './media'
 import { person, tag, text } from '../../test/fake'
+import { image } from '../../test/media'
 
 const rules = { maxBytes: 1024 * 1024, allowedTypes: ['image/*', 'application/pdf'], requireAlt: false }
 
-function asset(over: Partial<MediaAsset> = {}): MediaAsset {
-  return {
-    id: 'a1', kind: 'image', filename: 'hero.jpg', mime: 'image/jpeg', sizeBytes: 10, folderId: null,
-    alt: '', copyright: '', focus: null, tags: [], createdAt: '', updatedAt: '', url: '/_assets/x.jpg',
-    ...over,
-  }
-}
+const asset = (over: Partial<MediaAsset> = {}) => image(1, { filename: 'hero.jpg', alt: '', ...over })
 
 describe('listQuery', () => {
   it('leaves out what is empty', () => {
     expect(listQuery({})).toBe('')
-    expect(listQuery({ q: '   ', kind: '', unused: false, folder: null })).toBe('')
+    expect(listQuery({ q: '   ', kinds: [], unused: false, folder: null })).toBe('')
   })
   it('carries every filter, the search trimmed and encoded', () => {
-    expect(listQuery({ folder: 'f1', q: ' s\u00f8ren & co ', kind: 'image', unused: true, cursor: 'c', limit: 60, deleted: 'only' }))
-      .toBe('?folder=f1&q=s%C3%B8ren+%26+co&kind=image&unused=true&deleted=only&cursor=c&limit=60')
+    expect(listQuery({ folder: 'f1', q: ' s\u00f8ren & co ', kinds: ['image', 'video'], unused: true, cursor: 'c', limit: 60, deleted: 'only' }))
+      .toBe('?folder=f1&q=s%C3%B8ren+%26+co&kind=image%2Cvideo&unused=true&deleted=only&cursor=c&limit=60')
   })
 })
 
 describe('sizeLine', () => {
   it('gives the size in 1024s, in the interface language, and the pixels when known', () => {
-    expect(sizeLine({ sizeBytes: 512 }, 'en')).toBe('512 B')
-    expect(sizeLine({ sizeBytes: 1.5 * 1024 * 1024, width: 1600, height: 900 }, 'en')).toBe('1.5 MB · 1600×900')
-    expect(sizeLine({ sizeBytes: 1.5 * 1024 * 1024 }, 'da')).toBe('1,5 MB')
-    expect(sizeLine({ sizeBytes: 25 * 1024 * 1024, width: null, height: null }, 'en')).toBe('25 MB')
+    expect(sizeLine(t, { sizeBytes: 512 }, 'en')).toBe('512 B')
+    expect(sizeLine(t, { sizeBytes: 1.5 * 1024 * 1024, width: 1600, height: 900 }, 'en')).toBe('1.5 MB · 1600×900')
+    expect(sizeLine(t, { sizeBytes: 1.5 * 1024 * 1024 }, 'da')).toBe('1,5 MB')
+    expect(sizeLine(t, { sizeBytes: 25 * 1024 * 1024, width: null, height: null }, 'en')).toBe('25 MB')
+    // A PDF says how many pages it has (US-R270).
+    expect(sizeLine(t, { sizeBytes: 512, pages: 1 }, 'en')).toBe('512 B · 1 page')
+    expect(sizeLine(t, { sizeBytes: 512, pages: 12 }, 'en')).toBe('512 B · 12 pages')
   })
 })
 
@@ -55,7 +56,21 @@ describe('kindOf', () => {
   })
 })
 
+describe('fieldKinds', () => {
+  it('reads what an asset field allows; all of them, or no rule, is any kind (US-R228)', () => {
+    expect(fieldKinds(['images'])).toEqual(['image'])
+    expect(fieldKinds(['documents', 'images'])).toEqual(['image', 'document'])
+    expect(fieldKinds(undefined)).toEqual([])
+    expect(fieldKinds(['images', 'videos', 'audio', 'documents'])).toEqual([])
+  })
+})
+
 describe('checkUpload', () => {
+  it('refuses a kind the field that asked does not take', () => {
+    expect(checkUpload({ size: 1, type: 'application/pdf' }, rules, ['image'])).toEqual({ reason: 'kind_not_allowed' })
+    expect(checkUpload({ size: 1, type: 'image/png' }, rules, ['image'])).toBeNull()
+  })
+
   it('refuses a file over the limit before sending it', () => {
     expect(checkUpload({ size: 2 * 1024 * 1024, type: 'image/png' }, rules)).toEqual({ reason: 'too_large', maxBytes: 1024 * 1024 })
   })
@@ -76,6 +91,15 @@ describe('alt and focus', () => {
     expect(needsAlt(asset({ alt: '  ' }))).toBe(true)
     expect(needsAlt(asset({ alt: text(0) }))).toBe(false)
     expect(needsAlt(asset({ kind: 'file' }))).toBe(false)
+    expect(needsAlt(asset({ decorative: true }))).toBe(false)
+  })
+  it('has the main language first, then the project\'s, then any with a text (US-R282)', () => {
+    expect(altLanguages('da', ['en', 'da'], asset({ altTexts: { nb: text(1), de: text(0), en: text(2) } }))).toEqual(['da', 'en', 'de', 'nb'])
+  })
+  it('names a language in the interface language, and one nobody knows by its tag', () => {
+    expect(languageName('en', 'da')).toBe('Engelsk')
+    expect(languageName('da', 'en')).toBe('Danish')
+    expect(languageName('??', 'en')).toBe('??')
   })
 })
 
@@ -87,12 +111,17 @@ describe('details', () => {
     expect(parseTags('Summer 2027, S\u00f8 & Fjord!, \u00c5l Caf\u00e9, --x, !!')).toEqual(['summer-2027', 'soe-fjord', 'aal-cafe', 'x'])
     expect(parseTags('')).toEqual([])
   })
-  it('sends only what changed', () => {
-    const a = asset({ alt: 'old', tags: ['x'] })
-    expect(diffDetails(a, { filename: 'hero.jpg ', alt: 'old', copyright: '', tags: ['x'] })).toEqual({})
-    const copyright = `© ${person(1).name}`
-    expect(diffDetails(a, { filename: 'New', alt: 'new', copyright, tags: ['x', 'y'] }))
-      .toEqual({ filename: 'New', alt: 'new', copyright, tags: ['x', 'y'] })
+  it('sends one text, and only when it changed', () => {
+    const a = asset({ alt: text(0), altTexts: { en: text(1) }, tags: ['x'] })
+    expect(detailPatch(a, 'filename', 'hero.jpg ')).toBeNull()
+    expect(detailPatch(a, 'alt', text(0))).toBeNull()
+    expect(detailPatch(a, 'alt', text(2))).toEqual({ alt: text(2) })
+    expect(detailPatch(a, 'alt:en', text(1))).toBeNull()
+    expect(detailPatch(a, 'alt:en', '')).toEqual({ altTexts: { en: '' } })
+    expect(detailPatch(a, 'alt:de', text(2))).toEqual({ altTexts: { de: text(2) } })
+    expect(detailPatch(a, 'copyright', `© ${person(1).name}`)).toEqual({ copyright: `© ${person(1).name}` })
+    expect(detailPatch(a, 'tags', 'X, x')).toBeNull()
+    expect(detailPatch(a, 'tags', 'x, y')).toEqual({ tags: ['x', 'y'] })
   })
   it('adds a page without showing a file twice', () => {
     expect(appendPage([asset({ id: '1' })], [asset({ id: '1' }), asset({ id: '2' })]).map((a) => a.id)).toEqual(['1', '2'])

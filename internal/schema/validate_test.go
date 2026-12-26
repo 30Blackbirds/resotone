@@ -111,7 +111,7 @@ func TestValidatePageMarketingBlocks(t *testing.T) {
 func TestValidateLandingPageSections(t *testing.T) {
 	ok := `{"body": [
 		{"_type": "hero", "eyebrow": {"da": "Lydstudier"}, "heading": {"da": "Velkommen"},
-		 "imageAlt": {"da": "Et studie"}, "secondaryCtaLabel": {"da": "Se mere"}, "secondaryCtaHref": "#a"},
+		 "secondaryCtaLabel": {"da": "Se mere"}, "secondaryCtaHref": "#a"},
 		{"_type": "section_header", "anchor": "a", "eyebrow": {"da": "Studierne"}, "navLabel": {"da": "Rum"},
 		 "heading": {"da": "Et rum der er dit"}, "lead": {"da": "Kort intro."}},
 		{"_type": "feature_grid", "variant": "cards", "features": [{"title": {"da": "Lydreguleret"}}]}

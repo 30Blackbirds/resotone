@@ -165,6 +165,12 @@ func (failingMedia) SetContent(context.Context, uuid.UUID, uuid.UUID, media.Cont
 	return media.Asset{}, errStoreDown
 }
 
+func (failingMedia) SameContent(context.Context, uuid.UUID, string, int64, int) ([]media.Asset, error) {
+	return nil, errStoreDown
+}
+
+func (failingMedia) SetFacts(context.Context, media.Asset, media.Facts) error { return errStoreDown }
+
 func (failingMedia) ListFolders(context.Context, uuid.UUID) ([]media.Folder, error) {
 	return nil, errStoreDown
 }

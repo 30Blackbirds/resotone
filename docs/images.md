@@ -100,6 +100,27 @@ Each value can go straight into a `<source>`:
 Every page that uses the hint asks for the same few variants, so they are computed once and
 then served from the variant cache.
 
+## Alt text in delivery
+
+An image asset in a delivered document always carries `alt` and `decorative`:
+
+```json
+{ "url": "https://…", "alt": "A red door", "decorative": false }
+```
+
+- `alt` is the file's alt text in the requested locale. A language without its own gets the
+  text of the main language (`RESONANS_DEFAULT_LOCALE`). It is `""`, never missing, when the
+  file has none.
+- `decorative` is `true` when the file is marked "No alt text needed". `alt` is then `""`, and
+  the site can render `alt=""` knowing that nobody forgot it. With `decorative` `false`, an
+  empty `alt` means that the text is missing.
+- Alt text stored beside an image in a document, `{"asset": "<id>", "alt": "…"}`, wins over the
+  file's, and `decorative` is then `false`. Studio no longer offers a separate text for a new
+  image, but keeps and delivers the ones that exist.
+
+The details are read at each request, so a change shows on published pages without
+publishing them again.
+
 ## Serving images under the site's own path
 
 A site often wants images under its own origin, for example `https://www.example.com/media/<key>`.
@@ -285,6 +306,10 @@ nor the `404` of a file that is restored later. Only new variants are limited: o
 | AVIF (still) | yes | AVIF image sequences (`avis`) are refused. The rotation property of an AVIF is applied to variants, but not to the recorded size. |
 | GIF | yes, first frame only | No `srcset` hint, so an animation is not stopped by accident. |
 | PDF, ZIP, MP3 | no | Served as uploaded. |
+
+The number of pages of a PDF is read when it is uploaded or replaced, and left out when it
+cannot be. When the WebP and AVIF versions of an image cannot be made, the file is marked
+(`variantsFailed`) and Studio says so; the original is served as before.
 
 The file may be up to 25 MiB. A larger one is answered with `413` and
 `{"error": "the file is larger than 25 MiB"}`. Any other type is answered with `415` and
