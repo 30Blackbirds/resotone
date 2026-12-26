@@ -23,11 +23,62 @@ const (
 	CreationOperator = "operator"
 )
 
+// Management is what the routes need of a store. *Store is the one; the tests
+// of the handlers have one in memory, held to the same contract (US-R056).
+type Management interface {
+	// the signed-in person
+	Me(ctx context.Context, caller uuid.UUID, email string) (Me, error)
+	SetLanguage(ctx context.Context, person uuid.UUID, language string) error
+	AcceptOpen(ctx context.Context, person uuid.UUID, email string) ([]Acceptance, error)
+	HasOpen(ctx context.Context, _ uuid.UUID) (bool, error)
+
+	// organisations
+	CreateOrganisation(ctx context.Context, caller uuid.UUID, name, slug string) (Organisation, error)
+	ListOrganisations(ctx context.Context, caller uuid.UUID, deleted bool, page Page) ([]Organisation, int, error)
+	GetOrganisation(ctx context.Context, caller, org uuid.UUID) (Organisation, error)
+	UpdateOrganisation(ctx context.Context, caller, org uuid.UUID, p OrgPatch) (Organisation, error)
+	DeleteOrganisation(ctx context.Context, caller, org uuid.UUID, confirm string, version *int) error
+	RestoreOrganisation(ctx context.Context, caller, org uuid.UUID) (Organisation, error)
+
+	// members
+	ListMembers(ctx context.Context, caller, org uuid.UUID) (MemberList, error)
+	Contacts(ctx context.Context, caller, org uuid.UUID) ([]Contact, error)
+	AddMember(ctx context.Context, caller, org, person uuid.UUID, role string) (Member, bool, error)
+	SetMemberRole(ctx context.Context, caller, org, person uuid.UUID, role string) (Member, error)
+	SetMemberDisabled(ctx context.Context, caller, org, person uuid.UUID, disabled bool) (Member, error)
+	RemoveMember(ctx context.Context, caller, org, person uuid.UUID, erase bool) (Removal, error)
+
+	// projects
+	ListProjects(ctx context.Context, caller uuid.UUID, page Page) ([]Project, int, error)
+	ListOrgProjects(ctx context.Context, caller, org uuid.UUID, l ProjectList) ([]Project, error)
+	GetProject(ctx context.Context, caller, project uuid.UUID, counts bool) (Project, error)
+	CreateProject(ctx context.Context, caller, org uuid.UUID, in NewProject) (Project, error)
+	UpdateProject(ctx context.Context, caller, project uuid.UUID, p ProjectPatch) (Project, error)
+	DeleteProject(ctx context.Context, caller, project uuid.UUID, confirm string, version *int) error
+	RestoreProject(ctx context.Context, caller, project uuid.UUID) (Project, error)
+	MoveProject(ctx context.Context, caller, project, to uuid.UUID, o MoveOptions) (Move, error)
+	ListProjectMembers(ctx context.Context, caller, project uuid.UUID) ([]ProjectMember, error)
+	SetProjectMember(ctx context.Context, caller, project, person uuid.UUID, role string) (ProjectMember, error)
+	RemoveProjectMember(ctx context.Context, caller, project, person uuid.UUID) error
+
+	// invitations
+	ListInvitations(ctx context.Context, caller, org uuid.UUID) ([]Invitation, error)
+	CreateInvitation(ctx context.Context, caller, org uuid.UUID, in NewInvitation) (Invitation, error)
+	RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID) (Invitation, error)
+	AcceptInvitation(ctx context.Context, person uuid.UUID, email string, id uuid.UUID) (Acceptance, error)
+	DeclineInvitation(ctx context.Context, email string, id uuid.UUID) error
+	LinkInvitation(ctx context.Context, hash []byte) (Invitation, error)
+	AcceptLink(ctx context.Context, person uuid.UUID, email string, hash []byte) (Acceptance, error)
+	DeclineLink(ctx context.Context, hash []byte) error
+}
+
+var _ Management = (*Store)(nil)
+
 // API is the HTTP side of the store: the routes about the signed-in person,
 // organisations, projects and memberships. Every handler expects
 // auth.RequirePerson in front of it. A nil *API answers every route 501.
 type API struct {
-	Store *Store
+	Store Management
 	// Creation is who may create organisations: CreationOpen lets any
 	// signed-in person, CreationOperator only the operator command line.
 	Creation string
@@ -715,13 +766,15 @@ func (a *API) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// ListOrgProjects answers GET /api/v1/organisations/{orgId}/projects[?deleted=only].
+// ListOrgProjects answers GET /api/v1/organisations/{orgId}/projects[?deleted=only|&summary=1].
 func (a *API) ListOrgProjects(w http.ResponseWriter, r *http.Request) {
 	caller, org, ok := a.withID(w, r, "orgId")
 	if !ok {
 		return
 	}
-	out, err := a.Store.ListOrgProjects(r.Context(), caller, org, r.URL.Query().Get("deleted") == "only")
+	out, err := a.Store.ListOrgProjects(r.Context(), caller, org, ProjectList{
+		Deleted: r.URL.Query().Get("deleted") == "only", Summary: r.URL.Query().Get("summary") == "1",
+	})
 	if err != nil {
 		a.fail(w, r, err)
 		return

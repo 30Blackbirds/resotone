@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
 	"strings"
+	"text/tabwriter"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -93,6 +97,7 @@ type adminRun struct {
 	person auth.Identity
 	cfg    *config.Config
 	log    *slog.Logger
+	out    io.Writer // what a command lists
 }
 
 // project is --project as a uuid.
@@ -160,6 +165,28 @@ func needName(o *AdminOptions) error {
 		return errors.New("--name is required")
 	}
 	return nil
+}
+
+// listDeletedProjects prints the deleted projects, of --org or of every
+// organisation: names are for the operator's terminal, not for the log.
+func listDeletedProjects(ctx context.Context, r adminRun) error {
+	org := uuid.Nil
+	if r.o.Org != "" {
+		var err error
+		if org, err = r.s.OrgRef(ctx, r.o.Org); err != nil {
+			return err
+		}
+	}
+	ps, err := r.s.OperatorDeletedProjects(ctx, org)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(r.out, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "PROJECT\tORGANISATION\tSLUG\tNAME\tDELETED")
+	for _, p := range ps {
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%q\t%s\n", p.ID, p.Org, p.Slug, p.Name, p.DeletedAt.UTC().Format(time.RFC3339))
+	}
+	return w.Flush()
 }
 
 var adminCommands = []adminCommand{
@@ -271,6 +298,7 @@ var adminCommands = []adminCommand{
 			"dryRun", mv.DryRun, "missingMembers", len(mv.Missing), "addedMembers", len(mv.AddedMembers))
 		return nil
 	}},
+	{"project-deleted", all(), listDeletedProjects},
 	{"project-restore", all(needProject), func(ctx context.Context, r adminRun) error {
 		project, err := r.project()
 		if err != nil {
@@ -375,6 +403,7 @@ type operator interface {
 	OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string, lastOwner bool) error
 	OperatorCreateProject(ctx context.Context, org, id uuid.UUID, name, slug string) (uuid.UUID, bool, error)
 	OperatorMoveProject(ctx context.Context, project, to uuid.UUID, o orgs.MoveOptions) (orgs.Move, error)
+	OperatorDeletedProjects(ctx context.Context, org uuid.UUID) ([]orgs.DeletedProject, error)
 	OperatorRestoreProject(ctx context.Context, project uuid.UUID) error
 	OperatorPurgeProject(ctx context.Context, project uuid.UUID) (orgs.Purged, error)
 	OperatorPurgeOrganisation(ctx context.Context, org uuid.UUID) (orgs.OrgPurged, error)
@@ -389,7 +418,7 @@ func runAdmin(ctx context.Context, s operator, cmd string, o AdminOptions, cfg *
 		return err
 	}
 	return c.run(ctx, adminRun{
-		s: s, o: o, cfg: cfg, log: logger,
+		s: s, o: o, cfg: cfg, log: logger, out: os.Stdout,
 		person: auth.Identity{Issuer: o.Issuer, Sub: strings.TrimSpace(o.Sub)},
 	})
 }

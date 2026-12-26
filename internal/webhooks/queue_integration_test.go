@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/schema"
 )
 
 func pgQueue(t *testing.T) (queueUnderTest, *pgxpool.Pool, *pgxpool.Pool) {
@@ -87,6 +88,16 @@ func TestPostgresRecordStoresNothingWithoutATarget(t *testing.T) {
 // role, leaves a pending delivery in the same transaction, and the dispatcher
 // sends it.
 func TestPublishThroughTheContentStoreIsDelivered(t *testing.T) {
+	for name, in := range map[string]content.CreateInput{
+		"a document":       {Type: "post", Slug: "hello", Title: "Hello"},
+		"a global setting": {Type: "site", Slug: schema.SingletonSlug("site"), Title: "Hello"}, // US-R155
+	} {
+		t.Run(name, func(t *testing.T) { publishIsDelivered(t, in) })
+	}
+}
+
+func publishIsDelivered(t *testing.T, in content.CreateInput) {
+	t.Helper()
 	ctx := context.Background()
 	q, app, admin := pgQueue(t)
 	docs := content.NewPostgresStore(app)
@@ -95,7 +106,8 @@ func TestPublishThroughTheContentStoreIsDelivered(t *testing.T) {
 	target := mustTarget(t, q.svc, tenant, func(in *Input) { in.Secret = ptr("signing-value-for-tests-wxyz") })
 
 	change := content.WithChange(ctx, content.Change{Editor: "user-1", Locales: func(content.Document) []string { return []string{"da", "en"} }})
-	doc, err := docs.Create(change, tenant, content.CreateInput{Type: "post", Slug: "hello", Title: "Hello", Body: json.RawMessage(`{"secret-looking":"BODY-TEXT-MUST-NOT-LEAVE"}`)})
+	in.Body = json.RawMessage(`{"secret-looking":"BODY-TEXT-MUST-NOT-LEAVE"}`)
+	doc, err := docs.Create(change, tenant, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,8 +130,8 @@ func TestPublishThroughTheContentStoreIsDelivered(t *testing.T) {
 	if err := json.Unmarshal([]byte(sender.bodies[0]), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Type != EventPublished || payload.Tenant != tenant || payload.ContentType != "post" ||
-		payload.DocumentID == nil || *payload.DocumentID != doc.ID || payload.Slug != "hello" ||
+	if payload.Type != EventPublished || payload.Tenant != tenant || payload.ContentType != in.Type ||
+		payload.DocumentID == nil || *payload.DocumentID != doc.ID || payload.Slug != in.Slug ||
 		payload.Version != published.Version || payload.Editor != "user-1" ||
 		!slices.Equal(payload.Locales, []string{"da", "en"}) || time.Since(payload.OccurredAt) > time.Minute {
 		t.Fatalf("payload = %+v", payload)

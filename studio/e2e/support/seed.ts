@@ -172,6 +172,10 @@ export const seed = {
   folder: (inst: Installation, s: Session, project: Project, name: string) =>
     call<{ id: string }>(inst, 'POST', 'asset-folders', { name }, s, project),
 
+  /** Chooses the page the project opens on. */
+  homePage: (inst: Installation, s: Session, p: Project, documentId: string) =>
+    call(inst, 'PUT', 'settings/home', { documentId }, s, p),
+
   /** Moves a page to the bin. */
   binPage: (inst: Installation, s: Session, p: Project, id: string) => call(inst, 'DELETE', `documents/${id}`, undefined, s, p),
 

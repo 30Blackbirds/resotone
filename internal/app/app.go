@@ -437,6 +437,7 @@ func Run(ctx context.Context) error {
 		Accounts:      accountsAPI,
 		Installation:  &installation.API{Settings: cfg.Installation, Version: version},
 		DevHeader:     editorDevAuth,
+		DevProject:    devProjects(orgStore, orgStore != nil && editorDevAuth && !cfg.IsProduction()),
 		FixedProject:  cfg.TenantID != "",
 		Webhooks:      webhookSvc,
 		ClaimGrants:   cfg.RoleClaimGrants,

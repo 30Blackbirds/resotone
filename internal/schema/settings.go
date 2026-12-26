@@ -40,7 +40,7 @@ func CheckComponent(all []Component, c Component) error {
 		k.byName[o.Name] = append(k.byName[o.Name], o)
 	}
 	k.byName[c.Name] = append(k.byName[c.Name], c)
-	if err := CheckComponentName(c.Name); err != nil {
+	if err := CheckComponentName(c.Name, c.Kind); err != nil {
 		k.add("", "name", "%s", err.Error())
 	}
 	if !c.Kind.Valid() {

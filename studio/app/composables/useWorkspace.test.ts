@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import { navigateTo, resetNuxt, route, stubNuxt } from '~/test/nuxt'
-import { band, organisation } from '../../test/fake'
+import { album, band, organisation } from '../../test/fake'
 
 const pickProject = vi.fn()
 const readMe = vi.fn()
@@ -14,7 +14,8 @@ stubNuxt()
 const { useLeaveGuard, useLeaveQuestion, useOverlayDirty } = await import('./useLeaveGuard')
 vi.stubGlobal('useShell', () => ({ overlayDirty: useOverlayDirty() }))
 const setLanguage = vi.fn(async (_code: string) => {})
-vi.stubGlobal('useResonans', () => ({ me: readMe, setLanguage }))
+const homePage = vi.fn()
+vi.stubGlobal('useResonans', () => ({ me: readMe, setLanguage, homePage }))
 const enabled = ref(true)
 vi.stubGlobal('useAuth', () => ({ enabled, user: ref({}) }))
 const config = ref<{ organisationCreation: boolean } | null>(null)
@@ -44,6 +45,7 @@ let studio: VueWrapper
 beforeEach(() => {
   studio?.unmount()
   vi.clearAllMocks()
+  homePage.mockResolvedValue({ documentId: null, source: 'none', document: null })
   resetNuxt()
   route.path = '/page/1'
   pageDirty.value = false
@@ -83,6 +85,35 @@ describe.each([
     expect(question.asking.value).toBeNull()
     expect(pickProject).toHaveBeenCalledOnce()
     expect(route.path).toBe(to)
+  })
+})
+
+describe('where a project opens (US-R041, US-R042)', () => {
+  const page = { id: 'd9', type: 'page', title: album(0).title, slug: 'home' }
+
+  it('is its home page, asked for in that project', async () => {
+    homePage.mockResolvedValue({ documentId: 'd9', source: 'setting', document: page })
+    await useWorkspace().openProject(other)
+    expect(homePage).toHaveBeenCalledWith('p2')
+    expect(pickProject).toHaveBeenCalledWith({ id: 'p2', name: other.name })
+    expect(route.path).toBe('/page/d9')
+  })
+
+  it.each([
+    ['has none', () => homePage.mockResolvedValue({ documentId: null, source: 'none', document: null })],
+    ['cannot say', () => homePage.mockRejectedValue(new Error('down'))],
+  ])('is its content when it %s', async (_, answer) => {
+    answer()
+    await useWorkspace().openProject(other)
+    expect(route.path).toBe('/content')
+  })
+
+  it('is its content in a window too narrow for the editor', async () => {
+    homePage.mockResolvedValue({ documentId: 'd9', source: 'setting', document: page })
+    const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(767)
+    await useWorkspace().openProject(other)
+    width.mockRestore()
+    expect(route.path).toBe('/content')
   })
 })
 

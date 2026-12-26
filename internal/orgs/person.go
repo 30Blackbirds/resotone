@@ -3,19 +3,17 @@ package orgs
 import (
 	"context"
 	"fmt"
-	"regexp"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
-// languageTag is the form of a language tag (BCP 47), like "da" or "pt-BR".
+// SetLanguage stores the interface language the person chose; "" clears it.
 // Which languages there are is Studio's to say: it holds their texts, and it
 // falls back to the installation's for one it does not have.
-var languageTag = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$`)
-
-// SetLanguage stores the interface language the person chose; "" clears it.
 func (s *Store) SetLanguage(ctx context.Context, person uuid.UUID, language string) error {
-	if language != "" && !languageTag.MatchString(language) {
+	if language != "" && !settings.ValidLocale(language) {
 		return invalid("language must be a language tag like da or en")
 	}
 	return s.inTx(ctx, func(t *txn) error {

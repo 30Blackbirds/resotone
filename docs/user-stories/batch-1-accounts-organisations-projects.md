@@ -1060,8 +1060,10 @@ As a project member, I want to open a project, so that I can work in its editor.
 - A header that is not a uuid is `400`; an unknown, deleted or no-role project is the same `404 unknown project` (API). [CLARIFY OQ-8: non-member 404 vs 403. Recommendation: "`404` for the header path, existing `403` for the claim path; document the asymmetry."]
 - A disabled membership is `403 account disabled`, also when the person's membership in the project's organisation is disabled (API).
 - A project with no home page yet shows an empty state that points to "New document" and Getting started (assumed) (E2E).
-- Which document is "home" is not defined. [CLARIFY C-18: the document with slug `home`, or a start page set in project settings? The use case assumes either.]
+- "Home page" in Settings is the document the project opens on, chosen by a Developer or above; without one it is the oldest page with the slug `home`, and without either the empty state (API, Unit).
 - The command palette (⌘K) lists projects of every organisation the person is in (E2E).
+- The setting holds the document, so a changed slug does not lose it. While that page is in the bin the setting counts as not made, Settings says so, and it counts again when the page is restored (API, Integration, Unit).
+- In a window narrower than 768 px the project opens on the list of content, because the document editor does not fit there yet (Unit).
 
 ```gherkin
 Scenario: Open
@@ -1116,8 +1118,8 @@ As an organisation admin or owner, I want to create a project, so that a new sit
 - The creator also gets an explicit project `admin` membership so they keep access if later demoted at organisation level (API).
 - A client cannot supply an id; only the operator can adopt one (US-R073) (API).
 - No content types are created: Resotone ships none (API, E2E). Studio opens the new project with Getting started on top (E2E).
-- "Site URL" creates the first preview URL (assumed); it is the same data as Preview URLs in project settings (Integration). [CLARIFY C-19: confirm the Site URL becomes the first preview URL, and that locales are free text here as in project settings.]
-- "Components from another project" shows a second list to choose the source project, limited to projects I can reach (assumed) (E2E). [CLARIFY C-20: how that list works is not designed, and what exactly is copied (components only, not documents).]
+- "Site URL" creates the first preview URL (assumed); it is the same data as Preview URLs in project settings (Integration). An address without `{token}` gets the path `/preview/{type}/{slug}?token={token}&locale={locale}` (assumed). Locales are language tags such as `da` and `en-GB`, at most 50 (assumed). [CLARIFY C-19: confirm.]
+- "Components from another project" shows a second list to choose the source project, limited to projects I can reach (assumed) (E2E). It copies the components and the lists their fields use, and no documents or files (assumed) (Integration). [CLARIFY C-20: confirm.]
 - "Moving from Storyblok? Import a space" opens the import window (US-R350) (E2E).
 - A slug is defaulted from the name and unique inside the organisation; a deleted project's slug stays reserved (API). Two creators with one slug: one `201`, one `409` (Integration).
 - Single-tenant installations refuse with `409 single-project installation` (API). [CLARIFY OQ-25: single-tenant mode, more than one project? Recommendation: "No (`409`); the mode means one tenant."]
@@ -2027,9 +2029,9 @@ New clarifications from the accounts, organisations and project use cases (assum
 | C-15 | Answered: Owner, Admin and Member. | US-R027 |
 | C-16 | Answered: a new invitation, with a one-click "Send again" on pending ones. | US-R036 |
 | C-17 | The proposed caps (20 organisations per person, 200 projects, 200 open invitations, 100 keys). | US-R038 |
-| C-18 | Which document is "home": slug `home` or a start page in project settings? | US-R041 |
-| C-19 | Does "Site URL" become the first preview URL; are locales free text? | US-R043 |
-| C-20 | How "Components from another project" works and what it copies. | US-R043 |
+| C-18 | Answered: the page chosen in Settings, else the one with the slug `home`, else the empty state. | US-R041 |
+| C-19 | Built as assumed: "Site URL" becomes the preview URL; locales are language tags. Confirm. | US-R043 |
+| C-20 | Built as assumed: one list of the projects one can open; components and their lists are copied. Confirm. | US-R043 |
 | C-21 | No known client addresses a project by anything but its id (not measured). | US-R044 |
 | C-22 | A mixed-version rolling deploy is not measured. | US-R065 |
 | C-23 | Answered: the row-level security policies are in `migrations/0016-organisations-projects.sql`. | US-R072 |

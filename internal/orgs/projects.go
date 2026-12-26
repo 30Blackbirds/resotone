@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/rls"
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
 const projectCols = `p.id, p.org_id, p.name, p.slug, p.version, p.created_at, p.deleted_at`
@@ -33,17 +35,22 @@ func (s *Store) ListProjects(ctx context.Context, caller uuid.UUID, page Page) (
 	return pageOf(all, page), len(all), err
 }
 
+// ProjectList chooses what ListOrgProjects lists.
+type ProjectList struct {
+	Deleted bool // the deleted projects instead, for an owner
+	Summary bool // each live project with its Summary
+}
+
 // ListOrgProjects lists an organisation's projects the caller can open: all of
-// them for an admin, the ones they hold a role in for a member. With deleted,
-// an owner gets the deleted ones instead.
-func (s *Store) ListOrgProjects(ctx context.Context, caller, org uuid.UUID, deleted bool) ([]Project, error) {
+// them for an admin, the ones they hold a role in for a member.
+func (s *Store) ListOrgProjects(ctx context.Context, caller, org uuid.UUID, l ProjectList) ([]Project, error) {
 	out := []Project{}
 	err := s.inTx(ctx, func(t *txn) error {
 		m, err := t.requireOrg(org, caller, OrgMember, false)
 		if err != nil {
 			return err
 		}
-		if deleted {
+		if l.Deleted {
 			if m.role < OrgOwner {
 				return forbidden("listing deleted projects requires organisation role owner")
 			}
@@ -64,9 +71,45 @@ func (s *Store) ListOrgProjects(ctx context.Context, caller, org uuid.UUID, dele
 				out = append(out, p)
 			}
 		}
+		if l.Summary {
+			return t.summarize(out)
+		}
 		return nil
 	})
 	return out, err
+}
+
+// summarize fills in the summaries of ps, each read under its own project's
+// scope, all in one round trip. It leaves the last one's scope set.
+func (t *txn) summarize(ps []Project) error {
+	b := &pgx.Batch{}
+	for i := range ps {
+		values, err := rls.Values([]string{"app.tenant_id", ps[i].ID.String()})
+		if err != nil {
+			return err
+		}
+		b.Queue(rls.SetSQL, rls.Settings, values)
+		b.Queue(`select coalesce(s.preview_url, ''), coalesce(s.locales, '[]'::jsonb), d.n, greatest(p.updated_at, d.at, dr.at)
+			from resonans_app.projects p
+			left join resonans_app.tenant_settings s on s.tenant_id = p.id
+			cross join (select count(*) as n, max(updated_at) as at from resonans_app.documents
+			             where tenant_id = $1 and deleted_at is null) d
+			cross join (select max(updated_at) as at from resonans_app.document_drafts where tenant_id = $1) dr
+			where p.id = $1`, ps[i].ID).QueryRow(func(row pgx.Row) error {
+			var preview string
+			var sum ProjectSummary
+			if err := row.Scan(&preview, &sum.Locales, &sum.Documents, &sum.UpdatedAt); err != nil {
+				return err
+			}
+			sum.Domain = settings.Domain(preview)
+			ps[i].Summary = &sum
+			return nil
+		})
+	}
+	if err := t.SendBatch(t.ctx, b).Close(); err != nil {
+		return fmt.Errorf("orgs: summaries: %w", err)
+	}
+	return nil
 }
 
 // GetProject reads one project the caller can open, with the counts when asked.
@@ -189,13 +232,58 @@ func (t *txn) insertProject(id, org uuid.UUID, name, slug string, derived bool, 
 	return nil
 }
 
-// NewProject is what a project is created with.
+// NewProject is what a project is created with. Only Name is needed.
 type NewProject struct {
 	Name string `json:"name"`
 	Slug string `json:"slug"`
+	// SiteURL is the address of the site. It becomes the project's preview
+	// URL (settings.PreviewURLForSite).
+	SiteURL string   `json:"siteUrl"`
+	Locales []string `json:"locales"`
+	// ComponentsFrom is a project the caller can open; its components, and the
+	// lists they use, are copied. Its content is not. nil gives the project
+	// the starter components.
+	ComponentsFrom *uuid.UUID `json:"componentsFrom"`
+}
+
+// siteSettings are the settings a new project starts with.
+type siteSettings struct {
+	previewURL string
+	locales    []string
+}
+
+func (in NewProject) siteSettings() (siteSettings, error) {
+	preview, err := settings.PreviewURLForSite(in.SiteURL)
+	if err != nil {
+		return siteSettings{}, coded("invalid_site_url", invalid("siteUrl must be the https address of a site (http only for localhost)"))
+	}
+	locales, err := settings.CheckLocales(in.Locales)
+	if err != nil {
+		return siteSettings{}, coded("invalid_locales", invalid("%s", err.Error()))
+	}
+	return siteSettings{previewURL: preview, locales: locales}, nil
+}
+
+// insertSettings stores what a new project starts with, under its own scope.
+func (t *txn) insertSettings(project uuid.UUID, s siteSettings) error {
+	if s.previewURL == "" && len(s.locales) == 0 {
+		return nil
+	}
+	if err := t.scope("app.tenant_id", project.String()); err != nil {
+		return err
+	}
+	if _, err := t.Exec(t.ctx, `insert into resonans_app.tenant_settings (tenant_id, preview_url, locales) values ($1, $2, $3)`,
+		project, s.previewURL, s.locales); err != nil {
+		return fmt.Errorf("orgs: insert settings: %w", err)
+	}
+	return nil
 }
 
 var errSingle = conflict("this installation runs one project (single-tenant mode)")
+
+// errNoSource answers a componentsFrom that does not exist, is deleted or is
+// out of the caller's reach alike.
+var errNoSource = coded("source_not_found", conflict("the project to copy components from does not exist"))
 
 // CreateProject creates a project in an organisation. Organisation admins. The
 // id is minted here and becomes the project's tenant id; the creator also gets
@@ -213,10 +301,24 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 	if err != nil {
 		return Project{}, err
 	}
+	site, err := in.siteSettings()
+	if err != nil {
+		return Project{}, err
+	}
 	var out Project
 	err = s.inTx(ctx, func(t *txn) error {
-		if _, err := t.changeOrg(org, caller, OrgAdmin, false); err != nil {
+		if in.ComponentsFrom != nil {
+			if _, err := t.requireProject(*in.ComponentsFrom, caller, false); errors.Is(err, ErrNotFound) {
+				return errNoSource
+			} else if err != nil {
+				return err
+			}
+		}
+		// An admin is told that the organisation is deleted (US-R043).
+		if m, err := t.changeOrg(org, caller, OrgAdmin, true); err != nil {
 			return err
+		} else if m.deleted {
+			return errOrgDeleted
 		}
 		if err := t.projectCap(org); err != nil {
 			return err
@@ -230,11 +332,20 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 			return fmt.Errorf("orgs: insert creator: %w", err)
 		}
 		out, err = scanProject(t.QueryRow(t.ctx, `select `+projectCols+` from resonans_app.projects p where p.id = $1`, id))
+		if err != nil {
+			return fmt.Errorf("orgs: read project: %w", err)
+		}
 		out.Role, out.Via = auth.RoleAdmin.String(), ViaDirect
-		return err
+		return t.insertSettings(id, site)
 	})
 	if err != nil {
 		return Project{}, err
+	}
+	if in.ComponentsFrom != nil && s.CopyModel != nil {
+		if err := s.CopyModel(ctx, *in.ComponentsFrom, out.ID); err != nil {
+			return out, fmt.Errorf("orgs: copy components to %s: %w", out.ID, err)
+		}
+		return out, nil
 	}
 	return out, s.started(ctx, out.ID)
 }

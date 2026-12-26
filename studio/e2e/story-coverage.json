@@ -3,6 +3,7 @@
   "features": "features/**/*.feature",
   "keyFlows": {
     "Signing in": ["US-R001..US-R007", "US-R010"],
+    "Opening a project": ["US-R041 @AC-1"],
     "Creating and publishing a page": [
       "US-R111 @AC-1", "US-R111 @AC-2", "US-R111 @AC-3", "US-R111 @AC-4", "US-R111 @AC-5", "US-R111 @AC-6", "US-R111 @AC-8", "US-R111 @AC-10",
       "US-R130 @AC-1", "US-R130 @AC-2", "US-R130 @AC-3", "US-R130 @AC-5", "US-R130 @AC-6", "US-R130 @AC-8",

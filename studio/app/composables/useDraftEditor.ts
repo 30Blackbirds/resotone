@@ -28,7 +28,7 @@ export interface Notice {
   kind: 'success' | 'error' | 'info'
   text: string
   /** What succeeded, for whoever acts on it. */
-  did?: 'published' | 'discarded'
+  did?: 'published' | 'discarded' | 'restored'
   /** Runs the failed action again, where that can help. */
   retry?: () => void
 }
@@ -164,7 +164,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string) {
     if (d) {
       beforeChange()
       take(d)
-      notice.value = { kind: 'success', text: t('Version {n} restored as a draft', { n: version }) }
+      notice.value = { kind: 'success', text: t('Version {n} restored as a draft', { n: version }), did: 'restored' }
     }
   }
 

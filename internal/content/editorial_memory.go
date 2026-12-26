@@ -122,7 +122,7 @@ func (s *MemoryStore) mwriteDraft(ctx context.Context, st editState, title, slug
 }
 
 func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string, force bool) (Document, error) {
-	if !force && st.doc.Status == StatusPublished && st.draft == nil {
+	if !force && s.liveNames[st.doc.ID] == "" && st.doc.Status == StatusPublished && st.draft == nil {
 		return st.doc, ErrAlreadyPublished
 	}
 	title, slug, body := st.current()
@@ -136,6 +136,7 @@ func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string,
 	d.Version++
 	s.byID[d.ID] = d
 	delete(s.drafts, d.ID)
+	delete(s.liveNames, d.ID)
 	s.mhistory(ctx, d, action, d.Title, d.Slug, d.Body, d.Status)
 	s.emit(ctx, EventPublished, d)
 	return cloneDoc(d), nil

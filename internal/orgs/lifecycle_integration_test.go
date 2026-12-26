@@ -112,13 +112,16 @@ func TestAnOrganisationBeingDeletedTakesNoProject(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		act  func(org uuid.UUID) resp
+		// after is the answer once it is deleted: an admin who creates there is
+		// told (US-R043); as the target of a move it is not there at all.
+		after int
 	}{
 		{"created", func(org uuid.UUID) resp {
 			return e.call("ada", "POST", orgPath(org)+"/projects", "", map[string]string{"name": testfake.Band(1).Name})
-		}},
+		}, http.StatusConflict},
 		{"moved in", func(org uuid.UUID) resp {
 			return e.call("ada", "POST", projectPath(site)+"/move", "", map[string]any{"orgId": org})
-		}},
+		}, http.StatusNotFound},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			org := e.org("ada", agency.Name)
@@ -132,9 +135,8 @@ func TestAnOrganisationBeingDeletedTakesNoProject(t *testing.T) {
 			if n := e.count(`projects where org_id = $1`, org); n != 0 {
 				t.Errorf("%d project(s) in a deleted organisation", n)
 			}
-			// Once deleted it is not there at all.
-			if r := c.act(org); r.code != http.StatusNotFound {
-				t.Errorf("afterwards = %d %s, want 404", r.code, r.body)
+			if r := c.act(org); r.code != c.after {
+				t.Errorf("afterwards = %d %s, want %d", r.code, r.body, c.after)
 			}
 		})
 	}

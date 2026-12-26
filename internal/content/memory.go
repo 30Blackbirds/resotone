@@ -22,6 +22,9 @@ type MemoryStore struct {
 	versions  []Version
 	drafts    map[uuid.UUID]draftRow
 	schedules map[uuid.UUID]memSchedule
+	// liveNames are the names that documents of renamed global components are
+	// delivered under until they are published again (documents.live_name).
+	liveNames map[uuid.UUID]string
 	now       func() time.Time
 	newUUID   func() uuid.UUID
 	outbox    func(context.Context, Event) // nil = changes are not reported
@@ -35,6 +38,7 @@ func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
 		byID:      make(map[uuid.UUID]Document),
 		drafts:    make(map[uuid.UUID]draftRow),
+		liveNames: make(map[uuid.UUID]string),
 		schedules: make(map[uuid.UUID]memSchedule),
 		now:       time.Now,
 		newUUID:   uuid.New,
@@ -113,9 +117,12 @@ func queryDoc(d Document) query.Doc {
 	}
 }
 
-// matches reports whether d passes f's type, status and bin filters.
+// matches reports whether d passes f's type, slug, status and bin filters.
 func (f ListFilter) matches(d Document) bool {
 	if f.Type != "" && d.Type != f.Type {
+		return false
+	}
+	if f.Slug != "" && d.Slug != f.Slug {
 		return false
 	}
 	if f.Status != "" && d.Status != f.Status {

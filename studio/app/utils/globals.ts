@@ -9,6 +9,9 @@ export interface GlobalComponent {
   name: string
   kind: 'global'
   fields: (Field & { removed?: boolean })[]
+  /** After a rename: the name the site still finds it by, until it is published
+   *  again. */
+  liveName?: string
   version: number
 }
 
@@ -32,10 +35,10 @@ export interface NavItem {
 
 /** Why a component cannot have this name, or '' when it can. Names compare
  *  without case, as the server does. */
-export function componentNameProblem(name: string, taken: string[], current = ''): '' | 'empty' | 'shape' | 'taken' {
+export function componentNameProblem(name: string, taken: string[], current = '', shape = TECHNICAL_NAME): '' | 'empty' | 'shape' | 'taken' {
   const n = name.trim()
   if (!n) return 'empty'
-  if (!TECHNICAL_NAME.test(n)) return 'shape'
+  if (!shape.test(n)) return 'shape'
   const lower = n.toLowerCase()
   if (taken.some((x) => x.toLowerCase() === lower && x.toLowerCase() !== current.toLowerCase())) return 'taken'
   return ''

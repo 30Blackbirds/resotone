@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 // Every operator command checks its flags before it connects anywhere.
@@ -53,6 +55,7 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"project-move", AdminOptions{}, "--project must be a project uuid"},
 		{"project-move", AdminOptions{Project: p}, "--to is required"},
 		{"project-move", AdminOptions{Project: p, To: "b"}, "connect db"},
+		{"project-deleted", AdminOptions{}, "connect db"},
 		{"project-restore", AdminOptions{Project: "x"}, "--project must be a project uuid"},
 		{"project-restore", AdminOptions{Project: p}, "connect db"},
 		{"project-purge", AdminOptions{Project: "x"}, "--project must be a project uuid"},
@@ -95,6 +98,8 @@ type fakeOperator struct {
 	fail      string
 	lastOwner bool
 	move      orgs.MoveOptions
+	deleted   []orgs.DeletedProject
+	org       uuid.UUID
 }
 
 func (f *fakeOperator) do(name string) error {
@@ -147,6 +152,11 @@ func (f *fakeOperator) OperatorMoveProject(_ context.Context, _, _ uuid.UUID, o 
 	return orgs.Move{}, f.do("MoveProject")
 }
 
+func (f *fakeOperator) OperatorDeletedProjects(_ context.Context, org uuid.UUID) ([]orgs.DeletedProject, error) {
+	f.org = org
+	return f.deleted, f.do("DeletedProjects")
+}
+
 func (f *fakeOperator) OperatorRestoreProject(context.Context, uuid.UUID) error {
 	return f.do("RestoreProject")
 }
@@ -190,6 +200,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"org-remove-member", []string{"OrgRef", "RemoveMember"}},
 		{"project-create", []string{"OrgRef", "CreateProject"}},
 		{"project-move", []string{"OrgRef", "MoveProject"}},
+		{"project-deleted", []string{"OrgRef", "DeletedProjects"}},
 		{"project-restore", []string{"RestoreProject"}},
 		{"project-purge", []string{"PurgeProject"}},
 		{"person-erase", []string{"ErasePerson"}},
@@ -239,6 +250,35 @@ func TestAdminFlagsReachTheStore(t *testing.T) {
 	run("project-move", AdminOptions{Project: uuid.NewString(), To: "other", Slug: "site-2", DryRun: true, AddMissing: true})
 	if want := (orgs.MoveOptions{Slug: "site-2", DryRun: true, AddMissing: true}); f.move != want {
 		t.Errorf("move options = %+v, want %+v", f.move, want)
+	}
+}
+
+// US-R046: the operator sees the deleted projects of all organisations, or of
+// one, with what project-restore needs.
+func TestAdminListsDeletedProjects(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	p := orgs.DeletedProject{Project: orgs.Project{ID: uuid.New(), Name: testfake.Band(0).Name, Slug: "site", DeletedAt: &at}, Org: "acme"}
+	f := &fakeOperator{deleted: []orgs.DeletedProject{p}}
+	list := func(o AdminOptions) string {
+		t.Helper()
+		var out strings.Builder
+		r := adminRun{s: f, o: o, cfg: &config.Config{}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), out: &out}
+		if err := listDeletedProjects(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	out := list(AdminOptions{})
+	for _, want := range []string{p.ID.String(), "acme", "site", p.Name, "2026-01-02T03:04:05Z"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list lacks %q:\n%s", want, out)
+		}
+	}
+	if f.org != uuid.Nil {
+		t.Errorf("asked for organisation %s, want all", f.org)
+	}
+	if list(AdminOptions{Org: "acme"}); f.org == uuid.Nil {
+		t.Error("--org was not used")
 	}
 }
 

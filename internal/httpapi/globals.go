@@ -29,13 +29,15 @@ func (h *Handlers) globalRoutes() []Route {
 		viewer    = auth.RoleViewer
 		editor    = auth.RoleEditor
 		publisher = auth.RolePublisher
+		developer = auth.RoleDeveloper
 		admin     = auth.RoleAdmin
 	)
 	return []Route{
 		{"GET /api/v1/globals", viewer, h.listGlobals},
-		// Adding and renaming a navigation changes what the site asks for by
-		// name: an Admin's decision, like any component (C59).
-		{"POST /api/v1/globals", admin, h.createNavigation},
+		// A Developer adds a navigation for the site they build (US-R153).
+		// Renaming one changes what a running site asks for by name: an
+		// Admin's decision, like any component (US-R154).
+		{"POST /api/v1/globals", developer, h.createNavigation},
 		{"GET /api/v1/globals/{component}", viewer, h.getGlobal},
 		{"PATCH /api/v1/globals/{component}", admin, h.renameGlobal},
 		{"PUT /api/v1/globals/{component}/draft", editor, h.saveGlobalDraft},
@@ -202,8 +204,8 @@ type renameGlobalBody struct {
 	Name string `json:"name"`
 }
 
-// renameGlobal gives a global component a new name (US-R154). The site asks
-// for it by the new name at once: its document moves with it.
+// renameGlobal gives a global component a new name (US-R154). Its document
+// moves with it, and the site finds it by the new name from the next publish.
 func (h *Handlers) renameGlobal(w http.ResponseWriter, r *http.Request) {
 	tid, c, ok := h.globalTarget(w, r)
 	if !ok {

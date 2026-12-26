@@ -283,12 +283,19 @@ func mapSlugViolation(err error) error {
 // and unchanged is left alone and the result says so (ErrAlreadyPublished).
 func (s *PostgresStore) publishTx(ctx context.Context, tx pgx.Tx, st editState, action string, force bool) (Document, error) {
 	if !force && st.doc.Status == StatusPublished && st.draft == nil {
-		return st.doc, ErrAlreadyPublished
+		// A new name of a global component is something to publish (US-R154).
+		var renamed bool
+		if err := tx.QueryRow(ctx, `select live_name is not null from resonans_app.documents where id = $1`, st.doc.ID).Scan(&renamed); err != nil {
+			return Document{}, fmt.Errorf("content: read live name: %w", err)
+		}
+		if !renamed {
+			return st.doc, ErrAlreadyPublished
+		}
 	}
 	title, slug, body := st.current()
 	row := tx.QueryRow(ctx, `
 		update resonans_app.documents set
-		  title = $2, slug = $3, body = $4,
+		  title = $2, slug = $3, body = $4, live_name = null,
 		  status = 'published', published_at = now(), version = version + 1, updated_at = now()
 		where id = $1
 		returning `+documentColumns, st.doc.ID, title, slug, []byte(body))

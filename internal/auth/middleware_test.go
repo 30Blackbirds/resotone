@@ -1,9 +1,13 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 // capture is a terminal handler that records the actor it saw.
@@ -90,5 +94,45 @@ func TestMiddlewareDevNoHeader(t *testing.T) {
 
 	if ok {
 		t.Fatalf("expected no actor without header, got %+v", seen)
+	}
+}
+
+// US-R056: with the dev header, the tenant it names is made a project before
+// the request goes on, and the request is refused when that fails. Without the
+// dev header nothing is made, whatever a client sends.
+func TestDevHeaderMakesTheProject(t *testing.T) {
+	tenant := uuid.New()
+	var made []uuid.UUID
+	var fail error
+	call := func(devHeader bool, name string) int {
+		t.Helper()
+		made = nil
+		h := NewMiddleware(nil, Options{DevHeader: devHeader, DevProject: func(_ context.Context, id uuid.UUID) error {
+			made = append(made, id)
+			return fail
+		}})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		if name != "" {
+			req.Header.Set(devTenantHeader, name)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := call(true, tenant.String()); code != http.StatusNoContent || len(made) != 1 || made[0] != tenant {
+		t.Errorf("dev request = %d, made %v", code, made)
+	}
+	if call(true, "not-a-uuid"); len(made) != 0 {
+		t.Errorf("made %v for a name that is no uuid", made)
+	}
+	if call(true, ""); len(made) != 0 {
+		t.Errorf("made %v without a header", made)
+	}
+	if call(false, tenant.String()); len(made) != 0 {
+		t.Errorf("made %v with the dev header off", made)
+	}
+	fail = errors.New("down")
+	if code := call(true, tenant.String()); code != http.StatusServiceUnavailable {
+		t.Errorf("a failed project = %d, want 503", code)
 	}
 }

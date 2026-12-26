@@ -31,7 +31,7 @@ var _ Store = (*MemoryStore)(nil)
 func (m *MemoryStore) List(_ context.Context, project uuid.UUID) ([]schema.Component, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return clone(m.rows[project]), nil
+	return m.withLiveNames(project, m.rows[project]), nil
 }
 
 // Change runs fn on a copy and keeps it when fn succeeds. Document rewrites
@@ -39,7 +39,7 @@ func (m *MemoryStore) List(_ context.Context, project uuid.UUID) ([]schema.Compo
 func (m *MemoryStore) Change(_ context.Context, project uuid.UUID, fn func(Tx) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tx := &memTx{project: project, rows: clone(m.rows[project]), docs: m.docs}
+	tx := &memTx{project: project, rows: m.withLiveNames(project, m.rows[project]), docs: m.docs}
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -60,6 +60,21 @@ func (m *MemoryStore) Put(project uuid.UUID, cs ...schema.Component) {
 		}
 		m.rows[project] = append(m.rows[project], c)
 	}
+}
+
+// withLiveNames copies cs with the names their documents are still delivered
+// under: the content store knows what is published.
+func (m *MemoryStore) withLiveNames(project uuid.UUID, cs []schema.Component) []schema.Component {
+	out := clone(cs)
+	if m.docs == nil {
+		return out
+	}
+	for i := range out {
+		if out[i].Kind == schema.KindGlobal {
+			out[i].LiveName = m.docs.LiveName(project, out[i].Name)
+		}
+	}
+	return out
 }
 
 func clone(cs []schema.Component) []schema.Component {
@@ -177,9 +192,9 @@ func (t *memTx) Held() (map[string]Held, error) {
 	return out, err
 }
 
-func (t *memTx) MoveSingleton(docType, slug string) error {
+func (t *memTx) MoveSingleton(from, to string) error {
 	if t.docs != nil {
-		t.docs.MoveSingleton(t.project, docType, slug)
+		t.docs.MoveSingleton(t.project, from, to, schema.SingletonSlug(to))
 	}
 	return nil
 }

@@ -268,6 +268,23 @@ export interface CreateInput {
 
 import type { InstallationInfo } from '~/utils/shell'
 
+/** What a new project is made from (US-R043). */
+export interface NewProject {
+  name: string
+  siteUrl?: string
+  locales?: string[]
+  /** The project whose components it gets a copy of. */
+  componentsFrom?: string
+}
+
+/** The page a project opens on: the chosen one, else the page with the slug
+ *  home. `documentId` is the choice, also while that page is in the bin. */
+export interface HomePage {
+  documentId: string | null
+  source: 'setting' | 'slug' | 'none'
+  document: { id: string; type: string; title: string; slug: string } | null
+}
+
 export function useResonans() {
   const cfg = useRuntimeConfig()
   const base = (cfg.public.apiBase as string) || ''
@@ -275,7 +292,8 @@ export function useResonans() {
   const { activeId, projectId } = useSpaces()
   const auth = useAuth()
 
-  function headers(extra: Record<string, string> = {}): Record<string, string> {
+  /** The headers of a call; `project` is for one that is not the open project. */
+  function headers(extra: Record<string, string> = {}, project = ''): Record<string, string> {
     const h: Record<string, string> = { ...extra }
     // 🔴 THE TWO WAYS IN ARE MUTUALLY EXCLUSIVE, AND THE SERVER AGREES.
     // Logged in (OIDC), every call goes through the editor's own server at
@@ -284,13 +302,14 @@ export function useResonans() {
     // in dev mode and the tenant header is the only way in.
     if (auth.enabled.value) {
       // The one header that picks a project; the server checks the role in it.
-      if (projectId.value) h['X-Resotone-Project'] = projectId.value
+      const id = project || projectId.value
+      if (id) h['X-Resotone-Project'] = id
       return h
     }
     // Tenant = the ACTIVE SPACE (space ≡ tenant), falling back to
     // the configured dev-tenant. Dev-mode only: in prod the session/JWT supplies
     // the tenant and this header is ignored server-side.
-    const tenant = activeId.value || devTenant
+    const tenant = project || activeId.value || devTenant
     if (tenant) h['X-Dev-Tenant'] = tenant
     return h
   }
@@ -299,7 +318,7 @@ export function useResonans() {
   // TypedInternalResponse<…, T, "get">, which is T for these plain URLs but is
   // not assignable to Promise<T> by name. Inferring keeps the callers' types
   // without casting away the difference.
-  async function req<T>(path: string, opts: Record<string, unknown> = {}) {
+  async function req<T>(path: string, { project, ...opts }: Record<string, unknown> & { project?: string } = {}) {
     // `headers` goes LAST: spread after `...opts`, a caller's own headers
     // (e.g. Content-Type) replaced the merged set and dropped the tenant header,
     // so every write with a body got 403 while every read worked.
@@ -308,7 +327,7 @@ export function useResonans() {
       return await $fetch<T>(url, {
         credentials: 'include',
         ...opts,
-        headers: { ...headers(opts.headers as Record<string, string>), ...traceHeaders(url) },
+        headers: { ...headers(opts.headers as Record<string, string>, project), ...traceHeaders(url) },
       })
     } catch (e: unknown) {
       // 🔴 401 MEANS THE SESSION IS GONE, NOT "TRY AGAIN".
@@ -431,10 +450,10 @@ export function useResonans() {
     // Organisations and projects (US-R021, US-R043).
     createOrganisation: (name: string, slug?: string) =>
       req<{ id: string; name: string }>('/api/v1/organisations', { method: 'POST', body: { name, slug }, headers: { 'Content-Type': 'application/json' } }),
-    createProject: (orgId: string, name: string) =>
+    createProject: (orgId: string, input: NewProject) =>
       req<{ id: string; name: string; orgId: string }>(`/api/v1/organisations/${encodeURIComponent(orgId)}/projects`, {
         method: 'POST',
-        body: { name },
+        body: input,
         headers: { 'Content-Type': 'application/json' },
       }),
     // The organisation's invitations, newest first (US-R035, US-R036).
@@ -530,6 +549,13 @@ export function useResonans() {
         headers: { 'Content-Type': 'application/json' },
       }),
     deleteFolder: (id: string) => req<void>(`/api/v1/asset-folders/${id}`, { method: 'DELETE' }),
+    /** The home page of the open project, or of another one before it opens:
+     *  then it must not keep the person waiting. */
+    homePage: (project?: string) => req<HomePage>('/api/v1/settings/home', project ? { project, timeout: 5000 } : {}),
+    setHomePage: (documentId: string | null) => req<HomePage>('/api/v1/settings/home', { method: 'PUT', body: { documentId }, headers: json }),
+    locales: () => req<{ locales: string[] }>('/api/v1/settings/locales').then((r) => r.locales),
+    setLocales: (locales: string[]) =>
+      req<{ locales: string[] }>('/api/v1/settings/locales', { method: 'PUT', body: { locales }, headers: json }).then((r) => r.locales),
     getPreviewSettings: () => req<PreviewSettings>('/api/v1/settings/preview'),
     putPreviewSettings: (previewUrl: string) =>
       req<PreviewSettings>('/api/v1/settings/preview', {

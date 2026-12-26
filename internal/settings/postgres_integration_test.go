@@ -110,6 +110,13 @@ func TestPostgresSettingsAreTenantScoped(t *testing.T) {
 	}
 }
 
+// The home page and the languages of US-R041 and US-R043, project by project,
+// as a role that row-level security applies to.
+func TestPostgresHomePageAndLocales(t *testing.T) {
+	app, _ := settingsStores(t)
+	checkHomePageAndLocales(t, app)
+}
+
 // 🔴 An unreadable table is an ERROR, never the "no row" default. For the
 // profile, empty means every type is enabled, so a read failure reported as
 // empty would open the whole registry: fail-open by a swallowed error. Each
@@ -141,6 +148,9 @@ func TestPostgresSettingsFailClosedWhenTheTableIsUnreadable(t *testing.T) {
 	}
 	if got, err := app.PreviewURL(ctx, tenant); err == nil {
 		t.Errorf("PreviewURL on an unreadable table = %q, nil; want an error", got)
+	}
+	if got, err := app.HomePage(ctx, tenant); err == nil {
+		t.Errorf("HomePage on an unreadable table = %s, nil; want an error", got)
 	}
 	if err := app.SetEnabledTypes(ctx, tenant, []string{"page"}); err == nil {
 		t.Error("SetEnabledTypes without the grant succeeded")

@@ -40,8 +40,12 @@ type Envelope struct {
 
 // BuildEnvelope turns a published Document into the delivery envelope for a
 // locale. Unknown doc-types (not in the registry) yield a passthrough data map.
+// It is for a preview: a renamed global component has the name it will be
+// published under.
 func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, assets AssetResolver) Envelope {
-	return buildEnvelope(ctx, tenantID, doc, reg, locale, defaultLocale, assets, nil)
+	env := buildEnvelope(ctx, tenantID, doc, reg, locale, defaultLocale, assets, nil)
+	env.Type, env.Slug = doc.Type, doc.Slug
+	return env
 }
 
 // buildEnvelope is BuildEnvelope limited to the fields sel selects (nil: all).
@@ -65,6 +69,9 @@ func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 	if !ok {
 		env.Data = body // best-effort passthrough for unknown types
 		return env
+	}
+	if name := reg.DeliveredName(doc.Type); name != doc.Type {
+		env.Type, env.Slug = name, schema.SingletonSlug(name)
 	}
 	rc := &resolveCtx{ctx: ctx, tenantID: tenantID, reg: reg, locale: locale, def: defaultLocale, assets: assets}
 	for _, f := range dt.Fields {
@@ -165,7 +172,7 @@ func (rc *resolveCtx) resolveValue(f schema.Field, v any) any {
 			if typ == "" && len(f.Refs) == 1 {
 				typ = f.Refs[0]
 			}
-			return map[string]any{"ref": map[string]any{"type": typ, "id": id}}
+			return map[string]any{"ref": map[string]any{"type": rc.reg.DeliveredName(typ), "id": id}}
 		}
 		return v
 	case schema.TypeComponent:

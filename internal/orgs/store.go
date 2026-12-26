@@ -40,6 +40,19 @@ type Project struct {
 	CreatedAt time.Time      `json:"createdAt"`
 	DeletedAt *time.Time     `json:"deletedAt,omitempty"`
 	Counts    *ProjectCounts `json:"counts,omitempty"`
+	// Summary is what a list of projects shows, when asked for.
+	Summary *ProjectSummary `json:"summary,omitempty"`
+}
+
+// ProjectSummary is a project at a glance (US-R040).
+type ProjectSummary struct {
+	// Domain is the host of the project's site, from its preview URL; ""
+	// when it has none.
+	Domain    string   `json:"domain"`
+	Locales   []string `json:"locales"`
+	Documents int      `json:"documents"`
+	// UpdatedAt is the last change to the project or to its content.
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // ProjectCounts are the sizes shown before a delete or a move.
@@ -65,6 +78,10 @@ type Store struct {
 	// Starter, when set, gives a project it has just created its first
 	// components. It runs after the project is committed.
 	Starter func(ctx context.Context, project uuid.UUID) error
+	// CopyModel, when set, gives a project it has just created the components
+	// of another one instead. The caller's right to read that one is checked
+	// before.
+	CopyModel func(ctx context.Context, from, to uuid.UUID) error
 }
 
 // started runs Starter for a project created a moment ago.

@@ -202,7 +202,7 @@ func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
 		if fields == nil {
 			fields = []schema.Field{}
 		}
-		comps = append(comps, deliveredComponent{Name: c.Name, Kind: c.Kind, Fields: fields})
+		comps = append(comps, deliveredComponent{Name: reg.DeliveredName(c.Name), Kind: c.Kind, Fields: fields})
 	}
 	raw, err := json.Marshal(comps)
 	if err != nil {
@@ -223,7 +223,7 @@ func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
 			entry["serverSideOnly"] = true
 			entry["note"] = "contains answer key (correctOptionIds, explanation) — redact server-side before the browser"
 		}
-		docTypes[dt.Type] = entry
+		docTypes[reg.DeliveredName(dt.Type)] = entry
 	}
 	blocks := map[string]any{}
 	for _, b := range reg.Blocks() {
@@ -254,11 +254,7 @@ func (h *Handlers) tenant(w http.ResponseWriter, r *http.Request) (uuid.UUID, bo
 }
 
 func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	draft, ok := wantsDraft(w, r)
+	tid, draft, ok := h.asked(w, r)
 	if !ok {
 		return
 	}
@@ -275,7 +271,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 	// rises to the top (publishedAt = what the reader sees). The store sorts and
 	// pages, so a page is a slice of that order and not of the stored one. One
 	// document more than the page tells whether another page follows.
-	typ := r.PathValue("type")
+	typ := schema.FromContext(r.Context()).AskedType(r.PathValue("type"), false)
 	lq, msg := h.listParams(r, typ)
 	if msg != "" {
 		writeJSON(w, http.StatusBadRequest, errBody(msg))
@@ -494,36 +490,47 @@ func decodeCursor(s string) (content.ListCursor, bool) {
 	return c, true
 }
 
+// asked is the project a request is for, and whether it wants the draft; false
+// when it was refused, and answered.
+func (h *Handlers) asked(w http.ResponseWriter, r *http.Request) (tid uuid.UUID, draft, ok bool) {
+	if tid, ok = h.tenant(w, r); ok {
+		draft, ok = wantsDraft(w, r)
+	}
+	return tid, draft, ok
+}
+
 func (h *Handlers) getPublished(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
+	tid, draft, ok := h.asked(w, r)
 	if !ok {
 		return
 	}
-	h.serveBySlug(w, r, tid, r.PathValue("type"), r.PathValue("slug"))
+	name, slug := r.PathValue("type"), r.PathValue("slug")
+	typ := schema.FromContext(r.Context()).AskedType(name, draft)
+	if typ != name && slug == schema.SingletonSlug(name) {
+		slug = schema.SingletonSlug(typ) // a renamed global component's slug follows its name
+	}
+	h.serveBySlug(w, r, tid, typ, slug, draft)
 }
 
 // getSingleton serves a singleton type's one published document. 404 when the
 // type is not a singleton or its document is not published.
 func (h *Handlers) getSingleton(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
+	tid, draft, ok := h.asked(w, r)
 	if !ok {
 		return
 	}
-	dt, known := schema.FromContext(r.Context()).DocType(r.PathValue("type"))
+	reg := schema.FromContext(r.Context())
+	dt, known := reg.DocType(reg.AskedType(r.PathValue("type"), draft))
 	if !known || !dt.Singleton {
 		writeJSON(w, http.StatusNotFound, errBody("not found"))
 		return
 	}
-	h.serveBySlug(w, r, tid, dt.Type, dt.Slug)
+	h.serveBySlug(w, r, tid, dt.Type, dt.Slug, draft)
 }
 
 // serveBySlug answers with the published document, or its draft for a caller
-// who may and does ask for it.
-func (h *Handlers) serveBySlug(w http.ResponseWriter, r *http.Request, tid uuid.UUID, typ, slug string) {
-	draft, ok := wantsDraft(w, r)
-	if !ok {
-		return
-	}
+// who may and does ask for it (wantsDraft).
+func (h *Handlers) serveBySlug(w http.ResponseWriter, r *http.Request, tid uuid.UUID, typ, slug string, draft bool) {
 	read := h.store.GetPublished
 	if draft {
 		read = h.draftBySlug
@@ -533,15 +540,11 @@ func (h *Handlers) serveBySlug(w http.ResponseWriter, r *http.Request, tid uuid.
 		h.writeErr(w, err)
 		return
 	}
-	h.writeDocument(w, r, tid, d)
+	h.writeDocument(w, r, tid, d, draft)
 }
 
 func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	draft, ok := wantsDraft(w, r)
+	tid, draft, ok := h.asked(w, r)
 	if !ok {
 		return
 	}
@@ -550,7 +553,7 @@ func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {
 		read = h.draftByID
 	}
 	d, err := read(r.Context(), tid, r.PathValue("id"))
-	if err == nil && d.Type != r.PathValue("type") {
+	if err == nil && d.Type != schema.FromContext(r.Context()).AskedType(r.PathValue("type"), draft) {
 		// The id names a document of another type: not this route's document.
 		err = content.ErrNotFound
 	}
@@ -558,13 +561,13 @@ func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	h.writeDocument(w, r, tid, d)
+	h.writeDocument(w, r, tid, d, draft)
 }
 
 // writeDocument answers with one document, or 304 when the request
 // already holds its ETag. Both single-document routes end here, so a document
 // has one ETag and one body whichever key fetched it.
-func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uuid.UUID, d content.Document) {
+func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uuid.UUID, d content.Document, draft bool) {
 	locale := h.locale(r)
 	q := r.URL.Query()
 	key := []string{locale, h.defaultLocale}
@@ -595,6 +598,9 @@ func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uui
 	if err := h.withNavigation(r.Context(), tid, env, schema.FromContext(r.Context())); err != nil {
 		h.writeErr(w, err)
 		return
+	}
+	if draft {
+		env.Type, env.Slug = d.Type, d.Slug // see BuildEnvelope
 	}
 	if courseTree {
 		h.expandCourseTree(r.Context(), tid, env, locale)

@@ -85,6 +85,9 @@ type Options struct {
 	// request with neither a session nor a key is refused, because then
 	// "no verifier" means "only Resotone's own accounts", not "dev".
 	DevHeader bool
+	// DevProject, when set with DevHeader, is told the tenant a dev request
+	// names before it is served, so a new one becomes a project (US-R056).
+	DevProject func(ctx context.Context, tenant uuid.UUID) error
 }
 
 // SessionPrefix starts every session token of Resotone's own accounts.
@@ -133,6 +136,13 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 				// environment that could not reach settings would only teach
 				// people to work around the role table.
 				if tenant := r.Header.Get(devTenantHeader); tenant != "" {
+					if err := devProject(r.Context(), opts, tenant); err != nil {
+						if logger != nil {
+							logger.Error("dev_project_failed", "tenant", tenant, "err", err)
+						}
+						writeJSONError(w, http.StatusServiceUnavailable, "the development project could not be made")
+						return
+					}
 					dev := Actor{Sub: "dev-user", Tenant: tenant, Role: RoleAdmin}
 					ctx := WithActor(r.Context(), dev)
 					setSpanActor(ctx, dev)
@@ -166,6 +176,16 @@ func NewMiddleware(verifier Verifier, opts Options) func(http.Handler) http.Hand
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// devProject tells opts.DevProject about the tenant of a dev request. A tenant
+// that is not a uuid is the handlers' to refuse.
+func devProject(ctx context.Context, opts Options, tenant string) error {
+	id, err := uuid.Parse(tenant)
+	if err != nil || opts.DevProject == nil || !opts.DevHeader {
+		return nil
+	}
+	return opts.DevProject(ctx, id)
 }
 
 // APIKeyPrefix starts every API key. It is what tells a key from a JWT, which

@@ -57,6 +57,9 @@ type Component struct {
 	Fields []Field `json:"fields"`
 	// ListColumns are the columns of the document list for this type.
 	ListColumns []string `json:"listColumns,omitempty"`
+	// LiveName is the name the site still asks for a renamed global component
+	// by, until its document is published again; "" when that is Name.
+	LiveName string `json:"liveName,omitempty"`
 	// Version is bumped on every change; a save names the version it read.
 	Version int `json:"version"`
 }
@@ -127,6 +130,44 @@ func Build(components []Component) *Registry {
 	return r
 }
 
+// DeliveredName is the name the delivery API gives documents of type typ: the
+// name a renamed global component had, until it is published again (US-R154).
+func (r *Registry) DeliveredName(typ string) string {
+	if r == nil {
+		return typ
+	}
+	for _, c := range r.components {
+		if c.Name == typ && c.Kind == KindGlobal && c.LiveName != "" {
+			return c.LiveName
+		}
+	}
+	return typ
+}
+
+// AskedType is the type whose documents a site asks for by name. Until a
+// renamed global component is published again its old name finds it, and its
+// new one nothing: the answer is then the old name, a type with no documents.
+// A draft is found by both names.
+func (r *Registry) AskedType(name string, draft bool) string {
+	if r == nil {
+		return name
+	}
+	for _, c := range r.components {
+		if c.Kind != KindGlobal || c.LiveName == "" {
+			continue
+		}
+		switch name {
+		case c.LiveName:
+			return c.Name
+		case c.Name:
+			if !draft {
+				return c.LiveName
+			}
+		}
+	}
+	return name
+}
+
 func (r *Registry) markRemoved(owner, field string) {
 	if r.removed == nil {
 		r.removed = map[string]map[string]bool{}
@@ -150,6 +191,10 @@ func (r *Registry) Components() []Component { return r.components }
 // snake_case are both accepted, because existing models use both.
 var nameRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
 
+// globalNameRE is nameRE with dashes: a site asks for global settings and
+// navigations by name in an address, where "top-menu" is usual (US-R153).
+var globalNameRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
+
 // ErrNameRequired and ErrNameInvalid are the two ways a technical name is
 // refused before uniqueness is checked; ErrNameReserved names a word the
 // delivery API uses for its own routes.
@@ -157,6 +202,8 @@ var (
 	ErrNameRequired = errors.New("a name is required")
 	ErrNameInvalid  = errors.New("a name starts with a letter and has only letters, digits and underscores, at most 64 characters")
 	ErrNameReserved = errors.New("the name is reserved")
+	// ErrGlobalNameInvalid is ErrNameInvalid for a global component.
+	ErrGlobalNameInvalid = errors.New("a name starts with a letter and has only letters, digits, dashes and underscores, at most 64 characters")
 )
 
 // reservedComponentNames are path segments of /delivery/v1 that a content type
@@ -174,9 +221,14 @@ func CheckName(s string) error {
 	return nil
 }
 
-// CheckComponentName is CheckName plus the reserved words.
-func CheckComponentName(s string) error {
-	if err := CheckName(s); err != nil {
+// CheckComponentName is CheckName plus the reserved words; a global
+// component's name may have dashes too.
+func CheckComponentName(s string, kind Kind) error {
+	if kind == KindGlobal && s != "" {
+		if !globalNameRE.MatchString(s) {
+			return ErrGlobalNameInvalid
+		}
+	} else if err := CheckName(s); err != nil {
 		return err
 	}
 	if reservedComponentNames[s] {

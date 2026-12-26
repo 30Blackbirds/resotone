@@ -329,6 +329,47 @@ func TestRenameANavigation(t *testing.T) {
 	}
 }
 
+// US-R154: the site asks for a published navigation by its old name until the
+// next publish. Until then the answer says so, and Publish has something to do
+// also when nothing else changed.
+func TestARenamedNavigationIsPublishedAgain(t *testing.T) {
+	e := newGlobalsEnv(t)
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals", tenantA, map[string]any{"name": "Header", "kind": "navigation"}), http.StatusCreated, "add")
+	e.save(t, "Header", map[string]any{"items": []any{}}, 0)
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/Header/publish", tenantA, nil), http.StatusOK, "publish")
+	liveName := func(when, want string) {
+		t.Helper()
+		for _, g := range e.list(t) {
+			if g.Navigation && g.Component.LiveName != want {
+				t.Errorf("%s: liveName of %s = %q, want %q", when, g.Component.Name, g.Component.LiveName, want)
+			}
+		}
+	}
+	liveName("published", "")
+
+	rename := func(from, to string) {
+		t.Helper()
+		wantStatus(t, do(t, e.h, http.MethodPatch, "/api/v1/globals/"+from, tenantA, map[string]any{"name": to}), http.StatusOK, "rename to "+to)
+	}
+	rename("Header", "Main-menu") // dashes are allowed (US-R153)
+	liveName("renamed", "Header")
+	rename("Main-menu", "Top")
+	liveName("renamed twice", "Header")
+	// The site still uses the old name, so no other navigation can have it.
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals", tenantA, map[string]any{"name": "header", "kind": "navigation"}), http.StatusConflict, "the name in use")
+	rename("Top", "Header")
+	liveName("renamed back", "")
+	rename("Header", "Top")
+
+	rec := do(t, e.h, http.MethodPost, "/api/v1/globals/Top/publish", tenantA, nil)
+	wantStatus(t, rec, http.StatusOK, "publish the name")
+	if !strings.Contains(rec.Body.String(), `"alreadyPublished":false`) {
+		t.Errorf("publish of a new name alone = %s", rec.Body)
+	}
+	liveName("published again", "")
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals", tenantA, map[string]any{"name": "Header", "kind": "navigation"}), http.StatusCreated, "the name is free")
+}
+
 // The answers a global gives to a call that cannot go through: a version it
 // did not see, a body of the wrong shape, a version that does not exist.
 func TestGlobalCallsThatCannotGoThrough(t *testing.T) {

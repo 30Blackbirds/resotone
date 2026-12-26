@@ -85,7 +85,8 @@ RESONANS_DEV_AUTH=1 go run ./cmd/resotone
 ```
 
 That runs with an in-memory store and no login, taking the tenant from an `X-Dev-Tenant`
-header in the editor API and from `X-Scope-OrgID` in the delivery API, from any caller.
+header in the editor API and from `X-Scope-OrgID` in the delivery API, from any caller. With
+a database, an id it does not know becomes a project of the default organisation.
 It is for development only, and `RESONANS_DEV_AUTH=1` together with
 `NODE_ENV=production` is refused rather than honoured.
 
@@ -647,6 +648,21 @@ the old one's. An address already used in the new organisation stops the move un
 is chosen. Project members who join the new organisation with the move are plain members there,
 and stay disabled if they were.
 
+**A new project.** It takes a name and, if you like, the site's address, its languages and
+another project to start from. The address becomes the preview URL with
+`/preview/{type}/{slug}?token={token}&locale={locale}` after it, or is kept as it is when it
+has `{token}` in it. Started from another project, it gets a copy of that project's
+components and of the lists they use, and no documents or files.
+
+**Where a project opens.** In the editor, on its home page: the page chosen under Settings,
+else the oldest page with the slug `home`, else the list of content. The choice is the
+document, so a new slug does not lose it. While that page is in the bin the project opens as
+if none was chosen, and on it again once it is restored. A window narrower than
+768 px opens on the list of content, because the editor does not fit there yet.
+
+**Renaming a global component.** The site finds a published one by its old name until it is
+published again, and by the new name after that.
+
 **Which project a request is for.** In this order: an API key's own project; in
 single-tenant mode, `RESONANS_TENANT_ID`; the `X-Resotone-Project` header; the token's
 tenant claim. A header naming a project the person has no role in gets the same `404
@@ -678,8 +694,9 @@ one takes nothing away, it only refuses the next:
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
 `org-rename`, `org-owner`, `org-restore`, `org-purge`, `org-remove-member`, `project-move`
-(`--dry-run`, `--add-missing-members`, `--slug`), `project-restore`, `project-purge` and
-`person-erase`; `resotone help` lists their flags. `org-remove-member` and `person-erase`
+(`--dry-run`, `--add-missing-members`, `--slug`), `project-deleted` (the deleted
+projects and when they were deleted, of one organisation with `--org`), `project-restore`,
+`project-purge` and `person-erase`; `resotone help` lists their flags. `org-remove-member` and `person-erase`
 refuse the last active owner of an organisation unless `--last-owner` is given; name a new
 owner with `org-owner`. `project-move` stops at an address that is taken in the target;
 pass another in `--slug`.
@@ -1035,7 +1052,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | Method | Route |
 | --- | --- |
 | `GET` | `/api/v1/schema` · `/api/v1/schema/{type}` |
-| `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview` |
+| `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview` · `/api/v1/settings/home` · `/api/v1/settings/locales` |
 | `GET` | `/api/v1/documents?type=&status=&deleted=` · `/api/v1/documents/{id}` |
 | `GET` | `/api/v1/content/{type}/{slug}` |
 | `POST` `PUT` | `/api/v1/documents` · `/api/v1/documents/{id}` |

@@ -105,13 +105,19 @@ func (s *MemoryStore) VisitBodies(tenantID uuid.UUID, fn BodyVisitor) error {
 
 // MoveSingleton puts the documents of a singleton type, and their drafts, at
 // the type's fixed slug: a renamed global component keeps its one document
-// reachable (US-R154).
-func (s *MemoryStore) MoveSingleton(tenantID uuid.UUID, docType, slug string) {
+// reachable, under its old name on the site until it is published again
+// (US-R154).
+func (s *MemoryStore) MoveSingleton(tenantID uuid.UUID, from, to, slug string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, d := range s.byID {
-		if d.TenantID != tenantID || d.Type != docType {
+		if d.TenantID != tenantID || d.Type != to {
 			continue
+		}
+		if was := s.liveNames[id]; d.Status != StatusPublished || was == to {
+			delete(s.liveNames, id)
+		} else if was == "" {
+			s.liveNames[id] = from
 		}
 		d.Slug = slug
 		s.byID[id] = d
@@ -120,6 +126,19 @@ func (s *MemoryStore) MoveSingleton(tenantID uuid.UUID, docType, slug string) {
 			s.drafts[id] = dr
 		}
 	}
+}
+
+// LiveName is the name a renamed global component's document is still
+// delivered under, or "".
+func (s *MemoryStore) LiveName(tenantID uuid.UUID, docType string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for id, name := range s.liveNames {
+		if d := s.byID[id]; d.TenantID == tenantID && d.Type == docType && d.Status == StatusPublished && d.DeletedAt == nil {
+			return name
+		}
+	}
+	return ""
 }
 
 // RenameType moves every document of type from to type to.

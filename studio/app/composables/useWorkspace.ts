@@ -96,15 +96,25 @@ export function useWorkspace() {
     return true
   }
 
-  /** Opens a project in the editor, switching organisation when it is in
+  /** Where a project opens: its home page in the editor, or its content when
+   *  it has none, it could not be read, or the window is too narrow for the
+   *  editor's columns (US-R041). */
+  async function homeOf(id: string): Promise<string> {
+    if (window.innerWidth < 768) return '/content'
+    const home = await useResonans().homePage(id).catch(() => null)
+    return home?.document ? `/${home.document.type}/${home.document.id}` : '/content'
+  }
+
+  /** Opens a project on its home page, switching organisation when it is in
    *  another one (US-R042, US-R103). */
   async function openProject(p: WorkspaceProject) {
     if (!(await mayLeavePage())) return
+    const to = await homeOf(p.id)
     if (auth.enabled.value) spacesApi.pickProject({ id: p.id, name: p.name })
     else spacesApi.enter(p.id)
     remember(p.orgId === DEV_ORG_ID ? null : p.orgId)
     track('project.switched')
-    await navigateTo('/content')
+    await navigateTo(to)
   }
 
   /** Back to the projects when the person can no longer open this one: they

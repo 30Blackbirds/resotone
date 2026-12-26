@@ -190,6 +190,8 @@ func TestPostgresListFilters(t *testing.T) {
 		{"type", ListFilter{Type: "post"}, 2},
 		{"status", ListFilter{Status: StatusPublished}, 1},
 		{"type and status", ListFilter{Type: "page", Status: StatusPublished}, 0},
+		{"slug", ListFilter{Slug: "b1"}, 1},
+		{"slug and type", ListFilter{Slug: "b1", Type: "page"}, 0},
 	} {
 		got, err := app.List(ctx, tenant, c.f)
 		if err != nil || len(got) != c.want {

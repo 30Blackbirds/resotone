@@ -207,6 +207,18 @@ func (failingSettings) PreviewURL(context.Context, uuid.UUID) (string, error) {
 
 func (failingSettings) SetPreviewURL(context.Context, uuid.UUID, string) error { return errStoreDown }
 
+func (failingSettings) Locales(context.Context, uuid.UUID) ([]string, error) {
+	return nil, errStoreDown
+}
+
+func (failingSettings) SetLocales(context.Context, uuid.UUID, []string) error { return errStoreDown }
+
+func (failingSettings) HomePage(context.Context, uuid.UUID) (uuid.UUID, error) {
+	return uuid.Nil, errStoreDown
+}
+
+func (failingSettings) SetHomePage(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
+
 type failingUsers struct{}
 
 func (failingUsers) List(context.Context, uuid.UUID) ([]users.User, error) {
@@ -366,6 +378,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/settings":                           `{"enabledTypes":[]}`,
 		"PUT /api/v1/users/{id}/role":                    `{"role":"editor"}`,
 		"PUT /api/v1/settings/preview":                   `{"previewUrl":""}`,
+		"PUT /api/v1/settings/home":                      `{"documentId":null}`,
+		"PUT /api/v1/settings/locales":                   `{"locales":["en"]}`,
 		"POST /api/v1/documents":                         `{"type":"post","slug":"x","title":"x","body":{}}`,
 		"PUT /api/v1/documents/{id}":                     `{"title":"x"}`,
 		"PATCH /api/v1/documents/{id}":                   `{"title":"x"}`,
@@ -435,8 +449,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 106 {
-		t.Fatalf("checked %d store routes, want 106 (113 routes, 7 not walked here)", checked)
+	if checked != 110 {
+		t.Fatalf("checked %d store routes, want 110 (117 routes, 7 not walked here)", checked)
 	}
 }
 

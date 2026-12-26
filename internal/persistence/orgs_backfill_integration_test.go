@@ -124,7 +124,11 @@ insert into resonans_app.invitations (tenant_id, email, role, created_by, expire
  ('` + tenantA + `','` + invitedTwicePerson.Email + `','editor','a0000000-0000-0000-0000-000000000001', now()+interval '3 days'),
  ('` + tenantB + `','` + invitedTwicePerson.Email + `','viewer','a0000000-0000-0000-0000-000000000002', now()+interval '9 days'),
  ('` + tenantB + `','` + expiredPerson.Email + `','viewer','a0000000-0000-0000-0000-000000000002', now()-interval '1 day');
-insert into resonans_app.documents (tenant_id, type, slug, title) values ('` + tenantC + `','page','home','Home');`
+insert into resonans_app.documents (tenant_id, type, slug, title) values ('` + tenantC + `','page','home','Home');
+insert into resonans_app.webhook_events (id, tenant_id, event_type, content_type, slug, editor) values
+ (gen_random_uuid(),'` + tenantA + `','published','page','kept','a0000000-0000-0000-0000-000000000001'),
+ (gen_random_uuid(),'` + tenantB + `','published','page','merged','a0000000-0000-0000-0000-000000000002'),
+ (gen_random_uuid(),'` + tenantB + `','published','page','key','a client without a person');`
 	var roles []string
 	pool := upgrade(t, seed, func(pool *pgxpool.Pool) {
 		roles = rows(t, pool, `select u.issuer||'|'||u.sub||'|'||r.tenant_id||'|'||r.role||'|'||u.status
@@ -156,6 +160,13 @@ insert into resonans_app.documents (tenant_id, type, slug, title) values ('` + t
 	}
 	if got := one(t, pool, `select count(*)::text from resonans_app.person_legacy_users`); got != "4" {
 		t.Errorf("%s legacy rows, want 4", got)
+	}
+	// US-R054: an event names the person its editor became, so the name can still
+	// be looked up; an editor who is no person is left as it was.
+	if got := rows(t, pool, `select slug||'|'||editor from resonans_app.webhook_events`); !slices.Equal(got, []string{
+		"kept|a0000000-0000-0000-0000-000000000001", "key|a client without a person", "merged|a0000000-0000-0000-0000-000000000001",
+	}) {
+		t.Errorf("editors of webhook events %v", got)
 	}
 	// The open invitations to one address fold into one, with a grant per tenant.
 	if got := rows(t, pool, `select i.email||'|'||(i.closed_at is null)::text||'|'||count(g.project_id)

@@ -59,15 +59,15 @@ func TestNewNavigationIsAGlobalComponentWithItems(t *testing.T) {
 	}
 }
 
-// A navigation's name is a component name: letters, digits and underscores,
-// starting with a letter (US-R153, C60).
+// A navigation's name is a component name: letters, digits, dashes and
+// underscores, starting with a letter (US-R153).
 func TestANavigationNameIsAComponentName(t *testing.T) {
-	for _, ok := range []string{"Header", "Footer", "Sidebar", "main_menu", "Menu2"} {
+	for _, ok := range []string{"Header", "Footer", "Sidebar", "main_menu", "Menu2", "menu-x"} {
 		if err := CheckComponent(nil, NewNavigation(ok)); err != nil {
 			t.Errorf("%q refused: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", "Side bar", "2nd", "menu-x", "schema"} {
+	for _, bad := range []string{"", "Side bar", "2nd", "-menu", "schema"} {
 		if err := CheckComponent(nil, NewNavigation(bad)); err == nil {
 			t.Errorf("%q allowed", bad)
 		}

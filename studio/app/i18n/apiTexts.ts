@@ -41,6 +41,7 @@ export const API_TEXTS: readonly string[] = [
   // layout.go, component.go, constraints.go).
   'a name is required',
   'a name starts with a letter and has only letters, digits and underscores, at most 64 characters',
+  'a name starts with a letter and has only letters, digits, dashes and underscores, at most 64 characters',
   'the name is reserved: {name} is used by the delivery API',
   'the name is already used in this component',
   'kind must be content_type, global, nestable or universal',

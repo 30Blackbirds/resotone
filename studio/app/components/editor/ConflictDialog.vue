@@ -5,17 +5,17 @@
 import { GTButton, GTModal } from '@grundtone/vue'
 import type { Member } from '~/utils/editor/types'
 
-const props = defineProps<{ conflict: { editor: string; updatedAt: string } | null; members: Member[] }>()
+const props = defineProps<{ conflict: { editor: string; updatedAt: string } | null; members: Member[]; title?: string }>()
 const emit = defineEmits<{ resolve: [keep: 'mine' | 'theirs'] }>()
 const { t } = useT()
 const who = computed(() => props.members.find((m) => m.id === props.conflict?.editor)?.name || t('Someone else'))
 </script>
 
 <template>
-  <GTModal :open="!!conflict" :title="t('This page changed while you edited it')" persistent>
+  <GTModal :open="!!conflict" :title="title || t('This page changed while you edited it')" persistent>
     <p>{{ t('{who} saved a newer version. Choose which to keep.', { who }) }}</p>
     <div class="cd">
-      <GTButton variant="secondary" @click="emit('resolve', 'theirs')">{{ t('Use theirs') }}</GTButton>
+      <GTButton variant="secondary" @click="emit('resolve', 'theirs')">{{ t('Reload') }}</GTButton>
       <GTButton variant="primary" @click="emit('resolve', 'mine')">{{ t('Keep mine') }}</GTButton>
     </div>
   </GTModal>

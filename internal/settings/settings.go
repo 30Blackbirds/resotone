@@ -8,7 +8,10 @@ package settings
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -27,6 +30,46 @@ type Store interface {
 	// SetPreviewURL replaces the template. Callers validate it first
 	// (ValidatePreviewURL); "" turns visual editing off.
 	SetPreviewURL(ctx context.Context, tenantID uuid.UUID, template string) error
+	// Locales returns the languages the project is written in (empty = not
+	// said), in its order.
+	Locales(ctx context.Context, tenantID uuid.UUID) ([]string, error)
+	// SetLocales replaces them. Callers check them first (CheckLocales).
+	SetLocales(ctx context.Context, tenantID uuid.UUID, locales []string) error
+	// HomePage returns the id of the document chosen as the project's home
+	// page (uuid.Nil = none). The document may be in the bin, or gone.
+	HomePage(ctx context.Context, tenantID uuid.UUID) (uuid.UUID, error)
+	// SetHomePage replaces it; uuid.Nil clears it.
+	SetHomePage(ctx context.Context, tenantID, document uuid.UUID) error
+}
+
+// languageTag is the form of a language tag (BCP 47), like "da" or "pt-BR".
+var languageTag = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$`)
+
+// ValidLocale reports whether s is a language tag.
+func ValidLocale(s string) bool { return languageTag.MatchString(s) }
+
+// maxLocales is more languages than a site is written in.
+const maxLocales = 50
+
+// ErrInvalidLocales is returned by CheckLocales.
+var ErrInvalidLocales = fmt.Errorf("locales must be at most %d language tags like da or en-GB", maxLocales)
+
+// CheckLocales trims a project's languages and leaves out repeats.
+func CheckLocales(in []string) ([]string, error) {
+	out := []string{}
+	for _, l := range in {
+		l = strings.TrimSpace(l)
+		if !ValidLocale(l) {
+			return nil, ErrInvalidLocales
+		}
+		if !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	if len(out) > maxLocales {
+		return nil, ErrInvalidLocales
+	}
+	return out, nil
 }
 
 // ErrInvalidPreviewURL is returned by ValidatePreviewURL.
@@ -69,6 +112,42 @@ func ValidatePreviewURL(template string) (string, error) {
 		return "", ErrInvalidPreviewURL
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// sitePreviewPath is where a site shows drafts unless the project says
+// otherwise: the page the examples and the guide make.
+const sitePreviewPath = "/preview/{type}/{slug}?token={token}&locale={locale}"
+
+// PreviewURLForSite is the preview URL template for the address of a site, as a
+// person types it: "www.example.com" or "https://www.example.com/". An address
+// that already is a template is kept. "" is no template.
+func PreviewURLForSite(site string) (string, error) {
+	site = strings.TrimSpace(site)
+	if site == "" {
+		return "", nil
+	}
+	if !strings.Contains(site, "://") {
+		site = "https://" + site
+	}
+	if !strings.Contains(site, "{token}") {
+		if strings.ContainsAny(site, "?#{}") {
+			return "", ErrInvalidPreviewURL
+		}
+		site = strings.TrimRight(site, "/") + sitePreviewPath
+	}
+	_, err := ValidatePreviewURL(site)
+	return site, err
+}
+
+// Domain is the host of a preview URL template, which is the site's; "" when
+// there is none.
+func Domain(template string) string {
+	origin, err := ValidatePreviewURL(template)
+	if err != nil {
+		return ""
+	}
+	_, host, _ := strings.Cut(origin, "://")
+	return host
 }
 
 // Enabled reports whether typ is enabled given an enabled-set (empty = all).

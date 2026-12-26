@@ -266,6 +266,37 @@ func (t *txn) readProject(project uuid.UUID, lock bool, also ...uuid.UUID) (proj
 	return p, t.scope("app.tenant_id", project.String(), "app.org_id", p.org.String())
 }
 
+// DeletedProject is a deleted project as the operator lists it.
+type DeletedProject struct {
+	Project
+	Org string // its organisation's address
+}
+
+// OperatorDeletedProjects lists the deleted projects, the latest first: of one
+// organisation, or of all with uuid.Nil. A project of a deleted organisation
+// that was not deleted itself is not among them.
+func (s *Store) OperatorDeletedProjects(ctx context.Context, org uuid.UUID) ([]DeletedProject, error) {
+	var out []DeletedProject
+	err := s.inTx(ctx, func(t *txn) error {
+		if err := t.scope("app.operator", "on"); err != nil {
+			return err
+		}
+		rows, err := t.Query(t.ctx, `select `+projectCols+`, o.slug
+			from resonans_app.projects p join resonans_app.organisations o on o.id = p.org_id
+			where p.deleted_at is not null and ($1 = '00000000-0000-0000-0000-000000000000'::uuid or p.org_id = $1)
+			order by p.deleted_at desc, p.id`, org)
+		if err != nil {
+			return fmt.Errorf("orgs: deleted projects: %w", err)
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (DeletedProject, error) {
+			var p DeletedProject
+			return p, r.Scan(&p.ID, &p.OrgID, &p.Name, &p.Slug, &p.Version, &p.CreatedAt, &p.DeletedAt, &p.Org)
+		})
+		return err
+	})
+	return out, err
+}
+
 // OperatorRestoreProject clears a project's deletion; not while its
 // organisation is deleted.
 func (s *Store) OperatorRestoreProject(ctx context.Context, project uuid.UUID) error {
