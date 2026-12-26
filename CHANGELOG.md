@@ -1,3 +1,16 @@
+# [3.34.0](https://github.com/30blackbirds/resotone/compare/v3.33.0...v3.34.0) (2026-12-26)
+
+
+### Features
+
+* open projects on their home page, and start them from another ([c66aee8](https://github.com/30blackbirds/resotone/commit/c66aee84f3f70860b160f67857281516e2a5de12))
+
+
+### ACTION REQUIRED
+
+* run `resotone migrate` before starting the new API, as
+migration 0048 adds columns it reads. The reference compose file does this.
+
 # [3.33.0](https://github.com/30blackbirds/resotone/compare/v3.32.0...v3.33.0) (2026-12-26)
 
 
