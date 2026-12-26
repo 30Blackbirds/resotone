@@ -33,6 +33,7 @@ const woody: WorkspaceProject = { id: 'p1', name: P1, orgId: 'o1', role: 'admin'
 const projectOpen = ref(true)
 const project = ref<WorkspaceProject | null>(woody)
 const loadMe = vi.fn(async () => {})
+const chooseLanguage = vi.fn(async (_code: string) => {})
 const openProject = vi.fn(async () => {})
 const switchOrg = vi.fn(async () => {})
 const endAccess = vi.fn(async (act: () => Promise<unknown>) => {
@@ -51,6 +52,7 @@ vi.stubGlobal('useWorkspace', () => ({
     { id: 'o2', name: ORG2, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
   ]),
   loadMe,
+  chooseLanguage,
   openProject,
   switchOrg,
   endAccess,
@@ -289,6 +291,127 @@ describe('the overlay', () => {
   })
 })
 
+describe('closing and focus (US-R101)', () => {
+  /** A button of the page, as the menu bar's are, that has the focus. */
+  const opener = () => {
+    const b = document.body.appendChild(document.createElement('button'))
+    b.focus()
+    return b
+  }
+  const esc = async () => {
+    ;(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await tick()
+  }
+  const titles = () => $$('.gt-modal__title').map((x) => x.textContent)
+
+  it.each([
+    ['Esc', esc],
+    ['a click on the margin', async () => {
+      for (const e of ['mousedown', 'mouseup', 'click']) $('.gt-modal')!.dispatchEvent(new MouseEvent(e, { bubbles: true }))
+      await tick()
+    }],
+  ])('AC-3: %s closes it, over the same page', async (_, close) => {
+    const w = await mountIt('./ShellOverlay.vue')
+    await useShell().openSection('media')
+    await tick()
+    await close()
+    expect(route.query.overlay).toBeUndefined()
+    expect(route.path).toBe('/content')
+    expect($('.rz-overlay')).toBeNull()
+    w.unmount()
+  })
+
+  it('AC-5: Esc closes a dialog, then a menu, then the overlay', async () => {
+    const w = await mountIt('./ShellOverlay.vue')
+    const menu = await mountIt('./MenuButton.vue', { menuId: 'help', label: 'Help', items: [{ id: 'a', label: 'A' }] })
+    const shortcuts = await mountIt('./ShortcutsDialog.vue')
+    await useShell().openSection('media')
+    await tick()
+    menu.get('button').element.click()
+    await tick()
+    useShell().dialog.value = 'shortcuts'
+    await tick()
+    expect(titles()).toEqual(['Media over Content', 'Keyboard shortcuts'])
+    await esc()
+    expect(titles()).toEqual(['Media over Content'])
+    expect(useShell().menu.value).toBe('help')
+    menu.get<HTMLElement>('[role="menuitem"]').element.focus()
+    await esc()
+    expect(useShell().menu.value).toBeNull()
+    expect(route.query.overlay).toBe('media')
+    $('.gt-modal__close')!.focus()
+    await esc()
+    expect(route.query.overlay).toBeUndefined()
+    for (const x of [shortcuts, menu, w]) x.unmount()
+  })
+
+  // Tab from the last thing in a window goes to its first, and Shift+Tab back.
+  async function keepsFocus(dialog: HTMLElement) {
+    const inside = [...dialog.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex="0"]')]
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    for (const [from, shiftKey] of [[inside.at(-1)!, false], [inside[0]!, true]] as const) {
+      from.focus()
+      from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+      await tick()
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    }
+  }
+
+  it('AC-6: the focus goes into the overlay, stays there, and returns to what opened it', async () => {
+    const from = opener()
+    const w = await mountIt('./ShellOverlay.vue')
+    await useShell().openSection('media')
+    await tick()
+    await keepsFocus($('[role="dialog"]')!)
+    await esc()
+    expect(document.activeElement).toBe(from)
+    w.unmount()
+  })
+
+  it('US-R105 AC-6: the focus is in the shortcuts dialog while it is open, and returns afterwards', async () => {
+    const from = opener()
+    const w = await mountIt('./ShortcutsDialog.vue')
+    useShell().dialog.value = 'shortcuts'
+    await tick()
+    await keepsFocus($('[role="dialog"]')!)
+    await esc()
+    expect(useShell().dialog.value).toBeNull()
+    expect(document.activeElement).toBe(from)
+    w.unmount()
+  })
+})
+
+describe('the language of the interface (US-R011)', () => {
+  async function ask() {
+    const w = await mountIt('./LanguageDialog.vue')
+    useShell().dialog.value = 'language'
+    await tick()
+    return w
+  }
+  const choice = (code: string) => $(`input[type="radio"][value="${code}"]`) as HTMLInputElement
+  const choose = async (code: string) => {
+    choice(code).click()
+    await tick()
+  }
+
+  it('AC-5: every language Studio has is offered by its own name, with the one in use chosen', async () => {
+    const w = await ask()
+    expect($$('input[type="radio"]').map((r) => r.closest('label')?.textContent?.trim())).toEqual(['English', 'Dansk'])
+    expect(choice('en').checked).toBe(true)
+    await choose('da')
+    expect(chooseLanguage).toHaveBeenCalledWith('da')
+    w.unmount()
+  })
+
+  it('AC-5: says so when the choice could not be saved', async () => {
+    chooseLanguage.mockRejectedValueOnce(new Error('down'))
+    const w = await ask()
+    await choose('da')
+    expect($('[role="alert"]')?.textContent).toContain('The language could not be saved. Try again.')
+    w.unmount()
+  })
+})
+
 describe('the question before unsaved changes are lost', () => {
   it('asks about the page when more than the window is left', async () => {
     const question = await mountIt('./LeaveDialog.vue')
@@ -311,17 +434,33 @@ describe('the question before unsaved changes are lost', () => {
 })
 
 describe('choosing files (US-R290)', () => {
-  it('chooses nothing when the person stays in a window with unsaved changes', async () => {
+  it('US-R101 AC-9: opens over the section it was asked from, which stays as it was', async () => {
     const question = await mountIt('./LeaveDialog.vue')
     const w = await mountIt('./ShellOverlay.vue')
     await useShell().openSection('global')
     useShell().overlayDirty.value = true
+    await tick()
+    const section = $('[data-section="global"] .body')
+    const titles = () => $$('.gt-modal__title').map((x) => x.textContent)
+
     const asked = useMediaOverlay().open()
     await tick()
-    $$('button').find((b) => b.textContent?.trim() === 'Keep editing')!.click()
+    expect(titles()).toEqual(['Global settings over Content', 'Media over Global settings'])
+    const file = { id: 'a1', mime: 'image/png' } as never
+    useMediaOverlay().choose([file])
     await tick()
-    expect(await asked).toBeNull()
-    expect(route.query.overlay).toBe('global')
+    expect(await asked).toEqual([file])
+    expect(titles()).toEqual(['Global settings over Content'])
+
+    // Closed without a choice, by the close box of the window on top.
+    const again = useMediaOverlay().open()
+    await tick()
+    $$('.gt-modal__close').at(-1)!.click()
+    await tick()
+    expect(await again).toBeNull()
+    expect(titles()).toEqual(['Global settings over Content'])
+    expect($('[data-section="global"] .body')).toBe(section)
+    expect(useShell().overlayDirty.value).toBe(true)
     question.unmount()
     w.unmount()
   })

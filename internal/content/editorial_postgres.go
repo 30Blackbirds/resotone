@@ -518,10 +518,14 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 		args = append(args, f.IDs)
 		conds = append(conds, fmt.Sprintf("d.id = any($%d)", len(args)))
 	}
+	body := "null::jsonb"
+	if f.Body {
+		body = "coalesce(dr.body, d.body)"
+	}
 	q := `
 		select d.id, d.type, coalesce(dr.title, d.title), coalesce(dr.slug, d.slug), d.status,
 		       dr.document_id is not null, coalesce(dr.updated_at, d.updated_at), sc.publish_at,
-		       ` + titleValue + `
+		       ` + titleValue + `, ` + body + `
 		from resonans_app.documents d
 		left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
 		left join resonans_app.document_schedules sc on sc.tenant_id = d.tenant_id and sc.document_id = d.id
@@ -537,7 +541,7 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 		for rows.Next() {
 			var it TreeItem
 			var hasDraft bool
-			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &it.TitleValue); err != nil {
+			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &it.TitleValue, &it.Body); err != nil {
 				return fmt.Errorf("content: tree scan: %w", err)
 			}
 			it.Status = editorStatus(it.Status, hasDraft)

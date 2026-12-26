@@ -43,7 +43,7 @@ function load(): Space[] {
 // dev mode, where the tenant is a free choice; signed in, New › Project makes a
 // real one. The projects overview and the members page serve both modes.
 export const DEV_ONLY_ROUTES = ['/spaces/new']
-const SESSION_SPACE: Space = { id: 'session', name: 'Content', createdAt: '' }
+const SESSION_ID = 'session'
 const LS_PROJECT = 'resotone.activeProject'
 
 function loadProject(): Space | null {
@@ -58,19 +58,20 @@ function loadProject(): Space | null {
 export function useSpaces() {
   const auth = useAuth()
   const cfg = useRuntimeConfig()
+  const { t } = useT()
   const devTenant = (cfg.public.devTenant as string) || ''
 
   const spaces = useState<Space[]>('spaces', () => {
     const stored = load()
     // Seed: the configured dev-tenant is always present as the first space.
     if (devTenant && !stored.some((s) => s.id === devTenant)) {
-      stored.unshift({ id: devTenant, name: 'Default', createdAt: new Date().toISOString() })
+      stored.unshift({ id: devTenant, name: t('Default'), createdAt: new Date().toISOString() })
     }
     return stored
   })
   const storedActiveId = useState<string>('activeSpace', () => localStorage.getItem(LS_ACTIVE) || '')
   const project = useState<Space | null>('activeProject', loadProject)
-  const activeId = computed(() => (auth.enabled.value ? project.value?.id || SESSION_SPACE.id : storedActiveId.value))
+  const activeId = computed(() => (auth.enabled.value ? project.value?.id || SESSION_ID : storedActiveId.value))
   // The project a signed-in editor picked, for the X-Resotone-Project header;
   // empty means the token's own project.
   const projectId = computed(() => (auth.enabled.value ? project.value?.id || '' : ''))
@@ -80,7 +81,7 @@ export function useSpaces() {
   }
 
   const active = computed(() =>
-    auth.enabled.value ? project.value || SESSION_SPACE : spaces.value.find((s) => s.id === activeId.value) || null,
+    auth.enabled.value ? project.value || { id: SESSION_ID, name: t('Content'), createdAt: '' } : spaces.value.find((s) => s.id === activeId.value) || null,
   )
 
   function pickProject(p: { id: string; name: string } | null) {

@@ -131,6 +131,16 @@ Then('I am told the administrator must set up email', async ({ page }) => {
   await expect(page.getByText(/administrator.*(set up|configure).*e-?mail|e-?mail.*not (set up|configured)/i).first()).toBeVisible()
 })
 
-Then('I can choose the language of Studio\'s interface', async ({ page }) => {
-  await expect(page.getByRole('menuitemcheckbox', { name: /English|Dansk/ }).first()).toBeVisible()
+When('I choose {string} as the language of Studio', async ({ page }, language: string) => {
+  await page.getByRole('radio', { name: language, exact: true }).check()
+  await page.getByRole('dialog').getByRole('button', { name: /^(Close|Luk)$/ }).last().click()
+})
+
+Then('Studio is in Danish', async ({ page }) => {
+  await expect(page.locator('html')).toHaveAttribute('lang', 'da')
+  await expect(page.getByRole('link', { name: 'Projekter', exact: true })).toBeVisible()
+})
+
+When('I reload the page', async ({ page }) => {
+  await page.reload()
 })

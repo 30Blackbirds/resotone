@@ -4,9 +4,10 @@
 // recently updated documents across types).
 import { GTIcon } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
+import { lampFor } from '~/utils/editor/status'
 import { documentTitle } from '~/utils/fieldLayout'
 
-const { t, locale } = useT()
+const { t, dateTime } = useT()
 const { active } = useSpaces()
 const auth = useAuth()
 const { schema, listDocuments, getSettings } = useResonans()
@@ -57,7 +58,7 @@ const tiles = computed(() => {
 })
 
 function fmt(iso?: string | null) {
-  return iso ? new Date(iso).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'
+  return dateTime(iso) || '—'
 }
 </script>
 
@@ -100,7 +101,7 @@ function fmt(iso?: string | null) {
       <NuxtLink v-for="d in data?.recent || []" :key="d.id" :to="`/${d.type}/${d.id}`" class="db__row">
         <span class="rz-chip">{{ d.type }}</span>
         <span class="db__rowtitle">{{ d.title }}</span>
-        <span class="rz-chip" :style="d.status === 'published' ? 'color: var(--rz-success)' : ''">{{ d.status }}</span>
+        <span class="rz-chip" :style="d.status === 'published' ? 'color: var(--rz-success)' : ''">{{ lampFor(t, d.status).label }}</span>
         <span class="db__rowtime">{{ fmt(d.updatedAt) }}</span>
       </NuxtLink>
     </div>

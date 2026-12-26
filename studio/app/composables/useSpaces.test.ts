@@ -14,6 +14,7 @@ const states = new Map<string, { value: unknown }>()
 
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('useAuth', () => ({ enabled: authEnabled }))
+vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
 vi.stubGlobal('useRuntimeConfig', () => ({ public: { devTenant: 'dev-tenant' } }))
 vi.stubGlobal('useState', (key: string, init: () => unknown) => {
   if (!states.has(key)) states.set(key, ref(init()))

@@ -50,8 +50,7 @@ var (
 	localePattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
 )
 
-// ValidName reports whether s can be a list's technical name: the shape of a
-// component or field name (US-R210).
+// ValidName reports whether s can be a list's technical name (US-R210).
 func ValidName(s string) bool { return namePattern.MatchString(s) }
 
 // ValidLocale reports whether s can be a language key of an entry's names.

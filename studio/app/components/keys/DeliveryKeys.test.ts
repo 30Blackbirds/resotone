@@ -66,7 +66,7 @@ describe('the list', () => {
     ])
     const [first, second] = [...document.body.querySelectorAll('tbody tr')].map((r) => r.textContent ?? '')
     for (const text of [NAME, 'Published', 'rk_pub_••••3f9a', 'Never']) expect(first).toContain(text)
-    for (const text of [tour(1).name, 'Drafts and published', 'rk_prv_••••81c2', new Date(used).toLocaleDateString(), 'Expired']) {
+    for (const text of [tour(1).name, 'Drafts and published', 'rk_prv_••••81c2', '4 Mar 2026', 'Expired 1 Jan 2020']) {
       expect(second).toContain(text)
     }
   })
@@ -145,7 +145,7 @@ describe('a new key', () => {
     [{ statusCode: 409, data: { code: 'name_taken' } }, 'A key with this name already exists'],
     [{ statusCode: 409, data: { error: 'too many' } }, 'The project has as many keys as it can hold.'],
     [{ statusCode: 403 }, 'Only developers and administrators can manage keys.'],
-    [{ statusCode: 500, data: { error: 'internal error' } }, 'Error: internal error'],
+    [{ statusCode: 500, data: { error: 'internal error' } }, 'Something went wrong. Try again.'],
   ])('US-R336 AC-6: says why it was refused (%o)', async (refusal, says) => {
     api.createApiKey.mockRejectedValue(refusal)
     await open()

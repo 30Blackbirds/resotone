@@ -257,8 +257,8 @@ func legacyInvitationError(err error) error {
 	switch {
 	case errors.Is(err, errAlreadyMember):
 		return users.ErrAlreadyMember
-	case errors.Is(err, errTooManyInvitations):
-		return users.ErrTooManyInvitations
+	case Code(err) == codeTooManyInvitations:
+		return fmt.Errorf("%w: %s", users.ErrTooManyInvitations, Message(err))
 	case errors.Is(err, errAlreadyInvited):
 		return users.ErrInvitationExists
 	case errors.Is(err, errAlreadyAccepted):

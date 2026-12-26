@@ -242,7 +242,7 @@ As a developer, I want my component changes saved and live, so that editors and 
 - **Save** shows "Saved" and the change is stored (E2E).
 - The delivery API's `/delivery/v1/schema` shows the change straight after (API).
 - Documents are validated against the project's components at runtime; no new release of Resotone is needed (Integration).
-- Editors with the editor open see the changed fields after the next reload or a notification `[CLARIFY: live update of open editors, or on next load?]` (E2E).
+- Editors with the editor open see the changed fields after the next reload `[CLARIFY: is a live update of open editors wanted too?]` (E2E).
 - A failed save keeps the unsaved changes on screen and says what failed (E2E).
 - `[CLARIFY: the note says "A change takes effect at once" yet there is a Save button. Is saving per component, or does every change save at once? Until decided: Save writes all pending changes of the selected component in one step; an unsaved component shows a mark and a warning on close.]`
 - Two admins saving the same component: the later save is refused with 409 and asked to reload (API). Assumed; not in the use cases.
@@ -271,8 +271,8 @@ Scenario: Unsaved changes are warned about
 
 ### US-R209 - Documents that no longer fit are flagged
 As a developer, I want documents that break a new rule flagged and not broken, so that a schema change never destroys content.
-- After a change that makes documents invalid (a new required field, a removed component, a tighter rule), the documents stay readable and savable; they are flagged (E2E, Integration). Assumed.
-- Documents that are published stay published and are served as they were (API). `[CLARIFY: what does the delivery API return for a published document that no longer fits: as stored, or filtered?]`
+- After a change that makes documents invalid (a new required field, a removed component, a tighter rule), the documents stay readable and savable; they are flagged in the page tree, and opening one shows what is wrong (E2E, Integration). Assumed.
+- Documents that are published stay published and are served as they were (API).
 - A flagged document cannot be published until it is valid again (E2E, API).
 - The editor shows which field is wrong, using the same wording as the required-field block (E2E).
 - The Components screen shows how many documents are affected before **Save** `[CLARIFY: is this preview wanted, or only a flag afterwards?]`.
@@ -291,14 +291,14 @@ Scenario: New required field
 - User feedback: flag icon in the page tree; message names the field.
 - Activity: none extra; the schema change is logged by US-R208.
 - Telemetry and errors: `document.invalid_after_schema_change` (counts only).
-- Background work: `[CLARIFY: flags computed on read, or by a job after Save?]`
+- Background work: no; the flags are worked out when the page tree is read.
 - PR: resotone 3, resotone 6.
 
 ### US-R210 - Valid technical names
 As a developer, I want clear rules for technical names, so that names work in the API and in code.
-- One name rule is shared by components, fields, lists, list values and tags: Studio refuses a name that is empty, already used in its scope, or not valid, and says which (Unit, API).
+- Each kind of name has one rule, checked by the API and shown in Studio, which refuses a name that is empty, already used in its scope, or not valid, and says which (Unit, API). A component and a field: letters, digits and `_`, a letter first, at most 64 (`navItem`, `nav_item`). A list: the same in lower case, at most 63 (`genres`). A tag: lower case letters, digits, `-` and `_`, a letter or a digit first, at most 63 (`post-punk`, `2026`). A value in a list is free text.
 - Uniqueness scope: component names are unique in the project; field names in the component; list names in the project; values in the list; tags in the project (Integration).
-- `[CLARIFY: the permitted characters and length of a technical name (for example letters, digits, underscore; starting with a letter; lowercase only?) and reserved words are not stated. The sample data mixes camelCase (`navItem`) and snake case.]`
+- `[CLARIFY: reserved words are not stated.]`
 - Names are case-sensitive or not `[CLARIFY]`.
 
 ```gherkin

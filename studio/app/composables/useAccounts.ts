@@ -6,6 +6,7 @@
 // One place says what each refusal means to a person (refusalText), so every
 // screen words "wrong password" or "try again in 3 minutes" the same way.
 import type { AuthUser } from './useAuth'
+import type { Translate } from '~/utils/shell'
 
 /** What the sign-in screens may offer on this installation. */
 export interface AuthConfig {
@@ -45,8 +46,6 @@ export interface AccountAnswer {
   retryAfter?: number
 }
 
-type Translate = (key: string, params?: Record<string, string | number>) => string
-
 /** The refusal as a sentence for a person. Unknown codes and server errors
  *  get one honest fallback rather than the API's English text. */
 export function refusalText(t: Translate, a: Pick<AccountAnswer, 'status' | 'code' | 'field' | 'retryAfter'>, minPasswordLength = 12): string {
@@ -69,6 +68,10 @@ export function refusalText(t: Translate, a: Pick<AccountAnswer, 'status' | 'cod
       return t('This installation cannot send email.')
     case 'provider_account':
       return t('Your account is managed by your sign-in provider. Change it there.')
+    case 'account_disabled':
+      return t('Your account is disabled in every organisation you belong to. Ask one of their owners or admins to enable it.')
+    case 'password_common':
+      return t('Too many people use this password, so it is easy to guess. Choose another.')
     case 'throttled': {
       const minutes = Math.max(1, Math.ceil((a.retryAfter ?? 60) / 60))
       return t('Too many attempts. Try again in {minutes} min.', { minutes })

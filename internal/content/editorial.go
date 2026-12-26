@@ -146,6 +146,11 @@ type TreeItem struct {
 	// TitleValue is the draft's value of the type's title field, as stored;
 	// nil when TreeFilter.TitleFields names none.
 	TitleValue json.RawMessage `json:"-"`
+	// Body is the draft's body, read only when TreeFilter.Body asks for it.
+	Body json.RawMessage `json:"-"`
+	// Problems is how many of its component's rules the draft breaks, the
+	// number that keeps it from being published (US-R209). Set by the caller.
+	Problems int `json:"problems,omitempty"`
 }
 
 // TreeFilter narrows the page tree. Q matches the title, the title field's
@@ -156,6 +161,8 @@ type TreeFilter struct {
 	// TitleFields names, per type, the field whose value is the document's
 	// title in lists (US-R240).
 	TitleFields map[string]string
+	// Body reads each document's body too.
+	Body bool
 	// IDs, when not nil, keeps only these documents (a tag filter resolved by
 	// the caller).
 	IDs []uuid.UUID

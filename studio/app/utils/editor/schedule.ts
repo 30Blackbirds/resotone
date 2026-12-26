@@ -1,6 +1,8 @@
 // "Publish later" (US-R133): a date from GTDateInput and a time "HH:MM" in the
 // person's own time zone, sent as an ISO instant.
 
+import type { Translate } from '~/utils/shell'
+
 export interface DateParts {
   day: string
   month: string
@@ -23,9 +25,9 @@ export function toInstant(date: DateParts, time: string): Date | null {
 }
 
 /** Why the chosen time cannot be used, or "" when it can. */
-export function scheduleProblem(at: Date | null, now = new Date()): string {
-  if (!at) return 'Enter a date and a time'
-  if (at.getTime() <= now.getTime()) return 'Pick a time in the future'
+export function scheduleProblem(t: Translate, at: Date | null, now = new Date()): string {
+  if (!at) return t('Enter a date and a time')
+  if (at.getTime() <= now.getTime()) return t('Pick a time in the future')
   return ''
 }
 
@@ -36,9 +38,4 @@ export function partsOf(at: Date): { date: DateParts; time: string } {
     date: { day: String(at.getDate()), month: String(at.getMonth() + 1), year: String(at.getFullYear()) },
     time: `${p(at.getHours())}:${p(at.getMinutes())}`,
   }
-}
-
-/** "Publishes 24 Dec 2026, 09:00" in the person's locale. */
-export function scheduleLabel(iso: string, locale = 'en-GB'): string {
-  return new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
 }

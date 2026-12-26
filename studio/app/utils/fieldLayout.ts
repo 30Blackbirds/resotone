@@ -4,11 +4,20 @@
 // it publishes (internal/schema/layout.go).
 import type { InjectionKey, Ref } from 'vue'
 import type { Field, FieldType } from '~/composables/useResonans'
+import type { Translate } from '~/utils/shell'
 
 /** The group of a field that names none. */
 export const CONTENT_GROUP = 'Content'
+const SETTINGS_GROUP = 'Settings'
 /** The groups every component can use; any other name is a group of its own. */
-export const BASE_GROUPS = [CONTENT_GROUP, 'SEO', 'Settings']
+export const BASE_GROUPS = [CONTENT_GROUP, 'SEO', SETTINGS_GROUP]
+
+/** What a group is called on screen: the two Resotone names itself are in the
+ *  interface language, a group somebody named keeps its name. */
+export function groupLabel(t: Translate, name: string): string {
+  if (name === CONTENT_GROUP) return t('Content')
+  return name === SETTINGS_GROUP ? t('Settings') : name
+}
 
 export const groupOf = (f: Pick<Field, 'group'>): string => f.group?.trim() || CONTENT_GROUP
 

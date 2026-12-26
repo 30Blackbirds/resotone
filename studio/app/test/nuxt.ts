@@ -5,6 +5,7 @@
 import * as vue from 'vue'
 import { vi } from 'vitest'
 import { GT_ICON_REGISTRY_KEY } from '@grundtone/vue'
+import { formatDate } from '~/composables/useT'
 import { STUDIO_ICONS } from '~/utils/icons'
 
 const VUE = [
@@ -58,7 +59,7 @@ export function stubNuxt() {
   vi.stubGlobal('useRouter', () => router)
   vi.stubGlobal('navigateTo', navigateTo)
   vi.stubGlobal('track', track)
-  vi.stubGlobal('useT', () => ({ locale: 'en', t }))
+  vi.stubGlobal('useT', () => ({ locale: vue.ref('en'), t, date: (iso?: string) => formatDate('en', iso), dateTime: (iso?: string) => formatDate('en', iso, true) }))
   vi.stubGlobal('useState', <T>(key: string, init: () => T) => {
     if (!states.has(key)) states.set(key, vue.ref(init()) as vue.Ref<unknown>)
     return states.get(key) as vue.Ref<T>

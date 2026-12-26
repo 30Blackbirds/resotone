@@ -5,6 +5,7 @@
 import { GTButton, GTIcon } from '@grundtone/vue'
 import { atLeast } from '~/utils/workspace'
 import type { StudioIcon } from '~/utils/icons'
+import { errorText } from '~/utils/errorText'
 
 const { t } = useT()
 const { schema, createDocument, listDocuments } = useResonans()
@@ -20,7 +21,7 @@ if (!activeId.value && !(cfgPub.devTenant as string)) {
 
 const { data: sch } = await useAsyncData('content-new-schema', () => schema())
 
-const TYPE_META: Record<string, { label: string; desc: string; icon: StudioIcon }> = {
+const typeMeta = computed<Record<string, { label: string; desc: string; icon: StudioIcon }>>(() => ({
   page: { label: t('Page'), desc: t('A standalone page: marketing, about us, front page sections.'), icon: 'app-window' },
   post: { label: t('Post'), desc: t('A blog post: author, category, date.'), icon: 'file-text' },
   course: { label: t('Course'), desc: t('A course: a container for modules.'), icon: 'book-open' },
@@ -28,7 +29,7 @@ const TYPE_META: Record<string, { label: string; desc: string; icon: StudioIcon 
   lesson: { label: t('Lesson'), desc: t('One lesson: the teaching content itself.'), icon: 'file' },
   quiz: { label: t('Quiz'), desc: t('Questions with answer options, referenced from lessons.'), icon: 'help-circle' },
   resource: { label: t('Resource'), desc: t('Download or file material for lessons.'), icon: 'external-link' },
-}
+}))
 
 const step = ref<1 | 2>(1)
 const chosen = ref('')
@@ -48,7 +49,7 @@ async function choose(typ: string) {
       const d = existing ?? (await createDocument({ type: typ, slug: dt.slug ?? '', title: typ }))
       navigateTo(`/${d.type}/${d.id}`)
     } catch (e) {
-      err.value = t('Could not create: {message}', { message: (e as Error).message })
+      err.value = t('Could not create: {message}', { message: errorText(t, e) })
     }
     return
   }
@@ -68,7 +69,7 @@ async function submit() {
     const d = await createDocument({ type: chosen.value, slug: slug.value, title: title.value.trim() })
     navigateTo(`/${d.type}/${d.id}`)
   } catch (e) {
-    err.value = t('Could not create: {message}', { message: (e as Error).message })
+    err.value = t('Could not create: {message}', { message: errorText(t, e) })
     busy.value = false
   }
 }
@@ -100,9 +101,9 @@ async function submit() {
           class="cn__card"
           @click="choose(dt.type)"
         >
-          <GTIcon :name="TYPE_META[dt.type]?.icon ?? 'box'" size="md" />
-          <strong>{{ TYPE_META[dt.type]?.label || dt.type }}</strong>
-          <span class="cn__desc">{{ TYPE_META[dt.type]?.desc || t('{n} fields', { n: dt.fields.length }) }}</span>
+          <GTIcon :name="typeMeta[dt.type]?.icon ?? 'box'" size="md" />
+          <strong>{{ typeMeta[dt.type]?.label || dt.type }}</strong>
+          <span class="cn__desc">{{ typeMeta[dt.type]?.desc || t('{n} fields', { n: dt.fields.length }) }}</span>
         </button>
       </div>
       <p v-if="err" class="rz-field__hint" style="color: var(--rz-danger); margin-top: 8px">{{ err }}</p>
@@ -111,7 +112,7 @@ async function submit() {
     <!-- Step 2: title + slug -->
     <template v-else>
       <p class="rz-field__hint" style="margin: 0 0 18px">
-        {{ t('New') }} <strong>{{ TYPE_META[chosen]?.label || chosen }}</strong> —
+        {{ t('New') }} <strong>{{ typeMeta[chosen]?.label || chosen }}</strong> —
         <button type="button" class="cn__switch" @click="step = 1">{{ t('change type') }}</button>
       </p>
       <label class="rz-field__label" for="cn-title">{{ t('Title') }} <span style="color: var(--rz-danger)">*</span></label>

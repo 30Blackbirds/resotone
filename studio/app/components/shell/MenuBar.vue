@@ -4,12 +4,13 @@
 // names the organisation and its two pages; inside, the organisation and
 // project as switchers and the project's sections, as the role allows.
 import { GTIcon, GTKbd } from '@grundtone/vue'
+import { pickLanguage } from '~/i18n/languages'
 import type { MenuEntry } from '~/components/shell/MenuButton.vue'
 import { mayLeavePage } from '~/composables/useLeaveGuard'
-import { desktopPages, helpItems, menuBarSections, newMenuItems, versionLine, type HelpItemId, type NewItemId } from '~/utils/shell'
+import { desktopPages, helpItems, isSection, menuBarSections, newMenuItems, versionLine, type HelpItemId, type NewItemId } from '~/utils/shell'
 import { initials } from '~/utils/workspace'
 
-const { t } = useT()
+const { t, locale } = useT()
 const route = useRoute()
 const auth = useAuth()
 const shell = useShell()
@@ -27,6 +28,17 @@ const ctx = computed(() => ({
 }))
 const bar = computed(() => menuBarSections(t, ws.role.value))
 const pages = computed(() => desktopPages(t))
+// On a narrow screen the sections and the icon tools, or the two pages, are one
+// menu: a word is never cut off (the style sheet below says from what width).
+const placeItems = computed<MenuEntry[]>(() =>
+  ws.projectOpen.value
+    ? [...bar.value.words, ...bar.value.tools].map((s) => ({ id: s.id, label: s.label, group: 'sections', checked: shell.overlay.value === s.id }))
+    : pages.value.map((p) => ({ id: p.path, label: p.label, group: 'pages', checked: route.path === p.path })),
+)
+function onPlace(e: MenuEntry) {
+  if (isSection(e.id)) void shell.openSection(e.id)
+  else void navigateTo(e.id)
+}
 
 // --- Organisation and project switchers (US-R023, US-R042) ---
 
@@ -95,6 +107,7 @@ const userName = computed(() => userLabel(auth.user.value) || t('Not logged in')
 // for a token that names its project itself (the legacy claim, US-R058).
 const userItems = computed<MenuEntry[]>(() => [
   { id: 'account', label: t('My account'), icon: 'user', group: 'me' },
+  ...(ws.me.value ? [{ id: 'language', label: t('Language: {name}', { name: pickLanguage(locale.value).name }), icon: 'globe', group: 'me' }] : []),
   ...(auth.canSwitch.value ? [{ id: 'switch', label: t('Switch project'), group: 'me' }] : []),
   { id: 'log-out', label: t('Log out'), icon: 'log-out', group: 'out' },
 ])
@@ -103,6 +116,7 @@ async function switchProject() {
 }
 function onUser(e: MenuEntry) {
   if (e.id === 'account') void navigateTo('/account')
+  else if (e.id === 'language') shell.openDialog('language')
   else if (e.id === 'switch') void switchProject()
   else void shell.logOut()
 }
@@ -112,10 +126,10 @@ function onUser(e: MenuEntry) {
   <header class="rz-mbar">
     <span class="rz-mbar__logo" aria-hidden="true">R</span>
 
-    <ShellMenuButton menu-id="org" :label="t('Organisations')" :heading="t('Organisations')" :items="orgItems" @select="onOrg">
+    <ShellMenuButton menu-id="org" class="rz-mbar__place" :label="t('Organisations')" :heading="t('Organisations')" :items="orgItems" @select="onOrg">
       <template #trigger>
         <span class="rz-mbar__ini" aria-hidden="true">{{ initials(ws.org.value?.name || '') }}</span>
-        <span>{{ ws.org.value?.name || t('Choose an organisation') }}</span>
+        <span class="rz-mbar__text rz-mbar__org" :class="{ 'rz-mbar__org--over': ws.project.value }">{{ ws.org.value?.name || t('Choose an organisation') }}</span>
         <GTIcon v-if="!ws.projectOpen.value" name="chevron-down" size="sm" />
       </template>
     </ShellMenuButton>
@@ -123,13 +137,14 @@ function onUser(e: MenuEntry) {
       <span class="rz-mbar__sep" aria-hidden="true">/</span>
       <ShellMenuButton
         menu-id="project"
+        class="rz-mbar__place"
         :label="t('Projects')"
         :heading="t('Projects in {org}', { org: ws.org.value?.name || '' })"
         :items="projectItems"
         @select="onProject"
       >
         <template #trigger>
-          <span>{{ ws.project.value.name }}</span>
+          <span class="rz-mbar__text">{{ ws.project.value.name }}</span>
           <GTIcon name="chevron-down" size="sm" />
         </template>
       </ShellMenuButton>
@@ -137,6 +152,9 @@ function onUser(e: MenuEntry) {
 
     <span class="rz-mbar__vsep" aria-hidden="true" />
 
+    <ShellMenuButton menu-id="places" class="rz-mbar__fold" :label="t('Menu')" :heading="t('Menu')" :items="placeItems" icon-only @select="onPlace">
+      <template #trigger><GTIcon name="menu" size="sm" /></template>
+    </ShellMenuButton>
     <nav class="rz-mbar__words" :aria-label="ws.projectOpen.value ? ws.project.value?.name : t('Organisation')">
       <template v-if="ws.projectOpen.value">
         <button
@@ -145,7 +163,7 @@ function onUser(e: MenuEntry) {
           type="button"
           class="rz-mi"
           :class="{ on: shell.overlay.value === s.id }"
-          :aria-pressed="shell.overlay.value === s.id"
+          :aria-current="shell.overlay.value === s.id ? 'page' : undefined"
           @click="shell.openSection(s.id)"
         >
           {{ s.label }}
@@ -171,20 +189,20 @@ function onUser(e: MenuEntry) {
 
     <button v-if="invited" type="button" class="rz-mi" aria-haspopup="dialog" @click="shell.openDialog('invitations')">
       <GTIcon name="mail" size="sm" />
-      <span>{{ t('Invitations') }}</span>
+      <span class="rz-mbar__label">{{ t('Invitations') }}</span>
       <span class="rz-mbar__muted">{{ invited }}</span>
     </button>
 
-    <button type="button" class="rz-mi" :title="t('Search and go to')" @click="shell.togglePalette()">
+    <button type="button" class="rz-mi rz-mbar__search" :title="t('Search and go to')" @click="shell.togglePalette()">
       <GTIcon name="search" size="sm" />
-      <span class="rz-mbar__muted">{{ t('Search') }}</span>
+      <span class="rz-mbar__muted rz-mbar__label">{{ t('Search') }}</span>
       <GTKbd keys="mod+k" aria-hidden="true" />
     </button>
 
     <ShellMenuButton menu-id="new" :label="t('New')" :heading="t('New')" :items="newItems" align="right" @select="onNew">
       <template #trigger>
         <GTIcon name="plus" size="sm" />
-        <span>{{ t('New') }}</span>
+        <span class="rz-mbar__label">{{ t('New') }}</span>
       </template>
     </ShellMenuButton>
 
@@ -192,10 +210,10 @@ function onUser(e: MenuEntry) {
       v-for="s in bar.tools"
       :key="s.id"
       type="button"
-      class="rz-mi rz-mi--icon"
+      class="rz-mi rz-mi--icon rz-mbar__tool"
       :class="{ on: shell.overlay.value === s.id }"
       :aria-label="s.label"
-      :aria-pressed="shell.overlay.value === s.id"
+      :aria-current="shell.overlay.value === s.id ? 'page' : undefined"
       :title="s.label"
       @click="shell.openSection(s.id)"
     >
@@ -280,8 +298,27 @@ function onUser(e: MenuEntry) {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex: none;
+}
+.rz-mbar__fold {
+  display: none;
+}
+/* When room is short the two names give way first, with an ellipsis; the
+   sections never do. */
+.rz-mbar__place {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.rz-mbar__place :deep(.gt-overflow-menu__trigger) {
+  max-width: 100%;
+}
+.rz-mbar__place :deep(.rz-menu__trigger) {
+  min-width: 0;
+}
+.rz-mbar__text {
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rz-mbar__space {
   flex: 1;
@@ -294,7 +331,53 @@ function onUser(e: MenuEntry) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Then the right side: Search is its icon and key, and the person's name their
+   initials. The words stay for a screen reader: they are the buttons' names. */
+@media (max-width: 1360px) {
+  .rz-mbar__search .rz-mbar__label,
+  .rz-mbar__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* Then the sections are one menu. */
+@media (max-width: 1024px) {
+  .rz-mbar__words,
+  .rz-mbar__tool {
+    display: none;
+  }
+  .rz-mbar__fold {
+    display: inline-flex;
+  }
+  .rz-mbar__search :deep(.gt-kbd) {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .rz-mbar {
+    padding: 0 8px;
+    gap: 0;
+  }
+  .rz-mbar__logo {
+    display: none;
+  }
+  .rz-mbar__label,
+  .rz-mbar__org--over {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 .rz-mbar__dev {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   color: var(--rz-text-muted);
   padding: 0 8px;

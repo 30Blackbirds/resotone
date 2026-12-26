@@ -15,7 +15,7 @@ async function copyId() {
   copied.value = true
   setTimeout(() => (copied.value = false), 1500)
 }
-const lamp = computed(() => lampFor(props.doc.status, props.doc.schedule))
+const lamp = computed(() => lampFor(t, props.doc.status, props.doc.schedule))
 </script>
 
 <template>

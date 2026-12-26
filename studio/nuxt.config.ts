@@ -87,7 +87,8 @@ export default defineNuxtConfig({
       resource: '',
     },
     public: {
-      // The interface language: en or da. Set with NUXT_PUBLIC_EDITOR_LOCALE.
+      // The interface language until a person chooses their own: a code from
+      // app/i18n/languages.ts. Set with NUXT_PUBLIC_EDITOR_LOCALE.
       editorLocale: 'en',
       // Sentry (SaaS, EU): the DSN is publishable; empty turns Sentry off.
       sentryDsn: process.env.NUXT_PUBLIC_SENTRY_DSN || '',

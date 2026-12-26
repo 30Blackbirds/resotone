@@ -163,6 +163,26 @@ describe('the list', () => {
     expect(document.querySelector('.fs__name')!.textContent).toBe('body')
   })
 
+  it('US-R200 AC-4: says that the order is what editors see, and where a global component is edited', async () => {
+    const order = 'Drag to change the order editors see. A change takes effect at once, with no new release'
+    const global = 'A global component is edited in Global settings, not as a page'
+    await open('hero')
+    expect(page()).toContain(order)
+    expect(page()).not.toContain(global)
+    w.unmount()
+    await open('site')
+    expect(page()).toContain(order)
+    expect(page()).toContain(global)
+  })
+
+  it('US-R206 AC-3: says that a component is used nowhere', async () => {
+    await open('quote')
+    expect(document.querySelector('.cs__used')!.textContent).toContain('Not used')
+    w.unmount()
+    await open('hero')
+    expect(document.querySelector('.cs__used')!.textContent).not.toContain('Not used')
+  })
+
   it('says when there is none, and offers the first (US-R201)', async () => {
     store = []
     await open()
@@ -554,9 +574,9 @@ describe('a refused save', () => {
   }
 
   it('shows each problem at its setting and keeps what was typed', async () => {
-    await failing(refused(422, { error: 'x', problems: [{ field: 'heading', setting: 'help', message: 'is too long' }] }))
+    await failing(refused(422, { error: 'x', problems: [{ field: 'heading', setting: 'minLength', message: 'a length cannot be negative' }] }))
     expect(page()).toContain('Fix this before saving')
-    expect(page()).toContain('is too long')
+    expect(page()).toContain('a length cannot be negative')
     expect(input('field-help')!.value).toBe('typed')
     expect(button('Save')!.hasAttribute('disabled')).toBe(false)
   })
@@ -745,6 +765,21 @@ describe('deleting and restoring say what they know', () => {
 })
 
 describe('components', () => {
+  it('US-R202 AC-2, AC-6: a name and one of four kinds is all it asks for, and Cancel creates nothing', async () => {
+    await open()
+    await press('New component')
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect([...dialog.querySelectorAll('input, select, textarea')].map((x) => (x as HTMLInputElement).name)).toEqual(
+      ['component-name', ...Array(4).fill('component-kind')])
+    expect([...dialog.querySelectorAll('input[type="radio"]')].map((x) => x.closest('label')!.textContent!.trim())).toEqual([
+      'Content type, can be a document', 'Global, edited in Global settings', 'Nestable, goes inside other components', 'Universal, both',
+    ])
+    await type_('component-name', 'chorus')
+    await press('Cancel')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
   it('New component opens from the New menu, asks for a name and a kind, and selects the new one (US-R202)', async () => {
     useShell().newComponent.value = true
     await open()

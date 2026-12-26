@@ -168,7 +168,9 @@ export interface SentInvitation extends OrgInvitation {
 }
 
 export interface Me {
-  person: { id: string; displayName: string; email?: string }
+  /** language is the interface language they chose; absent while they follow
+   *  the installation's. */
+  person: { id: string; displayName: string; email?: string; language?: string }
   orgs: MeOrganisation[]
   /** Open invitations to the person, to accept or decline. */
   invitations: OrgInvitation[]
@@ -338,10 +340,11 @@ export function useResonans() {
   // The editor (M6): drafts that do not go live, publishing, history,
   // schedules, the page tree and comments.
   const editor = {
-    tree: (f: { q?: string; type?: string } = {}) => {
+    tree: (f: { q?: string; type?: string; problems?: boolean } = {}) => {
       const q = new URLSearchParams()
       if (f.q) q.set('q', f.q)
       if (f.type) q.set('type', f.type)
+      if (f.problems) q.set('problems', 'true')
       const qs = q.toString()
       return req<{ documents: TreeItem[] }>(`/api/v1/documents/tree${qs ? `?${qs}` : ''}`).then((r) => r.documents)
     },
@@ -420,6 +423,9 @@ export function useResonans() {
     // their own methods on it rather than growing this list further.
     request: req,
     me: () => req<Me>('/api/v1/me'),
+    /** The person's interface language; null follows the installation's. */
+    setLanguage: (language: string | null) =>
+      req<void>('/api/v1/me', { method: 'PATCH', body: { language }, headers: { 'Content-Type': 'application/json' } }),
     // The installation's name, version, Help links and support address.
     installation: () => req<InstallationInfo>('/api/v1/installation'),
     // Organisations and projects (US-R021, US-R043).

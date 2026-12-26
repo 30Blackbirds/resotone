@@ -11,6 +11,7 @@ import { debounce } from '@grundtone/utils'
 import FieldForm from '~/components/editor/FieldForm.vue'
 import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
 import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
+import { errorText } from '~/utils/errorText'
 import { atLeast } from '~/utils/workspace'
 import { saveRefusal } from '~/utils/shell'
 import { openBlocksAround } from '~/utils/editor/openBlocks'
@@ -36,7 +37,7 @@ const canPublish = computed(() => !ws.role.value || atLeast(ws.role.value, 'publ
 const myId = computed(() => ws.me.value?.person.id ?? '')
 const canResolve = (c: Comment) => canEdit.value || (!!myId.value && c.author === myId.value)
 
-const ed = useDraftEditor(editor, () => id.value)
+const ed = useDraftEditor(t, editor, () => id.value)
 await useAsyncData(() => `draft-${id.value}`, () => ed.load().then(() => true), { watch: [id] })
 const doc = computed(() => ed.doc.value)
 
@@ -85,21 +86,24 @@ async function remove() {
     leave.release()
     await navigateTo('/content')
   } catch (e: unknown) {
-    deleteError.value = t('Could not delete: {message}', { message: (e as { message?: string })?.message ?? t('unknown error') })
+    deleteError.value = t('Could not delete: {message}', { message: errorText(t, e) })
   } finally {
     deleting.value = false
     askDelete.value = false
   }
 }
 
-// The rules the saved draft breaks, read again after every save, so the list
-// is there before anyone presses Publish (US-R209).
+// The rules the saved draft breaks, read when the page opens and again after
+// every save, so the list is there before anyone presses Publish (US-R209).
 watch(
-  () => ed.doc.value?.version,
-  async (v) => {
-    if (v === undefined || !doc.value) return
-    ed.problems.value = await documentProblems(doc.value.id).catch(() => ed.problems.value)
+  () => [doc.value?.id, doc.value?.version] as const,
+  async ([of, version]) => {
+    if (!of) return
+    const found = await documentProblems(of).catch(() => null)
+    // Not over what a later save, or another page, has said since.
+    if (found && of === doc.value?.id && version === doc.value.version) ed.problems.value = found
   },
+  { immediate: true },
 )
 
 const problemContext = computed(() => ({ fields: docType.value?.fields ?? [], components: sch.value?.blocks, body: body.value }))
@@ -138,10 +142,10 @@ async function onSchedule(at: Date, done: (ok: boolean) => void) {
 // overlay (US-R101).
 useEditorCommands().register({
   save: () => { if (canEdit.value) void ed.save() },
-  publish: () => { if (canPublish.value) void publish() },
+  publish: () => void publish(),
   undo: () => ed.undo(),
   redo: () => ed.redo(),
-})
+}, canPublish)
 // 🔴 A REFUSED SAVE KEEPS WHAT WAS TYPED (US-R057): the form stays as it is
 // and says why; the projects overview is one click away.
 const refusal = computed(() => saveRefusal(t, ed.refused.value ?? undefined))
@@ -182,7 +186,7 @@ const loadEnvelope = debounce(async () => {
       envelopeError.value = ''
     }
   } catch (e) {
-    if (mine === seq) envelopeError.value = t('The preview could not be updated: {message}', { message: (e as Error).message })
+    if (mine === seq) envelopeError.value = t('The preview could not be updated: {message}', { message: errorText(t, e) })
   }
 }, 250)
 function scheduleEnvelope() {
@@ -350,7 +354,7 @@ watch(
         <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
       </GTAlert>
       <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
-        {{ t(ed.notice.value.text) }}
+        {{ ed.notice.value.text }}
         <GTButton v-if="ed.notice.value.retry" variant="link" size="sm" @click="ed.notice.value.retry()">{{ t('Try again') }}</GTButton>
       </GTAlert>
       <!-- The rules the saved draft breaks block publishing only (US-R244). -->

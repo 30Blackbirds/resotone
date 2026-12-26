@@ -8,7 +8,7 @@ import { useLeaveQuestion } from '~/composables/useLeaveGuard'
 const { t } = useT()
 const { asking, settle } = useLeaveQuestion()
 
-const WORDS = {
+const words = computed(() => ({
   page: {
     title: t('Leave without saving?'),
     message: t('Your unsaved changes will be lost.'),
@@ -16,16 +16,16 @@ const WORDS = {
     cancelLabel: t('Stay'),
   },
   overlay: { title: t('Discard unsaved changes?'), message: undefined, confirmLabel: t('Discard'), cancelLabel: t('Keep editing') },
-}
+}))
 // The words stay while the answered question goes away.
-const words = shallowRef(WORDS.page as (typeof WORDS)[keyof typeof WORDS])
-watch(asking, (what) => what && (words.value = WORDS[what]), { immediate: true })
+const asked = ref<'page' | 'overlay'>('page')
+watch(asking, (what) => what && (asked.value = what), { immediate: true })
 </script>
 
 <template>
   <GTConfirmDialog
     :open="asking !== null"
-    v-bind="words"
+    v-bind="words[asked]"
     destructive
     @update:open="(v: boolean) => !v && settle(false)"
     @confirm="settle(true)"

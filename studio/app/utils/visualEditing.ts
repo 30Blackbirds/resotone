@@ -11,7 +11,7 @@ import { cloneJson } from '~/utils/cloneJson'
 
 export const BRIDGE_VERSION = 1
 // v2 (internal/bridge/resotone-bridge-v2.js) adds selection by component key,
-// text typed on the page and a ping. Studio speaks whichever the site loads:
+// text typed on the page, a ping and ⌘K. Studio speaks whichever the site loads:
 // it answers each bridge in the version that bridge announced.
 export const BRIDGE_V2 = 2
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/
@@ -58,6 +58,8 @@ export type BridgeMessage =
   | { type: 'ready'; href: string; version: number; capabilities: string[] }
   | { type: 'select'; path: string | null; key: string | null }
   | { type: 'text'; path: string; value: string }
+  /** ⌘K was pressed with the cursor in the preview (US-R103). */
+  | { type: 'palette' }
   | { type: 'pong'; id: number }
 
 // parseBridgeMessage accepts a message ONLY from the preview iframe's window AND
@@ -73,6 +75,7 @@ export function parseBridgeMessage(
   if (!expectedSource || e.source !== expectedSource) return null
   const d = e.data as Record<string, unknown> | null
   if (!d || typeof d !== 'object' || d.source !== FROM_BRIDGE) return null
+  if ((d.v === BRIDGE_VERSION || d.v === BRIDGE_V2) && d.type === 'palette') return { type: 'palette' }
   if (d.v === BRIDGE_VERSION) {
     if (d.type === 'ready') return { type: 'ready', href: String(d.href ?? ''), version: 1, capabilities: ['select'] }
     if (d.type === 'select' && isValidPath(d.path)) return { type: 'select', path: d.path, key: null }

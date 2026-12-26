@@ -44,7 +44,7 @@ async function save() {
         :label="t('New password')"
         name="new-password"
         autocomplete="new-password"
-        :help-text="t('At least {min} characters', { min })"
+        :help-text="t('At least {min} characters, and not a common password', { min })"
         :show-label="t('Show')"
         :hide-label="t('Hide')"
         :error-text="form.fieldError('password')"

@@ -12,12 +12,12 @@ const props = defineProps<{
   size?: 'sm' | 'md'
 }>()
 const { t } = useT()
-const shown = computed(() => props.lamp ?? lampFor(props.status ?? 'draft', props.schedule))
+const shown = computed(() => props.lamp ?? lampFor(t, props.status ?? 'draft', props.schedule))
 </script>
 
 <template>
   <span class="ed-lamp" :class="`ed-lamp--${size ?? 'sm'}`">
-    <ShellStatusLamp :state="shown.state" :label="t(shown.label)" show-label />
+    <ShellStatusLamp :state="shown.state" :label="shown.label" show-label />
   </span>
 </template>
 

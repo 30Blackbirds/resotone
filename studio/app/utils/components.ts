@@ -4,6 +4,7 @@
 // component being changed is in componentDraft.ts.
 import type { InjectionKey, Ref } from 'vue'
 import type { Field, FieldType } from '~/composables/useResonans'
+import { apiText } from '~/utils/errorText'
 import type { Translate } from '~/utils/shell'
 
 /** The languages content is written in. Fixed for now; a project's own
@@ -138,10 +139,11 @@ function problemLabel(p: Problem, context: ProblemContext): string {
 // path names the place inside a block ("body[2].heading"); a top-level field
 // shows its label.
 export function problemText(t: Translate, p: Problem, context: ProblemContext = { fields: [] }): string {
-  if (!p.path && !p.field) return p.message
+  const says = apiText(t, p.message) ?? t('Something in the form is not right. Check it and try again.')
+  if (!p.path && !p.field) return says
   if (p.rule === 'required') return t('{field} is required', { field: problemLabel(p, context) })
   const { fields } = context
   const top = p.path && !/[.[]/.test(p.path) ? fields.find((f) => f.name === p.path) : undefined
   const where = top ? fieldLabel(top) : p.path || defaultLabel(p.field ?? '')
-  return `${where}: ${p.message}`
+  return `${where}: ${says}`
 }

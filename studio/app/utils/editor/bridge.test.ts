@@ -20,6 +20,8 @@ describe('bridge protocol v1 and v2', () => {
     expect(msg({ v: 2, type: 'text', path: 'components.0.title', value: 'x'.repeat(20001) })).toBeNull()
     expect(msg({ v: 2, type: 'pong', id: 3 })).toEqual({ type: 'pong', id: 3 })
     expect(msg({ v: 2, type: 'pong', id: '3' })).toBeNull()
+    expect(msg({ v: 1, type: 'palette' })).toEqual({ type: 'palette' })
+    expect(msg({ v: 2, type: 'palette', key: 'typed' })).toEqual({ type: 'palette' })
     expect(msg({ v: 2, type: 'other' })).toBeNull()
     expect(msg({ v: 3, type: 'ready' })).toBeNull()
   })

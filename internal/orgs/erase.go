@@ -78,7 +78,7 @@ func (t *txn) eraseIfAlone(person uuid.UUID) (bool, error) {
 		return false, err
 	}
 	tag, err := t.Exec(t.ctx, `update resonans_app.people set issuer = 'erased', sub = 'erased:' || id::text,
-		display_name = '', email = null, status = 'erased', erased_at = now(), last_login_at = null
+		display_name = '', email = null, language = null, status = 'erased', erased_at = now(), last_login_at = null
 		where id = $1 and status <> 'erased'`, person)
 	if err != nil {
 		return false, fmt.Errorf("orgs: erase: %w", err)

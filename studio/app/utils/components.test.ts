@@ -73,13 +73,13 @@ describe('fieldAt', () => {
 describe('problemText', () => {
   const fields = [{ name: 'genre', type: 'string' as const, label: 'Genre of music' }]
   it('names a top-level field by its label', () => {
-    expect(problemText(t, { path: 'genre', field: 'genre', rule: 'choice', message: 'genre is not a choice' }, { fields })).toBe(
-      'Genre of music: genre is not a choice',
+    expect(problemText(t, { path: 'genre', field: 'genre', rule: 'choice', message: 'genre has "polka", which is not one of the choices' }, { fields })).toBe(
+      'Genre of music: genre has "polka", which is not one of the choices',
     )
   })
   it('names a place inside a block by its path', () => {
-    expect(problemText(t, { path: 'body[2].heading', field: 'heading', rule: 'maxLength', message: 'heading is too long' }, { fields })).toBe(
-      'body[2].heading: heading is too long',
+    expect(problemText(t, { path: 'body[2].heading', field: 'heading', rule: 'maxLength', message: 'heading is longer than 60 characters' }, { fields })).toBe(
+      'body[2].heading: heading is longer than 60 characters',
     )
   })
   it('says which required field is empty by its label, also inside components (US-R132)', () => {
@@ -106,7 +106,7 @@ describe('problemText', () => {
     }
   })
   it('uses the default label for a field without a path', () => {
-    expect(problemText(t, { field: 'cover_image', rule: 'alt', message: 'needs alt text' })).toBe('Cover image: needs alt text')
+    expect(problemText(t, { field: 'cover_image', rule: 'alt', message: 'cover_image needs alt text' })).toBe('Cover image: cover_image needs alt text')
   })
   it('is the message alone for a problem of the whole document', () => {
     expect(problemText(t, { rule: 'unknownComponent', message: 'the project has no component x' })).toBe(

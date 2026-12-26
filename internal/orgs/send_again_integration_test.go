@@ -38,7 +38,7 @@ func TestSendAgainReplacesTheInvitation(t *testing.T) {
 	oldLink := l.token(boPerson.Email)
 	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.org_invitations (org_id, email, org_role, expires_at)
 		select $1, 'cap' || g || '@example.test', 'member', now() + interval '1 day' from generate_series(1, $2) g`,
-		org, orgs.MaxOpenInvitationsPerOrg-1); err != nil {
+		org, orgs.DefaultCaps.OpenInvitationsPerOrg-1); err != nil {
 		t.Fatal(err)
 	}
 

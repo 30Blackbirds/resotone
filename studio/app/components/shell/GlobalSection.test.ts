@@ -9,7 +9,7 @@ import type { EditorDocument } from '~/utils/editor/types'
 import type { Global } from '~/utils/globals'
 import { band, text } from '../../../test/fake'
 
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@grundtone/vue', async (real) => ({ ...(await real<object>()), useToast: () => toast }))
 vi.mock('~/utils/telemetry', () => ({ track: vi.fn() }))
 vi.mock('~/components/editor/HistoryPanel.vue', () => ({ __esModule: true, default: defineComponent({ render: () => null }) }))
@@ -28,7 +28,7 @@ stubNuxt()
 const role = ref<string | null>('publisher')
 vi.stubGlobal('useWorkspace', () => ({ role, projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
-vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [] }, schema: async () => ({ blocks: [] }) }))
+vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [] }, schema: async () => ({ blocks: [] }), documentProblems: async () => [] }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
 vi.stubGlobal('useMediaOverlay', (await import('~/composables/useMediaOverlay')).useMediaOverlay)
 
@@ -148,6 +148,8 @@ describe('the shortcuts with Global settings open', () => {
     await openGlobal()
     await type(text(2))
     await publish()
+    // US-R106 AC-2: the key says why nothing happens.
+    expect(toast.info).toHaveBeenCalledExactlyOnceWith('You cannot publish')
     await save()
     expect(api.publish).not.toHaveBeenCalled()
     expect(api.saveDraft).toHaveBeenCalledTimes(saves)

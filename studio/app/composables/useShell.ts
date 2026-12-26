@@ -8,6 +8,7 @@
 import type { InjectionKey, Ref } from 'vue'
 import type { LocationQuery } from 'vue-router'
 import { isApplePlatform, isTypingTarget } from '@grundtone/utils'
+import { useToast } from '@grundtone/vue'
 import { mayLeavePage, stayOnPage, useOverlayDirty } from '~/composables/useLeaveGuard'
 import { isSection, matchShortcut, type ActionId, type NewItemId, type PaletteItem, type SectionId } from '~/utils/shell'
 
@@ -16,7 +17,7 @@ import { isSection, matchShortcut, type ActionId, type NewItemId, type PaletteIt
 export const IN_OVERLAY: InjectionKey<boolean> = Symbol('in-overlay')
 
 /** The dialogs the shell itself opens. */
-export type DialogId = 'shortcuts' | 'api' | 'new-project' | 'new-organisation' | 'invitations' | 'leave-project'
+export type DialogId = 'shortcuts' | 'api' | 'new-project' | 'new-organisation' | 'invitations' | 'leave-project' | 'language'
 
 /** Where an upload was started from, for `media.upload_started`. */
 export type UploadEntry = 'new_menu' | 'palette'
@@ -81,10 +82,16 @@ export function useShell() {
     if (id === 'api') track('help.api_reference_opened')
   }
 
-  function togglePalette() {
+  function openPalette() {
+    if (palette.value) return
     menu.value = null
-    palette.value = !palette.value
-    if (palette.value) track('search.opened')
+    palette.value = true
+    track('search.opened')
+  }
+
+  function togglePalette() {
+    if (palette.value) palette.value = false
+    else openPalette()
   }
 
   /** Opens Media and asks it for the file picker (US-R276). */
@@ -167,6 +174,7 @@ export function useShell() {
     openSection,
     closeOverlay,
     openDialog,
+    openPalette,
     togglePalette,
     requestUpload,
     chooseNew,
@@ -191,7 +199,13 @@ const registered = shallowRef<{ commands: Commands; inOverlay: boolean }[]>([])
  *  overlay open only an editor inside it counts, never the page behind. */
 export function useEditorCommands() {
   const { overlay } = useShell()
-  function register(commands: Commands) {
+  const { t } = useT()
+  /** `canPublish` is whether the person's role may publish: when it may not,
+   *  the shortcut and the palette say so and publish nothing (US-R106). */
+  function register(commands: Commands, canPublish?: Readonly<Ref<boolean>>) {
+    const toast = useToast()
+    const { publish } = commands
+    if (canPublish) commands = { ...commands, publish: () => (canPublish.value ? publish?.() : void toast.info(t('You cannot publish'))) }
     const entry = { commands, inOverlay: inject(IN_OVERLAY, false) }
     onMounted(() => (registered.value = [...registered.value, entry]))
     onBeforeUnmount(() => (registered.value = registered.value.filter((r) => r !== entry)))

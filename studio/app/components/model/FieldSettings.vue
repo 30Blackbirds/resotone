@@ -8,7 +8,7 @@ import type { Field, FieldType } from '~/composables/useResonans'
 import type { List } from '~/composables/useLists'
 import { conditionChoices, groupChoices, titleState, type DraftField } from '~/utils/componentDraft'
 import { CONTENT_LOCALES, defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
-import { groupOf } from '~/utils/fieldLayout'
+import { groupLabel, groupOf } from '~/utils/fieldLayout'
 import { assetKinds, DEFAULT_LINK_KINDS, formats, linkKinds, typeLabels } from '~/utils/fieldOptions'
 
 const props = defineProps<{
@@ -34,7 +34,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useT()
 const f = computed(() => props.field)
-const labels = typeLabels(t)
+const labels = computed(() => typeLabels(t))
 const uid = useId()
 const tab = ref(`${uid}-general`)
 const tabs = computed(() => [
@@ -68,7 +68,7 @@ function number(name: 'minLength' | 'maxLength' | 'min' | 'max' | 'minItems' | '
 
 // The types to choose: those offered for new fields, and the field's own.
 const typeOptions = computed(() =>
-  props.types.filter((x) => x.offered || x.type === f.value.type).map((x) => ({ value: x.type, label: labels[x.type] ?? x.label })),
+  props.types.filter((x) => x.offered || x.type === f.value.type).map((x) => ({ value: x.type, label: labels.value[x.type] ?? x.label })),
 )
 
 // --- rules --------------------------------------------------------------------
@@ -82,7 +82,7 @@ const formatsOn = computed(() => f.value.formatting ?? formats(t).map((x) => x.v
 const linksOn = computed(() => f.value.linkKinds ?? DEFAULT_LINK_KINDS)
 
 const nestable = computed(() => props.components.filter((c) => c.kind === 'nestable' || c.kind === 'universal').map((c) => ({ value: c.name, label: c.name })))
-const allowHelp = t('Editors only see these under "Add component"')
+const allowHelp = computed(() => t('Editors only see these under "Add component"'))
 const contentTypes = computed(() => props.components.filter((c) => c.kind === 'content_type').map((c) => ({ value: c.name, label: c.name })))
 
 // An Option field takes its choices from a list, or has them typed here.
@@ -144,7 +144,7 @@ const defaultOptions = computed(() => [
 
 // --- display ------------------------------------------------------------------
 const NEW_GROUP = ':new'
-const groupOptions = computed(() => [...groupChoices(props.draft).map((g) => ({ value: g, label: g })), { value: NEW_GROUP, label: t('New group…') }])
+const groupOptions = computed(() => [...groupChoices(props.draft).map((g) => ({ value: g, label: groupLabel(t, g) })), { value: NEW_GROUP, label: t('New group…') }])
 const group = reactive({ open: false, name: '', tried: false })
 function setGroup(v: string) {
   if (v !== NEW_GROUP) return change({ group: v })
@@ -174,7 +174,7 @@ function setTitle(on: boolean) {
   change({ useAsTitle: on || undefined })
 }
 
-const lede = computed(() => (info.value ? (labels[f.value.type] ?? info.value.label) : f.value.type))
+const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.value.label) : f.value.type))
 </script>
 
 <template>

@@ -3,6 +3,7 @@
 // mode, the local spaces are one development organisation. The shell's
 // switchers, overview and palette read only this shape.
 import type { Me } from '~/composables/useResonans'
+import type { Translate } from '~/utils/shell'
 
 /** A project role, lowest first (platform-standards §5). */
 export const PROJECT_ROLES = ['viewer', 'editor', 'publisher', 'developer', 'admin'] as const
@@ -15,7 +16,6 @@ export const GIVEN_ROLES = ['viewer', 'editor', 'publisher', 'admin'] as const s
 export const ORG_ROLES = ['member', 'admin', 'owner'] as const
 export type OrgRole = (typeof ORG_ROLES)[number]
 
-type Translate = (key: string) => string
 
 export function projectRoleLabel(t: Translate, role: string): string {
   const labels: Record<string, string> = {

@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { lampFor, LEGEND } from './status'
+import { lampFor, legend } from './status'
 import { UndoStack } from './undo'
 import {
   threads, resolvedCount, initials, mentionedIds, mentionQuery, suggestMembers, insertMention,
   relativeTime, componentLabel, componentKeys,
 } from './comments'
 import { apiError, describe as describeErr, conflictOf } from './errors'
-import { toInstant, scheduleProblem, partsOf, scheduleLabel } from './schedule'
+import { toInstant, scheduleProblem, partsOf } from './schedule'
 import { actionLabel, canRestore, nextBefore } from './history'
 import { pretty, fileName } from './json'
 import { isDirty, draftPatch, stable } from './dirty'
 import { chosenAddress, chooseAddress, fillAddress } from './previewAddress'
 import type { Comment, HistoryEntry } from './types'
 import { person } from '../../../test/fake'
+import { t } from '../../test/nuxt'
+
+const day = (iso: string) => iso.slice(0, 10)
 
 // Fake people (rockfaker, seed 42): Agnes Hedegaard and Rasmus Larsen.
 const agnes = person(10)
@@ -24,15 +27,15 @@ const c = (id: string, extra: Partial<Comment> = {}): Comment => ({
 
 describe('status lamp', () => {
   it('maps each status and lets a schedule win', () => {
-    expect(lampFor('draft')).toEqual({ state: 'draft', label: 'Draft' })
-    expect(lampFor('published').state).toBe('published')
-    expect(lampFor('changed').state).toBe('changed')
-    expect(lampFor('changed').label).toBe('Changed')
-    expect(lampFor('published', '2027-01-01T00:00:00Z').label).toBe('Scheduled')
-    expect(lampFor('published', '2027-01-01T00:00:00Z').state).toBe('scheduled')
-    expect(lampFor('draft', { failedAt: 'x' })).toEqual({ state: 'failed', label: 'Schedule failed' })
-    expect(lampFor('draft', null).label).toBe('Draft')
-    expect(LEGEND.map((l) => l.state)).toEqual(['draft', 'published', 'changed', 'scheduled', 'failed'])
+    expect(lampFor(t, 'draft')).toEqual({ state: 'draft', label: 'Draft' })
+    expect(lampFor(t, 'published').state).toBe('published')
+    expect(lampFor(t, 'changed').state).toBe('changed')
+    expect(lampFor(t, 'changed').label).toBe('Changed')
+    expect(lampFor(t, 'published', '2027-01-01T00:00:00Z').label).toBe('Scheduled')
+    expect(lampFor(t, 'published', '2027-01-01T00:00:00Z').state).toBe('scheduled')
+    expect(lampFor(t, 'draft', { failedAt: 'x' })).toEqual({ state: 'failed', label: 'Schedule failed' })
+    expect(lampFor(t, 'draft', null).label).toBe('Draft')
+    expect(legend(t).map((l) => l.state)).toEqual(['draft', 'published', 'changed', 'scheduled', 'failed'])
   })
 })
 
@@ -92,13 +95,13 @@ describe('comments', () => {
   })
   it('says when, briefly', () => {
     const now = new Date('2026-12-20T12:00:00Z')
-    expect(relativeTime('2026-12-20T11:59:30Z', now)).toBe('just now')
-    expect(relativeTime('2026-12-20T11:55:00Z', now)).toBe('5 min ago')
-    expect(relativeTime('2026-12-20T09:00:00Z', now)).toBe('3 h ago')
-    expect(relativeTime('2026-12-19T12:00:00Z', now)).toBe('1 day ago')
-    expect(relativeTime('2026-12-17T12:00:00Z', now)).toBe('3 days ago')
-    expect(relativeTime('2026-11-01T12:00:00Z', now)).toBe('2026-11-01')
-    expect(relativeTime('2027-01-01T00:00:00Z', now)).toBe('just now')
+    expect(relativeTime(t, day, '2026-12-20T11:59:30Z', now)).toBe('just now')
+    expect(relativeTime(t, day, '2026-12-20T11:55:00Z', now)).toBe('5 min ago')
+    expect(relativeTime(t, day, '2026-12-20T09:00:00Z', now)).toBe('3 h ago')
+    expect(relativeTime(t, day, '2026-12-19T12:00:00Z', now)).toBe('1 day ago')
+    expect(relativeTime(t, day, '2026-12-17T12:00:00Z', now)).toBe('3 days ago')
+    expect(relativeTime(t, day, '2026-11-01T12:00:00Z', now)).toBe('2026-11-01')
+    expect(relativeTime(t, day, '2027-01-01T00:00:00Z', now)).toBe('just now')
   })
   it('marks a deleted component', () => {
     const keys = componentKeys({ body: [{ _key: 'hero', items: [{ _key: 'q1' }] }], x: 'y' })
@@ -112,21 +115,21 @@ describe('comments', () => {
 describe('errors', () => {
   it('reads the API error and says what happened', () => {
     const conflict = apiError({ statusCode: 409, data: { code: 'version_conflict', error: 'x', version: 4, editor: 'u2', updatedAt: 't' } })
-    expect(describeErr('save', conflict)).toBe('Someone else saved this page while you edited it')
+    expect(describeErr(t, 'save', conflict)).toBe('Someone else saved this page while you edited it')
     expect(conflictOf(conflict)).toEqual({ version: 4, editor: 'u2', updatedAt: 't' })
     expect(conflictOf(apiError({ statusCode: 500 }))).toBeNull()
 
     const req = apiError({ statusCode: 422, data: { code: 'rule_broken', error: '2 problem(s) need fixing before publishing', problems: [{ path: 'a', rule: 'required', message: 'Fill this in' }] } })
-    expect(describeErr('publish', req)).toBe('Fix this before publishing')
+    expect(describeErr(t, 'publish', req)).toBe('Fix this before publishing')
 
-    expect(describeErr('save', apiError(new Error('fetch failed')))).toBe('Could not save, your changes are kept')
-    expect(describeErr('publish', apiError(new Error('fetch failed')))).toBe('No connection, try again')
-    expect(describeErr('publish', apiError({ status: 403 }))).toBe('You do not have permission to do this')
-    expect(describeErr('save', apiError({ status: 500 }))).toBe('Could not save, your changes are kept')
-    expect(describeErr('publish', apiError({ status: 500 }))).toBe('Could not publish, try again')
-    expect(describeErr('comment', apiError({ status: 500 }))).toBe('Could not send the comment, try again')
-    expect(describeErr('other', apiError({ status: 500, data: { error: 'boom' } }))).toBe('boom')
-    expect(apiError(null).message).toBe('unknown error')
+    expect(describeErr(t, 'save', apiError(new Error('fetch failed')))).toBe('Could not save, your changes are kept')
+    expect(describeErr(t, 'publish', apiError(new Error('fetch failed')))).toBe('No connection, try again')
+    expect(describeErr(t, 'publish', apiError({ status: 403 }))).toBe('You do not have permission to do this')
+    expect(describeErr(t, 'save', apiError({ status: 500 }))).toBe('Could not save, your changes are kept')
+    expect(describeErr(t, 'publish', apiError({ status: 500 }))).toBe('Could not publish, try again')
+    expect(describeErr(t, 'comment', apiError({ status: 500 }))).toBe('Could not send the comment, try again')
+    expect(describeErr(t, 'other', apiError({ status: 500, data: { error: 'boom' } }))).toBe('Something went wrong. Try again.')
+    expect(apiError(null)).toEqual({ status: 0, code: '', data: {} })
   })
 })
 
@@ -135,22 +138,21 @@ describe('schedule', () => {
   it('builds an instant and refuses past or impossible times', () => {
     const at = toInstant({ day: '24', month: '12', year: '2026' }, '09:30')
     expect(at?.getHours()).toBe(9)
-    expect(scheduleProblem(at, now)).toBe('')
-    expect(scheduleProblem(toInstant({ day: '1', month: '1', year: '2020' }, '10:00'), now)).toBe('Pick a time in the future')
+    expect(scheduleProblem(t, at, now)).toBe('')
+    expect(scheduleProblem(t, toInstant({ day: '1', month: '1', year: '2020' }, '10:00'), now)).toBe('Pick a time in the future')
     expect(toInstant({ day: '31', month: '2', year: '2027' }, '10:00')).toBeNull()
     expect(toInstant({ day: '1', month: '1', year: '2027' }, '25:00')).toBeNull()
     expect(toInstant({ day: '1', month: '1', year: '2027' }, 'soon')).toBeNull()
     expect(toInstant({ day: '', month: '1', year: '2027' }, '10:00')).toBeNull()
-    expect(scheduleProblem(null, now)).toBe('Enter a date and a time')
+    expect(scheduleProblem(t, null, now)).toBe('Enter a date and a time')
     expect(partsOf(new Date(2027, 0, 2, 7, 5))).toEqual({ date: { day: '2', month: '1', year: '2027' }, time: '07:05' })
-    expect(scheduleLabel('2027-01-02T07:05:00Z')).toContain('2027')
   })
 })
 
 describe('history', () => {
   it('labels, restores and pages', () => {
-    expect(actionLabel('scheduled_publish')).toBe('Published on schedule')
-    expect(actionLabel('odd')).toBe('odd')
+    expect(actionLabel(t, 'scheduled_publish')).toBe('Published on schedule')
+    expect(actionLabel(t, 'odd')).toBe('odd')
     const e = (v: number): HistoryEntry => ({ version: v, action: 'saved', title: 't', createdAt: 'x' })
     expect(canRestore(e(3), 3)).toBe(false)
     expect(canRestore(e(2), 3)).toBe(true)

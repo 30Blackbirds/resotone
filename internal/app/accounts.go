@@ -39,7 +39,7 @@ func newAccounts(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, or
 		},
 	}
 	if orgStore != nil {
-		deps.Invitations = orgStore
+		deps.Invitations, deps.Standing = orgStore, orgStore
 	}
 	if a.MailEnabled() {
 		outbox := mail.NewOutbox(pool, nil)

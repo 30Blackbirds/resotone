@@ -260,7 +260,7 @@ func TestInvitationLimitsOnBothRoutes(t *testing.T) {
 	// owner; an expired one does not count.
 	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.org_invitations (org_id, email, org_role, expires_at)
 		select $1, 'cap' || g || '@example.test', 'member', now() + interval '1 day' from generate_series(1, $2) g`,
-		org, orgs.MaxOpenInvitationsPerOrg-1); err != nil {
+		org, orgs.DefaultCaps.OpenInvitationsPerOrg-1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.org_invitations (org_id, email, org_role, expires_at)
@@ -334,7 +334,7 @@ func TestMoveLosesAndCap(t *testing.T) {
 
 	// Fill y to its cap as the database owner.
 	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.projects (id, org_id, name, slug)
-		select gen_random_uuid(), $1, 'P' || g, 'p' || g from generate_series(1, $2) g`, y, orgs.MaxProjectsPerOrg); err != nil {
+		select gen_random_uuid(), $1, 'P' || g, 'p' || g from generate_series(1, $2) g`, y, orgs.DefaultCaps.ProjectsPerOrg); err != nil {
 		t.Fatal(err)
 	}
 	r := e.must(http.StatusConflict, "ada", "POST", mvPath, "", map[string]any{"orgId": y, "addMissingMembers": true})

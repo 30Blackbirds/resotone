@@ -13,6 +13,7 @@ import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
 import NavigationEditor from '~/components/globals/NavigationEditor.vue'
 import ShellStatusLamp from '~/components/shell/StatusLamp.vue'
 import { apiError } from '~/utils/editor/errors'
+import { errorText } from '~/utils/errorText'
 import { lampFor } from '~/utils/editor/status'
 import type { Member } from '~/utils/editor/types'
 import { problemText } from '~/utils/components'
@@ -28,7 +29,7 @@ const router = useRouter()
 const shell = useShell()
 const ws = useWorkspace()
 const api = useGlobals()
-const { editor, schema } = useResonans()
+const { editor, schema, documentProblems } = useResonans()
 
 // In development mode there is no role, so everything is offered; the server
 // still decides.
@@ -50,7 +51,7 @@ async function loadList() {
 const tab = computed(() => pickTab(globals.value, route.query.tab))
 const current = computed(() => globals.value.find((g) => g.component.name === tab.value))
 const draftApi = api.draftApi()
-const ed = useDraftEditor(draftApi, () => tab.value)
+const ed = useDraftEditor(t, draftApi, () => tab.value)
 const body = computed(() => ed.current.value.body)
 
 onMounted(async () => {
@@ -59,7 +60,7 @@ onMounted(async () => {
     track('global.opened', { components: globals.value.length })
     if (tab.value) await ed.load()
   } catch (e) {
-    loadError.value = apiError(e).message
+    loadError.value = errorText(t, e)
   } finally {
     loading.value = false
   }
@@ -76,6 +77,17 @@ watch(ed.doc, (d) => {
   const g = current.value
   if (d && g) g.document = d
 })
+
+// The rules the saved draft breaks, read when a tab opens and after every save
+// (US-R209), the same as on a page.
+watch(
+  () => [ed.doc.value?.id, ed.doc.value?.version] as const,
+  async ([of, version]) => {
+    if (!of || !version) return
+    const found = await documentProblems(of).catch(() => null)
+    if (found && of === ed.doc.value?.id && version === ed.doc.value.version) ed.problems.value = found
+  },
+)
 
 // A tab is known by its component's id: a rename does not change it.
 const tabs = computed(() =>
@@ -109,8 +121,8 @@ async function openTab(name: string) {
 
 const lamp = (id: string) => {
   const g = byId(id)
-  const l = lampFor(g.document.status)
-  return { state: l.state, label: g.document.version === 0 ? t('Not saved yet') : t(l.label) }
+  const l = lampFor(t, g.document.status)
+  return { state: l.state, label: g.document.version === 0 ? t('Not saved yet') : l.label }
 }
 
 // --- fields -----------------------------------------------------------------
@@ -152,17 +164,17 @@ async function save() {
 }
 async function publish() {
   await ed.publish()
-  if (ed.notice.value?.text === 'Published') track('global.published', component())
+  if (ed.notice.value?.did === 'published') track('global.published', component())
 }
 useEditorCommands().register({
   save: () => { if (maySave.value) void save() },
   publish: () => { if (mayPublish.value) void publish() },
-})
+}, canPublish)
 const askDiscard = ref(false)
 async function discard() {
   askDiscard.value = false
   await ed.discard()
-  if (ed.notice.value?.text === 'Changes discarded') track('global.changes_discarded', component())
+  if (ed.notice.value?.did === 'discarded') track('global.changes_discarded', component())
 }
 async function restore(version: number) {
   await ed.restore(version)
@@ -172,7 +184,7 @@ async function restore(version: number) {
 // Notices say what happened as a toast, the same words as the page editor.
 watch(ed.notice, (n) => {
   if (n?.kind === 'success') {
-    toast.success(t(n.text))
+    toast.success(n.text)
     ed.notice.value = null
   }
 })
@@ -228,7 +240,7 @@ async function submitName() {
     if (nameForm.renaming || (await mayLeave())) await openTab(name)
   } catch (e) {
     const err = apiError(e)
-    nameForm.error = err.status === 409 ? t('The project already has a component with this name.') : err.message
+    nameForm.error = err.status === 409 ? t('The project already has a component with this name.') : errorText(t, err)
   } finally {
     nameForm.busy = false
   }
@@ -300,7 +312,7 @@ function openComponents() {
 
           <GTAlert v-if="ed.refused.value" variant="warning">{{ t('You can no longer change this. Your changes are kept on screen.') }}</GTAlert>
           <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
-            {{ t(ed.notice.value.text) }}
+            {{ ed.notice.value.text }}
           </GTAlert>
           <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
             <ul class="gs__problems">

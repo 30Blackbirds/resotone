@@ -8,7 +8,7 @@ import type { ProjectMember } from '~/composables/useOrganisations'
 import { changeRefusal } from '~/utils/organisations'
 import { GIVEN_ROLES as ROLES, projectRoleLabel } from '~/utils/workspace'
 
-const { t } = useT()
+const { t, date } = useT()
 const auth = useAuth()
 const ws = useWorkspace()
 const api = useOrganisations()
@@ -57,12 +57,11 @@ watch(
   { immediate: true },
 )
 
-const fmt = (iso: string) => new Date(iso).toLocaleDateString()
 function detail(i: OrgInvitation) {
   const role = roleLabel(i.grants.find((g) => g.projectId === project.value?.id)?.role ?? '')
   if (i.status === 'declined') return `${role} · ${t('Invitation declined')}`
-  const date = fmt(i.expiresAt)
-  return `${role} · ${i.status === 'expired' ? t('expired {date}', { date }) : t('expires {date}', { date })}`
+  const on = date(i.expiresAt)
+  return `${role} · ${i.status === 'expired' ? t('expired {date}', { date: on }) : t('expires {date}', { date: on })}`
 }
 </script>
 

@@ -94,8 +94,8 @@ function commitJson() {
   try {
     set(JSON.parse(jsonText.value || '[]'))
     jsonError.value = ''
-  } catch (e) {
-    jsonError.value = (e as Error).message
+  } catch {
+    jsonError.value = t('This is not valid JSON')
   }
 }
 

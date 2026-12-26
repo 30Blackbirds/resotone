@@ -6,6 +6,7 @@
 import { addBreadcrumb } from '@sentry/vue'
 
 export type EventName =
+  | 'account.language_chosen'
   | 'shell.section_opened'
   | 'shell.overlay_opened'
   | 'shell.overlay_closed'

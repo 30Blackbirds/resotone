@@ -250,7 +250,7 @@ func TestMovesInOppositeDirectionsDoNotDeadlock(t *testing.T) {
 	}
 }
 
-// US-R033 AC-3 and US-R030: two owners who act on each other at once. One
+// US-R033 AC-3 and US-R030 AC-6: two owners who act on each other at once. One
 // succeeds; an active owner is always left, and nothing deadlocks.
 func TestTwoOwnersAtOnceLeaveOne(t *testing.T) {
 	demote := func(e *env, org uuid.UUID) func(sub string, target uuid.UUID) resp {

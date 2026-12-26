@@ -39,7 +39,7 @@ const orgs = ref<WorkspaceOrg[]>([
   },
   { id: 'o2', name: ORG2, role: 'member', canCreateProject: false, projects: [] },
 ])
-const me = ref<{ invitations: unknown[] } | null>(null)
+const me = ref<{ invitations: unknown[]; person?: { language?: string } } | null>(null)
 const project = ref<WorkspaceProject | null>(null)
 const ws = reactive({
   orgs,
@@ -200,6 +200,23 @@ describe('outside a project', () => {
   })
 })
 
+describe('the language of the interface (US-R011)', () => {
+  it('AC-1: the user menu shows it, and opens the choice', async () => {
+    me.value = { invitations: [], person: {} }
+    const w = make()
+    expect(await openMenu(w, ME)).toContain('Language: English')
+    await w.findAll('[role^="menuitem"]').find((i) => i.text() === 'Language: English')!.trigger('click')
+    expect(useShell().dialog.value).toBe('language')
+    w.unmount()
+  })
+
+  it('has no choice where there is no account to keep it on', async () => {
+    const w = make()
+    expect((await openMenu(w, ME)).join()).not.toContain('Language')
+    w.unmount()
+  })
+})
+
 describe('inside a project', () => {
   it('shows the sections and the tools an admin may use', () => {
     open(orgs.value[0]!.projects[0]!)
@@ -207,6 +224,31 @@ describe('inside a project', () => {
     expect(texts(w)).toEqual(expect.arrayContaining(['Media', 'Global settings', 'Components', 'Lists', 'Tags']))
     expect(w.find('[aria-label="Activity"]').exists()).toBe(true)
     expect(w.find('[aria-label="Project settings"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('US-R100 AC-6: tells assistive tools which section is open, as the current page', async () => {
+    open(orgs.value[0]!.projects[0]!)
+    route.query = { overlay: 'tags' }
+    const w = make()
+    const current = () => w.findAll('[aria-current="page"]').map((b) => b.attributes('aria-label') ?? b.text())
+    expect(current()).toEqual(['Tags'])
+    route.query = { overlay: 'activity' }
+    await w.vm.$nextTick()
+    expect(current()).toEqual(['Activity'])
+    expect(w.find('[aria-pressed]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('has every section and icon tool in one menu too, for a narrow screen', async () => {
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    const button = w.get('.rz-mbar__fold button')
+    await button.trigger('click')
+    const items = w.findAll('.rz-mbar__fold [role^="menuitem"]')
+    expect(items.map((i) => i.text().replace(/^✓/, ''))).toEqual(['Media', 'Global settings', 'Components', 'Lists', 'Tags', 'Activity', 'Project settings'])
+    await items[4]!.trigger('click')
+    expect(route.query.overlay).toBe('tags')
     w.unmount()
   })
 

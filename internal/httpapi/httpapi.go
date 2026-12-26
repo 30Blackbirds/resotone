@@ -274,6 +274,7 @@ func (h *Handlers) PersonRoutes() []Route {
 	o, ac := h.orgs, h.accounts
 	return []Route{
 		{"GET /api/v1/me", none, o.Me},
+		{"PATCH /api/v1/me", none, o.UpdateMe},
 		{"GET /api/v1/me/account", none, ac.Account},
 		{"PATCH /api/v1/me/account", none, ac.UpdateAccount},
 		{"POST /api/v1/auth/sign-out", none, ac.SignOut},

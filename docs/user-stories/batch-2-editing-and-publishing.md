@@ -38,6 +38,7 @@ As a signed-in person, I want one bar across the top with every function in it, 
 - A section the person's role cannot use is not shown, or is shown disabled with a reason; it is never a dead click (E2E).
 - Each function has exactly one home. [CLARIFY: "Project settings" is both an icon and a user-menu item; which one stays? C1] (E2E)
 - Inside the editor the menu bar has no Content or Dashboard item (E2E).
+- The name of a section is never cut off. As the window gets narrower the names of the organisation and the project are shortened, then Search is its icon and key and my name my initials, and then the sections are one menu, **Menu** (E2E).
 
 ```gherkin
 Scenario: Menu bar inside a project
@@ -76,7 +77,7 @@ As a project member, I want sections to open as windows over the editor, so that
 - Focus moves into the overlay on open and returns to the menu bar item on close; focus stays inside while it is open (E2E).
 - The projects overview and organisation members are normal pages, not overlays (E2E).
 - Unsaved changes in an overlay: closing asks "Discard unsaved changes?" with **Keep editing** and **Discard**. [CLARIFY: the use case says Assumed, not designed. C2] (E2E)
-- A control inside an overlay that opens another overlay (for example **Change** on the logo opens Media) must not lose the place. [CLARIFY: today it closes the first overlay; see US-R119. C3] (E2E)
+- A control inside an overlay that opens another overlay (for example **Change** on the logo opens Media) must not lose the place. Media opens on top of the overlay that asked, and closing it, with or without a file, returns to that overlay as it was, unsaved changes included (E2E).
 
 ```gherkin
 Scenario: Open and close Media
@@ -154,7 +155,7 @@ As a signed-in person, I want one search box over pages, sections, projects and 
 - Search covers page titles and slugs only, not page content; full-text search is not in the first version (Assumed in the use case) (API).
 - Pages and projects the person cannot read never appear (API).
 - The search box answers while typing without freezing the window; a slow or failed search shows "Search is not available, try again" and keeps the sections and actions usable (Integration, E2E).
-- ⌘K opened inside a text field of the site preview still opens the window and returns focus to the field on close (E2E).
+- ⌘K opened inside a text field of the site preview still opens the window and returns focus to the field on close; the preview passes on this one key and nothing else that is typed (Unit, E2E).
 
 ```gherkin
 Scenario: Go to a page
@@ -597,7 +598,7 @@ Scenario: Heading not allowed
 ### US-R119 - Choose a file for an asset field
 As an editor, I want to pick a file from the media library for an asset field, so that I can use images and documents.
 - The field shows the current file's thumbnail and name and "From the media library" (E2E).
-- **Change** opens the media library in a picking mode: the person picks a file and returns to the field with the file set, and the editor and the selected component are unchanged (E2E). [CLARIFY: the prototype opens the Media overlay and replaces the editor's panel; there is no "pick and return". The picker, and how an overlay opens another without losing its place, are not designed. C3]
+- **Change** opens the media library in a picking mode: the person picks a file and returns to the field with the file set, and the editor and the selected component are unchanged (E2E). [CLARIFY: the prototype opens the Media overlay and replaces the editor's panel; there is no "pick and return". The picker is not designed. C3]
 - Media is reached from the menu bar; the picker is the same library in a picking mode (E2E).
 - A file kind the field does not allow is greyed out with the reason (E2E).
 - When alt text is required (field rule or project rule) and the file has none, Studio asks for it before the file is used (E2E). [CLARIFY: Assumed in the use case; also see the duplicate rule in project settings. C17]
@@ -1599,7 +1600,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 
 - C1 Project settings is both an icon and a user-menu item (US-R100). Which stays?
 - C2 Closing an overlay with unsaved changes: warn? (US-R101)
-- C3 Picker that returns a file to the field, and nested overlays that keep the place (US-R101, US-R119).
+- C3 Picker that returns a file to the field (US-R119).
 - C4 Import from Storyblok in the New menu or not (US-R102).
 - C5 ⌘S inside an overlay saves that overlay (US-R106).
 - C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).

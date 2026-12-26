@@ -12,8 +12,8 @@ const props = defineProps<{ fields: DraftField[]; selected: string; canEdit: boo
 const emit = defineEmits<{ select: [key: string]; move: [from: number, to: number] }>()
 
 const { t } = useT()
-const types = typeLabels(t)
-const rows = computed(() => props.fields.map(({ key, name, type }) => ({ key, name, type: types[type] ?? type })))
+const types = computed(() => typeLabels(t))
+const rows = computed(() => props.fields.map(({ key, name, type }) => ({ key, name, type: types.value[type] ?? type })))
 const { said, moveItems, onMoveItem, grips } = useRowMoves(() => props.fields.length, (from, to) => emit('move', from, to))
 </script>
 
@@ -87,12 +87,16 @@ const { said, moveItems, onMoveItem, grips } = useRowMoves(() => props.fields.le
   outline-offset: -2px;
 }
 .fl__name {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
+  max-width: 65%;
+  overflow-wrap: anywhere;
   font-family: var(--rz-font-mono);
   font-size: 0.92em;
 }
 .fl__type {
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
   color: var(--rz-text-muted);
   font-size: 0.87em;
 }

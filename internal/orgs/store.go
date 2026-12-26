@@ -58,6 +58,8 @@ type ProjectCounts struct {
 type Store struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// Caps bound what can be created; NewStore sets DefaultCaps.
+	Caps Caps
 	// Single is the fixed project of single-tenant mode, or uuid.Nil.
 	Single uuid.UUID
 	// Starter, when set, gives a project it has just created its first
@@ -78,12 +80,13 @@ func (s *Store) started(ctx context.Context, project uuid.UUID) error {
 
 // NewStore returns a store over pool.
 func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool, now: time.Now}
+	return &Store{pool: pool, now: time.Now, Caps: DefaultCaps}
 }
 
 type txn struct {
 	pgx.Tx
-	ctx context.Context
+	ctx  context.Context
+	caps Caps
 }
 
 // scope sets the given settings (name, value pairs) and clears the rest; see
@@ -96,7 +99,7 @@ func (s *Store) inTx(ctx context.Context, fn func(t *txn) error) error {
 		return fmt.Errorf("orgs: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := fn(&txn{Tx: tx, ctx: ctx}); err != nil {
+	if err := fn(&txn{Tx: tx, ctx: ctx, caps: s.Caps}); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

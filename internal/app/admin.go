@@ -72,7 +72,7 @@ func Admin(ctx context.Context, cmd string, o AdminOptions) error {
 		return fmt.Errorf("connect db: %w", err)
 	}
 	defer pool.Close()
-	if err := runAdmin(ctx, withStarter(orgs.NewStore(pool), components.NewPostgresStore(pool)), cmd, o, cfg, logger); err != nil {
+	if err := runAdmin(ctx, newOrgStore(pool, components.NewPostgresStore(pool), cfg), cmd, o, cfg, logger); err != nil {
 		return fmt.Errorf("admin %s: %w", cmd, err)
 	}
 	return nil

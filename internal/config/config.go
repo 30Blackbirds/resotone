@@ -20,6 +20,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/installation"
+	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
@@ -94,6 +95,10 @@ type Config struct {
 	// "open" (default) lets any signed-in person, "operator" only the
 	// operator command line (`resotone admin org-create`).
 	OrgCreation string
+	// Caps and MaxKeysPerProject bound what can be created (RESONANS_MAX_*,
+	// US-R038).
+	Caps              orgs.Caps
+	MaxKeysPerProject int
 	// AllowUnverifiedEmail (RESONANS_REQUIRE_EMAIL_VERIFIED=0) stores the email
 	// claim even when the token does not say the provider verified it. Default
 	// false: an email is stored only with email_verified = true. Resotone sends
@@ -310,6 +315,9 @@ func Load() (*Config, error) {
 	cfg.OrgCreation = getenv("RESONANS_ORG_CREATION", "open")
 	if cfg.OrgCreation != "open" && cfg.OrgCreation != "operator" {
 		return nil, fmt.Errorf("RESONANS_ORG_CREATION must be open or operator, got %q", cfg.OrgCreation)
+	}
+	if err := cfg.loadCaps(); err != nil {
+		return nil, err
 	}
 	cfg.AllowUnverifiedEmail = strings.TrimSpace(os.Getenv("RESONANS_REQUIRE_EMAIL_VERIFIED")) == "0"
 	cfg.UserInfoURL = getenvOptional("RESONANS_USERINFO_URL")

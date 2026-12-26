@@ -20,8 +20,10 @@
  *                                                typed into on the page (US-R114)
  *
  * What v2 adds to v1: selection by component key, editing text on the page
- * (plain text only: a paste arrives without the site's styles), and an answer
- * to Studio's ping, so Studio can say when the site stopped answering.
+ * (plain text only: a paste arrives without the site's styles), an answer to
+ * Studio's ping, so Studio can say when the site stopped answering, and Cmd+K or
+ * Ctrl+K on the page, which opens Studio's search (US-R103). No other key press
+ * is passed on, and never what was typed with it.
  *
  * Security model (unchanged from v1): messages are accepted ONLY from
  * window.parent AND only when event.origin equals studioOrigin exactly;
@@ -226,6 +228,13 @@
       post('select', { key: el ? el.getAttribute(KEY) : null, path: valuePath(e.target) })
     }
 
+    // The one shortcut that must also work with the cursor on the page.
+    function onKey(e) {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== 'k') return
+      e.preventDefault()
+      post('palette')
+    }
+
     function onMessage(e) {
       if (e.source !== global.parent || e.origin !== studioOrigin) return
       var d = e.data
@@ -257,9 +266,10 @@
     doc.addEventListener('click', onClick, true)
     doc.addEventListener('input', onInput, true)
     doc.addEventListener('paste', onPaste, true)
+    doc.addEventListener('keydown', onKey, true)
     global.addEventListener('scroll', onReflow, true)
     global.addEventListener('resize', onReflow)
-    post('ready', { href: String(global.location.href), capabilities: ['select', 'inline', 'ping'] })
+    post('ready', { href: String(global.location.href), capabilities: ['select', 'inline', 'ping', 'palette'] })
 
     return {
       active: true,
@@ -270,6 +280,7 @@
         doc.removeEventListener('click', onClick, true)
         doc.removeEventListener('input', onInput, true)
         doc.removeEventListener('paste', onPaste, true)
+        doc.removeEventListener('keydown', onKey, true)
         global.removeEventListener('scroll', onReflow, true)
         global.removeEventListener('resize', onReflow)
         ;[hover.box, selected.box].forEach(function (b) {

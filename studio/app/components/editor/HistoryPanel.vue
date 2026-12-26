@@ -15,7 +15,7 @@ const props = defineProps<{
   fetch?: (before: number | undefined, limit: number) => Promise<HistoryEntry[]>
 }>()
 const emit = defineEmits<{ restore: [version: number] }>()
-const { t } = useT()
+const { t, date } = useT()
 const { editor } = useResonans()
 
 const LIMIT = 30
@@ -50,8 +50,8 @@ const who = (id?: string) => props.members.find((m) => m.id === id)?.name || t('
     <ol class="hp__list">
       <li v-for="e in entries" :key="e.version" class="hp__row">
         <div>
-          <p class="hp__what"><strong>{{ t(actionLabel(e.action)) }}</strong> · {{ who(e.editor) }}</p>
-          <p class="hp__when"><time :datetime="e.createdAt">{{ t(relativeTime(e.createdAt)) }}</time> · {{ t('Version {n}', { n: e.version }) }}</p>
+          <p class="hp__what"><strong>{{ actionLabel(t, e.action) }}</strong> · {{ who(e.editor) }}</p>
+          <p class="hp__when"><time :datetime="e.createdAt">{{ relativeTime(t, date, e.createdAt) }}</time> · {{ t('Version {n}', { n: e.version }) }}</p>
         </div>
         <GTButton v-if="canEdit && canRestore(e, newest)" variant="outlined" size="sm" @click="pending = e">{{ t('Restore') }}</GTButton>
       </li>

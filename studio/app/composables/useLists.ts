@@ -6,6 +6,9 @@
 // fake one; the Lists overlay takes them from useLists(). What a refusal means
 // to a person is said in one place (taxonomyRefusal), shared with useTags.
 
+import { apiText } from '~/utils/errorText'
+import type { Translate } from '~/utils/shell'
+
 /** One of a project's lists. `name` is what fields refer to. */
 export interface List {
   id: string
@@ -41,7 +44,6 @@ export interface ImportResult {
 }
 
 export type Request = <T>(path: string, opts?: Record<string, unknown>) => Promise<T>
-type Translate = (key: string, params?: Record<string, string | number>) => string
 
 /** The page size the overlay asks for; the API allows up to 500. */
 export const PAGE_SIZE = 100
@@ -96,7 +98,7 @@ export function taxonomyRefusal(t: Translate, err: unknown): string {
     case 415:
       return t('Choose a CSV file.')
     case 422:
-      if (d.line) return t('Line {line} of the file: {reason}', { line: d.line, reason: d.error ?? '' })
+      if (d.line) return t('Line {line} of the file: {reason}', { line: d.line, reason: apiText(t, d.error ?? '') ?? t('Something in the form is not right. Check it and try again.') })
       if (d.tags?.length) return t('Unknown tags: {tags}', { tags: d.tags.join(', ') })
       return t('Something in the form is not right. Check it and try again.')
     case 502:

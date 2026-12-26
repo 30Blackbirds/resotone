@@ -7,7 +7,7 @@
 import { GTTabPanel, GTTabs } from '@grundtone/vue'
 import SchemaField from '~/components/SchemaField.vue'
 import { usePages } from '~/composables/usePages'
-import { SELECTED_PATH, groupFields, groupOf, visibleFields } from '~/utils/fieldLayout'
+import { SELECTED_PATH, groupFields, groupLabel, groupOf, visibleFields } from '~/utils/fieldLayout'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 const props = defineProps<{
@@ -31,7 +31,7 @@ const groups = computed(() => groupFields(shown.value))
 // forms sit inside each other, and a group may be called anything.
 const uid = useId()
 const idOf = (name: string) => `${uid}-${groupFields(props.fields).findIndex((g) => g.name === name)}`
-const tabs = computed(() => groups.value.map((g) => ({ id: idOf(g.name), label: g.name })))
+const tabs = computed(() => groups.value.map((g) => ({ id: idOf(g.name), label: groupLabel(t, g.name) })))
 
 // Whether there are tabs is settled by all the fields, not by those shown now:
 // the form must not be drawn anew, and the cursor lost, when a field appears.

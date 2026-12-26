@@ -4,11 +4,11 @@
 import { GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTStack, GTTable, useToast } from '@grundtone/vue'
 import NewDeliveryKeyDialog from '~/components/keys/NewDeliveryKeyDialog.vue'
 import type { ApiKey } from '~/composables/useResonans'
-import { accessLabel, keyDate, keyRefusal } from '~/utils/apiKeys'
+import { accessLabel, keyRefusal } from '~/utils/apiKeys'
 
 const props = defineProps<{ keys: ApiKey[] }>()
 const emit = defineEmits<{ changed: [] }>()
-const { t } = useT()
+const { t, date } = useT()
 const toast = useToast()
 
 const columns = computed(() => [
@@ -21,8 +21,8 @@ const columns = computed(() => [
 ])
 function expires(k: ApiKey) {
   if (!k.expiresAt) return t('Never')
-  const date = keyDate(k.expiresAt)
-  return new Date(k.expiresAt).getTime() <= Date.now() ? t('Expired {date}', { date }) : date
+  const on = date(k.expiresAt)
+  return new Date(k.expiresAt).getTime() <= Date.now() ? t('Expired {date}', { date: on }) : on
 }
 const rows = computed(() =>
   props.keys.map((k) => ({
@@ -30,7 +30,7 @@ const rows = computed(() =>
     name: k.name,
     access: accessLabel(t, k.access),
     masked: k.masked,
-    used: k.lastUsedAt ? keyDate(k.lastUsedAt) : t('Never'),
+    used: k.lastUsedAt ? date(k.lastUsedAt) : t('Never'),
     expires: expires(k),
   })),
 )

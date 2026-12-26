@@ -6,9 +6,10 @@
 // the dictionary check (i18n.test.ts) sees every key.
 import { matchesKeys } from '@grundtone/utils'
 import type { CommandPaletteGroup } from '@grundtone/vue'
-import type { TParams } from '~/composables/useT'
 import { atLeast, type ProjectRole, type WorkspaceOrg, type WorkspaceProject } from '~/utils/workspace'
 
+/** What fills a text's {placeholders}. */
+export type TParams = Record<string, string | number>
 export type Translate = (key: string, params?: TParams) => string
 
 /** The sections that open as an overlay over the open page (US-R101). */
