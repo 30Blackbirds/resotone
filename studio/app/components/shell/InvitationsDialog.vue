@@ -54,7 +54,7 @@ const decline = (i: OrgInvitation) =>
 </script>
 
 <template>
-  <GTModal :open="open" :title="t('Invitations')" :close-label="t('Close')" @update:open="(v: boolean) => !v && (shell.dialog.value = null)">
+  <GTModal :open="open" :title="t('Invitations')" @update:open="(v: boolean) => !v && (shell.dialog.value = null)">
     <p class="inv__lead">{{ t('You are invited to join these organisations') }}</p>
     <ul class="inv__list">
       <li v-for="i in list" :key="i.id" class="inv__row">

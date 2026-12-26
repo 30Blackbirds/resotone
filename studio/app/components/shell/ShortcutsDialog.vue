@@ -12,7 +12,7 @@ const close = () => (shell.dialog.value = null)
 </script>
 
 <template>
-  <GTModal :open="shell.dialog.value === 'shortcuts'" :title="t('Keyboard shortcuts')" :close-label="t('Close')" @update:open="(v: boolean) => !v && close()">
+  <GTModal :open="shell.dialog.value === 'shortcuts'" :title="t('Keyboard shortcuts')" @update:open="(v: boolean) => !v && close()">
     <table class="rz-keys">
       <tbody>
         <tr v-for="s in list" :key="s.id">

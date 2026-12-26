@@ -77,7 +77,6 @@ async function revoke() {
     <NewDeliveryKeyDialog v-model:open="creating" @created="emit('changed')" />
     <GTConfirmDialog
       v-model:open="confirm.open"
-      :close-label="t('Close')"
       :title="t('Revoke {name}?', { name: confirm.name })"
       :message="t('Sites that use this key stop getting content at once. A revoked key cannot be brought back.')"
       :confirm-label="t('Revoke')"

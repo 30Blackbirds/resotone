@@ -76,7 +76,7 @@ async function send() {
 </script>
 
 <template>
-  <GTModal v-model:open="open" :title="project ? t('Invite to project') : t('Invite member')" :close-label="t('Close')">
+  <GTModal v-model:open="open" :title="project ? t('Invite to project') : t('Invite member')">
     <form id="invite" class="inv" novalidate @submit.prevent="send">
       <p class="inv__lead">
         {{ project ? t('They join {org} and get access to {project}', { org: org.name, project: project.name }) : t('In {org}', { org: org.name }) }}

@@ -175,8 +175,8 @@ describe('the list', () => {
     role.value = 'developer'
     await open('hero')
     for (const b of ['New component', 'Save', 'Rename', 'Delete', 'Add field', 'Duplicate', 'Delete field']) expect(button(b), b).toBeUndefined()
-    expect(document.querySelector('.fl__grip')).toBeNull()
-    expect(document.querySelector('.fl__row')!.getAttribute('draggable')).toBe('false')
+    expect(all('.gt-sortable-list__handle:not(:disabled)')).toEqual([])
+    expect(all('.fl [aria-haspopup]')).toEqual([])
     expect(input('field-name')!.disabled).toBe(true)
   })
 
@@ -190,41 +190,107 @@ describe('the list', () => {
 })
 
 describe('the order of the fields (US-R215)', () => {
-  const key = async (name: string, k: string) => {
-    document.querySelector(`[data-grip="${name}"]`)!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+  const rowOf = (name: string) => all('.gt-sortable-list__item').find((r) => r.querySelector('.fl__name')!.textContent === name)!
+  const grip = (name: string) => rowOf(name).querySelector<HTMLElement>('.gt-sortable-list__handle')!
+  const more = (name: string) => rowOf(name).querySelector<HTMLElement>('[aria-haspopup]')
+  const said = () => all('[role="status"], [aria-live]').map((x) => x.textContent!.trim()).filter((x) => x.includes(' is number '))
+  const key = async (name: string, k: string, altKey = false) => {
+    grip(name).focus()
+    grip(name).dispatchEvent(new KeyboardEvent('keydown', { key: k, altKey, bubbles: true, cancelable: true }))
     await flushPromises()
   }
 
-  it('is changed with the arrow keys on the grip, which keeps the focus and says where the field is', async () => {
+  it.each([false, true])('is changed with the arrow keys on the grip, which keeps the focus and says where the field is (Alt: %s)', async (alt) => {
     await open('hero')
-    document.querySelector<HTMLElement>('[data-grip="caption"]')!.focus()
-    await key('caption', 'ArrowUp')
+    await key('caption', 'ArrowUp', alt)
     expect(fields()).toEqual(['heading', 'caption', 'cover_image'])
-    expect(document.activeElement!.getAttribute('data-grip')).toBe('caption')
-    expect(document.querySelector('.fl + [role="status"]')!.textContent).toBe('caption is number 2 of 3')
+    expect(document.activeElement).toBe(grip('caption'))
+    expect(said()).toEqual(['caption is number 2 of 3'])
     await press('Save')
     expect(sent().map((f) => f.name)).toEqual(['heading', 'caption', 'cover_image'])
     expect(toast.success).toHaveBeenCalledWith('Saved')
     expect(track).toHaveBeenCalledWith('field.reordered', { fields: 3 })
   })
 
-  it('is changed by dragging, with a line where the field lands', async () => {
-    await open('hero')
-    const rows = () => w.findAll('.fl__row')
-    await rows()[0]!.trigger('dragstart')
-    await rows()[2]!.trigger('dragover', { clientY: 10 })
-    expect(rows()[2]!.classes()).toContain('fl__row--below')
-    await w.get('.fl').trigger('drop')
-    expect(fields()).toEqual(['cover_image', 'caption', 'heading'])
-    expect(w.find('.fl__row--below').exists()).toBe(false)
+  describe('is changed by dragging the grip', () => {
+    /** One event of the pointer. jsdom draws nothing: each row is 40 px high, one under the other. */
+    async function pointer(at: EventTarget, type: string, clientY = 0) {
+      all('.gt-sortable-list__item').forEach((r, i) => {
+        Object.defineProperty(r, 'offsetTop', { value: i * 40, configurable: true })
+        Object.defineProperty(r, 'offsetHeight', { value: 40, configurable: true })
+      })
+      at.dispatchEvent(new PointerEvent(type, { clientY, pointerId: 1, bubbles: true }))
+      await flushPromises()
+    }
+
+    it('down', async () => {
+      await open('hero')
+      const held = grip('heading')
+      await pointer(held, 'pointerdown', 20)
+      await pointer(held, 'pointermove', 119)
+      await pointer(held, 'pointerup', 119)
+      expect(fields()).toEqual(['cover_image', 'caption', 'heading'])
+      expect(said()).toEqual(['heading is number 3 of 3'])
+    })
+
+    it('up, where the browser takes the pointer from the grip as its row moves', async () => {
+      await open('hero')
+      const held = grip('caption')
+      await pointer(held, 'pointerdown', 100)
+      await pointer(held, 'pointermove', 50)
+      expect(fields()).toEqual(['heading', 'caption', 'cover_image'])
+      await pointer(held, 'lostpointercapture')
+      await pointer(document.body, 'pointermove', 5)
+      await pointer(document.body, 'pointerup', 5)
+      expect(fields()).toEqual(['caption', 'heading', 'cover_image'])
+      expect(said()).toEqual(['caption is number 1 of 3'])
+      // The grip is let go: the pointer moves nothing more.
+      await pointer(document.body, 'pointermove', 119)
+      expect(fields()).toEqual(['caption', 'heading', 'cover_image'])
+    })
+
+    it('and goes back when the drag is cancelled', async () => {
+      await open('hero')
+      const held = grip('caption')
+      await pointer(held, 'pointerdown', 100)
+      await pointer(held, 'pointermove', 5)
+      await pointer(document.body, 'pointercancel')
+      expect(fields()).toEqual(['heading', 'cover_image', 'caption'])
+      expect(button('Save')!.hasAttribute('disabled')).toBe(true)
+    })
   })
 
-  it('does not change past the ends, or with one field', async () => {
+  it('is changed with Move up and Move down in the menu, which keeps the focus and says where the field is', async () => {
+    await open('hero')
+    more('heading')!.click()
+    await flushPromises()
+    expect(all('[role="menuitem"]').map((x) => [nameOf(x), x.getAttribute('aria-disabled')])).toEqual([['Move up', 'true'], ['Move down', null]])
+    await press('Move down')
+    expect(fields()).toEqual(['cover_image', 'heading', 'caption'])
+    expect(document.activeElement).toBe(more('heading'))
+    expect(said()).toEqual(['heading is number 2 of 3'])
+    more('heading')!.click()
+    await flushPromises()
+    await press('Move up')
+    expect(fields()).toEqual(['heading', 'cover_image', 'caption'])
+  })
+
+  it('does not change past the ends, or with one field, which has no menu', async () => {
     await open('quote')
     await key('words', 'ArrowDown')
     await key('words', 'ArrowUp')
     expect(fields()).toEqual(['words'])
+    expect(more('words')).toBeNull()
     expect(button('Save')!.hasAttribute('disabled')).toBe(true)
+  })
+
+  it('leaves the arrow keys alone outside the grip', async () => {
+    await open('hero')
+    const e = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    all('.fl__open')[0]!.dispatchEvent(e)
+    await flushPromises()
+    expect(e.defaultPrevented).toBe(false)
+    expect(fields()).toEqual(['heading', 'cover_image', 'caption'])
   })
 })
 

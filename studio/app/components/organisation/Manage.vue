@@ -52,7 +52,6 @@ async function leave() {
     <OrganisationEditDialog v-model:open="editing" :org-id="org.id" :owner="owner" />
     <OrganisationDeleteDialog v-if="owner" v-model:open="deleting" :org-id="org.id" />
     <GTConfirmDialog
-      :close-label="t('Close')"
       :open="dialog === 'leave'"
       :title="t('Leave {name}?', { name: org.name })"
       :message="t('You lose access to the organisation and all its projects, and open invitations to you are withdrawn. What you made stays, and API keys and webhooks you set up keep working. Only an admin can let you in again.')"

@@ -79,7 +79,7 @@ async function saveAlt() {
     <GTButton v-if="modelValue" size="sm" variant="link" :disabled="disabled" @click="emit('update:modelValue', '')">
       {{ t('Remove') }}
     </GTButton>
-    <GTModal :open="!!ask.asset" :title="t('Describe the image')" :close-label="t('Close')" @update:open="(v: boolean) => { if (!v) ask.asset = null }">
+    <GTModal :open="!!ask.asset" :title="t('Describe the image')" @update:open="(v: boolean) => { if (!v) ask.asset = null }">
       <GTStack as="form" @submit.prevent="saveAlt">
         <GTAlert v-if="ask.error" variant="error" role="alert">{{ ask.error }}</GTAlert>
         <p>{{ t('{name} has no alt text, and this field requires it.', { name: ask.asset?.filename ?? '' }) }}</p>

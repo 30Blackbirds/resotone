@@ -29,6 +29,11 @@ async function press(text: string) {
   button(text)!.click()
   await flushPromises()
 }
+/** Opens the dialog and waits for it to take the focus, one frame later. */
+async function newKey() {
+  await press('New key')
+  await vi.waitFor(() => expect(document.activeElement?.closest('[role="dialog"]')).toBeTruthy())
+}
 function field<T extends HTMLElement>(label: string) {
   const l = [...document.body.querySelectorAll('label')].find((x) => x.textContent?.trim().startsWith(label))
   return document.getElementById(l!.htmlFor) as T
@@ -76,7 +81,7 @@ describe('the list', () => {
 describe('a new key', () => {
   it('US-R336 AC-2, AC-3, AC-9: takes a name and an access, no end date, and is shown once', async () => {
     await open()
-    await press('New key')
+    await newKey()
     expect([...field<HTMLSelectElement>('Access').options].filter((o) => !o.disabled).map((o) => o.text)).toEqual(['Published', 'Drafts and published'])
     await set('Name', `  ${NAME} `)
     await set('Access', 'preview')

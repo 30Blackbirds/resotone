@@ -431,6 +431,7 @@ As a developer, I want to drag fields into the order editors should see, so that
 - A keyboard way exists: with the grip focused, arrow keys move the field up or down (E2E). Accessibility; the use case does not name it.
 - Dragging with one field only has no effect (E2E).
 - The delivery API returns fields in the saved order in the schema (API).
+- **More** on a row has **Move up** and **Move down**, for who cannot drag. The focus stays on the row's menu, and a screen reader is told the field's new place (Unit).
 
 ```gherkin
 Scenario: Reorder
@@ -442,7 +443,7 @@ Scenario: Reorder
 **Operations**
 - Role: Admin.
 - API: order is part of `PUT .../components/{name}` (position list) (200; 422 unknown field).
-- User feedback: drop target line while dragging; "Saved".
+- User feedback: the row follows the pointer and the others make room for it; "Saved".
 - Activity: `field.reordered`.
 - Telemetry and errors: `field.reordered`.
 - Background work: no.

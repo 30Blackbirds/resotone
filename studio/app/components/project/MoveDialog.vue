@@ -79,7 +79,7 @@ const move = () =>
 </script>
 
 <template>
-  <GTModal v-model:open="open" :title="t('Move {name}', { name: project.name })" :close-label="t('Close')">
+  <GTModal v-model:open="open" :title="t('Move {name}', { name: project.name })">
     <form id="move-project" class="mv" @submit.prevent="move">
       <GTSelect
         v-model="to"

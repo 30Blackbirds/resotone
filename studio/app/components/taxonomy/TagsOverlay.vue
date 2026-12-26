@@ -179,7 +179,7 @@ onMounted(load)
       </GTTable>
     </template>
 
-    <GTModal v-model:open="form.open" :title="form.editing ? t('Rename tag') : t('New tag')" :close-label="t('Close')">
+    <GTModal v-model:open="form.open" :title="form.editing ? t('Rename tag') : t('New tag')">
       <GTStack as="form" @submit.prevent="save">
         <GTAlert v-if="form.error" variant="error" role="alert">{{ form.error }}</GTAlert>
         <GTInput v-model="form.label" :label="t('Label')" name="label" block required />
@@ -202,7 +202,6 @@ onMounted(load)
     </GTModal>
 
     <GTConfirmDialog
-      :close-label="t('Close')"
       v-model:open="confirm.open"
       :title="t('Delete the tag {label}?', { label: confirm.tag?.label ?? '' })"
       :message="t('It is taken off {n} documents and files. This cannot be undone.', {

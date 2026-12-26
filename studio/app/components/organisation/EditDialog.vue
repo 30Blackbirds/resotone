@@ -36,7 +36,7 @@ const save = () =>
 </script>
 
 <template>
-  <GTModal v-model:open="open" :title="t('Name and address')" :close-label="t('Close')">
+  <GTModal v-model:open="open" :title="t('Name and address')">
     <form id="edit-organisation" class="oe" @submit.prevent="save">
       <template v-if="org">
         <GTInput v-model="name" :label="t('Name')" :maxlength="100" required block autocomplete="off" />

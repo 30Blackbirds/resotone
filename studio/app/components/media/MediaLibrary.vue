@@ -429,7 +429,6 @@ function changed(a: MediaAsset) {
     </div>
 
     <GTConfirmDialog
-      :close-label="t('Close')"
       :open="!!folderToDelete"
       :title="t('Delete the folder {name}?', { name: folderToDelete?.name ?? '' })"
       :message="t('Only an empty folder can be deleted. Files in the bin move to All media.')"

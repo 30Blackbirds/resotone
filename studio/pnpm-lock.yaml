@@ -27,11 +27,11 @@ importers:
         specifier: 3.12.0
         version: 3.12.0
       '@grundtone/utils':
-        specifier: 3.11.0
-        version: 3.11.0
+        specifier: 3.16.1
+        version: 3.16.1
       '@grundtone/vue':
-        specifier: 3.13.0
-        version: 3.13.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))
+        specifier: 3.16.1
+        version: 3.16.1(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -591,22 +591,22 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
-  '@grundtone/core@3.12.0':
-    resolution: {integrity: sha512-eJixYlWp9ZiIF1Gz8r0lqME4pMytWAEGZiUQQLSlkb1kR7qTI5ApaWv6AYGqXXWTiXz17oV94aF6dA1fC30pkw==}
+  '@grundtone/core@3.13.1':
+    resolution: {integrity: sha512-5x3HMiX2oJCP0TQi/HlsaZgefZm5wq3upieDsuwKU8KI6tDX2TrN8xhpkyaCCDboiKbtQwhF20LhAzQsYQ7fog==}
     peerDependencies:
       vue: ^3.5.13
 
-  '@grundtone/design-system@3.13.0':
-    resolution: {integrity: sha512-j7DrQ8kLkYz9+3mcYZBiAKqMVAyl8svV+4Lf+Ws0cyjgnZyT9Fp7qklBpRpTRgLtsxaZz0LDg5fjLhHVeUXgWQ==}
+  '@grundtone/design-system@3.16.1':
+    resolution: {integrity: sha512-yvd9Jgr9rB3RYqzW6pQdOIDYIFel2/hTYcBm0t/7bmYdJiKKOkSoxBAfssBDNLS+JHkQgKg9a/80ngofyMJ20A==}
 
   '@grundtone/icons@3.12.0':
     resolution: {integrity: sha512-pt+UDFP+D3l3FzQkO5K69qlq6ugkuXD/RQzW3+mxSnClvYBgSNThdtRGBDpD6morulKPUIlynDJHCOSzzwUslQ==}
 
-  '@grundtone/utils@3.11.0':
-    resolution: {integrity: sha512-sLYl3QogiYFbPhBl+2vpkvhdUimZbRCliu/xHKGWOe7LJZMyo9JjI8XJ+ChVI1jRFCi3wXWNU0Am+t1H/pNjJg==}
+  '@grundtone/utils@3.16.1':
+    resolution: {integrity: sha512-b52Z9OBlvMvhLSBztkUYRpBMcr+djrWTMtVLcvGvPM0O8+gPrgGSM9Rtr+8m1L44f1Pj23DeCpOC/IiNDdCbBQ==}
 
-  '@grundtone/vue@3.13.0':
-    resolution: {integrity: sha512-kB+WHs+aBt/E8MFYCltQEcMxTaO0M7r1JGwaY0dmFqyQ0WJO7DbwIzMhHJo+B6ues6Ir380l0ii8FgQc3VsSsQ==}
+  '@grundtone/vue@3.16.1':
+    resolution: {integrity: sha512-ltjHTn/l1g2xAaYAkOin5bP/xX4omwvid4O57EV1f/RPEgOd2V+3nhGNe9pVg7Rl8cpLiRq7j3H9yiHs2rWVxQ==}
     peerDependencies:
       vue: ^3.5.13
 
@@ -4950,26 +4950,26 @@ snapshots:
       protobufjs: 7.6.6
       yargs: 17.7.3
 
-  '@grundtone/core@3.12.0(vue@3.5.47(typescript@5.9.3))':
+  '@grundtone/core@3.13.1(vue@3.5.47(typescript@5.9.3))':
     dependencies:
       vue: 3.5.47(typescript@5.9.3)
 
-  '@grundtone/design-system@3.13.0(vue@3.5.47(typescript@5.9.3))':
+  '@grundtone/design-system@3.16.1(vue@3.5.47(typescript@5.9.3))':
     dependencies:
-      '@grundtone/core': 3.12.0(vue@3.5.47(typescript@5.9.3))
+      '@grundtone/core': 3.13.1(vue@3.5.47(typescript@5.9.3))
     transitivePeerDependencies:
       - vue
 
   '@grundtone/icons@3.12.0': {}
 
-  '@grundtone/utils@3.11.0': {}
+  '@grundtone/utils@3.16.1': {}
 
-  '@grundtone/vue@3.13.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))':
+  '@grundtone/vue@3.16.1(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))':
     dependencies:
-      '@grundtone/core': 3.12.0(vue@3.5.47(typescript@5.9.3))
-      '@grundtone/design-system': 3.13.0(vue@3.5.47(typescript@5.9.3))
+      '@grundtone/core': 3.13.1(vue@3.5.47(typescript@5.9.3))
+      '@grundtone/design-system': 3.16.1(vue@3.5.47(typescript@5.9.3))
       '@grundtone/icons': 3.12.0
-      '@grundtone/utils': 3.11.0
+      '@grundtone/utils': 3.16.1
       '@tiptap/extension-link': 3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
       '@tiptap/extension-placeholder': 3.35.3(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))
       '@tiptap/html': 3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)(happy-dom@21.0.4)

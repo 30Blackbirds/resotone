@@ -17,7 +17,7 @@ const close = () => (shell.dialog.value = null)
 </script>
 
 <template>
-  <GTModal :open="open" :title="t('API reference')" :close-label="t('Close')" @update:open="(v: boolean) => !v && close()">
+  <GTModal :open="open" :title="t('API reference')" @update:open="(v: boolean) => !v && close()">
     <p class="rz-api__lead">
       {{ t('Delivery API for {project}. Read-only, with the delivery token your site already uses.', { project: ws.project.value?.name || '' }) }}
     </p>

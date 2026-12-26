@@ -322,6 +322,7 @@ When('I press {string} in the dialog', async ({ page }, name: string) => {
 
 const table = (page: Page) => panel(page).getByRole('table')
 const row = (page: Page, label: string) => table(page).getByRole('row').filter({ hasText: label })
+const grip = (r: Locator) => r.getByRole('button', { name: 'Drag, or use the arrow keys' })
 const labels = async (page: Page) => (await table(page).locator('tbody tr').allInnerTexts()).map((t) => t.split('\t').find((c) => c.trim())?.trim() ?? '')
 
 Then('the tab shows the name of the navigation and the word {string}', async ({ page }, word: string) => {
@@ -337,7 +338,7 @@ Then('every item has a grip and a menu', async ({ page }) => {
   const rows = table(page).locator('tbody tr')
   await expect(rows).toHaveCount(3)
   for (const r of await rows.all()) {
-    await expect(r).toHaveAttribute('draggable', 'true')
+    await expect(grip(r)).toBeEnabled()
     await expect(r.getByRole('button', { name: /Actions for/ })).toBeVisible()
   }
 })
@@ -370,7 +371,7 @@ Then('the item linking to a binned page is flagged {string}', async ({ page }, f
 
 When('I drag the last item to the top', async ({ page }) => {
   const rows = table(page).locator('tbody tr')
-  await rows.nth(2).dragTo(rows.nth(0))
+  await grip(rows.nth(2)).dragTo(grip(rows.nth(0)))
 })
 
 When('I move the first item down with the keyboard', async ({ page }) => {

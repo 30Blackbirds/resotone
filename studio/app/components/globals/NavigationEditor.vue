@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // The items of one navigation (US-R153, US-R154): a table with the label and
-// what each item links to, moved by dragging or with Move up / Move down, and
-// a dialog to add or edit one. Items link to pages by id, so a renamed page
-// keeps its place. The items are the draft's: Save and Publish are the
-// window's, as for any field.
+// what each item links to, moved by the grip or with Move up / Move down in the
+// row's menu, and a dialog to add or edit one. Items link to pages by id, so a
+// renamed page keeps its place. The items are the draft's: Save and Publish are
+// the window's, as for any field.
 import {
   GTAlert,
   GTButton,
@@ -13,9 +13,13 @@ import {
   GTModal,
   GTOverflowMenu,
   GTStack,
+  GTTable,
 } from '@grundtone/vue'
-import type { OverflowMenuItem } from '@grundtone/vue'
-import { linkView, moveItem, newKey, validAddress, type LinkKind, type NavItem, type PageChoice } from '~/utils/globals'
+import type { OverflowMenuItem, TableColumn } from '@grundtone/vue'
+import NavigationLink from '~/components/globals/NavigationLink.vue'
+import { useRowMoves } from '~/composables/useRowMoves'
+import { linkView, moveItem, newKey, validAddress, type LinkKind, type LinkView, type NavItem, type PageChoice } from '~/utils/globals'
+import { movedText } from '~/utils/grundtoneTexts'
 import { track } from '~/utils/telemetry'
 
 const props = defineProps<{ name: string; items: NavItem[]; canEdit: boolean }>()
@@ -32,7 +36,13 @@ onMounted(async () => {
     .catch(() => [])
 })
 
-const rows = computed(() => props.items.map((it) => ({ it, view: linkView(it, pages.value) })))
+// The table's rows, by column; `index` is the item's place, for its menu.
+const rows = computed(() => props.items.map((it, index) => ({ key: it._key, label: it.label, link: linkView(it, pages.value), index })))
+const columns = computed<TableColumn[]>(() => [
+  { key: 'label', label: t('Label') },
+  { key: 'link', label: t('Links to') },
+  ...(props.canEdit ? [{ key: 'index', label: t('Actions'), width: '40px' }] : []),
+])
 
 function setItems(next: NavItem[]) {
   emit('update:items', next)
@@ -102,95 +112,54 @@ function move(from: number, to: number) {
   track('navigation.reordered', { component: props.name, items: next.length })
 }
 
+const { said, moveItems, onMoveItem, grips } = useRowMoves(() => props.items.length, move)
 const menu = (i: number): OverflowMenuItem[] => [
   { label: t('Edit'), value: 'edit' },
-  { label: t('Move up'), value: 'up', disabled: i === 0 },
-  { label: t('Move down'), value: 'down', disabled: i === props.items.length - 1 },
+  ...moveItems(i),
   { label: t('Remove'), value: 'remove', danger: true },
 ]
 function onMenu(i: number, item: OverflowMenuItem) {
   if (item.value === 'edit') startEdit(i)
-  else if (item.value === 'up') move(i, i - 1)
-  else if (item.value === 'down') move(i, i + 1)
   else if (item.value === 'remove') remove(i)
-}
-
-// --- dragging -----------------------------------------------------------------
-// TODO(grundtone): a reorderable table with drag and keyboard moves; until it
-// ships, rows are dragged natively and moved with the row's menu.
-const dragFrom = ref<number | null>(null)
-const dragOver = ref<number | null>(null)
-function onDragStart(i: number, e: DragEvent) {
-  dragFrom.value = i
-  e.dataTransfer?.setData('text/plain', String(i))
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
-}
-function onDrop(i: number) {
-  if (dragFrom.value !== null) move(dragFrom.value, i)
-  dragFrom.value = null
-  dragOver.value = null
+  else void onMoveItem(i, props.items[i]!.label, item)
 }
 </script>
 
 <template>
   <GTStack gap="md" class="ne">
-    <div v-if="items.length" class="table-wrapper ne__box">
-      <table class="table ne__table">
-        <caption class="sr-only">{{ t('Items of {name}', { name }) }}</caption>
-        <thead>
-          <tr>
-            <th scope="col" class="ne__grip"><span class="sr-only">{{ t('Move') }}</span></th>
-            <th scope="col">{{ t('Label') }}</th>
-            <th scope="col">{{ t('Links to') }}</th>
-            <th scope="col" class="ne__more"><span class="sr-only">{{ t('Actions') }}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="({ it, view }, i) in rows"
-            :key="it._key"
-            :draggable="canEdit"
-            :class="{ 'ne__row--over': dragOver === i && dragFrom !== i }"
-            :data-item="it.label"
-            @dragstart="onDragStart(i, $event)"
-            @dragover.prevent="dragOver = i"
-            @dragleave="dragOver = null"
-            @drop.prevent="onDrop(i)"
-            @dragend="dragFrom = null; dragOver = null"
-          >
-            <td class="ne__grip" aria-hidden="true"><GTIcon v-if="canEdit" name="grip-vertical" size="sm" /></td>
-            <td>{{ it.label }}</td>
-            <td>
-              <span v-if="view.kind === 'url'" class="ne__link">
-                <span class="ne__mono">{{ view.url }}</span>
-                <span class="ne__muted">{{ t('external') }}</span>
-              </span>
-              <span v-else-if="view.kind === 'page'" class="ne__link">
-                <GTIcon name="file" size="sm" aria-hidden="true" />
-                {{ view.title }}
-                <span class="ne__mono ne__muted">/{{ view.slug }}</span>
-                <span v-if="!view.published" class="ne__flag">{{ t('page is not published') }}</span>
-              </span>
-              <span v-else class="ne__flag">{{ t('page is gone') }}</span>
-            </td>
-            <td class="ne__more">
-              <GTOverflowMenu
-                v-if="canEdit"
-                :items="menu(i)"
-                align="right"
-                :aria-label="t('Actions for {name}', { name: it.label })"
-                @select="onMenu(i, $event)"
-              />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <GTTable
+      v-if="items.length"
+      class="ne__box"
+      :class="{ 'ne__box--menus': canEdit }"
+      :columns="columns"
+      :rows="rows"
+      row-key="key"
+      :reorderable="canEdit"
+      hide-moves
+      v-bind="grips"
+      :caption="t('Items of {name}', { name })"
+      :order-label="t('Move')"
+      :handle-label="t('Drag, or use the arrow keys')"
+      :announce-move="movedText(t)"
+      @reorder="({ from, to }) => move(from, to)"
+    >
+      <template #cell-link="{ value }"><NavigationLink :view="value as LinkView" /></template>
+      <template #cell-index="{ value }">
+        <GTOverflowMenu
+          :items="menu(value as number)"
+          align="right"
+          :aria-label="t('Actions for {name}', { name: items[value as number]!.label })"
+          @select="onMenu(value as number, $event)"
+        />
+      </template>
+    </GTTable>
     <GTEmptyState v-else :heading-level="3" :title="t('No items yet')" :text="t('Add the pages and addresses this navigation links to.')" />
+
+    <p class="sr-only" role="status">{{ said }}</p>
 
     <button v-if="canEdit" type="button" class="ne__addrow" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add item') }}</button>
 
-    <GTModal v-model:open="form.open" :title="form.index < 0 ? t('Add item') : t('Edit item')" :close-label="t('Close')">
+    <GTModal v-model:open="form.open" :title="form.index < 0 ? t('Add item') : t('Edit item')">
       <GTStack as="form" @submit.prevent="saveItem">
         <GTInput v-model="form.label" :label="t('Label')" name="label" block required :error-text="labelError" />
         <fieldset class="ne__kind">
@@ -223,6 +192,25 @@ function onDrop(i: number) {
   border: 1px solid var(--rz-border);
   border-radius: var(--rz-radius-sm);
 }
+/* A row's menu opens past the edge of the table. On a narrow screen the table
+   may be wider than its box, and scrolls in it instead. */
+@media (min-width: 48rem) {
+  .ne__box {
+    overflow: visible;
+  }
+}
+.ne__box :deep(th) {
+  color: var(--rz-text);
+  text-transform: none;
+  letter-spacing: normal;
+}
+/* The column of menus has its name for screen readers only. */
+.ne__box--menus :deep(th:last-child) {
+  font-size: 0;
+}
+.ne__box--menus :deep(td:last-child) {
+  text-align: right;
+}
 .ne__addrow {
   width: 100%;
   height: 36px;
@@ -240,46 +228,6 @@ function onDrop(i: number) {
 .ne__addrow:hover {
   border-color: var(--rz-ink);
   color: var(--rz-text);
-}
-.ne__table {
-  width: 100%;
-  margin: 0;
-}
-.ne__table th {
-  color: var(--rz-text);
-  text-transform: none;
-  letter-spacing: normal;
-}
-.ne__grip,
-.ne__more {
-  width: 40px;
-  color: var(--rz-text-muted);
-}
-.ne__more {
-  text-align: right;
-}
-tr[draggable='true'] .ne__grip {
-  cursor: grab;
-}
-.ne__row--over td {
-  box-shadow: inset 0 2px 0 var(--rz-ink);
-}
-.ne__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs, 6px);
-  flex-wrap: wrap;
-}
-.ne__mono {
-  font-family: var(--rz-font-mono);
-  font-size: 0.92em;
-}
-.ne__muted {
-  color: var(--rz-text-muted);
-}
-.ne__flag {
-  color: var(--rz-danger);
-  font-size: 0.92em;
 }
 .ne__kind {
   border: 0;

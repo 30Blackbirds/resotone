@@ -68,7 +68,7 @@ async function create() {
 
 <template>
   <!-- With the key on screen only Done closes it, so a stray click does not lose the key. -->
-  <GTModal v-model:open="open" :persistent="!!fresh" :title="fresh ? t('Copy your key') : t('New key')" :close-label="t('Close')">
+  <GTModal v-model:open="open" :persistent="!!fresh" :title="fresh ? t('Copy your key') : t('New key')">
     <div v-if="fresh" ref="shown">
       <CopyBox :heading="t('You cannot see this again')" :value="fresh" :hint="t('Keep it on your server, where you keep other secrets.')" />
     </div>

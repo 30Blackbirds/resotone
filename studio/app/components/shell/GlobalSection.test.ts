@@ -178,3 +178,67 @@ describe('adding a navigation with unsaved changes', () => {
     expect(document.querySelector<HTMLInputElement>('[name="tagline"]')!.value).toBe(text(2))
   })
 })
+
+describe('the tabs', () => {
+  const tabs = () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
+  const tab = (name: string) => tabs().find((x) => x.textContent!.toLowerCase().includes(name))!
+  const open = () => tabs().find((x) => x.getAttribute('aria-selected') === 'true')!
+  const asked = () => document.body.textContent!.includes('Leave without saving?')
+  async function click(name: string) {
+    tab(name).click()
+    await flushPromises()
+  }
+  const arrow = async (k: string) => {
+    open().focus()
+    open().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+    await flushPromises()
+  }
+  beforeEach(async () => {
+    globals = [component('site'), component('footer')]
+    await openGlobal()
+  })
+
+  it('open at once with nothing unsaved, and name the panel', async () => {
+    await click('footer')
+    expect(asked()).toBe(false)
+    expect(route.query.tab).toBe('footer')
+    expect(open()).toBe(tab('footer'))
+    const panel = document.querySelector('[role="tabpanel"]')!
+    expect(panel.getAttribute('aria-labelledby')).toBe(open().id)
+    expect(open().getAttribute('aria-controls')).toBe(panel.id)
+  })
+
+  it('keep what is not saved when the open tab is clicked again', async () => {
+    await type(text(2))
+    await click('site')
+    expect(asked()).toBe(false)
+    expect(api.draft).toHaveBeenCalledOnce()
+    expect(document.querySelector<HTMLInputElement>('[name="tagline"]')!.value).toBe(text(2))
+  })
+
+  it('open with the arrow keys', async () => {
+    await arrow('ArrowDown')
+    expect(open()).toBe(tab('footer'))
+  })
+
+  it.each([
+    ['a click', () => click('footer')],
+    ['an arrow key', () => arrow('ArrowDown')],
+  ])('ask before unsaved changes are left, after %s', async (_how, go) => {
+    await type(text(2))
+    await go()
+    expect(asked()).toBe(true)
+    expect(open()).toBe(tab('site'))
+    await press('Stay')
+    expect(asked()).toBe(false)
+    expect(open()).toBe(tab('site'))
+    expect(document.querySelector<HTMLInputElement>('[name="tagline"]')!.value).toBe(text(2))
+    // The answer was for that time only.
+    await go()
+    expect(asked()).toBe(true)
+    await press('Leave')
+    expect(asked()).toBe(false)
+    expect(open()).toBe(tab('footer'))
+    expect(document.querySelector<HTMLInputElement>('[name="tagline"]')!.value).toBe(text(0))
+  })
+})
