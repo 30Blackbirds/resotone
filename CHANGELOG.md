@@ -1,3 +1,16 @@
+# [3.35.0](https://github.com/30blackbirds/resotone/compare/v3.34.0...v3.35.0) (2026-12-26)
+
+
+### Features
+
+* describe, choose and tidy up files in Media ([64744e3](https://github.com/30blackbirds/resotone/commit/64744e352dd14658659824295cdec93c08f2139c))
+
+
+### ACTION REQUIRED
+
+* run `resotone migrate` before starting the new API, as
+migration 0049 adds columns it reads. The reference compose file does this.
+
 # [3.34.0](https://github.com/30blackbirds/resotone/compare/v3.33.0...v3.34.0) (2026-12-26)
 
 
