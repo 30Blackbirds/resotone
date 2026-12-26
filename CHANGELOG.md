@@ -1,3 +1,10 @@
+# [3.32.0](https://github.com/30blackbirds/resotone/compare/v3.31.0...v3.32.0) (2026-12-26)
+
+
+### Features
+
+* **studio:** move to Grundtone 3.16 and use its own lists, tabs and dialogs ([4c6da47](https://github.com/30blackbirds/resotone/commit/4c6da47af8d9e87b0b21d88296f0f5d6c0493012))
+
 # [3.31.0](https://github.com/30blackbirds/resotone/compare/v3.30.0...v3.31.0) (2026-12-26)
 
 
