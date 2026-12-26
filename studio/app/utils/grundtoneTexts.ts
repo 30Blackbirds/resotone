@@ -8,6 +8,7 @@ import type {
   FileUploadProps,
   OverflowMenuItem,
   SortableAnnounceContext,
+  TagInputProps,
   TextareaProps,
 } from '@grundtone/vue'
 import type { Translate } from '~/utils/shell'
@@ -57,6 +58,16 @@ export function uploadTexts(t: Translate, locale: string): UploadTexts {
     locale,
   }
 }
+
+type TagTexts = Required<Pick<TagInputProps, 'removeLabel' | 'addedText' | 'removedText' | 'duplicateText'>>
+
+/** What a GTTagInput calls its buttons, and what it reads out. */
+export const tagTexts = (t: Translate): TagTexts => ({
+  removeLabel: (value) => t('Remove {name}', { name: value }),
+  addedText: (values) => t('Added {names}', { names: values.join(', ') }),
+  removedText: (value) => t('Removed {name}', { name: value }),
+  duplicateText: (value) => t('{name} is already added', { name: value }),
+})
 
 /** The counter under a GTTextarea with `max-chars`. */
 export const counterTexts = (t: Translate): Required<Pick<TextareaProps, 'counterText' | 'overLimitText'>> => ({

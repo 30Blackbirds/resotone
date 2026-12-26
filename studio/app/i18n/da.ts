@@ -726,7 +726,6 @@ export const da: Record<string, string> = {
   'Saved as draft': 'Gemt som kladde',
   'Already published': 'Allerede udgivet',
   'Schedule cancelled': 'Planlægning annulleret',
-  'just now': 'lige nu',
   'Edit text on the page': 'Redigér tekst på siden',
   'This site does not support editing on the page': 'Dette site understøtter ikke redigering på siden',
   'The site stopped answering. You can keep editing in the panel.': 'Sitet holdt op med at svare. Du kan fortsætte med at redigere i panelet.',
@@ -820,6 +819,9 @@ export const da: Record<string, string> = {
   'No focus point, the middle stays in view': 'Intet fokuspunkt, midten forbliver synlig',
   'New name for {name}': 'Nyt navn til {name}',
   'Remove {name}': 'Fjern {name}',
+  'Added {names}': 'Tilføjet: {names}',
+  'Removed {name}': 'Fjernet: {name}',
+  '{name} is already added': '{name} er allerede tilføjet',
   'Arrow up': 'Pil op',
   'Arrow down': 'Pil ned',
   'Enter': 'Enter',
@@ -1301,10 +1303,6 @@ export const da: Record<string, string> = {
 
   // Language, publishing and time
   'Version {n} restored as a draft': 'Version {n} er gendannet som kladde',
-  '{n} min ago': '{n} min. siden',
-  '{n} h ago': '{n} t. siden',
-  '1 day ago': '1 dag siden',
-  '{n} days ago': '{n} dage siden',
   'This is not valid JSON': 'Det er ikke gyldig JSON',
   'Default': 'Standard',
   'The language could not be saved. Try again.': 'Sproget kunne ikke gemmes. Prøv igen.',

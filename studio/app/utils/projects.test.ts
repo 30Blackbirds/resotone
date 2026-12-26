@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { t } from '~/test/nuxt'
 import { band } from '../../test/fake'
-import { fieldRefusal, localesFrom, sortProjects, summaryLines } from './projects'
+import { fieldRefusal, sortProjects, summaryLines } from './projects'
 
-const day = (iso: string) => iso.slice(0, 10)
 const at = (updatedAt: string) => ({ domain: '', locales: [], documents: 2, updatedAt })
 
 describe('the order of the projects (US-R040 AC-3)', () => {
@@ -19,13 +18,7 @@ describe('the order of the projects (US-R040 AC-3)', () => {
 })
 
 it('leaves out of a card what the project does not have', () => {
-  const now = new Date('2026-12-20T12:00:00Z')
-  expect(summaryLines(t, day, at('2026-12-20T11:55:00Z'), now)).toEqual(['2 documents', 'Updated 5 min ago'])
-})
-
-it('reads languages with commas or spaces between, each once', () => {
-  expect(localesFrom(' da, en-GB,da ;sv ')).toEqual(['da', 'en-GB', 'sv'])
-  expect(localesFrom('  ')).toEqual([])
+  expect(summaryLines(t, () => '5 min ago', at('2026-12-20T11:55:00Z'))).toEqual(['2 documents', 'Updated 5 min ago'])
 })
 
 it('names the field a refusal is about, and no field for another one', () => {

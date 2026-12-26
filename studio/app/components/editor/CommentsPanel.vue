@@ -4,14 +4,14 @@
 import { GTAlert, GTAvatar, GTButton, GTCheckbox, GTTextarea } from '@grundtone/vue'
 import { counterTexts } from '~/utils/grundtoneTexts'
 import {
-  componentKeys, componentLabel, initials, insertMention, mentionedIds, mentionQuery, relativeTime,
+  componentKeys, componentLabel, initials, insertMention, mentionedIds, mentionQuery,
   resolvedCount, suggestMembers, threads,
 } from '~/utils/editor/comments'
 import { apiError, describe } from '~/utils/editor/errors'
 import type { Comment, Member } from '~/utils/editor/types'
 
 const props = defineProps<{ documentId: string; componentKey: string; body: Record<string, unknown>; canResolve: (c: Comment) => boolean }>()
-const { t, date } = useT()
+const { t, ago } = useT()
 const { editor } = useResonans()
 
 const list = ref<Comment[]>([])
@@ -70,7 +70,6 @@ async function setResolved(c: Comment, resolved: boolean) {
 }
 
 const label = (key: string) => componentLabel(key, keys.value)
-const when = (iso: string) => relativeTime(t, date, iso)
 </script>
 
 <template>
@@ -85,7 +84,7 @@ const when = (iso: string) => relativeTime(t, date, iso)
             <p class="cm__meta">
               <strong>{{ c.authorName || t('Someone') }}</strong>
               <span v-if="!c.parentId"> · {{ c.componentKey ? label(c.componentKey).label : t('page') }}<em v-if="label(c.componentKey).deleted"> ({{ t('component deleted') }})</em></span>
-              · <time :datetime="c.createdAt">{{ when(c.createdAt) }}</time>
+              · <time :datetime="c.createdAt">{{ ago(c.createdAt) }}</time>
             </p>
             <p class="cm__text">{{ c.text }}</p>
           </div>

@@ -26,6 +26,8 @@ async function open() {
   await flushPromises()
   return w
 }
+const tags = (w: Awaited<ReturnType<typeof open>>) => w.findAll('ul[aria-label="Languages"] li').map((li) => li.get('button').attributes('aria-label')!.replace('Remove ', ''))
+
 beforeEach(() => {
   resetNuxt()
   vi.clearAllMocks()
@@ -42,9 +44,10 @@ it('chooses the page by its id, and saves only what was changed', async () => {
   await flushPromises()
   expect(api.setHomePage).toHaveBeenCalledExactlyOnceWith('d1')
   expect(api.setLocales).not.toHaveBeenCalled()
-  expect(w.get('[role="status"]').text()).toBe('Saved')
+  expect(w.get('.ps__save [role="status"]').text()).toBe('Saved')
 
-  await w.get('input').setValue('da, en-GB')
+  await w.get('input').setValue('en-GB')
+  await w.get('input').trigger('keydown', { key: 'Enter' })
   await select.setValue('')
   api.setHomePage.mockResolvedValueOnce(home(null, 'slug', 0))
   await w.get('form').trigger('submit')
@@ -65,12 +68,15 @@ it.each([
 
 it('says under the field what was refused, and keeps what was typed', async () => {
   const w = await open()
+  // Not entered: leaving the field to press Save takes it along.
   await w.get('input').setValue('dansk!')
+  await w.get('input').trigger('focusout')
   api.setLocales.mockRejectedValueOnce({ statusCode: 400, data: { code: 'invalid_locales' } })
   await w.get('form').trigger('submit')
   await flushPromises()
   expect(w.text()).toContain('Use language codes such as da')
-  expect(w.get('input').element.value).toBe('dansk!')
+  expect(api.setLocales).toHaveBeenLastCalledWith(['da', 'dansk!'])
+  expect(tags(w)).toEqual(['da', 'dansk!'])
 
   await w.get('select').setValue('d1')
   api.setHomePage.mockRejectedValueOnce({ statusCode: 422, data: { code: 'not_a_page' } })
@@ -84,5 +90,21 @@ it('shows them to others, who cannot change them', async () => {
   const w = await open()
   expect(w.get('select').element.disabled).toBe(true)
   expect(w.get('input').element.disabled).toBe(true)
-  expect(w.find('button').exists()).toBe(false)
+  expect(w.get<HTMLButtonElement>('[aria-label="Remove da"]').element.disabled).toBe(true)
+  expect(w.find('button[type="submit"]').exists()).toBe(false)
+})
+
+it('takes languages with commas or spaces between, each once, and says what it did', async () => {
+  const w = await open()
+  await w.get('input').setValue('sv en-GB,da;')
+  expect(tags(w)).toEqual(['da', 'sv', 'en-GB'])
+  expect(w.get('.sr-only[role="status"]').text()).toBe('Added sv, en-GB')
+  await w.get('[aria-label="Remove sv"]').trigger('click')
+  expect(tags(w)).toEqual(['da', 'en-GB'])
+  expect(w.get('.sr-only[role="status"]').text()).toBe('Removed sv')
+  await w.get('input').setValue('da,')
+  expect(w.get('.sr-only[role="status"]').text()).toBe('da is already added')
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.setLocales).toHaveBeenCalledExactlyOnceWith(['da', 'en-GB'])
 })

@@ -6,7 +6,7 @@ import { GTAlert, GTButton, GTCard, GTIcon, GTInput, GTSelect } from '@grundtone
 import { sortProjects, summaryLines, type ProjectSort, type ProjectSummary } from '~/utils/projects'
 import { DEV_ORG_ID, disabledNote, projectRoleLabel, type WorkspaceProject } from '~/utils/workspace'
 
-const { t, date } = useT()
+const { t, ago } = useT()
 const shell = useShell()
 const ws = useWorkspace()
 const { enter } = useArrival()
@@ -32,7 +32,7 @@ watch(
 )
 const lines = (p: WorkspaceProject) => {
   const s = summaries.value.get(p.id)
-  return s ? summaryLines(t, date, s) : []
+  return s ? summaryLines(t, ago, s) : []
 }
 
 const sort = ref<ProjectSort>('updated')

@@ -1,6 +1,5 @@
 // The projects overview's cards and what creating a project asks for (US-R040,
 // US-R043), without the components, so each rule has its own test.
-import { relativeTime } from '~/utils/editor/comments'
 import { errorCode, type Translate } from '~/utils/shell'
 
 /** What a card says of a project; the API leaves out what it does not know. */
@@ -26,17 +25,12 @@ export function sortProjects<P extends { id: string; name: string }>(
 }
 
 /** The lines of a card under the project's name. */
-export function summaryLines(t: Translate, date: (iso: string) => string, s: ProjectSummary, now?: Date): string[] {
+export function summaryLines(t: Translate, ago: (iso: string) => string, s: ProjectSummary): string[] {
   return [
     s.domain,
     [s.documents === 1 ? t('{n} document', { n: 1 }) : t('{n} documents', { n: s.documents }), s.locales.join(', ')].filter(Boolean).join(' · '),
-    t('Updated {when}', { when: relativeTime(t, date, s.updatedAt, now) }),
+    t('Updated {when}', { when: ago(s.updatedAt) }),
   ].filter(Boolean)
-}
-
-/** The language tags in a field, "da, en"; each once. The API checks them. */
-export function localesFrom(text: string): string[] {
-  return [...new Set(text.split(/[,;\s]+/).filter(Boolean))]
 }
 
 /** Which field of a project the API refused, and why; null when the refusal is
