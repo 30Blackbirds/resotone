@@ -81,7 +81,7 @@ async function loadFolders() {
     // Someone else may have deleted the folder since it was open here.
     if (!folders.value.some((f) => f.id === folder.value)) folder.value = null
   } catch (e) {
-    problem.value = problemOf(e)
+    problem.value = problemOf(t, e)
   }
 }
 
@@ -107,7 +107,7 @@ async function load(more = false) {
     next.value = page.nextCursor
     emit('count', page.total)
   } catch (e) {
-    if (mine === seq) problem.value = problemOf(e)
+    if (mine === seq) problem.value = problemOf(t, e)
   } finally {
     if (mine === seq) loading.value = false
   }
@@ -130,7 +130,7 @@ async function folderCall(fn: () => Promise<unknown>) {
   try {
     await fn()
   } catch (e) {
-    problem.value = problemOf(e)
+    problem.value = problemOf(t, e)
   }
   await loadFolders()
 }
@@ -149,7 +149,7 @@ async function moveTo(target: string | null, ids: string[]) {
   try {
     for (const id of ids) replaced(await api.patchAsset(id, { folderId: target }))
   } catch (e) {
-    problem.value = problemOf(e)
+    problem.value = problemOf(t, e)
   }
   await loadFolders()
   if (folder.value) await load()
@@ -180,7 +180,7 @@ const uploadRows = computed<FileUploadProgress[]>(() =>
 )
 const showUpload = ref(props.startUpload)
 
-const tooLarge = (maxBytes: number) => t('Larger than {max}, the limit for this project.', { max: formatBytes(maxBytes, locale) })
+const tooLarge = (maxBytes: number) => t('Larger than {max}, the limit for this project.', { max: formatBytes(maxBytes, locale.value) })
 const wrongType = () => t('This type of file is not allowed in this project.')
 function refusal(file: File): string | null {
   const r = checkUpload(file, rules.value)
@@ -190,7 +190,7 @@ function refusal(file: File): string | null {
 /** Why the server refused a file, in the words used here when it is one of the
  *  project's rules: they are unknown when the library could not be read. */
 function serverRefusal(e: unknown): string {
-  const p = problemOf(e)
+  const p = problemOf(t, e)
   return p.maxBytes ? tooLarge(p.maxBytes) : p.allowed ? wrongType() : p.message
 }
 
@@ -288,7 +288,7 @@ const tiles = computed<MediaItem[]>(() =>
     alt: a.alt,
     src: picture(a),
     focus: a.focus,
-    meta: sizeLine(a, locale),
+    meta: sizeLine(a, locale.value),
     disabled: props.mode === 'choose' && !choosable(a),
   })),
 )
@@ -465,11 +465,13 @@ function changed(a: MediaAsset) {
 }
 .ml__bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
 }
 .ml__bar > :first-child {
   flex: 1;
+  min-width: 180px;
 }
 .ml__filters {
   display: flex;

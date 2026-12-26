@@ -2,51 +2,52 @@
 // (internal/httpapi/editor.go writeEditorErr). The person's changes are never
 // dropped by any of these: the caller keeps them on screen.
 
+import { errorText } from '~/utils/errorText'
+import type { Translate } from '~/utils/shell'
+
 export interface ApiError {
   status: number
   code: string
-  message: string
   data: Record<string, unknown>
 }
 
-/** Reads a $fetch error into status, code and the server's words. */
+/** Reads a $fetch error into its status, code and data. */
 export function apiError(e: unknown): ApiError {
-  const err = e as { statusCode?: number; status?: number; data?: unknown; message?: string }
+  const err = e as { statusCode?: number; status?: number; data?: unknown }
   const data = (err?.data && typeof err.data === 'object' ? err.data : {}) as Record<string, unknown>
   return {
     status: err?.statusCode ?? err?.status ?? 0,
     code: typeof data.code === 'string' ? data.code : '',
-    message: typeof data.error === 'string' ? data.error : err?.message || 'unknown error',
     data,
   }
 }
 
 /** One line for the person, by what they were doing. */
-export function describe(action: 'save' | 'publish' | 'schedule' | 'comment' | 'other', e: ApiError): string {
+export function describe(t: Translate, action: 'save' | 'publish' | 'schedule' | 'comment' | 'other', e: ApiError): string {
   if (e.status === 0) {
-    return action === 'save' ? 'Could not save, your changes are kept' : 'No connection, try again'
+    return action === 'save' ? t('Could not save, your changes are kept') : t('No connection, try again')
   }
   switch (e.code) {
     case 'version_conflict':
-      return 'Someone else saved this page while you edited it'
+      return t('Someone else saved this page while you edited it')
     case 'rule_broken':
-      return 'Fix this before publishing'
+      return t('Fix this before publishing')
     case 'slug_taken':
     case 'past_time':
     case 'nothing_to_discard':
     case 'unknown_member':
-      return e.message
+      return errorText(t, e)
   }
-  if (e.status === 403) return 'You do not have permission to do this'
+  if (e.status === 403) return t('You do not have permission to do this')
   switch (action) {
     case 'save':
-      return 'Could not save, your changes are kept'
+      return t('Could not save, your changes are kept')
     case 'publish':
-      return 'Could not publish, try again'
+      return t('Could not publish, try again')
     case 'comment':
-      return 'Could not send the comment, try again'
+      return t('Could not send the comment, try again')
     default:
-      return e.message
+      return errorText(t, e)
   }
 }
 

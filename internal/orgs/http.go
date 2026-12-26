@@ -264,6 +264,32 @@ func (a *API) Me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, me)
 }
 
+// UpdateMe answers PATCH /api/v1/me: the interface language, which every
+// person chooses for themselves, however they sign in (US-R011). null or ""
+// goes back to the installation's.
+func (a *API) UpdateMe(w http.ResponseWriter, r *http.Request) {
+	caller, ok := a.begin(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Language *string `json:"language"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	language := ""
+	if in.Language != nil {
+		language = *in.Language
+	}
+	if err := a.Store.SetLanguage(r.Context(), caller, language); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.audit(r, "person_language_changed")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // AcceptInvitation answers POST /api/v1/me/invitations/{id}/accept.
 func (a *API) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
 	caller, id, ok := a.withID(w, r, "id")
@@ -296,18 +322,22 @@ func (a *API) DeclineInvitation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ListOrganisations answers GET /api/v1/organisations[?deleted=only].
+// ListOrganisations answers GET /api/v1/organisations[?deleted=only&limit=&offset=].
 func (a *API) ListOrganisations(w http.ResponseWriter, r *http.Request) {
 	caller, ok := a.begin(w, r)
 	if !ok {
 		return
 	}
-	out, err := a.Store.ListOrganisations(r.Context(), caller, r.URL.Query().Get("deleted") == "only")
+	page, ok := queryPage(w, r)
+	if !ok {
+		return
+	}
+	out, total, err := a.Store.ListOrganisations(r.Context(), caller, r.URL.Query().Get("deleted") == "only", page)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"organisations": out})
+	writeJSON(w, http.StatusOK, map[string]any{"organisations": out, "total": total})
 }
 
 // CreateOrganisation answers POST /api/v1/organisations.
@@ -725,12 +755,16 @@ func (a *API) ListProjects(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := a.Store.ListProjects(r.Context(), caller)
+	page, ok := queryPage(w, r)
+	if !ok {
+		return
+	}
+	out, total, err := a.Store.ListProjects(r.Context(), caller, page)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"projects": out})
+	writeJSON(w, http.StatusOK, map[string]any{"projects": out, "total": total})
 }
 
 // GetProject answers GET /api/v1/projects/{projectId}[?counts=1].

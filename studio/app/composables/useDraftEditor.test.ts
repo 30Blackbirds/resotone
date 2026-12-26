@@ -4,6 +4,7 @@ import type { DraftApi } from './useDraftEditor'
 import type { EditorDocument } from '~/utils/editor/types'
 import { setText } from '~/utils/visualEditing'
 import { text } from '../../test/fake'
+import { t } from '~/test/nuxt'
 
 // Nuxt auto-imports ref and computed. These are Vue's own: a plain box is not a
 // proxy, and hid that the editor could not open any page (#338).
@@ -42,7 +43,7 @@ const nestedText = 'body.0.columns.0.content.0.value'
 describe('useDraftEditor', () => {
   it('opens, edits, saves and undoes a page with nested blocks', async () => {
     const api = fakeApi({ draft: vi.fn(async () => structuredClone(nested)) })
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     expect(ed.dirty.value).toBe(false)
 
@@ -63,7 +64,7 @@ describe('useDraftEditor', () => {
 
   it('saves only what changed, with the base version, and keeps typing', async () => {
     const api = fakeApi()
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     expect(ed.dirty.value).toBe(false)
     expect(await ed.save()).toBe(true) // nothing to save
@@ -81,7 +82,7 @@ describe('useDraftEditor', () => {
 
   it('keeps the changes on a failed save and shows the conflict', async () => {
     const api = fakeApi({ saveDraft: vi.fn(async () => { throw conflictErr }) })
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     ed.current.value = { ...ed.current.value, title: 'Mine' }
     expect(await ed.save()).toBe(false)
@@ -99,7 +100,7 @@ describe('useDraftEditor', () => {
 
   it('offers to save again when a save failed (US-R130)', async () => {
     const api = fakeApi({ saveDraft: vi.fn(async () => { throw new Error('offline') }) })
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     ed.current.value = { ...ed.current.value, title: 'Mine' }
     expect(await ed.save()).toBe(false)
@@ -114,7 +115,7 @@ describe('useDraftEditor', () => {
     ['schedule', 'Scheduled', (ed: ReturnType<typeof useDraftEditor>) => ed.schedule(new Date(Date.now() + 60_000))],
   ] as const)('tries the whole action again when its save failed: %s', async (action, done, run) => {
     const api = fakeApi({ saveDraft: vi.fn(async () => { throw new Error('offline') }) })
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     ed.current.value = { ...ed.current.value, title: 'Mine' }
     await run(ed)
@@ -128,7 +129,7 @@ describe('useDraftEditor', () => {
   it('keeps what was typed when access changed under the editor (US-R057)', async () => {
     let status = 403
     const api = fakeApi({ saveDraft: vi.fn(async () => { throw { statusCode: status, data: {} } }) })
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     ed.current.value = { ...ed.current.value, title: 'Typed' }
     expect(await ed.save()).toBe(false)
@@ -145,7 +146,7 @@ describe('useDraftEditor', () => {
 
   it('publishes after saving and lists the broken rules when refused', async () => {
     const api = fakeApi()
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     ed.current.value = { ...ed.current.value, body: { a: 2 } }
     await ed.publish()
@@ -156,14 +157,14 @@ describe('useDraftEditor', () => {
     const refused = fakeApi({
       publish: vi.fn(async () => { throw { statusCode: 422, data: { code: 'rule_broken', error: '1 problem(s) need fixing before publishing', problems: [{ path: 'x', rule: 'required', message: 'Fill this in' }] } } }),
     })
-    const ed2 = useDraftEditor(refused, () => 'd1')
+    const ed2 = useDraftEditor(t, refused, () => 'd1')
     await ed2.load()
     await ed2.publish()
     expect(ed2.problems.value).toHaveLength(1)
     expect(ed2.notice.value?.text).toBe('Fix this before publishing')
 
     const already = fakeApi({ publish: vi.fn(async () => ({ document: base, alreadyPublished: true })) })
-    const ed3 = useDraftEditor(already, () => 'd1')
+    const ed3 = useDraftEditor(t, already, () => 'd1')
     await ed3.load()
     await ed3.publish()
     expect(ed3.notice.value?.text).toBe('Already published')
@@ -171,7 +172,7 @@ describe('useDraftEditor', () => {
 
   it('does not publish when the save before it fails', async () => {
     const api = fakeApi({ saveDraft: vi.fn(async () => { throw new Error('offline') }) })
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     ed.current.value = { ...ed.current.value, title: 'X' }
     await ed.publish()
@@ -182,7 +183,7 @@ describe('useDraftEditor', () => {
 
   it('unpublishes, discards, restores, schedules and undoes', async () => {
     const api = fakeApi()
-    const ed = useDraftEditor(api, () => 'd1')
+    const ed = useDraftEditor(t, api, () => 'd1')
     await ed.load()
     await ed.unpublish()
     expect(ed.doc.value?.status).toBe('draft')
@@ -209,7 +210,7 @@ describe('useDraftEditor', () => {
   it('refuses a second action while one runs, and reports a failed schedule', async () => {
     let release!: () => void
     const slow = fakeApi({ unpublish: vi.fn(() => new Promise<EditorDocument>((r) => { release = () => r(base) })) })
-    const ed = useDraftEditor(slow, () => 'd1')
+    const ed = useDraftEditor(t, slow, () => 'd1')
     await ed.load()
     const first = ed.unpublish()
     await ed.discard()
@@ -218,12 +219,12 @@ describe('useDraftEditor', () => {
     await first
 
     const past = fakeApi({ schedule: vi.fn(async () => { throw { statusCode: 422, data: { code: 'past_time', error: 'Pick a time in the future' } } }) })
-    const ed2 = useDraftEditor(past, () => 'd1')
+    const ed2 = useDraftEditor(t, past, () => 'd1')
     await ed2.load()
     expect(await ed2.schedule(new Date())).toBe(false)
     expect(ed2.notice.value?.text).toBe('Pick a time in the future')
     const failingCancel = fakeApi({ cancelSchedule: vi.fn(async () => { throw { statusCode: 404, data: { code: 'no_schedule', error: 'x' } } }) })
-    const ed3 = useDraftEditor(failingCancel, () => 'd1')
+    const ed3 = useDraftEditor(t, failingCancel, () => 'd1')
     await ed3.load()
     await ed3.cancelSchedule()
     expect(ed3.notice.value?.kind).toBe('error')

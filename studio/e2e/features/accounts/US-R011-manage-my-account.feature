@@ -3,8 +3,7 @@ Feature: Manage my account
   As a signed-in person, I want to change my name, email, password and
   language, so that my account stays correct.
 
-  # Known gap, expected to fail until Studio does it: The user menu has no language item: the language is set per installation (C-12 open).
-  @AC-1 @fail
+  @AC-1
   Scenario: The user menu shows my name, "My account" and the language
     Given I have an organisation with a project
     And I am signed in in this browser
@@ -43,14 +42,17 @@ Feature: Manage my account
     Then I am asked for my current password
     And I see "Sign out everywhere else"
 
-  # Known gap, expected to fail until Studio does it: Studio has no per-person language choice (C-12 open).
-  @AC-5 @fail
-  Scenario: The language is the language of Studio's own interface
+  @AC-5
+  Scenario: The language is the language of Studio's own interface, and follows the account
     Given I have an organisation with a project
     And I am signed in in this browser
     When I open the user menu
     And I press "Language: English"
-    Then I can choose the language of Studio's interface
+    And I choose "Dansk" as the language of Studio
+    Then Studio is in Danish
+    And the screen passes the accessibility check
+    When I reload the page
+    Then Studio is in Danish
 
   @AC-6
   Scenario: For single sign-on the screen says which fields belong to the provider

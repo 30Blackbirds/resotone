@@ -14,6 +14,7 @@ import type { BlockType, Field, PreviewSettings } from '~/composables/useResonan
 import { buildSrcdoc, renderBody } from '~/utils/fallbackPreview'
 import { GTAlert, GTCheckbox, GTIcon } from '@grundtone/vue'
 import { BRIDGE_VERSION, FROM_STUDIO, fillPreviewUrl, parseBridgeMessage } from '~/utils/visualEditing'
+import { errorText } from '~/utils/errorText'
 import { Heartbeat } from '~/utils/editor/heartbeat'
 
 const props = defineProps<{
@@ -42,6 +43,7 @@ const emit = defineEmits<{
 
 const { t } = useT()
 const { previewToken } = useResonans()
+const shell = useShell()
 
 const frame = ref<HTMLIFrameElement | null>(null)
 const src = ref('')
@@ -65,14 +67,14 @@ function resetBridge() {
   inline.value = false
   heartbeat.stop()
 }
-const VIEWPORTS = [
+const viewports = computed(() => [
   { id: 'desktop', label: t('Desktop'), width: '100%' },
   { id: 'tablet', label: t('Tablet'), width: '768px' },
   { id: 'mobile', label: t('Mobile'), width: '390px' },
-] as const
+] as const)
 const LOCALES = ['da', 'en'] as const
-const viewport = ref<(typeof VIEWPORTS)[number]['id']>('desktop')
-const frameWidth = computed(() => VIEWPORTS.find((v) => v.id === viewport.value)!.width)
+const viewport = ref<'desktop' | 'tablet' | 'mobile'>('desktop')
+const frameWidth = computed(() => viewports.value.find((v) => v.id === viewport.value)!.width)
 
 // Fallback when the space has no usable preview URL. Also when the URL points at
 // the Studio's OWN origin: allow-scripts + allow-same-origin on our own origin
@@ -132,7 +134,7 @@ async function load() {
       locale: props.locale,
     })
   } catch (e) {
-    error.value = t('Could not get the preview token: {message}', { message: (e as Error).message })
+    error.value = t('Could not get the preview token: {message}', { message: errorText(t, e) })
   }
 }
 
@@ -172,6 +174,11 @@ function onMessage(e: MessageEvent) {
       break
     case 'text':
       if (inline.value && props.canEdit) emit('text', msg.path, msg.value)
+      break
+    case 'palette':
+      // Closing it gives the focus back to the frame, and so to the field in it.
+      frame.value?.focus()
+      shell.openPalette()
       break
     case 'pong':
       heartbeat.pong(msg.id)
@@ -224,7 +231,7 @@ onBeforeUnmount(() => {
       -->
       <fieldset v-if="!fallback" class="pv__seg" :aria-label="t('Viewport width')">
         <button
-          v-for="v in VIEWPORTS"
+          v-for="v in viewports"
           :key="v.id"
           type="button"
           :class="{ on: viewport === v.id }"

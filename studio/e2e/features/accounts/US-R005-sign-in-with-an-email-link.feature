@@ -20,9 +20,8 @@ Feature: Sign in with an email link
     And I open the sign-in link from my mail
     Then I see the projects overview of my organisation
 
-  # Known gap, expected to fail until Studio does it: The sign-in link page offers only "Back to sign in", not a new link.
-  @AC-3 @fail
-  Scenario: An expired or used link says so and offers a new one
+  @AC-3
+  Scenario: A used link says so and offers a new one
     Given I have a confirmed account
     And I open "Sign in"
     When I ask for a sign-in link for my email
@@ -31,13 +30,17 @@ Feature: Sign in with an email link
     When I open the same link again
     Then I see "This link has expired or was already used"
     And I am offered a new sign-in link
-    When I log out
+
+  @AC-3
+  Scenario: An expired link says so and is sent again
+    Given I have a confirmed account
     And I open "Sign in"
-    And I ask for a sign-in link for my email
+    When I ask for a sign-in link for my email
     And my sign-in link is past its lifetime
     And I open the sign-in link from my mail
     Then I see "This link has expired or was already used"
-    And I am offered a new sign-in link
+    When I press "Send again"
+    Then I see "Sent again. Check your email."
 
   @AC-5
   Scenario: "Back to sign in" returns to the sign-in screen

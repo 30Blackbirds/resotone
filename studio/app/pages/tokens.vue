@@ -8,9 +8,9 @@ import CopyBox from '~/components/CopyBox.vue'
 import DeliveryKeys from '~/components/keys/DeliveryKeys.vue'
 import SettingsTabs from '~/components/SettingsTabs.vue'
 import type { ApiKey } from '~/composables/useResonans'
-import { keyDate, keyRefusal } from '~/utils/apiKeys'
+import { keyRefusal } from '~/utils/apiKeys'
 
-const { t } = useT()
+const { t, date } = useT()
 const { listApiKeys, createApiKey, revokeApiKey } = useResonans()
 const { data: keys, error, refresh } = await useAsyncData('tokens', () => listApiKeys())
 // A revoked delivery key leaves the list; a revoked key for scripts stays in its own.
@@ -23,10 +23,10 @@ const roleLabel = (role: string) =>
 
 function detail(k: ApiKey) {
   const parts = [roleLabel(k.role ?? '')]
-  if (k.revokedAt) parts.push(t('revoked {date}', { date: keyDate(k.revokedAt) }))
-  else if (k.lastUsedAt) parts.push(t('last used {date}', { date: keyDate(k.lastUsedAt) }))
+  if (k.revokedAt) parts.push(t('revoked {date}', { date: date(k.revokedAt) }))
+  else if (k.lastUsedAt) parts.push(t('last used {date}', { date: date(k.lastUsedAt) }))
   else parts.push(t('never used'))
-  if (k.expiresAt && !k.revokedAt) parts.push(t('expires {date}', { date: keyDate(k.expiresAt) }))
+  if (k.expiresAt && !k.revokedAt) parts.push(t('expires {date}', { date: date(k.expiresAt) }))
   if (k.creatorFormerMember) parts.push(t('made by a former member'))
   else if (k.creatorName) parts.push(t('made by {name}', { name: k.creatorName }))
   return parts.join(' · ')

@@ -5,5 +5,5 @@ const { t } = useT()
 </script>
 
 <template>
-  <AuthLinkLanding action="redeem-link" :heading="t('Sign in')" @done="navigateTo('/')" />
+  <AuthLinkLanding action="redeem-link" again="email-link" :heading="t('Sign in')" @done="navigateTo('/')" />
 </template>

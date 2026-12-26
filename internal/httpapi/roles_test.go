@@ -68,7 +68,7 @@ func TestEveryRouteHasARole(t *testing.T) {
 // would let a project role stand in for an organisation one.
 func TestPersonRoutesNeedNoProjectRole(t *testing.T) {
 	routes := (&Handlers{}).PersonRoutes()
-	if len(routes) != 35 {
+	if len(routes) != 36 {
 		t.Fatalf("person route table has %d routes; update this count when you add one", len(routes))
 	}
 	project := map[string]bool{}

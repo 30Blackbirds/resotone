@@ -72,14 +72,14 @@ export function insertMention(text: string, member: Member): string {
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago", then the date. */
-export function relativeTime(iso: string, now = new Date()): string {
+export function relativeTime(t: Translate, date: (iso: string) => string, iso: string, now = new Date()): string {
   const s = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 1000))
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  if (s < 60) return t('just now')
+  if (s < 3600) return t('{n} min ago', { n: Math.floor(s / 60) })
+  if (s < 86400) return t('{n} h ago', { n: Math.floor(s / 3600) })
   const d = Math.floor(s / 86400)
-  if (d < 7) return d === 1 ? '1 day ago' : `${d} days ago`
-  return new Date(iso).toISOString().slice(0, 10)
+  if (d < 7) return d === 1 ? t('1 day ago') : t('{n} days ago', { n: d })
+  return date(iso)
 }
 
 /** A comment's component, or "component deleted" when the body has no such

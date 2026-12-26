@@ -130,7 +130,7 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	reg := schema.FromContext(r.Context())
 	titles := map[string]schema.Field{}
-	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type"), TitleFields: map[string]string{}}
+	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type"), TitleFields: map[string]string{}, Body: q.Get("problems") == "true"}
 	for _, dt := range reg.DocTypes() {
 		if t, ok := schema.MarkedTitle(dt.Fields); ok {
 			titles[dt.Type], f.TitleFields[dt.Type] = t, t.Name
@@ -154,6 +154,12 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 			it.Title = t
 		}
 		out = append(out, it)
+	}
+	if f.Body {
+		if err := h.flagBroken(r.Context(), tid, out); err != nil {
+			h.writeErr(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"documents": out})
 }

@@ -55,7 +55,7 @@ describe('bridge v2', () => {
 
   it('says ready with its capabilities, only to the Studio origin', () => {
     handle = load().init({ studioOrigin: STUDIO })
-    expect(posted[0]).toEqual({ origin: STUDIO, msg: expect.objectContaining({ type: 'ready', v: 2, capabilities: ['select', 'inline', 'ping'] }) })
+    expect(posted[0]).toEqual({ origin: STUDIO, msg: expect.objectContaining({ type: 'ready', v: 2, capabilities: ['select', 'inline', 'ping', 'palette'] }) })
   })
 
   it('selects the innermost component and does not follow the link', () => {
@@ -70,6 +70,22 @@ describe('bridge v2', () => {
     const plain = new MouseEvent('click', { bubbles: true, cancelable: true })
     document.getElementById('outside')!.dispatchEvent(plain)
     expect(plain.defaultPrevented).toBe(false)
+  })
+
+  it.each([{ metaKey: true }, { ctrlKey: true }])('US-R103 AC-13: passes on Cmd+K and Ctrl+K, and no other key: %o', (held) => {
+    handle = load().init({ studioOrigin: STUDIO })
+    const key = (init: KeyboardEventInit) => {
+      const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+      document.querySelector('h2')!.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    const n = posted.length
+    for (const other of [{ key: 'k' }, { key: 's', ...held }, { key: 'k', shiftKey: true, ...held }]) expect(key(other)).toBe(false)
+    expect(posted).toHaveLength(n)
+    expect(key({ key: 'k', ...held })).toBe(true)
+    expect(posted.at(-1)).toEqual({ origin: STUDIO, msg: { source: 'resotone-bridge', v: 2, type: 'palette' } })
+    handle.destroy()
+    expect(key({ key: 'k', ...held })).toBe(false)
   })
 
   it('answers pings and ignores messages from elsewhere', () => {

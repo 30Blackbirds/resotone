@@ -1,18 +1,19 @@
 // History list words (US-R135).
+import type { Translate } from '~/utils/shell'
 import type { HistoryAction, HistoryEntry } from './types'
 
-const WORDS: Record<HistoryAction, string> = {
-  created: 'Created',
-  saved: 'Saved',
-  published: 'Published',
-  unpublished: 'Unpublished',
-  discarded: 'Changes discarded',
-  restored: 'Restored',
-  scheduled_publish: 'Published on schedule',
-}
+const words = (t: Translate): Record<HistoryAction, string> => ({
+  created: t('Created'),
+  saved: t('Saved'),
+  published: t('Published'),
+  unpublished: t('Unpublished'),
+  discarded: t('Changes discarded'),
+  restored: t('Restored'),
+  scheduled_publish: t('Published on schedule'),
+})
 
-export function actionLabel(a: HistoryAction | string): string {
-  return WORDS[a as HistoryAction] ?? a
+export function actionLabel(t: Translate, a: HistoryAction | string): string {
+  return words(t)[a as HistoryAction] ?? a
 }
 
 /** Whether a version can be restored: every saved state can, the newest

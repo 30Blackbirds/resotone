@@ -11,6 +11,7 @@ import { problemsFrom, type Problem } from '~/utils/components'
 import { apiError, conflictOf, describe, type ApiError } from '~/utils/editor/errors'
 import { draftPatch, isDirty, type Editable } from '~/utils/editor/dirty'
 import { UndoStack } from '~/utils/editor/undo'
+import type { Translate } from '~/utils/shell'
 
 export interface DraftApi {
   draft: (id: string) => Promise<EditorDocument>
@@ -26,6 +27,8 @@ export interface DraftApi {
 export interface Notice {
   kind: 'success' | 'error' | 'info'
   text: string
+  /** What succeeded, for whoever acts on it. */
+  did?: 'published' | 'discarded'
   /** Runs the failed action again, where that can help. */
   retry?: () => void
 }
@@ -36,7 +39,7 @@ const editable = (d: EditorDocument): Editable => ({
   body: cloneJson(d.body ?? {}),
 })
 
-export function useDraftEditor(api: DraftApi, id: () => string) {
+export function useDraftEditor(t: Translate, api: DraftApi, id: () => string) {
   const doc = ref<EditorDocument | null>(null)
   const current = ref<Editable>({ title: '', slug: '', body: {} })
   const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule'>('')
@@ -91,7 +94,7 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     conflict.value = conflictOf(e)
     const found = problemsFrom(e)
     if (found.length) problems.value = found
-    notice.value = { kind: 'error', text: describe(action, e) }
+    notice.value = { kind: 'error', text: describe(t, action, e) }
   }
 
   async function run<T>(kind: Exclude<typeof busy.value, '' | 'load'>, action: 'save' | 'publish' | 'schedule' | 'other', fn: () => Promise<T>): Promise<T | undefined> {
@@ -124,7 +127,7 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     const onScreen = current.value
     doc.value = saved
     current.value = onScreen // what was typed while saving stays
-    notice.value = { kind: 'success', text: 'Saved as draft' }
+    notice.value = { kind: 'success', text: t('Saved as draft') }
     return true
   }
 
@@ -134,14 +137,16 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     const r = await run('publish', 'publish', () => api.publish(id(), doc.value?.version))
     if (!r) return
     take(r.document)
-    notice.value = { kind: 'success', text: r.alreadyPublished ? 'Already published' : 'Published' }
+    notice.value = r.alreadyPublished
+      ? { kind: 'success', text: t('Already published') }
+      : { kind: 'success', text: t('Published'), did: 'published' }
   }
 
   async function unpublish() {
     const d = await run('unpublish', 'other', () => api.unpublish(id()))
     if (d) {
       doc.value = d
-      notice.value = { kind: 'success', text: 'Unpublished' }
+      notice.value = { kind: 'success', text: t('Unpublished') }
     }
   }
 
@@ -150,7 +155,7 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     const d = await run('discard', 'other', () => api.discard(id()))
     if (d) {
       take(d)
-      notice.value = { kind: 'success', text: 'Changes discarded' }
+      notice.value = { kind: 'success', text: t('Changes discarded'), did: 'discarded' }
     }
   }
 
@@ -159,7 +164,7 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     if (d) {
       beforeChange()
       take(d)
-      notice.value = { kind: 'success', text: `Version ${version} restored as a draft` }
+      notice.value = { kind: 'success', text: t('Version {n} restored as a draft', { n: version }) }
     }
   }
 
@@ -168,7 +173,7 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     const ok = await run('schedule', 'schedule', () => api.schedule(id(), at.toISOString()))
     if (ok === undefined) return false
     await load()
-    notice.value = { kind: 'success', text: 'Scheduled' }
+    notice.value = { kind: 'success', text: t('Scheduled') }
     return true
   }
 
@@ -176,7 +181,7 @@ export function useDraftEditor(api: DraftApi, id: () => string) {
     const ok = await run('schedule', 'other', () => api.cancelSchedule(id()))
     if (ok === undefined) return
     await load()
-    notice.value = { kind: 'success', text: 'Schedule cancelled' }
+    notice.value = { kind: 'success', text: t('Schedule cancelled') }
   }
 
   /** After a conflict: keep mine on top of the newest version, or take theirs. */

@@ -4,8 +4,10 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/components"
+	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
 )
@@ -26,8 +28,11 @@ func starterComponents(st components.Store) func(context.Context, uuid.UUID) err
 	}
 }
 
-// withStarter returns s with new projects given their starter components.
-func withStarter(s *orgs.Store, st components.Store) *orgs.Store {
+// newOrgStore is the organisations' store as this installation is set up: its
+// limits, and new projects given their starter components.
+func newOrgStore(pool *pgxpool.Pool, st components.Store, cfg *config.Config) *orgs.Store {
+	s := orgs.NewStore(pool)
+	s.Caps = cfg.Caps
 	s.Starter = starterComponents(st)
 	return s
 }

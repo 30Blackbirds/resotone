@@ -80,7 +80,7 @@ func newEnv(t *testing.T, mailOn bool) *env {
 	e := &env{t: t, ctx: ctx, admin: pool, app: app, store: accounts.NewPostgresStore(app), clock: &clock{now: time.Now().UTC()}}
 	orgStore := orgs.NewStore(app)
 	deps := accounts.Deps{
-		Store: e.store, Limiter: e.store, Clock: e.clock, Invitations: orgStore,
+		Store: e.store, Limiter: e.store, Clock: e.clock, Invitations: orgStore, Standing: orgStore,
 		Settings: accounts.Settings{Installation: "IT", EditorURL: "https://studio.example.test", SelfRegistration: true},
 	}
 	if mailOn {

@@ -54,7 +54,7 @@ function link() {
   if (url) cmd('createLink', url)
 }
 
-const tools = [
+const tools = computed(() => [
   { label: 'B', title: t('Bold'), style: 'font-weight:700', act: () => cmd('bold') },
   { label: 'I', title: t('Italic'), style: 'font-style:italic', act: () => cmd('italic') },
   { label: 'H2', title: t('Heading 2'), style: '', act: () => block('h2') },
@@ -65,7 +65,7 @@ const tools = [
   { label: t('Numbered list'), title: t('Numbered list'), style: '', act: () => cmd('insertOrderedList') },
   { label: t('Link'), title: t('Link'), style: '', act: link },
   { label: t('Clear formatting'), title: t('Clear formatting'), style: '', act: () => cmd('removeFormat') },
-]
+])
 </script>
 
 <template>

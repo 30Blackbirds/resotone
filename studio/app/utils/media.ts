@@ -2,6 +2,8 @@
 // so they can be tested without a browser. The shapes follow
 // GET/PATCH /api/v1/assets and /api/v1/asset-folders (docs/api/openapi.yaml).
 import { formatBytes } from '@grundtone/utils'
+import { errorText } from '~/utils/errorText'
+import type { Translate } from '~/utils/shell'
 import { tagName } from './names'
 
 export type MediaKind = 'image' | 'file'
@@ -183,12 +185,12 @@ export interface MediaProblem {
   tags?: string[]
 }
 
-export function problemOf(err: unknown): MediaProblem {
+export function problemOf(t: Translate, err: unknown): MediaProblem {
   const data = (err as { data?: Record<string, unknown> })?.data
   if (data && typeof data === 'object') {
     return {
       code: typeof data.code === 'string' ? data.code : 'error',
-      message: typeof data.error === 'string' ? data.error : 'Something went wrong',
+      message: errorText(t, err),
       uses: Array.isArray(data.uses) ? (data.uses as MediaUse[]) : undefined,
       count: typeof data.count === 'number' ? data.count : undefined,
       maxBytes: typeof data.maxBytes === 'number' ? data.maxBytes : undefined,
@@ -196,7 +198,7 @@ export function problemOf(err: unknown): MediaProblem {
       ...(Array.isArray(data.tags) ? { tags: data.tags as string[] } : {}),
     }
   }
-  return { code: 'error', message: (err as Error)?.message || 'Something went wrong' }
+  return { code: 'error', message: errorText(t, err) }
 }
 
 /** Who may change the library: Viewers browse and download only. */

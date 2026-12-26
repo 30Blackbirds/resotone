@@ -77,8 +77,8 @@ describe('taxonomyRefusal', () => {
   })
 
   it('points at the line of a CSV file that is wrong', () => {
-    expect(refuse(422, { error: 'the value "rock" is in the file twice', line: 4 })).toBe(
-      'Line 4 of the file: the value "rock" is in the file twice',
+    expect(refuse(422, { error: 'the value "rock" is also on line 2', line: 4 })).toBe(
+      'Line 4 of the file: the value "rock" is also on line 2',
     )
   })
 

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/components"
+	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/orgs"
 )
 
@@ -14,7 +15,11 @@ import (
 // it twice adds nothing.
 func TestStarterComponents(t *testing.T) {
 	st := components.NewMemoryStore(nil)
-	s := withStarter(&orgs.Store{}, st)
+	caps := orgs.Caps{OrgsPerPerson: 1, ProjectsPerOrg: 2, OpenInvitationsPerOrg: 3}
+	s := newOrgStore(nil, st, &config.Config{Caps: caps})
+	if s.Caps != caps {
+		t.Errorf("caps = %+v, want the installation's", s.Caps)
+	}
 	p := uuid.New()
 	for range 2 {
 		if err := s.Starter(context.Background(), p); err != nil {

@@ -108,6 +108,10 @@ services:
       # Exactly 1 lets the provider's role claim raise a role. See .env.example.
       RESONANS_ROLE_CLAIM_GRANTS: ${RESONANS_ROLE_CLAIM_GRANTS:-}
       RESONANS_ORG_CREATION: ${RESONANS_ORG_CREATION:-}
+      RESONANS_MAX_ORGS_PER_PERSON: ${RESONANS_MAX_ORGS_PER_PERSON:-}
+      RESONANS_MAX_PROJECTS_PER_ORG: ${RESONANS_MAX_PROJECTS_PER_ORG:-}
+      RESONANS_MAX_INVITATIONS_PER_ORG: ${RESONANS_MAX_INVITATIONS_PER_ORG:-}
+      RESONANS_MAX_KEYS_PER_PROJECT: ${RESONANS_MAX_KEYS_PER_PROJECT:-}
       # Exactly 0 stores an email the provider did not verify. See .env.example.
       RESONANS_REQUIRE_EMAIL_VERIFIED: ${RESONANS_REQUIRE_EMAIL_VERIFIED:-}
       # Optional: the provider's UserInfo endpoint, for invitations. See .env.example.

@@ -2,14 +2,16 @@
 // Settings: the content profile, i.e. which doc types this tenant uses. The
 // grouping is PRESENTATION only; the backend stays type-agnostic, and types outside
 // the groups (from future schemas) land in "Other".
+import { errorText } from '~/utils/errorText'
+
 const { t } = useT()
 const auth = useAuth()
 const { getSettings, putSettings, getPreviewSettings, putPreviewSettings } = useResonans()
 
-const GROUPS: { label: string; types: string[] }[] = [
+const presets = computed<{ label: string; types: string[] }[]>(() => [
   { label: t('Web (blog + pages)'), types: ['post', 'page'] },
   { label: t('Teaching (LMS)'), types: ['course', 'module', 'lesson', 'quiz', 'resource'] },
-]
+])
 
 const all = ref<string[]>([])
 const checked = ref<Record<string, boolean>>({})
@@ -29,8 +31,8 @@ watch(
 )
 
 const grouped = computed(() => {
-  const known = new Set(GROUPS.flatMap((g) => g.types))
-  const groups = GROUPS.map((g) => ({ ...g, types: g.types.filter((t) => all.value.includes(t)) }))
+  const known = new Set(presets.value.flatMap((g) => g.types))
+  const groups = presets.value.map((g) => ({ ...g, types: g.types.filter((t) => all.value.includes(t)) }))
   const rest = all.value.filter((t) => !known.has(t))
   if (rest.length) groups.push({ label: t('Other'), types: rest })
   return groups
@@ -53,7 +55,7 @@ async function save() {
     await refreshNuxtData('schema')
     msg.value = t('Saved')
   } catch (e) {
-    msg.value = t('Error: {message}', { message: (e as Error).message })
+    msg.value = errorText(t, e)
   } finally {
     saving.value = false
   }
@@ -76,8 +78,7 @@ async function savePreview() {
     await refreshPreview()
     previewMsg.value = t('Saved')
   } catch (e) {
-    const data = (e as { data?: { error?: string } }).data
-    previewMsg.value = t('Error: {message}', { message: data?.error ?? (e as Error).message })
+    previewMsg.value = errorText(t, e)
   } finally {
     previewSaving.value = false
   }

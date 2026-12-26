@@ -1,3 +1,4 @@
+import { t } from '~/test/nuxt'
 import { describe, expect, it } from 'vitest'
 import {
   appendPage,
@@ -101,17 +102,17 @@ describe('details', () => {
 describe('problemOf', () => {
   it('reads the server body', () => {
     const uses = [{ documentId: 'd', type: 'page', title: 'Home', slug: 'home', status: 'published', deleted: false, fields: ['hero'] }]
-    expect(problemOf({ data: { code: 'asset_in_use', error: 'used', uses } })).toEqual({
-      code: 'asset_in_use', message: 'used', uses, count: undefined, maxBytes: undefined, allowed: undefined,
+    expect(problemOf(t, { statusCode: 409, data: { code: 'asset_in_use', error: 'used', uses } })).toEqual({
+      code: 'asset_in_use', message: 'Something went wrong. Try again.', uses, count: undefined, maxBytes: undefined, allowed: undefined,
     })
-    expect(problemOf({ data: { code: 'folder_not_empty', error: 'x', count: 3 } }).count).toBe(3)
-    expect(problemOf({ data: { error: 'too big', maxBytes: 9, allowed: ['image/*'] } })).toMatchObject({ code: 'error', maxBytes: 9, allowed: ['image/*'] })
-    expect(problemOf({ data: { code: 'unknown_tag', error: 'unknown tag: x', tags: ['x'] } }).tags).toEqual(['x'])
+    expect(problemOf(t, { data: { code: 'folder_not_empty', error: 'x', count: 3 } }).count).toBe(3)
+    expect(problemOf(t, { data: { error: 'too big', maxBytes: 9, allowed: ['image/*'] } })).toMatchObject({ code: 'error', maxBytes: 9, allowed: ['image/*'] })
+    expect(problemOf(t, { data: { code: 'unknown_tag', error: 'unknown tag: x', tags: ['x'] } }).tags).toEqual(['x'])
   })
-  it('falls back to the error message', () => {
-    expect(problemOf(new Error('offline'))).toEqual({ code: 'error', message: 'offline' })
-    expect(problemOf(undefined).message).toBe('Something went wrong')
-    expect(problemOf({ data: {} }).message).toBe('Something went wrong')
+  it('uses its own words, never those of the browser', () => {
+    expect(problemOf(t, new Error('offline'))).toEqual({ code: 'error', message: 'We could not reach Resotone. Try again in a moment.' })
+    expect(problemOf(t, undefined).message).toBe('We could not reach Resotone. Try again in a moment.')
+    expect(problemOf(t, { statusCode: 500, data: {} }).message).toBe('Something went wrong. Try again.')
   })
 })
 

@@ -2,9 +2,11 @@
 // Document list for one doc-type — a generic CMS list (not LMS-specific). v1
 // shows title/status/updatedAt metadata; per-type list.columns (schema-driven)
 // is a follow-up refinement.
+import { lampFor } from '~/utils/editor/status'
 import { documentTitle } from '~/utils/fieldLayout'
+import { errorText } from '~/utils/errorText'
 
-const { t } = useT()
+const { t, dateTime } = useT()
 const route = useRoute()
 const type = computed(() => route.params.type as string)
 const { listDocuments, createDocument, schema } = useResonans()
@@ -31,7 +33,7 @@ async function createSingleton() {
     const d = await createDocument({ type: type.value, slug: docType.value?.slug ?? '', title: type.value })
     await navigateTo(`/${type.value}/${d.id}`)
   } catch (e) {
-    globalThis.alert(t('Could not create: {message}', { message: (e as Error).message }))
+    globalThis.alert(t('Could not create: {message}', { message: errorText(t, e) }))
   }
 }
 
@@ -43,7 +45,7 @@ async function create() {
     const d = await createDocument({ type: type.value, slug, title })
     await navigateTo(`/${type.value}/${d.id}`)
   } catch (e) {
-    globalThis.alert(t('Could not create: {message}', { message: (e as Error).message }))
+    globalThis.alert(t('Could not create: {message}', { message: errorText(t, e) }))
   }
 }
 </script>
@@ -55,7 +57,7 @@ async function create() {
       <button v-if="!isSingleton" class="rz-btn rz-btn--primary" @click="create">{{ t('New {type}', { type }) }}</button>
     </div>
 
-    <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">{{ (error as Error).message }}</p>
+    <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">{{ errorText(t, error) }}</p>
 
     <div v-if="isSingleton">
       <p class="rz-field__hint">{{ t('This type has a single document.') }}</p>
@@ -76,8 +78,8 @@ async function create() {
             <NuxtLink :to="`/${type}/${d.id}`" style="color: var(--rz-primary)">{{ documentTitle(d, docType?.fields) }}</NuxtLink>
           </td>
           <td style="padding: 8px; color: var(--rz-text-muted)">{{ d.slug }}</td>
-          <td style="padding: 8px"><span class="rz-chip">{{ d.status }}</span></td>
-          <td style="padding: 8px; color: var(--rz-text-muted)">{{ new Date(d.updatedAt).toLocaleString() }}</td>
+          <td style="padding: 8px"><span class="rz-chip">{{ lampFor(t, d.status).label }}</span></td>
+          <td style="padding: 8px; color: var(--rz-text-muted)">{{ dateTime(d.updatedAt) }}</td>
         </tr>
       </tbody>
     </table>

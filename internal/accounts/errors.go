@@ -42,6 +42,9 @@ var (
 	// ErrCredentials is every failed password sign-in: unknown address, wrong
 	// password, an address not confirmed yet, erased account.
 	ErrCredentials = refusal(http.StatusUnauthorized, "credentials", "wrong email or password")
+	// ErrDisabled is a person who proved who they are and is disabled in every
+	// organisation they belong to (US-R032).
+	ErrDisabled = refusal(http.StatusForbidden, "account_disabled", "account disabled")
 	// ErrLinkInvalid is a link token that is malformed or unknown.
 	ErrLinkInvalid = refusal(http.StatusBadRequest, "link_invalid", "this link is not valid")
 	// ErrLinkExpired is a link that expired or was used.

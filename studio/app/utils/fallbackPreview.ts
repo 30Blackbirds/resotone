@@ -181,6 +181,11 @@ export function buildSrcdoc(studioOrigin: string, theme: Partial<Theme>, selecte
     var p = el.getAttribute('data-resotone-path'); if (!RE.test(p)) return;
     mark(p); post({ type: 'select', path: p });
   }, true);
+  // Search opens from here too (US-R103).
+  document.addEventListener('keydown', function (e) {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== 'k') return;
+    e.preventDefault(); post({ type: 'palette' });
+  }, true);
   addEventListener('message', function (e) {
     if (e.source !== parent || e.origin !== O) return;
     var d = e.data; if (!d || d.source !== FROM_S || d.v !== V) return;

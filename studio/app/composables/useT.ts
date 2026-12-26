@@ -1,24 +1,45 @@
-// The editor's interface language. English is the source language and the default:
-// the English text IS the key, so a string with no translation still reads correctly.
-// Other languages are dictionaries in app/i18n/. app/i18n/i18n.test.ts fails when a
-// string has no Danish, or when Danish text is left in the source.
+// The interface's language and its texts (US-R011). English is the source
+// language: the English text IS the key, so a string with no translation still
+// reads correctly. The other languages are listed in app/i18n/languages.ts, and
+// app/i18n/i18n.test.ts fails when one of them lacks a string.
 //
-// NUXT_PUBLIC_EDITOR_LOCALE picks the language. This is the language of the interface
+// A person's own choice is stored on their account (GET /api/v1/me) and follows
+// them. Until they choose, and on the sign-in screens, the installation's
+// applies: NUXT_PUBLIC_EDITOR_LOCALE. This is the language of the interface
 // only, not of the content being edited.
-import { da } from '~/i18n/da'
+import type { Me } from '~/composables/useResonans'
+import { pickLanguage } from '~/i18n/languages'
+import type { TParams, Translate } from '~/utils/shell'
 
-const DICTIONARIES: Record<string, Record<string, string>> = { da }
-
-export type TParams = Record<string, string | number>
-
-/** Translates `key` and fills `{name}` placeholders. Pure, so it can be tested. */
+/** Translates `key` and fills `{name}` placeholders; a number is written as the
+ *  language writes it. Pure, so it can be tested. */
 export function translate(locale: string, key: string, params?: TParams): string {
-  const text = DICTIONARIES[locale]?.[key] ?? key
+  const { code, format, texts } = pickLanguage(locale)
+  const text = texts[key] ?? key
   if (!params) return text
-  return text.replaceAll(/\{(\w+)\}/g, (whole, name: string) => (name in params ? String(params[name]) : whole))
+  return text.replaceAll(/\{(\w+)\}/g, (whole, name: string) => {
+    const v = params[name]
+    if (v === undefined) return whole
+    return typeof v === 'number' ? v.toLocaleString(format ?? code) : v
+  })
+}
+
+/** A date, or a date and time, as the language writes it; '' for none. */
+export function formatDate(locale: string, iso: string | null | undefined, time = false): string {
+  if (!iso) return ''
+  const { code, format } = pickLanguage(locale)
+  return new Date(iso).toLocaleString(format ?? code, { dateStyle: 'medium', ...(time ? { timeStyle: 'short' } : {}) })
 }
 
 export function useT() {
-  const locale = useRuntimeConfig().public.editorLocale || 'en'
-  return { locale, t: (key: string, params?: TParams) => translate(locale, key, params) }
+  const me = useState<Me | null>('me', () => null)
+  const installation = useRuntimeConfig().public.editorLocale
+  const locale = computed(() => pickLanguage(me.value?.person.language, installation).code)
+  return {
+    /** The language now: it changes when the person is known, or chooses. */
+    locale,
+    t: ((key, params) => translate(locale.value, key, params)) as Translate,
+    date: (iso?: string | null) => formatDate(locale.value, iso),
+    dateTime: (iso?: string | null) => formatDate(locale.value, iso, true),
+  }
 }

@@ -75,7 +75,7 @@ async function run(fn: () => Promise<MediaAsset>) {
     emit('changed', await fn())
     saved.value = props.asset.id === id
   } catch (e) {
-    refused.value = { id, problem: problemOf(e) }
+    refused.value = { id, problem: problemOf(t, e) }
   } finally {
     busy.value = false
   }
@@ -104,7 +104,7 @@ async function takeOut(fn: () => Promise<MediaAsset>) {
   try {
     emit('removed', await fn())
   } catch (e) {
-    refused.value = { id, problem: problemOf(e) }
+    refused.value = { id, problem: problemOf(t, e) }
     if (problem.value?.uses) uses.value = problem.value.uses
   } finally {
     busy.value = false

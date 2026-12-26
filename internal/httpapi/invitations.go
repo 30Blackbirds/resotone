@@ -38,7 +38,7 @@ func (h *Handlers) invitationError(w http.ResponseWriter, r *http.Request, err e
 	case errors.Is(err, users.ErrInvitationClosed):
 		writeJSON(w, http.StatusConflict, errBody("this invitation was already accepted"))
 	case errors.Is(err, users.ErrTooManyInvitations):
-		writeJSON(w, http.StatusConflict, errBody("this tenant has the most open invitations it can hold; revoke one first"))
+		writeJSON(w, http.StatusConflict, errBody(strings.TrimPrefix(err.Error(), users.ErrTooManyInvitations.Error()+": ")+"; revoke one first"))
 	case errors.Is(err, users.ErrInvitationInvalid):
 		// The store's own text after its sentinel: it names the field.
 		writeJSON(w, http.StatusBadRequest, errBody(strings.TrimPrefix(err.Error(), users.ErrInvitationInvalid.Error()+": ")))

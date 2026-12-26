@@ -341,16 +341,25 @@ it stores users and assigns roles itself. The decisions are in
 
 ### Accounts and mail
 
-- **Creating an account** asks for a name, an email address and a password of at least 12
-  characters. The account is confirmed by a mailed link (24 hours) before it can sign in,
+- **Creating an account** asks for a name, an email address and a password. The account is confirmed by a mailed link (24 hours) before it can sign in,
   and the person chooses the account's password again when confirming: only that password
   works, so someone who signed up with another person's address never gets in. Until then,
   signing up again with the address replaces the name and mails a new link.
   `RESONANS_SELF_REGISTRATION=off` lets only invited people create one.
+- **A password** has at least 12 characters and is not one that many people use. Resotone
+  checks that against a list it ships with, so nothing about a password leaves your server.
+  There is no demand for digits or symbols. The rule applies wherever a password is chosen;
+  passwords chosen before it keep working.
 - **Signing in** takes the password, or a mailed sign-in link that works once for 15
   minutes. **Forgot password** mails a link that works once for an hour. Both answer the
   same whether an account uses the address or not. A new password or a confirmed new
   address ends every link mailed before it, and a reset also ends every session.
+- **Disabled people:** someone who is disabled in every organisation they belong to cannot
+  sign in, and is told so. An open invitation to another organisation lets them in again,
+  so that they can accept it.
+- **The language of Studio** is English or Danish. Each person chooses it in the user menu,
+  and it follows their account; until then `EDITOR_LOCALE` applies. It is not the language
+  of your content.
 - **My account** (from the profile page) changes the name, the address (confirmed by a link
   sent to the new address) and the password. Changing the address or the password asks for
   the current password.
@@ -359,7 +368,8 @@ it stores users and assigns roles itself. The decisions are in
   invited address needs no separate confirmation. Accepting opens the project the
   invitation gives. Signed in as someone else, the page offers to switch account.
 - **A confirmation link that no longer works** says why: an expired one offers a new link, a
-  used one the sign-in screen.
+  used one the sign-in screen. A sign-in link that expired or was used can be sent again
+  from the page it opens.
 - **Passwords** are stored as argon2id hashes. Sessions and links are random tokens of
   which the database keeps only a SHA-256. The one exception is a mail still waiting to be
   sent: the outbox keeps its text, link included, until the mail is sent or given up, then
@@ -566,7 +576,7 @@ What to know before you hand one out:
   not a user: it creates no user record, and the audit log names it by its id.
 - **A leaked key works until you revoke it** (or until `expiresAt`). Set an expiry for
   anything temporary, and check `lastUsedAt` in the list for keys nobody uses.
-- A tenant holds at most 100 keys that are not revoked.
+- A tenant holds at most 100 keys that are not revoked (`RESONANS_MAX_KEYS_PER_PROJECT`).
 
 The three routes are admin only, reads included. Creating and revoking are written to the
 log with the administrator's user id, the key's id and its role or access, never the key or its name,
@@ -652,6 +662,17 @@ then offers no "New organisation" and tells a newcomer to ask the administrator:
 docker compose run --rm api admin org-create --name "Agency" --slug agency --sub <owner-sub>
 docker compose run --rm api admin project-create --org agency --name "Site" [--id <tenant-uuid>]
 ```
+
+**How much can be created.** So that a loop or a hostile caller cannot fill the database, the
+server stops at a number, answers `409` and names the limit. Set your own with these; lowering
+one takes nothing away, it only refuses the next:
+
+| Variable | Default | What it limits |
+| --- | --- | --- |
+| `RESONANS_MAX_ORGS_PER_PERSON` | 20 | Organisations one person can belong to |
+| `RESONANS_MAX_PROJECTS_PER_ORG` | 200 | Projects in an organisation, the ones in the bin included |
+| `RESONANS_MAX_INVITATIONS_PER_ORG` | 200 | Open invitations in an organisation |
+| `RESONANS_MAX_KEYS_PER_PROJECT` | 100 | API keys in a project that are not revoked |
 
 `project-create --id` adopts an existing tenant id, which is how content written before
 this release, or a tenant id your provider already issues, becomes a project. An
@@ -842,6 +863,7 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 | Field | Where | Source | Why |
 | --- | --- | --- | --- |
 | `sub`, `issuer`, `display_name`, `email`, `last_login_at` | `people` | as for `users` below, once per person rather than per tenant; `email` also from the provider's user information, when an invitation is accepted with it | Identify the person across organisations and projects. Earlier releases kept this in `users`, which this release keeps, read-only, for one release. |
+| `language` | `people` | the person, in Studio's user menu | The language Studio is shown in. |
 | `role`, `status` | `org_members`, `project_members` | an owner or admin, `admin` commands, or an invitation | What the person may do in an organisation and in each project. |
 | `email`, roles, `created_by`, `accepted_by`, dates | `org_invitations` | an organisation admin | An invitation to an address; kept after it closes, as the record of who let whom in. |
 | `sub` and `issuer` | `users` | the access token | Identify the user. |
@@ -885,7 +907,7 @@ transaction:
 
 | Table | What erase does |
 | --- | --- |
-| `people` | The row stays, so content, versions, comments, webhook events, API keys and invitations that hold the person's id keep resolving. Name, address and last sign-in are cleared; issuer and `sub` are replaced, so nobody can sign in as this person again. |
+| `people` | The row stays, so content, versions, comments, webhook events, API keys and invitations that hold the person's id keep resolving. Name, address, language and last sign-in are cleared; issuer and `sub` are replaced, so nobody can sign in as this person again. |
 | `accounts` | Deleted: the address and the password hash. |
 | `auth_links` | Deleted: every link mailed to the person, and the addresses they went to. |
 | `auth_sessions` | Deleted: every session ends. |

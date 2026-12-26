@@ -13,7 +13,8 @@ const pageDirty = ref(false)
 stubNuxt()
 const { useLeaveGuard, useLeaveQuestion, useOverlayDirty } = await import('./useLeaveGuard')
 vi.stubGlobal('useShell', () => ({ overlayDirty: useOverlayDirty() }))
-vi.stubGlobal('useResonans', () => ({ me: readMe }))
+const setLanguage = vi.fn(async (_code: string) => {})
+vi.stubGlobal('useResonans', () => ({ me: readMe, setLanguage }))
 const enabled = ref(true)
 vi.stubGlobal('useAuth', () => ({ enabled, user: ref({}) }))
 const config = ref<{ organisationCreation: boolean } | null>(null)
@@ -242,5 +243,23 @@ describe('ending one\'s own access (US-R026, US-R031, US-R045, US-R049)', () => 
     expect(ws.org.value?.id).toBe('o2')
     expect(ws.projectOpen.value).toBe(true)
     expect(navigateTo).not.toHaveBeenCalled()
+  })
+})
+
+describe('US-R011 AC-5: the language of the interface', () => {
+  it('is kept on the account, and used at once', async () => {
+    const ws = useWorkspace()
+    ws.me.value = { ...me, person: { id: 'u1' } } as never
+    await ws.chooseLanguage('da')
+    expect(setLanguage).toHaveBeenCalledWith('da')
+    expect(useWorkspace().me.value?.person).toEqual({ id: 'u1', language: 'da' })
+  })
+
+  it('stays as it was when it could not be saved', async () => {
+    const ws = useWorkspace()
+    ws.me.value = { ...me, person: { id: 'u1', language: 'en' } } as never
+    setLanguage.mockRejectedValueOnce(new Error('down'))
+    await expect(ws.chooseLanguage('da')).rejects.toThrow()
+    expect(useWorkspace().me.value?.person.language).toBe('en')
   })
 })

@@ -33,7 +33,7 @@ As a new person, I want to create an account with my name, email and a password,
 - The screen links to "Sign in" and says that I can create an organisation once I am in (E2E).
 - An account made here is a person with issuer `resotone`; it is never linked automatically to a person of the same human from another provider (OQ-16) (Integration).
 - Only people in an installation that allows self-registration can reach this screen. [CLARIFY C-1: may the operator turn self-registration off? The use case assumes it is allowed and says the redesign does not decide.]
-- [CLARIFY C-3: any password rule beyond the length?]
+- Well-known and common passwords are refused, whatever their case, from a list that is part of Resotone; no outside service is asked, and no digits or symbols are demanded. The rule is one and the same wherever a password is chosen: here, on the confirmation link, from an invitation, after "Forgot password" and in "My account". The message says that too many people use the password. A password chosen before the rule still signs in (Unit, API).
 
 ```gherkin
 Scenario: Create an account
@@ -115,7 +115,7 @@ As an account holder, I want to sign in with my email and password, so that I ca
 - After a correct sign-in Studio opens the projects overview of my organisation (US-R040) (E2E).
 - A wrong email or a wrong password gives one and the same message that does not say which was wrong, and the screen stays (assumed) (E2E, API).
 - An account whose email is not confirmed is not signed in and gets the same message as a wrong password; next to it Studio offers to send the confirmation link again (US-R002) (E2E, API).
-- A disabled person gets "account disabled" and is not signed in (US-R032) (API).
+- A person who is disabled in every organisation they belong to gets "account disabled" and is not signed in, with a password or with a link; someone disabled in one of several, or with an open invitation to another organisation, still signs in (US-R032) (API).
 - A session is created on success; the browser never holds the token itself (Integration).
 - Which organisation opens first when I belong to several is not stated; the draft opens the one I used last. [CLARIFY C-7: confirm "last used organisation first"; what if I have never used one, or it was deleted?]
 - Cached browser state from another person on the same device is not reused after sign-in (E2E).
@@ -177,7 +177,7 @@ Scenario: Too many attempts
 As an account holder, I want to receive a sign-in link by email, so that I can get in without typing a password.
 - "Email me a sign-in link" asks for Email and shows "Check your email": the link was sent and works for 15 minutes (E2E).
 - Opening the link signs me in and opens the projects overview (E2E, API).
-- A link older than 15 minutes, or already used, says it has expired and offers a new one; a link works once (assumed) (API, E2E).
+- A link older than 15 minutes, or already used, says it has expired and offers **Send again**, which mails a new one to the address the old one was for; a link works once (API, E2E).
 - An unknown email shows the same "Check your email" screen and sends nothing that proves the address is unknown (assumed) (API).
 - "Back to sign in" returns to the sign-in screen (E2E).
 - The button is available only when the installation can send mail (US-R014) (E2E).
@@ -368,7 +368,7 @@ As a signed-in person, I want to change my name, email, password and language, s
 - Changing the password asks for the current one and offers to sign out other sessions (assumed) (E2E).
 - "Language" is the language of Studio's own interface, not of the content (assumed) (E2E).
 - For a person who signs in through single sign-on, the screen explains which fields belong to the provider (assumed) (E2E).
-- [CLARIFY C-12: the account screen is "not designed"; the items above are assumptions. Which fields, which confirmations, and which languages Studio is offered in are open.]
+- Studio is offered in English and Danish. The choice is made in the user menu and kept on my account, so it follows me to another browser; until I choose, the installation's language applies. All text of the interface follows it: Grundtone's own texts, refusals from the API, dates and numbers. A new language is one dictionary file and one entry in the list of languages, and a test fails when a text is missing in one language or is written in the code (Unit, API).
 
 ```gherkin
 Scenario: Change my name
@@ -379,7 +379,7 @@ Scenario: Change my name
 
 **Operations**
 - Role: any signed-in person, own account only.
-- API: `GET|PATCH /api/v1/me/account`; `400` invalid, `409` email in use (answered without revealing who has it, as US-R001 where possible).
+- API: `GET|PATCH /api/v1/me/account`, and `PATCH /api/v1/me` for the language, which a person from single sign-on has too; `400` invalid, `409` email in use (answered without revealing who has it, as US-R001 where possible).
 - User feedback: saved toast; field errors inline; email change says "check the new address".
 - Activity: `account.updated` (field names only).
 - Telemetry and errors: `account.updated`; Sentry only unexpected; no personal data.
@@ -413,7 +413,7 @@ Scenario: Two first requests at once
 As a signed-in person, I want Studio to know my organisations, my projects and my role in each, so that I only see what is mine and so a changed role shows up.
 - "Who am I" returns the person (id, display name, email) and, for each organisation, id, name, slug, my role and status, and the projects I reach: id, name, slug, effective role, and `via` ("direct" or "organisation") (API).
 - It also returns my pending invitations (US-R037) (API).
-- The list of projects is capped at 200 and paginated beyond (API).
+- The list of projects is capped at 200, and `truncated` says that there are more; `GET /api/v1/projects` gives them all in pages (API).
 - A person in several organisations sees all of them with a different role in each (API).
 - A person disabled in one organisation still gets the others; the disabled one shows as disabled with no projects (US-R032) (API).
 - Soft-deleted organisations and projects are not listed (API).
@@ -723,7 +723,7 @@ Scenario: Viewer needs more access
 As an organisation admin or owner, I want to add someone I can already see, so that they join without an invitation.
 - The person must be someone I can already see (they share an organisation or project with me); there is no email search over the installation (API).
 - The role is `owner`, `admin` or `member`, never above my own; admins add members and admins, owners add any (API).
-- The target must be active: not erased and not disabled in this organisation (API).
+- The target must be active: not erased, and not disabled in this organisation (`409`; enable them instead) (API).
 - Adding someone who is already a member with the same role answers `200` unchanged; with another role `409 already a member; change the role instead` (API).
 - To bring in someone unknown, use an invitation (US-R035) (E2E).
 - Errors: `400`, `403`, `404` person not visible, `409` (API).
@@ -751,7 +751,7 @@ As an organisation owner or admin, I want to change someone's role in the organi
 - Demoting the last active owner is refused with `409 last owner` (US-R033) (API).
 - I may change my own role (an admin may step down; an owner may step down if another active owner exists) (API).
 - A lower organisation role removes implicit project access at once; explicit project memberships are untouched (Integration).
-- Two owners demoting each other at the same moment: exactly one succeeds, the other gets `409 last owner` (Integration).
+- Two owners demoting each other at the same moment: exactly one succeeds. The other gets `409 last owner`, or `403` when their own demotion was there first (Integration).
 
 ```gherkin
 Scenario: Admin cannot make an owner
@@ -995,7 +995,7 @@ Scenario: Unverified address
 
 ### US-R038 - Caps stop runaway creation
 As an installation operator, I want limits on how much can be created, so that a loop or a hostile caller cannot fill the database.
-- Proposed defaults, all configurable: organisations created per person 20, projects per organisation 200, open invitations per organisation 200, active API keys per project 100; members per organisation not capped (API).
+- Proposed defaults, each a setting of the installation (`RESONANS_MAX_*`): organisations created per person 20, projects per organisation 200, open invitations per organisation 200, active API keys per project 100. Lowering one takes nothing away; members per organisation not capped (API).
 - Over a cap the request is `409` and the message names the cap (API).
 - [CLARIFY C-17: the numbers are proposals in the use case; confirm or change them.]
 
@@ -2014,7 +2014,6 @@ New clarifications from the accounts, organisations and project use cases (assum
 |---|---|---|
 | C-1 | May the operator turn self-registration off? The use case assumes it is allowed. | US-R001 |
 | C-2 | Answered: the sign-in rate-limit rule is `DefaultLimits` in `internal/accounts/throttle.go`. | US-R004 |
-| C-3 | Any password rule beyond "at least 12 characters"? | US-R001 |
 | C-4 | How mail sending is made durable (queue, retry, give-up) is not designed. | US-R001 |
 | C-5 | Answered: the person chooses the password on the confirmation page and is then signed in. | US-R002 |
 | C-6 | Answered for US-R002: 5 mails per address an hour. Open: is "Send again" wanted on the email-link screen? | US-R002, R005 |
@@ -2023,7 +2022,6 @@ New clarifications from the accounts, organisations and project use cases (assum
 | C-9 | Lifetime of the reset link, and do all other sessions end after a reset? | US-R007 |
 | C-10 | Does resetting a password confirm an unconfirmed address? (Assumed no.) | US-R007 |
 | C-11 | Warning on log out with unsaved editor changes: not designed. | US-R010 |
-| C-12 | The "My account" screen and language list are not designed. | US-R011 |
 | C-13 | Answered: no self-registration without mail; the inviter passes the invitation link on. | US-R014, R381 |
 | C-14 | Answered: the text stays as built. | US-R020 |
 | C-15 | Answered: Owner, Admin and Member. | US-R027 |

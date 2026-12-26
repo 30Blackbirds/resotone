@@ -38,9 +38,10 @@ import (
 // authenticates.
 
 const (
-	// maxKeysPerTenant bounds the keys a tenant holds that are not revoked.
-	maxKeysPerTenant = 100
-	maxKeyNameLen    = 100
+	// DefaultMaxKeys bounds the keys a tenant holds that are not revoked,
+	// where the operator sets nothing else (RESONANS_MAX_KEYS_PER_PROJECT).
+	DefaultMaxKeys = 100
+	maxKeyNameLen  = 100
 	// keyUseRefresh is how stale last_used_at may get before a request writes
 	// it again, so that reads through a key do not all become writes.
 	keyUseRefresh = 5 * time.Minute
@@ -51,11 +52,16 @@ var (
 	ErrKeyNotFound = errors.New("users: no such API key")
 	// ErrKeyInvalid: the request to create a key cannot be honored as given.
 	ErrKeyInvalid = errors.New("users: invalid API key request")
-	// ErrTooManyKeys: the tenant is at maxKeysPerTenant; revoke one first.
+	// ErrTooManyKeys: the tenant holds the most keys it can; revoke one first.
 	ErrTooManyKeys = errors.New("users: too many API keys")
 	// ErrKeyNameTaken: a live delivery key of the tenant has the name.
 	ErrKeyNameTaken = errors.New("users: a key with this name already exists")
 )
+
+// tooManyKeys is ErrTooManyKeys with the limit in words an administrator reads.
+func tooManyKeys(most int) error {
+	return fmt.Errorf("%w: a project can hold at most %d API keys, a limit set for this installation; revoke one first", ErrTooManyKeys, most)
+}
 
 var keyPattern = regexp.MustCompile(`^(rsk_|rk_pub_|rk_prv_)([0-9a-f]{32})_([0-9a-f]{32})_([A-Za-z0-9_-]{43})$`)
 
@@ -297,8 +303,8 @@ func (s *PostgresStore) CreateKey(ctx context.Context, tenant uuid.UUID, in NewA
 		if err := tx.QueryRow(ctx, `select count(*) from resonans_app.api_keys where tenant_id = $1 and revoked_at is null`, tenant).Scan(&active); err != nil {
 			return fmt.Errorf("users: count keys: %w", err)
 		}
-		if active >= maxKeysPerTenant {
-			return ErrTooManyKeys
+		if active >= s.MaxKeys {
+			return tooManyKeys(s.MaxKeys)
 		}
 		k, err = scanKey(tx.QueryRow(ctx, `
 			insert into resonans_app.api_keys (tenant_id, name, role, access, secret_hash, key_hint, created_by, expires_at)
@@ -438,8 +444,8 @@ func (m *MemoryStore) CreateKey(_ context.Context, tenant uuid.UUID, in NewAPIKe
 			return APIKey{}, "", ErrKeyNameTaken
 		}
 	}
-	if active >= maxKeysPerTenant {
-		return APIKey{}, "", ErrTooManyKeys
+	if active >= m.MaxKeys {
+		return APIKey{}, "", tooManyKeys(m.MaxKeys)
 	}
 	secret, hash, err := newSecret()
 	if err != nil {

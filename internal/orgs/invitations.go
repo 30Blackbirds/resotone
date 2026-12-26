@@ -88,11 +88,13 @@ const openInvitation = `i.accepted_at is null and i.revoked_at is null and i.dec
 // The refusals both invitation routes share; the project route maps them to
 // its own errors.
 var (
-	errAlreadyMember      = coded("already_member", conflict("a member already has this address; change their role instead"))
-	errTooManyInvitations = coded("too_many_invitations", conflict("an organisation can have at most %d open invitations", MaxOpenInvitationsPerOrg))
-	errAlreadyInvited     = coded("already_invited", conflict("already invited"))
-	errAlreadyAccepted    = conflict("the invitation was already accepted")
+	errAlreadyMember   = coded("already_member", conflict("a member already has this address; change their role instead"))
+	errAlreadyInvited  = coded("already_invited", conflict("already invited"))
+	errAlreadyAccepted = conflict("the invitation was already accepted")
 )
+
+// codeTooManyInvitations is an invitation past the organisation's cap.
+const codeTooManyInvitations = "too_many_invitations"
 
 // invitationDays is a new invitation's lifetime in days: the default for 0.
 func invitationDays(days int) (int, error) {
@@ -128,8 +130,9 @@ func (t *txn) newInvitation(org uuid.UUID, email string, role OrgRole, by *uuid.
 		where i.org_id = $1 and `+openInvitation+` and i.expires_at > now()`, org).Scan(&open); err != nil {
 		return Invitation{}, fmt.Errorf("orgs: count invitations: %w", err)
 	}
-	if open >= MaxOpenInvitationsPerOrg {
-		return Invitation{}, errTooManyInvitations
+	if open >= t.caps.OpenInvitationsPerOrg {
+		return Invitation{}, coded(codeTooManyInvitations,
+			conflict("an organisation can have at most %d open invitations, a limit set for this installation", t.caps.OpenInvitationsPerOrg))
 	}
 	link, linkHash := secret.New()
 	in, err := scanInvitation(t.QueryRow(t.ctx, `insert into resonans_app.org_invitations as i
@@ -385,14 +388,15 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 	return acc, nil
 }
 
-// orgCap refuses a person who already belongs to MaxOrgsPerPerson organisations.
+// orgCap refuses a person who already belongs to the most organisations one
+// person can.
 func (t *txn) orgCap(person uuid.UUID) error {
 	var n int
 	if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.org_members where person_id = $1`, person).Scan(&n); err != nil {
 		return fmt.Errorf("orgs: count organisations: %w", err)
 	}
-	if n >= MaxOrgsPerPerson {
-		return coded("too_many_organisations", conflict("a person can belong to at most %d organisations", MaxOrgsPerPerson))
+	if n >= t.caps.OrgsPerPerson {
+		return coded("too_many_organisations", conflict("a person can belong to at most %d organisations, a limit set for this installation", t.caps.OrgsPerPerson))
 	}
 	return nil
 }
@@ -566,7 +570,7 @@ func (t *txn) replace(org, caller, id uuid.UUID, role OrgRole, email string) err
 // administers lists the projects of org that caller, an ordinary member of it,
 // administers, and leaves the transaction scoped to org.
 func (t *txn) administers(org, caller uuid.UUID) ([]uuid.UUID, error) {
-	projects, _, err := t.myProjects(caller, 0)
+	projects, err := t.myProjects(caller)
 	if err != nil {
 		return nil, err
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/components"
+	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -402,13 +403,8 @@ func (h *Handlers) check(ctx context.Context, tenant uuid.UUID, docType string, 
 	if _, ok := reg.DocType(docType); !ok {
 		return []schema.Problem{{Rule: "unknownComponent", Message: "the project has no component " + docType}}, nil
 	}
-	opt.DefaultLocale, opt.Lookups = h.defaultLocale, &lookups{h: h, ctx: ctx, tenant: tenant}
-	if h.media != nil {
-		rules, err := h.media.Rules(ctx, tenant)
-		if err != nil {
-			return nil, err
-		}
-		opt.ProjectRequiresAlt = rules.RequireAlt
+	if err := h.projectRules(ctx, tenant, &opt); err != nil {
+		return nil, err
 	}
 	problems, err := schema.CheckRules(reg, docType, body, opt)
 	if err != nil {
@@ -418,6 +414,41 @@ func (h *Handlers) check(ctx context.Context, tenant uuid.UUID, docType string, 
 		problems = []schema.Problem{}
 	}
 	return problems, nil
+}
+
+// projectRules fills in what the project itself decides about the rules, and
+// where they look things up.
+func (h *Handlers) projectRules(ctx context.Context, tenant uuid.UUID, opt *schema.RuleOptions) error {
+	opt.DefaultLocale, opt.Lookups = h.defaultLocale, &lookups{h: h, ctx: ctx, tenant: tenant}
+	if h.media == nil {
+		return nil
+	}
+	rules, err := h.media.Rules(ctx, tenant)
+	opt.ProjectRequiresAlt = rules.RequireAlt
+	return err
+}
+
+// flagBroken counts, for every item, the rules that keep it from being
+// published (US-R209). Counted when the list is read, so a changed component
+// shows at once; what one item looks up is kept for the rest.
+func (h *Handlers) flagBroken(ctx context.Context, tenant uuid.UUID, items []content.TreeItem) error {
+	reg := schema.FromContext(ctx)
+	var opt schema.RuleOptions
+	if err := h.projectRules(ctx, tenant, &opt); err != nil {
+		return err
+	}
+	for i, it := range items {
+		if _, ok := reg.DocType(it.Type); !ok {
+			items[i].Problems = 1
+			continue
+		}
+		problems, err := schema.CheckRules(reg, it.Type, it.Body, opt)
+		if err != nil {
+			return err
+		}
+		items[i].Problems = len(schema.Blocking(problems))
+	}
+	return nil
 }
 
 // publishCandidate is the type and body Publish would put live: the editor's

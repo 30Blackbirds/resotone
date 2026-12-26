@@ -188,7 +188,7 @@ describe('the file opened after this one', () => {
     expect(w.find('[role="alert"]').exists()).toBe(false)
     // The file it is about still says so.
     await w.setProps({ asset: inUse })
-    expect(w.get('[role="alert"]').text()).toContain('down')
+    expect(w.get('[role="alert"]').text()).toContain('We could not reach Resotone')
     w.unmount()
   })
 

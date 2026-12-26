@@ -11,7 +11,7 @@ import { apiError, describe } from '~/utils/editor/errors'
 import type { Comment, Member } from '~/utils/editor/types'
 
 const props = defineProps<{ documentId: string; componentKey: string; body: Record<string, unknown>; canResolve: (c: Comment) => boolean }>()
-const { t } = useT()
+const { t, date } = useT()
 const { editor } = useResonans()
 
 const list = ref<Comment[]>([])
@@ -54,7 +54,7 @@ async function send(parent?: string) {
     } else text.value = ''
   } catch (e) {
     // The text stays in the box.
-    error.value = t(describe('comment', apiError(e)))
+    error.value = describe(t, 'comment', apiError(e))
   } finally {
     sending.value = false
   }
@@ -65,12 +65,12 @@ async function setResolved(c: Comment, resolved: boolean) {
     const next = await editor.setResolved(c.id, resolved)
     list.value = list.value.map((x) => (x.id === next.id ? next : x))
   } catch (e) {
-    error.value = t(describe('other', apiError(e)))
+    error.value = describe(t, 'other', apiError(e))
   }
 }
 
 const label = (key: string) => componentLabel(key, keys.value)
-const when = (iso: string) => t(relativeTime(iso))
+const when = (iso: string) => relativeTime(t, date, iso)
 </script>
 
 <template>
@@ -84,7 +84,7 @@ const when = (iso: string) => t(relativeTime(iso))
           <div>
             <p class="cm__meta">
               <strong>{{ c.authorName || t('Someone') }}</strong>
-              <span v-if="!c.parentId"> · {{ label(c.componentKey).label }}<em v-if="label(c.componentKey).deleted"> ({{ t('component deleted') }})</em></span>
+              <span v-if="!c.parentId"> · {{ c.componentKey ? label(c.componentKey).label : t('page') }}<em v-if="label(c.componentKey).deleted"> ({{ t('component deleted') }})</em></span>
               · <time :datetime="c.createdAt">{{ when(c.createdAt) }}</time>
             </p>
             <p class="cm__text">{{ c.text }}</p>

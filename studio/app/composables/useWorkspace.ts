@@ -60,6 +60,14 @@ export function useWorkspace() {
     }
   }
 
+  /** Puts the interface in another language, here at once and on the account,
+   *  so it follows the person to their next browser (US-R011). */
+  async function chooseLanguage(code: string): Promise<void> {
+    await useResonans().setLanguage(code)
+    if (me.value) me.value = { ...me.value, person: { ...me.value.person, language: code } }
+    track('account.language_chosen', { language: code })
+  }
+
   function remember(orgId: string | null) {
     rememberedOrg.value = orgId
     if (orgId) localStorage.setItem(LS_ORG, orgId)
@@ -154,5 +162,5 @@ export function useWorkspace() {
     await navigateTo('/')
   }
 
-  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, switchOrg, openOrg, openProject, allProjects, leaveProject, leaveIfGone, endAccess, moved }
+  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, chooseLanguage, switchOrg, openOrg, openProject, allProjects, leaveProject, leaveIfGone, endAccess, moved }
 }

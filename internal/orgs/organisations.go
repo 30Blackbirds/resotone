@@ -117,10 +117,11 @@ func (t *txn) organisation(id uuid.UUID, role string) (Organisation, error) {
 	return o, nil
 }
 
-// ListOrganisations lists the organisations the caller belongs to. With
-// deleted, the deleted ones the caller owns instead.
-func (s *Store) ListOrganisations(ctx context.Context, caller uuid.UUID, deleted bool) ([]Organisation, error) {
-	out := []Organisation{}
+// ListOrganisations lists the organisations the caller belongs to, one page of
+// them, and how many there are in all. With deleted, the deleted ones the
+// caller owns instead.
+func (s *Store) ListOrganisations(ctx context.Context, caller uuid.UUID, deleted bool, page Page) ([]Organisation, int, error) {
+	out, total := []Organisation{}, 0
 	err := s.inTx(ctx, func(t *txn) error {
 		if err := t.scope("app.person_id", caller.String()); err != nil {
 			return err
@@ -144,7 +145,8 @@ func (s *Store) ListOrganisations(ctx context.Context, caller uuid.UUID, deleted
 		if err != nil {
 			return fmt.Errorf("orgs: scan organisations: %w", err)
 		}
-		for _, m := range ms {
+		total = len(ms)
+		for _, m := range pageOf(ms, page) {
 			if err := t.scope("app.org_id", m.id.String()); err != nil {
 				return err
 			}
@@ -156,7 +158,7 @@ func (s *Store) ListOrganisations(ctx context.Context, caller uuid.UUID, deleted
 		}
 		return nil
 	})
-	return out, err
+	return out, total, err
 }
 
 // GetOrganisation reads one organisation the caller belongs to.
@@ -288,6 +290,9 @@ type MePerson struct {
 	ID          uuid.UUID `json:"id"`
 	DisplayName string    `json:"displayName"`
 	Email       string    `json:"email,omitempty"`
+	// Language is the interface language the person chose, a tag like "da";
+	// absent while they follow the installation's (US-R011).
+	Language string `json:"language,omitempty"`
 }
 
 // MeOrg is one organisation in Me, with the projects the person can open.
@@ -308,13 +313,10 @@ func (s *Store) Me(ctx context.Context, caller uuid.UUID, email string) (Me, err
 		if err := t.scope("app.person_id", caller.String()); err != nil {
 			return err
 		}
-		var mail *string
-		if err := t.QueryRow(t.ctx, `select id, display_name, email from resonans_app.people where id = $1`, caller).Scan(
-			&me.Person.ID, &me.Person.DisplayName, &mail); err != nil {
+		if err := t.QueryRow(t.ctx, `select id, display_name, coalesce(email, ''), coalesce(language, '')
+			from resonans_app.people where id = $1`, caller).Scan(
+			&me.Person.ID, &me.Person.DisplayName, &me.Person.Email, &me.Person.Language); err != nil {
 			return fmt.Errorf("orgs: read person: %w", err)
-		}
-		if mail != nil {
-			me.Person.Email = *mail
 		}
 		rows, err := t.Query(t.ctx, `select o.id, o.name, o.slug, m.role, m.status
 			from resonans_app.org_members m join resonans_app.organisations o on o.id = m.org_id
@@ -329,11 +331,12 @@ func (s *Store) Me(ctx context.Context, caller uuid.UUID, email string) (Me, err
 		if err != nil {
 			return fmt.Errorf("orgs: scan organisations: %w", err)
 		}
-		projects, truncated, err := t.myProjects(caller, MaxMeProjects)
+		projects, err := t.myProjects(caller)
 		if err != nil {
 			return err
 		}
-		me.Truncated = truncated
+		me.Truncated = len(projects) > MaxMeProjects
+		projects = pageOf(projects, Page{Limit: MaxMeProjects})
 		for i := range me.Orgs {
 			if me.Orgs[i].Status != "active" {
 				continue // a disabled membership opens nothing
@@ -357,27 +360,23 @@ func (s *Store) Me(ctx context.Context, caller uuid.UUID, email string) (Me, err
 }
 
 // myProjects lists the live projects the caller holds a role in, by explicit
-// membership or through an organisation role, at most limit (0: no limit).
-func (t *txn) myProjects(caller uuid.UUID, limit int) ([]Project, bool, error) {
+// membership or through an organisation role, by name.
+func (t *txn) myProjects(caller uuid.UUID) ([]Project, error) {
 	if err := t.scope("app.person_id", caller.String()); err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	q := `select p.id, p.org_id, p.name, p.slug, p.version, p.created_at, p.deleted_at,
+	rows, err := t.Query(t.ctx, `select p.id, p.org_id, p.name, p.slug, p.version, p.created_at, p.deleted_at,
 		       pm.role, pm.status, om.role, om.status
 		from resonans_app.projects p
 		join resonans_app.org_members om on om.org_id = p.org_id and om.person_id = $1
 		join resonans_app.organisations o on o.id = p.org_id
 		left join resonans_app.project_members pm on pm.project_id = p.id and pm.person_id = $1
 		where p.deleted_at is null and o.deleted_at is null
-		order by p.name, p.id`
-	if limit > 0 {
-		q += fmt.Sprintf(" limit %d", limit+1)
-	}
-	rows, err := t.Query(t.ctx, q, caller)
+		order by p.name, p.id`, caller)
 	if err != nil {
-		return nil, false, fmt.Errorf("orgs: my projects: %w", err)
+		return nil, fmt.Errorf("orgs: my projects: %w", err)
 	}
-	var out []Project
+	out := []Project{}
 	for rows.Next() {
 		var p Project
 		var pmRole, pmStatus *string
@@ -385,7 +384,7 @@ func (t *txn) myProjects(caller uuid.UUID, limit int) ([]Project, bool, error) {
 		if err := rows.Scan(&p.ID, &p.OrgID, &p.Name, &p.Slug, &p.Version, &p.CreatedAt, &p.DeletedAt,
 			&pmRole, &pmStatus, &omRole, &omStatus); err != nil {
 			rows.Close()
-			return nil, false, fmt.Errorf("orgs: scan project: %w", err)
+			return nil, fmt.Errorf("orgs: scan project: %w", err)
 		}
 		if omStatus != "active" || (pmStatus != nil && *pmStatus != "active") {
 			continue
@@ -400,14 +399,7 @@ func (t *txn) myProjects(caller uuid.UUID, limit int) ([]Project, bool, error) {
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("orgs: my projects: %w", err)
+		return nil, fmt.Errorf("orgs: my projects: %w", err)
 	}
-	truncated := limit > 0 && len(out) > limit
-	if truncated {
-		out = out[:limit]
-	}
-	if out == nil {
-		out = []Project{}
-	}
-	return out, truncated, nil
+	return out, nil
 }

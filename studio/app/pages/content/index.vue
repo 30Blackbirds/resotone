@@ -4,12 +4,14 @@
 // chips and a status filter, most recently updated first.
 import { GTIcon } from '@grundtone/vue'
 import type { Document } from '~/composables/useResonans'
+import { errorText } from '~/utils/errorText'
 import { documentTitle } from '~/utils/fieldLayout'
 
 // A call inside the template is not compiled to a component lookup, so the row
 // rendered as an unknown <nuxtlink> element with no href. Resolve it here.
 const NuxtLink = resolveComponent('NuxtLink')
-const { t, locale } = useT()
+
+const { t, dateTime } = useT()
 const { schema, listDocuments, listDeletedDocuments, restoreDocument } = useResonans()
 const { activeId } = useSpaces()
 const cfgPub = useRuntimeConfig().public
@@ -53,7 +55,7 @@ async function restore(d: Document) {
     alert(
       status === 409
         ? t('"{title}" cannot be restored, because another page already uses the address /{slug}. Rename or delete the other page first.', { title: d.title, slug: d.slug })
-        : t('Could not restore: {message}', { message: (e as { message?: string })?.message ?? t('unknown error') }),
+        : t('Could not restore: {message}', { message: errorText(t, e) }),
     )
   } finally {
     restoring.value = ''
@@ -74,7 +76,7 @@ const rows = computed(() => {
 })
 
 function fmt(iso?: string) {
-  return iso ? new Date(iso).toLocaleString(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
+  return dateTime(iso) || '—'
 }
 function cap(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1)
@@ -89,7 +91,7 @@ function cap(s: string) {
     </div>
 
     <div class="ct__tools">
-      <input v-model="q" class="rz-input" :placeholder="t('Search content…')" style="flex: 1" />
+      <input v-model="q" class="rz-input" :placeholder="t('Search content…')" style="flex: 1; min-width: 180px" />
       <select v-model="typeFilter" :aria-label="t('Type')" class="rz-input" style="width: 170px">
         <option value="">{{ t('All types') }}</option>
         <option v-for="t in data?.types || []" :key="t" :value="t">{{ cap(t) }}</option>
@@ -181,6 +183,7 @@ function cap(s: string) {
 }
 .ct__tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 18px;
 }

@@ -38,19 +38,22 @@ const open = computed(() => mounted.value && shell.overlay.value !== null)
 
 // Choosing files (US-R290): whoever awaits useMediaOverlay().open() gets the
 // Media overlay. Closing or leaving it unanswered cancels the choice, and a
-// choice made, or cancelled in the library, closes it.
+// choice made, or cancelled in the library, closes it. Asked from a section
+// that is open already, Media opens on top of it: the section stays as it is,
+// with what was typed in it (US-R101).
 const media = useMediaOverlay()
+const pickingOver = ref(false)
 watch(
   () => media.state.open,
-  async (picking, was) => {
-    // The person stayed in the section that is open: nothing is chosen.
-    if (picking) {
-      if (!(await shell.openSection('media'))) media.cancel()
-    } else if (was && shell.overlay.value === 'media') void shell.closeOverlay()
+  (picking) => {
+    if (picking && shell.overlay.value) pickingOver.value = true
+    else if (picking) void shell.openSection('media')
+    else if (pickingOver.value) pickingOver.value = false
+    else if (shell.overlay.value === 'media') void shell.closeOverlay()
   },
 )
 watch(shell.overlay, (id) => {
-  if (id !== 'media' && media.state.open) media.cancel()
+  if (media.state.open && (pickingOver.value || id !== 'media')) media.cancel()
 })
 
 /** What the page under the overlay is called. */
@@ -60,7 +63,8 @@ function routeTitle(path: string): string {
   return t('this page')
 }
 
-const label = computed(() => sections(t).find((s) => s.id === shell.overlay.value)?.label ?? '')
+const labelOf = (id: SectionId | null) => sections(t).find((s) => s.id === id)?.label ?? ''
+const label = computed(() => labelOf(shell.overlay.value))
 const title = computed(() => t('{section} over {page}', { section: label.value, page: under.value }))
 
 function onUpdate(v: boolean) {
@@ -80,6 +84,18 @@ function onUpdate(v: boolean) {
           </template>
         </Suspense>
       </div>
+    </div>
+  </GTModal>
+  <GTModal
+    :open="pickingOver"
+    :title="t('{section} over {page}', { section: labelOf('media'), page: label })"
+    transition="none"
+    size="full"
+    @update:open="(v: boolean) => !v && media.cancel()"
+  >
+    <template #titlebar><span class="rz-overlay__esc" aria-hidden="true">esc</span></template>
+    <div v-if="pickingOver" class="rz-overlay" data-section="media">
+      <div class="rz-overlay__page"><component :is="BODIES.media" /></div>
     </div>
   </GTModal>
 </template>

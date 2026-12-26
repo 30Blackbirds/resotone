@@ -21,6 +21,7 @@ import {
 } from '~/utils/componentDraft'
 import type { ComponentKind, FieldTypeInfo, ModelComponent } from '~/utils/components'
 import { apiError } from '~/utils/editor/errors'
+import { apiText, errorText } from '~/utils/errorText'
 import { componentKinds, settingLabels, typeLabels } from '~/utils/fieldOptions'
 import { componentNameProblem, moveItem } from '~/utils/globals'
 import { track } from '~/utils/telemetry'
@@ -39,10 +40,10 @@ const { listAssets } = useResonans()
 // still decides.
 const canEdit = computed(() => !ws.role.value || atLeast(ws.role.value, 'admin'))
 
-const KINDS = componentKinds(t)
-const kindOf = (k: ComponentKind) => KINDS.find((x) => x.value === k)!
-const typeName = typeLabels(t)
-const settingName = settingLabels(t)
+const kinds = computed(() => componentKinds(t))
+const kindOf = (k: ComponentKind) => kinds.value.find((x) => x.value === k)!
+const typeName = computed(() => typeLabels(t))
+const settingName = computed(() => settingLabels(t))
 
 const components = ref<ModelComponent[]>([])
 const types = ref<FieldTypeInfo[]>([])
@@ -59,7 +60,7 @@ async function load() {
     track('components.viewed', { components: components.value.length })
     show(wanted.value)
   } catch (e) {
-    loadError.value = apiError(e).message
+    loadError.value = errorText(t, e)
   } finally {
     loading.value = false
   }
@@ -75,7 +76,7 @@ onMounted(() => {
 const onlyUnused = ref(false)
 const unused = computed(() => components.value.filter((c) => c.usage?.unused).length)
 const groups = computed(() =>
-  KINDS.map((k) => ({ ...k, items: components.value.filter((c) => c.kind === k.value && (!onlyUnused.value || c.usage?.unused)) })).filter((g) => g.items.length),
+  kinds.value.map((k) => ({ ...k, items: components.value.filter((c) => c.kind === k.value && (!onlyUnused.value || c.usage?.unused)) })).filter((g) => g.items.length),
 )
 function filterUnused(on: boolean) {
   onlyUnused.value = on
@@ -164,6 +165,7 @@ const usedBy = computed(() => (current.value?.usage?.fields ?? []).map((ref) => 
 const error = ref('')
 const stale = ref(false)
 const problems = ref<{ field?: string; setting: string; message: string }[]>([])
+const problemSays = (p: { message: string }) => apiText(t, p.message) ?? t('Something in the form is not right. Check it and try again.')
 const errors = computed(() =>
   Object.fromEntries(problems.value.filter((p) => p.field === field.value?.name).map((p) => [p.setting, p.message])),
 )
@@ -176,12 +178,12 @@ function clearErrors() {
 function refuse(e: unknown, c: ModelComponent) {
   const err = apiError(e)
   if (!isOpen(c)) {
-    toast.error(`${c.name}: ${err.message}`)
+    toast.error(`${c.name}: ${errorText(t, err)}`)
     return
   }
   const { data } = err
   if (Array.isArray(data.problems)) {
-    problems.value = data.problems as typeof problems.value
+    problems.value = (data.problems as typeof problems.value).map((p) => ({ ...p, message: problemSays(p) }))
     error.value = t('Fix this before saving')
     return
   }
@@ -191,7 +193,7 @@ function refuse(e: unknown, c: ModelComponent) {
     error.value = t('The component already has a field with this name. A deleted field keeps its name.')
   } else if (typeof data.setting === 'string') {
     const p = data.preview as TypePreview
-    const setting = data.setting === 'type' ? t('Type') : (settingName[data.setting] ?? data.setting)
+    const setting = data.setting === 'type' ? t('Type') : (settingName.value[data.setting] ?? data.setting)
     error.value = t('Changing "{setting}" of {field} would lose {lost} of {values} stored values, so it is not saved.', { setting, field: String(data.field), lost: p.lost, values: p.values })
   } else if (err.status === 409) {
     stale.value = true
@@ -199,7 +201,7 @@ function refuse(e: unknown, c: ModelComponent) {
   } else if (err.status === 0) {
     error.value = t('Could not save, your changes are kept')
   } else {
-    error.value = err.message
+    error.value = errorText(t, err)
   }
 }
 
@@ -280,7 +282,7 @@ const addingError = computed(() => {
   const why = adding.tried ? fieldNameProblem(adding.name, takenNames.value) : ''
   return why ? nameMessage(why) : ''
 })
-const offered = computed(() => types.value.filter((x) => x.offered).map((x) => ({ value: x.type, label: typeName[x.type] ?? x.label })))
+const offered = computed(() => types.value.filter((x) => x.offered).map((x) => ({ value: x.type, label: typeName.value[x.type] ?? x.label })))
 function startAdd() {
   Object.assign(adding, { open: true, copyOf: '', name: '', type: 'string', required: false, i18n: true, tried: false })
 }
@@ -329,7 +331,7 @@ async function changeType(type: FieldType) {
     }
     if (!isOpen(c)) return
   }
-  Object.assign(retype, { next: nextField, preview, dropped: droppedSettings(f, nextField).map((s) => settingName[s] ?? s) })
+  Object.assign(retype, { next: nextField, preview, dropped: droppedSettings(f, nextField).map((s) => settingName.value[s] ?? s) })
   if (preview?.values || retype.dropped.length) retype.open = true
   else applyType()
 }
@@ -455,7 +457,7 @@ async function submit() {
     choose(name)
   } catch (e) {
     const err = apiError(e)
-    form.error = err.status === 409 ? t('The project already has a component with this name.') : err.message
+    form.error = err.status === 409 ? t('The project already has a component with this name.') : errorText(t, err)
   } finally {
     form.busy = false
   }
@@ -621,7 +623,7 @@ async function remove() {
       <GTStack as="form" @submit.prevent="submit">
         <GTAlert v-if="form.error" variant="error" role="alert">{{ form.error }}</GTAlert>
         <GTInput v-model="form.name" :label="t('Technical name')" name="component-name" block required :error-text="formError" @input="form.warned = false" />
-        <GTRadioGroup v-if="!form.renaming" v-model="form.kind" :label="t('Kind')" name="component-kind" :options="KINDS.map((k) => ({ value: k.value, label: k.about }))" />
+        <GTRadioGroup v-if="!form.renaming" v-model="form.kind" :label="t('Kind')" name="component-kind" :options="kinds.map((k) => ({ value: k.value, label: k.about }))" />
         <GTAlert v-if="form.renaming && form.warned" variant="warning" role="alert">
           {{ t('The site reads this component by name. Documents that follow the new name: {n}. Change the site as well, or it will stop finding it.', { n: current?.usage?.documents ?? 0 }) }}
         </GTAlert>

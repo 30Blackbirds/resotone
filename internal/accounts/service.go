@@ -44,6 +44,12 @@ type Invitations interface {
 	AcceptLink(ctx context.Context, person uuid.UUID, email string, hash []byte) (orgs.Acceptance, error)
 }
 
+// Standing is what signing in asks of the organisations: whether the person is
+// disabled in every one they belong to and invited to no other.
+type Standing interface {
+	DisabledEverywhere(ctx context.Context, person uuid.UUID, email string) (bool, error)
+}
+
 // Deps are the service's collaborators.
 type Deps struct {
 	Store   Store
@@ -52,8 +58,10 @@ type Deps struct {
 	Mail        mail.Queue
 	Clock       Clock
 	Invitations Invitations
-	Settings    Settings
-	Logger      *slog.Logger
+	// Standing is nil where there are no organisations: nobody is disabled.
+	Standing Standing
+	Settings Settings
+	Logger   *slog.Logger
 }
 
 // Service is the accounts use cases.
@@ -63,6 +71,7 @@ type Service struct {
 	queue       mail.Queue
 	clock       Clock
 	invitations Invitations
+	standing    Standing
 	cfg         Settings
 	log         *slog.Logger
 }
@@ -83,7 +92,7 @@ func New(d Deps) *Service {
 	}
 	return &Service{
 		store: d.Store, limiter: d.Limiter, queue: d.Mail, clock: d.Clock,
-		invitations: d.Invitations, cfg: d.Settings, log: d.Logger,
+		invitations: d.Invitations, standing: d.Standing, cfg: d.Settings, log: d.Logger,
 	}
 }
 
@@ -221,7 +230,19 @@ type Person struct {
 	Email string    `json:"email"`
 }
 
+// startSession signs a in, whichever way they proved who they are. That proof
+// comes first, so only the person learns that they are disabled.
 func (s *Service) startSession(ctx context.Context, a Account, method string) (SignedIn, error) {
+	if s.standing != nil {
+		disabled, err := s.standing.DisabledEverywhere(ctx, a.ID, a.Email)
+		if err != nil {
+			return SignedIn{}, err
+		}
+		if disabled {
+			s.log.InfoContext(ctx, "auth.signin.disabled", "method", method)
+			return SignedIn{}, ErrDisabled
+		}
+	}
 	raw, hash := newSessionToken()
 	now := s.clock.Now()
 	ss := Session{Hash: hash, Person: a.ID, Method: method, Expires: now.Add(SessionLifetime)}
@@ -470,20 +491,27 @@ func (s *Service) confirmAgain(ctx context.Context, email string) error {
 // the address that link was sent to. The old link ends with the new one's
 // issue, so a refusal leaves it as it was.
 func (s *Service) ResendConfirmationByLink(ctx context.Context, source, token string) error {
-	if err := s.needMail(); err != nil {
-		return err
-	}
-	if !wellFormed(token) {
-		return ErrLinkInvalid
-	}
-	if err := s.gate(ctx, source); err != nil {
-		return err
-	}
-	email, err := s.store.LinkEmail(ctx, HashToken(token), PurposeConfirm)
+	email, err := s.linkAddress(ctx, source, token, PurposeConfirm)
 	if err != nil {
-		return linkError(err)
+		return err
 	}
 	return s.confirmAgain(ctx, email)
+}
+
+// linkAddress is the address a link of purpose was sent to, for the page of a
+// link that no longer works: it knows only the link.
+func (s *Service) linkAddress(ctx context.Context, source, token string, purpose Purpose) (string, error) {
+	if err := s.needMail(); err != nil {
+		return "", err
+	}
+	if !wellFormed(token) {
+		return "", ErrLinkInvalid
+	}
+	if err := s.gate(ctx, source); err != nil {
+		return "", err
+	}
+	email, err := s.store.LinkEmail(ctx, HashToken(token), purpose)
+	return email, linkError(err)
 }
 
 // use spends a link token for one of purposes.
@@ -611,14 +639,28 @@ func (s *Service) SignIn(ctx context.Context, source, email, password string) (S
 // An unconfirmed account gets its confirmation link again instead. The answer
 // is the same for any address.
 func (s *Service) RequestSignInLink(ctx context.Context, source, email string) error {
-	return s.mailTo(ctx, source, email, func(a Account) (mail.Message, error) {
+	return s.mailTo(ctx, source, email, s.newSignInLink(ctx))
+}
+
+// SignInLinkAgain is "Send again" on the page of a sign-in link that expired
+// or was used (US-R005): a new one goes to the address the link was sent to.
+func (s *Service) SignInLinkAgain(ctx context.Context, source, token string) error {
+	email, err := s.linkAddress(ctx, source, token, PurposeSignIn)
+	if err != nil {
+		return err
+	}
+	return s.mailAccount(ctx, email, s.newSignInLink(ctx))
+}
+
+func (s *Service) newSignInLink(ctx context.Context) func(Account) (mail.Message, error) {
+	return func(a Account) (mail.Message, error) {
 		if a.ConfirmedAt == nil {
 			token, err := s.issue(ctx, a.ID, PurposeConfirm, a.Email)
 			return s.confirmMail(a.Email, token), err
 		}
 		token, err := s.issue(ctx, a.ID, PurposeSignIn, a.Email)
 		return s.signInMail(a.Email, token), err
-	})
+	}
 }
 
 // ForgotPassword is US-R007's first half: a reset link for 1 hour.
@@ -629,8 +671,7 @@ func (s *Service) ForgotPassword(ctx context.Context, source, email string) erro
 	})
 }
 
-// mailTo is the shape of every "mail me a link" request: throttle, find the
-// account, and mail what build makes; nothing for an unknown address.
+// mailTo is the shape of every "mail me a link" request that names an address.
 func (s *Service) mailTo(ctx context.Context, source, email string, build func(Account) (mail.Message, error)) error {
 	if err := s.needMail(); err != nil {
 		return err
@@ -642,6 +683,12 @@ func (s *Service) mailTo(ctx context.Context, source, email string, build func(A
 	if err := s.gate(ctx, source); err != nil {
 		return err
 	}
+	return s.mailAccount(ctx, email, build)
+}
+
+// mailAccount mails what build makes to the account with this address, under
+// the address's mail limit; nothing when there is no such account.
+func (s *Service) mailAccount(ctx context.Context, email string, build func(Account) (mail.Message, error)) error {
 	if err := s.mailGate(ctx, email); err != nil {
 		return err
 	}

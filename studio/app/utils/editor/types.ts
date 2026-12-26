@@ -61,6 +61,8 @@ export interface TreeItem {
   status: EditorStatus
   updatedAt: string
   scheduledAt?: string
+  /** How many rules the draft breaks: it cannot be published until they are met. */
+  problems?: number
 }
 
 export interface Comment {

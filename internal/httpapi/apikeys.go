@@ -37,7 +37,9 @@ func (h *Handlers) keyError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, users.ErrKeyNameTaken):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "a key with this name already exists", "code": "name_taken"})
 	case errors.Is(err, users.ErrTooManyKeys):
-		writeJSON(w, http.StatusConflict, errBody("this tenant has the most API keys it can hold; revoke one first"))
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": strings.TrimPrefix(err.Error(), users.ErrTooManyKeys.Error()+": "), "code": "too_many_keys",
+		})
 	case errors.Is(err, users.ErrKeyInvalid):
 		// The store's own text after its sentinel: it names the field.
 		writeJSON(w, http.StatusBadRequest, errBody(strings.TrimPrefix(err.Error(), users.ErrKeyInvalid.Error()+": ")))

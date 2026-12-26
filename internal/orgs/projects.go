@@ -21,16 +21,16 @@ func scanProject(r pgx.Row) (Project, error) {
 	return p, err
 }
 
-// ListProjects lists every live project the caller can open, in every
-// organisation.
-func (s *Store) ListProjects(ctx context.Context, caller uuid.UUID) ([]Project, error) {
-	var out []Project
+// ListProjects lists the live projects the caller can open, in every
+// organisation: one page of them, and how many there are in all.
+func (s *Store) ListProjects(ctx context.Context, caller uuid.UUID, page Page) ([]Project, int, error) {
+	var all []Project
 	err := s.inTx(ctx, func(t *txn) error {
 		var err error
-		out, _, err = t.myProjects(caller, 0)
+		all, err = t.myProjects(caller)
 		return err
 	})
-	return out, err
+	return pageOf(all, page), len(all), err
 }
 
 // ListOrgProjects lists an organisation's projects the caller can open: all of
@@ -55,7 +55,7 @@ func (s *Store) ListOrgProjects(ctx context.Context, caller, org uuid.UUID, dele
 			out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
 			return err
 		}
-		mine, _, err := t.myProjects(caller, 0)
+		mine, err := t.myProjects(caller)
 		if err != nil {
 			return err
 		}
@@ -588,7 +588,7 @@ type relocation struct {
 	hint       string     // how to ask for that, in the refusal without it
 	source     string     // org_members.source for the members added
 	by         *uuid.UUID // the person moving it; nil for the operator
-	capped     bool       // refuse a target already at MaxProjectsPerOrg (not for the operator)
+	capped     bool       // refuse a target already at the project cap (not for the operator)
 }
 
 // relocate moves a planned project into mv.To: it adds the missing members or
@@ -625,15 +625,15 @@ func (t *txn) relocate(mv *Move, r relocation) error {
 	return nil
 }
 
-// projectCap refuses a new project in an organisation that already holds
-// MaxProjectsPerOrg, deleted ones included.
+// projectCap refuses a new project in an organisation that already holds the
+// most it can, deleted ones included.
 func (t *txn) projectCap(org uuid.UUID) error {
 	var n int
 	if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.projects where org_id = $1`, org).Scan(&n); err != nil {
 		return fmt.Errorf("orgs: count projects: %w", err)
 	}
-	if n >= MaxProjectsPerOrg {
-		return conflict("an organisation can hold at most %d projects", MaxProjectsPerOrg)
+	if n >= t.caps.ProjectsPerOrg {
+		return coded("too_many_projects", conflict("an organisation can hold at most %d projects, a limit set for this installation", t.caps.ProjectsPerOrg))
 	}
 	return nil
 }

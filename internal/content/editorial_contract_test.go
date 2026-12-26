@@ -297,6 +297,13 @@ func contractTree(t *testing.T, s editorialStore) {
 	if got := titled("midnat", "heading"); len(got) != 1 || !strings.Contains(string(got[0].TitleValue), "Midnat Havn") {
 		t.Errorf("title value = %+v", got)
 	}
+	// The body comes along only when it is asked for.
+	if got := titled("", "heading"); got[0].Body != nil {
+		t.Errorf("a body nobody asked for = %s", got[0].Body)
+	}
+	if got, err := s.Tree(ctxEd, tenantE, TreeFilter{Body: true}); err != nil || !strings.Contains(string(got[0].Body), "2027") || len(got) != 2 {
+		t.Errorf("with bodies = %+v %v", got, err)
+	}
 	if got := titled("2027", "year"); len(got) != 1 {
 		t.Errorf("number title = %+v", got)
 	}

@@ -229,6 +229,7 @@ The delivery API is read-only and serves published documents. A preview key also
 - Core: `NODE_ENV`, `LOG_LEVEL`, `PUBLIC_URL`, `DATABASE_URL`.
 - Sign-in with a provider: `RESONANS_JWT_ISSUER`, `RESONANS_JWKS_URL`, `RESONANS_JWT_AUDIENCE`, `RESONANS_TENANT_CLAIM`, `RESONANS_ROLE_CLAIM`, `RESONANS_ROLE_MAP`, `RESONANS_ROLE_CLAIM_GRANTS`, `RESONANS_REQUIRE_EMAIL_VERIFIED`, `RESONANS_USERINFO_URL`, `RESONANS_ALLOW_INSECURE_JWKS`, `RESONANS_SSO_NAME`, `RESONANS_DEV_AUTH`; in Studio `NUXT_OIDC_*`.
 - Accounts: `RESONANS_SELF_REGISTRATION`, `RESONANS_ORG_CREATION`, `RESONANS_LIMIT_SIGNIN_ACCOUNT`, `RESONANS_LIMIT_SIGNIN_SOURCE`, `RESONANS_LIMIT_MAIL`, `RESONANS_TRUSTED_PROXIES`.
+- How much can be created: `RESONANS_MAX_ORGS_PER_PERSON`, `RESONANS_MAX_PROJECTS_PER_ORG`, `RESONANS_MAX_INVITATIONS_PER_ORG`, `RESONANS_MAX_KEYS_PER_PROJECT`.
 - Mail: `RESONANS_SMTP_HOST`, `_PORT`, `_SECURITY`, `_USER`, `_PASSWORD` (or `_PASSWORD_FILE`), `RESONANS_MAIL_FROM`, `RESONANS_MAIL_FROM_NAME`, `RESONANS_MAIL_POLL`. No host means the installation sends no mail.
 - Name, addresses and theme: `RESONANS_INSTALLATION_NAME`, `RESONANS_EDITOR_URL`, `RESONANS_SUPPORT_EMAIL`, `RESONANS_DOCS_URL`, `RESONANS_CHANGELOG_URL`, `RESONANS_ISSUES_URL`, `RESONANS_THEME_INK`, `_SELECTION`, `_SELECTION_SOFT`, `_ACCENT`, `_SUCCESS`.
 - Delivery and preview: `RESONANS_DELIVERY_TOKEN`, `RESONANS_PREVIEW_SECRET`, `RESONANS_DEFAULT_LOCALE` (default `da`).
@@ -265,16 +266,16 @@ The delivery API is read-only and serves published documents. A preview key also
 
 **Rule: language.**
 - Two different languages must not be confused: the interface language of Studio and the content languages of a project.
-- Interface text is English in source; the English text is the key (`t('Save')`). Another language is a dictionary. A string with no translation shows the English, so nothing breaks. A test fails when a string has no translation or a translation is left over.
+- Interface text is English in source; the English text is the key (`t('Save')`). Another language is a dictionary. A string with no translation shows the English, so nothing breaks. A person chooses their language in the user menu; the installation's applies until then. A test fails when a string has no translation in one of the languages, when a translation is left over, and when text is written in a template or a message without `t()`.
 - Content language is per field (`i18n: true`, value per locale), per project languages with a default and a fallback.
 - Stories are written in English. Example content in Gherkin may be any language as data.
 
 **Measured.**
-- Interface: `studio/app/composables/useT.ts` (English key, optional dictionary, `{name}` placeholders, picked by `NUXT_PUBLIC_EDITOR_LOCALE`, default `en`). One dictionary exists: Danish, `studio/app/i18n/da.ts`. Test `studio/app/i18n/i18n.test.ts` fails when a `t('...')` key has no Danish, when a Danish entry has no matching key, and when Danish text stays in the source.
-- The API's messages are English and not translated.
+- Interface: `studio/app/composables/useT.ts` (English key, optional dictionary, `{name}` placeholders). The languages are listed in `studio/app/i18n/languages.ts`: English, and Danish with its dictionary `studio/app/i18n/da.ts`. The person's own choice (`people.language`, `PATCH /api/v1/me`) is used first, then `NUXT_PUBLIC_EDITOR_LOCALE`, default `en`. Dates and numbers follow the language. Test `studio/app/i18n/i18n.test.ts` fails when a `t('...')` key has no Danish, when a Danish entry has no matching key, and when Danish text stays in the source.
+- The API's messages are English. Studio translates the ones it shows by their `code`, or by their text (`studio/app/i18n/apiTexts.ts`); one it does not know becomes a general sentence in the person's language. Mails are English.
 - Content: translation per field with a value per locale; default locale `da`, set by `RESONANS_DEFAULT_LOCALE`; `?locale=` on delivery with fallback to the default (`internal/delivery/delivery.go`, `docs/api/delivery-query.md`).
 
-**Gap.** Dictionary completeness (every string has a Danish entry) is enforced by a test; a new language needs a dictionary and the same test. Right-to-left and plural rules: not measured, not handled by `translate` (only `{name}` substitution).
+**Gap.** Dictionary completeness (every string has a Danish entry) is enforced by a test; a new language needs one dictionary and one entry in the list; the same test then covers it. Right-to-left and plural rules: not measured, not handled by `translate` (only `{name}` substitution).
 
 **Rule: icons.** Studio's icons come from `@grundtone/icons`. A missing icon is added there first; Studio has no icon files or inline icon SVGs of its own.
 

@@ -379,6 +379,9 @@ func (s *MemoryStore) Tree(_ context.Context, tenantID uuid.UUID, f TreeFilter) 
 			body = dr.Body
 		}
 		it.TitleValue = fieldValue(body, f.TitleFields[d.Type])
+		if f.Body {
+			it.Body = body
+		}
 		if q != "" && !strings.Contains(strings.ToLower(it.Title), q) && !strings.Contains(strings.ToLower(it.Slug), q) && !leafContains(it.TitleValue, q) {
 			continue
 		}

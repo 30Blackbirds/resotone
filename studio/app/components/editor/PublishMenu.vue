@@ -4,7 +4,8 @@
 // cannot be undone by a click ask first, naming the page.
 import { GTButton, GTConfirmDialog, GTDateInput, GTInput, GTModal, GTOverflowMenu, GTAlert } from '@grundtone/vue'
 import type { OverflowMenuItem } from '@grundtone/vue'
-import { partsOf, scheduleLabel, scheduleProblem, toInstant } from '~/utils/editor/schedule'
+import { partsOf, scheduleProblem, toInstant } from '~/utils/editor/schedule'
+import { apiText } from '~/utils/errorText'
 import type { EditorDocument } from '~/utils/editor/types'
 
 const props = defineProps<{ doc: EditorDocument; dirty: boolean; busy: string; canPublish: boolean; canEdit: boolean }>()
@@ -15,7 +16,7 @@ const emit = defineEmits<{
   unpublish: []
   discard: []
 }>()
-const { t } = useT()
+const { t, dateTime } = useT()
 
 const confirm = ref<'' | 'unpublish' | 'discard' | 'cancel'>('')
 const later = ref(false)
@@ -42,8 +43,7 @@ function pick(item: OverflowMenuItem) {
 
 function submitLater() {
   const at = toInstant(date.value, time.value)
-  const why = scheduleProblem(at)
-  problem.value = why ? t(why) : ''
+  problem.value = scheduleProblem(t, at)
   if (problem.value || !at) return
   emit('schedule', at, (ok) => { if (ok) later.value = false })
 }
@@ -72,7 +72,7 @@ const dialog = computed(() => {
 <template>
   <div class="pm">
     <p v-if="doc.schedule" class="pm__when">
-      {{ doc.schedule.failedAt ? t('Scheduled publish failed: {reason}', { reason: doc.schedule.lastError || '' }) : t('Publishes {when}', { when: scheduleLabel(doc.schedule.publishAt) }) }}
+      {{ doc.schedule.failedAt ? t('Scheduled publish failed: {reason}', { reason: apiText(t, doc.schedule.lastError || '') ?? t('Something went wrong. Try again.') }) : t('Publishes {when}', { when: dateTime(doc.schedule.publishAt) }) }}
     </p>
     <GTButton
       v-if="canPublish"

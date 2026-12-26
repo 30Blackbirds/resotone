@@ -481,7 +481,7 @@ func TestInvitationRefusalsHaveCodes(t *testing.T) {
 	refused(http.StatusBadRequest, "invalid_email", "ada", invitationsPath(org), invite("nobody"))
 	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.org_invitations (org_id, email, org_role, expires_at)
 		select $1, 'cap' || g || '@example.test', 'member', now() + interval '1 day' from generate_series(1, $2) g`,
-		org, orgs.MaxOpenInvitationsPerOrg); err != nil {
+		org, orgs.DefaultCaps.OpenInvitationsPerOrg); err != nil {
 		t.Fatal(err)
 	}
 	refused(http.StatusConflict, "too_many_invitations", "ada", invitationsPath(org), invite(oneMorePerson.Email))
@@ -491,7 +491,7 @@ func TestInvitationRefusalsHaveCodes(t *testing.T) {
 	if _, err := e.admin.Exec(e.ctx, `with o as (insert into resonans_app.organisations (name, slug)
 		select 'cap ' || g, 'cap-' || g from generate_series(1, $2::int) g returning id)
 		insert into resonans_app.org_members (org_id, person_id, role, source) select id, $1, 'member', 'manual' from o`,
-		dee, orgs.MaxOrgsPerPerson); err != nil {
+		dee, orgs.DefaultCaps.OrgsPerPerson); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.admin.Exec(e.ctx, `delete from resonans_app.org_invitations where org_id = $1`, org); err != nil {

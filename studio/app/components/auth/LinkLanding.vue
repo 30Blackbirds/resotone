@@ -2,18 +2,29 @@
 // Where a mailed link lands: it takes the token from the #fragment, runs one
 // account action with it, and either moves on or says why it could not. The
 // sign-in link and the confirmation link differ only in what they do next.
-import { GTAlert, GTButton, GTSpinner } from '@grundtone/vue'
+// A sign-in link past its time can be sent again from here (US-R005): the old
+// link says which address it was for.
+import { GTAlert, GTButton, GTSpinner, useToast } from '@grundtone/vue'
 import type { AccountAction, AccountAnswer } from '~/composables/useAccounts'
 
-const props = defineProps<{ action: AccountAction; heading: string }>()
+const props = defineProps<{
+  action: AccountAction
+  heading: string
+  /** The action that mails the link again, for a link that can be. */
+  again?: AccountAction
+}>()
 const emit = defineEmits<{ done: [answer: AccountAnswer] }>()
 
 const { t } = useT()
 const form = useAccountForm()
+const resend = useAccountForm()
+const toast = useToast()
 const missing = ref(false)
+let token = ''
+const canSendAgain = computed(() => !!props.again && form.answer.value?.code === 'link_expired')
 
 onMounted(async () => {
-  const token = takeLinkToken()
+  token = takeLinkToken()
   if (!token) {
     missing.value = true
     return
@@ -21,6 +32,12 @@ onMounted(async () => {
   const a = await form.submit(props.action, { token })
   if (a?.ok) emit('done', a)
 })
+
+async function sendAgain() {
+  const a = await resend.submit(props.again!, { token })
+  if (a?.ok) toast.success(t('Sent again. Check your email.'))
+  else if (resend.error.value) toast.error(resend.error.value)
+}
 </script>
 
 <template>
@@ -30,6 +47,7 @@ onMounted(async () => {
     </GTAlert>
     <GTAlert v-else-if="form.error.value" variant="error" role="alert">{{ form.error.value }}</GTAlert>
     <p v-else class="ll__wait"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</p>
+    <GTButton v-if="canSendAgain" variant="primary" block class="ll__back" :loading="resend.busy.value" @click="sendAgain">{{ t('Send again') }}</GTButton>
     <GTButton v-if="missing || form.error.value" variant="outlined" block class="ll__back" @click="navigateTo('/login')">
       {{ t('Back to sign in') }}
     </GTButton>

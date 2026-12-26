@@ -18,6 +18,8 @@ describe('refusalText', () => {
     ['current_password', 'Your current password is wrong.'],
     ['sign_up_closed', 'This installation does not let people create accounts. Ask an administrator to invite you.'],
     ['no_mail', 'This installation cannot send email.'],
+    ['account_disabled', 'Your account is disabled in every organisation you belong to. Ask one of their owners or admins to enable it.'],
+    ['password_common', 'Too many people use this password, so it is easy to guess. Choose another.'],
     ['provider_account', 'Your account is managed by your sign-in provider. Change it there.'],
   ])('words %s for a person', (code, text) => {
     expect(refusalText(en, { status: 400, code })).toBe(text)

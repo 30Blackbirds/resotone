@@ -1,14 +1,12 @@
 // What the API keys screen says about a key, shared by its two lists.
-import { errorCode, errorStatus } from '~/utils/shell'
+import { errorText } from '~/utils/errorText'
+import { errorCode, errorStatus, type Translate } from '~/utils/shell'
 
-type Translate = (key: string, params?: Record<string, string | number>) => string
 
 export type DeliveryAccess = 'published' | 'preview'
 
 export const accessLabel = (t: Translate, access?: string): string =>
   access === 'preview' ? t('Drafts and published') : t('Published')
-
-export const keyDate = (iso?: string): string => (iso ? new Date(iso).toLocaleDateString() : '')
 
 /** Why the API refused to make or revoke a key, as a sentence for a person. */
 export function keyRefusal(t: Translate, e: unknown): string {
@@ -21,6 +19,5 @@ export function keyRefusal(t: Translate, e: unknown): string {
     case 409:
       return t('The project has as many keys as it can hold. Revoke one first.')
   }
-  const said = (e as { data?: { error?: string } } | null)?.data?.error
-  return t('Error: {message}', { message: said || (e as Error).message })
+  return errorText(t, e)
 }

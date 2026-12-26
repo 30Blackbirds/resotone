@@ -131,13 +131,21 @@ func CanRemoveOrgMember(caller, target OrgRole) bool {
 	return target < OrgOwner || caller >= OrgOwner
 }
 
-// Caps. Above one, the request is refused 409 and the message names the cap.
+// Caps are the installation's limits on how much can be created (US-R038).
+// Past one, the request is refused 409 and the message names it.
+type Caps struct {
+	OrgsPerPerson         int
+	ProjectsPerOrg        int
+	OpenInvitationsPerOrg int
+}
+
+// DefaultCaps hold where the operator sets nothing else (RESONANS_MAX_*).
+var DefaultCaps = Caps{OrgsPerPerson: 20, ProjectsPerOrg: 200, OpenInvitationsPerOrg: 200}
+
 const (
-	MaxOrgsPerPerson         = 20
-	MaxProjectsPerOrg        = 200
-	MaxOpenInvitationsPerOrg = 200
-	MaxNameLen               = 100
-	MaxMeProjects            = 200
+	MaxNameLen = 100
+	// MaxMeProjects is how many projects GET /api/v1/me carries.
+	MaxMeProjects = 200
 )
 
 // Errors the store returns and the handlers map to a status.

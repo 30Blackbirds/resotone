@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"unicode/utf8"
 
@@ -13,7 +14,8 @@ import (
 )
 
 const (
-	// MinPasswordLen is the one strength rule (US-R001): at least 12 characters.
+	// MinPasswordLen is the shortest password that can be chosen (US-R001).
+	// The other half of the rule is that it is not a well-known one.
 	MinPasswordLen = 12
 	// MaxPasswordLen bounds what is hashed, in bytes.
 	MaxPasswordLen = 1024
@@ -32,13 +34,19 @@ type argonParams struct {
 
 var defaultParams = argonParams{memory: 19 * 1024, time: 2, threads: 1, keyLen: 32, saltLen: 16}
 
-// passwordRule says why a password cannot be used, or nil.
+// passwordRule says why a password cannot be chosen, or nil. Every way to set
+// one asks it: signing up, an invitation, a confirmation or reset link and My
+// account. Signing in does not, so a password chosen earlier keeps working.
 func passwordRule(pw string) error {
 	switch {
 	case utf8.RuneCountInString(pw) < MinPasswordLen:
 		return fieldError("password", "at least %d characters", MinPasswordLen)
 	case len(pw) > MaxPasswordLen:
 		return fieldError("password", "at most %d bytes", MaxPasswordLen)
+	case commonPassword(pw):
+		e := refusal(http.StatusBadRequest, "password_common", "this password is well known and easy to guess; choose another one")
+		e.Field = "password"
+		return e
 	}
 	return nil
 }

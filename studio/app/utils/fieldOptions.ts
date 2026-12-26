@@ -2,9 +2,9 @@
 // values are the API's (internal/schema/fieldtypes.go); the words go through
 // t() here so the dictionary test sees them.
 import type { FieldType } from '~/composables/useResonans'
+import type { Translate } from '~/utils/shell'
 import type { ComponentKind } from '~/utils/components'
 
-type Translate = (key: string) => string
 export interface Choice<V extends string = string> {
   value: V
   label: string

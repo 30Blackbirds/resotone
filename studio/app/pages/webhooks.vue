@@ -2,9 +2,10 @@
 // Webhooks: where this space sends a request when its content changes. The
 // signing secret and the header value are write-only: the server stores them
 // encrypted and returns only whether one is set and the end of it.
+import { errorText } from '~/utils/errorText'
 import { deliveryResult, emptyForm, formFrom, toInput, type WebhookDelivery, type WebhookForm, type WebhookTarget } from '~/utils/webhooks'
 
-const { t } = useT()
+const { t, dateTime } = useT()
 const ws = useWorkspace()
 const { listWebhooks, createWebhook, updateWebhook, deleteWebhook, testWebhook, listWebhookDeliveries, getSettings } = useResonans()
 
@@ -25,18 +26,15 @@ const editing = computed(() => targets.value.find((w) => w.id === form.value?.id
 const msg = ref('')
 const saving = ref(false)
 
-const EVENT_LABELS: Record<string, string> = {
+const eventLabels = computed<Record<string, string>>(() => ({
   published: t('Published'),
   unpublished: t('Unpublished'),
   deleted: t('Deleted'),
   test: t('Test'),
-}
-const eventLabel = (e: string) => EVENT_LABELS[e] ?? e
+}))
+const eventLabel = (e: string) => eventLabels.value[e] ?? e
 
-function message(e: unknown): string {
-  const d = (e as { data?: { error?: string } }).data
-  return t('Error: {message}', { message: d?.error ?? (e as Error).message })
-}
+const message = (e: unknown) => errorText(t, e)
 
 function add() {
   form.value = emptyForm()
@@ -118,12 +116,11 @@ async function loadLog() {
   }
 }
 
-const STATE_LABELS: Record<string, string> = {
+const stateLabels = computed<Record<string, string>>(() => ({
   pending: t('Waiting'),
   succeeded: t('Delivered'),
   failed: t('Failed'),
-}
-const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '')
+}))
 
 async function remove(w: WebhookTarget) {
   if (!confirm(t('Delete the webhook "{name}"? Nothing more is sent to it.', { name: w.name }))) return
@@ -194,13 +191,13 @@ async function remove(w: WebhookTarget) {
             </thead>
             <tbody>
               <tr v-for="d in log" :key="d.id">
-                <td>{{ when(d.event.occurredAt) }}</td>
+                <td>{{ dateTime(d.event.occurredAt) }}</td>
                 <td>{{ eventLabel(d.event.type) }}</td>
                 <td>{{ d.event.contentType }} {{ d.event.slug }}</td>
                 <td>
-                  {{ STATE_LABELS[d.state] ?? d.state }}
+                  {{ stateLabels[d.state] ?? d.state }}
                   <span v-if="d.state === 'pending' && d.attempts > 0" class="rz-field__hint">
-                    {{ t('next try {time}', { time: when(d.nextAttemptAt) }) }}
+                    {{ t('next try {time}', { time: dateTime(d.nextAttemptAt) }) }}
                   </span>
                 </td>
                 <td>{{ d.attempts }}</td>

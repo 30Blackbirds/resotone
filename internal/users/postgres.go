@@ -24,10 +24,17 @@ import (
 const loginRefresh = 15 * time.Minute
 
 // PostgresStore is the persistent auth.UserStore.
-type PostgresStore struct{ pool *pgxpool.Pool }
+type PostgresStore struct {
+	pool *pgxpool.Pool
+	// MaxKeys is how many API keys a tenant can hold; NewPostgresStore sets
+	// DefaultMaxKeys.
+	MaxKeys int
+}
 
 // NewPostgresStore wraps a pool that connects as the (non-bypass) app role.
-func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
+	return &PostgresStore{pool: pool, MaxKeys: DefaultMaxKeys}
+}
 
 var _ auth.UserStore = (*PostgresStore)(nil)
 
@@ -105,6 +112,9 @@ type MemoryStore struct {
 	mu      sync.Mutex
 	users   map[key]*memUser
 	apiKeys *memKeys // made on first use; see apikeys.go
+	// MaxKeys is how many API keys a tenant can hold; NewMemoryStore sets
+	// DefaultMaxKeys.
+	MaxKeys int
 }
 
 type key struct {
@@ -119,7 +129,9 @@ type memUser struct {
 }
 
 // NewMemoryStore returns an empty MemoryStore.
-func NewMemoryStore() *MemoryStore { return &MemoryStore{users: map[key]*memUser{}} }
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{users: map[key]*memUser{}, MaxKeys: DefaultMaxKeys}
+}
 
 var _ auth.UserStore = (*MemoryStore)(nil)
 

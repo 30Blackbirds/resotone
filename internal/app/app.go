@@ -295,7 +295,7 @@ func Run(ctx context.Context) error {
 	// while their project is live.
 	var orgStore *orgs.Store
 	if pool != nil {
-		orgStore = withStarter(orgs.NewStore(pool), componentStore)
+		orgStore = newOrgStore(pool, componentStore, cfg)
 		if cfg.TenantID != "" {
 			single := uuid.MustParse(cfg.TenantID)
 			orgStore.Single = single
@@ -308,10 +308,13 @@ func Run(ctx context.Context) error {
 			}
 		}
 		legacy := orgStore.Legacy()
-		keys := orgs.LiveKeys{KeyAdmin: users.NewPostgresStore(pool), Projects: orgStore}
+		keyStore := users.NewPostgresStore(pool)
+		keyStore.MaxKeys = cfg.MaxKeysPerProject
+		keys := orgs.LiveKeys{KeyAdmin: keyStore, Projects: orgStore}
 		userStore, userAdmin, keyAdmin, invitations = orgStore, legacy, keys, legacy
 	} else {
 		mem := users.NewMemoryStore()
+		mem.MaxKeys = cfg.MaxKeysPerProject
 		userStore, keyAdmin = mem, mem
 	}
 	if cfg.RoleClaimGrants {
@@ -576,7 +579,7 @@ func Seed(ctx context.Context) error {
 		return fmt.Errorf("seed: %w", err)
 	}
 	// The demo content belongs to a project, so people can be given roles in it.
-	if _, err := withStarter(orgs.NewStore(pool), components.NewPostgresStore(pool)).EnsureProject(ctx, tenantID); err != nil {
+	if _, err := newOrgStore(pool, components.NewPostgresStore(pool), cfg).EnsureProject(ctx, tenantID); err != nil {
 		return fmt.Errorf("seed project: %w", err)
 	}
 	newStdoutLogger(cfg.LogLevel, cfg.OTelServiceName, cfg.NodeEnv).Info("seed_complete", "tenant", tenantID)

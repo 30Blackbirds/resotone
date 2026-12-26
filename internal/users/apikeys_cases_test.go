@@ -158,7 +158,7 @@ func runKeyCases(t *testing.T, s KeyAdmin) {
 	t.Run("a tenant holds a bounded number of live keys", func(t *testing.T) {
 		full := uuid.New()
 		var last APIKey
-		for i := 0; i < maxKeysPerTenant; i++ {
+		for i := 0; i < DefaultMaxKeys; i++ {
 			var err error
 			if last, _, err = s.CreateKey(ctx, full, NewAPIKey{Name: "k", Role: auth.RoleViewer}); err != nil {
 				t.Fatalf("key %d: %v", i, err)

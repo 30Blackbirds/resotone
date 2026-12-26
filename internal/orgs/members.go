@@ -198,6 +198,10 @@ func (s *Store) AddMember(ctx context.Context, caller, org, person uuid.UUID, ro
 			return err
 		}
 		if len(existing) == 1 {
+			// Adding is not a way around "disabled": enabling is its own action.
+			if existing[0].Status != "active" {
+				return coded("member_disabled", conflict("already a member, but disabled here; enable them instead"))
+			}
 			if existing[0].Role != r.String() {
 				return conflict("already a member; change the role instead")
 			}
