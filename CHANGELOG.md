@@ -1,3 +1,10 @@
+# [3.31.0](https://github.com/30blackbirds/resotone/compare/v3.30.0...v3.31.0) (2026-12-26)
+
+
+### Features
+
+* **api-keys:** read-only keys for the delivery API, one project each ([c7f917d](https://github.com/30blackbirds/resotone/commit/c7f917d2a3e302d56c31f03a99e7ccdcd912549d))
+
 # [3.30.0](https://github.com/30blackbirds/resotone/compare/v3.29.0...v3.30.0) (2026-12-25)
 
 
