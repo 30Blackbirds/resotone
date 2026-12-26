@@ -1,3 +1,16 @@
+# [3.33.0](https://github.com/30blackbirds/resotone/compare/v3.32.0...v3.33.0) (2026-12-26)
+
+
+### Features
+
+* choose the language of Studio, and close gaps in sign-in and menus ([6791735](https://github.com/30blackbirds/resotone/commit/6791735494bcf856edf81cb1a2520c68de6d94f7))
+
+
+### ACTION REQUIRED
+
+* run `resotone migrate` before starting the new API, as
+migration 0047 adds people.language. The reference compose file does this.
+
 # [3.32.0](https://github.com/30blackbirds/resotone/compare/v3.31.0...v3.32.0) (2026-12-26)
 
 
