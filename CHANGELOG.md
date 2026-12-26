@@ -1,3 +1,10 @@
+# [3.36.0](https://github.com/30blackbirds/resotone/compare/v3.35.0...v3.36.0) (2026-12-26)
+
+
+### Features
+
+* require a second sign-in step for powerful roles ([ceba038](https://github.com/30blackbirds/resotone/commit/ceba0387a4be599f7b02e4912bf777adb585e7d8))
+
 # [3.35.0](https://github.com/30blackbirds/resotone/compare/v3.34.0...v3.35.0) (2026-12-26)
 
 
