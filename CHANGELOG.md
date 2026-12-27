@@ -1,3 +1,11 @@
+# [5.1.0](https://github.com/30blackbirds/resotone/compare/v5.0.0...v5.1.0) (2026-12-27)
+
+
+### Features
+
+* page tree, New document, the Bin, tags and rename in the editor ([078fcdd](https://github.com/30blackbirds/resotone/commit/078fcdddf28117f1ef259fc2a2fc83ce71ff13ed))
+* undo a deleted component from the message about it ([4560af8](https://github.com/30blackbirds/resotone/commit/4560af8cc9c226f8122f2f7e52971bb260ec724c))
+
 # [5.0.0](https://github.com/30blackbirds/resotone/compare/v4.3.0...v5.0.0) (2026-12-27)
 
 
