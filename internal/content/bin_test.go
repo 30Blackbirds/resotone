@@ -92,16 +92,16 @@ func TestMemoryRestore(t *testing.T) {
 	ctx := context.Background()
 	d := newDraft(t, s, tenantA, "lesson", "back")
 
-	if _, err := s.Restore(ctx, tenantA, d.ID); !errors.Is(err, ErrNotDeleted) {
+	if _, err := s.Restore(ctx, tenantA, d.ID, ""); !errors.Is(err, ErrNotDeleted) {
 		t.Fatalf("Restore(live) err = %v, want ErrNotDeleted", err)
 	}
 	if _, err := s.SoftDelete(ctx, tenantA, d.ID); err != nil {
 		t.Fatalf("SoftDelete: %v", err)
 	}
-	if _, err := s.Restore(ctx, tenantB, d.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Restore(ctx, tenantB, d.ID, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-tenant Restore err = %v, want ErrNotFound", err)
 	}
-	got, err := s.Restore(ctx, tenantA, d.ID)
+	got, err := s.Restore(ctx, tenantA, d.ID, "")
 	if err != nil || got.IsDeleted() {
 		t.Fatalf("Restore = deleted:%v, %v; want a live document", got.IsDeleted(), err)
 	}
@@ -121,7 +121,7 @@ func TestMemoryRestoreRefusesATakenSlug(t *testing.T) {
 	}
 	fresh := newDraft(t, s, tenantA, "lesson", "taken") // allowed: the bin does not reserve
 
-	if _, err := s.Restore(ctx, tenantA, old.ID); !errors.Is(err, ErrSlugConflict) {
+	if _, err := s.Restore(ctx, tenantA, old.ID, ""); !errors.Is(err, ErrSlugConflict) {
 		t.Fatalf("Restore onto a taken slug err = %v, want ErrSlugConflict", err)
 	}
 	if got, _ := s.Get(ctx, tenantA, old.ID); !got.IsDeleted() {
@@ -136,7 +136,7 @@ func TestMemoryRestoreRefusesATakenSlug(t *testing.T) {
 		t.Fatalf("SoftDelete: %v", err)
 	}
 	newDraft(t, s, tenantA, "lesson", "free")
-	if _, err := s.Restore(ctx, tenantB, other.ID); err != nil {
+	if _, err := s.Restore(ctx, tenantB, other.ID, ""); err != nil {
 		t.Fatalf("Restore with the slug live only in ANOTHER tenant: %v", err)
 	}
 }

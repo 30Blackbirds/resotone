@@ -3362,27 +3362,68 @@ paths:
       summary: Bring a document back out of the bin
       description: The document comes back as a draft, also when it was published. Its unpublished
         changes become its content, a planned publish is dropped and its history is kept. No webhook
-        event is sent. Publisher.
+        event is sent. Editor.
       security:
       - editorJWT: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slug:
+                  type: string
+                  description: The slug to come back with. Without it the document keeps its own.
       responses:
         '200':
           description: OK. The document, with status draft.
+        '400':
+          description: Not a slug (code invalid_slug), or not the fixed one of a singleton type
         '401':
           description: No or invalid credentials
+        '403':
+          description: Not an editor of the project
         '404':
           description: Not found for this tenant
         '409':
-          description: Already in the bin, or already live
+          description: Already live, or another document has the slug (code slug_taken, with its title and,
+            in free, a slug that is not taken)
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/permanent:
+    delete:
+      summary: Delete a document in the bin for good
+      description: Removes the document with its versions, draft, schedule and comments. Cannot be undone.
+        No webhook event is sent, since `deleted` was sent when it left the site. Publisher.
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: Removed
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not a publisher of the project
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: Not in the bin; delete it first
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/tree:
     get:
       summary: "The page tree"
-      description: "Every document with its status (draft, published, changed) and any scheduled publish. ?q searches title and slug, ?type filters. A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out."
+      description: "Every document with its status (draft, published, changed) and any scheduled publish. ?q searches title and slug, ?type and ?tag filter. A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out."
       security:
       - editorJWT: []
       parameters:
+      - name: tag
+        in: query
+        required: false
+        description: Keeps documents carrying this tag; repeat it to keep those carrying every one.
+        schema:
+          type: string
       - name: problems
         in: query
         required: false
@@ -3397,7 +3438,7 @@ paths:
   /api/v1/documents/{id}/draft:
     get:
       summary: "The draft the editor works on"
-      description: "A published document with unpublished changes answers its draft, with status \"changed\" and liveSlug when the slug changed."
+      description: "A published document with unpublished changes answers its draft, with status \"changed\" and liveSlug when the slug changed. Its tags are the live ones: a tag has no draft."
       security:
       - editorJWT: []
       responses:
@@ -3449,16 +3490,65 @@ paths:
   /api/v1/documents/{id}/duplicate:
     post:
       summary: "Duplicate a document"
-      description: "A new draft titled \"<title> copy\" with a free slug."
+      description: "A new draft with the fields of the draft, the same tags and a free slug. Its title is the one sent, else \"<title> copy\"; a type's title field (useAsTitle) gets it when it holds free text. A singleton type has one document: 409. Editor."
       security:
       - editorJWT: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
       responses:
         '201':
           description: "Created"
         '401':
           description: "No or invalid credentials"
+        '403':
+          description: "Not an editor of the project"
         '404':
           description: "Not found for this tenant"
+        '409':
+          description: "In the bin, or a singleton type"
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/rename:
+    post:
+      summary: "Rename a document"
+      description: "Changes the title and not the slug, as a draft: a published document keeps its live title until it is published. Where a type has a title field (useAsTitle), that field is changed, in the project's main language when it is translated. Editor."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                baseVersion:
+                  type: integer
+                  description: The version the rename was made from. An older one than the newest is a 409.
+      responses:
+        '200':
+          description: "OK. The document as the editor opens it."
+        '400':
+          description: "No title"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Not an editor of the project"
+        '404':
+          description: "Not found for this tenant"
+        '409':
+          description: "Someone saved since (code version_conflict), or in the bin"
+        '422':
+          description: "The title field holds no free text, as a number or a date (code title_field, with field)"
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/versions/{version}/restore:

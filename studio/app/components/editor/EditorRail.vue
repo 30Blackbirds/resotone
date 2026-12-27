@@ -11,6 +11,8 @@ defineProps<{
   componentKey: string
   locale: string
   canEdit: boolean
+  canPublish: boolean
+  busy: boolean
   slugLocked: boolean
   slugError: string
   /** The component with this key; none when it is no longer on the page. */
@@ -18,7 +20,7 @@ defineProps<{
   members: Member[]
   canResolve: (c: Comment) => boolean
 }>()
-const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: string]; restore: [version: number] }>()
+const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: string]; tags: [tags: string[]]; restore: [version: number] }>()
 const { t } = useT()
 const tab = defineModel<string>('tab', { default: 'edit' })
 const tabs = computed(() => [
@@ -36,8 +38,8 @@ const tabs = computed(() => [
       <GTTabPanel id="edit"><slot name="edit" /></GTTabPanel>
       <GTTabPanel id="info">
         <EditorInfoPanel
-          :doc="doc" :title="title" :slug="slug" :can-edit="canEdit" :slug-locked="slugLocked" :slug-error="slugError"
-          @update:title="(v: string) => emit('update:title', v)" @update:slug="(v: string) => emit('update:slug', v)"
+          :doc="doc" :title="title" :slug="slug" :can-edit="canEdit" :can-publish="canPublish" :busy="busy" :slug-locked="slugLocked" :slug-error="slugError"
+          @update:title="(v: string) => emit('update:title', v)" @update:slug="(v: string) => emit('update:slug', v)" @tags="(v: string[]) => emit('tags', v)"
         />
       </GTTabPanel>
       <GTTabPanel id="comments">

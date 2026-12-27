@@ -108,8 +108,6 @@ describe('unsaved changes in an overlay (C2)', () => {
     ['another section', 'overlay', (s) => s.openSection('media'), () => route.query, { overlay: 'media' }],
     ['a section in the palette', 'overlay', (s) => s.openPaletteItem(row('goto:lists', 'goto')), () => route.query, { overlay: 'lists' }],
     ['a page in the palette', 'page', (s) => s.openPaletteItem(row('page:page/d1', 'pages')), () => route.path, '/page/d1'],
-    ['New document in the palette', 'page', (s) => s.runAction('new-document'), () => route.path, '/content/new'],
-    ['New document', 'page', (s) => s.chooseNew('document'), () => route.path, '/content/new'],
     ['Upload media', 'overlay', (s) => s.chooseNew('upload'), () => useShell().uploadRequest.value, 'new_menu'],
     ['New component', 'overlay', (s) => s.chooseNew('component'), () => useShell().newComponent.value, true],
     ['Log out', 'page', (s) => s.logOut(), () => signOut.mock.calls.length, 1],
@@ -143,9 +141,10 @@ describe('unsaved changes in an overlay (C2)', () => {
 })
 
 describe('New (US-R102) and upload (US-R276)', () => {
-  it('starts a document on the new-document page', async () => {
+  it('opens the dialog New document (US-R111 AC-2)', async () => {
     await useShell().chooseNew('document')
-    expect(navigateTo).toHaveBeenCalledWith('/content/new')
+    expect(useShell().dialog.value).toBe('new-document')
+    expect(navigateTo).not.toHaveBeenCalled()
     expect(track).toHaveBeenCalledWith('shell.new_menu_item_chosen', { item: 'document' })
   })
 
@@ -213,7 +212,7 @@ describe('the palette (US-R103, US-R104)', () => {
   it('runs the actions', async () => {
     const shell = useShell()
     await shell.openPaletteItem({ key: 'action:new-document', group: 'actions', title: '', icon: '' })
-    expect(navigateTo).toHaveBeenCalledWith('/content/new')
+    expect(shell.dialog.value).toBe('new-document')
     await shell.runAction('shortcuts')
     expect(shell.dialog.value).toBe('shortcuts')
     await shell.runAction('new-organisation')

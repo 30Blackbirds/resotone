@@ -54,7 +54,9 @@ type EditorDocument struct {
 	UpdatedAt   time.Time       `json:"updatedAt"`
 	// LiveSlug is the slug visitors reach the document at, when it is live and
 	// the draft changes it.
-	LiveSlug string    `json:"liveSlug,omitempty"`
+	LiveSlug string `json:"liveSlug,omitempty"`
+	// Tags are live at once, so they are not part of the draft (US-R127).
+	Tags     []string  `json:"tags"`
 	Schedule *Schedule `json:"schedule,omitempty"`
 }
 
@@ -163,9 +165,8 @@ type TreeFilter struct {
 	TitleFields map[string]string
 	// Body reads each document's body too.
 	Body bool
-	// IDs, when not nil, keeps only these documents (a tag filter resolved by
-	// the caller).
-	IDs []uuid.UUID
+	// Tags keeps only the documents that carry every one of these tags.
+	Tags []string
 }
 
 // Editorial is the editor's side of the store: drafts that do not go live,
@@ -246,7 +247,11 @@ type slugHolder struct {
 
 // SlugTakenError is ErrSlugConflict with the document that has the slug, so
 // the editor can say "That slug is used by <title>" (US-R123).
-type SlugTakenError struct{ By slugHolder }
+type SlugTakenError struct {
+	By slugHolder
+	// Free is a slug like it that nothing has, where one was looked for.
+	Free string
+}
 
 func (e *SlugTakenError) Error() string { return ErrSlugConflict.Error() }
 

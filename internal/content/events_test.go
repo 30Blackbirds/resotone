@@ -55,7 +55,7 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 		t.Fatal(err)
 	}
 	expect("delete of a draft")
-	if _, err := s.Restore(ctx, tenant, d.ID); err != nil {
+	if _, err := s.Restore(ctx, tenant, d.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	expect("restore of a draft")
@@ -99,7 +99,7 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 		t.Fatal("control: the second delete was accepted")
 	}
 	expect("second delete")
-	if _, err := s.Restore(ctx, tenant, d.ID); err != nil {
+	if _, err := s.Restore(ctx, tenant, d.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	expect("restore of a published document")

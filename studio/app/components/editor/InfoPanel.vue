@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // Info (US-R123, US-R138): title, slug and id. The slug change goes live with
-// the next publish, which this says while it is pending.
+// the next publish, which this says while it is pending. The tags are live at
+// once (US-R127).
 import { GTButton, GTInput, GTSummaryItem, GTSummaryList } from '@grundtone/vue'
+import TagsField from '~/components/editor/TagsField.vue'
 import type { EditorDocument } from '~/utils/editor/types'
 
-const props = defineProps<{ doc: EditorDocument; title: string; slug: string; canEdit: boolean; slugLocked: boolean; /** Why the slug was refused. */ slugError?: string }>()
-const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: string] }>()
+const props = defineProps<{ doc: EditorDocument; title: string; slug: string; canEdit: boolean; canPublish: boolean; busy?: boolean; slugLocked: boolean; /** Why the slug was refused. */ slugError?: string }>()
+const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: string]; tags: [tags: string[]] }>()
 const { t } = useT()
 const copied = ref(false)
 
@@ -29,6 +31,7 @@ async function copyId() {
       block
       @update:model-value="(v: string) => emit('update:slug', v)"
     />
+    <TagsField :tags="doc.tags" :can-edit="canEdit" :needs-publisher="doc.status !== 'draft' && !canPublish" :busy="busy" @change="(v: string[]) => emit('tags', v)" />
     <GTSummaryList variant="borderless">
       <GTSummaryItem :label="t('Status')"><EditorStatusLamp :status="doc.status" :schedule="doc.schedule" /></GTSummaryItem>
       <GTSummaryItem :label="t('Type')">{{ doc.type }}</GTSummaryItem>

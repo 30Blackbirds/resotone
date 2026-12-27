@@ -1390,7 +1390,13 @@ planned publish is dropped, and its history is kept.
 The slug is freed while a document sits in the bin, because a full unique
 index would let a deleted page hold its own address hostage forever. The cost is named:
 restoring into a slug someone has since taken fails with a conflict rather than silently
-renaming anything.
+renaming anything. The `409` (`slug_taken`) says who has the slug and gives a `free` one;
+`POST …/restore` with `{"slug": "…"}` brings the document back with that. An Editor may
+restore, since nothing goes live by it.
+
+`DELETE /api/v1/documents/{id}/permanent` (Publisher) removes a document in the bin for
+good, with its versions, draft, schedule and comments. A document that is not in the bin is
+a `409`.
 
 **Assets:** the stored **bytes are not touched** by `DELETE`, which is what makes the undo
 real. A file that a document uses is refused with `409 asset_in_use`, naming the documents.

@@ -10,16 +10,15 @@ Feature: Move a document to the Bin and restore it
     And I am signed in in this browser
     And I open the project
     And I open the page in the editor
-    When I press "Delete"
+    When I choose "Move to Bin" in the page's menu
     And I confirm "Move to Bin"
     Then the page is not in Content
     When I press "Bin"
     Then the page is in the Bin
-    And the screen passes the accessibility check
+    And the dialog passes the accessibility check
 
-  @AC-2 @fail
-  Scenario: A page is deleted from the page tree
-    # Known gap: a row of the page tree only opens its page.
+  @AC-2 @AC-5
+  Scenario: A page is deleted from the page tree, and Undo brings it back
     Given I have an organisation with a project
     And the project has a page that is a draft
     And I am signed in in this browser
@@ -28,6 +27,9 @@ Feature: Move a document to the Bin and restore it
     When I delete the page from the page tree
     And I confirm "Move to Bin"
     Then the page is not in Content
+    And I see "Moved to the Bin"
+    When I press "Undo"
+    Then the page tree shows the page as "Draft"
 
   @AC-4
   Scenario: Deleting asks first, naming the page, and Cancel keeps it
@@ -36,7 +38,7 @@ Feature: Move a document to the Bin and restore it
     And I am signed in in this browser
     And I open the project
     And I open the page in the editor
-    When I press "Delete"
+    When I choose "Move to Bin" in the page's menu
     Then I am asked whether to move the page to the Bin
     And the dialog passes the accessibility check
     When I cancel the confirmation
@@ -49,9 +51,8 @@ Feature: Move a document to the Bin and restore it
     And I am signed in in this browser
     And I open the project
     When I press "Bin"
-    Then the page is in the Bin
-    When I press "Restore"
-    And I press "Active content"
+    And I restore the page
+    And I close the window
     Then the page is in Content as "Draft"
 
   @AC-5
@@ -61,20 +62,22 @@ Feature: Move a document to the Bin and restore it
     And I am signed in in this browser
     And I open the project
     When I press "Bin"
-    And I press "Restore"
-    And I press "Active content"
+    And I restore the page
+    And I close the window
     Then the page is in Content as "Draft"
 
-  @AC-5 @AC-6 @fail
+  @AC-5 @AC-6
   Scenario: Delete for good asks first, saying it cannot be undone
-    # Known gap: a page in the Bin has Restore only, in Studio and in the API.
     Given I have an organisation with a project
     And the project has a draft page in the Bin
     And I am signed in in this browser
     And I open the project
     When I press "Bin"
-    And I press "Delete for good"
-    Then I see "This cannot be undone."
+    And I press "Delete for good" on the page
+    Then the dialog says "This cannot be undone."
+    And the dialog passes the accessibility check
+    When I confirm "Delete for good"
+    Then I see "The Bin is empty"
 
   @AC-8
   Scenario: An empty Bin says so

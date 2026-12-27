@@ -128,7 +128,7 @@ func TestPostgresSwitchConvertsEveryPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantBody(t, "draft", draft.Body, `{"pictures":"c"}`)
-	restored, err := p.docs.Restore(ctx, project, binned.ID)
+	restored, err := p.docs.Restore(ctx, project, binned.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}

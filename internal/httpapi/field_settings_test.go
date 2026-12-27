@@ -129,13 +129,7 @@ func TestDeliverySchemaFollowsTheSavedFields(t *testing.T) {
 // hold, 409 for a name that is taken and a field another one waits for.
 func TestFieldSettingRefusals(t *testing.T) {
 	e := newCompEnv(t)
-	plain := func(name string, more ...any) map[string]any {
-		f := map[string]any{"name": name, "type": "string"}
-		for i := 0; i < len(more); i += 2 {
-			f[more[i].(string)] = more[i+1]
-		}
-		return f
-	}
+	plain := textField
 	c := e.createComp(t, "release", schema.KindContentType, plain("a"), plain("b"))
 	for _, tt := range []struct {
 		name   string

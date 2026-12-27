@@ -34,7 +34,7 @@ const component = (name: string, fields: GlobalComponent['fields']): GlobalCompo
 const global = (name: string, navigation = false): Global => ({
   component: component(name, navigation ? [{ name: 'items', type: 'navigation' as never }] : []),
   navigation,
-  document: { id: '', type: name, title: '', slug: '', body: {}, status: 'draft', version: 0, createdAt: '', updatedAt: '' },
+  document: { id: '', type: name, title: '', slug: '', body: {}, status: 'draft', version: 0, createdAt: '', updatedAt: '', tags: [] },
 })
 const item = (key: string, label: string, link: NavItem['link']): NavItem => ({ _key: key, label, link })
 

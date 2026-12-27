@@ -788,7 +788,7 @@ func unpublishTool(c *Client) Tool {
 func deleteTool(c *Client) Tool {
 	return idTool(c, "delete",
 		"Move a document to the bin: it disappears from the website at once if it was published. The bin keeps it, so it can be restored in the editor, "+
-			"but you cannot restore it with these tools. Needs the publisher role. Returns the document with its deletedAt time.",
+			"but you cannot restore it with these tools, or delete it for good. A published document needs the publisher role, a draft the editor role. Returns the document with its deletedAt time.",
 		http.MethodDelete, "", true)
 }
 

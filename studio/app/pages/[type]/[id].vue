@@ -11,16 +11,19 @@ import { debounce } from '@grundtone/utils'
 import ComponentPanel from '~/components/editor/ComponentPanel.vue'
 import LayersPanel from '~/components/editor/LayersPanel.vue'
 import LanguageSelect from '~/components/editor/LanguageSelect.vue'
+import PageMenu from '~/components/editor/PageMenu.vue'
 import SideRail from '~/components/editor/SideRail.vue'
-import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
+import { GTAlert, GTButton } from '@grundtone/vue'
 import { useComponentEditor } from '~/composables/useComponentEditor'
 import { useBodyProblems } from '~/composables/useBodyProblems'
 import { useContentLanguages } from '~/composables/useContentLanguages'
 import { useEditorHistory } from '~/composables/useEditorHistory'
+import { useOpenPage, usePageRights, usePagesChanged, type PageRef } from '~/composables/usePageActions'
 import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
 import { errorText } from '~/utils/errorText'
-import { atLeast } from '~/utils/workspace'
 import { saveRefusal } from '~/utils/shell'
+import { tabLabel } from '~/utils/names'
+import { documentTitle } from '~/utils/fieldLayout'
 import { withKeys } from '~/utils/editor/componentTree'
 import { focusField } from '~/utils/editor/focusField'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
@@ -30,17 +33,14 @@ const { t } = useT()
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.params.id as string)
-const { schema, deleteDocument, getPreviewSettings, previewEnvelope, editor, documentProblems } = useResonans()
+const { schema, getPreviewSettings, previewEnvelope, editor, documentProblems } = useResonans()
 const ws = useWorkspace()
 
 const { data: sch } = await useAsyncData('schema-edit', () => schema())
 const members = ref<Member[]>([])
 onMounted(async () => { members.value = await editor.members().catch(() => []) })
 
-// In development mode there is no role, so everything is offered; the server
-// still decides (the same rule as the media library).
-const canEdit = computed(() => !ws.role.value || atLeast(ws.role.value, 'editor'))
-const canPublish = computed(() => !ws.role.value || atLeast(ws.role.value, 'publisher'))
+const { canEdit, canPublish } = usePageRights()
 const myId = computed(() => ws.me.value?.person.id ?? '')
 const canResolve = (c: Comment) => canEdit.value || (!!myId.value && c.author === myId.value)
 
@@ -49,18 +49,15 @@ const ed = useDraftEditor(t, editor, () => id.value, (b, d) => withKeys(b, { fie
 await useAsyncData(() => `draft-${id.value}`, () => ed.load().then(() => true), { watch: [id] })
 const doc = computed(() => ed.doc.value)
 
-/** What the page is called on screen. */
-const title = computed(() => ed.current.value.title || t('Untitled'))
 const docType = computed(() => sch.value?.docTypes.find((d) => d.type === doc.value?.type))
-const typeLabel = (type: string) => {
-  const words = type.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
-  return words.charAt(0).toUpperCase() + words.slice(1)
-}
 const blocksField = computed(() => docType.value?.fields.find((f) => f.type === 'blocks')?.name)
 const body = computed(() => ed.current.value.body)
 // The one language of the panel, the preview and the JSON (US-R120).
 const { language: locale, main: mainLanguage, load: loadLanguages } = useContentLanguages()
 onMounted(loadLanguages)
+/** What the page is called on screen: its title field when it has one, as in the
+ *  page tree (US-R240). */
+const title = computed(() => documentTitle(ed.current.value, docType.value?.fields, mainLanguage.value) || t('Untitled'))
 const components = useComponentEditor(ed, {
   model: () => ({ fields: fieldsOfType(doc.value?.type), components: sch.value?.blocks ?? [] }),
   canEdit: () => canEdit.value,
@@ -73,30 +70,29 @@ useBodyProblems({ type: () => docType.value?.type ?? '', body: () => body.value,
 // Leaving with unsaved changes warns first (US-R130).
 const leave = useLeaveGuard(ed.dirty)
 
-const tree = ref<{ reload: () => void } | null>(null)
-watch(() => [doc.value?.status, doc.value?.title, doc.value?.schedule?.publishAt], () => tree.value?.reload())
+function openPage(it: TreeItem) {
+  if (it.id === id.value) return
+  track('editor.page_opened', { type: it.type })
+  void navigateTo(`/${it.type}/${it.id}`)
+}
 
-// 🔴 DELETING MOVES TO A BIN, IT DOES NOT ERASE. So this asks once and says what
-// actually happens: "can be restored" is the difference between a warning people
-// read and one they click past. A published page needs a Publisher (C26).
-const deleting = ref(false)
-const askDelete = ref(false)
-const canDelete = computed(() => (doc.value?.status === 'draft' ? canEdit.value : canPublish.value))
-const deleteError = ref('')
-const deleteTitle = computed(() => t('Move {title} to the Bin?', { title: doc.value?.title || t('Untitled') }))
-async function remove() {
-  if (!doc.value || deleting.value) return
-  deleting.value = true
-  try {
-    await deleteDocument(doc.value.id)
-    leave.release()
-    await navigateTo('/content')
-  } catch (e: unknown) {
-    deleteError.value = t('Could not delete: {message}', { message: errorText(t, e) })
-  } finally {
-    deleting.value = false
-    askDelete.value = false
-  }
+// The tree shows what is saved, so it reads again when that changed.
+const changed = usePagesChanged()
+const savedTitle = computed(() => doc.value && documentTitle(doc.value, docType.value?.fields, mainLanguage.value))
+watch(() => [doc.value?.status, savedTitle.value, doc.value?.schedule?.publishAt], () => changed.value++)
+
+// The page's menu acts on this page too (US-R125, US-R126).
+useOpenPage({
+  id: () => id.value,
+  version: () => doc.value?.version,
+  dirty: () => ed.dirty.value,
+  save: () => ed.save(),
+  renamed: ed.renamed,
+  release: leave.release,
+})
+const pageRef = computed<PageRef>(() => ({ id: doc.value!.id, type: doc.value!.type, title: title.value, slug: doc.value!.slug, status: doc.value!.status }))
+async function setTags(tags: string[]) {
+  if (await ed.setTags(tags)) track('document.tags_changed', { count: tags.length })
 }
 
 // The rules the saved draft breaks, read when the page opens and again after
@@ -115,12 +111,6 @@ watch(
 const problemContext = computed(() => ({ fields: fieldsOfType(doc.value?.type), components: sch.value?.blocks, body: body.value }))
 const textOf = (p: Problem) =>
   problemText(t, p, problemContext.value)
-
-async function duplicate() {
-  if (!doc.value) return
-  const copy = await editor.duplicate(doc.value.id)
-  await navigateTo(`/${copy.type}/${copy.id}`)
-}
 
 // The empty required fields say so where they are (US-R132).
 provide(MARK_EMPTY, computed(() => ed.problems.value.some((p) => p.rule === 'required')))
@@ -257,22 +247,24 @@ function onPreviewText(envPath: string, value: string) {
     <SideRail v-show="!fullscreen">
       <template #pages>
         <EditorPageTree
-          ref="tree"
           :current-id="doc.id"
           :can-edit="canEdit"
           :types="(sch?.docTypes || []).filter((d) => !d.singleton).map((d) => d.type)"
-          @open="(it: TreeItem) => navigateTo(`/${it.type}/${it.id}`)"
+          @open="openPage"
         />
       </template>
       <template #layers><LayersPanel :editor="components" :type="doc.type" :title="title" /></template>
     </SideRail>
     <div class="ed__main">
       <header class="ve-head">
-        <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
-          <NuxtLink :to="`/${doc.type}`">{{ typeLabel(doc.type) }}</NuxtLink>
-          <span aria-hidden="true"> / </span>
-          <h1 class="ve-crumb__here">{{ title }}</h1>
-        </nav>
+        <div class="ve-page">
+          <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
+            <NuxtLink :to="`/${doc.type}`">{{ tabLabel(doc.type) }}</NuxtLink>
+            <span aria-hidden="true"> / </span>
+            <h1 class="ve-crumb__here">{{ title }}</h1>
+          </nav>
+          <PageMenu :page="pageRef" :single="!!docType?.singleton" />
+        </div>
         <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
         <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
         <LanguageSelect />
@@ -283,9 +275,7 @@ function onPreviewText(envPath: string, value: string) {
         <template v-if="canEdit">
           <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" @click="history.undo()">{{ t('Undo') }}</GTButton>
           <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" @click="history.redo()">{{ t('Redo') }}</GTButton>
-          <GTButton variant="outlined" size="sm" @click="duplicate">{{ t('Duplicate') }}</GTButton>
         </template>
-        <GTButton v-if="canDelete" variant="negative" size="sm" :loading="deleting" :title="t('Move to Bin')" @click="askDelete = true">{{ t('Delete') }}</GTButton>
         <GTButton
           v-if="canEdit"
           variant="secondary"
@@ -326,7 +316,6 @@ function onPreviewText(envPath: string, value: string) {
           </li>
         </ul>
       </GTAlert>
-      <GTAlert v-if="deleteError" variant="error">{{ deleteError }}</GTAlert>
       <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 8px">
         {{ envelopeError }}
       </p>
@@ -360,6 +349,8 @@ function onPreviewText(envPath: string, value: string) {
           :component-key="components.selectedKey.value"
           :locale="locale"
           :can-edit="canEdit"
+          :can-publish="canPublish"
+          :busy="!!ed.busy.value"
           :slug-locked="!!docType?.singleton"
           :slug-error="ed.slugError.value"
           :component-name="componentName"
@@ -367,6 +358,7 @@ function onPreviewText(envPath: string, value: string) {
           :can-resolve="canResolve"
           @update:title="(v: string) => ed.setMeta('title', v)"
           @update:slug="(v: string) => ed.setMeta('slug', v)"
+          @tags="setTags"
           @restore="(v: number) => ed.restore(v)"
         >
           <template #edit>
@@ -378,17 +370,6 @@ function onPreviewText(envPath: string, value: string) {
     </div>
 
     <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
-    <GTConfirmDialog
-      :open="askDelete"
-      :title="deleteTitle"
-      :message="t('It disappears from the list and from your sites right away. You can restore it from the Bin filter in Content.')"
-      :confirm-label="t('Move to Bin')"
-      :cancel-label="t('Cancel')"
-      destructive
-      :loading="deleting"
-      @update:open="(v: boolean) => (askDelete = v)"
-      @confirm="remove"
-    />
   </div>
   <p v-else class="rz-field__hint">{{ t('Loading…') }}</p>
 </template>
@@ -410,8 +391,14 @@ function onPreviewText(envPath: string, value: string) {
   margin: -24px 0 8px;
   min-height: 56px;
 }
-.ve-crumb {
+.ve-page {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ve-crumb {
   min-width: 0;
   color: var(--rz-text-muted);
   font-size: 15px;

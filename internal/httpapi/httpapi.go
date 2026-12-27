@@ -235,10 +235,12 @@ func (h *Handlers) Routes() []Route {
 		// stores nothing.
 		{"POST /api/v1/problems", editor, h.bodyProblems},
 		// Soft delete (decided 2026-09-20): the bin, not an erasure. DELETE puts the
-		// document away; restore takes it back. An Editor may bin a draft; a
-		// published document takes a Publisher (US-R125, checked in the handler).
+		// document away; restore takes it back, always as a draft, so an Editor
+		// may. An Editor may bin a draft; a published document takes a Publisher
+		// (US-R125, checked in the handler), and so does deleting for good.
 		{"DELETE /api/v1/documents/{id}", editor, h.deleteDocument},
-		{"POST /api/v1/documents/{id}/restore", publisher, h.restoreDocument},
+		{"POST /api/v1/documents/{id}/restore", editor, h.restoreDocument},
+		{"DELETE /api/v1/documents/{id}/permanent", publisher, h.purgeDocument},
 		// The media library (redesign PR 9). A Viewer browses, searches and
 		// downloads; an Editor changes anything, a delete included: a file that
 		// a document uses is refused, and a delete is the bin, never an erasure.
@@ -986,7 +988,27 @@ func (h *Handlers) deleteDocument(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
+	h.auditEvent(r, "document.deleted", d.ID)
 	writeJSON(w, http.StatusOK, d)
+}
+
+// purgeDocument deletes a document in the bin for good (US-R125). Visitors
+// were told when it left the site, so no webhook event is sent.
+func (h *Handlers) purgeDocument(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	id, ok := docID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.store.Purge(r.Context(), tid, id); err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	h.auditEvent(r, "document.purged", id)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handlers) restoreDocument(w http.ResponseWriter, r *http.Request) {
@@ -994,16 +1016,33 @@ func (h *Handlers) restoreDocument(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid id"))
+	id, ok := docID(w, r)
+	if !ok {
 		return
 	}
-	d, err := h.store.Restore(r.Context(), tid, id)
+	var in struct {
+		// Slug is the slug to come back with, when its own is taken.
+		Slug string `json:"slug"`
+	}
+	if !decodeOptional(w, r, &in) {
+		return
+	}
+	d, err := h.store.Get(r.Context(), tid, id)
 	if err != nil {
 		h.writeErr(w, err)
 		return
 	}
+	dt, _ := schema.FromContext(r.Context()).DocType(d.Type)
+	if dt.Singleton && in.Slug != "" && in.Slug != dt.Slug {
+		writeJSON(w, http.StatusBadRequest, errBody("singleton type "+d.Type+" has the fixed slug "+dt.Slug))
+		return
+	}
+	d, err = h.store.Restore(r.Context(), tid, id, in.Slug)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	h.auditEvent(r, "document.restored", d.ID)
 	writeJSON(w, http.StatusOK, d)
 }
 

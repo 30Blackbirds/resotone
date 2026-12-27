@@ -194,6 +194,10 @@ export const seed = {
   homePage: (inst: Installation, s: Session, p: Project, documentId: string) =>
     call(inst, 'PUT', 'settings/home', { documentId }, s, p),
 
+  /** Makes a tag of the project. */
+  tag: (inst: Installation, s: Session, p: Project, label: string) =>
+    call(inst, 'POST', 'tags', { name: slug(label, 'tag'), label }, s, p),
+
   /** Moves a page to the bin. */
   binPage: (inst: Installation, s: Session, p: Project, id: string) => call(inst, 'DELETE', `documents/${id}`, undefined, s, p),
 

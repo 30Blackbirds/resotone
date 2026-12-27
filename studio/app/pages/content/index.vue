@@ -3,16 +3,15 @@
 // COLUMN here and a CHOICE when creating. Lists all active types with search, type
 // chips and a status filter, most recently updated first.
 import { GTButton, GTEmptyState, GTIcon } from '@grundtone/vue'
+import { usePageRights, usePagesChanged } from '~/composables/usePageActions'
 import type { Document } from '~/composables/useResonans'
-import { errorText } from '~/utils/errorText'
+import { tabLabel } from '~/utils/names'
 import { documentTitle } from '~/utils/fieldLayout'
 
-// A call inside the template is not compiled to a component lookup, so the row
-// rendered as an unknown <nuxtlink> element with no href. Resolve it here.
-const NuxtLink = resolveComponent('NuxtLink')
+definePageMeta({ alias: '/content/new' })
 
 const { t, dateTime } = useT()
-const { schema, listDocuments, listDeletedDocuments, restoreDocument } = useResonans()
+const { schema, listDocuments } = useResonans()
 const { activeId } = useSpaces()
 const cfgPub = useRuntimeConfig().public
 // With no space context (no active space and no dev tenant) the API would answer
@@ -21,46 +20,27 @@ if (!activeId.value && !(cfgPub.devTenant as string)) {
   navigateTo('/')
 }
 
-// 🔴 THE BIN IS ITS OWN CALL, not a filter on the list. The server leaves deleted
-// documents out of the ordinary list on purpose (it would rather hide too much than
-// show deleted content), so the bin exists only when asked for.
-const showBin = ref(false)
-const { data, pending, refresh } = await useAsyncData(
-  'content-all',
-  async () => {
-    const sch = await schema()
-    const types = sch.docTypes.map((d) => d.type)
-    const fields = new Map(sch.docTypes.map((d) => [d.type, d.fields]))
-    const fetchOne = showBin.value ? listDeletedDocuments : (ty: string) => listDocuments(ty)
-    const perType = await Promise.all(
-      types.map(async (ty) => await fetchOne(ty).catch(() => [] as Document[])),
-    )
-    // Named by the type's title field when it has one (US-R240).
-    return { types, docs: perType.flat().map((d) => ({ ...d, title: documentTitle(d, fields.get(d.type)) })) }
-  },
-  { watch: [showBin] },
-)
+const { data, pending, refresh } = await useAsyncData('content-all', async () => {
+  const sch = await schema()
+  const types = sch.docTypes.map((d) => d.type)
+  const fields = new Map(sch.docTypes.map((d) => [d.type, d.fields]))
+  const perType = await Promise.all(types.map(async (ty) => await listDocuments(ty).catch(() => [] as Document[])))
+  // Named by the type's title field when it has one (US-R240).
+  return { types, docs: perType.flat().map((d) => ({ ...d, title: documentTitle(d, fields.get(d.type)) })) }
+})
+// Something came out of the Bin, or went into it.
+watch(usePagesChanged(), () => refresh())
 
-const restoring = ref('')
-async function restore(d: Document) {
-  if (restoring.value) return
-  restoring.value = d.id
-  try {
-    await restoreDocument(d.id)
-    await refresh()
-  } catch (e: unknown) {
-    // A 409 here almost always means ONE thing: a new page has taken the slug.
-    // Say so, rather than showing "409".
-    const status = (e as { statusCode?: number })?.statusCode
-    alert(
-      status === 409
-        ? t('"{title}" cannot be restored, because another page already uses the address /{slug}. Rename or delete the other page first.', { title: d.title, slug: d.slug })
-        : t('Could not restore: {message}', { message: errorText(t, e) }),
-    )
-  } finally {
-    restoring.value = ''
-  }
-}
+// One dialog makes documents and one window is the Bin, for all of Studio
+// (US-R111, US-R125). The address /content/new, which was a page, opens the first.
+const { canEdit } = usePageRights()
+const shell = useShell()
+const route = useRoute()
+onMounted(() => {
+  if (route.path !== '/content/new') return
+  if (canEdit.value) shell.openDialog('new-document')
+  void navigateTo('/content', { replace: true })
+})
 
 const q = ref('')
 const typeFilter = ref<string>('')
@@ -78,34 +58,25 @@ const rows = computed(() => {
 function fmt(iso?: string) {
   return dateTime(iso) || '—'
 }
-function cap(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
 </script>
 
 <template>
   <div style="max-width: 980px">
     <div class="ct__head">
       <h1>{{ t('Content') }}</h1>
-      <NuxtLink to="/content/new" class="rz-btn rz-btn--primary"><GTIcon name="plus" size="sm" /> {{ t('Create new') }}</NuxtLink>
+      <div v-if="canEdit" class="ct__actions">
+        <GTButton variant="secondary" size="sm" @click="shell.openDialog('bin')"><GTIcon name="trash" size="sm" /> {{ t('Bin') }}</GTButton>
+        <GTButton variant="primary" size="sm" @click="shell.openDialog('new-document')"><GTIcon name="plus" size="sm" /> {{ t('New document') }}</GTButton>
+      </div>
     </div>
 
     <div class="ct__tools">
       <input v-model="q" class="rz-input" :placeholder="t('Search content…')" style="flex: 1; min-width: 180px" />
       <select v-model="typeFilter" :aria-label="t('Type')" class="rz-input" style="width: 170px">
         <option value="">{{ t('All types') }}</option>
-        <option v-for="t in data?.types || []" :key="t" :value="t">{{ cap(t) }}</option>
+        <option v-for="t in data?.types || []" :key="t" :value="t">{{ tabLabel(t) }}</option>
       </select>
-      <button
-        type="button"
-        class="rz-btn"
-        :class="{ 'rz-btn--primary': showBin }"
-        :title="showBin ? t('Show active content') : t('Show deleted documents')"
-        @click="showBin = !showBin"
-      >
-        {{ showBin ? t('Active content') : t('Bin') }}
-      </button>
-      <select v-show="!showBin" v-model="statusFilter" :aria-label="t('Status')" class="rz-input" style="width: 150px">
+      <select v-model="statusFilter" :aria-label="t('Status')" class="rz-input" style="width: 150px">
         <option value="">{{ t('All statuses') }}</option>
         <option value="published">{{ t('Published') }}</option>
         <option value="draft">{{ t('Draft') }}</option>
@@ -122,50 +93,29 @@ function cap(s: string) {
     <p v-if="pending" class="rz-field__hint">{{ t('Fetching…') }}</p>
     <!-- A project with no home page opens here (US-R041). -->
     <GTEmptyState
-      v-else-if="data && !data.docs.length && !showBin"
+      v-else-if="data && !data.docs.length"
       :heading-level="2"
       :title="t('No content yet')"
       :text="t('Create the first document. The project then opens on the page whose address is home, or on the one chosen in Settings.')"
     >
-      <GTButton variant="primary" @click="navigateTo('/content/new')">{{ t('New document') }}</GTButton>
+      <GTButton v-if="canEdit" variant="primary" @click="shell.openDialog('new-document')">{{ t('New document') }}</GTButton>
     </GTEmptyState>
-    <p v-else-if="!rows.length" class="rz-field__hint" style="padding: 18px 0">
-      <template v-if="showBin">{{ t('The bin is empty.') }}</template>
-      <template v-else>{{ t('No content matches the filters.') }}</template>
-    </p>
+    <p v-else-if="!rows.length" class="rz-field__hint" style="padding: 18px 0">{{ t('No content matches the filters.') }}</p>
 
-    <!--
-      In the bin the row is NOT a link: opening a deleted document and being able to
-      edit it would promise something the server refuses (409). The row offers exactly
-      one action: restore.
-    -->
-    <component
-      :is="showBin ? 'div' : NuxtLink"
-      v-for="d in rows"
-      :key="d.id"
-      v-bind="showBin ? {} : { to: `/${d.type}/${d.id}` }"
-      class="ct__row"
-      :class="{ 'ct__row--bin': showBin }"
-    >
+    <NuxtLink v-for="d in rows" :key="d.id" :to="`/${d.type}/${d.id}`" class="ct__row">
       <span class="ct__name">
         <strong>{{ d.title }}</strong>
         <em>{{ d.slug }}</em>
       </span>
-      <span style="width: 110px"><span class="rz-chip">{{ cap(d.type) }}</span></span>
+      <span style="width: 110px"><span class="rz-chip">{{ tabLabel(d.type) }}</span></span>
       <span style="width: 90px">
         <span
           class="rz-chip"
           :style="d.status === 'published' ? 'color: var(--rz-success-text)' : ''"
         >{{ d.status === 'published' ? t('Published') : t('Draft') }}</span>
       </span>
-      <span v-if="showBin" class="ct__time">
-        {{ t('Deleted {date}', { date: fmt(d.deletedAt) }) }}
-        <button type="button" class="rz-btn ct__restore" :disabled="restoring === d.id" @click="restore(d)">
-          {{ restoring === d.id ? t('Restoring…') : t('Restore') }}
-        </button>
-      </span>
-      <span v-else class="ct__time">{{ fmt(d.updatedAt) }}</span>
-    </component>
+      <span class="ct__time">{{ fmt(d.updatedAt) }}</span>
+    </NuxtLink>
 
     <p v-if="rows.length" class="rz-field__hint" style="margin-top: 12px">
       {{ rows.length === 1 ? t('{n} document', { n: rows.length }) : t('{n} documents', { n: rows.length }) }}
@@ -185,6 +135,10 @@ function cap(s: string) {
   margin: 0;
   font-size: 32px;
   font-weight: 600;
+}
+.ct__actions {
+  display: flex;
+  gap: 8px;
 }
 .ct__tools {
   display: flex;
@@ -247,13 +201,5 @@ function cap(s: string) {
   cursor: pointer;
   font-family: inherit;
   font-size: 12px;
-}
-.ct__row--bin {
-  cursor: default;
-}
-.ct__restore {
-  margin-left: 10px;
-  padding: 3px 9px;
-  font-size: 11.5px;
 }
 </style>

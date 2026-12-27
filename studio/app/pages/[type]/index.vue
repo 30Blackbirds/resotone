@@ -2,6 +2,8 @@
 // Document list for one doc-type — a generic CMS list (not LMS-specific). v1
 // shows title/status/updatedAt metadata; per-type list.columns (schema-driven)
 // is a follow-up refinement.
+import { GTButton } from '@grundtone/vue'
+import { usePageRights, usePagesChanged } from '~/composables/usePageActions'
 import { lampFor } from '~/utils/editor/status'
 import { documentTitle } from '~/utils/fieldLayout'
 import { errorText } from '~/utils/errorText'
@@ -23,45 +25,41 @@ const { data: docs, refresh, error } = await useAsyncData(
   { watch: [type] },
 )
 
+watch(usePagesChanged(), () => refresh())
+const { canEdit } = usePageRights()
+const shell = useShell()
+
 watchEffect(() => {
   const only = docs.value?.[0]
   if (isSingleton.value && only) navigateTo(`/${type.value}/${only.id}`, { replace: true })
 })
 
+const createError = ref('')
 async function createSingleton() {
+  createError.value = ''
   try {
     const d = await createDocument({ type: type.value, slug: docType.value?.slug ?? '', title: type.value })
     await navigateTo(`/${type.value}/${d.id}`)
   } catch (e) {
-    globalThis.alert(t('Could not create: {message}', { message: errorText(t, e) }))
+    createError.value = t('Could not create: {message}', { message: errorText(t, e) })
   }
 }
 
-async function create() {
-  const slug = globalThis.prompt(t('New {type}: slug?', { type: type.value }))
-  if (!slug) return
-  const title = globalThis.prompt(t('Title?')) || slug
-  try {
-    const d = await createDocument({ type: type.value, slug, title })
-    await navigateTo(`/${type.value}/${d.id}`)
-  } catch (e) {
-    globalThis.alert(t('Could not create: {message}', { message: errorText(t, e) }))
-  }
-}
 </script>
 
 <template>
   <div>
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px">
       <h1 style="text-transform: capitalize; margin: 0">{{ type }}</h1>
-      <button v-if="!isSingleton" class="rz-btn rz-btn--primary" @click="create">{{ t('New {type}', { type }) }}</button>
+      <GTButton v-if="!isSingleton && canEdit" variant="primary" size="sm" @click="shell.openDialog('new-document')">{{ t('New document') }}</GTButton>
     </div>
 
     <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">{{ errorText(t, error) }}</p>
 
     <div v-if="isSingleton">
       <p class="rz-field__hint">{{ t('This type has a single document.') }}</p>
-      <button v-if="!docs?.length" class="rz-btn rz-btn--primary" @click="createSingleton">{{ t('Create it') }}</button>
+      <button v-if="!docs?.length && canEdit" class="rz-btn rz-btn--primary" @click="createSingleton">{{ t('Create it') }}</button>
+      <p v-if="createError" role="alert" class="rz-field__hint" style="color: var(--rz-danger)">{{ createError }}</p>
     </div>
     <table v-else-if="docs?.length" style="width: 100%; border-collapse: collapse">
       <thead>

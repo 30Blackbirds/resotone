@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 118 {
+	if len(routes) != 120 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -116,6 +116,17 @@ func TestRouterEnforcesRoles(t *testing.T) {
 		{auth.RoleEditor, http.MethodPost, "/api/v1/documents/x/publish", true, http.StatusForbidden},
 		{auth.RoleEditor, http.MethodPost, "/api/v1/documents/x/unpublish", true, http.StatusForbidden},
 		{auth.RoleViewer, http.MethodPost, "/api/v1/documents", true, http.StatusForbidden},
+		// US-R125 and US-R126: a Viewer does none of it, and only a Publisher
+		// deletes for good.
+		{auth.RoleViewer, http.MethodDelete, "/api/v1/documents/x", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPost, "/api/v1/documents/x/restore", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPost, "/api/v1/documents/x/duplicate", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPost, "/api/v1/documents/x/rename", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPatch, "/api/v1/documents/x", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodDelete, "/api/v1/documents/x/permanent", true, http.StatusForbidden},
+		{auth.RoleEditor, http.MethodDelete, "/api/v1/documents/x/permanent", true, http.StatusForbidden},
+		{auth.RolePublisher, http.MethodDelete, "/api/v1/documents/x/permanent", false, 0},
+		{auth.RoleEditor, http.MethodPost, "/api/v1/documents/x/restore", false, 0},
 		{auth.RoleNone, http.MethodGet, "/api/v1/schema", true, http.StatusForbidden},
 		{auth.RoleAdmin, http.MethodPut, "/api/v1/settings", false, 0},
 		{auth.RoleViewer, http.MethodGet, "/api/v1/schema", false, 0},
@@ -252,8 +263,8 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 		}
 		// The route table has 86 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 114 {
-			t.Fatalf("%s: checked %d routes, want 114", tc.name, checked)
+		if checked != 116 {
+			t.Fatalf("%s: checked %d routes, want 116", tc.name, checked)
 		}
 	}
 }

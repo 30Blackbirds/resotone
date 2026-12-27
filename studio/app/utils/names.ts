@@ -11,8 +11,6 @@ export const TECHNICAL_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/
 /** The name of a global component, which a site may put in an address: dashes
  *  too. */
 export const GLOBAL_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
-/** The longest document slug (content.ValidSlug). */
-export const MAX_SLUG = 200
 
 /** A tag in the shape the server stores (^[a-z0-9][a-z0-9_-]*). An underscore
  *  is allowed there, so one that was typed stays. */
@@ -25,12 +23,7 @@ export function listName(label: string): string {
   return slugify(label, '_').replace(/^[0-9_]+/, '').slice(0, MAX_NAME)
 }
 
-/** A document's slug proposed from its title. The cut may leave a hyphen last. */
-export function documentSlug(title: string): string {
-  return slugify(title).slice(0, MAX_SLUG).replace(/-+$/, '')
-}
-
-/** A component name as a tab says it: words split at "_", "-" and at a capital
+/** A component or content type name as a tab says it: words split at "_", "-" and at a capital
  *  after a small letter, the first word capitalised, an all-capital word kept
  *  ("SEO_defaults" is "SEO defaults", "mainMenu" is "Main menu"). */
 export function tabLabel(name: string): string {

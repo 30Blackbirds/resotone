@@ -4,7 +4,8 @@
 import { GTIconButton } from '@grundtone/vue'
 
 const { t } = useT()
-const open = ref<'' | 'pages' | 'layers'>('pages')
+// Kept while another page is opened.
+const open = useState<'' | 'pages' | 'layers'>('editor-side', () => 'pages')
 const panels = computed(() => [
   { id: 'pages', label: t('Pages'), icon: 'file' },
   { id: 'layers', label: t('Layers'), icon: 'layers' },

@@ -46,6 +46,7 @@ func (st editState) editor(s *Schedule) EditorDocument {
 		Body:   append(json.RawMessage(nil), body...),
 		Status: editorStatus(st.doc.Status, st.draft != nil), Version: st.doc.Version,
 		PublishedAt: st.doc.PublishedAt, CreatedAt: st.doc.CreatedAt, UpdatedAt: st.doc.UpdatedAt,
+		Tags:     append([]string{}, st.doc.Tags...),
 		Schedule: s,
 	}
 	if st.draft != nil {
@@ -148,6 +149,26 @@ func checkSlugFree(ctx context.Context, tx pgx.Tx, d Document, slug string) erro
 		return fmt.Errorf("content: check slug: %w", err)
 	}
 	return &SlugTakenError{By: h}
+}
+
+// withFreeSlug adds the first free slug like slug to a SlugTakenError.
+func withFreeSlug(ctx context.Context, tx pgx.Tx, d Document, slug string, err error) error {
+	var taken *SlugTakenError
+	if !errors.As(err, &taken) {
+		return err
+	}
+	scanErr := tx.QueryRow(ctx, `
+		select c.slug from unnest($1::text[]) with ordinality as c(slug, n)
+		where not exists (
+		  select 1 from resonans_app.documents d
+		  left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
+		  where d.deleted_at is null and d.dataset = $2 and d.type = $3 and d.id <> $4
+		    and (d.slug = c.slug or dr.slug = c.slug))
+		order by c.n limit 1`, SlugCandidates(slug), d.Dataset, d.Type, d.ID).Scan(&taken.Free)
+	if scanErr != nil && !errors.Is(scanErr, pgx.ErrNoRows) {
+		return fmt.Errorf("content: find a free slug: %w", scanErr)
+	}
+	return taken
 }
 
 // recordHistory appends a History entry holding the content it describes.
@@ -344,17 +365,19 @@ func (s *PostgresStore) PublishDraft(ctx context.Context, tenantID, id uuid.UUID
 
 // unpublishTx takes the document off the live site; its draft becomes the row.
 func (s *PostgresStore) unpublishTx(ctx context.Context, tx pgx.Tx, st editState) (Document, error) {
-	d, err := toDraftTx(ctx, tx, st, ActionUnpublished)
+	_, slug, _ := st.current()
+	d, err := toDraftTx(ctx, tx, st, slug, ActionUnpublished)
 	if err != nil || st.doc.Status != StatusPublished {
 		return d, err
 	}
 	return d, s.emit(ctx, tx, EventUnpublished, d)
 }
 
-// toDraftTx makes the document a draft outside the bin, holding its pending
-// draft when it has one. If it was published, History records action.
-func toDraftTx(ctx context.Context, tx pgx.Tx, st editState, action string) (Document, error) {
-	title, slug, body := st.current()
+// toDraftTx makes the document a draft at slug outside the bin, holding its
+// pending draft when it has one. If it was published, or slug is a new one,
+// History records action.
+func toDraftTx(ctx context.Context, tx pgx.Tx, st editState, slug, action string) (Document, error) {
+	title, own, body := st.current()
 	d, err := scanDocRow(ctx, tx.QueryRow(ctx, `
 		update resonans_app.documents set
 		  title = $2, slug = $3, body = $4, status = 'draft', deleted_at = null,
@@ -367,7 +390,7 @@ func toDraftTx(ctx context.Context, tx pgx.Tx, st editState, action string) (Doc
 	if _, err := tx.Exec(ctx, `delete from resonans_app.document_drafts where document_id = $1`, d.ID); err != nil {
 		return Document{}, fmt.Errorf("content: clear draft: %w", err)
 	}
-	if st.doc.Status != StatusPublished {
+	if st.doc.Status != StatusPublished && slug == own {
 		return d, nil
 	}
 	return d, recordHistory(ctx, tx, d, action, d.Title, d.Slug, d.Body, d.Status)
@@ -537,9 +560,9 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 			  or exists (select 1 from jsonb_path_query(%[2]s, '$.**') leaf
 			    where jsonb_typeof(leaf) in ('string', 'number') and lower(leaf #>> '{}') like $%[1]d escape '\'))`, len(args), titleValue))
 	}
-	if f.IDs != nil {
-		args = append(args, f.IDs)
-		conds = append(conds, fmt.Sprintf("d.id = any($%d)", len(args)))
+	if len(f.Tags) > 0 {
+		args = append(args, f.Tags)
+		conds = append(conds, fmt.Sprintf("d.tags @> $%d", len(args)))
 	}
 	body := "null::jsonb"
 	if f.Body {

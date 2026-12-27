@@ -56,6 +56,14 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
   The API is asked (`POST /api/v1/problems`), so no rule is written in Studio.
 - `app/components/editor/ComponentPanel.vue` — the path, the buttons and the fields of the selected
   component. `ComponentList.vue` is a field that holds components, `LayersPanel.vue` the tree.
+- `app/components/editor/PageTree.vue` — the pages of the project. What was searched for, the
+  filters and the place in the list are kept per project while pages change.
+- `app/composables/usePageActions.ts` — rename, duplicate, move to the Bin, restore and delete for
+  good, and who may. `PageMenu.vue` offers them on a row of the tree and in the document bar;
+  `PageDialogs.vue`, `BinDialog.vue` and `NewDocumentDialog.vue` are mounted once, in `app.vue`.
+  Whoever shows a list of pages reads it again when `usePagesChanged` counts up.
+- `app/components/editor/TagsField.vue` — the tags of a page, in Info. They have no draft: a change
+  is live at once.
 
 A project without a site to preview gets a generic preview, whose cards can be clicked too. On a real
 site, a click selects a component when the page includes the bridge (`internal/bridge`).

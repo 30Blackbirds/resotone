@@ -17,7 +17,7 @@ import { isSection, matchShortcut, type ActionId, type NewItemId, type PaletteIt
 export const IN_OVERLAY: InjectionKey<boolean> = Symbol('in-overlay')
 
 /** The dialogs the shell itself opens. */
-export type DialogId = 'shortcuts' | 'api' | 'new-project' | 'new-organisation' | 'invitations' | 'leave-project' | 'language'
+export type DialogId = 'shortcuts' | 'api' | 'new-project' | 'new-organisation' | 'invitations' | 'leave-project' | 'language' | 'new-document' | 'bin'
 
 /** Where an upload was started from, for `media.upload_started`. */
 export type UploadEntry = 'new_menu' | 'palette'
@@ -99,12 +99,12 @@ export function useShell() {
     if (await openSection('media')) uploadRequest.value = entry
   }
 
-  /** What an item of the New menu does (US-R102). A document gets the
-   *  new-document page; a component, the dialog in Components. */
+  /** What an item of the New menu does (US-R102). A document and
+   *  a project get their dialog; a component, the one in Components. */
   async function chooseNew(id: NewItemId) {
     menu.value = null
     track('shell.new_menu_item_chosen', { item: id })
-    if (id === 'document') await navigateTo('/content/new')
+    if (id === 'document') openDialog('new-document')
     else if (id === 'upload') await requestUpload('new_menu')
     else if (id === 'component') newComponent.value = await openSection('components')
     else if (id === 'project') newProject()
@@ -120,7 +120,7 @@ export function useShell() {
   async function runAction(id: ActionId) {
     palette.value = false
     track('search.action_run', { action: id })
-    if (id === 'new-document') await navigateTo('/content/new')
+    if (id === 'new-document') openDialog('new-document')
     else if (id === 'publish') useEditorCommands().run('publish')
     else if (id === 'upload') await requestUpload('palette')
     else if (id === 'new-project') newProject()

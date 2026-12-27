@@ -26,6 +26,8 @@ export interface EditorDocument {
   /** The slug visitors use, when a renamed slug is not live yet. */
   liveSlug?: string
   schedule?: Schedule
+  /** The names of its tags. They are live at once, not part of the draft. */
+  tags: string[]
 }
 
 export interface DraftInput {

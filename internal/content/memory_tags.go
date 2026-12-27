@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -12,6 +13,16 @@ func (s *MemoryStore) SetTagCheck(known func(tenantID uuid.UUID, name string) bo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.knownTag = known
+}
+
+// checkTags is ErrUnknownTag when the tenant has no tag of one of the names.
+func (s *MemoryStore) checkTags(tenantID uuid.UUID, names []string) error {
+	for _, t := range names {
+		if s.knownTag != nil && !s.knownTag(tenantID, t) {
+			return fmt.Errorf("%w: %s", ErrUnknownTag, t)
+		}
+	}
+	return nil
 }
 
 // RetagAll renames the tag from to to on every document of the tenant, or

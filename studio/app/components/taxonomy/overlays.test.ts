@@ -3,6 +3,7 @@
 // technical names proposed from a label.
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 import { downloadBlob } from '@grundtone/utils'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import { tag, venue } from '../../../test/fake'
@@ -24,6 +25,7 @@ const tree = vi.fn(async (_q: { q: string; type: string }) => [])
 vi.mock('~/composables/useLists', async (real) => ({ ...(await real<object>()), useLists: () => lists }))
 vi.mock('~/composables/useTags', async (real) => ({ ...(await real<object>()), useTags: () => tags }))
 vi.stubGlobal('useResonans', () => ({ editor: { tree } }))
+vi.stubGlobal('useShell', () => ({ overlay: ref(null) }))
 
 const ListsOverlay = (await import('./ListsOverlay.vue')).default
 const TagsOverlay = (await import('./TagsOverlay.vue')).default
@@ -127,9 +129,9 @@ describe('the page tree', () => {
     await w.get('input[type=search]').setValue('ab')
     expect(tree).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(250)
-    expect(tree).toHaveBeenLastCalledWith({ q: 'ab', type: '', problems: true })
+    expect(tree).toHaveBeenLastCalledWith({ q: 'ab', type: '', tag: '', problems: true })
     await w.get('select').setValue('page')
-    expect(tree).toHaveBeenLastCalledWith({ q: 'ab', type: 'page', problems: true })
+    expect(tree).toHaveBeenLastCalledWith({ q: 'ab', type: 'page', tag: '', problems: true })
     w.unmount()
   })
 })

@@ -10,6 +10,7 @@ import { cloneJson } from '~/utils/cloneJson'
 import { problemsFrom, type Problem } from '~/utils/components'
 import { apiError, conflictOf, describe, isSlugRefusal, type ApiError } from '~/utils/editor/errors'
 import { draftPatch, isDirty, type Editable } from '~/utils/editor/dirty'
+import { carryOver } from '~/utils/editor/carryOver'
 import { undoField, type FieldRef } from '~/utils/editor/fieldRef'
 import { ALL, UndoStack } from '~/utils/editor/undo'
 import type { Translate } from '~/utils/shell'
@@ -23,6 +24,8 @@ export interface DraftApi {
   restore: (id: string, version: number) => Promise<EditorDocument>
   schedule: (id: string, publishAt: string) => Promise<unknown>
   cancelSchedule: (id: string) => Promise<unknown>
+  /** None where a document has no tags of its own. */
+  setTags?: (id: string, tags: string[], ifVersion: number) => Promise<{ tags: string[]; version: number }>
 }
 
 export interface Notice {
@@ -43,7 +46,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   const editable = (d: EditorDocument): Editable => ({ title: d.title, slug: d.slug, body: prepare(cloneJson(d.body ?? {}), d) })
   const doc = ref<EditorDocument | null>(null)
   const current = ref<Editable>({ title: '', slug: '', body: {} })
-  const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule'>('')
+  const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule' | 'tags'>('')
   const notice = ref<Notice | null>(null)
   // The rules of the component the draft breaks; they block publishing only.
   const problems = ref<Problem[]>([])
@@ -222,6 +225,25 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
     notice.value = { kind: 'success', text: t('Schedule cancelled') }
   }
 
+  /** The page was renamed and saved as `d` by the page's menu. What is not
+   *  saved here stays, with the new title in it. */
+  function renamed(d: EditorDocument) {
+    const [before, mine] = [doc.value, current.value]
+    const kept = dirty.value
+    record(ALL)
+    take(d)
+    if (kept && before) current.value = carryOver(before, d, mine)
+  }
+
+  /** Tags are live at once and no part of the draft: what is typed stays. */
+  async function setTags(tags: string[]) {
+    if (!api.setTags) return false
+    const set = api.setTags
+    const d = await run('tags', 'other', () => set(id(), tags, doc.value!.version))
+    if (d && doc.value) doc.value = { ...doc.value, tags: d.tags, version: d.version }
+    return !!d
+  }
+
   /** After a conflict: keep mine on top of the newest version, or take theirs. */
   async function resolveConflict(keep: 'mine' | 'theirs') {
     const mine = current.value
@@ -235,6 +257,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   return {
     doc, current, busy, notice, problems, conflict, refused, slugError, dirty, canUndo, canRedo,
     load, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
+    renamed, setTags,
     setBody, setMeta,
     undo: () => step(undo.undo(current.value)),
     redo: () => step(undo.redo(current.value)),
