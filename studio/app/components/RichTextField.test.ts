@@ -20,6 +20,7 @@ vi.stubGlobal('useAssetPictures', () => () => '')
 vi.stubGlobal('useInstallation', () => ({ info: { value: { defaultLocale: 'en' } } }))
 // jsdom lays nothing out, and the editor asks where the cursor is to scroll to it.
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = () => new DOMRect()
 const RichTextField = (await import('./RichTextField.vue')).default
 
 let w: VueWrapper
