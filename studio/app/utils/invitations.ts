@@ -16,6 +16,14 @@ export function openInvitations(list: OrgInvitation[], projectId?: string): OrgI
     .filter((i) => !projectId || i.grants.some((g) => g.projectId === projectId))
 }
 
+/** Whether the inviter must hear that the invitation never arrived. */
+export const notDelivered = (i: OrgInvitation) => i.status === 'pending' && !!i.mailFailed
+
+/** Whether its mail may still turn out not to arrive: it is new, and nothing
+ *  went wrong yet. */
+export const mailUnderway = (i: OrgInvitation, now = Date.now()) =>
+  i.status === 'pending' && !i.mailFailed && now - Date.parse(i.createdAt) < 10 * 60_000
+
 /** Projects with the role in each, as "Album, editor; Tour, viewer", without
  *  the ones that are gone. */
 export function grantList(

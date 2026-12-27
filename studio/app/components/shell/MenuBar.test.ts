@@ -189,6 +189,15 @@ describe('outside a project', () => {
     w.unmount()
   })
 
+  it('shows which optional parts are on over the version (US-R387 AC-6)', async () => {
+    installation.info.value = { ...installation.info.value!, features: { email: true, singleSignOn: false, supportAddress: true } }
+    const w = make()
+    await openMenu(w, 'Help and resources')
+    const rows = w.findAll('.gt-overflow-menu__footer dl > div').map((r) => [r.get('dt').text(), r.get('dd').text()])
+    expect(rows).toEqual([['Email', 'on'], ['Single sign-on', 'off'], ['Support address', 'on']])
+    w.unmount()
+  })
+
   it('says the version is not available when the installation could not be read', async () => {
     installation.info.value = null
     installation.failed.value = true

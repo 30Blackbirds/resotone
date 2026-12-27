@@ -4,6 +4,7 @@ import {
   apiExample,
   errorCode,
   errorStatus,
+  featureList,
   helpItems,
   isSection,
   matchShortcut,
@@ -280,6 +281,18 @@ describe('Help (US-R160-R163)', () => {
     expect(versionLine(t, info, false)).toBe('Resotone v1.2.3 · self-hosted')
     expect(versionLine(t, null, true)).toBe('Version not available')
     expect(versionLine(t, null, false)).toBe('')
+  })
+
+  it('lists which optional parts are on, and nothing of how they are set up (US-R387 AC-6)', () => {
+    const features = { email: true, singleSignOn: false, supportAddress: true }
+    expect(featureList(t, { ...info, features })).toEqual([
+      { label: 'Email', value: 'on' },
+      { label: 'Single sign-on', value: 'off' },
+      { label: 'Support address', value: 'on' },
+    ])
+    // An older server does not say.
+    expect(featureList(t, info)).toEqual([])
+    expect(featureList(t, null)).toEqual([])
   })
 
   it('writes the example call against the delivery API, never with a real key', () => {

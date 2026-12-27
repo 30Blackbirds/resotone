@@ -43,10 +43,15 @@ export default defineEventHandler(async (event) => {
     await session.clear()
     return { redirect: '/login' }
   }
-  const endpoint = (await oidcConfig(s)).serverMetadata().end_session_endpoint
   if (!session.data.accessToken) {
     await session.clear()
     return { redirect: '/login' }
+  }
+  let endpoint: string | undefined
+  try {
+    endpoint = (await oidcConfig(s)).serverMetadata().end_session_endpoint
+  } catch {
+    throw createError({ statusCode: 502, statusMessage: 'the provider could not be reached; you are still logged in' })
   }
   if (!endpoint) {
     if (s.requireProviderLogout) {

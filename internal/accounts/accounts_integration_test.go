@@ -28,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/accounts"
+	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/httpapi"
 	"github.com/30blackbirds/resotone/internal/mail"
@@ -86,6 +87,7 @@ func newEnv(t *testing.T, mailOn bool, secondStep ...bool) *env {
 	deps := accounts.Deps{
 		Store: e.store, Limiter: e.store, Clock: e.clock, Invitations: orgStore, Standing: orgStore,
 		AppCodes: appCodeSealer(t),
+		Go:       func(work func()) { work() },
 		Settings: accounts.Settings{Installation: "IT", EditorURL: "https://studio.example.test", SelfRegistration: true},
 	}
 	if mailOn {
@@ -595,4 +597,83 @@ type testWriter struct{ t *testing.T }
 func (w testWriter) Write(p []byte) (int, error) {
 	w.t.Log(strings.TrimSpace(string(p)))
 	return len(p), nil
+}
+
+// giveUp records that no more tries are made for the mails to addr.
+func (e *env) giveUp(addr string) {
+	e.t.Helper()
+	if _, err := e.admin.Exec(e.ctx, `update resonans_app.mail_outbox set failed_at = now(), body = null where to_addr = $1`, addr); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// US-R380 AC-6: a signed-in person is told, where they asked for the mail, that
+// it could not be delivered. The same failure of a mail that nobody signed in
+// asked for changes no answer.
+func TestAMailThatWasGivenUpIsToldOnlyToWhoAskedSignedIn(t *testing.T) {
+	e := newEnv(t, true)
+	s := e.account(ownerPerson)
+	account := func() map[string]any { return e.must(http.StatusOK, s, "GET", "/api/v1/me/account", nil).body }
+	e.must(http.StatusOK, s, "PATCH", "/api/v1/me/account", map[string]any{"email": newcomerPerson.Email, "currentPassword": password})
+	if a := account(); a["pendingEmail"] != newcomerPerson.Email || a["pendingEmailFailed"] != nil {
+		t.Errorf("while the mail is on its way = %v", a)
+	}
+	e.giveUp(newcomerPerson.Email)
+	if a := account(); a["pendingEmail"] != newcomerPerson.Email || a["pendingEmailFailed"] != true {
+		t.Errorf("after the mail was given up = %v", a)
+	}
+
+	org := e.must(http.StatusCreated, s, "POST", "/api/v1/organisations", map[string]string{"name": acme.Name}).body["id"].(string)
+	path := "/api/v1/organisations/" + org + "/invitations"
+	for _, p := range []testfake.PersonData{ivyPerson, danPerson} {
+		e.must(http.StatusCreated, s, "POST", path, map[string]any{"email": p.Email, "orgRole": "member"})
+	}
+	e.giveUp(ivyPerson.Email)
+	failed := map[any]any{}
+	for _, i := range e.must(http.StatusOK, s, "GET", path, nil).body["invitations"].([]any) {
+		in := i.(map[string]any)
+		failed[in["email"]] = in["mailFailed"]
+	}
+	if failed[ivyPerson.Email] != true || failed[danPerson.Email] != nil {
+		t.Errorf("invitations whose mail failed = %v, want only %s", failed, ivyPerson.Email)
+	}
+
+	ask := func(email string) string {
+		r := e.must(http.StatusAccepted, "", "POST", "/api/v1/auth/email-link", map[string]string{"email": email})
+		return r.raw
+	}
+	first := ask(ownerPerson.Email)
+	e.giveUp(ownerPerson.Email)
+	if again, unknown := ask(ownerPerson.Email), ask(nobodyPerson.Email); again != first || unknown != first {
+		t.Errorf("answers after a sign-in link was given up: %s, %s, first %s", again, unknown, first)
+	}
+}
+
+// US-R382 AC-6: signing in through a provider with the address of an account
+// makes another person. The account, its password and its memberships stay the
+// account's: an address alone never links the two.
+func TestAProviderSignInIsNeverLinkedToAnAccountByAddress(t *testing.T) {
+	e := newEnv(t, true)
+	s := e.account(ownerPerson)
+	e.must(http.StatusCreated, s, "POST", "/api/v1/organisations", map[string]string{"name": acme.Name})
+	own := e.must(http.StatusOK, s, "GET", "/api/v1/me", nil).body["person"].(map[string]any)["id"].(string)
+
+	store := orgs.NewStore(e.app)
+	id := auth.Identity{Issuer: "https://idp.example.test", Sub: "someone", Email: ownerPerson.Email, DisplayName: ownerPerson.Name}
+	first, err := store.Login(e.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := store.Login(e.ctx, id)
+	if err != nil || again.ID != first.ID {
+		t.Errorf("the second sign-in = %s, %v, want %s", again.ID, err, first.ID)
+	}
+	if first.ID.String() == own {
+		t.Fatal("the provider's person took over the account with the same address")
+	}
+	var members int
+	if err := e.admin.QueryRow(e.ctx, `select count(*) from resonans_app.org_members where person_id = $1`, first.ID).Scan(&members); err != nil || members != 0 {
+		t.Errorf("the provider's person got %d memberships, %v", members, err)
+	}
+	e.must(http.StatusOK, "", "POST", "/api/v1/auth/sign-in", map[string]string{"email": ownerPerson.Email, "password": password})
 }

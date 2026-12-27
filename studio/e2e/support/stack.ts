@@ -31,9 +31,13 @@ export interface Installation {
   api: string
 }
 
+const fullApi = `http://127.0.0.1:${port('E2E_API_PORT')}`
+
 export const stack = {
   /** Sends mail and offers single sign-on. */
-  full: { studio: `http://localhost:${port('E2E_STUDIO_PORT')}`, api: `http://127.0.0.1:${port('E2E_API_PORT')}` } as Installation,
+  full: { studio: `http://localhost:${port('E2E_STUDIO_PORT')}`, api: fullApi } as Installation,
+  /** The same with a sign-in provider that does not answer (US-R382). */
+  down: { studio: `http://localhost:${port('E2E_STUDIO_DOWN_PORT')}`, api: fullApi } as Installation,
   /** Sends no mail and offers no single sign-on. */
   bare: { studio: `http://localhost:${port('E2E_STUDIO_BARE_PORT')}`, api: `http://127.0.0.1:${port('E2E_API_BARE_PORT')}` } as Installation,
   /** Has single sign-on and requires a second sign-in step (US-R015). */

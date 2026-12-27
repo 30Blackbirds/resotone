@@ -197,6 +197,15 @@ When('I ask for a sign-in link for my email', async ({ page, world }) => {
   await pressable(page, 'Email me a sign-in link').click()
 })
 
+When('I ask for a sign-in link for an unknown email', async ({ page, world }) => {
+  await field(page, 'Email').fill(world.cast.get('another person').email)
+  await pressable(page, 'Email me a sign-in link').click()
+})
+
+Then('nothing was mailed to that email', async ({ world }) => {
+  expect(await mailsTo(world.cast.get('another person').email)).toEqual([])
+})
+
 Then('I am offered a new sign-in link', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: /new (sign-in )?link|send again|email me a sign-in link/i }).or(

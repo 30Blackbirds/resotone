@@ -15,6 +15,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/config"
+	"github.com/30blackbirds/resotone/internal/mail"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
@@ -27,6 +28,7 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 	t.Setenv("RESONANS_JWKS_URL", "")
 	t.Setenv("RESONANS_TENANT_ID", "")
 	t.Setenv("RESONANS_TENANT_MODE", "")
+	t.Setenv("RESONANS_SMTP_HOST", "")
 	ctx := context.Background()
 	p := uuid.NewString()
 	const iss = "https://idp.example"
@@ -67,6 +69,9 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"person-erase", AdminOptions{Issuer: iss, Sub: "s"}, "connect db"},
 		{"person-remove-app", AdminOptions{Email: " "}, "--email is required"},
 		{"person-remove-app", AdminOptions{Email: testfake.Person(0).Email}, "connect db"},
+		{"mail-check", AdminOptions{}, "--to is required"},
+		{"mail-check", AdminOptions{To: testfake.Person(0).Email + ", " + testfake.Person(1).Email}, "--to is required"},
+		{"mail-check", AdminOptions{To: testfake.Person(0).Email}, "RESONANS_SMTP_HOST"},
 	} {
 		if err := Admin(ctx, c.cmd, c.o); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s %+v = %v, want %q", c.cmd, c.o, err, c.want)
@@ -195,6 +200,11 @@ func (f *fakeOperator) OperatorRemoveApp(_ context.Context, email string) (uuid.
 	return uuid.New(), f.do("RemoveApp")
 }
 
+func (f *fakeOperator) OperatorCheckMail(_ context.Context, _ mail.Sender, to string) error {
+	f.email = to
+	return f.do("CheckMail")
+}
+
 // Each command calls what it should, and stops at the first failure.
 func TestAdminCommandDispatch(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -223,6 +233,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"project-purge", []string{"PurgeProject"}},
 		{"person-erase", []string{"ErasePerson"}},
 		{"person-remove-app", []string{"RemoveApp"}},
+		{"mail-check", []string{"CheckMail"}},
 	} {
 		f := &fakeOperator{}
 		if err := runAdmin(context.Background(), f, c.cmd, full, cfg, logger); err != nil {

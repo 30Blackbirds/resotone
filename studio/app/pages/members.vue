@@ -5,6 +5,7 @@
 // the mail (US-R035). The server checks that the caller is an admin.
 import type { OrgInvitation } from '~/composables/useResonans'
 import type { ProjectMember } from '~/composables/useOrganisations'
+import { notDelivered } from '~/utils/invitations'
 import { changeRefusal } from '~/utils/organisations'
 import { GIVEN_ROLES as ROLES, projectRoleLabel } from '~/utils/workspace'
 
@@ -108,6 +109,7 @@ function detail(i: OrgInvitation) {
         <div class="rz-row__main">
           <span class="rz-row__name">{{ i.email }}</span>
           <span class="rz-row__detail">{{ detail(i) }}</span>
+          <span v-if="notDelivered(i)" class="rz-row__detail" style="color: var(--rz-danger)">{{ t('The email could not be delivered. Check the address.') }}</span>
         </div>
         <InvitationsActions :invitation="i" :busy="invitations.renewing.value" @renew="invitations.renew(i)" @withdraw="invitations.withdraw(i)" />
       </div>

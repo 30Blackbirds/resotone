@@ -5,11 +5,17 @@ package app
 import (
 	"bytes"
 	"context"
+	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/config"
+	"github.com/30blackbirds/resotone/internal/e2efake"
+	"github.com/30blackbirds/resotone/internal/mail"
+	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
 
@@ -79,5 +85,85 @@ func TestRunWithAccountsWithoutMail(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, `"email":false`) || !strings.Contains(body, `"accounts":true`) ||
 		!strings.Contains(body, `"organisationCreation":false`) {
 		t.Errorf("config = %d %s", code, body)
+	}
+}
+
+// US-R380 AC-3 and US-R381 AC-1: the start says whether mail can be sent and
+// through which server, and never the user or the password.
+func TestTheStartSaysWhetherMailIsOn(t *testing.T) {
+	ctx := context.Background()
+	pool, _ := testpg.PoolDSN(t)
+	if _, err := persistence.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	start := func(a config.Accounts) string {
+		t.Helper()
+		var log bytes.Buffer
+		_, stop, err := newAccounts(ctx, &config.Config{Accounts: a}, pool, nil, false, slog.New(slog.NewTextHandler(&log, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop()
+		return log.String()
+	}
+	const user, secret = "mail-user", "a-test-mail-password"
+	on := start(config.Accounts{SMTP: mail.SMTPConfig{
+		Host: "127.0.0.1", Port: 2525, Security: mail.StartTLS, User: user, Password: secret, From: studioPerson.Email,
+	}})
+	for _, want := range []string{"level=INFO msg=email_sending_on", "host=127.0.0.1", "port=2525", "security=starttls"} {
+		if !strings.Contains(on, want) {
+			t.Errorf("with a mail server the start does not say %q:\n%s", want, on)
+		}
+	}
+	if strings.Contains(on, user) || strings.Contains(on, secret) || strings.Contains(on, "email_sending_off") {
+		t.Errorf("with a mail server the start says too much:\n%s", on)
+	}
+	off := start(config.Accounts{})
+	if !strings.Contains(off, "level=WARN msg=email_sending_off") || !strings.Contains(off, "RESONANS_SMTP_HOST") || strings.Contains(off, "email_sending_on") {
+		t.Errorf("without a mail server the start says:\n%s", off)
+	}
+}
+
+// US-R380 AC-4: `resotone admin mail-check` sends one mail through the
+// configured server at once, and names the server and the step when it cannot.
+func TestAdminMailCheck(t *testing.T) {
+	ctx := t.Context()
+	pool, dsn := testpg.PoolDSN(t)
+	if _, err := persistence.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	devEnv(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := e2efake.NewMailbox()
+	go func() { _ = (&e2efake.SMTPSink{Box: box, Logger: slog.New(slog.DiscardHandler)}).Serve(ctx, l) }()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	for k, v := range map[string]string{
+		"DATABASE_URL": dsn, "RESONANS_SMTP_HOST": "127.0.0.1", "RESONANS_SMTP_PORT": port, "RESONANS_SMTP_SECURITY": "none",
+		"RESONANS_MAIL_FROM": studioPerson.Email, "RESONANS_LIMIT_MAIL": "1/1h",
+	} {
+		t.Setenv(k, v)
+	}
+	check := func() error { return Admin(ctx, "mail-check", AdminOptions{To: majaPerson.Email}) }
+
+	t.Setenv("RESONANS_SMTP_PORT", "1")
+	if err := check(); err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (none)") || !strings.Contains(err.Error(), "connect") {
+		t.Errorf("with nobody listening = %v", err)
+	}
+	t.Setenv("RESONANS_SMTP_PORT", port)
+	if err := check(); err != nil {
+		t.Fatal(err)
+	}
+	if got := box.For(majaPerson.Email); len(got) != 1 || !strings.HasPrefix(got[0].Subject, "Test mail") {
+		t.Errorf("received %+v", got)
+	}
+	if err := check(); err == nil || len(box.For(majaPerson.Email)) != 1 {
+		t.Errorf("over the address's mail limit = %v", err)
+	}
+	var queued int
+	if err := pool.QueryRow(ctx, `select count(*) from resonans_app.mail_outbox`).Scan(&queued); err != nil || queued != 0 {
+		t.Errorf("%d mails queued, %v", queued, err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -67,6 +68,9 @@ type Deps struct {
 	AppCodes *secret.Sealer
 	Settings Settings
 	Logger   *slog.Logger
+	// Go runs work that must not hold back an answer (Service.later); nil is a
+	// goroutine that Wait waits for. Tests run it at once.
+	Go func(func())
 }
 
 // Service is the accounts use cases.
@@ -80,6 +84,9 @@ type Service struct {
 	sealer      *secret.Sealer
 	cfg         Settings
 	log         *slog.Logger
+	run         func(func())
+	running     sync.WaitGroup
+	slots       chan struct{}
 }
 
 // New returns the service.
@@ -96,10 +103,15 @@ func New(d Deps) *Service {
 	if d.Settings.Limits == (Limits{}) {
 		d.Settings.Limits = DefaultLimits
 	}
-	return &Service{
+	s := &Service{
 		store: d.Store, limiter: d.Limiter, queue: d.Mail, clock: d.Clock,
 		invitations: d.Invitations, standing: d.Standing, sealer: d.AppCodes, cfg: d.Settings, log: d.Logger,
+		run: d.Go, slots: make(chan struct{}, laterSlots),
 	}
+	if s.run == nil {
+		s.run = s.running.Go
+	}
+	return s
 }
 
 // Capabilities are what Studio's sign-in screens may offer (US-R014). They
@@ -154,6 +166,45 @@ func (s *Service) needMail() error {
 	}
 	return nil
 }
+
+// --- after the answer ---------------------------------------------------------
+
+const (
+	// laterSlots is how much work waits or runs after its answer at once; a
+	// request over it waits for room, whatever address it names.
+	laterSlots = 64
+	// laterTime is how long one piece of it may take.
+	laterTime = 30 * time.Second
+)
+
+// later does the part of a request that differs between an address with an
+// account and one without, after the request is answered. So neither the
+// answer, nor its status when something fails, nor the time it takes says which
+// it was. What goes wrong is logged; the person can ask again.
+func (s *Service) later(ctx context.Context, task string, work func(context.Context) error) {
+	select {
+	case s.slots <- struct{}{}:
+	case <-ctx.Done():
+		return // whoever asked has left
+	}
+	ctx = context.WithoutCancel(ctx)
+	s.run(func() {
+		defer func() { <-s.slots }()
+		ctx, cancel := context.WithTimeout(ctx, laterTime)
+		defer cancel()
+		defer func() {
+			if p := recover(); p != nil {
+				s.log.ErrorContext(ctx, "accounts_later_failed", "task", task, "panic", p)
+			}
+		}()
+		if err := work(ctx); err != nil {
+			s.log.ErrorContext(ctx, "accounts_later_failed", "task", task, "err", err)
+		}
+	})
+}
+
+// Wait returns when everything later started is done.
+func (s *Service) Wait() { s.running.Wait() }
 
 // --- throttling --------------------------------------------------------------
 
@@ -346,30 +397,42 @@ func (s *Service) CreateAccount(ctx context.Context, source string, in NewAccoun
 	if err := s.mailGate(ctx, email); err != nil {
 		return Created{}, err
 	}
-	// Hashed before the lookup, so both answers take as long.
 	hash := HashPassword(in.Password)
-	a := Account{ID: uuid.New(), Email: email, Name: name, PasswordHash: hash}
+	s.later(ctx, "sign_up", func(ctx context.Context) error {
+		return s.signUp(ctx, Account{ID: uuid.New(), Email: email, Name: name, PasswordHash: hash})
+	})
+	return Created{}, nil
+}
+
+// signUp stores a new account and mails its confirmation link, or mails what
+// fits the account the address already has.
+func (s *Service) signUp(ctx context.Context, a Account) error {
 	switch err := s.store.CreateAccount(ctx, a, s.clock.Now()); {
 	case errors.Is(err, errEmailTaken):
 		id, pending, err := s.signUpAgain(ctx, a)
 		if err != nil || !pending {
-			return Created{}, err
+			return err
 		}
 		a.ID = id
 	case err != nil:
-		return Created{}, err
+		return err
 	default:
 		s.log.InfoContext(ctx, "account.created")
 	}
-	token, err := s.issue(ctx, a.ID, PurposeConfirm, email)
+	return s.sendConfirmation(ctx, a)
+}
+
+// sendConfirmation mails a new confirmation link to a, which ends the earlier.
+func (s *Service) sendConfirmation(ctx context.Context, a Account) error {
+	token, err := s.issue(ctx, a.ID, PurposeConfirm, a.Email)
 	if err != nil {
-		return Created{}, err
+		return err
 	}
-	if err := s.send(ctx, s.confirmMail(email, token)); err != nil {
-		return Created{}, err
+	if err := s.send(ctx, s.confirmMail(a.Email, token)); err != nil {
+		return err
 	}
 	s.log.InfoContext(ctx, "account.confirm_sent")
-	return Created{}, nil
+	return nil
 }
 
 // signUpAgain answers a sign-up for an address that has an account. An
@@ -475,25 +538,12 @@ func (s *Service) ResendConfirmation(ctx context.Context, source, email string) 
 // confirmAgain mails a new confirmation link to email, if an unconfirmed
 // account has it and the address is under its mail limit.
 func (s *Service) confirmAgain(ctx context.Context, email string) error {
-	if err := s.mailGate(ctx, email); err != nil {
-		return err
-	}
-	a, err := s.store.AccountByEmail(ctx, email)
-	if errors.Is(err, errNoAccount) || (err == nil && (a.ConfirmedAt != nil || a.Erased)) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	token, err := s.issue(ctx, a.ID, PurposeConfirm, email)
-	if err != nil {
-		return err
-	}
-	if err := s.send(ctx, s.confirmMail(email, token)); err != nil {
-		return err
-	}
-	s.log.InfoContext(ctx, "account.confirm_sent")
-	return nil
+	return s.mailAccount(ctx, "confirm_again", email, func(ctx context.Context, a Account) error {
+		if a.ConfirmedAt != nil {
+			return nil
+		}
+		return s.sendConfirmation(ctx, a)
+	})
 }
 
 // ResendConfirmationByLink is "Send again" on the page of a confirmation link
@@ -651,7 +701,7 @@ func (s *Service) SignIn(ctx context.Context, source, email, password string) (E
 // An unconfirmed account gets its confirmation link again instead. The answer
 // is the same for any address.
 func (s *Service) RequestSignInLink(ctx context.Context, source, email string) error {
-	return s.mailTo(ctx, source, email, s.newSignInLink(ctx))
+	return s.mailTo(ctx, "sign_in_link", source, email, s.sendSignInLink)
 }
 
 // SignInLinkAgain is "Send again" on the page of a sign-in link that expired
@@ -661,30 +711,33 @@ func (s *Service) SignInLinkAgain(ctx context.Context, source, token string) err
 	if err != nil {
 		return err
 	}
-	return s.mailAccount(ctx, email, s.newSignInLink(ctx))
+	return s.mailAccount(ctx, "sign_in_link", email, s.sendSignInLink)
 }
 
-func (s *Service) newSignInLink(ctx context.Context) func(Account) (mail.Message, error) {
-	return func(a Account) (mail.Message, error) {
-		if a.ConfirmedAt == nil {
-			token, err := s.issue(ctx, a.ID, PurposeConfirm, a.Email)
-			return s.confirmMail(a.Email, token), err
-		}
-		token, err := s.issue(ctx, a.ID, PurposeSignIn, a.Email)
-		return s.signInMail(a.Email, token), err
+func (s *Service) sendSignInLink(ctx context.Context, a Account) error {
+	if a.ConfirmedAt == nil {
+		return s.sendConfirmation(ctx, a)
 	}
+	token, err := s.issue(ctx, a.ID, PurposeSignIn, a.Email)
+	if err != nil {
+		return err
+	}
+	return s.send(ctx, s.signInMail(a.Email, token))
 }
 
 // ForgotPassword is US-R007's first half: a reset link for 1 hour.
 func (s *Service) ForgotPassword(ctx context.Context, source, email string) error {
-	return s.mailTo(ctx, source, email, func(a Account) (mail.Message, error) {
+	return s.mailTo(ctx, "password_reset", source, email, func(ctx context.Context, a Account) error {
 		token, err := s.issue(ctx, a.ID, PurposeReset, a.Email)
-		return s.resetMail(a.Email, token), err
+		if err != nil {
+			return err
+		}
+		return s.send(ctx, s.resetMail(a.Email, token))
 	})
 }
 
 // mailTo is the shape of every "mail me a link" request that names an address.
-func (s *Service) mailTo(ctx context.Context, source, email string, build func(Account) (mail.Message, error)) error {
+func (s *Service) mailTo(ctx context.Context, task, source, email string, send func(context.Context, Account) error) error {
 	if err := s.needMail(); err != nil {
 		return err
 	}
@@ -695,27 +748,27 @@ func (s *Service) mailTo(ctx context.Context, source, email string, build func(A
 	if err := s.gate(ctx, source); err != nil {
 		return err
 	}
-	return s.mailAccount(ctx, email, build)
+	return s.mailAccount(ctx, task, email, send)
 }
 
-// mailAccount mails what build makes to the account with this address, under
-// the address's mail limit; nothing when there is no such account.
-func (s *Service) mailAccount(ctx context.Context, email string, build func(Account) (mail.Message, error)) error {
+// mailAccount sends to the account with this address, under the address's mail
+// limit; nothing when there is no such account. All that depends on the
+// account happens after the answer.
+func (s *Service) mailAccount(ctx context.Context, task, email string, send func(context.Context, Account) error) error {
 	if err := s.mailGate(ctx, email); err != nil {
 		return err
 	}
-	a, err := s.store.AccountByEmail(ctx, email)
-	if errors.Is(err, errNoAccount) || (err == nil && a.Erased) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	m, err := build(a)
-	if err != nil {
-		return err
-	}
-	return s.send(ctx, m)
+	s.later(ctx, task, func(ctx context.Context) error {
+		a, err := s.store.AccountByEmail(ctx, email)
+		if errors.Is(err, errNoAccount) || (err == nil && a.Erased) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return send(ctx, a)
+	})
+	return nil
 }
 
 // RedeemSignInLink spends a sign-in link and lets the person in.
@@ -775,6 +828,11 @@ type Me struct {
 	// App is the second sign-in step of an account; absent for single sign-on,
 	// whose provider asks for its own.
 	App *AppState `json:"app,omitempty"`
+	// PendingEmail is a new address that waits for its confirmation link to be
+	// opened, and PendingEmailFailed that the mail with the link could not be
+	// delivered.
+	PendingEmail       string `json:"pendingEmail,omitempty"`
+	PendingEmailFailed bool   `json:"pendingEmailFailed,omitempty"`
 }
 
 // account is the account of a signed-in person.
@@ -791,7 +849,21 @@ func (s *Service) account(ctx context.Context, person uuid.UUID) (Account, error
 
 func (s *Service) me(ctx context.Context, a Account) (Me, error) {
 	app, err := s.appState(ctx, a)
-	return Me{Provider: Issuer, Name: a.Name, Email: a.Email, App: app}, err
+	if err != nil {
+		return Me{}, err
+	}
+	me := Me{Provider: Issuer, Name: a.Name, Email: a.Email, App: app}
+	if me.PendingEmail, err = s.store.PendingEmail(ctx, a.ID, s.clock.Now()); err != nil {
+		return Me{}, err
+	}
+	if me.PendingEmail != "" && s.mailOn() {
+		failed, err := s.queue.Undelivered(ctx, a.ID)
+		if err != nil {
+			return Me{}, err
+		}
+		me.PendingEmailFailed = failed[a.ID]
+	}
+	return me, nil
 }
 
 // Account reads the account of person.
@@ -813,19 +885,12 @@ type Change struct {
 	SignOutOthers bool `json:"signOutOthers"`
 }
 
-// Changed is what a change did.
-type Changed struct {
-	Me
-	// PendingEmail is set when a confirmation went to a new address.
-	PendingEmail string `json:"pendingEmail,omitempty"`
-}
-
 // UpdateAccount is US-R011. session is the caller's session token hash, kept
 // when other sessions are ended.
-func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session []byte, c Change) (Changed, error) {
+func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session []byte, c Change) (Me, error) {
 	a, err := s.account(ctx, person)
 	if err != nil {
-		return Changed{}, err
+		return Me{}, err
 	}
 	var (
 		name, email string
@@ -833,22 +898,22 @@ func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session [
 	)
 	if c.Name != nil {
 		if name, err = cleanName(*c.Name); err != nil {
-			return Changed{}, err
+			return Me{}, err
 		}
 	}
 	if c.Email != nil {
 		if email, err = cleanEmail(*c.Email); err != nil {
-			return Changed{}, err
+			return Me{}, err
 		}
 		if email == a.Email {
 			email = ""
 		} else if !s.mailOn() {
-			return Changed{}, ErrNoMail
+			return Me{}, ErrNoMail
 		}
 	}
 	if c.NewPassword != nil {
 		if err := passwordRule(*c.NewPassword); err != nil {
-			return Changed{}, err
+			return Me{}, err
 		}
 	}
 	// The password and the address are what sign-in rests on, so changing
@@ -857,45 +922,44 @@ func (s *Service) UpdateAccount(ctx context.Context, person uuid.UUID, session [
 	// alone does not.
 	if c.NewPassword != nil || email != "" {
 		if err := s.checkCurrent(ctx, a, c.CurrentPassword); err != nil {
-			return Changed{}, err
+			return Me{}, err
 		}
 	}
 	// The address change goes first: its limit and its mail are what can
 	// still refuse, and nothing is stored before they pass.
-	out := Changed{}
+	var link []byte
 	if email != "" {
 		if err := s.mailGate(ctx, email); err != nil {
-			return Changed{}, err
+			return Me{}, err
 		}
 		token, err := s.issue(ctx, person, PurposeEmailChange, email)
 		if err != nil {
-			return Changed{}, err
+			return Me{}, err
 		}
-		if err := s.send(ctx, s.emailChangeMail(email, token)); err != nil {
-			return Changed{}, err
+		if err := s.send(ctx, s.emailChangeMail(person, email, token)); err != nil {
+			return Me{}, err
 		}
-		out.PendingEmail = email
+		link = HashToken(token)
 	}
 	now := s.clock.Now()
 	if name != "" && name != a.Name {
 		if err := s.store.SetName(ctx, person, name, now); err != nil {
-			return Changed{}, err
+			return Me{}, err
 		}
 		a.Name = name
 		fields = append(fields, "name")
 	}
 	if c.NewPassword != nil {
-		change := PasswordChange{Person: person, Hash: HashPassword(*c.NewPassword), EndSessions: c.SignOutOthers, Keep: session}
+		change := PasswordChange{Person: person, Hash: HashPassword(*c.NewPassword), EndSessions: c.SignOutOthers, Keep: session, KeepLink: link}
 		if err := s.store.SetPassword(ctx, change, now); err != nil {
-			return Changed{}, err
+			return Me{}, err
 		}
 		fields = append(fields, "password")
 	}
 	if len(fields) > 0 {
 		s.log.InfoContext(ctx, "account.updated", "fields", strings.Join(fields, ","))
 	}
-	out.Me, err = s.me(ctx, a)
-	return out, err
+	return s.me(ctx, a)
 }
 
 // checkCurrent checks the current password, counted like a sign-in.
@@ -941,12 +1005,34 @@ func (s *Service) MailInvitation(ctx context.Context, in orgs.Invitation, token,
 		}
 		return link, false, err
 	}
-	org := in.OrgName
-	if org == "" {
-		org = "an organisation"
-	}
-	if err := s.queue.Enqueue(ctx, s.invitationMail(in.Email, inviter, org, token, in.ExpiresAt)); err != nil {
+	if err := s.queue.Enqueue(ctx, s.invitationMail(in, inviter, token)); err != nil {
 		return link, false, fmt.Errorf("accounts: mail invitation: %w", err)
 	}
 	return link, true, nil
+}
+
+// UndeliveredInvitations is those of the invitations whose mail was given up
+// (orgs.InvitationLinks).
+func (s *Service) UndeliveredInvitations(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	if !s.mailOn() {
+		return nil, nil
+	}
+	return s.queue.Undelivered(ctx, ids...)
+}
+
+// OperatorCheckMail sends one test mail to an address now, past the queue, so
+// that whoever set up the mail server sees what it says: `resotone admin
+// mail-check`. It counts in the address's mail limit once it is sent.
+func (s *Service) OperatorCheckMail(ctx context.Context, via mail.Sender, to string) error {
+	to, err := cleanEmail(to)
+	if err != nil {
+		return err
+	}
+	if err := s.mailGate(ctx, to); err != nil {
+		return err
+	}
+	if err := via.Send(ctx, s.checkMail(to)); err != nil {
+		return errors.Join(err, s.limiter.Give(ctx, ratelimit.Key("mail", to), s.cfg.Limits.Mail, s.clock.Now()))
+	}
+	return nil
 }

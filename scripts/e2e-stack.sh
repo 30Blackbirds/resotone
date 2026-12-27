@@ -13,11 +13,12 @@
 #                    E2E_STACK_MODE=docker|process forces one.
 #   resotone-e2efake mail sink, OpenID Connect provider and link ageing
 #                    (internal/e2efake).
-#   API x3, Studio x3  "full" sends mail and offers single sign-on; "bare" does
+#   API x3, Studio x4  "full" sends mail and offers single sign-on; "bare" does
 #                    neither; "strict" does both and requires a second
-#                    sign-in step. The API
-#                    instances are one `go build` binary, the Studios run one `nuxt build`, so all compiling is done
-#                    before a browser starts.
+#                    sign-in step; "down" is a Studio of "full" whose provider
+#                    does not answer. The API instances are one `go build`
+#                    binary, the Studios run one `nuxt build`, so all compiling
+#                    is done before a browser starts.
 #
 # Ports: scripts/e2e-stack.env. State, logs and the database: $E2E_STATE_DIR
 # (default .e2e/ in the repository, which git ignores). Nothing listens on
@@ -145,7 +146,8 @@ studio() {
 up() {
   if [ -f "$STATE/mode" ]; then die "a stack is already up in $STATE; run down first"; fi
   free "$E2E_PG_PORT" "$E2E_FAKE_HTTP_PORT" "$E2E_FAKE_SMTP_PORT" "$E2E_API_PORT" "$E2E_API_BARE_PORT" \
-    "$E2E_API_STRICT_PORT" "$E2E_STUDIO_PORT" "$E2E_STUDIO_BARE_PORT" "$E2E_STUDIO_STRICT_PORT"
+    "$E2E_API_STRICT_PORT" "$E2E_STUDIO_PORT" "$E2E_STUDIO_BARE_PORT" "$E2E_STUDIO_STRICT_PORT" \
+    "$E2E_STUDIO_DOWN_PORT"
   mkdir -p "$STATE/logs" "$STATE/pids"
   mode >"$STATE/mode"
   build
@@ -177,9 +179,12 @@ up() {
   studio studio-strict "$E2E_STUDIO_STRICT_PORT" "$E2E_API_STRICT_PORT" "${sso_studio[@]}" \
     NUXT_OIDC_SECOND_STEP_PARAMS="acr_values=mfa"
   studio studio-bare "$E2E_STUDIO_BARE_PORT" "$E2E_API_BARE_PORT"
+  # Port 1 of loopback: nothing listens there, so the provider is down at once.
+  studio studio-down "$E2E_STUDIO_DOWN_PORT" "$E2E_API_PORT" "${sso_studio[@]}" NUXT_OIDC_ISSUER=http://127.0.0.1:1
   wait_for studio "http://127.0.0.1:$E2E_STUDIO_PORT/healthz"
   wait_for studio-bare "http://127.0.0.1:$E2E_STUDIO_BARE_PORT/healthz"
   wait_for studio-strict "http://127.0.0.1:$E2E_STUDIO_STRICT_PORT/healthz"
+  wait_for studio-down "http://127.0.0.1:$E2E_STUDIO_DOWN_PORT/healthz"
   log "stack is up; logs in $STATE/logs"
 }
 

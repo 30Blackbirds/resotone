@@ -31,7 +31,8 @@ type Accounts struct {
 	// SelfRegistration lets anyone create an account
 	// (RESONANS_SELF_REGISTRATION=open, the default, or off). It needs mail.
 	SelfRegistration bool
-	// SSOName is the single sign-on button's text (RESONANS_SSO_NAME).
+	// SSOName is the provider's name on the single sign-on button, after
+	// "Continue with" (RESONANS_SSO_NAME).
 	SSOName string
 	// Limits are the sign-in rate limits (RESONANS_LIMIT_SIGNIN_ACCOUNT,
 	// RESONANS_LIMIT_SIGNIN_SOURCE, RESONANS_LIMIT_MAIL), like 10/15m.
@@ -66,21 +67,35 @@ func (p *problems) warn(name, format string, args ...any) {
 	p.warnings = append(p.warnings, fmt.Sprintf("%s: %s", name, fmt.Sprintf(format, args...)))
 }
 
-// secretSetting reads NAME or the file NAME_FILE names; both set is an error.
+// secretSetting is Secret for a setting that Load reads.
 func secretSetting(p *problems, name string) string {
-	v, file := getenvOptional(name), getenvOptional(name+"_FILE")
-	switch {
-	case v != "" && file != "":
-		p.fail(name, "set either %s or %s_FILE, not both", name, name)
-	case file != "":
-		b, err := os.ReadFile(filepath.Clean(file))
-		if err != nil {
-			p.fail(name+"_FILE", "cannot read the file: %v", errors.Unwrap(err))
-			return ""
-		}
-		return strings.TrimRight(string(b), "\r\n")
+	v, err := Secret(name)
+	if err != nil {
+		p.errs = append(p.errs, err)
 	}
 	return v
+}
+
+// Secret reads a secret setting: NAME, or the content of the file NAME_FILE
+// names, without its last line break. Both set is an error, and so is a file
+// that cannot be read or is empty: either would leave the secret unset without
+// a word. Every secret setting is read here, so every one can be a file.
+func Secret(name string) (string, error) {
+	v, file := getenvOptional(name), getenvOptional(name+"_FILE")
+	if file == "" {
+		return v, nil
+	}
+	if v != "" {
+		return "", fmt.Errorf("%s: set either %s or %s_FILE, not both", name, name, name)
+	}
+	b, err := os.ReadFile(filepath.Clean(file))
+	if err != nil {
+		return "", fmt.Errorf("%s_FILE: cannot read the file: %w", name, errors.Unwrap(err))
+	}
+	if v = strings.TrimRight(string(b), "\r\n"); v == "" {
+		return "", fmt.Errorf("%s_FILE: the file is empty", name)
+	}
+	return v, nil
 }
 
 func plainAddress(s string) bool {

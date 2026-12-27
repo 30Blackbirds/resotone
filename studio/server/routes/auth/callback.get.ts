@@ -25,9 +25,16 @@ export default defineEventHandler(async (event) => {
   const current = new URL(redirectUri(s))
   current.search = new URL(getRequestURL(event)).search
 
+  let config
+  try {
+    config = await oidcConfig(s)
+  } catch {
+    return sendRedirect(event, '/login?reason=provider', 302)
+  }
+
   let tokens
   try {
-    tokens = await client.authorizationCodeGrant(await oidcConfig(s), current, {
+    tokens = await client.authorizationCodeGrant(config, current, {
       pkceCodeVerifier: verifier,
       expectedState: state,
       expectedNonce: nonce,
@@ -40,7 +47,6 @@ export default defineEventHandler(async (event) => {
   let user, endsAt
   try {
     if (!tokens.id_token) throw new Error('no ID token')
-    const config = await oidcConfig(s)
     const claims = await verifyIdToken(s, config, tokens.id_token, nonce)
     endsAt = signInEnds(s, claims)
     // email and name may come only from UserInfo. Its answer for another

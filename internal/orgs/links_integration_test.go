@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/30blackbirds/resotone/internal/orgs"
 )
 
@@ -21,6 +23,15 @@ type links struct {
 	tokens map[string]string // by address
 	mail   bool
 	fail   bool
+}
+
+func (l *links) UndeliveredInvitations(context.Context, []uuid.UUID) (map[uuid.UUID]bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fail {
+		return nil, errors.New("queue down")
+	}
+	return nil, nil
 }
 
 func (l *links) MailInvitation(_ context.Context, in orgs.Invitation, token, inviter string) (string, bool, error) {

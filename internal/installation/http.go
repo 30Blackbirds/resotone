@@ -22,6 +22,7 @@ func (a *API) Info(w http.ResponseWriter, _ *http.Request) {
 		DefaultLocale:    s.DefaultLocale,
 		SupportAddress:   s.SupportAddress,
 		BinRetentionDays: s.BinRetentionDays,
+		Features:         Features{Email: s.Email, SingleSignOn: s.SingleSignOn, SupportAddress: s.SupportAddress != ""},
 		Links:            s.Links,
 		Theme:            s.Theme,
 	})

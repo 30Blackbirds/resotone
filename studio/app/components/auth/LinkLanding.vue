@@ -4,7 +4,7 @@
 // sign-in link and the confirmation link differ only in what they do next.
 // A sign-in link past its time can be sent again from here (US-R005): the old
 // link says which address it was for.
-import { GTAlert, GTButton, GTSpinner, useToast } from '@grundtone/vue'
+import { GTAlert, GTButton, GTSpinner } from '@grundtone/vue'
 import type { AccountAction, AccountAnswer } from '~/composables/useAccounts'
 
 const props = defineProps<{
@@ -17,8 +17,7 @@ const emit = defineEmits<{ done: [answer: AccountAnswer] }>()
 
 const { t } = useT()
 const form = useAccountForm()
-const resend = useAccountForm()
-const toast = useToast()
+const resend = useSendAgain()
 const missing = ref(false)
 let token = ''
 const canSendAgain = computed(() => !!props.again && form.answer.value?.code === 'link_expired')
@@ -32,12 +31,6 @@ onMounted(async () => {
   const a = await form.submit(props.action, { token })
   if (a?.ok && !a.secondStep) emit('done', a)
 })
-
-async function sendAgain() {
-  const a = await resend.submit(props.again!, { token })
-  if (a?.ok) toast.success(t('Sent again. Check your email.'))
-  else if (resend.error.value) toast.error(resend.error.value)
-}
 </script>
 
 <template>
@@ -47,7 +40,7 @@ async function sendAgain() {
     </GTAlert>
     <GTAlert v-else-if="form.error.value" variant="error" role="alert">{{ form.error.value }}</GTAlert>
     <p v-else class="ll__wait"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</p>
-    <GTButton v-if="canSendAgain" variant="primary" block class="ll__back" :loading="resend.busy.value" @click="sendAgain">{{ t('Send again') }}</GTButton>
+    <GTButton v-if="canSendAgain" variant="primary" block class="ll__back" :loading="resend.busy.value" @click="resend.sendAgain(again!, { token })">{{ t('Send again') }}</GTButton>
     <GTButton v-if="missing || form.error.value" variant="outlined" block class="ll__back" @click="navigateTo('/login')">
       {{ t('Back to sign in') }}
     </GTButton>

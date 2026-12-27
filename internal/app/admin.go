@@ -18,8 +18,10 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/config"
+	"github.com/30blackbirds/resotone/internal/mail"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/persistence"
+	"github.com/30blackbirds/resotone/internal/users"
 )
 
 // AdminOptions are the flags of `resotone admin <command>`. Each command reads
@@ -27,7 +29,8 @@ import (
 type AdminOptions struct {
 	Issuer, Sub        string // a person, by identity
 	Project            string // a project id (grant also reads RESONANS_TENANT_ID)
-	Org, To            string // an organisation, by id or slug
+	Org                string // an organisation, by id or slug
+	To                 string // project-move: the target organisation; mail-check: the address
 	Name, Slug, ID     string
 	Email              string // person-remove-app: whose
 	DryRun, AddMissing bool
@@ -420,6 +423,26 @@ var adminCommands = []adminCommand{
 			"detail", "the app and the recovery codes are gone and every session has ended; signing in no longer asks for a code")
 		return nil
 	}},
+	{"mail-check", checkMailCheck, func(ctx context.Context, r adminRun) error {
+		m := r.cfg.Accounts.SMTP
+		attrs := []any{"host", m.Host, "port", m.Port, "security", string(m.Security)}
+		if err := r.s.OperatorCheckMail(ctx, mail.NewSMTP(m), r.o.To); err != nil {
+			return fmt.Errorf("%s:%d (%s): %w", m.Host, m.Port, m.Security, err)
+		}
+		r.log.Info("mail_check_sent", append(attrs, "detail", "the mail server took the mail; look for it in the inbox and in the spam folder")...)
+		return nil
+	}},
+}
+
+// checkMailCheck needs one address and a mail server.
+func checkMailCheck(o *AdminOptions, cfg *config.Config) error {
+	if _, ok := users.NormalizeEmail(o.To); !ok {
+		return errors.New("--to is required: the one address to send a test mail to")
+	}
+	if !cfg.Accounts.MailEnabled() {
+		return errors.New("this installation has no mail server: set RESONANS_SMTP_HOST and RESONANS_MAIL_FROM first")
+	}
+	return nil
 }
 
 // checkGrant defaults the project to RESONANS_TENANT_ID, for a one-project
@@ -498,6 +521,7 @@ type operator interface {
 	OperatorCompareAccess(ctx context.Context) (orgs.AccessComparison, error)
 	OperatorErasePerson(ctx context.Context, issuer, sub string, lastOwner bool) (orgs.Erasure, error)
 	OperatorRemoveApp(ctx context.Context, email string) (uuid.UUID, error)
+	OperatorCheckMail(ctx context.Context, via mail.Sender, to string) error
 }
 
 // operators is the operator on a database.

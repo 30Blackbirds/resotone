@@ -153,7 +153,7 @@ func TestInfoServesTheSettingsAndTheServerVersion(t *testing.T) {
 func TestInfoWithoutSupportAddressOmitsIt(t *testing.T) {
 	rec := httptest.NewRecorder()
 	(&API{}).Info(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if strings.Contains(rec.Body.String(), "supportAddress") {
+	if strings.Contains(rec.Body.String(), `"supportAddress":"`) {
 		t.Fatalf("body = %s, no address means no key, so Studio hides Contact support", rec.Body)
 	}
 }

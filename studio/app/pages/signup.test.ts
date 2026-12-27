@@ -10,7 +10,7 @@ vi.stubGlobal('useHead', vi.fn())
 vi.stubGlobal('nextPath', () => '/')
 const config = ref<unknown>(null)
 vi.stubGlobal('useAccounts', () => ({ config, loadConfig: vi.fn() }))
-vi.stubGlobal('useAccountForm', () => ({ busy: ref(false), error: ref('') }))
+vi.stubGlobal('useSendAgain', () => ({ busy: ref(false), sendAgain: vi.fn() }))
 const AuthFrame = (await import('~/components/auth/AuthFrame.vue')).default
 const Page = (await import('./signup.vue')).default
 const PROMISE = 'You can create an organisation once you are in'

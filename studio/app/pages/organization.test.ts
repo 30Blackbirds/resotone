@@ -51,6 +51,7 @@ const api = {
 const MEMBERS = 'GET /api/v1/organisations/o1/members'
 const members = (list: OrgMemberList) => answer(MEMBERS, list)
 await stubManage(api)
+vi.stubGlobal('useReread', (await import('~/composables/useReread')).useReread)
 vi.stubGlobal('useInvitations', (await import('~/composables/useInvitations')).useInvitations)
 const components = {
   ...(await manageComponents()),
@@ -162,6 +163,24 @@ describe('the invited', () => {
     await open()
     expect(page.findAll('tbody tr')[3]!.get('.gt-avatar').text()).toBe('?')
     expect(rows()[3]).toEqual(['Invited', INVITED.email, 'Member', `${P1}, editor`])
+  })
+
+  it('are said to have got no mail when it was given up, also while the page is open (US-R380 AC-6)', async () => {
+    const createdAt = new Date().toISOString()
+    api.listInvitations.mockResolvedValue([invitation('pending', { createdAt })])
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await open()
+      expect(page.text()).not.toContain('could not be delivered')
+      api.listInvitations.mockResolvedValue([invitation('pending', { createdAt, mailFailed: true })])
+      vi.advanceTimersByTime(15_000)
+      await flushPromises()
+      expect(rows()[3]![1]).toContain('The email could not be delivered. Check the address.')
+      vi.advanceTimersByTime(60_000)
+      expect(api.listInvitations).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('are withdrawn after a question', async () => {

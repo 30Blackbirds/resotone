@@ -5,6 +5,7 @@
 //
 // One place says what each refusal means to a person (refusalText), so every
 // screen words "wrong password" or "try again in 3 minutes" the same way.
+import { useToast } from '@grundtone/vue'
 import type { AuthUser } from './useAuth'
 import type { Translate } from '~/utils/shell'
 
@@ -190,4 +191,20 @@ export function useAccountForm() {
   const formError = computed(() => (answer.value?.field ? '' : error.value))
 
   return { busy, error, answer, formError, fieldError, submit }
+}
+
+/** "Send again": asks for the same mail once more and says how it went. The
+ *  answer is the same whether an account uses the address or not. */
+export function useSendAgain() {
+  const { t } = useT()
+  const toast = useToast()
+  const { busy, error, submit } = useAccountForm()
+
+  async function sendAgain(action: AccountAction, body: Record<string, unknown>) {
+    const a = await submit(action, body)
+    if (a?.ok) toast.success(t('Sent again. Check your email.'))
+    else if (error.value) toast.error(error.value)
+  }
+
+  return { busy, sendAgain }
 }

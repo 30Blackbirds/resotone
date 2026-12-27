@@ -3,7 +3,7 @@
 // again (US-R035, US-R036).
 import { useToast } from '@grundtone/vue'
 import type { OrgInvitation, SentInvitation } from '~/composables/useResonans'
-import { inviteRefusal, openInvitations, renewal } from '~/utils/invitations'
+import { inviteRefusal, mailUnderway, openInvitations, renewal } from '~/utils/invitations'
 
 export function useInvitations(orgId: () => string | undefined, projectId: () => string | undefined = () => undefined) {
   const { t } = useT()
@@ -16,18 +16,26 @@ export function useInvitations(orgId: () => string | undefined, projectId: () =>
   /** The invitation whose link the inviter must pass on: no mail was sent. */
   const passOn = ref<SentInvitation | null>(null)
 
+  async function read(org: string) {
+    const list = await api.listInvitations(org)
+    if (orgId() === org) all.value = list
+  }
   async function load() {
     const org = orgId()
     all.value = []
     failed.value = false
     if (!org) return
     try {
-      const list = await api.listInvitations(org)
-      if (orgId() === org) all.value = list
+      await read(org)
     } catch {
       failed.value = true
     }
   }
+  // Whether the mail of a new one could be delivered shows after a while.
+  useReread(
+    () => open.value.filter(mailUnderway).map((i) => i.id).join(),
+    () => read(orgId()!).catch(() => {}),
+  )
 
   /** An invitation was made: says so, or shows its link to pass on. */
   async function sent(i: SentInvitation) {

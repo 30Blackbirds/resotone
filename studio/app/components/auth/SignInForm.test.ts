@@ -10,7 +10,7 @@ import { person } from '../../../test/fake'
 stubNuxt()
 const { refusalText } = await import('~/composables/useAccounts')
 
-const config = ref({ email: true, supportAddress: person(2).email })
+const config = ref<{ email: boolean; supportAddress?: string }>({ email: true, supportAddress: person(2).email })
 const answers: Record<string, { ok: boolean; status: number; code?: string }> = {}
 const act = vi.fn(async (action: string, _body: Record<string, unknown>) => answers[action]!)
 vi.stubGlobal('useAccounts', () => ({ config }))
@@ -62,7 +62,13 @@ describe('a refused sign-in', () => {
     config.value = { email: false, supportAddress: person(2).email }
     const w = await refused('credentials')
     expect(again(w)).toBeUndefined()
-    expect(w.get('[role="alert"]').text()).toContain('Forgot your password?')
+    // US-R381 AC-4: it names who can help, with an address when there is one.
+    expect(w.get('[role="alert"]').text()).toContain('Forgot your password? Ask the administrator of this installation for help.')
+    expect(w.get('[role="alert"]').text()).toContain(`Write to ${person(2).email}.`)
+    config.value = { email: false }
+    const bare = (await refused('credentials')).get('[role="alert"]').text()
+    expect(bare).toContain('Ask the administrator')
+    expect(bare).not.toContain('Write to')
   })
 
   it('offers no link when it only has to wait', async () => {

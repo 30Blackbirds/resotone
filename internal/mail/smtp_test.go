@@ -53,6 +53,7 @@ type server struct {
 	mu       sync.Mutex
 	got      []string // DATA of every message
 	auth     []string
+	authCode int // answer to AUTH; 235 when 0
 	rcptCode int // answer to RCPT; 250 when 0
 	dataCode int // answer after DATA; 250 when 0
 }
@@ -122,7 +123,11 @@ func (s *server) session(conn net.Conn) {
 			s.mu.Lock()
 			s.auth = append(s.auth, line)
 			s.mu.Unlock()
-			_ = tp.PrintfLine("235 ok")
+			code := s.authCode
+			if code == 0 {
+				code = 235
+			}
+			_ = tp.PrintfLine("%d auth", code)
 		case "MAIL":
 			_ = tp.PrintfLine("250 ok")
 		case "RCPT":
@@ -161,13 +166,15 @@ func (s *server) messages() []string {
 
 var msg = Message{Kind: "confirm", To: majaPerson.Email, Subject: "Bekræft din adresse", Body: "Hej,\n\nÅbn linket: https://studio.example.test/confirm#abc\n"}
 
+const smtpPassword = "a-test-mail-password"
+
 // sender sends to s and trusts pool (s's own certificate when pool is nil).
 func sender(s *server, sec Security, user string, pool ...*x509.CertPool) *SMTP {
 	trust := s.pool
 	if len(pool) > 0 {
 		trust = pool[0]
 	}
-	m := NewSMTP(SMTPConfig{Host: "127.0.0.1", Port: s.port(), Security: sec, User: user, Password: "pw", From: studioPerson.Email, FromName: "Studio", Timeout: 5 * time.Second})
+	m := NewSMTP(SMTPConfig{Host: "127.0.0.1", Port: s.port(), Security: sec, User: user, Password: smtpPassword, From: studioPerson.Email, FromName: "Studio", Timeout: 5 * time.Second})
 	m.tlsConfig = &tls.Config{ServerName: "mail.test", RootCAs: trust, MinVersion: tls.VersionTLS12}
 	return m
 }
@@ -217,6 +224,12 @@ func TestSendRefusals(t *testing.T) {
 	// A password never goes over plain text.
 	if err := sender(noTLS, None, "user").Send(ctx, msg); !errors.Is(err, ErrPermanent) {
 		t.Errorf("password in plain = %v", err)
+	}
+	// A refused password is named by its step and its code, and never shown
+	// (US-R380 AC-4).
+	wrong := newServer(t, func(s *server) { s.starttls, s.authCode = true, 535 })
+	if err := sender(wrong, StartTLS, "user").Send(ctx, msg); err == nil || !strings.Contains(err.Error(), "auth: 535") || strings.Contains(err.Error(), smtpPassword) {
+		t.Errorf("a wrong password = %v", err)
 	}
 	// The wrong certificate fails the handshake.
 	bad := newServer(t, func(s *server) { s.implicit = true })

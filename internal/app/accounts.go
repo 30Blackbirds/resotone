@@ -65,6 +65,7 @@ func newAccounts(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, or
 	if err := svc.CheckAppCodeKey(ctx); err != nil {
 		return nil, stop, err
 	}
+	stop = svc.Wait
 	a := cfg.Accounts
 	if outbox != nil {
 		worker := &mail.Worker{Outbox: outbox, Sender: mail.NewSMTP(a.SMTP), Logger: logger, Every: a.MailPoll}
@@ -75,6 +76,7 @@ func newAccounts(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, or
 			worker.Run(wctx)
 		}()
 		stop = func() {
+			svc.Wait()
 			cancel()
 			<-done
 		}

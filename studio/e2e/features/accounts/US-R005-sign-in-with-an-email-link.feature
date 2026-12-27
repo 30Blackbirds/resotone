@@ -59,3 +59,23 @@ Feature: Sign in with an email link
   Scenario: An installation that cannot send mail offers no sign-in link
     Given I open "Sign in"
     Then I see no button "Email me a sign-in link"
+
+  @AC-4
+  Scenario: An unknown email gets the same answers, and no mail
+    Given I open "Sign in"
+    When I ask for a sign-in link for an unknown email
+    Then I see the heading "Check your email"
+    And I see "It works for 15 minutes"
+    When I press "Send again"
+    Then I see "Sent again. Check your email."
+    And nothing was mailed to that email
+
+  @AC-7
+  Scenario: "Send again" on "Check your email" mails a new link
+    Given I have a confirmed account
+    And I open "Sign in"
+    When I ask for a sign-in link for my email
+    And I press "Send again"
+    Then I see "Sent again. Check your email."
+    And I have received 2 sign-in mails
+    And the screen passes the accessibility check

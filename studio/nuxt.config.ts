@@ -53,7 +53,8 @@ export default defineNuxtConfig({
     //
     // Set from the environment as NUXT_EDITOR_URL, NUXT_EDITOR_API_URL and
     // NUXT_EDITOR_SESSION_SECRET. The NUXT_OIDC_EDITOR_URL, _API_URL and
-    // _SESSION_SECRET names from before accounts existed still work.
+    // _SESSION_SECRET names from before accounts existed still work. A secret
+    // can come from a file instead: its name with _FILE (server/utils/oidc.ts).
     editor: {
       // The editor's public origin, e.g. https://cms.example.com.
       url: '',
@@ -62,18 +63,21 @@ export default defineNuxtConfig({
       // Seals the session cookie. At least 32 characters; generate with
       // `openssl rand -base64 32`.
       sessionSecret: '',
+      sessionSecretFile: '',
     },
     // Single sign-on, set as NUXT_OIDC_<KEY>, e.g. NUXT_OIDC_ISSUER.
     oidc: {
       issuer: '',
       clientId: '',
       clientSecret: '',
+      clientSecretFile: '',
       scopes: 'openid profile email',
       // Earlier names for editor.url, editor.apiUrl and editor.sessionSecret.
       // The redirect URI is <editor url>/auth/callback.
       editorUrl: '',
       apiUrl: '',
       sessionSecret: '',
+      sessionSecretFile: '',
       // "1" allows plain-http discovery and token calls. Local provider only.
       allowInsecure: '',
       // "1" makes logout fail, keeping the session, when the provider advertises

@@ -71,5 +71,37 @@ func TestInstallationDefaultsWhenNotWired(t *testing.T) {
 	}
 }
 
+// US-R387 AC-6: Help learns which optional parts are on, and nothing of how
+// they are set up.
+func TestInstallationSaysWhichFeaturesAreOn(t *testing.T) {
+	rec := do(t, installationRouter(t), http.MethodGet, "/api/v1/installation", tenantA, nil)
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got["features"]) != `{"email":false,"singleSignOn":false,"supportAddress":true}` {
+		t.Errorf("features = %s", got["features"])
+	}
+}
+
+// US-R387 AC-5: no call changes a setting of the installation.
+func TestNoCallChangesTheInstallation(t *testing.T) {
+	r := installationRouter(t)
+	read := func() string {
+		return do(t, r, http.MethodGet, "/api/v1/installation", tenantA, nil).Body.String()
+	}
+	before := read()
+	for _, path := range []string{"/api/v1/installation", "/api/v1/installation/theme"} {
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+			if rec := do(t, r, method, path, tenantA, map[string]any{"name": "Other"}); rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
+				t.Errorf("%s %s = %d, want no such route", method, path, rec.Code)
+			}
+		}
+	}
+	if after := read(); after != before {
+		t.Errorf("before %s, after %s", before, after)
+	}
+}
+
 // The support mailbox is a fake person from rockfaker (seed 42).
 var helpPerson = testfake.Person(1)
