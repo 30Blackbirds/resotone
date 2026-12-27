@@ -9,7 +9,7 @@
 //
 // Client-only (contenteditable needs the DOM); SSR renders a static fallback.
 const { t } = useT()
-const props = defineProps<{ modelValue: string; placeholder?: string }>()
+const props = defineProps<{ modelValue: string; placeholder?: string; /** Shows the text alone, without the toolbar (US-R118). */ readonly?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 
 import { sanitizeRichText } from '~/utils/sanitize'
@@ -70,7 +70,7 @@ const tools = computed(() => [
 
 <template>
   <div class="rz-rte">
-    <div class="rz-rte__bar">
+    <div v-if="!readonly" class="rz-rte__bar">
       <button
         v-for="t in tools"
         :key="t.label"
@@ -90,8 +90,8 @@ const tools = computed(() => [
     <div
       ref="el"
       class="rz-rte__area"
-      contenteditable="true"
-      :data-placeholder="placeholder || t('Write…')"
+      :contenteditable="!readonly"
+      :data-placeholder="readonly ? '' : placeholder || t('Write…')"
       @input="emitHtml"
       @blur="emitHtml"
     />

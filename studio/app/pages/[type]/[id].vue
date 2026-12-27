@@ -1,23 +1,26 @@
 <script setup lang="ts">
-// The editor (M6): page tree | fields and live preview | Info, Comments,
+// The editor (M6): Pages and Layers | the page itself | Edit, Info, Comments,
 // History, JSON. Every edit is a draft (PUT /draft): nothing goes live until
 // Publish (US-R130). Same editor for every content type.
 //
-// Visual mode (prototype #4) splits the canvas: the form in an editor column,
-// the tenant's frontend in draft mode next to it, updated live from the unsaved
-// body. Selection works both ways: click an element in the preview → its
-// block/field is selected in the editor, and the other way round.
+// Visual mode shows the site in draft mode in the middle, updated live from the
+// unsaved body. Selection works both ways: click an element on the page → its
+// component and field are selected in Layers and the panel, and the other way
+// round. Without it (?view=form) the panel has the room.
 import { debounce } from '@grundtone/utils'
-import FieldForm from '~/components/editor/FieldForm.vue'
+import ComponentPanel from '~/components/editor/ComponentPanel.vue'
+import LayersPanel from '~/components/editor/LayersPanel.vue'
+import SideRail from '~/components/editor/SideRail.vue'
 import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
-import { bodyToEnvelopePath, envelopeToBodyPath, pathOfKey, setText } from '~/utils/visualEditing'
+import { useComponentEditor } from '~/composables/useComponentEditor'
+import { bodyToEnvelopePath, envelopeToBodyPath, setText } from '~/utils/visualEditing'
 import { errorText } from '~/utils/errorText'
 import { atLeast } from '~/utils/workspace'
 import { saveRefusal } from '~/utils/shell'
-import { openBlocksAround } from '~/utils/editor/openBlocks'
+import { withKeys } from '~/utils/editor/componentTree'
+import { focusField } from '~/utils/editor/focusField'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
 import { fieldAt, MARK_EMPTY, problemText, type Problem } from '~/utils/components'
-import { SELECTED_PATH } from '~/utils/fieldLayout'
 
 const { t } = useT()
 const route = useRoute()
@@ -37,10 +40,13 @@ const canPublish = computed(() => !ws.role.value || atLeast(ws.role.value, 'publ
 const myId = computed(() => ws.me.value?.person.id ?? '')
 const canResolve = (c: Comment) => canEdit.value || (!!myId.value && c.author === myId.value)
 
-const ed = useDraftEditor(t, editor, () => id.value)
+const fieldsOfType = (type?: string) => sch.value?.docTypes.find((d) => d.type === type)?.fields ?? []
+const ed = useDraftEditor(t, editor, () => id.value, (b, d) => withKeys(b, { fields: fieldsOfType(d.type), components: sch.value?.blocks ?? [] }))
 await useAsyncData(() => `draft-${id.value}`, () => ed.load().then(() => true), { watch: [id] })
 const doc = computed(() => ed.doc.value)
 
+/** What the page is called on screen. */
+const title = computed(() => ed.current.value.title || t('Untitled'))
 const docType = computed(() => sch.value?.docTypes.find((d) => d.type === doc.value?.type))
 const typeLabel = (type: string) => {
   const words = type.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
@@ -48,17 +54,13 @@ const typeLabel = (type: string) => {
 }
 const blocksField = computed(() => docType.value?.fields.find((f) => f.type === 'blocks')?.name)
 const body = computed(() => ed.current.value.body)
+const locale = ref('da')
+const components = useComponentEditor(ed, {
+  model: () => ({ fields: fieldsOfType(doc.value?.type), components: sch.value?.blocks ?? [] }),
+  canEdit: () => canEdit.value,
+  locale: () => locale.value,
+})
 
-// One undo step per burst of typing in a field, not one per key.
-let lastField = ''
-let lastAt = 0
-function setField(name: string, v: unknown) {
-  const now = Date.now()
-  if (name !== lastField || now - lastAt > 800) ed.beforeChange()
-  lastField = name
-  lastAt = now
-  ed.current.value = { ...ed.current.value, body: { ...ed.current.value.body, [name]: v } }
-}
 function setMeta(key: 'title' | 'slug', v: string) {
   ed.beforeChange()
   ed.current.value = { ...ed.current.value, [key]: v }
@@ -106,7 +108,7 @@ watch(
   { immediate: true },
 )
 
-const problemContext = computed(() => ({ fields: docType.value?.fields ?? [], components: sch.value?.blocks, body: body.value }))
+const problemContext = computed(() => ({ fields: fieldsOfType(doc.value?.type), components: sch.value?.blocks, body: body.value }))
 const textOf = (p: Problem) =>
   problemText(t, p, problemContext.value)
 
@@ -155,7 +157,7 @@ watch(() => doc.value?.title, (title) => (shell.pageTitle.value = title || ''), 
 onBeforeUnmount(() => (shell.pageTitle.value = ''))
 
 // --- Visual mode ---
-// Block list + live preview is the default; ?view=form opts out.
+// The live preview is the default; ?view=form opts out.
 const visual = computed(() => route.query.view !== 'form')
 function setView(v: 'form' | 'visual') {
   router.replace({ query: { ...route.query, view: v === 'visual' ? undefined : 'form' } })
@@ -164,7 +166,6 @@ function setView(v: 'form' | 'visual') {
 const { data: previewSettings } = await useAsyncData('preview-settings', () =>
   getPreviewSettings().catch(() => null),
 )
-const locale = ref('da')
 
 // Live envelope: rebuilt from the unsaved body, debounced. `seq` drops a slow
 // response that arrives after a newer one, so the preview never goes back in time.
@@ -195,73 +196,35 @@ function scheduleEnvelope() {
 watch([() => ed.current.value, visual, locale], scheduleEnvelope, { deep: true, immediate: true })
 onBeforeUnmount(() => loadEnvelope.cancel())
 
-// Selection, kept as a BODY path ("body.2.heading"). The editor marks the field
-// and its block; the preview gets the envelope path.
-const editorPane = ref<HTMLElement | null>(null)
-const selected = ref<string | null>(null)
-provide(SELECTED_PATH, selected)
-// The selected component: the innermost one with a _key on the selected
-// path, so a card in a grid is the card (US-R112). Comments are about it too.
-const selectedKey = computed(() => {
-  let node: unknown = body.value
-  let key = ''
-  for (const seg of selected.value?.split('.') ?? []) {
-    if (!node || typeof node !== 'object') break
-    node = (node as Record<string, unknown>)[seg]
-    const k = (node as { _key?: unknown } | null)?._key
-    if (typeof k === 'string') key = k
-  }
-  return key
-})
+// --- Selection ---
+// One for the page, Layers and the panel (useComponentEditor). Selecting
+// anything brings the panel up on Edit.
+const rail = ref('edit')
+watch(() => components.selection.value, () => (rail.value = 'edit'))
 const selectedInPreview = computed(() =>
-  selected.value ? bodyToEnvelopePath(selected.value, blocksField.value) : null,
+  components.selectedPath.value ? bodyToEnvelopePath(components.selectedPath.value, blocksField.value) : null,
 )
+const fullscreen = ref(false)
 
-function fieldEl(path: string) {
-  return editorPane.value?.querySelector<HTMLElement>(`[data-field-path="${CSS.escape(path)}"]`) ?? null
-}
-
-/** Selects a field or a block and shows it: the tabs and the closed blocks
- *  around it open, and the field takes the cursor. */
+/** Selects what is on a path and gives its field the cursor. */
+const work = useTemplateRef<HTMLElement>('work')
 async function select(at: string) {
   const { path } = fieldAt(at, problemContext.value)
   if (!path) return
-  // Selecting it opens its tabs. Again, too, when another tab was opened since.
-  if (selected.value === path) {
-    selected.value = null
-    await nextTick()
-  }
-  selected.value = path
+  fullscreen.value = false
+  // The component first, then the field: that opens the field's tab also when
+  // the field was selected already and another tab was opened since.
+  components.selectPath(path)
+  components.select(components.selectedKey.value)
   await nextTick()
-  // A tab takes the length of its transition to show its fields.
-  for (let i = 0; i < 40 && !fieldEl(path); i++) await new Promise((done) => setTimeout(done, 25))
-  if (selected.value !== path) return // something else was picked meanwhile
-  // A field that is not shown (US-R241) leaves the nearest one around it.
-  const segs = path.split('.')
-  for (let n = segs.length; n > 0; n--) {
-    const p = segs.slice(0, n).join('.')
-    const el = fieldEl(p)
-    if (!el) continue
-    openBlocksAround(el)
-    selected.value = p
-    await nextTick() // a field in a closed block cannot take the cursor
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    el.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]')?.focus({ preventScroll: true })
-    return
-  }
+  components.selectPath(path)
+  await focusField(() => work.value, components.selectedPath.value ?? path)
 }
 
-// Preview click → the innermost field under it (a click on a block's inner
-// element without its own field lands on the block).
+// Preview click → the innermost field under it (a click on a component's inner
+// element without its own field lands on the component).
 function onPreviewSelect(envPath: string) {
   const path = envelopeToBodyPath(envPath, blocksField.value)
-  if (path) void select(path)
-}
-
-// A v2 bridge selects a component by its _key; one Studio does not know is
-// ignored (US-R112).
-function onPreviewSelectKey(key: string) {
-  const path = pathOfKey(body.value, key)
   if (path) void select(path)
 }
 
@@ -270,51 +233,30 @@ function onPreviewText(envPath: string, value: string) {
   const path = envelopeToBodyPath(envPath, blocksField.value)
   if (!path || !canEdit.value) return
   const next = setText(body.value, path, value, locale.value)
-  if (!next) return
-  const root = path.split('.')[0]!
-  setField(root, next[root])
+  if (next) ed.setBody(next, path)
 }
-
-// Editor click or focus → innermost field (or block card) under it.
-function onEditorPick(e: Event) {
-  const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-field-path]')
-  if (el?.dataset.fieldPath) selected.value = el.dataset.fieldPath
-}
-
-// Mark the selected field AND the block card that contains it (prototype:
-// .pv__blk--on). Applied to the DOM because fields are rendered recursively.
-watch(
-  [selected, visual],
-  () => {
-    if (!editorPane.value) return
-    editorPane.value.querySelectorAll('.ve-on, .ve-blk-on').forEach((n) => n.classList.remove('ve-on', 've-blk-on'))
-    if (!visual.value || !selected.value) return
-    fieldEl(selected.value)?.classList.add('ve-on')
-    const segs = selected.value.split('.')
-    if (blocksField.value && segs[0] === blocksField.value && segs.length >= 2) {
-      fieldEl(segs.slice(0, 2).join('.'))?.classList.add('ve-blk-on')
-    }
-  },
-  { flush: 'post' },
-)
 </script>
 
 <template>
   <div v-if="doc" class="ed">
-    <EditorPageTree
-      ref="tree"
-      class="ed__tree"
-      :current-id="doc.id"
-      :can-edit="canEdit"
-      :types="(sch?.docTypes || []).filter((d) => !d.singleton).map((d) => d.type)"
-      @open="(it: TreeItem) => navigateTo(`/${it.type}/${it.id}`)"
-    />
-    <div class="ed__main" :class="{ 've-layout': visual }">
+    <SideRail v-show="!fullscreen">
+      <template #pages>
+        <EditorPageTree
+          ref="tree"
+          :current-id="doc.id"
+          :can-edit="canEdit"
+          :types="(sch?.docTypes || []).filter((d) => !d.singleton).map((d) => d.type)"
+          @open="(it: TreeItem) => navigateTo(`/${it.type}/${it.id}`)"
+        />
+      </template>
+      <template #layers><LayersPanel :editor="components" :type="doc.type" :title="title" /></template>
+    </SideRail>
+    <div class="ed__main">
       <header class="ve-head">
         <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
           <NuxtLink :to="`/${doc.type}`">{{ typeLabel(doc.type) }}</NuxtLink>
           <span aria-hidden="true"> / </span>
-          <h1 class="ve-crumb__here">{{ ed.current.value.title || t('Untitled') }}</h1>
+          <h1 class="ve-crumb__here">{{ title }}</h1>
         </nav>
         <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
         <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
@@ -322,9 +264,11 @@ watch(
           <button type="button" :class="{ on: !visual }" :aria-pressed="!visual" @click="setView('form')">{{ t('Form') }}</button>
           <button type="button" :class="{ on: visual }" :aria-pressed="visual" @click="setView('visual')">{{ t('Visual') }}</button>
         </fieldset>
-        <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" :aria-label="t('Undo')" @click="ed.undo()">{{ t('Undo') }}</GTButton>
-        <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" :aria-label="t('Redo')" @click="ed.redo()">{{ t('Redo') }}</GTButton>
-        <GTButton v-if="canEdit" variant="outlined" size="sm" @click="duplicate">{{ t('Duplicate') }}</GTButton>
+        <template v-if="canEdit">
+          <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" @click="ed.undo()">{{ t('Undo') }}</GTButton>
+          <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" @click="ed.redo()">{{ t('Redo') }}</GTButton>
+          <GTButton variant="outlined" size="sm" @click="duplicate">{{ t('Duplicate') }}</GTButton>
+        </template>
         <GTButton v-if="canDelete" variant="negative" size="sm" :loading="deleting" :title="t('Move to Bin')" @click="askDelete = true">{{ t('Delete') }}</GTButton>
         <GTButton
           v-if="canEdit"
@@ -371,53 +315,50 @@ watch(
         {{ envelopeError }}
       </p>
 
-      <template v-if="visual">
-        <div class="ve-canvas">
-          <VisualPreview
-            v-model:locale="locale"
-            :settings="previewSettings ?? { previewUrl: '', previewOrigin: '', previewReady: false }"
-            :type="doc.type"
-            :slug="ed.current.value.slug"
-            :envelope="envelope"
-            :selected="selectedInPreview"
-            :doc-fields="docType?.fields || []"
-            :block-defs="sch?.blocks || []"
-            :selected-key="selectedKey"
-            :can-edit="canEdit"
-            @select="onPreviewSelect"
-            @select-key="onPreviewSelectKey"
-            @text="onPreviewText"
-            @back="setView('form')"
-          >
-            <template #editor>
-              <div ref="editorPane" class="ve-editor" @click="onEditorPick" @focusin="onEditorPick">
-                <FieldForm :fields="docType?.fields || []" :values="body" :block-defs="sch?.blocks || []" @update="setField" />
-              </div>
-            </template>
-          </VisualPreview>
-        </div>
-      </template>
-
-      <div v-else ref="editorPane" class="ve-form" @click="onEditorPick" @focusin="onEditorPick">
-        <FieldForm :fields="docType?.fields || []" :values="body" :block-defs="sch?.blocks || []" @update="setField" />
-        <p v-if="!docType" class="rz-field__hint">{{ t('Unknown document type "{type}": not in the schema.', { type: doc.type }) }}</p>
+      <div ref="work" class="ed__work">
+        <VisualPreview
+          v-if="visual"
+          v-model:locale="locale"
+          v-model:fullscreen="fullscreen"
+          class="ed__stage"
+          :settings="previewSettings ?? { previewUrl: '', previewOrigin: '', previewReady: false }"
+          :type="doc.type"
+          :slug="ed.current.value.slug"
+          :envelope="envelope"
+          :selected="selectedInPreview"
+          :doc-fields="docType?.fields || []"
+          :block-defs="sch?.blocks || []"
+          :selected-key="components.selectedKey.value"
+          :can-edit="canEdit"
+          @select="onPreviewSelect"
+          @select-key="components.select"
+          @text="onPreviewText"
+        />
+        <EditorRail
+          v-show="!fullscreen || !visual"
+          v-model:tab="rail"
+          :class="{ 'ed__rail--wide': !visual }"
+          :doc="doc"
+          :title="ed.current.value.title"
+          :slug="ed.current.value.slug"
+          :body="body"
+          :component-key="components.selectedKey.value"
+          :locale="locale"
+          :can-edit="canEdit"
+          :slug-locked="!!docType?.singleton"
+          :members="members"
+          :can-resolve="canResolve"
+          @update:title="(v: string) => setMeta('title', v)"
+          @update:slug="(v: string) => setMeta('slug', v)"
+          @restore="(v: number) => ed.restore(v)"
+        >
+          <template #edit>
+            <ComponentPanel v-if="docType" :editor="components" :fields="docType.fields" :title="title" />
+            <p v-else class="rz-field__hint">{{ t('Unknown document type "{type}": not in the schema.', { type: doc.type }) }}</p>
+          </template>
+        </EditorRail>
       </div>
     </div>
-    <EditorRail
-      :doc="doc"
-      :title="ed.current.value.title"
-      :slug="ed.current.value.slug"
-      :body="body"
-      :component-key="selectedKey"
-      :locale="locale"
-      :can-edit="canEdit"
-      :slug-locked="!!docType?.singleton"
-      :members="members"
-      :can-resolve="canResolve"
-      @update:title="(v: string) => setMeta('title', v)"
-      @update:slug="(v: string) => setMeta('slug', v)"
-      @restore="(v: number) => ed.restore(v)"
-    />
 
     <!-- Hosts the media library for asset fields until the shell's Media overlay does. -->
     <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
@@ -437,9 +378,13 @@ watch(
 </template>
 
 <style scoped>
-.ed { display: flex; gap: 16px; min-height: calc(100vh - 56px); }
-.ed__tree { width: 240px; flex: none; border-right: 1px solid var(--rz-border); padding-right: 12px; overflow-y: auto; }
+/* As high as the window under the menu bar (36px) and the page's top padding
+   (32px), with 16px below, so that only its parts scroll and the header stays. */
+.ed { display: flex; gap: 16px; height: calc(100vh - 84px); min-height: 480px; margin-bottom: -40px; }
 .ed__main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ed__work { flex: 1; min-height: 0; margin-top: 8px; display: flex; gap: 16px; }
+.ed__stage { flex: 1; min-width: 0; }
+.ed__rail--wide { flex: 0 1 720px; border-left: 0; padding-left: 0; }
 .ed__missing { margin: 8px 0 0; padding-left: 16px; }
 .ve-head {
   display: flex;
@@ -471,13 +416,6 @@ watch(
   color: var(--rz-text-muted);
   font-size: 14px;
 }
-.ve-editor {
-  padding-left: 8px;
-}
-.ve-form {
-  max-width: 720px;
-  margin-top: 16px;
-}
 .ve-toggle {
   display: flex;
   margin: 0;
@@ -500,30 +438,17 @@ watch(
   color: var(--rz-text);
   font-weight: 600;
 }
-.ve-layout {
-  display: flex;
-  flex-direction: column;
-  height: calc(100vh - 56px);
-}
-.ve-canvas {
-  flex: 1;
-  min-height: 0;
-  margin-top: 8px;
-}
-/* Prototype: .pv__blk--on, the selected block card. */
-.ve-editor :deep(.ve-blk-on) {
-  border-color: var(--rz-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rz-primary) 25%, transparent);
-}
-.ve-editor :deep(.ve-on > .rz-field__label) {
-  color: var(--rz-primary);
-}
 @media (max-width: 1100px) {
-  .ve-layout {
+  .ed {
     height: auto;
+    margin-bottom: 0;
   }
-  .ve-canvas {
+  .ed__work {
+    flex-direction: column;
+  }
+  .ed__stage {
     height: 90vh;
+    flex: none;
   }
 }
 </style>

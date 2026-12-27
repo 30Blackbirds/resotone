@@ -33,13 +33,13 @@ export interface Notice {
   retry?: () => void
 }
 
-const editable = (d: EditorDocument): Editable => ({
-  title: d.title,
-  slug: d.slug,
-  body: cloneJson(d.body ?? {}),
-})
+/** Changes in one field closer together than this are one undo step. */
+const BURST_MS = 800
 
-export function useDraftEditor(t: Translate, api: DraftApi, id: () => string) {
+/** `prepare` readies the body of a document before it is shown. What it adds is
+ *  not a change of the person's, and is saved with the first one. */
+export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, prepare: (body: Editable['body'], d: EditorDocument) => Editable['body'] = (b) => b) {
+  const editable = (d: EditorDocument): Editable => ({ title: d.title, slug: d.slug, body: prepare(cloneJson(d.body ?? {}), d) })
   const doc = ref<EditorDocument | null>(null)
   const current = ref<Editable>({ title: '', slug: '', body: {} })
   const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule'>('')
@@ -53,7 +53,8 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string) {
   const undo = new UndoStack<Editable>()
   const undoTick = ref(0) // makes canUndo/canRedo reactive
 
-  const dirty = computed(() => isDirty(doc.value ? editable(doc.value) : null, current.value))
+  const saved = computed(() => (doc.value ? editable(doc.value) : null))
+  const dirty = computed(() => isDirty(saved.value, current.value))
   const canUndo = computed(() => (undoTick.value, undo.canUndo))
   const canRedo = computed(() => (undoTick.value, undo.canRedo))
 
@@ -74,13 +75,26 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string) {
     }
   }
 
+  let burst = { of: '', at: 0 }
+
   /** Call before each change made on screen, with the state before it. */
   function beforeChange() {
     undo.record(current.value)
     undoTick.value++
+    burst = { of: '', at: 0 }
+  }
+
+  /** Changes the body, as one undo step. Changes in a row to the same `field`,
+   *  as typing gives, are one step together. */
+  function setBody(body: Editable['body'], field = '') {
+    const at = Date.now()
+    if (!field || field !== burst.of || at - burst.at > BURST_MS) beforeChange()
+    burst = { of: field, at }
+    current.value = { ...current.value, body }
   }
 
   function step(dir: 'undo' | 'redo') {
+    burst = { of: '', at: 0 }
     const next = dir === 'undo' ? undo.undo(current.value) : undo.redo(current.value)
     if (next) current.value = next
     undoTick.value++
@@ -117,15 +131,15 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string) {
    *  then runs `again`, the whole action the save was part of. */
   async function save(again: () => unknown = save): Promise<boolean> {
     if (!doc.value || !dirty.value) return true
-    const patch = draftPatch(editable(doc.value), current.value)
-    const saved = await run('save', 'save', () => api.saveDraft(id(), { ...patch, baseVersion: doc.value!.version }))
-    if (!saved) {
+    const patch = draftPatch(saved.value!, current.value)
+    const stored = await run('save', 'save', () => api.saveDraft(id(), { ...patch, baseVersion: doc.value!.version }))
+    if (!stored) {
       // A conflict is settled in its own dialog; saving again would only meet it again.
       if (notice.value && !conflict.value) notice.value.retry = () => void again()
       return false
     }
     const onScreen = current.value
-    doc.value = saved
+    doc.value = stored
     current.value = onScreen // what was typed while saving stays
     notice.value = { kind: 'success', text: t('Saved as draft') }
     return true
@@ -198,6 +212,6 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string) {
   return {
     doc, current, busy, notice, problems, conflict, refused, dirty, canUndo, canRedo,
     load, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
-    beforeChange, undo: () => step('undo'), redo: () => step('redo'),
+    beforeChange, setBody, undo: () => step('undo'), redo: () => step('redo'),
   }
 }

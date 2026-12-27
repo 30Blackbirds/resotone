@@ -13,6 +13,7 @@
 //      injected <script> or inline handler (onerror=…) does not run even if (1)
 //      failed; no network (default-src 'none'), images only over https/data.
 import { sanitizeRichText } from '~/utils/sanitize'
+import { componentsIn, fieldsOf, holdsComponents } from '~/utils/editor/componentTree'
 import { STUDIO_ICONS, type StudioIcon } from '~/utils/icons'
 import type { BlockType, Field } from '~/composables/useResonans'
 import { BRIDGE_VERSION, FROM_BRIDGE, FROM_STUDIO } from '~/utils/visualEditing'
@@ -87,9 +88,16 @@ const PRIMARY = ['heading', 'title', 'quote', 'label', 'value', 'caption', 'vide
 // One card = one block (prototype: .pv__gblk). The primary field fills the body;
 // every other filled field is a `name: value` item in the meta line. Every
 // element carries the same data-resotone-path contract as the real bridge, so
-// selection works identically — only the VIEW is generic.
-function card(path: string, type: string, fields: Field[], values: Record<string, unknown>): string {
-  const filled = fields.filter((f) => values[f.name] != null && values[f.name] !== '')
+// selection works identically — only the VIEW is generic. The components inside
+// a block are cards inside its card, each selected on its own (US-R112).
+function card(path: string, type: string, fields: Field[], values: Record<string, unknown>, components: BlockType[]): string {
+  const filled = fields.filter((f) => !holdsComponents(f) && values[f.name] != null && values[f.name] !== '')
+  const inside = fields.filter(holdsComponents).flatMap((f) =>
+    componentsIn(f, values[f.name]).map((c, i) => {
+      const at = f.type === 'component' ? `${path}.${f.name}` : `${path}.${f.name}.${i}`
+      return card(at, c._type, fieldsOf(c._type, components), c, components)
+    }),
+  )
   const primary = PRIMARY.map((n) => filled.find((f) => f.name === n)).find(Boolean)
   const body = primary
     ? primary.type === 'richtext'
@@ -104,6 +112,7 @@ function card(path: string, type: string, fields: Field[], values: Record<string
     `<div class="gblk" data-resotone-path="${esc(path)}">` +
     `<span class="tag">${iconSvg(type)}${esc(label(type))}</span>${body}` +
     (meta ? `<div class="meta">${meta}</div>` : '') +
+    inside.join('') +
     `</div>`
   )
 }
@@ -120,11 +129,10 @@ export function renderBody(
 ): string {
   const data = env.data ?? {}
   const docCardFields: Field[] = [{ name: 'title', type: 'string' }, ...docFields.filter((f) => f.type !== 'blocks')]
-  const out = [card('data', labels.document, docCardFields, data).replace('data-resotone-path="data"', 'data-resotone-path="data.title"')]
+  const out = [card('data', labels.document, docCardFields, data, blockDefs).replace('data-resotone-path="data"', 'data-resotone-path="data.title"')]
   ;(env.components ?? []).forEach((b, i) => {
     const type = String(b._type ?? '')
-    const def = blockDefs.find((d) => d.name === type)
-    out.push(def ? card(`components.${i}`, type, def.fields, b) : card(`components.${i}`, type || labels.unknown, [], {}))
+    out.push(card(`components.${i}`, type || labels.unknown, fieldsOf(type, blockDefs), b, blockDefs))
   })
   return out.join('\n')
 }
@@ -164,7 +172,10 @@ export function buildSrcdoc(studioOrigin: string, theme: Partial<Theme>, selecte
   function mark(p) {
     var old = document.querySelector('.fp-on'); if (old) old.classList.remove('fp-on');
     var chip = document.querySelector('.fp-chip'); if (chip) chip.remove();
-    sel = p; var el = byPath(p); if (!el) return;
+    // A field that is not drawn is marked on the component it is in.
+    sel = p; var el = byPath(p);
+    while (p && !el) { p = p.slice(0, Math.max(0, p.lastIndexOf('.'))); el = byPath(p); }
+    if (!el) return;
     el.classList.add('fp-on');
     // The chip sits on the CARD that contains the selection (prototype).
     var cardEl = el.closest('.gblk') || el;
@@ -202,6 +213,7 @@ export function buildSrcdoc(studioOrigin: string, theme: Partial<Theme>, selecte
 body{margin:0;padding:14px;font:12.5px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:${t.text};background:${t.surface}}
 *{box-sizing:border-box}
 .gblk{position:relative;background:${t.bg};border:1px solid ${t.border};border-radius:7px;padding:10px 12px;margin-bottom:8px}
+.gblk .gblk{margin:8px 0 0}
 .gblk .tag{display:inline-flex;align-items:center;gap:5px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:${t.muted};margin-bottom:5px}
 .gblk .tag svg{width:12px;height:12px;fill:none;stroke:${t.primary};stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .gblk .body{font-size:12.5px;color:${t.text};line-height:1.5}
@@ -210,7 +222,7 @@ body{margin:0;padding:14px;font:12.5px/1.5 system-ui,-apple-system,"Segoe UI",sa
 [data-resotone-path]{cursor:pointer}
 [data-resotone-path]:hover{outline:1px solid ${t.primary};outline-offset:1px;border-radius:3px}
 .fp-on{outline:2px solid ${t.primary} !important;outline-offset:0;border-radius:7px}
-.fp-chip{position:absolute;top:-9px;left:8px;background:${t.primary};color:#fff;font-size:10px;font-weight:500;padding:2px 7px;border-radius:5px;pointer-events:none}
+.fp-chip{position:absolute;top:-9px;left:8px;background:${t.primary};color:${t.bg};font-size:10px;font-weight:500;padding:2px 7px;border-radius:5px;pointer-events:none}
 </style></head><body>
 <main id="fp"></main>
 <script nonce="${n}">${script}</script>

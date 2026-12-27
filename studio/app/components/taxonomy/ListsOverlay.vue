@@ -466,7 +466,7 @@ onMounted(loadLists)
         >
           {{ t('{from}–{to} of {total}', range) }}
         </GTPagination>
-        <button v-if="props.canEdit" type="button" class="lo__add" @click="startEntry()"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add value') }}</button>
+        <button v-if="props.canEdit" type="button" class="rz-addrow" @click="startEntry()"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add value') }}</button>
         <p class="lo__used">
           <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ usage.length ? t('Used by {fields}', { fields: fieldRefs }) : t('No field uses this list yet.') }}
         </p>
@@ -628,26 +628,7 @@ onMounted(loadLists)
 .lo__sp {
   flex: 1;
 }
-.lo__add {
-  width: 100%;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px dashed var(--rz-border);
-  border-radius: var(--rz-radius-sm);
-  background: none;
-  color: var(--rz-text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-.lo__add:hover {
-  border-color: var(--rz-ink);
-  color: var(--rz-text);
-}
-.lo__item:focus-visible,
-.lo__add:focus-visible {
+.lo__item:focus-visible {
   outline: 2px solid var(--rz-focus);
   outline-offset: 1px;
 }

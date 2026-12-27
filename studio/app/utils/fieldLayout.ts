@@ -111,4 +111,4 @@ export function documentTitle(
 
 /** The path of the field selected in the editor ("body.2.heading"). A form
  *  opens the tab that holds it. */
-export const SELECTED_PATH: InjectionKey<Ref<string | null>> = Symbol('selected-path')
+export const SELECTED_PATH: InjectionKey<Readonly<Ref<string | null>>> = Symbol('selected-path')

@@ -9,10 +9,12 @@
 // the window with unsaved changes asks first.
 import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
 import ConflictDialog from '~/components/editor/ConflictDialog.vue'
-import FieldForm from '~/components/editor/FieldForm.vue'
+import ComponentPanel from '~/components/editor/ComponentPanel.vue'
 import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
 import NavigationEditor from '~/components/globals/NavigationEditor.vue'
 import ShellStatusLamp from '~/components/shell/StatusLamp.vue'
+import { useComponentEditor } from '~/composables/useComponentEditor'
+import { withKeys } from '~/utils/editor/componentTree'
 import { apiError } from '~/utils/editor/errors'
 import { errorText } from '~/utils/errorText'
 import { lampFor } from '~/utils/editor/status'
@@ -54,11 +56,14 @@ async function loadList() {
 const tab = computed(() => pickTab(globals.value, route.query.tab))
 const current = computed(() => globals.value.find((g) => g.component.name === tab.value))
 const draftApi = api.draftApi()
-const ed = useDraftEditor(t, draftApi, () => tab.value)
+const model = () => ({ fields: fields.value, components: blockDefs.value })
+const ed = useDraftEditor(t, draftApi, () => tab.value, (b) => withKeys(b, model()))
 const body = computed(() => ed.current.value.body)
 
 onMounted(async () => {
   try {
+    // The components first: they say where in a global there are any.
+    blockDefs.value = await schema().then((s) => s.blocks).catch(() => [])
     await loadList()
     track('global.opened', { components: globals.value.length })
     if (tab.value) await ed.load()
@@ -68,7 +73,6 @@ onMounted(async () => {
     loading.value = false
   }
   members.value = await editor.members().catch(() => [])
-  blockDefs.value = await schema().then((s) => s.blocks).catch(() => [])
 })
 
 // The window asks before closing with unsaved changes.
@@ -114,6 +118,7 @@ async function openTab(name: string) {
   await router.replace({ query: { ...route.query, tab: name } })
   ed.problems.value = []
   ed.notice.value = null
+  panel.select('')
   await ed.load()
 }
 
@@ -125,16 +130,6 @@ const lamp = (id: string) => {
 }
 
 // --- fields -----------------------------------------------------------------
-let lastField = ''
-let lastAt = 0
-function setField(name: string, v: unknown) {
-  const now = Date.now()
-  if (name !== lastField || now - lastAt > 800) ed.beforeChange()
-  lastField = name
-  lastAt = now
-  ed.current.value = { ...ed.current.value, body: { ...ed.current.value.body, [name]: v } }
-}
-
 // Translated fields show one language at a time, chosen in the language menu.
 const fields = computed(() => (current.value ? formFields(current.value.component) : []))
 const translated = computed(() => fields.value.some((f) => f.i18n))
@@ -144,10 +139,12 @@ const localeOptions = computed(() => [
   { value: 'en', label: t('English') },
 ])
 
+const panel = useComponentEditor(ed, { model, canEdit: () => canEdit.value, locale: () => locale.value })
+
 const navField = computed(() => (current.value ? navigationField(current.value.component) : undefined))
 const items = computed(() => (navField.value ? itemsOf(body.value[navField.value]) : []))
 function setItems(next: NavItem[]) {
-  if (navField.value) setField(navField.value, next)
+  if (navField.value) panel.setField(navField.value, next)
 }
 
 // --- save, publish, discard, restore ---------------------------------------------
@@ -294,7 +291,7 @@ function openComponents() {
     >
       <template #trailing="{ tab: { id } }"><ShellStatusLamp v-bind="lamp(id)" /></template>
       <template #after-list>
-        <button v-if="canAdd" type="button" class="gs__addrow" @click="startAdd">
+        <button v-if="canAdd" type="button" class="rz-addrow" @click="startAdd">
           <GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add navigation') }}
         </button>
       </template>
@@ -323,16 +320,15 @@ function openComponents() {
             </ul>
           </GTAlert>
 
-          <fieldset class="gs__fields" :disabled="!canEdit">
-            <FieldForm
-              :key="tab"
-              :fields="fields"
-              :values="body"
-              :locale="translated ? locale : undefined"
-              :block-defs="blockDefs"
-              @update="setField"
-            />
-          </fieldset>
+          <ComponentPanel
+            v-if="fields.length"
+            :key="tab"
+            :editor="panel"
+            :fields="fields"
+            :title="tabLabel(current.component.name)"
+            :locale="translated ? locale : undefined"
+            :heading-level="4"
+          />
 
           <template v-if="navField">
             <NavigationEditor :name="current.component.name" :items="items" :can-edit="canEdit" @update:items="setItems" />
@@ -457,24 +453,6 @@ function openComponents() {
   background: var(--rz-selection-soft);
   color: var(--rz-ink);
 }
-.gs__addrow {
-  width: 100%;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px dashed var(--rz-border);
-  border-radius: var(--rz-radius-sm);
-  background: none;
-  color: var(--rz-text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-.gs__addrow:hover {
-  border-color: var(--rz-ink);
-  color: var(--rz-text);
-}
 .gs__panel {
   padding: var(--space-lg, 20px);
   border: 1px solid var(--rz-border);
@@ -495,15 +473,6 @@ function openComponents() {
 }
 .gs__muted {
   color: var(--rz-text-muted);
-}
-.gs__fields {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-.gs__fields:not(:has(.rz-field)) {
-  display: none;
 }
 .gs__problems {
   margin: 0;

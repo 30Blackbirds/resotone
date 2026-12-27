@@ -102,28 +102,6 @@ export function parseBridgeMessage(
   return null
 }
 
-/** The body path of the component with this _key, searched through nested
- *  components; null when the body has none (a site element Studio does not
- *  know is ignored, US-R112). */
-export function pathOfKey(body: unknown, key: string, prefix = ''): string | null {
-  if (Array.isArray(body)) {
-    for (let i = 0; i < body.length; i++) {
-      const p = pathOfKey(body[i], key, prefix ? `${prefix}.${i}` : String(i))
-      if (p) return p
-    }
-  } else if (body && typeof body === 'object') {
-    const o = body as Record<string, unknown>
-    if (o._key === key && prefix) return prefix
-    for (const [k, v] of Object.entries(o)) {
-      if (v && typeof v === 'object') {
-        const p = pathOfKey(v, key, prefix ? `${prefix}.${k}` : k)
-        if (p) return p
-      }
-    }
-  }
-  return null
-}
-
 /** A copy of the body with the text typed on the page set at a body path.
  *  A translated value ({da, en}) gets the text in `locale` only. An emptied
  *  text stores no value, as in the form (SchemaField). Returns null

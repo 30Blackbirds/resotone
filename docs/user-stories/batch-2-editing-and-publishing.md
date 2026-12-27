@@ -377,7 +377,7 @@ As an editor, I want to click a part of the page to edit it, so that I can find 
 - The right panel switches to **Edit** and shows that component's fields (E2E).
 - Left rail › **Layers** shows the document and its components as a tree; a click selects the same way, and the same component is selected on the page, in Layers and in the panel (E2E).
 - A click on a nested component (a card in a grid) selects the card, not the grid (E2E).
-- Click-to-select needs the bridge in the site; without it the page cannot be clicked and selection works from Layers and the panel's body list only (E2E, Integration).
+- Click-to-select on the site needs the bridge in it; without a site the generic preview can be clicked, and Layers and the panel's body list always select (E2E, Integration).
 - Layers shows a component's "use as title" field as its label (E2E).
 - Keyboard: components in Layers can be reached and selected with arrow keys and Enter (E2E).
 - A component the person selects in the site that Studio does not know (a site element without a component) is ignored (Integration).
@@ -406,7 +406,7 @@ Scenario: Select from Layers
 
 ### US-R113 - Edit fields in the right panel
 As an editor, I want to change a component's values in the right panel, so that the draft holds my changes.
-- The panel shows the path (for example "Home / grid / card"), the component name and **Move up**, **Duplicate**, **Delete** (E2E).
+- The panel shows the path (for example "Home / grid / card"), the component name and **Move up**, **Move down**, **Duplicate**, **Delete** (E2E).
 - Below are the component's fields; help text from the field settings shows under each field (E2E).
 - Changing a value makes the document "Changed" (published before) or keeps it "Draft" (E2E).
 - A value that breaks a field rule (too long, wrong pattern, outside the number range) shows the rule text under the field and does not block saving a draft; it blocks publishing (US-R132) (Unit, E2E). [CLARIFY: use case says Assumed; confirm that rule breaks only block publishing. C9]
@@ -444,10 +444,10 @@ Scenario: Viewer is read-only
 
 ### US-R114 - Edit text directly on the page
 As an editor, I want to type headlines and texts straight on the page, so that I edit in context.
-- The check box **Edit text on the page** above the site turns it on; it is off by default (E2E). [CLARIFY: toggle or always on; the redesign says "both" and does not mention a toggle. C10]
+- The check box **Edit text on the page** above the site turns it on; it is off by default (E2E).
 - When on, headlines and texts get a dashed coral outline and a text cursor; typing changes the matching field in the right panel too (E2E).
 - Fields that are not text (images, links, options) are edited in the panel only (E2E).
-- Without a bridge that supports inline editing the check box is hidden or disabled with the hint "This site does not support editing on the page" and everything works with the panel only (E2E). [CLARIFY: hidden or disabled. C11]
+- Without a bridge that supports inline editing the check box is disabled with the hint "This site does not support editing on the page" and everything works with the panel only (E2E).
 - Pasted text arrives as plain text, not with the site's styles (Integration).
 - A Viewer cannot switch it on (E2E).
 
@@ -476,7 +476,7 @@ As an editor, I want to add a component to the page, so that I can build the pag
 - **Add component** under the body list, or under a Components field (for example a grid's Items), opens the dialog "Add component" saying "Allowed in body" with one button per allowed component (E2E).
 - The list comes from the field's **Allowed components** setting; nothing else is offered (API, E2E). Note: the prototype shows every nestable component for every field.
 - Choosing one adds it and selects it (E2E).
-- The new component goes after the selected one. [CLARIFY: use case says Assumed; confirm after the selected one, or at the end. C12] (E2E)
+- The new component goes right after the selected one when that is in the same list, else at the end of the list (E2E).
 - **Cancel** and Esc close the dialog (E2E).
 - A field that has reached its **Most** limit does not offer **Add component** and says why (E2E).
 - A field with no allowed components says "No components are allowed here" (E2E).
@@ -508,10 +508,9 @@ As an editor, I want to reorder, copy and remove components, so that I can shape
 - **Move up** moves the component one place up in its list; at the top it is disabled (E2E).
 - **Duplicate** adds a copy right after it, with all values, and selects the copy (E2E).
 - **Delete** removes it from the document; a mistake is undone with Undo (E2E).
-- A change that would break a field's **Fewest** or **Most** limit is blocked and says why (Unit, E2E). [CLARIFY: Assumed in the use case. C13]
-- There is no **Move down** in the design. [CLARIFY: how does one move a component down or drag it: drag in Layers or in the body list? C14]
+- A change that would break a field's **Fewest** or **Most** limit is stopped in the editor and says why (Unit, E2E).
+- **Move down** moves it one place down; at the bottom it is disabled. Components are moved with the two buttons, not dragged (E2E).
 - Deleting a component that has nested components removes them too; the person sees "Deleted hero and 2 components inside it" with **Undo** (E2E).
-- None of the three buttons has an action in the prototype; they are built from scratch (E2E).
 
 ```gherkin
 Scenario: Duplicate
@@ -544,7 +543,7 @@ As an editor, I want to dive into components inside components, so that I can ed
 - A Components field (for example **Items** on a grid) lists its components, for example "card · Concerts" (E2E).
 - A click on one selects it (US-R112) and the path at the top of the panel shows where I am, for example "Home / grid / card" (E2E).
 - **Add component** under the list adds one inside the field (US-R115) (E2E).
-- Going back up is by clicking a part of the path, the parent on the page or in Layers (E2E). [CLARIFY: the use case says going up is by clicking the parent on the page or in Layers; should the path in the panel also be clickable? C15]
+- Going back up is by clicking a part of the path, the parent on the page or in Layers (E2E).
 - A single-component field shows its one component the same way, or an empty slot with an add button (E2E).
 
 ```gherkin
@@ -1608,12 +1607,6 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C7 New document: slug from the title and the folder from the tree selection (US-R111).
 - C8 When "Default content type" applies if the dialog always asks for a type (US-R111).
 - C9 A broken field rule blocks publishing but not saving (US-R113).
-- C10 "Edit text on the page" as a toggle or always on (US-R114).
-- C11 Hidden or disabled when the site has no inline bridge (US-R114).
-- C12 Where a new component is placed (US-R115).
-- C13 Block moves and deletes that break Fewest/Most (US-R116).
-- C14 How to move a component down, and drag in Layers or the body list (US-R116).
-- C15 A clickable path to go back up (US-R117).
 - C16 The first-version rich text toolbar (quotes, images, components) (US-R118).
 - C17 Alt text rule lives in both project settings and the asset field (US-R119).
 - C18 Live preview switches language (US-R120).

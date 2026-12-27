@@ -44,8 +44,8 @@ Go version comes from `go.mod` and is pinned; don't bump it in a feature PR.
 - **A fix or a feature needs a unit, integration or API test**: the lowest layer that
   proves it. You do not need to write a browser test.
 - **Only a change to a key flow needs a browser scenario.** The key flows are signing in,
-  creating and publishing a page, uploading a file, roles and access, deletion, and
-  switching a field between one file and several.
+  creating and publishing a page, building a page of components, uploading a file, roles and
+  access, deletion, and switching a field between one file and several.
 
 Every acceptance criterion in a [user story](docs/user-stories/README.md) has an automated
 test in CI on the same terms. A criterion marked `(E2E)` outside the key flows is proved at
