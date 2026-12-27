@@ -1,6 +1,8 @@
 // The media library on grundtone's media parts (US-R270-R290): the grid's
 // tiles and selection, files dropped on the library with a row per upload and
 // a retry unless the file can never be accepted, and files dragged onto a folder.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GTBulkActionBar, GTConfirmDialog, GTSelect, MEDIA_DRAG_MIME } from '@grundtone/vue'
@@ -394,6 +396,18 @@ describe('several files together (US-R279, US-R289)', () => {
     await tile(w, 0).trigger('focusin')
     await tile(w, 0).trigger('keydown', { key: ' ' })
     expect(bar(w).text()).toContain('2 selected')
+    w.unmount()
+  })
+
+  it('have their buttons in a bar that stays with the files, with a named list of folders', async () => {
+    const w = make()
+    await flushPromises()
+    await press(w, 'Select several')
+    for (const i of [0, 1]) await tile(w, i).trigger('click')
+    expect(bar(w).classes()).toContain('gt-bulk-action-bar--sticky')
+    expect(bar(w).get('select').attributes('aria-label')).toBe('Move to folder')
+    // The test DOM has no layout, so this reads the rule that keeps it in view.
+    expect(readFileSync(join(__dirname, 'MediaLibrary.vue'), 'utf8')).toMatch(/\.ml__bulk \{\s*inset-block-end: 0;/)
     w.unmount()
   })
 

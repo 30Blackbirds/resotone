@@ -308,6 +308,9 @@ Then('I am asked for my current password', async ({ page }) => {
 
 // --- Codes from an app ---
 
+/** Fills the first of the six boxes, as a password manager does. */
+const enterCode = (page: Page, code: string) => page.getByRole('group', { name: 'Code from your app' }).getByRole('textbox').first().fill(code)
+
 Given('I have a confirmed account with an app set up', async ({ world }) => {
   const me = world.cast.get('I')
   world.app = await seed.app(world.installation, await seed.account(world.installation, me), me)
@@ -319,7 +322,7 @@ When('I set up an app with my password', async ({ page, world }) => {
   await dialog.getByRole('button', { name: 'Continue' }).click()
   await expect(dialog.getByRole('img', { name: 'QR code with the key below' })).toBeVisible()
   world.app.secret = (await dialog.locator('code').innerText()).replace(/\s/g, '')
-  await field(page, 'Code from your app').fill(appCode(world.app.secret))
+  await enterCode(page, appCode(world.app.secret))
   await dialog.getByRole('button', { name: 'Turn on' }).click()
 })
 
@@ -329,7 +332,7 @@ Then('I see ten recovery codes', async ({ page }) => {
 
 When('I enter a code from my app', async ({ page, world }) => {
   // The one that set the app up is used, so the next: a clock may be 30 seconds off.
-  await field(page, 'Code from your app').fill(appCode(world.app.secret, 1))
+  await enterCode(page, appCode(world.app.secret, 1))
 })
 
 When('I enter one of my recovery codes', async ({ page, world }) => {

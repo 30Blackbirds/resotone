@@ -1392,6 +1392,7 @@ export const da: Record<string, string> = {
   'Code from your app': 'Kode fra din app',
   'One of the codes you saved. Each works once.': 'En af de koder, du har gemt. Hver virker én gang.',
   'Six digits': 'Seks cifre',
+  'Digit {n} of {total}': 'Ciffer {n} af {total}',
   'Use a code from your app': 'Brug en kode fra din app',
   'Use a recovery code instead': 'Brug en gendannelseskode i stedet',
   'Enter your code': 'Indtast din kode',

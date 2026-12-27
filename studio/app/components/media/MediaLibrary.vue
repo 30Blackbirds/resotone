@@ -434,22 +434,6 @@ const tileAt = (e: Event) => {
   const tile = (e.target as HTMLElement).closest('[role="option"]')
   return tile ? assets.value[[...tile.parentElement!.querySelectorAll('[role="option"]')].indexOf(tile)] : undefined
 }
-/** GTMediaGrid selects one file on a plain click; here it may add to the others. */
-function onClickFirst(e: MouseEvent) {
-  const a = toggling.value && !e.shiftKey && !e.metaKey && !e.ctrlKey ? tileAt(e) : undefined
-  if (!a) return
-  e.stopPropagation()
-  const ids = picked.value.map((p) => p.id)
-  onSelect(ids.includes(a.id) ? ids.filter((id) => id !== a.id) : [...ids, a.id])
-}
-/** Enter opens a file, as a click does; Space adds it to the selection. */
-function onEnterFirst(e: KeyboardEvent) {
-  const a = props.mode === 'browse' && !selecting.value ? tileAt(e) : undefined
-  if (!a) return
-  e.preventDefault()
-  e.stopPropagation()
-  onSelect([a.id])
-}
 /** A double click picks that one file and chooses at once. */
 function onDoubleClick(e: MouseEvent) {
   if (props.mode !== 'choose' || props.multiple) return
@@ -553,13 +537,13 @@ function changed(a: MediaAsset) {
         :items="tiles"
         :selected="gridSelected"
         :multiple="multi"
+        :click-mode="toggling ? 'toggle' : 'only'"
+        :enter-mode="mode === 'browse' && !selecting ? 'only' : 'toggle'"
         :loading="loading && !assets.length"
         :draggable="canEdit && !bin"
         :label="t('Files')"
         class="ml__grid"
         @update:selected="onSelect"
-        @click.capture="onClickFirst"
-        @keydown.enter.exact.capture="onEnterFirst"
         @dblclick="onDoubleClick"
       >
         <template #icon="{ item }">
@@ -576,6 +560,7 @@ function changed(a: MediaAsset) {
       <GTBulkActionBar
         v-if="mode === 'browse'"
         class="ml__bulk"
+        position="sticky"
         :count="several.length"
         :label="several.length ? t('{n} selected', { n: several.length }) : ''"
         :state="bulk.state"
@@ -586,10 +571,14 @@ function changed(a: MediaAsset) {
         @clear="clearSelection"
       >
         <template v-if="several.length">
-          <label>
-            <span class="rz-visually-hidden">{{ t('Move to folder') }}</span>
-            <GTSelect model-value="" :placeholder="t('Move to folder')" :options="moveTargets" :disabled="bulk.state === 'sending'" @update:model-value="moveSeveral" />
-          </label>
+          <GTSelect
+            model-value=""
+            :aria-label="t('Move to folder')"
+            :placeholder="t('Move to folder')"
+            :options="moveTargets"
+            :disabled="bulk.state === 'sending'"
+            @update:model-value="moveSeveral"
+          />
           <GTButton type="button" variant="negative" :disabled="bulk.state === 'sending'" @click="confirmingBulk = true">{{ t('Delete') }}</GTButton>
         </template>
       </GTBulkActionBar>
@@ -688,22 +677,10 @@ function changed(a: MediaAsset) {
   margin: 0;
   font-size: 13px;
 }
-/* The bar belongs to the files, not to the whole window. */
+/* GTBulkActionBar takes itself to be directly in the window and goes as far
+   below its edge as the window has padding; it is beside the folders here. */
 .ml__bulk {
-  position: sticky;
-}
-@media (max-width: 600px) {
-  .ml__bulk :deep(.gt-bulk-action-bar__inner),
-  .ml__bulk :deep(.gt-bulk-action-bar__actions) {
-    flex-wrap: wrap;
-  }
-  .ml__bulk :deep(.gt-bulk-action-bar__actions) {
-    order: 1;
-    flex-basis: 100%;
-  }
-  .ml__bulk :deep(.gt-bulk-action-bar__clear) {
-    margin-left: auto;
-  }
+  inset-block-end: 0;
 }
 .ml__next {
   display: flex;
