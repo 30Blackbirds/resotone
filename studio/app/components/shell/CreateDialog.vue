@@ -207,7 +207,7 @@ function refusal(e: unknown): string {
       </template>
       <GTAlert v-if="error" variant="error" role="alert">
         {{ error }}
-        <OrganisationContacts v-if="kind === 'project' && ws.org.value" :org-id="ws.org.value.id" />
+        <OrganisationContacts v-if="kind === 'project' && ws.org.value" work :org-id="ws.org.value.id" />
       </GTAlert>
     </form>
     <template #footer>

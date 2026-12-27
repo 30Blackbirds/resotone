@@ -520,8 +520,8 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 			}
 			seen[g.ProjectID] = true
 			a, err := t.requireProject(g.ProjectID, caller, false)
-			if Code(err) == auth.SecondStepCode {
-				return err
+			if err != nil && (Status(err) == 0 || Code(err) == auth.SecondStepCode) {
+				return err // the database failed, or a second step is missing: not the caller's grant
 			}
 			if err != nil || a.org != org {
 				return invalid("project %s is not a live project of this organisation", g.ProjectID)

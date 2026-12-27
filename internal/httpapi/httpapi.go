@@ -89,7 +89,8 @@ type Deps struct {
 	// DevHeader is the dev opt-in: X-Dev-Tenant is read when there is no
 	// verifier. Without it and with Accounts, only sessions and keys sign in.
 	DevHeader bool
-	// DevProject makes the tenant of a dev request a project (auth.Options).
+	// DevProject makes the tenant of a dev request, or of a token in
+	// development, a project (auth.Options).
 	DevProject func(ctx context.Context, tenant uuid.UUID) error
 	// FixedProject is single-tenant mode: the project header is ignored.
 	FixedProject bool

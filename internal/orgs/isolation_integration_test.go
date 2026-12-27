@@ -13,6 +13,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 // I-1: two projects of one organisation, one owner. The owner's request for
@@ -105,9 +106,16 @@ func TestOperatorCommands(t *testing.T) {
 	if _, err := e.store.OrgRef(ctx, "nope"); !errors.Is(err, orgs.ErrNotFound) {
 		t.Errorf("OrgRef(unknown) = %v", err)
 	}
-	if err := e.store.OperatorRenameOrg(ctx, id, "Agency Two", "agency-two"); err != nil {
-		t.Fatalf("rename: %v", err)
+	// US-R073 AC-2: each command a second time succeeds and changes nothing.
+	twice := func(name string, run func() (bool, error)) {
+		t.Helper()
+		for i, want := range []bool{true, false} {
+			if changed, err := run(); err != nil || changed != want {
+				t.Fatalf("%s, run %d: changed %t, %v; want %t", name, i+1, changed, err, want)
+			}
+		}
 	}
+	twice("rename", func() (bool, error) { return e.store.OperatorRenameOrg(ctx, id, "Agency Two", "agency-two") })
 	legacy := uuid.New()
 	pid, created, err := e.store.OperatorCreateProject(ctx, id, legacy, "Old site", "")
 	if err != nil || !created || pid != legacy {
@@ -141,15 +149,14 @@ func TestOperatorCommands(t *testing.T) {
 		t.Fatalf("move = %+v %v", mv, err)
 	}
 	e.must(http.StatusOK, "newbie", "GET", "/api/v1/users", legacy.String(), nil)
+	twice("move back", func() (bool, error) {
+		mv, err := e.store.OperatorMoveProject(ctx, legacy, id, orgs.MoveOptions{AddMissing: true})
+		return mv.From != mv.To, err
+	})
 
 	// Restore after delete.
 	e.must(http.StatusNoContent, "ops", "DELETE", "/api/v1/projects/"+legacy.String()+"?confirm="+mv.Slug, "", nil)
-	if err := e.store.OperatorRestoreProject(ctx, legacy); err != nil {
-		t.Fatalf("restore project: %v", err)
-	}
-	if err := e.store.OperatorRestoreProject(ctx, legacy); err == nil {
-		t.Error("restored a live project")
-	}
+	twice("restore project", func() (bool, error) { return e.store.OperatorRestoreProject(ctx, legacy) })
 
 	// Ownership recovery: remove the only owner, then name a new one.
 	if err := e.store.OperatorRemoveMember(ctx, id, issuer, "ops", true); err != nil {
@@ -163,10 +170,11 @@ func TestOperatorCommands(t *testing.T) {
 	if o.Role != "owner" {
 		t.Errorf("role after set-owner = %q", o.Role)
 	}
-	e.must(http.StatusNoContent, "newbie", "DELETE", "/api/v1/organisations/"+id.String()+"?confirm=agency-two", "", nil)
-	if err := e.store.OperatorRestoreOrg(ctx, id); err != nil {
-		t.Fatalf("restore org: %v", err)
+	if _, err := e.store.OperatorMoveProject(ctx, legacy, other, orgs.MoveOptions{AddMissing: true}); err != nil {
+		t.Fatalf("move out: %v", err)
 	}
+	e.must(http.StatusNoContent, "newbie", "DELETE", "/api/v1/organisations/"+id.String()+"?confirm=agency-two", "", nil)
+	twice("restore organisation", func() (bool, error) { return e.store.OperatorRestoreOrg(ctx, id) })
 
 	// Erase everywhere.
 	done, err := e.store.OperatorErasePerson(ctx, issuer, "newbie", true)
@@ -199,4 +207,40 @@ func TestSingleProjectInstallation(t *testing.T) {
 	if deleted, err := e.store.Deleted(e.ctx, uuid.New()); err != nil || deleted {
 		t.Errorf("Deleted(unknown) = %v %v", deleted, err)
 	}
+}
+
+// A person of another project answers, by every user route, exactly like an id
+// that exists nowhere, and is not changed.
+func TestTheUserRoutesDoNotReachAnotherProject(t *testing.T) {
+	e := newEnv(t)
+	mine, theirs := e.org("ada", acme.Name), e.org("cy", agency.Name)
+	a, b := e.project("ada", mine, testfake.Band(0).Name), e.project("cy", theirs, testfake.Band(1).Name)
+	bo := e.join("cy", theirs, "bo", "member")
+	e.grant("cy", b.ID, bo, "editor")
+	ghost := uuid.NewString()
+	for _, c := range []struct {
+		method, suffix string
+		body           any
+	}{
+		{"GET", "", nil},
+		{"GET", "/export", nil},
+		{"PUT", "/role", map[string]string{"role": "admin"}},
+		{"POST", "/disable", nil},
+		{"POST", "/enable", nil},
+		{"DELETE", "", nil},
+	} {
+		call := func(id string) resp {
+			return e.call("ada", c.method, "/api/v1/users/"+id+c.suffix, a.ID.String(), c.body)
+		}
+		want, got := call(ghost), call(bo.String())
+		if got.code != http.StatusNotFound || got.code != want.code || string(got.body) != string(want.body) {
+			t.Errorf("%s %s on another project's person = %d %s; want the 404 of an unknown id (%d %s)",
+				c.method, c.suffix, got.code, got.body, want.code, want.body)
+		}
+	}
+	if n := e.count(`project_members where project_id = $1 and person_id = $2 and role = 'editor' and status = 'active'`, b.ID, bo); n != 1 {
+		t.Error("the other project's person was changed")
+	}
+	// Control: the owner of that project reaches them.
+	e.must(http.StatusOK, "cy", "GET", "/api/v1/users/"+bo.String(), b.ID.String(), nil)
 }

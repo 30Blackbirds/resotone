@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +58,7 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"project-move", AdminOptions{Project: p}, "--to is required"},
 		{"project-move", AdminOptions{Project: p, To: "b"}, "connect db"},
 		{"project-deleted", AdminOptions{}, "connect db"},
+		{"access-compare", AdminOptions{}, "connect db"},
 		{"project-restore", AdminOptions{Project: "x"}, "--project must be a project uuid"},
 		{"project-restore", AdminOptions{Project: p}, "connect db"},
 		{"project-purge", AdminOptions{Project: "x"}, "--project must be a project uuid"},
@@ -103,6 +106,8 @@ type fakeOperator struct {
 	deleted   []orgs.DeletedProject
 	org       uuid.UUID
 	email     string
+	moved     orgs.Move
+	compared  orgs.AccessComparison
 }
 
 func (f *fakeOperator) do(name string) error {
@@ -129,16 +134,16 @@ func (f *fakeOperator) OperatorCreateOrg(context.Context, string, string, *auth.
 	return uuid.New(), true, f.do("CreateOrg")
 }
 
-func (f *fakeOperator) OperatorRenameOrg(context.Context, uuid.UUID, string, string) error {
-	return f.do("RenameOrg")
+func (f *fakeOperator) OperatorRenameOrg(context.Context, uuid.UUID, string, string) (bool, error) {
+	return true, f.do("RenameOrg")
 }
 
 func (f *fakeOperator) OperatorSetOwner(context.Context, uuid.UUID, auth.Identity) error {
 	return f.do("SetOwner")
 }
 
-func (f *fakeOperator) OperatorRestoreOrg(context.Context, uuid.UUID) error {
-	return f.do("RestoreOrg")
+func (f *fakeOperator) OperatorRestoreOrg(context.Context, uuid.UUID) (bool, error) {
+	return true, f.do("RestoreOrg")
 }
 
 func (f *fakeOperator) OperatorRemoveMember(_ context.Context, _ uuid.UUID, _, _ string, lastOwner bool) error {
@@ -152,7 +157,11 @@ func (f *fakeOperator) OperatorCreateProject(context.Context, uuid.UUID, uuid.UU
 
 func (f *fakeOperator) OperatorMoveProject(_ context.Context, _, _ uuid.UUID, o orgs.MoveOptions) (orgs.Move, error) {
 	f.move = o
-	return orgs.Move{}, f.do("MoveProject")
+	return f.moved, f.do("MoveProject")
+}
+
+func (f *fakeOperator) OperatorCompareAccess(context.Context) (orgs.AccessComparison, error) {
+	return f.compared, f.do("CompareAccess")
 }
 
 func (f *fakeOperator) OperatorDeletedProjects(_ context.Context, org uuid.UUID) ([]orgs.DeletedProject, error) {
@@ -160,8 +169,8 @@ func (f *fakeOperator) OperatorDeletedProjects(_ context.Context, org uuid.UUID)
 	return f.deleted, f.do("DeletedProjects")
 }
 
-func (f *fakeOperator) OperatorRestoreProject(context.Context, uuid.UUID) error {
-	return f.do("RestoreProject")
+func (f *fakeOperator) OperatorRestoreProject(context.Context, uuid.UUID) (bool, error) {
+	return true, f.do("RestoreProject")
 }
 
 func (f *fakeOperator) OperatorPurgeProject(context.Context, uuid.UUID) (orgs.Purged, error) {
@@ -209,6 +218,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"project-create", []string{"OrgRef", "CreateProject"}},
 		{"project-move", []string{"OrgRef", "MoveProject"}},
 		{"project-deleted", []string{"OrgRef", "DeletedProjects"}},
+		{"access-compare", []string{"CompareAccess"}},
 		{"project-restore", []string{"RestoreProject"}},
 		{"project-purge", []string{"PurgeProject"}},
 		{"person-erase", []string{"ErasePerson"}},
@@ -293,6 +303,79 @@ func TestAdminListsDeletedProjects(t *testing.T) {
 	}
 	if list(AdminOptions{Org: "acme"}); f.org == uuid.Nil {
 		t.Error("--org was not used")
+	}
+}
+
+// printed runs a command and returns what it printed, what it logged and its error.
+func printed(f *fakeOperator, cmd string, o AdminOptions) (out, log string, err error) {
+	var o1, o2 strings.Builder
+	c, err := adminCommandNamed(cmd)
+	if err != nil {
+		return "", "", err
+	}
+	err = c.run(context.Background(), adminRun{s: f, o: o, cfg: &config.Config{}, log: slog.New(slog.NewTextHandler(&o2, nil)), out: &o1})
+	return o1.String(), o2.String(), err
+}
+
+// lines are the cells of a printed table, one row a line, without the padding.
+func lines(out string) []string {
+	var got []string
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		got = append(got, strings.Join(strings.Fields(l), " "))
+	}
+	return got
+}
+
+// US-R074 AC-3: a move prints who gains access, who loses it and who the
+// target lacks, by name, in the terminal and not in the log.
+func TestAdminMovePrintsWhoseAccessChanges(t *testing.T) {
+	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	mv := orgs.Move{ProjectID: uuid.New(), DryRun: true, Gains: ids[:1], Loses: ids[1:2], Missing: ids[2:]}
+	for i, id := range ids {
+		mv.People = append(mv.People, orgs.MovePerson{PersonID: id, DisplayName: testfake.Person(i).Name})
+	}
+	out, log, err := printed(&fakeOperator{moved: mv}, "project-move", AdminOptions{Project: mv.ProjectID.String(), To: "other", DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"PERSON NAME ACCESS"}
+	for i, what := range []string{"gains admin", "loses admin", "is not in the target organisation"} {
+		want = append(want, fmt.Sprintf("%s %q %s", ids[i], testfake.Person(i).Name, what))
+	}
+	if got := lines(out); !slices.Equal(got, want) {
+		t.Errorf("printed %q\nwant %q", got, want)
+	}
+	for i := range ids {
+		if strings.Contains(log, testfake.Person(i).Name) {
+			t.Errorf("the log names a person: %s", log)
+		}
+	}
+}
+
+// US-R071 AC-2 and AC-3: the comparison prints each difference and, by itself,
+// the access through an organisation; only a difference makes it fail.
+func TestAdminCompareAccess(t *testing.T) {
+	implicit := orgs.ImplicitAccess{Project: uuid.New(), Person: uuid.New(), Name: testfake.Person(0).Name, OrgRole: "owner", Before: "none"}
+	f := &fakeOperator{compared: orgs.AccessComparison{Projects: 1, Implicit: []orgs.ImplicitAccess{implicit}}}
+	out, log, err := printed(f, "access-compare", AdminOptions{})
+	if err != nil {
+		t.Errorf("only explained access = %v, want success", err)
+	}
+	row := fmt.Sprintf("%s %s %q none admin, as organisation owner", implicit.Project, implicit.Person, implicit.Name)
+	if got := lines(out); got[0] != "Roles that are not what they were before the upgrade: 0" || got[len(got)-1] != row {
+		t.Errorf("printed %q", got)
+	}
+	change := orgs.AccessChange{Project: uuid.New(), Person: uuid.New(), Name: testfake.Person(1).Name, Before: "editor", After: "admin"}
+	f.compared.Changes = []orgs.AccessChange{change}
+	out, log2, err := printed(f, "access-compare", AdminOptions{})
+	if err == nil {
+		t.Error("a difference was not an error")
+	}
+	if got := lines(out); got[2] != fmt.Sprintf("%s %s %q editor admin", change.Project, change.Person, change.Name) {
+		t.Errorf("printed %q", got)
+	}
+	if strings.Contains(log+log2, change.Name) || strings.Contains(log+log2, implicit.Name) {
+		t.Error("the log names a person")
 	}
 }
 

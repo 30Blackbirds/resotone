@@ -589,3 +589,16 @@ func TestSentryEnvironmentOverride(t *testing.T) {
 		t.Errorf("got env=%q release=%q", cfg.SentryEnvironment, cfg.SentryRelease)
 	}
 }
+
+// US-R067: a tenant is made a project only with the explicit opt-in outside
+// production; no NODE_ENV does it by itself.
+func TestDevProjects(t *testing.T) {
+	for _, env := range []string{"production", "development", "test", ""} {
+		for _, devAuth := range []bool{false, true} {
+			c := &Config{NodeEnv: env, DevAuth: devAuth}
+			if want := devAuth && env != "production"; c.DevProjects() != want {
+				t.Errorf("NODE_ENV=%q, dev auth %t: %t, want %t", env, devAuth, !want, want)
+			}
+		}
+	}
+}

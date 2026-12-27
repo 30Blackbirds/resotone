@@ -141,6 +141,13 @@ describe('the members', () => {
     expect(api.listInvitations).not.toHaveBeenCalled()
   })
 
+  it('tells a project admin whom to ask while the organisation has no owner (US-R064 AC-5)', async () => {
+    answer('GET /api/v1/organisations/o1/contacts', { contacts: [] })
+    members({ memberCount: 3 })
+    await open('member')
+    expect(page.text()).toContain('This organisation has no owner. Ask the administrator of this installation to name one.')
+  })
+
   it('has nobody to invite in development mode', async () => {
     enabled.value = false
     await open()

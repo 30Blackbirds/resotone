@@ -23,6 +23,7 @@ import (
 	"github.com/lestrrat-go/jwx/v2/jwk"
 	"github.com/lestrrat-go/jwx/v2/jwt"
 
+	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/testpg"
@@ -348,6 +349,75 @@ func TestDevAuthIsIgnoredWhenJWTIsConfigured(t *testing.T) {
 	if code, _ := fetch(t, http.MethodGet, base+"/api/v1/documents", map[string]string{"Authorization": "Bearer " + sign(tenant, "viewer")}); code != http.StatusOK {
 		t.Errorf("control: a valid token = %d, want 200", code)
 	}
+}
+
+// US-R065 AC-5 and US-R067 AC-1 and AC-2: a token whose tenant is no project. In
+// development, with the explicit opt-in, the tenant becomes a project of the
+// default organisation. Everywhere else the answer is 403 and nothing is made:
+// not with NODE_ENV alone (a deploy that forgot it reads as development), and
+// not in production with every setting that could help. Production with the
+// opt-in does not start at all.
+func TestATokensUnknownTenant(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name, nodeEnv, devAuth string
+		made                   bool
+	}{
+		{"development, opted in", "development", "1", true},
+		{"development, not opted in", "development", "", false},
+		{"production", "production", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			base, _ := devEnv(t)
+			pool, dsn := testpg.PoolDSN(t)
+			if _, err := persistence.Migrate(ctx, pool); err != nil {
+				t.Fatal(err)
+			}
+			sign := prodAuth(t)
+			t.Setenv("LOG_LEVEL", "error")
+			if c.nodeEnv == "production" { // the app's own role; development migrates at boot
+				dsn = testpg.AppPool(t, pool, dsn, "app_it_claim").Config().ConnString()
+			}
+			t.Setenv("DATABASE_URL", dsn)
+			t.Setenv("NODE_ENV", c.nodeEnv)
+			t.Setenv("RESONANS_DEV_AUTH", c.devAuth)
+			t.Setenv("RESONANS_ORG_CREATION", "open")
+			t.Setenv("RESONANS_ROLE_CLAIM_GRANTS", "1")
+			stop := start(t, ctx, base)
+			defer func() { _ = stop() }()
+			tenant := uuid.NewString()
+			want, projects := http.StatusForbidden, 0
+			if c.made {
+				want, projects = http.StatusOK, 1
+			}
+			// The dev header beside the token changes nothing.
+			for range 2 {
+				code, body := fetch(t, http.MethodGet, base+"/api/v1/documents", map[string]string{
+					"Authorization": "Bearer " + sign(tenant, "viewer"), "X-Dev-Tenant": uuid.NewString(),
+				})
+				if code != want {
+					t.Errorf("answer = %d %s, want %d", code, body, want)
+				}
+			}
+			var n, all, orgs int
+			if err := pool.QueryRow(ctx, `select (select count(*) from resonans_app.projects p join resonans_app.organisations o on o.id = p.org_id
+				where p.id = $1 and o.slug = 'default'), (select count(*) from resonans_app.projects), (select count(*) from resonans_app.organisations)`,
+				tenant).Scan(&n, &all, &orgs); err != nil {
+				t.Fatal(err)
+			}
+			if n != projects || all != projects || orgs != projects {
+				t.Errorf("%d project(s) for the tenant, %d in all, %d organisation(s); want %d of each", n, all, orgs, projects)
+			}
+		})
+	}
+	t.Run("production, opted in", func(t *testing.T) {
+		devEnv(t)
+		prodAuth(t)
+		t.Setenv("RESONANS_DEV_AUTH", "1")
+		if err := Run(ctx); !errors.Is(err, config.ErrDevAuthInProd) {
+			t.Errorf("Run = %v, want the refusal to start", err)
+		}
+	})
 }
 
 // Every entry point fails against a database it cannot reach: none may report

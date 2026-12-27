@@ -1096,6 +1096,7 @@ export const da: Record<string, string> = {
   'Invitation sent': 'Invitationen er sendt',
   'Invitation withdrawn': 'Invitationen er trukket tilbage',
   'The invitation could not be withdrawn. Try again.': 'Invitationen kunne ikke trækkes tilbage. Prøv igen.',
+  'This organisation has no owner. Ask the administrator of this installation to name one.': 'Organisationen har ingen ejer. Bed administratoren af denne installation om at udpege en.',
   'You are not in an organisation yet. Ask the administrator of this installation to let you in.': 'Du er ikke i en organisation endnu. Bed administratoren af denne installation om at lukke dig ind.',
   'Switch account': 'Skift konto',
   'Could not load the invitations. Try again.': 'Kunne ikke hente invitationerne. Prøv igen.',

@@ -182,7 +182,7 @@ function ask(m: OrgMember) {
         <p v-else class="mem__gap mem__sub">
           {{ list.memberCount === 1 ? t('{n} member', { n: list.memberCount }) : t('{n} members', { n: list.memberCount }) }}.
           {{ t('Only an organisation admin sees who they are.') }}
-          <OrganisationContacts v-if="ws.org.value" :org-id="ws.org.value.id" />
+          <OrganisationContacts v-if="ws.org.value" work :org-id="ws.org.value.id" />
         </p>
         <GTAlert v-if="invitations.failed.value" variant="error" class="mem__gap">
           {{ t('Could not load the invitations. Try again.') }}

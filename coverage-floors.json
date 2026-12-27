@@ -34,7 +34,7 @@
       "'nothing to cover', not 'untested'."
     ],
     "github.com/30blackbirds/resotone/internal/orgs": [
-      "3% is the pure policy (roles, slugs, names). The rest is the Postgres store and its",
+      "15% is the pure policy (roles, slugs, names) and the fake store's contract. The rest is the Postgres store and its",
       "HTTP handlers, which only a database can reach: coverage-floors-integration.json holds",
       "the real floor, measured by the `Tenant isolation` job."
     ],
@@ -92,13 +92,13 @@
     "github.com/30blackbirds/resotone/internal/accounts": 73,
     "github.com/30blackbirds/resotone/internal/apidocs": 0,
     "github.com/30blackbirds/resotone/internal/apiref": 91,
-    "github.com/30blackbirds/resotone/internal/app": 70,
+    "github.com/30blackbirds/resotone/internal/app": 77,
     "github.com/30blackbirds/resotone/internal/auth": 97,
     "github.com/30blackbirds/resotone/internal/backfill": 52,
     "github.com/30blackbirds/resotone/internal/bridge": 100,
     "github.com/30blackbirds/resotone/internal/comments": 50,
     "github.com/30blackbirds/resotone/internal/components": 89,
-    "github.com/30blackbirds/resotone/internal/config": 94,
+    "github.com/30blackbirds/resotone/internal/config": 98,
     "github.com/30blackbirds/resotone/internal/content": 50,
     "github.com/30blackbirds/resotone/internal/delivery": 96,
     "github.com/30blackbirds/resotone/internal/deploycheck": 0,
@@ -112,7 +112,7 @@
     "github.com/30blackbirds/resotone/internal/media": 80,
     "github.com/30blackbirds/resotone/internal/mediaembed": 98,
     "github.com/30blackbirds/resotone/internal/observability": 88,
-    "github.com/30blackbirds/resotone/internal/orgs": 3,
+    "github.com/30blackbirds/resotone/internal/orgs": 15,
     "github.com/30blackbirds/resotone/internal/persistence": 0,
     "github.com/30blackbirds/resotone/internal/preview": 90,
     "github.com/30blackbirds/resotone/internal/query": 90,
@@ -126,7 +126,7 @@
     "github.com/30blackbirds/resotone/internal/settings": 44,
     "github.com/30blackbirds/resotone/internal/tags": 63,
     "github.com/30blackbirds/resotone/internal/testfake": 90,
-    "github.com/30blackbirds/resotone/internal/users": 26,
+    "github.com/30blackbirds/resotone/internal/users": 56,
     "github.com/30blackbirds/resotone/internal/webhooks": 72,
     "github.com/30blackbirds/resotone/migrations": 0
   }

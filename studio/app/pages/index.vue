@@ -114,7 +114,7 @@ function open(p: WorkspaceProject) {
           </button>
         </div>
         <p v-if="ws.org.value?.role === 'member' && !count" class="ov__empty">
-          {{ t('You have no access to a project here yet.') }} <OrganisationContacts :org-id="ws.org.value.id" />
+          {{ t('You have no access to a project here yet.') }} <OrganisationContacts work :org-id="ws.org.value.id" />
         </p>
         <p v-if="q && !projects.length" class="ov__empty">{{ t('No projects match the search.') }}</p>
       </template>
