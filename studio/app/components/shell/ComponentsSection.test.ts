@@ -22,6 +22,7 @@ const comp = (name: string, kind: ModelComponent['kind'], fields: ModelComponent
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 let store: ModelComponent[]
 let requireAlt = false
+let locales: string[] = []
 const find = (id: string) => store.find((c) => c.id === id)!
 const refused = (status: number, data: object) => Object.assign(new Error('refused'), { status, statusCode: status, data })
 /** The stored component, refused when it changed since `version` was read. */
@@ -68,8 +69,8 @@ vi.mock('~/composables/useLists', async (real) => ({
 
 stubNuxt()
 const role = ref<string | null>('admin')
-vi.stubGlobal('useWorkspace', () => ({ role, projectOpen: ref(true) }))
-vi.stubGlobal('useResonans', () => ({ listAssets: async () => ({ rules: { requireAlt } }) }))
+vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
+vi.stubGlobal('useResonans', () => ({ listAssets: async () => ({ rules: { requireAlt } }), locales: async () => locales }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const { useShell } = await stubShell()
 const ComponentsSection = (await import('./ComponentsSection.vue')).default

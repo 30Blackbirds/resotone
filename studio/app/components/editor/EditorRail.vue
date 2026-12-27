@@ -8,11 +8,13 @@ defineProps<{
   doc: EditorDocument
   title: string
   slug: string
-  body: Record<string, unknown>
   componentKey: string
   locale: string
   canEdit: boolean
   slugLocked: boolean
+  slugError: string
+  /** The component with this key; none when it is no longer on the page. */
+  componentName: (key: string) => string | undefined
   members: Member[]
   canResolve: (c: Comment) => boolean
 }>()
@@ -34,12 +36,12 @@ const tabs = computed(() => [
       <GTTabPanel id="edit"><slot name="edit" /></GTTabPanel>
       <GTTabPanel id="info">
         <EditorInfoPanel
-          :doc="doc" :title="title" :slug="slug" :can-edit="canEdit" :slug-locked="slugLocked"
+          :doc="doc" :title="title" :slug="slug" :can-edit="canEdit" :slug-locked="slugLocked" :slug-error="slugError"
           @update:title="(v: string) => emit('update:title', v)" @update:slug="(v: string) => emit('update:slug', v)"
         />
       </GTTabPanel>
       <GTTabPanel id="comments">
-        <EditorCommentsPanel v-if="tab === 'comments'" :document-id="doc.id" :component-key="componentKey" :body="body" :can-resolve="canResolve" />
+        <EditorCommentsPanel v-if="tab === 'comments'" :document-id="doc.id" :component-key="componentKey" :component-name="componentName" :can-resolve="canResolve" />
       </GTTabPanel>
       <GTTabPanel id="history">
         <EditorHistoryPanel v-if="tab === 'history'" :document-id="doc.id" :version="doc.version" :can-edit="canEdit" :members="members" @restore="(v: number) => emit('restore', v)" />

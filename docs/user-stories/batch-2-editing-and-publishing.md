@@ -409,7 +409,7 @@ As an editor, I want to change a component's values in the right panel, so that 
 - The panel shows the path (for example "Home / grid / card"), the component name and **Move up**, **Move down**, **Duplicate**, **Delete** (E2E).
 - Below are the component's fields; help text from the field settings shows under each field (E2E).
 - Changing a value makes the document "Changed" (published before) or keeps it "Draft" (E2E).
-- A value that breaks a field rule (too long, wrong pattern, outside the number range) shows the rule text under the field and does not block saving a draft; it blocks publishing (US-R132) (Unit, E2E). [CLARIFY: use case says Assumed; confirm that rule breaks only block publishing. C9]
+- A value that breaks a field rule (too long, wrong pattern, outside the number range) shows the rule text under the field and does not block saving a draft; it blocks publishing (US-R132) (Unit, E2E). The rules are the API's own, so the field and the publish check never differ.
 - Fields with groups show as tabs in the panel (E2E). Not in the prototype.
 - Fields with "Show only when" stay hidden until their condition is met and appear and disappear as the other field changes (Unit, E2E).
 - Translated fields hold one value per language (US-R120) (E2E).
@@ -600,7 +600,7 @@ As an editor, I want to pick a file from the media library for an asset field, s
 - **Change** opens the media library in a picking mode: the person picks a file and returns to the field with the file set, and the editor and the selected component are unchanged (E2E). [CLARIFY: the prototype opens the Media overlay and replaces the editor's panel; there is no "pick and return". The picker is not designed. C3]
 - Media is reached from the menu bar; the picker is the same library in a picking mode (E2E).
 - The library shows only the kinds the field allows, and says which they are (E2E).
-- When alt text is required (field rule or project rule) and the file has none and is not marked "No alt text needed", Studio asks for it before the file is used (Unit). [CLARIFY: Assumed in the use case; also see the duplicate rule in project settings. C17]
+- When alt text is required (field rule or project rule) and the file has none and is not marked "No alt text needed", Studio asks for it before the file is used (Unit). The rule is the one Media uses: the field's own setting, or the project's.
 - A gallery field ("Several files") lets the person pick several in one visit, and put them in order (E2E).
 - Removing the file leaves the field empty (E2E).
 - Same behaviour in Global settings (US-R150) (E2E).
@@ -634,7 +634,7 @@ As an editor, I want to switch the language I edit, so that I can write every tr
 - Picking a language makes translated fields show and save that language's value; fields that are not translated keep one value (E2E, API).
 - The JSON view follows the language (US-R138) (E2E).
 - A field with no translation is empty in the panel; the site falls back to the default language only if the project allows it (project settings) (E2E).
-- The live preview also switches language (Assumed) (E2E). [CLARIFY: the prototype site does not change; confirm the preview switches. C18]
+- The live preview follows the language being edited (E2E).
 - Switching with unsaved changes keeps them (E2E).
 - A language that is removed from the project no longer shows (E2E).
 
@@ -662,6 +662,7 @@ As an editor, I want to see the page at tablet and mobile width, so that I know 
 - The choice stays while the person switches pages in the same project (E2E).
 - Available to every project role (E2E).
 - If the window is narrower than the chosen width the site window scales down and keeps its layout width (E2E).
+- A Viewer sees the draft of the page too, not only its fields (E2E).
 
 ```gherkin
 Scenario: Mobile view
@@ -685,7 +686,7 @@ As an editor, I want to undo and redo my changes, so that mistakes cost nothing.
 - A new change after an undo drops the redo stack (Unit).
 - Undo covers field edits, adding, moving, duplicating and deleting components (E2E).
 - Older states come from History (US-R137), not from Undo (E2E).
-- How far back Undo reaches (this session or past a save) is not stated. [CLARIFY: C19]
+- Undo reaches back through this visit to the document, also past a save; leaving the document empties it (E2E).
 - Redo has no action in the prototype; it is built in this story (E2E).
 - Undo works with text typed in the page (US-R114) as one step per typing pause (Unit).
 - ⌘Z inside a text field undoes the typing of that field first (E2E).
@@ -752,13 +753,13 @@ As a project member, I want to leave a comment on a component, so that the team 
 - Right rail › **Comments** lists comments, each with the author's initials, the component it is about (for example `hero`), when, and the text (E2E).
 - The box "Comment on <selected component>" and the **Comment** button add a comment on the selected component (E2E, API).
 - An empty comment cannot be sent; the button is disabled (E2E).
-- A new comment appears at once for the author and for others who have the document open after a reload or refresh (E2E). [CLARIFY: live update or on reload. C22]
+- A new comment appears at once for the author and for others when they reload (E2E).
 - Comments are stored on the component and appear in Activity (E2E).
-- Viewers may comment (Assumed in the use case) (API). [CLARIFY: C23]
+- Viewers may comment (API).
 - A comment is plain text; links are not clickable and HTML is shown as text (Unit).
 - Mentions, replies and resolving: see US-R128 (not yet designed).
-- Deleting or editing a comment is not designed. [CLARIFY: C24]
-- A comment on a component that is deleted later stays in the list marked "component deleted" (E2E). [CLARIFY: C24]
+- Deleting or editing a comment is not here; see US-R128.
+- A comment on a component that is deleted later stays in the list marked "component deleted" (E2E).
 
 ```gherkin
 Scenario: Comment on the hero
@@ -772,7 +773,7 @@ Scenario: Empty comment
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Viewer (Assumed) and up.
+- Role: project Viewer and up.
 - API: `POST …/documents/{id}/comments` {componentKey, text}; `GET …/documents/{id}/comments`; 201; 400 empty text; 403 no access; 404.
 - User feedback: the button shows a spinner; error "Could not send the comment, try again" keeps the text.
 - Activity: `comment.created`.
@@ -1606,16 +1607,9 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).
 - C7 New document: slug from the title and the folder from the tree selection (US-R111).
 - C8 When "Default content type" applies if the dialog always asks for a type (US-R111).
-- C9 A broken field rule blocks publishing but not saving (US-R113).
 - C16 The first-version rich text toolbar (quotes, images, components) (US-R118).
-- C17 Alt text rule lives in both project settings and the asset field (US-R119).
-- C18 Live preview switches language (US-R120).
-- C19 How far Undo reaches (US-R122).
 - C20 Slug paths and folders in step (US-R123).
 - C21 Old address after a slug change: redirect or not (US-R123).
-- C22 Comments appear live or on reload (US-R124).
-- C23 Viewers may comment (US-R124, US-R128).
-- C24 Edit or delete a comment; comment on a deleted component (US-R124).
 - C25 Full design of delete and the Bin, and where the action is (US-R125).
 - C26 Who may delete, delete for good, and organise documents (US-R125, US-R126).
 - C27 Which actions confirm, and how (Unpublish, Discard, delete, Delete for good) (US-R125, US-R134, US-R135, US-R140).

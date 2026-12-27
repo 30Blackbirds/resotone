@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -425,6 +426,40 @@ func (h *Handlers) documentProblems(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"problems": problems})
 }
 
+// bodyProblems lists the rules a body that is not saved yet breaks, so the
+// editor says so under each field while it is typed (US-R113). They are the
+// rules Publish checks, except "fill this in": a page being written is not
+// scolded for what is still empty.
+func (h *Handlers) bodyProblems(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Type string          `json:"type"`
+		Body json.RawMessage `json:"body"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if _, ok := schema.FromContext(r.Context()).DocType(in.Type); !ok {
+		writeJSON(w, http.StatusBadRequest, errBody("unknown doc-type: "+in.Type))
+		return
+	}
+	// Cleaned as a save would, so what the save takes out breaks no rule.
+	body, ok := h.sanitizeBody(w, r, in.Type, in.Body)
+	if !ok {
+		return
+	}
+	problems, err := h.check(r.Context(), tid, in.Type, body, schema.RuleOptions{SkipRequired: true})
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"problems": problems})
+}
+
 // problems checks a document against its component's rules. A document of a
 // type the project no longer has is one problem, not an error: it stays
 // readable and savable, and cannot be published.
@@ -454,13 +489,32 @@ func (h *Handlers) check(ctx context.Context, tenant uuid.UUID, docType string, 
 // projectRules fills in what the project itself decides about the rules, and
 // where they look things up.
 func (h *Handlers) projectRules(ctx context.Context, tenant uuid.UUID, opt *schema.RuleOptions) error {
-	opt.DefaultLocale, opt.Lookups = h.defaultLocale, &lookups{h: h, ctx: ctx, tenant: tenant}
+	locale, err := h.mainLocale(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	opt.DefaultLocale, opt.Lookups = locale, &lookups{h: h, ctx: ctx, tenant: tenant}
 	if h.media == nil {
 		return nil
 	}
 	rules, err := h.media.Rules(ctx, tenant)
 	opt.ProjectRequiresAlt = rules.RequireAlt
 	return err
+}
+
+// mainLocale is the language a translated required field must be filled in in:
+// the installation's default, or the project's first language when the project
+// has languages of its own without it. The editor shows only the project's
+// languages, so nobody could fill in another.
+func (h *Handlers) mainLocale(ctx context.Context, tenant uuid.UUID) (string, error) {
+	if h.settings == nil {
+		return h.defaultLocale, nil
+	}
+	own, err := h.settings.Locales(ctx, tenant)
+	if err != nil || len(own) == 0 || slices.Contains(own, h.defaultLocale) {
+		return h.defaultLocale, err
+	}
+	return own[0], nil
 }
 
 // flagBroken counts, for every item, the rules that keep it from being

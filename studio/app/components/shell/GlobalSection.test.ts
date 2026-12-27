@@ -27,10 +27,10 @@ vi.mock('~/components/editor/FieldForm.vue', () => ({
 
 stubNuxt()
 const role = ref<string | null>('publisher')
-vi.stubGlobal('useWorkspace', () => ({ role, projectOpen: ref(true) }))
+vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
-vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [{ name: 'column', fields: [{ name: 'heading', type: 'string', useAsTitle: true }] }] }), documentProblems: async () => [] }))
+vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [{ name: 'column', fields: [{ name: 'heading', type: 'string', useAsTitle: true }] }] }), documentProblems: async () => [], locales: async () => [], bodyProblems: async () => [] }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
 vi.stubGlobal('useMediaOverlay', (await import('~/composables/useMediaOverlay')).useMediaOverlay)
 
@@ -119,6 +119,21 @@ describe('the shortcuts with Global settings open', () => {
     await openGlobal()
     await publish()
     expect(api.publish).toHaveBeenCalledOnce()
+  })
+
+  it('undoes and redoes a change of the global, with the keys and the buttons (US-R122)', async () => {
+    await openGlobal()
+    const value = () => document.querySelector<HTMLInputElement>('[name="tagline"]')!.value
+    expect([button('Undo')!.disabled, button('Redo')!.disabled]).toEqual([true, true])
+    await type(text(2))
+    expect((await key('z')).defaultPrevented).toBe(true)
+    expect(value()).toBe(text(0))
+    await key('z', true)
+    expect(value()).toBe(text(2))
+    await press('Undo')
+    expect(value()).toBe(text(0))
+    await press('Redo')
+    expect(value()).toBe(text(2))
   })
 
   it('leaves undo and redo of the page behind alone', async () => {
@@ -279,7 +294,8 @@ describe('components in a global (US-R115, US-R116)', () => {
     await press(`column · ${band(2).name}`)
     labelled('Delete')!.click()
     await flushPromises()
-    await press('Undo')
+    ;[...document.querySelectorAll<HTMLButtonElement>('[role="status"] button')].find((b) => b.textContent!.trim() === 'Undo')!.click()
+    await flushPromises()
     labelled('Move up')!.click()
     await flushPromises()
     await save()

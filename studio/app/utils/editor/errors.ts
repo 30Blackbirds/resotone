@@ -22,6 +22,10 @@ export function apiError(e: unknown): ApiError {
   }
 }
 
+/** Whether a save was refused for the slug: another document has it, or it is
+ *  no slug. */
+export const isSlugRefusal = (e: ApiError): boolean => e.code === 'slug_taken' || e.code === 'invalid_slug'
+
 /** One line for the person, by what they were doing. */
 export function describe(t: Translate, action: 'save' | 'publish' | 'schedule' | 'comment' | 'other', e: ApiError): string {
   if (e.status === 0) {
@@ -35,6 +39,7 @@ export function describe(t: Translate, action: 'save' | 'publish' | 'schedule' |
     case 'rule_broken':
       return t('Fix this before publishing')
     case 'slug_taken':
+    case 'invalid_slug':
     case 'past_time':
     case 'nothing_to_discard':
     case 'unknown_member':

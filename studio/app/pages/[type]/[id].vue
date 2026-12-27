@@ -10,10 +10,14 @@
 import { debounce } from '@grundtone/utils'
 import ComponentPanel from '~/components/editor/ComponentPanel.vue'
 import LayersPanel from '~/components/editor/LayersPanel.vue'
+import LanguageSelect from '~/components/editor/LanguageSelect.vue'
 import SideRail from '~/components/editor/SideRail.vue'
 import { GTAlert, GTButton, GTConfirmDialog } from '@grundtone/vue'
 import { useComponentEditor } from '~/composables/useComponentEditor'
-import { bodyToEnvelopePath, envelopeToBodyPath, setText } from '~/utils/visualEditing'
+import { useBodyProblems } from '~/composables/useBodyProblems'
+import { useContentLanguages } from '~/composables/useContentLanguages'
+import { useEditorHistory } from '~/composables/useEditorHistory'
+import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
 import { errorText } from '~/utils/errorText'
 import { atLeast } from '~/utils/workspace'
 import { saveRefusal } from '~/utils/shell'
@@ -54,17 +58,17 @@ const typeLabel = (type: string) => {
 }
 const blocksField = computed(() => docType.value?.fields.find((f) => f.type === 'blocks')?.name)
 const body = computed(() => ed.current.value.body)
-const locale = ref('da')
+// The one language of the panel, the preview and the JSON (US-R120).
+const { language: locale, main: mainLanguage, load: loadLanguages } = useContentLanguages()
+onMounted(loadLanguages)
 const components = useComponentEditor(ed, {
   model: () => ({ fields: fieldsOfType(doc.value?.type), components: sch.value?.blocks ?? [] }),
   canEdit: () => canEdit.value,
   locale: () => locale.value,
 })
 
-function setMeta(key: 'title' | 'slug', v: string) {
-  ed.beforeChange()
-  ed.current.value = { ...ed.current.value, [key]: v }
-}
+const history = useEditorHistory(ed, components)
+useBodyProblems({ type: () => docType.value?.type ?? '', body: () => body.value, canEdit: () => canEdit.value })
 
 // Leaving with unsaved changes warns first (US-R130).
 const leave = useLeaveGuard(ed.dirty)
@@ -124,7 +128,7 @@ provide(MARK_EMPTY, computed(() => ed.problems.value.some((p) => p.rule === 'req
 /** Whether broken rules stopped the last action; then the first is selected. */
 function blocked(): boolean {
   const first = ed.notice.value?.kind === 'error' ? ed.problems.value[0] : undefined
-  if (first?.path) void select(first.path)
+  if (first?.path) void openProblem(first)
   return !!first
 }
 
@@ -139,14 +143,12 @@ async function onSchedule(at: Date, done: (ok: boolean) => void) {
 }
 
 // ⌘S, ⌘⇧P, ⌘Z and ⌘⇧Z, and "Publish this page" in ⌘K (US-R104, US-R105,
-// US-R118, US-R130): the shell owns the keys, and inside a text field the
-// browser's own undo of that field wins. The page's title names it under an
+// US-R122, US-R130): the shell owns the keys. The page's title names it under an
 // overlay (US-R101).
 useEditorCommands().register({
   save: () => { if (canEdit.value) void ed.save() },
   publish: () => void publish(),
-  undo: () => ed.undo(),
-  redo: () => ed.redo(),
+  ...history.keys,
 }, canPublish)
 // 🔴 A REFUSED SAVE KEEPS WHAT WAS TYPED (US-R057): the form stays as it is
 // and says why; the projects overview is one click away.
@@ -201,9 +203,13 @@ onBeforeUnmount(() => loadEnvelope.cancel())
 // anything brings the panel up on Edit.
 const rail = ref('edit')
 watch(() => components.selection.value, () => (rail.value = 'edit'))
+// A refused slug is said under the slug.
+watch(ed.slugError, (why) => { if (why) rail.value = 'info' })
 const selectedInPreview = computed(() =>
   components.selectedPath.value ? bodyToEnvelopePath(components.selectedPath.value, blocksField.value) : null,
 )
+/** What a component is called in a comment; nothing for one that is gone. */
+const componentName = (key: string) => components.places.value.find((p) => p.key === key)?.component._type
 const fullscreen = ref(false)
 
 /** Selects what is on a path and gives its field the cursor. */
@@ -221,19 +227,28 @@ async function select(at: string) {
   await focusField(() => work.value, components.selectedPath.value ?? path)
 }
 
+/** Opens what a broken rule is about, in the language it is about. */
+function openProblem(p: Problem) {
+  const { field, language } = fieldAt(p.path!, problemContext.value)
+  if (field?.i18n) locale.value = language ?? mainLanguage.value
+  void select(p.path!)
+}
+
 // Preview click → the innermost field under it (a click on a component's inner
 // element without its own field lands on the component).
-function onPreviewSelect(envPath: string) {
+function onPreviewSelect(envPath: string, key?: string) {
   const path = envelopeToBodyPath(envPath, blocksField.value)
-  if (path) void select(path)
+  // The site may be a moment behind, and its path about another component by
+  // now; the key is not.
+  const ref = path ? components.fieldRef(path) : undefined
+  if (key && (!ref || !('key' in ref) || ref.key !== key)) components.select(key)
+  else if (path) void select(path)
 }
 
 // Text typed on the page (US-R114): the field in the panel follows it.
 function onPreviewText(envPath: string, value: string) {
   const path = envelopeToBodyPath(envPath, blocksField.value)
-  if (!path || !canEdit.value) return
-  const next = setText(body.value, path, value, locale.value)
-  if (next) ed.setBody(next, path)
+  if (path) components.setTextAt(path, value)
 }
 </script>
 
@@ -260,13 +275,14 @@ function onPreviewText(envPath: string, value: string) {
         </nav>
         <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
         <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
+        <LanguageSelect />
         <fieldset class="ve-toggle" :aria-label="t('View')">
           <button type="button" :class="{ on: !visual }" :aria-pressed="!visual" @click="setView('form')">{{ t('Form') }}</button>
           <button type="button" :class="{ on: visual }" :aria-pressed="visual" @click="setView('visual')">{{ t('Visual') }}</button>
         </fieldset>
         <template v-if="canEdit">
-          <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" @click="ed.undo()">{{ t('Undo') }}</GTButton>
-          <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" @click="ed.redo()">{{ t('Redo') }}</GTButton>
+          <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" @click="history.undo()">{{ t('Undo') }}</GTButton>
+          <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" @click="history.redo()">{{ t('Redo') }}</GTButton>
           <GTButton variant="outlined" size="sm" @click="duplicate">{{ t('Duplicate') }}</GTButton>
         </template>
         <GTButton v-if="canDelete" variant="negative" size="sm" :loading="deleting" :title="t('Move to Bin')" @click="askDelete = true">{{ t('Delete') }}</GTButton>
@@ -305,7 +321,7 @@ function onPreviewText(envPath: string, value: string) {
       <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
         <ul class="ed__missing">
           <li v-for="(p, i) in ed.problems.value" :key="i">
-            <GTButton v-if="p.path" variant="link" size="sm" @click="select(p.path)">{{ textOf(p) }}</GTButton>
+            <GTButton v-if="p.path" variant="link" size="sm" @click="openProblem(p)">{{ textOf(p) }}</GTButton>
             <span v-else>{{ textOf(p) }}</span>
           </li>
         </ul>
@@ -318,7 +334,7 @@ function onPreviewText(envPath: string, value: string) {
       <div ref="work" class="ed__work">
         <VisualPreview
           v-if="visual"
-          v-model:locale="locale"
+          :locale="locale"
           v-model:fullscreen="fullscreen"
           class="ed__stage"
           :settings="previewSettings ?? { previewUrl: '', previewOrigin: '', previewReady: false }"
@@ -341,15 +357,16 @@ function onPreviewText(envPath: string, value: string) {
           :doc="doc"
           :title="ed.current.value.title"
           :slug="ed.current.value.slug"
-          :body="body"
           :component-key="components.selectedKey.value"
           :locale="locale"
           :can-edit="canEdit"
           :slug-locked="!!docType?.singleton"
+          :slug-error="ed.slugError.value"
+          :component-name="componentName"
           :members="members"
           :can-resolve="canResolve"
-          @update:title="(v: string) => setMeta('title', v)"
-          @update:slug="(v: string) => setMeta('slug', v)"
+          @update:title="(v: string) => ed.setMeta('title', v)"
+          @update:slug="(v: string) => ed.setMeta('slug', v)"
           @restore="(v: number) => ed.restore(v)"
         >
           <template #edit>
@@ -360,7 +377,6 @@ function onPreviewText(envPath: string, value: string) {
       </div>
     </div>
 
-    <!-- Hosts the media library for asset fields until the shell's Media overlay does. -->
     <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
     <GTConfirmDialog
       :open="askDelete"

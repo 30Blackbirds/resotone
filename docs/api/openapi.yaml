@@ -3345,7 +3345,7 @@ paths:
           description: "Not found for this tenant"
     put:
       summary: "Save the draft"
-      description: "Nothing goes live. A published document becomes \"changed\". Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken. Empty required fields are allowed; a value that breaks a field rule is a 422. An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
+      description: "Nothing goes live. A published document becomes \"changed\". Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken; one with other characters than a-z, 0-9 and single hyphens is a 400 with code invalid_slug. An empty required field or a broken field rule does not stop a draft, only publishing; a value of the wrong type is a 422 with code invalid_value. An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
       security:
       - editorJWT: []
       responses:
@@ -3360,7 +3360,7 @@ paths:
         '409':
           description: "Version conflict, slug taken, in the bin, or the fields changed meanwhile (code model_changed)"
         '422':
-          description: "A value breaks a field rule"
+          description: "A value of the wrong type (code invalid_value), or an image without alt text where it is required (alt_required)"
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/discard:
@@ -3624,13 +3624,19 @@ paths:
   /api/v1/preview/envelope:
     post:
       summary: Render a draft envelope for preview
+      description: "Viewer and up. Body {type, slug, title, locale, body}: what the delivery API would return
+        for this body, which need not be saved. Nothing is stored. Files are resolved in the caller's own project."
       security:
       - editorJWT: []
       responses:
         '200':
           description: OK
+        '400':
+          description: No such type in the project, or the body is not one of its documents
         '401':
           description: No or invalid credentials
+        '403':
+          description: "Below the role this route needs, or no project in context"
         '404':
           description: Not found for this tenant
   /api/v1/schema:
@@ -4778,6 +4784,43 @@ paths:
           description: Not found for this tenant
     parameters:
     - $ref: '#/components/parameters/DocumentID'
+  /api/v1/problems:
+    post:
+      summary: "The rules an unsaved body breaks"
+      description: "Editor and up. Body {type, body}. The rules Publish checks, for a body that need not be
+        saved, except that nothing is required yet: an empty field is no problem here. The path of a problem in
+        a translated field ends with the language. Nothing is stored."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, body]
+              properties:
+                type: {type: string, description: "The document's type or the global component's name."}
+                body: {type: object}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [problems]
+                properties:
+                  problems:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Problem'
+        '400':
+          description: No such type in the project, or the body is not an object
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: "Below the role this route needs, or no project in context"
   /api/v1/webhooks:
     get:
       summary: "List the tenant's webhook targets"

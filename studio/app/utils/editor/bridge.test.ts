@@ -37,16 +37,18 @@ describe('bridge protocol v1 and v2', () => {
 
   it('sets typed text, per language for translated fields', () => {
     const body = { title: 'a', body: [{ _key: 'h', heading: { da: 'Hej', en: 'Hi' } }], tags: ['x'] }
-    expect(setText(body, 'title', 'b', 'da')!.title).toBe('b')
+    expect(setText(body, 'title', 'b')!.title).toBe('b')
     const next = setText(body, 'body.0.heading', 'Hallo', 'da')!
     expect(next.body).toEqual([{ _key: 'h', heading: { da: 'Hallo', en: 'Hi' } }])
     expect((body.body[0]!.heading as Record<string, string>).da).toBe('Hej') // the input is not changed
-    expect(setText(body, 'new', 'x', 'da')!.new).toBe('x')
+    expect(setText(body, 'new', 'x')!.new).toBe('x')
+    // The first text of a translated field is that of its language.
+    expect(setText(body, 'new', 'x', 'da')!.new).toEqual({ da: 'x' })
     // An emptied text stores no value, as in the form; a list keeps its places.
-    expect(setText({ title: 'a' }, 'title', '', 'da')).toEqual({})
+    expect(setText({ title: 'a' }, 'title', '')).toEqual({})
     expect(setText({ lead: { da: 'a', en: 'b' } }, 'lead', '', 'da')).toEqual({ lead: { en: 'b' } })
     expect(setText({ lead: { da: 'a' } }, 'lead', '', 'da')).toEqual({})
-    expect(setText({ words: ['a', 'b'] }, 'words.0', '', 'da')).toEqual({ words: ['', 'b'] })
+    expect(setText({ words: ['a', 'b'] }, 'words.0', '')).toEqual({ words: ['', 'b'] })
     expect(setText(body, 'tags', 'x', 'da')).toBeNull()
     expect(setText(body, 'missing.deep', 'x', 'da')).toBeNull()
     expect(setText(body, 'title.x', 'x', 'da')).toBeNull()

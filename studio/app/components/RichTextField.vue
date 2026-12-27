@@ -8,6 +8,7 @@
 // the same limited HTML the blog renderer expects (§F rich_text format:"html").
 //
 // Client-only (contenteditable needs the DOM); SSR renders a static fallback.
+defineOptions({ inheritAttrs: false })
 const { t } = useT()
 const props = defineProps<{ modelValue: string; placeholder?: string; /** Shows the text alone, without the toolbar (US-R118). */ readonly?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
@@ -20,13 +21,16 @@ const el = ref<HTMLElement | null>(null)
 // written by other editors, and unsanitized it ran onerror/onbegin handlers in
 // the Studio's own origin. Emits are sanitized too, so what is saved is clean.
 
-// Sync prop → DOM only when it diverges AND the field isn't being edited, so we
-// never clobber the caret mid-type.
+// What was typed here comes back as the prop and is on screen already; writing
+// it again would lose the caret. Anything else, an undo too, is written.
+let typed: string | undefined
 watch(
   () => props.modelValue,
   (v) => {
+    if (v === typed) return
+    typed = undefined
     const clean = sanitizeRichText(v || '')
-    if (el.value && document.activeElement !== el.value && el.value.innerHTML !== clean) {
+    if (el.value && el.value.innerHTML !== clean) {
       el.value.innerHTML = clean
     }
   },
@@ -36,7 +40,9 @@ onMounted(() => {
 })
 
 function emitHtml() {
-  if (el.value) emit('update:modelValue', sanitizeRichText(el.value.innerHTML))
+  if (!el.value) return
+  typed = sanitizeRichText(el.value.innerHTML)
+  emit('update:modelValue', typed)
 }
 
 // Constrained command set — mirrors the blog renderer's allow-list so authors
@@ -89,6 +95,7 @@ const tools = computed(() => [
          unpopulated. Render the contenteditable directly. -->
     <div
       ref="el"
+      v-bind="$attrs"
       class="rz-rte__area"
       :contenteditable="!readonly"
       :data-placeholder="readonly ? '' : placeholder || t('Write…')"

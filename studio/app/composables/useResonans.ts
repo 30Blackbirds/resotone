@@ -557,6 +557,9 @@ export function useResonans() {
     // breaks (US-R209). Saving is never blocked by them.
     documentProblems: (id: string) =>
       req<{ problems: Problem[] }>(`/api/v1/documents/${id}/problems`).then((r) => r.problems),
+    /** The rules a body that is not saved breaks; an empty field breaks none. */
+    bodyProblems: (type: string, body: Record<string, unknown>) =>
+      req<{ problems: Problem[] }>('/api/v1/problems', { method: 'POST', body: { type, body }, headers: json }).then((r) => r.problems),
     // The media library (docs/api/openapi.yaml, /api/v1/assets and /api/v1/asset-folders).
     listAssets: (q: ListQuery = {}) => req<MediaPage>(`/api/v1/assets${listQuery(q)}`),
     getAsset: (id: string) => req<MediaAsset>(`/api/v1/assets/${id}`),

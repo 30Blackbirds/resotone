@@ -186,6 +186,10 @@ export const seed = {
   folder: (inst: Installation, s: Session, project: Project, name: string) =>
     call<{ id: string }>(inst, 'POST', 'asset-folders', { name }, s, project),
 
+  /** Chooses the languages of the project's content. */
+  languages: (inst: Installation, s: Session, p: Project, locales: string[]) =>
+    call(inst, 'PUT', 'settings/locales', { locales }, s, p),
+
   /** Chooses the page the project opens on. */
   homePage: (inst: Installation, s: Session, p: Project, documentId: string) =>
     call(inst, 'PUT', 'settings/home', { documentId }, s, p),

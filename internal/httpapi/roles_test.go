@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 117 {
+	if len(routes) != 118 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -56,9 +56,11 @@ func TestEveryRouteHasARole(t *testing.T) {
 		}
 		// A Viewer may comment and reply (US-R124, C23); resolving checks for an
 		// Editor or the comment's author in the handler.
-		// The preview token is a POST that writes nothing (US-R375).
-		isComment := strings.Contains(rt.Pattern, "/comments") || rt.Pattern == "POST /api/v1/preview-token"
-		if !isRead && !isComment && rt.MinRole == auth.RoleViewer {
+		// The preview token (US-R375) and the preview envelope are POSTs that
+		// write nothing.
+		isComment := strings.Contains(rt.Pattern, "/comments")
+		isPreview := rt.Pattern == "POST /api/v1/preview-token" || rt.Pattern == "POST /api/v1/preview/envelope"
+		if !isRead && !isComment && !isPreview && rt.MinRole == auth.RoleViewer {
 			t.Errorf("%s writes but is open to viewer", rt.Pattern)
 		}
 	}
@@ -141,6 +143,12 @@ func TestRouterEnforcesRoles(t *testing.T) {
 		{auth.RoleViewer, http.MethodGet, "/api/v1/globals", false, 0},
 		{auth.RoleEditor, http.MethodPut, "/api/v1/globals/General/draft", false, 0},
 		{auth.RoleViewer, http.MethodPost, "/api/v1/globals/General/discard", true, http.StatusForbidden},
+		// A Viewer sees the page in the editor; only who types asks for the
+		// rules a body breaks.
+		{auth.RoleViewer, http.MethodPost, "/api/v1/preview/envelope", false, 0},
+		{auth.RoleNone, http.MethodPost, "/api/v1/preview/envelope", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPost, "/api/v1/problems", true, http.StatusForbidden},
+		{auth.RoleEditor, http.MethodPost, "/api/v1/problems", false, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.role.String()+" "+tc.method+" "+tc.path, func(t *testing.T) {
@@ -244,8 +252,8 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 		}
 		// The route table has 86 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 113 {
-			t.Fatalf("%s: checked %d routes, want 113", tc.name, checked)
+		if checked != 114 {
+			t.Fatalf("%s: checked %d routes, want 114", tc.name, checked)
 		}
 	}
 }

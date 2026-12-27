@@ -15,6 +15,7 @@ import { buildSrcdoc, renderBody } from '~/utils/fallbackPreview'
 import { GTAlert, GTCheckbox, GTIcon } from '@grundtone/vue'
 import { BRIDGE_VERSION, FROM_STUDIO, fillPreviewUrl, parseBridgeMessage } from '~/utils/visualEditing'
 import { errorText } from '~/utils/errorText'
+import { track } from '~/utils/telemetry'
 import { Heartbeat } from '~/utils/editor/heartbeat'
 
 const props = defineProps<{
@@ -36,10 +37,9 @@ const props = defineProps<{
   fullscreen?: boolean
 }>()
 const emit = defineEmits<{
-  select: [path: string]
+  select: [path: string, key?: string]
   selectKey: [key: string]
   text: [path: string, value: string]
-  'update:locale': [locale: string]
   'update:fullscreen': [on: boolean]
 }>()
 
@@ -74,13 +74,31 @@ function resetBridge() {
   heartbeat.stop()
 }
 const viewports = computed(() => [
-  { id: 'desktop', label: t('Desktop'), width: '100%' },
-  { id: 'tablet', label: t('Tablet'), width: '768px' },
-  { id: 'mobile', label: t('Mobile'), width: '390px' },
+  { id: 'desktop', label: t('Desktop'), width: 0 },
+  { id: 'tablet', label: t('Tablet'), width: 768 },
+  { id: 'mobile', label: t('Mobile'), width: 390 },
 ] as const)
-const LOCALES = ['da', 'en'] as const
-const viewport = ref<'desktop' | 'tablet' | 'mobile'>('desktop')
+// The choice stays while the person goes from page to page in the project.
+const viewport = useState<'desktop' | 'tablet' | 'mobile'>(`preview-size-${useWorkspace().project.value?.id ?? ''}`, () => 'desktop')
+function chooseViewport(id: typeof viewport.value) {
+  viewport.value = id
+  track('editor.breakpoint_changed', { breakpoint: id })
+}
+
+// The site lays out for the chosen width whatever room there is: with less, it
+// is drawn smaller, not narrower.
+const room = ref(0)
+const stage = useTemplateRef<HTMLElement>('stage')
+const watchRoom = new ResizeObserver(([entry]) => (room.value = entry!.contentRect.width))
+watch(stage, (el) => {
+  watchRoom.disconnect()
+  if (el) watchRoom.observe(el)
+})
 const frameWidth = computed(() => viewports.value.find((v) => v.id === viewport.value)!.width)
+const scale = computed(() => (frameWidth.value && room.value ? Math.min(1, room.value / frameWidth.value) : 1))
+const frameStyle = computed(() =>
+  frameWidth.value ? { width: `${frameWidth.value}px`, height: `${100 / scale.value}%`, transform: scale.value < 1 ? `scale(${scale.value})` : undefined } : undefined,
+)
 
 // Fallback when the space has no usable preview URL. Also when the URL points at
 // the Studio's OWN origin: allow-scripts + allow-same-origin on our own origin
@@ -173,8 +191,10 @@ function onMessage(e: MessageEvent) {
       if (inline.value) send({ type: 'inline', enabled: true })
       break
     case 'select':
-      if (msg.key) emit('selectKey', msg.key)
-      else if (msg.path) emit('select', msg.path)
+      // The path also names the field, which gets the cursor; not while text is
+      // typed on the page, where the cursor is.
+      if (msg.path && !(msg.key && inline.value)) emit('select', msg.path, msg.key ?? undefined)
+      else if (msg.key) emit('selectKey', msg.key)
       break
     case 'text':
       if (inline.value && props.canEdit) emit('text', msg.path, msg.value)
@@ -214,6 +234,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   heartbeat.stop()
+  watchRoom.disconnect()
   globalThis.removeEventListener('message', onMessage)
   globalThis.removeEventListener('keydown', onKey)
 })
@@ -240,21 +261,9 @@ onBeforeUnmount(() => {
           type="button"
           :class="{ on: viewport === v.id }"
           :aria-pressed="viewport === v.id"
-          @click="viewport = v.id"
+          @click="chooseViewport(v.id)"
         >
           {{ v.label }}
-        </button>
-      </fieldset>
-      <fieldset class="pv__seg" :aria-label="t('Language')">
-        <button
-          v-for="l in LOCALES"
-          :key="l"
-          type="button"
-          :class="{ on: locale === l }"
-          :aria-pressed="locale === l"
-          @click="emit('update:locale', l)"
-        >
-          {{ l.toUpperCase() }}
         </button>
       </fieldset>
       <button
@@ -303,17 +312,20 @@ onBeforeUnmount(() => {
         :title="t('Generic draft preview')"
         sandbox="allow-scripts"
       />
-      <iframe
-        v-else-if="src"
-        ref="frame"
-        :src="src"
-        :style="{ width: frameWidth }"
-        class="pv__frame"
-        :title="t('Live draft preview')"
-        referrerpolicy="no-referrer"
-        @load="loaded = true"
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-      />
+      <div v-else-if="src" ref="stage" class="pv__stage">
+        <div class="pv__fit" :style="{ width: frameWidth ? `${frameWidth * scale}px` : '100%' }">
+          <iframe
+            ref="frame"
+            :src="src"
+            :style="frameStyle"
+            class="pv__frame"
+            :title="t('Live draft preview')"
+            referrerpolicy="no-referrer"
+            @load="loaded = true"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+          />
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -433,13 +445,24 @@ onBeforeUnmount(() => {
   justify-content: center;
   overflow: auto;
 }
-.pv__frame {
-  max-width: 100%;
+.pv__stage {
+  flex: 1;
+  min-width: 0;
+}
+.pv__fit {
   height: 100%;
-  border: 1px solid var(--rz-border);
+  margin-inline: auto;
+}
+/* The outline is no border: that would take its width from the site's. */
+.pv__frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
   border-radius: 16px;
+  outline: 1px solid var(--rz-border);
   background: var(--rz-bg);
-  transition: width 120ms ease-out;
+  transform-origin: top left;
 }
 .pv__frame--generic {
   flex: 1;

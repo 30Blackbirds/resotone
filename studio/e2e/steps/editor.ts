@@ -141,6 +141,10 @@ Then('the page is saved with the grid twice, each component with a key of its ow
   expect(new Set(all.map((c) => c._key ?? '')).size).toBe(8)
 })
 
+Then('the page shows the banner and both cards', async ({ page }) => {
+  for (const words of [HEADLINE, ...Object.values(CARDS)]) await expect(onPage(page, words)).toBeVisible()
+})
+
 // --- A viewer -----------------------------------------------------------------------------
 
 Then('I can read {string} and not change it', async ({ page }, label: string) => {

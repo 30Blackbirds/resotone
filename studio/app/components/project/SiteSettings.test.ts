@@ -8,7 +8,7 @@ import { album } from '../../../test/fake'
 
 stubNuxt()
 const role = ref('developer')
-vi.stubGlobal('useWorkspace', () => ({ role }))
+vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }) }))
 const pages = [0, 1].map((i) => ({ id: `d${i}`, type: 'page', title: album(i).title, slug: `s${i}` }))
 const home = (documentId: string | null, source: HomePage['source'], i?: number): HomePage => ({ documentId, source, document: i === undefined ? null : pages[i]! })
 const api = {

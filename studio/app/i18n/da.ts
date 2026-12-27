@@ -810,6 +810,7 @@ export const da: Record<string, string> = {
   'This project or page no longer exists. Your text is still here; copy it before you leave the page.': 'Projektet eller siden findes ikke længere. Din tekst er her stadig; kopiér den, før du forlader siden.',
   'Try again': 'Prøv igen',
   '{field} is required': '{field} skal udfyldes',
+  '{field} is required in {language}. The document cannot be published while it is empty.': '{field} skal udfyldes på {language}. Dokumentet kan ikke udgives, mens feltet er tomt.',
   '{field} is required. The document cannot be published while it is empty.': '{field} skal udfyldes. Dokumentet kan ikke udgives, mens feltet er tomt.',
   'Upload media': 'Upload medier',
   'Version not available': 'Versionen er ikke tilgængelig',
@@ -884,8 +885,6 @@ export const da: Record<string, string> = {
   'Your changes in {name} are not saved.': 'Dine ændringer i {name} er ikke gemt.',
   'Discard changes?': 'Kassér ændringer?',
   'The draft goes back to what is published.': 'Kladden går tilbage til det udgivne.',
-  'Danish': 'Dansk',
-  'English': 'Engelsk',
 
   // Components
   'Could not save the alt text, try again': 'Alt-teksten kunne ikke gemmes, prøv igen',
@@ -1277,7 +1276,7 @@ export const da: Record<string, string> = {
   'the document is not published': 'Dokumentet er ikke udgivet',
   'the image needs alt text before it can be used here': 'Billedet skal have alt-tekst, før det kan bruges her',
   'document is deleted; restore it first': 'Dokumentet er slettet; gendan det først',
-  'invalid slug: lowercase a-z, 0-9 and single hyphens (1-200 chars)': 'Ugyldig adresse: små bogstaver a-z, 0-9 og enkelte bindestreger (1-200 tegn)',
+  'A slug can only have lowercase letters a-z, digits and single hyphens, at most 200 characters': 'En slug kan kun have små bogstaver a-z, tal og enkelte bindestreger, højst 200 tegn',
   'doc-type disabled for this tenant: {type}': 'Dokumenttypen er slået fra i projektet: {type}',
   'singleton type {type} already has its document; update that one': '{type} har allerede sit ene dokument; ret det i stedet',
   'requires role publisher to delete a published document': 'Kun en udgiver kan slette et udgivet dokument',

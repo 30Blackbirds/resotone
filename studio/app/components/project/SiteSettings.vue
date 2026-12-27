@@ -3,6 +3,7 @@
 // is kept by its id, so a new address does not lose it. In the bin it counts
 // as not chosen, and counts again once it is restored.
 import { GTAlert, GTButton, GTSelect, GTStack } from '@grundtone/vue'
+import { useContentLanguages } from '~/composables/useContentLanguages'
 import LanguagesField from '~/components/project/LanguagesField.vue'
 import type { HomePage } from '~/composables/useResonans'
 import { usePages } from '~/composables/usePages'
@@ -19,6 +20,7 @@ const home = ref<HomePage | null>(null)
 const page = ref('')
 const locales = ref<string[]>([])
 let savedLocales: string[] = []
+const { own: inUse } = useContentLanguages()
 /** Typed in Languages and not a language code yet. */
 const unfinished = ref('')
 const { pages, read } = usePages()
@@ -41,7 +43,8 @@ function show(h: HomePage) {
   page.value = h.documentId ?? ''
 }
 function showLocales(list: string[]) {
-  locales.value = savedLocales = list
+  // The editor under this window offers the same list.
+  locales.value = savedLocales = inUse.value = list
 }
 
 onMounted(async () => {

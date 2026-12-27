@@ -161,7 +161,7 @@ func TestWriteErrMapping(t *testing.T) {
 		{content.ErrSlugConflict, 409, "slug already exists"},
 		{content.ErrDeleted, 409, "document is deleted; restore it first"},
 		{content.ErrNotDeleted, 409, "document is not deleted"},
-		{content.ErrInvalidSlug, 400, "invalid slug"},
+		{content.ErrInvalidSlug, 400, "invalid_slug"},
 		{content.ErrInvalid, 400, "invalid input"},
 		{fmt.Errorf("wrapped: %w", content.ErrNotFound), 404, "not found"},
 		{errors.New("pq: password authentication failed for user resotone_app"), 500, "internal error"},

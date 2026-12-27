@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { DraftApi } from './useDraftEditor'
 import type { EditorDocument } from '~/utils/editor/types'
 import { setText } from '~/utils/visualEditing'
-import { text } from '../../test/fake'
+import { album, text } from '../../test/fake'
 import { t } from '~/test/nuxt'
 
 // Nuxt auto-imports ref and computed. These are Vue's own: a plain box is not a
@@ -49,8 +49,7 @@ describe('useDraftEditor', () => {
 
     // Text typed on the page, as pages/[type]/[id].vue applies it.
     const next = setText(ed.current.value.body, nestedText, text(1), 'da')!
-    ed.beforeChange()
-    ed.current.value = { ...ed.current.value, body: { ...ed.current.value.body, body: next.body } }
+    ed.setBody(next)
     expect(ed.dirty.value).toBe(true)
     expect(ed.doc.value?.body).toEqual(nested.body) // the saved page is not changed
 
@@ -70,8 +69,7 @@ describe('useDraftEditor', () => {
     expect(await ed.save()).toBe(true) // nothing to save
     expect(api.saveDraft).not.toHaveBeenCalled()
 
-    ed.beforeChange()
-    ed.current.value = { ...ed.current.value, title: 'Welcome' }
+    ed.setMeta('title', 'Welcome')
     expect(ed.dirty.value).toBe(true)
     expect(await ed.save()).toBe(true)
     expect(api.saveDraft).toHaveBeenCalledWith('d1', { title: 'Welcome', baseVersion: 3 })
@@ -232,6 +230,7 @@ describe('useDraftEditor', () => {
 
   it('keeps typing in one field as one undo step, and every other change as its own', async () => {
     vi.useFakeTimers()
+    const [a, b] = ['a', 'b'].map((name) => ({ key: '', name }))
     const ed = useDraftEditor(t, fakeApi(), () => 'd1')
     await ed.load()
     const steps = () => {
@@ -239,15 +238,15 @@ describe('useDraftEditor', () => {
       for (; ed.canUndo.value; n++) ed.undo()
       return n
     }
-    for (const n of [2, 3, 4]) ed.setBody({ a: n }, 'a')
+    for (const n of [2, 3, 4]) ed.setBody({ a: n }, a)
     expect(steps()).toBe(1)
     expect(ed.current.value.body).toEqual({ a: 1 })
-    ed.setBody({ a: 2 }, 'a')
+    ed.setBody({ a: 2 }, a)
     vi.advanceTimersByTime(801)
-    ed.setBody({ a: 3 }, 'a') // after a pause
-    ed.setBody({ a: 3, b: 1 }, 'b') // another field
+    ed.setBody({ a: 3 }, a) // after a pause
+    ed.setBody({ a: 3, b: 1 }, b) // another field
     ed.setBody({ b: 1 }) // not typing
-    ed.setBody({ a: 5, b: 1 }, 'b') // the row was broken
+    ed.setBody({ a: 5, b: 1 }, b) // the row was broken
     expect(steps()).toBe(5)
     vi.useRealTimers()
   })
@@ -263,4 +262,71 @@ describe('useDraftEditor', () => {
     expect(api.saveDraft).toHaveBeenCalledWith('d1', { body: { a: 2, key: 'page' }, baseVersion: 3 })
   })
 
+  // US-R122: how far back Undo goes.
+  describe('undo', () => {
+    const opened = async (over: Partial<DraftApi> = {}) => {
+      const ed = useDraftEditor(t, fakeApi(over), () => 'd1')
+      await ed.load()
+      return ed
+    }
+
+    it('reaches back past a save, to when the document was opened (AC-6)', async () => {
+      const ed = await opened()
+      ed.setMeta('title', album(1).title)
+      await ed.save()
+      expect(ed.canUndo.value).toBe(true)
+      ed.undo()
+      expect(ed.current.value.title).toBe('Home')
+      expect(ed.dirty.value).toBe(true) // taking it back is a change to save
+      expect(ed.canUndo.value).toBe(false)
+    })
+
+    it('is empty when a document is opened: older states come from History (AC-5)', async () => {
+      const ed = await opened()
+      ed.setMeta('title', album(1).title)
+      await ed.save()
+      await ed.load()
+      expect([ed.canUndo.value, ed.canRedo.value]).toEqual([false, false])
+    })
+
+    it('takes back a discard, unsaved text and all', async () => {
+      const ed = await opened()
+      ed.setMeta('title', album(1).title)
+      await ed.discard()
+      expect(ed.current.value.title).toBe('Home')
+      ed.undo()
+      expect(ed.current.value.title).toBe(album(1).title)
+    })
+
+    it('and what is typed are left alone when a schedule is cancelled', async () => {
+      const ed = await opened()
+      ed.setMeta('title', album(1).title)
+      await ed.cancelSchedule()
+      expect(ed.current.value.title).toBe(album(1).title)
+      expect(ed.canUndo.value).toBe(true)
+    })
+
+    it('makes no step of a value the field had already', async () => {
+      const ed = await opened()
+      ed.setMeta('slug', 'home')
+      expect(ed.canUndo.value).toBe(false)
+    })
+  })
+
+  describe('a refused slug (US-R123)', () => {
+    it.each([
+      ['used by another document (AC-4)', { statusCode: 409, data: { code: 'slug_taken', error: `That slug is used by ${album(2).title}`, title: album(2).title } }, `That slug is used by ${album(2).title}`],
+      ['with other characters (AC-3)', { statusCode: 400, data: { code: 'invalid_slug', error: 'A slug can only have lowercase letters a-z, digits and single hyphens, at most 200 characters' } }, 'A slug can only have lowercase letters a-z, digits and single hyphens, at most 200 characters'],
+    ])('%s says why until the slug is another', async (_what, refusal, why) => {
+      const ed = useDraftEditor(t, fakeApi({ saveDraft: vi.fn(async () => { throw refusal }) }), () => 'd1')
+      await ed.load()
+      ed.setMeta('slug', 'café')
+      expect(await ed.save()).toBe(false)
+      expect(ed.slugError.value).toBe(why)
+      expect(ed.notice.value).toEqual({ kind: 'error', text: why })
+      expect(ed.current.value.slug).toBe('café')
+      ed.setMeta('slug', 'cafe')
+      expect(ed.slugError.value).toBe('')
+    })
+  })
 })

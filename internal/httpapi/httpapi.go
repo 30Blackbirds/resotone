@@ -231,6 +231,9 @@ func (h *Handlers) Routes() []Route {
 		// What keeps a draft from being published (US-R209). Publishing itself
 		// is an editor route (editor.go), which runs the same check.
 		{"GET /api/v1/documents/{id}/problems", viewer, h.documentProblems},
+		// The rules an unsaved body breaks, asked for while an Editor types. It
+		// stores nothing.
+		{"POST /api/v1/problems", editor, h.bodyProblems},
 		// Soft delete (decided 2026-09-20): the bin, not an erasure. DELETE puts the
 		// document away; restore takes it back. An Editor may bin a draft; a
 		// published document takes a Publisher (US-R125, checked in the handler).
@@ -266,7 +269,9 @@ func (h *Handlers) Routes() []Route {
 		// A Viewer may see drafts in the editor, so may ask for the token that
 		// shows them on the site (US-R375). It writes nothing.
 		{"POST /api/v1/preview-token", viewer, h.previewToken},
-		{"POST /api/v1/preview/envelope", editor, h.previewEnvelope},
+		// The envelope is what a Viewer reads of a draft already, at
+		// /documents/{id}/json, for a body the caller sends.
+		{"POST /api/v1/preview/envelope", viewer, h.previewEnvelope},
 	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes())
 }
 
@@ -1012,7 +1017,7 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, content.ErrInvalidTag):
 		writeJSON(w, http.StatusUnprocessableEntity, errBody("invalid tag: lowercase a-z, 0-9, '-' and '_' (1-63 chars)"))
 	case errors.Is(err, content.ErrInvalidSlug):
-		writeJSON(w, http.StatusBadRequest, errBody("invalid slug: lowercase a-z, 0-9 and single hyphens (1-200 chars)"))
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "invalid_slug", "error": "A slug can only have lowercase letters a-z, digits and single hyphens, at most 200 characters"})
 	case errors.Is(err, content.ErrInvalid):
 		writeJSON(w, http.StatusBadRequest, errBody("invalid input"))
 	default:

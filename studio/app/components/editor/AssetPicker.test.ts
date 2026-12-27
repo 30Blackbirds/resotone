@@ -143,6 +143,7 @@ describe('choosing', () => {
     await w.setProps({ modelValue: 'a1' })
     expect(w.get('.ac__name').text()).toBe(image(1).filename)
     expect(api.getAsset).not.toHaveBeenCalled()
+    expect(track).toHaveBeenCalledWith('editor.asset_picked', { files: 1 })
     await press('Replace file')
     expect(open).toHaveBeenLastCalledWith({ kinds: ['image'], startUpload: false })
     w.unmount()

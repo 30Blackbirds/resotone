@@ -4,13 +4,13 @@
 import { GTAlert, GTAvatar, GTButton, GTCheckbox, GTTextarea } from '@grundtone/vue'
 import { counterTexts } from '~/utils/grundtoneTexts'
 import {
-  componentKeys, componentLabel, initials, insertMention, mentionedIds, mentionQuery,
+  initials, insertMention, mentionedIds, mentionQuery,
   resolvedCount, suggestMembers, threads,
 } from '~/utils/editor/comments'
 import { apiError, describe } from '~/utils/editor/errors'
 import type { Comment, Member } from '~/utils/editor/types'
 
-const props = defineProps<{ documentId: string; componentKey: string; body: Record<string, unknown>; canResolve: (c: Comment) => boolean }>()
+const props = defineProps<{ documentId: string; componentKey: string; componentName: (key: string) => string | undefined; canResolve: (c: Comment) => boolean }>()
 const { t, ago } = useT()
 const { editor } = useResonans()
 
@@ -32,12 +32,11 @@ async function load() {
 }
 watch(() => props.documentId, load, { immediate: true })
 
-const keys = computed(() => componentKeys(props.body))
 const shown = computed(() => threads(list.value, showResolved.value))
 const resolved = computed(() => resolvedCount(list.value))
 const query = computed(() => mentionQuery(text.value))
 const suggestions = computed(() => (query.value === null ? [] : suggestMembers(query.value, members.value)))
-const target = computed(() => props.componentKey || t('page'))
+const target = computed(() => props.componentName(props.componentKey) ?? t('page'))
 
 async function send(parent?: string) {
   const body = parent ? replyText.value : text.value
@@ -69,7 +68,8 @@ async function setResolved(c: Comment, resolved: boolean) {
   }
 }
 
-const label = (key: string) => componentLabel(key, keys.value)
+/** What a comment is about, as the page is now. */
+const about = (key: string) => (key ? (props.componentName(key) ?? t('component deleted')) : t('page'))
 </script>
 
 <template>
@@ -83,7 +83,7 @@ const label = (key: string) => componentLabel(key, keys.value)
           <div>
             <p class="cm__meta">
               <strong>{{ c.authorName || t('Someone') }}</strong>
-              <span v-if="!c.parentId"> · {{ c.componentKey ? label(c.componentKey).label : t('page') }}<em v-if="label(c.componentKey).deleted"> ({{ t('component deleted') }})</em></span>
+              <span v-if="!c.parentId"> · <component :is="c.componentKey && !componentName(c.componentKey) ? 'em' : 'span'">{{ about(c.componentKey) }}</component></span>
               · <time :datetime="c.createdAt">{{ ago(c.createdAt) }}</time>
             </p>
             <p class="cm__text">{{ c.text }}</p>

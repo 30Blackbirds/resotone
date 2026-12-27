@@ -7,6 +7,7 @@ import AltPrompt from '~/components/editor/AltPrompt.vue'
 import AssetCard from '~/components/editor/AssetCard.vue'
 import { assetIdOf } from '~/utils/editor/assetValue'
 import type { FileKind, MediaAsset } from '~/utils/media'
+import { track } from '~/utils/telemetry'
 
 const props = defineProps<{
   modelValue: unknown
@@ -30,6 +31,7 @@ async function choose() {
   const picked = await overlay.open({ kinds: props.kinds, startUpload: !id.value })
   const [a] = await prompt.value!.accept(picked ?? [], !!props.requireAlt)
   if (!a) return
+  track('editor.asset_picked', { files: 1 })
   chosen.value = a
   emit('update:modelValue', a.id)
 }
