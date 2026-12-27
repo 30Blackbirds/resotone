@@ -118,13 +118,13 @@ it('shows rows in outline while it loads, and never again over a list', async ()
   let done!: (items: TreeItem[]) => void
   tree.mockReturnValueOnce(new Promise((r) => (done = r)))
   const w = await make()
-  expect(w.findAll('.pt__skeleton').length).toBeGreaterThan(0)
+  expect(w.get('[aria-busy="true"]').findAll('.gt-skeleton').length).toBeGreaterThan(0)
   done([item(0)])
   await flushPromises()
   tree.mockReturnValueOnce(new Promise(() => {}))
   usePagesChanged().value++
   await flushPromises()
-  expect(w.find('.pt__skeleton').exists()).toBe(false)
+  expect(w.find('[aria-busy="true"], .gt-skeleton').exists()).toBe(false)
   expect(titles(w)).toHaveLength(1)
 })
 
