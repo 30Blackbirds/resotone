@@ -188,7 +188,8 @@ describe('Name and address', () => {
 })
 
 describe('whom to ask (US-R028)', () => {
-  const contacts = (orgId = 'o1') => mount(components.OrganisationContacts, { props: { orgId } })
+  const contacts = (work = false) => mount(components.OrganisationContacts, { props: { orgId: 'o1', work } })
+  const NO_OWNER = 'This organisation has no owner. Ask the administrator of this installation to name one.'
 
   it('names the owners and admins, without an email', async () => {
     const list = [person(0), person(1)].map((p, i) => ({ personId: `${i}`, displayName: p.name, role: i ? 'admin' : 'owner' }))
@@ -198,10 +199,38 @@ describe('whom to ask (US-R028)', () => {
     expect(c.text()).toBe(`Owners and admins: ${person(0).name}, ${person(1).name}`)
   })
 
-  it('says nothing when they cannot be read', async () => {
-    refuse('GET /api/v1/organisations/o1/contacts', 403)
-    const c = contacts()
+  // Somebody who is not in the organisation is refused the names, and must not
+  // learn from this either that it exists or that nobody owns it.
+  it.each([403, 404])('says nothing when they cannot be read (%i)', async (status) => {
+    refuse('GET /api/v1/organisations/o1/contacts', status)
+    const c = contacts(true)
     await flushPromises()
     expect(c.text()).toBe('')
+  })
+
+  it('names the administrator of the installation when there is no owner (US-R064 AC-5)', async () => {
+    answer('GET /api/v1/organisations/o1/contacts', { contacts: [] })
+    const c = contacts(true)
+    expect(c.text()).toBe('')
+    await flushPromises()
+    expect(c.text()).toBe(NO_OWNER)
+  })
+
+  it('names the admins too when there are some', async () => {
+    answer('GET /api/v1/organisations/o1/contacts', { contacts: [{ personId: '1', displayName: person(1).name, role: 'admin' }] })
+    const c = contacts(true)
+    await flushPromises()
+    expect(c.text()).toBe(`Owners and admins: ${person(1).name}. ${NO_OWNER}`)
+  })
+
+  it('says it only where work in the organisation is needed, and only without an owner', async () => {
+    answer('GET /api/v1/organisations/o1/contacts', { contacts: [] })
+    const other = contacts()
+    await flushPromises()
+    expect(other.text()).toBe('')
+    answer('GET /api/v1/organisations/o1/contacts', { contacts: [{ personId: '0', displayName: person(0).name, role: 'owner' }] })
+    const owned = contacts(true)
+    await flushPromises()
+    expect(owned.text()).toBe(`Owners and admins: ${person(0).name}`)
   })
 })
