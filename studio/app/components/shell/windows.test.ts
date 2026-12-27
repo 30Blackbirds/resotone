@@ -594,6 +594,12 @@ describe('the create dialogs', () => {
     await submit()
     expect(document.body.textContent).toContain('Choose a project.')
     expect(api.createProject).not.toHaveBeenCalled()
+    // Nor with a language that is none: it would be left out without a word.
+    await type('Languages', 'dansk!,')
+    await submit()
+    expect(document.body.textContent).toContain('Use language codes such as da')
+    expect(api.createProject).not.toHaveBeenCalled()
+    await type('Languages', '')
     // Only projects the person can open, by organisation.
     const offered = [...field('Project to copy from').querySelectorAll('option')].map((o) => o.textContent!.trim())
     expect(offered).toEqual(['Choose a project', bandSite.name, P3])

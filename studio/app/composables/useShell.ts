@@ -188,7 +188,8 @@ export function useShell() {
 // --- The editor's commands (US-R105) ---
 
 export type EditorCommand = 'save' | 'publish' | 'undo' | 'redo'
-type Commands = Partial<Record<EditorCommand, () => void>>
+/** False says the command had nothing to do with what has the focus. */
+type Commands = Partial<Record<EditorCommand, () => unknown>>
 
 // Module state, not useState: functions are not state to serialise. There is
 // at most one editor on the page, and one in the overlay over it.
@@ -212,11 +213,10 @@ export function useEditorCommands() {
   }
   const find = (id: EditorCommand) =>
     registered.value.findLast((r) => r.inOverlay === (overlay.value !== null))?.commands[id]
-  /** Runs a command; false when no editor offers it. */
+  /** Runs a command; false when no editor offers it, or it is not for it. */
   function run(id: EditorCommand): boolean {
     const fn = find(id)
-    fn?.()
-    return !!fn
+    return !!fn && fn() !== false
   }
   const has = (id: EditorCommand) => !!find(id)
   return { register, run, has }

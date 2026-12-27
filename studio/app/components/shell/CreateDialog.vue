@@ -30,7 +30,7 @@ const name = ref('')
 const typedAddress = ref<string | null>(null)
 const address = computed({ get: () => typedAddress.value ?? addressFrom(name.value), set: (v) => (typedAddress.value = v) })
 const invite = ref('')
-const site = reactive({ url: '', locales: [] as string[], start: 'empty', source: '' })
+const site = reactive({ url: '', locales: [] as string[], unfinished: '', start: 'empty', source: '' })
 const siteErrors = reactive({ siteUrl: '', locales: '', source: '' })
 /** Every project the person can open, in any organisation, to copy from. */
 const sources = computed(() =>
@@ -52,7 +52,7 @@ watch(open, (o) => {
   if (!o) return
   name.value = invite.value = error.value = addressError.value = inviteError.value = ''
   typedAddress.value = null
-  Object.assign(site, { url: '', locales: [], start: 'empty', source: '' })
+  Object.assign(site, { url: '', locales: [], unfinished: '', start: 'empty', source: '' })
   clearSiteErrors()
   left.value = null
 })
@@ -114,6 +114,7 @@ async function create() {
   const n = name.value.trim()
   if (!n || busy.value) return
   clearSiteErrors()
+  if (site.unfinished.trim()) return // the field Languages says why
   if (props.kind === 'project' && site.start === 'components' && !site.source) {
     siteErrors.source = t('Choose a project.')
     return
@@ -192,7 +193,7 @@ function refusal(e: unknown): string {
           block
           autocomplete="off"
         />
-        <LanguagesField v-model="site.locales" :error-text="siteErrors.locales" />
+        <LanguagesField v-model="site.locales" v-model:text="site.unfinished" :error-text="siteErrors.locales" />
         <GTRadioGroup v-if="sources.length" v-model="site.start" :label="t('Start from')" name="start-from" :options="starts" />
         <GTSelect
           v-if="site.start === 'components'"

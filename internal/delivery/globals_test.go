@@ -120,6 +120,11 @@ func TestTheSiteReadsANavigationByName(t *testing.T) {
 		page["page"].(map[string]any)["slug"] != newSlug || page["page"].(map[string]any)["id"] != about.ID.String() {
 		t.Fatalf("page item = %v", page)
 	}
+	// A link that holds the page's id finds it at the same place as before
+	// (US-R123 AC-6).
+	if code, env := g.read("/delivery/v1/by-id/page/" + about.ID.String()); code != http.StatusOK || env.Slug != newSlug {
+		t.Fatalf("the page by its id = %d at %q", code, env.Slug)
+	}
 	link := got[1].(map[string]any)
 	if link["url"] != address || link["kind"] != "url" || link["newTab"] != true {
 		t.Fatalf("address item = %v, want the address unchanged", link)

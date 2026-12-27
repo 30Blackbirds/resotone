@@ -9,6 +9,7 @@ import { MARK_EMPTY } from '~/utils/components'
 import type { Component, Model } from '~/utils/editor/componentTree'
 import { band, text } from '../../../test/fake'
 
+const { useContentLanguages } = await import('~/composables/useContentLanguages')
 stubNuxt()
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
 vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: { tree: async () => [] } }))
@@ -173,12 +174,16 @@ describe('the panel (US-R113)', () => {
     expect(fields()).toContain('body.1.items.0.link_text')
   })
 
-  it('keeps a translated value per language (AC-7)', async () => {
+  it('shows and changes a translated value in the language being edited (AC-7, US-R120 AC-2)', async () => {
     const { editor } = await open()
     editor.select('card1')
     await flushPromises()
-    const [, en] = panel().findAll('[data-field-path="body.1.items.0.title"] input')
-    await en!.setValue(text(4))
+    const title = () => panel().get<HTMLInputElement>('[data-field-path="body.1.items.0.title"] input')
+    expect(title().element.value).toBe(band(1).name)
+    useContentLanguages().language.value = 'en'
+    await flushPromises()
+    expect(title().element.value).toBe('') // not written yet: empty, not the Danish (US-R120 AC-4)
+    await title().setValue(text(4))
     expect(editor.selected.value!.component.title).toEqual({ da: band(1).name, en: text(4) })
   })
 

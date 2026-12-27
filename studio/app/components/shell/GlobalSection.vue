@@ -7,14 +7,19 @@
 //
 // The tab is in the address (?tab=), so it survives a reload. Leaving a tab or
 // the window with unsaved changes asks first.
-import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSelect, GTSpinner, GTStack, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSpinner, GTStack, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
 import ConflictDialog from '~/components/editor/ConflictDialog.vue'
 import ComponentPanel from '~/components/editor/ComponentPanel.vue'
 import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
 import NavigationEditor from '~/components/globals/NavigationEditor.vue'
 import ShellStatusLamp from '~/components/shell/StatusLamp.vue'
+import LanguageSelect from '~/components/editor/LanguageSelect.vue'
+import { useBodyProblems } from '~/composables/useBodyProblems'
 import { useComponentEditor } from '~/composables/useComponentEditor'
-import { withKeys } from '~/utils/editor/componentTree'
+import { useContentLanguages } from '~/composables/useContentLanguages'
+import { useEditorHistory } from '~/composables/useEditorHistory'
+import type { Field } from '~/composables/useResonans'
+import { holdsComponents, withKeys } from '~/utils/editor/componentTree'
 import { apiError } from '~/utils/editor/errors'
 import { errorText } from '~/utils/errorText'
 import { lampFor } from '~/utils/editor/status'
@@ -132,14 +137,14 @@ const lamp = (id: string) => {
 // --- fields -----------------------------------------------------------------
 // Translated fields show one language at a time, chosen in the language menu.
 const fields = computed(() => (current.value ? formFields(current.value.component) : []))
-const translated = computed(() => fields.value.some((f) => f.i18n))
-const locale = ref('da')
-const localeOptions = computed(() => [
-  { value: 'da', label: t('Danish') },
-  { value: 'en', label: t('English') },
-])
+const hasTranslated = (list: Field[]) => list.some((f) => f.i18n)
+const translated = computed(() => hasTranslated(fields.value) || (fields.value.some(holdsComponents) && blockDefs.value.some((b) => hasTranslated(b.fields))))
+const { language, load: loadLanguages } = useContentLanguages()
+onMounted(loadLanguages)
 
-const panel = useComponentEditor(ed, { model, canEdit: () => canEdit.value, locale: () => locale.value })
+const panel = useComponentEditor(ed, { model, canEdit: () => canEdit.value, locale: () => language.value })
+const history = useEditorHistory(ed, panel)
+useBodyProblems({ type: () => (ed.doc.value ? tab.value : ''), body: () => body.value, canEdit: () => canEdit.value })
 
 const navField = computed(() => (current.value ? navigationField(current.value.component) : undefined))
 const items = computed(() => (navField.value ? itemsOf(body.value[navField.value]) : []))
@@ -162,6 +167,7 @@ const publish = () => ed.publish()
 useEditorCommands().register({
   save: () => { if (maySave.value) void save() },
   publish: () => { if (mayPublish.value) void publish() },
+  ...history.keys,
 }, canPublish)
 const askDiscard = ref(false)
 async function discard() {
@@ -258,6 +264,8 @@ function openComponents() {
         <p class="gs__lede">{{ t('Everything for the whole site. Not a page, so it never shows up among the pages') }}</p>
       </div>
       <GTCluster v-if="current && canEdit" gap="sm">
+        <GTButton variant="outlined" :disabled="!ed.canUndo.value" @click="history.undo()">{{ t('Undo') }}</GTButton>
+        <GTButton variant="outlined" :disabled="!ed.canRedo.value" @click="history.redo()">{{ t('Redo') }}</GTButton>
         <GTButton variant="outlined" :loading="ed.busy.value === 'save'" :disabled="!maySave" @click="save">{{ t('Save') }}</GTButton>
         <GTButton v-if="canPublish" variant="primary" :loading="ed.busy.value === 'publish'" :disabled="!mayPublish" @click="publish">{{ t('Publish') }}</GTButton>
       </GTCluster>
@@ -303,7 +311,7 @@ function openComponents() {
             <h3 class="gs__name">{{ current.navigation ? current.component.name : tabLabel(current.component.name) }}</h3>
             <span v-if="current.navigation" class="gs__mono gs__muted">{{ t('navigation') }}</span>
             <span class="gs__sp" />
-            <GTSelect v-if="translated" placeholder="" v-model="locale" :label="t('Language')" :options="localeOptions" size="sm" class="gs__lang" />
+            <LanguageSelect v-if="translated" />
             <GTButton v-if="current.navigation && canAdmin" variant="outlined" size="sm" :disabled="ed.dirty.value" :title="ed.dirty.value ? t('Save first') : undefined" @click="startRename">{{ t('Rename') }}</GTButton>
           </GTCluster>
 
@@ -326,7 +334,6 @@ function openComponents() {
             :editor="panel"
             :fields="fields"
             :title="tabLabel(current.component.name)"
-            :locale="translated ? locale : undefined"
             :heading-level="4"
           />
 

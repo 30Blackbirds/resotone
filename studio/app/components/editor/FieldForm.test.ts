@@ -93,8 +93,8 @@ describe('the form', () => {
   it.each([
     ['a number', f('x', { type: 'number' }), 3, undefined],
     ['a text', f('x'), 'a', undefined],
-    ['the last language', f('x', { i18n: true }), { da: 'a' }, undefined],
-    ['one language', f('x', { i18n: true }), { da: 'a', en: 'b' }, { en: 'b' }],
+    ['the last language', f('x', { i18n: true }), { en: 'a' }, undefined],
+    ['one language', f('x', { i18n: true }), { da: 'a', en: 'b' }, { da: 'a' }],
   ])('stores no value when %s is emptied', async (_name, field, value, want) => {
     const w = make([field], { x: value })
     await w.get('input').setValue('')

@@ -134,7 +134,7 @@ The version number cannot say when Resotone is ready to rely on, so this list do
 | --- | --- | --- |
 | 1 | Clone it, run one command, and reach a working editor and API, with no registry account. | **Yes.** It builds from source, and CI boots it from a clean clone. Published images also exist, for amd64 only. |
 | 2 | Editors log in through any standard OpenID Connect provider, with four roles and a single-tenant mode. | **Yes, for two providers.** CI logs in through Dex; the authors run BetterAuth. Others are untested. |
-| 3 | Write in an English editor: rich text, blocks and media, then draft, preview, publish, history, rollback and a bin. | **Partly.** All of it works in English or Danish, but asset and reference fields ask for a raw id, and the rich text editor is an interim one. |
+| 3 | Write in an English editor: rich text, blocks and media, then draft, preview, publish, history, rollback and a bin. | **Partly.** All of it works in English or Danish, but reference fields ask for a raw id, and the rich text editor is an interim one. |
 | 4 | Define your own content types. | **Partly.** Each project has its own components, stored in the database and changed through the API at once, with no rebuild. Studio's screens for them are not built yet. |
 | 5 | A site or app reads published content over a documented REST API, with locales, ETags and preview. | **Yes, with limits.** Nested expansion only works for the `course` type. Lists page with a cursor, 200 documents at most per page. |
 | 6 | Tenants are isolated by the database, and CI proves it on every change. | **Yes.** See [Tenant isolation](#tenant-isolation). |
@@ -438,8 +438,8 @@ request, whatever role they hold.
 
 | Role | Can |
 | --- | --- |
-| `viewer` | Read documents, versions, schema, assets and settings. |
-| `editor` | + create and edit drafts, the draft of a published document included, upload assets, preview. |
+| `viewer` | Read documents, their drafts and versions, schema, assets and settings, see the preview, and comment. |
+| `editor` | + create and edit drafts, the draft of a published document included, upload assets. |
 | `publisher` | + publish, edit a published document directly, delete and restore, roll back to an earlier version. |
 | `developer` | + change the project's settings, and manage its API keys and webhook targets. |
 | `admin` | + manage the project's people and their roles. |
@@ -1153,6 +1153,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `POST` `GET` | `/api/v1/assets?deleted=` · `GET /api/v1/assets/{id}` |
 | `DELETE` `POST` | `/api/v1/assets/{id}` · `/api/v1/assets/{id}/restore` |
 | `GET` | `/api/v1/video/embed?id=` · `/api/v1/video/resolve?id=` |
+| `POST` | `/api/v1/problems` |
 | `POST` | `/api/v1/preview-token` · `/api/v1/preview/envelope` |
 | `GET` `POST` | `/api/v1/webhooks` |
 | `GET` `PUT` `DELETE` | `/api/v1/webhooks/{id}` |

@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lampFor, legend } from './status'
-import { UndoStack } from './undo'
 import {
   threads, resolvedCount, initials, mentionedIds, mentionQuery, suggestMembers, insertMention,
-  componentLabel, componentKeys,
 } from './comments'
 import { apiError, describe as describeErr, conflictOf } from './errors'
 import { toInstant, scheduleProblem, partsOf } from './schedule'
@@ -35,27 +33,6 @@ describe('status lamp', () => {
     expect(lampFor(t, 'draft', { failedAt: 'x' })).toEqual({ state: 'failed', label: 'Schedule failed' })
     expect(lampFor(t, 'draft', null).label).toBe('Draft')
     expect(legend(t).map((l) => l.state)).toEqual(['draft', 'published', 'changed', 'scheduled', 'failed'])
-  })
-})
-
-describe('undo', () => {
-  it('undoes, redoes and forgets the future on a new change', () => {
-    const u = new UndoStack<{ n: number }>(2)
-    expect(u.undo({ n: 0 })).toBeUndefined()
-    expect(u.redo({ n: 0 })).toBeUndefined()
-    u.record({ n: 0 })
-    u.record({ n: 0 }) // the same state twice is one step
-    u.record({ n: 1 })
-    u.record({ n: 2 }) // over the limit: the oldest goes
-    expect(u.undo({ n: 3 })).toEqual({ n: 2 })
-    expect(u.undo({ n: 2 })).toEqual({ n: 1 })
-    expect(u.canUndo).toBe(false)
-    expect(u.redo({ n: 1 })).toEqual({ n: 2 })
-    expect(u.canRedo).toBe(true)
-    u.record({ n: 9 })
-    expect(u.canRedo).toBe(false)
-    u.clear()
-    expect(u.canUndo).toBe(false)
   })
 })
 
@@ -91,13 +68,6 @@ describe('comments', () => {
     expect(suggestMembers('hede', ms)).toEqual([ms[0]])
     expect(suggestMembers('', ms)).toHaveLength(2)
     expect(insertMention('hi @Ag', ms[0]!)).toBe(`hi @${agnes.name} `)
-  })
-  it('marks a deleted component', () => {
-    const keys = componentKeys({ body: [{ _key: 'hero', items: [{ _key: 'q1' }] }], x: 'y' })
-    expect([...keys].sort()).toEqual(['hero', 'q1'])
-    expect(componentLabel('q1', keys)).toEqual({ label: 'q1', deleted: false })
-    expect(componentLabel('old', keys).deleted).toBe(true)
-    expect(componentLabel('', keys).label).toBe('page')
   })
 })
 

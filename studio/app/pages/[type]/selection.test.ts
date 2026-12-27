@@ -1,25 +1,30 @@
-// One selection on the page, in Layers and in the panel (US-R112), with the
-// page itself played by a stand-in for the preview.
+// One selection (US-R112) and one language (US-R120) on the page, in Layers and
+// in the panel, with the page itself played by a stand-in for the preview.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, Suspense } from 'vue'
 import { model, pageDocument, TITLE } from '~/test/componentPage'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
-import { band, text } from '../../../test/fake'
+import type { Problem } from '~/utils/components'
+import { album, band, text } from '../../../test/fake'
 
 stubNuxt()
 const role = ref('editor')
-vi.stubGlobal('useWorkspace', () => ({ role, me: ref(null), org: ref({ id: 'o1' }) }))
+let problems: Problem[] = []
+const saveDraft = vi.fn()
+vi.stubGlobal('useWorkspace', () => ({ role, me: ref(null), org: ref({ id: 'o1' }), project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 vi.stubGlobal('useResonans', () => ({
+  locales: async () => [],
+  bodyProblems: async () => [],
   request: vi.fn(),
   schema: async () => ({ docTypes: [{ type: 'page', fields: model.fields }], blocks: model.components }),
   getPreviewSettings: async () => null,
   previewEnvelope: async () => ({}),
-  documentProblems: async () => [],
-  editor: { members: async () => [], draft: async () => pageDocument(), tree: async () => [] },
+  documentProblems: async () => problems,
+  editor: { members: async () => [], draft: async () => pageDocument(), saveDraft, tree: async () => [] },
 }))
 vi.stubGlobal('useAsyncData', async (_key: unknown, load: () => Promise<unknown>) => ({ data: ref(await load()) }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
@@ -29,10 +34,11 @@ const Editor = (await import('./[id].vue')).default
 const EditorRail = (await import('~/components/editor/EditorRail.vue')).default
 const RichTextField = (await import('~/components/RichTextField.vue')).default
 const none = defineComponent({ render: () => null })
+const Tree = defineComponent({ setup: (_, { expose }) => (expose({ reload: () => {} }), () => null) })
 const Preview = defineComponent({
   name: 'VisualPreview',
-  props: ['selected', 'selectedKey', 'canEdit', 'fullscreen'],
-  emits: ['select', 'selectKey', 'text', 'update:fullscreen', 'update:locale'],
+  props: ['selected', 'selectedKey', 'canEdit', 'fullscreen', 'locale'],
+  emits: ['select', 'selectKey', 'text', 'update:fullscreen'],
   render: () => null,
 })
 
@@ -40,6 +46,8 @@ let w: VueWrapper
 beforeEach(async () => {
   resetNuxt()
   role.value = 'editor'
+  problems = []
+  saveDraft.mockReset()
   Object.assign(route, { path: '/page/d1', params: { type: 'page', id: 'd1' } })
 })
 afterEach(() => w.unmount())
@@ -50,7 +58,7 @@ async function open() {
       plugins: [plugins],
       stubs: { NuxtLink: true, transition: true, AssetPicker: true },
       components: {
-        EditorRail, RichTextField, VisualPreview: Preview, EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu: none, EditorConflictDialog: none,
+        EditorRail, RichTextField, VisualPreview: Preview, EditorPageTree: Tree, EditorStatusLamp: none, EditorPublishMenu: none, EditorConflictDialog: none,
         EditorInfoPanel: none, EditorCommentsPanel: none, EditorHistoryPanel: none, EditorJsonPanel: none, MediaLibraryHost: none, OrganisationContacts: none,
       },
     },
@@ -138,4 +146,87 @@ it('gives a Viewer no way to change the page (US-R113 AC-9, US-R114 AC-6)', asyn
   expect(headline.matches(':disabled')).toBe(true)
   for (const name of ['Undo', 'Redo', 'Duplicate', 'Save', 'Add component']) expect(button(name)).toBeUndefined()
   expect(w.get('h1').text()).toBe(TITLE)
+})
+
+it('goes by the key when the path of a click is no longer that of the component', async () => {
+  await open()
+  preview().vm.$emit('select', 'components.0.headline', 'card1')
+  await flushPromises()
+  expect(heading()).toBe('card')
+})
+
+const title = () => w.get<HTMLInputElement>('[data-field-path="body.1.items.0.title"] input')
+async function language(tag: string) {
+  await w.get('.ve-head select').setValue(tag)
+  await flushPromises()
+}
+
+it('switches the panel and the page to a language together, and keeps what is not saved (US-R120 AC-2, AC-5, AC-6)', async () => {
+  await open()
+  preview().vm.$emit('selectKey', 'card1')
+  await flushPromises()
+  await title().setValue(text(1))
+  await language('en')
+  expect(preview().props('locale')).toBe('en')
+  expect(title().element.value).toBe('') // no translation yet (AC-4)
+  await title().setValue(text(2))
+  // Text typed on the page goes to the language on screen too.
+  preview().vm.$emit('text', 'components.2.text', `<p>${text(3)}</p>`)
+  await language('da')
+  expect(title().element.value).toBe(text(1))
+
+  saveDraft.mockImplementation(async (_id: string, input: { body: object }) => ({ ...pageDocument(), ...input }))
+  await click('Save')
+  const { body } = saveDraft.mock.calls[0]![1].body
+  expect(body[1].items[0].title).toEqual({ da: text(1), en: text(2) })
+  expect(body[2].text).toBe(`<p>${text(3)}</p>`) // not translated: one value
+})
+
+it('opens a broken rule in the language it is about (US-R113 AC-4)', async () => {
+  Element.prototype.scrollIntoView = vi.fn()
+  problems = [{ path: 'body[1].items[0].title.en', field: 'title', rule: 'maxLength', message: 'title is longer than 5 characters' }]
+  await open()
+  await w.findAll('button').find((b) => b.text().includes('longer than 5'))!.trigger('click')
+  await flushPromises()
+  expect(preview().props('locale')).toBe('en')
+  expect(heading()).toBe('card')
+})
+
+it('opens Info when the slug is refused (US-R123 AC-4)', async () => {
+  const why = `That slug is used by ${album(1).title}`
+  saveDraft.mockRejectedValue({ statusCode: 409, data: { code: 'slug_taken', error: why, title: album(1).title } })
+  await open()
+  w.getComponent(EditorRail).vm.$emit('update:slug', 'tour')
+  await flushPromises()
+  await click('Save')
+  expect(rail()).toBe('Info')
+  expect(w.getComponent(EditorRail).props('slugError')).toBe(why)
+})
+
+it('has Undo and Redo ready only when there is something to undo or redo (US-R122 AC-1, AC-2, AC-7)', async () => {
+  await open()
+  const ready = () => ['Undo', 'Redo'].map((name) => !(button(name)!.element as HTMLButtonElement).disabled)
+  expect(ready()).toEqual([false, false])
+  preview().vm.$emit('text', 'components.0.headline', text(1))
+  await flushPromises()
+  expect(ready()).toEqual([true, false])
+  await click('Undo')
+  expect(ready()).toEqual([false, true])
+  await click('Redo')
+  expect(ready()).toEqual([true, false])
+})
+
+it('takes back the typing in the field with the cursor with ⌘Z (US-R122 AC-9)', async () => {
+  await open()
+  preview().vm.$emit('selectKey', 'hero')
+  await flushPromises()
+  const input = w.get<HTMLInputElement>('[data-field-path="body.0.headline"] input')
+  await input.setValue(text(1))
+  w.getComponent(EditorRail).vm.$emit('update:title', album(1).title)
+  await flushPromises()
+  input.element.focus()
+  expect(useEditorCommands().run('undo')).toBe(true)
+  await flushPromises()
+  expect(input.element.value).toBe(band(0).name)
+  expect(w.get('h1').text()).toBe(album(1).title)
 })

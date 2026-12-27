@@ -97,7 +97,7 @@ export const API_TEXTS: readonly string[] = [
   'the document is not published',
   'the image needs alt text before it can be used here',
   'document is deleted; restore it first',
-  'invalid slug: lowercase a-z, 0-9 and single hyphens (1-200 chars)',
+  'A slug can only have lowercase letters a-z, digits and single hyphens, at most 200 characters',
   'doc-type disabled for this tenant: {type}',
   'singleton type {type} already has its document; update that one',
   'requires role publisher to delete a published document',

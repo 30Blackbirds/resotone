@@ -1,19 +1,37 @@
-// "Edit text on the page" (US-R114): what the box above the site offers, by
-// what the site's bridge announced and who is looking.
+// The site in the editor: "Edit text on the page" by what the site's bridge
+// announced and who is looking (US-R114), and the screen sizes (US-R121).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { plugins, stubNuxt, stubShell } from '~/test/nuxt'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { plugins, resetNuxt, stubNuxt, stubShell } from '~/test/nuxt'
+import { ref } from 'vue'
 import { text } from '../../test/fake'
 
+const { track } = vi.hoisted(() => ({ track: vi.fn() }))
+vi.mock('~/utils/telemetry', () => ({ track }))
 stubNuxt()
+let project = 'p1'
+// The test DOM has no layout: a test says how much room there is.
+let roomIs: (width: number) => void
+vi.stubGlobal('ResizeObserver', class {
+  constructor(tell: (e: { contentRect: { width: number } }[]) => void) {
+    roomIs = (width) => tell([{ contentRect: { width } }])
+  }
+  observe() {}
+  disconnect() {}
+})
 vi.stubGlobal('useAuth', () => ({}))
-vi.stubGlobal('useWorkspace', () => ({}))
+vi.stubGlobal('useWorkspace', () => ({ project: ref({ id: project }) }))
 vi.stubGlobal('useResonans', () => ({ previewToken: async () => ({ token: 'test' }) }))
 await stubShell()
 const VisualPreview = (await import('./VisualPreview.vue')).default
 
 const SITE = 'https://site.example'
 let w: VueWrapper
+beforeEach(() => {
+  resetNuxt()
+  track.mockClear()
+  project = 'p1'
+})
 afterEach(() => w.unmount())
 async function open({ canEdit = true, site = true } = {}) {
   w = mount(VisualPreview, {
@@ -81,4 +99,75 @@ it('sends the page the key of the selected component, and none for the document 
   const post = vi.spyOn(w.get('iframe').element.contentWindow!, 'postMessage')
   for (const selectedKey of ['hero', '']) await w.setProps({ selectedKey } as never)
   expect(post.mock.calls.map(([m]) => m)).toEqual([expect.objectContaining({ type: 'select', key: 'hero' }), expect.objectContaining({ type: 'select', key: null })])
+})
+
+describe('a click on the page', () => {
+  const click = { type: 'select', path: 'components.0.headline', key: 'hero' }
+  it('says which field it was in, so the field gets the cursor (US-R112)', async () => {
+    await open()
+    await ready('select', 'inline')
+    await say(click)
+    expect(w.emitted('select')).toEqual([[click.path, 'hero']])
+    expect(w.emitted('selectKey')).toBeUndefined()
+  })
+  it('only selects the component while text is edited on the page, where the cursor is', async () => {
+    await open()
+    await ready('select', 'inline')
+    await w.get('input[type="checkbox"]').setValue(true)
+    await say(click)
+    expect(w.emitted('selectKey')).toEqual([['hero']])
+    expect(w.emitted('select')).toBeUndefined()
+  })
+})
+
+describe('the screen size (US-R121)', () => {
+  const size = (name: string) => w.findAll('button').find((b) => b.text() === name)!
+  const chosen = () => ['Desktop', 'Tablet', 'Mobile'].filter((n) => size(n).attributes('aria-pressed') === 'true')
+  const site = () => w.get('iframe').element.style
+
+  it('is Desktop until another is chosen, and the chosen one is marked (AC-1)', async () => {
+    await open()
+    expect(chosen()).toEqual(['Desktop'])
+    expect(site().width).toBe('')
+    await size('Tablet').trigger('click')
+    expect(chosen()).toEqual(['Tablet'])
+    expect(track).toHaveBeenCalledWith('editor.breakpoint_changed', { breakpoint: 'tablet' })
+  })
+
+  it.each([['Tablet', '768px'], ['Mobile', '390px']])('gives the site the width of %s to lay out in (AC-2)', async (name, width) => {
+    await open()
+    roomIs(1000)
+    await size(name).trigger('click')
+    expect(site().width).toBe(width)
+    expect(site().transform).toBe('')
+  })
+
+  it('stays on another page of the project, and is not that of another project (AC-3)', async () => {
+    await open()
+    await size('Mobile').trigger('click')
+    w.unmount()
+    await open()
+    expect(chosen()).toEqual(['Mobile'])
+    w.unmount()
+    project = 'p2'
+    await open()
+    expect(chosen()).toEqual(['Desktop'])
+  })
+
+  it('can be chosen by a Viewer (AC-4)', async () => {
+    await open({ canEdit: false })
+    await size('Mobile').trigger('click')
+    expect(site().width).toBe('390px')
+  })
+
+  it('draws the site smaller where there is less room, and keeps the width it lays out in (AC-5)', async () => {
+    await open()
+    await size('Tablet').trigger('click')
+    roomIs(384)
+    await flushPromises()
+    expect(site().width).toBe('768px')
+    expect(site().transform).toBe('scale(0.5)')
+    expect(site().height).toBe('200%')
+    expect(w.get<HTMLElement>('.pv__fit').element.style.width).toBe('384px')
+  })
 })

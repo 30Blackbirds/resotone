@@ -391,8 +391,8 @@ func TestCreateRejectsUnsafeSlug(t *testing.T) {
 	h := testRouter(t)
 	for _, slug := range []string{"/evil.example", `\evil.example`, "UPPER", "a b"} {
 		rec := do(t, h, http.MethodPost, "/api/v1/documents", tenantA, map[string]any{"type": "page", "slug": slug, "title": "T"})
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid slug") {
-			t.Errorf("slug %q: %d %s, want 400 invalid slug", slug, rec.Code, rec.Body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_slug") {
+			t.Errorf("slug %q: %d %s, want 400 invalid_slug", slug, rec.Code, rec.Body)
 		}
 	}
 	if rec := do(t, h, http.MethodPost, "/api/v1/documents", tenantA, map[string]any{"type": "page", "slug": "organisk-kemi", "title": "T"}); rec.Code != http.StatusCreated {

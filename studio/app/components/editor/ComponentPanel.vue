@@ -20,11 +20,9 @@ const props = withDefaults(
     fields: Field[]
     /** What the document is called, at the top of the path. */
     title: string
-    /** Show translated fields in this language only. */
-    locale?: string
     headingLevel?: 2 | 4
   }>(),
-  { locale: undefined, headingLevel: 2 },
+  { headingLevel: 2 },
 )
 const { t } = useT()
 provide(COMPONENT_EDITOR, {
@@ -111,7 +109,6 @@ function onFocus(e: FocusEvent) {
         :values="selected.component"
         :path="selected.path"
         :block-defs="components"
-        :locale="locale"
         @focusin="onFocus"
         @update="editor.setField"
       />
@@ -121,7 +118,6 @@ function onFocus(e: FocusEvent) {
       :fields="ownFields"
       :values="editor.body.value"
       :block-defs="components"
-      :locale="locale"
       @focusin="onFocus"
       @update="editor.setField"
     />

@@ -8,9 +8,10 @@
 import type { DraftInput, EditorDocument } from '~/utils/editor/types'
 import { cloneJson } from '~/utils/cloneJson'
 import { problemsFrom, type Problem } from '~/utils/components'
-import { apiError, conflictOf, describe, type ApiError } from '~/utils/editor/errors'
+import { apiError, conflictOf, describe, isSlugRefusal, type ApiError } from '~/utils/editor/errors'
 import { draftPatch, isDirty, type Editable } from '~/utils/editor/dirty'
-import { UndoStack } from '~/utils/editor/undo'
+import { undoField, type FieldRef } from '~/utils/editor/fieldRef'
+import { ALL, UndoStack } from '~/utils/editor/undo'
 import type { Translate } from '~/utils/shell'
 
 export interface DraftApi {
@@ -50,6 +51,10 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   // Access changed under the editor (US-R057): 403, the role was lowered or
   // removed; 404, the project or page is gone. What was typed stays.
   const refused = ref<403 | 404 | null>(null)
+  // The slug the API refused, and why. Another slug is another question.
+  const refusedSlug = ref({ slug: '', why: '' })
+  const slugError = computed(() => (refusedSlug.value.slug === current.value.slug ? refusedSlug.value.why : ''))
+  // Reaches back to when the document was opened, past a save too (US-R122).
   const undo = new UndoStack<Editable>()
   const undoTick = ref(0) // makes canUndo/canRedo reactive
 
@@ -77,27 +82,33 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
 
   let burst = { of: '', at: 0 }
 
-  /** Call before each change made on screen, with the state before it. */
-  function beforeChange() {
-    undo.record(current.value)
+  /** Records the state before a change, `of` the field with this id. */
+  function record(of: string) {
+    undo.record(current.value, of)
     undoTick.value++
     burst = { of: '', at: 0 }
   }
 
-  /** Changes the body, as one undo step. Changes in a row to the same `field`,
-   *  as typing gives, are one step together. */
-  function setBody(body: Editable['body'], field = '') {
+  /** Makes a change, as one undo step. Changes in a row to the same field, as
+   *  typing gives, are one step together. */
+  function change(next: Editable, field?: FieldRef) {
+    // Leaving a field may write what it holds already: that is no change.
+    if (!isDirty(current.value, next)) return
+    const of = field ? undoField(field).id : ''
     const at = Date.now()
-    if (!field || field !== burst.of || at - burst.at > BURST_MS) beforeChange()
-    burst = { of: field, at }
-    current.value = { ...current.value, body }
+    if (!of || of !== burst.of || at - burst.at > BURST_MS) record(of)
+    burst = { of, at }
+    current.value = next
   }
+  const setBody = (body: Editable['body'], field?: FieldRef) => change({ ...current.value, body }, field)
+  const setMeta = (meta: 'title' | 'slug', v: string) => change({ ...current.value, [meta]: v }, { meta })
 
-  function step(dir: 'undo' | 'redo') {
+  /** Puts `next` on screen; false when there was nothing to go to. */
+  function step(next: Editable | undefined): boolean {
     burst = { of: '', at: 0 }
-    const next = dir === 'undo' ? undo.undo(current.value) : undo.redo(current.value)
     if (next) current.value = next
     undoTick.value++
+    return !!next
   }
 
   function fail(action: 'save' | 'publish' | 'schedule' | 'other', e: ApiError) {
@@ -106,6 +117,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
       return
     }
     conflict.value = conflictOf(e)
+    if (isSlugRefusal(e)) refusedSlug.value = { slug: current.value.slug, why: describe(t, action, e) }
     const found = problemsFrom(e)
     if (found.length) problems.value = found
     notice.value = { kind: 'error', text: describe(t, action, e) }
@@ -135,9 +147,11 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
     const stored = await run('save', 'save', () => api.saveDraft(id(), { ...patch, baseVersion: doc.value!.version }))
     if (!stored) {
       // A conflict is settled in its own dialog; saving again would only meet it again.
-      if (notice.value && !conflict.value) notice.value.retry = () => void again()
+      // Nor does a refused slug get better by itself.
+      if (notice.value && !conflict.value && !slugError.value) notice.value.retry = () => void again()
       return false
     }
+    refusedSlug.value = { slug: '', why: '' }
     const onScreen = current.value
     doc.value = stored
     current.value = onScreen // what was typed while saving stays
@@ -168,6 +182,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   async function discard() {
     const d = await run('discard', 'other', () => api.discard(id()))
     if (d) {
+      record(ALL)
       take(d)
       notice.value = { kind: 'success', text: t('Changes discarded'), did: 'discarded' }
     }
@@ -176,17 +191,23 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   async function restore(version: number) {
     const d = await run('restore', 'other', () => api.restore(id(), version))
     if (d) {
-      beforeChange()
+      record(ALL)
       take(d)
       notice.value = { kind: 'success', text: t('Version {n} restored as a draft', { n: version }), did: 'restored' }
     }
+  }
+
+  /** Only the schedule changed: what is typed, and what can be undone, stays. */
+  async function readSchedule() {
+    const { schedule } = await api.draft(id())
+    if (doc.value) doc.value = { ...doc.value, schedule }
   }
 
   async function schedule(at: Date, again: () => unknown = () => schedule(at)) {
     if (!(await save(again))) return false
     const ok = await run('schedule', 'schedule', () => api.schedule(id(), at.toISOString()))
     if (ok === undefined) return false
-    await load()
+    await readSchedule()
     notice.value = { kind: 'success', text: t('Scheduled') }
     return true
   }
@@ -194,24 +215,27 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   async function cancelSchedule() {
     const ok = await run('schedule', 'other', () => api.cancelSchedule(id()))
     if (ok === undefined) return
-    await load()
+    await readSchedule()
     notice.value = { kind: 'success', text: t('Schedule cancelled') }
   }
 
   /** After a conflict: keep mine on top of the newest version, or take theirs. */
   async function resolveConflict(keep: 'mine' | 'theirs') {
     const mine = current.value
-    await load()
-    if (keep === 'mine' && doc.value) {
-      beforeChange()
-      current.value = mine
-    }
+    const theirs = await api.draft(id())
+    if (keep === 'theirs') record(ALL)
+    take(theirs)
+    if (keep === 'mine') current.value = mine
     conflict.value = null
   }
 
   return {
-    doc, current, busy, notice, problems, conflict, refused, dirty, canUndo, canRedo,
+    doc, current, busy, notice, problems, conflict, refused, slugError, dirty, canUndo, canRedo,
     load, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
-    beforeChange, setBody, undo: () => step('undo'), redo: () => step('redo'),
+    setBody, setMeta,
+    undo: () => step(undo.undo(current.value)),
+    redo: () => step(undo.redo(current.value)),
+    /** Takes back the last change to one field; false when it had none. */
+    undoField: (field: FieldRef) => step(undo.undo(current.value, undoField(field))),
   }
 }

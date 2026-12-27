@@ -92,7 +92,7 @@ export function problemsFrom(e: unknown): Problem[] {
   )
 }
 
-type NamedField = Pick<ComponentField, 'name' | 'label'> & Partial<Pick<ComponentField, 'type' | 'component'>>
+type NamedField = Pick<ComponentField, 'name' | 'label'> & Partial<Pick<ComponentField, 'type' | 'component' | 'i18n'>>
 
 /** A document as problemText reads it: its type's fields, the components they
  *  hold, and the values, which say which component is where. */
@@ -103,16 +103,18 @@ export interface ProblemContext {
 }
 
 /** The innermost field or block on a path ("body.2.heading", "body[2].heading"):
- *  its own path, which the form marks it with, and the last field on the way.
+ *  its own path, which the form marks it with, the last field on the way, and
+ *  the language the path ends with when that field is translated.
  *  A list is followed by the _type of each block, a single component by its
  *  field. */
-export function fieldAt(path: string, { fields, components = [], body }: ProblemContext): { path: string; field?: NamedField } {
+export function fieldAt(path: string, { fields, components = [], body }: ProblemContext): { path: string; field?: NamedField; language?: string } {
   const inside = (name?: string) => components.find((c) => c.name === name)?.fields
   let here: NamedField[] | undefined = fields
   let value = body
   let field: NamedField | undefined
   const own: string[] = []
-  for (const seg of path.split(/[.[\]]+/).filter(Boolean)) {
+  const segments = path.split(/[.[\]]+/).filter(Boolean)
+  for (const seg of segments) {
     value = (value as Record<string, unknown> | null | undefined)?.[seg]
     if (/^\d+$/.test(seg)) {
       const type = (value as { _type?: string } | null | undefined)?._type
@@ -126,7 +128,7 @@ export function fieldAt(path: string, { fields, components = [], body }: Problem
     }
     own.push(seg)
   }
-  return { path: own.join('.'), field }
+  return { path: own.join('.'), field, language: field?.i18n ? segments[own.length] : undefined }
 }
 
 function problemLabel(p: Problem, context: ProblemContext): string {

@@ -27,11 +27,11 @@ importers:
         specifier: 3.12.0
         version: 3.12.0
       '@grundtone/utils':
-        specifier: 3.19.0
-        version: 3.19.0
+        specifier: 3.20.0
+        version: 3.20.0
       '@grundtone/vue':
-        specifier: 3.19.0
-        version: 3.19.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))
+        specifier: 3.20.0
+        version: 3.20.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -596,17 +596,17 @@ packages:
     peerDependencies:
       vue: ^3.5.13
 
-  '@grundtone/design-system@3.18.2':
-    resolution: {integrity: sha512-ZI5u7UzmWYG64OCuMBT5ANN0ULutaMP5th/r0MeucWR8RNvbbTFkAZWcQYv2oiNf3YxqohcoAMaaBk+6UnMIVA==}
+  '@grundtone/design-system@3.20.0':
+    resolution: {integrity: sha512-tBQ0QcPQ4r+XLCqu9uudK8vy2p/xyjfsKlo8Kl8vjwPG+iKVZppndT0MKBIEIlEKb0Q5N7pWZnW6SxusVx9eAQ==}
 
   '@grundtone/icons@3.12.0':
     resolution: {integrity: sha512-pt+UDFP+D3l3FzQkO5K69qlq6ugkuXD/RQzW3+mxSnClvYBgSNThdtRGBDpD6morulKPUIlynDJHCOSzzwUslQ==}
 
-  '@grundtone/utils@3.19.0':
-    resolution: {integrity: sha512-TwNlPQtRDB2sImiUdVF4/TfNr9qgEJKeDA3lCszDOsOhBIuofpHJVG/0UWuC5ui2W+Y3U3V3foln+qXpvZQ+wQ==}
+  '@grundtone/utils@3.20.0':
+    resolution: {integrity: sha512-wByEiXRl3b5cjJioTIgj+Kq4yQAIq8nE+cNfubqBS8urBm2TMhto1+loMMIdaRbt7bQY87L74+8BYfDN8+/0TA==}
 
-  '@grundtone/vue@3.19.0':
-    resolution: {integrity: sha512-wc///wiKGh2OZcU7TvRQ6dVldY7Sgk152bmHAMj/7AcHb+Uw6LfQH99jspg/7YvMOqSbNFziACM/IEjjIRpGxg==}
+  '@grundtone/vue@3.20.0':
+    resolution: {integrity: sha512-Ct3Wl95mFGVAOJRgTUnLZWJtgHvMPai6FvG4dw8ZH3vfEjB5EwjbGOoVmPrRC8+3WlxbHA8fHK889te0jdl9dQ==}
     peerDependencies:
       vue: ^3.5.13
 
@@ -4954,7 +4954,7 @@ snapshots:
     dependencies:
       vue: 3.5.47(typescript@5.9.3)
 
-  '@grundtone/design-system@3.18.2(vue@3.5.47(typescript@5.9.3))':
+  '@grundtone/design-system@3.20.0(vue@3.5.47(typescript@5.9.3))':
     dependencies:
       '@grundtone/core': 3.18.2(vue@3.5.47(typescript@5.9.3))
     transitivePeerDependencies:
@@ -4962,14 +4962,14 @@ snapshots:
 
   '@grundtone/icons@3.12.0': {}
 
-  '@grundtone/utils@3.19.0': {}
+  '@grundtone/utils@3.20.0': {}
 
-  '@grundtone/vue@3.19.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))':
+  '@grundtone/vue@3.20.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))':
     dependencies:
       '@grundtone/core': 3.18.2(vue@3.5.47(typescript@5.9.3))
-      '@grundtone/design-system': 3.18.2(vue@3.5.47(typescript@5.9.3))
+      '@grundtone/design-system': 3.20.0(vue@3.5.47(typescript@5.9.3))
       '@grundtone/icons': 3.12.0
-      '@grundtone/utils': 3.19.0
+      '@grundtone/utils': 3.20.0
       '@tiptap/extension-link': 3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
       '@tiptap/extension-placeholder': 3.35.3(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))
       '@tiptap/html': 3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)(happy-dom@21.0.4)

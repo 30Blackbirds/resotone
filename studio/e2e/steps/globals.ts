@@ -258,7 +258,7 @@ When('I choose {string} in the language menu', async ({ page }, language: string
 Then('the field {string} shows only the language {string}', async ({ page }, label: string, locale: string) => {
   const inputs = fieldBox(page, label).locator('input')
   await expect(inputs).toHaveCount(1)
-  await expect(inputs.first()).toHaveAttribute('placeholder', locale)
+  await expect(inputs.first()).toHaveAttribute('lang', locale)
 })
 
 // --- Saving and publishing -----------------------------------------------------------

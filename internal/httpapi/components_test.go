@@ -32,6 +32,7 @@ type compEnv struct {
 	svc   *components.Service
 	regs  *components.Registries
 	logs  *bytes.Buffer
+	conf  settings.Store
 }
 
 func newCompEnv(t *testing.T, opts ...media.ServiceOption) compEnv {
@@ -42,15 +43,16 @@ func newCompEnv(t *testing.T, opts ...media.ServiceOption) compEnv {
 	svc := &components.Service{Store: store, Changed: regs.Invalidate}
 	mediaSvc := media.NewService(media.NewMemoryStore(), media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"), opts...)
 	var logs bytes.Buffer
+	conf := settings.NewMemoryStore()
 	h := NewRouter(Deps{
 		Store:      docs,
 		Schemas:    regs,
 		Components: svc,
 		Media:      mediaSvc,
-		Settings:   settings.NewMemoryStore(),
+		Settings:   conf,
 		Logger:     slog.New(slog.NewTextHandler(&logs, nil)),
 	})
-	return compEnv{h: h, docs: docs, media: mediaSvc, svc: svc, regs: regs, logs: &logs}
+	return compEnv{h: h, docs: docs, media: mediaSvc, svc: svc, regs: regs, logs: &logs, conf: conf}
 }
 
 // doRaw sends body as it is, so a test can send JSON a map cannot express.

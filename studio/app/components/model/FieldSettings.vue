@@ -7,7 +7,8 @@ import { GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIcon, GTInput, GTMo
 import type { Field, FieldType } from '~/composables/useResonans'
 import type { List } from '~/composables/useLists'
 import { conditionChoices, groupChoices, titleState, type DraftField } from '~/utils/componentDraft'
-import { CONTENT_LOCALES, defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
+import { useContentLanguages } from '~/composables/useContentLanguages'
+import { defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
 import { groupLabel, groupOf } from '~/utils/fieldLayout'
 import { assetKinds, DEFAULT_LINK_KINDS, formats, linkKinds, typeLabels } from '~/utils/fieldOptions'
 
@@ -115,6 +116,8 @@ const choices = useChoices(() => f.value, locale)
 const FURTHER: FieldType[] = ['string', 'text', 'richtext', 'number', 'date', 'asset', 'enum', 'link', 'reference', 'blocks', 'component', 'mediaEmbed']
 
 // The default is one value; a translated field gets it in every language.
+const { languages, load: loadLanguages } = useContentLanguages()
+onMounted(loadLanguages)
 const WITH_DEFAULT: FieldType[] = ['string', 'text', 'richtext', 'number', 'boolean', 'date', 'enum']
 const defaultText = computed(() => {
   const d = f.value.default
@@ -127,7 +130,7 @@ function asDefault(v: string, f: Pick<Field, 'type' | 'i18n' | 'multiple'>): unk
   if (f.type === 'number') return Number.isNaN(Number(v)) ? undefined : Number(v)
   if (f.type === 'boolean') return v === 'true'
   if (f.type === 'enum' && f.multiple) return [v]
-  return f.i18n ? Object.fromEntries(CONTENT_LOCALES.map((l) => [l, v])) : v
+  return f.i18n ? Object.fromEntries(languages.value.map((l) => [l, v])) : v
 }
 const setDefault = (v: string) => change({ default: asDefault(v, f.value) })
 // A default has the shape of the field, so it follows Translated and Several.

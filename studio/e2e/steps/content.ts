@@ -250,7 +250,7 @@ Then('my change is published', async ({ world }) => {
 
 /** Presses a shortcut as this browser's Studio writes it: with ⌘ on a Mac, with
  *  Ctrl elsewhere. The Search button shows which. */
-async function shortcut(page: Page, keys: string) {
+export async function shortcut(page: Page, keys: string) {
   const search = await page.getByRole('banner').getByRole('button', { name: 'Search' }).innerText()
   await page.keyboard.press(`${search.includes('Ctrl') ? 'Control' : 'Meta'}+${keys}`)
 }

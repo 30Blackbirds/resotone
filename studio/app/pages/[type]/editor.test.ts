@@ -18,9 +18,11 @@ vi.mock('~/components/editor/FieldForm.vue', () => ({
 stubNuxt()
 const page = { id: 'd1', type: 'page', title: album(0).title, slug: 'home', status: 'draft', version: 1, body: { lead: text(0) } }
 const saveDraft = vi.fn()
-vi.stubGlobal('useWorkspace', () => ({ role: ref('editor'), me: ref(null), org: ref({ id: 'o1' }) }))
+vi.stubGlobal('useWorkspace', () => ({ role: ref('editor'), me: ref(null), org: ref({ id: 'o1' }), project: ref({ id: 'p1' }) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useResonans', () => ({
+  locales: async () => [],
+  bodyProblems: async () => [],
   schema: async () => ({ docTypes: [{ type: 'page', fields: [{ name: 'lead', type: 'string' }] }], blocks: [] }),
   getPreviewSettings: async () => null,
   previewEnvelope: async () => ({}),

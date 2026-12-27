@@ -206,8 +206,7 @@ describe('moving, duplicating and deleting (US-R116)', () => {
     p.editor.select('hero')
     await p.ed.save()
     expect(p.editor.deleted.value).toBe('Deleted prose')
-    p.ed.beforeChange()
-    p.ed.current.value = { ...p.ed.current.value, title: band(3).name }
+    p.ed.setMeta('title', band(3).name)
     expect(p.editor.deleted.value).toBe('')
     p.editor.undoDelete()
     expect(p.ed.current.value.title).toBe(band(3).name)

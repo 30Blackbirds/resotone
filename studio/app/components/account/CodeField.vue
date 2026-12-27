@@ -1,9 +1,7 @@
 <script setup lang="ts">
-// A code from an app, or a recovery code instead: one field, so that a password
-// manager and the phone's keyboard can fill it and a paste works whole. (US-R016)
-// Not grundtone's GTOtpInput: its six boxes have no names of their own, and
-// each takes one character, so autofill puts in only the first.
-import { GTButton, GTInput } from '@grundtone/vue'
+// A code from an app, in a box per digit, or a recovery code in one field
+// instead. A paste and a password manager fill all six boxes at once. (US-R016)
+import { GTButton, GTInput, GTOtpInput } from '@grundtone/vue'
 
 const code = defineModel<string>({ required: true })
 const props = defineProps<{ errorText?: string; appOnly?: boolean }>()
@@ -16,20 +14,13 @@ watch(
   () => props.errorText,
   () => (stale.value = false),
 )
+const shownError = computed(() => (stale.value ? '' : props.errorText))
 const field = useTemplateRef<HTMLElement>('field')
-
-// GTInput has no inputmode of its own.
-function keyboard() {
-  const input = field.value?.querySelector('input')
-  if (input) input.inputMode = recovery.value ? 'text' : 'numeric'
-}
-onMounted(keyboard)
 
 async function other() {
   recovery.value = !recovery.value
   code.value = ''
   stale.value = true
-  keyboard()
   await nextTick()
   field.value?.querySelector('input')?.focus()
 }
@@ -38,14 +29,23 @@ async function other() {
 <template>
   <div ref="field" class="cof">
     <GTInput
+      v-if="recovery"
       v-model="code"
-      :label="recovery ? t('Recovery code') : t('Code from your app')"
-      :help-text="recovery ? t('One of the codes you saved. Each works once.') : t('Six digits')"
-      :name="recovery ? 'recovery-code' : 'code'"
-      :autocomplete="recovery ? 'off' : 'one-time-code'"
-      :error-text="stale ? '' : errorText"
+      :label="t('Recovery code')"
+      :help-text="t('One of the codes you saved. Each works once.')"
+      name="recovery-code"
+      autocomplete="off"
+      :error-text="shownError"
       required
       block
+    />
+    <GTOtpInput
+      v-else
+      v-model="code"
+      :label="t('Code from your app')"
+      :help-text="t('Six digits')"
+      :digit-label="(n: number, total: number) => t('Digit {n} of {total}', { n, total })"
+      :error-text="shownError"
     />
     <div v-if="!appOnly">
       <GTButton variant="link" type="button" @click="other">{{ recovery ? t('Use a code from your app') : t('Use a recovery code instead') }}</GTButton>

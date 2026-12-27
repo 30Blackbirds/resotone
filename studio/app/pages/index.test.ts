@@ -110,7 +110,7 @@ describe('the projects (US-R040)', () => {
     expect(w.get('.ov__sub').text()).toMatch(new RegExp(`^${organisation(0).name} ·\\s+3 projects$`))
     const card = (name: string) => w.findAll('.ov__card').find((c) => c.text().includes(name))!
     expect(card(names[0]!).findAll('.ov__line').map((l) => l.text())).toEqual(['www.example.com', '12 documents · da, en', 'Updated 2 hr ago'])
-    expect(card(names[1]!).findAll('.ov__line').map((l) => l.text())).toEqual(['1 document', 'Updated 2 January 2026'])
+    expect(card(names[1]!).findAll('.ov__line').map((l) => l.text())).toEqual(['1 document', 'Updated 2 Jan 2026'])
     expect(card(names[2]!).findAll('.ov__line')).toHaveLength(0)
     await card(names[1]!).trigger('click')
     expect(openProject).toHaveBeenCalledWith(projects[1])

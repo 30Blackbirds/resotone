@@ -70,21 +70,3 @@ export function suggestMembers(query: string, members: Member[], max = 6): Membe
 export function insertMention(text: string, member: Member): string {
   return text.replace(/@([^\s@]{0,40})$/, `@${member.name} `)
 }
-
-/** A comment's component, or "component deleted" when the body has no such
- *  component any more. */
-export function componentLabel(key: string, keys: Set<string>): { label: string; deleted: boolean } {
-  if (!key) return { label: 'page', deleted: false }
-  return keys.has(key) ? { label: key, deleted: false } : { label: key, deleted: true }
-}
-
-/** Every component _key in a body, nested ones too. */
-export function componentKeys(body: unknown, out = new Set<string>()): Set<string> {
-  if (Array.isArray(body)) body.forEach((v) => componentKeys(v, out))
-  else if (body && typeof body === 'object') {
-    const o = body as Record<string, unknown>
-    if (typeof o._key === 'string') out.add(o._key)
-    Object.values(o).forEach((v) => componentKeys(v, out))
-  }
-  return out
-}

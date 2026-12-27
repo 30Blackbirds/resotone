@@ -5,11 +5,13 @@ import AssetPicker from '~/components/editor/AssetPicker.vue'
 import ComponentList from '~/components/editor/ComponentList.vue'
 import LinkField from '~/components/editor/LinkField.vue'
 import OptionField from '~/components/editor/OptionField.vue'
-import { CONTENT_LOCALES, fieldLabel, MARK_EMPTY } from '~/utils/components'
+import { fieldLabel, MARK_EMPTY } from '~/utils/components'
 import { COMPONENT_EDITOR } from '~/composables/useComponentEditor'
+import { useContentLanguages } from '~/composables/useContentLanguages'
 import { fieldsOf, holdsComponents } from '~/utils/editor/componentTree'
 import { filledIn, SELECTED_PATH } from '~/utils/fieldLayout'
-import { fieldKinds } from '~/utils/media'
+import { FIELD_PROBLEMS, rulesBroken } from '~/utils/fieldProblems'
+import { fieldKinds, languageName } from '~/utils/media'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 // SchemaField renders ONE schema field into an input, driven entirely by the
@@ -21,28 +23,43 @@ import type { BlockType, Field } from '~/composables/useResonans'
 // `path` is the field's location in the document body ("seoTitle",
 // "body.2.heading"). Visual editing uses it to jump from a click in the preview
 // to this field; it is optional so the field still works outside the editor.
-const { t } = useT()
-// locale: show a translated field in this language only (a language menu
-// outside chooses it); without it every language is shown.
-const props = defineProps<{ field: Field; modelValue: unknown; blockDefs?: BlockType[]; path?: string; locale?: string; /** Shown instead of the field's own label. */ heading?: string }>()
+// A translated field shows the language being edited (US-R120).
+const { t, locale: speaks } = useT()
+const props = defineProps<{ field: Field; modelValue: unknown; blockDefs?: BlockType[]; path?: string; /** Shown instead of the field's own label. */ heading?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [unknown] }>()
 
 // The field's label as editors see it; every input of the field is named by it.
 const fieldName = computed(() => fieldLabel(props.field))
 const labelId = useId()
-const shownLocales = computed(() => (props.locale ? [props.locale] : [...CONTENT_LOCALES]))
+const { language, languages, main } = useContentLanguages()
 
 // The field is empty and blocks publishing (US-R132).
 const markEmpty = inject(MARK_EMPTY, null)
-const { info } = useInstallation()
 const missing = computed(() => {
-  if (!markEmpty?.value || filledIn(props.field, props.modelValue, info.value?.defaultLocale)) return false
+  if (!markEmpty?.value || filledIn(props.field, props.modelValue, main.value)) return false
   // Publishing takes a missing single component as one with nothing filled in,
   // so it is the required fields inside it that are empty (US-R233).
   return props.field.type === 'component'
     ? fieldsOf(props.field.component ?? '', props.blockDefs ?? []).some((f) => f.required)
     : !!props.field.required
 })
+
+const missingText = computed(() =>
+  props.field.i18n && languages.value.length > 1
+    ? t('{field} is required in {language}. The document cannot be published while it is empty.', { field: fieldName.value, language: languageName(main.value, speaks.value) })
+    : t('{field} is required. The document cannot be published while it is empty.', { field: fieldName.value }),
+)
+
+// The rules the value breaks, as the API says them (US-R113). They block
+// publishing, never saving.
+const allProblems = inject(FIELD_PROBLEMS, null)
+const broken = computed(() => (allProblems?.value.length && props.path ? rulesBroken(t, allProblems.value, props.field, props.path, fieldName.value, language.value) : []))
+const brokenId = useId()
+/** Ties the text to what it is about: the box typed in, else the whole field. */
+const ONE_BOX: Field['type'][] = ['string', 'text', 'richtext', 'number', 'date', 'datetime', 'url', 'mediaEmbed', 'reference']
+const saying = computed(() => (broken.value.length ? { 'aria-describedby': brokenId } : {}))
+const said = computed(() => (broken.value.length ? { ...saying.value, 'aria-invalid': 'true' as const } : {}))
+const around = computed(() => (broken.value.length && !ONE_BOX.includes(props.field.type) ? { ...saying.value, role: 'group', 'aria-labelledby': labelId } : {}))
 
 const holds = computed(() => holdsComponents(props.field))
 // A Viewer reads: every control in the field is off (US-R113). A list of
@@ -52,28 +69,25 @@ const locked = computed(() => canEdit?.value === false && !holds.value)
 
 const selected = inject(SELECTED_PATH, null)
 
-// i18n string/text render as per-locale inputs; i18n richtext gets its own
-// per-locale rich-text editors (handled separately below).
-const isI18nScalar = computed(
-  () => !!props.field.i18n && ['string', 'text'].includes(props.field.type),
-)
-const isI18nRich = computed(() => !!props.field.i18n && props.field.type === 'richtext')
+const isI18nScalar = computed(() => !!props.field.i18n && ['string', 'text'].includes(props.field.type))
 
 function set(v: unknown) {
   emit('update:modelValue', v)
 }
 
-// i18n value is a locale-keyed object; read/write one locale.
-function i18nVal(loc: string): string {
-  const o = props.modelValue as Record<string, string> | undefined
-  return (o && typeof o === 'object' ? o[loc] : '') ?? ''
-}
+// A translated value is an object by language. Only the language on screen is
+// written: the others stay, also one the project no longer has.
+const texts = computed(() => {
+  const v = props.modelValue
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {}
+})
+const i18nText = computed(() => texts.value[language.value] ?? '')
 // A text that is emptied is no value, so it does not stand in the way of
 // another type for the field later (US-R219).
-function setI18n(loc: string, v: string) {
-  const o = { ...((props.modelValue as Record<string, string>) || {}) }
-  if (v) o[loc] = v
-  else delete o[loc]
+function setI18n(v: string) {
+  const o = { ...texts.value }
+  if (v) o[language.value] = v
+  else delete o[language.value]
   set(Object.keys(o).length ? o : undefined)
 }
 
@@ -183,53 +197,51 @@ const urlInvalid = computed(() => {
     :class="{ 'rz-field--on': path && selected === path }"
     :disabled="locked || undefined"
     :data-field-path="path"
+    v-bind="around"
   >
     <label :id="labelId" class="rz-field__label">
       {{ heading ?? fieldName }}
       <span v-if="field.required" style="color: var(--rz-danger)">*</span>
-      <span class="rz-chip" v-if="field.i18n">i18n</span>
+      <span class="rz-chip" v-if="field.i18n">{{ languages.length > 1 ? language : 'i18n' }}</span>
       <span class="rz-chip">{{ field.type }}</span>
     </label>
 
-    <!-- i18n scalar: one input per locale -->
+    <!-- a translated text: the language being edited -->
     <template v-if="isI18nScalar">
-      <div v-for="loc in shownLocales" :key="loc" style="margin-bottom: 6px">
-        <textarea :aria-label="`${fieldName} (${loc})`"
-          v-if="field.type !== 'string'"
-          class="rz-textarea"
-          :placeholder="loc"
-          :value="i18nVal(loc)"
-          @input="setI18n(loc, ($event.target as HTMLTextAreaElement).value)"
-        />
-        <input :aria-label="`${fieldName} (${loc})`"
-          v-else
-          class="rz-input"
-          :placeholder="loc"
-          :value="i18nVal(loc)"
-          @input="setI18n(loc, ($event.target as HTMLInputElement).value)"
-        />
-      </div>
+      <textarea
+        v-if="field.type !== 'string'"
+        v-bind="said"
+        :aria-label="`${fieldName} (${language})`"
+        class="rz-textarea"
+        :lang="language"
+        :value="i18nText"
+        @input="setI18n(($event.target as HTMLTextAreaElement).value)"
+      />
+      <input
+        v-else
+        v-bind="said"
+        :aria-label="`${fieldName} (${language})`"
+        class="rz-input"
+        :lang="language"
+        :value="i18nText"
+        @input="setI18n(($event.target as HTMLInputElement).value)"
+      />
     </template>
-
-    <!-- i18n richtext: one rich-text editor per locale -->
-    <template v-else-if="isI18nRich">
-      <div v-for="loc in shownLocales" :key="loc" style="margin-bottom: 8px">
-        <div class="rz-field__hint" style="margin-bottom: 3px">{{ loc }}</div>
-        <RichTextField :model-value="i18nVal(loc)" :readonly="locked" @update:model-value="(v: string) => setI18n(loc, v)" />
-      </div>
-    </template>
-
-    <!-- non-i18n richtext -->
+    <!-- Each language has an editor of its own: what is typed in one is never
+         written to the other when the language is switched. -->
     <RichTextField
       v-else-if="field.type === 'richtext'"
-      :model-value="scalar"
+      :key="field.i18n ? language : ''"
+      v-bind="said"
+      :model-value="field.i18n ? i18nText : scalar"
       :readonly="locked"
-      @update:model-value="(v: unknown) => set(v)"
+      @update:model-value="(v: string) => (field.i18n ? setI18n(v) : set(v))"
     />
 
     <!-- non-i18n scalars -->
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'string'"
+      v-bind="said"
       class="rz-input"
       :type="field.format === 'email' ? 'email' : 'text'"
       :value="scalar"
@@ -237,12 +249,14 @@ const urlInvalid = computed(() => {
     />
     <textarea :aria-labelledby="labelId"
       v-else-if="field.type === 'text'"
+      v-bind="said"
       class="rz-textarea"
       :value="scalar"
       @input="set(($event.target as HTMLTextAreaElement).value || undefined)"
     />
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'number'"
+      v-bind="said"
       class="rz-input"
       type="number"
       :value="scalar"
@@ -250,6 +264,7 @@ const urlInvalid = computed(() => {
     />
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'date' && !field.includeTime"
+      v-bind="said"
       :min="field.earliest"
       :max="field.latest"
       class="rz-input"
@@ -259,6 +274,7 @@ const urlInvalid = computed(() => {
     />
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'datetime' || field.type === 'date'"
+      v-bind="said"
       class="rz-input"
       type="datetime-local"
       :value="datetimeLocal"
@@ -266,6 +282,7 @@ const urlInvalid = computed(() => {
     />
     <template v-else-if="field.type === 'url'">
       <input :aria-labelledby="labelId"
+        v-bind="said"
         class="rz-input"
         type="url"
         placeholder="https://"
@@ -278,6 +295,7 @@ const urlInvalid = computed(() => {
     </template>
     <template v-else-if="field.type === 'mediaEmbed'">
       <input :aria-labelledby="labelId"
+        v-bind="said"
         class="rz-input"
         :placeholder="t('Paste a link or embed code')"
         :value="embedText"
@@ -312,6 +330,7 @@ const urlInvalid = computed(() => {
     <AssetPicker v-else-if="field.type === 'asset'" :model-value="modelValue" :require-alt="field.requireAlt" :kinds="fieldKinds(field.assetKinds)" @update:model-value="set" />
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'reference'"
+      v-bind="said"
       class="rz-input"
       :placeholder="t('{ref} id', { ref: refTypes })"
       :value="scalar"
@@ -337,6 +356,7 @@ const urlInvalid = computed(() => {
       </div>
       <input :aria-labelledby="labelId"
         v-model="newItem"
+        data-own-undo
         class="rz-input"
         :placeholder="t('Add and press Enter')"
         @keydown.enter.prevent="addItem"
@@ -346,15 +366,16 @@ const urlInvalid = computed(() => {
 
     <!-- array of objects (non-block): JSON fallback until a repeater UI lands -->
     <template v-else-if="field.type === 'array'">
-      <textarea :aria-labelledby="labelId" class="rz-textarea" style="min-height: 160px; font-family: ui-monospace, monospace" v-model="jsonText" @blur="commitJson" />
+      <textarea :aria-labelledby="labelId" class="rz-textarea" style="min-height: 160px; font-family: ui-monospace, monospace" v-model="jsonText" data-own-undo @blur="commitJson" />
       <p v-if="jsonError" class="rz-field__hint" style="color: var(--rz-danger)">{{ jsonError }}</p>
       <p class="rz-field__hint">{{ t('Array field. A repeater UI will follow in a later increment.') }}</p>
     </template>
 
     <p v-else class="rz-field__hint">{{ t('Unknown field type: {type}', { type: field.type }) }}</p>
-    <p v-if="missing" class="rz-field__hint rz-field__missing">
-      {{ t('{field} is required. The document cannot be published while it is empty.', { field: fieldName }) }}
-    </p>
+    <div v-if="broken.length" :id="brokenId" class="rz-field__hint rz-field__broken">
+      <p v-for="b in broken" :key="b">{{ b }}</p>
+    </div>
+    <p v-if="missing" class="rz-field__hint rz-field__missing">{{ missingText }}</p>
     <p v-if="field.help" class="rz-field__hint">{{ field.help }}</p>
   </component>
 </template>
@@ -365,6 +386,12 @@ fieldset.rz-field {
   margin-inline: 0;
   padding: 0;
   border: 0;
+}
+.rz-field__broken {
+  color: var(--rz-danger);
+}
+.rz-field__broken p {
+  margin: 0;
 }
 .rz-field--on > .rz-field__label {
   color: var(--rz-primary);

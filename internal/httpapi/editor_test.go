@@ -114,7 +114,7 @@ func TestSaveDraftRefusals(t *testing.T) {
 		want string
 	}{
 		{"slug taken", map[string]any{"slug": "about"}, http.StatusConflict, "That slug is used by About"},
-		{"bad slug", map[string]any{"slug": "café"}, http.StatusBadRequest, "invalid slug"},
+		{"bad slug", map[string]any{"slug": "café"}, http.StatusBadRequest, "invalid_slug"},
 		{"wrong shape", map[string]any{"body": map[string]any{"nope": 1}}, http.StatusUnprocessableEntity, "invalid_value"},
 		{"empty title", map[string]any{"title": ""}, http.StatusBadRequest, "invalid input"},
 	}

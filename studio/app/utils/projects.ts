@@ -33,6 +33,9 @@ export function summaryLines(t: Translate, ago: (iso: string) => string, s: Proj
   ].filter(Boolean)
 }
 
+/** Why what was typed as a project's languages cannot be used. */
+export const languageCodesOnly = (t: Translate) => t('Use language codes such as da or en-GB, with commas between, at most 50.')
+
 /** Which field of a project the API refused, and why; null when the refusal is
  *  about something else. */
 export function fieldRefusal(t: Translate, e: unknown): { field: 'siteUrl' | 'locales' | 'source' | 'home'; text: string } | null {
@@ -40,7 +43,7 @@ export function fieldRefusal(t: Translate, e: unknown): { field: 'siteUrl' | 'lo
     case 'invalid_site_url':
       return { field: 'siteUrl', text: t('Enter the address of a site, such as https://www.example.com.') }
     case 'invalid_locales':
-      return { field: 'locales', text: t('Use language codes such as da or en-GB, with commas between, at most 50.') }
+      return { field: 'locales', text: languageCodesOnly(t) }
     case 'source_not_found':
       return { field: 'source', text: t('That project is gone, or you can no longer open it. Choose another.') }
     case 'not_a_page':

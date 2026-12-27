@@ -60,7 +60,10 @@ async function press(text: string) {
   await button(text)!.trigger('click')
   await flushPromises()
 }
+/** The first of the six boxes for a code: a password manager fills that one. */
+const digits = () => w.get('[role="group"][aria-label="Code from your app"]')
 async function fill(name: string, value: string) {
+  if (name === 'code') return digits().get('input').setValue(value)
   await w.get(`input[name="${name}"]`).setValue(value)
 }
 async function submit() {
@@ -90,17 +93,26 @@ describe('the code field', () => {
   const field = (props = {}) => (w = mount(AccountCodeField, { props: { modelValue: '', ...props }, global, attachTo: document.body }))
   it('lets the phone and the password manager fill a code from an app', () => {
     const input = field({ errorText: 'That code did not work.' }).get('input')
-    expect(input.attributes()).toMatchObject({ autocomplete: 'one-time-code', 'aria-invalid': 'true' })
-    expect(input.element.inputMode).toBe('numeric')
-    expect(input.attributes('maxlength')).toBeUndefined() // a pasted "123 456" stays whole
+    expect(input.attributes()).toMatchObject({ autocomplete: 'one-time-code', inputmode: 'numeric', 'aria-invalid': 'true' })
     expect(w.get('[role="alert"]').text()).toBe('That code did not work.')
     expect(w.get('label').attributes('for')).toBe(input.attributes('id'))
+  })
+  it('has six named boxes, which one autofilled or pasted code fills', async () => {
+    field()
+    const boxes = w.findAll('input')
+    expect(boxes.map((b) => b.attributes('aria-label'))).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Digit ${n} of 6`))
+    await boxes[0]!.setValue('123456')
+    expect(w.emitted('update:modelValue')!.at(-1)).toEqual(['123456'])
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '654 321' } })
+    boxes[2]!.element.dispatchEvent(paste)
+    expect(w.emitted('update:modelValue')!.at(-1)).toEqual(['654321'])
   })
   it('takes a recovery code instead, with letters, and not where only the app will do', async () => {
     field({ modelValue: '12', errorText: 'That code did not work.' })
     await press('Use a recovery code instead')
     const input = w.get('input')
-    expect(input.element.inputMode).toBe('text')
+    expect(input.attributes('inputmode')).toBeUndefined()
     expect(w.find('[role="alert"]').exists()).toBe(false)
     await w.setProps({ errorText: '' })
     await w.setProps({ errorText: 'That code did not work.' })
@@ -118,7 +130,7 @@ describe('setting an app up', () => {
   it('asks for the password, shows the QR code and the key, and then the recovery codes once', async () => {
     await open(none)
     await press('Set up an app')
-    expect(w.find('input[name="code"]').exists()).toBe(false)
+    expect(w.find('[role="group"]').exists()).toBe(false)
     await vi.waitFor(() => expect(document.activeElement).toBe(w.get('input[name="current-password"]').element))
     await fill('current-password', 'pw')
     await submit()

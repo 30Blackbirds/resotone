@@ -23,7 +23,7 @@ document editor (scalars + field-level da/en). **Sequenced next** (waiting on
 
 - Rich-text block editor (GTRichText) — currently a plain textarea.
 - grundtone theme mapped onto the theming variables.
-- Asset picker (asset/reference fields currently take an id).
+- A picker for reference fields (they currently take an id).
 - Email doc-type authoring (Beslutning R amendment).
 
 ## The components of a page
@@ -34,6 +34,14 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
   copying and removing one. Pure functions; a component is known by its `_key`, never by its place.
 - `app/composables/useComponentEditor.ts` — the selection, the limits of a field (**Fewest** and
   **Most**) and what a change says. Every change is one step of `useDraftEditor`'s undo.
+- `app/utils/editor/undo.ts` — the steps back, for the page and for one field of it. They reach back
+  to when the page was opened, past a save too. `useEditorHistory.ts` decides what ⌘Z is about: the
+  field with the cursor first, then the page. A box whose text is not in the document has
+  `data-own-undo`, and keeps the browser's own.
+- `app/composables/useContentLanguages.ts` — the languages of the project and the one being edited:
+  one choice for the panel, the page and the JSON.
+- `app/composables/useBodyProblems.ts` — the rules the values on screen break, said under each field.
+  The API is asked (`POST /api/v1/problems`), so no rule is written in Studio.
 - `app/components/editor/ComponentPanel.vue` — the path, the buttons and the fields of the selected
   component. `ComponentList.vue` is a field that holds components, `LayersPanel.vue` the tree.
 

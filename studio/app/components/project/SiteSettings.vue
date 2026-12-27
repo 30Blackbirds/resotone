@@ -3,6 +3,7 @@
 // is kept by its id, so a new address does not lose it. In the bin it counts
 // as not chosen, and counts again once it is restored.
 import { GTAlert, GTButton, GTSelect, GTStack } from '@grundtone/vue'
+import { useContentLanguages } from '~/composables/useContentLanguages'
 import LanguagesField from '~/components/project/LanguagesField.vue'
 import type { HomePage } from '~/composables/useResonans'
 import { usePages } from '~/composables/usePages'
@@ -19,6 +20,9 @@ const home = ref<HomePage | null>(null)
 const page = ref('')
 const locales = ref<string[]>([])
 let savedLocales: string[] = []
+const { own: inUse } = useContentLanguages()
+/** Typed in Languages and not a language code yet. */
+const unfinished = ref('')
 const { pages, read } = usePages()
 const errors = reactive({ home: '', locales: '', other: '' })
 const note = ref('')
@@ -39,7 +43,8 @@ function show(h: HomePage) {
   page.value = h.documentId ?? ''
 }
 function showLocales(list: string[]) {
-  locales.value = savedLocales = list
+  // The editor under this window offers the same list.
+  locales.value = savedLocales = inUse.value = list
 }
 
 onMounted(async () => {
@@ -53,6 +58,7 @@ onMounted(async () => {
 })
 
 async function save() {
+  if (unfinished.value.trim()) return // the field says why
   busy.value = true
   Object.assign(errors, { home: '', locales: '', other: '' })
   note.value = ''
@@ -90,7 +96,7 @@ async function save() {
           ? t('The page you chose is in the bin or deleted, so the project opens on "{title}". Restore the page, or choose another.', { title: home.document.title })
           : t('The page you chose is in the bin or deleted, so the project opens on the list of content. Restore the page, or choose another.') }}
       </GTAlert>
-      <LanguagesField v-model="locales" :error-text="errors.locales" :disabled="!canChange || !home" />
+      <LanguagesField v-model="locales" v-model:text="unfinished" :error-text="errors.locales" :disabled="!canChange || !home" />
       <div v-if="canChange" class="ps__save">
         <GTButton type="submit" variant="primary" :loading="busy" :disabled="!home">{{ t('Save') }}</GTButton>
         <span role="status" class="rz-field__hint">{{ note }}</span>

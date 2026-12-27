@@ -8,6 +8,7 @@ import AssetCard from '~/components/editor/AssetCard.vue'
 import { assetIdOf } from '~/utils/editor/assetValue'
 import { movedText, moveItems } from '~/utils/grundtoneTexts'
 import type { FileKind, MediaAsset } from '~/utils/media'
+import { track } from '~/utils/telemetry'
 
 const props = defineProps<{ modelValue: unknown; name: string; requireAlt?: boolean; kinds?: FileKind[] }>()
 const emit = defineEmits<{ 'update:modelValue': [unknown[]] }>()
@@ -35,6 +36,7 @@ async function add() {
   const picked = await overlay.open({ kinds: props.kinds, multiple: true, startUpload: !values.value.length })
   const files = await prompt.value!.accept(picked ?? [], !!props.requireAlt)
   if (!files.length) return
+  track('editor.asset_picked', { files: files.length })
   for (const a of files) known.set(a.id, a)
   emit('update:modelValue', [...values.value, ...files.map((a) => a.id)])
 }

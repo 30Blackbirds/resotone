@@ -392,6 +392,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"POST /api/v1/api-keys":                          `{"name":"x","role":"viewer"}`,
 		"POST /api/v1/invitations":                       `{"email":"` + aPerson.Email + `","role":"viewer"}`,
 		"POST /api/v1/preview/envelope":                  `{"type":"post","body":{}}`,
+		"POST /api/v1/problems":                          `{"type":"post","body":{}}`,
 		"POST /api/v1/webhooks":                          `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
 		"POST /api/v1/lists":                             `{"name":"genres"}`,
 		"PATCH /api/v1/lists/{list}":                     `{"label":"Genres"}`,
@@ -455,8 +456,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 110 {
-		t.Fatalf("checked %d store routes, want 110 (117 routes, 7 not walked here)", checked)
+	if checked != 111 {
+		t.Fatalf("checked %d store routes, want 111 (118 routes, 7 not walked here)", checked)
 	}
 }
 

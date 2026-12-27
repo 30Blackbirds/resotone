@@ -421,7 +421,7 @@ func Run(ctx context.Context) error {
 		schedulesDone := make(chan struct{})
 		go func() {
 			defer close(schedulesDone)
-			content.RunSchedules(scheduleCtx, ed, httpapi.ScheduleCheck(httpapi.Deps{Store: store, Schemas: fresh, Media: mediaSvc, Lists: listSvc, DefaultLocale: cfg.DefaultLocale}), content.ScheduleInterval, logger)
+			content.RunSchedules(scheduleCtx, ed, httpapi.ScheduleCheck(httpapi.Deps{Store: store, Schemas: fresh, Media: mediaSvc, Lists: listSvc, Settings: settingsStore, DefaultLocale: cfg.DefaultLocale}), content.ScheduleInterval, logger)
 		}()
 		defer func() {
 			stopSchedules()

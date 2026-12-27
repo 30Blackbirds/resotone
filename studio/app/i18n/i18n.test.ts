@@ -216,7 +216,7 @@ describe('dates (US-R011 AC-1)', () => {
     ['2026-12-20T11:55:00Z', '5 min ago', '5 min. siden'],
     ['2026-12-20T09:00:00Z', '3 hr ago', '3 timer siden'],
     ['2026-12-19T12:00:00Z', '1 day ago', '1 dag siden'],
-    ['2026-11-01T12:00:00Z', '1 November 2026', '1. november 2026'],
+    ['2026-11-01T12:00:00Z', '1 Nov 2026', '1. nov. 2026'],
     // A server whose clock is ahead has not saved in the future.
     ['2026-12-20T12:05:00Z', 'now', 'nu'],
   ])('say how long ago %s was', (iso, en, da) => {
@@ -228,9 +228,10 @@ describe('dates (US-R011 AC-1)', () => {
   it("use the reader's own time zone, not grundtone's", () => {
     const now = new Date('2026-12-20T12:00:00Z')
     vi.stubEnv('TZ', 'Pacific/Auckland')
-    expect(formatAgo('en', '2026-11-01T12:00:00Z', now)).toBe('2 November 2026')
+    expect(formatAgo('en', '2026-11-01T12:00:00Z', now)).toBe('2 Nov 2026')
+    expect(formatDate('en', '2026-11-01T12:00:00Z')).toBe('2 Nov 2026')
     vi.stubEnv('TZ', 'America/Los_Angeles')
-    expect(formatAgo('en', '2026-11-01T02:00:00Z', now)).toBe('31 October 2026')
+    expect(formatAgo('en', '2026-11-01T02:00:00Z', now)).toBe('31 Oct 2026')
     vi.unstubAllEnvs()
   })
 })

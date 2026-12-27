@@ -6,6 +6,7 @@
 // inside either, so all of them follow the same settings.
 import { GTTabPanel, GTTabs } from '@grundtone/vue'
 import SchemaField from '~/components/SchemaField.vue'
+import { useContentLanguages } from '~/composables/useContentLanguages'
 import { usePages } from '~/composables/usePages'
 import { SELECTED_PATH, groupFields, groupLabel, groupOf, visibleFields } from '~/utils/fieldLayout'
 import type { BlockType, Field } from '~/composables/useResonans'
@@ -16,16 +17,15 @@ const props = defineProps<{
   blockDefs?: BlockType[]
   /** Where these fields sit in the document's body; empty at the top. */
   path?: string
-  locale?: string
 }>()
 const emit = defineEmits<{ update: [name: string, value: unknown] }>()
 
 const { t } = useT()
-const { info } = useInstallation()
+const { main } = useContentLanguages()
 // Every Link field in here, however deep, shares one list of pages.
 usePages()
 
-const shown = computed(() => visibleFields(props.fields, props.values, info.value?.defaultLocale))
+const shown = computed(() => visibleFields(props.fields, props.values, main.value))
 const groups = computed(() => groupFields(shown.value))
 // The tabs' ids are this form's own, by the group's place among all of them:
 // forms sit inside each other, and a group may be called anything.
@@ -67,7 +67,6 @@ watch(
             :class="{ 'ff__half': f.width === 'half' }"
             :field="f"
             :path="pathOf(f)"
-            :locale="locale"
             :block-defs="blockDefs ?? []"
             :model-value="values[f.name]"
             @update:model-value="(v: unknown) => emit('update', f.name, v)"

@@ -7,7 +7,7 @@
 // them. Until they choose, and on the sign-in screens, the installation's
 // applies: NUXT_PUBLIC_EDITOR_LOCALE. This is the language of the interface
 // only, not of the content being edited.
-import { formatRelativeTime } from '@grundtone/utils'
+import { formatDate as writeDate, formatRelativeTime } from '@grundtone/utils'
 import type { Me } from '~/composables/useResonans'
 import { pickLanguage } from '~/i18n/languages'
 import type { TParams, Translate } from '~/utils/shell'
@@ -25,11 +25,14 @@ export function translate(locale: string, key: string, params?: TParams): string
   })
 }
 
+/** The reader's own time zone; grundtone's own is Copenhagen's. */
+const zone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone
+
 /** A date, or a date and time, as the language writes it; '' for none. */
 export function formatDate(locale: string, iso: string | null | undefined, time = false): string {
   if (!iso) return ''
   const { code, format } = pickLanguage(locale)
-  return new Date(iso).toLocaleString(format ?? code, { dateStyle: 'medium', ...(time ? { timeStyle: 'short' } : {}) })
+  return writeDate(iso, { locale: format ?? code, dateStyle: 'medium', time, timeZone: zone() })
 }
 
 /** How long ago, as the language writes it: "5 min ago", and the date after a
@@ -41,7 +44,8 @@ export function formatAgo(locale: string, iso: string, now = new Date()): string
     now,
     locale: format ?? code,
     style: 'short',
-    timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+    dateStyle: 'medium',
+    timeZone: zone(),
   })
 }
 

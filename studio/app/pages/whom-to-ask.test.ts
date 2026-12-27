@@ -31,6 +31,8 @@ await stubManage({
   schema: async () => ({ docTypes: [{ type: 'page', fields: [] }], blocks: [] }),
   getPreviewSettings: async () => null,
   documentProblems: async () => [],
+  locales: async () => [],
+  bodyProblems: async () => [],
   editor: {
     members: async () => [],
     draft: async () => ({ id: 'd1', type: 'page', title: album(0).title, slug: 'd1', status: 'draft', version: 1, body: {} }),

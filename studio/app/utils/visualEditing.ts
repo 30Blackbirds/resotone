@@ -103,10 +103,11 @@ export function parseBridgeMessage(
 }
 
 /** A copy of the body with the text typed on the page set at a body path.
- *  A translated value ({da, en}) gets the text in `locale` only. An emptied
- *  text stores no value, as in the form (SchemaField). Returns null
- *  when the path does not lead to a text: the page cannot create fields. */
-export function setText(body: Record<string, unknown>, path: string, value: string, locale: string): Record<string, unknown> | null {
+ *  A translated field ({da, en}) gets the text in `locale` only; without one
+ *  the field has a single text. An emptied text stores no value, as in the
+ *  form (SchemaField). Returns null when the path does not lead to a text: the
+ *  page cannot create fields. */
+export function setText(body: Record<string, unknown>, path: string, value: string, locale?: string): Record<string, unknown> | null {
   if (!isValidPath(path)) return null
   const segs = path.split('.')
   const out = cloneJson(body)
@@ -123,10 +124,14 @@ export function setText(body: Record<string, unknown>, path: string, value: stri
     if (value || Array.isArray(o)) o[key] = value
     else delete o[key]
   }
-  if (typeof cur === 'string' || cur === undefined || cur === null) put(parent, last)
-  else if (typeof cur === 'object' && !Array.isArray(cur)) {
-    put(cur as Record<string, unknown>, locale)
-    if (!Object.keys(cur).length) delete parent[last]
-  } else return null
+  const isText = typeof cur === 'string' || cur === undefined || cur === null
+  if (Array.isArray(cur) || (!isText && (typeof cur !== 'object' || !locale))) return null
+  if (!locale) put(parent, last)
+  else {
+    const texts = isText ? {} : (cur as Record<string, unknown>)
+    put(texts, locale)
+    if (Object.keys(texts).length) parent[last] = texts
+    else delete parent[last]
+  }
   return out
 }
