@@ -1,3 +1,11 @@
+# [4.1.0](https://github.com/30blackbirds/resotone/compare/v4.0.0...v4.1.0) (2026-12-27)
+
+
+### Features
+
+* **studio:** use Grundtone 3.19.0 for times and language codes ([700eabd](https://github.com/30blackbirds/resotone/commit/700eabd3c59fcb5f236e5b9b915c072cac92a4c6))
+* switch an asset field between one file and several while it is in use ([136c79c](https://github.com/30blackbirds/resotone/commit/136c79cc7dbbbd2c4c17a54802253f48b00ead01))
+
 # [4.0.0](https://github.com/30blackbirds/resotone/compare/v3.38.0...v4.0.0) (2026-12-26)
 
 
