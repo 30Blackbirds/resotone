@@ -96,6 +96,8 @@ type API struct {
 // is shown to pass on when no mail was sent (decision on C-13).
 type InvitationLinks interface {
 	MailInvitation(ctx context.Context, in Invitation, token, inviter string) (link string, mailed bool, err error)
+	// UndeliveredInvitations is those of ids whose mail was given up.
+	UndeliveredInvitations(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error)
 }
 
 // createdInvitation is a new invitation and how its link was delivered.
@@ -618,6 +620,20 @@ func (a *API) ListInvitations(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	if a.Links != nil {
+		ids := make([]uuid.UUID, len(out))
+		for i := range out {
+			ids[i] = out[i].ID
+		}
+		failed, err := a.Links.UndeliveredInvitations(r.Context(), ids)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		for i := range out {
+			out[i].MailFailed = failed[out[i].ID]
+		}
 	}
 	noStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{"invitations": out})

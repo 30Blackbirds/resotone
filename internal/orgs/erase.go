@@ -24,7 +24,7 @@ import (
 //	account_apps         deleted (the secret of the app that gives codes)
 //	account_app_setups   deleted
 //	account_recovery_codes  deleted
-//	mail_outbox          mails to any of the person's addresses deleted
+//	mail_outbox          mails to any of the person's addresses, and about them, deleted
 //	org_invitations      address replaced, open ones revoked
 //	users (per project)  name, address and identity replaced, roles deleted
 //	invitations (same)   address replaced, open ones revoked
@@ -69,7 +69,7 @@ func (t *txn) eraseIfAlone(person uuid.UUID) (bool, error) {
 	}
 	slices.Sort(addrs)
 	addrs = slices.Compact(addrs)
-	if err := t.eraseMail(addrs); err != nil {
+	if err := t.eraseMail(person, addrs); err != nil {
 		return false, err
 	}
 	if err := t.eraseOrgInvitations(person, addrs); err != nil {
@@ -111,16 +111,14 @@ func (t *txn) eraseAccount(person uuid.UUID) ([]string, error) {
 	return addrs, nil
 }
 
-// eraseMail deletes every queued or sent mail to one of addrs: the outbox
-// holds the address, the subject and, until it is sent, the body.
-func (t *txn) eraseMail(addrs []string) error {
-	if len(addrs) == 0 {
-		return nil
-	}
+// eraseMail deletes every queued or sent mail to one of addrs or about the
+// person: the outbox holds the address, the subject and, until it is sent, the
+// body.
+func (t *txn) eraseMail(person uuid.UUID, addrs []string) error {
 	if err := t.scope("app.auth", "on"); err != nil {
 		return err
 	}
-	if _, err := t.Exec(t.ctx, `delete from resonans_app.mail_outbox where lower(to_addr) = any($1)`, addrs); err != nil {
+	if _, err := t.Exec(t.ctx, `delete from resonans_app.mail_outbox where lower(to_addr) = any($1) or about = $2`, addrs, person); err != nil {
 		return fmt.Errorf("orgs: erase mail: %w", err)
 	}
 	return nil

@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/30blackbirds/resotone/internal/app"
+	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/mcpserver"
 )
 
@@ -145,7 +147,7 @@ func runAdmin(args []string) int {
 	fs.StringVar(&o.Project, "project", "", "project uuid (grant: default RESONANS_TENANT_ID in single-tenant mode)")
 	fs.StringVar(&o.Project, "tenant", "", "the same as --project (the name before organisations)")
 	fs.StringVar(&o.Org, "org", "", "organisation id or slug")
-	fs.StringVar(&o.To, "to", "", "target organisation id or slug (project-move)")
+	fs.StringVar(&o.To, "to", "", "project-move: target organisation id or slug; mail-check: the address")
 	fs.StringVar(&o.Name, "name", "", "display name")
 	fs.StringVar(&o.Slug, "slug", "", "address (slug)")
 	fs.StringVar(&o.ID, "id", "", "project-create: adopt this id (an existing tenant id)")
@@ -249,6 +251,9 @@ Usage:
                         remove the app and the recovery codes of a person who
                         signs in with Resotone's own account and lost both;
                         ends their sessions
+  resotone admin mail-check --to ADDRESS
+                        send one test mail through the configured mail server
+                        now, and say what went wrong if it is not taken
   resotone seed         insert the demo dataset (RESONANS_SEED_TENANT) and exit
   resotone richtext-backfill [--apply]
                         store the rich text of documents and drafts from before
@@ -264,11 +269,17 @@ Usage:
 // only; the log goes to stderr and never holds a key, an argument or a result.
 func runMCP() int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	apiKey, keyErr := config.Secret("RESOTONE_API_KEY")
+	deliveryToken, tokenErr := config.Secret("RESOTONE_DELIVERY_TOKEN")
+	if err := errors.Join(keyErr, tokenErr); err != nil {
+		fmt.Fprintln(os.Stderr, "mcp:", err)
+		return 2
+	}
 	client, err := mcpserver.NewClient(mcpserver.Config{
 		BaseURL:       os.Getenv("RESOTONE_URL"),
-		APIKey:        os.Getenv("RESOTONE_API_KEY"),
+		APIKey:        apiKey,
 		Tenant:        os.Getenv("RESOTONE_TENANT_ID"),
-		DeliveryToken: os.Getenv("RESOTONE_DELIVERY_TOKEN"),
+		DeliveryToken: deliveryToken,
 		UploadDir:     os.Getenv("RESOTONE_UPLOAD_DIR"),
 		Version:       app.Version(),
 	})

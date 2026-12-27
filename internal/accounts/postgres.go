@@ -138,6 +138,20 @@ func (s *PostgresStore) LinkEmail(ctx context.Context, hash []byte, purpose Purp
 	return email, nil
 }
 
+// PendingEmail reads the address of the person's open address change.
+func (s *PostgresStore) PendingEmail(ctx context.Context, person uuid.UUID, now time.Time) (string, error) {
+	var email string
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select email from resonans_app.auth_links
+			where person_id = $1 and purpose = $2 and used_at is null and expires_at > $3
+			order by created_at desc limit 1`, person, string(PurposeEmailChange), now).Scan(&email)
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("accounts: pending address: %w", err)
+	}
+	return email, nil
+}
+
 // useLink spends a link in tx.
 func useLink(ctx context.Context, tx pgx.Tx, hash []byte, purposes []Purpose, now time.Time) (Link, error) {
 	l := Link{Hash: hash}
@@ -172,11 +186,15 @@ func purposeNames(purposes []Purpose) []string {
 	return ps
 }
 
-// endLinks ends every unused link and half-finished sign-in of a person: a new
-// password or address makes each one from before it useless.
-func endLinks(ctx context.Context, tx pgx.Tx, person uuid.UUID, now time.Time) error {
+// endLinks ends every half-finished sign-in of a person and every unused link
+// but the one with hash keep: a new password or address makes each one from
+// before it useless.
+func endLinks(ctx context.Context, tx pgx.Tx, person uuid.UUID, keep []byte, now time.Time) error {
+	if keep == nil {
+		keep = []byte{}
+	}
 	_, err := tx.Exec(ctx, `update resonans_app.auth_links set used_at = $2
-		where person_id = $1 and used_at is null`, person, now)
+		where person_id = $1 and token_hash <> $3 and used_at is null`, person, now, keep)
 	if err != nil {
 		return fmt.Errorf("accounts: end links: %w", err)
 	}
@@ -201,7 +219,7 @@ func setPassword(ctx context.Context, tx pgx.Tx, c PasswordChange, now time.Time
 		where person_id = $1`, c.Person, c.Hash, now); err != nil {
 		return fmt.Errorf("accounts: set password: %w", err)
 	}
-	if err := endLinks(ctx, tx, c.Person, now); err != nil {
+	if err := endLinks(ctx, tx, c.Person, c.KeepLink, now); err != nil {
 		return err
 	}
 	if !c.EndSessions {
@@ -280,7 +298,7 @@ func (s *PostgresStore) SetEmail(ctx context.Context, person uuid.UUID, email st
 		if _, err := tx.Exec(ctx, `update resonans_app.people set email = $2 where id = $1`, person, email); err != nil {
 			return err
 		}
-		return endLinks(ctx, tx, person, now)
+		return endLinks(ctx, tx, person, nil, now)
 	})
 	if isUnique(err) {
 		return errEmailTaken

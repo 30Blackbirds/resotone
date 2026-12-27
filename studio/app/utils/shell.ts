@@ -259,6 +259,8 @@ export interface InstallationInfo {
   supportAddress?: string
   /** Days that what is deleted can be restored; 0 is until it is removed by hand. */
   binRetentionDays: number
+  /** Which optional parts are on (US-R387). */
+  features?: { email: boolean; singleSignOn: boolean; supportAddress: boolean }
   links: { documentation?: string; changelog?: string; reportProblem?: string }
 }
 
@@ -305,6 +307,15 @@ export function reportProblemUrl(base: string, version: string | undefined): str
 export function versionLine(t: Translate, info: InstallationInfo | null, failed: boolean): string {
   if (!info?.version) return failed ? t('Version not available') : ''
   return t('Resotone v{version} · self-hosted', { version: info.version })
+}
+
+/** Which optional parts of the installation are on, over the version
+ *  (US-R387): on or off, never how they are set up. */
+export function featureList(t: Translate, info: InstallationInfo | null): { label: string; value: string }[] {
+  const f = info?.features
+  if (!f) return []
+  const row = (label: string, on: boolean) => ({ label, value: on ? t('on') : t('off') })
+  return [row(t('Email'), f.email), row(t('Single sign-on'), f.singleSignOn), row(t('Support address'), f.supportAddress)]
 }
 
 /** The API reference's example call (US-R161). The key names the project. It is

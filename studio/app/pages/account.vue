@@ -31,15 +31,26 @@ function fill(a: Account) {
   email.value = a.email
 }
 
-/** The state of the app again, leaving what is typed in the form. */
+/** The account again, leaving what is typed in the form. */
 async function reload() {
+  const a = await myAccount()
+  // The address changes elsewhere, when its link is opened. The form follows
+  // unless something is typed in it.
+  if (account.value && email.value === account.value.email) email.value = a.email
+  account.value = a
+}
+async function appChanged() {
   try {
-    const a = await myAccount()
-    if (account.value) account.value = { ...account.value, app: a.app }
+    await reload()
   } catch {
     loadError.value = t('Your account could not be loaded. Try again in a moment.')
   }
 }
+// Whether the link to a new address could be delivered shows after a while.
+useReread(
+  () => (account.value?.pendingEmailFailed ? '' : (account.value?.pendingEmail ?? '')),
+  () => reload().catch(() => {}),
+)
 
 onMounted(async () => {
   await loadConfig()
@@ -102,6 +113,10 @@ const fieldError = (f: string) => (field.value === f ? error.value : '')
           <GTSummaryItem :label="t('Signs in with')">{{ own ? t('Email and password') : t('Single sign-on') }}</GTSummaryItem>
         </GTSummaryList>
 
+        <GTAlert v-if="account.pendingEmailFailed" variant="error" role="alert" class="acc__gap">
+          {{ t('The link to {email} could not be delivered. Check the address and save it again. Your account keeps its address until then.', { email: account.pendingEmail ?? '' }) }}
+        </GTAlert>
+
         <GTAlert v-if="!own" variant="info" class="acc__gap">
           {{ t('Your account is managed by your sign-in provider. Change it there.') }}
         </GTAlert>
@@ -148,7 +163,7 @@ const fieldError = (f: string) => (field.value === f ? error.value : '')
           </div>
         </form>
 
-        <AccountSignInCodes v-if="own && account.app" :app="account.app" class="acc__codes" @changed="reload" />
+        <AccountSignInCodes v-if="own && account.app" :app="account.app" class="acc__codes" @changed="appChanged" />
       </template>
     </section>
   </div>

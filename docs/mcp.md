@@ -24,6 +24,9 @@ resotone mcp
 | `RESOTONE_TENANT_ID` | with the delivery token | The tenant's id, sent as `X-Scope-OrgID` on published reads. Use the tenant the API key belongs to. |
 | `RESOTONE_UPLOAD_DIR` | for `upload_asset` | The one directory `upload_asset` may read files from. Unset, the tool is off. |
 
+The key and the token can each come from a file instead: set `RESOTONE_API_KEY_FILE` or
+`RESOTONE_DELIVERY_TOKEN_FILE` to its path. Setting both forms of one is an error.
+
 The key and the token are never written to the log (stderr), to a tool result or to an
 error message.
 

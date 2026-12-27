@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // "Check your email": what was sent and how long it works, a way back, and,
-// when the screen can, a way to send it again.
+// when the screen can, a way to send it again. It never says whether the mail
+// arrived: nobody is signed in, and that would show who has an account.
 import { GTButton } from '@grundtone/vue'
 
 defineProps<{ message: string; canResend?: boolean; resending?: boolean }>()

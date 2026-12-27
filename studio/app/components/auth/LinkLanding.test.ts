@@ -8,7 +8,7 @@ import type { AccountAction } from '~/composables/useAccounts'
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@grundtone/vue', async (real) => ({ ...(await real<object>()), useToast: () => toast }))
 stubNuxt()
-const { takeLinkToken, useAccountForm } = await import('~/composables/useAccounts')
+const { takeLinkToken, useAccountForm, useSendAgain } = await import('~/composables/useAccounts')
 vi.stubGlobal('takeLinkToken', takeLinkToken)
 // Studio's own server, which answers for the API.
 const raw = vi.fn()
@@ -17,6 +17,7 @@ vi.stubGlobal('useAuth', () => ({ signedIn: vi.fn() }))
 const answers = (status: number, data: object = {}) =>
   raw.mockResolvedValueOnce({ ok: status < 300, status, _data: data, headers: new Headers() })
 vi.stubGlobal('useAccountForm', useAccountForm)
+vi.stubGlobal('useSendAgain', useSendAgain)
 const LinkLanding = (await import('./LinkLanding.vue')).default
 
 const TOKEN = 'a'.repeat(43)

@@ -178,10 +178,10 @@ As an account holder, I want to receive a sign-in link by email, so that I can g
 - "Email me a sign-in link" asks for Email and shows "Check your email": the link was sent and works for 15 minutes (E2E).
 - Opening the link signs me in and opens the projects overview (E2E, API).
 - A link older than 15 minutes, or already used, says it has expired and offers **Send again**, which mails a new one to the address the old one was for; a link works once (API, E2E).
-- An unknown email shows the same "Check your email" screen and sends nothing that proves the address is unknown (assumed) (API).
+- An unknown email shows the same "Check your email" screen, with the same status, text and answer time, and sends nothing that proves the address is unknown (API, E2E).
 - "Back to sign in" returns to the sign-in screen (E2E).
 - The button is available only when the installation can send mail (US-R014) (E2E).
-- The screen has no "Send again" in the prototype. [CLARIFY C-6: is "Send again" wanted here too?]
+- "Check your email" has **Send again**, also after "Forgot password". It counts towards the same limit as the first mail, 5 mails an address an hour, and answers the same for an unknown address (decided 2026-12-27) (E2E, API).
 - A person whose email is not confirmed cannot use a sign-in link until confirmed (assumed) (API).
 
 ```gherkin
@@ -2095,7 +2095,7 @@ New clarifications from the accounts, organisations and project use cases (assum
 | C-2 | Answered: the sign-in rate-limit rule is `DefaultLimits` in `internal/accounts/throttle.go`. | US-R004 |
 | C-4 | How mail sending is made durable (queue, retry, give-up) is not designed. | US-R001 |
 | C-5 | Answered: the person chooses the password on the confirmation page and is then signed in. | US-R002 |
-| C-6 | Answered for US-R002: 5 mails per address an hour. Open: is "Send again" wanted on the email-link screen? | US-R002, R005 |
+| C-6 | Answered: 5 mails per address an hour, for every kind of mail together (US-R002). "Send again" is on every "Check your email" screen, under the same limit (US-R005). | US-R002, R005 |
 | C-7 | "Last used organisation opens first": confirm, and what if none or deleted. | US-R003 |
 | C-8 | Single sign-on with no matching account: create the person or require an invitation first? (Draft creates a person with no membership.) | US-R006 |
 | C-9 | Lifetime of the reset link, and do all other sessions end after a reset? | US-R007 |

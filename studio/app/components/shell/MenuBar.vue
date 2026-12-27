@@ -7,7 +7,7 @@ import { GTIcon, GTIconButton, GTKbd } from '@grundtone/vue'
 import { pickLanguage } from '~/i18n/languages'
 import type { MenuEntry } from '~/components/shell/MenuButton.vue'
 import { mayLeavePage } from '~/composables/useLeaveGuard'
-import { desktopPages, helpItems, isSection, menuBarSections, newMenuItems, versionLine, type HelpItemId, type NewItemId } from '~/utils/shell'
+import { desktopPages, featureList, helpItems, isSection, menuBarSections, newMenuItems, versionLine, type HelpItemId, type NewItemId } from '~/utils/shell'
 import { initials } from '~/utils/workspace'
 
 const { t, locale } = useT()
@@ -88,6 +88,7 @@ const invited = computed(() => ws.me.value?.invitations.length ?? 0)
 
 const newItems = computed(() => newMenuItems(t, ctx.value))
 const help = computed(() => helpItems(t, installation.info.value, ws.project.value))
+const features = computed(() => featureList(t, installation.info.value))
 const version = computed(() => versionLine(t, installation.info.value, installation.failed.value))
 
 function onNew(e: MenuEntry) {
@@ -223,7 +224,12 @@ function onUser(e: MenuEntry) {
       <template #trigger>
         <GTIcon name="help-circle" size="sm" />
       </template>
-      <template v-if="version" #footer>{{ version }}</template>
+      <template v-if="version" #footer>
+        <dl v-if="features.length" class="rz-mbar__features" :aria-label="t('What is set up here')">
+          <div v-for="f in features" :key="f.label"><dt>{{ f.label }}</dt><dd>{{ f.value }}</dd></div>
+        </dl>
+        {{ version }}
+      </template>
     </ShellMenuButton>
 
     <span class="rz-mbar__vsep" aria-hidden="true" />
@@ -254,6 +260,17 @@ function onUser(e: MenuEntry) {
   border-bottom: 1px solid var(--rz-ink);
   position: relative;
   z-index: var(--z-fixed);
+}
+.rz-mbar__features {
+  margin: 0 0 8px;
+}
+.rz-mbar__features > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.rz-mbar__features dd {
+  margin: 0;
 }
 .rz-mbar__logo {
   width: 20px;

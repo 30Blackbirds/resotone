@@ -5,7 +5,10 @@
 //
 // Nitro's auto-imports do not exist under vitest, so each one is a global here,
 // backed by a small fake event. The modules under test are the real ones.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { person } from '../test/fake'
 
@@ -50,10 +53,12 @@ const settings = {
   issuer: 'https://idp.example',
   clientId: 'resotone-editor',
   clientSecret: 'client-secret',
+  clientSecretFile: '',
   scopes: '',
   editorUrl: 'https://cms.example/',
   apiUrl: 'http://api:3000/',
   sessionSecret: 'x'.repeat(32),
+  sessionSecretFile: '',
   allowInsecure: '',
   requireProviderLogout: '',
   resource: '',
@@ -237,12 +242,12 @@ describe('sessionConfig', () => {
 describe('oidcConfig', () => {
   it('only allows plain http when waived', async () => {
     await oidc.oidcConfig(s())
-    expect(client.discovery.mock.calls[0][4]).toBeUndefined()
+    expect(client.discovery.mock.calls[0][4]).toEqual({ timeout: 10 })
 
     runtime.issuer = 'http://idp.local/other'
     runtime.allowInsecure = '1'
     await oidc.oidcConfig(s())
-    expect(client.discovery.mock.calls[1][4]).toEqual({ execute: [client.allowInsecureRequests] })
+    expect(client.discovery.mock.calls[1][4]).toEqual({ timeout: 10, execute: [client.allowInsecureRequests] })
   })
 
   it('caches a success and not a failure, so the editor recovers', async () => {
@@ -251,6 +256,118 @@ describe('oidcConfig', () => {
     await oidc.oidcConfig(s())
     await oidc.oidcConfig(s())
     expect(client.discovery).toHaveBeenCalledTimes(2)
+  })
+
+  // US-R382 AC-4: what the provider changes arrives without a restart, and a
+  // provider that is down for a while changes nothing.
+  it('reads the document again after an hour, and keeps the last one while it cannot', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const [first, second] = [{ n: 1 }, { n: 2 }]
+      client.discovery.mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('provider down')).mockResolvedValueOnce(second)
+      expect(await oidc.oidcConfig(s())).toBe(first)
+      await vi.advanceTimersByTimeAsync(59 * 60_000)
+      expect(await oidc.oidcConfig(s())).toBe(first)
+      expect(client.discovery).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await oidc.oidcConfig(s())).toBe(first)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await oidc.oidcConfig(s())).toBe(first)
+      expect(client.discovery).toHaveBeenCalledTimes(2)
+      expect(warn.mock.calls[0][0]).toContain('provider down')
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      await oidc.oidcConfig(s())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await oidc.oidcConfig(s())).toBe(second)
+      expect(client.discovery).toHaveBeenCalledTimes(3)
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+})
+
+// US-R382 AC-4: the document is read when the server starts, which
+// goes on whatever comes of it.
+describe('startSingleSignOn', () => {
+  const said = () => {
+    const lines: string[] = []
+    const spies = (['info', 'warn'] as const).map((k) =>
+      vi.spyOn(console, k).mockImplementation((m: string) => void lines.push(`${k}: ${m}`)),
+    )
+    return { lines, restore: () => spies.forEach((x) => x.mockRestore()) }
+  }
+
+  it('reads the document, so the first sign-in does not', async () => {
+    const log = said()
+    await oidc.startSingleSignOn()
+    await oidc.oidcConfig(s())
+    log.restore()
+    expect(client.discovery).toHaveBeenCalledTimes(1)
+    expect(log.lines).toEqual([`info: single sign-on: ready, with ${runtime.issuer}`])
+  })
+
+  it('says so and goes on when the provider is down or the settings are wrong', async () => {
+    client.discovery.mockRejectedValueOnce(new Error('provider down'))
+    const log = said()
+    await oidc.startSingleSignOn()
+    runtime.clientId = ''
+    await oidc.startSingleSignOn()
+    log.restore()
+    expect(log.lines).toHaveLength(2)
+    expect(log.lines[0]).toContain('provider down')
+    expect(log.lines[1]).toContain('clientId')
+    expect(log.lines.join()).not.toContain(settings.clientSecret)
+  })
+
+  it('does nothing without single sign-on', async () => {
+    runtime.issuer = ''
+    const log = said()
+    await oidc.startSingleSignOn()
+    log.restore()
+    expect(log.lines).toEqual([])
+    expect(client.discovery).not.toHaveBeenCalled()
+  })
+})
+
+// US-R387 AC-4: every secret can come from a file.
+describe('secrets from files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-secrets-'))
+  afterAll(() => rmSync(dir, { recursive: true }))
+  const file = (name: string, content: string) => {
+    const path = join(dir, name)
+    writeFileSync(path, content)
+    return path
+  }
+
+  it('reads each one, without its last line break', () => {
+    Object.assign(runtime, { clientSecret: '', clientSecretFile: file('client', 'from a file\n') })
+    Object.assign(runtime, { sessionSecret: '', sessionSecretFile: file('old', `${'o'.repeat(40)}\r\n`) })
+    expect(s()).toMatchObject({ clientSecret: 'from a file', sessionSecret: 'o'.repeat(40) })
+    editorRuntime = { sessionSecretFile: file('session', `${'n'.repeat(40)}\n`) }
+    expect(s().sessionSecret).toBe('n'.repeat(40))
+  })
+
+  it('reads a file once: a new secret takes a restart', () => {
+    const path = file('once', 'first')
+    Object.assign(runtime, { clientSecret: '', clientSecretFile: path })
+    expect(s().clientSecret).toBe('first')
+    writeFileSync(path, 'second')
+    expect(s().clientSecret).toBe('first')
+  })
+
+  it.each([
+    ['both are set', () => file('both', 'x'), 'client-secret', 'not both'],
+    ['the file is empty', () => file('empty', '\n'), '', 'the file is empty'],
+    ['the file is not there', () => join(dir, 'missing'), '', 'cannot read the file'],
+  ])('refuses to work when %s, and names the setting only', (_, path, clientSecret, why) => {
+    Object.assign(runtime, { clientSecret, clientSecretFile: path() })
+    expect(() => s()).toThrow(`NUXT_OIDC_CLIENT_SECRET_FILE: `)
+    expect(() => s()).toThrow(why)
+    expect(() => s()).not.toThrow('client-secret')
   })
 })
 
@@ -431,6 +548,18 @@ describe('GET /auth/login', () => {
     expect(await nextAfter(next)).toBe(want)
   })
 
+  // US-R382 AC-4.
+  it('goes back to the sign-in screen, which says why, when the provider is down', async () => {
+    client.discovery.mockRejectedValueOnce(new Error('provider down'))
+    const event = fakeEvent({ query: { next: '/content/page?x=1' } })
+    expect(redirects(await login(event))).toBe('/login?reason=provider&next=%2Fcontent%2Fpage%3Fx%3D1')
+    expect(event.sessions.resonans_login).toBeUndefined()
+    client.discovery.mockRejectedValueOnce(new Error('provider down'))
+    expect(redirects(await login(fakeEvent({ query: { next: 'https://evil.example/' } })))).toBe('/login?reason=provider&next=%2F')
+    // The next try works once the provider is back.
+    expect(redirects(await login(fakeEvent()))).toBe('https://idp.example/authorize')
+  })
+
   it('is a 404 in dev mode', async () => {
     runtime.issuer = ''
     await expect(login(fakeEvent())).rejects.toMatchObject({ statusCode: 404 })
@@ -524,6 +653,14 @@ describe('GET /auth/callback', () => {
   it.each(['verifier', 'state', 'nonce'])('does not call the provider without a stored %s', async (key) => {
     const event = started({ [key]: undefined })
     expect(redirects(await callback(event))).toMatch(/^\/login\?/)
+    expect(client.authorizationCodeGrant).not.toHaveBeenCalled()
+  })
+
+  it('says the provider is down when it is, and spends the transaction', async () => {
+    client.discovery.mockRejectedValueOnce(new Error('provider down'))
+    const event = started()
+    expect(redirects(await callback(event))).toBe('/login?reason=provider')
+    expect(event.sessions.resonans_login).toEqual({})
     expect(client.authorizationCodeGrant).not.toHaveBeenCalled()
   })
 
@@ -719,6 +856,13 @@ describe('POST /auth/logout', () => {
     expect(await logout(event)).toEqual({ redirect: '/login' })
     expect(event.sessions.resonans_session).toEqual({})
     expect(endSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps the session, and says so, when the provider is down', async () => {
+    client.discovery.mockRejectedValueOnce(new Error('provider down'))
+    const event = post({ resonans_session: { ...loggedIn } })
+    await expect(logout(event)).rejects.toMatchObject({ statusCode: 502 })
+    expect(event.sessions.resonans_session.accessToken).toBe('at')
   })
 
   it('asks the provider nothing when nobody is logged in', async () => {
@@ -1262,5 +1406,59 @@ describe('the second sign-in step (US-R015)', () => {
   it.each([[{}], [{ sign_in_ends_at: 'soon' }]])('has no end when the provider does not say one: %j', async (claims) => {
     runtime.signInEndsClaim = 'sign_in_ends_at'
     expect((await comeBack(false, claims)).sessions.resonans_session!.endsAt).toBeUndefined()
+  })
+})
+
+// US-R382 AC-9: the client secret goes to the provider's token endpoint, which
+// openid-client calls, and nowhere else: not in an answer, an error, a request
+// to the API or a log line. What a page is given is tested in settings.test.ts.
+describe('the client secret', () => {
+  it('is in no answer, no error, no log line and no other request', async () => {
+    const secret = 'the-secret-of-this-client'
+    runtime.clientSecret = secret
+    const seen: unknown[] = []
+    const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) =>
+      vi.spyOn(console, k).mockImplementation((...a: unknown[]) => void seen.push(a.map(String))),
+    )
+    const before = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: unknown, init?: RequestInit) => {
+      seen.push(String(url), init?.headers, String(init?.body))
+      return Response.json(String(url).includes('jwks') ? { keys: [{ ...trusted.jwk, kid: 'k1', alg: 'ES256' }] } : { accounts: true })
+    })
+    const run = async (handler: (e: FakeEvent) => Promise<unknown>, event: FakeEvent) => {
+      const answer = await handler(event).catch((e: Error) => ({ error: e.message }))
+      seen.push(answer, event.response, event.sessions)
+    }
+    const waiting = () => ({ resonans_login: { verifier: 'v', state: 'the-state', nonce: 'n', next: '/' } })
+    const loggedIn = () => ({ resonans_session: { accessToken: 'at', idToken: 'it' } })
+    const back = () => fakeEvent({ path: 'auth/callback?code=abc&state=the-state', sessions: waiting() })
+    try {
+      await oidc.startSingleSignOn()
+      await run(login, fakeEvent())
+      client.authorizationCodeGrant.mockResolvedValueOnce(tokens({ id_token: await idToken() }))
+      await run(callback, back())
+      client.authorizationCodeGrant.mockRejectedValueOnce(new Error('invalid_client'))
+      await run(callback, back())
+      await run(me, fakeEvent({ sessions: loggedIn() }))
+      await run(accountConfig, fakeEvent())
+      await run(theme, fakeEvent())
+      await run(proxy, fakeEvent({ path: 'documents', sessions: loggedIn() }))
+      await run(logout, fakeEvent({ method: 'POST', headers: { origin: 'https://cms.example' }, sessions: loggedIn() }))
+      // And with settings that are refused, and a provider that is down.
+      runtime.secondStepParams = 'client_id=x'
+      await run(login, fakeEvent())
+      Object.assign(runtime, { secondStepParams: '', issuer: 'https://idp.example/down' })
+      client.discovery.mockRejectedValue(new Error('provider down'))
+      await oidc.startSingleSignOn()
+      await run(login, fakeEvent())
+    } finally {
+      consoles.forEach((c) => c.mockRestore())
+      vi.stubGlobal('fetch', before)
+    }
+    const all = JSON.stringify(seen)
+    expect(all).toContain('/login?reason=provider')
+    expect(all).toContain('the-access-token')
+    expect(client.discovery.mock.calls[0][2]).toBe(secret)
+    expect(all).not.toContain(secret)
   })
 })

@@ -13,6 +13,7 @@
 //    Only the issuer URL is configured; every endpoint comes from discovery,
 //    and openid-client refuses a discovery document whose `issuer` differs from
 //    the configured one. Nothing here names a provider.
+import { readFileSync } from 'node:fs'
 import type { H3Event } from 'h3'
 import * as client from 'openid-client'
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
@@ -74,7 +75,7 @@ export function oidcSettings(): OidcSettings | null {
     ...editorFields(),
     issuer: str('issuer'),
     clientId: str('clientId'),
-    clientSecret: str('clientSecret'),
+    clientSecret: secret('oidc', 'clientSecret', 'NUXT_OIDC_CLIENT_SECRET'),
     scopes: str('scopes') || 'openid profile email',
     // Exactly "1", like the server's own waivers: "true" and "" stay closed.
     allowInsecure: str('allowInsecure') === '1',
@@ -101,6 +102,31 @@ function setting(block: 'oidc' | 'editor') {
   return (k: string) => (raw[k] === undefined || raw[k] === null ? '' : String(raw[k]))
 }
 
+const secretFiles = new Map<string, string>()
+
+/** A secret setting: NAME, or the content of the file NAME_FILE names, without
+ *  its last line break. Both set is an error, and so is a file that cannot be
+ *  read or is empty. A file is read once: a new secret takes a restart, like
+ *  every setting. */
+function secret(block: 'oidc' | 'editor', key: string, name: string): string {
+  const str = setting(block)
+  const file = str(`${key}File`)
+  if (!file) return str(key)
+  const refuse = (why: string) => createError({ statusCode: 500, statusMessage: `${name}_FILE: ${why}` })
+  if (str(key)) throw refuse(`set either ${name} or ${name}_FILE, not both`)
+  let value = secretFiles.get(file)
+  if (value === undefined) {
+    try {
+      value = readFileSync(file, 'utf8').replace(/[\r\n]+$/, '')
+    } catch {
+      throw refuse('cannot read the file')
+    }
+    if (!value) throw refuse('the file is empty')
+    secretFiles.set(file, value)
+  }
+  return value
+}
+
 /** The editor's own settings: NUXT_EDITOR_URL, NUXT_EDITOR_API_URL and
  *  NUXT_EDITOR_SESSION_SECRET, or, as before accounts existed, their
  *  NUXT_OIDC_ names, which keep working. */
@@ -110,7 +136,9 @@ function editorFields(): EditorSettings {
   return {
     editorUrl: (editor('url') || oidc('editorUrl')).replace(/\/$/, ''),
     apiUrl: (editor('apiUrl') || oidc('apiUrl')).replace(/\/$/, ''),
-    sessionSecret: editor('sessionSecret') || oidc('sessionSecret'),
+    sessionSecret:
+      secret('editor', 'sessionSecret', 'NUXT_EDITOR_SESSION_SECRET') ||
+      secret('oidc', 'sessionSecret', 'NUXT_OIDC_SESSION_SECRET'),
   }
 }
 
@@ -220,22 +248,54 @@ export async function editorUser(
   return { sub: user.sub, email: user.email ?? str(info.email), name: user.name ?? str(info.name) }
 }
 
-let discovered: { key: string; config: client.Configuration } | null = null
+/** Seconds to wait for the provider. A person is waiting for the answer. */
+const PROVIDER_TIMEOUT = 10
+/** A discovery document is read again after an hour, so what the provider
+ *  changes arrives without a restart. While it cannot be read, the last good
+ *  one is used and another try waits a minute. */
+const REREAD_AFTER = 60 * 60_000
+const RETRY_AFTER = 60_000
 
-/** Discovery, cached per process. A failed discovery is not cached, so the
- *  editor recovers on the next request once the provider is reachable. */
+let discovered: { key: string; config: client.Configuration; rereadAt: number } | null = null
+
+/** The provider's discovery document, kept per process. A first read that
+ *  fails is not kept, so single sign-on works at the next try once the
+ *  provider is reachable. */
 export async function oidcConfig(s: OidcSettings): Promise<client.Configuration> {
   const key = `${s.issuer}|${s.clientId}`
-  if (discovered?.key === key) return discovered.config
-  const config = await client.discovery(
-    new URL(s.issuer),
-    s.clientId,
-    s.clientSecret,
-    undefined,
-    s.allowInsecure ? { execute: [client.allowInsecureRequests] } : undefined,
-  )
-  discovered = { key, config }
+  if (discovered?.key !== key) return discover(s, key)
+  if (Date.now() >= discovered.rereadAt) {
+    discovered.rereadAt = Date.now() + RETRY_AFTER
+    discover(s, key).catch((e) => console.warn(`single sign-on: ${unread(e)}; the last one is still used`))
+  }
+  return discovered.config
+}
+
+async function discover(s: OidcSettings, key: string): Promise<client.Configuration> {
+  const config = await client.discovery(new URL(s.issuer), s.clientId, s.clientSecret, undefined, {
+    timeout: PROVIDER_TIMEOUT,
+    ...(s.allowInsecure ? { execute: [client.allowInsecureRequests] } : {}),
+  })
+  discovered = { key, config, rereadAt: Date.now() + REREAD_AFTER }
   return config
+}
+
+const unread = (e: unknown) =>
+  `the provider's discovery document could not be read (${e instanceof Error ? e.message : 'unknown error'})`
+
+/** Reads the discovery document when the server starts, so the log says at
+ *  once whether single sign-on can work. It never stops the start: password
+ *  sign-in does not need the provider, and the next single sign-on reads it
+ *  again. */
+export async function startSingleSignOn(): Promise<void> {
+  try {
+    const s = oidcSettings()
+    if (!s) return
+    await oidcConfig(s)
+    console.info(`single sign-on: ready, with ${s.issuer}`)
+  } catch (e) {
+    console.warn(`single sign-on: ${unread(e)}; it is read again when somebody uses it`)
+  }
 }
 
 /** Whether the provider can ask the user to choose again at login: discovery

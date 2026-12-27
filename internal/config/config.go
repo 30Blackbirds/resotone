@@ -267,8 +267,10 @@ func getint(key string, def int) int {
 	return def
 }
 
-// Load reads and validates configuration from the environment.
+// Load reads and validates configuration from the environment, once: what
+// changes in the environment later takes a restart (US-R387).
 func Load() (*Config, error) {
+	var secrets problems
 	cfg := &Config{
 		NodeEnv: getenv("NODE_ENV", "development"),
 		// Measured against the same helper the value came from, so a whitespace-only
@@ -279,7 +281,7 @@ func Load() (*Config, error) {
 		LogLevel:         getenv("LOG_LEVEL", "info"),
 
 		PublicURL:   getenv("PUBLIC_URL", "http://localhost:3000"),
-		DatabaseURL: getenvOptional("DATABASE_URL"),
+		DatabaseURL: secretSetting(&secrets, "DATABASE_URL"),
 
 		JWTIssuer:   getenvOptional("RESONANS_JWT_ISSUER"),
 		JWKSURL:     getenvOptional("RESONANS_JWKS_URL"),
@@ -294,15 +296,15 @@ func Load() (*Config, error) {
 		// Exactly "1", like DevAuth: "true", "yes" and "" all stay closed, so only
 		// one positively declared value can waive a security property.
 		AllowInsecureJWKS: strings.TrimSpace(os.Getenv("RESONANS_ALLOW_INSECURE_JWKS")) == "1",
-		PreviewSecret:     getenvOptional("RESONANS_PREVIEW_SECRET"),
-		WebhookKey:        getenvOptional("RESONANS_WEBHOOK_KEY"),
+		PreviewSecret:     secretSetting(&secrets, "RESONANS_PREVIEW_SECRET"),
+		WebhookKey:        secretSetting(&secrets, "RESONANS_WEBHOOK_KEY"),
 		// The single value "1", like the other waivers: nothing else turns a
 		// guard off.
 		WebhookAllowPrivate: strings.TrimSpace(os.Getenv("RESONANS_WEBHOOK_ALLOW_PRIVATE")) == "1",
 
 		StorageEndpoint: getenvOptional("BUNNY_STORAGE_ENDPOINT"),
 		StorageZone:     getenvOptional("BUNNY_STORAGE_ZONE"),
-		StorageKey:      getenvOptional("BUNNY_STORAGE_KEY"),
+		StorageKey:      secretSetting(&secrets, "BUNNY_STORAGE_KEY"),
 		CDNBase:         getenvOptional("BUNNY_CDN_BASE"),
 		StorageDir:      getenvOptional("RESONANS_STORAGE_DIR"),
 		VariantCacheDir: getenvOptional("RESONANS_VARIANT_CACHE_DIR"),
@@ -318,6 +320,9 @@ func Load() (*Config, error) {
 		SentryDSN:         getenvOptional("SENTRY_DSN"),
 		SentryEnvironment: getenvOptional("SENTRY_ENVIRONMENT"),
 		SentryRelease:     getenvOptional("SENTRY_RELEASE"),
+	}
+	if len(secrets.errs) > 0 {
+		return nil, errors.Join(secrets.errs...)
 	}
 	if cfg.SentryEnvironment == "" {
 		cfg.SentryEnvironment = cfg.NodeEnv
@@ -436,6 +441,8 @@ func (c *Config) loadInstallation() {
 		PublicURL:        c.PublicURL,
 		DefaultLocale:    c.DefaultLocale,
 		SupportAddress:   c.Accounts.SupportAddress,
+		Email:            c.Accounts.MailEnabled(),
+		SingleSignOn:     c.AuthEnabled(),
 		BinRetentionDays: c.BinRetentionDays,
 		Links:            links,
 		Theme:            theme,

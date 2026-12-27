@@ -11,6 +11,7 @@ definePageMeta({ bare: true })
 const { t } = useT()
 const { config, loadConfig } = useAccounts()
 const form = useAccountForm()
+const again = useSendAgain()
 const email = ref('')
 const sentTo = ref('')
 /** The installation cannot send mail, so there is no link to offer. */
@@ -28,11 +29,15 @@ async function send() {
   <AuthCheckEmail
     v-if="sentTo"
     :message="t('If an account uses {email}, we sent it a link to choose a new password. It works for 1 hour.', { email: sentTo })"
+    can-resend
+    :resending="again.busy.value"
     @back="navigateTo('/login')"
+    @resend="again.sendAgain('forgot-password', { email: sentTo })"
   />
   <AuthFrame v-else :heading="t('Forgot password')" :lead="noMail ? undefined : t('We email you a link to choose a new one')">
     <GTAlert v-if="noMail" variant="info">
       {{ t('Resetting a password needs email, and the administrator has not set up email for this installation. Ask the administrator of this installation to help you sign in.') }}
+      <template v-if="config?.supportAddress">{{ t('Write to {address}.', { address: config.supportAddress }) }}</template>
     </GTAlert>
     <form v-else class="fp" novalidate @submit.prevent="send">
       <GTInput

@@ -1834,17 +1834,17 @@ Scenario: Visitor opens the preview address
 
 ## Epic 20: Installation administration
 
-All stories here are configuration (environment variables or a config file) set by the person who runs the installation. [CLARIFY: whether any of them gets a Studio screen later; see US-R387.] Names of settings are proposals.
+All stories here are configuration (environment variables or a config file) set by the person who runs the installation. None of them has a Studio screen (US-R387). The README lists every setting by its name.
 
 ### US-R380 - Set up email sending
 As an installation administrator, I want to give Resotone an SMTP server, so that it can send sign-in links, confirmations, password resets and invitations.
 - Settings: SMTP host, port, security (STARTTLS or TLS), user, secret, sender address and sender name (Unit).
 - The secret is read from a secret store or environment and never logged, shown in Studio or sent to telemetry (Unit, Integration).
 - On start-up Resotone checks the settings and logs "email sending is on" or "email sending is off" (Integration).
-- A check command or start-up test mail can verify the server (Integration). [CLARIFY: not stated; suggested.]
+- A check command or start-up test mail can verify the server (Integration). `resotone admin mail-check --to ADDRESS` sends one test mail through the server and says which step failed: the connection, the encryption, the sign-in, the sender or the recipient. It never prints the password, and it counts towards the address's limit of 5 mails an hour (decided 2026-12-27).
 - Mails are sent through a queue with retries, so a short relay outage loses no mail (Integration).
-- A mail that cannot be sent after the retries is logged without its content and the person is told "We could not send the mail" where it was requested (Integration).
-- Mail templates carry the installation's name, not a fixed brand (Unit). [CLARIFY: how the installation name is set.]
+- A mail that cannot be sent after the retries is logged without its content, and a signed-in person who asked for it is told where they asked: a new address on **My account**, an invitation in the list of invitations, also while the page is open. A page for someone who is signed out never says that a mail failed, because that would show whether the address has an account; it offers **Send again** (Integration, Unit).
+- Mail templates carry the installation's name, not a fixed brand (Unit). The name is `RESONANS_INSTALLATION_NAME`, "Resotone" when it is not set.
 - The sender address must be a valid address (Unit).
 
 ```gherkin
@@ -1873,7 +1873,7 @@ As a person using an installation without email, I want Studio to say what is no
 - Password sign-in works with no SMTP (E2E, API).
 - Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
 - With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line (US-R014) (decided 2026-12-25) (E2E).
-- A password cannot be reset without email; the person is told to contact the installation administrator or the support address (E2E). [CLARIFY]
+- A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator helps from the command line (US-R014).
 - The invitation dialog explains the missing mail and offers no sending (E2E, US-R317).
 - The state is read from the server's configuration, not guessed from a failed send (Integration).
 
@@ -1896,12 +1896,12 @@ Scenario: No email
 
 ### US-R382 - Turn on single sign-on
 As an installation administrator, I want to connect an OIDC provider, so that people sign in through it.
-- Settings: issuer URL, client id and client secret, and optionally the display name of the provider (Unit). [CLARIFY: scopes and a button label.]
+- Settings: issuer URL, client id and client secret, and optionally the display name of the provider and the scopes (Unit). `RESONANS_SSO_NAME` is the name: the button reads "Continue with {name}", and "Continue with single sign-on" when it is not set. The scopes are `openid profile email` unless `NUXT_OIDC_SCOPES` says otherwise.
 - When set, **Continue with single sign-on** appears on the sign-in and invitation screens (E2E).
 - When not set, no such button appears (E2E).
-- The provider's discovery document is read at start-up and refreshed; a failure makes the button show an error while password sign-in still works (Integration, E2E).
+- The provider's discovery document is read at start-up and refreshed; a failure makes the button lead back to the sign-in screen with an error while password sign-in still works (Unit, E2E). It is read at start-up without holding up the start, and again after an hour; when that fails, the last good one is kept and tried again after a minute.
 - One OIDC client per installation (Unit).
-- A person who signs in through the provider for the first time gets an account tied to the provider's subject and verified email (Integration). [CLARIFY: how a person with an existing password account is linked, by email or not at all.]
+- A person who signs in through the provider for the first time gets an account tied to the provider's subject (Integration). An existing password account with the same address is never linked: the person gets a separate account without the other's organisations, because an address alone does not prove who somebody is (measured 2026-12-27).
 - The provider never holds organisations or roles unless claim mapping is on (US-R383) (Integration).
 - State and nonce are checked and the redirect address is fixed by configuration (Unit, API).
 - The client secret is never shown or logged (Unit).
@@ -1929,6 +1929,9 @@ Scenario: Provider down
 
 ### US-R383 - Map a provider claim to organisation membership
 As an installation administrator, I want members to be managed in the provider, so that people join the right organisations at sign-in.
+
+**Later** (decided 2026-12-27): not built until an installation asks for it. Its open questions wait until then.
+
 - A setting names a claim (for example `groups`) and a mapping from claim values to organisations (Unit). [CLARIFY: the shape of the mapping, and how roles map (not stated).]
 - People who sign in through the provider join the matching organisations at each sign-in (Integration).
 - The mapping is off by default (Unit).
@@ -2046,13 +2049,13 @@ Scenario: Limit shown
 
 ### US-R387 - Installation settings are checked at start-up and have a documented home
 As an installation administrator, I want to know where each installation setting goes and be told when one is wrong, so that I can run Resotone without guessing.
-- There is no Studio screen for installation settings in the first version; they are set in environment variables or a config file (E2E, Integration). [CLARIFY: installation settings (SMTP, SSO, theme, support address, limits) have no screen. A screen later, or never?]
-- The documentation lists every setting with its name, type, default, whether it is secret, and example (Unit). [CLARIFY: where the documentation lives.]
+- There is no Studio screen for installation settings in the first version; they are set in environment variables, and none is planned (decided 2026-12-27) (Unit).
+- The documentation lists every setting with its name, type, default, whether it is secret, and example (Unit). The list is in `README.md` under "Every setting", with the examples in `.env.example`; a test compares both with the code.
 - At start-up Resotone validates all settings and prints one clear line per problem, then refuses to start when a required setting is invalid and starts with a warning when an optional one is invalid (Integration).
-- Secrets are read from files or a secret store as well as from the environment (Unit).
+- Secrets are read from files or a secret store as well as from the environment (Unit): `NAME_FILE` names the file that holds the value of `NAME`. Both set, or an empty file, is an error at start-up.
 - Settings are not changeable through the API (API).
-- Studio's Help > About shows the installed version and which optional features are on (email, single sign-on, support address) without secrets (E2E). [CLARIFY: this overlaps with US-R163, which owns the version.]
-- A change to settings needs a restart (Integration). [CLARIFY: or a reload.]
+- Studio's Help > About shows the installed version and which optional features are on (email, single sign-on, support address) without secrets (Unit, API). It is the foot of the Help menu, over the version of US-R163, and says only "on" or "off".
+- A change to settings needs a restart (Unit). There is no reload (decided 2026-12-27).
 - Defaults are safe: no SMTP, no SSO, no claim mapping, default theme, no support address, no limits (Unit).
 
 ```gherkin
@@ -2146,8 +2149,8 @@ Delivery
 54. Does Studio say that a build is pending? (US-R374)
 
 Installation
-55. Does any installation setting ever get a Studio screen? Where are settings documented? Restart or reload? (US-R387)
-56. Password reset without email; accounts are answered (US-R014). (US-R381)
-57. OIDC scopes, linking existing accounts, role mapping, removal on loss of a group, unknown organisations. (US-R382, US-R383)
+55. Answered 2026-12-27: no Studio screen; the README lists every setting; a change needs a restart. (US-R387)
+56. Answered 2026-12-27: without email a person is told to ask the administrator, with the support address when there is one. (US-R381)
+57. For US-R382 as built: the scopes and the provider's name on the button are settings, and an existing account is never linked by its address. Later, with US-R383: role mapping, removal on loss of a group, unknown organisations.
 58. How theme tokens are supplied; contrast warnings. (US-R384)
 59. Is a usage limit built at all, and what happens at a limit? (US-R386)

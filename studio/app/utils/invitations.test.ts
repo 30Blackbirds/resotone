@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgInvitation } from '~/composables/useResonans'
-import { grantList, INVITE_DAYS, inviteRefusal, openInvitations, renewal } from './invitations'
+import { grantList, INVITE_DAYS, inviteRefusal, mailUnderway, notDelivered, openInvitations, renewal } from './invitations'
 import { band, person } from '../../test/fake'
 import { t } from '~/test/nuxt'
 
@@ -30,6 +30,23 @@ describe('openInvitations', () => {
 
   it('can keep to one project', () => {
     expect(ids(openInvitations([inv(0, 'pending'), inv(1, 'pending', 'other', 'p2')], 'p1'))).toEqual(['inv-0'])
+  })
+})
+
+describe('the mail of an invitation (US-R380 AC-6)', () => {
+  const made = Date.parse(inv(0, 'pending').createdAt)
+
+  it('is a failure only while the invitation waits', () => {
+    expect(notDelivered({ ...inv(0, 'pending'), mailFailed: true })).toBe(true)
+    expect(notDelivered({ ...inv(0, 'accepted'), mailFailed: true })).toBe(false)
+    expect(notDelivered(inv(0, 'pending'))).toBe(false)
+  })
+
+  it('is watched for ten minutes, until it failed or was answered', () => {
+    expect(mailUnderway(inv(0, 'pending'), made + 60_000)).toBe(true)
+    expect(mailUnderway(inv(0, 'pending'), made + 11 * 60_000)).toBe(false)
+    expect(mailUnderway({ ...inv(0, 'pending'), mailFailed: true }, made)).toBe(false)
+    expect(mailUnderway(inv(0, 'accepted'), made)).toBe(false)
   })
 })
 

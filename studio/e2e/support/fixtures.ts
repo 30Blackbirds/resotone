@@ -78,8 +78,14 @@ export const BARE_TAG = '@bare'
 /** The tag for the installation that requires a second sign-in step. */
 export const STRICT_TAG = '@strict'
 
-const installationOf = (tags: string[]): Installation =>
-  tags.includes(BARE_TAG) ? stack.bare : tags.includes(STRICT_TAG) ? stack.strict : stack.full
+/** The tag for the Studio whose sign-in provider does not answer. */
+export const PROVIDER_DOWN_TAG = '@provider-down'
+
+const installationOf = (tags: string[]): Installation => {
+  if (tags.includes(BARE_TAG)) return stack.bare
+  if (tags.includes(STRICT_TAG)) return stack.strict
+  return tags.includes(PROVIDER_DOWN_TAG) ? stack.down : stack.full
+}
 
 export const test = base.extend<Options & { world: World }>({
   theme: ['light', { option: true }],

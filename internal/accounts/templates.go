@@ -3,9 +3,11 @@ package accounts
 import (
 	"context"
 	"strings"
-	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/mail"
+	"github.com/30blackbirds/resotone/internal/orgs"
 )
 
 // The paths in Studio a mailed link opens. The token is in the fragment, so
@@ -82,25 +84,40 @@ func (s *Service) resetMail(to, token string) mail.Message {
 		"If you did not ask for it, ignore this mail; your password stays as it is.")
 }
 
-func (s *Service) emailChangeMail(to, token string) mail.Message {
-	return s.letter("email_change", to, "Confirm your new email address",
+func (s *Service) emailChangeMail(person uuid.UUID, to, token string) mail.Message {
+	m := s.letter("email_change", to, "Confirm your new email address",
 		"Open this link to make this your account's address. It works for 24 hours. "+
 			"Until then your old address stays in use.",
 		s.link(pathConfirmEmail, token),
 		"If you did not ask for it, ignore this mail.")
+	m.About = person
+	return m
 }
 
-// invitationMail is the mail that carries an invitation link.
-func (s *Service) invitationMail(to, inviter, org, token string, expires time.Time) mail.Message {
+// checkMail is the operator's test mail.
+func (s *Service) checkMail(to string) mail.Message {
+	return s.letter("check", to, "Test mail",
+		"This is a test. The administrator of this installation checked that it can send mail, and it can.",
+		"Nothing is asked of you.")
+}
+
+// invitationMail is the mail that carries the link of invitation in.
+func (s *Service) invitationMail(in orgs.Invitation, inviter, token string) mail.Message {
+	org := in.OrgName
+	if org == "" {
+		org = "an organisation"
+	}
 	lead := "You are invited to join " + org + "."
 	if inviter != "" {
 		lead = inviter + " invited you to join " + org + "."
 	}
-	return s.letter("invitation", to, "Join "+org,
+	m := s.letter("invitation", in.Email, "Join "+org,
 		lead,
 		"Open this link to see the invitation and accept or decline it:",
 		s.link(pathInvite, token),
-		"The invitation is open until "+expires.UTC().Format("2 January 2006")+".")
+		"The invitation is open until "+in.ExpiresAt.UTC().Format("2 January 2006")+".")
+	m.About = in.ID
+	return m
 }
 
 // mailKind is a notice about the second sign-in step: what happened, for the

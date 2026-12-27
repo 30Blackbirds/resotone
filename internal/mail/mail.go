@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Message is one mail to one address. Kind names the template it came from
@@ -28,6 +30,11 @@ type Message struct {
 	To      string
 	Subject string
 	Body    string
+	// About is what a signed-in person asked for with this mail: the person
+	// whose address it changes, or the invitation it carries. It is how they are
+	// told that it could not be delivered. The zero id is a mail nobody signed in
+	// asked for; that one failing is only logged.
+	About uuid.UUID
 }
 
 // Sender delivers a message now. SMTP is the one implementation; tests use a
@@ -40,6 +47,8 @@ type Sender interface {
 // implementation.
 type Queue interface {
 	Enqueue(ctx context.Context, m Message) error
+	// Undelivered is those of about whose newest mail was given up.
+	Undelivered(ctx context.Context, about ...uuid.UUID) (map[uuid.UUID]bool, error)
 }
 
 // ErrPermanent marks a send failure that retrying cannot fix: the server

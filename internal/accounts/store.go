@@ -72,6 +72,9 @@ type PasswordChange struct {
 	// EndSessions ends every session of the person but Keep.
 	EndSessions bool
 	Keep        []byte
+	// KeepLink is the hash of the one unused link that goes on working: an
+	// address change asked for together with the password.
+	KeepLink []byte
 }
 
 // Session is one signed-in session, by its hash.
@@ -110,6 +113,9 @@ type Store interface {
 	// LinkEmail is the address the link with hash was sent to, used, expired
 	// or neither, and leaves the link as it is: errNoLink when there is none.
 	LinkEmail(ctx context.Context, hash []byte, purpose Purpose) (string, error)
+	// PendingEmail is the address the person's open address change goes to, or
+	// "" when none is open.
+	PendingEmail(ctx context.Context, person uuid.UUID, now time.Time) (string, error)
 	// SetPasswordByLink spends a reset or confirmation link of purpose and,
 	// in the same transaction, sets the password to what password returns,
 	// ends every session and every other unused link of the person, for a
@@ -120,8 +126,9 @@ type Store interface {
 	// runs only for a link that works.
 	SetPasswordByLink(ctx context.Context, hash []byte, purpose Purpose, password func() string, now time.Time) (Link, error)
 	// SetPassword replaces the password and ends every unused link of the
-	// person, so none mailed before the change still works, and every
-	// half-finished sign-in. With change.EndSessions it also ends every session but change.Keep.
+	// person but change.KeepLink, so none mailed before the change still works,
+	// and every half-finished sign-in. With change.EndSessions it also ends
+	// every session but change.Keep.
 	SetPassword(ctx context.Context, change PasswordChange, now time.Time) error
 	SetName(ctx context.Context, person uuid.UUID, name string, now time.Time) error
 	// SetEmail changes the address, which is confirmed by the link that

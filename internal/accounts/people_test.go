@@ -16,7 +16,6 @@ var (
 	nPerson        = testfake.Person(8)
 	uPerson        = testfake.Person(9)
 	otherPerson    = testfake.Person(10)
-	pPerson        = testfake.Person(11)
 	lPerson        = testfake.Person(12)
 	ivyPerson      = testfake.Person(13)
 	invitedPerson  = testfake.Person(14)

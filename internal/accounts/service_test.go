@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/mail"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/ratelimit"
 )
@@ -29,7 +30,7 @@ func newFixture(t *testing.T, opts ...func(*Deps)) *fixture {
 	t.Helper()
 	f := &fixture{store: newMemStore(), mail: &outbox{}, clock: &clock{now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}, inv: &invitations{}}
 	d := Deps{
-		Store: f.store, Limiter: ratelimit.NewMemory(1000), Mail: f.mail, Clock: f.clock, Invitations: f.inv,
+		Store: f.store, Limiter: ratelimit.NewMemory(1000), Mail: f.mail, Clock: f.clock, Invitations: f.inv, Go: func(work func()) { work() },
 		Settings: Settings{Installation: "Test Studio", EditorURL: "https://studio.example.test/", SelfRegistration: true},
 	}
 	for _, o := range opts {
@@ -692,14 +693,6 @@ func TestALimiterThatFailsIsAnError(t *testing.T) {
 	}
 }
 
-// A queue that refuses is the request's error: "try again", nothing created half.
-func TestMailFailure(t *testing.T) {
-	f := newFixture(t)
-	f.mail.fail = errors.New("queue down")
-	_, err := f.s.CreateAccount(context.Background(), "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword})
-	wantStatus(t, err, http.StatusServiceUnavailable)
-}
-
 func TestStoreFailures(t *testing.T) {
 	f := newFixture(t)
 	signed := f.signUp(t, mPerson.Email)
@@ -708,14 +701,8 @@ func TestStoreFailures(t *testing.T) {
 	f.store.fail = boom
 	str := "x"
 	checks := map[string]error{
-		"sign in": func() error { _, err := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword); return err }(),
-		"verify":  func() error { _, err := f.s.VerifySession(ctx, signed.Token); return err }(),
-		"create": func() error {
-			_, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "N", Email: nPerson.Email, Password: goodPassword})
-			return err
-		}(),
-		"resend":        f.s.ResendConfirmation(ctx, "s", mPerson.Email),
-		"forgot":        f.s.ForgotPassword(ctx, "s", mPerson.Email),
+		"sign in":       func() error { _, err := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword); return err }(),
+		"verify":        func() error { _, err := f.s.VerifySession(ctx, signed.Token); return err }(),
 		"account":       func() error { _, err := f.s.Account(ctx, signed.Person.ID); return err }(),
 		"update":        func() error { _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Name: &str}); return err }(),
 		"signout":       f.s.SignOut(ctx, signed.Token),
@@ -743,8 +730,9 @@ func TestSignUpAgainWhilePending(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.mail.fail = errors.New("queue down")
-	_, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword})
-	wantStatus(t, err, http.StatusServiceUnavailable)
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: mPerson.Email, Password: goodPassword}); err != nil {
+		t.Fatal(err)
+	}
 	f.mail.fail = nil
 	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: majaPerson.Name, Email: mPerson.Email, Password: "the second password"}); err != nil {
 		t.Fatal(err)
@@ -849,17 +837,71 @@ func TestUpdateAccountMailsBeforeItStores(t *testing.T) {
 	f.mail.fail = errors.New("queue down")
 	_, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, change)
 	wantStatus(t, err, http.StatusServiceUnavailable)
+	f.mail.fail = nil
 	me, _ := f.s.Account(ctx, signed.Person.ID)
 	if me.Name != majaPerson.Name {
 		t.Errorf("the name changed although the mail failed: %q", me.Name)
 	}
-	f.mail.fail = nil
 	out, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, change)
 	if err != nil || out.Name != newcomerPerson.Name || out.PendingEmail != newcomerPerson.Email {
 		t.Fatalf("retry = %+v, %v", out, err)
 	}
 	if _, err := f.s.SignIn(ctx, "s", mPerson.Email, "a fresh password"); err != nil {
 		t.Errorf("the new password does not work: %v", err)
+	}
+	// The new password ended every link but the one of this very change.
+	if _, err := f.s.ConfirmEmail(ctx, tokenIn(f.mail.last().Body)); err != nil {
+		t.Errorf("the address change asked for with the password = %v", err)
+	}
+}
+
+// US-R380 AC-6: "My account" says that the mail to the new address could not
+// be delivered, for as long as that change waits, and nothing of another's.
+func TestMyAccountSaysTheAddressChangeMailFailed(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	signed := f.signUp(t, mPerson.Email)
+	me := func() Me {
+		t.Helper()
+		me, err := f.s.Account(ctx, signed.Person.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return me
+	}
+	f.mail.givenUp = map[uuid.UUID]bool{signed.Person.ID: true}
+	if got := me(); got.PendingEmail != "" || got.PendingEmailFailed {
+		t.Errorf("with no change open = %+v", got)
+	}
+	f.mail.givenUp = nil
+	if _, err := f.s.UpdateAccount(ctx, signed.Person.ID, nil, Change{Email: &newcomerPerson.Email, CurrentPassword: goodPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.mail.last().About; got != signed.Person.ID {
+		t.Errorf("the mail is about %s, want the person", got)
+	}
+	if got := me(); got.PendingEmail != newcomerPerson.Email || got.PendingEmailFailed {
+		t.Errorf("while the mail is on its way = %+v", got)
+	}
+	f.mail.givenUp = map[uuid.UUID]bool{signed.Person.ID: true}
+	if got := me(); got.PendingEmail != newcomerPerson.Email || !got.PendingEmailFailed {
+		t.Errorf("after the mail was given up = %+v", got)
+	}
+	f.clock.advance(24 * time.Hour)
+	if got := me(); got.PendingEmail != "" || got.PendingEmailFailed {
+		t.Errorf("after the link expired = %+v", got)
+	}
+
+	for name, broken := range map[string]func(){
+		"links": func() { f.store.failOn = map[string]error{"PendingEmail": errors.New("database down")} },
+		"queue": func() { f.store.failOn, f.mail.fail = nil, errors.New("database down") },
+	} {
+		f.clock.advance(-time.Hour)
+		broken()
+		if _, err := f.s.Account(ctx, signed.Person.ID); err == nil {
+			t.Errorf("%s down: my account read as if nothing was wrong", name)
+		}
+		f.store.failOn, f.mail.fail = nil, nil
 	}
 }
 
@@ -911,20 +953,6 @@ func TestFailuresPartWay(t *testing.T) {
 	ctx := context.Background()
 	boom := errors.New("database down")
 	str := func(s string) *string { return &s }
-	pending := func(f *fixture) {
-		t.Helper()
-		f.mail.fail = errors.New("queue down")
-		_, _ = f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: pPerson.Email, Password: goodPassword})
-		f.mail.fail = nil
-	}
-	for _, op := range []string{"AccountByEmail", "update"} {
-		f := newFixture(t)
-		pending(f)
-		f.store.failOn = map[string]error{op: boom}
-		if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: "M", Email: pPerson.Email, Password: goodPassword}); !errors.Is(err, boom) {
-			t.Errorf("sign-up again with %s down = %v", op, err)
-		}
-	}
 
 	f := newFixture(t)
 	signed := f.signUp(t, mPerson.Email)
@@ -1057,4 +1085,41 @@ func TestConfirmingChoosesThePassword(t *testing.T) {
 		wantStatus(t, err, http.StatusBadRequest)
 		owns(f)
 	})
+}
+
+// senderFunc is a mail server as a function.
+type senderFunc func(mail.Message) error
+
+func (f senderFunc) Send(_ context.Context, m mail.Message) error { return f(m) }
+
+// US-R380 AC-4: the operator's test mail goes out now, not through the queue,
+// under the address's own mail limit; one that failed does not use the limit up.
+func TestOperatorCheckMail(t *testing.T) {
+	limits := DefaultLimits
+	limits.Mail.Limit = 2
+	f := newFixture(t, func(d *Deps) { d.Settings.Limits = limits })
+	ctx := context.Background()
+	var got []mail.Message
+	works := senderFunc(func(m mail.Message) error { got = append(got, m); return nil })
+	refused := errors.New("mail: auth: 535")
+	fails := senderFunc(func(mail.Message) error { return refused })
+
+	for range 3 {
+		if err := f.s.OperatorCheckMail(ctx, fails, mPerson.Email); !errors.Is(err, refused) {
+			t.Fatalf("a server that refuses = %v", err)
+		}
+	}
+	for range 2 {
+		if err := f.s.OperatorCheckMail(ctx, works, strings.ToUpper(mPerson.Email)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 2 || got[0].To != mPerson.Email || got[0].Valid() != nil || strings.Contains(got[0].Body, "#") {
+		t.Errorf("sent %+v", got)
+	}
+	wantStatus(t, f.s.OperatorCheckMail(ctx, works, mPerson.Email), http.StatusTooManyRequests)
+	wantStatus(t, f.s.OperatorCheckMail(ctx, works, "not an address"), http.StatusBadRequest)
+	if len(got) != 2 || f.mail.count() != 0 {
+		t.Errorf("%d sent, %d queued", len(got), f.mail.count())
+	}
 }

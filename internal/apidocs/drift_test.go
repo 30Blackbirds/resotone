@@ -416,3 +416,21 @@ func TestSourceDirsListsEveryRouteRegisteringPackage(t *testing.T) {
 	t.Logf("scanned %d non-test .go files; %d packages register routes, %d listed",
 		scanned, len(found), len(listed))
 }
+
+// US-R387 AC-5: the installation's settings are the operator's, set where the
+// server runs. A route under their address may read them and nothing else.
+func TestNoRouteChangesAnInstallationSetting(t *testing.T) {
+	n := 0
+	for _, r := range routesFromSource(t) {
+		if !strings.HasPrefix(r.path, "/api/v1/installation") {
+			continue
+		}
+		n++
+		if r.method != "GET" {
+			t.Errorf("%s (%s) changes a setting of the installation", r.key(), r.where)
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d routes read the installation's settings, want 2", n)
+	}
+}

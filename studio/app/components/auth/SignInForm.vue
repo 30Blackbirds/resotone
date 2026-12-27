@@ -65,8 +65,9 @@ async function sendAgain() {
         <GTButton variant="link" :disabled="resend.busy.value" @click="sendAgain">{{ t('Send the link again') }}</GTButton>
       </p>
       <!-- Without mail there is no reset link to offer (US-R381). -->
-      <p v-if="form.answer.value?.code === 'credentials' && config && !config.email && config.supportAddress" class="sif__help">
-        {{ t('Forgot your password? Ask {address} for help.', { address: config.supportAddress }) }}
+      <p v-if="form.answer.value?.code === 'credentials' && config && !config.email" class="sif__help">
+        {{ t('Forgot your password? Ask the administrator of this installation for help.') }}
+        <template v-if="config.supportAddress">{{ t('Write to {address}.', { address: config.supportAddress }) }}</template>
       </p>
     </GTAlert>
     <GTAlert v-if="resend.error.value" variant="error" class="sif__alert" role="alert">{{ resend.error.value }}</GTAlert>

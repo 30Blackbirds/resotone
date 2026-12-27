@@ -10,7 +10,8 @@ Feature: Codes from an app for Resotone's own accounts
     And I am signed in in this browser
     When I press "New organisation"
     And I press "Set up an app"
-    Then the dialog passes the accessibility check
+    Then the dialog says "First enter your password again."
+    And the dialog passes the accessibility check
     When I set up an app with my password
     Then I see ten recovery codes
     And the dialog passes the accessibility check

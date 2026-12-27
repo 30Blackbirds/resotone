@@ -116,6 +116,8 @@ export interface Account {
   email: string
   /** A new address waiting for its confirmation link. */
   pendingEmail?: string
+  /** The mail with that link could not be delivered. */
+  pendingEmailFailed?: boolean
   /** The second sign-in step of a Resotone account (US-R016). */
   app?: AppState
 }
@@ -183,6 +185,8 @@ export interface OrgInvitation {
   grants: ProjectGrant[]
   createdAt: string
   expiresAt: string
+  /** Its mail could not be delivered. */
+  mailFailed?: boolean
 }
 export interface NewInvitation {
   email: string

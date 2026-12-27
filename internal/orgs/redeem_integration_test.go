@@ -180,12 +180,18 @@ func (e *env) race(sub string, paths ...string) []int {
 	return codes
 }
 
-// US-R037 AC-8 and US-R009 AC-3: two answers at once, one wins. Several rounds,
-// because one round may happen to run them one after the other.
+// US-R037 AC-8 and US-R009 AC-3: two answers at once, one wins, whether they
+// come from Studio or from the mailed link, where declining asks for no
+// sign-in. Several rounds, because one round may happen to run them one after
+// the other.
 func TestTwoAnswersAtOnceOneWins(t *testing.T) {
-	e := newEnv(t)
+	l := &links{tokens: map[string]string{}}
+	e := newEnv(t, func(e *env) { e.links = l })
 	e.org("bo", agency.Name)
-	for round := range 6 {
+	byLink := func(answer string) string {
+		return "/api/v1/invitation-links/" + l.token(boPerson.Email) + "/" + answer
+	}
+	for round := range 4 {
 		org := e.org("ada", acme.Name)
 		inv := e.inviteTo("ada", org, boPerson.Email, "member")
 		codes := e.race("bo", acceptPath(inv.ID), acceptPath(inv.ID))
@@ -194,17 +200,23 @@ func TestTwoAnswersAtOnceOneWins(t *testing.T) {
 			t.Fatalf("round %d: accept twice = %v", round, codes)
 		}
 
-		org = e.org("ada", acme.Name)
-		inv = e.inviteTo("ada", org, boPerson.Email, "member")
-		codes = e.race("bo", acceptPath(inv.ID), declinePath(inv.ID))
-		accepted, declined := codes[0] == http.StatusOK, codes[1] == http.StatusNoContent
-		if accepted == declined || (!accepted && codes[0] != http.StatusConflict) || (!declined && codes[1] != http.StatusConflict) {
-			t.Fatalf("round %d: accept and decline = %v", round, codes)
-		}
-		var member bool
-		if err := e.admin.QueryRow(e.ctx, `select exists (select 1 from resonans_app.org_members m join resonans_app.people p on p.id = m.person_id
-			where m.org_id = $1 and p.email = $2)`, org, boPerson.Email).Scan(&member); err != nil || member != accepted {
-			t.Fatalf("round %d: member = %t after %v, %v", round, member, codes, err)
+		for name, answers := range map[string]func(id uuid.UUID) []string{ // accept, decline
+			"in Studio":                 func(id uuid.UUID) []string { return []string{acceptPath(id), declinePath(id)} },
+			"accept here, link decline": func(id uuid.UUID) []string { return []string{acceptPath(id), byLink("decline")} },
+			"both by link":              func(uuid.UUID) []string { return []string{byLink("accept"), byLink("decline")} },
+		} {
+			org = e.org("ada", acme.Name)
+			inv = e.inviteTo("ada", org, boPerson.Email, "member")
+			codes = e.race("bo", answers(inv.ID)...)
+			accepted, declined := codes[0] == http.StatusOK, codes[1] == http.StatusNoContent
+			if accepted == declined || (!accepted && codes[0] != http.StatusConflict) || (!declined && codes[1] != http.StatusConflict) {
+				t.Fatalf("round %d, %s: accept and decline = %v", round, name, codes)
+			}
+			var member bool
+			if err := e.admin.QueryRow(e.ctx, `select exists (select 1 from resonans_app.org_members m join resonans_app.people p on p.id = m.person_id
+				where m.org_id = $1 and p.email = $2)`, org, boPerson.Email).Scan(&member); err != nil || member != accepted {
+				t.Fatalf("round %d, %s: member = %t after %v, %v", round, name, member, codes, err)
+			}
 		}
 	}
 }

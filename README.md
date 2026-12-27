@@ -229,8 +229,9 @@ restore. Deleted assets keep their bytes (see [Deleting content](#deleting-conte
 
 ## Configuration
 
-Every setting is an environment variable; [.env.example](.env.example) documents all of
-them with the reasoning. The ones that decide whether the server starts at all:
+Every setting is an environment variable. [Every setting](#every-setting) lists them all
+with their defaults, and [.env.example](.env.example) explains them. The ones that decide
+whether the server starts at all:
 
 | Variable | Required in production | What it does |
 | --- | --- | --- |
@@ -244,6 +245,205 @@ them with the reasoning. The ones that decide whether the server starts at all:
 | `RESONANS_STORAGE_DIR` *or* all three `BUNNY_STORAGE_*` | yes, one of them | Where asset bytes live. Neither set, the server exits instead of accepting uploads it will drop on restart. |
 | `PUBLIC_URL` | recommended | The API's externally reachable base URL. Asset URLs are built from it, so a wrong value shows up as broken images, not as an error. |
 | `RESONANS_DEV_AUTH` | never | The single value `1` opens the unauthenticated development paths, outside production only. |
+
+### Every setting
+
+An empty variable is the same as one that is not set. **A changed setting needs a restart**
+of the service that reads it: both read their settings once, when they start. No setting can
+be changed from Studio or through the API. Help in Studio shows whether email, single
+sign-on and a support address are on, and never how they are set up.
+
+A wrong setting that Resotone cannot do without stops the start with one line that names it;
+a wrong optional one is logged as a warning, and its default is used.
+
+**The server**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `NODE_ENV` | `development` | no | `production` in a real installation (compose.yml sets it): development paths are then refused. |
+| `HOST` | `0.0.0.0` | no | The address the API listens on. |
+| `PORT` | `3000` | no | The port the API listens on. |
+| `LOG_LEVEL` | `info` | no | `debug`, `info`, `warn` or `error`. |
+| `PUBLIC_URL` | `http://localhost:3000` | no | The API as browsers reach it. File addresses are built from it. |
+| `DATABASE_URL` | none | yes | The Postgres address, password included. compose.yml builds it from the two passwords below. |
+| `POSTGRES_PASSWORD` | none | yes | compose.yml only: the password of the role that owns the schema. |
+| `RESONANS_APP_PASSWORD` | none | yes | compose.yml only: the password of the role the server uses. |
+| `RESONANS_DEFAULT_LOCALE` | `da` | no | The content language when a request names none. |
+| `RESONANS_SOURCE_URL` | this repository | no | Where the source of the running version is. Change it if you changed the code. |
+| `RESONANS_BIN_RETENTION_DAYS` | `30` | no | Days before what is in the bin is removed for good; `0` keeps it. |
+| `RESONANS_DEV_AUTH` | off | no | `1` opens the development paths without sign-in. Refused in production. |
+| `RESONANS_SEED_TENANT` | none | no | The project `resotone seed` fills with examples. |
+| `HEALTHCHECK_HOST` | `localhost` | no | The host `resotone healthcheck` asks. |
+| `HEALTHCHECK_TIMEOUT_MS` | `3000` | no | How long it waits. |
+
+**Accounts and mail**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `RESONANS_EDITOR_URL` | `PUBLIC_URL` | no | Studio as browsers reach it (`EDITOR_URL` in `.env`). Mailed links point there. |
+| `RESONANS_INSTALLATION_NAME` | `Resotone` | no | The name on the sign-in screens and in mails. |
+| `RESONANS_SUPPORT_EMAIL` | none | no | Shown to people who need help, and behind Contact support. |
+| `RESONANS_SELF_REGISTRATION` | `open` | no | `off`: only invited people can create an account. |
+| `RESONANS_ORG_CREATION` | `open` | no | `operator`: only the command line creates organisations. |
+| `RESONANS_SMTP_HOST` | none | no | The mail server. Without it no mail is sent. |
+| `RESONANS_SMTP_PORT` | 587, 465 or 25 | no | Follows `RESONANS_SMTP_SECURITY`. |
+| `RESONANS_SMTP_SECURITY` | `starttls` | no | `starttls`, `tls` or `none`. |
+| `RESONANS_SMTP_USER` | none | no | The user at the mail server. |
+| `RESONANS_SMTP_PASSWORD` | none | yes | The password at the mail server. |
+| `RESONANS_MAIL_FROM` | none | no | The sender. Required with a mail server. |
+| `RESONANS_MAIL_FROM_NAME` | the installation name | no | The name of the sender. |
+| `RESONANS_MAIL_POLL` | `10s` | no | How often queued mail is sent. |
+| `RESONANS_LIMIT_SIGNIN_ACCOUNT` | `10/15m` | no | Failed sign-ins per account. |
+| `RESONANS_LIMIT_SIGNIN_SOURCE` | `100/15m` | no | Failed sign-ins per source address. |
+| `RESONANS_LIMIT_MAIL` | `5/1h` | no | Mails per address. |
+| `RESONANS_LIMIT_DELIVERY_SOURCE` | `100/15m` | no | Wrong delivery keys per source address. |
+| `RESONANS_TRUSTED_PROXIES` | private ranges | no | Networks whose `X-Forwarded-For` is believed; `none` for no one. |
+| `RESONANS_APP_CODE_KEY` | none | yes | Encrypts the apps people set up for sign-in codes. Empty: nobody can set one up. |
+| `RESONANS_SECOND_STEP_REQUIRED` | `0` | no | `1` requires a second sign-in step in powerful roles ([how](docs/second-sign-in-step.md)). |
+| `RESONANS_MAX_ORGS_PER_PERSON` | `20` | no | Organisations a person can belong to. |
+| `RESONANS_MAX_PROJECTS_PER_ORG` | `200` | no | Projects in an organisation. |
+| `RESONANS_MAX_INVITATIONS_PER_ORG` | `200` | no | Open invitations in an organisation. |
+| `RESONANS_MAX_KEYS_PER_PROJECT` | `100` | no | Active API keys in a project. |
+
+**Single sign-on, in the API**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `RESONANS_JWT_ISSUER` | none | no | The provider. Set it with the two below. |
+| `RESONANS_JWKS_URL` | none | no | Where the provider publishes its keys. |
+| `RESONANS_JWT_AUDIENCE` | none | no | The `aud` of the access tokens for Resotone. |
+| `RESONANS_ALLOW_INSECURE_JWKS` | off | no | `1` allows a provider over plain http. |
+| `RESONANS_SSO_NAME` | `single sign-on` | no | The provider's name, after "Continue with" on the button. |
+| `RESONANS_ROLE_CLAIM` | `resonans_role` | no | The claim with a role. |
+| `RESONANS_ROLE_MAP` | none | no | Translates the values of that claim to roles. |
+| `RESONANS_ROLE_CLAIM_GRANTS` | off | no | `1` lets the claim raise a role. |
+| `RESONANS_REQUIRE_EMAIL_VERIFIED` | on | no | `0` stores an address the provider did not verify. |
+| `RESONANS_USERINFO_URL` | from discovery | no | The UserInfo endpoint of the provider. |
+| `RESONANS_TENANT_MODE` | `multi` | no | `single`: one project, and no tenant claim is read. |
+| `RESONANS_TENANT_ID` | none | no | That project. |
+| `RESONANS_TENANT_CLAIM` | `org` | no | The claim that names the project otherwise. |
+| `RESONANS_SECOND_STEP_TIME_CLAIM` | none | no | The claim with the time of the second step. |
+| `RESONANS_SECOND_STEP_METHOD_CLAIM` | none | no | The claim with its method. |
+| `RESONANS_SECOND_STEP_METHODS` | none | no | The methods that count. |
+
+**Studio's server**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `NUXT_EDITOR_URL` | none | no | Studio as browsers reach it (`EDITOR_URL` in `.env`). |
+| `NUXT_EDITOR_API_URL` | none | no | The API as this server reaches it. Set by compose.yml. |
+| `NUXT_EDITOR_SESSION_SECRET` | none | yes | Seals the session cookie (`EDITOR_SESSION_SECRET` in `.env`). At least 32 characters. |
+| `NUXT_OIDC_ISSUER` | none | no | The provider (`RESONANS_JWT_ISSUER` in `.env`). |
+| `NUXT_OIDC_CLIENT_ID` | none | no | `OIDC_CLIENT_ID` in `.env`. |
+| `NUXT_OIDC_CLIENT_SECRET` | none | yes | `OIDC_CLIENT_SECRET` in `.env`. |
+| `NUXT_OIDC_SCOPES` | `openid profile email` | no | `OIDC_SCOPES` in `.env`. |
+| `NUXT_OIDC_RESOURCE` | none | no | `OIDC_RESOURCE` in `.env`. |
+| `NUXT_OIDC_ALLOW_INSECURE` | off | no | `RESONANS_ALLOW_INSECURE_JWKS` in `.env`. |
+| `NUXT_OIDC_REQUIRE_PROVIDER_LOGOUT` | off | no | `OIDC_REQUIRE_PROVIDER_LOGOUT` in `.env`. |
+| `NUXT_OIDC_SECOND_STEP_PARAMS` | none | no | `OIDC_SECOND_STEP_PARAMS` in `.env`. |
+| `NUXT_OIDC_SIGN_IN_ENDS_CLAIM` | none | no | `OIDC_SIGN_IN_ENDS_CLAIM` in `.env`. |
+| `NUXT_OIDC_EDITOR_URL` | none | no | The earlier name of `NUXT_EDITOR_URL`. |
+| `NUXT_OIDC_API_URL` | none | no | The earlier name of `NUXT_EDITOR_API_URL`. |
+| `NUXT_OIDC_SESSION_SECRET` | none | yes | The earlier name of `NUXT_EDITOR_SESSION_SECRET`. |
+| `NUXT_PUBLIC_EDITOR_LOCALE` | `en` | no | The language of Studio until a person chooses (`EDITOR_LOCALE` in `.env`). |
+| `NUXT_PUBLIC_SENTRY_DSN` | none | no | See [Error monitoring](#error-monitoring-sentry-optional). |
+| `NUXT_PUBLIC_SENTRY_ENV` | `staging` | no | The environment on those events. |
+| `NUXT_PUBLIC_API_BASE` | none | no | Development only: the API, asked by the browser itself. |
+| `NUXT_PUBLIC_DEV_TENANT` | none | no | Development only: the project without sign-in. |
+| `RESONANS_DEV_API` | `http://localhost:3999` | no | Development only: the API behind `pnpm dev`. |
+| `RESONANS_STUDIO_VERSION` | set by the image | no | The version `/healthz` reports. |
+| `RESONANS_STUDIO_REVISION` | set by the image | no | The commit it reports. |
+
+**Studio's Help menu and colours**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `RESONANS_DOCS_URL` | from the source | no | Documentation; `off` hides it. |
+| `RESONANS_CHANGELOG_URL` | from the source | no | What's new; `off` hides it. |
+| `RESONANS_ISSUES_URL` | from the source | no | Report a problem; `off` hides it. |
+| `RESONANS_THEME_INK` | `#1b1a2e` | no | Outlines, text and the primary action. |
+| `RESONANS_THEME_SELECTION` | `#c4a359` | no | What is selected. |
+| `RESONANS_THEME_SELECTION_SOFT` | `#f3ead6` | no | A quiet selection. |
+| `RESONANS_THEME_ACCENT` | `#e94560` | no | Focus, danger and "changed". |
+| `RESONANS_THEME_SUCCESS` | `#2f9e44` | no | "Published". |
+
+**Files, previews and webhooks**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `RESONANS_STORAGE_DIR` | none | no | The folder with uploaded files. Set by compose.yml. |
+| `BUNNY_STORAGE_ENDPOINT` | none | no | Storage at Bunny instead; set the three together. |
+| `BUNNY_STORAGE_ZONE` | none | no | The storage zone. |
+| `BUNNY_STORAGE_KEY` | none | yes | The key to it. |
+| `BUNNY_CDN_BASE` | `PUBLIC_URL` | no | The address of the CDN in front. |
+| `RESONANS_VARIANT_CACHE_MB` | `1024` | no | Room for resized images; `0` for none. |
+| `RESONANS_VARIANT_CACHE_DIR` | in the storage | no | Where they are kept. |
+| `RESONANS_VIDEO_PROVIDER` | none | no | `vimeo` turns on videos from Vimeo. |
+| `RESONANS_PREVIEW_SECRET` | none | yes | Signs preview links. Empty: no previews. |
+| `RESONANS_WEBHOOK_KEY` | none | yes | Encrypts the secrets of webhook targets. |
+| `RESONANS_WEBHOOK_ALLOW_PRIVATE` | off | no | Development only: `1` lets a webhook reach a private address. |
+
+**Monitoring**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | none | no | See [Observability](#observability-opentelemetry), also for the `_TRACES_`, `_METRICS_` and `_LOGS_` ones. |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | none | no | Traces to another collector. |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | none | no | Metrics to another collector. |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | none | no | Logs to another collector. |
+| `OTEL_SDK_DISABLED` | `false` | no | `true` turns export off. |
+| `OTEL_SERVICE_NAME` | `resotone` | no | The name of the server in what is exported. |
+| `SENTRY_DSN` | none | no | The API's errors to your own Sentry. |
+| `SENTRY_ENVIRONMENT` | `NODE_ENV` | no | The environment on them. |
+| `SENTRY_RELEASE` | the version | no | The release on them. |
+
+**The MCP server, on the machine that runs it**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `RESOTONE_URL` | none | no | The API `resotone mcp` uses ([how](docs/mcp.md)). |
+| `RESOTONE_API_KEY` | none | yes | The API key it uses. |
+| `RESOTONE_TENANT_ID` | none | no | The project it works in. |
+| `RESOTONE_DELIVERY_TOKEN` | none | yes | A delivery key, for what is published. |
+| `RESOTONE_UPLOAD_DIR` | none | no | The only folder it uploads from. |
+
+**No longer used**
+
+| Variable | Default | Secret | What it does |
+| --- | --- | --- | --- |
+| `RESONANS_DELIVERY_TOKEN` | none | no | Opens nothing and only logs a warning. Use a delivery key of the project. |
+| `RESONANS_SCHEMA_PACKS` | none | no | Does nothing and only logs a warning. Content types are components. |
+
+#### Secrets from files
+
+Every setting marked as a secret can come from a file, the way Docker and Kubernetes hand
+out secrets: set its name with `_FILE` to the path. The last line break is not part of the
+secret. Setting both, or naming a file that is empty or cannot be read, is an error that
+names the setting and never the secret. `POSTGRES_PASSWORD_FILE` is read by the Postgres
+image itself; `RESONANS_APP_PASSWORD` is only used to build `DATABASE_URL` and has no file
+of its own.
+
+With compose, add the files in a `compose.override.yml`. `!reset null` removes the variable
+that compose.yml sets:
+
+```yaml
+services:
+  api:
+    environment:
+      RESONANS_SMTP_PASSWORD: !reset null
+      RESONANS_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    secrets: [smtp_password]
+  studio:
+    environment:
+      NUXT_OIDC_CLIENT_SECRET: !reset null
+      NUXT_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+    secrets: [oidc_client_secret]
+secrets:
+  smtp_password: { file: ./secrets/smtp_password }
+  oidc_client_secret: { file: ./secrets/oidc_client_secret }
+```
+
+The servers do not run as root, so the files must be readable by their user.
 
 ## Error monitoring (Sentry, optional)
 
@@ -405,6 +605,19 @@ it stores users and assigns roles itself. The decisions are in
   goes out every 10 seconds; `RESONANS_MAIL_POLL` changes that (a duration from `100ms`
   to `10m`). The installation's name (`RESONANS_INSTALLATION_NAME`) and an optional support address
   (`RESONANS_SUPPORT_EMAIL`) appear in mails and on the sign-in screens.
+- **Checking the mail server:** `resotone admin mail-check --to you@example.org` (with
+  compose: `docker compose run --rm api admin mail-check --to …`) sends one test mail right
+  away and says which step the mail server refused, never the password. The server's log
+  says at start whether mail is on (`email_sending_on`, with host, port and security) or
+  off.
+- **When a mail cannot be delivered** it is tried again for about nine hours. After that,
+  the person who asked for it is told if they are signed in: *My account* says that the
+  link to a new address could not be sent, and the list of invitations marks the one whose
+  mail failed. The sign-in screens never tell, because that would show who has an account;
+  they offer to send it again. An answer there is also given before Resotone looks for the
+  account, so its time says nothing either.
+- **Without a mail server** a person who forgot their password is asked to contact the
+  administrator, with the support address when there is one.
 - **Studio's Help menu and colours.** Documentation, What's new and Report a problem
   point at the pages of `RESONANS_SOURCE_URL` when it is a GitHub repository; set
   `RESONANS_DOCS_URL`, `RESONANS_CHANGELOG_URL` or `RESONANS_ISSUES_URL` to move one,
@@ -425,6 +638,16 @@ it stores users and assigns roles itself. The decisions are in
 3. Fill in the single sign-on block of [.env.example](.env.example). `RESONANS_SSO_NAME`
    names the button: "Continue with <name>".
 4. [Make the first admin](#the-first-admin), who then assigns everyone else's role.
+
+**When the provider is down,** the button leads back to the sign-in screen, which says so,
+and signing in with a password still works. The editor's server reads the provider's
+discovery document when it starts, without waiting for it, and again every hour; while it
+cannot be read, the last one is used.
+
+**A person who has a password and signs in through the provider becomes a second person,**
+even with the same address. Resotone never connects the two by address alone: whoever can
+register that address at the provider would get into the account. Invite the new person, or
+give them a role, like anyone else.
 
 The editor's server is the OIDC client. It keeps the tokens and gives the browser only a
 sealed `HttpOnly; SameSite=Strict` cookie, so a script that got into the editor page could

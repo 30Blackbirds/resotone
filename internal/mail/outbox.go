@@ -52,13 +52,40 @@ func (o *Outbox) Enqueue(ctx context.Context, m Message) error {
 		return err
 	}
 	return o.inTx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into resonans_app.mail_outbox (kind, to_addr, subject, body, next_attempt_at)
-			values ($1, $2, $3, $4, $5)`, m.Kind, m.To, m.Subject, m.Body, o.now())
+		_, err := tx.Exec(ctx, `insert into resonans_app.mail_outbox (kind, to_addr, subject, body, about, next_attempt_at)
+			values ($1, $2, $3, $4, $5, $6)`, m.Kind, m.To, m.Subject, m.Body, uuid.NullUUID{UUID: m.About, Valid: m.About != uuid.Nil}, o.now())
 		if err != nil {
 			return fmt.Errorf("mail: enqueue: %w", err)
 		}
 		return nil
 	})
+}
+
+// Undelivered reads which of about had their newest mail given up. A mail that
+// still waits for a retry is not one of them.
+func (o *Outbox) Undelivered(ctx context.Context, about ...uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if len(about) == 0 {
+		return out, nil
+	}
+	err := o.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select about from (
+				select distinct on (about) about, failed_at from resonans_app.mail_outbox
+				where about = any($1) order by about, created_at desc) newest
+			where failed_at is not null`, about)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		for _, id := range ids {
+			out[id] = true
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("mail: undelivered: %w", err)
+	}
+	return out, nil
 }
 
 // pending is one claimed mail.

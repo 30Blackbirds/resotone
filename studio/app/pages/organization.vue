@@ -7,7 +7,7 @@
 // no members to show.
 import { GTAlert, GTAvatar, GTButton, GTCard, GTIcon, GTTable, useToast } from '@grundtone/vue'
 import type { OrgInvitation, OrgMember, OrgMemberList } from '~/composables/useResonans'
-import { grantList } from '~/utils/invitations'
+import { grantList, notDelivered } from '~/utils/invitations'
 import { changeRefusal } from '~/utils/organisations'
 import { disabledNote, orgRoleLabel } from '~/utils/workspace'
 
@@ -160,7 +160,10 @@ function ask(m: OrgMember) {
               <span v-if="(row as Row).disabled" class="mem__off">{{ t('Disabled') }}</span>
             </span>
           </template>
-          <template #cell-email="{ value }"><span class="mem__mail">{{ value }}</span></template>
+          <template #cell-email="{ value, row }">
+            <span class="mem__mail">{{ value }}</span>
+            <span v-if="invited(row) && notDelivered(invited(row)!)" class="mem__bad">{{ t('The email could not be delivered. Check the address.') }}</span>
+          </template>
           <template #cell-action="{ row }">
             <template v-for="i in [invited(row)]" :key="i?.id">
               <InvitationsActions v-if="i" :invitation="i" :busy="invitations.renewing.value" @renew="invitations.renew(i)" @withdraw="invitations.withdraw(i)" />
@@ -246,6 +249,11 @@ function ask(m: OrgMember) {
 }
 .mem__mail {
   font: 13px var(--rz-font-mono);
+}
+.mem__bad {
+  display: block;
+  font-size: 13px;
+  color: var(--rz-danger);
 }
 .mem__note {
   display: flex;

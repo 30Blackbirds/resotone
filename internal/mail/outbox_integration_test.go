@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
@@ -135,5 +137,47 @@ func TestOutbox(t *testing.T) {
 	}
 	if NewOutbox(app, nil).now == nil {
 		t.Error("no default clock")
+	}
+}
+
+// US-R380 AC-6: what the newest mail about someone or something came to, so
+// that whoever asked for it can be told, and only that.
+func TestUndelivered(t *testing.T) {
+	ctx := context.Background()
+	pool, dsn := testpg.PoolDSN(t)
+	if _, err := persistence.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	box := NewOutbox(testpg.AppPool(t, pool, dsn, "mail_it_about"), func() time.Time { return now })
+	refused := &script{answers: map[string]error{neverPerson.Email: errors.Join(ErrPermanent, errors.New("550")), laterPerson.Email: errors.New("421")}}
+	w := &Worker{Outbox: box, Sender: refused, Logger: slog.New(slog.DiscardHandler)}
+	send := func(to string, about uuid.UUID) {
+		t.Helper()
+		if err := box.Enqueue(ctx, Message{Kind: "invitation", To: to, Subject: "s", Body: "b", About: about}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Once(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone, waits, sent, again, never := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	send(neverPerson.Email, gone)
+	send(laterPerson.Email, waits)
+	send(okPerson.Email, sent)
+	send(neverPerson.Email, again)
+	send(okPerson.Email, again)
+	send(neverPerson.Email, uuid.Nil)
+	got, err := box.Undelivered(ctx, gone, waits, sent, again, never, uuid.Nil)
+	if err != nil || len(got) != 1 || !got[gone] {
+		t.Errorf("undelivered = %v, %v; want only %s", got, err, gone)
+	}
+	if got, err := box.Undelivered(ctx); err != nil || len(got) != 0 {
+		t.Errorf("about nothing = %v, %v", got, err)
+	}
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := box.Undelivered(ended, gone); err == nil {
+		t.Error("a query that failed read as nothing undelivered")
 	}
 }

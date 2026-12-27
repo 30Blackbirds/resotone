@@ -50,6 +50,9 @@ type Invitation struct {
 	DeclinedAt *time.Time `json:"declinedAt,omitempty"`
 	// InviterName is who sent it, shown to the invited person on the link's page.
 	InviterName string `json:"inviterName,omitempty"`
+	// MailFailed is that the mail with the link could not be delivered; set only
+	// in the list the inviter reads.
+	MailFailed bool `json:"mailFailed,omitempty"`
 	// Link is the token of the invitation's link. It exists only in the answer
 	// to the request that created the invitation; the database keeps its hash.
 	Link string `json:"-"`

@@ -30,6 +30,7 @@ const api = {
   revokeInvitation: vi.fn(async () => ({})),
 }
 await stubManage(api)
+vi.stubGlobal('useReread', (await import('~/composables/useReread')).useReread)
 vi.stubGlobal('useInvitations', (await import('~/composables/useInvitations')).useInvitations)
 const components = {
   InvitationsInviteDialog: (await import('~/components/invitations/InviteDialog.vue')).default,
@@ -69,6 +70,12 @@ it('lists the invitations to this project only', async () => {
   expect(w.text()).toContain(EMAIL)
   expect(w.text()).toContain('Can publish')
   expect(w.text()).not.toContain(person(4).email)
+})
+
+it('says when the mail of an invitation was given up (US-R380 AC-6)', async () => {
+  api.listInvitations.mockResolvedValueOnce([{ ...invitation('i1', EMAIL, 'p1'), mailFailed: true }])
+  await open()
+  expect(w.text()).toContain('The email could not be delivered. Check the address.')
 })
 
 it('invites to the project as a member of its organisation, and shows the link when no mail was sent', async () => {

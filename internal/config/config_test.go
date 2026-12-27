@@ -2,6 +2,8 @@ package config
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -600,5 +602,104 @@ func TestDevProjects(t *testing.T) {
 				t.Errorf("NODE_ENV=%q, dev auth %t: %t, want %t", env, devAuth, !want, want)
 			}
 		}
+	}
+}
+
+// US-R387 AC-4: every secret Load reads can come from a file, and one that
+// cannot be right stops the start with the setting's name and nothing of the
+// secret.
+func TestEverySecretCanComeFromAFile(t *testing.T) {
+	const value = "a-secret-of-more-than-thirty-two-characters"
+	for name, get := range map[string]func(*Config) string{
+		"DATABASE_URL":            func(c *Config) string { return c.DatabaseURL },
+		"RESONANS_PREVIEW_SECRET": func(c *Config) string { return c.PreviewSecret },
+		"RESONANS_WEBHOOK_KEY":    func(c *Config) string { return c.WebhookKey },
+		"RESONANS_APP_CODE_KEY":   func(c *Config) string { return c.AppCodeKey },
+		"BUNNY_STORAGE_KEY":       func(c *Config) string { return c.StorageKey },
+	} {
+		t.Run(name, func(t *testing.T) {
+			accountsEnv(t)
+			t.Setenv(name, "")
+			file := filepath.Join(t.TempDir(), "secret")
+			t.Setenv(name+"_FILE", file)
+			refused := func(why string) {
+				t.Helper()
+				if _, err := Load(); err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), why) || strings.Contains(err.Error(), value) {
+					t.Errorf("err = %v, want one that names %s and says %q", err, name, why)
+				}
+			}
+			refused("cannot read the file")
+			write := func(content string) {
+				t.Helper()
+				if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("\n")
+			refused("the file is empty")
+			write(value + "\r\n")
+			cfg, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if get(cfg) != value {
+				t.Errorf("%s from a file = %q", name, get(cfg))
+			}
+			t.Setenv(name, value)
+			refused("not both")
+		})
+	}
+}
+
+// US-R387 AC-7: a program keeps the settings it started with. What changes in
+// the environment, or in a secret's file, is there at the next start.
+func TestAChangedSettingTakesARestart(t *testing.T) {
+	accountsEnv(t)
+	t.Setenv("RESONANS_WEBHOOK_KEY", "")
+	key := filepath.Join(t.TempDir(), "key")
+	set := func(name, key1 string) {
+		t.Helper()
+		t.Setenv("RESONANS_INSTALLATION_NAME", name)
+		t.Setenv("RESONANS_WEBHOOK_KEY_FILE", key)
+		if err := os.WriteFile(key, []byte(key1), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	set("First", first)
+	running, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	set("Second", second)
+	if running.Installation.Name != "First" || running.WebhookKey != first {
+		t.Errorf("the running program has %q", running.Installation.Name)
+	}
+	restarted, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restarted.Installation.Name != "Second" || restarted.WebhookKey != second {
+		t.Errorf("after a restart it has %q", restarted.Installation.Name)
+	}
+}
+
+// US-R387 AC-6: what Help says is on follows the settings.
+func TestFeaturesFollowTheSettings(t *testing.T) {
+	accountsEnv(t)
+	for _, name := range []string{"RESONANS_JWT_ISSUER", "RESONANS_JWKS_URL", "RESONANS_JWT_AUDIENCE"} {
+		t.Setenv(name, "")
+	}
+	cfg, err := Load()
+	if err != nil || cfg.Installation.Email || cfg.Installation.SingleSignOn {
+		t.Fatalf("nothing set = %+v, %v", cfg.Installation, err)
+	}
+	t.Setenv("RESONANS_SMTP_HOST", "smtp.example.test")
+	t.Setenv("RESONANS_MAIL_FROM", studioPerson.Email)
+	t.Setenv("RESONANS_JWT_ISSUER", "https://id.example.test")
+	t.Setenv("RESONANS_JWKS_URL", "https://id.example.test/jwks")
+	t.Setenv("RESONANS_JWT_AUDIENCE", "resotone")
+	if cfg, err = Load(); err != nil || !cfg.Installation.Email || !cfg.Installation.SingleSignOn {
+		t.Errorf("both set = %+v, %v", cfg.Installation, err)
 	}
 }

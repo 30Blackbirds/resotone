@@ -92,6 +92,20 @@ func (m *memStore) CreateAccount(_ context.Context, a Account, _ time.Time) erro
 	return nil
 }
 
+func (m *memStore) PendingEmail(_ context.Context, person uuid.UUID, now time.Time) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.err("PendingEmail"); err != nil {
+		return "", err
+	}
+	for _, l := range slices.Backward(m.links) {
+		if l.Person == person && l.Purpose == PurposeEmailChange && !l.used && now.Before(l.Expires) {
+			return l.Email, nil
+		}
+	}
+	return "", nil
+}
+
 func (m *memStore) IssueLink(_ context.Context, l Link, _ time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -176,7 +190,7 @@ func (m *memStore) setPassword(c PasswordChange) error {
 	}
 	a.PasswordHash = c.Hash
 	m.accounts[c.Person] = a
-	m.endLinks(c.Person)
+	m.endLinks(c.Person, c.KeepLink)
 	if c.EndSessions {
 		m.endSessions(c.Person, c.Keep)
 	}
@@ -192,10 +206,10 @@ func (m *memStore) endSessions(person uuid.UUID, keep []byte) {
 	}
 }
 
-// endLinks ends every unused link and half-finished sign-in of person; m.mu held.
-func (m *memStore) endLinks(person uuid.UUID) {
+// endLinks ends every unused link but keep and half-finished sign-in of person; m.mu held.
+func (m *memStore) endLinks(person uuid.UUID, keep []byte) {
 	for _, l := range m.links {
-		if l.Person == person {
+		if l.Person == person && !bytes.Equal(l.Hash, keep) {
 			l.used = true
 		}
 	}
@@ -256,7 +270,7 @@ func (m *memStore) SetEmail(_ context.Context, person uuid.UUID, email string, n
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.endLinks(person)
+	m.endLinks(person, nil)
 	return nil
 }
 
@@ -322,6 +336,18 @@ type outbox struct {
 	mu   sync.Mutex
 	sent []mail.Message
 	fail error
+	// givenUp are the mails that could not be delivered, by what they are about.
+	givenUp map[uuid.UUID]bool
+}
+
+func (o *outbox) Undelivered(_ context.Context, about ...uuid.UUID) (map[uuid.UUID]bool, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := map[uuid.UUID]bool{}
+	for _, id := range about {
+		out[id] = o.givenUp[id]
+	}
+	return out, o.fail
 }
 
 func (o *outbox) Enqueue(_ context.Context, m mail.Message) error {
