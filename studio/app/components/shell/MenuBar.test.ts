@@ -344,7 +344,7 @@ describe('inside a project', () => {
     const w = make()
     expect(await openMenu(w, 'New')).toEqual(['Document', 'Upload media', 'Component or content type', 'Project', 'Organisation'])
     await w.findAll('[role^="menuitem"]')[0]!.trigger('click')
-    expect(navigateTo).toHaveBeenCalledWith('/content/new')
+    expect(useShell().dialog.value).toBe('new-document')
     w.unmount()
   })
 })

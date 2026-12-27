@@ -174,7 +174,7 @@ Names and argument schemas are stable; a test fails if they change by accident.
 | `array_insert` | Insert an item into a list, at the start or end or before/after an item's `_key`. A generated `_key` is returned. |
 | `array_patch` | Replace or remove one list item by its `_key`. |
 | `publish`, `unpublish` | Put a draft live; take a document back to a draft, content unchanged. |
-| `delete` | Move a document to the bin (restorable in the editor, not with these tools). |
+| `delete` | Move a document to the bin (restored, or deleted for good, in the editor and not with these tools). |
 | `upload_asset` | Upload a file from `RESOTONE_UPLOAD_DIR`. The server judges the type from the bytes. A file that is in the library already is stored again. |
 
 ## What to know

@@ -3,7 +3,7 @@
 // middle, and search, New, help and me on the right. Outside a project it
 // names the organisation and its two pages; inside, the organisation and
 // project as switchers and the project's sections, as the role allows.
-import { GTIcon, GTKbd } from '@grundtone/vue'
+import { GTIcon, GTIconButton, GTKbd } from '@grundtone/vue'
 import { pickLanguage } from '~/i18n/languages'
 import type { MenuEntry } from '~/components/shell/MenuButton.vue'
 import { mayLeavePage } from '~/composables/useLeaveGuard'
@@ -206,19 +206,18 @@ function onUser(e: MenuEntry) {
       </template>
     </ShellMenuButton>
 
-    <button
+    <GTIconButton
       v-for="s in bar.tools"
       :key="s.id"
-      type="button"
+      variant="unstyled"
+      size="sm"
       class="rz-mi rz-mi--icon rz-mbar__tool"
       :class="{ on: shell.overlay.value === s.id }"
-      :aria-label="s.label"
+      :icon="s.icon"
+      :label="s.label"
       :aria-current="shell.overlay.value === s.id ? 'page' : undefined"
-      :title="s.label"
       @click="shell.openSection(s.id)"
-    >
-      <GTIcon :name="s.icon" size="sm" />
-    </button>
+    />
 
     <ShellMenuButton menu-id="help" :label="t('Help and resources')" :heading="t('Help and resources')" :items="help" align="right" icon-only @select="onHelp">
       <template #trigger>
@@ -346,7 +345,7 @@ function onUser(e: MenuEntry) {
 /* Then the sections are one menu. */
 @media (max-width: 1024px) {
   .rz-mbar__words,
-  .rz-mbar__tool {
+  .rz-mbar :deep(.rz-mbar__tool) {
     display: none;
   }
   .rz-mbar__fold {

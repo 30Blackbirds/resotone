@@ -46,6 +46,8 @@ async function other() {
       :help-text="t('Six digits')"
       :digit-label="(n: number, total: number) => t('Digit {n} of {total}', { n, total })"
       :error-text="shownError"
+      name="app-code"
+      required
     />
     <div v-if="!appOnly">
       <GTButton variant="link" type="button" @click="other">{{ recovery ? t('Use a code from your app') : t('Use a recovery code instead') }}</GTButton>

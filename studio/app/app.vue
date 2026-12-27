@@ -50,6 +50,9 @@ useShellKeys(computed(() => !bare.value))
     <ShellApiReferenceDialog />
     <ShellCreateDialog kind="project" />
     <ShellCreateDialog kind="organisation" />
+    <EditorNewDocumentDialog />
+    <EditorBinDialog />
+    <EditorPageDialogs />
     <ShellLanguageDialog />
     <ShellInvitationsDialog />
     <ShellLeaveProjectDialog />

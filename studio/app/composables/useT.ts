@@ -25,14 +25,11 @@ export function translate(locale: string, key: string, params?: TParams): string
   })
 }
 
-/** The reader's own time zone; grundtone's own is Copenhagen's. */
-const zone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone
-
 /** A date, or a date and time, as the language writes it; '' for none. */
 export function formatDate(locale: string, iso: string | null | undefined, time = false): string {
   if (!iso) return ''
   const { code, format } = pickLanguage(locale)
-  return writeDate(iso, { locale: format ?? code, dateStyle: 'medium', time, timeZone: zone() })
+  return writeDate(iso, { locale: format ?? code, dateStyle: 'medium', time })
 }
 
 /** How long ago, as the language writes it: "5 min ago", and the date after a
@@ -45,7 +42,6 @@ export function formatAgo(locale: string, iso: string, now = new Date()): string
     locale: format ?? code,
     style: 'short',
     dateStyle: 'medium',
-    timeZone: zone(),
   })
 }
 

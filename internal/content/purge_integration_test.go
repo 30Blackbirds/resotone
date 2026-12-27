@@ -66,3 +66,59 @@ func TestPostgresPurgeBin(t *testing.T) {
 		t.Error("PurgeBin on a canceled context returned no error")
 	}
 }
+
+// Deleting for good removes what the timed purge removes: nothing in any table
+// names the document afterwards.
+func TestPostgresPurgeLeavesNothing(t *testing.T) {
+	ctx := context.Background()
+	app, migrator := stores(t)
+	tenant := uuid.New()
+	id, _ := expiredWithSchedule(t, app, migrator, tenant)
+	count := func(table, column string) (n int) {
+		t.Helper()
+		if err := migrator.pool.QueryRow(ctx, `select count(*) from resonans_app.`+table+` where `+column+` = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, table := range []string{"document_comments", "document_schedules", "document_versions"} {
+		if count(table, "document_id") == 0 {
+			t.Fatalf("control: the document has nothing in %s", table)
+		}
+	}
+	if err := app.Purge(ctx, tenant, id); err != nil {
+		t.Fatalf("Purge: %v", err)
+	}
+	for _, table := range documentTables {
+		if n := count(table, "document_id"); n != 0 {
+			t.Errorf("%s kept %d rows", table, n)
+		}
+	}
+	if n := count("documents", "id"); n != 0 {
+		t.Error("the document is still there")
+	}
+}
+
+// A restore that is first wins: deleting for good waits for it, and refuses.
+func TestPostgresPurgeSparesADocumentBeingRestored(t *testing.T) {
+	ctx := context.Background()
+	app, migrator := stores(t)
+	tenant := uuid.New()
+	id, _ := expiredWithSchedule(t, app, migrator, tenant)
+	open := gate(t, migrator, `select 1 from resonans_app.documents where id = $1 for update`, id)
+	restore := goUntilBlocked(t, migrator, 1, func() error {
+		_, err := app.Restore(ctx, tenant, id, "")
+		return err
+	})
+	purge := goUntilBlocked(t, migrator, 2, func() error { return app.Purge(ctx, tenant, id) })
+	open()
+	if err := <-restore; err != nil {
+		t.Errorf("restore: %v", err)
+	}
+	if err := <-purge; !errors.Is(err, ErrNotDeleted) {
+		t.Errorf("purge = %v, want ErrNotDeleted", err)
+	}
+	if d, err := app.Get(ctx, tenant, id); err != nil || d.IsDeleted() {
+		t.Errorf("after both = %+v, %v; want the restored draft", d, err)
+	}
+}

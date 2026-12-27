@@ -99,8 +99,10 @@ describe('the code field', () => {
   })
   it('has six named boxes, which one autofilled or pasted code fills', async () => {
     field()
-    const boxes = w.findAll('input')
+    const boxes = w.findAll('input:not([type="hidden"])')
+    expect(w.get('input[type="hidden"]').attributes('name')).toBe('app-code')
     expect(boxes.map((b) => b.attributes('aria-label'))).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Digit ${n} of 6`))
+    expect(boxes.every((b) => b.attributes('aria-required') === 'true')).toBe(true)
     await boxes[0]!.setValue('123456')
     expect(w.emitted('update:modelValue')!.at(-1)).toEqual(['123456'])
     const paste = new Event('paste', { bubbles: true, cancelable: true })

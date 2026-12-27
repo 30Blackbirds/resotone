@@ -49,6 +49,9 @@ export const STUDIO_ICONS = {
   'arrow-right': iconRegistry['arrow-right'],
   'chevron-up': iconRegistry['chevron-up'],
   'grip-vertical': iconRegistry['grip-vertical'],
+  music: iconRegistry.music,
+  calendar: iconRegistry.calendar,
+  pencil: iconRegistry.pencil,
 } satisfies IconRegistry
 
 /** The names Studio may pass to GTIcon. */

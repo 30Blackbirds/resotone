@@ -14,7 +14,7 @@ const { useDraftEditor } = await import('./useDraftEditor')
 
 const base: EditorDocument = {
   id: 'd1', type: 'page', title: 'Home', slug: 'home', body: { a: 1 }, status: 'published', version: 3,
-  createdAt: 't', updatedAt: 't',
+  createdAt: 't', updatedAt: 't', tags: [],
 }
 
 function fakeApi(over: Partial<DraftApi> = {}): DraftApi {
@@ -27,6 +27,7 @@ function fakeApi(over: Partial<DraftApi> = {}): DraftApi {
     restore: vi.fn(async () => ({ ...base, title: 'Old', status: 'changed' as const })),
     schedule: vi.fn(async () => ({})),
     cancelSchedule: vi.fn(async () => ({})),
+    setTags: vi.fn(async (_id, tags) => ({ tags, version: 4 })),
     ...over,
   }
 }
@@ -222,6 +223,33 @@ describe('useDraftEditor', () => {
     await ed.cancelSchedule()
     expect(api.cancelSchedule).toHaveBeenCalled()
     expect(ed.notice.value?.text).toBe('Schedule cancelled')
+  })
+
+  it('takes a new title in from the page\'s menu and keeps what is not saved, as one undo step (US-R126 AC-5)', async () => {
+    const ed = useDraftEditor(t, fakeApi(), () => 'd1')
+    await ed.load()
+    ed.setMeta('slug', 'typed')
+    ed.renamed({ ...base, title: 'New', version: 4 })
+    expect(ed.current.value).toMatchObject({ title: 'New', slug: 'typed' })
+    expect(ed.doc.value?.version).toBe(4)
+    expect(ed.dirty.value).toBe(true)
+    ed.undo()
+    expect(ed.current.value).toMatchObject({ title: 'Home', slug: 'typed' })
+  })
+
+  it('changes the tags at once and keeps what is not saved (US-R127 AC-2)', async () => {
+    const api = fakeApi()
+    const ed = useDraftEditor(t, api, () => 'd1')
+    await ed.load()
+    ed.setMeta('title', 'Unsaved')
+    expect(await ed.setTags(['live'])).toBe(true)
+    expect(api.setTags).toHaveBeenCalledWith('d1', ['live'], 3)
+    expect(ed.doc.value).toMatchObject({ tags: ['live'], version: 4 })
+    expect(ed.current.value.title).toBe('Unsaved')
+    // Where a document has no tags of its own there is nothing to change.
+    const none = useDraftEditor(t, fakeApi({ setTags: undefined }), () => 'd1')
+    await none.load()
+    expect(await none.setTags(['live'])).toBe(false)
   })
 
   it('refuses a second action while one runs, and reports a failed schedule', async () => {

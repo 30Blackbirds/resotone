@@ -70,7 +70,7 @@ func TestAnEditorsDeleteLosesToAPublishInBetween(t *testing.T) {
 	// Controls: a Publisher deletes it, and an Editor deletes a draft.
 	wantStatus(t, asRole(t, fx.s, auth.RolePublisher, http.MethodDelete, fx.url, ""), http.StatusOK, "delete by a publisher")
 	wantStatus(t, asRole(t, fx.s, auth.RoleEditor, http.MethodDelete, fx.url, ""), http.StatusConflict, "delete again")
-	if _, err := fx.s.Restore(ctx, tid, id); err != nil {
+	if _, err := fx.s.Restore(ctx, tid, id, ""); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, asRole(t, fx.s, auth.RoleEditor, http.MethodDelete, fx.url, ""), http.StatusOK, "delete of a draft by an editor")

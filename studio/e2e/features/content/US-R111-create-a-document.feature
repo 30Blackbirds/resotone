@@ -3,10 +3,8 @@ Feature: Create a document
   As an editor, I want to create a document of a content type, so that I can
   start a new page.
 
-  @AC-1 @fail
+  @AC-1
   Scenario: The dialog "New document" asks for a title and a content type
-    # Known gap: there is no dialog. "Create new" is a page of its own that
-    # asks for the type first and the title after.
     Given I have an organisation with a project
     And the project has a content type
     And I am signed in in this browser
@@ -23,10 +21,10 @@ Feature: Create a document
     When I open the page in the editor
     And I press "New document"
     Then I can create a page
-    When I press "Back to Content"
+    When I close the window
     And I choose "Document" in the New menu
     Then I can create a page
-    When I press "Back to Content"
+    When I close the window
     And I run "New document" from the command palette
     Then I can create a page
 
@@ -37,14 +35,12 @@ Feature: Create a document
     And I am signed in in this browser
     And I open the project
     When I choose "Document" in the New menu
-    Then I can create a page
-    And I see no button "Create and open editor"
-    And the screen passes the accessibility check
+    Then the button "Create" is disabled
+    And the dialog passes the accessibility check
     When I choose the content type
-    Then the button "Create and open editor" is disabled
-    And the screen passes the accessibility check
+    Then the button "Create" is disabled
     When I give the page a title
-    Then the button "Create and open editor" is enabled
+    Then the button "Create" is enabled
 
   @AC-4
   Scenario: Create makes a draft and opens it in the editor
@@ -55,13 +51,11 @@ Feature: Create a document
     When I choose "Document" in the New menu
     And I choose the content type
     And I give the page a title
-    And I press "Create and open editor"
+    And I press "Create"
     Then the new page is open in the editor as "Draft"
 
-  @AC-5 @fail
+  @AC-5
   Scenario: Esc closes without creating
-    # Known gap: "Create new" is a page, so it has no Cancel, and Esc does
-    # nothing.
     Given I have an organisation with a project
     And the project has a content type
     And I am signed in in this browser
@@ -79,7 +73,7 @@ Feature: Create a document
     And I open the project
     When I choose "Document" in the New menu
     Then I see "This project has no content types yet"
-    And the screen passes the accessibility check
+    And the dialog passes the accessibility check
     When I press "Open Components"
     Then I see the heading "Components"
 
@@ -118,6 +112,6 @@ Feature: Create a document
     When I choose "Document" in the New menu
     And I choose the content type
     And I give the page a title
-    And I press "Create and open editor"
+    And I press "Create"
     Then I see "Could not create"
     And the title is still there

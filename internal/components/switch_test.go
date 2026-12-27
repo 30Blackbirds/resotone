@@ -90,7 +90,7 @@ func TestSwitchToSeveralKeepsTheFileFirst(t *testing.T) {
 	if d := f.document(empty.ID); d.Status != content.StatusDraft {
 		t.Errorf("a draft became %s", d.Status)
 	}
-	restored, err := f.docs.Restore(f.ctx, f.project, binned.ID)
+	restored, err := f.docs.Restore(f.ctx, f.project, binned.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestSwitchToOneAsksFirst(t *testing.T) {
 	}
 	assertJSON(t, "published", f.document(d.ID).Body, `{"covers":"a"}`)
 	assertJSON(t, "draft", f.draftOf(d.ID), `{"covers":"b"}`)
-	restored, err := f.docs.Restore(f.ctx, f.project, binned.ID)
+	restored, err := f.docs.Restore(f.ctx, f.project, binned.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}

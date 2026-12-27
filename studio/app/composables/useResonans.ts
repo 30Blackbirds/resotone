@@ -282,6 +282,8 @@ export interface Document {
   publishedAt?: string
   createdAt: string
   updatedAt: string
+  version: number
+  tags: string[]
   // Absent for a live document; set while it is in the bin.
   deletedAt?: string
 }
@@ -296,7 +298,8 @@ export interface PreviewSettings {
 
 export interface CreateInput {
   type: string
-  slug: string
+  /** None for a new page: the server makes it from the title. */
+  slug?: string
   title: string
   body?: Record<string, unknown>
 }
@@ -395,10 +398,11 @@ export function useResonans() {
   // The editor (M6): drafts that do not go live, publishing, history,
   // schedules, the page tree and comments.
   const editor = {
-    tree: (f: { q?: string; type?: string; problems?: boolean } = {}) => {
+    tree: (f: { q?: string; type?: string; tag?: string; problems?: boolean } = {}) => {
       const q = new URLSearchParams()
       if (f.q) q.set('q', f.q)
       if (f.type) q.set('type', f.type)
+      if (f.tag) q.set('tag', f.tag)
       if (f.problems) q.set('problems', 'true')
       const qs = q.toString()
       return req<{ documents: TreeItem[] }>(`/api/v1/documents/tree${qs ? `?${qs}` : ''}`).then((r) => r.documents)
@@ -412,7 +416,15 @@ export function useResonans() {
       }),
     unpublish: (id: string) => req<EditorDocument>(doc(id, '/unpublish'), { method: 'POST' }),
     discard: (id: string) => req<EditorDocument>(doc(id, '/discard'), { method: 'POST' }),
-    duplicate: (id: string) => req<Document>(doc(id, '/duplicate'), { method: 'POST' }),
+    /** A new draft with this title, the same content and the same tags. */
+    duplicate: (id: string, title: string) =>
+      req<Document>(doc(id, '/duplicate'), { method: 'POST', body: { title }, headers: json }),
+    /** A new title in the draft; the address stays. */
+    rename: (id: string, title: string, baseVersion?: number) =>
+      req<EditorDocument>(doc(id, '/rename'), { method: 'POST', body: { title, baseVersion }, headers: json }),
+    /** Tags are not part of the draft: they are live at once. */
+    setTags: (id: string, tags: string[], ifVersion: number) =>
+      req<Document>(doc(id), { method: 'PATCH', body: { tags, ifVersion }, headers: json }),
     history: (id: string, before?: number, limit = 30) =>
       req<{ versions: HistoryEntry[] }>(doc(id, `/versions?limit=${limit}${before ? `&before=${before}` : ''}`)).then(
         (r) => r.versions,
@@ -529,11 +541,13 @@ export function useResonans() {
     // folding it into `status` would make "published" and "deleted" look like
     // alternatives when a deleted document keeps the status it had.
     deleteDocument: (id: string) => req<Document>(`/api/v1/documents/${id}`, { method: 'DELETE' }),
-    restoreDocument: (id: string) => req<Document>(`/api/v1/documents/${id}/restore`, { method: 'POST' }),
-    listDeletedDocuments: (type: string) =>
-      req<{ documents: Document[] }>(
-        `/api/v1/documents?type=${encodeURIComponent(type)}&deleted=only`,
-      ).then((r) => r.documents),
+    /** Out of the bin, as a draft; at `slug` when another page has its own. */
+    restoreDocument: (id: string, slug?: string) =>
+      req<Document>(doc(id, '/restore'), { method: 'POST', body: slug ? { slug } : {}, headers: json }),
+    /** Deletes a document in the bin for good. */
+    purgeDocument: (id: string) => req<unknown>(doc(id, '/permanent'), { method: 'DELETE' }),
+    listDeletedDocuments: () =>
+      req<{ documents: Document[] }>('/api/v1/documents?deleted=only').then((r) => r.documents),
     listDocuments: (type: string, status?: string) =>
       req<{ documents: Document[] }>(
         `/api/v1/documents?type=${encodeURIComponent(type)}${status ? `&status=${status}` : ''}`,

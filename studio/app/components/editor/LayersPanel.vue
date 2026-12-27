@@ -32,17 +32,9 @@ watch(
   },
 )
 
-// Pressing a row of GTTreeView both selects it and opens or closes it. Only the
-// arrow at its left closes one here, so choosing a grid does not hide its cards.
-let choosing = false
-function choose(node: TreeNode) {
-  choosing = true
-  void nextTick(() => (choosing = false))
-  props.editor.select(node.id === DOCUMENT ? '' : String(node.id))
-}
+const choose = (node: TreeNode) => props.editor.select(node.id === DOCUMENT ? '' : String(node.id))
 function setOpen(ids: TreeId[] | Set<TreeId>) {
   const now = new Set([...ids].map(String))
-  if (choosing && now.size < open.value.length) return
   closed.value = new Set(open.value.concat([...closed.value]).filter((id) => !now.has(id)))
 }
 </script>
@@ -55,6 +47,7 @@ function setOpen(ids: TreeId[] | Set<TreeId>) {
       :label="t('Layers')"
       :selected="editor.selectedKey.value || DOCUMENT"
       :expanded="open"
+      toggle-on="chevron"
       @select="choose"
       @update:expanded="setOpen"
     />

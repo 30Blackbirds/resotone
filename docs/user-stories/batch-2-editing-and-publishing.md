@@ -340,9 +340,9 @@ As an editor, I want to create a document of a content type, so that I can start
 - **Create** makes the document as a draft and opens it in the editor (E2E, API).
 - **Cancel** or Esc closes without creating (E2E).
 - A project with no content types: the dialog says "This project has no content types yet" and points to Components for an Admin; for others it says to ask an Admin (E2E).
-- The slug comes from the title (lower case, spaces to dashes, accents removed) and can be changed in Info; it is made unique by adding a number if another document has it (Assumed in the use case) (Unit, API).
-- The new document goes in the folder selected in the tree (Assumed) (E2E). [CLARIFY: C7 slug and folder behaviour; the dialog has neither field]
-- [CLARIFY: Project settings has a "Default content type used when someone creates a document without choosing a type", but this dialog always asks for a type; when does the default apply? C8]
+- The slug comes from the title (lower case, spaces to dashes, accents removed) and can be changed in Info; it is made unique by adding a number if another document has it. The dialog has no slug field (Unit, API).
+- The new document goes in the folder selected in the tree (Assumed) (E2E). [CLARIFY: C7 folder behaviour; the tree has no folders yet]
+- The dialog always asks for a type, and there is no default content type in Project settings. A project with one content type has it chosen already (Unit).
 - Creating fails (network, validation): the dialog stays open with the text the person typed and says what went wrong (E2E).
 - A Viewer cannot create: no **+**, and the API answers 403 (API).
 
@@ -781,24 +781,24 @@ Scenario: Empty comment
 - Background work: no (notifying a mentioned person is in US-R128).
 - PR: resotone 6 (comments) with resotone 11 (feed).
 
-### US-R125 - Move a document to the Bin and restore it (not yet designed)
+### US-R125 - Move a document to the Bin and restore it
 As an editor, I want to delete a document and be able to get it back, so that a mistake is not final.
-- **Not yet designed.** The Bin shows at the bottom of the page tree but has no action; there is no delete in the prototype. The criteria below are the smallest reading. The bin exists in Resotone's API today. [CLARIFY: C25 full design]
-- A document can be deleted from the page tree and from its menu; it moves to the **Bin** and is no longer in the tree or the delivery API (E2E, API). [CLARIFY: where is the delete action? C25]
-- Deleting a published document needs a Publisher or Admin; an Editor may delete drafts only (Assumed in the use case) (API). The status counts as it is when the document is moved, so an Editor's delete is refused if someone published the document a moment before (API, Integration). [CLARIFY: C26]
-- Deleting asks for confirmation naming the document: "Move Midnat Havn to the Bin?" with **Cancel** and **Move to Bin** (E2E). [CLARIFY: confirmations are not designed. C27]
-- In the Bin each document has **Restore** (back in its folder, as a draft with any unpublished changes; a planned publish is dropped) and **Delete for good** (E2E, API).
-- **Delete for good** asks "Delete Midnat Havn for good? This cannot be undone." and needs a Publisher or Admin (E2E, API). [CLARIFY: C26, C27]
-- Restoring puts it back; if its slug is now taken Studio asks for a new one (API).
+- **Bin** at the bottom of the page tree and in Content opens the same window: what was deleted, newest first, with the title, the type and when. A Viewer has neither (Unit).
+- **Move to Bin** is in the document's menu, which is the same on its row in the page tree and in the document bar; the document moves to the **Bin** and is no longer in the tree or the delivery API (E2E, API).
+- Deleting a published document needs a Publisher or Admin; an Editor may delete drafts only (API). The status counts as it is when the document is moved, so an Editor's delete is refused if someone published the document a moment before (API, Integration).
+- Deleting asks for confirmation naming the document: "Move Midnat Havn to the Bin?" with **Cancel** and **Move to Bin**. It says when the page leaves the site and when unsaved changes are lost (E2E).
+- In the Bin each document has **Restore** (always as a draft, with any unpublished changes; a planned publish is dropped; an Editor may) and **Delete for good** (E2E, API).
+- **Delete for good** asks "Delete Midnat Havn for good? This cannot be undone." and needs a Publisher or Admin. The document goes with its versions, draft, schedule and comments (E2E, API, Integration).
+- Restoring puts it back; if its slug is now taken Studio asks for a new one and suggests a free one (Unit, API).
 - An empty Bin says "The Bin is empty" (E2E).
-- Webhooks with the event "Deleted" are called when a published document goes to the Bin (Integration). [CLARIFY: the redesign names the events published, unpublished, deleted, draft saved; confirm "deleted" means Bin or delete for good. C28]
-- How long the Bin keeps documents is not stated. [CLARIFY: C29]
+- Webhooks with the event "Deleted" are called when a published document goes to the Bin, and not again when it is deleted for good (Integration).
+- The Bin keeps documents for 30 days, or as long as the server's `RESONANS_BIN_RETENTION_DAYS` says, and says so (Unit, Integration).
 - Menu items that link to a binned page: see US-R152 (E2E).
 
 ```gherkin
 Scenario: Delete and restore
   Given I am a Publisher and "Midnat Havn" is published
-  When I choose "Delete" on "Midnat Havn" and confirm "Move to Bin"
+  When I choose "Move to Bin" in the menu of "Midnat Havn" and confirm
   Then "Midnat Havn" is not in the tree and the delivery API no longer returns it
   When I open the Bin and press "Restore"
   Then "Midnat Havn" is back in the tree as a draft
@@ -809,45 +809,45 @@ Scenario: Editor cannot delete a published page
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Editor for drafts; Publisher for published documents and Delete for good (Assumed).
-- API: `DELETE …/documents/{id}` (to the Bin), `POST …/documents/{id}/restore`, `DELETE …/bin/{id}` (for good); 403, 404, 409 slug taken on restore.
+- Role: Editor for drafts and Restore; Publisher for published documents and Delete for good.
+- API: `DELETE …/documents/{id}` (to the Bin), `POST …/documents/{id}/restore`, `DELETE …/documents/{id}/permanent` (for good); 403, 404, 409 slug taken on restore, with a free one.
 - User feedback: confirmation first; toast "Moved to the Bin" with **Undo**; empty Bin line.
 - Activity: `document.deleted`, `document.restored`, `document.purged`.
 - Telemetry and errors: same names, no titles.
-- Background work: the "Deleted" webhook call goes through the webhook queue (resotone 10). A job to empty the Bin after a time only if C29 says so.
+- Background work: the "Deleted" webhook call goes through the webhook queue (resotone 10). The server empties the Bin of what is older than the retention period, once an hour.
 - PR: resotone 6.
 
 ### US-R126 - Duplicate, rename and move documents and make folders (not yet designed)
 As an editor, I want to organise pages in folders and copy or rename them, so that the tree matches how the site is built.
-- **Not yet designed.** In the prototype folders cannot be created, renamed or moved into, and a document cannot be duplicated, renamed or moved. Resotone has no folders or position today. [CLARIFY: C30 whether folders are part of the first version, and what they are]
+- **Folders and moving are not yet designed.** In the prototype folders cannot be created, renamed or moved into, and a document cannot be moved. Resotone has no folders or position today. [CLARIFY: C30 whether folders are part of the first version, and what they are]
 - A folder can be created in the tree, renamed, and deleted when empty (E2E). [CLARIFY: C30]
 - A document can be moved into a folder by drag or by a parent choice in Info (E2E). [CLARIFY: C31 where; and does the slug follow the folder?]
-- A document can be duplicated; the copy is a draft with the title "<title> copy" and a new slug (API). [CLARIFY: C32 duplicate]
-- A document can be renamed (its title) from its menu or the document bar (E2E). [CLARIFY: C32]
+- **Duplicate** in a document's menu makes a draft with the title "<title> copy", a free slug and the same fields and tags, and opens it. Unsaved edits of the open document are saved as a draft first, so the copy has them (Unit, API).
+- **Rename** in a document's menu changes its title and not its slug. Where a field of the document is its title, that field is changed. On a published document it is an unpublished change (Unit, API).
 - Order of documents inside a folder (position) is not designed. [CLARIFY: C31]
 - Deleting a folder that holds documents asks what to do with them (E2E). [CLARIFY: C30]
-- The role needed is Editor for drafts (Assumed). [CLARIFY: C26]
+- The role needed is Editor, also for a published document: neither changes what visitors see (API).
 
 ```gherkin
 Scenario: Duplicate a page
   Given "Midnat Havn" is open
   When I choose "Duplicate" from its menu
-  Then a draft "Midnat Havn copy" exists with a different slug
+  Then the draft "Midnat Havn copy" is open, with a different slug
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Editor (Assumed).
-- API: `POST …/documents/{id}/duplicate`, `PATCH …/documents/{id}` {title, parent, position}, `POST …/folders`; 409 slug in use; 422 move into itself.
+- Role: Editor.
+- API: `POST …/documents/{id}/duplicate` {title?}, `POST …/documents/{id}/rename` {title, baseVersion?}, `PATCH …/documents/{id}` {parent, position}, `POST …/folders`; 409 someone saved since; 422 the title is a field without free text, or a move into itself.
 - User feedback: result shows at once with a toast; errors inline.
 - Activity: `document.duplicated`, `document.moved`, `document.renamed`, `folder.created`.
 - Telemetry and errors: same names, no titles.
 - Background work: no.
 - PR: resotone 6 (needs folders in the model).
 
-### US-R127 - Tag a document and filter by tag (not yet designed)
+### US-R127 - Tag a document and filter by tag
 As an editor, I want to put tags on a document and filter the tree by tag, so that I can find related pages.
-- **Not yet designed.** The Tags screen says tags are "for filtering pages and in the delivery API", but there is no place to put a tag on a document and the tree filters by type only. The criteria are the smallest reading. [CLARIFY: C33 where tags are set]
-- In Info the editor adds and removes tags from the project's tags (E2E). [CLARIFY: C33]
+- Tags are put on a document in Info. They are live at once, also on a published document, and Info says so (Unit).
+- In Info the editor adds and removes tags from the project's tags (E2E).
 - The page tree gets a tag filter next to the type filter (E2E).
 - The delivery API returns a document's tags and can filter by them (API).
 - A tag that is deleted in Tags disappears from documents (Integration). [CLARIFY: C34 delete and rename tag; see the lists-and-tags stories]
@@ -1605,19 +1605,12 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C4 Import from Storyblok in the New menu or not (US-R102).
 - C5 ⌘S inside an overlay saves that overlay (US-R106).
 - C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).
-- C7 New document: slug from the title and the folder from the tree selection (US-R111).
-- C8 When "Default content type" applies if the dialog always asks for a type (US-R111).
+- C7 New document: the folder from the tree selection (US-R111).
 - C20 Slug paths and folders in step (US-R123).
 - C21 Old address after a slug change: redirect or not (US-R123).
-- C25 Full design of delete and the Bin, and where the action is (US-R125).
-- C26 Who may delete, delete for good, and organise documents (US-R125, US-R126).
-- C27 Which actions confirm, and how (Unpublish, Discard, delete, Delete for good) (US-R125, US-R134, US-R135, US-R140).
-- C28 The "Deleted" webhook: Bin or for good (US-R125).
-- C29 How long the Bin keeps documents (US-R125).
+- C27 Which actions confirm, and how (Unpublish, Discard) (US-R134, US-R135, US-R140).
 - C30 Folders: in the first version, create, rename, delete (US-R126).
 - C31 Moving documents, position in a folder, and whether the slug follows the folder (US-R126).
-- C32 Duplicate and rename documents (US-R126).
-- C33 Where a tag is set on a document (US-R127).
 - C34 Delete and rename a tag and the effect on documents (US-R127).
 - C35 How to mention someone (US-R128).
 - C36 Replies and who may resolve (US-R128).

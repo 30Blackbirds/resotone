@@ -1,8 +1,8 @@
 // Steps about pages: creating one, saving and publishing it in the editor, and
 // what stops a publish. The project's content types and pages are arranged
 // through the API; titles and texts come from rockfaker (seed 42).
-import { expect, type Page } from '@playwright/test'
-import { album, text } from '../../test/fake'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { album, tag, text } from '../../test/fake'
 import { seed, slug } from '../support/seed'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { escape } from './common'
@@ -148,10 +148,11 @@ When('I run {string} from the command palette', async ({ page }, action: string)
   await page.getByRole('option', { name: action, exact: true }).click()
 })
 
-const newPage = (page: Page) => page.getByRole('heading', { name: 'Create new', exact: true })
+const newPage = (page: Page) => page.getByRole('dialog', { name: 'New document' })
+const typeChoice = (page: Page) => newPage(page).getByRole('combobox', { name: /^Content type/ })
+const newTitle = (page: Page) => newPage(page).getByRole('textbox', { name: /^Title/ })
 
 Then('I can create a page', async ({ page }) => {
-  await expect(newPage(page)).toBeVisible()
   await expect(typeChoice(page)).toBeVisible()
 })
 
@@ -159,18 +160,16 @@ Then('I am no longer creating a page', async ({ page }) => {
   await expect(newPage(page)).toHaveCount(0)
 })
 
-const typeChoice = (page: Page) => page.getByRole('main').getByRole('button', { name: new RegExp(`^${TYPE}\\b`) })
-
 When('I choose the content type', async ({ page }) => {
-  await typeChoice(page).click()
+  await typeChoice(page).selectOption(TYPE)
 })
 
 When('I give the page a title', async ({ page }) => {
-  await page.getByRole('main').getByLabel(/^Title/).fill(NEW_TITLE)
+  await newTitle(page).fill(NEW_TITLE)
 })
 
 Then('the title is still there', async ({ page }) => {
-  await expect(page.getByRole('main').getByLabel(/^Title/)).toHaveValue(NEW_TITLE)
+  await expect(newTitle(page)).toHaveValue(NEW_TITLE)
 })
 
 Then('the dialog {string} asks for {string} and {string}', async ({ page }, title: string, a: string, b: string) => {
@@ -365,7 +364,7 @@ Then('the field {string} is marked {string}', async ({ page }, label: string, wo
 
 // --- The Bin --------------------------------------------------------------------------------
 
-/** A page's row in Content: a link, or in the Bin a line with Restore. */
+/** A page's row in Content. */
 const inContent = (page: Page, title: string) => page.getByRole('main').getByRole('link', { name: new RegExp(escape(title)) })
 
 Given('the project has a {word} page in the Bin', async ({ world }, state: string) => {
@@ -382,8 +381,18 @@ Then('I am asked whether to move the page to the Bin', async ({ page, world }) =
   for (const name of ['Cancel', 'Move to Bin']) await expect(question.getByRole('button', { name, exact: true })).toBeVisible()
 })
 
-When('I delete the page from the page tree', async ({ page }) => {
-  await tree(page).getByRole('button', { name: /Delete/ }).click()
+/** A page's menu, the same in its row of the tree and in the document bar. */
+const pageMenu = (where: Locator, title: string) => where.getByRole('button', { name: `Actions for ${title}`, exact: true })
+
+When("I choose {string} in the page's menu", async ({ page, world }, item: string) => {
+  // The last one: the tree is before the document bar.
+  await pageMenu(page.getByRole('main'), subject(world).title).last().click()
+  await page.getByRole('menuitem', { name: item, exact: true }).click()
+})
+
+When('I delete the page from the page tree', async ({ page, world }) => {
+  await pageMenu(tree(page), subject(world).title).click()
+  await page.getByRole('menuitem', { name: 'Move to Bin', exact: true }).click()
 })
 
 Then('the page is not in Content', async ({ page, world }) => {
@@ -400,8 +409,47 @@ When('I press the page in Content', async ({ page, world }) => {
   await inContent(page, subject(world).title).click()
 })
 
+const bin = (page: Page) => page.getByRole('dialog', { name: 'Bin', exact: true })
+
 Then('the page is in the Bin', async ({ page, world }) => {
-  await expect(page.getByRole('main').getByText(subject(world).title, { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible()
+  await expect(bin(page).getByText(subject(world).title, { exact: true })).toBeVisible()
+  await expect(bin(page).getByRole('button', { name: `Restore ${subject(world).title}`, exact: true })).toBeVisible()
   await expect(inContent(page, subject(world).title)).toHaveCount(0)
+})
+
+When('I restore the page', async ({ page, world }) => {
+  await bin(page).getByRole('button', { name: `Restore ${subject(world).title}`, exact: true }).click()
+  await expect(bin(page).getByText('The Bin is empty')).toBeVisible()
+})
+
+When('I press "Delete for good" on the page', async ({ page, world }) => {
+  await bin(page).getByRole('button', { name: `Delete for good: ${subject(world).title}`, exact: true }).click()
+})
+
+// --- Tags on a page ---------------------------------------------------------------------------
+
+const TAG = tag(0)
+const pageTags = (page: Page) => page.getByRole('main').getByRole('group', { name: 'Tags' })
+
+Given('the project has another page and a tag', async ({ world }) => {
+  await makePage(world, TYPE, 1, false)
+  const { s, p, inst } = project(world)
+  await seed.tag(inst, s, p, TAG)
+})
+
+When('I add the tag to the page', async ({ page }) => {
+  await pageTags(page).getByRole('combobox', { name: 'Add a tag' }).selectOption({ label: TAG })
+})
+
+Then('the page has the tag', async ({ page }) => {
+  await expect(pageTags(page).getByRole('button', { name: `Remove the tag ${TAG}` })).toBeVisible()
+})
+
+When('I choose the tag in the page tree', async ({ page }) => {
+  await tree(page).getByRole('combobox', { name: 'Tag', exact: true }).selectOption({ label: TAG })
+})
+
+Then('the page tree shows only the page', async ({ page, world }) => {
+  await expect(inTree(page, album(1).title)).toHaveCount(0)
+  await expect(inTree(page, subject(world).title)).toBeVisible()
 })

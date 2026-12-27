@@ -3,7 +3,7 @@ package content
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -231,6 +231,9 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 			return Document{}, ErrSlugConflict
 		}
 	}
+	if err := s.checkTags(tenantID, in.Tags); err != nil {
+		return Document{}, err
+	}
 
 	now := s.now().UTC()
 	d := Document{
@@ -242,7 +245,7 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 		Title:     in.Title,
 		Body:      append(json.RawMessage(nil), in.Body...),
 		Status:    StatusDraft,
-		Tags:      []string{},
+		Tags:      append([]string{}, in.Tags...),
 		Version:   1,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -279,12 +282,8 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 		d.Body = append(json.RawMessage(nil), (*in.Body)...)
 	}
 	if in.Tags != nil {
-		if s.knownTag != nil {
-			for _, t := range *in.Tags {
-				if !s.knownTag(tenantID, t) {
-					return Document{}, fmt.Errorf("%w: %s", ErrUnknownTag, t)
-				}
-			}
+		if err := s.checkTags(tenantID, *in.Tags); err != nil {
+			return Document{}, err
 		}
 		d.Tags = *in.Tags
 	}
@@ -378,11 +377,13 @@ func (s *MemoryStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, dr
 	return readDoc(ctx, d), nil
 }
 
-// Restore takes a document back out of the bin — unless a live document has
-// taken its slug in the meantime, in which case the LIVE one keeps it and the
-// restore fails. Silently renaming either document would be worse: one of them
-// would stop answering on the URL its readers use.
-func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+// Restore implements Store. Renaming either of two documents with one slug by
+// itself would be worse than refusing: one of them would stop answering on the
+// URL its readers use.
+func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID, slug string) (Document, error) {
+	if slug != "" && !ValidSlug(slug) {
+		return Document{}, ErrInvalidSlug
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -393,17 +394,41 @@ func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Docu
 	if st.doc.DeletedAt == nil {
 		return Document{}, ErrNotDeleted
 	}
-	if st.doc.Status == StatusPublished {
-		if st.doc, err = s.mtoDraft(ctx, st, ActionRestored); err != nil {
+	_, own, _ := st.current()
+	if slug == "" {
+		slug = own
+	}
+	if err := s.mslugFree(st.doc, slug); err != nil {
+		return Document{}, s.mwithFreeSlug(st.doc, slug, err)
+	}
+	if st.doc.Status == StatusPublished || slug != own {
+		if st.doc, err = s.mtoDraft(ctx, st, slug, ActionRestored); err != nil {
 			return Document{}, err
 		}
 	} else {
-		if err := s.mslugIndex(st.doc, st.doc.Slug); err != nil {
-			return Document{}, err
-		}
 		st.doc.DeletedAt, st.doc.UpdatedAt = nil, s.now().UTC()
 		s.byID[id] = st.doc
 	}
 	delete(s.schedules, id)
 	return readDoc(ctx, st.doc), nil
+}
+
+// Purge implements Store. Comments live in a store of their own here, reached
+// only through a document that exists.
+func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.byID[id]
+	if !ok || d.TenantID != tenantID {
+		return ErrNotFound
+	}
+	if d.DeletedAt == nil {
+		return ErrNotDeleted
+	}
+	delete(s.byID, id)
+	delete(s.drafts, id)
+	delete(s.schedules, id)
+	delete(s.liveNames, id)
+	s.versions = slices.DeleteFunc(s.versions, func(v Version) bool { return v.DocumentID == id })
+	return nil
 }

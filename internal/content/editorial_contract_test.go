@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,9 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 		"a published document leaves the bin as a draft": contractRestoreFromBin,
 		"a draft leaves the bin as it was":               contractRestoreDraftFromBin,
 		"a refused restore changes nothing":              contractRestoreFromBinRefused,
+		"a restore can take another slug":                contractRestoreWithSlug,
+		"only a document in the bin is purged":           contractPurge,
+		"a copy starts with its tags":                    contractTags,
 		"an edit of live content is in history":          contractLiveEditHistory,
 		"a drafts-only edit never changes live content":  contractDraftOnly,
 		"a drafts-only delete never takes a page down":   contractDeleteDraftOnly,
@@ -282,8 +286,8 @@ func contractTree(t *testing.T, s editorialStore) {
 	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Type: "post"}); len(got) != 0 {
 		t.Errorf("type filter = %+v", got)
 	}
-	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{IDs: []uuid.UUID{a.ID}}); len(got) != 1 {
-		t.Errorf("ids filter = %+v", got)
+	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Tags: []string{"tour"}}); len(got) != 0 {
+		t.Errorf("tag filter = %+v", got)
 	}
 	// US-R240: the draft's value of the type's title field comes along, and
 	// the search looks in it.
@@ -555,7 +559,7 @@ func contractRestoreFromBin(t *testing.T, s editorialStore) {
 	}
 	before, _ := s.History(ctxEd, tenantE, d.ID, HistoryPage{})
 
-	got, err := s.Restore(ctxEd, tenantE, d.ID)
+	got, err := s.Restore(ctxEd, tenantE, d.ID, "")
 	if err != nil {
 		t.Fatalf("restore: %v", err)
 	}
@@ -599,7 +603,7 @@ func contractRestoreDraftFromBin(t *testing.T, s editorialStore) {
 	if _, err := s.SoftDelete(ctxEd, tenantE, d.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Restore(ctxEd, tenantE, d.ID)
+	got, err := s.Restore(ctxEd, tenantE, d.ID, "")
 	if err != nil || got.Status != StatusDraft || got.Version != d.Version || !jsonEqual(got.Body, d.Body) {
 		t.Fatalf("restored = %+v, %v; want the draft unchanged", got, err)
 	}
@@ -619,7 +623,7 @@ func contractRestoreFromBinRefused(t *testing.T, s editorialStore) {
 	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Restore(ctxEd, tenantE, d.ID); !errors.Is(err, ErrNotDeleted) {
+	if _, err := s.Restore(ctxEd, tenantE, d.ID, ""); !errors.Is(err, ErrNotDeleted) {
 		t.Fatalf("restore of a live document = %v, want ErrNotDeleted", err)
 	}
 	if _, err := s.GetSchedule(ctxEd, tenantE, d.ID); err != nil {
@@ -629,14 +633,116 @@ func contractRestoreFromBinRefused(t *testing.T, s editorialStore) {
 		t.Fatal(err)
 	}
 	other := edCreate(t, s, tenantE, "tour")
-	if _, err := s.Restore(ctxEd, tenantE, d.ID); !errors.Is(err, ErrSlugConflict) {
+	if _, err := s.Restore(ctxEd, tenantE, d.ID, ""); !errors.Is(err, ErrSlugConflict) {
 		t.Fatalf("restore onto a taken draft slug = %v, want ErrSlugConflict", err)
 	}
 	if _, err := s.SoftDelete(ctxEd, tenantE, other.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Restore(ctxEd, tenantE, d.ID); err != nil || got.Slug != "tour" {
+	if got, err := s.Restore(ctxEd, tenantE, d.ID, ""); err != nil || got.Slug != "tour" {
 		t.Errorf("restore once the slug is free = %q, %v", got.Slug, err)
+	}
+}
+
+// A taken slug is answered with who has it and one that is free, and the
+// document comes back at the slug asked for.
+func contractRestoreWithSlug(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "band")
+	if _, err := s.SoftDelete(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	edCreate(t, s, tenantE, "band")
+	// The next number is taken too, by a draft of a published document.
+	edSave(t, s, edPublished(t, s, "tour").ID, DraftInput{Slug: strp("band-2")})
+
+	var taken *SlugTakenError
+	if _, err := s.Restore(ctxEd, tenantE, d.ID, ""); !errors.As(err, &taken) || taken.HolderTitle() != "T band" || taken.Free != "band-3" {
+		t.Fatalf("restore onto a taken slug = %v (%+v), want T band and band-3", err, taken)
+	}
+	if _, err := s.Restore(ctxEd, tenantE, d.ID, "band-2"); !errors.As(err, &taken) || taken.Free != "band-2-2" {
+		t.Errorf("restore onto a slug a draft has = %v (%+v)", err, taken)
+	}
+	if _, err := s.Restore(ctxEd, tenantE, d.ID, "Not ok"); !errors.Is(err, ErrInvalidSlug) {
+		t.Errorf("restore with a bad slug = %v", err)
+	}
+	if now, _ := s.Get(ctxEd, tenantE, d.ID); !now.IsDeleted() {
+		t.Fatal("a refused restore brought the document back")
+	}
+	got, err := s.Restore(ctxEd, tenantE, d.ID, "band-3")
+	if err != nil || got.Slug != "band-3" || got.Status != StatusDraft || got.IsDeleted() {
+		t.Fatalf("restore as band-3 = %+v, %v", got, err)
+	}
+
+	// A draft gets a new slug the same way, and history says so.
+	draft := edCreate(t, s, tenantE, "album")
+	if _, err := s.SoftDelete(ctxEd, tenantE, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Restore(ctxEd, tenantE, draft.ID, "album-2")
+	if err != nil || got.Slug != "album-2" || got.Status != StatusDraft {
+		t.Fatalf("restore a draft as album-2 = %+v, %v", got, err)
+	}
+	if h, _ := s.History(ctxEd, tenantE, draft.ID, HistoryPage{Limit: 1}); len(h) != 1 || h[0].Action != ActionRestored || h[0].Version != got.Version {
+		t.Errorf("history = %+v, want the restore", h)
+	}
+}
+
+func contractPurge(t *testing.T, s editorialStore) {
+	d, stays := edPublished(t, s, "band"), edPublished(t, s, "tour")
+	if err := s.Purge(ctxEd, tenantE, d.ID); !errors.Is(err, ErrNotDeleted) {
+		t.Fatalf("purge outside the bin = %v, want ErrNotDeleted", err)
+	}
+	if _, err := s.GetPublished(ctxEd, tenantE, "page", "band"); err != nil {
+		t.Fatalf("a refused purge took the page: %v", err)
+	}
+	edSave(t, s, d.ID, DraftInput{Title: strp(testfake.Album(0).Title)})
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SoftDelete(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Purge(ctxEd, tenantF, d.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("purge from another project = %v, want ErrNotFound", err)
+	}
+	if now, err := s.Get(ctxEd, tenantE, d.ID); err != nil || !now.IsDeleted() {
+		t.Fatalf("after the refusals = %+v, %v; want it in the bin", now, err)
+	}
+	if err := s.Purge(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	_, getErr := s.Get(ctxEd, tenantE, d.ID)
+	_, historyErr := s.History(ctxEd, tenantE, d.ID, HistoryPage{})
+	_, restoreErr := s.Restore(ctxEd, tenantE, d.ID, "")
+	for what, err := range map[string]error{"get": getErr, "history": historyErr, "restore": restoreErr, "purge again": s.Purge(ctxEd, tenantE, d.ID)} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s after the purge = %v, want ErrNotFound", what, err)
+		}
+	}
+	if bin, err := s.List(ctxEd, tenantE, ListFilter{Deleted: DeletedOnly}); err != nil || len(bin) != 0 {
+		t.Errorf("bin = %+v, %v; want it empty", bin, err)
+	}
+	if h, err := s.History(ctxEd, tenantE, stays.ID, HistoryPage{}); err != nil || len(h) == 0 {
+		t.Errorf("another document's history = %+v, %v", h, err)
+	}
+}
+
+func contractTags(t *testing.T, s editorialStore) {
+	d, err := s.Create(ctxEd, tenantE, CreateInput{Type: "page", Slug: "band", Title: "T", Body: json.RawMessage(`{}`), Tags: []string{liveTag, pressTag}})
+	if err != nil || !slices.Equal(d.Tags, []string{liveTag, pressTag}) {
+		t.Fatalf("create with tags = %v, %v", d.Tags, err)
+	}
+	edCreate(t, s, tenantE, "tour")
+	if ed, err := s.Draft(ctxEd, tenantE, d.ID); err != nil || !slices.Equal(ed.Tags, d.Tags) {
+		t.Errorf("the editor's document has tags %v, %v", ed.Tags, err)
+	}
+	for _, tc := range []struct {
+		tags []string
+		want int
+	}{{nil, 2}, {[]string{pressTag}, 1}, {[]string{pressTag, liveTag}, 1}, {[]string{"nope"}, 0}} {
+		if got, err := s.Tree(ctxEd, tenantE, TreeFilter{Tags: tc.tags}); err != nil || len(got) != tc.want {
+			t.Errorf("tree with tags %v = %d documents, %v; want %d", tc.tags, len(got), err, tc.want)
+		}
 	}
 }
 

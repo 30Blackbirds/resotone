@@ -133,7 +133,9 @@ func (failingContent) SoftDeleteDraft(context.Context, uuid.UUID, uuid.UUID) (co
 	return content.Document{}, errStoreDown
 }
 
-func (failingContent) Restore(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
+func (failingContent) Purge(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
+
+func (failingContent) Restore(context.Context, uuid.UUID, uuid.UUID, string) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }
 
@@ -405,6 +407,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"POST /api/v1/asset-folders":                     `{"name":"x"}`,
 		"PATCH /api/v1/asset-folders/{id}":               `{"name":"x"}`,
 		"PUT /api/v1/documents/{id}/draft":               `{"title":"x"}`,
+		"POST /api/v1/documents/{id}/rename":             `{"title":"x"}`,
 		"POST /api/v1/documents/{id}/schedule":           `{"publishAt":"2099-01-01T00:00:00Z"}`,
 
 		"POST /api/v1/globals":                                     `{"name":"x","kind":"navigation"}`,
@@ -456,8 +459,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 111 {
-		t.Fatalf("checked %d store routes, want 111 (118 routes, 7 not walked here)", checked)
+	if checked != 113 {
+		t.Fatalf("checked %d store routes, want 113 (120 routes, 7 not walked here)", checked)
 	}
 }
 

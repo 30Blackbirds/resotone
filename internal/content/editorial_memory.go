@@ -84,6 +84,20 @@ func (s *MemoryStore) mslugFree(d Document, slug string) error {
 	return nil
 }
 
+// mwithFreeSlug adds the first free slug like slug to a SlugTakenError.
+func (s *MemoryStore) mwithFreeSlug(d Document, slug string, err error) error {
+	var taken *SlugTakenError
+	if errors.As(err, &taken) {
+		for _, c := range SlugCandidates(slug) {
+			if s.mslugFree(d, c) == nil {
+				taken.Free = c
+				break
+			}
+		}
+	}
+	return err
+}
+
 // mslugIndex is the unique index on live slugs: ErrSlugConflict when another
 // document outside the bin has slug.
 func (s *MemoryStore) mslugIndex(d Document, slug string) error {
@@ -143,15 +157,16 @@ func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string,
 }
 
 func (s *MemoryStore) munpublish(ctx context.Context, st editState) (Document, error) {
-	d, err := s.mtoDraft(ctx, st, ActionUnpublished)
+	_, slug, _ := st.current()
+	d, err := s.mtoDraft(ctx, st, slug, ActionUnpublished)
 	if err == nil && st.doc.Status == StatusPublished {
 		s.emit(ctx, EventUnpublished, d)
 	}
 	return d, err
 }
 
-func (s *MemoryStore) mtoDraft(ctx context.Context, st editState, action string) (Document, error) {
-	title, slug, body := st.current()
+func (s *MemoryStore) mtoDraft(ctx context.Context, st editState, slug, action string) (Document, error) {
+	title, own, body := st.current()
 	if err := s.mslugIndex(st.doc, slug); err != nil {
 		return Document{}, err
 	}
@@ -162,7 +177,7 @@ func (s *MemoryStore) mtoDraft(ctx context.Context, st editState, action string)
 	d.UpdatedAt = s.now().UTC()
 	s.byID[d.ID] = d
 	delete(s.drafts, d.ID)
-	if st.doc.Status == StatusPublished {
+	if st.doc.Status == StatusPublished || slug != own {
 		s.mhistory(ctx, d, action, d.Title, d.Slug, d.Body, d.Status)
 	}
 	return readDoc(ctx, d), nil
@@ -365,16 +380,9 @@ func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	q := strings.ToLower(strings.TrimSpace(f.Q))
-	var only map[uuid.UUID]bool
-	if f.IDs != nil {
-		only = make(map[uuid.UUID]bool, len(f.IDs))
-		for _, id := range f.IDs {
-			only[id] = true
-		}
-	}
 	out := make([]TreeItem, 0)
 	for _, d := range s.byID {
-		if d.TenantID != tenantID || d.DeletedAt != nil || (f.Type != "" && d.Type != f.Type) || (only != nil && !only[d.ID]) {
+		if d.TenantID != tenantID || d.DeletedAt != nil || (f.Type != "" && d.Type != f.Type) || !d.HasTags(f.Tags) {
 			continue
 		}
 		it := TreeItem{ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug, Status: d.Status, UpdatedAt: d.UpdatedAt}

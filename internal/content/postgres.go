@@ -263,10 +263,10 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 			return err
 		}
 		row := tx.QueryRow(ctx, `
-			insert into resonans_app.documents (tenant_id, dataset, type, slug, title, body, status)
-			values ($1, $2, $3, $4, $5, $6, 'draft')
+			insert into resonans_app.documents (tenant_id, dataset, type, slug, title, body, status, tags)
+			values ($1, $2, $3, $4, $5, $6, 'draft', coalesce($7, '{}'::text[]))
 			returning `+documentColumns,
-			tenantID, DefaultDataset, in.Type, in.Slug, in.Title, []byte(in.Body))
+			tenantID, DefaultDataset, in.Type, in.Slug, in.Title, []byte(in.Body), in.Tags)
 		var scanErr error
 		d, scanErr = scanDocRow(ctx, row)
 		if scanErr != nil {
@@ -279,7 +279,7 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 			return Document{}, ErrSlugConflict
 		}
-		return Document{}, err
+		return Document{}, tagError(err)
 	}
 	return d, nil
 }
@@ -432,9 +432,11 @@ func (s *PostgresStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, 
 	return d, nil
 }
 
-// Restore implements Store. The unique index is partial, so a slug that a live
-// document took while this one was in the bin is a conflict, reported as one.
-func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
+// Restore implements Store.
+func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID, slug string) (Document, error) {
+	if slug != "" && !ValidSlug(slug) {
+		return Document{}, ErrInvalidSlug
+	}
 	var d Document
 	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
 		// The schedule goes first: runSchedule locks it before the document.
@@ -448,8 +450,15 @@ func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Do
 		if st.doc.DeletedAt == nil {
 			return ErrNotDeleted
 		}
-		if st.doc.Status == StatusPublished {
-			d, err = toDraftTx(ctx, tx, st, ActionRestored)
+		_, own, _ := st.current()
+		if slug == "" {
+			slug = own
+		}
+		if err := checkSlugFree(ctx, tx, st.doc, slug); err != nil {
+			return withFreeSlug(ctx, tx, st.doc, slug, err)
+		}
+		if st.doc.Status == StatusPublished || slug != own {
+			d, err = toDraftTx(ctx, tx, st, slug, ActionRestored)
 			return err
 		}
 		d, err = scanDocRow(ctx, tx.QueryRow(ctx, `

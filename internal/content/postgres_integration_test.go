@@ -302,7 +302,7 @@ func TestPostgresBin(t *testing.T) {
 		t.Fatalf("Publish: %v", err)
 	}
 
-	if _, err := app.Restore(ctx, tenant, d.ID); !errors.Is(err, ErrNotDeleted) {
+	if _, err := app.Restore(ctx, tenant, d.ID, ""); !errors.Is(err, ErrNotDeleted) {
 		t.Fatalf("Restore(live) err = %v, want ErrNotDeleted", err)
 	}
 	del, err := app.SoftDelete(ctx, tenant, d.ID)
@@ -338,7 +338,7 @@ func TestPostgresBin(t *testing.T) {
 	// The bin does not reserve a slug; restoring onto a retaken one fails and the
 	// live document keeps it.
 	fresh := pgDraft(t, app, tenant, "page", "old")
-	if _, err := app.Restore(ctx, tenant, d.ID); !errors.Is(err, ErrSlugConflict) {
+	if _, err := app.Restore(ctx, tenant, d.ID, ""); !errors.Is(err, ErrSlugConflict) {
 		t.Fatalf("Restore onto a taken slug err = %v, want ErrSlugConflict", err)
 	}
 	if got, _ := app.Get(ctx, tenant, d.ID); !got.IsDeleted() {
@@ -347,11 +347,11 @@ func TestPostgresBin(t *testing.T) {
 	if _, err := app.SoftDelete(ctx, tenant, fresh.ID); err != nil {
 		t.Fatalf("SoftDelete(fresh): %v", err)
 	}
-	r, err := app.Restore(ctx, tenant, d.ID)
+	r, err := app.Restore(ctx, tenant, d.ID, "")
 	if err != nil || r.IsDeleted() || r.Status != StatusDraft {
 		t.Fatalf("Restore once the slug is free = deleted:%v status:%s, %v; want a draft", r.IsDeleted(), r.Status, err)
 	}
-	if _, err := app.Restore(ctx, tenant, uuid.New()); !errors.Is(err, ErrNotFound) {
+	if _, err := app.Restore(ctx, tenant, uuid.New(), ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Restore(unknown id) err = %v, want ErrNotFound", err)
 	}
 	if _, err := app.SoftDelete(ctx, tenant, uuid.New()); !errors.Is(err, ErrNotFound) {
@@ -474,7 +474,14 @@ func TestPostgresUpdateIfVersion(t *testing.T) {
 // tables are isolated by their RLS policies alone.
 func TestPostgresEditorialContract(t *testing.T) {
 	runEditorialContract(t, func(t *testing.T) editorialStore {
-		app, _ := stores(t)
+		app, migrator := stores(t)
+		for _, tenant := range []uuid.UUID{tenantE, tenantF} {
+			for _, tag := range []string{liveTag, pressTag} {
+				if _, err := migrator.pool.Exec(context.Background(), `insert into resonans_app.tags (tenant_id, name, label) values ($1, $2, $2)`, tenant, tag); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		return app
 	})
 }

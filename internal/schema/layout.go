@@ -53,6 +53,37 @@ func TitleText(f Field, raw json.RawMessage, defaultLocale string) string {
 	return plainText(v)
 }
 
+// SetTitle writes title into the title field f of body, a translated one in
+// locale; the other languages stay. ok is false for a field that does not hold
+// free text (a number, a date, an option).
+func SetTitle(f Field, body json.RawMessage, title, locale string) (out json.RawMessage, ok bool, err error) {
+	if f.Type != TypeString && f.Type != TypeText {
+		return body, false, nil
+	}
+	fields := map[string]json.RawMessage{}
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &fields); err != nil {
+			return nil, false, err
+		}
+	}
+	var value any = title
+	if f.I18n {
+		texts := map[string]any{}
+		// A value from before the field was translated is replaced.
+		_ = json.Unmarshal(fields[f.Name], &texts)
+		if texts == nil {
+			texts = map[string]any{}
+		}
+		texts[locale] = title
+		value = texts
+	}
+	if fields[f.Name], err = json.Marshal(value); err != nil {
+		return nil, false, err
+	}
+	out, err = json.Marshal(fields)
+	return out, err == nil, err
+}
+
 func plainText(v any) string {
 	switch t := v.(type) {
 	case string:

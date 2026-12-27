@@ -1,5 +1,6 @@
 // The panel and Layers on one page of components, with the real form inside
 // (US-R112, US-R113, US-R115 to US-R118).
+import { GTToastContainer, useToast } from '@grundtone/vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
@@ -26,6 +27,7 @@ async function open(options: Parameters<typeof openPage>[0] = {}, mark = false) 
     defineComponent(() => () => [
       h(LayersPanel, { editor: page.editor, type: 'page', title: TITLE }),
       h(ComponentPanel, { editor: page.editor, fields: (options.content ?? model).fields, title: TITLE }),
+      h(GTToastContainer),
     ]),
     {
       global: { plugins: [plugins], stubs: { AssetPicker: true, transition: true }, provide: { [MARK_EMPTY as symbol]: ref(mark) } },
@@ -38,6 +40,7 @@ async function open(options: Parameters<typeof openPage>[0] = {}, mark = false) 
 beforeEach(resetNuxt)
 afterEach(() => {
   w.unmount()
+  useToast().dismissAll()
   document.body.innerHTML = ''
 })
 
@@ -49,7 +52,8 @@ async function press(name: string, root?: ParentNode) {
   await flushPromises()
 }
 const heading = () => panel().find('h2').text()
-const path = () => panel().find('nav').text().replace(/\s*\/\s*/g, ' / ')
+const path = () => panel().findAll('nav li').map((x) => x.text().replace(/^\//, '').trim()).join(' / ')
+const toast = () => document.querySelector('.gt-toast')
 const fields = () => panel().findAll('[data-field-path]').map((x) => x.attributes('data-field-path'))
 const field = (at: string) => panel().get<HTMLElement>(`[data-field-path="${at}"]`).element
 const rows = (at: string) => [...field(at).querySelectorAll('li')].map((x) => x.textContent!.trim())
@@ -106,6 +110,7 @@ describe('Layers (US-R112)', () => {
     const { editor } = await open()
     await clickLayer('grid')
     await clickLayer('grid')
+    await layer('grid').trigger('keydown', { key: 'Enter' })
     expect(layer('grid').attributes('aria-expanded')).toBe('true')
     await flushPromises()
     await layer('grid').get('[class*="__toggle"]').trigger('click')
@@ -321,13 +326,42 @@ describe('the buttons (US-R116)', () => {
     editor.select('grid')
     await flushPromises()
     await press('Delete')
-    const said = panel().get('[role="status"]')
-    expect(said.text()).toContain('Deleted grid and 2 components inside it')
-    expect(document.activeElement).toBe(named('Undo', said.element))
-    await press('Undo', said.element)
+    expect(toast()!.textContent).toContain('Deleted grid and 2 components inside it')
+    expect(toast()!.getAttribute('role')).toBe('status')
+    expect(document.activeElement).toBe(panel().element) // the document has no Delete to go to
+    await press('Undo', toast()!)
     expect(editor.body.value).toEqual(pageBody())
     expect(heading()).toBe('grid')
-    expect(panel().get('[role="status"]').text()).toBe('')
+    expect(document.activeElement).toBe(named('Delete'))
+    expect(toast()).toBeNull()
+  })
+
+  it('take Undo away when it would undo something else, and when the page is left', async () => {
+    const { editor } = await open()
+    editor.select('card1')
+    await flushPromises()
+    await press('Delete')
+    expect(toast()!.textContent).toContain('Deleted card')
+    expect(document.activeElement).toBe(named('Delete')) // of the grid it was in
+    editor.setField('columns', 2)
+    await flushPromises()
+    expect(toast()).toBeNull()
+    editor.remove()
+    await flushPromises()
+    expect(toast()).not.toBeNull()
+    w.unmount()
+    await flushPromises()
+    await open()
+    expect(toast()).toBeNull()
+  })
+
+  it('name themselves in a tooltip (GTIconButton)', async () => {
+    const { editor } = await open()
+    editor.select('card1')
+    await flushPromises()
+    named('Duplicate')!.focus()
+    await flushPromises()
+    expect(panel().get('[role="tooltip"]').text()).toBe('Duplicate')
   })
 
   it('say under themselves why a limit stops them (AC-4)', async () => {

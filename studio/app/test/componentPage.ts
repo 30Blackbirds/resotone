@@ -40,7 +40,7 @@ export const pageBody = (): Body => ({
 })
 
 export const pageDocument = (body: Body = pageBody()): EditorDocument => ({
-  id: 'd1', type: 'page', title: TITLE, slug: 'home', body, status: 'published', version: 1, createdAt: 't', updatedAt: 't',
+  id: 'd1', type: 'page', title: TITLE, slug: 'home', body, status: 'published', version: 1, createdAt: 't', updatedAt: 't', tags: [],
 })
 
 /** An open page and the component editor on it, as the page and Global

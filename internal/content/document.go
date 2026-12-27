@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -99,6 +100,27 @@ var slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // ValidSlug reports whether s is a storable slug.
 func ValidSlug(s string) bool { return len(s) <= 200 && slugPattern.MatchString(s) }
+
+// maxSlugTries bounds the numbers tried to make a slug unique.
+const maxSlugTries = 50
+
+// SlugCandidates are the slugs to try for a document that would like base:
+// base itself, then base-2, base-3 ... (US-R111).
+func SlugCandidates(base string) []string {
+	out := []string{base}
+	for i := 2; i <= maxSlugTries; i++ {
+		out = append(out, fmt.Sprintf("%s-%d", TrimSlug(base, 195), i))
+	}
+	return out
+}
+
+// TrimSlug is s cut to at most n characters, without a dash at the end.
+func TrimSlug(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.TrimRight(s[:n], "-")
+}
 
 // Document is a single piece of content, scoped to a tenant + dataset. Its
 // `Type` (course, lesson, page, post, ...) and JSON `Body` are validated against
@@ -231,6 +253,9 @@ type CreateInput struct {
 	Slug  string
 	Title string
 	Body  json.RawMessage
+	// Tags are the tags the document starts with, for a copy of one that has
+	// them. They are the caller's, never input.
+	Tags []string `json:"-"`
 }
 
 // Validate checks required fields and normalises the body to non-nil JSON.
@@ -347,8 +372,12 @@ type Store interface {
 	SoftDeleteDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
 	// Restore takes a document back out of the bin, always as a draft: a
 	// published document's pending draft becomes its content, its planned
-	// publish is dropped, and nobody is told of a change. It fails with
-	// ErrSlugConflict when a live document has taken the slug in the meantime
-	// — the live one keeps it, and the editor is told which one collides.
-	Restore(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
+	// publish is dropped, and nobody is told of a change. slug is the slug it
+	// comes back with; "" keeps its own. A slug another document has taken is a
+	// SlugTakenError naming that document and a free slug: the other one keeps
+	// it, and this one stays in the bin.
+	Restore(ctx context.Context, tenantID, id uuid.UUID, slug string) (Document, error)
+	// Purge removes a document in the bin for good, with everything PurgeBin
+	// removes. One that is not in the bin is ErrNotDeleted and stays.
+	Purge(ctx context.Context, tenantID, id uuid.UUID) error
 }

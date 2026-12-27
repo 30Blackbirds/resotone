@@ -2,35 +2,43 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, Suspense } from 'vue'
-import { navigateTo, plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { navigateTo, plugins, resetNuxt, route, stubNuxt } from '~/test/nuxt'
 import { album } from '../../../test/fake'
 
 stubNuxt()
 let documents: unknown[] = []
-vi.stubGlobal('resolveComponent', () => 'a')
+vi.stubGlobal('definePageMeta', () => {})
+const openDialog = vi.fn()
+vi.stubGlobal('useShell', () => ({ openDialog }))
 vi.stubGlobal('useRuntimeConfig', () => ({ public: {} }))
 vi.stubGlobal('useSpaces', () => ({ activeId: ref('p1') }))
 vi.stubGlobal('useResonans', () => ({
   schema: async () => ({ docTypes: [{ type: 'page', fields: [] }], blocks: [] }),
   listDocuments: async () => documents,
-  listDeletedDocuments: async () => [],
 }))
 vi.stubGlobal('useAsyncData', async (_key: string, load: () => Promise<unknown>) => ({ data: ref(await load()), pending: ref(false), refresh: vi.fn() }))
+const role = ref('editor')
+vi.stubGlobal('useWorkspace', () => ({ role }))
 const Content = (await import('./index.vue')).default
 
 const open = async () => {
-  const w = mount(defineComponent(() => () => h(Suspense, () => h(Content))), { global: { plugins: [plugins], mocks: { navigateTo }, stubs: { NuxtLink: true } } })
+  const w = mount(defineComponent(() => () => h(Suspense, () => h(Content))), { global: { plugins: [plugins], mocks: { navigateTo }, stubs: { NuxtLink: { template: '<a><slot /></a>' } } } })
   await flushPromises()
   return w
 }
-beforeEach(resetNuxt)
+const button = (w: Awaited<ReturnType<typeof open>>, name: string) => w.findAll('button').filter((b) => b.text() === name)
+beforeEach(() => {
+  resetNuxt()
+  openDialog.mockClear()
+  role.value = 'editor'
+})
 
 it('points to "New document" when there is no content', async () => {
   documents = []
   const w = await open()
   expect(w.text()).toContain('No content yet')
-  await w.findAll('button').find((b) => b.text() === 'New document')!.trigger('click')
-  expect(navigateTo).toHaveBeenCalledWith('/content/new')
+  for (const b of button(w, 'New document')) await b.trigger('click')
+  expect(openDialog.mock.calls).toEqual([['new-document'], ['new-document']])
 })
 
 it('says something else when only the filters leave nothing', async () => {
@@ -40,4 +48,20 @@ it('says something else when only the filters leave nothing', async () => {
   await w.get('input').setValue('zzzz')
   expect(w.text()).toContain('No content matches the filters.')
   expect(w.text()).not.toContain('No content yet')
+})
+
+it('leads to the one Bin, and offers a Viewer neither (US-R125, US-R111 AC-11)', async () => {
+  documents = []
+  await button(await open(), 'Bin')[0]!.trigger('click')
+  expect(openDialog).toHaveBeenCalledWith('bin')
+  role.value = 'viewer'
+  expect((await open()).findAll('button')).toHaveLength(0)
+})
+
+it.each([['editor', 1], ['viewer', 0]])('opens the dialog at the old address /content/new, for an %s', async (as, times) => {
+  role.value = as
+  route.path = '/content/new'
+  await open()
+  expect(openDialog).toHaveBeenCalledTimes(times)
+  expect(navigateTo).toHaveBeenCalledWith('/content', { replace: true })
 })

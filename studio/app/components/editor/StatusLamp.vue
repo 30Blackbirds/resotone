@@ -10,6 +10,8 @@ const props = defineProps<{
   /** A lamp to show as it is (the legend), instead of a document's. */
   lamp?: Lamp
   size?: 'sm' | 'md'
+  /** Only the lamp; its word is there for a screen reader. */
+  dotOnly?: boolean
 }>()
 const { t } = useT()
 const shown = computed(() => props.lamp ?? lampFor(t, props.status ?? 'draft', props.schedule))
@@ -17,7 +19,7 @@ const shown = computed(() => props.lamp ?? lampFor(t, props.status ?? 'draft', p
 
 <template>
   <span class="ed-lamp" :class="`ed-lamp--${size ?? 'sm'}`">
-    <ShellStatusLamp :state="shown.state" :label="shown.label" show-label />
+    <ShellStatusLamp :state="shown.state" :label="shown.label" :show-label="!dotOnly" />
   </span>
 </template>
 

@@ -43,6 +43,7 @@ func (h *Handlers) editorRoutes() []Route {
 		{"POST /api/v1/documents/{id}/unpublish", publisher, h.unpublishDraft},
 		{"POST /api/v1/documents/{id}/discard", editor, h.discardDraft},
 		{"POST /api/v1/documents/{id}/duplicate", editor, h.duplicateDocument},
+		{"POST /api/v1/documents/{id}/rename", editor, h.renameDocument},
 		{"GET /api/v1/documents/{id}/versions", viewer, h.documentHistory},
 		{"POST /api/v1/documents/{id}/versions/{version}/restore", editor, h.restoreVersion},
 		{"GET /api/v1/documents/{id}/json", viewer, h.documentJSON},
@@ -89,9 +90,13 @@ func (h *Handlers) writeEditorErr(w http.ResponseWriter, err error) {
 			"version": vc.Version, "editor": vc.Editor, "updatedAt": vc.UpdatedAt,
 		})
 	case errors.As(err, &st):
-		writeJSON(w, http.StatusConflict, map[string]any{
+		taken := map[string]any{
 			"code": "slug_taken", "error": "That slug is used by " + st.HolderTitle(), "title": st.HolderTitle(),
-		})
+		}
+		if st.Free != "" {
+			taken["free"] = st.Free
+		}
+		writeJSON(w, http.StatusConflict, taken)
 	case errors.Is(err, content.ErrNothingToDiscard):
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "nothing_to_discard", "error": "there are no unpublished changes"})
 	case errors.Is(err, content.ErrNotPublished):
@@ -130,11 +135,16 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	reg := schema.FromContext(r.Context())
 	titles := map[string]schema.Field{}
-	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type"), TitleFields: map[string]string{}, Body: q.Get("problems") == "true"}
+	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type"), TitleFields: map[string]string{}, Tags: q["tag"], Body: q.Get("problems") == "true"}
 	for _, dt := range reg.DocTypes() {
 		if t, ok := schema.MarkedTitle(dt.Fields); ok {
 			titles[dt.Type], f.TitleFields[dt.Type] = t, t.Name
 		}
+	}
+	locale, err := h.mainLocale(r.Context(), tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
 	}
 	items, err := h.editorial.Tree(r.Context(), tid, f)
 	if err != nil {
@@ -150,7 +160,7 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 		}
 		// The title field names the document (US-R240). While it is empty the
 		// document's own title does.
-		if t := schema.TitleText(titles[it.Type], it.TitleValue, h.defaultLocale); t != "" {
+		if t := schema.TitleText(titles[it.Type], it.TitleValue, locale); t != "" {
 			it.Title = t
 		}
 		out = append(out, it)
@@ -196,6 +206,11 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	h.storeDraft(w, r, tid, id, in)
+}
+
+// storeDraft checks a draft and stores it, and answers with the document.
+func (h *Handlers) storeDraft(w http.ResponseWriter, r *http.Request, tid, id uuid.UUID, in draftBody) {
 	if in.Body != nil {
 		cur, err := h.editorial.Draft(r.Context(), tid, id)
 		if err != nil {
@@ -596,11 +611,84 @@ func ScheduleContext(ctx context.Context, src schema.Source) context.Context {
 	})
 }
 
-// duplicateDocument copies a document's draft as a new draft "<title> copy"
-// with a free slug (US-R126).
+// titleField is the content field that names documents of a type, and the
+// language a translated one is read in (US-R240).
+func (h *Handlers) titleField(r *http.Request, tid uuid.UUID, docType string) (f schema.Field, locale string, marked bool, err error) {
+	dt, _ := schema.FromContext(r.Context()).DocType(docType)
+	if f, marked = schema.MarkedTitle(dt.Fields); marked {
+		locale, err = h.mainLocale(r.Context(), tid)
+	}
+	return f, locale, marked, err
+}
+
+// decodeTitle reads a request that names a document. The title is one line.
+func decodeTitle(w http.ResponseWriter, r *http.Request, dst any, title *string) bool {
+	if !decodeOptional(w, r, dst) {
+		return false
+	}
+	*title = strings.Join(strings.Fields(*title), " ")
+	return true
+}
+
+// renameDocument changes a document's title and not its slug (US-R126). Where
+// a content field is the title, it is that field. It is a draft like any other
+// change: a published document shows its old title until it is published.
+func (h *Handlers) renameDocument(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Title       string `json:"title"`
+		BaseVersion *int   `json:"baseVersion"`
+	}
+	if !decodeTitle(w, r, &in, &in.Title) {
+		return
+	}
+	if in.Title == "" {
+		writeJSON(w, http.StatusBadRequest, errBody("a document needs a title"))
+		return
+	}
+	cur, err := h.editorial.Draft(r.Context(), tid, id)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	// The other fields are the ones just read, so nobody's save is undone.
+	draft := draftBody{Title: &in.Title, BaseVersion: &cur.Version}
+	if in.BaseVersion != nil {
+		draft.BaseVersion = in.BaseVersion
+	}
+	f, locale, marked, err := h.titleField(r, tid, cur.Type)
+	if err == nil && marked {
+		var body json.RawMessage
+		if body, ok, err = schema.SetTitle(f, cur.Body, in.Title, locale); err == nil && !ok {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"code": "title_field", "error": "the title is the field " + f.Name + "; change it there", "field": f.Name,
+			})
+			return
+		}
+		draft.Title, draft.Body = nil, &body
+	}
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	h.storeDraft(w, r, tid, id, draft)
+}
+
+// duplicateDocument copies a document's draft as a new draft with a free slug
+// and the same tags (US-R126). The title is the one asked for, else
+// "<title> copy".
 func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {
 	tid, id, ok := h.editorTarget(w, r)
 	if !ok {
+		return
+	}
+	var in struct {
+		Title string `json:"title"`
+	}
+	if !decodeTitle(w, r, &in, &in.Title) {
 		return
 	}
 	src, err := h.editorial.Draft(r.Context(), tid, id)
@@ -612,7 +700,27 @@ func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, errBody("a singleton type has one document"))
 		return
 	}
-	d, err := h.createUnique(r, tid, content.CreateInput{Type: src.Type, Title: src.Title + " copy", Body: src.Body}, src.Slug+"-copy")
+	f, locale, marked, err := h.titleField(r, tid, src.Type)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	if in.Title == "" {
+		in.Title = src.Title
+		if shown := titleOf(f, src.Body, locale); shown != "" {
+			in.Title = shown
+		}
+		in.Title += " copy"
+	}
+	body := src.Body
+	if marked {
+		// A title field without free text keeps its value in the copy.
+		if body, _, err = schema.SetTitle(f, src.Body, in.Title, locale); err != nil {
+			h.writeErr(w, err)
+			return
+		}
+	}
+	d, err := h.createUnique(r, tid, content.CreateInput{Type: src.Type, Title: in.Title, Body: body, Tags: src.Tags}, src.Slug+"-copy")
 	if err != nil {
 		h.writeErr(w, err)
 		return
@@ -620,8 +728,12 @@ func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, d)
 }
 
-// maxSlugTries bounds the numbers tried to make a slug unique.
-const maxSlugTries = 50
+// titleOf is what the title field f says in body, "" when it is empty.
+func titleOf(f schema.Field, body json.RawMessage, locale string) string {
+	fields := map[string]json.RawMessage{}
+	_ = json.Unmarshal(body, &fields)
+	return schema.TitleText(f, fields[f.Name], locale)
+}
 
 // createUnique creates in with base as its slug, or base-2, base-3 ... when
 // that is taken (US-R111).
@@ -629,11 +741,7 @@ func (h *Handlers) createUnique(r *http.Request, tid uuid.UUID, in content.Creat
 	if base == "" {
 		base = "untitled"
 	}
-	for i := 1; i <= maxSlugTries; i++ {
-		in.Slug = base
-		if i > 1 {
-			in.Slug = fmt.Sprintf("%s-%d", trimSlug(base, 195), i)
-		}
+	for _, in.Slug = range content.SlugCandidates(base) {
 		d, err := h.store.Create(r.Context(), tid, in)
 		if !errors.Is(err, content.ErrSlugConflict) {
 			return d, err
@@ -655,12 +763,5 @@ func Slugify(title string) string {
 			b.WriteRune(r)
 		}
 	}
-	return trimSlug(strings.Trim(nonSlug.ReplaceAllString(b.String(), "-"), "-"), 200)
-}
-
-func trimSlug(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return strings.TrimRight(s[:n], "-")
+	return content.TrimSlug(strings.Trim(nonSlug.ReplaceAllString(b.String(), "-"), "-"), 200)
 }

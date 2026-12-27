@@ -33,7 +33,6 @@ await stubShell()
 const Editor = (await import('./[id].vue')).default
 const EditorRail = (await import('~/components/editor/EditorRail.vue')).default
 const none = defineComponent({ render: () => null })
-const Tree = defineComponent({ setup: (_, { expose }) => (expose({ reload: () => {} }), () => null) })
 const Preview = defineComponent({
   name: 'VisualPreview',
   props: ['selected', 'selectedKey', 'canEdit', 'fullscreen', 'locale'],
@@ -57,7 +56,7 @@ async function open() {
       plugins: [plugins],
       stubs: { NuxtLink: true, transition: true, AssetPicker: true },
       components: {
-        EditorRail, VisualPreview: Preview, EditorPageTree: Tree, EditorStatusLamp: none, EditorPublishMenu: none, EditorConflictDialog: none,
+        EditorRail, VisualPreview: Preview, EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu: none, EditorConflictDialog: none,
         EditorInfoPanel: none, EditorCommentsPanel: none, EditorHistoryPanel: none, EditorJsonPanel: none, MediaLibraryHost: none, OrganisationContacts: none,
       },
     },
@@ -89,7 +88,7 @@ it('selects on the page, in Layers and in the panel at once, whichever was click
   await flushPromises()
   expect(preview().props('selectedKey')).toBe('hero')
   expect(heading()).toBe('hero')
-  expect(w.get('.cp [aria-current="true"]').text()).toBe('hero')
+  expect(w.get('.cp nav [aria-current]').text()).toBe('hero')
 })
 
 it('ignores a part of the site that is no component of the page (AC-8)', async () => {
@@ -121,7 +120,7 @@ it('shows what is typed on the page in the panel, as one undo step (US-R114)', a
   expect(headline()).toBe(band(0).name)
 })
 
-it('shows Pages or Layers, or neither', async () => {
+it('shows Pages or Layers, or neither (US-R110 AC-6)', async () => {
   await open()
   expect(button('Pages')!.attributes('aria-pressed')).toBe('true')
   await click('Layers')

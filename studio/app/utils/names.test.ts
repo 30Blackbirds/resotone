@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { validListName } from '~/composables/useLists'
 import { validTagName } from '~/composables/useTags'
-import { album, tag } from '../../test/fake'
-import { documentSlug, listName, MAX_NAME, MAX_SLUG, tagName } from './names'
+import { tag } from '../../test/fake'
+import { listName, MAX_NAME, tagName } from './names'
 
 describe('tagName', () => {
   it('spells out Danish letters and drops other accents', () => {
@@ -37,12 +37,3 @@ describe('listName', () => {
   })
 })
 
-describe('documentSlug', () => {
-  it('makes a readable slug of a Danish title', () => {
-    expect(documentSlug('S\u00f8 & Fjord!')).toBe('soe-fjord')
-    expect(documentSlug(album(0).title)).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
-  })
-  it('is cut at 200 characters without a hyphen last', () => {
-    expect(documentSlug(`${'x'.repeat(MAX_SLUG - 1)} y`)).toBe('x'.repeat(MAX_SLUG - 1))
-  })
-})

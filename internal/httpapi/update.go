@@ -68,6 +68,9 @@ func (h *Handlers) applyUpdate(w http.ResponseWriter, r *http.Request, tid, id u
 // liveEditRefused answers 422, as Publish does, when in would leave a published
 // document breaking a rule.
 func (h *Handlers) liveEditRefused(w http.ResponseWriter, r *http.Request, tid uuid.UUID, existing content.Document, in content.UpdateInput) bool {
+	if in.Type == nil && in.Body == nil {
+		return false // a title or tags: nothing a rule reads
+	}
 	docType, body := existing.Type, existing.Body
 	if in.Type != nil {
 		docType = *in.Type

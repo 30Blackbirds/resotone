@@ -93,7 +93,7 @@ func TestPostgresPurgeBinTakesLocksInOrder(t *testing.T) {
 	ctx := context.Background()
 	for name, other := range map[string]func(s *PostgresStore, tenant, id uuid.UUID, due time.Time) error{
 		"restore": func(s *PostgresStore, tenant, id uuid.UUID, _ time.Time) error {
-			if _, err := s.Restore(ctx, tenant, id); !errors.Is(err, ErrNotFound) {
+			if _, err := s.Restore(ctx, tenant, id, ""); !errors.Is(err, ErrNotFound) {
 				return errors.Join(errors.New("restore of a purged document is not ErrNotFound"), err)
 			}
 			return nil
@@ -137,7 +137,7 @@ func TestPostgresPurgeBinSparesADocumentBeingRestored(t *testing.T) {
 	id, _ := expiredWithSchedule(t, app, migrator, tenant)
 	open := gate(t, migrator, `select 1 from resonans_app.documents where id = $1 for update`, id)
 	restore := goUntilBlocked(t, migrator, 1, func() error {
-		_, err := app.Restore(ctx, tenant, id)
+		_, err := app.Restore(ctx, tenant, id, "")
 		return err
 	})
 	var purged int
