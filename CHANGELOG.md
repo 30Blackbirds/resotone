@@ -1,3 +1,17 @@
+# [5.2.0](https://github.com/30blackbirds/resotone/compare/v5.1.0...v5.2.0) (2026-12-27)
+
+
+### Features
+
+* **admin:** compare access after an upgrade, and make operator commands repeatable ([0cf1a86](https://github.com/30blackbirds/resotone/commit/0cf1a86b1c9d4600f3442e9a9dc24f2db414a4cb))
+* **studio:** say whom to ask when an organisation has no owner ([4a4cbee](https://github.com/30blackbirds/resotone/commit/4a4cbeef882256768d902d71a97661238d5c28ed))
+
+
+### ACTION REQUIRED
+
+* **admin:** only when upgrading from a release before organisations: take a backup first, and
+run "resotone admin access-compare" right after the upgrade, before anybody changes a role.
+
 # [5.1.0](https://github.com/30blackbirds/resotone/compare/v5.0.0...v5.1.0) (2026-12-27)
 
 
