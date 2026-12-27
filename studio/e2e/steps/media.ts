@@ -99,6 +99,28 @@ When('I confirm {string}', async ({ page }, name: string) => {
   await dialog(page).getByRole('button', { name, exact: true }).click()
 })
 
+/** What the double-click of a scenario asked the API to change. */
+const sent = new WeakMap<World, string[]>()
+
+When('I double-click {string} in the confirmation', async ({ page, world }, name: string) => {
+  const changes: string[] = []
+  sent.set(world, changes)
+  page.on('request', (r) => {
+    if (/\/api\/v1\/(documents|assets)\//.test(r.url()) && r.method() !== 'GET') changes.push(`${r.method()} ${new URL(r.url()).pathname}`)
+  })
+  const box = (await dialog(page).getByRole('button', { name, exact: true }).boundingBox())!
+  const at = [box.x + box.width / 2, box.y + box.height / 2] as const
+  await page.mouse.click(...at)
+  // The second click comes when the dialog no longer takes it.
+  await expect(dialog(page)).toHaveCount(0)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+})
+
+Then('the answer was sent once', async ({ world }) => {
+  expect(sent.get(world)).toHaveLength(1)
+})
+
 When('I cancel the confirmation', async ({ page }) => {
   await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(dialog(page)).toHaveCount(0)

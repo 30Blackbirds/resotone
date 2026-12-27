@@ -31,6 +31,10 @@ Given('the project has a page with a banner, two cards in a grid and a text', as
   subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { body }))
 })
 
+Given('the project has another page', async ({ world }) => {
+  await makePage(world, CAMPAIGN, 1, false, { body: [] })
+})
+
 // --- The parts of the editor --------------------------------------------------------
 
 const panel = (page: Page) => page.getByRole('tabpanel', { name: 'Edit', exact: true })
@@ -82,6 +86,12 @@ Then('the {word} card is selected on the page, in Layers and in the panel', asyn
   await expect(marked).toHaveCount(1)
   await expect(marked.locator('..')).toContainText(title)
   for (const other of Object.values(CARDS).filter((c) => c !== title)) await expect(marked.locator('..')).not.toContainText(other)
+})
+
+Then('no component of the page is selected', async ({ page, world }) => {
+  await expect(onPage(page, HEADLINE)).toBeVisible()
+  await expect(page.frameLocator('iframe').getByText('Selected component')).toHaveCount(0)
+  await expect(bodyList(page, world)).toBeVisible()
 })
 
 Then('the path is the page, {string} and {string}', async ({ page, world }, a: string, b: string) => {
