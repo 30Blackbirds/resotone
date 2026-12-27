@@ -3,11 +3,12 @@
 // to US-R117): the fields of the selected component under where it is and what
 // can be done to it, or the document's own fields; and the document's
 // components at the bottom.
-import { GTAlert, GTButton, GTIcon } from '@grundtone/vue'
+import { GTBreadcrumb, GTIconButton } from '@grundtone/vue'
 import FieldForm from '~/components/editor/FieldForm.vue'
 import SchemaField from '~/components/SchemaField.vue'
 import { COMPONENT_EDITOR, type ComponentEditor } from '~/composables/useComponentEditor'
 import { usePages } from '~/composables/usePages'
+import { useUndoToast } from '~/composables/useUndoToast'
 import { fieldLabel } from '~/utils/components'
 import { fieldsOf } from '~/utils/editor/componentTree'
 import { focusControl } from '~/utils/editor/focusField'
@@ -58,14 +59,29 @@ function move(by: -1 | 1) {
   props.editor.move(by)
   void focusOn(...(by < 0 ? ['up', 'down'] : ['down', 'up']))
 }
-function remove() {
+async function remove() {
   props.editor.remove()
-  void focusOn(...(deleted.value ? ['undo'] : ['delete']))
+  await focusOn('delete')
+  // The document itself has no Delete: the cursor stays in the panel.
+  if (!selected.value) root.value?.focus()
 }
+
+// "Deleted …" stays for as long as Undo would take back that deletion.
+const undoToast = useUndoToast()
+let said = ''
+const unsay = () => undoToast.dismiss(said)
+watch(deleted, (what) => {
+  unsay()
+  if (what) said = undoToast.show(what, undoDelete)
+})
+onBeforeUnmount(unsay)
 function undoDelete() {
   props.editor.undoDelete()
   void focusOn('delete')
 }
+
+/** Where the selected component is, from the document down. */
+const path = computed(() => [{ label: props.title, value: '' }, ...trail.value.map((p) => ({ label: p.component._type, value: p.key }))])
 
 // The field in use is the selected one, on the page too.
 function onFocus(e: FocusEvent) {
@@ -75,30 +91,16 @@ function onFocus(e: FocusEvent) {
 </script>
 
 <template>
-  <div ref="root" class="cp">
-    <div role="status">
-      <GTAlert v-if="deleted" variant="info" class="cp__said">
-        {{ deleted }}
-        <GTButton variant="link" size="sm" data-act="undo" @click="undoDelete">{{ t('Undo') }}</GTButton>
-      </GTAlert>
-    </div>
-
+  <div ref="root" class="cp" tabindex="-1">
     <template v-if="selected">
-      <nav class="cp__path" :aria-label="t('Path')">
-        <button type="button" @click="editor.select('')">{{ title }}</button>
-        <template v-for="p in trail" :key="p.key">
-          <span aria-hidden="true"> / </span>
-          <span v-if="p === selected" aria-current="true">{{ p.component._type }}</span>
-          <button v-else type="button" @click="editor.select(p.key)">{{ p.component._type }}</button>
-        </template>
-      </nav>
+      <GTBreadcrumb class="cp__path" :items="path" :aria-label="t('Path')" @select="(p) => editor.select(String(p.value))" />
       <div class="cp__head">
         <component :is="`h${headingLevel}`" class="cp__name">{{ selected.component._type }}</component>
         <div v-if="canEdit" role="group" :aria-label="selected.component._type" class="cp__acts">
-          <GTButton variant="outlined" size="sm" data-act="up" :title="t('Move up')" :aria-label="t('Move up')" :disabled="selected.index === 0" @click="move(-1)"><GTIcon name="chevron-up" size="sm" /></GTButton>
-          <GTButton variant="outlined" size="sm" data-act="down" :title="t('Move down')" :aria-label="t('Move down')" :disabled="selected.index === selected.siblings - 1" @click="move(1)"><GTIcon name="chevron-down" size="sm" /></GTButton>
-          <GTButton variant="outlined" size="sm" :title="t('Duplicate')" :aria-label="t('Duplicate')" @click="editor.duplicate()"><GTIcon name="copy" size="sm" /></GTButton>
-          <GTButton variant="outlined" size="sm" data-act="delete" :title="t('Delete')" :aria-label="t('Delete')" @click="remove"><GTIcon name="trash" size="sm" /></GTButton>
+          <GTIconButton icon="chevron-up" size="sm" data-act="up" :label="t('Move up')" :disabled="selected.index === 0" @click="move(-1)" />
+          <GTIconButton icon="chevron-down" size="sm" data-act="down" :label="t('Move down')" :disabled="selected.index === selected.siblings - 1" @click="move(1)" />
+          <GTIconButton icon="copy" size="sm" :label="t('Duplicate')" @click="editor.duplicate()" />
+          <GTIconButton icon="trash" size="sm" data-act="delete" :label="t('Delete')" @click="remove" />
         </div>
       </div>
       <p role="alert" class="cp__blocked">{{ blocked }}</p>
@@ -138,27 +140,12 @@ function onFocus(e: FocusEvent) {
 .cp {
   min-width: 0;
 }
-.cp__said {
-  margin-bottom: 12px;
+.cp:focus {
+  outline: none;
 }
 .cp__path {
   margin-bottom: 4px;
-  font: 11px var(--rz-font-mono);
-  color: var(--rz-text-muted);
   overflow-wrap: anywhere;
-}
-.cp__path button {
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.cp__path button:hover {
-  color: var(--rz-text);
-  text-decoration: underline;
 }
 .cp__head {
   display: flex;
@@ -191,8 +178,7 @@ function onFocus(e: FocusEvent) {
   padding-top: 16px;
   border-top: 1px solid var(--rz-border);
 }
-.cp__body:first-child,
-.cp > [role='status']:empty + .cp__body {
+.cp__body:first-child {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;

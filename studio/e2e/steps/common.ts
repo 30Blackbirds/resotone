@@ -114,10 +114,14 @@ Then('the dialog passes the accessibility check', async ({ page, theme }) => {
 })
 
 /** The page at rest for a contrast check: no pointer over a control (a hover
- *  transition caught halfway has colours no one reads) and no animation running. */
+ *  transition caught halfway has colours no one reads) and no animation running.
+ *  The bar that counts down a toast runs until the toast is gone: not waited for,
+ *  so the toast is checked too. */
 export async function settle(page: Page): Promise<void> {
   await page.mouse.move(0, 0)
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== 'running' || (a.effect as KeyframeEffect | null)?.target?.className.toString().includes('toast__countdown')),
+  )
 }
 
 export function escape(text: string): string {

@@ -111,7 +111,7 @@ When('I press {string} for the component', async ({ page }, name: string) => {
 })
 
 When('I undo the deletion', async ({ page }) => {
-  await panel(page).getByRole('status').getByRole('button', { name: 'Undo', exact: true }).click()
+  await page.getByRole('status').getByRole('button', { name: 'Undo', exact: true }).click()
 })
 
 Then('the list of components has no {string}', async ({ page, world }, name: string) => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GTIcon } from '@grundtone/vue'
+import { GTIconButton } from '@grundtone/vue'
 import AssetGallery from '~/components/editor/AssetGallery.vue'
 import AssetPicker from '~/components/editor/AssetPicker.vue'
 import ComponentList from '~/components/editor/ComponentList.vue'
@@ -360,7 +360,7 @@ const urlInvalid = computed(() => {
       <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px">
         <span v-for="(item, i) in list" :key="i" class="rz-chip">
           {{ item }}
-          <button type="button" :aria-label="t('Remove')" style="margin-left: 4px" @click="removeItem(i)"><GTIcon name="close" size="sm" /></button>
+          <GTIconButton icon="close" variant="unstyled" size="sm" :label="t('Remove')" style="margin-left: 4px" @click="removeItem(i)" />
         </span>
       </div>
       <input :aria-labelledby="labelId"

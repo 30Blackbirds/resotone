@@ -559,7 +559,6 @@ function changed(a: MediaAsset) {
 
       <GTBulkActionBar
         v-if="mode === 'browse'"
-        class="ml__bulk"
         position="sticky"
         :count="several.length"
         :label="several.length ? t('{n} selected', { n: several.length }) : ''"
@@ -676,11 +675,6 @@ function changed(a: MediaAsset) {
 .ml__takes {
   margin: 0;
   font-size: 13px;
-}
-/* GTBulkActionBar takes itself to be directly in the window and goes as far
-   below its edge as the window has padding; it is beside the folders here. */
-.ml__bulk {
-  inset-block-end: 0;
 }
 .ml__next {
   display: flex;

@@ -89,7 +89,7 @@ it('selects on the page, in Layers and in the panel at once, whichever was click
   await flushPromises()
   expect(preview().props('selectedKey')).toBe('hero')
   expect(heading()).toBe('hero')
-  expect(w.get('.cp [aria-current="true"]').text()).toBe('hero')
+  expect(w.get('.cp nav [aria-current]').text()).toBe('hero')
 })
 
 it('ignores a part of the site that is no component of the page (AC-8)', async () => {

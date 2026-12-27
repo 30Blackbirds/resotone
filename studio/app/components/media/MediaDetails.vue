@@ -3,7 +3,7 @@
 // point, folder, address, where it is used, and replace, download, delete. A
 // Viewer reads all of it and may download; every change is for those who may
 // edit. There is no Save: a text is saved when the person leaves it.
-import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog, GTCopyButton, GTIcon, GTSelect } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog, GTCopyButton, GTIconButton, GTSelect } from '@grundtone/vue'
 import MediaDetailField from '~/components/media/MediaDetailField.vue'
 import { copyTexts } from '~/utils/grundtoneTexts'
 import {
@@ -216,7 +216,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
   <aside class="md" :aria-label="t('File details')">
     <header class="md__head">
       <h2 class="md__title" :title="asset.filename">{{ asset.filename }}</h2>
-      <button type="button" class="md__close" :aria-label="t('Close details')" @click="emit('close')"><GTIcon name="close" size="md" /></button>
+      <GTIconButton icon="close" variant="unstyled" size="lg" class="md__close" :label="t('Close details')" @click="emit('close')" />
     </header>
 
     <MediaFocusPoint
@@ -386,11 +386,7 @@ const editable = computed(() => props.canEdit && !inBin.value)
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.md__close {
-  display: inline-flex;
-  background: none;
-  border: 0;
-  cursor: pointer;
+.md__head :deep(.md__close) {
   color: var(--rz-text-muted, #5c636a);
 }
 .md__facts,

@@ -9,7 +9,7 @@ import type { EditorDocument } from '~/utils/editor/types'
 import type { Global } from '~/utils/globals'
 import { band, person, text } from '../../../test/fake'
 
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() }))
 vi.mock('@grundtone/vue', async (real) => ({ ...(await real<object>()), useToast: () => toast }))
 const track = vi.hoisted(() => vi.fn())
 vi.mock('~/utils/telemetry', () => ({ track }))
@@ -290,11 +290,16 @@ describe('components in a global (US-R115, US-R116)', () => {
     expect(document.body.textContent).toContain('At most 3 components')
     labelled('Delete')!.click()
     await flushPromises()
-    expect(document.body.textContent).toContain('Deleted column')
+    const [said, { action }] = toast.mock.lastCall!
+    expect(said).toBe('Deleted column')
+    action.onClick()
+    await flushPromises()
+    labelled('Delete')!.click()
+    await flushPromises()
     await press(`column · ${band(2).name}`)
     labelled('Delete')!.click()
     await flushPromises()
-    ;[...document.querySelectorAll<HTMLButtonElement>('[role="status"] button')].find((b) => b.textContent!.trim() === 'Undo')!.click()
+    toast.mock.lastCall![1].action.onClick()
     await flushPromises()
     labelled('Move up')!.click()
     await flushPromises()

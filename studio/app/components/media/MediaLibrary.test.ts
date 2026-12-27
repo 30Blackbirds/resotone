@@ -14,6 +14,10 @@ import { document as document_, image as asset, slug } from '../../../test/media
 
 stubNuxt()
 
+/** Grundtone's own rule for a selector, as it is written in its stylesheet. */
+const css = readFileSync(join(__dirname, '../../../node_modules/@grundtone/vue/dist/index.css'), 'utf8').split('}')
+const grundtone = (selector: string) => css.find((rule) => rule.startsWith(selector))
+
 const pdf = document_(2)
 const folders: MediaFolder[] = [{ id: 'f1', name: album(1).title, count: 0 }]
 const rules = { maxBytes: 1024 * 1024, allowedTypes: [], requireAlt: false }
@@ -406,8 +410,11 @@ describe('several files together (US-R279, US-R289)', () => {
     for (const i of [0, 1]) await tile(w, i).trigger('click')
     expect(bar(w).classes()).toContain('gt-bulk-action-bar--sticky')
     expect(bar(w).get('select').attributes('aria-label')).toBe('Move to folder')
-    // The test DOM has no layout, so this reads the rule that keeps it in view.
-    expect(readFileSync(join(__dirname, 'MediaLibrary.vue'), 'utf8')).toMatch(/\.ml__bulk \{\s*inset-block-end: 0;/)
+    // The test DOM has no layout, so this reads the rule: only a bar directly in
+    // a window goes below its edge, and this one is beside the folders.
+    expect(grundtone('.gt-bulk-action-bar--sticky{')).toContain('inset-block-end:calc(-1 * var(--_bar-edge,0px))')
+    expect(grundtone('.gt-modal__body>.gt-bulk-action-bar--sticky{')).toContain('--_bar-edge:var(--space-lg)')
+    expect(grundtone('.gt-modal__body{')).not.toContain('--_bar-edge')
     w.unmount()
   })
 

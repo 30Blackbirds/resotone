@@ -3,7 +3,7 @@
 // The first two settings of Rules are the same for every type; the rest are
 // what the type needs. Every change goes to the component's draft, so another
 // field can be opened without losing it.
-import { GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIcon, GTInput, GTModal, GTSelect, GTStack, GTTabPanel, GTTabs, GTTextarea } from '@grundtone/vue'
+import { GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIconButton, GTInput, GTModal, GTSelect, GTStack, GTTabPanel, GTTabs, GTTextarea } from '@grundtone/vue'
 import type { Field, FieldType } from '~/composables/useResonans'
 import type { List } from '~/composables/useLists'
 import { conditionChoices, groupChoices, titleState, type DraftField } from '~/utils/componentDraft'
@@ -190,8 +190,8 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
       <span class="fs__muted">{{ lede }}</span>
       <span class="fs__sp" />
       <template v-if="canEdit">
-        <GTButton variant="outlined" size="sm" :aria-label="t('Duplicate')" :title="t('Duplicate')" @click="emit('duplicate')"><GTIcon name="copy" size="sm" /></GTButton>
-        <GTButton variant="outlined" size="sm" :aria-label="t('Delete field')" :title="t('Delete field')" :disabled="busy" @click="emit('remove')"><GTIcon name="trash" size="sm" /></GTButton>
+        <GTIconButton icon="copy" size="sm" :label="t('Duplicate')" @click="emit('duplicate')" />
+        <GTIconButton icon="trash" size="sm" :label="t('Delete field')" :disabled="busy" @click="emit('remove')" />
       </template>
     </GTCluster>
 
