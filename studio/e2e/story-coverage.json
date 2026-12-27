@@ -8,7 +8,7 @@
       "US-R111 @AC-1", "US-R111 @AC-2", "US-R111 @AC-3", "US-R111 @AC-4", "US-R111 @AC-5", "US-R111 @AC-6", "US-R111 @AC-8", "US-R111 @AC-10",
       "US-R130 @AC-1", "US-R130 @AC-2", "US-R130 @AC-3", "US-R130 @AC-5", "US-R130 @AC-6", "US-R130 @AC-8",
       "US-R131 @AC-1", "US-R131 @AC-2", "US-R131 @AC-5", "US-R131 @AC-7", "US-R131 @AC-8", "US-R131 @AC-9", "US-R131 @AC-10",
-      "US-R132 @AC-1", "US-R132 @AC-2", "US-R132 @AC-3", "US-R132 @AC-4", "US-R132 @AC-5"
+      "US-R132 @AC-1", "US-R132 @AC-2", "US-R132 @AC-3", "US-R132 @AC-4", "US-R132 @AC-5", "US-R134 @AC-8"
     ],
     "Building a page of components": [
       "US-R112 @AC-2", "US-R112 @AC-3", "US-R112 @AC-4", "US-R112 @AC-6", "US-R113 @AC-9", "US-R115 @AC-1", "US-R115 @AC-3", "US-R115 @AC-6",
@@ -30,7 +30,7 @@
       "US-R336 @AC-1", "US-R336 @AC-2", "US-R336 @AC-3", "US-R337 @AC-1", "US-R337 @AC-2", "US-R337 @AC-3"
     ],
     "Deletion": [
-      "US-R026 @AC-1", "US-R045 @AC-2", "US-R125 @AC-2", "US-R125 @AC-4", "US-R125 @AC-5", "US-R125 @AC-6", "US-R125 @AC-8", "US-R125 @AC-11",
+      "US-R026 @AC-1", "US-R045 @AC-2", "US-R125 @AC-2", "US-R125 @AC-4", "US-R125 @AC-5", "US-R125 @AC-6", "US-R125 @AC-8", "US-R125 @AC-11", "US-R125 @AC-12",
       "US-R289 @AC-1", "US-R289 @AC-4", "US-R289 @AC-7"
     ],
     "Switching a field between one file and several": ["US-R228 @AC-7"]

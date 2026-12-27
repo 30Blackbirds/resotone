@@ -7,7 +7,7 @@
 // The rows are GTButton "unstyled" in a plain list. GTTreeView could draw them,
 // with the lamp in its #marker slot, but it is a tree to a screen reader and
 // the keyboard, where this is a list of links.
-import { GTAlert, GTButton, GTIcon, GTIconButton, GTSearchField, GTSelect } from '@grundtone/vue'
+import { GTAlert, GTButton, GTIcon, GTIconButton, GTSearchField, GTSelect, GTSkeleton } from '@grundtone/vue'
 import PageMenu from '~/components/editor/PageMenu.vue'
 import { usePagesChanged } from '~/composables/usePageActions'
 import { useProjectTags } from '~/composables/useProjectTags'
@@ -92,9 +92,9 @@ const tagOptions = computed(() => [{ value: '', label: t('All tags') }, ...tags.
         {{ t('Could not load pages') }}
         <GTButton variant="link" size="sm" @click="load">{{ t('Retry') }}</GTButton>
       </GTAlert>
-      <div v-else-if="!seen.items" role="status">
+      <div v-else-if="!seen.items" role="status" aria-busy="true">
         <span class="rz-visually-hidden">{{ t('Loading…') }}</span>
-        <span v-for="n in 6" :key="n" class="pt__skeleton" aria-hidden="true" />
+        <GTSkeleton v-for="n in 6" :key="n" class="pt__waiting" shape="block" height="16px" />
       </div>
       <div v-else-if="!seen.items.length" class="pt__empty" role="status">
         <p>{{ nothing }}</p>
@@ -130,8 +130,6 @@ const tagOptions = computed(() => [{ value: '', label: t('All tags') }, ...tags.
 <style scoped>
 .pt { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
 .pt__head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
-/* GTSearchField is at least 27 characters wide, more than the panel. */
-.pt :deep(.gt-search-field) { min-width: 0; }
 .pt__heading { margin: 0; font-size: 16px; font-weight: 600; }
 /* Only the rows scroll: the filters, the Bin and the legend stay. The room at
    the side is for the focus ring. */
@@ -147,15 +145,11 @@ const tagOptions = computed(() => [{ value: '', label: t('All tags') }, ...tags.
 .pt__item--current .pt__flag { color: inherit; }
 .pt__menu { flex: none; }
 .pt__menu :deep(.gt-overflow-menu__trigger) { min-width: 28px; min-height: 28px; padding: 0; color: inherit; }
-/* GTOverflowMenu turns to the right near the window's left edge, where the
-   panel would cut it off: here it always opens over the row. */
-.pt__menu :deep(.gt-overflow-menu__panel) { right: 0 !important; left: auto !important; }
 .pt__bin { flex: none; }
 .pt__bin:hover { background: var(--rz-surface-2); }
 .pt__legend { flex: none; display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--rz-border); }
 .pt__empty { padding: 8px 4px; color: var(--rz-text-muted); }
 .pt__empty p { margin: 0 0 8px; }
-.pt__skeleton { display: block; height: 16px; margin: 8px 4px 16px; border-radius: 4px; background: var(--rz-surface-2); animation: pt-pulse 1.5s ease-in-out infinite; }
-@keyframes pt-pulse { 50% { opacity: 0.5; } }
-@media (prefers-reduced-motion: reduce) { .pt__skeleton { animation: none; } }
+/* As far apart as the rows that take their place. */
+.pt__waiting { margin: 8px 4px 16px; width: auto; }
 </style>

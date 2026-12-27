@@ -281,6 +281,10 @@ When('I open the publishing menu', async ({ page }) => {
   await page.getByRole('button', { name: 'More publishing actions' }).click()
 })
 
+When('I choose {string} in the publishing menu', async ({ page }, item: string) => {
+  await page.getByRole('menuitem', { name: item, exact: true }).click()
+})
+
 Then('the publishing menu has {string}', async ({ page }, item: string) => {
   await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible()
 })
@@ -392,6 +396,11 @@ When("I choose {string} in the page's menu", async ({ page, world }, item: strin
 
 When('I delete the page from the page tree', async ({ page, world }) => {
   await pageMenu(tree(page), subject(world).title).click()
+  await page.getByRole('menuitem', { name: 'Move to Bin', exact: true }).click()
+})
+
+When('I delete the other page from the page tree', async ({ page }) => {
+  await pageMenu(tree(page), album(1).title).click()
   await page.getByRole('menuitem', { name: 'Move to Bin', exact: true }).click()
 })
 

@@ -259,10 +259,12 @@ The delivery API is read-only and serves published documents. A preview key also
 - Status never by colour alone (the lamp has a text or accessible label). Contrast is checked on the brand colours (navy, gold, coral) in the default theme.
 - Controls have accessible names; icons without text have a label. Errors are announced (`role="alert"`). Drag and drop has a keyboard alternative (page tree, field order).
 - Respect reduced motion.
+- A double-click on a button that closes a dialog acts once, and the second click reaches nothing under the dialog.
 
 **Measured.**
 - 13 of the 55 E2E scenarios check the screen with axe against the WCAG 2.1 A and AA rules, in the light and dark theme (`studio/e2e/steps/common.ts`). They cover sign-in, accounts and invitations.
 - Overlays and windows use Grundtone's modal, which moves focus in, keeps it there and returns it (`studio/app/components/shell/ShellOverlay.vue`). A list of shortcuts exists (`ShortcutsDialog.vue`). A visible focus style exists for links, buttons, inputs, selects and textareas (`studio/app/assets/theme.css`, `:focus-visible`).
+- Clicks reach the page as soon as a dialog closes. For the length of a double-click, the spot that was clicked in the dialog is covered, for every dialog in one place (`studio/app/utils/doubleClick.ts`).
 - A dark theme variant exists, opt-in with `data-theme="dark"` (`theme.css`); Studio has no switch for it. `prefers-reduced-motion` is respected (`theme.css`).
 - Not found: a written accessibility target. Not measured: keyboard behaviour of the editor and the page tree, and axe on the screens behind sign-in.
 

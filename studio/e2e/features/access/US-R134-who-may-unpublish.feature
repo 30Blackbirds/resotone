@@ -39,3 +39,19 @@ Feature: Unpublish a document
     And I open the page in the editor
     When I open the publishing menu
     Then the publishing menu has "Unpublish"
+
+  @AC-8
+  Scenario: A double-click on the answer unpublishes once and reaches nothing under it
+    Given I have an organisation with a project
+    And the project has a page with a banner, two cards in a grid and a text
+    And I am signed in in this browser
+    And I open the project
+    And I open the page in the editor
+    And I press "Publish"
+    And the page tree shows the page as "Published"
+    When I open the publishing menu
+    And I choose "Unpublish" in the publishing menu
+    And I double-click "Unpublish" in the confirmation
+    Then the page tree shows the page as "Draft"
+    And no component of the page is selected
+    And the answer was sent once

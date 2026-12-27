@@ -794,6 +794,7 @@ As an editor, I want to delete a document and be able to get it back, so that a 
 - Webhooks with the event "Deleted" are called when a published document goes to the Bin, and not again when it is deleted for good (Integration).
 - The Bin keeps documents for 30 days, or as long as the server's `RESONANS_BIN_RETENTION_DAYS` says, and says so (Unit, Integration).
 - Menu items that link to a binned page: see US-R152 (E2E).
+- A double-click on **Move to Bin** in the confirmation moves this page only: the second click does not reach what lies under the dialog, such as another page in the list (E2E).
 
 ```gherkin
 Scenario: Delete and restore
@@ -1046,6 +1047,7 @@ As a Publisher, I want to take a page off the live site, so that visitors no lon
 - Menus that link to the page: the item is skipped by the site or flagged in Global settings (US-R152). [CLARIFY: C40] (E2E)
 - A scheduled publish of the same document is not cancelled by Unpublish; it still runs. [CLARIFY: C45] (Integration)
 - A Viewer or Editor does not see the item (API 403) (E2E, API).
+- A double-click on **Unpublish** in the confirmation unpublishes once, and the second click selects nothing on the page under the dialog (E2E).
 
 ```gherkin
 Scenario: Unpublish

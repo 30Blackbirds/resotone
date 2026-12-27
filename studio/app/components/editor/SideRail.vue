@@ -23,6 +23,7 @@ const panels = computed(() => [
         class="sr__tab"
         :icon="p.icon"
         :label="p.label"
+        tooltip-position="right"
         :aria-pressed="open === p.id"
         @click="open = open === p.id ? '' : p.id"
       />
