@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -189,12 +190,72 @@ func listDeletedProjects(ctx context.Context, r adminRun) error {
 	if err != nil {
 		return err
 	}
-	w := tabwriter.NewWriter(r.out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "PROJECT\tORGANISATION\tSLUG\tNAME\tDELETED")
-	for _, p := range ps {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%q\t%s\n", p.ID, p.Org, p.Slug, p.Name, p.DeletedAt.UTC().Format(time.RFC3339))
+	rows := make([][]string, len(ps))
+	for i, p := range ps {
+		rows[i] = []string{p.ID.String(), p.Org, p.Slug, strconv.Quote(p.Name), p.DeletedAt.UTC().Format(time.RFC3339)}
+	}
+	return table(r.out, "PROJECT\tORGANISATION\tSLUG\tNAME\tDELETED", rows)
+}
+
+// table prints rows of cells in columns under a heading.
+func table(out io.Writer, heading string, rows [][]string) error {
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, heading)
+	for _, row := range rows {
+		_, _ = fmt.Fprintln(w, strings.Join(row, "\t"))
 	}
 	return w.Flush()
+}
+
+// listMove prints who a move concerns: who gains and who loses access through
+// their role in an organisation, and which project members the target lacks.
+func listMove(out io.Writer, mv orgs.Move) error {
+	people := map[uuid.UUID]orgs.MovePerson{}
+	for _, p := range mv.People {
+		people[p.PersonID] = p
+	}
+	var rows [][]string
+	for _, l := range []struct {
+		what string
+		who  []uuid.UUID
+	}{
+		{"gains admin", mv.Gains}, {"loses admin", mv.Loses}, {"is not in the target organisation", mv.Missing},
+	} {
+		for _, id := range l.who {
+			rows = append(rows, []string{id.String(), strconv.Quote(people[id].DisplayName), l.what})
+		}
+	}
+	return table(out, "PERSON\tNAME\tACCESS", rows)
+}
+
+// compareAccess prints whose access the upgrade changed, and who has access
+// through an organisation role. A change it cannot explain is an error, so a
+// script stops there.
+func compareAccess(ctx context.Context, r adminRun) error {
+	c, err := r.s.OperatorCompareAccess(ctx)
+	if err != nil {
+		return err
+	}
+	var changes, implicit [][]string
+	for _, d := range c.Changes {
+		changes = append(changes, []string{d.Project.String(), d.Person.String(), strconv.Quote(d.Name), d.Before, d.After})
+	}
+	for _, i := range c.Implicit {
+		implicit = append(implicit, []string{i.Project.String(), i.Person.String(), strconv.Quote(i.Name), i.Before, "admin, as organisation " + i.OrgRole})
+	}
+	_, _ = fmt.Fprintf(r.out, "Roles that are not what they were before the upgrade: %d\n", len(changes))
+	if err := table(r.out, "PROJECT\tPERSON\tNAME\tBEFORE\tNOW", changes); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(r.out, "\nAccess through a role in the organisation: %d\n", len(implicit))
+	if err := table(r.out, "PROJECT\tPERSON\tNAME\tBEFORE\tNOW", implicit); err != nil {
+		return err
+	}
+	r.log.Info("access_compared", "projects", c.Projects, "changes", len(changes), "implicit", len(implicit))
+	if len(changes) > 0 {
+		return fmt.Errorf("%d role(s) differ from before the upgrade", len(changes))
+	}
+	return nil
 }
 
 var adminCommands = []adminCommand{
@@ -223,10 +284,11 @@ var adminCommands = []adminCommand{
 		}
 		return nil
 	}), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
-		if err := r.s.OperatorRenameOrg(ctx, org, r.o.Name, r.o.Slug); err != nil {
+		changed, err := r.s.OperatorRenameOrg(ctx, org, r.o.Name, r.o.Slug)
+		if err != nil {
 			return err
 		}
-		r.log.Info("organisation_renamed", "org", org)
+		r.log.Info("organisation_renamed", "org", org, "changed", changed)
 		return nil
 	})},
 	{"org-owner", all(needOrg, needPerson), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
@@ -237,10 +299,11 @@ var adminCommands = []adminCommand{
 		return nil
 	})},
 	{"org-restore", all(needOrg), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
-		if err := r.s.OperatorRestoreOrg(ctx, org); err != nil {
+		changed, err := r.s.OperatorRestoreOrg(ctx, org)
+		if err != nil {
 			return err
 		}
-		r.log.Info("organisation_restored", "org", org)
+		r.log.Info("organisation_restored", "org", org, "changed", changed)
 		return nil
 	})},
 	{"org-purge", all(needOrg), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
@@ -303,19 +366,21 @@ var adminCommands = []adminCommand{
 			return err
 		}
 		r.log.Info("project_moved", "project", mv.ProjectID, "from", mv.From, "to", mv.To, "slug", mv.Slug, "slugTaken", mv.SlugTaken,
-			"dryRun", mv.DryRun, "missingMembers", len(mv.Missing), "addedMembers", len(mv.AddedMembers))
-		return nil
+			"dryRun", mv.DryRun, "changed", !mv.DryRun && mv.From != mv.To, "missingMembers", len(mv.Missing), "addedMembers", len(mv.AddedMembers))
+		return listMove(r.out, mv)
 	}},
 	{"project-deleted", all(), listDeletedProjects},
+	{"access-compare", all(), compareAccess},
 	{"project-restore", all(needProject), func(ctx context.Context, r adminRun) error {
 		project, err := r.project()
 		if err != nil {
 			return err
 		}
-		if err := r.s.OperatorRestoreProject(ctx, project); err != nil {
+		changed, err := r.s.OperatorRestoreProject(ctx, project)
+		if err != nil {
 			return err
 		}
-		r.log.Info("project_restored", "project", project)
+		r.log.Info("project_restored", "project", project, "changed", changed)
 		return nil
 	}},
 	{"project-purge", all(needProject), func(ctx context.Context, r adminRun) error {
@@ -420,16 +485,17 @@ type operator interface {
 	EnsureProject(ctx context.Context, id uuid.UUID) (bool, error)
 	OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Identity) (orgs.GrantResult, error)
 	OperatorCreateOrg(ctx context.Context, name, slug string, owner *auth.Identity) (uuid.UUID, bool, error)
-	OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) error
+	OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) (bool, error)
 	OperatorSetOwner(ctx context.Context, org uuid.UUID, id auth.Identity) error
-	OperatorRestoreOrg(ctx context.Context, org uuid.UUID) error
+	OperatorRestoreOrg(ctx context.Context, org uuid.UUID) (bool, error)
 	OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string, lastOwner bool) error
 	OperatorCreateProject(ctx context.Context, org, id uuid.UUID, name, slug string) (uuid.UUID, bool, error)
 	OperatorMoveProject(ctx context.Context, project, to uuid.UUID, o orgs.MoveOptions) (orgs.Move, error)
 	OperatorDeletedProjects(ctx context.Context, org uuid.UUID) ([]orgs.DeletedProject, error)
-	OperatorRestoreProject(ctx context.Context, project uuid.UUID) error
+	OperatorRestoreProject(ctx context.Context, project uuid.UUID) (bool, error)
 	OperatorPurgeProject(ctx context.Context, project uuid.UUID) (orgs.Purged, error)
 	OperatorPurgeOrganisation(ctx context.Context, org uuid.UUID) (orgs.OrgPurged, error)
+	OperatorCompareAccess(ctx context.Context) (orgs.AccessComparison, error)
 	OperatorErasePerson(ctx context.Context, issuer, sub string, lastOwner bool) (orgs.Erasure, error)
 	OperatorRemoveApp(ctx context.Context, email string) (uuid.UUID, error)
 }

@@ -130,13 +130,18 @@ func TestOperatorRefusals(t *testing.T) {
 			t.Errorf("%s = %v, want %v", name, err, want)
 		}
 	}
-	check("rename unknown", e.store.OperatorRenameOrg(ctx, unknown, "X", ""), orgs.ErrNotFound)
-	check("rename to a taken slug", e.store.OperatorRenameOrg(ctx, org, "", "other"), orgs.ErrConflict)
-	check("rename to a bad slug", e.store.OperatorRenameOrg(ctx, org, "", "-x"), orgs.ErrInvalid)
-	check("rename to a bad name", e.store.OperatorRenameOrg(ctx, org, " ", ""), orgs.ErrInvalid)
-	check("restore unknown org", e.store.OperatorRestoreOrg(ctx, unknown), orgs.ErrNotFound)
-	check("restore live org", e.store.OperatorRestoreOrg(ctx, org), orgs.ErrConflict)
-	check("restore unknown project", e.store.OperatorRestoreProject(ctx, unknown), orgs.ErrNotFound)
+	rename := func(org uuid.UUID, name, slug string) error {
+		_, err := e.store.OperatorRenameOrg(ctx, org, name, slug)
+		return err
+	}
+	check("rename unknown", rename(unknown, "X", ""), orgs.ErrNotFound)
+	check("rename to a taken slug", rename(org, "", "other"), orgs.ErrConflict)
+	check("rename to a bad slug", rename(org, "", "-x"), orgs.ErrInvalid)
+	check("rename to a bad name", rename(org, " ", ""), orgs.ErrInvalid)
+	_, err = e.store.OperatorRestoreOrg(ctx, unknown)
+	check("restore unknown org", err, orgs.ErrNotFound)
+	_, err = e.store.OperatorRestoreProject(ctx, unknown)
+	check("restore unknown project", err, orgs.ErrNotFound)
 	check("owner of unknown org", e.store.OperatorSetOwner(ctx, unknown, owner), orgs.ErrNotFound)
 	check("remove a non-member", e.store.OperatorRemoveMember(ctx, org, issuer, "nobody", false), orgs.ErrNotFound)
 	_, _, err = e.store.OperatorCreateProject(ctx, unknown, uuid.Nil, "P", "")
@@ -155,8 +160,8 @@ func TestOperatorRefusals(t *testing.T) {
 	check("move unknown project", err, orgs.ErrNotFound)
 	_, err = e.store.OperatorMoveProject(ctx, p, unknown, orgs.MoveOptions{})
 	check("move to unknown org", err, orgs.ErrNotFound)
-	_, err = e.store.OperatorMoveProject(ctx, p, org, orgs.MoveOptions{})
-	check("move to its own org", err, orgs.ErrConflict)
+	_, err = e.store.OperatorMoveProject(ctx, p, org, orgs.MoveOptions{Slug: "another"})
+	check("another address by a move to its own org", err, orgs.ErrConflict)
 	mv, err := e.store.OperatorMoveProject(ctx, p, other, orgs.MoveOptions{DryRun: true})
 	if err != nil || !mv.DryRun || mv.To != other {
 		t.Errorf("dry run = %+v %v", mv, err)

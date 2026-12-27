@@ -97,6 +97,7 @@ func newEnv(t *testing.T, opts ...func(*env)) *env {
 		t.Fatalf("migrate: %v", err)
 	}
 	app := testpg.AppPool(t, pool, dsn, "orgs_it_app")
+	testpg.GuardLegacyTables(t, pool)
 	e := &env{t: t, ctx: ctx, admin: pool, app: app, ver: &verifier{ids: map[string]identity{}}, creation: orgs.CreationOpen}
 	for _, o := range opts {
 		o(e)

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -19,8 +20,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
 	"github.com/30blackbirds/resotone/internal/testfake"
+	"github.com/30blackbirds/resotone/internal/users"
 )
 
 func orgPath(org uuid.UUID) string { return "/api/v1/organisations/" + org.String() }
@@ -217,7 +223,7 @@ func TestADeletedOrganisationGetsNoProjectBack(t *testing.T) {
 	if r := restore(); r.code != http.StatusConflict || !strings.Contains(r.errMsg(), "restore it first") {
 		t.Errorf("restored after the delete = %d %s", r.code, r.body)
 	}
-	if err := e.store.OperatorRestoreProject(e.ctx, site.ID); !errors.Is(err, orgs.ErrConflict) {
+	if _, err := e.store.OperatorRestoreProject(e.ctx, site.ID); !errors.Is(err, orgs.ErrConflict) {
 		t.Errorf("restored by the operator = %v, want a conflict", err)
 	}
 	if n := e.count(`projects where id = $1 and deleted_at is null`, site.ID); n != 0 {
@@ -731,6 +737,27 @@ func (e *env) furnished(org uuid.UUID) (site orgs.Project, waiting uuid.UUID) {
 	return site, waiting
 }
 
+// delivered is what the delivery API answers a site with key.
+func (e *env) delivered(key, path string) string {
+	e.t.Helper()
+	reg, err := fixture.Registry()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	h := delivery.NewRouter(delivery.Deps{
+		Store: content.NewPostgresStore(e.app), Schemas: schema.Static{R: reg},
+		Keys: users.NewPostgresStore(e.app), Projects: e.store,
+	})
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Authorization", "Bearer "+key)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		e.t.Fatalf("delivery of %s = %d %s", path, rec.Code, rec.Body)
+	}
+	return rec.Body.String()
+}
+
 // sameRows compares two snapshots.
 func sameRows(t *testing.T, before, after map[string]string) {
 	t.Helper()
@@ -837,6 +864,16 @@ func TestMovingToATakenAddress(t *testing.T) {
 	gone := e.org("ada", label.Name)
 	e.deleteOrg("ada", gone)
 	e.must(http.StatusNotFound, "ada", "POST", mvPath, "", map[string]any{"orgId": gone})
+
+	// US-R074 AC-5: the operator is told both, by their codes.
+	for code, to := range map[string]uuid.UUID{"address_taken": y, "organisation_deleted": gone} {
+		if _, err := e.store.OperatorMoveProject(e.ctx, site.ID, to, orgs.MoveOptions{AddMissing: true}); orgs.Code(err) != code {
+			t.Errorf("the operator's move = %v, want %s", err, code)
+		}
+	}
+	if n := e.count(`projects where id = $1 and org_id = $2`, site.ID, x); n != 1 {
+		t.Error("a refused move moved the project")
+	}
 }
 
 // US-R047 AC-3: the dry run names the people it is about, to an owner of both.
@@ -892,25 +929,64 @@ func TestAMoveKeepsAMemberDisabled(t *testing.T) {
 	e.must(http.StatusOK, "cy", "GET", "/api/v1/documents", site.ID.String(), nil)
 }
 
-// US-R047 AC-2: a move changes which organisation the project is in and its
-// address there, and nothing else the project holds.
+// US-R047 AC-2 and US-R074 AC-4: a move, by an owner or by the operator, changes
+// which organisation the project is in and its address there, and nothing else:
+// the same rows, the same published content, keys that work and a webhook that
+// is still sent.
 func TestAMoveKeepsTheProjectsData(t *testing.T) {
-	e := newEnv(t)
-	x, y := e.org("ada", acme.Name), e.org("ada", agency.Name)
-	site, waiting := e.furnished(x)
-	before := e.snapshot(site.ID)
-	e.must(http.StatusOK, "ada", "POST", projectPath(site)+"/move", "", map[string]any{"orgId": y, "addMissingMembers": true})
-	after := e.snapshot(site.ID)
-	for _, table := range []string{"project_members", "project_slugs"} { // they name the organisation
-		delete(before, table)
-		delete(after, table)
-	}
-	sameRows(t, before, after)
-	if state, _ := e.delivery(waiting); state != "pending" {
-		t.Errorf("the waiting delivery is %s", state)
-	}
-	if n := e.count(`project_members where project_id = $1 and org_id = $2 and role = 'editor'`, site.ID, y); n != 1 {
-		t.Errorf("editors after the move = %d, want 1", n)
+	for name, move := range map[string]func(e *env, site orgs.Project, to uuid.UUID) error{
+		"by an owner": func(e *env, site orgs.Project, to uuid.UUID) error {
+			e.must(http.StatusOK, "ada", "POST", projectPath(site)+"/move", "", map[string]any{"orgId": to, "addMissingMembers": true})
+			return nil
+		},
+		"by the operator": func(e *env, site orgs.Project, to uuid.UUID) error {
+			_, err := e.store.OperatorMoveProject(e.ctx, site.ID, to, orgs.MoveOptions{AddMissing: true})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			x, y := e.org("ada", acme.Name), e.org("ada", agency.Name)
+			site, waiting := e.furnished(x)
+			key := func(what, value string) string {
+				var k struct{ Key string }
+				e.must(http.StatusCreated, "ada", "POST", "/api/v1/api-keys", site.ID.String(), map[string]string{"name": value, what: value}).json(t, &k)
+				return k.Key
+			}
+			script, public := key("role", "viewer"), key("access", "published")
+			title := testfake.Album(0).Title
+			if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.documents (tenant_id, type, slug, title, status, published_at)
+				values ($1, 'post', 'news', $2, 'published', now())`, site.ID, title); err != nil {
+				t.Fatal(err)
+			}
+			served := func() string {
+				e.must(http.StatusOK, script, "GET", "/api/v1/documents", "", nil)
+				return e.delivered(public, "/delivery/v1/post/news")
+			}
+			delivered := served()
+			if !strings.Contains(delivered, title) {
+				t.Fatalf("delivery before the move = %s", delivered)
+			}
+			before := e.snapshot(site.ID)
+			if err := move(e, site, y); err != nil {
+				t.Fatal(err)
+			}
+			after := e.snapshot(site.ID)
+			for _, table := range []string{"project_members", "project_slugs"} { // they name the organisation
+				delete(before, table)
+				delete(after, table)
+			}
+			sameRows(t, before, after)
+			if got := served(); got != delivered {
+				t.Errorf("delivery after the move = %s\nbefore %s", got, delivered)
+			}
+			if state, _ := e.delivery(waiting); state != "pending" {
+				t.Errorf("the waiting delivery is %s", state)
+			}
+			if n := e.count(`project_members where project_id = $1 and org_id = $2 and role = 'editor'`, site.ID, y); n != 1 {
+				t.Errorf("editors after the move = %d, want 1", n)
+			}
+		})
 	}
 }
 

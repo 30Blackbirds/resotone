@@ -1638,13 +1638,13 @@ Scenario: Stale project
 As an operator, I want to upgrade an existing installation so that every tenant becomes a project and everything keeps working, so that nobody loses access and no content moves.
 - A backup is taken first; releases are not guaranteed to be reversible (Integration).
 - In production the new image's migrate step runs as the migrator role before deploy; the server then refuses to start as a bypass role. In development it migrates at boot (Integration).
-- The work is split into several files, each one transaction and re-runnable: tables first (no data), then the data step, then the foreign keys (Integration). [CLARIFY OQ-26: foreign keys from `tenant_id` to projects, now or NOT VALID then validate later? Recommendation: "`NOT VALID` first (lock/size risk, not measured)."]
+- The work is split into several files, each one transaction and re-runnable: tables first (no data), then the data step (Integration). OQ-26 answered: not built. The keys would lock every content table and `projects` while they are added, refuse rows that an earlier version and `seed` write before the project exists, and let a purge and a save block each other. Purge removes a project's rows from every table instead.
 - The data step finds the tenants as the union of distinct tenant ids over documents, assets, settings, users, roles, API keys, invitations and webhooks; a tenant that held only content or only a webhook is still a tenant (Integration).
 - With no tenants nothing is created; otherwise one organisation named "Default organisation" (address `default`) is created and one project per tenant with `id = tenant id` (Integration).
 - Project names are the host of the preview URL, else "Project " plus the first 8 characters of the id; addresses are made unique with a number suffix; the operator renames afterwards (Unit, Integration).
 - After the upgrade every editor and every API key works as before: same tenant ids in tokens, keys and delivery, same roles, no content row touched (E2E, Integration).
-- The legacy users, roles and invitation tables are kept read-only for one release and dropped later (Integration). [CLARIFY OQ-7: how long are the legacy tables kept? Recommendation: "One minor release, read-only."]
-- The tenant id column is not renamed in this PR; new tables use `project_id` (Integration). [CLARIFY OQ-12: rename `tenant_id` to `project_id` physically? Recommendation: "Not in PR 1 (touches every table, policy, query; no behavioural gain). New tables use `project_id`."]
+- The legacy users, roles and invitation tables are kept read-only for one release and dropped later (Integration). OQ-7 answered: kept until a later release drops them. Only an erasure writes to them. The tests enforce that, not the database, because a server of the earlier release still writes to them at sign-in while it runs.
+- The tenant id column is not renamed in this PR; new tables use `project_id` (Integration). OQ-12 answered: no. `tenant_id` keeps its name, and new tables use `project_id`.
 
 ```gherkin
 Scenario: Every tenant becomes a project
@@ -1746,7 +1746,7 @@ As an operator, I want ownership of the migrated organisation to create no new a
 - The operator names owners with one command (US-R073); the PR description documents it (E2E).
 - The API never lets an organisation become ownerless; the ownerless state arises only from this step (US-R033) (Integration).
 - Studio shows the ownerless state to project admins as "ask the administrator of this installation" where organisation work is needed (assumed) (E2E).
-- [CLARIFY OQ-2: who owns the migrated organisation when there were several tenants? Recommendation: "Nobody automatically (escalation); operator runs `org-owner`. One tenant → its admins."]
+- OQ-2 answered: nobody with several tenants, and the operator runs `org-owner`; with one tenant its active admins.
 
 ```gherkin
 Scenario: Several tenants, nobody owns
@@ -1769,7 +1769,7 @@ Scenario: Several tenants, nobody owns
 As an operator, I want a failed upgrade to leave the old schema intact and a re-run to converge, so that a mistake is recoverable.
 - A failure half-way rolls back that file's transaction; the previous files stay applied; a re-run continues from the failed file and fails loudly (Integration).
 - Every data insert is idempotent so a restored-and-rerun database converges to the same result (Integration).
-- Creating the new tables takes no lock on existing ones; the foreign keys are added `NOT VALID` (US-R060) (Integration). Duration on a large database is not measured.
+- Creating the new tables takes no lock on existing ones (Integration). There are no foreign keys from `tenant_id` (OQ-26). Duration on a large database is not measured.
 - Rolling back the binary after the upgrade means restoring from the backup: the old binary still starts and reads roles from the kept legacy tables, but anything written afterwards is invisible to it; the documentation says so (Integration). [CLARIFY C-22: a mixed-version rolling deploy is not measured.]
 - A token whose tenant claim names no project row: production answers `403` like a person with no role; development auto-provisions; the operator may adopt the id (US-R067) (Integration).
 
@@ -1816,7 +1816,7 @@ As an operator, I want a clear rule when a token's tenant has no project, so tha
 - Production answers `403` like a person without a role: no silent project, no organisation to put it in (API).
 - Development auto-provisions a project in the default organisation (Integration).
 - The operator can adopt the id as a project by command line (US-R073); an id that is already an organisation id is refused (Integration).
-- [CLARIFY OQ-5: `403` or auto-create? Recommendation: "`403` in production; dev auto-provisions; operator `project-create --id`."]
+- OQ-5 answered: `403` in production; with `RESONANS_DEV_AUTH=1` outside production the project is created; the operator adopts an id with `project-create --id`.
 
 ```gherkin
 Scenario: Unknown tenant in production
@@ -2059,17 +2059,17 @@ Each story above is written to the quoted recommendation unless it says otherwis
 | # | Question | Recommendation (quoted) | Stories |
 |---|---|---|---|
 | OQ-1 | Who may create organisations: any signed-in person or only the operator? | "Setting `RESONANS_ORG_CREATION`, default `open`." | US-R021, R022 |
-| OQ-2 | Who owns the migrated organisation when there were several tenants? | "Nobody automatically (escalation); operator runs `org-owner`. One tenant → its admins." | US-R064 |
+| OQ-2 | Who owns the migrated organisation when there were several tenants? | Answered: nobody with several tenants, and the operator runs `org-owner`; with one tenant its active admins. | US-R064 |
 | OQ-3 | Do org owners/admins have implicit project admin everywhere, or only explicit rows? | "Implicit with a visible `via`." | US-R048, R050 |
 | OQ-4 | `disabled` was per tenant before M1. Per person, per organisation, or per membership? | "Per membership; `people.status` only for erasure." | US-R032, R061 |
-| OQ-5 | A token whose `org` claim names a tenant with no project row: `403` or auto-create? | "`403` in production; dev auto-provisions; operator `project-create --id`." | US-R056, R067 |
+| OQ-5 | A token whose `org` claim names a tenant with no project row: `403` or auto-create? | Answered: `403` in production; with `RESONANS_DEV_AUTH=1` outside production the project is created; the operator adopts an id with `project-create --id`. | US-R056, R067 |
 | OQ-6 | Invitations: one project grant per invitation or many? | "Many (grants table)." | US-R035 |
-| OQ-7 | How long are the legacy `users`/`user_roles`/`invitations` kept? | "One minor release, read-only." | US-R060 |
+| OQ-7 | How long are the legacy `users`/`user_roles`/`invitations` kept? | Answered: kept until a later release drops them. Only an erasure writes to them. The tests enforce that, not the database, because a server of the earlier release still writes to them at sign-in while it runs. | US-R060 |
 | OQ-8 | Non-member `404` vs `403`; the legacy claim path keeps `403` today. | "`404` for the header path, existing `403` for the claim path; document the asymmetry." | US-R041 |
 | OQ-9 | Project/organisation deletion: retention and who purges? | "Soft delete; 30-day retention; purge by operator CLI." | US-R026, R046 |
 | OQ-10 | May an organisation `member` see the other members? | "No, only a count." | US-R027 |
 | OQ-11 | Role names: keep `viewer`/`publisher`, add `developer` between `publisher` and `admin`, organisation `member`? | "Removing `viewer`/`publisher` would change behaviour for existing installs and keys." | US-R051 |
-| OQ-12 | Rename `tenant_id` to `project_id` physically? | "Not in PR 1 (touches every table, policy, query; no behavioural gain). New tables use `project_id`." | US-R060 |
+| OQ-12 | Rename `tenant_id` to `project_id` physically? | Answered: no. `tenant_id` keeps its name, and new tables use `project_id`. | US-R060 |
 | OQ-13 | Are slugs needed in PR 1? | "Yes (Studio URLs in PR 5); project unique per org, organisation per installation, reserved after change/delete." | US-R021 |
 | OQ-14 | Claim to organisation membership mapping? | "Later; give membership rows a `source` column now so it fits." | US-R027 |
 | OQ-15 | What records a change of membership? | "Structured log lines (ids only) + `created_by`/`updated_by`/timestamps on membership rows." | US-R051 |
@@ -2083,7 +2083,7 @@ Each story above is written to the quoted recommendation unless it says otherwis
 | OQ-23 | Accepting an invitation for a role lower than an existing one: raise-only or exact? | "Raise-only." | US-R037 |
 | OQ-24 | Guests: a project role for a person who is not an organisation member? | "No in PR 1 (one list of who is in); likely wanted later, add `guest` org role then." | US-R048 |
 | OQ-25 | Single-tenant mode: allow more than one project? | "No (`409`); the mode means one tenant." | US-R043 |
-| OQ-26 | FKs from `tenant_id` columns to `projects(id)`: now, or `NOT VALID` then validate later? | "`NOT VALID` first (lock/size risk, not measured)." | US-R060, R065 |
+| OQ-26 | FKs from `tenant_id` columns to `projects(id)`: now, or `NOT VALID` then validate later? | Answered: not built. The keys would lock every content table and `projects` while they are added, refuse rows that an earlier version and `seed` write before the project exists, and let a purge and a save block each other. Purge removes a project's rows from every table instead. | US-R060, R065 |
 | OQ-27 | Should the list of my invitations be reachable by a person the provider has not verified an email for? | "No (verified only)." | US-R037 |
 | OQ-28 | May ordinary members see emails of the organisation's owners/admins, or names only? | "Names only." | US-R028 |
 

@@ -178,52 +178,61 @@ func (s *Store) OperatorSetOwner(ctx context.Context, org uuid.UUID, id auth.Ide
 	return s.inTx(ctx, func(t *txn) error { return t.makeOwner(org, id) })
 }
 
-// OperatorRenameOrg renames an organisation and, optionally, changes its address.
-func (s *Store) OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) error {
-	return s.inTx(ctx, func(t *txn) error {
+// OperatorRenameOrg renames an organisation and, optionally, changes its
+// address. It reports whether anything changed: a second run changes nothing.
+func (s *Store) OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) (bool, error) {
+	if name != "" {
+		var err error
+		if name, err = NormalizeName(name); err != nil {
+			return false, err
+		}
+	}
+	changed := false
+	err := s.inTx(ctx, func(t *txn) error {
 		if err := t.lockOrgs(org); err != nil {
 			return err
 		}
-		if name != "" {
-			n, err := NormalizeName(name)
-			if err != nil {
-				return err
-			}
-			if _, err := t.Exec(t.ctx, `update resonans_app.organisations set name = $2 where id = $1`, org, n); err != nil {
-				return fmt.Errorf("orgs: rename: %w", err)
-			}
+		var oldName, oldSlug string
+		if err := t.QueryRow(t.ctx, `select name, slug from resonans_app.organisations where id = $1`, org).Scan(&oldName, &oldSlug); err != nil {
+			return fmt.Errorf("orgs: read organisation: %w", err)
 		}
-		if slug != "" {
+		if name == "" {
+			name = oldName
+		}
+		if slug != "" && slug != oldSlug {
 			if err := t.changeOrgSlug(org, slug); err != nil {
 				return err
 			}
+			changed = true
 		}
-		if name == "" && slug == "" {
+		changed = changed || name != oldName
+		if !changed {
 			return nil
 		}
-		if _, err := t.Exec(t.ctx, `update resonans_app.organisations set version = version + 1, updated_at = now() where id = $1`, org); err != nil {
-			return fmt.Errorf("orgs: bump version: %w", err)
+		if _, err := t.Exec(t.ctx, `update resonans_app.organisations set name = $2, version = version + 1, updated_at = now() where id = $1`, org, name); err != nil {
+			return fmt.Errorf("orgs: rename: %w", err)
 		}
 		return nil
 	})
+	return changed && err == nil, err
 }
 
-// OperatorRestoreOrg clears an organisation's deletion.
-func (s *Store) OperatorRestoreOrg(ctx context.Context, org uuid.UUID) error {
-	return s.inTx(ctx, func(t *txn) error {
+// OperatorRestoreOrg clears an organisation's deletion. It reports whether the
+// organisation was deleted: a live one is left as it is.
+func (s *Store) OperatorRestoreOrg(ctx context.Context, org uuid.UUID) (bool, error) {
+	deleted := false
+	err := s.inTx(ctx, func(t *txn) error {
 		if err := t.lockOrgs(org); err != nil {
 			return err
 		}
-		deleted, err := t.orgDeleted(org)
-		if err != nil {
+		var err error
+		if deleted, err = t.orgDeleted(org); err != nil || !deleted {
 			return err
-		}
-		if !deleted {
-			return conflict("the organisation is not deleted")
 		}
 		_, err = t.Exec(t.ctx, `update resonans_app.organisations set deleted_at = null, version = version + 1, updated_at = now() where id = $1`, org)
 		return err
 	})
+	return deleted && err == nil, err
 }
 
 // projectRow is a project as it is stored, whoever asks.
@@ -298,16 +307,21 @@ func (s *Store) OperatorDeletedProjects(ctx context.Context, org uuid.UUID) ([]D
 }
 
 // OperatorRestoreProject clears a project's deletion; not while its
-// organisation is deleted.
-func (s *Store) OperatorRestoreProject(ctx context.Context, project uuid.UUID) error {
-	return s.inTx(ctx, func(t *txn) error {
-		p, err := t.readProject(project, true)
-		if err != nil {
+// organisation is deleted. It reports whether the project was deleted: a live
+// one is left as it is.
+func (s *Store) OperatorRestoreProject(ctx context.Context, project uuid.UUID) (bool, error) {
+	var p projectRow
+	err := s.inTx(ctx, func(t *txn) error {
+		var err error
+		if p, err = t.readProject(project, true); err != nil {
 			return err
 		}
-		_, err = t.restoreProject(p.org, project, p.deleted, nil)
+		if _, err = t.restoreProject(p.org, project, p.deleted, nil); errors.Is(err, errNotDeleted) {
+			return nil
+		}
 		return err
 	})
+	return p.deleted && err == nil, err
 }
 
 // OperatorCreateProject creates a project in an organisation. With an id, the
@@ -389,7 +403,11 @@ func (s *Store) EnsureProject(ctx context.Context, id uuid.UUID) (bool, error) {
 }
 
 // OperatorMoveProject moves a project between organisations without a person:
-// the same rules as MoveProject, minus the ownership check.
+// the same rules as MoveProject, minus the ownership check. A project that is
+// in the organisation already is left as it is, so a second run changes
+// nothing; the Move then has the same From and To. A deleted target is a
+// conflict, since the operator, unlike a caller of the API, may know that it
+// is there.
 func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, o MoveOptions) (Move, error) {
 	mv, err := newMove(project, to, o)
 	if err != nil {
@@ -400,16 +418,20 @@ func (s *Store) OperatorMoveProject(ctx context.Context, project, to uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if p.org == to {
-			return errSameOrg
-		}
 		if err := t.scope("app.org_id", to.String()); err != nil {
 			return err
 		}
 		if deleted, err := t.orgDeleted(to); err != nil {
 			return err
 		} else if deleted {
-			return ErrNotFound
+			return errOrgDeleted
+		}
+		if p.org == to {
+			if o.Slug != "" && o.Slug != p.slug {
+				return conflict("the project is already in that organisation, at the address %q; a move there does not change the address", p.slug)
+			}
+			mv.From, mv.Slug = to, p.slug
+			return nil
 		}
 		if err := t.describe(&mv, p.org, p.slug); err != nil || o.DryRun {
 			return err

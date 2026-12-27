@@ -229,10 +229,18 @@ Usage:
                         (refused for an organisation's id)
   resotone admin project-move --project UUID --to ID|SLUG [--slug SLUG] [--add-missing-members] [--dry-run]
                         move a project; --slug gives it another address there
+                        and prints who gains and who loses access; --dry-run
+                        only prints. Nothing changes when it is there already
+  resotone admin project-deleted [--org ID|SLUG]
+                        list the deleted projects
   resotone admin project-restore --project UUID
   resotone admin project-purge --project UUID
                         remove a deleted project for good; its files are
                         deleted by the running server
+  resotone admin access-compare
+                        after an upgrade from before organisations: print every
+                        role that is not what it was, and who has access through
+                        an organisation. Reads only; fails on a difference
   resotone admin person-erase --sub SUB [--issuer URL] [--last-owner]
                         remove a person everywhere and erase their personal
                         data; refused while they are the last owner of an

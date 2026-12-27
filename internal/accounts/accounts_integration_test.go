@@ -80,6 +80,7 @@ func newEnv(t *testing.T, mailOn bool, secondStep ...bool) *env {
 		t.Fatalf("migrate: %v", err)
 	}
 	app := testpg.AppPool(t, pool, dsn, "accounts_it_app")
+	testpg.GuardLegacyTables(t, pool)
 	e := &env{t: t, ctx: ctx, admin: pool, app: app, store: accounts.NewPostgresStore(app), clock: &clock{now: time.Now().UTC()}}
 	orgStore := orgs.NewStore(app)
 	deps := accounts.Deps{

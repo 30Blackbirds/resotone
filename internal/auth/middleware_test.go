@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -135,4 +136,65 @@ func TestDevHeaderMakesTheProject(t *testing.T) {
 	if code := call(true, tenant.String()); code != http.StatusServiceUnavailable {
 		t.Errorf("a failed project = %d, want 503", code)
 	}
+}
+
+// US-R065 AC-5 and US-R067: where the installation makes projects, a token
+// whose claim names a tenant that is no project gets one, and then the role the
+// person has there. Without it, as in production, the person has no role and
+// nothing is made. The project header never makes one, and a project that
+// cannot be made refuses the request as if nothing had been tried.
+func TestATokensTenantBecomesAProjectInDevelopmentOnly(t *testing.T) {
+	priv, set := testKeys(t)
+	tenant, picked := uuid.New(), uuid.New()
+	token := signToken(t, priv, testIssuer, "user-1", tenant.String())
+	for name, c := range map[string]struct {
+		dev    bool
+		header string
+		fail   error
+		made   []uuid.UUID
+		role   Role
+	}{
+		"development":               {dev: true, made: []uuid.UUID{tenant}, role: RoleViewer},
+		"production":                {},
+		"a project the header asks": {dev: true, header: picked.String()},
+		"it cannot be made":         {dev: true, fail: errors.New("an organisation's id"), made: []uuid.UUID{tenant}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var made []uuid.UUID
+			store := &projectStore{exists: map[uuid.UUID]bool{}}
+			opts := Options{Users: store}
+			if c.dev {
+				opts.DevProject = func(_ context.Context, id uuid.UUID) error {
+					made = append(made, id)
+					store.exists[id] = c.fail == nil
+					return c.fail
+				}
+			}
+			var seen Actor
+			var ok bool
+			req := httptest.NewRequest(http.MethodGet, "/x", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			if c.header != "" {
+				req.Header.Set(ProjectHeader, c.header)
+			}
+			rec := httptest.NewRecorder()
+			NewMiddleware(newTestVerifier(t, set), opts)(capture(&seen, &ok)).ServeHTTP(rec, req)
+			if !ok || seen.Role != c.role {
+				t.Errorf("role = %s (served %t), want %s", seen.Role, ok, c.role)
+			}
+			if !slices.Equal(made, c.made) {
+				t.Errorf("made %v, want %v", made, c.made)
+			}
+		})
+	}
+}
+
+// projectStore knows which projects exist; everybody is a viewer of those.
+type projectStore struct{ exists map[uuid.UUID]bool }
+
+func (s *projectStore) Login(_ context.Context, id Identity) (UserRecord, error) {
+	if !s.exists[id.Tenant] {
+		return UserRecord{ID: uuid.New(), NoProject: true}, nil
+	}
+	return UserRecord{ID: uuid.New(), Role: RoleViewer}, nil
 }

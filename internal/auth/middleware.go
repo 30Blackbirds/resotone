@@ -86,8 +86,10 @@ type Options struct {
 	// request with neither a session nor a key is refused, because then
 	// "no verifier" means "only Resotone's own accounts", not "dev".
 	DevHeader bool
-	// DevProject, when set with DevHeader, is told the tenant a dev request
-	// names before it is served, so a new one becomes a project (US-R056).
+	// DevProject, when set, makes a tenant that is no project one, in
+	// development only: the one a dev request names (with DevHeader, US-R056)
+	// or the one a verified token claims (US-R067). It is never asked about the
+	// project header. Never set in production.
 	DevProject func(ctx context.Context, tenant uuid.UUID) error
 	// SecondStepRequired refuses a person the powerful roles until this sign-in
 	// used a second step (Role.NeedsSecondStep). API keys are not people.
@@ -306,10 +308,19 @@ func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Act
 	if err != nil {
 		tenant = uuid.Nil
 	}
-	rec, err := opts.Users.Login(r.Context(), Identity{
+	id := Identity{
 		Tenant: tenant, Issuer: actor.Issuer, Sub: actor.Sub,
 		DisplayName: actor.DisplayName, Email: actor.Email,
-	})
+	}
+	rec, err := opts.Users.Login(r.Context(), id)
+	if err == nil && rec.NoProject && opts.DevProject != nil && !fromHeader && tenant != uuid.Nil {
+		if made := opts.DevProject(r.Context(), tenant); made == nil {
+			rec, err = opts.Users.Login(r.Context(), id)
+		} else if opts.Logger != nil {
+			// The request is refused as it would be without this.
+			opts.Logger.Warn("dev_project_failed", "tenant", actor.Tenant, "err", made)
+		}
+	}
 	if err != nil {
 		if opts.Logger != nil {
 			opts.Logger.Error("user_store_failed", "err", err)

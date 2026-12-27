@@ -443,6 +443,8 @@ func (t *txn) failDeliveries(project uuid.UUID) error {
 	return nil
 }
 
+var errNotDeleted = conflict("the project is not deleted")
+
 // restoreProject clears the deletion of a locked project in org, under a scope
 // that covers both. by is nil for the operator.
 func (t *txn) restoreProject(org, project uuid.UUID, deleted bool, by *uuid.UUID) (Project, error) {
@@ -454,7 +456,7 @@ func (t *txn) restoreProject(org, project uuid.UUID, deleted bool, by *uuid.UUID
 		return Project{}, conflict("the organisation is deleted; restore it first")
 	}
 	if !deleted {
-		return Project{}, conflict("the project is not deleted")
+		return Project{}, errNotDeleted
 	}
 	if err := t.failDeliveries(project); err != nil {
 		return Project{}, err

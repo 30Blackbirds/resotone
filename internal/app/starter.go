@@ -99,9 +99,9 @@ func newOrgStore(pool *pgxpool.Pool, st components.Store, cfg *config.Config) *o
 	return s
 }
 
-// devProjects makes a tenant that a dev request names a project of the default
-// organisation, once per process (US-R056). It is nil, and nothing is made,
-// unless on: the dev header is accepted and this is not production.
+// devProjects makes a tenant that a dev request or a token names a project of
+// the default organisation, once per process (US-R056, US-R067). It is nil, and
+// nothing is made, unless on (config.DevProjects).
 func devProjects(s projectMaker, on bool) func(context.Context, uuid.UUID) error {
 	if !on {
 		return nil

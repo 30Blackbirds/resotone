@@ -103,7 +103,9 @@ RESONANS_DEV_AUTH=1 go run ./cmd/resotone
 That runs with an in-memory store and no login, taking the tenant from an `X-Dev-Tenant`
 header in the editor API and from `X-Scope-OrgID` in the delivery API when the request holds
 no key, from any caller. With
-a database, an id it does not know becomes a project of the default organisation.
+a database, an id it does not know becomes a project of the default organisation, from that
+header or from the tenant claim of a sign-in token. Without `RESONANS_DEV_AUTH=1`, and always
+in production, such a token gets `403` and nothing is created.
 It is for development only, and `RESONANS_DEV_AUTH=1` together with
 `NODE_ENV=production` is refused rather than honoured.
 
@@ -757,14 +759,17 @@ one takes nothing away, it only refuses the next:
 `project-create --id` adopts an existing tenant id, which is how content written before
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
-`org-rename`, `org-owner`, `org-restore`, `org-purge`, `org-remove-member`, `project-move`
+`access-compare` (see [Upgrading](#upgrading)), `org-rename`, `org-owner`, `org-restore`,
+`org-purge`, `org-remove-member`, `project-move`
 (`--dry-run`, `--add-missing-members`, `--slug`), `project-deleted` (the deleted
 projects and when they were deleted, of one organisation with `--org`), `project-restore`,
 `project-purge`, `person-remove-app` (for somebody who lost their app and their recovery
 codes) and `person-erase`; `resotone help` lists their flags. `org-remove-member` and `person-erase`
 refuse the last active owner of an organisation unless `--last-owner` is given; name a new
-owner with `org-owner`. `project-move` stops at an address that is taken in the target;
-pass another in `--slug`.
+owner with `org-owner`. `project-move` prints who gains and who loses access and which
+project members the target organisation lacks, and with `--dry-run` only that. It stops at an
+address that is taken in the target; pass another in `--slug`. A rename, a restore or a move
+that is run again changes nothing and succeeds.
 
 The management routes (`/api/v1/me`, `/api/v1/organisations/...`, `/api/v1/projects/...`)
 are for signed-in people only; an API key gets `403`. They are listed in
@@ -847,15 +852,22 @@ the logout, and editors stay logged in with a message saying so.
 
 ## Upgrading
 
-> **Coming from a release before Resotone stored users?** Read step 4 first: without
+> **Coming from a release before Resotone stored users?** Read step 6 first: without
 > `resotone admin grant` or `RESONANS_ROLE_CLAIM_GRANTS=1`, every editor gets `403`.
 
-1. Read [CHANGELOG.md](CHANGELOG.md) for **every** version between yours and the target.
+1. **Take a [backup](#backups), of the database and of the files, immediately before you
+   start.** Releases are not guaranteed to be reversible, and the backup is the only way back
+   ([going back](#going-back)).
+2. Read [CHANGELOG.md](CHANGELOG.md) for **every** version between yours and the target.
    Steps you must take are listed there under **ACTION REQUIRED**.
-2. Change `RESONANS_VERSION` to the new exact tag, then `docker compose pull` and
+3. **Rehearse it on a copy.** Restore the backup into a scratch database and run the new
+   version's `migrate` against that. For step 7 below, run the operator commands on the copy
+   first as well. A server started on the copy sends the mails and webhooks that wait in it,
+   so give it no mail server and no way out to the network.
+4. Change `RESONANS_VERSION` to the new exact tag, then `docker compose pull` and
    `docker compose up -d --no-build` (or `git pull` and `up -d --build` when building from
    source). Database migrations run when the stack starts, in the `migrate` service.
-3. **From a version that still used the roles `resonans_migrator` and `resonans_app`:** rename
+5. **From a version that still used the roles `resonans_migrator` and `resonans_app`:** rename
    them once, as a superuser, before you start the new version. The schema, its tables and
    the default privileges follow the role, so nothing else changes:
 
@@ -867,7 +879,7 @@ the logout, and editors stay logged in with a message saying so.
    A rename clears a password that is stored as MD5, so set both passwords again with
    `alter role ... password '...'` if a login then fails. Point `DATABASE_URL` at the new
    names.
-4. **ACTION REQUIRED when upgrading from a release before Resotone stored users.** Roles
+6. **ACTION REQUIRED when upgrading from a release before Resotone stored users.** Roles
    are now assigned inside Resotone, and the identity provider's role claim is ignored by
    default. Until you act, every editor, existing ones included, has no role and gets
    `403`. Before you start the new version do one of these:
@@ -875,7 +887,7 @@ the logout, and editors stay logged in with a message saying so.
      ([the first admin](#the-first-admin)), who then assigns the others; or
    - set `RESONANS_ROLE_CLAIM_GRANTS=1` to keep taking roles from your provider's claim
      as before ([how the two combine](#the-providers-role-claim-is-optional)).
-5. **Upgrading to organisations and projects.** `resotone migrate` turns every existing
+7. **Upgrading to organisations and projects.** `resotone migrate` turns every existing
    tenant into a project of one new organisation, `Default organisation` (address
    `default`), merges each person's per-tenant user records into one person, keeps every
    role exactly as it was, and folds open invitations to the same address into one. With
@@ -885,10 +897,21 @@ the logout, and editors stay logged in with a message saying so.
    `docker compose run --rm api admin org-owner --org default --sub <their-sub>`, and move
    projects into their own organisations with `admin org-create` and `admin project-move`.
    The project admins keep working in their projects meanwhile.
-6. After migrating a database you manage yourself, run
+
+   Check who can do what with `docker compose run --rm api admin access-compare`, right after
+   the upgrade and before anybody changes a role, on the copy and then on the real one. It
+   reads only. It prints every role that is not what it was, and fails when there is one; and
+   it lists, by itself, who administers a project through a role in the organisation. A role
+   somebody changes afterwards is printed as a difference too.
+
+   **ACTION REQUIRED for a script that sends a provider's token and no project.** The token's
+   tenant claim still finds a project whose id it names. When your provider stops sending the
+   claim, or the project you want is another one, send its id in the `X-Resotone-Project`
+   header. API keys are not affected: a key belongs to its project.
+8. After migrating a database you manage yourself, run
    [deploy/assert-rls-coverage.sql](deploy/assert-rls-coverage.sql) again. It now also
    checks the organisation, project and person tables.
-7. **ACTION REQUIRED when `RESONANS_DELIVERY_TOKEN` is set.** The delivery API accepts only
+9. **ACTION REQUIRED when `RESONANS_DELIVERY_TOKEN` is set.** The delivery API accepts only
    the projects' own [read-only keys](#read-only-keys-for-the-delivery-api). In this order:
    1. Make a key for each project: **Project settings > API keys > New key**, or
       `POST /api/v1/api-keys`. An MCP server that used the token needs one too, as
@@ -900,7 +923,18 @@ the logout, and editors stay logged in with a message saying so.
       usual and logs one warning, `config_setting_ignored`.
 
    Delivery keys exist since 3.31.0. From an older version, upgrade to the newest 3.x first.
-8. Take a [backup](#backups) first. Releases are not guaranteed to be reversible.
+
+**If a migration fails,** the server does not start and the log names the file. That file's
+changes are rolled back and the ones before it stay. Correct the cause and start again: it
+goes on from the file that failed.
+
+### Going back
+
+Going back to the earlier version means restoring the backup from step 1, the database and the
+files. Do not only start the old version on the new database. A release from before
+organisations does start there, and reads the users and roles it left behind, but it sees
+nobody who was invited since, no role that was changed since and no organisation. After a
+restore, everything written since the backup is gone.
 
 ## Reference
 
@@ -977,6 +1011,9 @@ You run it, so you decide purpose, legal basis and retention; this is the factua
 | `token_hash` (SHA-256), method, expiry | `auth_challenges` | Resotone | A sign-in that waits for a code. |
 | `to_addr`, `subject`, `body`, dates | `mail_outbox` | Resotone | A mail to send. The body, which may hold a link, is cleared once the mail is sent or given up. |
 | a SHA-256 of an address or source, counts | `auth_throttle` | Resotone | Rate limits. Holds no address in clear. |
+
+The `users`, `user_roles` and `invitations` rows are what releases before organisations wrote.
+Resotone writes nothing new there; erasing a person clears them there too.
 
 There are no passwords in clear and no provider tokens in these tables. `api_keys` holds a SHA-256 of each
 API key's secret, never the key, and of a delivery key also its last four characters. A key's `name` is free text an administrator chose. Beyond

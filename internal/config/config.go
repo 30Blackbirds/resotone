@@ -595,6 +595,12 @@ func (c *Config) EditorDevAuth() (bool, error) {
 	return true, nil
 }
 
+// DevProjects decides whether a tenant that is no project becomes one when a
+// request names it: only by the explicit RESONANS_DEV_AUTH=1 and never in
+// production. NODE_ENV alone is not enough, since a deploy that forgot it reads
+// as development.
+func (c *Config) DevProjects() bool { return c.DevAuth && !c.IsProduction() }
+
 // DeliveryDevAuth decides whether /delivery trusts X-Scope-OrgID from a caller
 // without a key: only by the same explicit opt-in and never in production.
 // While RESONANS_DELIVERY_TOKEN is still set the header stays closed, as it
