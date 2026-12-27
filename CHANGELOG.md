@@ -1,3 +1,25 @@
+# [5.0.0](https://github.com/30blackbirds/resotone/compare/v4.3.0...v5.0.0) (2026-12-27)
+
+
+* feat!: store and deliver rich text as Portable Text ([de4fd1d](https://github.com/30blackbirds/resotone/commit/de4fd1df286353c34ec1890fc44203c4567765f8))
+
+
+### Bug Fixes
+
+* keep what is typed while Publish runs ([b8300bd](https://github.com/30blackbirds/resotone/commit/b8300bd47af3fe7c373186ae46e2497f1d98e08a))
+
+
+### ACTION REQUIRED
+
+* take a backup. Deploy sites that accept both forms, then upgrade. Then run
+resotone richtext-backfill as the role that runs migrate, first without and then with --apply,
+until it reports 0 changed.
+
+### BREAKING CHANGES
+
+* a rich text value is Portable Text, an array of blocks, and no longer a string of
+HTML. The API refuses a string with 422. See docs/api/upgrade-5.0.md.
+
 # [4.3.0](https://github.com/30blackbirds/resotone/compare/v4.2.0...v4.3.0) (2026-12-27)
 
 
