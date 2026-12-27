@@ -162,9 +162,12 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   /** Saves first, then publishes that version. */
   async function publish(again: () => unknown = publish) {
     if (!(await save(again))) return
+    const sent = current.value
     const r = await run('publish', 'publish', () => api.publish(id(), doc.value?.version))
     if (!r) return
-    take(r.document)
+    // What was typed while publishing stays, as a change of the published page.
+    if (isDirty(sent, current.value)) doc.value = r.document
+    else take(r.document)
     notice.value = r.alreadyPublished
       ? { kind: 'success', text: t('Already published') }
       : { kind: 'success', text: t('Published'), did: 'published' }
