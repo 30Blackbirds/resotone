@@ -1,3 +1,10 @@
+## [5.3.1](https://github.com/30blackbirds/resotone/compare/v5.3.0...v5.3.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **studio:** keep a double-click in a dialog from reaching the page ([8b7d453](https://github.com/30blackbirds/resotone/commit/8b7d453ab9b06500e408dae3a4286f52bdc2e23c))
+
 # [5.3.0](https://github.com/30blackbirds/resotone/compare/v5.2.0...v5.3.0) (2026-12-27)
 
 
