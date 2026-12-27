@@ -565,12 +565,12 @@ Scenario: Dive into a card
 
 ### US-R118 - Write rich text
 As an editor, I want to format text in a rich text field, so that the page reads well.
-- The field has a toolbar: **Bold**, **Italic**, **Link**, **Heading**, **List** (E2E).
+- The field has a toolbar: **Bold**, **Italic**, **Link**, **Heading**, **List**, and **Quote** and **Image** when the field allows them (E2E).
 - Only the formatting allowed by the field's settings is shown (Unit, E2E).
 - The text is stored as Portable Text, as the JSON view shows (API).
-- Quotes, images and components inside text show in the toolbar only when the field allows them. [CLARIFY: the prototype toolbar does not show them; what is the first-version toolbar? C16]
+- Quotes and images can be used only when the field allows them. A component inside a text is kept and shown as a box; putting one in comes later, so the setting is not offered to a field that does not have it (Unit).
 - A **Link** asks for an address or a page; a page link is stored by id (E2E).
-- Pasted formatted text is cleaned down to the allowed formatting (Integration).
+- Pasted formatted text is cleaned down to the allowed formatting (E2E).
 - Keyboard shortcuts for bold and italic work in the field (E2E).
 - A Viewer sees the text without the toolbar (E2E).
 
@@ -1607,7 +1607,6 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).
 - C7 New document: slug from the title and the folder from the tree selection (US-R111).
 - C8 When "Default content type" applies if the dialog always asks for a type (US-R111).
-- C16 The first-version rich text toolbar (quotes, images, components) (US-R118).
 - C20 Slug paths and folders in step (US-R123).
 - C21 Old address after a slug change: redirect or not (US-R123).
 - C25 Full design of delete and the Bin, and where the action is (US-R125).

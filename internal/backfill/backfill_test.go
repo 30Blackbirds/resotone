@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/30blackbirds/resotone/internal/schema/fixture"
-
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 type memStore struct {
@@ -56,107 +56,119 @@ func body(t *testing.T, v any) json.RawMessage {
 	return b
 }
 
-func dirtyStore(t *testing.T) *memStore {
+func rows(t *testing.T) *memStore {
 	tenant := uuid.New()
-	dirtyHTML := body(t, map[string]any{"body": []any{map[string]any{
+	html := body(t, map[string]any{"body": []any{map[string]any{
 		"_type": "rich_text", "format": "html",
-		"value": map[string]any{"da": `<p>ok</p><img src=x onerror=alert(1)>`},
+		"value": map[string]any{"da": "<p>" + band + "</p><img src=x onerror=alert(1)>"},
 	}}})
-	arrayHTML := body(t, map[string]any{"body": []any{map[string]any{
-		"_type": "rich_text", "format": "html",
-		"value": map[string]any{"da": []any{"<img src=x onerror=alert(1)>", "<p>ok</p>"}},
-	}}})
-	plain := body(t, map[string]any{"body": []any{map[string]any{
-		"_type": "callout",
-		"value": map[string]any{"da": `Husk: 'organisk' & 2 < 3`},
+	odd := body(t, map[string]any{"body": []any{
+		map[string]any{"_type": "rich_text", "value": map[string]any{"da": map[string]any{"secret": band}, "en": "<p>ok</p>"}},
+	}})
+	done := body(t, map[string]any{"body": []any{map[string]any{
+		"_type": "rich_text",
+		"value": map[string]any{"da": []any{map[string]any{"_type": "block", "_key": "b", "children": []any{}}}},
 	}}})
 	return &memStore{rows: map[string][]Row{
 		TableDocuments: {
-			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: dirtyHTML},
-			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: arrayHTML},
-			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: plain},
-			{ID: uuid.New(), TenantID: tenant, Type: "retired-type", Body: plain},
+			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: html},
+			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: odd},
+			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: done},
+			{ID: uuid.New(), TenantID: tenant, Type: "retired-type", Body: html},
 		},
-		TableVersions: {
-			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: dirtyHTML},
+		TableDrafts: {
+			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: html},
 			{ID: uuid.New(), TenantID: tenant, Type: "page", Body: []byte(`"not an object"`)},
 		},
 	}}
 }
 
-func TestDryRunCountsAndWritesNothing(t *testing.T) {
-	reg, _ := fixture.Registry()
-	st := dirtyStore(t)
-	before := string(st.rows[TableDocuments][0].Body)
-	reps, err := Run(context.Background(), st, schema.Static{R: reg}, false)
+var band = testfake.Band(0).Name
+
+func run(t *testing.T, st *memStore, apply bool) []Report {
+	t.Helper()
+	reg, err := fixture.Registry()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.updates != 0 || string(st.rows[TableDocuments][0].Body) != before {
-		t.Fatalf("dry-run wrote: %d updates", st.updates)
-	}
-	docs, vers := reps[0], reps[1]
-	if docs.Scanned != 4 || docs.Changed != 2 || docs.Blanked != 1 || docs.Unchanged != 1 || docs.UnknownType != 1 {
-		t.Errorf("documents report = %+v", docs)
-	}
-	if vers.Scanned != 2 || vers.Changed != 1 || vers.Invalid != 1 {
-		t.Errorf("versions report = %+v", vers)
-	}
-	// The blanked finding names the path and type, never the markup.
-	found := strings.Join(docs.Findings, "\n")
-	if !strings.Contains(found, "rich_text.value.da (array)") || strings.Contains(found, "onerror") {
-		t.Errorf("findings = %q", found)
+	reps, err := Run(context.Background(), st, schema.Static{R: reg}, apply)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, rep := range reps {
 		if rep.Unchanged+rep.Changed+rep.SkippedConcurrent+rep.UnknownType+rep.Invalid != rep.Scanned {
-			t.Errorf("%s: buckets do not add up: %+v", rep.Table, rep)
+			t.Errorf("%s: the counts do not add up: %+v", rep.Table, rep)
 		}
+	}
+	return reps
+}
+
+func TestDryRunCountsAndWritesNothing(t *testing.T) {
+	st := rows(t)
+	before := string(st.rows[TableDocuments][0].Body)
+	reps := run(t, st, false)
+	if st.updates != 0 || string(st.rows[TableDocuments][0].Body) != before {
+		t.Fatalf("dry-run wrote: %d updates", st.updates)
+	}
+	docs, drafts := reps[0], reps[1]
+	if docs.Scanned != 4 || docs.Changed != 2 || docs.Unreadable != 1 || docs.Unchanged != 1 || docs.UnknownType != 1 {
+		t.Errorf("documents report = %+v", docs)
+	}
+	if drafts.Scanned != 2 || drafts.Changed != 1 || drafts.Invalid != 1 {
+		t.Errorf("drafts report = %+v", drafts)
+	}
+	// The report names rows and paths, never what they hold.
+	found := strings.Join(append(docs.Findings, drafts.Findings...), "\n")
+	for _, want := range []string{
+		st.rows[TableDocuments][0].ID.String() + " body[0].value.da converted",
+		st.rows[TableDocuments][1].ID.String() + " body[0].value.da unreadable",
+		st.rows[TableDocuments][3].ID.String() + ` unknown type "retired-type"`,
+		st.rows[TableDrafts][1].ID.String() + " invalid body",
+	} {
+		if !strings.Contains(found, want) {
+			t.Errorf("findings lack %q:\n%s", want, found)
+		}
+	}
+	if strings.Contains(found, band) || strings.Contains(found, "onerror") || strings.Contains(found, "secret") {
+		t.Errorf("findings hold content:\n%s", found)
 	}
 }
 
-func TestApplyCleansAndIsIdempotent(t *testing.T) {
-	reg, _ := fixture.Registry()
-	st := dirtyStore(t)
-	plainBefore := string(st.rows[TableDocuments][2].Body)
-	if _, err := Run(context.Background(), st, schema.Static{R: reg}, true); err != nil {
-		t.Fatal(err)
-	}
+func TestApplyConvertsAndIsIdempotent(t *testing.T) {
+	st := rows(t)
+	untouched := []string{string(st.rows[TableDocuments][2].Body), string(st.rows[TableDocuments][3].Body)}
+	run(t, st, true)
 	if st.updates != 3 {
-		t.Errorf("updates = %d, want 3 (2 documents + 1 version)", st.updates)
+		t.Errorf("updates = %d, want 3 (2 documents + 1 draft)", st.updates)
 	}
-	all := string(st.rows[TableDocuments][0].Body) + string(st.rows[TableDocuments][1].Body) + string(st.rows[TableVersions][0].Body)
-	if strings.Contains(all, "onerror") {
-		t.Errorf("apply left onerror: %s", all)
+	for _, r := range []Row{st.rows[TableDocuments][0], st.rows[TableDrafts][0]} {
+		if s := string(r.Body); strings.Contains(s, "onerror") || strings.Contains(s, "<p>") || !strings.Contains(s, band) || !strings.Contains(s, "portable_text") {
+			t.Errorf("after apply: %s", s)
+		}
 	}
-	if string(st.rows[TableDocuments][2].Body) != plainBefore {
-		t.Errorf("plain row was rewritten")
+	if s := string(st.rows[TableDocuments][1].Body); !strings.Contains(s, `{"secret":`) {
+		t.Errorf("a value it cannot read was changed: %s", s)
 	}
-	// Second run: nothing to change.
+	if string(st.rows[TableDocuments][2].Body) != untouched[0] || string(st.rows[TableDocuments][3].Body) != untouched[1] {
+		t.Error("a row with nothing to convert was rewritten")
+	}
 	st.updates = 0
-	reps, err := Run(context.Background(), st, schema.Static{R: reg}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reps := run(t, st, true)
 	if st.updates != 0 || reps[0].Changed != 0 || reps[1].Changed != 0 {
 		t.Errorf("second run changed rows: updates=%d reports=%+v", st.updates, reps)
 	}
 }
 
 // A save between scan and update wins: the row is skipped and counted, and the
-// editor's newer body is NOT overwritten with the old body cleaned.
+// editor's newer body is NOT overwritten with the older one converted.
 func TestApplySkipsRowChangedSinceScan(t *testing.T) {
-	reg, _ := fixture.Registry()
-	st := dirtyStore(t)
+	st := rows(t)
 	edited := st.rows[TableDocuments][0].ID
 	st.editBeforeUpdate = edited
-	reps, err := Run(context.Background(), st, schema.Static{R: reg}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	docs := run(t, st, true)[0]
 	if string(st.rows[TableDocuments][0].Body) != `{"body":[]}` {
 		t.Errorf("editor's save was overwritten: %s", st.rows[TableDocuments][0].Body)
 	}
-	docs := reps[0]
 	if docs.SkippedConcurrent != 1 || docs.Changed != 1 {
 		t.Errorf("documents report = %+v, want 1 skipped + 1 changed", docs)
 	}
@@ -189,82 +201,5 @@ func TestAuditSlugsCountsInvalidOnly(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(rep.Findings, "\n"), `"/evil.example"`) {
 		t.Errorf("findings = %v", rep.Findings)
-	}
-}
-
-// The rows this backfill was added for, and the overlay property that makes
-// them visible: an unlabeled-HTML row is Changed AND Labeled, while a mixed
-// row is left byte-identical -- so it is Unchanged AND Ambiguous at once. If
-// Ambiguous were counted after the unchanged return, the rows that need a
-// person would be the ones reported as clean.
-func TestRunLabelsUnlabeledHTMLAndReportsTheRefusals(t *testing.T) {
-	reg, err := fixture.Registry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tenant := uuid.New()
-	unlabeled := uuid.New()
-	mixed := uuid.New()
-	plain := uuid.New()
-	st := &memStore{rows: map[string][]Row{
-		TableDocuments: {
-			{ID: unlabeled, TenantID: tenant, Type: "page", Body: body(t, map[string]any{"body": []any{
-				map[string]any{"_type": "rich_text", "value": map[string]any{"da": `<p>ok</p><img src=x onerror=alert(1)>`}},
-			}})},
-			{ID: mixed, TenantID: tenant, Type: "page", Body: body(t, map[string]any{"body": []any{
-				map[string]any{"_type": "rich_text", "value": map[string]any{"da": `<p>dansk</p>`, "en": `plain & 2 < 3`}},
-			}})},
-			{ID: plain, TenantID: tenant, Type: "page", Body: body(t, map[string]any{"body": []any{
-				map[string]any{"_type": "rich_text", "value": map[string]any{"da": `Husk: 'organisk' & 2 < 3`}},
-			}})},
-		},
-		TableVersions: {},
-	}}
-
-	reps, err := Run(context.Background(), st, schema.Static{R: reg}, true)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	docs := reps[0]
-	if docs.Scanned != 3 {
-		t.Fatalf("Scanned = %d, want 3", docs.Scanned)
-	}
-	if docs.Changed != 1 || docs.Labeled != 1 {
-		t.Errorf("Changed=%d Labeled=%d, want 1/1", docs.Changed, docs.Labeled)
-	}
-	// The overlay: the mixed row and the plain row are both Unchanged, and
-	// exactly one of them is also Ambiguous.
-	if docs.Unchanged != 2 || docs.Ambiguous != 1 {
-		t.Errorf("Unchanged=%d Ambiguous=%d, want 2/1", docs.Unchanged, docs.Ambiguous)
-	}
-	// Buckets still sum to Scanned; overlays are not part of the sum.
-	if docs.Unchanged+docs.Changed+docs.SkippedConcurrent+docs.UnknownType+docs.Invalid != docs.Scanned {
-		t.Errorf("buckets do not sum to Scanned: %+v", docs)
-	}
-
-	// The written row is labeled AND sanitized, and findings name ids and
-	// paths without carrying content.
-	var stored map[string]any
-	for _, r := range st.rows[TableDocuments] {
-		if r.ID == unlabeled {
-			if err := json.Unmarshal(r.Body, &stored); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	blk := stored["body"].([]any)[0].(map[string]any)
-	if blk["format"] != "html" {
-		t.Errorf("stored format = %v, want html", blk["format"])
-	}
-	if v := blk["value"].(map[string]any)["da"].(string); strings.Contains(v, "onerror") {
-		t.Errorf("stored value not sanitized: %q", v)
-	}
-	for _, f := range docs.Findings {
-		if strings.Contains(f, "onerror") || strings.Contains(f, "organisk") {
-			t.Errorf("finding carries content: %q", f)
-		}
-	}
-	if len(docs.Findings) != 2 {
-		t.Errorf("Findings = %v, want one labeled + one refused", docs.Findings)
 	}
 }

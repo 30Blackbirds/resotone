@@ -49,6 +49,7 @@ func newCompEnv(t *testing.T, opts ...media.ServiceOption) compEnv {
 		Schemas:    regs,
 		Components: svc,
 		Media:      mediaSvc,
+		Assets:     assetsOf{mediaSvc},
 		Settings:   conf,
 		Logger:     slog.New(slog.NewTextHandler(&logs, nil)),
 	})

@@ -92,26 +92,6 @@ func joinPath(path, name string) string {
 	return path + "." + name
 }
 
-// VisitObjects calls fn for the root object of a decoded body (isRoot, path "")
-// and for every object below it, with its path, such as "sections[2].card".
-func VisitObjects(v any, fn func(obj map[string]any, path string, isRoot bool)) {
-	var walk func(v any, path string, isRoot bool)
-	walk = func(v any, path string, isRoot bool) {
-		switch t := v.(type) {
-		case map[string]any:
-			fn(t, path, isRoot)
-			for k, child := range t {
-				walk(child, joinPath(path, k), false)
-			}
-		case []any:
-			for i, child := range t {
-				walk(child, fmt.Sprintf("%s[%d]", path, i), false)
-			}
-		}
-	}
-	walk(v, "", true)
-}
-
 // FitAssets gives every asset value in a document's body the shape the project's
 // components ask for now, also in a removed field, which can be restored. A body
 // that has them already is returned as it is.
@@ -131,7 +111,7 @@ func (r *Registry) FitAssets(docType string, body json.RawMessage) (json.RawMess
 		return nil, fmt.Errorf("schema: decode body: %w", err)
 	}
 	changed := false
-	VisitObjects(v, func(obj map[string]any, path string, isRoot bool) {
+	VisitComponents(v, func(obj map[string]any, path string, isRoot bool) {
 		fields := root
 		if !isRoot {
 			name, _ := obj["_type"].(string)

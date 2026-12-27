@@ -1,11 +1,15 @@
-// Package backfill cleans rich text that was stored BEFORE the API sanitized on
-// save (resotone#52): every row of documents and document_versions goes through
-// schema.RepairDocument. Without the versions table, a rollback would restore
-// the dirty body again.
+// Package backfill rewrites rich text that was stored before 5.0, as HTML or
+// plain text, as Portable Text (schema.Registry.ReadRichText): the documents,
+// those in the bin too, and the drafts, which is also what a planned version
+// publishes. History is left as it was: a version is converted when it is shown
+// or restored.
+//
+// The server reads an older value the same way, so what a site gets does not
+// depend on whether this has run.
 //
 // Dry-run is the default and writes nothing; it reports what apply WOULD do.
-// Apply writes only rows whose canonical JSON changes, so it is idempotent: a
-// second run reports 0 changed.
+// Apply writes only rows that hold an older value, so it is idempotent: a second
+// run reports 0 changed.
 package backfill
 
 import (
@@ -27,14 +31,14 @@ var ErrConcurrentChange = errors.New("backfill: row changed since scan")
 // Tables in scan order.
 const (
 	TableDocuments = "documents"
-	TableVersions  = "document_versions"
+	TableDrafts    = "document_drafts"
 )
 
 // Row is one stored body.
 type Row struct {
-	ID       uuid.UUID
+	ID       uuid.UUID // the document's, also for a draft
 	TenantID uuid.UUID
-	Type     string // doc-type (versions: the owning document's type)
+	Type     string // doc-type (drafts: the document's)
 	Body     json.RawMessage
 }
 
@@ -47,103 +51,38 @@ type Store interface {
 	Update(ctx context.Context, table string, row Row, body json.RawMessage) error
 }
 
-// Report counts per table.
-//
-// BUCKETS, which sum to Scanned: every scanned row lands in exactly one of
-// Unchanged, Changed, SkippedConcurrent, UnknownType or Invalid.
-//
-// OVERLAYS, which do not: Blanked and Labeled are subsets of Changed, and
-// Ambiguous crosses buckets -- an ambiguous row is left byte-identical, so it
-// is counted Unchanged AND Ambiguous. Do not add an overlay to the sum.
+// Report counts per table. Every scanned row is in exactly one of Unchanged,
+// Changed, SkippedConcurrent, UnknownType and Invalid. Unreadable is beside
+// them: such a row may also hold values that were converted.
 type Report struct {
 	Table     string
 	Scanned   int
 	Unchanged int
 	Changed   int // would be (dry-run) / was (apply) rewritten
 	// SkippedConcurrent (apply only): changed since the scan, so not written.
-	// Run the backfill again to clean the row's new body.
+	// The next run converts it if it still has to be.
 	SkippedConcurrent int
-	Blanked           int // of Changed: rows with a non-string in HTML position set to ""
-	// Labeled (of Changed): rows carrying rich_text that the interim editor
-	// wrote as HTML without a format. They are labeled AND sanitized.
-	Labeled int
-	// Ambiguous: rows holding a rich_text block this pass refused to label --
-	// translations part HTML and part plain, or a value the parser could not
-	// read. NOT written, and counted separately so a clean run cannot hide
-	// them: a row can be Unchanged and still be Ambiguous.
-	Ambiguous   int
-	UnknownType int // doc-type no longer in the registry: left untouched
+	// Unreadable: rows with a rich text that is neither text, HTML nor valid
+	// Portable Text. The value is left as it is; a person has to look at it.
+	Unreadable  int
+	UnknownType int // doc-type no longer in the project: left untouched
 	Invalid     int // body is not a JSON object: left untouched
-	// Findings are "<row id> <path> (<json type>)" for blanked values, and
-	// "<row id> unknown type <t>" / "<row id> invalid body": ids and paths only,
-	// never content.
+	// Findings are "<row id> <path> <what>": ids and paths only, never content.
 	Findings []string
 }
 
-// Run scans both tables. With apply=false nothing is written. Each row is read
-// against its own project's content model.
+func (r *Report) find(id uuid.UUID, format string, args ...any) {
+	r.Findings = append(r.Findings, id.String()+" "+fmt.Sprintf(format, args...))
+}
+
+// Run goes through both tables. With apply=false nothing is written. Each row is
+// read against its own project's content model.
 func Run(ctx context.Context, st Store, src schema.Source, apply bool) ([]Report, error) {
 	var out []Report
-	for _, table := range []string{TableDocuments, TableVersions} {
+	for _, table := range []string{TableDocuments, TableDrafts} {
 		rep := Report{Table: table}
 		err := st.Scan(ctx, table, func(row Row) error {
-			rep.Scanned++
-			reg, err := src.Registry(ctx, row.TenantID)
-			if err != nil {
-				return fmt.Errorf("backfill: content model of %s: %w", row.TenantID, err)
-			}
-			res, err := schema.RepairDocument(reg, row.Type, row.Body)
-			switch {
-			case errors.Is(err, schema.ErrUnknownType):
-				rep.UnknownType++
-				rep.Findings = append(rep.Findings, fmt.Sprintf("%s unknown type %q", row.ID, row.Type))
-				return nil
-			case errors.Is(err, schema.ErrInvalid):
-				rep.Invalid++
-				rep.Findings = append(rep.Findings, fmt.Sprintf("%s invalid body", row.ID))
-				return nil
-			case err != nil:
-				return fmt.Errorf("backfill: %s %s: %w", table, row.ID, err)
-			}
-			// 🔴 BEFORE the unchanged return, because an ambiguous row is
-			// byte-identical by design: it is left alone. Counted after the
-			// early return it would be reported as a clean row, and the rows
-			// that need a person are exactly the ones that look clean.
-			if len(res.Ambiguous) > 0 {
-				rep.Ambiguous++
-				for _, p := range res.Ambiguous {
-					rep.Findings = append(rep.Findings, fmt.Sprintf("%s %s", row.ID, p))
-				}
-			}
-			if !res.Changed {
-				rep.Unchanged++
-				return nil
-			}
-			if apply {
-				err := st.Update(ctx, table, row, res.Body)
-				if errors.Is(err, ErrConcurrentChange) {
-					rep.SkippedConcurrent++
-					rep.Findings = append(rep.Findings, fmt.Sprintf("%s skipped: changed since scan", row.ID))
-					return nil
-				}
-				if err != nil {
-					return fmt.Errorf("backfill: update %s %s: %w", table, row.ID, err)
-				}
-			}
-			rep.Changed++
-			if len(res.Labeled) > 0 {
-				rep.Labeled++
-				for _, p := range res.Labeled {
-					rep.Findings = append(rep.Findings, fmt.Sprintf("%s %s labeled html", row.ID, p))
-				}
-			}
-			if len(res.Blanked) > 0 {
-				rep.Blanked++
-				for _, p := range res.Blanked {
-					rep.Findings = append(rep.Findings, fmt.Sprintf("%s %s", row.ID, p))
-				}
-			}
-			return nil
+			return rep.row(ctx, st, src, row, apply)
 		})
 		if err != nil {
 			return out, err
@@ -152,6 +91,51 @@ func Run(ctx context.Context, st Store, src schema.Source, apply bool) ([]Report
 		out = append(out, rep)
 	}
 	return out, nil
+}
+
+func (r *Report) row(ctx context.Context, st Store, src schema.Source, row Row, apply bool) error {
+	r.Scanned++
+	reg, err := src.Registry(ctx, row.TenantID)
+	if err != nil {
+		return fmt.Errorf("backfill: content model of %s: %w", row.TenantID, err)
+	}
+	if _, known := reg.DocType(row.Type); !known {
+		r.UnknownType++
+		r.find(row.ID, "unknown type %q", row.Type)
+		return nil
+	}
+	res, err := reg.ReadRichText(row.Type, row.Body)
+	if err != nil {
+		r.Invalid++
+		r.find(row.ID, "invalid body")
+		return nil
+	}
+	if len(res.Unreadable) > 0 {
+		r.Unreadable++
+		for _, p := range res.Unreadable {
+			r.find(row.ID, "%s unreadable", p)
+		}
+	}
+	if !res.Changed {
+		r.Unchanged++
+		return nil
+	}
+	if apply {
+		err := st.Update(ctx, r.Table, row, res.Body)
+		if errors.Is(err, ErrConcurrentChange) {
+			r.SkippedConcurrent++
+			r.find(row.ID, "skipped: changed since scan")
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("backfill: update %s %s: %w", r.Table, row.ID, err)
+		}
+	}
+	r.Changed++
+	for _, p := range res.Converted {
+		r.find(row.ID, "%s converted", p)
+	}
+	return nil
 }
 
 // SlugRow is one document's slug.

@@ -58,6 +58,9 @@ What this does **not** measure, so the green does not overclaim: validity is not
 accuracy. A response schema can be valid OpenAPI and still describe a shape the
 handler never returns. Routes have a cell for that; schemas do not yet.
 
+The value of a rich text field is described in [rich-text.md](rich-text.md), and what 5.0 changed for a
+site in [upgrade-5.0.md](upgrade-5.0.md).
+
 ## Reading it
 
 Any OpenAPI viewer will do. Locally, without installing anything permanent:

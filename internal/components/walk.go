@@ -30,7 +30,7 @@ func (s scope) owns(obj map[string]any, isRoot bool) bool {
 // eachOwned calls fn with every object of a decoded body that holds this
 // component's fields, and where it is.
 func (s scope) eachOwned(v any, fn func(obj map[string]any, path string)) {
-	schema.VisitObjects(v, func(obj map[string]any, path string, isRoot bool) {
+	schema.VisitComponents(v, func(obj map[string]any, path string, isRoot bool) {
 		if s.owns(obj, isRoot) {
 			fn(obj, path)
 		}
@@ -40,7 +40,7 @@ func (s scope) eachOwned(v any, fn func(obj map[string]any, path string)) {
 // renameType changes every nested "_type": from into to.
 func renameType(v any, from, to string) bool {
 	changed := false
-	schema.VisitObjects(v, func(obj map[string]any, _ string, isRoot bool) {
+	schema.VisitComponents(v, func(obj map[string]any, _ string, isRoot bool) {
 		if !isRoot && obj["_type"] == from {
 			obj["_type"] = to
 			changed = true
@@ -87,7 +87,7 @@ func nestedTypes(raw json.RawMessage) map[string]bool {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return out
 	}
-	schema.VisitObjects(v, func(obj map[string]any, _ string, isRoot bool) {
+	schema.VisitComponents(v, func(obj map[string]any, _ string, isRoot bool) {
 		if t, ok := obj["_type"].(string); ok && !isRoot {
 			out[t] = true
 		}

@@ -12,11 +12,12 @@ import { band, text } from '../../../test/fake'
 const { useContentLanguages } = await import('~/composables/useContentLanguages')
 stubNuxt()
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
+vi.stubGlobal('useMediaOverlay', () => ({ open: vi.fn() }))
 vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: { tree: async () => [] } }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const ComponentPanel = (await import('./ComponentPanel.vue')).default
 const LayersPanel = (await import('./LayersPanel.vue')).default
-const RichTextField = (await import('../RichTextField.vue')).default
+await import('~/components/RichTextField.vue') // SchemaField fetches it when it shows a text
 
 let w: VueWrapper
 async function open(options: Parameters<typeof openPage>[0] = {}, mark = false) {
@@ -27,7 +28,7 @@ async function open(options: Parameters<typeof openPage>[0] = {}, mark = false) 
       h(ComponentPanel, { editor: page.editor, fields: (options.content ?? model).fields, title: TITLE }),
     ]),
     {
-      global: { plugins: [plugins], components: { RichTextField }, stubs: { AssetPicker: true, transition: true }, provide: { [MARK_EMPTY as symbol]: ref(mark) } },
+      global: { plugins: [plugins], stubs: { AssetPicker: true, transition: true }, provide: { [MARK_EMPTY as symbol]: ref(mark) } },
       attachTo: document.body,
     },
   )
@@ -221,6 +222,7 @@ describe('Add component (US-R115)', () => {
     expect(dialog()).toBeUndefined()
     expect(heading()).toBe('prose')
     expect(rows('body')).toHaveLength(5)
+    await vi.waitFor(() => expect(document.activeElement!.getAttribute('role')).toBe('textbox'))
     expect(document.activeElement!.closest('[data-field-path]')).toBe(field('body.4.text'))
   })
 
@@ -369,10 +371,10 @@ describe('a Viewer (US-R113 AC-9, US-R118 AC-8)', () => {
     const prose = field('body.2.text')
     expect(prose.textContent).toContain(text(1))
     expect(prose.querySelector('[contenteditable="true"]')).toBeNull()
-    expect(prose.querySelector('[title="Bold"]')).toBeNull()
+    expect(prose.querySelector('[aria-label="Bold"]')).toBeNull()
     canEdit.value = true
     await flushPromises()
-    expect(prose.isConnected ? prose.querySelector('[title="Bold"]') : field('body.2.text').querySelector('[title="Bold"]')).not.toBeNull()
+    expect(prose.isConnected ? prose.querySelector('[aria-label="Bold"]') : field('body.2.text').querySelector('[aria-label="Bold"]')).not.toBeNull()
   })
 })
 

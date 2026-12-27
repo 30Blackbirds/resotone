@@ -1,6 +1,6 @@
-// Unit tests for code that must behave like a browser (the editor's sanitizer).
+// Unit tests for code that must behave like a browser (what is pasted in the editor).
 // jsdom parses HTML with parse5, which implements the same HTML-standard parsing
-// algorithm browsers do — the property a sanitizer test depends on.
+// algorithm browsers do — the property a paste test depends on.
 //
 // Single-file components compile with @vitejs/plugin-vue, so the shell's
 // components are mounted with @vue/test-utils. Nuxt's auto-imports are not

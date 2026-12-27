@@ -307,7 +307,6 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 - A test that needs a project creates one with a fresh id and a separate database or transaction. Never share state between tests.
 - Seed or demo data is explicit and optional (`internal/seed/seed.go`, `scripts/seed-demo.mjs`). The development seed is still a chemistry course in the learning-platform types, now read from a fixture. Not decided what replaces it.
 - Test credentials are generated or taken from the project's own fixture files (`deploy/try/`). Never real passwords.
-- A fixture for the delivery API or the sanitizer is shared between Go and Studio where both sides must agree: `internal/schema/testdata/sanitize-corpus.json` is run by both suites (`.github/workflows/ci-studio.yml`).
 
 **Rule: tests must be able to fail.** A test that selects zero tests is a failure, not a pass. Do not run `go test -run <pattern>` to verify; use `python3 scripts/gotest_run_guard.py <pattern> [packages]` (`CLAUDE.md`, `scripts/gotest_run_guard.py`). A guard must state its denominator ("33 of 33 routes documented").
 

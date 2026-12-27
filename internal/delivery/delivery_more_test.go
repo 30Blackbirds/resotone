@@ -368,17 +368,17 @@ func TestBuildEnvelopeFallsBackToAnyLocale(t *testing.T) {
 		ID: uuid.New(), Type: "lesson", Slug: "s",
 		Body: json.RawMessage(`{"summary": {"fr": "Résumé"}}`),
 	}
-	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "en", "da", nil)
+	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "en", "da", Resolver{})
 	if env.Data["summary"] != "Résumé" || !env.LocaleFallback {
 		t.Errorf("summary = %v fallback=%v; want the only value, flagged", env.Data["summary"], env.LocaleFallback)
 	}
 	doc.Body = json.RawMessage(`{"summary": {}}`)
-	if env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "en", "da", nil); env.Data["summary"] != nil {
+	if env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "en", "da", Resolver{}); env.Data["summary"] != nil {
 		t.Errorf("empty translation map = %v, want nil", env.Data["summary"])
 	}
 	// A plain string in an i18n field (legacy content) is served as it is.
 	doc.Body = json.RawMessage(`{"summary": "Plain"}`)
-	if env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "en", "da", nil); env.Data["summary"] != "Plain" || env.LocaleFallback {
+	if env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "en", "da", Resolver{}); env.Data["summary"] != "Plain" || env.LocaleFallback {
 		t.Errorf("plain string = %v fallback=%v; want it unchanged, no fallback", env.Data["summary"], env.LocaleFallback)
 	}
 }
@@ -386,15 +386,15 @@ func TestBuildEnvelopeFallsBackToAnyLocale(t *testing.T) {
 func TestBuildEnvelopePassthroughs(t *testing.T) {
 	body := json.RawMessage(`{"anything": {"da": "x"}}`)
 	unknown := content.Document{ID: uuid.New(), Type: "not-a-type", Body: body}
-	if env := BuildEnvelope(context.Background(), uuid.New(), unknown, reg(t), "da", "da", nil); env.Data["anything"] == nil {
+	if env := BuildEnvelope(context.Background(), uuid.New(), unknown, reg(t), "da", "da", Resolver{}); env.Data["anything"] == nil {
 		t.Errorf("unknown doc-type data = %v, want the body passed through", env.Data)
 	}
 	lesson := content.Document{ID: uuid.New(), Type: "lesson", Body: body}
-	if env := BuildEnvelope(context.Background(), uuid.New(), lesson, nil, "da", "da", nil); env.Data["anything"] == nil {
+	if env := BuildEnvelope(context.Background(), uuid.New(), lesson, nil, "da", "da", Resolver{}); env.Data["anything"] == nil {
 		t.Errorf("no registry: data = %v, want the body passed through", env.Data)
 	}
 	broken := content.Document{ID: uuid.New(), Type: "lesson", Slug: "b", Body: json.RawMessage(`{`)}
-	env := BuildEnvelope(context.Background(), uuid.New(), broken, reg(t), "da", "da", nil)
+	env := BuildEnvelope(context.Background(), uuid.New(), broken, reg(t), "da", "da", Resolver{})
 	if len(env.Data) != 0 || env.Slug != "b" {
 		t.Errorf("unparsable body: data = %v slug %q; want empty data and the metadata kept", env.Data, env.Slug)
 	}

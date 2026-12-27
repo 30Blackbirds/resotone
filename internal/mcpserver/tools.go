@@ -506,6 +506,7 @@ func createTool(c *Client) Tool {
 		Name: "create",
 		Description: "Create a new DRAFT document of a content type. It is not visible on the website until publish is called. " +
 			"`body` holds the type's fields (see schema_get); `title` and `slug` are separate arguments, not body fields. " +
+			"A richtext field is Portable Text (an array of blocks), never HTML or Markdown. " +
 			"A singleton type takes no slug and allows one document only. Needs the editor role. Returns the document with its id and version.",
 		InputSchema: object(props{
 			"type":  str("Content type name."),
@@ -583,7 +584,8 @@ func patchFieldsTool(c *Client) Tool {
 		Name: "patch_fields",
 		Description: "Change single fields of a document without replacing the rest. `set` maps a path to a new value; a path reaches into a nested object " +
 			"(`headline.en`) or into one array item by its _key (`links[k3f9].label`), so one key inside an object is set while its siblings stay. " +
-			"`unset` removes fields. Missing objects on the way are created. The result is validated against the type like a full replace." +
+			"`unset` removes fields. Missing objects on the way are created. The result is validated against the type like a full replace. " +
+			"A richtext field is Portable Text (an array of blocks), never HTML or Markdown." +
 			liveNote + " Returns the document after the change, with its new version.",
 		InputSchema: object(props{
 			"id": str("Document id (UUID)."),

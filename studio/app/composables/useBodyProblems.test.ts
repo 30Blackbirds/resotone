@@ -12,12 +12,13 @@ vi.mock('~/utils/telemetry', () => ({ track: vi.fn() }))
 stubNuxt()
 let answer: () => Promise<Problem[]>
 const bodyProblems = vi.fn((_type: string, _body: object) => answer())
+vi.stubGlobal('useMediaOverlay', () => ({ open: vi.fn() }))
 vi.stubGlobal('useResonans', () => ({ bodyProblems, request: vi.fn(), editor: { tree: async () => [] } }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const { useBodyProblems } = await import('./useBodyProblems')
 const { useContentLanguages } = await import('./useContentLanguages')
 const FieldForm = (await import('~/components/editor/FieldForm.vue')).default
-const RichTextField = (await import('~/components/RichTextField.vue')).default
+await import('~/components/RichTextField.vue') // SchemaField fetches it when it shows a text
 
 const LONG = (path: string, field = 'lead'): Problem => ({ path, field, rule: 'maxLength', message: `${field} is longer than 5 characters` })
 const body = shallowRef<Record<string, unknown>>({})
@@ -29,7 +30,7 @@ function open(...fields: Field[]) {
     useBodyProblems({ type: () => type.value, body: () => body.value, canEdit: () => canEdit.value })
     return () => h(FieldForm, { fields, values: body.value, onUpdate: (k: string, v: unknown) => (body.value = { ...body.value, [k]: v }) })
   })
-  w = mount(Page, { global: { plugins: [plugins], components: { RichTextField }, stubs: { transition: true, AssetPicker: true } } })
+  w = mount(Page, { global: { plugins: [plugins], stubs: { transition: true, AssetPicker: true } } })
 }
 /** Long enough for the question to be asked and answered. */
 async function wait(ms = 300) {

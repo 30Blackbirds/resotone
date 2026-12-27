@@ -47,11 +47,11 @@ func NewMemoryStore() *MemoryStore {
 
 var _ Store = (*MemoryStore)(nil)
 
-func (s *MemoryStore) List(_ context.Context, tenantID uuid.UUID, f ListFilter) ([]Document, error) {
+func (s *MemoryStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) ([]Document, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	out := s.selectDocs(tenantID, f)
+	out := s.selectDocs(ctx, tenantID, f)
 	if f.Sort != nil {
 		env := s.queryEnv(tenantID, f)
 		sort.Slice(out, func(i, j int) bool { return f.Sort.Less(queryDoc(out[i]), queryDoc(out[j]), env) })
@@ -62,15 +62,15 @@ func (s *MemoryStore) List(_ context.Context, tenantID uuid.UUID, f ListFilter) 
 }
 
 // Count is the number of documents f selects, ignoring its cursor, offset and limit.
-func (s *MemoryStore) Count(_ context.Context, tenantID uuid.UUID, f ListFilter) (int, error) {
+func (s *MemoryStore) Count(ctx context.Context, tenantID uuid.UUID, f ListFilter) (int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return len(s.selectDocs(tenantID, f)), nil
+	return len(s.selectDocs(ctx, tenantID, f)), nil
 }
 
 // selectDocs is the tenant's documents that pass f's type, status, bin and
 // filter conditions, in no order. The caller holds the lock.
-func (s *MemoryStore) selectDocs(tenantID uuid.UUID, f ListFilter) []Document {
+func (s *MemoryStore) selectDocs(ctx context.Context, tenantID uuid.UUID, f ListFilter) []Document {
 	var env query.Env
 	if f.Where != nil {
 		env = s.queryEnv(tenantID, f)
@@ -83,7 +83,7 @@ func (s *MemoryStore) selectDocs(tenantID uuid.UUID, f ListFilter) []Document {
 		if f.Where != nil && !f.Where.Match(queryDoc(d), env) {
 			continue
 		}
-		out = append(out, cloneDoc(d))
+		out = append(out, readDoc(ctx, d))
 	}
 	return out
 }
@@ -161,57 +161,57 @@ func (f ListFilter) page(sorted []Document) []Document {
 	return sorted
 }
 
-func (s *MemoryStore) Get(_ context.Context, tenantID, id uuid.UUID) (Document, error) {
+func (s *MemoryStore) Get(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	d, ok := s.byID[id]
 	if !ok || d.TenantID != tenantID {
 		return Document{}, ErrNotFound
 	}
-	return cloneDoc(d), nil
+	return readDoc(ctx, d), nil
 }
 
-func (s *MemoryStore) GetPublished(_ context.Context, tenantID uuid.UUID, typ, slug string) (Document, error) {
+func (s *MemoryStore) GetPublished(ctx context.Context, tenantID uuid.UUID, typ, slug string) (Document, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, d := range s.byID {
 		if d.TenantID == tenantID && d.Type == typ && d.Slug == slug && d.Status == StatusPublished && d.DeletedAt == nil {
-			return cloneDoc(d), nil
+			return readDoc(ctx, d), nil
 		}
 	}
 	return Document{}, ErrNotFound
 }
 
 // GetBySlug is the preview read: the draft, found by its draft slug.
-func (s *MemoryStore) GetBySlug(_ context.Context, tenantID uuid.UUID, typ, slug string) (Document, error) {
+func (s *MemoryStore) GetBySlug(ctx context.Context, tenantID uuid.UUID, typ, slug string) (Document, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, d := range s.byID {
 		if d.TenantID != tenantID || d.Type != typ || d.DeletedAt != nil {
 			continue
 		}
-		if c := s.saved(d); c.Slug == slug {
+		if c := s.saved(ctx, d); c.Slug == slug {
 			return c, nil
 		}
 	}
 	return Document{}, ErrNotFound
 }
 
-func (s *MemoryStore) GetDraft(_ context.Context, tenantID, id uuid.UUID) (Document, error) {
+func (s *MemoryStore) GetDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	d, ok := s.byID[id]
 	if !ok || d.TenantID != tenantID || d.DeletedAt != nil {
 		return Document{}, ErrNotFound
 	}
-	return s.saved(d), nil
+	return s.saved(ctx, d), nil
 }
 
 // saved is a copy of d with its draft on top. The caller holds the lock.
-func (s *MemoryStore) saved(d Document) Document {
-	c := cloneDoc(d)
+func (s *MemoryStore) saved(ctx context.Context, d Document) Document {
+	c := readDoc(ctx, d)
 	if dr, ok := s.drafts[d.ID]; ok {
-		c.Title, c.Slug, c.Body, c.UpdatedAt = dr.Title, dr.Slug, append(json.RawMessage(nil), dr.Body...), dr.UpdatedAt
+		c.Title, c.Slug, c.Body, c.UpdatedAt = dr.Title, dr.Slug, readBody(ctx, d.Type, append(json.RawMessage(nil), dr.Body...)), dr.UpdatedAt
 	}
 	return c
 }
@@ -249,7 +249,7 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 	}
 	s.byID[d.ID] = d
 	s.mhistory(ctx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status)
-	return cloneDoc(d), nil
+	return readDoc(ctx, d), nil
 }
 
 func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in UpdateInput) (Document, error) {
@@ -295,7 +295,7 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 		s.mhistory(ctx, d, ActionPublished, d.Title, d.Slug, d.Body, d.Status)
 		s.emit(ctx, EventPublished, d)
 	}
-	return cloneDoc(d), nil
+	return readDoc(ctx, d), nil
 }
 
 // Publish makes the draft live, even when it is live already (see the
@@ -303,7 +303,7 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 func (s *MemoryStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.mstate(tenantID, id)
+	st, err := s.mstate(ctx, tenantID, id)
 	if err != nil {
 		return Document{}, err
 	}
@@ -314,7 +314,7 @@ func (s *MemoryStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Docu
 func (s *MemoryStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.mstate(tenantID, id)
+	st, err := s.mstate(ctx, tenantID, id)
 	if err != nil {
 		return Document{}, err
 	}
@@ -331,6 +331,13 @@ func cloneDoc(d Document) Document {
 		t := *d.PublishedAt
 		c.PublishedAt = &t
 	}
+	return c
+}
+
+// readDoc is a copy of a stored document as callers see it (see readBody).
+func readDoc(ctx context.Context, d Document) Document {
+	c := cloneDoc(d)
+	c.Body = readBody(ctx, d.Type, c.Body)
 	return c
 }
 
@@ -368,7 +375,7 @@ func (s *MemoryStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, dr
 	if d.Status == StatusPublished {
 		s.emit(ctx, EventDeleted, d)
 	}
-	return cloneDoc(d), nil
+	return readDoc(ctx, d), nil
 }
 
 // Restore takes a document back out of the bin — unless a live document has
@@ -379,7 +386,7 @@ func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Docu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	st, err := s.mread(tenantID, id)
+	st, err := s.mread(ctx, tenantID, id)
 	if err != nil {
 		return Document{}, err
 	}
@@ -398,5 +405,5 @@ func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Docu
 		s.byID[id] = st.doc
 	}
 	delete(s.schedules, id)
-	return cloneDoc(st.doc), nil
+	return readDoc(ctx, st.doc), nil
 }

@@ -40,7 +40,7 @@ func embedWrite(t *testing.T, body string) (map[string]any, error) {
 	if err := validateAll(r, "release", json.RawMessage(body)); err != nil {
 		return nil, err
 	}
-	out, err := SanitizeDocument(r, "release", json.RawMessage(body))
+	out, err := NormalizeDocument(r, "release", json.RawMessage(body))
 	if err != nil {
 		return nil, err
 	}

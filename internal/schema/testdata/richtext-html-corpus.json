@@ -1,0 +1,28 @@
+{
+  "_why": [
+    "HTML that was, or could have been, stored as rich text before 5.0, and the words",
+    "that must be in the Portable Text it is converted to (one line per block).",
+    "mustNotContain is checked case-insensitively against the whole converted value."
+  ],
+  "cases": [
+    { "name": "formatting survives", "input": "<p>ok <strong>fed</strong> <em>skrå</em></p>", "text": "ok fed skrå" },
+    { "name": "lists and headings survive", "input": "<h2>A</h2><ul><li>x</li></ul><ol><li>y</li></ol><blockquote>q</blockquote>", "text": "A\nx\ny\nq" },
+    { "name": "https link survives", "input": "<a href=\"https://example.com/\">site</a>", "text": "site" },
+    { "name": "mailto link survives", "input": "<a href=\"mailto:mail@example.com\">m</a>", "text": "m" },
+    { "name": "img onerror", "input": "<p>ok</p><img src=x onerror=alert(1)>", "text": "ok", "mustNotContain": ["onerror", "<img"] },
+    { "name": "script and its content", "input": "<p>a</p><script>alert(1)</script><p>b</p>", "text": "a\nb", "mustNotContain": ["<script", "alert(1)"] },
+    { "name": "style and its content", "input": "<style>body{display:none}</style><p>x</p>", "text": "x", "mustNotContain": ["<style", "display:none"] },
+    { "name": "javascript: href", "input": "<a href=\"javascript:alert(1)\">x</a>", "text": "x", "mustNotContain": ["javascript:"] },
+    { "name": "javascript: with case and whitespace", "input": "<a href=\" JaVaScRiPt:alert(1)\">x</a>", "text": "x", "mustNotContain": ["javascript:"] },
+    { "name": "data: href", "input": "<a href=\"data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==\">x</a>", "text": "x", "mustNotContain": ["data:"] },
+    { "name": "relative href is dropped", "input": "<a href=\"/admin\">x</a>", "text": "x" },
+    { "name": "svg animate onbegin", "input": "<svg><animate onbegin=alert(1) attributeName=x dur=1s></svg>", "text": "", "mustNotContain": ["<svg", "onbegin", "<animate"] },
+    { "name": "iframe", "input": "<iframe src=\"https://evil.example\"></iframe><p>x</p>", "text": "x", "mustNotContain": ["<iframe", "evil.example"] },
+    { "name": "event handler on an allowed tag", "input": "<p onclick=\"alert(1)\" style=\"color:red\" class=\"c\" id=\"i\">x</p>", "text": "x", "mustNotContain": ["onclick", "style=", "class=", "id="] },
+    { "name": "unknown tag keeps its text", "input": "<span>keep me</span><font color=red>and me</font>", "text": "keep meand me", "mustNotContain": ["<span", "<font"] },
+    { "name": "comment is dropped", "input": "<p>x</p><!-- <img src=x onerror=alert(1)> -->", "text": "x", "mustNotContain": ["onerror", "<!--"] },
+    { "name": "noscript mutation bait", "input": "<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\"></noscript>", "text": "\">", "mustNotContain": ["onerror", "<img"] },
+    { "name": "math mutation bait", "input": "<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>", "text": "", "mustNotContain": ["onerror", "<img", "<math"] },
+    { "name": "plain text stays", "input": "a < b & c > d", "text": "a < b & c > d" }
+  ]
+}

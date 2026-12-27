@@ -5,6 +5,8 @@
 // selection and the comments on it follow a component that moves.
 import type { BlockType, Field } from '~/composables/useResonans'
 import { cloneJson } from '~/utils/cloneJson'
+import { isObject } from '~/utils/isObject'
+import { isPortableText } from '~/utils/richText/portableText'
 import { titleField, titleText } from '~/utils/fieldLayout'
 
 export type Body = Record<string, unknown>
@@ -36,7 +38,6 @@ export interface Place {
   parent?: Place
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const join = (path: string, name: string | number) => (path ? `${path}.${name}` : String(name))
 
 export const holdsComponents = (f: Pick<Field, 'type'>): boolean => f.type === 'blocks' || f.type === 'component'
@@ -171,33 +172,10 @@ export function movePlace(body: Body, { slot, index, siblings }: Place, by: -1 |
 export const randomKey = (): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('')
 
-// 🔴 A NEW rich_text COMPONENT DECLARES THAT IT HOLDS HTML, because the editor
-// this Studio ships produces HTML.
-//
-// Measured 2026-10-01: `format` defaults to "portable_text", and the server
-// sanitizes HTML only where the component SAYS it is HTML; elsewhere it runs
-// stripUnsafeHrefs and leaves the string alone, which
-// internal/schema/sanitize_test.go asserts on purpose ("the portable_text <img>
-// stays TEXT, not markup"). That is the contract, not a hole. Without the label,
-// a consumer honouring the contract renders the markup as visible characters,
-// the server's HTML sanitizer never runs on what Studio wrote, and nothing can
-// later tell such a document from real portable text in order to migrate it. The
-// sanitizer in Studio is not a boundary.
-//
-// When <GTRichText> replaces RichTextField and Studio stores structured
-// content, this goes away with it: a component that holds portable text must
-// NOT claim to hold HTML.
-const HOLDS_HTML = new Set(['rich_text'])
-
 export const newComponent = (type: string, key = randomKey()): Component => ({
   _type: type,
   _key: key,
-  ...(HOLDS_HTML.has(type) && { format: 'html' }),
 })
-
-/** Rich text stored as Portable Text. Its keys tie marks to their text inside
- *  it and say nothing outside it. */
-const isPortableText = (v: unknown[]) => v.some((x) => isObject(x) && x._type === 'block' && Array.isArray(x.children))
 
 /** A deep copy in which everything that has a key gets a new one: the
  *  component, those inside it and the items of its lists. Two components with

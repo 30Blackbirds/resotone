@@ -1,7 +1,7 @@
 package schema
 
 import (
-	"regexp"
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -93,36 +93,11 @@ var richFormats = []string{FormatHeadings, FormatBoldItalic, FormatLinks, Format
 // DefaultFormatting is what a new rich text field allows.
 var DefaultFormatting = []string{FormatHeadings, FormatBoldItalic, FormatLinks, FormatLists}
 
-var htmlFormatTags = []struct {
-	re     *regexp.Regexp
-	format string
-}{
-	{regexp.MustCompile(`(?i)<h[1-6][\s>/]`), FormatHeadings},
-	{regexp.MustCompile(`(?i)<(strong|b|em|i)[\s>/]`), FormatBoldItalic},
-	{regexp.MustCompile(`(?i)<a[\s>/]`), FormatLinks},
-	{regexp.MustCompile(`(?i)<(ul|ol|li)[\s>/]`), FormatLists},
-	{regexp.MustCompile(`(?i)<blockquote[\s>/]`), FormatQuotes},
-	{regexp.MustCompile(`(?i)<img[\s>/]`), FormatImages},
-}
-
-// richTextUses lists the formatting a rich text value uses: tags of an HTML
-// string, or styles, marks and objects of structured (portable-text-like)
-// rich text.
-func richTextUses(v any) map[string]bool {
+// richTextUses lists the formatting a rich text value uses.
+func richTextUses(blocks []any) map[string]bool {
 	used := map[string]bool{}
-	switch t := v.(type) {
-	case string:
-		for _, ft := range htmlFormatTags {
-			if ft.re.MatchString(t) {
-				used[ft.format] = true
-			}
-		}
-	case []any:
-		for _, el := range t {
-			blk, ok := el.(map[string]any)
-			if !ok {
-				continue
-			}
+	for _, el := range blocks {
+		if blk, ok := el.(map[string]any); ok {
 			structuredUses(blk, used)
 		}
 	}
@@ -131,8 +106,8 @@ func richTextUses(v any) map[string]bool {
 
 func structuredUses(blk map[string]any, used map[string]bool) {
 	switch typ, _ := blk["_type"].(string); typ {
-	case "", "block":
-	case "image":
+	case "", PTBlock:
+	case PTImage:
 		used[FormatImages] = true
 		return
 	default:
@@ -143,7 +118,7 @@ func structuredUses(blk map[string]any, used map[string]bool) {
 	switch {
 	case len(style) == 2 && style[0] == 'h':
 		used[FormatHeadings] = true
-	case style == "blockquote":
+	case style == styleQuote:
 		used[FormatQuotes] = true
 	}
 	if _, ok := blk["listItem"]; ok {
@@ -151,7 +126,7 @@ func structuredUses(blk map[string]any, used map[string]bool) {
 	}
 	if defs, ok := blk["markDefs"].([]any); ok {
 		for _, d := range defs {
-			if m, ok := d.(map[string]any); ok && m["_type"] == "link" {
+			if m, ok := d.(map[string]any); ok && m["_type"] == PTLink {
 				used[FormatLinks] = true
 			}
 		}
@@ -162,6 +137,11 @@ func structuredUses(blk map[string]any, used map[string]bool) {
 		if !ok {
 			continue
 		}
+		if typ := span["_type"]; typ == PTImage {
+			used[FormatImages] = true
+		} else if typ != nil && typ != PTSpan {
+			used[FormatComponents] = true
+		}
 		marks, _ := span["marks"].([]any)
 		for _, m := range marks {
 			if m == "strong" || m == "em" {
@@ -171,17 +151,45 @@ func structuredUses(blk map[string]any, used map[string]bool) {
 	}
 }
 
-// formatting reports formatting the field does not allow. A field without a
-// Formatting setting allows everything the sanitizer keeps.
-func (c *ruleCheck) formatting(f Field, v any, path string) {
-	if f.Formatting == nil {
-		return
+// formatWords is a formatting setting as a sentence names it.
+func formatWords(name string) string {
+	switch name {
+	case FormatBoldItalic:
+		return "bold and italic"
+	case FormatComponents:
+		return "components inside text"
 	}
-	allowed := toSet(f.Formatting)
-	used := richTextUses(v)
-	for _, ft := range richFormats {
-		if used[ft] && !allowed[ft] {
-			c.add(path, f.Name, "formatting", "uses %s, which is not allowed here", ft)
+	return name
+}
+
+// richText reports what a text breaks: formatting the field does not allow (a
+// field without a Formatting setting allows everything), and links and images
+// that point to nothing.
+func (c *ruleCheck) richText(f Field, v any, path string) {
+	blocks, _ := v.([]any)
+	if f.Formatting != nil {
+		allowed, used := toSet(f.Formatting), richTextUses(blocks)
+		for _, ft := range richFormats {
+			if used[ft] && !allowed[ft] {
+				c.add(path, f.Name, "formatting", "uses %s, which is not allowed here", formatWords(ft))
+			}
+		}
+	}
+	link := Field{Name: f.Name, LinkKinds: []string{LinkPage, LinkURL, LinkEmail, LinkAsset}, NewTab: true}
+	image := Field{Name: f.Name, AssetKinds: []string{AssetImages}}
+	for i, el := range blocks {
+		b, _ := el.(map[string]any)
+		at := fmt.Sprintf("%s[%d]", path, i)
+		if b["_type"] == PTImage {
+			c.asset(image, b, at)
+			continue
+		}
+		defs, _ := b["markDefs"].([]any)
+		for j, d := range defs {
+			// An address was checked when it was written; mailto is one here.
+			if def, _ := d.(map[string]any); def["_type"] == PTLink && def["kind"] != nil && def["kind"] != LinkURL {
+				c.link(link, def, fmt.Sprintf("%s.markDefs[%d]", at, j))
+			}
 		}
 	}
 }

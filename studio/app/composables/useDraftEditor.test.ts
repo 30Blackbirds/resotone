@@ -168,6 +168,25 @@ describe('useDraftEditor', () => {
     expect(ed3.notice.value?.text).toBe('Already published')
   })
 
+  it('keeps what is typed while Publish runs, and shows it as a change (US-R130)', async () => {
+    let release!: () => void
+    const published = { ...base, version: 5 }
+    const api = fakeApi({ publish: vi.fn(() => new Promise<{ document: EditorDocument; alreadyPublished: boolean }>((r) => { release = () => r({ document: published, alreadyPublished: false }) })) })
+    const ed = useDraftEditor(t, api, () => 'd1')
+    await ed.load()
+    const publishing = ed.publish()
+    await vi.waitFor(() => expect(api.publish).toHaveBeenCalled())
+    ed.setBody({ a: text(0) })
+    release()
+    await publishing
+    expect(ed.current.value.body).toEqual({ a: text(0) })
+    expect(ed.dirty.value).toBe(true)
+    expect(ed.doc.value?.status).toBe('published')
+    expect(ed.notice.value?.text).toBe('Published')
+    expect(await ed.save()).toBe(true)
+    expect(api.saveDraft).toHaveBeenCalledWith('d1', { body: { a: text(0) }, baseVersion: 5 })
+  })
+
   it('does not publish when the save before it fails', async () => {
     const api = fakeApi({ saveDraft: vi.fn(async () => { throw new Error('offline') }) })
     const ed = useDraftEditor(t, api, () => 'd1')

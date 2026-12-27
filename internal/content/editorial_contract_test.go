@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
@@ -50,6 +51,7 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 		"an edit of live content is in history":          contractLiveEditHistory,
 		"a drafts-only edit never changes live content":  contractDraftOnly,
 		"a drafts-only delete never takes a page down":   contractDeleteDraftOnly,
+		"a text from before 5.0 reads as Portable Text":  contractOlderText,
 	}
 	for name, cell := range cells {
 		t.Run(name, func(t *testing.T) { cell(t, newStore(t)) })
@@ -712,4 +714,66 @@ func contractDraftOnly(t *testing.T, s editorialStore) {
 	if now, _ := s.Get(ctxEd, tenantE, d.ID); now.Version != pub.Version || now.Title != title {
 		t.Errorf("a refused edit changed the document: %+v", now)
 	}
+}
+
+// A row from before 5.0 holds HTML. Every read gives it as Portable Text, and
+// publishing or restoring it stores it so.
+func contractOlderText(t *testing.T, s editorialStore) {
+	reg := schema.Build([]schema.Component{{Name: "page", Kind: schema.KindContentType, Fields: []schema.Field{{Name: "h", Type: schema.TypeRichText}}}})
+	ctx := schema.WithRegistry(ctxEd, reg)
+	html := func(words string) json.RawMessage { return json.RawMessage(`{"h":"<p>` + words + `</p>"}`) }
+	// ctxEd has no content model, so these are stored as they are.
+	d, err := s.Create(ctxEd, tenantE, CreateInput{Type: "page", Slug: "older", Title: "Older", Body: html("live")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctxEd, tenantE, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	draft := html("draft")
+	if _, err := s.SaveDraft(ctxEd, tenantE, d.ID, DraftInput{Body: &draft}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := s.Get(ctxEd, tenantE, d.ID); err != nil || !strings.Contains(string(raw.Body), "<p>live</p>") {
+		t.Fatalf("fixture: the stored text is %s (%v)", raw.Body, err)
+	}
+	says := func(where, want string, body json.RawMessage, err error) {
+		t.Helper()
+		var v struct{ H any }
+		if err != nil || json.Unmarshal(body, &v) != nil || schema.PlainText(v.H) != want {
+			t.Errorf("%s = %s (%v), want the words %q as Portable Text", where, body, err, want)
+		}
+	}
+	got, err := s.Get(ctx, tenantE, d.ID)
+	says("Get", "live", got.Body, err)
+	got, err = s.GetPublished(ctx, tenantE, "page", "older")
+	says("GetPublished", "live", got.Body, err)
+	got, err = s.GetDraft(ctx, tenantE, d.ID)
+	says("GetDraft", "draft", got.Body, err)
+	got, err = s.GetBySlug(ctx, tenantE, "page", "older")
+	says("GetBySlug", "draft", got.Body, err)
+	list, err := s.List(ctx, tenantE, ListFilter{Type: "page"})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("List = %v, %v", list, err)
+	}
+	says("List", "live", list[0].Body, err)
+	ed, err := s.Draft(ctx, tenantE, d.ID)
+	says("Draft", "draft", ed.Body, err)
+	v, err := s.VersionBody(ctx, tenantE, d.ID, 1)
+	says("VersionBody", "live", v.Body, err)
+	tree, err := s.Tree(ctx, tenantE, TreeFilter{Body: true, TitleFields: map[string]string{"page": "h"}})
+	if err != nil || len(tree) != 1 {
+		t.Fatalf("Tree = %v, %v", tree, err)
+	}
+	says("Tree", "draft", tree[0].Body, err)
+	says("the title in Tree", "draft", json.RawMessage(`{"h":`+string(tree[0].TitleValue)+`}`), err)
+
+	ed, err = s.PublishDraft(ctx, tenantE, d.ID, nil, ActionPublished)
+	says("PublishDraft", "draft", ed.Body, err)
+	got, err = s.Get(ctxEd, tenantE, d.ID)
+	says("what was published", "draft", got.Body, err)
+	ed, err = s.RestoreVersion(ctx, tenantE, d.ID, 1, nil)
+	says("RestoreVersion", "live", ed.Body, err)
+	ed, err = s.Draft(ctxEd, tenantE, d.ID)
+	says("what was restored", "live", ed.Body, err)
 }

@@ -8,7 +8,7 @@ import type { Field } from '~/composables/useResonans'
 import type { Body, Model } from '~/utils/editor/componentTree'
 import type { EditorDocument } from '~/utils/editor/types'
 import { t } from '~/test/nuxt'
-import { album, band, text, tour } from '../../test/fake'
+import { album, band, richText, text, tour } from '../../test/fake'
 
 const f = (name: string, over: Partial<Field> = {}): Field => ({ name, type: 'string', ...over })
 
@@ -34,7 +34,7 @@ export const pageBody = (): Body => ({
   body: [
     { _type: 'hero', _key: 'hero', headline: band(0).name, buttons: [{ _type: 'button', _key: 'buy', text: tour(0).name }] },
     { _type: 'grid', _key: 'grid', items: [card('card1', band(1).name), card('card2', band(2).name)] },
-    { _type: 'prose', _key: 'prose', text: `<p>${text(1)}</p>` },
+    { _type: 'prose', _key: 'prose', text: richText(text(1)) },
     { _type: 'gone', _key: 'gone' },
   ],
 })

@@ -156,13 +156,17 @@ export function useComponentEditor(ed: Pick<ReturnType<typeof useDraftEditor>, '
     selection.value = { key, field: '' }
   }
 
-  /** The field on a body path, as the undo history knows it. */
-  function fieldRef(path: string): FieldRef {
+  function fieldAt(path: string) {
     const place = placeAt(places.value, path)
     const { fields, components } = model()
     const [name = ''] = (place ? path.slice(place.path.length + 1) : path).split('.')
-    const field = (place ? fieldsOf(place.component._type, components) : fields).find((f) => f.name === name)
-    return { key: place?.key ?? '', name, ...(field?.i18n ? { locale: locale() } : {}) }
+    return { key: place?.key ?? '', name, field: (place ? fieldsOf(place.component._type, components) : fields).find((f) => f.name === name) }
+  }
+
+  /** The field on a body path, as the undo history knows it. */
+  function fieldRef(path: string): FieldRef {
+    const { key, name, field } = fieldAt(path)
+    return { key, name, ...(field?.i18n ? { locale: locale() } : {}) }
   }
 
   /** Sets a field of the selected component, or of the document. */
@@ -173,9 +177,10 @@ export function useComponentEditor(ed: Pick<ReturnType<typeof useDraftEditor>, '
     ed.setBody(setAt(body.value, path, value), fieldRef(path))
   }
 
-  /** Sets a text typed on the page itself, on its body path (US-R114). */
+  /** Sets a text typed on the page itself, on its body path (US-R114). A rich
+   *  text is edited in the panel: a line typed on the page has no formatting. */
   function setTextAt(path: string, value: string) {
-    if (!canEdit()) return
+    if (!canEdit() || fieldAt(path).field?.type === 'richtext') return
     const ref = fieldRef(path)
     const next = setText(body.value, path, value, 'locale' in ref ? ref.locale : undefined)
     if (next) ed.setBody(next, ref)

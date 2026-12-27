@@ -40,8 +40,8 @@ func main() {
 			os.Exit(runAdmin(os.Args[2:]))
 		case "seed":
 			os.Exit(runSeed())
-		case "sanitize-backfill":
-			os.Exit(runSanitizeBackfill(os.Args[2:]))
+		case "richtext-backfill":
+			os.Exit(runRichTextBackfill(os.Args[2:]))
 		case "mcp":
 			os.Exit(runMCP())
 		case "slug-audit":
@@ -169,25 +169,23 @@ func runAdmin(args []string) int {
 	return 0
 }
 
-// runSanitizeBackfill cleans stored rich text, and labels rich_text that the
-// interim editor stored as HTML without a format so it gets sanitized at all.
-// Rows it cannot classify are reported, never guessed at. Dry-run unless
-// --apply.
-func runSanitizeBackfill(args []string) int {
+// runRichTextBackfill rewrites the rich text stored before 5.0 as Portable Text.
+// Values it cannot read are reported and left alone. Dry-run unless --apply.
+func runRichTextBackfill(args []string) int {
 	apply := false
 	for _, a := range args {
 		switch a {
 		case "--apply":
 			apply = true
 		default:
-			fmt.Fprintf(os.Stderr, "sanitize-backfill: unknown argument %q (only --apply)\n", a)
+			fmt.Fprintf(os.Stderr, "richtext-backfill: unknown argument %q (only --apply)\n", a)
 			return 2
 		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := app.SanitizeBackfill(ctx, apply); err != nil {
-		slog.Error("sanitize-backfill failed", "error", err)
+	if err := app.RichTextBackfill(ctx, apply); err != nil {
+		slog.Error("richtext-backfill failed", "error", err)
 		return 1
 	}
 	return 0
@@ -244,9 +242,9 @@ Usage:
                         signs in with Resotone's own account and lost both;
                         ends their sessions
   resotone seed         insert the demo dataset (RESONANS_SEED_TENANT) and exit
-  resotone sanitize-backfill [--apply]
-                        clean stored rich text in documents + document_versions
-                        (dry-run unless --apply; as migrator role)
+  resotone richtext-backfill [--apply]
+                        store the rich text of documents and drafts from before
+                        5.0 as Portable Text (dry-run unless --apply; as migrator role)
   resotone slug-audit   list stored slugs that create now rejects (read-only; as migrator role)
   resotone mcp          serve the MCP tools on stdin/stdout (env: RESOTONE_URL, RESOTONE_API_KEY; docs/mcp.md)
   resotone healthcheck  probe /healthz on $PORT and exit 0 (ok) / 1 (fail)

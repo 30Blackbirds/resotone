@@ -25,7 +25,7 @@ func ApplyDefaults(r *Registry, docType string, body json.RawMessage) json.RawMe
 		if _, set := obj[f.Name]; set {
 			continue
 		}
-		obj[f.Name] = f.Default
+		obj[f.Name] = defaultOf(f)
 		changed = true
 	}
 	if !changed {
@@ -36,6 +36,20 @@ func ApplyDefaults(r *Registry, docType string, body json.RawMessage) json.RawMe
 		return body
 	}
 	return out
+}
+
+// defaultOf is a field's default value in the shape its value has. The default
+// of a rich text is typed as plain text, and older ones are HTML.
+func defaultOf(f Field) json.RawMessage {
+	var v any
+	if f.Type != TypeRichText || json.Unmarshal(f.Default, &v) != nil || v == nil {
+		return f.Default
+	}
+	raw, err := json.Marshal((&RichTextRead{}).field(f, v, f.Name, richOwner{component: f.Name}))
+	if err != nil {
+		return f.Default
+	}
+	return raw
 }
 
 // KeepRemoved carries the values of removed fields from a stored body into a

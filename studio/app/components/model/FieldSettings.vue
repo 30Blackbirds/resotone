@@ -80,6 +80,9 @@ function boxes(all: { value: string; label: string }[], on: string[]) {
 }
 const kindsOn = computed(() => f.value.assetKinds ?? assetKinds(t).map((x) => x.value))
 const formatsOn = computed(() => f.value.formatting ?? formats(t).map((x) => x.value))
+// Studio cannot put a component in a text yet, so it is not offered to a field
+// that does not have it.
+const offered = computed(() => formats(t).filter((x) => x.value !== 'components' || formatsOn.value.includes(x.value)))
 const linksOn = computed(() => f.value.linkKinds ?? DEFAULT_LINK_KINDS)
 
 const nestable = computed(() => props.components.filter((c) => c.kind === 'nestable' || c.kind === 'universal').map((c) => ({ value: c.name, label: c.name })))
@@ -305,7 +308,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               <GTInput :model-value="f.pattern ?? ''" class="fs__mono" name="pattern" block :placeholder="t('Optional')" :disabled="!canEdit" :label="t('Pattern')" :help-text="t('A regular expression the value must match')" :error-text="errors.pattern" @update:model-value="change({ pattern: $event })" />
             </template>
 
-            <GTCheckboxGroup v-else-if="f.type === 'richtext'" :model-value="formatsOn" name="formatting" :options="boxes(formats(t), formatsOn)" :disabled="!canEdit" :label="t('Allowed formatting')" :error-text="errors.formatting" @update:model-value="change({ formatting: $event })" />
+            <GTCheckboxGroup v-else-if="f.type === 'richtext'" :model-value="formatsOn" name="formatting" :options="boxes(offered, formatsOn)" :disabled="!canEdit" :label="t('Allowed formatting')" :error-text="errors.formatting" @update:model-value="change({ formatting: $event })" />
 
             <template v-else-if="f.type === 'number'">
               <div class="fs__pair">

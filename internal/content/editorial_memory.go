@@ -23,8 +23,8 @@ type memSchedule struct {
 // The m* helpers mirror the Postgres store's transaction steps; the caller
 // holds s.mu for writing.
 
-func (s *MemoryStore) mstate(tenantID, id uuid.UUID) (editState, error) {
-	st, err := s.mread(tenantID, id)
+func (s *MemoryStore) mstate(ctx context.Context, tenantID, id uuid.UUID) (editState, error) {
+	st, err := s.mread(ctx, tenantID, id)
 	if err == nil && st.doc.DeletedAt != nil {
 		return editState{}, ErrDeleted
 	}
@@ -32,14 +32,14 @@ func (s *MemoryStore) mstate(tenantID, id uuid.UUID) (editState, error) {
 }
 
 // mread is mstate for a document that may be in the bin.
-func (s *MemoryStore) mread(tenantID, id uuid.UUID) (editState, error) {
+func (s *MemoryStore) mread(ctx context.Context, tenantID, id uuid.UUID) (editState, error) {
 	d, ok := s.byID[id]
 	if !ok || d.TenantID != tenantID {
 		return editState{}, ErrNotFound
 	}
-	st := editState{doc: cloneDoc(d)}
+	st := editState{doc: readDoc(ctx, d)}
 	if dr, ok := s.drafts[id]; ok {
-		dr.Body = append(json.RawMessage(nil), dr.Body...)
+		dr.Body = readBody(ctx, d.Type, append(json.RawMessage(nil), dr.Body...))
 		st.draft = &dr
 	}
 	return st, nil
@@ -139,7 +139,7 @@ func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string,
 	delete(s.liveNames, d.ID)
 	s.mhistory(ctx, d, action, d.Title, d.Slug, d.Body, d.Status)
 	s.emit(ctx, EventPublished, d)
-	return cloneDoc(d), nil
+	return readDoc(ctx, d), nil
 }
 
 func (s *MemoryStore) munpublish(ctx context.Context, st editState) (Document, error) {
@@ -165,11 +165,11 @@ func (s *MemoryStore) mtoDraft(ctx context.Context, st editState, action string)
 	if st.doc.Status == StatusPublished {
 		s.mhistory(ctx, d, action, d.Title, d.Slug, d.Body, d.Status)
 	}
-	return cloneDoc(d), nil
+	return readDoc(ctx, d), nil
 }
 
-func (s *MemoryStore) meditor(tenantID, id uuid.UUID) (EditorDocument, error) {
-	st, err := s.mstate(tenantID, id)
+func (s *MemoryStore) meditor(ctx context.Context, tenantID, id uuid.UUID) (EditorDocument, error) {
+	st, err := s.mstate(ctx, tenantID, id)
 	if err != nil {
 		return EditorDocument{}, err
 	}
@@ -183,10 +183,10 @@ func (s *MemoryStore) meditor(tenantID, id uuid.UUID) (EditorDocument, error) {
 
 // editorOp runs one locked step against a live document and returns the
 // editor's view afterwards.
-func (s *MemoryStore) editorOp(tenantID, id uuid.UUID, base *int, op func(st editState) error) (EditorDocument, error) {
+func (s *MemoryStore) editorOp(ctx context.Context, tenantID, id uuid.UUID, base *int, op func(st editState) error) (EditorDocument, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.mstate(tenantID, id)
+	st, err := s.mstate(ctx, tenantID, id)
 	if err != nil {
 		return EditorDocument{}, err
 	}
@@ -196,14 +196,14 @@ func (s *MemoryStore) editorOp(tenantID, id uuid.UUID, base *int, op func(st edi
 	if err := op(st); err != nil {
 		return EditorDocument{}, err
 	}
-	return s.meditor(tenantID, id)
+	return s.meditor(ctx, tenantID, id)
 }
 
 // Draft implements Editorial.
-func (s *MemoryStore) Draft(_ context.Context, tenantID, id uuid.UUID) (EditorDocument, error) {
+func (s *MemoryStore) Draft(ctx context.Context, tenantID, id uuid.UUID) (EditorDocument, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.meditor(tenantID, id)
+	return s.meditor(ctx, tenantID, id)
 }
 
 // SaveDraft implements Editorial.
@@ -211,7 +211,7 @@ func (s *MemoryStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, in 
 	if err := in.Validate(); err != nil {
 		return EditorDocument{}, err
 	}
-	return s.editorOp(tenantID, id, in.BaseVersion, func(st editState) error {
+	return s.editorOp(ctx, tenantID, id, in.BaseVersion, func(st editState) error {
 		title, slug, body := st.current()
 		if in.Title != nil {
 			title = *in.Title
@@ -228,7 +228,7 @@ func (s *MemoryStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, in 
 
 // PublishDraft implements Editorial.
 func (s *MemoryStore) PublishDraft(ctx context.Context, tenantID, id uuid.UUID, base *int, action string) (EditorDocument, error) {
-	return s.editorOp(tenantID, id, base, func(st editState) error {
+	return s.editorOp(ctx, tenantID, id, base, func(st editState) error {
 		_, err := s.mpublish(ctx, st, action, false)
 		return err
 	})
@@ -236,7 +236,7 @@ func (s *MemoryStore) PublishDraft(ctx context.Context, tenantID, id uuid.UUID, 
 
 // UnpublishDraft implements Editorial.
 func (s *MemoryStore) UnpublishDraft(ctx context.Context, tenantID, id uuid.UUID, base *int) (EditorDocument, error) {
-	return s.editorOp(tenantID, id, base, func(st editState) error {
+	return s.editorOp(ctx, tenantID, id, base, func(st editState) error {
 		if st.doc.Status != StatusPublished {
 			return ErrNotPublished
 		}
@@ -247,7 +247,7 @@ func (s *MemoryStore) UnpublishDraft(ctx context.Context, tenantID, id uuid.UUID
 
 // Discard implements Editorial.
 func (s *MemoryStore) Discard(ctx context.Context, tenantID, id uuid.UUID, base *int) (EditorDocument, error) {
-	return s.editorOp(tenantID, id, base, func(st editState) error {
+	return s.editorOp(ctx, tenantID, id, base, func(st editState) error {
 		if st.doc.Status != StatusPublished || st.draft == nil {
 			return ErrNothingToDiscard
 		}
@@ -262,7 +262,7 @@ func (s *MemoryStore) Discard(ctx context.Context, tenantID, id uuid.UUID, base 
 
 // RestoreVersion implements Editorial.
 func (s *MemoryStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UUID, version int, base *int) (EditorDocument, error) {
-	return s.editorOp(tenantID, id, base, func(st editState) error {
+	return s.editorOp(ctx, tenantID, id, base, func(st editState) error {
 		v, ok := s.mversion(id, version)
 		if !ok {
 			return ErrNotFound
@@ -309,7 +309,7 @@ func (s *MemoryStore) History(_ context.Context, tenantID, id uuid.UUID, p Histo
 }
 
 // VersionBody implements Editorial.
-func (s *MemoryStore) VersionBody(_ context.Context, tenantID, id uuid.UUID, version int) (Version, error) {
+func (s *MemoryStore) VersionBody(ctx context.Context, tenantID, id uuid.UUID, version int) (Version, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if d, ok := s.byID[id]; !ok || d.TenantID != tenantID {
@@ -319,6 +319,7 @@ func (s *MemoryStore) VersionBody(_ context.Context, tenantID, id uuid.UUID, ver
 	if !ok {
 		return Version{}, ErrNotFound
 	}
+	v.Body = readBody(ctx, s.byID[id].Type, v.Body)
 	return v, nil
 }
 
@@ -360,7 +361,7 @@ func leafContains(raw json.RawMessage, q string) bool {
 }
 
 // Tree implements Editorial.
-func (s *MemoryStore) Tree(_ context.Context, tenantID uuid.UUID, f TreeFilter) ([]TreeItem, error) {
+func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter) ([]TreeItem, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	q := strings.ToLower(strings.TrimSpace(f.Q))
@@ -387,6 +388,7 @@ func (s *MemoryStore) Tree(_ context.Context, tenantID uuid.UUID, f TreeFilter) 
 		if f.Body {
 			it.Body = body
 		}
+		it.read(ctx, f)
 		if q != "" && !strings.Contains(strings.ToLower(it.Title), q) && !strings.Contains(strings.ToLower(it.Slug), q) && !leafContains(it.TitleValue, q) {
 			continue
 		}
@@ -412,7 +414,7 @@ func (s *MemoryStore) SetSchedule(ctx context.Context, tenantID, id uuid.UUID, a
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.mstate(tenantID, id); err != nil {
+	if _, err := s.mstate(ctx, tenantID, id); err != nil {
 		return Schedule{}, err
 	}
 	sc := Schedule{PublishAt: at.UTC(), Editor: changeFrom(ctx).Editor, CreatedAt: s.now().UTC()}
@@ -432,7 +434,7 @@ func (s *MemoryStore) GetSchedule(_ context.Context, tenantID, id uuid.UUID) (Sc
 }
 
 // CancelSchedule implements Editorial.
-func (s *MemoryStore) CancelSchedule(_ context.Context, tenantID, id uuid.UUID) error {
+func (s *MemoryStore) CancelSchedule(ctx context.Context, tenantID, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sc, ok := s.schedules[id]
@@ -453,7 +455,7 @@ func (s *MemoryStore) RunDueSchedules(ctx context.Context, now time.Time, check 
 			continue
 		}
 		ctx := WithChange(ctx, Change{Editor: sc.Editor, Locales: changeFrom(ctx).Locales})
-		st, err := s.mstate(sc.tenant, id)
+		st, err := s.mstate(ctx, sc.tenant, id)
 		if err != nil {
 			delete(s.schedules, id)
 			continue

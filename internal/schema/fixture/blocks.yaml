@@ -7,7 +7,7 @@ blocks:
   - name: rich_text
     fields:
       - { name: value, type: richtext, i18n: true, required: true }
-      - { name: format, type: string } # "portable_text" (default) | "html"
+      - { name: format, type: string } # "portable_text", the only one
 
   - name: video_embed # references a Vimeo video; player-resolution is the consumer's
     fields:

@@ -16,6 +16,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/schema/fixture"
 )
 
 const (
@@ -102,8 +103,8 @@ func TestPatchOperations(t *testing.T) {
 				t.Errorf("headline = %v", h)
 			}
 		}},
-		{"set a key inside a field the document does not have yet", []map[string]any{{"op": "set", "path": "notes.da", "value": "hej"}}, func(t *testing.T, d patchedDoc) {
-			if n, _ := d.Body["notes"].(map[string]any); n["da"] != "hej" {
+		{"set a key inside a field the document does not have yet", []map[string]any{{"op": "set", "path": "notes.da", "value": fixture.Text("hej")}}, func(t *testing.T, d patchedDoc) {
+			if n, _ := d.Body["notes"].(map[string]any); schema.PlainText(n["da"]) != "hej" {
 				t.Errorf("notes = %v", d.Body["notes"])
 			}
 		}},

@@ -498,12 +498,10 @@ func (h *Handlers) previewEnvelope(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("body must be a JSON object"))
 		return
 	}
-	// 🔴 Sanitized exactly as a save would be. This envelope is rendered by the
-	// tenant's frontend inside the editor (visual editing), and until 2026-10-23
-	// it carried the body as typed: `<img src=x onerror=…>` came back unchanged,
-	// so every frontend had to remember to clean it. Now the one server-side
-	// policy that cleans stored content cleans this too.
-	clean, ok := h.sanitizeBody(w, r, in.Type, body)
+	// Checked and normalized as a save would be: the tenant's frontend renders
+	// this inside the editor, so it gets nothing here that it could not get
+	// from a stored document.
+	clean, ok := h.normalizeBody(w, r, in.Type, body)
 	if !ok {
 		return
 	}
@@ -513,7 +511,11 @@ func (h *Handlers) previewEnvelope(w http.ResponseWriter, r *http.Request) {
 		locale = h.defaultLocale
 	}
 	doc := content.Document{TenantID: tid, Type: in.Type, Slug: in.Slug, Title: in.Title, Body: body, Status: content.StatusDraft}
-	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets)
+	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), locale, h.defaultLocale, delivery.NewResolver(h.store, h.assets))
+	if err := env.Err(); err != nil {
+		h.writeErr(w, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, env)
 }
@@ -717,25 +719,37 @@ func (h *Handlers) schemaOne(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dt)
 }
 
-// validateBody checks a document body against its doc-type schema. Schema
-// errors (unknown type / invalid body) map to 400.
-// sanitizeBody strips everything but formatting markup from rich-text fields
-// before a body is stored (defense in depth with the Studio's own sanitizing).
-func (h *Handlers) sanitizeBody(w http.ResponseWriter, r *http.Request, docType string, body json.RawMessage) (json.RawMessage, bool) {
-	clean, err := schema.SanitizeDocument(schema.FromContext(r.Context()), docType, body)
+// normalizeBody is a body as it is stored (schema.NormalizeDocument).
+func (h *Handlers) normalizeBody(w http.ResponseWriter, r *http.Request, docType string, body json.RawMessage) (json.RawMessage, bool) {
+	out, err := schema.NormalizeDocument(schema.FromContext(r.Context()), docType, body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		writeBodyErr(w, err)
 		return nil, false
 	}
-	return clean, true
+	return out, true
 }
 
+// validateBody checks a document body against its doc-type schema.
 func (h *Handlers) validateBody(w http.ResponseWriter, r *http.Request, docType string, body []byte) bool {
 	if err := schema.ValidateDocument(schema.FromContext(r.Context()), docType, body); err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		writeBodyErr(w, err)
 		return false
 	}
 	return true
+}
+
+// writeBodyErr answers for a body that does not fit its type: 400, or 422 when
+// a rich text is not Portable Text, which a client from before 5.0 sends.
+func writeBodyErr(w http.ResponseWriter, err error) {
+	if schema.IsRichText(err) {
+		writeInvalidValue(w, err)
+		return
+	}
+	writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+}
+
+func writeInvalidValue(w http.ResponseWriter, err error) {
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": err.Error()})
 }
 
 // tenant resolves the authoritative tenant from the verified actor. Missing or
@@ -856,7 +870,7 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 	if !h.validateBody(w, r, in.Type, body) {
 		return
 	}
-	if body, ok = h.sanitizeBody(w, r, in.Type, body); !ok {
+	if body, ok = h.normalizeBody(w, r, in.Type, body); !ok {
 		return
 	}
 	if h.altRefused(w, r, tid, in.Type, json.RawMessage(`{}`), body) {
@@ -1028,10 +1042,18 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 	}
 }
 
+// maxJSONBytes caps a JSON request, and with it a document's body.
+const maxJSONBytes = 1 << 20
+
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)) // 1 MiB cap
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBytes))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
+	err := dec.Decode(dst)
+	if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, errBody("the request is larger than 1 MiB"))
+		return false
+	}
+	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody("invalid JSON body"))
 		return false
 	}

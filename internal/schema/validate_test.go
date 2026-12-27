@@ -25,7 +25,7 @@ func TestValidateValidLesson(t *testing.T) {
 		"summary": {"da": "Om alkaner", "en": "About alkanes"},
 		"estimatedMinutes": 20,
 		"body": [
-			{"_type": "rich_text", "_key": "a", "value": {"da": "Hej"}},
+			{"_type": "rich_text", "_key": "a", "value": {"da": [{"_type":"block","children":[{"_type":"span","text":"Hej"}]}]}},
 			{"_type": "quiz", "quizRef": "11111111-1111-1111-1111-111111111111"}
 		]
 	}`
@@ -85,7 +85,7 @@ func TestValidateI18nShape(t *testing.T) {
 func TestValidateNestedColumns(t *testing.T) {
 	body := `{"body": [
 		{"_type": "columns", "columns": [
-			{"content": [{"_type": "rich_text", "value": {"da": "A"}}]},
+			{"content": [{"_type": "rich_text", "value": {"da": [{"_type":"block","children":[{"_type":"span","text":"Hej"}]}]}}]},
 			{"content": [{"_type": "cta", "label": {"da": "Køb"}, "href": "/x"}]}
 		]}
 	]}`
@@ -129,33 +129,24 @@ func TestValidateLandingPageSections(t *testing.T) {
 	}
 }
 
-// An unrecognized rich_text.format is rejected at the door, so it can never
-// reach storage and be routed by a later reader. The denominator is asserted:
-// if someone adds a format value, this test goes red until it is listed here.
-func TestValidateRichTextFormatAllowList(t *testing.T) {
-	accepted := []string{"", formatPortableText, formatHTML}
-	if len(accepted) != len(richTextFormats) {
-		t.Fatalf("denominator: %d values declared in richTextFormats, %d covered here",
-			len(richTextFormats), len(accepted))
-	}
-	for _, format := range accepted {
-		if !richTextFormats[format] {
-			t.Fatalf("denominator: %q covered here but not declared", format)
-		}
-		body := `{"body": [{"_type": "rich_text", "format": "` + format + `", "value": {"da": "Hej"}}]}`
+// rich_text.format says portable_text or nothing. HTML is refused at the door,
+// with an error the API answers with 422.
+func TestRichTextFormatIsPortableText(t *testing.T) {
+	for _, format := range []string{"", formatPortableText} {
+		body := `{"body": [{"_type": "rich_text", "format": "` + format + `", "value": {"da": [{"_type":"block","children":[{"_type":"span","text":"Hej"}]}]}}]}`
 		if err := validate(t, "page", body); err != nil {
 			t.Errorf("format %q rejected: %v", format, err)
 		}
 	}
-	for _, format := range []string{`"HTML"`, `"Html"`, `"html "`, `"prosemirror"`, `42`, `null`, `{}`} {
-		body := `{"body": [{"_type": "rich_text", "format": ` + format + `, "value": {"da": "Hej"}}]}`
+	for _, format := range []string{`"html"`, `"HTML"`, `"Html"`, `"html "`, `"prosemirror"`, `42`, `null`, `{}`} {
+		body := `{"body": [{"_type": "rich_text", "format": ` + format + `, "value": {"da": [{"_type":"block","children":[{"_type":"span","text":"Hej"}]}]}}]}`
 		err := validate(t, "page", body)
 		if err == nil {
 			t.Errorf("format %s accepted", format)
 			continue
 		}
-		if !errors.Is(err, ErrInvalid) {
-			t.Errorf("format %s: want ErrInvalid, got %v", format, err)
+		if !IsRichText(err) || !errors.Is(err, ErrInvalid) {
+			t.Errorf("format %s: want ErrRichText, got %v", format, err)
 		}
 	}
 }

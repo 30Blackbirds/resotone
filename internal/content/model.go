@@ -77,5 +77,29 @@ func checkModel(ctx context.Context, tx pgx.Tx) error {
 // a version as it was, so an asset field that was switched since holds the other
 // shape there; what a single field has no room for is still in that version.
 func fitVersion(ctx context.Context, docType string, body json.RawMessage) (json.RawMessage, error) {
-	return schema.FromContext(ctx).FitAssets(docType, body)
+	return schema.FromContext(ctx).FitAssets(docType, readBody(ctx, docType, body))
+}
+
+// readBody is a stored body with every rich text in its one format, so what an
+// older version stored reads right before richtext-backfill has rewritten it.
+// A body that cannot be read is given as it is.
+func readBody(ctx context.Context, docType string, body json.RawMessage) json.RawMessage {
+	res, err := schema.FromContext(ctx).ReadRichText(docType, body)
+	if err != nil {
+		return body
+	}
+	return res.Body
+}
+
+// read gives the item's body, and the field its title is in, as readBody does.
+func (it *TreeItem) read(ctx context.Context, f TreeFilter) {
+	it.Body = readBody(ctx, it.Type, it.Body)
+	field := f.TitleFields[it.Type]
+	if field == "" || len(it.TitleValue) == 0 {
+		return
+	}
+	one, err := json.Marshal(map[string]json.RawMessage{field: it.TitleValue})
+	if err == nil {
+		it.TitleValue = fieldValue(readBody(ctx, it.Type, one), field)
+	}
 }

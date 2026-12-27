@@ -196,10 +196,10 @@ func (s *seeder) run() error {
 // seedBlog inserts three blog posts in Danish and English, so a blog front end renders
 // real content. The people, band, album and venue in them are invented: they are taken from
 // internal/testfake (rockfaker, seed 42), and addresses are under example.com.
-// rich_text uses format:html for headings, quotes and emphasis.
+// The texts are written here as HTML, which doc turns into Portable Text.
 func (s *seeder) seedBlog() error {
 	html := func(da, en string) map[string]any {
-		return block("rich_text", map[string]any{"format": "html", "value": daEn(da, en)})
+		return block("rich_text", map[string]any{"value": daEn(da, en)})
 	}
 	posts := []struct {
 		slug, title, author, category string
@@ -342,19 +342,25 @@ func (s *seeder) asset(a media.Asset) (uuid.UUID, error) {
 	return created.ID, nil
 }
 
-// doc validates a body against its schema, sanitizes it as a save through the
-// editor API would, creates + publishes it, and returns its id.
+// doc turns the texts of a body into Portable Text, checks and normalizes it as
+// a save through the editor API would, creates + publishes it, and returns its
+// id.
 func (s *seeder) doc(typ, slug, title string, body map[string]any) (uuid.UUID, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return uuid.Nil, err
 	}
+	read, err := s.reg.ReadRichText(typ, raw)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("seed %s/%s: %w", typ, slug, err)
+	}
+	raw = read.Body
 	if err := schema.ValidateDocument(s.reg, typ, raw); err != nil {
 		return uuid.Nil, fmt.Errorf("seed %s/%s invalid: %w", typ, slug, err)
 	}
-	raw, err = schema.SanitizeDocument(s.reg, typ, raw)
+	raw, err = schema.NormalizeDocument(s.reg, typ, raw)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("seed sanitize %s/%s: %w", typ, slug, err)
+		return uuid.Nil, fmt.Errorf("seed normalize %s/%s: %w", typ, slug, err)
 	}
 	d, err := s.store.Create(s.ctx, s.tenant, content.CreateInput{Type: typ, Slug: slug, Title: title, Body: raw})
 	if errors.Is(err, content.ErrSlugConflict) {

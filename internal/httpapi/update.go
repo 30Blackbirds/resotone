@@ -88,12 +88,12 @@ func (h *Handlers) liveEditRefused(w http.ResponseWriter, r *http.Request, tid u
 }
 
 // checkedBody is raw as it may be stored in existing: valid for the document's
-// type and sanitized. Anything else is answered here.
+// type and normalized. Anything else is answered here.
 func (h *Handlers) checkedBody(w http.ResponseWriter, r *http.Request, tid uuid.UUID, existing content.Document, raw json.RawMessage) (*json.RawMessage, bool) {
 	if !h.validateBody(w, r, existing.Type, raw) {
 		return nil, false
 	}
-	clean, ok := h.sanitizeBody(w, r, existing.Type, raw)
+	clean, ok := h.normalizeBody(w, r, existing.Type, raw)
 	if !ok || h.altRefused(w, r, tid, existing.Type, existing.Body, clean) {
 		return nil, false
 	}

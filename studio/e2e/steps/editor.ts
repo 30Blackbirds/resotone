@@ -1,7 +1,7 @@
 // Steps about the components of a page: choosing one in Layers, on the page or
 // in the panel, and adding, copying and deleting one (US-R112 to US-R118).
 import { expect, type Locator, type Page } from '@playwright/test'
-import { band, text, tour } from '../../test/fake'
+import { band, richText, text, tour } from '../../test/fake'
 import { seed } from '../support/seed'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { CAMPAIGN, makePage, subject, subjects } from './content'
@@ -27,7 +27,7 @@ Given('the project has a page with a banner, two cards in a grid and a text', as
   await seed.component(inst, s, p, 'grid', 'nestable', [{ name: 'items', type: 'blocks', label: 'Items', allow: ['card'], minItems: 1, maxItems: 3 }])
   await seed.component(inst, s, p, 'prose', 'nestable', [{ name: 'words', type: 'richtext', label: 'Words' }])
   await seed.component(inst, s, p, CAMPAIGN, 'content_type', [{ name: 'body', type: 'blocks', label: 'Body', allow: ['banner', 'grid', 'prose'] }])
-  const body = [{ _type: 'banner', headline: HEADLINE }, { _type: 'grid', items: cards() }, { _type: 'prose', words: `<p>${PROSE}</p>` }]
+  const body = [{ _type: 'banner', headline: HEADLINE }, { _type: 'grid', items: cards() }, { _type: 'prose', words: richText(PROSE) }]
   subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { body }))
 })
 
@@ -156,7 +156,7 @@ Then('I can read {string} and not change it', async ({ page }, label: string) =>
 Then('I can read the text without a toolbar, and not change it', async ({ page }) => {
   await expect(panel(page).getByText(PROSE)).toBeVisible()
   await expect(panel(page).locator('[contenteditable="true"]')).toHaveCount(0)
-  await expect(panel(page).getByRole('button', { name: 'B', exact: true })).toHaveCount(0)
+  await expect(panel(page).getByRole('button', { name: 'Bold', exact: true })).toHaveCount(0)
 })
 
 Then('there is nothing to add, move, copy or delete a component with', async ({ page }) => {

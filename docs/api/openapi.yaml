@@ -640,13 +640,77 @@ components:
             type: string
         data:
           type: object
+          description: The fields by name. A `richtext` field is a RichText.
         components:
           type: array
+          description: The components in order. A `richtext` field of one is a RichText.
           items:
             type: object
         localeFallback:
           type: boolean
           description: Present and true when a field fell back to the default locale.
+    RichText:
+      description: Portable Text, the one form of a rich text (docs/api/rich-text.md). A string of
+        HTML, as before 5.0, is refused with 422 and code invalid_value. Items of another _type are
+        kept and delivered as they are.
+      type: array
+      items:
+        type: object
+        required: [_type]
+        properties:
+          _type:
+            type: string
+            description: block, image, or the type of an object of another tool.
+          _key:
+            type: string
+          style:
+            type: string
+            description: normal, h1 to h6, blockquote or code; others are kept.
+          listItem:
+            type: string
+            description: bullet or number.
+          level:
+            type: integer
+            minimum: 1
+            maximum: 32
+          markDefs:
+            type: array
+            description: What the marks of the spans name by _key. A link is written as {kind, target,
+              newTab} and delivered with href, or with page {id, type, slug}. An address starts with
+              http://, https:// or mailto:.
+            items:
+              type: object
+              required: [_type, _key]
+          children:
+            type: array
+            items:
+              type: object
+              required: [_type]
+              properties:
+                _type:
+                  type: string
+                _key:
+                  type: string
+                text:
+                  type: string
+                marks:
+                  type: array
+                  items:
+                    type: string
+          asset:
+            description: Of an image, the file's id when written and the file when delivered.
+      example:
+      - _type: block
+        style: normal
+        markDefs:
+        - _type: link
+          _key: l1
+          kind: url
+          target: https://example.com
+        children:
+        - _type: span
+          text: Hello
+          marks: [strong, l1]
     CatalogItem:
       description: A published document in a list. Optional properties appear only when the doc type
         has the matching field.
@@ -3345,7 +3409,7 @@ paths:
           description: "Not found for this tenant"
     put:
       summary: "Save the draft"
-      description: "Nothing goes live. A published document becomes \"changed\". Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken; one with other characters than a-z, 0-9 and single hyphens is a 400 with code invalid_slug. An empty required field or a broken field rule does not stop a draft, only publishing; a value of the wrong type is a 422 with code invalid_value. An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
+      description: "Nothing goes live. A published document becomes \"changed\". Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken; one with other characters than a-z, 0-9 and single hyphens is a 400 with code invalid_slug. An empty required field or a broken field rule does not stop a draft, only publishing; a value of the wrong type is a 422 with code invalid_value, and so is a rich text that is not Portable Text (RichText). An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
       security:
       - editorJWT: []
       responses:
@@ -3359,6 +3423,8 @@ paths:
           description: "Not found for this tenant"
         '409':
           description: "Version conflict, slug taken, in the bin, or the fields changed meanwhile (code model_changed)"
+        '413':
+          description: "The request is larger than 1 MiB"
         '422':
           description: "A value of the wrong type (code invalid_value), or an image without alt text where it is required (alt_required)"
     parameters:

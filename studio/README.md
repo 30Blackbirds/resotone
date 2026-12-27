@@ -18,13 +18,25 @@ editor, many domains.
 ## Status (Fase 4 — editor-shell)
 
 GT-independent core: shell + schema-driven nav + document list + generic
-document editor (scalars + field-level da/en). **Sequenced next** (waiting on
-[grundtone] GTRichText organism + [designer] product-grade design):
+document editor (scalars + field-level da/en). **Sequenced next**:
 
-- Rich-text block editor (GTRichText) — currently a plain textarea.
 - grundtone theme mapped onto the theming variables.
 - A picker for reference fields (they currently take an id).
 - Email doc-type authoring (Beslutning R amendment).
+
+## Rich text
+
+The value is Portable Text ([docs/api/rich-text.md](../docs/api/rich-text.md)), edited with TipTap:
+
+- `app/utils/richText/convert.ts` — to and from the editor's document. A block nobody changed comes
+  back as the very value it was; in a changed one, everything unknown is carried along.
+- `app/utils/richText/schema.ts` — what the editor can hold, its keys and its paste rules. It holds
+  every text there is; the field's **Allowed formatting** decides what can be made or pasted.
+- `app/components/RichTextField.vue` — the toolbar and the boxes. It is fetched with the first rich
+  text shown. TipTap's own undo is off: the page has the one history.
+
+It is not `GTRichText`, which drops formatting it does not know, asks for links by address only and
+has an undo of its own. Its style classes are used, so the two look the same.
 
 ## The components of a page
 

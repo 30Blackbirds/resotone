@@ -20,7 +20,7 @@ func TestBuildEnvelopeMediaEmbedBlock(t *testing.T) {
 	}
 	body, _ := json.Marshal(map[string]any{"body": []any{map[string]any{"_type": "media_embed", "embed": stored}}})
 	doc := content.Document{ID: uuid.New(), Type: "post", Slug: "p", Title: "P", Version: 1, Body: body}
-	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", Resolver{Assets: fakeAssets{}})
 	if len(env.Components) != 1 || env.Components[0]["_type"] != "media_embed" {
 		t.Fatalf("components = %+v", env.Components)
 	}

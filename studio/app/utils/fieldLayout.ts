@@ -4,6 +4,7 @@
 // it publishes (internal/schema/layout.go).
 import type { InjectionKey, Ref } from 'vue'
 import type { Field, FieldType } from '~/composables/useResonans'
+import { hasText } from '~/utils/richText/portableText'
 import type { Translate } from '~/utils/shell'
 
 /** The group of a field that names none. */
@@ -45,7 +46,7 @@ export function groupFields(fields: Field[]): FieldGroup[] {
 export function filledIn(f: Field, v: unknown, locale = ''): boolean {
   if (v === undefined || v === null) return false
   if (typeof v === 'string') return v.trim() !== ''
-  if (Array.isArray(v)) return v.length > 0
+  if (Array.isArray(v)) return f.type === 'richtext' ? hasText(v) : v.length > 0
   if (typeof v === 'object') {
     const o = v as Record<string, unknown>
     if (f.type === 'link') return filledIn({ ...f, type: 'string' }, o.target)

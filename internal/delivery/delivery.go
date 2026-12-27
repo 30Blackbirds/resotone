@@ -337,7 +337,11 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		items := make([]Envelope, 0, len(docs))
 		x := h.newExpander(r.Context(), tid, locale)
 		for _, d := range docs {
-			env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets, sel)
+			env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, x.res, sel)
+			if env.err != nil {
+				h.writeErr(w, env.err)
+				return
+			}
 			if tree != nil {
 				x.expandEnvelope(env, tree, sel)
 			}
@@ -350,7 +354,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 	} else {
 		items := make([]map[string]any, 0, len(docs))
 		for _, d := range docs {
-			env := BuildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets)
+			env := BuildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, Resolver{Assets: h.assets})
 			items = append(items, summarize(d, env))
 		}
 		resp["items"] = items
@@ -583,7 +587,7 @@ func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uui
 		}
 		key = append(key, "fields:"+q.Get("fields"))
 	}
-	env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets, sel)
+	env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, NewResolver(h.store, h.assets), sel)
 	if err := h.withNavigation(r.Context(), tid, env, schema.FromContext(r.Context())); err != nil {
 		h.writeErr(w, err)
 		return
@@ -634,7 +638,7 @@ func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Enve
 		if err != nil {
 			continue
 		}
-		modEnv := BuildEnvelope(ctx, tid, modDoc, schema.FromContext(ctx), locale, h.defaultLocale, h.assets)
+		modEnv := BuildEnvelope(ctx, tid, modDoc, schema.FromContext(ctx), locale, h.defaultLocale, Resolver{Assets: h.assets})
 		node := map[string]any{"id": modEnv.ID, "slug": modEnv.Slug, "title": modEnv.Data["title"], "order": i}
 
 		rawLessons, _ := modEnv.Data["lessons"].([]any)
@@ -644,7 +648,7 @@ func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Enve
 			if err != nil {
 				continue
 			}
-			lesEnv := BuildEnvelope(ctx, tid, lesDoc, schema.FromContext(ctx), locale, h.defaultLocale, h.assets)
+			lesEnv := BuildEnvelope(ctx, tid, lesDoc, schema.FromContext(ctx), locale, h.defaultLocale, Resolver{Assets: h.assets})
 			lesson := map[string]any{"id": lesEnv.ID, "slug": lesEnv.Slug, "title": lesEnv.Data["title"], "order": j}
 			if dur, ok := lesEnv.Data["estimatedMinutes"]; ok {
 				lesson["durationEstimate"] = dur
@@ -663,11 +667,15 @@ func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Enve
 // It holds the same conditions as GetPublished, because store.Get does not: Get
 // also returns a document in the bin, and binning keeps status "published".
 func (h *Handlers) publishedByID(ctx context.Context, tid uuid.UUID, idStr string) (content.Document, error) {
+	return publishedByID(ctx, h.store, tid, idStr)
+}
+
+func publishedByID(ctx context.Context, store content.Store, tid uuid.UUID, idStr string) (content.Document, error) {
 	id, err := uuid.Parse(idStr)
 	if err != nil {
 		return content.Document{}, content.ErrNotFound
 	}
-	d, err := h.store.Get(ctx, tid, id)
+	d, err := store.Get(ctx, tid, id)
 	if err != nil {
 		return content.Document{}, err
 	}
@@ -770,11 +778,6 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 	if !h.serves(w, r, tid) {
 		return
 	}
-	d, err := h.store.GetBySlug(r.Context(), tid, typ, slug)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
 	// The project comes from the token, not from a key, so its model is
 	// loaded here rather than by withRegistry.
 	reg, err := h.registryOf(r, tid)
@@ -782,7 +785,12 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	env := BuildEnvelope(r.Context(), tid, d, reg, h.locale(r), h.defaultLocale, h.assets)
+	d, err := h.store.GetBySlug(schema.WithRegistry(r.Context(), reg), tid, typ, slug)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	env := BuildEnvelope(r.Context(), tid, d, reg, h.locale(r), h.defaultLocale, NewResolver(h.store, h.assets))
 	if err := h.withNavigation(r.Context(), tid, env, reg); err != nil {
 		h.writeErr(w, err)
 		return

@@ -68,6 +68,9 @@ func validateFields(r *Registry, owner string, fields []Field, obj map[string]an
 }
 
 func validateValue(r *Registry, f Field, v any, path string) error {
+	if f.Type == TypeRichText {
+		return validateRichField(f, v, path)
+	}
 	// Field-level i18n: translated scalars carry a locale-keyed object.
 	if f.I18n && isI18nScalar(f.Type) {
 		if _, ok := v.(map[string]any); !ok {
@@ -107,8 +110,6 @@ func validateValue(r *Registry, f Field, v any, path string) error {
 		if _, err := normalizeEmbed(v); err != nil {
 			return fmt.Errorf("%w: field %s: %w", ErrInvalid, path, err)
 		}
-	case TypeRichText:
-		// Lenient: rich text may be a string or structured (portable-text-like).
 	case TypeNumber:
 		if _, ok := v.(float64); !ok {
 			return fmt.Errorf("%w: field %s must be a number", ErrInvalid, path)
@@ -185,25 +186,8 @@ func validateBlocks(r *Registry, f Field, v any, path string) error {
 		if !allow[bt] || !known {
 			continue // flagged by CheckRules (not allowed / unknown component), not refused
 		}
-		// rich_text.format decides which sanitizer runs, so an unrecognized
-		// value is rejected here rather than silently routed. This gate is
-		// effective because both write paths validate BEFORE they sanitize
-		// (measured: internal/httpapi/httpapi.go:705 and :741).
-		//
-		// What this gate adds over the field typing that already ran: measured
-		// by disarming it, 5 of 7 bad values got through — the unknown strings
-		// ("HTML", "Html", "html ", "prosemirror") and explicit null. 42 and {}
-		// were still rejected by the string field type, so this gate is not
-		// what keeps those out. Null matters because the sanitizer's type
-		// assertion reads it as absent and picks the structured path.
-		if bt == "rich_text" {
-			if raw, present := blk["format"]; present {
-				format, isString := raw.(string)
-				if !isString || !richTextFormats[format] {
-					return fmt.Errorf("%w: %s[%d]:%s format %v unknown (want %q or %q)",
-						ErrInvalid, path, i, bt, raw, formatPortableText, formatHTML)
-				}
-			}
+		if raw, set := blk["format"]; set && bt == richTextComponent && raw != formatPortableText && raw != "" {
+			return richErr(fmt.Sprintf("%s[%d]:%s.format", path, i, bt), "must be %q or left out: every rich text is Portable Text", formatPortableText)
 		}
 		if err := validateFields(r, bt, def.Fields, blk, fmt.Sprintf("%s[%d]:%s", path, i, bt)); err != nil {
 			return err

@@ -31,7 +31,7 @@ provide(COMPONENT_EDITOR, {
   async add(...what: Parameters<ComponentEditor['add']>) {
     props.editor.add(...what)
     await nextTick()
-    focusControl(root.value?.querySelector<HTMLElement>('.cp__fields'))
+    await focusControl(root.value?.querySelector<HTMLElement>('.cp__fields'))
   },
 })
 provide(SELECTED_PATH, props.editor.selectedPath)
