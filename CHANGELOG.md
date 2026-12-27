@@ -1,3 +1,15 @@
+# [4.3.0](https://github.com/30blackbirds/resotone/compare/v4.2.0...v4.3.0) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** move Studio to Grundtone 3.20 and drop our own workarounds ([9c3e006](https://github.com/30blackbirds/resotone/commit/9c3e0066b62e1899eb17f8bd41e81258d12c7fdb))
+
+
+### Features
+
+* say which rule a field breaks while typing, and edit one language at a time ([ca32292](https://github.com/30blackbirds/resotone/commit/ca32292ac945f73b4144cd655cfb857edf76273a))
+
 # [4.2.0](https://github.com/30blackbirds/resotone/compare/v4.1.0...v4.2.0) (2026-12-27)
 
 
