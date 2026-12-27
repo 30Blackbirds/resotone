@@ -22,10 +22,23 @@ document editor (scalars + field-level da/en). **Sequenced next** (waiting on
 [grundtone] GTRichText organism + [designer] product-grade design):
 
 - Rich-text block editor (GTRichText) — currently a plain textarea.
-- Visual block editor + palette (blocks/array fields currently use a JSON editor).
 - grundtone theme mapped onto the theming variables.
 - Asset picker (asset/reference fields currently take an id).
 - Email doc-type authoring (Beslutning R amendment).
+
+## The components of a page
+
+One selection is shared by the page, **Layers** and the panel, for a page and for a global alike:
+
+- `app/utils/editor/componentTree.ts` — where the components of a body are, and adding, moving,
+  copying and removing one. Pure functions; a component is known by its `_key`, never by its place.
+- `app/composables/useComponentEditor.ts` — the selection, the limits of a field (**Fewest** and
+  **Most**) and what a change says. Every change is one step of `useDraftEditor`'s undo.
+- `app/components/editor/ComponentPanel.vue` — the path, the buttons and the fields of the selected
+  component. `ComponentList.vue` is a field that holds components, `LayersPanel.vue` the tree.
+
+A project without a site to preview gets a generic preview, whose cards can be clicked too. On a real
+site, a click selects a component when the page includes the bridge (`internal/bridge`).
 
 ## Dev
 

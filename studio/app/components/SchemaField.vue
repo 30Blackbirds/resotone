@@ -2,27 +2,29 @@
 import { GTIcon } from '@grundtone/vue'
 import AssetGallery from '~/components/editor/AssetGallery.vue'
 import AssetPicker from '~/components/editor/AssetPicker.vue'
-import FieldForm from '~/components/editor/FieldForm.vue'
+import ComponentList from '~/components/editor/ComponentList.vue'
 import LinkField from '~/components/editor/LinkField.vue'
 import OptionField from '~/components/editor/OptionField.vue'
 import { CONTENT_LOCALES, fieldLabel, MARK_EMPTY } from '~/utils/components'
-import { filledIn } from '~/utils/fieldLayout'
+import { COMPONENT_EDITOR } from '~/composables/useComponentEditor'
+import { fieldsOf, holdsComponents } from '~/utils/editor/componentTree'
+import { filledIn, SELECTED_PATH } from '~/utils/fieldLayout'
 import { fieldKinds } from '~/utils/media'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 // SchemaField renders ONE schema field into an input, driven entirely by the
 // field definition (type + i18n). This is the core of the schema-driven editor:
 // no content type is hardcoded. Scalars + i18n render as inputs; `richtext` uses
-// the rich-text editor; `blocks` uses the visual BlockEditor. `array`
-// still falls back to a validated JSON editor (next increment). blockDefs is the
-// schema block-registry, threaded down so BlockEditor can render nested blocks.
+// the rich-text editor; a field that holds components lists them, and each is
+// edited on its own (ComponentPanel). `array` still falls back to a validated
+// JSON editor (next increment). blockDefs are the project's components.
 // `path` is the field's location in the document body ("seoTitle",
 // "body.2.heading"). Visual editing uses it to jump from a click in the preview
 // to this field; it is optional so the field still works outside the editor.
 const { t } = useT()
 // locale: show a translated field in this language only (a language menu
 // outside chooses it); without it every language is shown.
-const props = defineProps<{ field: Field; modelValue: unknown; blockDefs?: BlockType[]; path?: string; locale?: string }>()
+const props = defineProps<{ field: Field; modelValue: unknown; blockDefs?: BlockType[]; path?: string; locale?: string; /** Shown instead of the field's own label. */ heading?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [unknown] }>()
 
 // The field's label as editors see it; every input of the field is named by it.
@@ -33,13 +35,22 @@ const shownLocales = computed(() => (props.locale ? [props.locale] : [...CONTENT
 // The field is empty and blocks publishing (US-R132).
 const markEmpty = inject(MARK_EMPTY, null)
 const { info } = useInstallation()
-const missing = computed(
-  () =>
-    !!markEmpty?.value &&
-    !!props.field.required &&
-    props.field.type !== 'component' && // its own fields are what is empty
-    !filledIn(props.field, props.modelValue, info.value?.defaultLocale),
-)
+const missing = computed(() => {
+  if (!markEmpty?.value || filledIn(props.field, props.modelValue, info.value?.defaultLocale)) return false
+  // Publishing takes a missing single component as one with nothing filled in,
+  // so it is the required fields inside it that are empty (US-R233).
+  return props.field.type === 'component'
+    ? fieldsOf(props.field.component ?? '', props.blockDefs ?? []).some((f) => f.required)
+    : !!props.field.required
+})
+
+const holds = computed(() => holdsComponents(props.field))
+// A Viewer reads: every control in the field is off (US-R113). A list of
+// components is not one, since its rows only select.
+const canEdit = inject(COMPONENT_EDITOR, null)?.canEdit
+const locked = computed(() => canEdit?.value === false && !holds.value)
+
+const selected = inject(SELECTED_PATH, null)
 
 // i18n string/text render as per-locale inputs; i18n richtext gets its own
 // per-locale rich-text editors (handled separately below).
@@ -104,13 +115,6 @@ function commitJson() {
 
 const scalar = computed(() => String(props.modelValue ?? ''))
 
-// The one component a Component field holds (US-R233).
-const component = computed(() => props.blockDefs?.find((b) => b.name === props.field.component))
-const componentValue = computed(() => (props.modelValue && typeof props.modelValue === 'object' ? (props.modelValue as Record<string, unknown>) : {}))
-function setInside(name: string, v: unknown) {
-  set({ ...componentValue.value, _type: props.field.component, [name]: v })
-}
-
 // A reference says which types it takes: several, or the older single one.
 const refTypes = computed(() => (props.field.refs?.length ? props.field.refs : [props.field.ref ?? '']).join(', '))
 
@@ -173,9 +177,15 @@ const urlInvalid = computed(() => {
 </script>
 
 <template>
-  <div class="rz-field" :data-field-path="path">
+  <component
+    :is="locked ? 'fieldset' : 'div'"
+    class="rz-field"
+    :class="{ 'rz-field--on': path && selected === path }"
+    :disabled="locked || undefined"
+    :data-field-path="path"
+  >
     <label :id="labelId" class="rz-field__label">
-      {{ fieldName }}
+      {{ heading ?? fieldName }}
       <span v-if="field.required" style="color: var(--rz-danger)">*</span>
       <span class="rz-chip" v-if="field.i18n">i18n</span>
       <span class="rz-chip">{{ field.type }}</span>
@@ -205,7 +215,7 @@ const urlInvalid = computed(() => {
     <template v-else-if="isI18nRich">
       <div v-for="loc in shownLocales" :key="loc" style="margin-bottom: 8px">
         <div class="rz-field__hint" style="margin-bottom: 3px">{{ loc }}</div>
-        <RichTextField :model-value="i18nVal(loc)" @update:model-value="(v: string) => setI18n(loc, v)" />
+        <RichTextField :model-value="i18nVal(loc)" :readonly="locked" @update:model-value="(v: string) => setI18n(loc, v)" />
       </div>
     </template>
 
@@ -213,6 +223,7 @@ const urlInvalid = computed(() => {
     <RichTextField
       v-else-if="field.type === 'richtext'"
       :model-value="scalar"
+      :readonly="locked"
       @update:model-value="(v: unknown) => set(v)"
     />
 
@@ -282,18 +293,6 @@ const urlInvalid = computed(() => {
     </template>
     <OptionField v-else-if="field.type === 'enum'" :field="field" :labelled-by="labelId" :model-value="modelValue" @update:model-value="set" />
     <LinkField v-else-if="field.type === 'link'" :field="field" :name="fieldName" :model-value="modelValue" @update:model-value="set" />
-    <div v-else-if="field.type === 'component'" class="rz-field__inside">
-      <FieldForm
-        v-if="component"
-        :fields="component.fields"
-        :values="componentValue"
-        :block-defs="blockDefs"
-        :path="path"
-        :locale="locale"
-        @update="setInside"
-      />
-      <p v-else class="rz-field__hint">{{ t('unknown block, not in the schema') }}</p>
-    </div>
     <label v-else-if="field.type === 'boolean'" style="display: flex; gap: 8px; align-items: center">
       <input
         type="checkbox"
@@ -319,16 +318,8 @@ const urlInvalid = computed(() => {
       @input="set(($event.target as HTMLInputElement).value)"
     />
 
-    <!-- blocks: visual block editor -->
-    <BlockEditor
-      v-else-if="field.type === 'blocks'"
-      :model-value="modelValue"
-      :allow="field.allow"
-      :block-defs="blockDefs || []"
-      :path="path"
-      :locale="locale"
-      @update:model-value="(v: unknown) => set(v)"
-    />
+    <!-- components: a list to choose from, or the one there is -->
+    <ComponentList v-else-if="holds" :field="field" :path="path ?? field.name" :labelled-by="labelId" />
 
     <!-- array of strings: multi-select when options are declared, else chips -->
     <template v-else-if="isStringList && field.options?.length">
@@ -365,12 +356,17 @@ const urlInvalid = computed(() => {
       {{ t('{field} is required. The document cannot be published while it is empty.', { field: fieldName }) }}
     </p>
     <p v-if="field.help" class="rz-field__hint">{{ field.help }}</p>
-  </div>
+  </component>
 </template>
 
 <style scoped>
-.rz-field__inside {
-  padding-left: 12px;
-  border-left: 2px solid var(--rz-border);
+fieldset.rz-field {
+  min-width: 0;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}
+.rz-field--on > .rz-field__label {
+  color: var(--rz-primary);
 }
 </style>

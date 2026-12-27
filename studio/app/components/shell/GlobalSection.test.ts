@@ -29,7 +29,8 @@ stubNuxt()
 const role = ref<string | null>('publisher')
 vi.stubGlobal('useWorkspace', () => ({ role, projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
-vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [] }), documentProblems: async () => [] }))
+vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
+vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [{ name: 'column', fields: [{ name: 'heading', type: 'string', useAsTitle: true }] }] }), documentProblems: async () => [] }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
 vi.stubGlobal('useMediaOverlay', (await import('~/composables/useMediaOverlay')).useMediaOverlay)
 
@@ -253,6 +254,44 @@ describe('who adds a navigation (US-R153 AC-5)', () => {
     await type('foot-menu', 'name')
     await press('Add')
     expect(globals.map((g) => g.component.name)).toContain('foot-menu')
+  })
+})
+
+describe('components in a global (US-R115, US-R116)', () => {
+  const columns = [band(1), band(2)].map((b, i) => ({ _type: 'column', _key: `c${i}`, heading: b.name }))
+  const labelled = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)
+  async function openColumns() {
+    globals[0]!.component.fields.push({ name: 'columns', type: 'blocks', allow: ['column'], maxItems: 3 })
+    api.draft.mockResolvedValueOnce(document_({ tagline: text(0), columns }))
+    await openGlobal()
+    await press(`column · ${band(1).name}`)
+  }
+
+  it('are edited with the panel of a page: chosen, duplicated, deleted, undone and saved', async () => {
+    await openColumns()
+    expect(document.querySelector('h4')!.textContent).toBe('column')
+    labelled('Duplicate')!.click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('At most 3 components')
+    labelled('Delete')!.click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('Deleted column')
+    await press(`column · ${band(2).name}`)
+    labelled('Delete')!.click()
+    await flushPromises()
+    await press('Undo')
+    labelled('Move up')!.click()
+    await flushPromises()
+    await save()
+    expect(api.saveDraft).toHaveBeenCalledWith('site', expect.objectContaining({ body: { tagline: text(0), columns: [columns[1], columns[0]] } }))
+  })
+
+  it('are only read by a Viewer', async () => {
+    role.value = 'viewer'
+    await openColumns()
+    expect(document.querySelector('h4')!.textContent).toBe('column')
+    for (const name of ['Move up', 'Duplicate', 'Delete']) expect(labelled(name)).toBeNull()
+    expect(button('Add component')).toBeUndefined()
   })
 })
 

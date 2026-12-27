@@ -32,13 +32,15 @@ const props = defineProps<{
   selectedKey?: string
   // Whether the person may change the page, so may type on it (US-R114).
   canEdit?: boolean
+  /** The preview has the whole editor to itself; Esc gives the panels back. */
+  fullscreen?: boolean
 }>()
 const emit = defineEmits<{
   select: [path: string]
   selectKey: [key: string]
   text: [path: string, value: string]
-  back: []
   'update:locale': [locale: string]
+  'update:fullscreen': [on: boolean]
 }>()
 
 const { t } = useT()
@@ -53,7 +55,10 @@ const connected = ref(false)
 const bridgeVersion = ref(BRIDGE_VERSION)
 const capabilities = ref<string[]>([])
 const canInline = computed(() => capabilities.value.includes('inline'))
-// "Edit text on the page" is off by default (US-R114, C10).
+// The site is there, so what its bridge has not announced it does not have.
+const loaded = ref(false)
+const noInline = computed(() => !canInline.value && (fallback.value || connected.value || loaded.value))
+// "Edit text on the page" is off by default (US-R114).
 const inline = ref(false)
 const stalled = ref(false)
 const heartbeat = new Heartbeat(
@@ -65,6 +70,7 @@ function resetBridge() {
   bridgeVersion.value = BRIDGE_VERSION
   capabilities.value = []
   inline.value = false
+  loaded.value = false
   heartbeat.stop()
 }
 const viewports = computed(() => [
@@ -89,10 +95,8 @@ const srcdoc = ref('')
 // window instead (parseBridgeMessage checks e.source).
 const peerOrigin = computed(() => (fallback.value ? 'null' : props.settings.previewOrigin))
 
-// Fullscreen: the preview takes the whole canvas; Esc returns to the split view.
-const fullscreen = ref(false)
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && fullscreen.value) fullscreen.value = false
+  if (e.key === 'Escape' && props.fullscreen) emit('update:fullscreen', false)
 }
 
 async function load() {
@@ -114,7 +118,7 @@ async function load() {
         muted: v('--rz-text-muted'),
         primary: v('--rz-primary'),
       },
-      t('Selected block'),
+      t('Selected component'),
     )
     return
   }
@@ -189,7 +193,7 @@ function onMessage(e: MessageEvent) {
 // v1 selects by value path, v2 by component key.
 function sendSelection() {
   if (bridgeVersion.value >= 2) send({ type: 'select', key: props.selectedKey || null })
-  else if (props.selected) send({ type: 'select', path: props.selected })
+  else send({ type: 'select', path: props.selected })
 }
 
 watch(
@@ -258,62 +262,58 @@ onBeforeUnmount(() => {
         class="pv__reload"
         :title="fullscreen ? t('Back to split view (Esc)') : t('Fullscreen')"
         :aria-pressed="fullscreen"
-        @click="fullscreen = !fullscreen"
+        @click="emit('update:fullscreen', !fullscreen)"
       >
         {{ fullscreen ? t('Split view') : t('Fullscreen') }}
       </button>
       <button type="button" class="pv__reload" :title="t('Reload preview')" @click="load">{{ t('Reload') }}</button>
     </div>
     <p v-if="error" class="pv__error">{{ error }}</p>
-    <div v-if="!fallback" class="pv__inline">
+    <div class="pv__inline">
       <GTCheckbox
         v-model="inline"
         :label="t('Edit text on the page')"
         :disabled="!canInline || !canEdit || stalled"
-        :help-text="connected && !canInline ? t('This site does not support editing on the page') : undefined"
+        :help-text="noInline ? t('This site does not support editing on the page') : undefined"
       />
     </div>
     <GTAlert v-if="stalled" variant="warning">{{ t('The site stopped answering. You can keep editing in the panel.') }}</GTAlert>
-    <div class="pv__grid" :class="{ 'pv__grid--full': fullscreen }">
-      <div v-show="!fullscreen" class="pv__ed">
-        <slot name="editor" />
+    <div class="pv__render" :class="{ 'pv__render--generic': fallback }">
+      <!-- Outside the iframe: the sandboxed document may not navigate, the link must. -->
+      <div v-if="fallback" class="pv__gbanner">
+        <GTIcon name="alert-triangle" size="sm" />
+        {{ t('Generic preview: you are seeing the structure, not your real site.') }}
+        <NuxtLink to="/settings">{{ t('Add a preview bridge') }}</NuxtLink>
       </div>
-      <div class="pv__render" :class="{ 'pv__render--generic': fallback }">
-        <!-- Outside the iframe: the sandboxed document may not navigate, the link must. -->
-        <div v-if="fallback" class="pv__gbanner">
-          <GTIcon name="alert-triangle" size="sm" />
-          {{ t('Generic preview: you are seeing the structure, not your real site.') }}
-          <NuxtLink to="/settings">{{ t('Add a preview bridge') }}</NuxtLink>
-        </div>
-        <!--
-          sandbox: scripts and same-origin (the frontend needs both to render and
-          to read its own cookies) — but NO allow-top-navigation, so the preview
-          can never navigate the Studio away.
-        -->
-        <!--
-          Fallback: sandbox="allow-scripts" only — opaque origin, no forms, no
-          popups, no navigation of the Studio. Its CSP allows only its own
-          nonce'd script, so markup that slipped past DOMPurify cannot run.
-        -->
-        <iframe
-          v-if="fallback && srcdoc"
-          ref="frame"
-          :srcdoc="srcdoc"
-          class="pv__frame pv__frame--generic"
-          :title="t('Generic draft preview')"
-          sandbox="allow-scripts"
-        />
-        <iframe
-          v-else-if="src"
-          ref="frame"
-          :src="src"
-          :style="{ width: frameWidth }"
-          class="pv__frame"
-          :title="t('Live draft preview')"
-          referrerpolicy="no-referrer"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-        />
-      </div>
+      <!--
+        sandbox: scripts and same-origin (the frontend needs both to render and
+        to read its own cookies) — but NO allow-top-navigation, so the preview
+        can never navigate the Studio away.
+      -->
+      <!--
+        Fallback: sandbox="allow-scripts" only — opaque origin, no forms, no
+        popups, no navigation of the Studio. Its CSP allows only its own
+        nonce'd script, so markup that slipped past DOMPurify cannot run.
+      -->
+      <iframe
+        v-if="fallback && srcdoc"
+        ref="frame"
+        :srcdoc="srcdoc"
+        class="pv__frame pv__frame--generic"
+        :title="t('Generic draft preview')"
+        sandbox="allow-scripts"
+      />
+      <iframe
+        v-else-if="src"
+        ref="frame"
+        :src="src"
+        :style="{ width: frameWidth }"
+        class="pv__frame"
+        :title="t('Live draft preview')"
+        referrerpolicy="no-referrer"
+        @load="loaded = true"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+      />
     </div>
   </div>
 </template>
@@ -326,15 +326,6 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   background: var(--rz-bg);
-}
-.pv__grid {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(360px, 460px) 1fr;
-}
-.pv__grid--full {
-  grid-template-columns: 1fr;
 }
 /* Fallback (prototype #4, "Fallback" section): generic badge + banner. */
 .pv__gbadge {
@@ -368,26 +359,6 @@ onBeforeUnmount(() => {
   margin-left: auto;
   white-space: nowrap;
 }
-.pv__ed {
-  padding: 8px 12px 48px 0;
-  overflow: auto;
-  min-height: 0;
-}
-.pv__edt {
-  font-size: 13px;
-  color: var(--rz-text-muted);
-  margin: 0 0 8px;
-}
-@media (max-width: 1100px) {
-  .pv__grid {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 70vh;
-  }
-  .pv__ed {
-    border-right: 0;
-    border-bottom: 1px solid var(--rz-border);
-  }
-}
 .pv__inline {
   margin: 4px 0;
 }
@@ -397,14 +368,6 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 0 0 8px;
   font-size: 13px;
-}
-.pv__back {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  color: var(--rz-text-muted);
-  cursor: pointer;
 }
 .pv__badge {
   padding: 2px 8px;
@@ -463,8 +426,9 @@ onBeforeUnmount(() => {
   color: var(--rz-danger);
 }
 .pv__render {
+  flex: 1;
   min-height: 0;
-  padding: 8px 0 24px 12px;
+  padding: 8px 0 24px;
   display: flex;
   justify-content: center;
   overflow: auto;

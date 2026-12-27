@@ -637,7 +637,7 @@ async function remove() {
             <p v-if="!draft.length" class="cs__muted cs__none">{{ t('No fields yet') }}</p>
             <!-- A list of its own for each component: the rows of the last one would stay a moment. -->
             <FieldList :key="current.id" :fields="draft" :selected="field?.key ?? ''" :can-edit="canEdit" @select="(k) => (fieldKey = k)" @move="move" />
-            <button v-if="canEdit" type="button" class="cs__add" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add field') }}</button>
+            <button v-if="canEdit" type="button" class="rz-addrow cs__add" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add field') }}</button>
             <p v-if="canEdit" class="cs__note"><GTIcon name="info-circle" size="sm" aria-hidden="true" /><span>{{ t('Drag to change the order editors see. A change takes effect at once, with no new release') }}</span></p>
             <p v-if="current.kind === 'global'" class="cs__note"><GTIcon name="info-circle" size="sm" aria-hidden="true" /><span>{{ t('A global component is edited in Global settings, not as a page') }}</span></p>
             <details v-if="removed.length && canEdit" class="cs__removed">
@@ -902,23 +902,7 @@ async function remove() {
   border-left: 1px solid var(--rz-border);
 }
 .cs__add {
-  width: 100%;
-  height: 36px;
   margin-top: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px dashed var(--rz-border);
-  border-radius: var(--rz-radius-sm);
-  background: none;
-  color: var(--rz-text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-.cs__add:hover {
-  border-color: var(--rz-ink);
-  color: var(--rz-text);
 }
 .cs__item:focus-visible,
 .cs__add:focus-visible,

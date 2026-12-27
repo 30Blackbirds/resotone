@@ -111,9 +111,10 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
 
 - **Headless and content-type agnostic.** Content types and a shared block library are
   YAML ([content model](#content-model)); documents are validated JSONB.
-- **Editor and API.** A web editor with rich text, blocks and media, draft, preview,
-  publish, history, rollback and a bin; a REST editor API and a read-only delivery API for
-  your own front-ends, with locales, ETags and preview. OpenAPI reference at `/docs/v1/`.
+- **Editor and API.** A web editor with rich text and media, a page built of components you
+  choose on the page or in a tree, draft, preview, publish, history, rollback and a bin; a
+  REST editor API and a read-only delivery API for your own front-ends, with locales, ETags
+  and preview. OpenAPI reference at `/docs/v1/`.
 - **Multi-tenant from the first commit**, enforced by Postgres row level security rather
   than by remembering a `where` clause ([tenant isolation](#tenant-isolation)).
 - **Its own accounts, with optional OpenID Connect single sign-on**, four roles and a
@@ -1081,7 +1082,10 @@ asset · reference · blocks · array`.
   1-64 characters of `A-Z a-z 0-9 _ -` and unique within their own array (the same key may appear in
   two different arrays); a bad or repeated key is a 400. Delivery returns `_key` on each item.
   Documents stored before this keep validating without keys and receive them the next time they
-  are saved; nothing rewrites stored documents on its own. String arrays and blocks have no keys.
+  are saved; nothing rewrites stored documents on its own. String arrays have no keys.
+- **`_key` on components.** The server gives the components in a `blocks` or `component` field no key.
+  Studio does: it writes a `_key` on each one when it saves a document, and a copy of a component gets
+  new keys at every depth. A component written through the API may carry its own.
 - A `reference` inside an array item is validated and delivered like a top-level one
   (`{ref:{id,type}}`), and an `asset` is resolved the same way.
 - `mediaEmbed` — a player from Bandcamp, YouTube, Vimeo, SoundCloud, Tidal or Qobuz. Write a pasted
@@ -1100,7 +1104,7 @@ asset · reference · blocks · array`.
   is passed through as stored.
 
 `GET /api/v1/schema` serves the registry so an editor can generate its own forms and
-block palette from it.
+list of components from it.
 
 ### Media embeds
 

@@ -11,15 +11,15 @@ import { project } from './globals'
 /** The content type most scenarios use: one plain text field. */
 const TYPE = 'release'
 /** A content type whose page holds a component with two required fields. */
-const CAMPAIGN = 'campaign'
+export const CAMPAIGN = 'campaign'
 
 /** The page a scenario is about, and what was typed in it. */
 interface Subject {
   id: string
   title: string
 }
-const subjects = new WeakMap<World, Subject>()
-const subject = (world: World): Subject => {
+export const subjects = new WeakMap<World, Subject>()
+export const subject = (world: World): Subject => {
   const s = subjects.get(world)
   if (!s) throw new Error('no page was made in this scenario')
   return s
@@ -39,7 +39,7 @@ async function contentType(world: World) {
   ])
 }
 
-async function makePage(world: World, type: string, index: number, publish: boolean, body?: Record<string, unknown>) {
+export async function makePage(world: World, type: string, index: number, publish: boolean, body?: Record<string, unknown>) {
   const { s, p, inst } = project(world)
   const title = album(index).title
   const { id } = await seed.page(inst, s, p, type, title, slug(title, world.tag), publish, body)
@@ -111,8 +111,7 @@ Given('the project has a page with a banner whose required fields are empty', as
   subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { sections: [{ _type: 'banner' }] }))
 })
 
-// Everything between the page and the field is closed: the page's second tab,
-// the grid, and the second tab of the single component in it.
+// The field is three components down, in the second tab of the last one.
 Given('the project has a page with a required field in the second tab of a nested component', async ({ world }) => {
   const { s, p, inst } = project(world)
   await seed.component(inst, s, p, 'button', 'nestable', [
@@ -125,7 +124,7 @@ Given('the project has a page with a required field in the second tab of a neste
     { name: 'lead', type: 'string', label: 'Lead', group: 'Page' },
     { name: 'sections', type: 'blocks', label: 'Sections', allow: ['grid'], group: 'Sections' },
   ])
-  subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { sections: [{ _type: 'grid', panels: [{ _type: 'panel' }] }] }))
+  subjects.set(world, await makePage(world, CAMPAIGN, 0, false, { sections: [{ _type: 'grid', panels: [{ _type: 'panel', action: { _type: 'button' } }] }] }))
 })
 
 When('I press the tab {string}', async ({ page }, name: string) => {

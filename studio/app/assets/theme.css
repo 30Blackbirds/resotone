@@ -223,6 +223,26 @@ button {
   color: var(--rz-text-muted);
 }
 
+/* The dashed row under a list that adds to it (prototype: .addrow). */
+.rz-addrow {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--rz-border);
+  border-radius: var(--rz-radius-sm);
+  background: none;
+  color: var(--rz-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.rz-addrow:hover {
+  border-color: var(--rz-ink);
+  color: var(--rz-text);
+}
+
 /* Settings rows (prototype: Members, API keys): a tile, a name with a
    quiet detail line, and the row's action at the end. */
 .rz-row {

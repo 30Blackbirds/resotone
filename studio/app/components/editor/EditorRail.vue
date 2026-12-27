@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// The right rail (design: Info, Comments, History, JSON).
+// The right side (design: Edit, Info, Comments, History, JSON). What the page
+// edits with is in the slot `edit`.
 import { GTTabPanel, GTTabs } from '@grundtone/vue'
 import type { Comment, EditorDocument, Member } from '~/utils/editor/types'
 
@@ -17,8 +18,9 @@ defineProps<{
 }>()
 const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: string]; restore: [version: number] }>()
 const { t } = useT()
-const tab = ref('info')
+const tab = defineModel<string>('tab', { default: 'edit' })
 const tabs = computed(() => [
+  { id: 'edit', label: t('Edit') },
   { id: 'info', label: t('Info') },
   { id: 'comments', label: t('Comments') },
   { id: 'history', label: t('History') },
@@ -29,6 +31,7 @@ const tabs = computed(() => [
 <template>
   <aside class="er" :aria-label="t('Page details')">
     <GTTabs v-model="tab" :tabs="tabs" :aria-label="t('Page details')">
+      <GTTabPanel id="edit"><slot name="edit" /></GTTabPanel>
       <GTTabPanel id="info">
         <EditorInfoPanel
           :doc="doc" :title="title" :slug="slug" :can-edit="canEdit" :slug-locked="slugLocked"
@@ -49,5 +52,5 @@ const tabs = computed(() => [
 </template>
 
 <style scoped>
-.er { width: 320px; flex: none; border-left: 1px solid var(--rz-border); padding: 0 12px; overflow-y: auto; }
+.er { width: 376px; flex: none; border-left: 1px solid var(--rz-border); padding: 0 12px; overflow-y: auto; }
 </style>

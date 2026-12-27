@@ -7,7 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
-import type { BlockType, Field } from '~/composables/useResonans'
+import type { Field } from '~/composables/useResonans'
 import { SELECTED_PATH } from '~/utils/fieldLayout'
 import { band, text } from '../../../test/fake'
 
@@ -17,12 +17,11 @@ const tree = vi.fn(async () => [{ id: 'p1', title: band(0).name, slug: 'a' }])
 vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: { tree } }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const FieldForm = (await import('./FieldForm.vue')).default
-const BlockEditor = (await import('../BlockEditor.vue')).default
 
 const f = (name: string, over: Partial<Field> = {}): Field => ({ name, type: 'string', ...over })
 const stubs = { AssetPicker: true, AssetGallery: true, RichTextField: true, transition: true }
-function make(fields: Field[], values: Record<string, unknown> = {}, selected = ref<string | null>(null), blockDefs: BlockType[] = []) {
-  return mount(FieldForm, { props: { fields, values, blockDefs }, global: { plugins: [plugins], components: { BlockEditor }, stubs, provide: { [SELECTED_PATH as symbol]: selected } } })
+function make(fields: Field[], values: Record<string, unknown> = {}, selected = ref<string | null>(null)) {
+  return mount(FieldForm, { props: { fields, values }, global: { plugins: [plugins], stubs, provide: { [SELECTED_PATH as symbol]: selected } } })
 }
 const shown = (w: ReturnType<typeof make>) => w.findAll('[data-field-path]').map((x) => x.attributes('data-field-path'))
 
@@ -64,15 +63,6 @@ describe('the form', () => {
     expect(shown(w)).toEqual(['meta'])
   })
 
-  it('opens the tabs of a field at every level, also of a component drawn after it was selected', async () => {
-    const selected = ref<string | null>(null)
-    const blockDefs = [{ name: 'hero', fields: [f('heading'), f('meta', { group: 'SEO' })] }]
-    const w = make([f('intro'), f('hero', { type: 'component', component: 'hero', group: 'Top' })], {}, selected, blockDefs)
-    selected.value = 'hero.meta'
-    await flushPromises()
-    expect(shown(w)).toEqual(['hero', 'hero.meta'])
-  })
-
   it('gives a half-width field half the form, also when it stands alone, and every other the whole', () => {
     const w = make([f('a', { width: 'half' }), f('b', { width: 'half' }), f('c'), f('d', { width: 'half' })])
     expect(w.findAll('.rz-field').map((x) => x.classes('ff__half'))).toEqual([true, true, false, true])
@@ -109,26 +99,6 @@ describe('the form', () => {
     const w = make([field], { x: value })
     await w.get('input').setValue('')
     expect(w.emitted('update')).toEqual([['x', want]])
-  })
-})
-
-describe('the fields inside a component', () => {
-  const card = { name: 'card', fields: [f('image', { type: 'asset' }), f('heading', { useAsTitle: true })] }
-  const blocks = f('body', { type: 'blocks', allow: ['card'] })
-  it('are listed under the title field, else the component name (US-R240)', () => {
-    const w = mount(FieldForm, {
-      props: { fields: [blocks], values: { body: [{ _type: 'card', heading: band(1).name }, { _type: 'card', heading: '' }] }, blockDefs: [card] },
-      global: { plugins: [plugins], components: { BlockEditor }, stubs },
-    })
-    expect(w.findAll('.rz-be__type').map((x) => x.text())).toEqual([band(1).name, 'card'])
-  })
-  it('are edited in place in a Component field', async () => {
-    const w = mount(FieldForm, {
-      props: { fields: [f('cta', { type: 'component', component: 'card' })], values: { cta: { _type: 'card' } }, blockDefs: [card] },
-      global: { plugins: [plugins], components: { BlockEditor }, stubs },
-    })
-    await w.get('[data-field-path="cta.heading"] input').setValue(band(2).name)
-    expect(w.emitted('update')).toEqual([['cta', { _type: 'card', heading: band(2).name }]])
   })
 })
 
@@ -175,11 +145,7 @@ describe('a Link field', () => {
   })
   it('reads the pages once for the whole form, and only when a field needs them', async () => {
     const link = (name: string) => f(name, { type: 'link' })
-    const inner = { name: 'card', label: 'Card', fields: [link('more')] } as never
-    const w = mount(FieldForm, {
-      props: { fields: [link('one'), link('two'), f('card', { type: 'component', component: 'card' })], values: {}, blockDefs: [inner] },
-      global: { plugins: [plugins], components: { BlockEditor }, stubs },
-    })
+    const w = make([link('one'), link('two'), link('more')])
     await flushPromises()
     expect(tree).not.toHaveBeenCalled()
     for (const select of w.findAll('.lf select:nth-of-type(2)')) await select.trigger('focus')

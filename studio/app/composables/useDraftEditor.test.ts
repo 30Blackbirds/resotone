@@ -229,4 +229,38 @@ describe('useDraftEditor', () => {
     await ed3.cancelSchedule()
     expect(ed3.notice.value?.kind).toBe('error')
   })
+
+  it('keeps typing in one field as one undo step, and every other change as its own', async () => {
+    vi.useFakeTimers()
+    const ed = useDraftEditor(t, fakeApi(), () => 'd1')
+    await ed.load()
+    const steps = () => {
+      let n = 0
+      for (; ed.canUndo.value; n++) ed.undo()
+      return n
+    }
+    for (const n of [2, 3, 4]) ed.setBody({ a: n }, 'a')
+    expect(steps()).toBe(1)
+    expect(ed.current.value.body).toEqual({ a: 1 })
+    ed.setBody({ a: 2 }, 'a')
+    vi.advanceTimersByTime(801)
+    ed.setBody({ a: 3 }, 'a') // after a pause
+    ed.setBody({ a: 3, b: 1 }, 'b') // another field
+    ed.setBody({ b: 1 }) // not typing
+    ed.setBody({ a: 5, b: 1 }, 'b') // the row was broken
+    expect(steps()).toBe(5)
+    vi.useRealTimers()
+  })
+
+  it('prepares the body it shows, which is no change to save on its own', async () => {
+    const api = fakeApi()
+    const ed = useDraftEditor(t, api, () => 'd1', (body, d) => ({ ...body, key: d.type }))
+    await ed.load()
+    expect(ed.current.value.body).toEqual({ a: 1, key: 'page' })
+    expect(ed.dirty.value).toBe(false)
+    ed.setBody({ ...ed.current.value.body, a: 2 })
+    await ed.save()
+    expect(api.saveDraft).toHaveBeenCalledWith('d1', { body: { a: 2, key: 'page' }, baseVersion: 3 })
+  })
+
 })

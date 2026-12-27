@@ -155,7 +155,7 @@ function onMenu(i: number, item: OverflowMenuItem) {
     </GTTable>
     <GTEmptyState v-else :heading-level="3" :title="t('No items yet')" :text="t('Add the pages and addresses this navigation links to.')" />
 
-    <button v-if="canEdit" type="button" class="ne__addrow" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add item') }}</button>
+    <button v-if="canEdit" type="button" class="rz-addrow" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add item') }}</button>
 
     <GTModal v-model:open="form.open" :title="form.index < 0 ? t('Add item') : t('Edit item')">
       <GTStack as="form" @submit.prevent="saveItem">
@@ -204,24 +204,6 @@ function onMenu(i: number, item: OverflowMenuItem) {
 }
 .ne__box--menus :deep(td:last-child) {
   text-align: right;
-}
-.ne__addrow {
-  width: 100%;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px dashed var(--rz-border);
-  border-radius: var(--rz-radius-sm);
-  background: none;
-  color: var(--rz-text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-.ne__addrow:hover {
-  border-color: var(--rz-ink);
-  color: var(--rz-text);
 }
 .ne__kind {
   border: 0;

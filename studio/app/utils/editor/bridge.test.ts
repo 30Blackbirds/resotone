@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { reactive } from 'vue'
-import { parseBridgeMessage, pathOfKey, setText } from '../visualEditing'
+import { parseBridgeMessage, setText } from '../visualEditing'
 import { band } from '../../../test/fake'
 import { Heartbeat, type Timers } from './heartbeat'
 
@@ -24,13 +24,6 @@ describe('bridge protocol v1 and v2', () => {
     expect(msg({ v: 2, type: 'palette', key: 'typed' })).toEqual({ type: 'palette' })
     expect(msg({ v: 2, type: 'other' })).toBeNull()
     expect(msg({ v: 3, type: 'ready' })).toBeNull()
-  })
-
-  it('finds a component by key, nested too', () => {
-    const body = { title: 't', body: [{ _key: 'hero' }, { _key: 'grid', items: [{ _key: 'card' }] }] }
-    expect(pathOfKey(body, 'hero')).toBe('body.0')
-    expect(pathOfKey(body, 'card')).toBe('body.1.items.0')
-    expect(pathOfKey(body, 'nope')).toBeNull()
   })
 
   it('sets typed text in a reactive body, also when a proxy sits inside a plain object', () => {

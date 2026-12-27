@@ -21,7 +21,7 @@ const saveDraft = vi.fn()
 vi.stubGlobal('useWorkspace', () => ({ role: ref('editor'), me: ref(null), org: ref({ id: 'o1' }) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useResonans', () => ({
-  schema: async () => ({ docTypes: [{ type: 'page', fields: [] }], blocks: [] }),
+  schema: async () => ({ docTypes: [{ type: 'page', fields: [{ name: 'lead', type: 'string' }] }], blocks: [] }),
   getPreviewSettings: async () => null,
   previewEnvelope: async () => ({}),
   documentProblems: async () => [],
@@ -53,7 +53,7 @@ it.each([
       mocks: { navigateTo },
       stubs: { NuxtLink: true },
       components: {
-        EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu: none, EditorRail: none, EditorConflictDialog: none,
+        EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu: none, EditorRail: defineComponent({ setup: (_, { slots }) => () => slots.edit?.() }), EditorConflictDialog: none,
         VisualPreview: none, MediaLibraryHost: none, OrganisationContacts: none,
       },
     },
