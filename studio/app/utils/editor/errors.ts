@@ -30,6 +30,8 @@ export function describe(t: Translate, action: 'save' | 'publish' | 'schedule' |
   switch (e.code) {
     case 'version_conflict':
       return t('Someone else saved this page while you edited it')
+    case 'model_changed':
+      return t('The fields here were just changed, so this is not saved. Copy what you wrote, load the page again and add it.')
     case 'rule_broken':
       return t('Fix this before publishing')
     case 'slug_taken':

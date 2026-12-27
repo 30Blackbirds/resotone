@@ -28,6 +28,7 @@ export const STUDIO_ICONS = {
   'message-square': iconRegistry['message-square'],
   mail: iconRegistry.mail,
   copy: iconRegistry.copy,
+  download: iconRegistry.download,
   trash: iconRegistry.trash,
   box: iconRegistry.box,
   'building-2': iconRegistry['building-2'],

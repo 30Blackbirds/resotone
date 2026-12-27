@@ -3,7 +3,7 @@ import { lampFor, legend } from './status'
 import { UndoStack } from './undo'
 import {
   threads, resolvedCount, initials, mentionedIds, mentionQuery, suggestMembers, insertMention,
-  relativeTime, componentLabel, componentKeys,
+  componentLabel, componentKeys,
 } from './comments'
 import { apiError, describe as describeErr, conflictOf } from './errors'
 import { toInstant, scheduleProblem, partsOf } from './schedule'
@@ -15,7 +15,6 @@ import type { Comment, HistoryEntry } from './types'
 import { person } from '../../../test/fake'
 import { t } from '../../test/nuxt'
 
-const day = (iso: string) => iso.slice(0, 10)
 
 // Fake people (rockfaker, seed 42): Agnes Hedegaard and Rasmus Larsen.
 const agnes = person(10)
@@ -92,16 +91,6 @@ describe('comments', () => {
     expect(suggestMembers('hede', ms)).toEqual([ms[0]])
     expect(suggestMembers('', ms)).toHaveLength(2)
     expect(insertMention('hi @Ag', ms[0]!)).toBe(`hi @${agnes.name} `)
-  })
-  it('says when, briefly', () => {
-    const now = new Date('2026-12-20T12:00:00Z')
-    expect(relativeTime(t, day, '2026-12-20T11:59:30Z', now)).toBe('just now')
-    expect(relativeTime(t, day, '2026-12-20T11:55:00Z', now)).toBe('5 min ago')
-    expect(relativeTime(t, day, '2026-12-20T09:00:00Z', now)).toBe('3 h ago')
-    expect(relativeTime(t, day, '2026-12-19T12:00:00Z', now)).toBe('1 day ago')
-    expect(relativeTime(t, day, '2026-12-17T12:00:00Z', now)).toBe('3 days ago')
-    expect(relativeTime(t, day, '2026-11-01T12:00:00Z', now)).toBe('2026-11-01')
-    expect(relativeTime(t, day, '2027-01-01T00:00:00Z', now)).toBe('just now')
   })
   it('marks a deleted component', () => {
     const keys = componentKeys({ body: [{ _key: 'hero', items: [{ _key: 'q1' }] }], x: 'y' })

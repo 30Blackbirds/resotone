@@ -716,6 +716,16 @@ if none was chosen, and on it again once it is restored. A window narrower than
 **Renaming a global component.** The site finds a published one by its old name until it is
 published again, and by the new name after that.
 
+**One file or several.** An asset field can be switched to take several files, and back, while
+documents use it. To several, each value becomes a list with its file first. To one, the first
+file stays and the others are taken out of the field, after Studio has shown which ones and from
+where; they stay in Media. Published content, drafts and the bin are converted in one
+transaction, and saves of documents wait for it, usually well under a second. The site gets the
+other shape at once, so change its code at the same time; no webhook is sent for a change of the
+model. History keeps the files a version had, and restoring one fits it to the field.
+Through the API, a switch that takes files out is refused with a `409` (`confirm_dropped`) that
+names them and gives a `confirm` value; send that as the field's `confirmDropped` to go on.
+
 **Which project a request is for.** In this order: an API key's own project; in
 single-tenant mode, `RESONANS_TENANT_ID`; the `X-Resotone-Project` header; the token's
 tenant claim. A header naming a project the person has no role in gets the same `404

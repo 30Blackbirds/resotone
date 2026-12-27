@@ -186,6 +186,10 @@ Names and argument schemas are stable; a test fails if they change by accident.
 - **Versions.** `get` returns `version`. Pass it as `ifVersion` to the patch tools and a
   change made by someone else in between is refused as a conflict (HTTP 409) instead of
   mixed in. Read the document again, then redo the change.
+- **The content model can change.** An administrator can let a field take several files instead
+  of one, or the reverse; its value is then a list, or a single one. A write made for the
+  model before that is refused (HTTP 409, code `model_changed`): call `schema_get` again. The
+  tools here cannot change the model.
 - **Errors are tool errors, not crashes.** 401 (key wrong, revoked or expired), 403 (role
   too low, or the type is disabled for the tenant), 409 (conflict, binned, slug taken) and
   429 each come back as a message that says what to do. A 429 is retried once after the

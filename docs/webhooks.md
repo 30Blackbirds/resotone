@@ -67,6 +67,10 @@ An event is a change to **what the delivery API serves**. Nothing a draft does i
 Creating, editing or deleting a draft sends nothing. Restoring a document from the bin sends
 nothing either: it comes back as a draft.
 
+A change of the content model sends nothing, also when it changes what the site is served, as a
+renamed field or one that [takes several files instead of one](../README.md) does. Rebuild the
+site after it.
+
 The event is stored in the same database transaction as the change. A change that happened
 has its event, and an event exists only for a change that happened.
 

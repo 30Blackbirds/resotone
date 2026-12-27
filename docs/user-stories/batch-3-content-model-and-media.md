@@ -749,7 +749,7 @@ As a developer, I want to say which files an asset field takes, so that editors 
 - The media picker (US-R290) shows only allowed kinds (E2E).
 - A maximum number of files is not offered. `[CLARIFY: is a Fewest/Most for galleries wanted, like Components?]`
 - Changing the allowed kinds does not change files already chosen; those are flagged on publish if they no longer match (Integration). Assumed.
-- Switching a single-file field to Several files keeps the existing file as the first item; the reverse keeps the first and shows what is dropped (Integration). `[CLARIFY: confirm.]`
+- Switching a single-file field to Several files keeps the existing file as the first item; the reverse keeps the first and shows what is dropped (Unit, Integration, API, E2E). Nothing is dropped before it is confirmed, also through the API. It covers published content, drafts, planned publishes and the bin; History keeps what a version had, and restoring one converts it. The files stay in Media.
 
 ```gherkin
 Scenario: Only images offered
@@ -1960,7 +1960,6 @@ As an editor, I want to list files that are used nowhere, so that I can clean up
 - The filter **Unused** shows files used nowhere (E2E).
 - A file used only by a deleted document in the Bin counts as used until the document is emptied from the Bin `[CLARIFY]`.
 - Unused is information; nothing is deleted automatically (E2E).
-- The count of unused files is shown next to the filter `[CLARIFY: optional]`.
 
 ```gherkin
 Scenario: Unused filter
@@ -2095,7 +2094,7 @@ Scenario: Download the original
 As an organisation, I want clear roles for Media, so that files are handled by the right people.
 - Editor, Publisher and Admin can browse, upload, organise, edit details, replace and delete (E2E, API). Role note: the Editor "edits global settings and media".
 - A Viewer can browse and search but not change anything: no Upload, New folder, Replace, Delete and no editable details (E2E, API 403). Assumed.
-- `[CLARIFY: may a Viewer open Media at all? And may an Editor delete used files?]`
+- A Viewer sees, searches and downloads files in Media and changes nothing (Unit, API).
 - Every write is checked on the server (API).
 
 ```gherkin
@@ -2145,7 +2144,7 @@ Fields
 21. US-R225: Number rules (smallest, largest, step, whole numbers, decimal or float).
 22. US-R226: Yes or no tri-state; meaning of Required.
 23. US-R227: storage of date with time and time zone.
-24. US-R228: maximum number of files in a gallery; kind changes and single-to-gallery conversion.
+24. US-R228: maximum number of files in a gallery; kind changes. Switching between one file and several is decided, see the story.
 25. US-R229: confirm the alt text floor rule; behaviour for existing images without alt text when the project rule is switched on. Decided, see the story.
 26. US-R230: valid combinations of Show as and several choices.
 27. US-R231: keep Documents of a type and Reference both, or merge.
@@ -2195,4 +2194,4 @@ Media
 68. US-R289: delete of a used file; retention; role.
 69. US-R290: nested overlays; upload within the picker.
 70. US-R291: download wanted.
-71. US-R292: Viewer access to Media; Editor deleting used files.
+71. US-R292: Editor deleting used files, see US-R289. Viewer access to Media is decided, see the story.

@@ -10,7 +10,7 @@ import { API_TEXTS } from './apiTexts'
 import { LANGUAGES, pickLanguage } from './languages'
 
 vi.stubGlobal('useRuntimeConfig', () => ({ public: {} }))
-const { formatDate, translate } = await import('../composables/useT')
+const { formatAgo, formatDate, translate } = await import('../composables/useT')
 
 const STUDIO = join(__dirname, '..', '..')
 const ROOTS = ['app', 'server']
@@ -209,6 +209,29 @@ describe('dates (US-R011 AC-1)', () => {
     expect(formatDate('da', '2027-10-05T10:00:00Z')).toBe('5. okt. 2027')
     expect(formatDate('da', '2027-10-05T10:00:00Z', true)).toMatch(/^5\. okt\. 2027.*\d\d[.:]00$/)
     expect(formatDate('en', undefined)).toBe('')
+  })
+
+  it.each([
+    ['2026-12-20T11:59:30Z', 'now', 'nu'],
+    ['2026-12-20T11:55:00Z', '5 min ago', '5 min. siden'],
+    ['2026-12-20T09:00:00Z', '3 hr ago', '3 timer siden'],
+    ['2026-12-19T12:00:00Z', '1 day ago', '1 dag siden'],
+    ['2026-11-01T12:00:00Z', '1 November 2026', '1. november 2026'],
+    // A server whose clock is ahead has not saved in the future.
+    ['2026-12-20T12:05:00Z', 'now', 'nu'],
+  ])('say how long ago %s was', (iso, en, da) => {
+    const now = new Date('2026-12-20T12:00:00Z')
+    expect(formatAgo('en', iso, now)).toBe(en)
+    expect(formatAgo('da', iso, now)).toBe(da)
+  })
+
+  it("use the reader's own time zone, not grundtone's", () => {
+    const now = new Date('2026-12-20T12:00:00Z')
+    vi.stubEnv('TZ', 'Pacific/Auckland')
+    expect(formatAgo('en', '2026-11-01T12:00:00Z', now)).toBe('2 November 2026')
+    vi.stubEnv('TZ', 'America/Los_Angeles')
+    expect(formatAgo('en', '2026-11-01T02:00:00Z', now)).toBe('31 October 2026')
+    vi.unstubAllEnvs()
   })
 })
 

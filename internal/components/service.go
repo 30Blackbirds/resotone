@@ -58,13 +58,17 @@ func (e *ConditionError) Is(target error) bool { return target == ErrCondition }
 type TypePreview struct {
 	Values  int `json:"values"`  // stored values of the field
 	Convert int `json:"convert"` // values that fit the new type as they are
-	Lost    int `json:"lost"`    // values that would be lost
+	Lost    int `json:"lost"`    // values that would be lost, or lose files
+	// Dropped names the files a switch from several files to one takes out;
+	// nil when none is (US-R228).
+	Dropped *Dropped `json:"dropped,omitempty"`
 }
 
 // LossError refuses a change that would lose stored values. A type change is
 // applied only when every value fits the new type; a change of Translated,
 // Include time or several values is applied only when the field holds no
-// values. Nothing is ever converted by dropping data.
+// values. Only an asset field's values are converted when it takes several
+// files or one again, see ConfirmError.
 type LossError struct {
 	Field   string
 	Setting string // "type", "i18n", "includeTime", "multiple"
@@ -80,6 +84,9 @@ func (e *LossError) Error() string {
 type FieldInput struct {
 	schema.Field
 	RenamedFrom string `json:"renamedFrom,omitempty"`
+	// ConfirmDropped is the Confirm of the report of the files that a switch
+	// from several files to one takes out of the field (US-R228).
+	ConfirmDropped string `json:"confirmDropped,omitempty"`
 }
 
 // SaveInput replaces a component's fields in the order given (US-R208,
@@ -192,7 +199,7 @@ func (s *Service) Rename(ctx context.Context, project, id uuid.UUID, name string
 			}
 		}
 		if c.Kind.IsNestable() {
-			if err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+			if err := tx.Bodies(true, func(b content.Body) (json.RawMessage, bool, error) {
 				return rewrite(b.Raw, func(v any) bool { return renameType(v, old, name) })
 			}); err != nil {
 				return err
@@ -393,7 +400,8 @@ func (s *Service) Delete(ctx context.Context, project, id uuid.UUID) error {
 // Save replaces a component's fields (US-R208). Every existing field must be
 // in the input, under its name or renamed (RenamedFrom); a field is deleted
 // only with RemoveField. A type or shape change is applied only when no
-// stored value is lost.
+// stored value is lost; an asset field that is switched to one file keeps the
+// first, once the save confirms the files that go.
 func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput) (schema.Component, error) {
 	var out schema.Component
 	err := s.change(ctx, project, func(tx Tx) error {
@@ -412,6 +420,7 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		if err != nil {
 			return err
 		}
+		old := c
 		c.Fields = next
 		if in.ListColumns != nil {
 			c.ListColumns = in.ListColumns
@@ -424,13 +433,20 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		if err := checkLoss(tx, c, all, in.Fields); err != nil {
 			return err
 		}
-		if len(renames) > 0 {
+		switched := switchedFields(old, in.Fields)
+		if err := confirmDropped(tx, old, switched); err != nil {
+			return err
+		}
+		if len(renames)+len(switched) > 0 {
 			sc := scope{name: c.Name, root: c.Kind.IsDocument(), nested: c.Kind.IsNestable()}
-			if err := tx.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+			// The history follows a rename. A version in it keeps the files it had
+			// when a field is switched, and is converted when it is restored.
+			if err := tx.Bodies(len(renames) > 0, func(b content.Body) (json.RawMessage, bool, error) {
 				return rewrite(b.Raw, func(v any) bool {
 					root := sc
 					root.root = sc.root && b.Type == c.Name
-					return renameKeys(v, root, renames)
+					fitted := !b.History && fitBody(v, root, switched)
+					return renameKeys(v, root, renames) || fitted
 				})
 			}); err != nil {
 				return err
@@ -544,7 +560,7 @@ func checkLoss(tx Tx, c schema.Component, all []schema.Component, in []FieldInpu
 			setting = "i18n"
 		case was.IncludeTime != fi.IncludeTime:
 			setting = "includeTime"
-		case was.Multiple != fi.Multiple:
+		case was.Multiple != fi.Multiple && was.Type != schema.TypeAsset:
 			setting = "multiple"
 		}
 		if setting == "" {
@@ -598,6 +614,10 @@ func activeField(c schema.Component, name string) (schema.Field, bool) {
 
 func preview(tx Tx, c schema.Component, from, to schema.Field) (TypePreview, error) {
 	var p TypePreview
+	if schema.SwitchesAssets(from, to) {
+		to.Name = from.Name
+		return previewSwitch(tx, c, to)
+	}
 	err := storedValues(tx, c, from.Name, func(_ uuid.UUID, val any) {
 		p.Values++
 		if converts(from, to, val) {
@@ -620,15 +640,22 @@ func documentsWithValues(tx Tx, c schema.Component, field string) (int, error) {
 // storedValues runs fn over the values documents and their drafts hold in a
 // field of c. A body that is not JSON holds none.
 func storedValues(tx Tx, c schema.Component, field string, fn func(doc uuid.UUID, val any)) error {
+	return eachStored(tx, c, func(b content.Body, v any, s scope) {
+		eachValue(v, s, field, func(val any) { fn(b.DocumentID, val) })
+	})
+}
+
+// eachStored runs fn over the decoded bodies of the documents and drafts that
+// can hold c, with where c is in each.
+func eachStored(tx Tx, c schema.Component, fn func(b content.Body, v any, s scope)) error {
 	docType := "" // it can be inside any document
 	if !c.Kind.IsNestable() {
 		docType = c.Name
 	}
 	return tx.Current(docType, func(b content.Body) error {
-		sc := scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()}
 		var v any
 		if json.Unmarshal(b.Raw, &v) == nil {
-			eachValue(v, sc, field, func(val any) { fn(b.DocumentID, val) })
+			fn(b, v, scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()})
 		}
 		return nil
 	})
@@ -760,9 +787,16 @@ func (s *Service) AddField(ctx context.Context, project, id uuid.UUID, f schema.
 	return s.Save(ctx, project, id, in)
 }
 
-// change runs fn in a transaction and reports the project changed.
+// change runs fn in a transaction that no write of a document overlaps, and
+// reports the project changed.
 func (s *Service) change(ctx context.Context, project uuid.UUID, fn func(Tx) error) error {
-	if err := s.Store.Change(ctx, project, fn); err != nil {
+	err := s.Store.Change(ctx, project, func(tx Tx) error {
+		if err := tx.Lock(); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+	if err != nil {
 		return err
 	}
 	s.Touched(project)

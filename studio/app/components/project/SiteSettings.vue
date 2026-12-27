@@ -2,11 +2,12 @@
 // The page the project opens on and its languages (US-R041, US-R043). The page
 // is kept by its id, so a new address does not lose it. In the bin it counts
 // as not chosen, and counts again once it is restored.
-import { GTAlert, GTButton, GTInput, GTSelect, GTStack } from '@grundtone/vue'
+import { GTAlert, GTButton, GTSelect, GTStack } from '@grundtone/vue'
+import LanguagesField from '~/components/project/LanguagesField.vue'
 import type { HomePage } from '~/composables/useResonans'
 import { usePages } from '~/composables/usePages'
 import { errorText } from '~/utils/errorText'
-import { fieldRefusal, localesFrom } from '~/utils/projects'
+import { fieldRefusal } from '~/utils/projects'
 import { atLeast } from '~/utils/workspace'
 
 const { t } = useT()
@@ -16,8 +17,8 @@ const canChange = computed(() => !ws.role.value || atLeast(ws.role.value, 'devel
 
 const home = ref<HomePage | null>(null)
 const page = ref('')
-const locales = ref('')
-const savedLocales = ref('')
+const locales = ref<string[]>([])
+let savedLocales: string[] = []
 const { pages, read } = usePages()
 const errors = reactive({ home: '', locales: '', other: '' })
 const note = ref('')
@@ -38,7 +39,7 @@ function show(h: HomePage) {
   page.value = h.documentId ?? ''
 }
 function showLocales(list: string[]) {
-  locales.value = savedLocales.value = list.join(', ')
+  locales.value = savedLocales = list
 }
 
 onMounted(async () => {
@@ -57,7 +58,7 @@ async function save() {
   note.value = ''
   try {
     if (page.value !== (home.value?.documentId ?? '')) show(await api.setHomePage(page.value || null))
-    if (locales.value !== savedLocales.value) showLocales(await api.setLocales(localesFrom(locales.value)))
+    if (locales.value.join() !== savedLocales.join()) showLocales(await api.setLocales(locales.value))
     note.value = t('Saved')
   } catch (e) {
     const why = fieldRefusal(t, e)
@@ -89,17 +90,7 @@ async function save() {
           ? t('The page you chose is in the bin or deleted, so the project opens on "{title}". Restore the page, or choose another.', { title: home.document.title })
           : t('The page you chose is in the bin or deleted, so the project opens on the list of content. Restore the page, or choose another.') }}
       </GTAlert>
-      <GTInput
-        v-model="locales"
-        name="locales"
-        :label="t('Languages')"
-        placeholder="da, en"
-        :help-text="t('Language codes with commas between.')"
-        :error-text="errors.locales"
-        :disabled="!canChange || !home"
-        block
-        autocomplete="off"
-      />
+      <LanguagesField v-model="locales" :error-text="errors.locales" :disabled="!canChange || !home" />
       <div v-if="canChange" class="ps__save">
         <GTButton type="submit" variant="primary" :loading="busy" :disabled="!home">{{ t('Save') }}</GTButton>
         <span role="status" class="rz-field__hint">{{ note }}</span>

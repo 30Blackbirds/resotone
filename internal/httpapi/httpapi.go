@@ -1005,6 +1005,8 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusForbidden, errBody("requires role publisher to change a published document; save a draft with PUT /api/v1/documents/{id}/draft"))
 	case errors.Is(err, content.ErrVersionConflict):
 		writeJSON(w, http.StatusConflict, errBody("document changed since that version; read it again"))
+	case errors.Is(err, content.ErrModelChanged):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "model_changed", "error": "the fields of this document were just changed; read them again and save again"})
 	case errors.Is(err, content.ErrUnknownTag):
 		writeJSON(w, http.StatusUnprocessableEntity, errBody(err.Error()))
 	case errors.Is(err, content.ErrInvalidTag):

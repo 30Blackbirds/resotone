@@ -27,6 +27,7 @@ const NEEDS: { tag: string; attr: string; when?: RegExp }[] = [
   { tag: 'GTTable', attr: 'handle-label', when: /reorderable/ },
   { tag: 'GTTable', attr: 'announce-move', when: /reorderable/ },
   { tag: 'GTTabs', attr: 'aria-label' },
+  { tag: 'GTTagInput', attr: 'tagTexts' },
   { tag: 'GTTextarea', attr: 'counterTexts', when: /max-chars/ },
   { tag: 'GTToastContainer', attr: 'close-label' },
 ]

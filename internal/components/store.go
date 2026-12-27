@@ -62,9 +62,14 @@ type Tx interface {
 	Update(c schema.Component, ifVersion int) (schema.Component, error)
 	// Delete removes a component.
 	Delete(id uuid.UUID) error
+	// Lock keeps documents from being written until the transaction ends, so
+	// what is read of them here is what is changed (content.LockModel). A
+	// change of the model takes it first.
+	Lock() error
 	// Bodies runs fn over every document body of the project, live, in the
-	// bin and in history, and stores the ones it changes.
-	Bodies(fn content.BodyVisitor) error
+	// bin, in drafts and, when history is asked for, in history, and stores
+	// the ones it changes.
+	Bodies(history bool, fn content.BodyVisitor) error
 	// Current runs fn over the bodies documents have now, live or in the bin,
 	// and their unpublished drafts, never the history. docType limits it to
 	// documents of one type; "" is all of them.

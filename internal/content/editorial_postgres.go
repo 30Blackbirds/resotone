@@ -204,7 +204,12 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, i
 		return EditorDocument{}, err
 	}
 	var out EditorDocument
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if in.Body != nil {
+			if err := checkModel(ctx, tx); err != nil {
+				return err
+			}
+		}
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -319,7 +324,7 @@ var ErrAlreadyPublished = errors.New("content: already published")
 // PublishDraft implements Editorial.
 func (s *PostgresStore) PublishDraft(ctx context.Context, tenantID, id uuid.UUID, base *int, action string) (EditorDocument, error) {
 	var out EditorDocument
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -370,7 +375,7 @@ func toDraftTx(ctx context.Context, tx pgx.Tx, st editState, action string) (Doc
 // UnpublishDraft implements Editorial.
 func (s *PostgresStore) UnpublishDraft(ctx context.Context, tenantID, id uuid.UUID, base *int) (EditorDocument, error) {
 	var out EditorDocument
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -393,7 +398,7 @@ func (s *PostgresStore) UnpublishDraft(ctx context.Context, tenantID, id uuid.UU
 // Discard implements Editorial.
 func (s *PostgresStore) Discard(ctx context.Context, tenantID, id uuid.UUID, base *int) (EditorDocument, error) {
 	var out EditorDocument
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -425,7 +430,10 @@ func (s *PostgresStore) Discard(ctx context.Context, tenantID, id uuid.UUID, bas
 // RestoreVersion implements Editorial.
 func (s *PostgresStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UUID, version int, base *int) (EditorDocument, error) {
 	var out EditorDocument
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if err := checkModel(ctx, tx); err != nil {
+			return err
+		}
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -434,7 +442,7 @@ func (s *PostgresStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UU
 			return err
 		}
 		var title string
-		var body []byte
+		var body json.RawMessage
 		err = tx.QueryRow(ctx, `select title, body from resonans_app.document_versions
 			where document_id = $1 and version = $2`, id, version).Scan(&title, &body)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -442,6 +450,9 @@ func (s *PostgresStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UU
 		}
 		if err != nil {
 			return fmt.Errorf("content: read version: %w", err)
+		}
+		if body, err = fitVersion(ctx, st.doc.Type, body); err != nil {
+			return err
 		}
 		// The current slug stays: an old one may belong to another page now (C50).
 		_, slug, _ := st.current()
@@ -682,7 +693,7 @@ func (s *PostgresStore) dueScheduleTenants(ctx context.Context, now time.Time) (
 // runSchedule publishes one due schedule, or records why it could not.
 func (s *PostgresStore) runSchedule(ctx context.Context, tenant, id uuid.UUID, now time.Time, check ScheduleCheck) (scheduleOutcome, error) {
 	outcome := outcomeSkipped
-	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenant, func(tx pgx.Tx) error {
 		var editor string
 		err := tx.QueryRow(ctx, `select editor from resonans_app.document_schedules
 			where document_id = $1 and failed_at is null and publish_at <= $2 for update skip locked`, id, now).Scan(&editor)

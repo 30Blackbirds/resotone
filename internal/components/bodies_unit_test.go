@@ -25,7 +25,7 @@ func (f *bodiesTx) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, err
 	f.reads = append(f.reads, sql)
 	for table, row := range f.rows {
 		if strings.Contains(sql, "from resonans_app."+table+" ") {
-			return &bodiesRows{row: row}, nil
+			return &bodiesRows{from: "resonans_app." + table, row: row}, nil
 		}
 	}
 	return &bodiesRows{}, nil
@@ -38,6 +38,7 @@ func (f *bodiesTx) Exec(_ context.Context, sql string, _ ...any) (pgconn.Command
 
 type bodiesRows struct {
 	pgx.Rows
+	from string
 	row  []any
 	done bool
 }
@@ -54,8 +55,10 @@ func (r *bodiesRows) Scan(dest ...any) error {
 	*dest[0].(*uuid.UUID) = r.row[0].(uuid.UUID)
 	*dest[1].(*uuid.UUID) = r.row[1].(uuid.UUID)
 	*dest[2].(*string) = r.row[2].(string)
-	*dest[3].(*bool) = r.row[3].(bool)
-	*dest[4].(*json.RawMessage) = r.row[4].(json.RawMessage)
+	*dest[3].(*string) = "A title"
+	*dest[4].(*bool) = strings.HasSuffix(r.from, ".documents")
+	*dest[5].(*bool) = r.row[3].(bool)
+	*dest[6].(*json.RawMessage) = r.row[4].(json.RawMessage)
 	return nil
 }
 
@@ -73,17 +76,17 @@ func TestPgBodiesWritesEachBodyToItsTable(t *testing.T) {
 		"document_drafts":   row(doc),
 	}}
 	var seen []content.Body
-	err := (&pgTx{ctx: context.Background(), tx: tx}).Bodies(func(b content.Body) (json.RawMessage, bool, error) {
+	err := (&pgTx{ctx: context.Background(), tx: tx}).Bodies(true, func(b content.Body) (json.RawMessage, bool, error) {
 		seen = append(seen, b)
 		return json.RawMessage(`{"x":1}`), true, nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(seen) != 3 || seen[0].History || seen[0].Draft || !seen[1].History || !seen[2].Draft {
+	if len(seen) != 3 || seen[0].History || seen[0].Draft || !seen[1].Draft || !seen[2].History || !seen[0].Published {
 		t.Fatalf("seen = %+v", seen)
 	}
-	want := []string{"update resonans_app.documents ", "update resonans_app.document_versions ", "update resonans_app.document_drafts set body = $2 where document_id = $1"}
+	want := []string{"update resonans_app.documents ", "update resonans_app.document_drafts ", "update resonans_app.document_versions "}
 	if len(tx.writes) != len(want) {
 		t.Fatalf("writes = %q", tx.writes)
 	}

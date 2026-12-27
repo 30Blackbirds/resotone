@@ -135,6 +135,7 @@ describe('setting an app up', () => {
     expect(api.confirmApp).toHaveBeenLastCalledWith('123456')
     expect(w.text()).not.toContain(APP.secret)
     expect(w.findAll('li').map((l) => l.text())).toEqual(CODES)
+    expect(w.findAll('button').find((b) => b.text() === 'Download')!.find('svg').exists()).toBe(true)
     await press('Download')
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'recovery-codes.txt')
     // Escape does not lose them.

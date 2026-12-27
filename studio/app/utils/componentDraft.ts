@@ -1,6 +1,7 @@
 // A component while a developer changes it on the Components screen. Every
 // change is made to the draft and sent in one save (US-R208), so what each
 // button does is a plain function here and is tested without a browser.
+import type { FieldInput } from '~/composables/useComponents'
 import type { Field, FieldType } from '~/composables/useResonans'
 import { cloneJson } from '~/utils/cloneJson'
 import type { ComponentField, FieldTypeInfo, ModelComponent } from '~/utils/components'
@@ -54,8 +55,9 @@ export const namedComponents = (c: Pick<ModelComponent, 'fields'>): string =>
 /** An empty setting is no setting: it is left out, as the API stores it. */
 const isSet = (v: unknown): boolean => v !== undefined && v !== null && v !== '' && v !== false
 
-/** The fields as the API takes them; a renamed field says what it was. */
-export function toFields(draft: DraftField[]): (Field & { renamedFrom?: string })[] {
+/** The fields as the API takes them; a renamed field says what it was, and one
+ *  with a confirmation (by its saved name) which files it lets go. */
+export function toFields(draft: DraftField[], confirmed: Record<string, string> = {}): FieldInput[] {
   const names = new Map(draft.map((f) => [f.key, f.name]))
   return draft.map(({ key: _key, was, ...f }) => {
     const out: Record<string, unknown> = {}
@@ -63,7 +65,8 @@ export function toFields(draft: DraftField[]): (Field & { renamedFrom?: string }
     // `false` is a default a Yes or no field can have, so it is kept there.
     for (const [k, v] of Object.entries(f)) if (isSet(v) || (k === 'default' && v === false)) out[k] = v
     if (was && was !== f.name) out.renamedFrom = was
-    return out as unknown as Field & { renamedFrom?: string }
+    if (was && confirmed[was]) out.confirmDropped = confirmed[was]
+    return out as unknown as FieldInput
   })
 }
 
@@ -93,6 +96,15 @@ export function changedSettings(c: Pick<ModelComponent, 'fields'>, draft: DraftF
     }
   }
   return [...names].sort()
+}
+
+/** The saved fields that switch between one file and several (US-R228). */
+export function switchedFields(c: Pick<ModelComponent, 'fields'>, draft: DraftField[]): DraftField[] {
+  const before = new Map(toDraft(c).map((f) => [f.was, f]))
+  return draft.filter((f) => {
+    const b = before.get(f.was)
+    return f.type === 'asset' && b?.type === 'asset' && !!f.multiple !== !!b.multiple
+  })
 }
 
 /** Whether the saved fields are in another order. */

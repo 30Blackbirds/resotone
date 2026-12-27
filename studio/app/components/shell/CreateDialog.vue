@@ -5,10 +5,11 @@
 // and, if wanted, the first members to invite (US-R021). What was not carried
 // by mail, or could not be sent, is shown before the dialog closes.
 import { GTAlert, GTButton, GTInput, GTModal, GTRadioGroup, GTSelect } from '@grundtone/vue'
+import LanguagesField from '~/components/project/LanguagesField.vue'
 import type { SentInvitation } from '~/composables/useResonans'
 import { DEFAULT_INVITE_DAYS } from '~/utils/invitations'
 import { errorCode } from '~/utils/shell'
-import { fieldRefusal, localesFrom } from '~/utils/projects'
+import { fieldRefusal } from '~/utils/projects'
 import { addressFrom, addressRefusal, emailList } from '~/utils/organisations'
 
 const props = defineProps<{ kind: 'project' | 'organisation' }>()
@@ -29,7 +30,7 @@ const name = ref('')
 const typedAddress = ref<string | null>(null)
 const address = computed({ get: () => typedAddress.value ?? addressFrom(name.value), set: (v) => (typedAddress.value = v) })
 const invite = ref('')
-const site = reactive({ url: '', locales: '', start: 'empty', source: '' })
+const site = reactive({ url: '', locales: [] as string[], start: 'empty', source: '' })
 const siteErrors = reactive({ siteUrl: '', locales: '', source: '' })
 /** Every project the person can open, in any organisation, to copy from. */
 const sources = computed(() =>
@@ -51,7 +52,7 @@ watch(open, (o) => {
   if (!o) return
   name.value = invite.value = error.value = addressError.value = inviteError.value = ''
   typedAddress.value = null
-  Object.assign(site, { url: '', locales: '', start: 'empty', source: '' })
+  Object.assign(site, { url: '', locales: [], start: 'empty', source: '' })
   clearSiteErrors()
   left.value = null
 })
@@ -76,11 +77,10 @@ const lead = computed(() =>
 async function createProject(n: string) {
   const orgId = ws.org.value?.id
   if (!orgId) throw new Error('no organisation')
-  const locales = localesFrom(site.locales)
   const p = await useResonans().createProject(orgId, {
     name: n,
     ...(site.url.trim() && { siteUrl: site.url.trim() }),
-    ...(locales.length && { locales }),
+    ...(site.locales.length && { locales: site.locales }),
     ...(site.start === 'components' && { componentsFrom: site.source }),
   })
   await ws.loadMe()
@@ -192,7 +192,7 @@ function refusal(e: unknown): string {
           block
           autocomplete="off"
         />
-        <GTInput v-model="site.locales" :label="t('Languages')" placeholder="da, en" :help-text="t('Language codes with commas between.')" :error-text="siteErrors.locales" block autocomplete="off" />
+        <LanguagesField v-model="site.locales" :error-text="siteErrors.locales" />
         <GTRadioGroup v-if="sources.length" v-model="site.start" :label="t('Start from')" name="start-from" :options="starts" />
         <GTSelect
           v-if="site.start === 'components'"

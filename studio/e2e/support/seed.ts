@@ -157,6 +157,12 @@ export const seed = {
   draft: (inst: Installation, s: Session, p: Project, id: string) =>
     call<{ title: string; status: string; version: number; body: Record<string, unknown> }>(inst, 'GET', `documents/${id}/draft`, undefined, s, p),
 
+  publishPage: (inst: Installation, s: Session, p: Project, id: string) => call(inst, 'POST', `documents/${id}/publish`, {}, s, p),
+
+  /** What the site is served of a published page. */
+  served: (inst: Installation, s: Session, p: Project, id: string) =>
+    call<{ data: Record<string, unknown> }>(inst, 'GET', `documents/${id}/json?state=published`, undefined, s, p),
+
   /** Uploads an image to a project. */
   async file(inst: Installation, s: Session, project: Project, filename: string, bytes: Uint8Array<ArrayBuffer>): Promise<Asset> {
     const form = new FormData()

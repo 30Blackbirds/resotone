@@ -11,7 +11,40 @@ export interface TypePreview {
   values: number
   convert: number
   lost: number
+  /** The files a switch from several files to one takes out of the field;
+   *  missing when there are none (US-R228). */
+  dropped?: Dropped
 }
+
+export interface FileRef {
+  id: string
+  /** Missing when the file is gone from Media. */
+  name?: string
+}
+
+/** What a switch to one file takes out. `confirm` stands for exactly this, and
+ *  a save sends it back. */
+export interface Dropped {
+  files: number
+  documents: number
+  places: number
+  first: {
+    documentId: string
+    type: string
+    title: string
+    path: string
+    published: boolean
+    draft: boolean
+    bin: boolean
+    kept: FileRef
+    files: FileRef[]
+    more?: number
+  }[]
+  confirm: string
+}
+
+/** A field as a save sends it. */
+export type FieldInput = Field & { renamedFrom?: string; confirmDropped?: string }
 
 export function componentsClient(request: Request) {
   const json = { 'Content-Type': 'application/json' }
@@ -24,7 +57,7 @@ export function componentsClient(request: Request) {
       request<ModelComponent>('/api/v1/components', { method: 'POST', body: { name, kind }, headers: json }),
     rename: (c: Pick<ModelComponent, 'id' | 'version'>, name: string) =>
       request<ModelComponent>(at(c.id), { method: 'PATCH', body: { name, version: c.version }, headers: json }),
-    save: (c: Pick<ModelComponent, 'id' | 'version'>, fields: (Field & { renamedFrom?: string })[]) =>
+    save: (c: Pick<ModelComponent, 'id' | 'version'>, fields: FieldInput[]) =>
       request<ModelComponent>(at(c.id), { method: 'PUT', body: { version: c.version, fields }, headers: json }),
     remove: (id: string) => request<void>(at(id), { method: 'DELETE' }),
     removeField: (c: Pick<ModelComponent, 'id' | 'version'>, field: string) =>

@@ -143,16 +143,25 @@ func (t *memTx) Delete(id uuid.UUID) error {
 	return ErrNotFound
 }
 
-func (t *memTx) Bodies(fn content.BodyVisitor) error {
+// Lock does nothing: this store is for dev and tests, and applies the bodies of
+// one Bodies call at once.
+func (t *memTx) Lock() error { return nil }
+
+func (t *memTx) Bodies(history bool, fn content.BodyVisitor) error {
 	if t.docs == nil {
 		return nil
 	}
-	return t.docs.VisitBodies(t.project, fn)
+	return t.docs.VisitBodies(t.project, func(b content.Body) (json.RawMessage, bool, error) {
+		if b.History && !history {
+			return nil, false, nil
+		}
+		return fn(b)
+	})
 }
 
 func (t *memTx) Current(docType string, fn func(content.Body) error) error {
-	return t.Bodies(func(b content.Body) (json.RawMessage, bool, error) {
-		if b.History || (docType != "" && b.Type != docType) {
+	return t.Bodies(false, func(b content.Body) (json.RawMessage, bool, error) {
+		if docType != "" && b.Type != docType {
 			return nil, false, nil
 		}
 		return nil, false, fn(b)

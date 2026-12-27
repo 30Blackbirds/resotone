@@ -2,7 +2,7 @@
 // One change of the app that gives sign-in codes (US-R016): who you are, then
 // for a new app its QR code and a code from it, then the recovery codes, which
 // are shown this once. What it shows is gone when it closes.
-import { GTAlert, GTButton, GTCodeBlock, GTCopyButton, GTModal, GTPasswordInput } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCodeBlock, GTCopyButton, GTIcon, GTModal, GTPasswordInput } from '@grundtone/vue'
 import { downloadBlob } from '@grundtone/utils'
 import type { AppEnrolment } from '~/composables/useResonans'
 import { recoveryFile, type AppChange } from '~/utils/appCodes'
@@ -114,7 +114,7 @@ const download = () => downloadBlob(recoveryFile(fileTitle.value, codes.value), 
         </ul>
         <div class="ad__actions">
           <GTCopyButton :value="codes.join('\n')" :copy-text="t('Copy')" :copied-text="t('Copied')" :failed-text="t('Could not copy')" />
-          <GTButton variant="outlined" @click="download">{{ t('Download') }}</GTButton>
+          <GTButton variant="outlined" @click="download"><GTIcon name="download" size="sm" aria-hidden="true" /> {{ t('Download') }}</GTButton>
           <GTButton variant="primary" @click="emit('done')">{{ t('I have saved them') }}</GTButton>
         </div>
       </div>

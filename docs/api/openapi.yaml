@@ -408,6 +408,10 @@ components:
         renamedFrom:
           type: string
           description: On save only. The field's previous name; its values move with it.
+        confirmDropped:
+          type: string
+          description: On save only. Asset fields that go from several files to one. The `confirm`
+            of the report that says which files are taken out of the field.
     ComponentUsage:
       type: object
       required: [fields, documents, unused]
@@ -433,6 +437,69 @@ components:
           type: integer
         lost:
           type: integer
+          description: Values that would be lost, or, for an asset field that goes to one file,
+            that lose files.
+        dropped:
+          $ref: '#/components/schemas/DroppedFiles'
+    DroppedFiles:
+      type: object
+      description: The files taken out of an asset field that goes from several files to one. The
+        first file of each value stays. The files stay in the media library.
+      required: [files, documents, places, first, confirm]
+      properties:
+        files:
+          type: integer
+          description: Each file counts once for every place it is taken out of.
+        documents:
+          type: integer
+        places:
+          type: integer
+          description: Values that lose files.
+        first:
+          type: array
+          maxItems: 20
+          description: The first places, by title.
+          items:
+            type: object
+            required: [documentId, type, title, path, published, draft, bin, kept, files]
+            properties:
+              documentId: {type: string, format: uuid}
+              type: {type: string}
+              title: {type: string}
+              path:
+                type: string
+                description: Where the value is in the document, such as sections[2].pictures.
+              published:
+                type: boolean
+                description: It is in what the site is served.
+              draft:
+                type: boolean
+                description: It is in what is not published.
+              bin:
+                type: boolean
+                description: The document is in the bin.
+              kept:
+                $ref: '#/components/schemas/FileRef'
+              files:
+                type: array
+                maxItems: 5
+                items:
+                  $ref: '#/components/schemas/FileRef'
+              more:
+                type: integer
+                description: How many files are taken out besides the ones named.
+        confirm:
+          type: string
+          description: Stands for exactly these files. Send it as confirmDropped to take them out.
+            When something was saved in between, it no longer fits.
+    FileRef:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string}
+        name:
+          type: string
+          description: Left out when the file is no longer in the media library.
     Problem:
       type: object
       description: A rule of the component that a document breaks. It blocks publishing, not
@@ -3133,8 +3200,9 @@ paths:
         '404':
           description: Not found for this tenant
         '409':
-          description: The document is in the bin, or changed since `ifVersion` (without it, kept
-            changing while the edit was applied)
+          description: The document is in the bin, changed since `ifVersion` (without it, kept
+            changing while the edit was applied), or its fields changed meanwhile (code
+            model_changed)
         '422':
           description: A value breaks its field; or (code alt_required, with problems) an image without
             alt text was newly placed in a field that requires it; or (code rule_broken, with
@@ -3158,8 +3226,9 @@ paths:
         '404':
           description: Not found for this tenant
         '409':
-          description: The document is in the bin, or changed since `ifVersion` (without it, kept
-            changing while the edit was applied)
+          description: The document is in the bin, changed since `ifVersion` (without it, kept
+            changing while the edit was applied), or its fields changed meanwhile (code
+            model_changed)
         '422':
           description: A value breaks its field; or (code alt_required, with problems) an image without
             alt text was newly placed in a field that requires it; or (code rule_broken, with
@@ -3185,7 +3254,8 @@ paths:
         '404':
           description: Not found for this tenant
         '409':
-          description: baseVersion is not the current version, or the document kept changing
+          description: baseVersion is not the current version, the document kept changing, or its
+            fields changed meanwhile (code model_changed)
         '422':
           description: The draft breaks rules of its component
           content:
@@ -3288,7 +3358,7 @@ paths:
         '404':
           description: "Not found for this tenant"
         '409':
-          description: "Version conflict, slug taken, or in the bin"
+          description: "Version conflict, slug taken, in the bin, or the fields changed meanwhile (code model_changed)"
         '422':
           description: "A value breaks a field rule"
     parameters:
@@ -3328,7 +3398,7 @@ paths:
   /api/v1/documents/{id}/versions/{version}/restore:
     post:
       summary: "Make an earlier version the draft"
-      description: "The current slug is kept. Nothing goes live until the document is published."
+      description: "The current slug is kept. A file field that was switched between one file and several since then gets the shape it has now. Nothing goes live until the document is published."
       security:
       - editorJWT: []
       responses:
@@ -3338,6 +3408,8 @@ paths:
           description: "No or invalid credentials"
         '404':
           description: "Not found for this tenant"
+        '409':
+          description: "In the bin, or the fields changed meanwhile (code model_changed)"
     parameters:
     - $ref: '#/components/parameters/DocumentID'
     - $ref: '#/components/parameters/Version'
@@ -4381,7 +4453,7 @@ paths:
         '403':
           description: Below the role this route needs
         '409':
-          description: The name is taken, the component changed since it was read (reload), it is in use, or a field change would lose values
+          description: The name is taken, the component changed since it was read (reload), it is in use, a field change would lose values, or files would be taken out of a field without a confirmation (code confirm_dropped, with field and dropped as in DroppedFiles)
         '422':
           description: A name or a field setting breaks a rule; problems lists each
         '501':
@@ -4411,7 +4483,7 @@ paths:
           description: Components are not wired on this server
     put:
       summary: "Save a component's fields"
-      description: "Admin. Every active field in form order, with the version it was read at. A field left out is refused; remove it with DELETE .../fields/{field}. renamedFrom moves a field's values with it. A type change is applied only where no value is lost."
+      description: "Admin. Every active field in form order, with the version it was read at. A field left out is refused; remove it with DELETE .../fields/{field}. renamedFrom moves a field's values with it. A type change is applied only where no value is lost. An asset field can go from one file to several and back: stored values are converted in the same step, and when files are taken out, the save must confirm them (409 with code confirm_dropped, field and dropped)."
       security:
       - editorJWT: []
       requestBody:
@@ -4641,7 +4713,7 @@ paths:
   /api/v1/components/{id}/fields/{field}/type-preview:
     post:
       summary: "What a new field type would keep"
-      description: "Admin. Counts the stored values that fit the field as given and those that would be lost. Nothing is changed."
+      description: "Admin. Counts the stored values that fit the field as given and those that would be lost. For an asset field that goes to one file it names the files that are taken out. Nothing is changed."
       security:
       - editorJWT: []
       requestBody:

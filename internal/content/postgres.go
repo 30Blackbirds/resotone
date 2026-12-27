@@ -258,7 +258,10 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 		return Document{}, err
 	}
 	var d Document
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if err := checkModel(ctx, tx); err != nil {
+			return err
+		}
 		row := tx.QueryRow(ctx, `
 			insert into resonans_app.documents (tenant_id, dataset, type, slug, title, body, status)
 			values ($1, $2, $3, $4, $5, $6, 'draft')
@@ -290,7 +293,12 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 		body = []byte(*in.Body)
 	}
 	var d Document
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if in.Body != nil {
+			if err := checkModel(ctx, tx); err != nil {
+				return err
+			}
+		}
 		// The row is locked here, so its status and version hold until commit.
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
@@ -328,7 +336,7 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 // editor's PublishDraft, so a pending draft is what goes live either way.
 func (s *PostgresStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	var d Document
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -344,7 +352,7 @@ func (s *PostgresStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Do
 // no-op that reports no event.
 func (s *PostgresStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	var d Document
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -427,7 +435,7 @@ func (s *PostgresStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, 
 // document took while this one was in the bin is a conflict, reported as one.
 func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	var d Document
-	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
 		// The schedule goes first: runSchedule locks it before the document.
 		if _, err := tx.Exec(ctx, `delete from resonans_app.document_schedules where document_id = $1`, id); err != nil {
 			return fmt.Errorf("content: clear schedule: %w", err)

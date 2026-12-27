@@ -414,11 +414,14 @@ func Run(ctx context.Context) error {
 	// Scheduled publishes (US-R133) run in this process like the dispatcher;
 	// the store makes each one run once across processes.
 	if ed, ok := store.(content.Editorial); ok {
+		// Read anew for each publish: one that fails a rule is not tried again,
+		// so the rule must not come from a model another process just changed.
+		fresh := &components.Registries{Store: componentStore, TTL: -1}
 		scheduleCtx, stopSchedules := context.WithCancel(httpapi.ScheduleContext(ctx, registries))
 		schedulesDone := make(chan struct{})
 		go func() {
 			defer close(schedulesDone)
-			content.RunSchedules(scheduleCtx, ed, httpapi.ScheduleCheck(httpapi.Deps{Store: store, Schemas: registries, Media: mediaSvc, Lists: listSvc, DefaultLocale: cfg.DefaultLocale}), content.ScheduleInterval, logger)
+			content.RunSchedules(scheduleCtx, ed, httpapi.ScheduleCheck(httpapi.Deps{Store: store, Schemas: fresh, Media: mediaSvc, Lists: listSvc, DefaultLocale: cfg.DefaultLocale}), content.ScheduleInterval, logger)
 		}()
 		defer func() {
 			stopSchedules()

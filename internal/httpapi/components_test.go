@@ -19,6 +19,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 // compEnv is a router whose content model lives in a components store beside
@@ -852,5 +853,72 @@ func TestRegistryLoadFailureIs500(t *testing.T) {
 	h = NewRouter(Deps{Store: content.NewMemoryStore(), Schemas: &components.Registries{Store: failingComponents{}}})
 	if rec := do(t, h, http.MethodGet, "/api/v1/documents", tenantA, nil); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("without a logger = %d, want 500", rec.Code)
+	}
+}
+
+// US-R228 AC-7: an API caller that has not confirmed is told which files go,
+// by name, and the save that sends the confirmation back is stored. The site
+// then gets one file with another ETag.
+func TestComponentSwitchToOneFile(t *testing.T) {
+	e := newCompEnv(t)
+	c := e.createComp(t, "album", schema.KindContentType, map[string]any{"name": "covers", "type": "asset", "multiple": true})
+	tenant := uuid.MustParse(tenantA)
+	files := make([]string, 3)
+	for i := range files {
+		a, err := e.media.Upload(context.Background(), tenant, testfake.Album(i).Title+".png", "", []byte("\x89PNG\r\n\x1a\n"+strconv.Itoa(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[i] = a.ID.String()
+	}
+	d := e.createDoc(t, "album", "a", map[string]any{"covers": files})
+	path := "/api/v1/components/" + c.ID.String()
+	field := map[string]any{"name": "covers", "type": "asset"}
+	save := func() *httptest.ResponseRecorder {
+		return do(t, e.h, http.MethodPut, path, tenantA, map[string]any{"version": c.Version, "fields": []any{field}})
+	}
+
+	rec := save()
+	wantStatus(t, rec, http.StatusConflict, "unconfirmed switch")
+	told := decodeInto[struct {
+		Code, Error, Field string
+		Dropped            components.Dropped
+	}](t, rec)
+	if told.Code != "confirm_dropped" || told.Field != "covers" || told.Error == "" || told.Dropped.Files != 2 {
+		t.Fatalf("answer = %+v", told)
+	}
+	place := told.Dropped.First[0]
+	if place.DocumentID.String() != d.ID.String() || place.Kept.Name != testfake.Album(0).Title+".png" || place.Files[1].Name != testfake.Album(2).Title+".png" {
+		t.Errorf("place = %+v, want the files by name", place)
+	}
+	rec = do(t, e.h, http.MethodPost, path+"/fields/covers/type-preview", tenantA, field)
+	wantStatus(t, rec, http.StatusOK, "preview")
+	if p := decodeInto[components.TypePreview](t, rec); p.Dropped == nil || p.Dropped.Confirm != told.Dropped.Confirm || p.Dropped.First[0].Kept.Name == "" {
+		t.Errorf("preview = %+v, want the same report", p)
+	}
+
+	field["confirmDropped"] = told.Dropped.Confirm
+	wantStatus(t, save(), http.StatusOK, "confirmed switch")
+	got, err := e.docs.Get(context.Background(), tenant, d.ID)
+	if err != nil || !strings.Contains(string(got.Body), `"covers":"`+files[0]+`"`) {
+		t.Errorf("body = %s, %v; want the first file", got.Body, err)
+	}
+	for _, id := range files {
+		if _, err := e.media.Get(context.Background(), tenant, uuid.MustParse(id)); err != nil {
+			t.Errorf("a file left Media: %v", err)
+		}
+	}
+	if !strings.Contains(e.logs.String(), "component.saved") {
+		t.Error("the change is not in the audit log")
+	}
+}
+
+// A write that was checked against fields that changed since is a conflict the
+// caller can act on.
+func TestModelChangedIsAConflict(t *testing.T) {
+	rec := httptest.NewRecorder()
+	(&Handlers{}).writeEditorErr(rec, content.ErrModelChanged)
+	if got := decodeInto[map[string]string](t, rec); rec.Code != http.StatusConflict || got["code"] != "model_changed" || got["error"] == "" {
+		t.Errorf("answer = %d %v", rec.Code, got)
 	}
 }
