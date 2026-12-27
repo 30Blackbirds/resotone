@@ -2,7 +2,7 @@ package delivery
 
 import "testing"
 
-// A body rewritten without a version bump (the sanitize-backfill) must still
+// A body rewritten without a version bump (the richtext-backfill) must still
 // change the ETag, or a revalidating cache keeps the old copy on 304. The ETag
 // is over the bytes, so any rewrite of them moves it.
 func TestBodyETag(t *testing.T) {

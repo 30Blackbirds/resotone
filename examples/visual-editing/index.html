@@ -39,10 +39,41 @@
       return typeof v === 'string' ? v : ''
     }
 
-    // Rich text may be HTML or portable text; the example shows plain text.
-    function plain(v) {
-      if (typeof v === 'string') return v.replace(/<[^>]*>/g, ' ')
-      return v ? JSON.stringify(v) : ''
+    // Rich text is Portable Text. Elements are built from it, so nothing in it
+    // is read as markup. A real site uses @portabletext/vue, /react or /svelte.
+    var MARKS = { strong: 'strong', em: 'em', underline: 'u', 'strike-through': 's', code: 'code' }
+    var STYLES = { blockquote: 'blockquote', code: 'pre' }
+
+    function richText(path, blocks) {
+      var root = el('div', 'rich', path)
+      ;(Array.isArray(blocks) ? blocks : []).forEach(function (b) {
+        if (b._type === 'image' && b.asset && b.asset.url) {
+          var img = root.appendChild(el('img'))
+          img.src = b.asset.url
+          img.alt = str(b.asset.alt)
+          return
+        }
+        if (b._type !== 'block') return // another tool's object: this site has no use for it
+        var into = root.appendChild(el(b.listItem ? (b.listItem === 'number' ? 'ol' : 'ul') : /^h[1-6]$/.test(b.style) ? b.style : STYLES[b.style] || 'p'))
+        if (b.listItem) {
+          into.style.marginLeft = ((b.level || 1) - 1) * 1.5 + 'em'
+          into = into.appendChild(el('li'))
+        }
+        into.style.whiteSpace = 'pre-line' // a line break is a newline in the text
+        ;(b.children || []).forEach(function (span) {
+          var node = document.createTextNode(str(span.text))
+          ;(span.marks || []).forEach(function (mark) {
+            var link = (b.markDefs || []).find(function (d) { return d._key === mark && d._type === 'link' })
+            var around = link ? el('a') : MARKS[mark] ? el(MARKS[mark]) : null
+            if (!around) return
+            if (link) around.href = link.page ? '/' + link.page.type + '/' + link.page.slug : link.href
+            around.appendChild(node)
+            node = around
+          })
+          into.appendChild(node)
+        })
+      })
+      return root
     }
 
     function renderBlock(b, i) {
@@ -54,11 +85,11 @@
           wrap.appendChild(el('p', null, p + '.subheading', str(b.subheading)))
           break
         case 'rich_text':
-          wrap.appendChild(el('p', null, p + '.value', plain(b.value)))
+          wrap.appendChild(richText(p + '.value', b.value))
           break
         case 'callout':
           wrap.className += ' callout'
-          wrap.appendChild(el('p', null, p + '.value', plain(b.value)))
+          wrap.appendChild(richText(p + '.value', b.value))
           break
         case 'quote':
           wrap.className += ' quote'

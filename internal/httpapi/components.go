@@ -446,8 +446,8 @@ func (h *Handlers) bodyProblems(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("unknown doc-type: "+in.Type))
 		return
 	}
-	// Cleaned as a save would, so what the save takes out breaks no rule.
-	body, ok := h.sanitizeBody(w, r, in.Type, in.Body)
+	// As a save would store it, so the rules see what they will see then.
+	body, ok := h.normalizeBody(w, r, in.Type, in.Body)
 	if !ok {
 		return
 	}

@@ -179,6 +179,8 @@ Names and argument schemas are stable; a test fails if they change by accident.
 
 ## What to know
 
+- **Rich text is Portable Text**, an array of blocks, never HTML or Markdown; a string is refused
+  with an answer that says so. See [rich text](api/rich-text.md).
 - **Edits of a published document are live.** The patch tools change what is served at once
   and fire the `published` webhook, so on a published document they need a publisher key,
   and an edit that breaks a rule of the type is refused (HTTP 422). With an editor key they

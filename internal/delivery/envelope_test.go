@@ -39,7 +39,7 @@ func lessonDoc(t *testing.T) content.Document {
 }
 
 func TestBuildEnvelopeLocaleAndAssets(t *testing.T) {
-	env := BuildEnvelope(context.Background(), uuid.New(), lessonDoc(t), fixture.WithImageAlt(), "da", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), uuid.New(), lessonDoc(t), fixture.WithImageAlt(), "da", "da", Resolver{Assets: fakeAssets{}})
 
 	if env.Type != "lesson" || env.Slug != "alkaner" || env.Version != 3 {
 		t.Fatalf("envelope meta = %+v", env)
@@ -73,7 +73,7 @@ func TestBuildEnvelopeLocaleAndAssets(t *testing.T) {
 
 func TestBuildEnvelopeFallbackFlag(t *testing.T) {
 	// Request "en": image.alt only has "da" → fallback flagged.
-	env := BuildEnvelope(context.Background(), uuid.New(), lessonDoc(t), fixture.WithImageAlt(), "en", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), uuid.New(), lessonDoc(t), fixture.WithImageAlt(), "en", "da", Resolver{Assets: fakeAssets{}})
 
 	if env.Data["summary"] != "About chemistry" {
 		t.Errorf("summary = %v (want en)", env.Data["summary"])
@@ -101,7 +101,7 @@ func TestBuildEnvelopeQuizAnswerKey(t *testing.T) {
 			"explanation": {"da": "Fire."}
 		}`),
 	}
-	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", Resolver{Assets: fakeAssets{}})
 
 	// correctOptionIds is derived + INCLUDED (the consumer redacts server-side, §F).
 	cids, _ := env.Data["correctOptionIds"].([]any)
@@ -127,7 +127,7 @@ func TestBuildEnvelopeUnknownBlockPassthrough(t *testing.T) {
 		ID: uuid.New(), Type: "lesson", Slug: "x", Title: "X", Version: 1,
 		Body: json.RawMessage(`{"body":[{"_type":"future_block","x":1}]}`),
 	}
-	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", Resolver{Assets: fakeAssets{}})
 	if len(env.Components) != 1 || env.Components[0]["_type"] != "future_block" {
 		t.Fatalf("unknown block should pass through raw: %+v", env.Components)
 	}
@@ -164,7 +164,7 @@ fields:
 			"gallery":[{"_key":"g1","asset":"asset-1","alt":"Front"}]
 		}`),
 	}
-	env := BuildEnvelope(context.Background(), uuid.New(), doc, r, "da", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), uuid.New(), doc, r, "da", "da", Resolver{Assets: fakeAssets{}})
 
 	box := env.Data["productBoxes"].([]any)[0].(map[string]any)
 	if box["_key"] != "k1" {
@@ -191,7 +191,7 @@ func TestBuildEnvelopeImageFieldAltAndID(t *testing.T) {
 			ID: uuid.New(), Type: "post", Slug: "p", Title: "P", Version: 1,
 			Body: json.RawMessage(`{"coverImage":` + cover + `}`),
 		}
-		env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), locale, "da", fakeAssets{})
+		env := BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), locale, "da", Resolver{Assets: fakeAssets{}})
 		m, _ := env.Data["coverImage"].(map[string]any)
 		return m, env
 	}
@@ -227,7 +227,7 @@ func TestBuildEnvelopeImageFieldAltAndID(t *testing.T) {
 	}
 	// An asset that does not resolve is passed through as stored, as before.
 	doc := content.Document{ID: uuid.New(), Type: "post", Slug: "p", Title: "P", Body: json.RawMessage(`{"coverImage":"gone"}`)}
-	env = BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", fakeAssets{})
+	env = BuildEnvelope(context.Background(), uuid.New(), doc, reg(t), "da", "da", Resolver{Assets: fakeAssets{}})
 	if env.Data["coverImage"] != "gone" {
 		t.Fatalf("unresolved asset = %v, want the stored id", env.Data["coverImage"])
 	}

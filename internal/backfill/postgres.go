@@ -16,24 +16,19 @@ type PostgresStore struct{ Pool *pgxpool.Pool }
 
 var scanSQL = map[string]string{
 	TableDocuments: `select id, tenant_id, type, body from resonans_app.documents order by id`,
-	// LEFT join: a version whose document is gone must be COUNTED (as unknown
-	// type ""), not silently dropped from the scan by an inner join.
-	TableVersions: `select v.id, v.tenant_id, coalesce(d.type, ''), v.body
-	                  from resonans_app.document_versions v
-	                  left join resonans_app.documents d on d.id = v.document_id and d.tenant_id = v.tenant_id
-	                 order by v.id`,
+	TableDrafts: `select dr.document_id, dr.tenant_id, d.type, dr.body
+	                from resonans_app.document_drafts dr
+	                join resonans_app.documents d on d.id = dr.document_id and d.tenant_id = dr.tenant_id
+	               order by dr.document_id`,
 }
 
+// `and body = $4`: only if the row still holds the body that was SCANNED. An
+// editor's save between scan and update must not be overwritten with the older
+// text. updated_at and version stay: nobody edited the document, and the site
+// already gets this text (see the package comment), so its ETag stays too.
 var updateSQL = map[string]string{
-	// `and body = $4`: only if the row still holds the body that was SCANNED. An
-	// editor's save (or a rollback) between scan and update must not be
-	// overwritten with the old body cleaned ([sikkerhed], lost write).
-	// updated_at = now(): the cleaning is a write. The delivery ETag is a hash
-	// of the body served, so a cache revalidating a cleaned document gets the
-	// new body instead of 304 on the dirty copy.
-	// The version counter is NOT bumped: it numbers the history snapshots.
-	TableDocuments: `update resonans_app.documents set body = $1, updated_at = now() where id = $2 and tenant_id = $3 and body = $4::jsonb`,
-	TableVersions:  `update resonans_app.document_versions set body = $1 where id = $2 and tenant_id = $3 and body = $4::jsonb`,
+	TableDocuments: `update resonans_app.documents set body = $1 where id = $2 and tenant_id = $3 and body = $4::jsonb`,
+	TableDrafts:    `update resonans_app.document_drafts set body = $1 where document_id = $2 and tenant_id = $3 and body = $4::jsonb`,
 }
 
 func (s PostgresStore) Scan(ctx context.Context, table string, fn func(Row) error) error {

@@ -436,19 +436,14 @@ func TestRichTextFormatting(t *testing.T) {
 		v    string
 		want []string // formats reported, in richFormats order
 	}{
-		{"html headings", `"<h2>x</h2>"`, []string{FormatHeadings}},
-		{
-			"html every tag", `"<h1>a</h1><b>b</b><a href=x>c</a><ul><li>d</li></ul><blockquote>e</blockquote><img src=x>"`,
-			[]string{FormatHeadings, FormatBoldItalic, FormatLinks, FormatLists, FormatQuotes, FormatImages},
-		},
-		{"html plain", `"<p>hello</p>"`, nil},
 		{"structured", `[
 			{"_type":"block","style":"h3","children":[{"text":"x","marks":["strong"]}]},
 			{"style":"blockquote","listItem":"bullet","markDefs":[{"_type":"link","href":"x"},"junk"],"children":["junk",{"marks":["code"]}]},
 			{"_type":"image"},
 			{"_type":"callout"},
 			"junk"
-		]`, []string{FormatHeadings, FormatBoldItalic, FormatLinks, FormatLists, FormatQuotes, FormatImages, FormatComponents}},
+		]`, []string{"headings", "bold and italic", "links", "lists", "quotes", "images", "components inside text"}},
+		{"inside a paragraph", `[{"_type":"block","children":[{"_type":"image"},{"_type":"vinyl"},{"_type":"span","text":"x"}]}]`, []string{"images", "components inside text"}},
 		{"structured plain", `[{"_type":"block","style":"normal","children":[{"text":"x"}]}]`, nil},
 		{"other shape", `5`, nil},
 	}
@@ -468,11 +463,11 @@ func TestRichTextFormatting(t *testing.T) {
 	}
 	// Allowed formatting is not reported; no setting allows everything.
 	allowed := Field{Name: "body", Type: TypeRichText, Formatting: []string{FormatHeadings}}
-	if ps := CheckValue(Empty(), allowed, "<h2>x</h2>", RuleOptions{}); len(ps) != 0 {
+	if ps := CheckValue(Empty(), allowed, convertText("<h2>x</h2>", true), RuleOptions{}); len(ps) != 0 {
 		t.Errorf("allowed heading reported: %v", ps)
 	}
 	unset := Field{Name: "body", Type: TypeRichText}
-	if ps := CheckValue(Empty(), unset, "<h2>x</h2><img src=x>", RuleOptions{}); len(ps) != 0 {
+	if ps := CheckValue(Empty(), unset, convertText("<h2>x</h2><blockquote>y</blockquote>", true), RuleOptions{}); len(ps) != 0 {
 		t.Errorf("unset formatting reported: %v", ps)
 	}
 }

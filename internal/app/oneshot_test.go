@@ -19,7 +19,7 @@ func TestOneShotsRequireADatabase(t *testing.T) {
 	ctx := context.Background()
 	for name, run := range map[string]func() error{
 		"seed":              func() error { return Seed(ctx) },
-		"sanitize-backfill": func() error { return SanitizeBackfill(ctx, false) },
+		"richtext-backfill": func() error { return RichTextBackfill(ctx, false) },
 		"slug-audit":        func() error { return SlugAudit(ctx) },
 		"migrate":           func() error { return Migrate(ctx) },
 	} {

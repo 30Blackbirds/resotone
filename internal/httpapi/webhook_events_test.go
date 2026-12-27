@@ -64,7 +64,7 @@ func (r *eventRig) call(t *testing.T, method, path, body string) *httptest.Respo
 
 const postBody = `{"type":"post","slug":"hello","title":"Hello","body":{
 	"excerpt":{"da":"Hej","en":"Hi","fr":""},
-	"body":[{"_type":"rich_text","value":{"da":"<p>Tekst</p>","sv":"<p>Text</p>"}}]}}`
+	"body":[{"_type":"rich_text","value":{"da":[{"_type":"block","children":[{"_type":"span","text":"Tekst"}]}],"sv":[{"_type":"block","children":[{"_type":"span","text":"Text"}]}]}}]}}`
 
 // Through the real routes: what an editor does, and what a target is told.
 func TestEditorActionsBecomeEvents(t *testing.T) {

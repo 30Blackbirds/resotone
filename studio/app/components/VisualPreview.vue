@@ -171,7 +171,7 @@ function pushEnvelope(env: Record<string, unknown> | null) {
   if (!env) return
   if (fallback.value) {
     const labels = { document: t('document'), unknown: t('unknown') }
-    send({ type: 'render', html: renderBody(toRaw(env), props.docFields, props.blockDefs, labels) })
+    send({ type: 'render', tree: renderBody(toRaw(env), props.docFields, props.blockDefs, labels) })
   } else {
     send({ type: 'update', envelope: toRaw(env) })
   }

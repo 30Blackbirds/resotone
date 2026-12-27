@@ -48,6 +48,8 @@
     "@opentelemetry/resources": "3.2.0",
     "@opentelemetry/sdk-node": "0.303.0",
     "@sentry/vue": "^10.76.2",
+    "@tiptap/core": "3.35.3",
+    "@tiptap/pm": "3.35.3",
     "jose": "6.2.13",
     "openid-client": "6.8.8"
   },

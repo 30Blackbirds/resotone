@@ -39,3 +39,7 @@ export const venue = (i: number): FakeVenue => at(data.venues, i, 'venue')
 export const tour = (i: number): FakeTour => at(data.tours, i, 'tour')
 export const tag = (i: number): string => at(data.tags, i, 'tag')
 export const text = (i: number): string => at(data.texts, i, 'text')
+/** A rich text of one paragraph with these words. */
+export const richText = (words: string, key = 'b0') => [
+  { _type: 'block', _key: key, style: 'normal', markDefs: [], children: [{ _type: 'span', _key: `${key}s0`, text: words, marks: [] }] },
+]

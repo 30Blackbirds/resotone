@@ -101,36 +101,33 @@ func TestOneShotsAgainstPostgres(t *testing.T) {
 	if err := SlugAudit(ctx); err != nil {
 		t.Fatalf("SlugAudit: %v", err)
 	}
-	// A row the backfill MUST change, planted here rather than borrowed from the
-	// seed: the seed's own dirt (<cite>, ClickUp 1amk32fkxbq) is due to be fixed,
-	// and a dry-run cell that leaned on it would then stop telling a dry run from
-	// an apply without failing.
+	// The seed stores Portable Text, so a row from before 5.0 is planted here.
 	if _, err := pool.Exec(ctx, `insert into resonans_app.documents (tenant_id, type, slug, title, status, body)
 		values ($1, 'page', 'planted', 'Planted', 'draft', $2)`, tenant,
 		`{"body":[{"_type":"rich_text","value":{"da":"<p>ok</p><script>alert(1)</script>"}}]}`); err != nil {
-		t.Fatalf("plant a dirty row: %v", err)
+		t.Fatalf("plant an older row: %v", err)
 	}
 	before := bodiesDigest(t, pool)
-	if err := SanitizeBackfill(ctx, false); err != nil {
-		t.Fatalf("SanitizeBackfill dry run: %v", err)
+	if err := RichTextBackfill(ctx, false); err != nil {
+		t.Fatalf("RichTextBackfill dry run: %v", err)
 	}
 	if after := bodiesDigest(t, pool); after != before {
 		t.Fatal("a DRY-RUN backfill changed stored bodies")
 	}
-	if err := SanitizeBackfill(ctx, true); err != nil {
-		t.Fatalf("SanitizeBackfill apply: %v", err)
+	if err := RichTextBackfill(ctx, true); err != nil {
+		t.Fatalf("RichTextBackfill apply: %v", err)
 	}
 	applied := bodiesDigest(t, pool)
 	if applied == before {
-		t.Fatal("applying the backfill changed nothing, though a <script> row was planted")
+		t.Fatal("applying the backfill changed nothing, though an HTML row was planted")
 	}
 	var planted string
 	if err := pool.QueryRow(ctx, `select body::text from resonans_app.documents where slug = 'planted'`).Scan(&planted); err != nil ||
-		strings.Contains(planted, "<script") || !strings.Contains(planted, "<p>ok</p>") {
-		t.Fatalf("planted row after apply = %s (%v); want the script gone and the paragraph kept", planted, err)
+		strings.Contains(planted, "script") || !strings.Contains(planted, `"text": "ok"`) {
+		t.Fatalf("planted row after apply = %s (%v); want the script gone and the words kept", planted, err)
 	}
-	if err := SanitizeBackfill(ctx, true); err != nil {
-		t.Fatalf("SanitizeBackfill second apply: %v", err)
+	if err := RichTextBackfill(ctx, true); err != nil {
+		t.Fatalf("RichTextBackfill second apply: %v", err)
 	}
 	if again := bodiesDigest(t, pool); again != applied {
 		t.Fatal("a second apply changed bodies again: the backfill does not converge")
@@ -365,7 +362,7 @@ func TestEntryPointsFailOnAnUnreachableDatabase(t *testing.T) {
 	for name, run := range map[string]func() error{
 		"migrate":           func() error { return Migrate(ctx) },
 		"seed":              func() error { return Seed(ctx) },
-		"sanitize-backfill": func() error { return SanitizeBackfill(ctx, false) },
+		"richtext-backfill": func() error { return RichTextBackfill(ctx, false) },
 		"slug-audit":        func() error { return SlugAudit(ctx) },
 	} {
 		if err := run(); err == nil {
@@ -386,7 +383,7 @@ func TestEntryPointsFailOnABadConfig(t *testing.T) {
 	t.Setenv("PORT", "-1")
 	for name, run := range map[string]func() error{
 		"run": func() error { return Run(ctx) }, "migrate": func() error { return Migrate(ctx) },
-		"seed": func() error { return Seed(ctx) }, "sanitize-backfill": func() error { return SanitizeBackfill(ctx, false) },
+		"seed": func() error { return Seed(ctx) }, "richtext-backfill": func() error { return RichTextBackfill(ctx, false) },
 		"slug-audit": func() error { return SlugAudit(ctx) },
 	} {
 		if err := run(); err == nil || !strings.Contains(err.Error(), "load config") {

@@ -3,7 +3,6 @@ package seed
 import (
 	"bytes"
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
@@ -81,37 +80,23 @@ func TestSeedRerunCreatesNoOrphanAssets(t *testing.T) {
 	}
 }
 
-// The seed must store what a save through the editor API would store, so the
-// demo data holds no markup the editor could never write.
-func TestSeedStoresSanitizedBodies(t *testing.T) {
+// The seed must store what a save through the editor API would store: nothing
+// is left to convert, and a save of the same body changes nothing.
+func TestSeedStoresBodiesAsASaveWould(t *testing.T) {
 	s := newSeeded(t, 1)
-	docs := s.docs(t)
-	if len(docs) == 0 {
-		t.Fatal("fixture: the seed created no documents")
-	}
-
-	// Positive control: the sanitizer must change a body this test would flag,
-	// or an unchanged body below proves nothing.
-	raw := []byte(`{"body":[{"_type":"rich_text","format":"html","value":{"da":"<blockquote><p>q</p><cite>c</cite></blockquote>"}}]}`)
-	ctl, err := schema.SanitizeDocument(s.reg, "post", raw)
-	if err != nil {
-		t.Fatalf("control: %v", err)
-	}
-	if bytes.Equal(ctl, raw) {
-		t.Fatal("control: sanitizing a body with <cite> left it unchanged")
-	}
-
-	var changed []string
+	docs, texts := s.docs(t), 0
 	for _, d := range docs {
-		clean, err := schema.SanitizeDocument(s.reg, d.Type, d.Body)
-		if err != nil {
-			t.Fatalf("sanitize %s/%s: %v", d.Type, d.Slug, err)
+		read, err := s.reg.ReadRichText(d.Type, d.Body)
+		if err != nil || read.Changed || len(read.Unreadable) > 0 {
+			t.Errorf("%s/%s is left to convert: %v %v (%v)", d.Type, d.Slug, read.Converted, read.Unreadable, err)
 		}
-		if !bytes.Equal(clean, d.Body) {
-			changed = append(changed, d.Type+"/"+d.Slug)
+		saved, err := schema.NormalizeDocument(s.reg, d.Type, d.Body)
+		if err != nil || !bytes.Equal(saved, d.Body) {
+			t.Errorf("a save changes %s/%s (%v)", d.Type, d.Slug, err)
 		}
+		texts += bytes.Count(d.Body, []byte(`"_type":"span"`))
 	}
-	if len(changed) > 0 {
-		t.Errorf("%d of %d seeded bodies change when sanitized: %s", len(changed), len(docs), strings.Join(changed, ", "))
+	if texts == 0 {
+		t.Fatal("fixture: the seed holds no rich text")
 	}
 }

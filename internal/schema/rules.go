@@ -174,7 +174,7 @@ func (c *ruleCheck) empty(f Field, v any) bool {
 	case string:
 		return strings.TrimSpace(t) == ""
 	case []any:
-		return len(t) == 0
+		return len(t) == 0 || f.Type == TypeRichText && !hasText(t)
 	case map[string]any:
 		if f.Type == TypeLink {
 			target, _ := t["target"].(string)
@@ -220,7 +220,7 @@ func (c *ruleCheck) scalar(f Field, v any, path string) {
 			c.text(f, s, path)
 		}
 	case TypeRichText:
-		c.formatting(f, v, path)
+		c.richText(f, v, path)
 	case TypeNumber:
 		if n, ok := v.(float64); ok {
 			c.number(f, n, path)

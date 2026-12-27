@@ -24,6 +24,9 @@ const VUE = [
   'provide',
   'useId',
   'useTemplateRef',
+  'useAttrs',
+  'defineAsyncComponent',
+  'h',
 ] as const
 
 export const route = vue.reactive({ path: '/content', query: {} as Record<string, unknown>, meta: {} as Record<string, unknown> })

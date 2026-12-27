@@ -6,7 +6,7 @@ import { defineComponent, h, ref, Suspense } from 'vue'
 import { model, pageDocument, TITLE } from '~/test/componentPage'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { Problem } from '~/utils/components'
-import { album, band, text } from '../../../test/fake'
+import { album, band, richText, text } from '../../../test/fake'
 
 stubNuxt()
 const role = ref('editor')
@@ -32,7 +32,6 @@ vi.stubGlobal('useLeaveGuard', (await import('~/composables/useLeaveGuard')).use
 await stubShell()
 const Editor = (await import('./[id].vue')).default
 const EditorRail = (await import('~/components/editor/EditorRail.vue')).default
-const RichTextField = (await import('~/components/RichTextField.vue')).default
 const none = defineComponent({ render: () => null })
 const Tree = defineComponent({ setup: (_, { expose }) => (expose({ reload: () => {} }), () => null) })
 const Preview = defineComponent({
@@ -58,7 +57,7 @@ async function open() {
       plugins: [plugins],
       stubs: { NuxtLink: true, transition: true, AssetPicker: true },
       components: {
-        EditorRail, RichTextField, VisualPreview: Preview, EditorPageTree: Tree, EditorStatusLamp: none, EditorPublishMenu: none, EditorConflictDialog: none,
+        EditorRail, VisualPreview: Preview, EditorPageTree: Tree, EditorStatusLamp: none, EditorPublishMenu: none, EditorConflictDialog: none,
         EditorInfoPanel: none, EditorCommentsPanel: none, EditorHistoryPanel: none, EditorJsonPanel: none, MediaLibraryHost: none, OrganisationContacts: none,
       },
     },
@@ -171,7 +170,9 @@ it('switches the panel and the page to a language together, and keeps what is no
   expect(title().element.value).toBe('') // no translation yet (AC-4)
   await title().setValue(text(2))
   // Text typed on the page goes to the language on screen too.
-  preview().vm.$emit('text', 'components.2.text', `<p>${text(3)}</p>`)
+  preview().vm.$emit('text', 'components.0.headline', text(3))
+  // A line typed on the page has no formatting, so rich text is left to the panel.
+  preview().vm.$emit('text', 'components.2.text', text(4))
   await language('da')
   expect(title().element.value).toBe(text(1))
 
@@ -179,7 +180,8 @@ it('switches the panel and the page to a language together, and keeps what is no
   await click('Save')
   const { body } = saveDraft.mock.calls[0]![1].body
   expect(body[1].items[0].title).toEqual({ da: text(1), en: text(2) })
-  expect(body[2].text).toBe(`<p>${text(3)}</p>`) // not translated: one value
+  expect(body[0].headline).toBe(text(3)) // not translated: one value
+  expect(body[2].text).toEqual(richText(text(1)))
 })
 
 it('opens a broken rule in the language it is about (US-R113 AC-4)', async () => {

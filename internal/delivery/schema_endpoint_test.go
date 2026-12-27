@@ -291,7 +291,7 @@ func TestEnvelopeResolvesComponentsAndLists(t *testing.T) {
 		"notAList": "asset-1"
 	}`
 	doc := content.Document{ID: uuid.New(), Type: "article", Slug: "a", Body: json.RawMessage(body)}
-	env := BuildEnvelope(context.Background(), tenantA, doc, reg, "en", "da", fakeAssets{})
+	env := BuildEnvelope(context.Background(), tenantA, doc, reg, "en", "da", Resolver{Assets: fakeAssets{}})
 	enc, err := json.Marshal(env.Data)
 	if err != nil {
 		t.Fatal(err)

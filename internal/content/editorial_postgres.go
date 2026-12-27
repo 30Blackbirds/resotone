@@ -95,7 +95,7 @@ func loadState(ctx context.Context, tx pgx.Tx, id uuid.UUID) (editState, error) 
 // readState reads the document's row (locked) and its draft, binned or not.
 func readState(ctx context.Context, tx pgx.Tx, id uuid.UUID) (editState, error) {
 	row := tx.QueryRow(ctx, "select "+documentColumns+" from resonans_app.documents where id = $1 for update", id)
-	d, err := scanDocRow(row)
+	d, err := scanDocRow(ctx, row)
 	if err != nil {
 		return editState{}, err
 	}
@@ -109,6 +109,7 @@ func readState(ctx context.Context, tx pgx.Tx, id uuid.UUID) (editState, error) 
 	case err != nil:
 		return editState{}, fmt.Errorf("content: read draft: %w", err)
 	default:
+		dr.Body = readBody(ctx, d.Type, dr.Body)
 		st.draft = &dr
 	}
 	return st, nil
@@ -304,7 +305,7 @@ func (s *PostgresStore) publishTx(ctx context.Context, tx pgx.Tx, st editState, 
 		  status = 'published', published_at = now(), version = version + 1, updated_at = now()
 		where id = $1
 		returning `+documentColumns, st.doc.ID, title, slug, []byte(body))
-	d, err := scanDocRow(row)
+	d, err := scanDocRow(ctx, row)
 	if err != nil {
 		return Document{}, err
 	}
@@ -354,7 +355,7 @@ func (s *PostgresStore) unpublishTx(ctx context.Context, tx pgx.Tx, st editState
 // draft when it has one. If it was published, History records action.
 func toDraftTx(ctx context.Context, tx pgx.Tx, st editState, action string) (Document, error) {
 	title, slug, body := st.current()
-	d, err := scanDocRow(tx.QueryRow(ctx, `
+	d, err := scanDocRow(ctx, tx.QueryRow(ctx, `
 		update resonans_app.documents set
 		  title = $2, slug = $3, body = $4, status = 'draft', deleted_at = null,
 		  version = version + 1, updated_at = now()
@@ -501,9 +502,13 @@ func (s *PostgresStore) History(ctx context.Context, tenantID, id uuid.UUID, p H
 func (s *PostgresStore) VersionBody(ctx context.Context, tenantID, id uuid.UUID, version int) (Version, error) {
 	var v Version
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `select id, document_id, version, title, body, status, created_at
-			from resonans_app.document_versions where document_id = $1 and version = $2`, id, version).
-			Scan(&v.ID, &v.DocumentID, &v.Version, &v.Title, &v.Body, &v.Status, &v.CreatedAt)
+		var docType string
+		err := tx.QueryRow(ctx, `select v.id, v.document_id, v.version, v.title, v.body, v.status, v.created_at, d.type
+			from resonans_app.document_versions v
+			join resonans_app.documents d on d.id = v.document_id
+			where v.document_id = $1 and v.version = $2`, id, version).
+			Scan(&v.ID, &v.DocumentID, &v.Version, &v.Title, &v.Body, &v.Status, &v.CreatedAt, &docType)
+		v.Body = readBody(ctx, docType, v.Body)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -563,6 +568,7 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 				return fmt.Errorf("content: tree scan: %w", err)
 			}
 			it.Status = editorStatus(it.Status, hasDraft)
+			it.read(ctx, f)
 			out = append(out, it)
 		}
 		return rows.Err()

@@ -258,10 +258,10 @@ func (h *Handlers) saveGlobalDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := schema.ValidateDocument(schema.FromContext(r.Context()), c.Name, *in.Body); err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": err.Error()})
+		writeInvalidValue(w, err)
 		return
 	}
-	clean, ok := h.sanitizeBody(w, r, c.Name, *in.Body)
+	clean, ok := h.normalizeBody(w, r, c.Name, *in.Body)
 	if !ok {
 		return
 	}

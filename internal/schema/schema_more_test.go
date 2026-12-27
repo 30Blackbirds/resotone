@@ -126,7 +126,7 @@ func TestBlocksAreListedSortedByName(t *testing.T) {
 func TestValidateDocumentRefusesWrongShapes(t *testing.T) {
 	r := testRegistry(t)
 	valid := `{"title":"t","summary":{"da":"s"},"count":2,"featured":true,"image":"a1","author":"d1",
-		"links":[{"label":"l"}],"body":[{"_type":"note","_key":"k","text":"x"},{"_type":"rich_text","value":{"da":"<p>x</p>"},"format":"html"}]}`
+		"links":[{"label":"l"}],"body":[{"_type":"note","_key":"k","text":"x"},{"_type":"rich_text","value":{"da":[{"_type":"block","children":[{"_type":"span","text":"Hej"}]}]},"format":"portable_text"}]}`
 	if err := validateAll(r, "sample", json.RawMessage(valid)); err != nil {
 		t.Fatalf("control: a valid document was refused: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestValidateDocumentRefusesWrongShapes(t *testing.T) {
 	}
 }
 
-func TestSanitizeAndRepairRefuseWhatTheyCannotRead(t *testing.T) {
+func TestNormalizeRefusesWhatItCannotRead(t *testing.T) {
 	r := testRegistry(t)
 	for _, c := range []struct {
 		name, docType, body string
@@ -174,19 +174,8 @@ func TestSanitizeAndRepairRefuseWhatTheyCannotRead(t *testing.T) {
 		{"unknown doc-type", "nope", `{}`, ErrUnknownType},
 		{"not JSON", "sample", `{`, ErrInvalid},
 	} {
-		if _, err := SanitizeDocument(r, c.docType, json.RawMessage(c.body)); !errors.Is(err, c.want) {
-			t.Errorf("SanitizeDocument %s = %v, want %v", c.name, err, c.want)
-		}
-		if _, err := RepairDocument(r, c.docType, json.RawMessage(c.body)); !errors.Is(err, c.want) {
-			t.Errorf("RepairDocument %s = %v, want %v", c.name, err, c.want)
-		}
-	}
-}
-
-func TestRichTextShapeNames(t *testing.T) {
-	for s, want := range map[richTextShape]string{shapePlain: "plain", shapeHTML: "html", shapeMixed: "mixed"} {
-		if s.String() != want {
-			t.Errorf("%d.String() = %q, want %q", s, s.String(), want)
+		if _, err := NormalizeDocument(r, c.docType, json.RawMessage(c.body)); !errors.Is(err, c.want) {
+			t.Errorf("NormalizeDocument %s = %v, want %v", c.name, err, c.want)
 		}
 	}
 }

@@ -55,3 +55,11 @@ func Must() *schema.Registry {
 // fixture's quiz is both); they stay two components, as migration 0020
 // stored them.
 func Components(r *schema.Registry) []schema.Component { return r.Model() }
+
+// Text is a rich text of one paragraph with these words, for tests.
+func Text(words string) []any {
+	return []any{map[string]any{
+		"_type": "block", "_key": "b", "style": "normal", "markDefs": []any{},
+		"children": []any{map[string]any{"_type": "span", "_key": "s", "text": words, "marks": []any{}}},
+	}}
+}

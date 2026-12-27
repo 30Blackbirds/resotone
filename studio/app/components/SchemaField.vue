@@ -14,6 +14,13 @@ import { FIELD_PROBLEMS, rulesBroken } from '~/utils/fieldProblems'
 import { fieldKinds, languageName } from '~/utils/media'
 import type { BlockType, Field } from '~/composables/useResonans'
 
+// The editor is most of its own weight, so it is fetched with the first text shown.
+const RichTextField = defineAsyncComponent({
+  loader: () => import('~/components/RichTextField.vue'),
+  loadingComponent: () => h('div', { class: 'rz-textarea', 'data-loading': '' }),
+  delay: 0,
+})
+
 // SchemaField renders ONE schema field into an input, driven entirely by the
 // field definition (type + i18n). This is the core of the schema-driven editor:
 // no content type is hardcoded. Scalars + i18n render as inputs; `richtext` uses
@@ -79,12 +86,12 @@ function set(v: unknown) {
 // written: the others stay, also one the project no longer has.
 const texts = computed(() => {
   const v = props.modelValue
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {}
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 })
-const i18nText = computed(() => texts.value[language.value] ?? '')
+const i18nText = computed(() => String(texts.value[language.value] ?? ''))
 // A text that is emptied is no value, so it does not stand in the way of
 // another type for the field later (US-R219).
-function setI18n(v: string) {
+function setI18n(v: unknown) {
   const o = { ...texts.value }
   if (v) o[language.value] = v
   else delete o[language.value]
@@ -233,9 +240,11 @@ const urlInvalid = computed(() => {
       v-else-if="field.type === 'richtext'"
       :key="field.i18n ? language : ''"
       v-bind="said"
-      :model-value="field.i18n ? i18nText : scalar"
+      :aria-labelledby="labelId"
+      :model-value="field.i18n ? texts[language] : modelValue"
+      :formatting="field.formatting"
       :readonly="locked"
-      @update:model-value="(v: string) => (field.i18n ? setI18n(v) : set(v))"
+      @update:model-value="(v: unknown[] | undefined) => (field.i18n ? setI18n(v) : set(v))"
     />
 
     <!-- non-i18n scalars -->

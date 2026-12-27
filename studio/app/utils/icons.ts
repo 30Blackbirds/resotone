@@ -35,6 +35,7 @@ export const STUDIO_ICONS = {
   'building-2': iconRegistry['building-2'],
   'app-window': iconRegistry['app-window'],
   image: iconRegistry.image,
+  link: iconRegistry.link,
   'layout-grid': iconRegistry['layout-grid'],
   tag: iconRegistry.tag,
   globe: iconRegistry.globe,

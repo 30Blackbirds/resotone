@@ -27,7 +27,7 @@ func TestRunStopsOnStoreErrors(t *testing.T) {
 		t.Errorf("a failing scan: Run = %v, want the scan error", err)
 	}
 
-	st := dirtyStore(t)
+	st := rows(t)
 	writeFails := &failingUpdate{memStore: st, err: down}
 	reps, err := Run(context.Background(), writeFails, schema.Static{R: reg}, true)
 	if !errors.Is(err, down) || !strings.Contains(err.Error(), "backfill: update") {

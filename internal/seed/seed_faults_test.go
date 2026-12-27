@@ -180,22 +180,6 @@ func TestSeedStopsWhenTheAssetLookupFails(t *testing.T) {
 	}
 }
 
-// A body the schema accepts but the sanitizer refuses (HTML rich text that is
-// not a string) is refused as a save would refuse it, and never reaches the store.
-func TestSeedRefusesABodyTheSanitizerRefuses(t *testing.T) {
-	cs := content.NewMemoryStore()
-	s := &seeder{ctx: context.Background(), store: cs, assets: media.NewMemoryStore(), reg: registry(t), tenant: uuid.New()}
-	_, err := s.doc("post", "broken", "Broken", map[string]any{
-		"body": []any{block("rich_text", map[string]any{"format": "html", "value": map[string]any{"da": 42}})},
-	})
-	if err == nil || !strings.Contains(err.Error(), "seed sanitize post/broken") {
-		t.Fatalf("doc(non-string HTML) err = %v, want a 'seed sanitize' error", err)
-	}
-	if docs := allDocs(t, cs, s.tenant); len(docs) != 0 {
-		t.Fatalf("a refused document was written anyway: %d documents", len(docs))
-	}
-}
-
 // The seed validates before it writes: a body the schema refuses never reaches
 // the store.
 func TestSeedRefusesAnInvalidDocument(t *testing.T) {
@@ -213,5 +197,26 @@ func TestSeedRefusesAnInvalidDocument(t *testing.T) {
 		"options": []any{map[string]any{"id": "a", "label": i18n("A"), "correct": true}},
 	}); err != nil {
 		t.Fatalf("control: a valid quiz was refused: %v", err)
+	}
+}
+
+// A document the schema does not know, that is no JSON, or that has something
+// else than text in a component its field does not allow, stops the seed.
+func TestDocRefusesWhatCannotBeStored(t *testing.T) {
+	reg := schema.Build([]schema.Component{
+		{Name: "note", Kind: schema.KindNestable, Fields: []schema.Field{{Name: "words", Type: schema.TypeRichText}}},
+		{Name: "hero", Kind: schema.KindNestable},
+		{Name: "album", Kind: schema.KindContentType, Fields: []schema.Field{{Name: "body", Type: schema.TypeBlocks, Allow: []string{"hero"}}}},
+	})
+	s := &seeder{ctx: context.Background(), store: content.NewMemoryStore(), reg: reg, tenant: uuid.New()}
+	if _, err := s.doc("single", "a", "A", map[string]any{}); !errors.Is(err, schema.ErrUnknownType) {
+		t.Errorf("unknown type: %v", err)
+	}
+	if _, err := s.doc("album", "a", "A", map[string]any{"body": func() {}}); err == nil {
+		t.Error("a body that is no JSON was taken")
+	}
+	note := map[string]any{"_type": "note", "words": 5}
+	if _, err := s.doc("album", "a", "A", map[string]any{"body": []any{note}}); !errors.Is(err, schema.ErrRichText) {
+		t.Errorf("a number as a text: %v", err)
 	}
 }

@@ -1053,6 +1053,8 @@ the document directly instead of a list.
 Field types: `string · text · richtext · number · boolean · date · datetime · url · enum ·
 asset · reference · blocks · array`.
 
+- `richtext` — [Portable Text](docs/api/rich-text.md), an array of blocks; one per language when `i18n`.
+  A string is a 422. Until 5.0 it was HTML: [upgrading](docs/api/upgrade-5.0.md).
 - `date` — a calendar date `YYYY-MM-DD` (`2026-01-31`); impossible dates such as `2026-02-30` are rejected.
 - `datetime` — an RFC 3339 string, e.g. `2026-01-31T09:30:00Z` or `2026-01-31T10:30:00+01:00`.
 - `url` — an absolute URL with no credentials, no whitespace or control characters, at most 2048

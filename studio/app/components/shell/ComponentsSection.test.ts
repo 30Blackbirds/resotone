@@ -379,6 +379,17 @@ describe('the settings of a field (US-R216)', () => {
     expect(page()).not.toContain('This type has no further rules')
   })
 
+  it('components inside text are offered only to a field that already has them', async () => {
+    store[2]!.fields = [{ name: 'plain', type: 'richtext', formatting: ['boldItalic'] }, { name: 'mixed', type: 'richtext', formatting: ['boldItalic', 'components'] }] as never
+    await open('quote')
+    await tab('Rules')
+    const option = () => document.body.querySelector('input[value="components"]')
+    expect(option()).toBeNull()
+    await pick('mixed')
+    await tab('Rules')
+    expect(option()).not.toBeNull()
+  })
+
   it('a rule is sent as the API takes it, and an emptied one is left out', async () => {
     await open('hero')
     await tab('Rules')

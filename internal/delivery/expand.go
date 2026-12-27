@@ -122,10 +122,11 @@ type expander struct {
 	locale string
 	docs   map[string]*content.Document // id -> document, nil when it is not deliverable
 	err    error
+	res    Resolver
 }
 
 func (h *Handlers) newExpander(ctx context.Context, tid uuid.UUID, locale string) *expander {
-	return &expander{h: h, ctx: ctx, tid: tid, locale: locale, docs: map[string]*content.Document{}}
+	return &expander{h: h, ctx: ctx, tid: tid, locale: locale, docs: map[string]*content.Document{}, res: NewResolver(h.store, h.assets)}
 }
 
 // load returns the published document id of type typ, or nil. Only a
@@ -205,7 +206,11 @@ func (x *expander) expandRef(f schema.Field, v any, sub *expandTree, sel *projec
 	if d == nil {
 		return
 	}
-	env := buildEnvelope(x.ctx, x.tid, *d, schema.FromContext(x.ctx), x.locale, x.h.defaultLocale, x.h.assets, sel)
+	env := buildEnvelope(x.ctx, x.tid, *d, schema.FromContext(x.ctx), x.locale, x.h.defaultLocale, x.res, sel)
+	if env.err != nil {
+		x.err = env.err
+		return
+	}
 	if target, ok := schema.FromContext(x.ctx).DocType(d.Type); ok {
 		x.expand(target.Fields, env.Data, sub, sel, append(chain, id))
 	}

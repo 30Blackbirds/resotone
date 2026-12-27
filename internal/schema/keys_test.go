@@ -61,7 +61,7 @@ func write(t *testing.T, r *Registry, body string) (map[string]any, error) {
 	if err := validateAll(r, "project", json.RawMessage(body)); err != nil {
 		return nil, err
 	}
-	out, err := SanitizeDocument(r, "project", json.RawMessage(body))
+	out, err := NormalizeDocument(r, "project", json.RawMessage(body))
 	if err != nil {
 		return nil, err
 	}

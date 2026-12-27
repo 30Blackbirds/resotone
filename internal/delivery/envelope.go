@@ -36,14 +36,20 @@ type Envelope struct {
 	Data           map[string]any   `json:"data"`
 	Components     []map[string]any `json:"components,omitempty"`
 	LocaleFallback bool             `json:"localeFallback,omitempty"`
+
+	err error // see Err
 }
+
+// Err is why a document this one links to could not be looked up. The envelope
+// is then not the whole document and must not be served.
+func (e Envelope) Err() error { return e.err }
 
 // BuildEnvelope turns a published Document into the delivery envelope for a
 // locale. Unknown doc-types (not in the registry) yield a passthrough data map.
 // It is for a preview: a renamed global component has the name it will be
 // published under.
-func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, assets AssetResolver) Envelope {
-	env := buildEnvelope(ctx, tenantID, doc, reg, locale, defaultLocale, assets, nil)
+func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, res Resolver) Envelope {
+	env := buildEnvelope(ctx, tenantID, doc, reg, locale, defaultLocale, res, nil)
 	env.Type, env.Slug = doc.Type, doc.Slug
 	return env
 }
@@ -51,7 +57,7 @@ func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 // buildEnvelope is BuildEnvelope limited to the fields sel selects (nil: all).
 // A field that is not selected is not resolved either, so a narrow selection
 // does not pay for the assets of the fields it left out.
-func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, assets AssetResolver, sel *projection) Envelope {
+func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, res Resolver, sel *projection) Envelope {
 	env := Envelope{
 		ID: doc.ID.String(), Type: doc.Type, Slug: doc.Slug,
 		Locale: locale, Version: doc.Version, PublishedAt: doc.PublishedAt,
@@ -73,7 +79,7 @@ func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 	if name := reg.DeliveredName(doc.Type); name != doc.Type {
 		env.Type, env.Slug = name, schema.SingletonSlug(name)
 	}
-	rc := &resolveCtx{ctx: ctx, tenantID: tenantID, reg: reg, locale: locale, def: defaultLocale, assets: assets}
+	rc := &resolveCtx{ctx: ctx, tenantID: tenantID, reg: reg, locale: locale, def: defaultLocale, assets: res.Assets, pages: res.Pages}
 	for _, f := range dt.Fields {
 		v, ok := body[f.Name]
 		if !ok || v == nil || !sel.keeps(f.Name) {
@@ -96,7 +102,7 @@ func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 	if doc.Type == "quiz" {
 		shapeQuizData(env.Data)
 	}
-	env.LocaleFallback = rc.fellBack
+	env.LocaleFallback, env.err = rc.fellBack, rc.err
 	return env
 }
 
@@ -156,12 +162,17 @@ type resolveCtx struct {
 	locale   string
 	def      string
 	assets   AssetResolver
+	pages    PageLookup
 	fellBack bool
+	err      error
 }
 
 func (rc *resolveCtx) resolveValue(f schema.Field, v any) any {
 	if f.I18n && isI18nScalar(f.Type) {
-		return rc.resolveI18n(v)
+		v = rc.resolveI18n(v)
+		if f.Type != schema.TypeRichText {
+			return v
+		}
 	}
 	if items, ok := v.([]any); ok && f.Multiple && (f.Type == schema.TypeAsset || f.Type == schema.TypeReference) {
 		one := f
@@ -173,6 +184,8 @@ func (rc *resolveCtx) resolveValue(f schema.Field, v any) any {
 		return out
 	}
 	switch f.Type {
+	case schema.TypeRichText:
+		return rc.resolveRichText(v)
 	case schema.TypeAsset:
 		return rc.resolveAsset(v)
 	case schema.TypeReference:

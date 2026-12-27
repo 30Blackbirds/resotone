@@ -153,8 +153,7 @@ describe('keys', () => {
 })
 
 describe('a new component', () => {
-  it('declares that rich_text holds HTML, which the server then sanitizes; no other does', () => {
-    expect(newComponent('rich_text', 'k')).toEqual({ _type: 'rich_text', _key: 'k', format: 'html' })
-    expect(newComponent('hero', 'k')).toEqual({ _type: 'hero', _key: 'k' })
+  it('says nothing of the form of a text: there is one', () => {
+    expect(newComponent('rich_text', 'k')).toEqual({ _type: 'rich_text', _key: 'k' })
   })
 })

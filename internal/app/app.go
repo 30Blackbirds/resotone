@@ -629,10 +629,11 @@ func Migrate(ctx context.Context) error {
 	return nil
 }
 
-// SanitizeBackfill runs the rich-text backfill over documents and
-// document_versions (internal/backfill). Dry-run unless apply; writes a report
-// with counts and ids/paths only. Must run as the migrator role (BYPASSRLS).
-func SanitizeBackfill(ctx context.Context, apply bool) error {
+// RichTextBackfill rewrites the rich text of documents and drafts that was
+// stored before 5.0 as Portable Text (internal/backfill). Dry-run unless apply;
+// writes a report with counts and ids/paths only. Must run as the migrator role
+// (BYPASSRLS).
+func RichTextBackfill(ctx context.Context, apply bool) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -641,7 +642,7 @@ func SanitizeBackfill(ctx context.Context, apply bool) error {
 	// DATABASE_URL should still have said which environment it thought it was in.
 	logNodeEnv(newStdoutLogger(cfg.LogLevel, cfg.OTelServiceName, cfg.NodeEnv), cfg.NodeEnv, cfg.NodeEnvDefaulted)
 	if cfg.DatabaseURL == "" {
-		return errors.New("DATABASE_URL is required for sanitize-backfill")
+		return errors.New("DATABASE_URL is required for richtext-backfill")
 	}
 	pool, err := persistence.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -656,12 +657,8 @@ func SanitizeBackfill(ctx context.Context, apply bool) error {
 	}
 	reports, err := backfill.Run(ctx, backfill.PostgresStore{Pool: pool}, &components.Registries{Store: components.NewPostgresStore(pool)}, apply)
 	for _, r := range reports {
-		// labeled and ambiguous are printed because a count nobody prints is a
-		// count nobody reads: an ambiguous row is left byte-identical, so
-		// without its own number it is indistinguishable from a clean row.
-		logger.Info("sanitize_backfill", "mode", mode, "table", r.Table, "scanned", r.Scanned,
-			"unchanged", r.Unchanged, "changed", r.Changed, "blanked", r.Blanked,
-			"labeled", r.Labeled, "ambiguous", r.Ambiguous,
+		logger.Info("richtext_backfill", "mode", mode, "table", r.Table, "scanned", r.Scanned,
+			"unchanged", r.Unchanged, "changed", r.Changed, "unreadable", r.Unreadable,
 			"skipped_concurrent", r.SkippedConcurrent,
 			"unknown_type", r.UnknownType, "invalid", r.Invalid, "findings", r.Findings)
 	}
@@ -669,7 +666,7 @@ func SanitizeBackfill(ctx context.Context, apply bool) error {
 }
 
 // SlugAudit reports stored slugs that create now rejects (read-only). Runs as
-// the migrator role, like sanitize-backfill.
+// the migrator role, like richtext-backfill.
 func SlugAudit(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {

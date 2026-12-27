@@ -203,10 +203,10 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := schema.ValidateDocument(schema.FromContext(r.Context()), cur.Type, *in.Body); err != nil {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": err.Error()})
+			writeInvalidValue(w, err)
 			return
 		}
-		clean, ok := h.sanitizeBody(w, r, cur.Type, *in.Body)
+		clean, ok := h.normalizeBody(w, r, cur.Type, *in.Body)
 		if !ok {
 			return
 		}
@@ -223,6 +223,15 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+var positions = regexp.MustCompile(`\[\d+\]`)
+
+// placeOf is the field and the file of a problem, without positions: a file
+// further down the same list or text, because something was put before it, was
+// there already.
+func placeOf(p schema.Problem) [2]string {
+	return [2]string{positions.ReplaceAllString(p.Field, ""), p.Asset}
 }
 
 // altRefused answers 422 alt_required when a save puts an image without alt
@@ -246,9 +255,9 @@ func (h *Handlers) altRefused(w http.ResponseWriter, r *http.Request, tenant uui
 	}
 	had := map[[2]string]bool{}
 	for _, p := range altProblems(prev) {
-		had[[2]string{p.Field, p.Asset}] = true
+		had[placeOf(p)] = true
 	}
-	missing = slices.DeleteFunc(missing, func(p schema.Problem) bool { return had[[2]string{p.Field, p.Asset}] })
+	missing = slices.DeleteFunc(missing, func(p schema.Problem) bool { return had[placeOf(p)] })
 	if len(missing) == 0 {
 		return false
 	}
@@ -480,7 +489,11 @@ func (h *Handlers) documentJSON(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("state must be draft or published"))
 		return
 	}
-	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), locale, h.defaultLocale, h.assets)
+	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), locale, h.defaultLocale, delivery.NewResolver(h.store, h.assets))
+	if err := env.Err(); err != nil {
+		h.writeErr(w, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, env)
 }
@@ -553,7 +566,12 @@ func ScheduleCheck(d Deps) content.ScheduleCheck {
 		if err != nil {
 			return fmt.Errorf("load the content model: %w", err)
 		}
-		problems, err := h.problems(schema.WithRegistry(ctx, reg), tenant, doc.Type, doc.Body)
+		// The runner's store has no model to read an older body with.
+		read, err := reg.ReadRichText(doc.Type, doc.Body)
+		if err != nil {
+			return err
+		}
+		problems, err := h.problems(schema.WithRegistry(ctx, reg), tenant, doc.Type, read.Body)
 		if err != nil {
 			return err
 		}

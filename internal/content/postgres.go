@@ -79,7 +79,7 @@ func (s *PostgresStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilt
 		}
 		defer rows.Close()
 		for rows.Next() {
-			d, err := scanDoc(rows)
+			d, err := scanDoc(ctx, rows)
 			if err != nil {
 				return fmt.Errorf("content: list scan: %w", err)
 			}
@@ -204,7 +204,7 @@ func (s *PostgresStore) Get(ctx context.Context, tenantID, id uuid.UUID) (Docume
 		row := tx.QueryRow(ctx,
 			"select "+documentColumns+" from resonans_app.documents where id = $1", id)
 		var scanErr error
-		d, scanErr = scanDocRow(row)
+		d, scanErr = scanDocRow(ctx, row)
 		return scanErr
 	})
 	return d, err
@@ -218,7 +218,7 @@ func (s *PostgresStore) GetPublished(ctx context.Context, tenantID uuid.UUID, ty
 				"where dataset = $1 and type = $2 and slug = $3 and status = 'published' and deleted_at is null",
 			DefaultDataset, typ, slug)
 		var scanErr error
-		d, scanErr = scanDocRow(row)
+		d, scanErr = scanDocRow(ctx, row)
 		return scanErr
 	})
 	return d, err
@@ -247,7 +247,7 @@ func (s *PostgresStore) savedDocument(ctx context.Context, tenantID uuid.UUID, w
 			left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
 			where d.dataset = $1 and d.deleted_at is null and `+where, append([]any{DefaultDataset}, args...)...)
 		var scanErr error
-		d, scanErr = scanDocRow(row)
+		d, scanErr = scanDocRow(ctx, row)
 		return scanErr
 	})
 	return d, err
@@ -268,7 +268,7 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 			returning `+documentColumns,
 			tenantID, DefaultDataset, in.Type, in.Slug, in.Title, []byte(in.Body))
 		var scanErr error
-		d, scanErr = scanDocRow(row)
+		d, scanErr = scanDocRow(ctx, row)
 		if scanErr != nil {
 			return scanErr
 		}
@@ -307,7 +307,7 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 		if err := in.allowed(st.doc); err != nil {
 			return err
 		}
-		d, err = scanDocRow(tx.QueryRow(ctx, `
+		d, err = scanDocRow(ctx, tx.QueryRow(ctx, `
 			update resonans_app.documents set
 			  type       = coalesce($2, type),
 			  title      = coalesce($3, title),
@@ -367,7 +367,7 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-func scanDoc(sc scanner) (Document, error) {
+func scanDoc(ctx context.Context, sc scanner) (Document, error) {
 	var d Document
 	if err := sc.Scan(
 		&d.ID, &d.TenantID, &d.Dataset, &d.Type, &d.Slug, &d.Title,
@@ -375,11 +375,12 @@ func scanDoc(sc scanner) (Document, error) {
 	); err != nil {
 		return Document{}, err
 	}
+	d.Body = readBody(ctx, d.Type, d.Body)
 	return d, nil
 }
 
-func scanDocRow(row pgx.Row) (Document, error) {
-	d, err := scanDoc(row)
+func scanDocRow(ctx context.Context, row pgx.Row) (Document, error) {
+	d, err := scanDoc(ctx, row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Document{}, ErrNotFound
@@ -413,7 +414,7 @@ func (s *PostgresStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, 
 		if draftOnly && st.doc.Status == StatusPublished {
 			return ErrPublished
 		}
-		d, err = scanDocRow(tx.QueryRow(ctx, `
+		d, err = scanDocRow(ctx, tx.QueryRow(ctx, `
 			update resonans_app.documents set deleted_at = now(), updated_at = now()
 			where id = $1
 			returning `+documentColumns, id))
@@ -451,7 +452,7 @@ func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Do
 			d, err = toDraftTx(ctx, tx, st, ActionRestored)
 			return err
 		}
-		d, err = scanDocRow(tx.QueryRow(ctx, `
+		d, err = scanDocRow(ctx, tx.QueryRow(ctx, `
 			update resonans_app.documents set deleted_at = null, updated_at = now()
 			where id = $1
 			returning `+documentColumns, id))

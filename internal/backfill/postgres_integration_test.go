@@ -5,9 +5,8 @@
 // it, so the two guards that matter live in its SQL and are tested here:
 //
 //   - the lost-write guard `and body = $4`: a save between scan and update
-//     must not be overwritten with the old body cleaned ([sikkerhed]). The
-//     existing unit cell tested this against a fake store that implements the
-//     guard itself; the real guard is this SQL, which no test had run.
+//     must not be overwritten with the older one converted. The unit test runs
+//     against a fake store with a guard of its own; the real one is this SQL.
 //   - the tenant in the WHERE: with RLS bypassed it is the only thing that
 //     keeps an update on its own tenant's row.
 package backfill
@@ -18,7 +17,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/30blackbirds/resotone/internal/schema/fixture"
 
@@ -53,8 +51,9 @@ func insertDoc(t *testing.T, pool *pgxpool.Pool, tenant uuid.UUID, slug, body st
 
 func storedBody(t *testing.T, pool *pgxpool.Pool, table string, id uuid.UUID) string {
 	t.Helper()
+	key := map[string]string{TableDocuments: "id", TableDrafts: "document_id"}[table]
 	var b string
-	if err := pool.QueryRow(context.Background(), `select body::text from resonans_app.`+table+` where id = $1`, id).Scan(&b); err != nil {
+	if err := pool.QueryRow(context.Background(), `select body::text from resonans_app.`+table+` where `+key+` = $1`, id).Scan(&b); err != nil {
 		t.Fatalf("read %s %s: %v", table, id, err)
 	}
 	return b
@@ -88,12 +87,12 @@ func TestPostgresUpdateRefusesALostWrite(t *testing.T) {
 	row := scanned(t, st, TableDocuments, id)
 
 	// An editor saves between the scan and the update.
-	const saved = `{"body":[{"_type":"rich_text","format":"html","value":{"da":"<p>the editor's new text</p>"}}]}`
+	const saved = `{"body":[{"_type":"rich_text","value":{"da":"the editor's new text"}}]}`
 	if _, err := pool.Exec(ctx, `update resonans_app.documents set body = $1 where id = $2`, saved, id); err != nil {
 		t.Fatal(err)
 	}
-	clean := json.RawMessage(`{"body":[{"_type":"rich_text","format":"html","value":{"da":"<p>ok</p>"}}]}`)
-	if err := st.Update(ctx, TableDocuments, row, clean); !errors.Is(err, ErrConcurrentChange) {
+	converted := json.RawMessage(`{"body":[{"_type":"rich_text","value":{"da":[]}}]}`)
+	if err := st.Update(ctx, TableDocuments, row, converted); !errors.Is(err, ErrConcurrentChange) {
 		t.Fatalf("Update over a newer save = %v, want ErrConcurrentChange", err)
 	}
 	if got := storedBody(t, pool, TableDocuments, id); !strings.Contains(got, "the editor's new text") {
@@ -102,10 +101,10 @@ func TestPostgresUpdateRefusesALostWrite(t *testing.T) {
 
 	// Control: with the row as it now is, the same update goes through.
 	fresh := scanned(t, st, TableDocuments, id)
-	if err := st.Update(ctx, TableDocuments, fresh, clean); err != nil {
+	if err := st.Update(ctx, TableDocuments, fresh, converted); err != nil {
 		t.Fatalf("control: Update on the current body = %v", err)
 	}
-	if got := storedBody(t, pool, TableDocuments, id); strings.Contains(got, "editor's new text") || !strings.Contains(got, "<p>ok</p>") {
+	if got := storedBody(t, pool, TableDocuments, id); strings.Contains(got, "editor's new text") {
 		t.Errorf("after the control update: %s", got)
 	}
 }
@@ -129,62 +128,60 @@ func TestPostgresUpdateStaysOnItsTenant(t *testing.T) {
 	}
 }
 
-// Cleaning a document bumps updated_at (it is a write), and NOT the version
-// counter, which numbers the history snapshots.
-func TestPostgresUpdateBumpsUpdatedAtNotVersion(t *testing.T) {
-	ctx := context.Background()
-	pool := migrated(t)
-	st := PostgresStore{Pool: pool}
-	id := insertDoc(t, pool, uuid.New(), "etag", dirty)
-	if _, err := pool.Exec(ctx, `update resonans_app.documents set updated_at = now() - interval '1 hour' where id = $1`, id); err != nil {
-		t.Fatal(err)
-	}
-	var beforeAt time.Time
-	var beforeV int
-	_ = pool.QueryRow(ctx, `select updated_at, version from resonans_app.documents where id = $1`, id).Scan(&beforeAt, &beforeV)
-	if err := st.Update(ctx, TableDocuments, scanned(t, st, TableDocuments, id), json.RawMessage(`{"body":[]}`)); err != nil {
-		t.Fatal(err)
-	}
-	var afterAt time.Time
-	var afterV int
-	_ = pool.QueryRow(ctx, `select updated_at, version from resonans_app.documents where id = $1`, id).Scan(&afterAt, &afterV)
-	if !afterAt.After(beforeAt) || afterV != beforeV {
-		t.Errorf("updated_at %v -> %v, version %d -> %d; want updated_at later and version unchanged", beforeAt, afterAt, beforeV, afterV)
+func insertDraft(t *testing.T, pool *pgxpool.Pool, tenant, doc uuid.UUID, body string) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `insert into resonans_app.document_drafts (tenant_id, document_id, title, slug, body, editor)
+		values ($1, $2, 'T', 't', $3, '')`, tenant, doc, body); err != nil {
+		t.Fatalf("insert draft: %v", err)
 	}
 }
 
-// Scan reads every tenant (it runs as the migrator), and a version whose
-// document is gone is COUNTED, with type "" — the LEFT join — not dropped.
-func TestPostgresScanSeesEveryTenantAndOrphanVersions(t *testing.T) {
+// Nobody edited a converted document: neither when it was changed nor its
+// version moves.
+func TestPostgresUpdateIsNoEdit(t *testing.T) {
 	ctx := context.Background()
 	pool := migrated(t)
 	st := PostgresStore{Pool: pool}
-	a := insertDoc(t, pool, uuid.New(), "in-a", `{}`)
-	b := insertDoc(t, pool, uuid.New(), "in-b", `{}`)
-	var orphan uuid.UUID
-	if err := pool.QueryRow(ctx, `insert into resonans_app.document_versions (tenant_id, document_id, version, title, body, status)
-		values ($1, $2, 1, 'gone', $3, 'published') returning id`, uuid.New(), uuid.New(), dirty).Scan(&orphan); err != nil {
-		t.Fatal(err)
-	}
-	seen := map[uuid.UUID]string{}
-	if err := st.Scan(ctx, TableDocuments, func(r Row) error { seen[r.ID] = r.Type; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if _, okA := seen[a]; !okA || seen[b] != "page" {
-		t.Errorf("documents scan saw %v; want both tenants' documents", seen)
-	}
-	var orphanType *string
-	if err := st.Scan(ctx, TableVersions, func(r Row) error {
-		if r.ID == orphan {
-			ty := r.Type
-			orphanType = &ty
+	tenant := uuid.New()
+	id := insertDoc(t, pool, tenant, "no-edit", dirty)
+	insertDraft(t, pool, tenant, id, dirty)
+	state := func() (out string) {
+		if err := pool.QueryRow(ctx, `select d.updated_at::text || dr.updated_at::text || d.version from resonans_app.documents d
+			join resonans_app.document_drafts dr on dr.document_id = d.id where d.id = $1`, id).Scan(&out); err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+		return out
 	}
-	if orphanType == nil || *orphanType != "" {
-		t.Errorf("orphan version: seen=%v type=%v; want it counted with type \"\"", orphanType != nil, orphanType)
+	before := state()
+	for _, table := range []string{TableDocuments, TableDrafts} {
+		if err := st.Update(ctx, table, scanned(t, st, table, id), json.RawMessage(`{"body":[]}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := state(); after != before {
+		t.Errorf("updated_at and version: %s -> %s", before, after)
+	}
+}
+
+// Scan reads every tenant (it runs as the migrator).
+func TestPostgresScanSeesEveryTenant(t *testing.T) {
+	ctx := context.Background()
+	pool := migrated(t)
+	st := PostgresStore{Pool: pool}
+	tenantA := uuid.New()
+	a := insertDoc(t, pool, tenantA, "in-a", `{}`)
+	b := insertDoc(t, pool, uuid.New(), "in-b", `{}`)
+	insertDraft(t, pool, tenantA, a, dirty)
+	for table, want := range map[string][]uuid.UUID{TableDocuments: {a, b}, TableDrafts: {a}} {
+		seen := map[uuid.UUID]string{}
+		if err := st.Scan(ctx, table, func(r Row) error { seen[r.ID] = r.Type; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range want {
+			if seen[id] != "page" {
+				t.Errorf("%s scan saw %v; want %s with its document's type", table, seen, id)
+			}
+		}
 	}
 
 	slugs := map[uuid.UUID]string{}
@@ -205,9 +202,9 @@ func TestPostgresScanSeesEveryTenantAndOrphanVersions(t *testing.T) {
 	}
 }
 
-// End to end over the real store: a dirty document is cleaned, its version
-// snapshot too, and a second run finds nothing left to do.
-func TestPostgresRunCleansAndConverges(t *testing.T) {
+// End to end over the real store: a document, one in the bin and a draft are
+// converted, history is not, and a second run finds nothing left to do.
+func TestPostgresRunConvertsAndConverges(t *testing.T) {
 	ctx := context.Background()
 	pool := migrated(t)
 	st := PostgresStore{Pool: pool}
@@ -216,37 +213,42 @@ func TestPostgresRunCleansAndConverges(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenant := uuid.New()
-	id := insertDoc(t, pool, tenant, "dirty", dirty)
-	var ver uuid.UUID
+	id, binned := insertDoc(t, pool, tenant, "older", dirty), insertDoc(t, pool, tenant, "binned", dirty)
+	insertDraft(t, pool, tenant, id, dirty)
+	if _, err := pool.Exec(ctx, `update resonans_app.documents set deleted_at = now() where id = $1`, binned); err != nil {
+		t.Fatal(err)
+	}
+	var version string
 	if err := pool.QueryRow(ctx, `insert into resonans_app.document_versions (tenant_id, document_id, version, title, body, status)
-		values ($1, $2, 1, 'T', $3, 'published') returning id`, tenant, id, dirty).Scan(&ver); err != nil {
+		values ($1, $2, 1, 'T', $3, 'published') returning body::text`, tenant, id, dirty).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-
-	reps, err := Run(ctx, st, schema.Static{R: reg}, true)
-	if err != nil {
-		t.Fatalf("Run apply: %v", err)
+	count := func() (n int) {
+		reps, err := Run(ctx, st, schema.Static{R: reg}, true)
+		if err != nil {
+			t.Fatalf("Run apply: %v", err)
+		}
+		for _, r := range reps {
+			n += r.Changed
+		}
+		return n
 	}
-	changed := 0
-	for _, r := range reps {
-		changed += r.Changed
+	if n := count(); n != 3 {
+		t.Errorf("first apply changed %d rows, want 3", n)
 	}
-	if changed != 2 {
-		t.Errorf("first apply changed %d rows, want 2 (the document and its version): %+v", changed, reps)
-	}
-	for table, rid := range map[string]uuid.UUID{TableDocuments: id, TableVersions: ver} {
-		if got := storedBody(t, pool, table, rid); strings.Contains(got, "onerror") || !strings.Contains(got, "<p>ok</p>") {
-			t.Errorf("%s after apply: %s", table, got)
+	for _, got := range []string{
+		storedBody(t, pool, TableDocuments, id), storedBody(t, pool, TableDocuments, binned), storedBody(t, pool, TableDrafts, id),
+	} {
+		if strings.Contains(got, "onerror") || !strings.Contains(got, `"text": "ok"`) {
+			t.Errorf("after apply: %s", got)
 		}
 	}
-	reps, err = Run(ctx, st, schema.Static{R: reg}, true)
-	if err != nil {
-		t.Fatal(err)
+	var after string
+	if err := pool.QueryRow(ctx, `select body::text from resonans_app.document_versions where document_id = $1`, id).Scan(&after); err != nil || after != version {
+		t.Errorf("history changed: %s (%v)", after, err)
 	}
-	for _, r := range reps {
-		if r.Changed != 0 {
-			t.Errorf("second apply changed %d rows in %s; the backfill must converge", r.Changed, r.Table)
-		}
+	if n := count(); n != 0 {
+		t.Errorf("second apply changed %d rows; the backfill must converge", n)
 	}
 }
 

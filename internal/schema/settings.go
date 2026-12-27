@@ -253,7 +253,7 @@ func (k *settingsCheck) defaultValue(f Field) {
 		return
 	}
 	var v any
-	if err := json.Unmarshal(f.Default, &v); err != nil {
+	if err := json.Unmarshal(defaultOf(f), &v); err != nil {
 		k.add(f.Name, "default", "the default value is not valid JSON")
 		return
 	}

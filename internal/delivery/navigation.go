@@ -68,7 +68,7 @@ func (h *Handlers) navigationItem(ctx context.Context, tid uuid.UUID, el any) (m
 		if err != nil {
 			return nil, err
 		}
-		out["page"] = map[string]any{"id": d.ID.String(), "type": d.Type, "slug": d.Slug}
+		out["page"] = pageRef(d)
 	default:
 		return nil, nil
 	}
@@ -76,7 +76,11 @@ func (h *Handlers) navigationItem(ctx context.Context, tid uuid.UUID, el any) (m
 }
 
 // withNavigation resolves the navigation items of env, when its type has any.
+// An envelope that could not be built is its error.
 func (h *Handlers) withNavigation(ctx context.Context, tid uuid.UUID, env Envelope, reg *schema.Registry) error {
+	if env.err != nil {
+		return env.err
+	}
 	if reg == nil {
 		return nil
 	}
