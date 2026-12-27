@@ -1,3 +1,19 @@
+# [5.3.0](https://github.com/30blackbirds/resotone/compare/v5.2.0...v5.3.0) (2026-12-27)
+
+
+### Features
+
+* check the mail server, read secrets from files, and send sign-in mails again ([64c7fb8](https://github.com/30blackbirds/resotone/commit/64c7fb888999faf3478df4df1154a9a36df3ee63))
+
+
+### ACTION REQUIRED
+
+* only with compose.yml: about 20 settings that .env.example offered were never
+passed on, and now they are, so a value you already have in .env takes effect. Look through .env
+before you upgrade, above all BUNNY_STORAGE_* (all three set moves new files to Bunny) and
+RESONANS_BIN_RETENTION_DAYS (when deleted content is removed for good).
+A *_FILE setting that names an empty file now stops the start.
+
 # [5.2.0](https://github.com/30blackbirds/resotone/compare/v5.1.0...v5.2.0) (2026-12-27)
 
 
