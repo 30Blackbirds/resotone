@@ -61,5 +61,6 @@ Feature: Manage my account
     And I open "Sign in"
     And I press "Continue with single sign-on"
     And I sign in at the provider with my email
+    Then I see the project open in the editor
     When I open "My account"
     Then I see "Your account is managed by your sign-in provider"

@@ -3,6 +3,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { plugins, resetNuxt, stubNuxt, t } from '~/test/nuxt'
+import { MAX_COMMENT } from '~/utils/editor/comments'
 import { reviewNote, shownReview } from '~/utils/editor/review'
 import type { EditorDocument, Member, Review } from '~/utils/editor/types'
 import { album, people, person, text } from '../../../test/fake'
@@ -154,6 +155,30 @@ it('US-R165 AC-2: sends back only with a message', async () => {
   await press('Send back')
   expect(send).toHaveBeenCalledExactlyOnceWith(text(2))
   expect(w.props()).toMatchObject({ open: false })
+})
+
+describe('a message over the limit is not cut, and not sent', () => {
+  const tooLong = 'a'.repeat(MAX_COMMENT + 10)
+  const send = vi.fn(async () => true)
+  it.each([
+    ['Send for review', SendForReviewDialog, { title: album(0).title }],
+    ['Send back', SendBackDialog, { to: EDITOR }],
+  ] as const)('%s', async (action, dialog, more) => {
+    send.mockClear()
+    w = mount(dialog as typeof SendBackDialog, { props: { open: true, busy: false, send, ...more } as never, global: { plugins: [plugins] }, attachTo: document.body })
+    await flushPromises()
+    await fill(tooLong)
+    const area = inBody('textarea') as HTMLTextAreaElement
+    expect(area.hasAttribute('maxlength')).toBe(false)
+    expect(area.getAttribute('aria-invalid')).toBe('true')
+    expect(document.body.textContent).toContain('Characters over the limit: 10')
+    await press(action)
+    expect(send).not.toHaveBeenCalled()
+    expect(area.value).toBe(tooLong)
+    await fill(tooLong.slice(10))
+    await press(action)
+    expect(send).toHaveBeenCalledOnce()
+  })
 })
 
 describe('Publish (US-R166 AC-4)', () => {
