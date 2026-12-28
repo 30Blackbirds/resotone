@@ -54,7 +54,7 @@ func memoryQueue(t *testing.T) queueUnderTest {
 func changeEvent(tenant uuid.UUID, typ, docType string) content.Event {
 	return content.Event{
 		ID: uuid.New(), TenantID: tenant, Type: typ, DocType: docType, DocumentID: uuid.New(),
-		Slug: "hello", Version: 3, Locales: []string{"da"}, Editor: "user-1",
+		Slug: "hello", PreviousSlug: "hello-before", Version: 3, Locales: []string{"da"}, Editor: "user-1",
 	}
 }
 
@@ -119,7 +119,7 @@ func runQueueCases(t *testing.T, q queueUnderTest) {
 		}
 		j := jobs[0]
 		if j.Attempt != 1 || j.Event.ID != ev.ID || j.Event.Type != EventPublished || j.Event.DocType != "post" ||
-			j.Event.DocumentID != ev.DocumentID || j.Event.Slug != "hello" || j.Event.Version != 3 ||
+			j.Event.DocumentID != ev.DocumentID || j.Event.Slug != "hello" || j.Event.PreviousSlug != "hello-before" || j.Event.Version != 3 ||
 			j.Event.Editor != "user-1" || !slices.Equal(j.Event.Locales, []string{"da"}) ||
 			j.Event.TenantID != tenant || j.Event.OccurredAt.IsZero() || j.Target.ID != target.ID || j.Target.URL != target.URL {
 			t.Fatalf("job = %+v", j)
@@ -147,7 +147,7 @@ func runQueueCases(t *testing.T, q queueUnderTest) {
 		if len(rows) != 1 || rows[0].State != StatePending || rows[0].Attempts != 1 || rows[0].LastStatus == nil ||
 			*rows[0].LastStatus != 503 || rows[0].LastError != "http 503" || rows[0].NextAttemptAt == nil ||
 			rows[0].CompletedAt != nil || rows[0].ID != j.DeliveryID || rows[0].Event.ID != ev.ID ||
-			rows[0].Event.Type != EventPublished || rows[0].Event.Slug != "hello" || rows[0].LastDuration == nil || *rows[0].LastDuration != 40 {
+			rows[0].Event.Type != EventPublished || rows[0].Event.Slug != "hello" || rows[0].Event.PreviousSlug != "hello-before" || rows[0].LastDuration == nil || *rows[0].LastDuration != 40 {
 			t.Fatalf("log after a failed attempt = %+v", rows)
 		}
 		jobs, _ = q.Claim(ctx, tenant, 10, time.Minute)

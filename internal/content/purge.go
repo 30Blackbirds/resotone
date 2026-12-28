@@ -10,8 +10,8 @@ import (
 )
 
 // documentTables hold a document's other rows by document_id: its versions,
-// draft, schedule and comments. Purging a document deletes them with it.
-var documentTables = []string{"document_comments", "document_schedules", "document_drafts", "document_versions"}
+// draft, schedule, comments and old addresses. Purging a document deletes them with it.
+var documentTables = []string{"document_comments", "document_schedules", "document_drafts", "document_versions", "document_addresses"}
 
 // PurgeBin removes for good the documents of one project that went to the bin
 // before before, with their versions, drafts, schedules and comments, in one

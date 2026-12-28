@@ -193,6 +193,7 @@ func TestRouteOf(t *testing.T) {
 		"GET /delivery/v1/{type}":    "/delivery/v1/{type}",
 		"GET example.test/v1/{id}":   "/v1/{id}",
 		"POST  /api/v1/docs/{id...}": "/api/v1/docs/{id...}",
+		"GET /v1/{type}/{slug...}":   "/v1/{type}/{slug}",
 	} {
 		if got := RouteOf(in); got != want {
 			t.Errorf("RouteOf(%q) = %q; want %q", in, got, want)

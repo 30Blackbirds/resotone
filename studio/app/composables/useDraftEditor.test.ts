@@ -237,6 +237,32 @@ describe('useDraftEditor', () => {
     expect(ed.current.value).toMatchObject({ title: 'Home', slug: 'typed' })
   })
 
+  it('edits only the last part of the address and sends the folder it is in now (US-R123 AC-5)', async () => {
+    const api = fakeApi({ draft: vi.fn(async () => ({ ...structuredClone(base), slug: 'releases/home', folderId: 'f1' })) })
+    const ed = useDraftEditor(t, api, () => 'd1')
+    await ed.load()
+    expect(ed.current.value.slug).toBe('home')
+    ed.setMeta('slug', 'tour')
+    await ed.save()
+    expect(api.saveDraft).toHaveBeenLastCalledWith('d1', expect.objectContaining({ slug: 'tour', folderId: 'f1' }))
+    // A title alone moves nothing.
+    ed.setMeta('title', album(0).title)
+    await ed.save()
+    expect(vi.mocked(api.saveDraft).mock.lastCall![1]).not.toHaveProperty('folderId')
+  })
+
+  it('takes another folder in, keeps what is typed and makes no undo step of it (US-R126 AC-3)', async () => {
+    const ed = useDraftEditor(t, fakeApi(), () => 'd1')
+    await ed.load()
+    ed.renamed({ ...base, slug: 'releases/home', folderId: 'f1', version: 4 })
+    expect(ed.dirty.value).toBe(false)
+    expect(ed.canUndo.value).toBe(false)
+    ed.setMeta('title', album(0).title)
+    ed.renamed({ ...base, slug: 'tours/home', folderId: 'f2', version: 5 })
+    expect(ed.current.value).toMatchObject({ title: album(0).title, slug: 'home' })
+    expect(ed.doc.value).toMatchObject({ slug: 'tours/home', version: 5 })
+  })
+
   it('changes the tags at once and keeps what is not saved (US-R127 AC-2)', async () => {
     const api = fakeApi()
     const ed = useDraftEditor(t, api, () => 'd1')
@@ -363,7 +389,7 @@ describe('useDraftEditor', () => {
   describe('a refused slug (US-R123)', () => {
     it.each([
       ['used by another document (AC-4)', { statusCode: 409, data: { code: 'slug_taken', error: `That slug is used by ${album(2).title}`, title: album(2).title } }, `That slug is used by ${album(2).title}`],
-      ['with other characters (AC-3)', { statusCode: 400, data: { code: 'invalid_slug', error: 'A slug can only have lowercase letters a-z, digits and single hyphens, at most 200 characters' } }, 'A slug can only have lowercase letters a-z, digits and single hyphens, at most 200 characters'],
+      ['with other characters (AC-3)', { statusCode: 400, data: { code: 'invalid_slug', error: 'A slug can only have lowercase letters a-z, digits and single hyphens, and folders with a slash after each, at most 200 characters' } }, 'A slug can only have lowercase letters a-z, digits and single hyphens, and folders with a slash after each, at most 200 characters'],
     ])('%s says why until the slug is another', async (_what, refusal, why) => {
       const ed = useDraftEditor(t, fakeApi({ saveDraft: vi.fn(async () => { throw refusal }) }), () => 'd1')
       await ed.load()

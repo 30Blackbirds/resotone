@@ -53,6 +53,7 @@ useShellKeys(computed(() => !bare.value))
     <EditorNewDocumentDialog />
     <EditorBinDialog />
     <EditorPageDialogs />
+    <EditorFolderDialogs />
     <ShellLanguageDialog />
     <ShellInvitationsDialog />
     <ShellLeaveProjectDialog />

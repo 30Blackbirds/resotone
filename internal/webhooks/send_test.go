@@ -213,6 +213,24 @@ func TestBuildRequestTargetHeaderCannotReplaceOurs(t *testing.T) {
 	}
 }
 
+// The old address is in the plain body when it changed, and never in GitHub's,
+// which would hold an eleventh key.
+func TestThePreviousSlugInTheBody(t *testing.T) {
+	job := testJob()
+	job.Event.PreviousSlug = "hello-before"
+	for mode, want := range map[string]bool{BodyJSON: true, BodyGitHubDispatch: false} {
+		job.Target.BodyMode = mode
+		req, err := BuildRequest(context.Background(), job, "", "", time.Unix(1767323045, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(req.Body)
+		if got := strings.Contains(string(body), `"previousSlug":"hello-before"`); got != want {
+			t.Errorf("%s: previous slug = %v, want %v: %s", mode, got, want, body)
+		}
+	}
+}
+
 func TestPayloadForATestEvent(t *testing.T) {
 	p := PayloadFor(Event{ID: uuid.New(), Type: EventTest})
 	raw, _ := json.Marshal(p)

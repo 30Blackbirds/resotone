@@ -42,7 +42,7 @@ func (st editState) current() (title, slug string, body json.RawMessage) {
 func (st editState) editor(s *Schedule) EditorDocument {
 	title, slug, body := st.current()
 	out := EditorDocument{
-		ID: st.doc.ID, Type: st.doc.Type, Title: title, Slug: slug,
+		ID: st.doc.ID, Type: st.doc.Type, Title: title, Slug: slug, FolderID: st.doc.FolderID,
 		Body:   append(json.RawMessage(nil), body...),
 		Status: editorStatus(st.doc.Status, st.draft != nil), Version: st.doc.Version,
 		PublishedAt: st.doc.PublishedAt, CreatedAt: st.doc.CreatedAt, UpdatedAt: st.doc.UpdatedAt,
@@ -246,6 +246,17 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, i
 		if in.Slug != nil {
 			slug = *in.Slug
 		}
+		if in.Slug != nil || in.Folder != nil {
+			folder := st.doc.FolderID
+			if st.doc.FolderID, slug, err = s.folders(ctx, tx).place(in.Folder, slug); err != nil {
+				return err
+			}
+			if !sameFolder(folder, st.doc.FolderID) {
+				if err := moveTo(ctx, tx, id, st.doc.FolderID); err != nil {
+					return err
+				}
+			}
+		}
 		if in.Body != nil {
 			body = *in.Body
 		}
@@ -336,7 +347,14 @@ func (s *PostgresStore) publishTx(ctx context.Context, tx pgx.Tx, st editState, 
 	if err := recordHistory(ctx, tx, d, action, d.Title, d.Slug, d.Body, d.Status); err != nil {
 		return Document{}, err
 	}
-	return d, s.emit(ctx, tx, EventPublished, d)
+	was := ""
+	if st.doc.Status == StatusPublished {
+		was = st.doc.Slug
+	}
+	if err := keepAddress(ctx, tx, was, d); err != nil {
+		return Document{}, err
+	}
+	return d, s.emit(ctx, tx, EventPublished, st.doc, d)
 }
 
 // ErrAlreadyPublished is a publish of a document that is live and unchanged
@@ -370,7 +388,7 @@ func (s *PostgresStore) unpublishTx(ctx context.Context, tx pgx.Tx, st editState
 	if err != nil || st.doc.Status != StatusPublished {
 		return d, err
 	}
-	return d, s.emit(ctx, tx, EventUnpublished, d)
+	return d, s.emit(ctx, tx, EventUnpublished, st.doc, d)
 }
 
 // toDraftTx makes the document a draft at slug outside the bin, holding its
@@ -433,7 +451,30 @@ func (s *PostgresStore) Discard(ctx context.Context, tenantID, id uuid.UUID, bas
 		if st.doc.Status != StatusPublished || st.draft == nil {
 			return ErrNothingToDiscard
 		}
-		if _, err := tx.Exec(ctx, `delete from resonans_app.document_drafts where document_id = $1`, id); err != nil {
+		// The page goes back to the folder its live address names. When no folder
+		// has that address now, it stays in the one it is in, and so does the
+		// address that folder gives it.
+		folder, slug, err := s.folders(ctx, tx).place(nil, st.doc.Slug)
+		var gone *NoFolderError
+		if errors.As(err, &gone) {
+			folder, slug, err = st.doc.FolderID, st.draft.Slug, nil
+			if sameContent(st.doc, st.draft.Title, st.doc.Slug, st.draft.Body) {
+				err = ErrNothingToDiscard
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if err := moveTo(ctx, tx, id, folder); err != nil {
+			return err
+		}
+		if slug == st.doc.Slug {
+			_, err = tx.Exec(ctx, `delete from resonans_app.document_drafts where document_id = $1`, id)
+		} else {
+			_, err = tx.Exec(ctx, `update resonans_app.document_drafts set title = $2, body = $3, editor = $4, updated_at = now()
+				where document_id = $1`, id, st.doc.Title, []byte(st.doc.Body), changeFrom(ctx).Editor)
+		}
+		if err != nil {
 			return fmt.Errorf("content: discard: %w", err)
 		}
 		d := st.doc
@@ -569,7 +610,7 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 		body = "coalesce(dr.body, d.body)"
 	}
 	q := `
-		select d.id, d.type, coalesce(dr.title, d.title), coalesce(dr.slug, d.slug), d.status,
+		select d.id, d.type, coalesce(dr.title, d.title), coalesce(dr.slug, d.slug), d.folder_id, d.status,
 		       dr.document_id is not null, coalesce(dr.updated_at, d.updated_at), sc.publish_at,
 		       ` + titleValue + `, ` + body + `
 		from resonans_app.documents d
@@ -587,7 +628,7 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 		for rows.Next() {
 			var it TreeItem
 			var hasDraft bool
-			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &it.TitleValue, &it.Body); err != nil {
+			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.FolderID, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &it.TitleValue, &it.Body); err != nil {
 				return fmt.Errorf("content: tree scan: %w", err)
 			}
 			it.Status = editorStatus(it.Status, hasDraft)

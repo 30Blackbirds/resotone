@@ -6,7 +6,7 @@ import type { DeliveryAccess } from '~/utils/apiKeys'
 import type { Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
 import type {
-  Comment, DraftInput, EditorDocument, HistoryEntry, Member, Schedule, TreeItem,
+  Comment, DraftInput, EditorDocument, HistoryEntry, Member, PageFolder, Schedule, TreeItem,
 } from '~/utils/editor/types'
 import { listQuery } from '~/utils/media'
 import { isSecondStepRefusal, useSecondStep } from '~/composables/useSecondStep'
@@ -304,6 +304,8 @@ export interface CreateInput {
   type: string
   /** None for a new page: the server makes it from the title. */
   slug?: string
+  /** The folder of a new page; none or null is the top level. */
+  folderId?: string | null
   title: string
   body?: Record<string, unknown>
 }
@@ -411,6 +413,12 @@ export function useResonans() {
       const qs = q.toString()
       return req<{ documents: TreeItem[] }>(`/api/v1/documents/tree${qs ? `?${qs}` : ''}`).then((r) => r.documents)
     },
+    folders: () => req<{ folders: PageFolder[] }>('/api/v1/document-folders').then((r) => r.folders),
+    createFolder: (name: string, parentId: string | null) =>
+      req<PageFolder>('/api/v1/document-folders', { method: 'POST', body: { name, parentId }, headers: json }),
+    renameFolder: (id: string, name: string) =>
+      req<PageFolder>(`/api/v1/document-folders/${id}`, { method: 'PATCH', body: { name }, headers: json }),
+    deleteFolder: (id: string) => req<void>(`/api/v1/document-folders/${id}`, { method: 'DELETE' }),
     draft: (id: string) => req<EditorDocument>(doc(id, '/draft')),
     saveDraft: (id: string, input: DraftInput) =>
       req<EditorDocument>(doc(id, '/draft'), { method: 'PUT', body: input, headers: json }),

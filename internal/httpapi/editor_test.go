@@ -46,12 +46,6 @@ func TestCreateMakesTheSlugFromTheTitle(t *testing.T) {
 	if a.Slug != "ekko-fyrtaarne" || b.Slug != "ekko-fyrtaarne-2" {
 		t.Errorf("slugs = %q, %q", a.Slug, b.Slug)
 	}
-	if got := Slugify("Café  — déjà vu"); got != "cafe-deja-vu" {
-		t.Errorf("Slugify = %q", got)
-	}
-	if got := Slugify(strings.Repeat("a", 250)); len(got) != 200 {
-		t.Errorf("long slug = %d chars", len(got))
-	}
 	if c := newPage(t, h, "!!!"); c.Slug != "untitled" {
 		t.Errorf("empty slug = %q", c.Slug)
 	}

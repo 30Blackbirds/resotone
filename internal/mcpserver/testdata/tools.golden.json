@@ -116,7 +116,7 @@
           "type": "string"
         },
         "slug": {
-          "description": "Document slug, e.g. hello-world. Needs type.",
+          "description": "Document slug, the whole address: hello-world, or releases/midnat-havn for a page in a folder. Needs type.",
           "type": "string"
         },
         "type": {
@@ -173,7 +173,7 @@
           "type": "object"
         },
         "slug": {
-          "description": "Lowercase a-z, 0-9 and single hyphens; unique within the type. Omit for a singleton type.",
+          "description": "Lowercase a-z, 0-9 and single hyphens; unique within the type. To put the page in a folder that exists, write its address first: releases/midnat-havn. Omit for a singleton type.",
           "type": "string"
         },
         "title": {

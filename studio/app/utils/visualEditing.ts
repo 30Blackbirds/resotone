@@ -7,6 +7,7 @@
 // "body.2.heading"). The only difference is the root segment: `data.*` fields
 // sit at the body root, and `components` is the doc-type's blocks field.
 
+import { encodeSlug } from '~/utils/editor/folders'
 import { cloneJson } from '~/utils/cloneJson'
 
 export const BRIDGE_VERSION = 1
@@ -42,14 +43,15 @@ export function bodyToEnvelopePath(path: string, blocksField: string | undefined
 }
 
 // fillPreviewUrl expands the tenant's template. Every value is URL-encoded, so
-// a slug cannot inject query parameters or path segments.
+// a slug cannot inject query parameters. The slashes of a page in a folder stay:
+// they are parts of its address on the site too.
 export function fillPreviewUrl(
   template: string,
   v: { type: string; slug: string; token: string; locale: string },
 ): string {
   return template
     .replaceAll('{type}', encodeURIComponent(v.type))
-    .replaceAll('{slug}', encodeURIComponent(v.slug))
+    .replaceAll('{slug}', encodeSlug(v.slug))
     .replaceAll('{token}', encodeURIComponent(v.token))
     .replaceAll('{locale}', encodeURIComponent(v.locale))
 }

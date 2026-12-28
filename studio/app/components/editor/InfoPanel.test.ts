@@ -12,6 +12,9 @@ import type { EditorDocument } from '~/utils/editor/types'
 stubNuxt()
 const projectTag = (i: number): Tag => ({ id: `t${i}`, name: `tag-${i}`, label: tag(i), documents: 0, files: 0, createdAt: '', updatedAt: '' })
 let projectTags: Tag[] = []
+const editor = { folders: vi.fn(), saveDraft: vi.fn() }
+vi.stubGlobal('useWorkspace', () => ({ project: ref({ id: 'p1' }) }))
+vi.stubGlobal('useResonans', () => ({ editor }))
 vi.stubGlobal('useShell', () => ({ overlay: ref(null) }))
 vi.mock('~/composables/useTags', async (real) => ({ ...(await real<object>()), useTags: () => ({ tags: async () => projectTags }) }))
 const InfoPanel = (await import('./InfoPanel.vue')).default
@@ -29,6 +32,8 @@ const row = (w: ReturnType<typeof open>, name: string) => w.findAll('dt').find((
 beforeEach(() => {
   resetNuxt()
   projectTags = []
+  editor.folders.mockReset().mockResolvedValue([])
+  editor.saveDraft.mockReset()
 })
 
 it('shows the slug, the type, the status and the id (AC-1)', () => {
@@ -37,8 +42,8 @@ it('shows the slug, the type, the status and the id (AC-1)', () => {
   expect(row(w, 'Type')).toBe('page')
   expect(row(w, 'Status')).toContain('Changed')
   expect(row(w, 'ID')).toContain('d1')
-  // A folder is not there yet (AC-8), nor Publish later (AC-7).
-  expect(w.text()).not.toMatch(/folder|publish/i)
+  // Publish later is in the publish menu (AC-7).
+  expect(w.text()).not.toMatch(/publish/i)
 })
 
 it('changes the slug (AC-2), which a Viewer cannot, and nobody for a page of its own kind', async () => {
@@ -67,6 +72,40 @@ it('copies the id, and says so (AC-9)', async () => {
   await flushPromises()
   expect(writeText).toHaveBeenCalledWith('d1')
   expect(w.text()).toContain('Copied')
+})
+
+describe('the folder (AC-5, AC-8, AC-10)', () => {
+  const folder = { id: 'f1', parentId: null, name: tag(0), path: 'releases', pages: 1, published: 1 }
+  const select = (w: ReturnType<typeof open>) => w.get<HTMLSelectElement>('[data-meta="folder"] select, select[data-meta="folder"]')
+  beforeEach(() => editor.folders.mockResolvedValue([folder]))
+
+  it('AC-5: shows the folder of the address, and only the last part can be typed', async () => {
+    const w = open({}, { slug: 'releases/home', folderId: 'f1' })
+    await flushPromises()
+    expect(select(w).element.selectedOptions[0]!.text).toBe(tag(0))
+    expect(slug(w).element.value).toBe('home')
+    expect(w.text()).toContain('In the folder releases/')
+    expect(w.text()).toContain('releases/')
+  })
+
+  it('AC-8: moves the page at once, and says why it did not', async () => {
+    editor.saveDraft.mockRejectedValueOnce({ statusCode: 409, data: { code: 'slug_taken', error: `That slug is used by ${TITLE}`, title: TITLE } })
+    const w = open()
+    await flushPromises()
+    await select(w).setValue('f1')
+    await flushPromises()
+    expect(editor.saveDraft).toHaveBeenCalledWith('d1', { folderId: 'f1', baseVersion: undefined })
+    expect(w.text()).toContain(TITLE)
+  })
+
+  it('AC-10: says which address visitors use until it is published', () => {
+    expect(open({}, { slug: 'releases/home', liveSlug: 'home', folderId: 'f1' }).text()).toContain('Visitors use home until you publish')
+  })
+
+  it('a Viewer changes nothing, and the one page of its type has no folder', () => {
+    expect(select(open({ canEdit: false })).element.disabled).toBe(true)
+    expect(open({ slugLocked: true }).findAll('select')).toHaveLength(0)
+  })
 })
 
 describe('tags (US-R127)', () => {

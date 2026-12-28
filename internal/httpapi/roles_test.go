@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 120 {
+	if len(routes) != 124 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -144,6 +144,16 @@ func TestRouterEnforcesRoles(t *testing.T) {
 		{auth.RoleViewer, http.MethodGet, "/api/v1/asset-folders", false, 0},
 		{auth.RoleEditor, http.MethodDelete, "/api/v1/assets/x", false, 0},
 		{auth.RoleEditor, http.MethodPost, "/api/v1/assets/x/restore", false, 0},
+		// US-R123, US-R126: an Editor makes, renames and deletes folders of
+		// pages; a Viewer reads them.
+		{auth.RoleViewer, http.MethodPost, "/api/v1/document-folders", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPatch, "/api/v1/document-folders/x", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodDelete, "/api/v1/document-folders/x", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPut, "/api/v1/documents/x/draft", true, http.StatusForbidden},
+		{auth.RoleViewer, http.MethodGet, "/api/v1/document-folders", false, 0},
+		{auth.RoleEditor, http.MethodPost, "/api/v1/document-folders", false, 0},
+		{auth.RoleEditor, http.MethodPatch, "/api/v1/document-folders/x", false, 0},
+		{auth.RoleEditor, http.MethodDelete, "/api/v1/document-folders/x", false, 0},
 		// Global settings (US-R150-R155): a Viewer reads, an Editor saves, a
 		// Publisher publishes, and adding or renaming a navigation is an Admin's.
 		{auth.RoleViewer, http.MethodPut, "/api/v1/globals/General/draft", true, http.StatusForbidden},
@@ -261,10 +271,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 86 routes (TestEveryRouteHasARole); 4 are
+		// The route table has 124 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 116 {
-			t.Fatalf("%s: checked %d routes, want 116", tc.name, checked)
+		if checked != 120 {
+			t.Fatalf("%s: checked %d routes, want 120", tc.name, checked)
 		}
 	}
 }

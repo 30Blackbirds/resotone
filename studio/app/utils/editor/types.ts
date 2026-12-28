@@ -16,7 +16,10 @@ export interface EditorDocument {
   id: string
   type: string
   title: string
+  /** The whole address: the folder's and one more part. */
   slug: string
+  /** The folder it is in; none at the top level. */
+  folderId?: string
   body: Record<string, unknown>
   status: EditorStatus
   version: number
@@ -32,9 +35,24 @@ export interface EditorDocument {
 
 export interface DraftInput {
   title?: string
+  /** Next to folderId, only the last part of the address. */
   slug?: string
+  /** Moves the page; null is the top level. */
+  folderId?: string | null
   body?: Record<string, unknown>
   baseVersion?: number
+}
+
+/** A folder of pages. */
+export interface PageFolder {
+  id: string
+  parentId: string | null
+  name: string
+  /** Its address, which every address in it starts with. */
+  path: string
+  /** What it holds itself, without the folders below it and the Bin. */
+  pages: number
+  published: number
 }
 
 export type HistoryAction =
@@ -60,6 +78,7 @@ export interface TreeItem {
   type: string
   title: string
   slug: string
+  folderId?: string
   status: EditorStatus
   updatedAt: string
   scheduledAt?: string

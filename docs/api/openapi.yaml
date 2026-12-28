@@ -295,7 +295,8 @@ components:
       name: slug
       in: path
       required: true
-      description: Document slug, unique per tenant and type.
+      description: Document slug, unique per tenant and type. It is the whole address, so a page in
+        a folder has slashes in it (`releases/midnat-havn`). Both `/` and `%2F` are taken.
       schema:
         type: string
     Version:
@@ -306,6 +307,26 @@ components:
       schema:
         type: integer
   schemas:
+    Folder:
+      type: object
+      description: A folder of pages.
+      required: [id, parentId, name, path, pages, published, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        parentId: {type: [string, 'null'], format: uuid}
+        name: {type: string}
+        path:
+          type: string
+          description: The folder's address, its parents' included. A page's slug in it is this, a
+            slash and one more part.
+        pages:
+          type: integer
+          description: The pages in the folder itself, without those in the bin.
+        published:
+          type: integer
+          description: How many of them are published.
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
     Component:
       type: object
       description: A component of the project's content model. Kind content_type and global
@@ -3130,6 +3151,102 @@ paths:
     parameters:
     - $ref: '#/components/parameters/DocType'
     - $ref: '#/components/parameters/Slug'
+  /api/v1/document-folders:
+    get:
+      summary: The project's folders of pages
+      description: '`{folders: [Folder]}` by name, all levels. Viewer.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folders]
+                properties:
+                  folders:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Folder'
+        '401':
+          description: No or invalid credentials
+    post:
+      summary: Make a folder
+      description: '`{name, parentId}`; without parentId the folder is at the top level. Its part of
+        an address is made from the name. Folders go at most 3 levels deep. Editor.'
+      security:
+      - editorJWT: []
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+        '400':
+          description: Not JSON, or an empty or too long name (`code` invalid_folder_name)
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: No such parent in this project (`code` folder_not_found)
+        '409':
+          description: Another folder has the address (`code` folder_taken, with its `name`)
+        '422':
+          description: A fourth level (`code` folder_depth)
+  /api/v1/document-folders/{id}:
+    delete:
+      summary: Delete an empty folder
+      description: 'A folder that holds pages or folders is refused with 409, `code` folder_not_empty,
+        `pages` and `folders`: how many of each. Pages in the bin do not count; they move to the top
+        level. Editor.'
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          description: Not a folder id
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: The folder is not empty
+    patch:
+      summary: Rename a folder
+      description: '`{name}`. Every page in the folder and in the folders below it gets the new address
+        in its draft, all or none. A published page keeps its live address until it is published; then
+        the old address leads to the new one. Editor.'
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+        '400':
+          description: Not JSON, not a folder id, or an empty or too long name
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+        '409':
+          description: Another folder has the address (`code` folder_taken), or another page has one of
+            the new addresses (`code` slug_taken, with its title). Nothing is changed.
+        '422':
+          description: A page's address would be longer than 200 characters (`code` address_too_long,
+            with its `title`)
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   /api/v1/documents:
     get:
       summary: List documents
@@ -3156,7 +3273,9 @@ paths:
       summary: Create a draft
       description: 'The body is validated against its type: required fields, unknown fields, the block
         allowlist , nested blocks and arrays. `title`, `slug` and `status` are columns, not body fields. For a singleton
-        type the slug is fixed (omit it or send the fixed one) and a second document is a 409.'
+        type the slug is fixed (omit it or send the fixed one) and a second document is a 409. A slug
+        with `/` puts the page in the folder with that address, which must exist (`code` no_folder). With
+        `folderId`, `slug` is only the last part of the address.'
       security:
       - editorJWT: []
       responses:
@@ -3374,7 +3493,9 @@ paths:
               properties:
                 slug:
                   type: string
-                  description: The slug to come back with. Without it the document keeps its own.
+                  description: The slug to come back with, the whole address. Without it the document
+                    keeps the last part of its own, in the folder it was in or, when that is deleted,
+                    at the top level.
       responses:
         '200':
           description: OK. The document, with status draft.
@@ -3414,7 +3535,7 @@ paths:
   /api/v1/documents/tree:
     get:
       summary: "The page tree"
-      description: "Every document with its status (draft, published, changed) and any scheduled publish. ?q searches title and slug, ?type and ?tag filter. A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out."
+      description: "Every document with its status (draft, published, changed) and any scheduled publish. ?q searches title and slug, ?type and ?tag filter. `folderId` is the folder a page is in (GET /api/v1/document-folders has the folders). A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out."
       security:
       - editorJWT: []
       parameters:
@@ -3450,7 +3571,7 @@ paths:
           description: "Not found for this tenant"
     put:
       summary: "Save the draft"
-      description: "Nothing goes live. A published document becomes \"changed\". Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken; one with other characters than a-z, 0-9 and single hyphens is a 400 with code invalid_slug. An empty required field or a broken field rule does not stop a draft, only publishing; a value of the wrong type is a 422 with code invalid_value, and so is a rich text that is not Portable Text (RichText). An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
+      description: "Nothing goes live. A published document becomes \"changed\". A slug with `/` puts the page in the folder with that address, which must exist (422, code no_folder). folderId moves the page: a folder's id, or null for the top level; slug is then only the last part of the address. The move shows in the page tree at once, the new address is live when the page is published. Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken; one with other characters than a-z, 0-9 and single hyphens between slashes is a 400 with code invalid_slug. An empty required field or a broken field rule does not stop a draft, only publishing; a value of the wrong type is a 422 with code invalid_value, and so is a rich text that is not Portable Text (RichText). An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
       security:
       - editorJWT: []
       responses:
@@ -3467,7 +3588,7 @@ paths:
         '413':
           description: "The request is larger than 1 MiB"
         '422':
-          description: "A value of the wrong type (code invalid_value), or an image without alt text where it is required (alt_required)"
+          description: "No folder has the address (no_folder), a value of the wrong type (code invalid_value), or an image without alt text where it is required (alt_required)"
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/discard:
@@ -5800,6 +5921,24 @@ paths:
         '304':
           description: Not modified. A tag in the request's If-None-Match equals the current ETag
             by weak comparison.
+        '307':
+          description: The document was published at this slug before and has another now. Location is
+            the same request for the slug it has today, relative to this one. Follow it, and send the
+            visitor on when the document's `slug` is not the one you asked for. Never permanent, since
+            the document can move back and another can take the slug.
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, type, slug]
+                properties:
+                  code: {type: string, enum: [moved]}
+                  type: {type: string}
+                  slug: {type: string}
         '400':
           $ref: '#/components/responses/DeliveryBadRequest'
         '401':

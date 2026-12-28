@@ -177,7 +177,7 @@ func (q *MemoryQueue) Log(_ context.Context, tenant, target uuid.UUID, limit int
 		}
 		ev := q.events[d.event]
 		row.Event = LogEvent{
-			ID: ev.ID, Type: ev.Type, ContentType: ev.DocType, Slug: ev.Slug, Version: ev.Version, OccurredAt: ev.OccurredAt,
+			ID: ev.ID, Type: ev.Type, ContentType: ev.DocType, Slug: ev.Slug, PreviousSlug: ev.PreviousSlug, Version: ev.Version, OccurredAt: ev.OccurredAt,
 		}
 		if ev.DocumentID != uuid.Nil {
 			id := ev.DocumentID

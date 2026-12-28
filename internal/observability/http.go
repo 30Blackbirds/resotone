@@ -68,7 +68,8 @@ func Routes(mux *http.ServeMux) http.Handler {
 }
 
 // RouteOf turns a ServeMux pattern ("GET example.com/v1/{id}") into the
-// route template ("/v1/{id}").
+// route template ("/v1/{id}"). A slug that takes several parts ("{slug...}") is
+// still {slug}, so traces and metrics keep the name of the route.
 func RouteOf(pattern string) string {
 	if i := strings.IndexByte(pattern, ' '); i >= 0 {
 		pattern = strings.TrimSpace(pattern[i+1:])
@@ -76,7 +77,7 @@ func RouteOf(pattern string) string {
 	if i := strings.IndexByte(pattern, '/'); i > 0 {
 		pattern = pattern[i:]
 	}
-	return pattern
+	return strings.Replace(pattern, "{slug...}", "{slug}", 1)
 }
 
 // Transport instruments an outgoing round tripper: a client span per call and

@@ -296,7 +296,7 @@ Scenario: Undo
 As an editor, I want a tree of the project's documents, so that I can open any page.
 - Left rail › **Pages** shows a tree of documents and folders; each document has an icon for its content type and a status lamp (E2E).
 - **Find a page** narrows the tree by title and slug; a type filter offers **All types** or one content type (E2E, API).
-- Folders hold documents, shown indented, and open and close (E2E).
+- Folders hold documents and folders, shown indented, and open and close. What is open is remembered while the person works. A search or a filter opens every folder that holds a match and leaves out the others. A folder with nothing in it says "No pages in this folder" (E2E).
 - A click on a document opens it: the site in the middle and the document bar switch to it (E2E).
 - A legend under the tree explains the lamps: Published, Draft, Changed since published (E2E).
 - Pressing **Pages** again hides the panel and gives the site more room (E2E).
@@ -305,13 +305,14 @@ As an editor, I want a tree of the project's documents, so that I can open any p
 - Global settings never show in the tree (E2E).
 - A Viewer sees and opens documents but has no **+** and no **Bin** actions (E2E).
 - Switching with unsaved edits: the draft is kept in the editor and not lost; see US-R130 for the open question about autosave. [CLARIFY: C6] (E2E)
-- Folders cannot yet be created, renamed or moved into; see US-R126. (E2E)
+- **New folder** at the top of the tree makes a folder. A folder's own menu has **New page here**, **New folder**, **Rename** and **Delete**; a Viewer has neither. See US-R126 (E2E).
 
 ```gherkin
 Scenario: Open a page from a folder
   Given the tree shows the folder "releases" with the page "Midnat Havn"
   When I click "Midnat Havn"
-  Then the document bar shows "Midnat Havn" and its slug "releases/midnat-havn"
+  Then the document bar shows "Midnat Havn"
+  And Info shows its slug "midnat-havn" in the folder "releases"
 
 Scenario: Filter by type
   Given the project has the types "page" and "release"
@@ -325,12 +326,12 @@ Scenario: Search finds nothing
 
 **Operations** (rules in `platform-standards.md`)
 - Role: project Viewer (read).
-- API: management API `GET /api/v1/projects/{project}/documents?q=&type=` returning the tree with id, title, slug, type, status, parent; 401, 403, 404 for an unknown project.
+- API: management API `GET /api/v1/projects/{project}/documents?q=&type=` returning the tree with id, title, slug, type, status, folderId, and `GET /api/v1/document-folders` with the folders; 401, 403, 404 for an unknown project.
 - User feedback: skeleton rows while loading; empty "No pages yet" or "No pages match"; error "Could not load pages" with **Retry**.
 - Activity: none.
 - Telemetry and errors: `editor.page_opened`, `editor.tree_filtered` (no titles or slugs).
 - Background work: no.
-- PR: resotone 6 (tree data and folders; Resotone has no folders or position today).
+- PR: resotone 6.
 
 ### US-R111 - Create a document
 As an editor, I want to create a document of a content type, so that I can start a new page.
@@ -341,7 +342,7 @@ As an editor, I want to create a document of a content type, so that I can start
 - **Cancel** or Esc closes without creating (E2E).
 - A project with no content types: the dialog says "This project has no content types yet" and points to Components for an Admin; for others it says to ask an Admin (E2E).
 - The slug comes from the title (lower case, spaces to dashes, accents removed) and can be changed in Info; it is made unique by adding a number if another document has it. The dialog has no slug field (Unit, API).
-- The new document goes in the folder selected in the tree (Assumed) (E2E). [CLARIFY: C7 folder behaviour; the tree has no folders yet]
+- The new document goes in the folder selected in the tree, else in the folder of the open document, else at the top level. The dialog shows which one and can change it (E2E).
 - The dialog always asks for a type, and there is no default content type in Project settings. A project with one content type has it chosen already (Unit).
 - Creating fails (network, validation): the dialog stays open with the text the person typed and says what went wrong (E2E).
 - A Viewer cannot create: no **+**, and the API answers 403 (API).
@@ -364,7 +365,7 @@ Scenario: No content types
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Editor.
-- API: `POST /api/v1/projects/{project}/documents` {title, type, parent?}; 201; 400 title empty; 403 role; 404 unknown type; 409 slug taken and not made unique.
+- API: `POST /api/v1/projects/{project}/documents` {title, type, folderId?}; 201; 400 title empty; 403 role; 404 unknown type; 409 slug taken and not made unique.
 - User feedback: the button shows a spinner; success opens the document; errors inline.
 - Activity: `document.created`.
 - Telemetry and errors: `document.created` (type name only, no title).
@@ -711,22 +712,22 @@ Scenario: Undo and redo a headline
 
 ### US-R123 - See and change document info
 As an editor, I want to see and edit a document's slug and status, so that its address is right.
-- Right rail › **Info** shows **Slug** (editable), **Type** (read-only), **Status** with its lamp, and the document id (E2E).
+- Right rail › **Info** shows **Folder** and **Slug** (editable), **Type** (read-only), **Status** with its lamp, and the document id (E2E).
 - Changing the slug is saved with the draft (E2E).
 - A slug with characters outside a to z, 0 to 9, dash and underscore is refused when the project does not allow special characters (project settings) (Unit, API).
 - A slug already used by another document is refused with "That slug is used by <title>" (API).
-- A slug is a path and may contain "/" for folders (for example `releases/midnat-havn`) (Unit). [CLARIFY: do folders and slug paths stay in step? C20]
+- A slug is a path with "/" for folders (for example `releases/midnat-havn`). The part before the last "/" is always the address of the document's folder: Info shows it, and only the last part can be typed. An API call may send the whole slug when the folder exists, which puts the document in it; when it does not, the call is refused and no folder is made (Unit, API).
 - Links and menus that point at the document by id keep working after the slug changes (Integration).
 - Publish later is not here; it is in the publish menu (US-R133) (E2E).
-- Tags and parent folder are not shown yet; see US-R127 and US-R126 (E2E).
+- Info shows the tags and the folder, and both can be changed there; see US-R127 and US-R126 (Unit).
 - The document id can be copied (E2E).
-- A published document whose slug changes gets the new slug live on the next publish; the old address stops resolving. [CLARIFY: does the old address redirect? C21]
+- A published document whose slug changes, also because it moved or its folder was renamed, gets the new slug live on the next publish. From then on the old address redirects to the newest one, however many times it changed. A document that has the old address now always wins, and a document that is not published any more has no redirect (E2E, Integration).
 
 ```gherkin
 Scenario: Change the slug
   Given "Midnat Havn" has the slug "releases/midnat-havn"
-  When I change the slug to "releases/midnat-havn-2026"
-  Then the draft has that slug
+  When I change the last part to "midnat-havn-2026"
+  Then the draft has the slug "releases/midnat-havn-2026"
 
 Scenario: Slug already in use
   Given another document has the slug "about"
@@ -818,32 +819,39 @@ Scenario: Editor cannot delete a published page
 - Background work: the "Deleted" webhook call goes through the webhook queue (resotone 10). The server empties the Bin of what is older than the retention period, once an hour.
 - PR: resotone 6.
 
-### US-R126 - Duplicate, rename and move documents and make folders (not yet designed)
+### US-R126 - Duplicate, rename and move documents and make folders
 As an editor, I want to organise pages in folders and copy or rename them, so that the tree matches how the site is built.
-- **Folders and moving are not yet designed.** In the prototype folders cannot be created, renamed or moved into, and a document cannot be moved. Resotone has no folders or position today. [CLARIFY: C30 whether folders are part of the first version, and what they are]
-- A folder can be created in the tree, renamed, and deleted when empty (E2E). [CLARIFY: C30]
-- A document can be moved into a folder by drag or by a parent choice in Info (E2E). [CLARIFY: C31 where; and does the slug follow the folder?]
+- A folder belongs to one project and has a name and an address made from the name. Folders go in folders, at most three levels deep. A folder cannot be moved. Global settings are never in a folder (Unit, API).
+- A folder can be created in the tree, renamed, and deleted when empty. A new name changes the address of every page in it at the next publish of each; the dialog says how many published pages keep their old address until then. When another page has one of the new addresses, nothing is renamed and the page is named (E2E).
+- A document can be moved with **Move to folder** in its menu, or with **Folder** in Info. The tree shows it there at once. Its address follows the folder: that is a change to its draft, and visitors get it when the document is published (E2E).
 - **Duplicate** in a document's menu makes a draft with the title "<title> copy", a free slug and the same fields and tags, and opens it. Unsaved edits of the open document are saved as a draft first, so the copy has them (Unit, API).
 - **Rename** in a document's menu changes its title and not its slug. Where a field of the document is its title, that field is changed. On a published document it is an unpublished change (Unit, API).
-- Order of documents inside a folder (position) is not designed. [CLARIFY: C31]
-- Deleting a folder that holds documents asks what to do with them (E2E). [CLARIFY: C30]
-- The role needed is Editor, also for a published document: neither changes what visitors see (API).
+- In the tree folders come first, then documents, each by name. There is no order of one's own (Unit).
+- A folder that holds documents or folders cannot be deleted, and the dialog says how many it holds. Documents in the Bin do not count: they come back at the top level (Unit, API).
+- The role needed is Editor, also for a published document and for a folder that holds some: none of it changes what visitors see (API).
 
 ```gherkin
 Scenario: Duplicate a page
   Given "Midnat Havn" is open
   When I choose "Duplicate" from its menu
   Then the draft "Midnat Havn copy" is open, with a different slug
+
+Scenario: Move a published page
+  Given "Midnat Havn" is published at "midnat-havn"
+  When I move it to the folder "Releases"
+  Then visitors still find it at "midnat-havn"
+  When I publish it
+  Then "midnat-havn" redirects to "releases/midnat-havn"
 ```
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Editor.
-- API: `POST …/documents/{id}/duplicate` {title?}, `POST …/documents/{id}/rename` {title, baseVersion?}, `PATCH …/documents/{id}` {parent, position}, `POST …/folders`; 409 someone saved since; 422 the title is a field without free text, or a move into itself.
+- API: `POST …/documents/{id}/duplicate` {title?}, `POST …/documents/{id}/rename` {title, baseVersion?}, `PUT …/documents/{id}/draft` {folderId}, `POST …/document-folders` {name, parentId?}, `PATCH …/document-folders/{id}` {name}, `DELETE …/document-folders/{id}`; 409 someone saved since, an address is taken or the folder is not empty; 422 the title is a field without free text, or a fourth level of folders.
 - User feedback: result shows at once with a toast; errors inline.
-- Activity: `document.duplicated`, `document.moved`, `document.renamed`, `folder.created`.
+- Activity: `document.duplicated`, `document.moved`, `document.renamed`, `folder.created`, `folder.renamed`, `folder.deleted`.
 - Telemetry and errors: same names, no titles.
 - Background work: no.
-- PR: resotone 6 (needs folders in the model).
+- PR: resotone 6.
 
 ### US-R127 - Tag a document and filter by tag
 As an editor, I want to put tags on a document and filter the tree by tag, so that I can find related pages.
@@ -1607,12 +1615,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C4 Import from Storyblok in the New menu or not (US-R102).
 - C5 ⌘S inside an overlay saves that overlay (US-R106).
 - C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).
-- C7 New document: the folder from the tree selection (US-R111).
-- C20 Slug paths and folders in step (US-R123).
-- C21 Old address after a slug change: redirect or not (US-R123).
 - C27 Which actions confirm, and how (Unpublish, Discard) (US-R134, US-R135, US-R140).
-- C30 Folders: in the first version, create, rename, delete (US-R126).
-- C31 Moving documents, position in a folder, and whether the slug follows the folder (US-R126).
 - C34 Delete and rename a tag and the effect on documents (US-R127).
 - C35 How to mention someone (US-R128).
 - C36 Replies and who may resolve (US-R128).

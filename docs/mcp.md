@@ -170,9 +170,9 @@ Names and argument schemas are stable; a test fails if they change by accident.
 | --- | --- |
 | `schema_get` | The content types: fields, kinds, enums, reference targets, singleton flags. Call it first. |
 | `query` | List documents of a type: `filter`, multi-field `sort`, `limit`/`offset`, `fields`, `expand` (up to 4 references deep), `total`. Reads published documents (delivery API); `scope: "all"` lists drafts too, by `type` and `status` only. See [the query reference](api/delivery-query.md). |
-| `get` | One document with its body, status and `version`: by `id`, by `type` + `slug` (a draft is found too), or by `type` alone for a singleton. |
+| `get` | One document with its body, status and `version`: by `id`, by `type` + `slug` (the whole address, as `releases/midnat-havn`; a draft is found too), or by `type` alone for a singleton. |
 | `count` | How many published documents match a filter. |
-| `create` | A new draft. |
+| `create` | A new draft. A `slug` with a folder in it, as `releases/midnat-havn`, puts it in that folder, which must exist. |
 | `patch_fields` | Set or unset single fields or one key inside a nested object (`headline.en`, `links[k3f9].label`) without replacing the rest. |
 | `array_insert` | Insert an item into a list, at the start or end or before/after an item's `_key`. A generated `_key` is returned. |
 | `array_patch` | Replace or remove one list item by its `_key`. |

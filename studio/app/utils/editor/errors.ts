@@ -22,9 +22,9 @@ export function apiError(e: unknown): ApiError {
   }
 }
 
-/** Whether a save was refused for the slug: another document has it, or it is
- *  no slug. */
-export const isSlugRefusal = (e: ApiError): boolean => e.code === 'slug_taken' || e.code === 'invalid_slug'
+/** Whether a save was refused for the slug: another document has it, it is no
+ *  slug, or it is too long with its folder. */
+export const isSlugRefusal = (e: ApiError): boolean => ['slug_taken', 'invalid_slug', 'address_too_long'].includes(e.code)
 
 /** One line for the person, by what they were doing. */
 export function describe(t: Translate, action: 'save' | 'publish' | 'schedule' | 'comment' | 'other', e: ApiError): string {
@@ -42,6 +42,9 @@ export function describe(t: Translate, action: 'save' | 'publish' | 'schedule' |
       return t('Fix this before publishing')
     case 'slug_taken':
     case 'invalid_slug':
+    case 'address_too_long':
+    case 'no_folder':
+    case 'folder_not_found':
     case 'past_time':
     case 'nothing_to_discard':
     case 'unknown_member':

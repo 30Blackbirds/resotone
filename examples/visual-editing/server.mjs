@@ -24,7 +24,7 @@ const page = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`)
-  const m = url.pathname.match(/^\/preview\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/)
+  const m = url.pathname.match(/^\/preview\/([A-Za-z0-9_-]+)\/([a-z0-9-]+(?:\/[a-z0-9-]+)*)$/) // a page in a folder has "/" in its slug
   if (!m) {
     res.writeHead(404).end('not found')
     return

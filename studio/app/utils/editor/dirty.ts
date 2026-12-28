@@ -3,6 +3,7 @@
 
 export interface Editable {
   title: string
+  /** The last part of the address: the rest is the folder's. */
   slug: string
   body: Record<string, unknown>
 }

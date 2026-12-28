@@ -372,6 +372,8 @@ func TestArgumentErrorsAreToolErrors(t *testing.T) {
 		{"get", map[string]any{"id": "x"}, "not a document id"},
 		{"get", map[string]any{"id": uuid.NewString(), "slug": "a"}, "id alone"},
 		{"get", map[string]any{"type": "post", "slug": "Bad Slug"}, "not a slug"},
+		{"get", map[string]any{"type": "post", "slug": "a//b"}, "not a slug"},
+		{"get", map[string]any{"type": "post", "slug": "/a"}, "not a slug"},
 		{"query", map[string]any{"type": "../x"}, "not a content type"},
 		{"query", map[string]any{"type": "post"}, "RESOTONE_DELIVERY_TOKEN"},
 		{"query", map[string]any{"type": "post", "scope": "all", "filter": "a == 1"}, "scope \"published\""},
@@ -523,7 +525,7 @@ func TestRequestShapes(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b := new(bytes.Buffer)
 		_, _ = b.ReadFrom(r.Body)
-		got = seen{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), r.Header.Get("X-Scope-OrgID"), b.String()}
+		got = seen{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, r.Header.Get("Authorization"), r.Header.Get("X-Scope-OrgID"), b.String()}
 		_, _ = w.Write([]byte(`{"items":[],"total":7}`))
 	}))
 	defer ts.Close()
@@ -556,6 +558,15 @@ func TestRequestShapes(t *testing.T) {
 	want := `{"ifVersion":3,"ops":[{"op":"set","path":"a","value":"z"},{"op":"set","path":"b.x","value":1},{"op":"unset","path":"c"}],"title":"T"}`
 	if got.body != want {
 		t.Errorf("patch body\n got %s\nwant %s", got.body, want)
+	}
+	// A page in a folder: the slug is the whole address.
+	ok(t, call(t, s, "get", map[string]any{"type": "post", "slug": "releases/midnat-havn"}))
+	if got.path != "/api/v1/content/post/releases/midnat-havn" {
+		t.Errorf("get by slug: %+v", got)
+	}
+	ok(t, call(t, s, "create", map[string]any{"type": "post", "title": "T", "slug": "releases/midnat-havn"}))
+	if !strings.Contains(got.body, `"slug":"releases/midnat-havn"`) {
+		t.Errorf("create: %s", got.body)
 	}
 	ok(t, call(t, s, "unpublish", map[string]any{"id": "11111111-1111-1111-1111-111111111111"}))
 	if got.method != "POST" || !strings.HasSuffix(got.path, "/unpublish") {

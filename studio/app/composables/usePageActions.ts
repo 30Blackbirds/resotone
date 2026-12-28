@@ -14,23 +14,25 @@ export interface PageRef {
   type: string
   title: string
   slug: string
+  folderId?: string
   status: EditorStatus
 }
 
-export type PageAction = 'rename' | 'duplicate' | 'bin'
+export type PageAction = 'rename' | 'move' | 'duplicate' | 'bin'
 
 /** The question on screen. A taken slug comes with one that is free. */
 export type PageQuestion =
-  | { ask: 'rename' | 'bin' | 'purge'; page: PageRef }
+  | { ask: 'rename' | 'move' | 'bin' | 'purge'; page: PageRef }
   | { ask: 'slug'; page: PageRef; free: string; why: string; /** The person's own choice was refused too. */ again: boolean; thenOpen: boolean }
 
 /** The page that is open in the editor. */
 export interface OpenPage {
   id: () => string
   version: () => number | undefined
+  folder: () => string | undefined
   dirty: () => boolean
   save: () => Promise<boolean>
-  /** Takes a new title in, next to what is not saved. */
+  /** Takes a new title or address in, next to what is not saved. */
   renamed: (d: EditorDocument) => void
   /** Lets the page be left without asking: it is gone. */
   release: () => void
@@ -39,9 +41,30 @@ export interface OpenPage {
 // Module state, as in useEditorCommands: one page is open at a time.
 const opened = shallowRef<OpenPage | null>(null)
 
+/** The folder a person chose in the page tree, until they open a page. */
+const useChosenFolder = () => useState<string | null>('chosen-folder', () => null)
+
+/** Where a new page goes: the chosen folder, else the open page's. */
+export function useNewPageFolder() {
+  const chosen = useChosenFolder()
+  return { chosen, target: computed(() => chosen.value ?? opened.value?.folder() ?? null) }
+}
+
+/** The open page's address changed with its folder: reads it, next to what is
+ *  not saved. When someone else saved it too, the next save says so. */
+export async function readOpenPage() {
+  const open = opened.value
+  const d = open && (await useResonans().editor.draft(open.id()).catch(() => null))
+  if (d && opened.value === open && d.version === open.version()) open.renamed(d)
+}
+
 /** Says which page is open, for as long as the caller is mounted. */
 export function useOpenPage(page: OpenPage) {
-  onMounted(() => (opened.value = page))
+  const chosen = useChosenFolder()
+  onMounted(() => {
+    opened.value = page
+    chosen.value = null
+  })
   onBeforeUnmount(() => {
     if (opened.value === page) opened.value = null
   })
@@ -79,6 +102,17 @@ export function usePageActions() {
     const d = await useResonans().editor.rename(page.id, title, open?.version())
     open?.renamed(d)
     track('document.renamed', { type: page.type })
+    changed.value++
+  }
+
+  /** Puts the page in a folder, null for none. The tree shows it at once;
+   *  visitors get the new address when it is published. Throws when it was not
+   *  moved. */
+  async function move(page: PageRef, folderId: string | null) {
+    const open = openAs(page)
+    const d = await useResonans().editor.saveDraft(page.id, { folderId, baseVersion: open?.version() })
+    open?.renamed(d)
+    track('document.moved', { type: page.type })
     changed.value++
   }
 
@@ -149,5 +183,5 @@ export function usePageActions() {
   /** Whether moving this page to the Bin loses something that is not saved. */
   const hasUnsaved = (page: PageRef) => !!openAs(page)?.dirty()
 
-  return { question, run, rename, moveToBin, restore, purge, why, hasUnsaved }
+  return { question, run, rename, move, moveToBin, restore, purge, why, hasUnsaved }
 }

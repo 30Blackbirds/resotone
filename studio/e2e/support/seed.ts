@@ -137,6 +137,14 @@ export const seed = {
     return d
   },
 
+  /** A folder of pages; its address is made from the name. */
+  pageFolder: (inst: Installation, s: Session, p: Project, name: string) =>
+    call<{ id: string; path: string }>(inst, 'POST', 'document-folders', { name }, s, p),
+
+  /** Puts a page in a folder; a published one keeps its address until the next publish. */
+  movePage: (inst: Installation, s: Session, p: Project, id: string, folderId: string) =>
+    call(inst, 'PUT', `documents/${id}/draft`, { folderId }, s, p),
+
   /** Takes away the content types a new project starts with, after the
    *  references that keep them in use. */
   async noContentTypes(inst: Installation, s: Session, p: Project) {
@@ -155,7 +163,7 @@ export const seed = {
 
   /** A page as the editor opens it: its draft and its status. */
   draft: (inst: Installation, s: Session, p: Project, id: string) =>
-    call<{ title: string; status: string; version: number; body: Record<string, unknown> }>(inst, 'GET', `documents/${id}/draft`, undefined, s, p),
+    call<{ title: string; slug: string; folderId?: string; status: string; version: number; body: Record<string, unknown> }>(inst, 'GET', `documents/${id}/draft`, undefined, s, p),
 
   publishPage: (inst: Installation, s: Session, p: Project, id: string) => call(inst, 'POST', `documents/${id}/publish`, {}, s, p),
 

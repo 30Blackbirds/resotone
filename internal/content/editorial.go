@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,6 +47,7 @@ type EditorDocument struct {
 	Type        string          `json:"type"`
 	Title       string          `json:"title"`
 	Slug        string          `json:"slug"`
+	FolderID    *uuid.UUID      `json:"folderId"`
 	Body        json.RawMessage `json:"body"`
 	Status      string          `json:"status"`
 	Version     int             `json:"version"`
@@ -71,8 +73,13 @@ func editorStatus(liveStatus string, hasDraft bool) string {
 // DraftInput is a save of the editor's draft. Nil fields keep their value.
 type DraftInput struct {
 	Title *string
-	Slug  *string
-	Body  *json.RawMessage
+	// Slug is the whole address, whose folder has to exist, or only its last
+	// part when Folder is set.
+	Slug *string
+	// Folder moves the document. That is seen in the page tree at once; what is
+	// live keeps its address until it is published.
+	Folder *Placement
+	Body   *json.RawMessage
 	// BaseVersion is the version the editor opened; a save over a newer one is
 	// ErrVersionConflict and writes nothing (US-R141).
 	BaseVersion *int
@@ -83,7 +90,7 @@ func (in DraftInput) Validate() error {
 	if in.Title != nil && *in.Title == "" {
 		return ErrInvalid
 	}
-	if in.Slug != nil && !ValidSlug(*in.Slug) {
+	if in.Slug != nil && (!ValidSlug(*in.Slug) || (in.Folder != nil && strings.Contains(*in.Slug, "/"))) {
 		return ErrInvalidSlug
 	}
 	if in.Body != nil && !json.Valid(*in.Body) {
@@ -142,6 +149,7 @@ type TreeItem struct {
 	Type        string     `json:"type"`
 	Title       string     `json:"title"`
 	Slug        string     `json:"slug"`
+	FolderID    *uuid.UUID `json:"folderId"`
 	Status      string     `json:"status"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
@@ -173,6 +181,8 @@ type TreeFilter struct {
 // publishing them, and their history and schedules. Every method is
 // tenant-scoped exactly like Store.
 type Editorial interface {
+	Folders
+
 	// Draft is the document as the editor edits it.
 	Draft(ctx context.Context, tenantID, id uuid.UUID) (EditorDocument, error)
 	// SaveDraft stores the draft. A published document keeps serving its live
@@ -184,7 +194,9 @@ type Editorial interface {
 	// UnpublishDraft takes the document off the live site, keeping the draft.
 	UnpublishDraft(ctx context.Context, tenantID, id uuid.UUID, baseVersion *int) (EditorDocument, error)
 	// Discard drops the pending draft of a published document; the discarded
-	// draft stays in History.
+	// draft stays in History. The document goes back to the folder its live
+	// address names. When that folder has another address now, the document stays
+	// where it is and only the address stays changed.
 	Discard(ctx context.Context, tenantID, id uuid.UUID, baseVersion *int) (EditorDocument, error)
 	// RestoreVersion makes a History entry's content the new draft. It never
 	// publishes and keeps the current slug (C50).
