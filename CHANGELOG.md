@@ -1,3 +1,10 @@
+# [5.7.0](https://github.com/30blackbirds/resotone/compare/v5.6.0...v5.7.0) (2026-12-28)
+
+
+### Features
+
+* **studio:** move to Grundtone 3.25.0 ([9b069c3](https://github.com/30blackbirds/resotone/commit/9b069c313245f7075faff95971ff04a77d13e1b8))
+
 # [5.6.0](https://github.com/30blackbirds/resotone/compare/v5.5.0...v5.6.0) (2026-12-28)
 
 
