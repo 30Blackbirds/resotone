@@ -4,6 +4,7 @@
 import { formatBytes } from '@grundtone/utils'
 import { errorText } from '~/utils/errorText'
 import type { Translate } from '~/utils/shell'
+import { atLeast } from '~/utils/workspace'
 import { tagName } from './names'
 
 export type MediaKind = 'image' | 'file'
@@ -261,7 +262,7 @@ export function problemOf(t: Translate, err: unknown): MediaProblem {
 
 /** Who may change the library: Viewers browse and download only. */
 export function canEditMedia(role: string | undefined): boolean {
-  return !!role && role !== 'viewer'
+  return atLeast(role, 'editor')
 }
 
 /** Who may delete a file in the bin permanently: Admins only, as the server. */

@@ -154,8 +154,9 @@ describe('canPurgeMedia', () => {
 })
 
 describe('canEditMedia', () => {
-  it('lets every role but Viewer change the library', () => {
+  it('lets every role from Editor up change the library', () => {
     expect(canEditMedia('viewer')).toBe(false)
+    expect(canEditMedia('reviewer')).toBe(false)
     expect(canEditMedia(undefined)).toBe(false)
     for (const r of ['editor', 'publisher', 'developer', 'admin']) expect(canEditMedia(r)).toBe(true)
   })

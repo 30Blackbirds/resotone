@@ -2,12 +2,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { plugins, resetNuxt, route, stubNuxt, track } from '~/test/nuxt'
-import type { Mention } from '~/utils/editor/types'
+import type { Mention, Waiting } from '~/utils/editor/types'
 import { album, person, text } from '../../../test/fake'
 
 stubNuxt()
 const mentions = vi.fn<() => Promise<Mention[]>>()
-const waiting = vi.fn<() => Promise<{ comments: { count: number; first?: Mention } }>>()
+const waiting = vi.fn<() => Promise<Partial<Waiting>>>()
 vi.stubGlobal('useResonans', () => ({ editor: { mentions, waiting } }))
 const MentionList = (await import('./MentionList.vue')).default
 const WaitingList = (await import('./WaitingList.vue')).default
@@ -64,4 +64,17 @@ it('shows nothing when nothing waits, and says when it could not be read (US-R34
   expect((await show(WaitingList)).text()).toBe('')
   waiting.mockRejectedValueOnce(new Error('down'))
   expect((await show(WaitingList)).get('[role="alert"]').text()).toContain('Could not load what is waiting')
+})
+
+it('has pages to review and my pages that were sent back, and opens the oldest (US-R167 AC-5, US-R344)', async () => {
+  const first = (id: string) => ({ document: { id, type: 'page', title: album(0).title }, sentAt: '2026-12-01T10:00:00Z' })
+  waiting.mockResolvedValue({ comments: { count: 0 }, reviews: { count: 3, first: first('d7') }, sentBack: { count: 1, first: first('d8') } })
+  const w = await show(WaitingList)
+  expect(w.findAll('li').map((x) => x.get('span').text())).toEqual(['3 pages to review', '1 page was sent back to you'])
+  const [review, back] = w.findAll('button')
+  await review!.trigger('click')
+  expect(route.path).toBe('/page/d7')
+  expect(track).toHaveBeenCalledWith('activity.waiting.action', { kind: 'review' })
+  await back!.trigger('click')
+  expect(route.path).toBe('/page/d8')
 })

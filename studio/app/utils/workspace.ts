@@ -6,11 +6,11 @@ import type { Me } from '~/composables/useResonans'
 import type { Translate } from '~/utils/shell'
 
 /** A project role, lowest first (platform-standards §5). */
-export const PROJECT_ROLES = ['viewer', 'editor', 'publisher', 'developer', 'admin'] as const
+export const PROJECT_ROLES = ['viewer', 'reviewer', 'editor', 'publisher', 'developer', 'admin'] as const
 export type ProjectRole = (typeof PROJECT_ROLES)[number]
 
 /** The project roles Studio offers when it gives someone access. */
-export const GIVEN_ROLES = ['viewer', 'editor', 'publisher', 'admin'] as const satisfies readonly ProjectRole[]
+export const GIVEN_ROLES = ['viewer', 'reviewer', 'editor', 'publisher', 'admin'] as const satisfies readonly ProjectRole[]
 
 /** An organisation role, lowest first (US-R027). */
 export const ORG_ROLES = ['member', 'admin', 'owner'] as const
@@ -20,12 +20,24 @@ export type OrgRole = (typeof ORG_ROLES)[number]
 export function projectRoleLabel(t: Translate, role: string): string {
   const labels: Record<string, string> = {
     viewer: t('Viewer'),
+    reviewer: t('Reviewer'),
     editor: t('Editor'),
     publisher: t('Publisher'),
     developer: t('Developer'),
     admin: t('Admin'),
   }
   return labels[role] ?? role
+}
+
+/** What a role can do, in one line, for whoever gives it. */
+export function projectRoleNote(t: Translate, role: (typeof GIVEN_ROLES)[number]): string {
+  return {
+    viewer: t('Reads and comments'),
+    reviewer: t('Reads, comments, and approves pages or sends them back'),
+    editor: t('Writes pages and sends them for review'),
+    publisher: t('Also publishes and approves'),
+    admin: t('Also runs the project'),
+  }[role]
 }
 
 export function orgRoleLabel(t: Translate, role: string): string {
@@ -41,6 +53,12 @@ export function disabledNote(t: (key: string, params?: Record<string, string>) =
 export function atLeast(role: string | null | undefined, min: ProjectRole): boolean {
   const have = PROJECT_ROLES.indexOf(role as ProjectRole)
   return have >= 0 && have >= PROJECT_ROLES.indexOf(min)
+}
+
+/** Whether `role` may approve a page or send it back. No part of the order: an
+ *  Editor ranks above a Reviewer and may not. */
+export function mayReview(role: string | null | undefined): boolean {
+  return role === 'reviewer' || atLeast(role, 'publisher')
 }
 
 export interface WorkspaceProject {

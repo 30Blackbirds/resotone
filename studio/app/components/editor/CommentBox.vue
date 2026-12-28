@@ -3,10 +3,8 @@
 // offers the project's members; the text is sent with their ids in it.
 import { GTAvatar, GTButton, GTTextarea } from '@grundtone/vue'
 import { counterTexts } from '~/utils/grundtoneTexts'
-import { initials, insertMention, mentionedIds, mentionQuery, stored, suggestMembers, written } from '~/utils/editor/comments'
+import { MAX_COMMENT, initials, insertMention, mentionedIds, mentionQuery, stored, suggestMembers, written } from '~/utils/editor/comments'
 import type { Comment, Member } from '~/utils/editor/types'
-
-const MAX_LENGTH = 5000
 
 const props = defineProps<{
   label: string
@@ -30,7 +28,7 @@ const picked = ref(props.comment ? mentionedIds(props.comment.text) : [])
 const people = computed(() => [...props.members, ...Object.entries(names).filter(([id]) => !props.members.some((m) => m.id === id)).map(([id, name]) => ({ id, name }))])
 const body = computed(() => stored(text.value, people.value, picked.value))
 /** An id is longer than the name it stands for, and counts as it is stored. */
-const room = computed(() => MAX_LENGTH - (body.value.length - text.value.length))
+const room = computed(() => MAX_COMMENT - (body.value.length - text.value.length))
 
 const root = useTemplateRef<HTMLElement>('root')
 const area = () => root.value?.querySelector('textarea')

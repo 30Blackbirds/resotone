@@ -12,6 +12,10 @@ import ComponentPanel from '~/components/editor/ComponentPanel.vue'
 import LayersPanel from '~/components/editor/LayersPanel.vue'
 import LanguageSelect from '~/components/editor/LanguageSelect.vue'
 import PageMenu from '~/components/editor/PageMenu.vue'
+import ReviewNote from '~/components/editor/ReviewNote.vue'
+import ReviewTag from '~/components/editor/ReviewTag.vue'
+import SendBackDialog from '~/components/editor/SendBackDialog.vue'
+import SendForReviewDialog from '~/components/editor/SendForReviewDialog.vue'
 import SideRail from '~/components/editor/SideRail.vue'
 import { GTAlert, GTButton } from '@grundtone/vue'
 import { useComponentEditor } from '~/composables/useComponentEditor'
@@ -25,6 +29,7 @@ import { saveRefusal } from '~/utils/shell'
 import { tabLabel } from '~/utils/names'
 import { documentTitle } from '~/utils/fieldLayout'
 import { withKeys } from '~/utils/editor/componentTree'
+import { shownReview } from '~/utils/editor/review'
 import { joinSlug, splitSlug } from '~/utils/editor/folders'
 import { focusField } from '~/utils/editor/focusField'
 import type { Member, TreeItem } from '~/utils/editor/types'
@@ -41,7 +46,7 @@ const { data: sch } = await useAsyncData('schema-edit', () => schema())
 const members = ref<Member[]>([])
 onMounted(async () => { members.value = await editor.members().catch(() => []) })
 
-const { canEdit, canPublish } = usePageRights()
+const { canEdit, canPublish, canReview } = usePageRights()
 const commentRights = useCommentRights()
 
 const fieldsOfType = (type?: string) => sch.value?.docTypes.find((d) => d.type === type)?.fields ?? []
@@ -79,7 +84,7 @@ function openPage(it: TreeItem) {
 // The tree shows what is saved, so it reads again when that changed.
 const changed = usePagesChanged()
 const savedTitle = computed(() => doc.value && documentTitle(doc.value, docType.value?.fields, mainLanguage.value))
-watch(() => [doc.value?.status, savedTitle.value, doc.value?.schedule?.publishAt], () => changed.value++)
+watch(() => [doc.value?.status, savedTitle.value, doc.value?.schedule?.publishAt, doc.value && shownReview(doc.value)], () => changed.value++)
 
 // The page's menu acts on this page too (US-R125, US-R126).
 useOpenPage({
@@ -133,6 +138,24 @@ async function publish() {
 async function onSchedule(at: Date, done: (ok: boolean) => void) {
   // Blocked by a rule, the dialog closes too: the field is behind it.
   done((await ed.schedule(at, () => onSchedule(at, done))) || blocked())
+}
+
+// --- Review (US-R164, US-R165) ---
+const asking = ref(false)
+const sendingBack = ref(false)
+const differs = computed(() => ed.dirty.value || doc.value?.status !== 'published')
+// A Publisher need not ask, unless the project says so; then it is in the menu.
+const asksHere = computed(() => canEdit.value && (!canPublish.value || !!doc.value?.approvalMissing))
+const answers = computed(() => canReview.value && doc.value?.review?.state === 'in_review')
+async function sendForReview(input: { asked?: string; message: string }) {
+  const sent = await ed.sendForReview(input)
+  if (sent) track('review.sent', { asked: input.asked ? 'one' : 'anyone' })
+  return sent
+}
+async function answer(message?: string) {
+  const done = await ed.answerReview(message)
+  if (done) track('review.answered', { answer: message === undefined ? 'approved' : 'sent_back' })
+  return done
 }
 
 // ⌘S, ⌘⇧P, ⌘Z and ⌘⇧Z, and "Publish this page" in ⌘K (US-R104, US-R105,
@@ -283,6 +306,7 @@ function onPreviewText(envPath: string, value: string) {
           <PageMenu :page="pageRef" :single="!!docType?.singleton" />
         </div>
         <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
+        <ReviewTag v-if="shownReview(doc)" :state="shownReview(doc)!" />
         <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
         <LanguageSelect />
         <fieldset class="ve-toggle" :aria-label="t('View')">
@@ -302,6 +326,12 @@ function onPreviewText(envPath: string, value: string) {
         >
           {{ t('Save') }}
         </GTButton>
+        <!-- An answer is for what is saved, so not over changes that are not. -->
+        <template v-if="answers">
+          <GTButton variant="outlined" :disabled="ed.dirty.value || !!ed.busy.value" @click="sendingBack = true">{{ t('Send back') }}</GTButton>
+          <GTButton :variant="canPublish ? 'outlined' : 'primary'" :disabled="ed.dirty.value || !!ed.busy.value" :loading="ed.busy.value === 'review' && !sendingBack && !asking" @click="answer()">{{ t('Approve') }}</GTButton>
+        </template>
+        <GTButton v-if="asksHere" :variant="doc.review?.state === 'in_review' ? 'outlined' : 'primary'" :disabled="!differs || !!ed.busy.value" @click="asking = true">{{ t('Send for review') }}</GTButton>
         <EditorPublishMenu
           :doc="doc"
           :dirty="ed.dirty.value"
@@ -313,6 +343,7 @@ function onPreviewText(envPath: string, value: string) {
           @cancel-schedule="ed.cancelSchedule()"
           @unpublish="ed.unpublish()"
           @discard="ed.discard()"
+          @review="asking = true"
         />
       </header>
       <GTAlert v-if="refusal" variant="warning">
@@ -333,6 +364,7 @@ function onPreviewText(envPath: string, value: string) {
           </li>
         </ul>
       </GTAlert>
+      <ReviewNote :doc="doc" :can-edit="canEdit" :can-publish="canPublish" :members="members" @send="asking = true" />
       <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 8px">
         {{ envelopeError }}
       </p>
@@ -367,6 +399,7 @@ function onPreviewText(envPath: string, value: string) {
           :locale="locale"
           :can-edit="canEdit"
           :can-publish="canPublish"
+          :reviewer="ws.role.value === 'reviewer'"
           :busy="!!ed.busy.value"
           :slug-locked="!!docType?.singleton"
           :slug-error="ed.slugError.value"
@@ -387,6 +420,8 @@ function onPreviewText(envPath: string, value: string) {
       </div>
     </div>
 
+    <SendForReviewDialog v-model:open="asking" :title="title" :busy="!!ed.busy.value" :send="sendForReview" />
+    <SendBackDialog v-model:open="sendingBack" :to="doc.review?.sentByName || t('Someone')" :busy="!!ed.busy.value" :send="answer" />
     <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
   </div>
   <p v-else class="rz-field__hint">{{ t('Loading…') }}</p>

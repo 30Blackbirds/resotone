@@ -68,7 +68,7 @@ beforeEach(() => {
 it('lists the invitations to this project only', async () => {
   await open()
   expect(w.text()).toContain(EMAIL)
-  expect(w.text()).toContain('Can publish')
+  expect(w.text()).toContain('Publisher · expires')
   expect(w.text()).not.toContain(person(4).email)
 })
 

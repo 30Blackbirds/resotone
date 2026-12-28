@@ -381,7 +381,7 @@ Then('the field {string} is marked {string}', async ({ page }, label: string, wo
 // --- The Bin --------------------------------------------------------------------------------
 
 /** A page's row in Content. */
-const inContent = (page: Page, title: string) => page.getByRole('main').getByRole('link', { name: new RegExp(escape(title)) })
+export const inContent = (page: Page, title: string) => page.getByRole('main').getByRole('link', { name: new RegExp(escape(title)) })
 
 Given('the project has a {word} page in the Bin', async ({ world }, state: string) => {
   await contentType(world)

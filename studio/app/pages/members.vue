@@ -7,7 +7,7 @@ import type { OrgInvitation } from '~/composables/useResonans'
 import type { ProjectMember } from '~/composables/useOrganisations'
 import { notDelivered } from '~/utils/invitations'
 import { changeRefusal } from '~/utils/organisations'
-import { GIVEN_ROLES as ROLES, projectRoleLabel } from '~/utils/workspace'
+import { GIVEN_ROLES as ROLES, projectRoleLabel, projectRoleNote } from '~/utils/workspace'
 
 const { t, date } = useT()
 const auth = useAuth()
@@ -28,8 +28,6 @@ async function load() {
     if (project.value?.id === id) failed.value = true
   }
 }
-const roleLabel = (role: string) =>
-  ({ viewer: t('Can read'), editor: t('Can edit'), publisher: t('Can publish'), admin: t('Admin') })[role] ?? role
 
 const msg = ref('')
 async function changeRole(id: string, role: string) {
@@ -59,7 +57,7 @@ watch(
 )
 
 function detail(i: OrgInvitation) {
-  const role = roleLabel(i.grants.find((g) => g.projectId === project.value?.id)?.role ?? '')
+  const role = projectRoleLabel(t, i.grants.find((g) => g.projectId === project.value?.id)?.role ?? '')
   if (i.status === 'declined') return `${role} · ${t('Invitation declined')}`
   const on = date(i.expiresAt)
   return `${role} · ${i.status === 'expired' ? t('expired {date}', { date: on }) : t('expires {date}', { date: on })}`
@@ -86,15 +84,18 @@ function detail(i: OrgInvitation) {
           <span class="rz-row__name">{{ u.displayName || u.email }}</span>
           <span class="rz-row__detail">{{ u.email }}<template v-if="u.status === 'disabled'"> · {{ t('Disabled') }}</template></span>
         </div>
-        <span v-if="u.via === 'organisation'" class="rz-row__detail">{{ roleLabel(u.role) }}, {{ t('through the organisation') }}</span>
+        <span v-if="u.via === 'organisation'" class="rz-row__detail">{{ projectRoleLabel(t, u.role) }}, {{ t('through the organisation') }}</span>
         <label v-else class="rz-field__hint" style="display: flex; align-items: center; gap: 8px">
           <span class="rz-visually-hidden">{{ t('Role for {name}', { name: u.displayName || u.email || '' }) }}</span>
           <select class="rz-select" :value="u.role" @change="changeRole(u.personId, ($event.target as HTMLSelectElement).value)">
             <option v-if="u.role === 'developer'" value="developer" disabled>{{ projectRoleLabel(t, u.role) }}</option>
-            <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel(r) }}</option>
+            <option v-for="r in ROLES" :key="r" :value="r">{{ projectRoleLabel(t, r) }}</option>
           </select>
         </label>
       </div>
+      <dl v-if="members.length" class="mr" :aria-label="t('What each role can do')">
+        <div v-for="r in ROLES" :key="r"><dt>{{ projectRoleLabel(t, r) }}</dt><dd>{{ projectRoleNote(t, r) }}</dd></div>
+      </dl>
     </section>
 
     <section v-if="invitations.failed.value || invitations.open.value.length" style="margin-top: 24px">
@@ -121,3 +122,10 @@ function detail(i: OrgInvitation) {
     <InvitationsInviteDialog v-if="project && ws.org.value" v-model:open="inviting" :org="ws.org.value" :project="project" @sent="invitations.sent" />
   </div>
 </template>
+
+<style scoped>
+.mr { margin: 16px 0 0; font-size: 13px; color: var(--rz-text-muted); }
+.mr div { display: grid; grid-template-columns: 96px 1fr; padding: 4px 0; }
+.mr dt { font-weight: 600; color: var(--rz-text); }
+.mr dd { margin: 0; }
+</style>

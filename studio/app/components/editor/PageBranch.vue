@@ -3,6 +3,7 @@
 // it, then its pages. Lists in lists, so a screen reader says how deep it is.
 import { GTButton, GTIcon } from '@grundtone/vue'
 import FolderMenu from '~/components/editor/FolderMenu.vue'
+import ReviewTag from '~/components/editor/ReviewTag.vue'
 import PageMenu from '~/components/editor/PageMenu.vue'
 import { typeIcon } from '~/utils/editor/contentType'
 import type { Level } from '~/utils/editor/folders'
@@ -38,11 +39,12 @@ const { t } = useT()
     <li v-for="it in level.pages" :key="it.id" class="pt__item" :class="{ 'pt__item--current': it.id === currentId }">
       <GTButton variant="unstyled" class="pt__row" :aria-current="it.id === currentId ? 'page' : undefined" @click="emit('open', it)">
         <GTIcon :name="typeIcon(it.type)" size="sm" />
-        <span class="pt__title">{{ it.title || t('Untitled') }}</span>
+        <span class="pt__title" :title="it.title">{{ it.title || t('Untitled') }}</span>
         <span v-if="it.problems" class="pt__flag" :title="t('Needs fixing before it can be published')">
           <GTIcon name="alert-triangle" size="sm" />
           <span class="rz-visually-hidden">{{ t('Needs fixing before it can be published') }}</span>
         </span>
+        <ReviewTag v-if="it.review" :state="it.review" />
         <EditorStatusLamp :status="it.status" :schedule="it.scheduledAt" dot-only />
         <span class="rz-visually-hidden">{{ tabLabel(it.type) }}</span>
       </GTButton>

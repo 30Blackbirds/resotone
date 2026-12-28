@@ -170,4 +170,14 @@ export const API_TEXTS: readonly string[] = [
   'the column "value" is missing',
   'the column {name} is not a language code such as da or en',
   'the column {name} is there twice',
+
+  // The review of a page (internal/httpapi/review.go), and why a planned
+  // publish was refused (internal/content/review.go).
+  'the page must be approved by someone other than the last person who changed it',
+  'Pages in this project must be approved by someone other than the last person who changed them before they are published. Save a draft and send it for review.',
+  'There is nothing to review: the page is published as it is',
+  'This page is not in review any more',
+  'The page changed while you were reading it. Read it again before you answer.',
+  'You made the last change to this page, so someone else must approve it',
+  'Ask someone else in this project who can approve pages',
 ]

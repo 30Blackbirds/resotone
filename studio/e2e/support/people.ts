@@ -20,6 +20,9 @@ export const ROLES: Record<string, number> = {
   'the inviter': 4,
   'someone else': 5,
   'another person': 6,
+  'the editor': 8,
+  'the reviewer': 10,
+  'the publisher': 12,
 }
 
 /** The address with a +tag after the local part. */

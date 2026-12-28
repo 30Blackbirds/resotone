@@ -403,3 +403,62 @@ describe('useDraftEditor', () => {
     })
   })
 })
+
+describe('the review of a page (US-R164, US-R165)', () => {
+  const sent = { ...base, status: 'changed' as const, version: 4, revision: 9, review: { state: 'in_review' as const, sentBy: 'u1', sentAt: 't' } }
+  const reviewApi = (over: Partial<DraftApi> = {}) =>
+    fakeApi({
+      draft: vi.fn(async () => structuredClone(sent)),
+      sendForReview: vi.fn(async () => structuredClone(sent)),
+      approve: vi.fn(async () => ({ ...sent, review: { ...sent.review, state: 'approved' as const } })),
+      sendBack: vi.fn(async () => ({ ...sent, review: { ...sent.review, state: 'sent_back' as const } })),
+      ...over,
+    })
+  async function opened(api: DraftApi) {
+    const ed = useDraftEditor(t, api, () => 'd1')
+    await ed.load()
+    return ed
+  }
+
+  it('saves first, then sends that version', async () => {
+    const api = reviewApi()
+    const ed = await opened(api)
+    ed.setMeta('title', album(0).title)
+    expect(await ed.sendForReview({ asked: 'u2', message: text(0) })).toBe(true)
+    expect(api.saveDraft).toHaveBeenCalledOnce()
+    expect(api.sendForReview).toHaveBeenCalledExactlyOnceWith('d1', { asked: 'u2', message: text(0), baseVersion: 4 })
+    expect(ed.doc.value?.review?.state).toBe('in_review')
+    expect(ed.notice.value).toMatchObject({ kind: 'success', text: 'Sent for review' })
+  })
+
+  it('sends nothing when the save is refused, and keeps the text', async () => {
+    const api = reviewApi({ saveDraft: vi.fn(async () => { throw conflictErr }) })
+    const ed = await opened(api)
+    ed.setMeta('title', album(0).title)
+    expect(await ed.sendForReview({ message: '' })).toBe(false)
+    expect(api.sendForReview).not.toHaveBeenCalled()
+    expect(ed.current.value.title).toBe(album(0).title)
+  })
+
+  it('approves, and sends back, exactly the revision on screen', async () => {
+    const api = reviewApi()
+    const ed = await opened(api)
+    expect(await ed.answerReview()).toBe(true)
+    expect(api.approve).toHaveBeenCalledExactlyOnceWith('d1', 9)
+    expect(ed.doc.value?.review?.state).toBe('approved')
+    expect(await ed.answerReview(text(1))).toBe(true)
+    expect(api.sendBack).toHaveBeenCalledExactlyOnceWith('d1', 9, text(1))
+    expect(ed.doc.value?.review?.state).toBe('sent_back')
+  })
+
+  it('shows the newer page, and says so, when it changed while it was read', async () => {
+    const api = reviewApi({ approve: vi.fn(async () => { throw { statusCode: 409, data: { code: 'changed_since_read', error: 'The page changed while you were reading it. Read it again before you answer.' } } }) })
+    const ed = await opened(api)
+    vi.mocked(api.draft).mockResolvedValue({ ...sent, title: album(1).title, revision: 10 })
+    expect(await ed.answerReview()).toBe(false)
+    expect(ed.notice.value?.text).toBe('The page changed while you were reading it. Read it again before you answer.')
+    expect(ed.current.value.title).toBe(album(1).title)
+    expect(ed.doc.value?.revision).toBe(10)
+    expect(ed.dirty.value).toBe(false)
+  })
+})

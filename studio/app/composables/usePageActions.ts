@@ -6,7 +6,7 @@ import { mayLeavePage } from '~/composables/useLeaveGuard'
 import { useUndoToast } from '~/composables/useUndoToast'
 import { apiError, describe, isSlugRefusal } from '~/utils/editor/errors'
 import type { Comment, CommentRights, EditorDocument, EditorStatus } from '~/utils/editor/types'
-import { atLeast, type ProjectRole } from '~/utils/workspace'
+import { atLeast, mayReview, type ProjectRole } from '~/utils/workspace'
 
 /** A page as the menu needs it. */
 export interface PageRef {
@@ -77,12 +77,14 @@ export const usePagesChanged = () => useState<number>('pages-changed', () => 0)
 /** What the person's role allows. In development mode there is no role, so
  *  everything is offered; the server still decides. */
 export function usePageRights() {
-  const { role } = useWorkspace()
+  const { role, me } = useWorkspace()
   const canEdit = computed(() => !role.value || atLeast(role.value, 'editor'))
   const canPublish = computed(() => !role.value || atLeast(role.value, 'publisher'))
+  // An approval belongs to a person, so there is none in development mode.
+  const canReview = computed(() => !!me.value && mayReview(role.value))
   /** What visitors can see takes a Publisher to delete. */
   const canBin = (page: { status: EditorStatus }) => (page.status === 'draft' ? canEdit.value : canPublish.value)
-  return { canEdit, canPublish, canBin }
+  return { canEdit, canPublish, canReview, canBin }
 }
 
 /** The author edits a comment, the author or an Admin deletes it, and the

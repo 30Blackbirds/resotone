@@ -163,10 +163,10 @@ describe('the tag filter (US-R127 AC-3)', () => {
   const projectTag: Tag = { id: 't', name: 'live', label: tag(0), documents: 1, files: 0, createdAt: '', updatedAt: '' }
 
   it('is there only when the project has tags, and asks the API', async () => {
-    expect((await make()).findAll('select')).toHaveLength(1)
+    expect((await make()).find('select[aria-label="Tag"]').exists()).toBe(false)
     tags = [projectTag]
     const w = await make()
-    const filter = w.findAll('select')[1]!
+    const filter = w.get<HTMLSelectElement>('select[aria-label="Tag"]')
     expect(filter.text()).toContain(tag(0))
     await filter.setValue('live')
     await flushPromises()
@@ -177,12 +177,60 @@ describe('the tag filter (US-R127 AC-3)', () => {
   it('lets go of a tag that was deleted', async () => {
     tags = [projectTag]
     const w = await make()
-    await w.findAll('select')[1]!.setValue('live')
+    await w.get('select[aria-label="Tag"]').setValue('live')
     tags = []
     await useShell().openSection('tags')
     await useShell().closeOverlay()
     await flushPromises()
     expect(tree).toHaveBeenLastCalledWith({ q: '', type: '', tag: '', problems: true })
+  })
+})
+
+describe('the pages that wait for a review (US-R167)', () => {
+  const pages = [
+    item(0, { review: 'in_review', sentAt: '2026-12-02T10:00:00Z' }),
+    item(1, { review: 'approved' }),
+    item(2, { review: 'in_review', sentAt: '2026-12-01T10:00:00Z' }),
+    item(3),
+  ]
+  const review = (w: Tree) => w.get<HTMLSelectElement>('select[aria-label="Review"]')
+
+  it('AC-1: says where each page is in its review, in words', async () => {
+    tree.mockResolvedValue(pages)
+    const rows = (await make()).findAll('.pt__item .pt__row').map((r) => r.text())
+    expect(rows.filter((x) => x.includes('In review'))).toHaveLength(2)
+    expect(rows.filter((x) => x.includes('Approved'))).toHaveLength(1)
+    expect(rows.find((x) => x.startsWith(item(3).title))).not.toMatch(/In review|Approved|Sent back/)
+  })
+
+  it('AC-2: shows only those that wait, the oldest first, and how many', async () => {
+    tree.mockResolvedValue(pages)
+    const w = await make()
+    expect(titles(w)).toHaveLength(4)
+    expect(review(w).text()).toContain('Waiting for review (2)')
+    await review(w).setValue('waiting')
+    expect(titles(w)).toEqual([item(2).title, item(0).title])
+    expect(w.text()).toContain('The oldest is first.')
+    expect(track).toHaveBeenCalledWith('editor.tree_filtered', { by: 'review' })
+    await review(w).setValue('')
+    expect(titles(w)).toHaveLength(4)
+  })
+
+  it('AC-3: is on from the start for a Reviewer only', async () => {
+    role.value = 'reviewer'
+    tree.mockResolvedValue(pages)
+    const w = await make({ canEdit: false })
+    expect(review(w).element.value).toBe('waiting')
+    expect(titles(w)).toEqual([item(2).title, item(0).title])
+  })
+
+  it('AC-4: says when nothing waits, and shows all pages again', async () => {
+    role.value = 'reviewer'
+    tree.mockResolvedValue([item(3)])
+    const w = await make({ canEdit: false })
+    expect(w.text()).toContain('No pages are waiting for review')
+    await press(w, 'Clear the filters')
+    expect(titles(w)).toEqual([item(3).title])
   })
 })
 

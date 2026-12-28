@@ -25,6 +25,10 @@ export interface DraftApi {
   restore: (id: string, version: number) => Promise<EditorDocument>
   schedule: (id: string, publishAt: string) => Promise<unknown>
   cancelSchedule: (id: string) => Promise<unknown>
+  /** The review of a page; none for what is not one. */
+  sendForReview?: (id: string, input: { asked?: string; message: string; baseVersion?: number }) => Promise<EditorDocument>
+  approve?: (id: string, revision: number) => Promise<EditorDocument>
+  sendBack?: (id: string, revision: number, message: string) => Promise<EditorDocument>
   /** None where a document has no tags of its own. */
   setTags?: (id: string, tags: string[], ifVersion: number) => Promise<{ tags: string[]; version: number }>
 }
@@ -47,7 +51,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   const editable = (d: EditorDocument): Editable => ({ title: d.title, slug: lastPart(d.slug), body: prepare(cloneJson(d.body ?? {}), d) })
   const doc = ref<EditorDocument | null>(null)
   const current = ref<Editable>({ title: '', slug: '', body: {} })
-  const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule' | 'tags'>('')
+  const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule' | 'tags' | 'review'>('')
   const notice = ref<Notice | null>(null)
   // The rules of the component the draft breaks; they block publishing only.
   const problems = ref<Problem[]>([])
@@ -188,6 +192,34 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
     }
   }
 
+  /** Saves first, then asks for a review of that version. */
+  async function sendForReview(input: { asked?: string; message: string }): Promise<boolean> {
+    if (!api.sendForReview || !(await save(() => undefined))) return false
+    const ask = api.sendForReview
+    const d = await run('review', 'other', () => ask(id(), { ...input, baseVersion: doc.value?.version }))
+    if (!d) return false
+    doc.value = d
+    notice.value = { kind: 'success', text: t('Sent for review') }
+    return true
+  }
+
+  /** Answers a review of exactly what is on screen: approves it, or sends it
+   *  back with a message. When it changed meanwhile, the newer one is shown. */
+  async function answerReview(message?: string): Promise<boolean> {
+    const { approve, sendBack } = api
+    const revision = doc.value?.revision
+    if (!approve || !sendBack || revision === undefined) return false
+    const d = await run('review', 'other', () => (message === undefined ? approve(id(), revision) : sendBack(id(), revision, message)))
+    if (d) {
+      doc.value = d
+      notice.value = { kind: 'success', text: message === undefined ? t('Approved') : t('Sent back') }
+      return true
+    }
+    const now = notice.value ? await api.draft(id()).catch(() => null) : null
+    if (now) renamed(now)
+    return false
+  }
+
   /** Throws away the unpublished changes, saved and unsaved. */
   async function discard() {
     const d = await run('discard', 'other', () => api.discard(id()))
@@ -262,7 +294,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   return {
     doc, current, busy, notice, problems, conflict, refused, slugError, dirty, canUndo, canRedo,
     load, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
-    renamed, setTags,
+    renamed, setTags, sendForReview, answerReview,
     setBody, setMeta,
     undo: () => step(undo.undo(current.value)),
     redo: () => step(undo.redo(current.value)),
