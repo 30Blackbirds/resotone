@@ -60,6 +60,11 @@ Given('the project has a page that is a draft', async ({ world }) => {
   subjects.set(world, await makePage(world, TYPE, 0, false))
 })
 
+Given('the project has {int} more pages', async ({ world }, count: number) => {
+  const { s, p, inst } = project(world)
+  await Promise.all(Array.from({ length: count }, (_, i) => seed.page(inst, s, p, TYPE, album(1 + (i % 5)).title, slug(`more ${i}`, world.tag), false)))
+})
+
 Given('the project has a page that is published', async ({ world }) => {
   await contentType(world)
   subjects.set(world, await makePage(world, TYPE, 0, true))
@@ -199,6 +204,17 @@ export const inTree = (page: Page, title: string) => tree(page).getByRole('butto
 When('I open the page in the editor', async ({ page, world }) => {
   await inContent(page, subject(world).title).click()
   await expect(inTree(page, subject(world).title)).toHaveAttribute('aria-current', 'page')
+})
+
+Then('the page tree scrolls, and the editor does not', async ({ page }) => {
+  // The first list is the pages; the last is what the lamps mean.
+  const last = tree(page).getByRole('list').first().getByRole('listitem').last()
+  await expect(last).not.toBeInViewport()
+  const tooLong = () => page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight)
+  expect(await tooLong()).toBe(0)
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport()
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
 
 Then('the page tree shows the page as {string}', async ({ page, world }, state: string) => {

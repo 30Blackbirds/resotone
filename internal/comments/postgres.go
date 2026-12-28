@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -38,12 +39,19 @@ func (s *PostgresStore) inTx(ctx context.Context, tenant uuid.UUID, fn func(pgx.
 }
 
 const cols = `id, document_id, parent_id, component_key, body, author, mentions,
-	resolved_at, coalesce(resolved_by, ''), created_at`
+	resolved_at, coalesce(resolved_by, ''), created_at, edited_at, deleted_at`
 
-func scan(row pgx.Row) (Comment, error) {
+// notBinned keeps comments (c) on documents that are not in the bin.
+const notBinned = `not exists (select 1 from resonans_app.documents d
+	where d.tenant_id = c.tenant_id and d.id = c.document_id and d.deleted_at is not null)`
+
+// scan reads cols, and what a query selects after them into more.
+func scan(row pgx.Row, more ...any) (Comment, error) {
 	var c Comment
-	err := row.Scan(&c.ID, &c.DocumentID, &c.ParentID, &c.ComponentKey, &c.Text, &c.Author, &c.Mentions,
-		&c.ResolvedAt, &c.ResolvedBy, &c.CreatedAt)
+	err := row.Scan(append([]any{
+		&c.ID, &c.DocumentID, &c.ParentID, &c.ComponentKey, &c.Text, &c.Author, &c.Mentions,
+		&c.ResolvedAt, &c.ResolvedBy, &c.CreatedAt, &c.EditedAt, &c.DeletedAt,
+	}, more...)...)
 	if c.Mentions == nil {
 		c.Mentions = []uuid.UUID{}
 	}
@@ -102,8 +110,8 @@ func (s *PostgresStore) Get(ctx context.Context, tenant, id uuid.UUID) (Comment,
 
 // Add implements Store.
 func (s *PostgresStore) Add(ctx context.Context, tenant uuid.UUID, in New) (Comment, error) {
-	in, err := in.normalize()
-	if err != nil {
+	var err error
+	if in.Text, in.Mentions, err = normalize(in.Text, in.Mentions); err != nil {
 		return Comment{}, err
 	}
 	var c Comment
@@ -130,6 +138,11 @@ func (s *PostgresStore) Add(ctx context.Context, tenant uuid.UUID, in New) (Comm
 			(tenant_id, id, document_id, parent_id, component_key, body, author, mentions)
 			values ($1, $2, $3, $4, $5, $6, $7, $8) returning `+cols,
 			tenant, uuid.New(), in.DocumentID, in.ParentID, in.ComponentKey, in.Text, in.Author, in.Mentions)))
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "23503" {
+			// The comment it answers was deleted a moment ago.
+			return ErrNotFound
+		}
 		return err
 	})
 	return c, err
@@ -149,15 +162,92 @@ func (s *PostgresStore) SetResolved(ctx context.Context, tenant, id uuid.UUID, r
 	return c, err
 }
 
+// Edit implements Store.
+func (s *PostgresStore) Edit(ctx context.Context, tenant, id uuid.UUID, in Edit) (Comment, error) {
+	text, mentions, err := normalize(in.Text, in.Mentions)
+	if err != nil {
+		return Comment{}, err
+	}
+	var c Comment
+	err = s.inTx(ctx, tenant, func(tx pgx.Tx) error {
+		var err error
+		c, err = one(scan(tx.QueryRow(ctx, `update resonans_app.document_comments set
+			edited_at = case when body = $3 then edited_at else now() end, body = $3, mentions = $4
+			where tenant_id = $1 and id = $2 and deleted_at is null returning `+cols, tenant, id, text, mentions)))
+		return err
+	})
+	return c, err
+}
+
+// Delete implements Store. The top of the thread is locked first: a reply that
+// is being added holds a lock on it through its foreign key, so it is either
+// seen here or finds the comment gone.
+func (s *PostgresStore) Delete(ctx context.Context, tenant, id uuid.UUID) error {
+	return s.inTx(ctx, tenant, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select 1 from resonans_app.document_comments
+			where tenant_id = $1 and id = (select coalesce(parent_id, id) from resonans_app.document_comments
+				where tenant_id = $1 and id = $2) for update`, tenant, id); err != nil {
+			return fmt.Errorf("comments: lock: %w", err)
+		}
+		const childless = `not exists (select 1 from resonans_app.document_comments r
+			where r.tenant_id = c.tenant_id and r.parent_id = c.id)`
+		var parent *uuid.UUID
+		err := tx.QueryRow(ctx, `delete from resonans_app.document_comments c
+			where tenant_id = $1 and id = $2 and deleted_at is null and `+childless+` returning parent_id`, tenant, id).Scan(&parent)
+		if errors.Is(err, pgx.ErrNoRows) {
+			tag, err := tx.Exec(ctx, `update resonans_app.document_comments set
+				body = '', author = '', mentions = '{}', resolved_by = null, deleted_at = now()
+				where tenant_id = $1 and id = $2 and deleted_at is null`, tenant, id)
+			if err == nil && tag.RowsAffected() == 0 {
+				return ErrNotFound
+			}
+			if err != nil {
+				return fmt.Errorf("comments: delete: %w", err)
+			}
+			return nil
+		}
+		if err == nil && parent != nil {
+			_, err = tx.Exec(ctx, `delete from resonans_app.document_comments c
+				where tenant_id = $1 and id = $2 and deleted_at is not null and `+childless, tenant, *parent)
+		}
+		if err != nil {
+			return fmt.Errorf("comments: delete: %w", err)
+		}
+		return nil
+	})
+}
+
 // Mentioning implements Store.
 func (s *PostgresStore) Mentioning(ctx context.Context, tenant, user uuid.UUID, limit int) ([]Comment, error) {
 	var out []Comment
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
 		var err error
-		out, err = collect(tx.Query(ctx, `select `+cols+` from resonans_app.document_comments
-			where tenant_id = $1 and $2 = any(mentions) order by created_at desc, id desc limit $3`,
+		out, err = collect(tx.Query(ctx, `select `+cols+` from resonans_app.document_comments c
+			where tenant_id = $1 and $2 = any(mentions) and `+notBinned+` order by created_at desc, id desc limit $3`,
 			tenant, user, clampLimit(limit)))
 		return err
 	})
 	return out, err
+}
+
+// Waiting implements Store.
+func (s *PostgresStore) Waiting(ctx context.Context, tenant, user uuid.UUID) (Waiting, error) {
+	var w Waiting
+	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
+		c, err := scan(tx.QueryRow(ctx, `select `+cols+`, count(*) over () from resonans_app.document_comments c
+			where tenant_id = $1 and $2 = any(mentions) and author <> $2::text and `+notBinned+`
+			and not exists (select 1 from resonans_app.document_comments t
+				where t.tenant_id = c.tenant_id and coalesce(t.parent_id, t.id) = coalesce(c.parent_id, c.id)
+				and (t.parent_id is null and t.resolved_at is not null or t.author = $2::text and t.created_at > c.created_at))
+			order by created_at, id limit 1`, tenant, user), &w.Count)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("comments: waiting: %w", err)
+		}
+		w.First = &c
+		return nil
+	})
+	return w, err
 }

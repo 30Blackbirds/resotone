@@ -286,6 +286,16 @@ func (failingComments) Mentioning(context.Context, uuid.UUID, uuid.UUID, int) ([
 	return nil, errStoreDown
 }
 
+func (failingComments) Edit(context.Context, uuid.UUID, uuid.UUID, comments.Edit) (comments.Comment, error) {
+	return comments.Comment{}, errStoreDown
+}
+
+func (failingComments) Delete(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
+
+func (failingComments) Waiting(context.Context, uuid.UUID, uuid.UUID) (comments.Waiting, error) {
+	return comments.Waiting{}, errStoreDown
+}
+
 type failingKeys struct{}
 
 func (failingKeys) VerifyKey(context.Context, string) (auth.Actor, error) {
@@ -379,6 +389,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		// This actor has no user record, so it is mentioned nowhere and the
 		// route answers before the store; comments_test covers the store path.
 		"GET /api/v1/comments/mentions": "no user record; covered in comments_test",
+		"GET /api/v1/activity/waiting":  "no user record; covered in comments_test",
 	}
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
@@ -479,8 +490,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 117 {
-		t.Fatalf("checked %d store routes, want 117 (124 routes, 7 not walked here)", checked)
+	if checked != 119 {
+		t.Fatalf("checked %d store routes, want 119 (127 routes, 8 not walked here)", checked)
 	}
 }
 

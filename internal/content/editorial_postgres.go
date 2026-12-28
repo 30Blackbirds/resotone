@@ -605,6 +605,10 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 		args = append(args, f.Tags)
 		conds = append(conds, fmt.Sprintf("d.tags @> $%d", len(args)))
 	}
+	if f.IDs != nil {
+		args = append(args, f.IDs)
+		conds = append(conds, fmt.Sprintf("d.id = any($%d)", len(args)))
+	}
 	body := "null::jsonb"
 	if f.Body {
 		body = "coalesce(dr.body, d.body)"

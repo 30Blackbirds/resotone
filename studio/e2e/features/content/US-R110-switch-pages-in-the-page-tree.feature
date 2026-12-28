@@ -15,3 +15,13 @@ Feature: Switch pages in the page tree
     When I press "Create"
     Then the page tree shows the folder, open and empty
     And the screen passes the accessibility check
+
+  @AC-13
+  Scenario: A long page tree scrolls in its own panel
+    Given I have an organisation with a project
+    And the project has a page that is a draft
+    And the project has 40 more pages
+    And I am signed in in this browser
+    And I open the project
+    When I open the page in the editor
+    Then the page tree scrolls, and the editor does not

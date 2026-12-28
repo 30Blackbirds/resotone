@@ -240,6 +240,40 @@ describe('folders (US-R110 AC-3, AC-12)', () => {
     expect(next.text()).toContain('No pages in this folder')
   })
 
+  it('AC-3, US-R111 AC-8: a folder that was closed stays closed when the list is read again', async () => {
+    const w = await make({ currentId: 'd2' })
+    const { chosen } = useNewPageFolder()
+    chosen.value = 'f2'
+    await flushPromises()
+    await toggle(w, first!)
+    const again = async () => {
+      folders.mockResolvedValue([...(await folders())])
+      usePagesChanged().value++
+      await flushPromises()
+    }
+    await again()
+    expect(row(w, first!).attributes('aria-expanded')).toBe('false')
+    // Moved to another folder, it is shown there.
+    tree.mockResolvedValue([item(0), item(2, { folderId: 'f1' })])
+    await again()
+    expect(row(w, second!).attributes('aria-expanded')).toBe('true')
+    expect(row(w, first!).attributes('aria-expanded')).toBe('false')
+  })
+
+  it('AC-3: what is closed in a search stays closed until the next one', async () => {
+    const w = await make()
+    tree.mockResolvedValue([item(2, { folderId: 'f2' })])
+    await w.get('select').setValue('page')
+    await flushPromises()
+    await toggle(w, first!)
+    usePagesChanged().value++
+    await flushPromises()
+    expect(titles(w)).toEqual([first])
+    await w.get('select').setValue('release')
+    await flushPromises()
+    expect(titles(w)).toContain(inner)
+  })
+
   it('AC-3: a search opens the folders that hold a match and leaves out the others', async () => {
     const w = await make()
     tree.mockResolvedValue([item(2, { folderId: 'f2' })])

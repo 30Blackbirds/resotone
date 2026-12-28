@@ -29,6 +29,7 @@ export type EventName =
   | 'editor.save_refused'
   | 'editor.page_opened'
   | 'editor.tree_filtered'
+  | 'activity.waiting.action'
   | 'document.created'
   | 'document.renamed'
   | 'document.moved'

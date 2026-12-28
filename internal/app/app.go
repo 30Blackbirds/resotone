@@ -199,8 +199,9 @@ func Run(ctx context.Context) error {
 		)
 	default:
 		logger.Warn("DATABASE_URL not set — using in-memory content store (dev/test only)")
-		store = content.NewMemoryStore()
-		commentStore = comments.NewMemoryStore()
+		memory := content.NewMemoryStore()
+		store = memory
+		commentStore = comments.NewMemoryStore(memory.Binned)
 	}
 
 	// --- Delivery without a key, in development ---

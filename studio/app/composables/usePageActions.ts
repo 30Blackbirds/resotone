@@ -5,8 +5,8 @@ import { useToast } from '@grundtone/vue'
 import { mayLeavePage } from '~/composables/useLeaveGuard'
 import { useUndoToast } from '~/composables/useUndoToast'
 import { apiError, describe, isSlugRefusal } from '~/utils/editor/errors'
-import type { EditorDocument, EditorStatus } from '~/utils/editor/types'
-import { atLeast } from '~/utils/workspace'
+import type { Comment, CommentRights, EditorDocument, EditorStatus } from '~/utils/editor/types'
+import { atLeast, type ProjectRole } from '~/utils/workspace'
 
 /** A page as the menu needs it. */
 export interface PageRef {
@@ -83,6 +83,15 @@ export function usePageRights() {
   /** What visitors can see takes a Publisher to delete. */
   const canBin = (page: { status: EditorStatus }) => (page.status === 'draft' ? canEdit.value : canPublish.value)
   return { canEdit, canPublish, canBin }
+}
+
+/** The author edits a comment, the author or an Admin deletes it, and the
+ *  author or an Editor resolves it (US-R128). */
+export function useCommentRights(): CommentRights {
+  const { role, me } = useWorkspace()
+  const mine = (c: Comment) => !!c.author && c.author === me.value?.person.id
+  const orFrom = (least: ProjectRole) => (c: Comment) => mine(c) || !role.value || atLeast(role.value, least)
+  return { edit: mine, delete: orFrom('admin'), resolve: orFrom('editor') }
 }
 
 export function usePageActions() {

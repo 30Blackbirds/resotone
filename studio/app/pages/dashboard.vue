@@ -1,8 +1,11 @@
 <script setup lang="ts">
 // Space dashboard: the overview on entering a space. Info bar (environment, region,
-// profile), stat tiles with REAL numbers from the API, and recent activity (most
-// recently updated documents across types).
-import { GTIcon } from '@grundtone/vue'
+// profile), stat tiles with REAL numbers from the API, what waits for the signed-in
+// person, the comments that mention them, and recent activity (most recently
+// updated documents across types).
+import { GTIcon, GTTabPanel, GTTabs } from '@grundtone/vue'
+import MentionList from '~/components/activity/MentionList.vue'
+import WaitingList from '~/components/activity/WaitingList.vue'
 import type { Document } from '~/composables/useResonans'
 import { lampFor } from '~/utils/editor/status'
 import { documentTitle } from '~/utils/fieldLayout'
@@ -57,58 +60,76 @@ const tiles = computed(() => {
   ]
 })
 
+const tab = ref('pages')
+const tabs = computed(() => [
+  { id: 'pages', label: t('Changed pages') },
+  { id: 'mentions', label: t('Mentions') },
+])
+
 function fmt(iso?: string | null) {
   return dateTime(iso) || '—'
 }
 </script>
 
 <template>
-  <div class="db" style="max-width: 880px">
-    <div class="db__head">
-      <div>
-        <h1>{{ active?.name || t('Space') }}</h1>
-        <p class="rz-field__hint" style="margin: 2px 0 0">
-          {{ t('Last updated {date}', { date: fmt(data?.lastUpdated) }) }}
-        </p>
-      </div>
-    </div>
-
-    <!-- Info bar -->
-    <div class="db__plan">
-      <div class="db__planitem"><span>{{ t('Content profile') }}</span><strong>{{ t('{enabled} / {all} types', { enabled: data?.enabledCount ?? 0, all: data?.allCount ?? 0 }) }}</strong></div>
-      <div v-if="!auth.enabled.value" class="db__planitem"><span>{{ t('Tenant') }}</span><strong style="font-family: var(--rz-font-mono); font-size: 12px">{{ (active?.id || '').slice(0, 8) }}…</strong></div>
-      <NuxtLink to="/settings" class="db__upgrade">{{ t('Settings') }}</NuxtLink>
-    </div>
-
-    <p v-if="pending" class="rz-field__hint">{{ t('Fetching overview…') }}</p>
-
-    <!-- Stat tiles -->
-    <div class="db__tiles">
-      <div v-for="t in tiles" :key="t.label" class="db__tile">
-        <span class="db__tileic" :style="{ background: t.bg }"><GTIcon :name="t.icon" size="sm" /></span>
+  <div class="db">
+    <div class="db__main">
+      <div class="db__head">
         <div>
-          <div class="db__tilelabel">{{ t.label }}</div>
-          <div class="db__tilevalue">{{ t.value }}</div>
-          <div class="db__tilesub">{{ t.sub }}</div>
+          <h1>{{ active?.name || t('Space') }}</h1>
+          <p class="rz-field__hint" style="margin: 2px 0 0">
+            {{ t('Last updated {date}', { date: fmt(data?.lastUpdated) }) }}
+          </p>
         </div>
       </div>
-    </div>
 
-    <!-- Activity -->
-    <div class="db__activity">
-      <h2>{{ t('Activity') }}</h2>
-      <p v-if="!data?.recent.length" class="rz-field__hint">{{ t('No documents yet. Create your first from the menu on the left.') }}</p>
-      <NuxtLink v-for="d in data?.recent || []" :key="d.id" :to="`/${d.type}/${d.id}`" class="db__row">
-        <span class="rz-chip">{{ d.type }}</span>
-        <span class="db__rowtitle">{{ d.title }}</span>
-        <span class="rz-chip" :style="d.status === 'published' ? 'color: var(--rz-success)' : ''">{{ lampFor(t, d.status).label }}</span>
-        <span class="db__rowtime">{{ fmt(d.updatedAt) }}</span>
-      </NuxtLink>
+      <!-- Info bar -->
+      <div class="db__plan">
+        <div class="db__planitem"><span>{{ t('Content profile') }}</span><strong>{{ t('{enabled} / {all} types', { enabled: data?.enabledCount ?? 0, all: data?.allCount ?? 0 }) }}</strong></div>
+        <div v-if="!auth.enabled.value" class="db__planitem"><span>{{ t('Tenant') }}</span><strong style="font-family: var(--rz-font-mono); font-size: 12px">{{ (active?.id || '').slice(0, 8) }}…</strong></div>
+        <NuxtLink to="/settings" class="db__upgrade">{{ t('Settings') }}</NuxtLink>
+      </div>
+
+      <p v-if="pending" class="rz-field__hint">{{ t('Fetching overview…') }}</p>
+
+      <!-- Stat tiles -->
+      <div class="db__tiles">
+        <div v-for="t in tiles" :key="t.label" class="db__tile">
+          <span class="db__tileic" :style="{ background: t.bg }"><GTIcon :name="t.icon" size="sm" /></span>
+          <div>
+            <div class="db__tilelabel">{{ t.label }}</div>
+            <div class="db__tilevalue">{{ t.value }}</div>
+            <div class="db__tilesub">{{ t.sub }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Activity -->
+      <div class="db__activity">
+        <h2>{{ t('Activity') }}</h2>
+        <GTTabs v-model="tab" :tabs="tabs" :aria-label="t('Activity')">
+          <GTTabPanel id="pages">
+            <p v-if="!data?.recent.length" class="rz-field__hint">{{ t('No documents yet. Create your first from the menu on the left.') }}</p>
+            <NuxtLink v-for="d in data?.recent || []" :key="d.id" :to="`/${d.type}/${d.id}`" class="db__row">
+              <span class="rz-chip">{{ d.type }}</span>
+              <span class="db__rowtitle">{{ d.title }}</span>
+              <span class="rz-chip" :style="d.status === 'published' ? 'color: var(--rz-success)' : ''">{{ lampFor(t, d.status).label }}</span>
+              <span class="db__rowtime">{{ fmt(d.updatedAt) }}</span>
+            </NuxtLink>
+          </GTTabPanel>
+          <GTTabPanel id="mentions"><MentionList v-if="tab === 'mentions'" /></GTTabPanel>
+        </GTTabs>
+      </div>
     </div>
+    <WaitingList class="db__waiting" />
   </div>
 </template>
 
 <style scoped>
+/* What waits is at the side, or first where there is no room for it there. */
+.db { display: flex; flex-wrap: wrap-reverse; align-items: flex-end; gap: 24px 32px; }
+.db__main { flex: 1 1 560px; max-width: 880px; min-width: 0; }
+.db__waiting { flex: 1 1 280px; max-width: 360px; }
 .db__head h1 {
   margin: 0;
   font-size: 32px;
@@ -131,7 +152,7 @@ function fmt(iso?: string | null) {
 }
 .db__planitem span {
   font-size: 11px;
-  color: color-mix(in srgb, var(--rz-primary-contrast) 60%, transparent);
+  color: color-mix(in srgb, var(--rz-primary-contrast) 75%, transparent);
 }
 .db__planitem strong {
   font-size: 14px;

@@ -407,6 +407,14 @@ func leafContains(raw json.RawMessage, q string) bool {
 	return walk(v)
 }
 
+// Binned says whether a document is in the bin.
+func (s *MemoryStore) Binned(_ context.Context, tenantID, id uuid.UUID) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	d, ok := s.byID[id]
+	return ok && d.TenantID == tenantID && d.DeletedAt != nil
+}
+
 // Tree implements Editorial.
 func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter) ([]TreeItem, error) {
 	s.mu.RLock()
@@ -414,7 +422,8 @@ func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter
 	q := strings.ToLower(strings.TrimSpace(f.Q))
 	out := make([]TreeItem, 0)
 	for _, d := range s.byID {
-		if d.TenantID != tenantID || d.DeletedAt != nil || (f.Type != "" && d.Type != f.Type) || !d.HasTags(f.Tags) {
+		if d.TenantID != tenantID || d.DeletedAt != nil || (f.Type != "" && d.Type != f.Type) || !d.HasTags(f.Tags) ||
+			(f.IDs != nil && !slices.Contains(f.IDs, d.ID)) {
 			continue
 		}
 		it := TreeItem{ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug, FolderID: d.FolderID, Status: d.Status, UpdatedAt: d.UpdatedAt}

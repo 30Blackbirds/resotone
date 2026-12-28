@@ -18,7 +18,7 @@ import { useComponentEditor } from '~/composables/useComponentEditor'
 import { useBodyProblems } from '~/composables/useBodyProblems'
 import { useContentLanguages } from '~/composables/useContentLanguages'
 import { useEditorHistory } from '~/composables/useEditorHistory'
-import { useOpenPage, usePageRights, usePagesChanged, type PageRef } from '~/composables/usePageActions'
+import { useCommentRights, useOpenPage, usePageRights, usePagesChanged, type PageRef } from '~/composables/usePageActions'
 import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
 import { errorText } from '~/utils/errorText'
 import { saveRefusal } from '~/utils/shell'
@@ -27,7 +27,7 @@ import { documentTitle } from '~/utils/fieldLayout'
 import { withKeys } from '~/utils/editor/componentTree'
 import { joinSlug, splitSlug } from '~/utils/editor/folders'
 import { focusField } from '~/utils/editor/focusField'
-import type { Comment, Member, TreeItem } from '~/utils/editor/types'
+import type { Member, TreeItem } from '~/utils/editor/types'
 import { fieldAt, MARK_EMPTY, problemText, type Problem } from '~/utils/components'
 
 const { t } = useT()
@@ -42,8 +42,7 @@ const members = ref<Member[]>([])
 onMounted(async () => { members.value = await editor.members().catch(() => []) })
 
 const { canEdit, canPublish } = usePageRights()
-const myId = computed(() => ws.me.value?.person.id ?? '')
-const canResolve = (c: Comment) => canEdit.value || (!!myId.value && c.author === myId.value)
+const commentRights = useCommentRights()
 
 const fieldsOfType = (type?: string) => sch.value?.docTypes.find((d) => d.type === type)?.fields ?? []
 const ed = useDraftEditor(t, editor, () => id.value, (b, d) => withKeys(b, { fields: fieldsOfType(d.type), components: sch.value?.blocks ?? [] }))
@@ -206,6 +205,20 @@ const selectedInPreview = computed(() =>
 const componentName = (key: string) => components.places.value.find((p) => p.key === key)?.component._type
 const fullscreen = ref(false)
 
+// Opened for a comment, from Activity (US-R128, US-R344): what it is about is
+// selected, Comments is open, and the address is the page's own again.
+const showComment = ref<{ id: string }>()
+watch(() => (doc.value?.id === id.value ? route.query.comment : undefined), async (comment) => {
+  if (typeof comment !== 'string') return
+  const { comment: _c, on, ...query } = route.query
+  components.select(typeof on === 'string' && componentName(on) ? on : '')
+  fullscreen.value = false
+  await nextTick() // selecting opens Edit
+  rail.value = 'comments'
+  showComment.value = { id: comment }
+  await router.replace({ query })
+}, { immediate: true })
+
 /** Selects what is on a path and gives its field the cursor. */
 const work = useTemplateRef<HTMLElement>('work')
 async function select(at: string) {
@@ -359,7 +372,8 @@ function onPreviewText(envPath: string, value: string) {
           :slug-error="ed.slugError.value"
           :component-name="componentName"
           :members="members"
-          :can-resolve="canResolve"
+          :comment-rights="commentRights"
+          :show-comment="showComment"
           @update:title="(v: string) => ed.setMeta('title', v)"
           @update:slug="(v: string) => ed.setMeta('slug', v)"
           @tags="setTags"

@@ -95,9 +95,32 @@ export interface Comment {
   author: string
   authorName: string
   mentions: string[]
+  /** The names of those it mentions who are members now, by id. */
+  mentionNames: Record<string, string>
   resolvedAt?: string
   resolvedBy?: string
   createdAt: string
+  editedAt?: string
+  /** Set on a deleted comment that has replies; it has no text and no author. */
+  deletedAt?: string
+}
+
+/** What the person may do to a comment; the API checks the same. */
+export interface CommentRights {
+  edit: (c: Comment) => boolean
+  delete: (c: Comment) => boolean
+  resolve: (c: Comment) => boolean
+}
+
+/** A comment away from its page, in Activity. */
+export interface Mention extends Comment {
+  document: { id: string; type: string; title: string }
+}
+
+/** What waits for the signed-in person: how many comments, and the one that
+ *  has waited longest. */
+export interface Waiting {
+  comments: { count: number; first?: Mention }
 }
 
 export interface Member {

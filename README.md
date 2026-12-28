@@ -663,7 +663,7 @@ request, whatever role they hold.
 
 | Role | Can |
 | --- | --- |
-| `viewer` | Read documents, their drafts and versions, schema, assets and settings, see the preview, and comment. |
+| `viewer` | Read documents, their drafts and versions, schema, assets and settings, see the preview, and comment; edit and delete their own comments. |
 | `editor` | + create and edit drafts, the draft of a published document included, upload assets. |
 | `publisher` | + publish, edit a published document directly, delete and restore, roll back to an earlier version. |
 | `developer` | + change the project's settings, and manage its API keys and webhook targets. |
@@ -1247,7 +1247,8 @@ them:
 
 - **Content carries no names.** Versions, comments and webhook events record the editor's
   id (or, for a request with no person behind it, the token's subject), never a name or
-  an address; documents and assets record no user.
+  an address; documents and assets record no user. A mention in a comment is stored as the
+  person's id, and the name is looked up when it is read, for members only.
 - **Traces.** With an OTLP endpoint set, the token's `sub` goes on each request's trace span
   as `enduser.id`, with the tenant id. It is sent to the collector you configure. Email
   addresses, tokens, cookies, query strings and client addresses are removed first

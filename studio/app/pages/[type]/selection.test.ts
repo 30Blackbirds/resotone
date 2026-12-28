@@ -1,18 +1,19 @@
 // One selection (US-R112) and one language (US-R120) on the page, in Layers and
 // in the panel, with the page itself played by a stand-in for the preview.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, Suspense } from 'vue'
 import { model, pageDocument, TITLE } from '~/test/componentPage'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { Problem } from '~/utils/components'
-import { album, band, richText, text } from '../../../test/fake'
+import { album, band, person, richText, text } from '../../../test/fake'
 
 stubNuxt()
 const role = ref('editor')
+const comments = vi.fn(async () => [] as unknown[])
 let problems: Problem[] = []
 const saveDraft = vi.fn()
-vi.stubGlobal('useWorkspace', () => ({ role, me: ref(null), org: ref({ id: 'o1' }), project: ref({ id: 'p1' }), projectOpen: ref(true) }))
+vi.stubGlobal('useWorkspace', () => ({ role, me: ref({ person: { id: 'u1' } }), org: ref({ id: 'o1' }), project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
@@ -24,7 +25,7 @@ vi.stubGlobal('useResonans', () => ({
   getPreviewSettings: async () => null,
   previewEnvelope: async () => ({}),
   documentProblems: async () => problems,
-  editor: { members: async () => [], draft: async () => pageDocument(), saveDraft, tree: async () => [] },
+  editor: { members: async () => [], comments, draft: async () => pageDocument(), saveDraft, tree: async () => [] },
 }))
 vi.stubGlobal('useAsyncData', async (_key: unknown, load: () => Promise<unknown>) => ({ data: ref(await load()) }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
@@ -32,6 +33,7 @@ vi.stubGlobal('useLeaveGuard', (await import('~/composables/useLeaveGuard')).use
 await stubShell()
 const Editor = (await import('./[id].vue')).default
 const EditorRail = (await import('~/components/editor/EditorRail.vue')).default
+const CommentsPanel = (await import('~/components/editor/CommentsPanel.vue')).default
 const none = defineComponent({ render: () => null })
 const Preview = defineComponent({
   name: 'VisualPreview',
@@ -46,7 +48,7 @@ beforeEach(async () => {
   role.value = 'editor'
   problems = []
   saveDraft.mockReset()
-  Object.assign(route, { path: '/page/d1', params: { type: 'page', id: 'd1' } })
+  Object.assign(route, { path: '/page/d1', query: {}, params: { type: 'page', id: 'd1' } })
 })
 afterEach(() => w.unmount())
 async function open() {
@@ -57,7 +59,7 @@ async function open() {
       stubs: { NuxtLink: true, transition: true, AssetPicker: true },
       components: {
         EditorRail, VisualPreview: Preview, EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu: none, EditorConflictDialog: none,
-        EditorInfoPanel: none, EditorCommentsPanel: none, EditorHistoryPanel: none, EditorJsonPanel: none, MediaLibraryHost: none, OrganisationContacts: none,
+        EditorInfoPanel: none, EditorCommentsPanel: CommentsPanel, EditorHistoryPanel: none, EditorJsonPanel: none, MediaLibraryHost: none, OrganisationContacts: none,
       },
     },
   })
@@ -230,4 +232,45 @@ it('takes back the typing in the field with the cursor with ⌘Z (US-R122 AC-9)'
   await flushPromises()
   expect(input.element.value).toBe(band(0).name)
   expect(w.get('h1').text()).toBe(album(1).title)
+})
+
+describe('opened for a comment, from Activity (US-R128 AC-3, US-R344)', () => {
+  const said = (id: string, componentKey: string) => ({
+    id, documentId: 'd1', componentKey, text: text(3), author: 'u2', authorName: person(1).name, mentions: [], mentionNames: {}, createdAt: new Date().toISOString(),
+  })
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn() // jsdom has none
+    comments.mockResolvedValue([said('c1', 'card1'), said('c2', '')])
+  })
+
+  it('has Comments open, the component selected and the comment in focus', async () => {
+    route.query = { comment: 'c1', on: 'card1' }
+    await open()
+    expect(rail()).toBe('Comments')
+    expect(preview().props('selectedKey')).toBe('card1')
+    expect(document.activeElement!.getAttribute('data-comment')).toBe('c1')
+    // The address is the page's own again.
+    expect(route.query).toEqual({})
+  })
+
+  it('works on the page that is open already, again and again', async () => {
+    await open()
+    preview().vm.$emit('selectKey', 'hero')
+    await flushPromises()
+    for (const _ of [1, 2]) {
+      route.query = { comment: 'c2' }
+      await flushPromises()
+      expect(rail()).toBe('Comments')
+      expect(preview().props('selectedKey') || '').toBe('')
+      expect(document.activeElement!.getAttribute('data-comment')).toBe('c2')
+      ;(document.activeElement as HTMLElement).blur()
+    }
+  })
+
+  it('selects the page when the component is gone', async () => {
+    route.query = { comment: 'c1', on: 'deleted' }
+    await open()
+    expect(rail()).toBe('Comments')
+    expect(preview().props('selectedKey') || '').toBe('')
+  })
 })

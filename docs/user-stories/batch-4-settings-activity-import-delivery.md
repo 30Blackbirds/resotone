@@ -950,7 +950,7 @@ As a project member, I want to filter the feed, so that I only see what I care a
 - A member menu with **All members** or one member (E2E).
 - A kind menu: All kinds, Pages, Comments, Media, Components and lists, Webhooks, People and roles, Settings and keys (E2E).
 - Filters combine; the result is fetched by the server so older pages respect them (API).
-- **Mentions** shows only events that mention me (E2E). [CLARIFY: mentions are not designed in the editor; the prototype shows all comment events. Until mentions exist, show comments on pages I have commented on, or hide the tab?]
+- **Mentions** shows only comments that mention me (E2E). Built with US-R128, next to a list of the pages that changed last; the other tabs and the menus are not built.
 - No match shows "Nothing here" (E2E).
 - The choice is kept while the overlay is open and reset when it is closed (E2E). [CLARIFY]
 
@@ -1013,7 +1013,7 @@ As a project member, I want a list of what needs someone now, so that open work 
 - The right column **Waiting** lists: "Build hook failed" (coral, with service, status, time) with **Retry**; "<n> page(s) have unpublished changes" with **Review**; "<n> page(s) scheduled" with **Open**; "<n> comment(s) for you" with **Reply** (E2E).
 - **Retry** works as in US-R334 (E2E).
 - With one page, **Review** opens it; with several, **Review** opens a list of those pages (E2E). [CLARIFY: where **Review** and **Open** go with several items; not stated.]
-- **Reply** opens the page with Comments (E2E). [CLARIFY: "comment for you" depends on mentions or on replies to my comments.]
+- **Reply** opens the page with Comments at the comment that has waited longest (E2E). A comment is "for you" when it mentions you, until you have replied or it is resolved (US-R128). Built; the other lines are not, so nothing is shown when no comment waits.
 - Items only show for people who may act on them: Retry for Admin and Publisher, Review for Editor and above (API). [CLARIFY: not stated.]
 - Nothing waiting shows "Nothing waiting" (E2E).
 - The numbers update when the overlay is opened and when an item is dealt with (E2E).
@@ -1032,7 +1032,7 @@ Scenario: Review a changed page
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer sees; actions need their own role.
-- API: `GET /api/v1/projects/{project}/activity/waiting`. 401, 403, 404.
+- API: `GET /api/v1/activity/waiting`, for the project of the request; it has `comments` so far. 401, 403.
 - User feedback: skeleton while loading; "Nothing waiting" empty state; failure shows a short error in the column only.
 - Activity: none.
 - Telemetry and errors: `activity.waiting.action` (kind). Sentry only for unexpected errors.
@@ -2119,9 +2119,9 @@ Webhooks and keys
 Activity and usage
 29. Target of **Open site** and where the site address is stored. (US-R340)
 30. System actors in the feed; labels after a person is removed; is the 90 days configurable. (US-R341)
-31. Mentions: what the Mentions tab shows until mentions exist; are filters kept. (US-R342)
+31. Are filters kept. (US-R342)
 32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343)
-33. Where Review and Open go with several items; who sees which Waiting items; what makes a comment "for you". (US-R344)
+33. Where Review and Open go with several items; who sees which Waiting items. (US-R344)
 34. Members count target; time zone of daily buckets; permission filtering of counts. (US-R345)
 35. Export: Admin only, columns, size limit and job. (US-R346)
 36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347)

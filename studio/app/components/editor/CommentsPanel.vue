@@ -1,26 +1,31 @@
 <script setup lang="ts">
-// Comments on the selected component (US-R124) with mentions, replies and
-// resolving (US-R128). Comments are plain text: shown with {{ }}, never v-html.
-import { GTAlert, GTAvatar, GTButton, GTCheckbox, GTTextarea } from '@grundtone/vue'
-import { counterTexts } from '~/utils/grundtoneTexts'
-import {
-  initials, insertMention, mentionedIds, mentionQuery,
-  resolvedCount, suggestMembers, threads,
-} from '~/utils/editor/comments'
+// Comments on the selected component (US-R124) with mentions, replies,
+// resolving, editing and deleting (US-R128).
+import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog } from '@grundtone/vue'
+import CommentBox from '~/components/editor/CommentBox.vue'
+import CommentItem from '~/components/editor/CommentItem.vue'
+import { useUndoToast } from '~/composables/useUndoToast'
+import { resolvedCount, threads, type Thread } from '~/utils/editor/comments'
 import { apiError, describe } from '~/utils/editor/errors'
-import type { Comment, Member } from '~/utils/editor/types'
+import type { Comment, CommentRights, Member } from '~/utils/editor/types'
 
-const props = defineProps<{ documentId: string; componentKey: string; componentName: (key: string) => string | undefined; canResolve: (c: Comment) => boolean }>()
-const { t, ago } = useT()
+const props = defineProps<{
+  documentId: string
+  componentKey: string
+  componentName: (key: string) => string | undefined
+  rights: CommentRights
+  /** The comment to show, when the page was opened for one. */
+  show?: { id: string }
+}>()
+const { t } = useT()
 const { editor } = useResonans()
+const undo = useUndoToast()
 
+const root = useTemplateRef<HTMLElement>('root')
 const list = ref<Comment[]>([])
 const members = ref<Member[]>([])
-const text = ref('')
 const replyTo = ref<string | null>(null)
-const replyText = ref('')
 const showResolved = ref(false)
-const sending = ref(false)
 const error = ref('')
 
 async function load() {
@@ -28,103 +33,120 @@ async function load() {
     ;[list.value, members.value] = await Promise.all([editor.comments(props.documentId), editor.members().catch(() => [])])
   } catch {
     error.value = t('Could not load the comments')
+    return
   }
+  await reveal()
 }
 watch(() => props.documentId, load, { immediate: true })
+watch(() => props.show, () => reveal())
 
 const shown = computed(() => threads(list.value, showResolved.value))
 const resolved = computed(() => resolvedCount(list.value))
-const query = computed(() => mentionQuery(text.value))
-const suggestions = computed(() => (query.value === null ? [] : suggestMembers(query.value, members.value)))
 const target = computed(() => props.componentName(props.componentKey) ?? t('page'))
 
-async function send(parent?: string) {
-  const body = parent ? replyText.value : text.value
-  if (!body.trim() || sending.value) return
-  sending.value = true
-  error.value = ''
-  try {
-    const input = { text: body, mentions: mentionedIds(body, members.value) }
-    const c = parent ? await editor.reply(parent, input) : await editor.comment(props.documentId, { ...input, componentKey: props.componentKey })
-    list.value = [...list.value, c]
-    if (parent) {
-      replyText.value = ''
-      replyTo.value = null
-    } else text.value = ''
-  } catch (e) {
-    // The text stays in the box.
-    error.value = describe(t, 'comment', apiError(e))
-  } finally {
-    sending.value = false
-  }
+/** Scrolls to the comment the page was opened for, also in a resolved thread. */
+async function reveal() {
+  const id = props.show?.id
+  if (!id || !list.value.some((c) => c.id === id)) return
+  if (!shown.value.some((th) => [th.comment, ...th.replies].some((c) => c.id === id))) showResolved.value = true
+  await nextTick()
+  const el = root.value?.querySelector<HTMLElement>(`[data-comment="${CSS.escape(id)}"]`)
+  el?.scrollIntoView({ block: 'center' })
+  el?.focus({ preventScroll: true })
 }
 
-async function setResolved(c: Comment, resolved: boolean) {
+/** Does something to the comments; says so, and answers false, when it fails. */
+async function attempt(action: 'comment' | 'other', fn: () => Promise<void>): Promise<boolean> {
+  error.value = ''
   try {
-    const next = await editor.setResolved(c.id, resolved)
-    list.value = list.value.map((x) => (x.id === next.id ? next : x))
+    await fn()
+    return true
   } catch (e) {
-    error.value = describe(t, 'other', apiError(e))
+    error.value = describe(t, action, apiError(e))
+    return false
   }
+}
+const put = (c: Comment) => (list.value = list.value.map((x) => (x.id === c.id ? c : x)))
+
+type Input = { text: string; mentions: string[] }
+const add = (input: Input) =>
+  attempt('comment', async () => { list.value = [...list.value, await editor.comment(props.documentId, { ...input, componentKey: props.componentKey })] })
+const reply = (to: string) => (input: Input) =>
+  attempt('comment', async () => {
+    list.value = [...list.value, await editor.reply(to, input)]
+    replyTo.value = null
+  })
+const save = (c: Comment) => (input: Input) => attempt('comment', async () => void put(await editor.editComment(c.id, input)))
+
+const setResolved = (c: Comment, on: boolean) =>
+  attempt('other', async () => {
+    put(await editor.setResolved(c.id, on))
+    if (on) undo.show(t('Comment resolved'), () => setResolved(c, false))
+  })
+
+const deleting = ref<Comment | null>(null)
+const busy = ref(false)
+const replies = (c: Comment | null) => list.value.some((x) => x.parentId && x.parentId === c?.id)
+async function remove() {
+  const c = deleting.value
+  if (!c || busy.value) return
+  busy.value = true
+  // What is left of the thread is for the server to say.
+  await attempt('other', async () => {
+    await editor.deleteComment(c.id)
+    list.value = await editor.comments(props.documentId)
+  })
+  busy.value = false
+  deleting.value = null
+  // The menu that asked may be gone with the comment.
+  await nextTick()
+  if (!root.value?.contains(document.activeElement)) root.value?.focus()
 }
 
 /** What a comment is about, as the page is now. */
-const about = (key: string) => (key ? (props.componentName(key) ?? t('component deleted')) : t('page'))
+const gone = (key: string) => !!key && !props.componentName(key)
+const about = (c: Comment) => (c.parentId ? undefined : gone(c.componentKey) ? t('component deleted') : (props.componentName(c.componentKey) ?? t('page')))
+const all = (th: Thread) => [th.comment, ...th.replies]
 </script>
 
 <template>
-  <section class="cm" :aria-label="t('Comments')">
-    <GTAlert v-if="error" variant="error">{{ error }}</GTAlert>
+  <section ref="root" class="cm" :aria-label="t('Comments')" tabindex="-1">
+    <GTAlert v-if="error" variant="error" role="alert">{{ error }}</GTAlert>
     <p v-if="!shown.length" class="cm__empty">{{ t('No comments yet') }}</p>
     <ol class="cm__list">
       <li v-for="th in shown" :key="th.comment.id" class="cm__thread">
-        <article v-for="c in [th.comment, ...th.replies]" :key="c.id" class="cm__item" :class="{ 'cm__item--reply': !!c.parentId }">
-          <GTAvatar :initials="initials(c.authorName)" :name="c.authorName || t('Someone')" size="sm" />
-          <div>
-            <p class="cm__meta">
-              <strong>{{ c.authorName || t('Someone') }}</strong>
-              <span v-if="!c.parentId"> · <component :is="c.componentKey && !componentName(c.componentKey) ? 'em' : 'span'">{{ about(c.componentKey) }}</component></span>
-              · <time :datetime="c.createdAt">{{ ago(c.createdAt) }}</time>
-            </p>
-            <p class="cm__text">{{ c.text }}</p>
-          </div>
-        </article>
+        <CommentItem
+          v-for="c in all(th)" :key="c.id" :comment="c" :members="members" :about="about(c)" :gone="gone(c.componentKey)"
+          :can-edit="rights.edit(c)" :can-delete="rights.delete(c)" :save="save(c)" @delete="deleting = c"
+        />
         <div class="cm__actions">
           <GTButton variant="link" size="sm" @click="replyTo = replyTo === th.comment.id ? null : th.comment.id">{{ t('Reply') }}</GTButton>
-          <GTButton v-if="canResolve(th.comment)" variant="link" size="sm" @click="setResolved(th.comment, !th.comment.resolvedAt)">
+          <GTButton v-if="rights.resolve(th.comment)" variant="link" size="sm" @click="setResolved(th.comment, !th.comment.resolvedAt)">
             {{ th.comment.resolvedAt ? t('Reopen') : t('Resolve') }}
           </GTButton>
         </div>
-        <form v-if="replyTo === th.comment.id" class="cm__form" @submit.prevent="send(th.comment.id)">
-          <GTTextarea v-model="replyText" :label="t('Reply')" :rows="2" :max-chars="5000" v-bind="counterTexts(t)" block />
-          <GTButton type="submit" size="sm" :disabled="!replyText.trim()" :loading="sending">{{ t('Reply') }}</GTButton>
-        </form>
+        <CommentBox v-if="replyTo === th.comment.id" class="cm__reply" :label="t('Reply')" :action="t('Reply')" :members="members" :rows="2" :send="reply(th.comment.id)" opened @cancel="replyTo = null" />
       </li>
     </ol>
     <GTCheckbox v-if="resolved" v-model="showResolved" :label="t('Show resolved ({n})', { n: resolved })" />
 
-    <form class="cm__form" @submit.prevent="send()">
-      <GTTextarea v-model="text" :label="t('Comment on {target}', { target })" :rows="3" :max-chars="5000" v-bind="counterTexts(t)" block />
-      <ul v-if="suggestions.length" class="cm__suggest" :aria-label="t('People you can mention')">
-        <li v-for="m in suggestions" :key="m.id">
-          <GTButton variant="unstyled" size="sm" @click="text = insertMention(text, m)">{{ m.name }}</GTButton>
-        </li>
-      </ul>
-      <GTButton type="submit" :disabled="!text.trim()" :loading="sending">{{ t('Comment') }}</GTButton>
-    </form>
+    <CommentBox :label="t('Comment on {target}', { target })" :action="t('Comment')" :members="members" :rows="3" :send="add" />
+
+    <GTConfirmDialog
+      :open="!!deleting" :title="t('Delete the comment?')"
+      :message="replies(deleting) ? t('The text is deleted for good. The replies stay.') : t('It is deleted for good.')"
+      :confirm-label="t('Delete')" :cancel-label="t('Cancel')" destructive :loading="busy"
+      @confirm="remove" @update:open="(v: boolean) => { if (!v && !busy) deleting = null }"
+    />
   </section>
 </template>
 
 <style scoped>
 .cm { display: flex; flex-direction: column; gap: 12px; }
+.cm:focus { outline: none; }
 .cm__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .cm__thread { border-bottom: 1px solid var(--rz-border); padding-bottom: 8px; }
-.cm__item { display: flex; gap: 8px; }
-.cm__item--reply { margin-left: 32px; margin-top: 8px; }
-.cm__meta { margin: 0; font-size: 13px; color: var(--rz-text-muted); }
-.cm__text { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cm__actions { display: flex; gap: 8px; margin-left: 40px; }
-.cm__form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.cm__suggest { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rz-border); border-radius: 8px; }
+.cm__reply { margin: 8px 0 0 32px; }
 .cm__empty { color: var(--rz-text-muted); margin: 0; }
 </style>

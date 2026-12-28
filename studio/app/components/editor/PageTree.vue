@@ -48,8 +48,9 @@ async function load() {
   try {
     const [items] = await Promise.all([editor.tree({ q, type, tag, problems: true }), loadFolders()])
     if (mine !== latest) return // a slow answer to an older question
+    const { asked } = seen.value
+    if (asked.q !== q || asked.type !== type || asked.tag !== tag) closed.value = []
     Object.assign(seen.value, { items, asked: { q, type, tag } })
-    closed.value = []
     failed.value = false
   } catch {
     if (mine === latest) failed.value = true
@@ -80,8 +81,16 @@ const closed = ref<string[]>([])
 const level = computed(() => levelsOf(folders.value, seen.value.items ?? [], { holding: filtered.value, language: locale.value }))
 const isOpen = (f: PageFolder) => (filtered.value ? !closed.value.includes(f.id) : seen.value.open.includes(f.id))
 const without = (ids: string[], id: string) => ids.filter((x) => x !== id)
-function openTo(id: string | null | undefined) {
-  seen.value.open = [...new Set([...seen.value.open, ...trailOf(folders.value, id).map((f) => f.id)])]
+/** Opens the folders down to a place when it is another place than before. The
+ *  list is read again after every save, and that must not open a folder that
+ *  someone closed since. */
+function keepOpenTo(place: () => string | null | undefined) {
+  let shown = ''
+  watch(() => trailOf(folders.value, place()).map((f) => f.id).join(), (trail) => {
+    if (!trail || trail === shown) return
+    shown = trail
+    seen.value.open = [...new Set([...seen.value.open, ...trail.split(',')])]
+  }, { immediate: true })
 }
 /** Opens or closes a folder. The one opened last is where a new page goes. */
 function toggle(f: PageFolder) {
@@ -92,8 +101,8 @@ function toggle(f: PageFolder) {
   else if (chosen.value === f.id) chosen.value = null
 }
 // The open page is shown, also when it moved; so is a folder that was made.
-watch(() => [seen.value.items?.find((it) => it.id === props.currentId)?.folderId, folders.value.length] as const, ([id]) => openTo(id), { immediate: true })
-watch(() => [chosen.value, folders.value.length] as const, ([id]) => openTo(id))
+keepOpenTo(() => seen.value.items?.find((it) => it.id === props.currentId)?.folderId)
+keepOpenTo(() => chosen.value)
 
 const clear = () => Object.assign(seen.value, noFilters())
 
@@ -150,8 +159,10 @@ const tagOptions = computed(() => [{ value: '', label: t('All tags') }, ...tags.
 .pt__head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
 .pt__heading { margin: 0; font-size: 16px; font-weight: 600; }
 /* Only the rows scroll: the filters, the Bin and the legend stay. The room at
-   the side is for the focus ring. */
-.pt__scroll { flex: 1; min-height: 120px; overflow-y: auto; margin: 0 -4px; padding: 4px; }
+   the side is for the focus ring. Positioned, so that what is hidden for the eye
+   in a row (position: absolute) is cut off here too, and the page behind does
+   not get as long as the list. */
+.pt__scroll { position: relative; flex: 1; min-height: 120px; overflow-y: auto; margin: 0 -4px; padding: 4px; }
 .pt__legend { list-style: none; margin: 0; padding: 0; }
 .pt__row { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 4px; }
 .pt__row :deep(.gt-btn__content) { flex: 1; min-width: 0; gap: 8px; }

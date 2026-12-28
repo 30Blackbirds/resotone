@@ -306,6 +306,7 @@ As an editor, I want a tree of the project's documents, so that I can open any p
 - A Viewer sees and opens documents but has no **+** and no **Bin** actions (E2E).
 - Switching with unsaved edits: the draft is kept in the editor and not lost; see US-R130 for the open question about autosave. [CLARIFY: C6] (E2E)
 - **New folder** at the top of the tree makes a folder. A folder's own menu has **New page here**, **New folder**, **Rename** and **Delete**; a Viewer has neither. See US-R126 (E2E).
+- A tree longer than its panel scrolls in the panel; the editor around it does not get longer (E2E).
 
 ```gherkin
 Scenario: Open a page from a folder
@@ -755,11 +756,11 @@ As a project member, I want to leave a comment on a component, so that the team 
 - The box "Comment on <selected component>" and the **Comment** button add a comment on the selected component (E2E, API).
 - An empty comment cannot be sent; the button is disabled (E2E).
 - A new comment appears at once for the author and for others when they reload (E2E).
-- Comments are stored on the component and appear in Activity (E2E).
+- Comments are stored on the component (E2E). They appear in the Activity feed when it is built (US-R340); mentions do already (US-R128).
 - Viewers may comment (API).
 - A comment is plain text; links are not clickable and HTML is shown as text (Unit).
-- Mentions, replies and resolving: see US-R128 (not yet designed).
-- Deleting or editing a comment is not here; see US-R128.
+- Mentions, replies and resolving: see US-R128.
+- Editing and deleting a comment: see US-R128.
 - A comment on a component that is deleted later stays in the list marked "component deleted" (E2E).
 
 ```gherkin
@@ -779,7 +780,7 @@ Scenario: Empty comment
 - User feedback: the button shows a spinner; error "Could not send the comment, try again" keeps the text.
 - Activity: `comment.created`.
 - Telemetry and errors: `comment.created` (no text). Sentry only for unexpected errors.
-- Background work: no (notifying a mentioned person is in US-R128).
+- Background work: no.
 - PR: resotone 6 (comments) with resotone 11 (feed).
 
 ### US-R125 - Move a document to the Bin and restore it
@@ -879,31 +880,42 @@ Scenario: Filter by tag
 - Background work: no.
 - PR: resotone 4 (tags) and resotone 6 (editor).
 
-### US-R128 - Mention, reply to and resolve comments (not yet designed)
+### US-R128 - Mention, reply to and resolve comments
 As a project member, I want to mention people, reply in a thread and mark a comment as done, so that comments lead to action.
-- **Not yet designed.** Activity has a "Mentions" tab and "1 comment for you" in Waiting, so mentions must exist, but nothing says how. The criteria are the smallest reading. [CLARIFY: C35]
-- Typing "@" in the comment box offers the project's members; the chosen name becomes a mention (E2E). [CLARIFY: C35]
-- A mentioned person sees the comment under Activity › Mentions and as "1 comment for you" in Waiting (E2E, API).
-- A mentioned person who is not a member of the project cannot be chosen (API).
-- A comment can be replied to; replies are shown under it in a thread (E2E). [CLARIFY: C36]
-- A comment can be marked **Resolved** and reopened by any Editor or its author; resolved comments are hidden behind "Show resolved" (E2E). [CLARIFY: C36 who may resolve]
-- Whether a mention also sends an email is not stated. [CLARIFY: C37]
-- Workflows are later; this story is not a workflow (E2E).
+- Typing "@" in the comment box offers the project's active members by name; the arrows and Enter, or a click, choose one, and Esc closes the list. The chosen name becomes a mention (E2E). The list has no roles or addresses: only an Admin sees those (US-R048).
+- A mention in a text is marked with the person's name. It is the stored id that makes it a mention, so a name that is only written is plain text; HTML is shown as text (Unit).
+- A mentioned person sees the comment under Activity › Mentions and as "1 comment for you" in Waiting; both open the page with Comments open, the component selected and the comment in view, also when its thread is resolved (E2E, API).
+- Only an active member of the project can be mentioned; anyone else is refused with 422, and the answer does not say who they are (API).
+- A comment can be replied to; replies are shown under it, one level deep (E2E).
+- An Editor and up, or the comment's author, marks a comment **Resolved** and reopens it. A resolved thread moves away with an **Undo**, behind "Show resolved" (E2E).
+- The author can edit their own comment or reply, and nobody else can, an Admin included. Members are mentioned and checked as in a new comment (Unit, API).
+- An edited comment says "edited" (Unit, API).
+- The author can delete their own comment or reply, and an Admin any. Studio asks first (Unit, API).
+- A deleted comment with replies leaves "Comment deleted", with no text and no name; one without replies goes away. The text, the name and the mentions leave the database (Unit, API).
+- A mention leaves Waiting when the person has replied in the thread after it, or the comment is resolved or deleted. There are no read marks; Mentions keeps it until it is deleted (API).
+- Comments on a page in the Bin are in neither Mentions nor Waiting, and are back when the page is restored. A page deleted for good takes its comments with it (API).
+- A mention sends no mail (E2E).
+- Someone who is removed from the project or erased has no name in the comments, and nothing of the project is in their Mentions (API).
 
 ```gherkin
 Scenario: Mention a colleague
   Given Agnes Hedegaard is a member of the project
-  When I write "@Agnes can you check this?" and press "Comment"
+  When I write "@Agnes Hedegaard can you check this?" and press "Comment"
   Then Agnes sees the comment under Mentions in Activity
+
+Scenario: Delete a comment that has replies
+  Given I wrote a comment and Agnes replied
+  When I choose "Delete" in the comment's menu and answer "Delete"
+  Then the thread says "Comment deleted" and still has the reply from Agnes
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Viewer (Assumed) to comment and reply; Editor to resolve.
-- API: `POST …/comments` {mentions[]}, `POST …/comments/{id}/replies`, `POST …/comments/{id}/resolve` and `…/reopen`; 403, 404, 422 unknown member.
-- User feedback: mention list while typing; resolved comments move away with a toast.
-- Activity: `comment.created`, `comment.replied`, `comment.resolved`.
+- Role: project Viewer to comment, reply, and edit or delete their own; Editor to resolve others'; Admin to delete others'. An API key has no person behind it and gets no mentions.
+- API: `POST …/documents/{id}/comments` and `POST …/comments/{id}/replies` {text, mentions[]}, where the text has `@[person id]` at each mention; `PATCH` and `DELETE …/comments/{id}`; `POST …/comments/{id}/resolve` and `…/reopen`; `GET …/comments/mentions`; `GET …/activity/waiting`. 403, 404 (also for another project's), 422 unknown member.
+- User feedback: mention list while typing; a resolved thread moves away with a toast; what could not be saved stays in the box with the error above.
+- Activity: `comment.created`, `comment.replied`, `comment.resolved`, `comment.edited`, `comment.deleted`; the feed itself is US-R340.
 - Telemetry and errors: same names, no text.
-- Background work: yes if a mention sends mail (C37): through the mail queue.
+- Background work: no.
 - PR: resotone 6 and resotone 11.
 
 ---
@@ -1617,9 +1629,6 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).
 - C27 Which actions confirm, and how (Unpublish, Discard) (US-R134, US-R135, US-R140).
 - C34 Delete and rename a tag and the effect on documents (US-R127).
-- C35 How to mention someone (US-R128).
-- C36 Replies and who may resolve (US-R128).
-- C37 Does a mention send an email (US-R128).
 - C38 What a failed save looks like (US-R130).
 - C39 What an Editor sees instead of Publish (US-R131).
 - C40 What happens to menu items that link to an unpublished or deleted page (US-R131, US-R134, US-R152).
