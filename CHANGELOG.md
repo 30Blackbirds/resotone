@@ -1,3 +1,22 @@
+# [5.6.0](https://github.com/30blackbirds/resotone/compare/v5.5.0...v5.6.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **studio:** keep a closed folder closed, and scroll a long page tree in its panel ([0832c4c](https://github.com/30blackbirds/resotone/commit/0832c4cee0bf4fddea267697d2cbe4d0475e7dc4))
+
+
+### Features
+
+* **api:** edit and delete comments, and say what waits for a person ([4c03b88](https://github.com/30blackbirds/resotone/commit/4c03b881cce6d206945f4e829d9e403d1da7f977))
+* **studio:** mention, edit and delete comments, and see mentions in Activity ([3e97595](https://github.com/30blackbirds/resotone/commit/3e9759555fe8f1b55f760d17c1199578607da986))
+
+
+### ACTION REQUIRED
+
+* **api:** run `resotone migrate` (0053) before the new API starts. It adds two
+columns and widens one check; the version before this one keeps running beside it.
+
 # [5.5.0](https://github.com/30blackbirds/resotone/compare/v5.4.0...v5.5.0) (2026-12-28)
 
 
