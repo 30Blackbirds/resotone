@@ -1,3 +1,10 @@
+# [5.5.0](https://github.com/30blackbirds/resotone/compare/v5.4.0...v5.5.0) (2026-12-28)
+
+
+### Features
+
+* **studio:** move to Grundtone 3.24.2 and drop our double-click guard ([26cc317](https://github.com/30blackbirds/resotone/commit/26cc3177a785602635a1eb851fdf643e38863517))
+
 # [5.4.0](https://github.com/30blackbirds/resotone/compare/v5.3.1...v5.4.0) (2026-12-28)
 
 
