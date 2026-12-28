@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // History (US-R135): who did what when, newest first, with Restore. Restoring
-// makes that version the draft; nothing goes live until Publish.
+// makes that version the draft; nothing goes live until Publish. Compare shows
+// what changed since a version (US-R168).
 import { GTButton, GTConfirmDialog, GTSpinner } from '@grundtone/vue'
 import { actionLabel, canRestore, nextBefore } from '~/utils/editor/history'
 import type { HistoryEntry, Member } from '~/utils/editor/types'
@@ -12,8 +13,12 @@ const props = defineProps<{
   members: Member[]
   /** Where the history comes from, when not the document's own (a global's). */
   fetch?: (before: number | undefined, limit: number) => Promise<HistoryEntry[]>
+  /** Whether its versions can be compared with what is on screen. */
+  comparable?: boolean
+  /** The version it is compared with now. */
+  compared?: number
 }>()
-const emit = defineEmits<{ restore: [version: number] }>()
+const emit = defineEmits<{ restore: [version: number]; compare: [version: number] }>()
 const { t, ago } = useT()
 const { editor } = useResonans()
 
@@ -47,11 +52,12 @@ const who = (id?: string) => props.members.find((m) => m.id === id)?.name || t('
   <section class="hp" :aria-label="t('History')">
     <p v-if="failed" class="hp__empty">{{ t('Could not load the history') }}</p>
     <ol class="hp__list">
-      <li v-for="e in entries" :key="e.version" class="hp__row">
-        <div>
+      <li v-for="e in entries" :key="e.version" class="hp__row" :class="{ 'hp__row--on': e.version === compared }" :aria-current="e.version === compared || undefined">
+        <div class="hp__entry">
           <p class="hp__what"><strong>{{ actionLabel(t, e.action) }}</strong> · {{ who(e.editor) }}</p>
           <p class="hp__when"><time :datetime="e.createdAt">{{ ago(e.createdAt) }}</time> · {{ t('Version {n}', { n: e.version }) }}</p>
         </div>
+        <GTButton v-if="comparable && canRestore(e, newest)" variant="link" size="sm" :aria-label="t('Compare with version {n}', { n: e.version })" @click="emit('compare', e.version)">{{ t('Compare') }}</GTButton>
         <GTButton v-if="canEdit && canRestore(e, newest)" variant="outlined" size="sm" @click="pending = e">{{ t('Restore') }}</GTButton>
       </li>
     </ol>
@@ -72,6 +78,8 @@ const who = (id?: string) => props.members.find((m) => m.id === id)?.name || t('
 <style scoped>
 .hp__list { list-style: none; margin: 0; padding: 0; }
 .hp__row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--rz-border); }
+.hp__row--on { padding-inline: 8px; margin-inline: -8px; border-radius: 6px; background: var(--rz-selection-soft); }
+.hp__entry { flex: 1; min-width: 0; }
 .hp__what, .hp__when { margin: 0; }
 .hp__when { font-size: 13px; color: var(--rz-text-muted); }
 .hp__empty { color: var(--rz-text-muted); }

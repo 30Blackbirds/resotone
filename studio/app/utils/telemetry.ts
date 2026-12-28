@@ -44,6 +44,7 @@ export type EventName =
   | 'folder.created'
   | 'folder.renamed'
   | 'folder.deleted'
+  | 'editor.compared'
   | 'editor.component_selected'
   | 'editor.component_added'
   | 'editor.component_moved'

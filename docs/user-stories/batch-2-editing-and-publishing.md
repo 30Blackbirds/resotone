@@ -1155,7 +1155,7 @@ As an editor, I want to see a document's versions and bring one back, so that I 
 - **Restore** makes the old content the new draft, says "Restored as a new draft", and publishes nothing (E2E, API).
 - The restore is itself a new entry in History (E2E).
 - History is also reached from an Activity row about the page (activity stories) and opens the right rail (E2E). [CLARIFY: the row should highlight the version it was about; not built in the prototype. C48]
-- Comparing two versions is not designed. [CLARIFY: C49]
+- **Compare** on an older version shows what changed since it (US-R168) (Unit).
 - History opens with a loading state and an empty state ("No history yet") (E2E).
 - A Viewer sees History but has no **Restore** (E2E, API 403).
 - A long history loads in pages ("Show older") (API).
@@ -1171,8 +1171,8 @@ Scenario: Restore
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Editor to restore; Viewer reads.
-- API: `GET …/documents/{id}/versions` (paged), `POST …/documents/{id}/versions/{version}/restore`; 403; 404; 409 changed by someone else.
+- Role: Editor to restore; Viewer reads and compares.
+- API: `GET …/documents/{id}/versions` (paged), `GET …/documents/{id}/versions/{version}` (one with its content), `POST …/documents/{id}/versions/{version}/restore`; 403; 404; 409 changed by someone else.
 - User feedback: skeleton while loading; "No history yet"; "Restored as a new draft".
 - Activity: `document.version_restored`.
 - Telemetry and errors: `document.version_restored`.
@@ -1627,7 +1627,7 @@ As an Editor, I want to ask someone to look at my page, so that it is read befor
 - An Editor and up has **Send for review**; a Publisher has it in the publishing menu. It is off when nothing differs from the published page (Unit, API).
 - The dialog asks who should look at it: anyone who can approve, or one person. It lists names only (US-R048), only people who can approve, and not the person who sends (Unit, API).
 - The page is saved first, and a message can be added. When the save is refused nothing is sent, and the message is kept (Unit).
-- The page says "In review" beside its lamp, and above the page who sent it, the message, and who is asked (Unit).
+- The page says "In review" beside its lamp, and above the page who sent it, the message, who is asked and, when the page is published, the way to what changed (US-R168) (Unit).
 - Asking one person points the page out to them; anyone who can approve may answer. When the person can no longer approve, or left, the page waits for anyone (API).
 - An approved page can be sent again. It is then in review, and the earlier approval is gone (API).
 - A page in review can still be edited, and stays in review (API).
@@ -1659,6 +1659,7 @@ As a Reviewer, I want to approve a page or say what should change, so that only 
 - Of two answers at once the first counts; the second is told that the page is not in review any more (API).
 - Publishing the page, discarding its changes and moving it to the Bin end the review (API).
 - A Reviewer reads what a Viewer reads, drafts too, and comments. A Reviewer cannot change or publish anything (API).
+- The note on the page leads to what changed since it was published (US-R168) (E2E).
 
 ```gherkin
 Scenario: Send a page back
@@ -1736,6 +1737,39 @@ Scenario: A Reviewer opens the project
 - Background work: no.
 - PR: resotone 6 and resotone 11.
 
+### US-R168 - See what changed on a page
+As someone who reviews or publishes, I want to see what changed since the page was published, so that I read only what is new.
+- The editor has the view **Changes** beside **Form** and **Visual**, for everyone who can read the page (Unit).
+- It compares the page as it is on screen, unsaved changes too, with the published page (Unit).
+- The note on a page in review has "See what changed since it was published", which opens the view. It is not there when the page is not published (E2E, Unit).
+- Changes are listed in page order, one group for each component: Changed, Added, Removed or Moved. Title, address and the page's other fields come first. An added or removed component does not make the others "moved" (Unit).
+- A text shows what was removed, struck through, and what was added, underlined, word by word and never by colour alone. A screen reader says "removed" and "added". Formatting and links that changed are named in words (E2E, Unit).
+- An image or a file shows before and now. Other fields show the old and the new value in words, not ids (Unit).
+- A field in several languages says which language (Unit).
+- **Show on the page** opens Visual with the component chosen. It is not on what was removed (Unit).
+- **Compare** on a version in History compares with that version. "Compared with" has the published page and the versions (Unit, API).
+- A page that was never published, a page with no changes and a version that cannot be loaded each say so (Unit).
+- A component or a field that is no longer in the model is still shown, with the name it was stored with (Unit).
+- It changes nothing: no save, no publish and no answer to a review (Unit).
+
+```gherkin
+Scenario: Read only what is new
+  Given "Midnat Havn" is published, changed and in review
+  When I press "See what changed since it was published"
+  Then I see each change, with what was removed and what was added
+  And I can press "Approve"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer.
+- API: `GET …/documents/{id}/versions/{version}` for a version, `GET …/documents/{id}` for the published page. 404 for a version that does not exist and for a document of another project, with the same answer. The comparison is made in Studio.
+- User feedback: "3 changes", "No changes", "This page has never been published"; a version that cannot be loaded says so, with **Try again**. A version from before addresses were kept says that its address is not known.
+- Activity: none.
+- Telemetry and errors: `editor.compared` (with the published page or a version; no names, no text).
+- Background work: no.
+- PR: resotone 6.
+- Not in this story: global settings, comparing two old versions with each other, and bringing back a single field.
+
 ---
 
 ## Clarifications
@@ -1761,7 +1795,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C46 Discarded changes stay in History; webhooks not called (US-R135).
 - C47 How a scheduled document shows (lamp or text) (US-R136, US-R139).
 - C48 History opened from Activity highlights the version (US-R137).
-- C49 Comparing two versions (US-R137).
+- C49 Answered in US-R168: a version is compared with the page as it is on screen. Two old versions are not compared with each other.
 - C50 Restoring a version whose slug is taken (US-R137).
 - C51 JSON of a never-published document (US-R138).
 - C52 How two people editing one document are handled (US-R141).

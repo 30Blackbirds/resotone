@@ -6,8 +6,10 @@
 // Visual mode shows the site in draft mode in the middle, updated live from the
 // unsaved body. Selection works both ways: click an element on the page → its
 // component and field are selected in Layers and the panel, and the other way
-// round. Without it (?view=form) the panel has the room.
+// round. Without it (?view=form) the panel has the room. ?view=changes shows
+// what differs from the published page, or from ?version= (US-R168).
 import { debounce } from '@grundtone/utils'
+import ChangesView from '~/components/editor/ChangesView.vue'
 import ComponentPanel from '~/components/editor/ComponentPanel.vue'
 import LayersPanel from '~/components/editor/LayersPanel.vue'
 import LanguageSelect from '~/components/editor/LanguageSelect.vue'
@@ -28,7 +30,8 @@ import { errorText } from '~/utils/errorText'
 import { saveRefusal } from '~/utils/shell'
 import { tabLabel } from '~/utils/names'
 import { documentTitle } from '~/utils/fieldLayout'
-import { withKeys } from '~/utils/editor/componentTree'
+import { fieldsOf, withKeys } from '~/utils/editor/componentTree'
+import type { Change } from '~/utils/editor/compare'
 import { shownReview } from '~/utils/editor/review'
 import { joinSlug, splitSlug } from '~/utils/editor/folders'
 import { focusField } from '~/utils/editor/focusField'
@@ -58,13 +61,14 @@ const docType = computed(() => sch.value?.docTypes.find((d) => d.type === doc.va
 const blocksField = computed(() => docType.value?.fields.find((f) => f.type === 'blocks')?.name)
 const body = computed(() => ed.current.value.body)
 // The one language of the panel, the preview and the JSON (US-R120).
-const { language: locale, main: mainLanguage, load: loadLanguages } = useContentLanguages()
+const { language: locale, main: mainLanguage, languages, load: loadLanguages } = useContentLanguages()
 onMounted(loadLanguages)
 /** What the page is called on screen: its title field when it has one, as in the
  *  page tree (US-R240). */
 const title = computed(() => documentTitle(ed.current.value, docType.value?.fields, mainLanguage.value) || t('Untitled'))
+const model = computed(() => ({ fields: fieldsOfType(doc.value?.type), components: sch.value?.blocks ?? [] }))
 const components = useComponentEditor(ed, {
-  model: () => ({ fields: fieldsOfType(doc.value?.type), components: sch.value?.blocks ?? [] }),
+  model: () => model.value,
   canEdit: () => canEdit.value,
   locale: () => locale.value,
 })
@@ -177,11 +181,37 @@ const shell = useShell()
 watch(() => doc.value?.title, (title) => (shell.pageTitle.value = title || ''), { immediate: true })
 onBeforeUnmount(() => (shell.pageTitle.value = ''))
 
-// --- Visual mode ---
-// The live preview is the default; ?view=form opts out.
-const visual = computed(() => route.query.view !== 'form')
-function setView(v: 'form' | 'visual') {
-  router.replace({ query: { ...route.query, view: v === 'visual' ? undefined : 'form' } })
+// --- Form, Visual and Changes ---
+type View = 'form' | 'visual' | 'changes'
+// The live preview is the default.
+const view = computed<View>(() => (route.query.view === 'form' || route.query.view === 'changes' ? route.query.view : 'visual'))
+const visual = computed(() => view.value === 'visual')
+const views = computed<{ id: View; label: string }[]>(() => [{ id: 'form', label: t('Form') }, { id: 'visual', label: t('Visual') }, { id: 'changes', label: t('Changes') }])
+/** The version the page is compared with; none is the published page. */
+const compared = computed(() => (view.value === 'changes' && Number(route.query.version)) || undefined)
+async function setView(v: View, version?: number) {
+  if (v === 'changes') {
+    fullscreen.value = false
+    if (view.value !== v || compared.value !== version) track('editor.compared', { with: version ? 'version' : 'published' })
+  }
+  await router.replace({ query: { ...route.query, view: v === 'visual' ? undefined : v, version: version ? String(version) : undefined } })
+}
+const onScreen = computed(() => ({ title: ed.current.value.title, slug: slug.value, body: body.value }))
+
+/** Shows a changed component on the page, its first changed field in the
+ *  panel, in a language it changed in (US-R168). */
+async function showChange({ key, rows }: Change) {
+  await setView('visual')
+  const spoken = rows.flatMap((r) => r.language ?? [])
+  if (spoken.length && !spoken.includes(locale.value)) {
+    const other = spoken.find((l) => languages.value.includes(l))
+    if (other) locale.value = other
+  }
+  const at = components.places.value.find((p) => p.key === key)
+  if (!at) return
+  const field = rows.map((r) => r.field.name).find((name) => fieldsOf(at.component._type, model.value.components).some((f) => f.name === name))
+  if (field) await select(`${at.path}.${field}`)
+  else components.select(key)
 }
 
 const { data: previewSettings } = await useAsyncData('preview-settings', () =>
@@ -313,8 +343,7 @@ function onPreviewText(envPath: string, value: string) {
         <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
         <LanguageSelect />
         <fieldset class="ve-toggle" :aria-label="t('View')">
-          <button type="button" :class="{ on: !visual }" :aria-pressed="!visual" @click="setView('form')">{{ t('Form') }}</button>
-          <button type="button" :class="{ on: visual }" :aria-pressed="visual" @click="setView('visual')">{{ t('Visual') }}</button>
+          <button v-for="v in views" :key="v.id" type="button" :class="{ on: view === v.id }" :aria-pressed="view === v.id" @click="setView(v.id)">{{ v.label }}</button>
         </fieldset>
         <template v-if="canEdit">
           <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" @click="history.undo()">{{ t('Undo') }}</GTButton>
@@ -367,7 +396,7 @@ function onPreviewText(envPath: string, value: string) {
           </li>
         </ul>
       </GTAlert>
-      <ReviewNote :doc="doc" :can-edit="canEdit" :can-publish="canPublish" :members="members" @send="asking = true" />
+      <ReviewNote :doc="doc" :can-edit="canEdit" :can-publish="canPublish" :members="members" :comparing="view === 'changes'" @send="asking = true" @compare="setView('changes')" />
       <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 8px">
         {{ envelopeError }}
       </p>
@@ -391,10 +420,24 @@ function onPreviewText(envPath: string, value: string) {
           @select-key="components.select"
           @text="onPreviewText"
         />
+        <ChangesView
+          v-else-if="view === 'changes'"
+          class="ed__stage"
+          :version="compared"
+          :doc="doc"
+          :now="onScreen"
+          :title="title"
+          :model="model"
+          :main="mainLanguage"
+          :languages="languages"
+          :locale="locale"
+          @update:version="(v?: number) => setView('changes', v)"
+          @show="showChange"
+        />
         <EditorRail
           v-show="!fullscreen || !visual"
           v-model:tab="rail"
-          :class="{ 'ed__rail--wide': !visual }"
+          :class="{ 'ed__rail--wide': view === 'form' }"
           :doc="doc"
           :title="ed.current.value.title"
           :slug="ed.current.value.slug"
@@ -413,7 +456,9 @@ function onPreviewText(envPath: string, value: string) {
           @update:title="(v: string) => ed.setMeta('title', v)"
           @update:slug="(v: string) => ed.setMeta('slug', v)"
           @tags="setTags"
+          :compared="compared"
           @restore="(v: number) => ed.restore(v)"
+          @compare="(v: number) => setView('changes', v)"
         >
           <template #edit>
             <ComponentPanel v-if="docType" :editor="components" :fields="docType.fields" :title="title" />
@@ -493,8 +538,8 @@ function onPreviewText(envPath: string, value: string) {
   cursor: pointer;
 }
 .ve-toggle button.on {
-  background: var(--rz-bg-subtle);
-  color: var(--rz-text);
+  background: var(--rz-selection-soft);
+  color: var(--rz-primary-tint-text);
   font-weight: 600;
 }
 @media (max-width: 1100px) {

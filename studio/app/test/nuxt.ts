@@ -16,6 +16,7 @@ const VUE = [
   'reactive',
   'readonly',
   'shallowRef',
+  'shallowReactive',
   'toRaw',
   'onMounted',
   'onBeforeUnmount',
