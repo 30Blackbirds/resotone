@@ -13,6 +13,7 @@ const items = computed<OverflowMenuItem[]>(() => [
   ...(canEdit.value && !props.single
     ? [
         { value: 'rename', label: t('Rename'), icon: 'pencil' },
+        { value: 'move', label: t('Move to folder'), icon: 'folder' },
         { value: 'duplicate', label: t('Duplicate'), icon: 'copy' },
       ]
     : []),

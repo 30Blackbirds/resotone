@@ -28,10 +28,13 @@ type Event struct {
 	DocType    string
 	DocumentID uuid.UUID // uuid.Nil for a test event
 	Slug       string
-	Locales    []string
-	Version    int
-	Editor     string
-	OccurredAt time.Time
+	// PreviousSlug is the address visitors had until the change, "" when it is
+	// the same one.
+	PreviousSlug string
+	Locales      []string
+	Version      int
+	Editor       string
+	OccurredAt   time.Time
 }
 
 // Delivery is one event for one target: a row of the delivery log.
@@ -58,8 +61,11 @@ type LogEvent struct {
 	ContentType string     `json:"contentType"`
 	DocumentID  *uuid.UUID `json:"documentId,omitempty"`
 	Slug        string     `json:"slug"`
-	Version     int        `json:"version"`
-	OccurredAt  time.Time  `json:"occurredAt"`
+	// PreviousSlug is there only when the change gave the document another
+	// address.
+	PreviousSlug string    `json:"previousSlug,omitempty"`
+	Version      int       `json:"version"`
+	OccurredAt   time.Time `json:"occurredAt"`
 }
 
 // Job is a claimed delivery with what sending it needs.
@@ -100,6 +106,6 @@ type Queue interface {
 func eventFrom(ev content.Event) Event {
 	return Event{
 		ID: ev.ID, TenantID: ev.TenantID, Type: ev.Type, DocType: ev.DocType, DocumentID: ev.DocumentID,
-		Slug: ev.Slug, Locales: ev.Locales, Version: ev.Version, Editor: ev.Editor,
+		Slug: ev.Slug, PreviousSlug: ev.PreviousSlug, Locales: ev.Locales, Version: ev.Version, Editor: ev.Editor,
 	}
 }

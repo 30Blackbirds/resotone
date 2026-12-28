@@ -1,11 +1,11 @@
 // What a page's menu does, with the dialogs that ask, the Bin and New document
-// (US-R111, US-R125, US-R126). The API is played; its own rules are tested in
+// (US-R111, US-R125, US-R126), and a folder's menu (US-R110, US-R126). The API is played; its own rules are tested in
 // Go (page_menu_test.go).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { navigateTo, plugins, resetNuxt, stubNuxt, stubShell, track } from '~/test/nuxt'
-import type { EditorStatus } from '~/utils/editor/types'
+import type { EditorStatus, PageFolder } from '~/utils/editor/types'
 import { album, band } from '../../../test/fake'
 
 const toasts: { text: string; undo?: () => void; error?: boolean }[] = []
@@ -32,30 +32,34 @@ const api = {
   restoreDocument: vi.fn(),
   purgeDocument: vi.fn(),
   listDeletedDocuments: vi.fn(),
-  editor: { rename: vi.fn(), duplicate: vi.fn() },
+  editor: { rename: vi.fn(), duplicate: vi.fn(), saveDraft: vi.fn(), draft: vi.fn(), folders: vi.fn(), createFolder: vi.fn(), renameFolder: vi.fn(), deleteFolder: vi.fn() },
 }
 vi.stubGlobal('useResonans', () => api)
 const { useShell } = await stubShell()
-const { useOpenPage, usePagesChanged } = await import('~/composables/usePageActions')
+const { useNewPageFolder, useOpenPage, usePagesChanged } = await import('~/composables/usePageActions')
 const { useLeaveQuestion, useOverlayDirty, stayOnPage } = await import('~/composables/useLeaveGuard')
 const PageMenu = (await import('./PageMenu.vue')).default
 const PageDialogs = (await import('./PageDialogs.vue')).default
+const FolderMenu = (await import('./FolderMenu.vue')).default
+const FolderDialogs = (await import('./FolderDialogs.vue')).default
 const BinDialog = (await import('./BinDialog.vue')).default
 const NewDocumentDialog = (await import('./NewDocumentDialog.vue')).default
 
 const pageRef = (i = 0, status: EditorStatus = 'draft') => ({ id: `d${i}`, type: 'page', title: album(i).title, slug: `s${i}`, status })
 const TITLE = pageRef().title
 /** The page open in the editor, played. */
-const open = { id: () => 'd0', version: () => 7, dirty: vi.fn(() => false), save: vi.fn(async () => true), renamed: vi.fn(), release: vi.fn() }
+const open = { id: () => 'd0', version: () => 7, folder: vi.fn((): string | undefined => undefined), dirty: vi.fn(() => false), save: vi.fn(async () => true), renamed: vi.fn(), release: vi.fn() }
+
+const folder = (i: number, more: Partial<PageFolder> = {}): PageFolder => ({ id: `f${i}`, parentId: null, name: band(i).name, path: `f${i}`, pages: 0, published: 0, ...more })
 
 let w: VueWrapper
 let question: ReturnType<typeof useLeaveQuestion>
-function make({ of = pageRef(), opened = false, single = false } = {}) {
+function make({ of = pageRef(), opened = false, single = false, on = undefined as PageFolder | undefined } = {}) {
   w = mount(defineComponent({
     setup() {
       question = useLeaveQuestion()
       if (opened) useOpenPage(open)
-      return () => [h(PageMenu, { page: of, single }), h(PageDialogs), h(BinDialog), h(NewDocumentDialog)]
+      return () => [h(PageMenu, { page: of, single }), on && h(FolderMenu, { folder: on }), h(PageDialogs), h(FolderDialogs), h(BinDialog), h(NewDocumentDialog)]
     },
   }), { attachTo: document.body, global: { plugins: [plugins], stubs: { transition: true } } })
 }
@@ -72,12 +76,12 @@ async function type(value: string) {
   input.dispatchEvent(new Event('input'))
   await flushPromises()
 }
-const items = async () => {
-  await press(`Actions for ${TITLE}`)
+const items = async (menu = `Actions for ${TITLE}`) => {
+  await press(menu)
   return [...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent!.trim())
 }
-async function choose(name: string) {
-  await items()
+async function choose(name: string, menu?: string) {
+  await items(menu)
   ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent!.trim() === name)!.click()
   await flushPromises()
 }
@@ -89,6 +93,7 @@ beforeEach(() => {
   info.value = { binRetentionDays: 30 }
   vi.resetAllMocks()
   Object.values(api.editor).forEach((f) => f.mockResolvedValue({ id: 'copy', type: 'page' }))
+  api.editor.folders.mockResolvedValue([])
   api.schema.mockResolvedValue({ docTypes: [page, release, { type: 'settings', fields: [], singleton: true }], blocks: [] })
   api.createDocument.mockResolvedValue({ id: 'n1', type: 'release' })
   api.restoreDocument.mockResolvedValue({ id: 'd0', type: 'page' })
@@ -102,10 +107,10 @@ afterEach(() => w.unmount())
 
 describe('the menu offers what the role allows', () => {
   it.each<[string, EditorStatus, string[]]>([
-    ['editor', 'draft', ['Rename', 'Duplicate', 'Move to Bin']],
-    ['editor', 'published', ['Rename', 'Duplicate']],
-    ['editor', 'changed', ['Rename', 'Duplicate']],
-    ['publisher', 'published', ['Rename', 'Duplicate', 'Move to Bin']],
+    ['editor', 'draft', ['Rename', 'Move to folder', 'Duplicate', 'Move to Bin']],
+    ['editor', 'published', ['Rename', 'Move to folder', 'Duplicate']],
+    ['editor', 'changed', ['Rename', 'Move to folder', 'Duplicate']],
+    ['publisher', 'published', ['Rename', 'Move to folder', 'Duplicate', 'Move to Bin']],
   ])('US-R125 AC-3: %s, a %s page', async (as, status, offered) => {
     role.value = as
     make({ of: pageRef(0, status) })
@@ -153,6 +158,146 @@ describe('rename (US-R126 AC-5)', () => {
     await press('Rename', dialog())
     expect(api.editor.rename).toHaveBeenLastCalledWith('d9', band(0).name, undefined)
     expect(open.renamed).not.toHaveBeenCalled()
+  })
+})
+
+describe('move to a folder (US-R126 AC-3, US-R123 AC-5)', () => {
+  const folders = [folder(1), folder(2, { parentId: 'f1', path: 'f1/f2' })]
+  const field = () => dialog()!.querySelector('select')!
+  async function pick(value: string) {
+    field().value = value
+    field().dispatchEvent(new Event('change'))
+    await flushPromises()
+  }
+  beforeEach(() => api.editor.folders.mockResolvedValue(folders))
+
+  it('asks which one, moves it with the version of the open page, and gives it to the editor', async () => {
+    const saved = { id: 'd0', folderId: 'f2', slug: 'f1/f2/s0' }
+    api.editor.saveDraft.mockResolvedValue(saved)
+    make({ of: { ...pageRef(0, 'published'), folderId: 'f1' } as ReturnType<typeof pageRef>, opened: true })
+    await choose('Move to folder')
+    expect(dialog()!.textContent).toContain('Visitors get the new one when the page is published.')
+    expect([...field().options].map((o) => o.text)).toEqual(expect.arrayContaining(['No folder', band(1).name, `${band(1).name} / ${band(2).name}`]))
+    expect(field().value).toBe('f1')
+    expect(button('Move', dialog())!.disabled).toBe(true)
+    await pick('f2')
+    await press('Move', dialog())
+    expect(api.editor.saveDraft).toHaveBeenCalledWith('d0', { folderId: 'f2', baseVersion: 7 })
+    expect(open.renamed).toHaveBeenCalledWith(saved)
+    expect(usePagesChanged().value).toBe(1)
+    expect(dialog()).toBeUndefined()
+  })
+
+  it('takes a page out of its folder, and says why it was not moved', async () => {
+    api.editor.saveDraft.mockRejectedValueOnce({ statusCode: 409, data: { code: 'slug_taken', error: `That slug is used by ${band(3).name}`, title: band(3).name } })
+    make({ of: { ...pageRef(), folderId: 'f1' } as ReturnType<typeof pageRef> })
+    await choose('Move to folder')
+    await pick('')
+    await press('Move', dialog())
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain(band(3).name)
+    expect(api.editor.saveDraft).toHaveBeenCalledWith('d0', { folderId: null, baseVersion: undefined })
+  })
+})
+
+describe('a folder\'s menu (US-R110 AC-12, US-R126)', () => {
+  const [top, below, deep] = [folder(1, { published: 2, pages: 3 }), folder(2, { parentId: 'f1', path: 'f1/f2', published: 1, pages: 1 }), folder(3, { parentId: 'f2', path: 'f1/f2/f3' })]
+  const menu = (f: PageFolder) => `Actions for the folder ${f.name}`
+  beforeEach(async () => {
+    api.editor.folders.mockResolvedValue([top, below, deep])
+    const { usePageFolders } = await import('~/composables/usePageFolders')
+    await usePageFolders().load()
+  })
+
+  it('AC-1: a folder in the folder, but not below the third level', async () => {
+    make({ on: deep })
+    expect(await items(menu(deep))).toEqual(['New page here', 'Rename', 'Delete'])
+    w.unmount()
+    api.editor.createFolder.mockResolvedValue({ ...folder(4), parentId: 'f1' })
+    make({ on: top })
+    await choose('New folder', menu(top))
+    expect(dialog()!.textContent).toContain(`In the folder ${top.name}`)
+    expect(button('Create', dialog())!.disabled).toBe(true)
+    await type(` ${band(4).name} `)
+    await press('Create', dialog())
+    expect(api.editor.createFolder).toHaveBeenCalledWith(band(4).name, 'f1')
+    expect(useNewPageFolder().target.value).toBe('f4')
+    expect(usePagesChanged().value).toBe(1)
+    expect(dialog()).toBeUndefined()
+  })
+
+  it('US-R111 AC-8: New page here asks with the folder chosen, and makes the page in it', async () => {
+    make({ on: below })
+    await choose('New page here', menu(below))
+    const fields = [...dialog()!.querySelectorAll('select')]
+    expect(fields[1]!.value).toBe('f2')
+    expect(fields[1]!.selectedOptions[0]!.text).toBe(`${top.name} / ${below.name}`)
+    await type(TITLE)
+    fields[0]!.value = 'page'
+    fields[0]!.dispatchEvent(new Event('change'))
+    await flushPromises()
+    await press('Create', dialog())
+    expect(api.createDocument).toHaveBeenCalledWith({ type: 'page', title: TITLE, folderId: 'f2' })
+  })
+
+  it('US-R111 AC-8: else the folder of the open page is where a new page goes', () => {
+    open.folder.mockReturnValue('f1')
+    make({ opened: true })
+    expect(useNewPageFolder().target.value).toBe('f1')
+  })
+
+  it('AC-2: rename says first how many published pages keep their address, with those below', async () => {
+    make({ on: top })
+    await choose('Rename', menu(top))
+    expect(dialog()!.querySelector('input')!.value).toBe(top.name)
+    expect(dialog()!.textContent).toContain('Published pages that keep their old address until they are published again: 3')
+    await type(band(5).name)
+    await press('Rename', dialog())
+    expect(api.editor.renameFolder).toHaveBeenCalledWith('f1', band(5).name)
+    expect(usePagesChanged().value).toBe(1)
+  })
+
+  it('AC-2: rename gives the open page its new address, but not when someone else saved it', async () => {
+    make({ on: top, opened: true })
+    for (const [version, times] of [[8, 0], [7, 1]] as const) {
+      api.editor.draft.mockResolvedValue({ id: 'd0', version })
+      await choose('Rename', menu(top))
+      await press('Rename', dialog())
+      expect(open.renamed).toHaveBeenCalledTimes(times)
+    }
+  })
+
+  it('AC-2: names the page that has one of the addresses, and stays', async () => {
+    api.editor.renameFolder.mockRejectedValue({ statusCode: 409, data: { code: 'slug_taken', error: `That slug is used by ${TITLE}`, title: TITLE } })
+    make({ on: top })
+    await choose('Rename', menu(top))
+    await press('Rename', dialog())
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain(TITLE)
+  })
+
+  it('AC-7: a folder that holds anything is not deleted, and says how much', async () => {
+    make({ on: top })
+    await choose('Delete', menu(top))
+    expect(dialog()!.textContent).toContain('Pages in it: 3. Folders in it: 1.')
+    expect(button('Delete', dialog())).toBeUndefined()
+    await press('Close', dialog())
+    expect(api.editor.deleteFolder).not.toHaveBeenCalled()
+  })
+
+  it('AC-2: an empty one is deleted, after a question', async () => {
+    make({ on: deep })
+    await choose('Delete', menu(deep))
+    expect(dialog()!.textContent).toContain(`Delete the folder ${deep.name}?`)
+    await press('Delete', dialog())
+    expect(api.editor.deleteFolder).toHaveBeenCalledWith('f3')
+    expect(dialog()).toBeUndefined()
+  })
+
+  it('AC-7: says what it holds when someone put a page in it meanwhile', async () => {
+    api.editor.deleteFolder.mockRejectedValue({ statusCode: 409, data: { code: 'folder_not_empty', error: 'the folder is not empty', pages: 1, folders: 0 } })
+    make({ on: deep })
+    await choose('Delete', menu(deep))
+    await press('Delete', dialog())
+    expect(dialog()!.textContent).toContain('Pages in it: 1. Folders in it: 0.')
   })
 })
 
@@ -288,6 +433,18 @@ describe('the Bin (US-R125)', () => {
     expect(track).toHaveBeenCalledWith('document.restored', { type: 'page' })
   })
 
+  it('AC-7: keeps the folder of the address that is asked for', async () => {
+    api.listDeletedDocuments.mockResolvedValueOnce([binned(0)])
+    api.restoreDocument.mockRejectedValueOnce({ statusCode: 409, data: { code: 'slug_taken', error: 'That slug is used by x', free: 'f1/s0-2' } })
+    await openBin()
+    await press(`Restore ${TITLE}`)
+    const ask = dialog('Choose a new address.')!
+    expect(ask.querySelector('input')!.value).toBe('s0-2')
+    expect(ask.textContent).toContain('In the folder f1/')
+    await press('Restore', ask)
+    expect(api.restoreDocument).toHaveBeenLastCalledWith('d0', 'f1/s0-2')
+  })
+
   it('says when a restore failed', async () => {
     api.listDeletedDocuments.mockResolvedValue([binned(0)])
     api.restoreDocument.mockRejectedValue({ statusCode: 500 })
@@ -340,7 +497,7 @@ describe('New document (US-R111)', () => {
     await pick('release')
     await press('Create')
     // No slug: the server makes it (AC-7).
-    expect(api.createDocument).toHaveBeenCalledWith({ type: 'release', title: TITLE })
+    expect(api.createDocument).toHaveBeenCalledWith({ type: 'release', title: TITLE, folderId: null })
     expect(navigateTo).toHaveBeenCalledWith('/release/n1')
     expect(track).toHaveBeenCalledWith('document.created', { type: 'release' })
     expect(dialog()).toBeUndefined()

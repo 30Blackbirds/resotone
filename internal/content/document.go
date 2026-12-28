@@ -38,7 +38,7 @@ var (
 	ErrSlugConflict = errors.New("content: slug already exists for (tenant, dataset, type)")
 	ErrInvalid      = errors.New("content: invalid input")
 	// ErrInvalidSlug wraps ErrInvalid (still a 400) with the reason.
-	ErrInvalidSlug = fmt.Errorf("%w: slug must be lowercase a-z, 0-9 and single hyphens (1-200 chars)", ErrInvalid)
+	ErrInvalidSlug = fmt.Errorf("%w: slug must be lowercase a-z, 0-9 and single hyphens, in parts joined by single slashes (1-200 chars)", ErrInvalid)
 	// ErrDeleted is returned when an operation is attempted on a document that
 	// is in the bin. It is NOT ErrNotFound: the editor must be able to tell
 	// "this is gone" from "this is deleted, restore it first", or they will
@@ -92,24 +92,30 @@ func (d Document) HasTags(names []string) bool {
 	return true
 }
 
-// slugPattern is the only slug shape stored. Frontends build links as
-// "/" + slug: a slug starting with "/" or "\\" made "//host" — an off-site
-// link on blog (measured, riff re6owzgdd7vbkxhbvqb0rqok). It is exactly what the
-// Studio's slugify produces, and every seed and fixture slug matches it.
-var slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+// maxSlug is the most characters a slug has, its folders included.
+const maxSlug = 200
+
+// slugPattern is the only slug shape stored: one or more parts of what the
+// Studio's slugify produces, joined by single slashes. Frontends build links as
+// "/" + slug, so a slug never starts with "/" or "\\": that made "//host", a
+// link to another site.
+var slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$`)
 
 // ValidSlug reports whether s is a storable slug.
-func ValidSlug(s string) bool { return len(s) <= 200 && slugPattern.MatchString(s) }
+func ValidSlug(s string) bool { return len(s) <= maxSlug && slugPattern.MatchString(s) }
 
 // maxSlugTries bounds the numbers tried to make a slug unique.
 const maxSlugTries = 50
 
 // SlugCandidates are the slugs to try for a document that would like base:
-// base itself, then base-2, base-3 ... (US-R111).
+// base itself, then base-2, base-3 ... (US-R111). A base in a folder stays in
+// it: only its last part is cut to make room.
 func SlugCandidates(base string) []string {
-	out := []string{base}
+	folder, last := SplitSlug(base)
+	room := maxSlug - len(joinSlug(folder, ""))
+	out := []string{joinSlug(folder, TrimSlug(last, room))}
 	for i := 2; i <= maxSlugTries; i++ {
-		out = append(out, fmt.Sprintf("%s-%d", TrimSlug(base, 195), i))
+		out = append(out, joinSlug(folder, fmt.Sprintf("%s-%d", TrimSlug(last, room-5), i)))
 	}
 	return out
 }
@@ -127,11 +133,14 @@ func TrimSlug(s string, n int) string {
 // the schema-registry in the application layer (Fase 1); at this layer a
 // document is a typed, tenant-owned JSONB record.
 type Document struct {
-	ID          uuid.UUID       `json:"id"`
-	TenantID    uuid.UUID       `json:"tenantId"`
-	Dataset     string          `json:"dataset"`
-	Type        string          `json:"type"`
-	Slug        string          `json:"slug"`
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenantId"`
+	Dataset  string    `json:"dataset"`
+	Type     string    `json:"type"`
+	// Slug is the whole address, folders included: "releases/midnat-havn".
+	Slug string `json:"slug"`
+	// FolderID is the folder the document is in, nil at the top level.
+	FolderID    *uuid.UUID      `json:"folderId,omitempty"`
 	Title       string          `json:"title"`
 	Body        json.RawMessage `json:"body"`
 	Status      string          `json:"status"`
@@ -249,10 +258,13 @@ const (
 
 // CreateInput is the payload to create a new (draft) document.
 type CreateInput struct {
-	Type  string
-	Slug  string
-	Title string
-	Body  json.RawMessage
+	Type string
+	// Slug is the whole address, whose folder has to exist, or only its last
+	// part when FolderID says which folder.
+	Slug     string
+	FolderID *uuid.UUID
+	Title    string
+	Body     json.RawMessage
 	// Tags are the tags the document starts with, for a copy of one that has
 	// them. They are the caller's, never input.
 	Tags []string `json:"-"`
@@ -263,7 +275,7 @@ func (in *CreateInput) Validate() error {
 	if in.Type == "" || in.Slug == "" || in.Title == "" {
 		return ErrInvalid
 	}
-	if !ValidSlug(in.Slug) {
+	if !ValidSlug(in.Slug) || (in.FolderID != nil && strings.Contains(in.Slug, "/")) {
 		return ErrInvalidSlug
 	}
 	if len(in.Body) == 0 {
@@ -273,6 +285,14 @@ func (in *CreateInput) Validate() error {
 		return ErrInvalid
 	}
 	return nil
+}
+
+// placement is where in puts the document: nil when its slug says so.
+func (in CreateInput) placement() *Placement {
+	if in.FolderID == nil {
+		return nil
+	}
+	return &Placement{ID: in.FolderID}
 }
 
 // UpdateInput is a partial update; nil fields are left unchanged.
@@ -350,6 +370,9 @@ type Store interface {
 	// GetBySlug returns the document for (type, slug) regardless of status — the
 	// preview (draft-read) path.
 	GetBySlug(ctx context.Context, tenantID uuid.UUID, typ, slug string) (Document, error)
+	// MovedTo is the live address of the published document that was live at slug
+	// before, or ErrNotFound. Ask it only when no document is at slug now.
+	MovedTo(ctx context.Context, tenantID uuid.UUID, typ, slug string) (string, error)
 	// GetDraft is GetBySlug by id: the document as it was last saved, live or
 	// not. One in the bin is ErrNotFound.
 	GetDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
@@ -372,8 +395,9 @@ type Store interface {
 	SoftDeleteDraft(ctx context.Context, tenantID, id uuid.UUID) (Document, error)
 	// Restore takes a document back out of the bin, always as a draft: a
 	// published document's pending draft becomes its content, its planned
-	// publish is dropped, and nobody is told of a change. slug is the slug it
-	// comes back with; "" keeps its own. A slug another document has taken is a
+	// publish is dropped, and nobody is told of a change. slug is the whole
+	// address it comes back with; "" keeps its own last part, in the folder it is
+	// in. A slug another document has taken is a
 	// SlugTakenError naming that document and a free slug: the other one keeps
 	// it, and this one stays in the bin.
 	Restore(ctx context.Context, tenantID, id uuid.UUID, slug string) (Document, error)

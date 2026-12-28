@@ -2,21 +2,29 @@
 // The questions a page's menu and the Bin ask (US-R125, US-R126). One of each
 // for the whole Studio, so they are the same wherever they are asked from.
 import { GTAlert, GTButton, GTConfirmDialog, GTInput, GTModal } from '@grundtone/vue'
+import FolderField from '~/components/editor/FolderField.vue'
+import { splitSlug } from '~/utils/editor/folders'
 import { usePageActions, type PageQuestion } from '~/composables/usePageActions'
 
 const { t } = useT()
-const { question, rename, moveToBin, restore, purge, why, hasUnsaved } = usePageActions()
+const { question, rename, move, moveToBin, restore, purge, why, hasUnsaved } = usePageActions()
 
 const busy = ref(false)
 const error = ref('')
 const text = ref('')
+/** The folder of the address that is chosen when a page is restored. */
+const within = ref('')
+const folder = ref<string | null>(null)
 // What was asked stays while the answered dialog goes away.
 const asked = ref<PageQuestion | null>(null)
 watch(question, (q) => {
   if (!q) return
   asked.value = q
   error.value = q.ask === 'slug' && q.again ? q.why : ''
-  text.value = q.ask === 'slug' ? q.free : q.page.title
+  const free = splitSlug(q.ask === 'slug' ? q.free : '')
+  within.value = free.folder && `${free.folder}/`
+  text.value = q.ask === 'slug' ? free.last : q.page.title
+  folder.value = q.page.folderId ?? null
 })
 const is = (ask: PageQuestion['ask']) => question.value?.ask === ask
 const title = computed(() => asked.value?.page.title || t('Untitled'))
@@ -42,7 +50,7 @@ async function answer(fn: (q: PageQuestion) => Promise<unknown>) {
 }
 const submit = () =>
   text.value.trim() &&
-  answer((q) => (q.ask === 'slug' ? restore(q.page, { slug: text.value.trim(), thenOpen: q.thenOpen }) : rename(q.page, text.value.trim())))
+  answer((q) => (q.ask === 'slug' ? restore(q.page, { slug: within.value + text.value.trim(), thenOpen: q.thenOpen }) : rename(q.page, text.value.trim())))
 </script>
 
 <template>
@@ -57,10 +65,21 @@ const submit = () =>
     </template>
   </GTModal>
 
+  <GTModal :open="is('move')" :title="t('Move {title}', { title })" size="sm" @update:open="(v: boolean) => !v && close()">
+    <form id="page-move" class="pd" novalidate @submit.prevent="answer((q) => move(q.page, folder))">
+      <FolderField v-model="folder" :label="t('Folder')" :help-text="t('The address follows the folder. Visitors get the new one when the page is published.')" />
+      <GTAlert v-if="error" variant="error" role="alert">{{ error }}</GTAlert>
+    </form>
+    <template #footer>
+      <GTButton variant="secondary" size="sm" :disabled="busy" @click="close">{{ t('Cancel') }}</GTButton>
+      <GTButton variant="primary" size="sm" type="submit" form="page-move" :loading="busy" :disabled="folder === (asked?.page.folderId ?? null)">{{ t('Move') }}</GTButton>
+    </template>
+  </GTModal>
+
   <GTModal :open="is('slug')" :title="t('Restore {name}', { name: title })" size="sm" @update:open="(v: boolean) => !v && close()">
     <form id="page-slug" class="pd" novalidate @submit.prevent="submit">
       <p class="pd__text">{{ asked?.ask === 'slug' && !asked.again ? `${asked.why}.` : '' }} {{ t('Choose a new address.') }}</p>
-      <GTInput v-model="text" :label="t('Slug')" :help-text="t('Lowercase letters, digits and hyphens')" :error-text="error" required block autocomplete="off" />
+      <GTInput v-model="text" :label="t('Slug')" :prefix="within || undefined" :help-text="within ? t('In the folder {path}', { path: within }) : t('Lowercase letters, digits and hyphens')" :error-text="error" required block autocomplete="off" />
     </form>
     <template #footer>
       <GTButton variant="secondary" size="sm" :disabled="busy" @click="close">{{ t('Cancel') }}</GTButton>

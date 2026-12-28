@@ -24,6 +24,20 @@ document editor (scalars + field-level da/en). **Sequenced next**:
 - A picker for reference fields (they currently take an id).
 - Email doc-type authoring (Beslutning R amendment).
 
+## Folders of pages
+
+The page tree shows folders first, then pages, each by name. A page's slug is its folder's
+address and one more part; the editor (`useDraftEditor`) holds only the last part, so what is
+typed and the folder cannot disagree. Moving a page or renaming a folder saves at once
+through the API, which owns every rule; the new address goes live with the page's next
+publish.
+
+- `utils/editor/folders.ts` splits addresses and builds the tree, `usePageFolders` holds the
+  project's folders for every part of the screen.
+- `FolderField` is the one place to choose a folder: in New document, **Move to folder** and Info.
+- A new page goes in the folder that was opened last, else in the open page's.
+- The preview URL keeps the slashes of `{slug}`, so the site's route must take several parts.
+
 ## Rich text
 
 The value is Portable Text ([docs/api/rich-text.md](../docs/api/rich-text.md)), edited with TipTap:

@@ -29,6 +29,9 @@ type Event struct {
 	DocType    string
 	DocumentID uuid.UUID
 	Slug       string
+	// PreviousSlug is the address visitors had until this change, "" when it is
+	// the same one.
+	PreviousSlug string
 	// Version is the document's version after the change.
 	Version int
 	// Locales are the languages the document has text in after the change.
@@ -57,12 +60,16 @@ func changeFrom(ctx context.Context) Change {
 	return c
 }
 
-// newEvent builds the event for d after a change of the given type.
-func newEvent(ctx context.Context, typ string, d Document) Event {
+// newEvent builds the event for d after a change of the given type. before is
+// the document as it was.
+func newEvent(ctx context.Context, typ string, before, d Document) Event {
 	c := changeFrom(ctx)
 	ev := Event{
 		ID: uuid.New(), TenantID: d.TenantID, Type: typ, DocType: d.Type,
 		DocumentID: d.ID, Slug: d.Slug, Version: d.Version, Editor: c.Editor, Locales: []string{},
+	}
+	if before.Status == StatusPublished && before.Slug != d.Slug {
+		ev.PreviousSlug = before.Slug
 	}
 	if c.Locales != nil {
 		if l := c.Locales(d); l != nil {
@@ -83,19 +90,19 @@ type Outbox interface {
 // is used; nil (the default) reports nothing.
 func (s *PostgresStore) SetOutbox(o Outbox) { s.outbox = o }
 
-func (s *PostgresStore) emit(ctx context.Context, tx pgx.Tx, typ string, d Document) error {
+func (s *PostgresStore) emit(ctx context.Context, tx pgx.Tx, typ string, before, d Document) error {
 	if s.outbox == nil {
 		return nil
 	}
-	return s.outbox.Record(ctx, tx, newEvent(ctx, typ, d))
+	return s.outbox.Record(ctx, tx, newEvent(ctx, typ, before, d))
 }
 
 // SetOutbox makes the in-memory store report its changes to fn, called with
 // the store's lock held: fn must not call the store. nil reports nothing.
 func (s *MemoryStore) SetOutbox(fn func(context.Context, Event)) { s.outbox = fn }
 
-func (s *MemoryStore) emit(ctx context.Context, typ string, d Document) {
+func (s *MemoryStore) emit(ctx context.Context, typ string, before, d Document) {
 	if s.outbox != nil {
-		s.outbox(ctx, newEvent(ctx, typ, d))
+		s.outbox(ctx, newEvent(ctx, typ, before, d))
 	}
 }

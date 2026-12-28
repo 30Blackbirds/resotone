@@ -1,6 +1,8 @@
 // The preview address picker (US-R312). The choice is the person's own, kept
 // in this browser per project, and never changes the project's settings.
 
+import { encodeSlug } from '~/utils/editor/folders'
+
 export interface PreviewAddress {
   name: string
   url: string
@@ -25,6 +27,6 @@ export function fillAddress(url: string, v: { path?: string; type?: string; slug
   return url
     .replaceAll('{path}', encodeURIComponent(v.path ?? '/'))
     .replaceAll('{type}', encodeURIComponent(v.type ?? ''))
-    .replaceAll('{slug}', encodeURIComponent(v.slug ?? ''))
+    .replaceAll('{slug}', encodeSlug(v.slug ?? ''))
     .replaceAll('{token}', encodeURIComponent(v.token ?? ''))
 }

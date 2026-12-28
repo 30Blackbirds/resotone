@@ -29,7 +29,7 @@ func tagError(err error) error {
 	return err
 }
 
-const documentColumns = `id, tenant_id, dataset, type, slug, title, body, status, version, published_at, created_at, updated_at, deleted_at, tags`
+const documentColumns = `id, tenant_id, dataset, type, slug, title, body, status, version, published_at, created_at, updated_at, deleted_at, tags, folder_id`
 
 // PostgresStore is the persistent, RLS-backed Store. Every operation runs in a
 // transaction that first sets the tenant GUC (set_config('app.tenant_id', …,
@@ -242,7 +242,7 @@ func (s *PostgresStore) savedDocument(ctx context.Context, tenantID uuid.UUID, w
 		row := tx.QueryRow(ctx, `
 			select d.id, d.tenant_id, d.dataset, d.type, coalesce(dr.slug, d.slug), coalesce(dr.title, d.title),
 			       coalesce(dr.body, d.body), d.status, d.version, d.published_at, d.created_at,
-			       coalesce(dr.updated_at, d.updated_at), d.deleted_at, d.tags
+			       coalesce(dr.updated_at, d.updated_at), d.deleted_at, d.tags, d.folder_id
 			from resonans_app.documents d
 			left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
 			where d.dataset = $1 and d.deleted_at is null and `+where, append([]any{DefaultDataset}, args...)...)
@@ -262,11 +262,19 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 		if err := checkModel(ctx, tx); err != nil {
 			return err
 		}
+		folder, slug, err := s.folders(ctx, tx).place(in.placement(), in.Slug)
+		if err != nil {
+			return err
+		}
+		// An address a page takes at its next publish is taken too.
+		if err := checkSlugFree(ctx, tx, Document{Dataset: DefaultDataset, Type: in.Type}, slug); err != nil {
+			return err
+		}
 		row := tx.QueryRow(ctx, `
-			insert into resonans_app.documents (tenant_id, dataset, type, slug, title, body, status, tags)
-			values ($1, $2, $3, $4, $5, $6, 'draft', coalesce($7, '{}'::text[]))
+			insert into resonans_app.documents (tenant_id, dataset, type, slug, title, body, status, tags, folder_id)
+			values ($1, $2, $3, $4, $5, $6, 'draft', coalesce($7, '{}'::text[]), $8)
 			returning `+documentColumns,
-			tenantID, DefaultDataset, in.Type, in.Slug, in.Title, []byte(in.Body), in.Tags)
+			tenantID, DefaultDataset, in.Type, slug, in.Title, []byte(in.Body), in.Tags, folder)
 		var scanErr error
 		d, scanErr = scanDocRow(ctx, row)
 		if scanErr != nil {
@@ -326,7 +334,7 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 		if err := recordHistory(ctx, tx, d, ActionPublished, d.Title, d.Slug, d.Body, d.Status); err != nil {
 			return err
 		}
-		return s.emit(ctx, tx, EventPublished, d)
+		return s.emit(ctx, tx, EventPublished, st.doc, d)
 	})
 	return d, tagError(err)
 }
@@ -371,7 +379,7 @@ func scanDoc(ctx context.Context, sc scanner) (Document, error) {
 	var d Document
 	if err := sc.Scan(
 		&d.ID, &d.TenantID, &d.Dataset, &d.Type, &d.Slug, &d.Title,
-		&d.Body, &d.Status, &d.Version, &d.PublishedAt, &d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Tags,
+		&d.Body, &d.Status, &d.Version, &d.PublishedAt, &d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Tags, &d.FolderID,
 	); err != nil {
 		return Document{}, err
 	}
@@ -422,7 +430,7 @@ func (s *PostgresStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, 
 			return err
 		}
 		if d.Status == StatusPublished {
-			return s.emit(ctx, tx, EventDeleted, d)
+			return s.emit(ctx, tx, EventDeleted, st.doc, d)
 		}
 		return nil
 	})
@@ -451,8 +459,19 @@ func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID, slu
 			return ErrNotDeleted
 		}
 		_, own, _ := st.current()
-		if slug == "" {
+		// Its folder may have another address since, or be gone.
+		to := &Placement{ID: st.doc.FolderID}
+		if slug != "" {
+			to = nil
+		} else {
 			slug = own
+		}
+		folder, slug, err := s.folders(ctx, tx).place(to, slug)
+		if err != nil {
+			return err
+		}
+		if err := moveTo(ctx, tx, id, folder); err != nil {
+			return err
 		}
 		if err := checkSlugFree(ctx, tx, st.doc, slug); err != nil {
 			return withFreeSlug(ctx, tx, st.doc, slug, err)

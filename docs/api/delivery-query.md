@@ -55,7 +55,7 @@ null`) are case-insensitive and cannot be the first part of a field name.
 A path is the field names joined with `.`.
 
 * **Top-level fields** of the type, by their schema name: `kind`, `order`, `day`.
-* **Document properties**: `id`, `slug`, `title`, `publishedAt`, `updatedAt`, `createdAt`.
+* **Document properties**: `id`, `slug` (the whole address, with the folders of a page in one), `title`, `publishedAt`, `updatedAt`, `createdAt`.
 * **Through a reference**: `category.slug`, `category.label`. The condition is on the document
   the reference names, and only if that document is published, not deleted, of the declared
   type and in the same tenant. A reference to a draft, to a deleted document or to another

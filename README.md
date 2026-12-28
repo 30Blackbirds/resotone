@@ -939,6 +939,9 @@ document, so a new slug does not lose it. While that page is in the bin the proj
 if none was chosen, and on it again once it is restored. A window narrower than
 768 px opens on the list of content, because the editor does not fit there yet.
 
+**A page's address.** A page can be in a folder, and its address then starts with the
+folder's. See [Folders and addresses](#folders-and-addresses).
+
 **Renaming a global component.** The site finds a published one by its old name until it is
 published again, and by the new name after that.
 
@@ -1402,7 +1405,9 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `GET` | `/api/v1/schema` · `/api/v1/schema/{type}` |
 | `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview` · `/api/v1/settings/home` · `/api/v1/settings/locales` |
 | `GET` | `/api/v1/documents?type=&status=&deleted=` · `/api/v1/documents/{id}` |
-| `GET` | `/api/v1/content/{type}/{slug}` |
+| `GET` | `/api/v1/content/{type}/{slug}` (the slug may have `/` in it) |
+| `GET` `POST` | `/api/v1/document-folders` |
+| `PATCH` `DELETE` | `/api/v1/document-folders/{id}` |
 | `POST` `PUT` | `/api/v1/documents` · `/api/v1/documents/{id}` |
 | `PATCH` | `/api/v1/documents/{id}` |
 | `GET` `POST` `DELETE` | `/api/v1/api-keys` · `/api/v1/api-keys` · `/api/v1/api-keys/{id}` |
@@ -1616,6 +1621,8 @@ project. It serves published content; a preview key also gets a draft with `?dra
 | `GET` | `/delivery/v1/by-id/{type}/{id}` |
 | `GET` | `/delivery/v1/preview/{type}/{slug}` |
 
+A slug may have `/` in it, for a page in a [folder](#folders-and-addresses). Write it plainly or as `%2F`.
+
 The list takes `filter`, `sort`, `offset` and `total` next to `limit` and `cursor`, for example
 `/delivery/v1/post?filter=category.slug == "news"&sort=-publishedAt&limit=20&total=true`
 (URL-encoded). `fields=title,excerpt` on the list or on a single document returns only those
@@ -1631,6 +1638,39 @@ handlers' responses against them; the editor API's response bodies are not descr
 **Unauthenticated** — `/healthz`, `/readyz`, the API reference under `/docs/v1/`, the
 visual-editing script at `/bridge/v1/resotone-bridge.js`, and `/_assets/{key}` when
 Resotone serves asset bytes itself.
+
+### Folders and addresses
+
+A project's pages can be in folders, up to three deep. A folder has a name and an address
+made from it, and the `slug` of a page in it is the whole address: `releases/midnat-havn`.
+
+- **The address follows the folder.** Moving a page, or renaming a folder, changes the
+  address in the page's draft. Visitors keep the old one until the page is published.
+- **Old addresses redirect.** When a publish changes a live address, `GET
+  /delivery/v1/{type}/{old slug}` answers `307` with the page's newest address, with the
+  cache rules of any other answer. A page that has the old address now is served instead,
+  and a page that is not published any more is a `404`.
+- **Through the API**, send the whole address as `slug`, or `folderId` with only the last
+  part. A slug whose folder does not exist is a `422` (`no_folder`): no folder is made for you.
+- **Only an empty folder can be deleted.** Pages in the bin do not count; they come back
+  without a folder.
+- An Editor makes, renames and deletes folders and moves pages, also published ones.
+
+**What your site must do.** Its route for a page must take several parts: `[...slug]` in
+Nuxt and Next.js, not `[slug]`. A client that follows redirects, as `fetch` does, gets the page
+from its old address, with its new `slug`. Send the visitor on when the two differ:
+
+```js
+const res = await fetch(`${RESOTONE_URL}/delivery/v1/page/${slug}`, {
+  headers: { Authorization: `Bearer ${key}` },
+})
+if (res.status === 404) return notFound()
+const page = await res.json()
+if (page.slug !== slug) return redirect(302, `/${page.slug}`)
+```
+
+A site that is built from [webhooks](docs/webhooks.md) reads `previousSlug` there and
+refreshes both addresses.
 
 ### Deleting content
 

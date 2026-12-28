@@ -141,7 +141,7 @@ func withDesc(p props, desc string) props {
 
 var (
 	typeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
-	slugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	slugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$`)
 )
 
 func decode(raw json.RawMessage, dst any) error {
@@ -430,7 +430,7 @@ func getTool(c *Client) Tool {
 		InputSchema: object(props{
 			"id":   str("Document id (UUID)."),
 			"type": str("Content type name. With slug, finds that document; alone, the type must be a singleton."),
-			"slug": str("Document slug, e.g. hello-world. Needs type."),
+			"slug": str("Document slug, the whole address: hello-world, or releases/midnat-havn for a page in a folder. Needs type."),
 		}),
 		ReadOnly: true,
 		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -459,7 +459,7 @@ func getTool(c *Client) Tool {
 				return json.RawMessage(b), err
 			}
 			if !slugRe.MatchString(a.Slug) {
-				return nil, usagef("slug %q is not a slug (lowercase a-z, 0-9, single hyphens)", a.Slug)
+				return nil, usagef("slug %q is not a slug (lowercase a-z, 0-9, single hyphens, and folders with a slash after each)", a.Slug)
 			}
 			return getBySlug(ctx, c, a.Type, a.Slug)
 		},
@@ -469,7 +469,7 @@ func getTool(c *Client) Tool {
 // getBySlug tries the published document first and, when there is none, looks
 // for a draft with that slug, so an agent can find what it just created.
 func getBySlug(ctx context.Context, c *Client, typ, slug string) (any, error) {
-	b, err := c.getJSON(ctx, asKey, "/api/v1/content/"+url.PathEscape(typ)+"/"+url.PathEscape(slug), nil)
+	b, err := c.getJSON(ctx, asKey, "/api/v1/content/"+url.PathEscape(typ)+"/"+slug, nil)
 	var ae *APIError
 	if err == nil || !errors.As(err, &ae) || ae.Status != http.StatusNotFound {
 		return json.RawMessage(b), err
@@ -511,7 +511,7 @@ func createTool(c *Client) Tool {
 		InputSchema: object(props{
 			"type":  str("Content type name."),
 			"title": str("Document title."),
-			"slug":  str("Lowercase a-z, 0-9 and single hyphens; unique within the type. Omit for a singleton type."),
+			"slug":  str("Lowercase a-z, 0-9 and single hyphens; unique within the type. To put the page in a folder that exists, write its address first: releases/midnat-havn. Omit for a singleton type."),
 			"body":  withDesc(props{"type": "object"}, "The type's fields as an object. Omit for an empty body."),
 		}, "type", "title"),
 		Handler: func(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -526,7 +526,7 @@ func createTool(c *Client) Tool {
 				return nil, usagef("title is required")
 			}
 			if a.Slug != "" && !slugRe.MatchString(a.Slug) {
-				return nil, usagef("slug %q is not a slug (lowercase a-z, 0-9, single hyphens)", a.Slug)
+				return nil, usagef("slug %q is not a slug (lowercase a-z, 0-9, single hyphens, and folders with a slash after each)", a.Slug)
 			}
 			body := map[string]any{"type": a.Type, "title": a.Title}
 			if a.Slug != "" {

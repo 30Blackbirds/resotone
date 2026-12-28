@@ -130,15 +130,15 @@ func NewRouter(d Deps) http.Handler {
 	mux.HandleFunc("GET /delivery/v1/schema", h.deliverySchema)
 	// Draft preview by preview-token (editor preview-mode). More specific than
 	// /{type}/{slug}, so wins.
-	mux.HandleFunc("GET /delivery/v1/preview/{type}/{slug}", h.previewDraft)
+	mux.HandleFunc("GET /delivery/v1/preview/{type}/{slug...}", h.previewDraft)
 	// Catalog: published documents of a type (e.g. /delivery/v1/course).
 	mux.HandleFunc("GET /delivery/v1/{type}", h.listPublished)
-	// A single published document by type + slug (e.g. a lesson/page).
-	mux.HandleFunc("GET /delivery/v1/{type}/{slug}", h.getPublished)
+	// A single published document by type + slug (e.g. a lesson/page). A slug is
+	// a whole address, so it may hold slashes: a page in a folder.
+	mux.HandleFunc("GET /delivery/v1/{type}/{slug...}", h.getPublished)
 	// The same document by type + id, for a consumer that holds a reference
-	// ({type, id}) and not a slug. by-id comes first, not after {type}: Go's mux
-	// refuses /{type}/by-id/{id} next to /preview/{type}/{slug}, since both
-	// match /preview/by-id/x and neither is more specific.
+	// ({type, id}) and not a slug. by-id comes first, not after {type}, where it
+	// would be a part of a slug.
 	mux.HandleFunc("GET /delivery/v1/by-id/{type}/{id}", h.getPublishedByID)
 	// The one published document of a singleton type, without an id or slug.
 	// "singleton" is a reserved doc-type name (schema.Load), so this literal
@@ -502,7 +502,19 @@ func (h *Handlers) getPublished(w http.ResponseWriter, r *http.Request) {
 	if typ != name && slug == schema.SingletonSlug(name) {
 		slug = schema.SingletonSlug(typ) // a renamed global component's slug follows its name
 	}
-	h.serveBySlug(w, r, tid, typ, slug, draft)
+	d, err := h.bySlug(r.Context(), tid, typ, slug, draft)
+	if errors.Is(err, content.ErrNotFound) {
+		var to string
+		if to, err = h.store.MovedTo(r.Context(), tid, typ, slug); err == nil {
+			h.redirect(w, r, to)
+			return
+		}
+	}
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	h.writeDocument(w, r, tid, d, draft)
 }
 
 // getSingleton serves a singleton type's one published document. 404 when the
@@ -518,22 +530,41 @@ func (h *Handlers) getSingleton(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errBody("not found"))
 		return
 	}
-	h.serveBySlug(w, r, tid, dt.Type, dt.Slug, draft)
-}
-
-// serveBySlug answers with the published document, or its draft for a caller
-// who may and does ask for it (wantsDraft).
-func (h *Handlers) serveBySlug(w http.ResponseWriter, r *http.Request, tid uuid.UUID, typ, slug string, draft bool) {
-	read := h.store.GetPublished
-	if draft {
-		read = h.draftBySlug
-	}
-	d, err := read(r.Context(), tid, typ, slug)
+	d, err := h.bySlug(r.Context(), tid, dt.Type, dt.Slug, draft)
 	if err != nil {
 		h.writeErr(w, err)
 		return
 	}
 	h.writeDocument(w, r, tid, d, draft)
+}
+
+// bySlug is the published document, or its draft for a caller who may and does
+// ask for it (wantsDraft).
+func (h *Handlers) bySlug(ctx context.Context, tid uuid.UUID, typ, slug string, draft bool) (content.Document, error) {
+	if draft {
+		return h.draftBySlug(ctx, tid, typ, slug)
+	}
+	return h.store.GetPublished(ctx, tid, typ, slug)
+}
+
+// redirect sends a request for an address a document had before to the one it
+// has now. It is never permanent: the document can move back, and another can
+// take the address. The body says the new address too, for a client that does
+// not follow redirects.
+func (h *Handlers) redirect(w http.ResponseWriter, r *http.Request, slug string) {
+	// Relative to the request, so it is right behind a proxy that serves the API
+	// below a path of its own. The slug is the last thing in the path, and the
+	// slashes that are written in it (not %2F) are levels to climb.
+	asked := strings.SplitN(r.URL.EscapedPath(), "/", 5) // "", delivery, v1, type, slug
+	to := strings.Repeat("../", strings.Count(asked[len(asked)-1], "/")) + slug
+	if r.URL.RawQuery != "" {
+		to += "?" + r.URL.RawQuery
+	}
+	if !mayPreview(r) {
+		setRevalidate(w, bodyETag([]byte(to)))
+	}
+	w.Header().Set("Location", to)
+	writeJSON(w, http.StatusTemporaryRedirect, map[string]any{"code": "moved", "type": r.PathValue("type"), "slug": slug})
 }
 
 func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {

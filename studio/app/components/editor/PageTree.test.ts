@@ -1,22 +1,23 @@
-// The page tree (US-R110, US-R127).
+// The page tree with its folders (US-R110, US-R111, US-R127).
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { Tag } from '~/composables/useTags'
-import type { TreeItem } from '~/utils/editor/types'
-import { album, tag } from '../../../test/fake'
+import type { PageFolder, TreeItem } from '~/utils/editor/types'
+import { album, band, tag } from '../../../test/fake'
 import { navigateTo, plugins, resetNuxt, stubNuxt, stubShell, track } from '~/test/nuxt'
 
 stubNuxt()
 const role = ref('editor')
 const project = ref({ id: 'p1' })
 const tree = vi.fn(async (_f: object): Promise<TreeItem[]> => [])
+const folders = vi.fn(async (): Promise<PageFolder[]> => [])
 let tags: Tag[] = []
 vi.stubGlobal('useWorkspace', () => ({ role, project, projectOpen: ref(true) }))
-vi.stubGlobal('useResonans', () => ({ editor: { tree } }))
+vi.stubGlobal('useResonans', () => ({ editor: { tree, folders } }))
 vi.mock('~/composables/useTags', async (real) => ({ ...(await real<object>()), useTags: () => ({ tags: async () => tags }) }))
 const { useShell } = await stubShell()
-const { usePagesChanged } = await import('~/composables/usePageActions')
+const { useNewPageFolder, usePagesChanged } = await import('~/composables/usePageActions')
 const PageTree = (await import('./PageTree.vue')).default
 const EditorStatusLamp = (await import('./StatusLamp.vue')).default
 const ShellStatusLamp = (await import('../shell/StatusLamp.vue')).default
@@ -38,6 +39,7 @@ const press = async (w: Tree, name: string) => {
 beforeEach(() => {
   resetNuxt()
   tree.mockReset().mockResolvedValue([])
+  folders.mockReset().mockResolvedValue([])
   role.value = 'editor'
   project.value = { id: 'p1' }
   tags = []
@@ -192,4 +194,84 @@ it('US-R209 AC-1: flags a document that breaks its component\'s rules', async ()
   expect(flagged).toHaveLength(1)
   expect(flagged[0]!.text()).toBe('Needs fixing before it can be published')
   expect(flagged[0]!.element.parentElement!.textContent).toContain(album(1).title)
+})
+
+describe('folders (US-R110 AC-3, AC-12)', () => {
+  const folder = (i: number, name: string, more: Partial<PageFolder> = {}): PageFolder => ({ id: `f${i}`, parentId: null, name, path: `f${i}`, pages: 0, published: 0, ...more })
+  const [first, second] = [band(0).name, band(1).name].sort((a, b) => a.localeCompare(b))
+  const inner = `${first} live`
+  const row = (w: Tree, name: string) => w.findAll('.pt__folder .pt__row').find((b) => b.get('.pt__title').text() === name)!
+  const toggle = async (w: Tree, name: string) => {
+    await row(w, name).trigger('click')
+    await flushPromises()
+  }
+  beforeEach(() => {
+    folders.mockResolvedValue([folder(1, second!), folder(0, first!), folder(2, inner, { parentId: 'f0', path: 'f0/f2' })])
+    tree.mockResolvedValue([item(0), item(1, { folderId: 'f0' }), item(2, { folderId: 'f2' })])
+  })
+
+  it('AC-3, US-R126 AC-6: shows folders first, by name, and opens and closes them, one level in the next', async () => {
+    const w = await make()
+    expect(titles(w)).toEqual([first, second, item(0).title])
+    expect(row(w, first!).attributes('aria-expanded')).toBe('false')
+    await toggle(w, first!)
+    expect(row(w, first!).attributes('aria-expanded')).toBe('true')
+    expect(titles(w)).toEqual([first, inner, item(1).title, second, item(0).title])
+    // A list in the list: a screen reader says how deep it is.
+    expect(row(w, inner).element.closest('ul')!.parentElement!.closest('ul')).not.toBeNull()
+    await toggle(w, first!)
+    expect(titles(w)).toEqual([first, second, item(0).title])
+  })
+
+  it('AC-3: says when a folder holds nothing', async () => {
+    const w = await make()
+    expect(w.text()).not.toContain('No pages in this folder')
+    await toggle(w, second!)
+    expect(w.text()).toContain('No pages in this folder')
+  })
+
+  it('AC-3: opens to the page that is open, and remembers what is open for the next page', async () => {
+    const w = await make({ currentId: 'd2' })
+    expect(titles(w)).toContain(item(2).title)
+    await toggle(w, second!)
+    w.unmount()
+    const next = await make({ currentId: 'd0' })
+    expect(titles(next)).toContain(item(2).title)
+    expect(next.text()).toContain('No pages in this folder')
+  })
+
+  it('AC-3: a search opens the folders that hold a match and leaves out the others', async () => {
+    const w = await make()
+    tree.mockResolvedValue([item(2, { folderId: 'f2' })])
+    await w.get('select').setValue('page')
+    await flushPromises()
+    expect(titles(w)).toEqual([first, inner, item(2).title])
+    await toggle(w, first!)
+    expect(titles(w)).toEqual([first])
+    tree.mockResolvedValue([item(0), item(1, { folderId: 'f0' })])
+    await w.get('select').setValue('')
+    await flushPromises()
+    // Closed again, as it was before the search.
+    expect(titles(w)).toEqual([first, second, item(0).title])
+  })
+
+  it('US-R111 AC-8: the folder that was opened last is where a new page goes', async () => {
+    const w = await make()
+    const { target } = useNewPageFolder()
+    await toggle(w, first!)
+    expect(target.value).toBe('f0')
+    expect(row(w, first!).attributes('aria-current')).toBe('true')
+    await toggle(w, first!)
+    expect(target.value).toBeNull()
+  })
+
+  it('AC-12: the head and a folder have what makes folders, not for a Viewer', async () => {
+    const w = await make()
+    expect(button(w, 'New folder')).toBeDefined()
+    expect(button(w, `Actions for the folder ${first}`)).toBeDefined()
+    const viewer = await make({ canEdit: false })
+    expect(titles(viewer)).toContain(first)
+    expect(button(viewer, 'New folder')).toBeUndefined()
+    expect(button(viewer, `Actions for the folder ${first}`)).toBeUndefined()
+  })
 })

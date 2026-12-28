@@ -9,6 +9,7 @@ import type { DraftInput, EditorDocument } from '~/utils/editor/types'
 import { cloneJson } from '~/utils/cloneJson'
 import { problemsFrom, type Problem } from '~/utils/components'
 import { apiError, conflictOf, describe, isSlugRefusal, type ApiError } from '~/utils/editor/errors'
+import { lastPart } from '~/utils/editor/folders'
 import { draftPatch, isDirty, type Editable } from '~/utils/editor/dirty'
 import { carryOver } from '~/utils/editor/carryOver'
 import { undoField, type FieldRef } from '~/utils/editor/fieldRef'
@@ -43,7 +44,7 @@ const BURST_MS = 800
 /** `prepare` readies the body of a document before it is shown. What it adds is
  *  not a change of the person's, and is saved with the first one. */
 export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, prepare: (body: Editable['body'], d: EditorDocument) => Editable['body'] = (b) => b) {
-  const editable = (d: EditorDocument): Editable => ({ title: d.title, slug: d.slug, body: prepare(cloneJson(d.body ?? {}), d) })
+  const editable = (d: EditorDocument): Editable => ({ title: d.title, slug: lastPart(d.slug), body: prepare(cloneJson(d.body ?? {}), d) })
   const doc = ref<EditorDocument | null>(null)
   const current = ref<Editable>({ title: '', slug: '', body: {} })
   const busy = ref<'' | 'load' | 'save' | 'publish' | 'unpublish' | 'discard' | 'restore' | 'schedule' | 'tags'>('')
@@ -146,7 +147,10 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
    *  then runs `again`, the whole action the save was part of. */
   async function save(again: () => unknown = save): Promise<boolean> {
     if (!doc.value || !dirty.value) return true
-    const patch = draftPatch(saved.value!, current.value)
+    const patch: DraftInput = draftPatch(saved.value!, current.value)
+    // The slug here is the last part; the folder is the one the page is in, also
+    // when it got another name since.
+    if (patch.slug !== undefined) patch.folderId = doc.value.folderId ?? null
     const stored = await run('save', 'save', () => api.saveDraft(id(), { ...patch, baseVersion: doc.value!.version }))
     if (!stored) {
       // A conflict is settled in its own dialog; saving again would only meet it again.
@@ -225,14 +229,15 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
     notice.value = { kind: 'success', text: t('Schedule cancelled') }
   }
 
-  /** The page was renamed and saved as `d` by the page's menu. What is not
-   *  saved here stays, with the new title in it. */
+  /** The page was saved as `d` from outside the editor: a new title, or another
+   *  address. What is not saved here stays, with that in it. */
   function renamed(d: EditorDocument) {
     const [before, mine] = [doc.value, current.value]
     const kept = dirty.value
-    record(ALL)
+    // A move changes nothing that can be undone here.
+    if (before && isDirty(editable(before), editable(d))) record(ALL)
     take(d)
-    if (kept && before) current.value = carryOver(before, d, mine)
+    if (kept && before) current.value = carryOver(editable(before), editable(d), mine)
   }
 
   /** Tags are live at once and no part of the draft: what is typed stays. */

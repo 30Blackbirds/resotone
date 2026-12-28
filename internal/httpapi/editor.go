@@ -11,10 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
@@ -37,6 +35,10 @@ func (h *Handlers) editorRoutes() []Route {
 	)
 	return []Route{
 		{"GET /api/v1/documents/tree", viewer, h.documentTree},
+		{"GET /api/v1/document-folders", viewer, h.listFolders},
+		{"POST /api/v1/document-folders", editor, h.createFolder},
+		{"PATCH /api/v1/document-folders/{id}", editor, h.renameFolder},
+		{"DELETE /api/v1/document-folders/{id}", editor, h.deleteFolder},
 		{"GET /api/v1/documents/{id}/draft", viewer, h.getDraft},
 		{"PUT /api/v1/documents/{id}/draft", editor, h.saveDraft},
 		{"POST /api/v1/documents/{id}/publish", publisher, h.publishDraft},
@@ -83,6 +85,9 @@ func (h *Handlers) editorTarget(w http.ResponseWriter, r *http.Request) (uuid.UU
 func (h *Handlers) writeEditorErr(w http.ResponseWriter, err error) {
 	var vc *content.VersionConflictError
 	var st *content.SlugTakenError
+	if writeFolderErr(w, err) {
+		return
+	}
 	switch {
 	case errors.As(err, &vc):
 		writeJSON(w, http.StatusConflict, map[string]any{
@@ -188,8 +193,10 @@ func (h *Handlers) getDraft(w http.ResponseWriter, r *http.Request) {
 }
 
 type draftBody struct {
-	Title       *string          `json:"title"`
+	Title *string `json:"title"`
+	// Slug is the whole address, or only its last part next to folderId.
 	Slug        *string          `json:"slug"`
+	FolderID    folderChoice     `json:"folderId"`
 	Body        *json.RawMessage `json:"body"`
 	BaseVersion *int             `json:"baseVersion"`
 }
@@ -211,12 +218,19 @@ func (h *Handlers) saveDraft(w http.ResponseWriter, r *http.Request) {
 
 // storeDraft checks a draft and stores it, and answers with the document.
 func (h *Handlers) storeDraft(w http.ResponseWriter, r *http.Request, tid, id uuid.UUID, in draftBody) {
-	if in.Body != nil {
-		cur, err := h.editorial.Draft(r.Context(), tid, id)
-		if err != nil {
+	var cur content.EditorDocument
+	if in.Body != nil || in.Slug != nil || in.FolderID.to != nil {
+		var err error
+		if cur, err = h.editorial.Draft(r.Context(), tid, id); err != nil {
 			h.writeEditorErr(w, err)
 			return
 		}
+	}
+	if dt, _ := schema.FromContext(r.Context()).DocType(cur.Type); dt.Singleton && (in.FolderID.to != nil || (in.Slug != nil && *in.Slug != cur.Slug)) {
+		writeNotInFolder(w)
+		return
+	}
+	if in.Body != nil {
 		if err := schema.ValidateDocument(schema.FromContext(r.Context()), cur.Type, *in.Body); err != nil {
 			writeInvalidValue(w, err)
 			return
@@ -231,7 +245,7 @@ func (h *Handlers) storeDraft(w http.ResponseWriter, r *http.Request, tid, id uu
 		in.Body = &clean
 	}
 	d, err := h.editorial.SaveDraft(r.Context(), tid, id, content.DraftInput{
-		Title: in.Title, Slug: in.Slug, Body: in.Body, BaseVersion: in.BaseVersion,
+		Title: in.Title, Slug: in.Slug, Folder: in.FolderID.to, Body: in.Body, BaseVersion: in.BaseVersion,
 	})
 	if err != nil {
 		h.writeEditorErr(w, err)
@@ -720,9 +734,10 @@ func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The slug is the whole address, so the copy is in the same folder.
 	d, err := h.createUnique(r, tid, content.CreateInput{Type: src.Type, Title: in.Title, Body: body, Tags: src.Tags}, src.Slug+"-copy")
 	if err != nil {
-		h.writeErr(w, err)
+		h.writeEditorErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, d)
@@ -736,10 +751,17 @@ func titleOf(f schema.Field, body json.RawMessage, locale string) string {
 }
 
 // createUnique creates in with base as its slug, or base-2, base-3 ... when
-// that is taken (US-R111).
+// that is taken (US-R111). With a folder in in, base is only the last part.
 func (h *Handlers) createUnique(r *http.Request, tid uuid.UUID, in content.CreateInput, base string) (content.Document, error) {
 	if base == "" {
 		base = "untitled"
+	}
+	if in.FolderID != nil {
+		path, err := h.folderPath(r.Context(), tid, *in.FolderID)
+		if err != nil {
+			return content.Document{}, err
+		}
+		base, in.FolderID = path+"/"+base, nil
 	}
 	for _, in.Slug = range content.SlugCandidates(base) {
 		d, err := h.store.Create(r.Context(), tid, in)
@@ -748,20 +770,4 @@ func (h *Handlers) createUnique(r *http.Request, tid uuid.UUID, in content.Creat
 		}
 	}
 	return content.Document{}, content.ErrSlugConflict
-}
-
-var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
-
-// Slugify makes a slug from a title: lower case, accents removed, every run of
-// other characters one dash (US-R111). It is what the Studio's slugify does.
-func Slugify(title string) string {
-	// Danish letters first, so "å" reads "aa" before accents are dropped.
-	s := strings.NewReplacer("æ", "ae", "ø", "oe", "å", "aa", "ß", "ss").Replace(strings.ToLower(title))
-	var b strings.Builder
-	for _, r := range norm.NFD.String(s) {
-		if !unicode.Is(unicode.Mn, r) {
-			b.WriteRune(r)
-		}
-	}
-	return content.TrimSlug(strings.Trim(nonSlug.ReplaceAllString(b.String(), "-"), "-"), 200)
 }

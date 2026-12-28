@@ -60,14 +60,14 @@ func record(ctx context.Context, tx pgx.Tx, ev Event, only uuid.UUID) error {
 		          else id = $10 end
 		), ev as (
 		  insert into resonans_app.webhook_events
-		    (id, tenant_id, event_type, content_type, document_id, slug, locales, version, editor)
-		  select $2, $1, $3, $4, $5, $6, $7, $8, $9
+		    (id, tenant_id, event_type, content_type, document_id, slug, locales, version, editor, previous_slug)
+		  select $2, $1, $3, $4, $5, $6, $7, $8, $9, $11
 		  where exists (select 1 from wanted)
 		  returning id
 		)
 		insert into resonans_app.webhook_deliveries (tenant_id, event_id, target_id)
 		select $1, ev.id, wanted.id from ev, wanted`,
-		ev.TenantID, ev.ID, ev.Type, ev.DocType, document, ev.Slug, locales, ev.Version, ev.Editor, nullUUID(only))
+		ev.TenantID, ev.ID, ev.Type, ev.DocType, document, ev.Slug, locales, ev.Version, ev.Editor, nullUUID(only), ev.PreviousSlug)
 	if err != nil {
 		return fmt.Errorf("webhooks: record event: %w", err)
 	}
@@ -158,7 +158,7 @@ func (q *PostgresQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, 
 			  returning d.id, d.attempts, d.event_id, d.target_id
 			)
 			select c.id, c.attempts,
-			       e.id, e.event_type, e.content_type, e.document_id, e.slug, e.locales, e.version, e.editor, e.occurred_at,
+			       e.id, e.event_type, e.content_type, e.document_id, e.slug, e.previous_slug, e.locales, e.version, e.editor, e.occurred_at,
 			       `+prefixed("t", columns)+`
 			from claimed c
 			join resonans_app.webhook_events e on e.tenant_id = $1 and e.id = c.event_id
@@ -176,7 +176,7 @@ func (q *PostgresQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, 
 			)
 			j.Event.TenantID = tenant
 			if err := rows.Scan(&j.DeliveryID, &j.Attempt,
-				&j.Event.ID, &j.Event.Type, &j.Event.DocType, &document, &j.Event.Slug, &j.Event.Locales,
+				&j.Event.ID, &j.Event.Type, &j.Event.DocType, &document, &j.Event.Slug, &j.Event.PreviousSlug, &j.Event.Locales,
 				&j.Event.Version, &j.Event.Editor, &j.Event.OccurredAt,
 				&t.ID, &t.TenantID, &t.Name, &t.URL, &t.Enabled, &t.Events, &t.ContentTypes, &t.BodyMode,
 				&t.SecretSealed, &t.SecretHint, &t.HeaderName, &t.HeaderSealed, &t.HeaderHint, &t.CreatedAt, &t.UpdatedAt,
@@ -229,7 +229,7 @@ func (q *PostgresQueue) Log(ctx context.Context, tenant, target uuid.UUID, limit
 		rows, err := tx.Query(ctx, `
 			select d.id, d.target_id, d.state, d.attempts, d.next_attempt_at, d.last_status, d.last_error,
 			       d.last_duration_ms, d.created_at, d.updated_at, d.completed_at,
-			       e.id, e.event_type, e.content_type, e.document_id, e.slug, e.version, e.occurred_at
+			       e.id, e.event_type, e.content_type, e.document_id, e.slug, e.previous_slug, e.version, e.occurred_at
 			from resonans_app.webhook_deliveries d
 			join resonans_app.webhook_events e on e.tenant_id = d.tenant_id and e.id = d.event_id
 			where d.tenant_id = $1 and d.target_id = $2
@@ -246,7 +246,7 @@ func (q *PostgresQueue) Log(ctx context.Context, tenant, target uuid.UUID, limit
 			)
 			if err := rows.Scan(&d.ID, &d.TargetID, &d.State, &d.Attempts, &next, &d.LastStatus, &d.LastError,
 				&d.LastDuration, &d.CreatedAt, &d.UpdatedAt, &d.CompletedAt,
-				&d.Event.ID, &d.Event.Type, &d.Event.ContentType, &d.Event.DocumentID, &d.Event.Slug,
+				&d.Event.ID, &d.Event.Type, &d.Event.ContentType, &d.Event.DocumentID, &d.Event.Slug, &d.Event.PreviousSlug,
 				&d.Event.Version, &d.Event.OccurredAt); err != nil {
 				return fmt.Errorf("webhooks: log scan: %w", err)
 			}

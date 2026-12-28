@@ -32,6 +32,9 @@ and posts only to that origin. The bridge accepts messages only from
 1. **Preview route.** Add a route matching the tenant's preview URL template,
    for example `/preview/{type}/{slug}?token={token}&locale={locale}`. Render the
    draft server-side from `GET /delivery/v1/preview/{type}/{slug}?token=…&locale=…`.
+   The slug of a page in a folder has `/` in it (`releases/midnat-havn`), so the route
+   must take several parts: `[...slug]` in Nuxt and Next.js. The same goes for the site's
+   own route for a page.
    The token is scoped to one tenant, type, and slug, and expires after 15 minutes.
    Send `Cache-Control: no-store`.
 2. **Frame protection.** On the preview route only, send

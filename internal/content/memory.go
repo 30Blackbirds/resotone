@@ -22,6 +22,8 @@ type MemoryStore struct {
 	versions  []Version
 	drafts    map[uuid.UUID]draftRow
 	schedules map[uuid.UUID]memSchedule
+	folders   map[uuid.UUID]memFolder
+	addresses []oldAddress
 	// liveNames are the names that documents of renamed global components are
 	// delivered under until they are published again (documents.live_name).
 	liveNames map[uuid.UUID]string
@@ -40,6 +42,7 @@ func NewMemoryStore() *MemoryStore {
 		drafts:    make(map[uuid.UUID]draftRow),
 		liveNames: make(map[uuid.UUID]string),
 		schedules: make(map[uuid.UUID]memSchedule),
+		folders:   make(map[uuid.UUID]memFolder),
 		now:       time.Now,
 		newUUID:   uuid.New,
 	}
@@ -223,13 +226,16 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	folder, slug, err := s.mfolders(tenantID).place(in.placement(), in.Slug)
+	if err != nil {
+		return Document{}, err
+	}
 	// Only LIVE documents reserve a slug — the same rule the partial unique
 	// index enforces in Postgres (migrations/0008). A page in the bin must not
-	// block recreating it, or the bin becomes a trap instead of an undo.
-	for _, d := range s.byID {
-		if d.TenantID == tenantID && d.Dataset == DefaultDataset && d.Type == in.Type && d.Slug == in.Slug && d.DeletedAt == nil {
-			return Document{}, ErrSlugConflict
-		}
+	// block recreating it, or the bin becomes a trap instead of an undo. An
+	// address a page takes at its next publish is taken too.
+	if err := s.mslugFree(Document{TenantID: tenantID, Dataset: DefaultDataset, Type: in.Type}, slug); err != nil {
+		return Document{}, err
 	}
 	if err := s.checkTags(tenantID, in.Tags); err != nil {
 		return Document{}, err
@@ -241,7 +247,8 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 		TenantID:  tenantID,
 		Dataset:   DefaultDataset,
 		Type:      in.Type,
-		Slug:      in.Slug,
+		Slug:      slug,
+		FolderID:  folder,
 		Title:     in.Title,
 		Body:      append(json.RawMessage(nil), in.Body...),
 		Status:    StatusDraft,
@@ -272,6 +279,7 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	if err := in.allowed(d); err != nil {
 		return Document{}, err
 	}
+	was := d
 	if in.Type != nil {
 		d.Type = *in.Type
 	}
@@ -292,7 +300,7 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	s.byID[id] = d
 	if d.Status == StatusPublished {
 		s.mhistory(ctx, d, ActionPublished, d.Title, d.Slug, d.Body, d.Status)
-		s.emit(ctx, EventPublished, d)
+		s.emit(ctx, EventPublished, was, d)
 	}
 	return readDoc(ctx, d), nil
 }
@@ -372,7 +380,7 @@ func (s *MemoryStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, dr
 	d.UpdatedAt = now
 	s.byID[id] = d
 	if d.Status == StatusPublished {
-		s.emit(ctx, EventDeleted, d)
+		s.emit(ctx, EventDeleted, d, d)
 	}
 	return readDoc(ctx, d), nil
 }
@@ -395,12 +403,21 @@ func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID, slug 
 		return Document{}, ErrNotDeleted
 	}
 	_, own, _ := st.current()
-	if slug == "" {
+	to := &Placement{ID: st.doc.FolderID}
+	if slug != "" {
+		to = nil
+	} else {
 		slug = own
+	}
+	folder, slug, err := s.mfolders(tenantID).place(to, slug)
+	if err != nil {
+		return Document{}, err
 	}
 	if err := s.mslugFree(st.doc, slug); err != nil {
 		return Document{}, s.mwithFreeSlug(st.doc, slug, err)
 	}
+	st.doc.FolderID = folder
+	s.mmoveTo(id, folder)
 	if st.doc.Status == StatusPublished || slug != own {
 		if st.doc, err = s.mtoDraft(ctx, st, slug, ActionRestored); err != nil {
 			return Document{}, err
@@ -429,6 +446,7 @@ func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) error {
 	delete(s.drafts, id)
 	delete(s.schedules, id)
 	delete(s.liveNames, id)
+	s.addresses = slices.DeleteFunc(s.addresses, func(a oldAddress) bool { return a.document == id })
 	s.versions = slices.DeleteFunc(s.versions, func(v Version) bool { return v.DocumentID == id })
 	return nil
 }

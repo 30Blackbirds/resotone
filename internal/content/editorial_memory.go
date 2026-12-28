@@ -152,7 +152,12 @@ func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string,
 	delete(s.drafts, d.ID)
 	delete(s.liveNames, d.ID)
 	s.mhistory(ctx, d, action, d.Title, d.Slug, d.Body, d.Status)
-	s.emit(ctx, EventPublished, d)
+	was := ""
+	if st.doc.Status == StatusPublished {
+		was = st.doc.Slug
+	}
+	s.mkeepAddress(was, d)
+	s.emit(ctx, EventPublished, st.doc, d)
 	return readDoc(ctx, d), nil
 }
 
@@ -160,7 +165,7 @@ func (s *MemoryStore) munpublish(ctx context.Context, st editState) (Document, e
 	_, slug, _ := st.current()
 	d, err := s.mtoDraft(ctx, st, slug, ActionUnpublished)
 	if err == nil && st.doc.Status == StatusPublished {
-		s.emit(ctx, EventUnpublished, d)
+		s.emit(ctx, EventUnpublished, st.doc, d)
 	}
 	return d, err
 }
@@ -234,10 +239,21 @@ func (s *MemoryStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, in 
 		if in.Slug != nil {
 			slug = *in.Slug
 		}
+		folder := st.doc.FolderID
+		if in.Slug != nil || in.Folder != nil {
+			var err error
+			if folder, slug, err = s.mfolders(tenantID).place(in.Folder, slug); err != nil {
+				return err
+			}
+		}
 		if in.Body != nil {
 			body = *in.Body
 		}
-		return s.mwriteDraft(ctx, st, title, slug, body, ActionSaved)
+		if err := s.mwriteDraft(ctx, st, title, slug, body, ActionSaved); err != nil {
+			return err
+		}
+		s.mmoveTo(id, folder)
+		return nil
 	})
 }
 
@@ -266,8 +282,24 @@ func (s *MemoryStore) Discard(ctx context.Context, tenantID, id uuid.UUID, base 
 		if st.doc.Status != StatusPublished || st.draft == nil {
 			return ErrNothingToDiscard
 		}
-		delete(s.drafts, id)
+		folder, slug, err := s.mfolders(tenantID).place(nil, st.doc.Slug)
+		var gone *NoFolderError
+		if errors.As(err, &gone) {
+			folder, slug, err = st.doc.FolderID, st.draft.Slug, nil
+			if sameContent(st.doc, st.draft.Title, st.doc.Slug, st.draft.Body) {
+				err = ErrNothingToDiscard
+			}
+		}
+		if err != nil {
+			return err
+		}
+		s.mmoveTo(id, folder)
 		d := s.byID[id]
+		if slug == d.Slug {
+			delete(s.drafts, id)
+		} else {
+			s.drafts[id] = draftRow{Title: d.Title, Slug: slug, Body: append(json.RawMessage(nil), d.Body...), Editor: changeFrom(ctx).Editor, UpdatedAt: s.now().UTC()}
+		}
 		d.Version++
 		s.byID[id] = d
 		s.mhistory(ctx, d, ActionDiscarded, st.draft.Title, st.draft.Slug, st.draft.Body, StatusChanged)
@@ -385,7 +417,7 @@ func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter
 		if d.TenantID != tenantID || d.DeletedAt != nil || (f.Type != "" && d.Type != f.Type) || !d.HasTags(f.Tags) {
 			continue
 		}
-		it := TreeItem{ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug, Status: d.Status, UpdatedAt: d.UpdatedAt}
+		it := TreeItem{ID: d.ID, Type: d.Type, Title: d.Title, Slug: d.Slug, FolderID: d.FolderID, Status: d.Status, UpdatedAt: d.UpdatedAt}
 		body := d.Body
 		if dr, ok := s.drafts[d.ID]; ok {
 			it.Title, it.Slug, it.UpdatedAt = dr.Title, dr.Slug, dr.UpdatedAt

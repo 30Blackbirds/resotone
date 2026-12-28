@@ -221,7 +221,7 @@ func (h *Handlers) Routes() []Route {
 		// Documents — tenant-scoped authoring.
 		{"GET /api/v1/documents", viewer, h.listDocuments},
 		{"GET /api/v1/documents/{id}", viewer, h.getDocument},
-		{"GET /api/v1/content/{type}/{slug}", viewer, h.getPublished},
+		{"GET /api/v1/content/{type}/{slug...}", viewer, h.getPublished},
 		// The one document of a singleton type, draft or published, without an
 		// id or slug.
 		{"GET /api/v1/singleton/{type}", viewer, h.getSingleton},
@@ -860,6 +860,10 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, errBody("singleton type "+in.Type+" has the fixed slug "+dt.Slug))
 			return
 		}
+		if in.FolderID != nil {
+			writeNotInFolder(w)
+			return
+		}
 		in.Slug = dt.Slug
 		if in.Title == "" {
 			in.Title = in.Type
@@ -884,7 +888,7 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 	if in.Slug == "" && !singleton {
 		// The editor's "New document" asks for a title only: the slug comes
 		// from it and is made unique (US-R111).
-		d, err = h.createUnique(r, tid, in, Slugify(in.Title))
+		d, err = h.createUnique(r, tid, in, content.Slugify(in.Title))
 	} else {
 		d, err = h.store.Create(r.Context(), tid, in)
 	}
@@ -893,7 +897,7 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.writeErr(w, err)
+		h.writeEditorErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, d)
@@ -1071,7 +1075,7 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, content.ErrInvalidTag):
 		writeJSON(w, http.StatusUnprocessableEntity, errBody("invalid tag: lowercase a-z, 0-9, '-' and '_' (1-63 chars)"))
 	case errors.Is(err, content.ErrInvalidSlug):
-		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "invalid_slug", "error": "A slug can only have lowercase letters a-z, digits and single hyphens, at most 200 characters"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "invalid_slug", "error": "A slug can only have lowercase letters a-z, digits and single hyphens, and folders with a slash after each, at most 200 characters"})
 	case errors.Is(err, content.ErrInvalid):
 		writeJSON(w, http.StatusBadRequest, errBody("invalid input"))
 	default:

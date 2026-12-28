@@ -90,17 +90,23 @@ Feature: Create a document
     And I see "Ask an administrator"
     And I see no button "Open Components"
 
-  @AC-8 @fail
+  @AC-8
   Scenario: A new page goes in the folder selected in the page tree
-    # Known gap: the page tree has no folders.
     Given I have an organisation with a project
     And the project has a page that is a draft
+    And the project has a folder
     And I am signed in in this browser
     And I open the project
     When I open the page in the editor
-    And I select a folder in the page tree
+    And I select the folder in the page tree
     And I press "New document"
-    Then I can create a page
+    Then the dialog has the folder chosen
+    And the dialog passes the accessibility check
+    When I choose the content type
+    And I give the page a title
+    And I press "Create"
+    Then the new page is open in the editor as "Draft"
+    And the new page is in the folder
 
   @AC-10
   Scenario: When creating fails, the text stays and Studio says what went wrong

@@ -25,6 +25,7 @@ import { saveRefusal } from '~/utils/shell'
 import { tabLabel } from '~/utils/names'
 import { documentTitle } from '~/utils/fieldLayout'
 import { withKeys } from '~/utils/editor/componentTree'
+import { joinSlug, splitSlug } from '~/utils/editor/folders'
 import { focusField } from '~/utils/editor/focusField'
 import type { Comment, Member, TreeItem } from '~/utils/editor/types'
 import { fieldAt, MARK_EMPTY, problemText, type Problem } from '~/utils/components'
@@ -85,12 +86,15 @@ watch(() => [doc.value?.status, savedTitle.value, doc.value?.schedule?.publishAt
 useOpenPage({
   id: () => id.value,
   version: () => doc.value?.version,
+  folder: () => doc.value?.folderId,
   dirty: () => ed.dirty.value,
   save: () => ed.save(),
   renamed: ed.renamed,
   release: leave.release,
 })
-const pageRef = computed<PageRef>(() => ({ id: doc.value!.id, type: doc.value!.type, title: title.value, slug: doc.value!.slug, status: doc.value!.status }))
+const pageRef = computed<PageRef>(() => ({ id: doc.value!.id, type: doc.value!.type, title: title.value, slug: doc.value!.slug, folderId: doc.value!.folderId, status: doc.value!.status }))
+/** The address as it is on screen: the folder's part, and the last one typed. */
+const slug = computed(() => joinSlug(splitSlug(doc.value?.slug ?? '').folder, ed.current.value.slug))
 async function setTags(tags: string[]) {
   if (await ed.setTags(tags)) track('document.tags_changed', { count: tags.length })
 }
@@ -169,7 +173,7 @@ const loadEnvelope = debounce(async () => {
   try {
     const env = await previewEnvelope({
       type: doc.value!.type,
-      slug: ed.current.value.slug,
+      slug: slug.value,
       title: ed.current.value.title,
       locale: locale.value,
       body: body.value,
@@ -185,7 +189,7 @@ const loadEnvelope = debounce(async () => {
 function scheduleEnvelope() {
   if (visual.value && doc.value) loadEnvelope()
 }
-watch([() => ed.current.value, visual, locale], scheduleEnvelope, { deep: true, immediate: true })
+watch([() => ed.current.value, slug, visual, locale], scheduleEnvelope, { deep: true, immediate: true })
 onBeforeUnmount(() => loadEnvelope.cancel())
 
 // --- Selection ---
@@ -328,7 +332,7 @@ function onPreviewText(envPath: string, value: string) {
           class="ed__stage"
           :settings="previewSettings ?? { previewUrl: '', previewOrigin: '', previewReady: false }"
           :type="doc.type"
-          :slug="ed.current.value.slug"
+          :slug="slug"
           :envelope="envelope"
           :selected="selectedInPreview"
           :doc-fields="docType?.fields || []"

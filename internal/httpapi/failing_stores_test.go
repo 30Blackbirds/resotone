@@ -49,6 +49,10 @@ func (failingContent) GetPublished(context.Context, uuid.UUID, string, string) (
 	return content.Document{}, errStoreDown
 }
 
+func (failingContent) MovedTo(context.Context, uuid.UUID, string, string) (string, error) {
+	return "", errStoreDown
+}
+
 func (failingContent) GetBySlug(context.Context, uuid.UUID, string, string) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }
@@ -138,6 +142,20 @@ func (failingContent) Purge(context.Context, uuid.UUID, uuid.UUID) error { retur
 func (failingContent) Restore(context.Context, uuid.UUID, uuid.UUID, string) (content.Document, error) {
 	return content.Document{}, errStoreDown
 }
+
+func (failingContent) Folders(context.Context, uuid.UUID) ([]content.Folder, error) {
+	return nil, errStoreDown
+}
+
+func (failingContent) CreateFolder(context.Context, uuid.UUID, string, *uuid.UUID) (content.Folder, error) {
+	return content.Folder{}, errStoreDown
+}
+
+func (failingContent) RenameFolder(context.Context, uuid.UUID, uuid.UUID, string) (content.Folder, error) {
+	return content.Folder{}, errStoreDown
+}
+
+func (failingContent) DeleteFolder(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
 type failingMedia struct{}
 
@@ -406,6 +424,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PATCH /api/v1/tags/{tag}":                       `{"label":"` + pressLabel + `"}`,
 		"POST /api/v1/asset-folders":                     `{"name":"x"}`,
 		"PATCH /api/v1/asset-folders/{id}":               `{"name":"x"}`,
+		"POST /api/v1/document-folders":                  `{"name":"x"}`,
+		"PATCH /api/v1/document-folders/{id}":            `{"name":"x"}`,
 		"PUT /api/v1/documents/{id}/draft":               `{"title":"x"}`,
 		"POST /api/v1/documents/{id}/rename":             `{"title":"x"}`,
 		"POST /api/v1/documents/{id}/schedule":           `{"publishAt":"2099-01-01T00:00:00Z"}`,
@@ -426,7 +446,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		path = strings.NewReplacer("{id}", "00000000-0000-0000-0000-000000000001", "{type}", "post",
-			"{slug}", "hello", "{version}", "1", "{commentId}", "00000000-0000-0000-0000-000000000002", "{list}", "genres", "{value}", rockValue, "{tag}", pressTag, "{field}", "x").Replace(path)
+			"{slug...}", "hello", "{version}", "1", "{commentId}", "00000000-0000-0000-0000-000000000002", "{list}", "genres", "{value}", rockValue, "{tag}", pressTag, "{field}", "x").Replace(path)
 		loggedBefore := strings.Count(logBuf.String(), "10.0.0.7")
 		var w *httptest.ResponseRecorder
 		if isUpload(rt.Pattern) {
@@ -459,8 +479,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 113 {
-		t.Fatalf("checked %d store routes, want 113 (120 routes, 7 not walked here)", checked)
+	if checked != 117 {
+		t.Fatalf("checked %d store routes, want 117 (124 routes, 7 not walked here)", checked)
 	}
 }
 

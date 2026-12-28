@@ -116,12 +116,13 @@ plus the target's own extra header, if it has one. It can never replace one of t
 | `type` | `published`, `unpublished`, `deleted` or `test`. |
 | `tenant` | The tenant the document belongs to. |
 | `contentType`, `documentId`, `slug` | The document. `documentId` is `null` for a test. |
+| `previousSlug` | Only when a publish changed the live address: the one the document had until now. It redirects to the new one, so refresh both. |
 | `locales` | The languages the document has text in after the change. Not a list of what this change touched. |
 | `version` | The document's version after the change. |
 | `editor` | Who made the change: the user's id in Resotone, or the token's subject where there is no user record. Never a name or an email. |
 | `occurredAt` | When the change happened. |
 
-These ten fields are the whole payload. There is no title, no body and no field value in it.
+These eleven fields are the whole payload, and `previousSlug` is left out when the address is the same. There is no title, no body and no field value in it.
 Treat it as a hint about where to look, and read the document through the delivery API
 (`GET /delivery/v1/by-id/{type}/{id}`, or by slug). For `unpublished` and `deleted` that read
 answers 404, which is the fact you are being told.
@@ -133,7 +134,8 @@ a request with a secret is still signed.
 
 ### Body: `github_dispatch`
 
-The same payload, wrapped the way GitHub's `repository_dispatch` endpoint requires:
+The same payload, wrapped the way GitHub's `repository_dispatch` endpoint requires. It has no
+`previousSlug`, because GitHub takes at most ten fields:
 
 ```json
 {

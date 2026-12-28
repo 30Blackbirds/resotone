@@ -9,7 +9,7 @@ import { escape } from './common'
 import { project } from './globals'
 
 /** The content type most scenarios use: one plain text field. */
-const TYPE = 'release'
+export const TYPE = 'release'
 /** A content type whose page holds a component with two required fields. */
 export const CAMPAIGN = 'campaign'
 
@@ -25,7 +25,7 @@ export const subject = (world: World): Subject => {
   return s
 }
 
-const NEW_TITLE = album(3).title
+export const NEW_TITLE = album(3).title
 const TYPED = text(0)
 const TYPED_LATER = text(1)
 
@@ -148,7 +148,7 @@ When('I run {string} from the command palette', async ({ page }, action: string)
   await page.getByRole('option', { name: action, exact: true }).click()
 })
 
-const newPage = (page: Page) => page.getByRole('dialog', { name: 'New document' })
+export const newPage = (page: Page) => page.getByRole('dialog', { name: 'New document' })
 const typeChoice = (page: Page) => newPage(page).getByRole('combobox', { name: /^Content type/ })
 const newTitle = (page: Page) => newPage(page).getByRole('textbox', { name: /^Title/ })
 
@@ -190,15 +190,11 @@ Then('the new page is open in the editor as {string}', async ({ page }, state: s
   await expect(inTree(page, NEW_TITLE)).toContainText(state)
 })
 
-When('I select a folder in the page tree', async ({ page }) => {
-  await tree(page).getByRole('button', { name: /folder/i }).first().click()
-})
-
 // --- The page tree and the editor ---------------------------------------------------
 
-const tree = (page: Page) => page.getByRole('navigation', { name: 'Pages' })
+export const tree = (page: Page) => page.getByRole('navigation', { name: 'Pages' })
 /** A page's row in the tree: its title and its lamp's word. */
-const inTree = (page: Page, title: string) => tree(page).getByRole('button', { name: new RegExp(`^${escape(title)}`) })
+export const inTree = (page: Page, title: string) => tree(page).getByRole('button', { name: new RegExp(`^${escape(title)}`) })
 
 When('I open the page in the editor', async ({ page, world }) => {
   await inContent(page, subject(world).title).click()
@@ -386,7 +382,7 @@ Then('I am asked whether to move the page to the Bin', async ({ page, world }) =
 })
 
 /** A page's menu, the same in its row of the tree and in the document bar. */
-const pageMenu = (where: Locator, title: string) => where.getByRole('button', { name: `Actions for ${title}`, exact: true })
+export const pageMenu = (where: Locator, title: string) => where.getByRole('button', { name: `Actions for ${title}`, exact: true })
 
 When("I choose {string} in the page's menu", async ({ page, world }, item: string) => {
   // The last one: the tree is before the document bar.
