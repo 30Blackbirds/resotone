@@ -99,23 +99,46 @@ When('I confirm {string}', async ({ page }, name: string) => {
   await dialog(page).getByRole('button', { name, exact: true }).click()
 })
 
-/** What the double-click of a scenario asked the API to change. */
+/** What the clicks of a scenario on an answer asked the API to change. */
 const sent = new WeakMap<World, string[]>()
 
-When('I double-click {string} in the confirmation', async ({ page, world }, name: string) => {
+/** Clicks an answer, and gives the click that comes after it on the same spot. */
+async function clickAnswer(page: Page, world: World, name: string) {
   const changes: string[] = []
   sent.set(world, changes)
   page.on('request', (r) => {
     if (/\/api\/v1\/(documents|assets)\//.test(r.url()) && r.method() !== 'GET') changes.push(`${r.method()} ${new URL(r.url()).pathname}`)
   })
   const box = (await dialog(page).getByRole('button', { name, exact: true }).boundingBox())!
-  const at = [box.x + box.width / 2, box.y + box.height / 2] as const
-  await page.mouse.click(...at)
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  return async () => {
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+  }
+}
+
+/** `expect` looks too seldom to click right after the dialog closed. */
+const closed = (page: Page, timeout?: number) => page.waitForFunction(() => !document.querySelector('[role="dialog"], [role="alertdialog"]'), undefined, { timeout })
+
+When('I double-click {string} in the confirmation', async ({ page, world }, name: string) => {
+  const again = await clickAnswer(page, world, name)
   // The second click comes as soon as the dialog no longer takes it, and in time
-  // to be a double-click: `expect` looks too seldom for that.
-  await page.waitForFunction(() => !document.querySelector('[role="dialog"], [role="alertdialog"]'), undefined, { timeout: 400 }).catch(() => {})
-  await page.mouse.down({ clickCount: 2 })
-  await page.mouse.up({ clickCount: 2 })
+  // to be a double-click.
+  await closed(page, 400).catch(() => {})
+  await again()
+})
+
+Given('the API takes {int} ms to delete a page', async ({ page }, ms: number) => {
+  await page.route(/\/api\/v1\/documents\//, async (route) => {
+    if (route.request().method() === 'DELETE') await new Promise((done) => setTimeout(done, ms))
+    await route.continue()
+  })
+})
+
+When('I click {string} in the confirmation, and the same spot again once it closes', async ({ page, world }, name: string) => {
+  const again = await clickAnswer(page, world, name)
+  await closed(page, 10_000)
+  await again()
 })
 
 Then('the answer was sent once', async ({ world }) => {
