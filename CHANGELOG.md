@@ -1,3 +1,15 @@
+# [5.9.0](https://github.com/30blackbirds/resotone/compare/v5.8.0...v5.9.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **studio:** keep the panel and the cursor still when going to a field or a comment ([a05953e](https://github.com/30blackbirds/resotone/commit/a05953ef869a1e9d229507b78bad55bbcf3727f4))
+
+
+### Features
+
+* **studio:** move to Grundtone 3.27.0 ([c621244](https://github.com/30blackbirds/resotone/commit/c621244e736605c5846df1d6cd7563e72aafc4e6))
+
 # [5.8.0](https://github.com/30blackbirds/resotone/compare/v5.7.0...v5.8.0) (2026-12-28)
 
 
