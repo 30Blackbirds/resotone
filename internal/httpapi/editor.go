@@ -47,6 +47,7 @@ func (h *Handlers) editorRoutes() []Route {
 		{"POST /api/v1/documents/{id}/duplicate", editor, h.duplicateDocument},
 		{"POST /api/v1/documents/{id}/rename", editor, h.renameDocument},
 		{"GET /api/v1/documents/{id}/versions", viewer, h.documentHistory},
+		{"GET /api/v1/documents/{id}/versions/{version}", viewer, h.documentVersion},
 		{"POST /api/v1/documents/{id}/versions/{version}/restore", editor, h.restoreVersion},
 		{"GET /api/v1/documents/{id}/json", viewer, h.documentJSON},
 		{"GET /api/v1/documents/{id}/schedule", viewer, h.getSchedule},
@@ -474,14 +475,43 @@ func historyPage(w http.ResponseWriter, r *http.Request) (content.HistoryPage, b
 	return p, true
 }
 
+// documentVersion is one History entry with its content (US-R168). The answer
+// for a version that does not exist and for one of another project is the same.
+func (h *Handlers) documentVersion(w http.ResponseWriter, r *http.Request) {
+	tid, id, ok := h.editorTarget(w, r)
+	if !ok {
+		return
+	}
+	version, ok := versionNumber(w, r)
+	if !ok {
+		return
+	}
+	v, err := h.editorial.VersionBody(r.Context(), tid, id, version)
+	if err != nil {
+		h.writeEditorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// versionNumber is the {version} of the path, answering 400 when it is not a
+// whole number.
+func versionNumber(w http.ResponseWriter, r *http.Request) (int, bool) {
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody("invalid version"))
+		return 0, false
+	}
+	return version, true
+}
+
 func (h *Handlers) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	tid, id, ok := h.editorTarget(w, r)
 	if !ok {
 		return
 	}
-	version, err := strconv.Atoi(r.PathValue("version"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid version"))
+	version, ok := versionNumber(w, r)
+	if !ok {
 		return
 	}
 	var in baseVersionBody

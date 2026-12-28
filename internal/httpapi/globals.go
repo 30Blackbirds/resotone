@@ -421,9 +421,8 @@ func (h *Handlers) restoreGlobal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	version, err := strconv.Atoi(r.PathValue("version"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody("invalid version"))
+	version, ok := versionNumber(w, r)
+	if !ok {
 		return
 	}
 	var in baseVersionBody

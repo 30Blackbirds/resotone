@@ -1423,7 +1423,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `POST` | `/api/v1/documents/{id}/publish` |
 | `POST` | `/api/v1/documents/{id}/unpublish` |
 | `DELETE` `POST` | `/api/v1/documents/{id}` · `/api/v1/documents/{id}/restore` |
-| `GET` | `/api/v1/documents/{id}/versions` |
+| `GET` | `/api/v1/documents/{id}/versions` · `/api/v1/documents/{id}/versions/{version}` |
 | `POST` | `/api/v1/documents/{id}/rollback/{version}` |
 | `POST` `GET` | `/api/v1/assets?deleted=` · `GET /api/v1/assets/{id}` |
 | `DELETE` `POST` | `/api/v1/assets/{id}` · `/api/v1/assets/{id}/restore` |

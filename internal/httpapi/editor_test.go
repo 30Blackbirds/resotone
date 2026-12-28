@@ -318,6 +318,7 @@ func TestEditorRolesThroughTheRouter(t *testing.T) {
 	}{
 		{auth.RoleViewer, http.MethodGet, path(draft.ID, "/draft"), http.StatusOK},
 		{auth.RoleViewer, http.MethodGet, path(draft.ID, "/versions"), http.StatusOK},
+		{auth.RoleViewer, http.MethodGet, path(draft.ID, "/versions/1"), http.StatusOK},
 		{auth.RoleViewer, http.MethodPut, path(draft.ID, "/draft"), http.StatusForbidden},
 		{auth.RoleViewer, http.MethodPost, path(draft.ID, "/versions/1/restore"), http.StatusForbidden},
 		{auth.RoleEditor, http.MethodPost, path(draft.ID, "/publish"), http.StatusForbidden},

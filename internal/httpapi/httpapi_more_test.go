@@ -129,6 +129,18 @@ func TestVersionsAndRestore(t *testing.T) {
 	if rec := do(t, h, http.MethodGet, "/api/v1/documents/"+id+"/versions", tenantB, nil); rec.Code != http.StatusNotFound {
 		t.Errorf("tenant B versions = %d %s", rec.Code, rec.Body)
 	}
+	// US-R168: one version with its content. Another tenant's answer is the
+	// one for a version that does not exist, to the letter.
+	one := fmt.Sprintf("/api/v1/documents/%s/versions/%d", id, first.Version)
+	rec = do(t, h, http.MethodGet, one, tenantA, nil)
+	if v := decodeAs[content.Version](t, rec); rec.Code != http.StatusOK || v.Version != first.Version || v.Title != first.Title || v.Slug != "history" || len(v.Body) == 0 {
+		t.Errorf("version = %d %s", rec.Code, rec.Body)
+	}
+	unknown := do(t, h, http.MethodGet, "/api/v1/documents/"+id+"/versions/99", tenantA, nil)
+	theirs := do(t, h, http.MethodGet, one, tenantB, nil)
+	if unknown.Code != http.StatusNotFound || theirs.Code != unknown.Code || theirs.Body.String() != unknown.Body.String() {
+		t.Errorf("tenant B version = %d %s; unknown version = %d %s", theirs.Code, theirs.Body, unknown.Code, unknown.Body)
+	}
 	rs := fmt.Sprintf("/api/v1/documents/%s/versions/%d/restore", id, first.Version)
 	if rec := do(t, h, http.MethodPost, rs, tenantB, nil); rec.Code != http.StatusNotFound {
 		t.Errorf("tenant B restore = %d, want 404", rec.Code)
@@ -136,12 +148,14 @@ func TestVersionsAndRestore(t *testing.T) {
 	for path, want := range map[string]int{
 		"/api/v1/documents/not-a-uuid/versions":             http.StatusBadRequest,
 		"/api/v1/documents/not-a-uuid/versions/1/restore":   http.StatusBadRequest,
+		"/api/v1/documents/not-a-uuid/versions/1":           http.StatusBadRequest,
+		"/api/v1/documents/" + id + "/versions/one":         http.StatusBadRequest,
 		"/api/v1/documents/" + id + "/versions/one/restore": http.StatusBadRequest,
 		"/api/v1/documents/" + id + "/versions/99/restore":  http.StatusNotFound,
 	} {
-		method := http.MethodPost
-		if strings.HasSuffix(path, "/versions") {
-			method = http.MethodGet
+		method := http.MethodGet
+		if strings.HasSuffix(path, "/restore") {
+			method = http.MethodPost
 		}
 		if rec := do(t, h, method, path, tenantA, nil); rec.Code != want {
 			t.Errorf("%s %s = %d, want %d", method, path, rec.Code, want)

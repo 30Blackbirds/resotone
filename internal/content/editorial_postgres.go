@@ -576,11 +576,11 @@ func (s *PostgresStore) VersionBody(ctx context.Context, tenantID, id uuid.UUID,
 	var v Version
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var docType string
-		err := tx.QueryRow(ctx, `select v.id, v.document_id, v.version, v.title, v.body, v.status, v.created_at, d.type
+		err := tx.QueryRow(ctx, `select v.id, v.document_id, v.version, v.title, v.body, v.status, v.created_at, v.action, v.editor, v.slug, d.type
 			from resonans_app.document_versions v
 			join resonans_app.documents d on d.id = v.document_id
 			where v.document_id = $1 and v.version = $2`, id, version).
-			Scan(&v.ID, &v.DocumentID, &v.Version, &v.Title, &v.Body, &v.Status, &v.CreatedAt, &docType)
+			Scan(&v.ID, &v.DocumentID, &v.Version, &v.Title, &v.Body, &v.Status, &v.CreatedAt, &v.Action, &v.Editor, &v.Slug, &docType)
 		v.Body = readBody(ctx, docType, v.Body)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
