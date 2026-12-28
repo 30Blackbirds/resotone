@@ -2,7 +2,7 @@
 // Invites a person by email (US-R035). From the organisation: a role there,
 // and one in each project they should reach. From a project: a role in it.
 // Nobody is offered a role above their own; the server checks it again.
-import { GTAlert, GTButton, GTInput, GTModal, GTSelect } from '@grundtone/vue'
+import { GTAlert, GTButton, GTInput, GTModal, GTRadioGroup, GTSelect } from '@grundtone/vue'
 import type { SentInvitation } from '~/composables/useResonans'
 import { DEFAULT_INVITE_DAYS, INVITE_DAYS, inviteRefusal } from '~/utils/invitations'
 import {
@@ -45,10 +45,9 @@ const projects = computed(() => (props.project ? [props.project] : props.org.pro
 const orgRoles = computed(() =>
   ORG_ROLES.slice(0, ORG_ROLES.indexOf(props.org.role) + 1).map((r) => ({ value: r, label: orgRoleLabel(t, r) })),
 )
-const projectRoles = computed(() => [
-  ...(props.project ? [] : [{ value: '', label: t('No access') }]),
-  ...GIVEN_ROLES.map((r) => ({ value: r, label: projectRoleLabel(t, r) })),
-])
+/** Each role with what it can do. */
+const givenRoles = computed(() => GIVEN_ROLES.map((r) => ({ value: r, label: projectRoleLabel(t, r), hint: projectRoleNote(t, r) })))
+const projectRoles = computed(() => [{ value: '', label: t('No access') }, ...givenRoles.value.map(({ value, label }) => ({ value, label }))])
 const noteOf = (role?: string) => { const r = GIVEN_ROLES.find((x) => x === role); return r && projectRoleNote(t, r) }
 const lifetimes = computed(() => INVITE_DAYS.map((d) => ({ value: String(d), label: t('{count} days', { count: d }) })))
 
@@ -86,14 +85,16 @@ async function send() {
       <GTInput v-model="email" type="email" name="invite-email" :label="t('Email')" required block autocomplete="off" />
       <GTSelect v-if="!project" v-model="orgRole" placeholder="" name="invite-org-role" :label="t('Role in organisation')" :options="orgRoles" />
       <template v-if="orgRole === 'member'">
-        <h3 v-if="!project && projects.length" class="inv__h">{{ t('Role in each project') }}</h3>
+        <GTRadioGroup v-if="project" v-model="roles[project.id]" name="invite-role" :label="t('Role')" :options="givenRoles" />
+        <h3 v-else-if="projects.length" class="inv__h">{{ t('Role in each project') }}</h3>
+        <!-- One line for each project, however many there are; what the chosen role can do is under it. -->
         <GTSelect
-          v-for="p in projects"
+          v-for="p in project ? [] : projects"
           :key="p.id"
           :model-value="roles[p.id] ?? ''"
           placeholder=""
           :name="`invite-role-${p.id}`"
-          :label="project ? t('Role') : p.name"
+          :label="p.name"
           :options="projectRoles"
           :help-text="noteOf(roles[p.id])"
           @update:model-value="roles[p.id] = String($event)"

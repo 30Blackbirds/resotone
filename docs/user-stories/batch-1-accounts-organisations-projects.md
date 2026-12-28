@@ -1354,6 +1354,7 @@ As a project admin, I want to list, add, change and remove the project's members
 - [CLARIFY OQ-24: guests, a project role for someone who is not an organisation member. Recommendation: "No in PR 1 (one list of who is in); likely wanted later, add `guest` org role then."]
 - The Members section of project settings is built on these routes (US-R315) (E2E).
 - The page tells admins where to see who did what (E2E).
+- Each role says what it can do where it is chosen: in the role menu of a member, and in the invitation to the project (Unit).
 
 ```gherkin
 Scenario: Add an organisation member to a project

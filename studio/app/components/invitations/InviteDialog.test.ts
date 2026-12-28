@@ -99,12 +99,24 @@ describe('from a project', () => {
     await open('member', 'p1')
     expect(field('Role in organisation')).toBeNull()
     expect(field(P2)).toBeNull()
+    const choices = [...document.body.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
+    expect(choices.map((c) => [c.value, c.checked])).toEqual([['viewer', false], ['reviewer', false], ['editor', true], ['publisher', false], ['admin', false]])
     await set('Email', EMAIL)
     await send()
     expect(api.createInvitation).toHaveBeenCalledWith('o1', expect.objectContaining({
       orgRole: 'member',
       grants: [{ projectId: 'p1', role: 'editor' }],
     }))
+  })
+
+  it('says what each role can do beside it, and gives the one chosen', async () => {
+    await open('member', 'p1')
+    const reviewer = document.body.querySelector<HTMLInputElement>('input[type="radio"][value="reviewer"]')!
+    expect(reviewer.labels![0]!.textContent).toContain('Reads, comments, and approves pages or sends them back')
+    reviewer.click()
+    await set('Email', EMAIL)
+    await send()
+    expect(api.createInvitation).toHaveBeenCalledWith('o1', expect.objectContaining({ grants: [{ projectId: 'p1', role: 'reviewer' }] }))
   })
 })
 

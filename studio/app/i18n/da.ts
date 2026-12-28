@@ -1537,7 +1537,6 @@ export const da: Record<string, string> = {
   '1 page was sent back to you': '1 side er sendt retur til dig',
   '{n} pages were sent back to you': '{n} sider er sendt retur til dig',
   'Open the page': 'Åbn siden',
-  'What each role can do': 'Hvad hver rolle kan',
   'Reads and comments': 'Læser og kommenterer',
   'Reads, comments, and approves pages or sends them back': 'Læser, kommenterer og godkender sider eller sender dem retur',
   'Writes pages and sends them for review': 'Skriver sider og sender dem til godkendelse',

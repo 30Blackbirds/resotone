@@ -3,6 +3,7 @@
 // comes from the organisation (US-R050), and the invitations to it that wait.
 // An admin changes a role or invites someone here; an invitation goes through the project's organisation, which sends
 // the mail (US-R035). The server checks that the caller is an admin.
+import { GTIcon, GTOverflowMenu, type OverflowMenuItem } from '@grundtone/vue'
 import type { OrgInvitation } from '~/composables/useResonans'
 import type { ProjectMember } from '~/composables/useOrganisations'
 import { notDelivered } from '~/utils/invitations'
@@ -28,6 +29,10 @@ async function load() {
     if (project.value?.id === id) failed.value = true
   }
 }
+
+/** The roles to give, each with what it can do (US-R050). */
+const rolesFor = (current: string): OverflowMenuItem[] =>
+  ROLES.map((r) => ({ value: r, label: projectRoleLabel(t, r), description: projectRoleNote(t, r), current: r === current }))
 
 const msg = ref('')
 async function changeRole(id: string, role: string) {
@@ -85,17 +90,12 @@ function detail(i: OrgInvitation) {
           <span class="rz-row__detail">{{ u.email }}<template v-if="u.status === 'disabled'"> · {{ t('Disabled') }}</template></span>
         </div>
         <span v-if="u.via === 'organisation'" class="rz-row__detail">{{ projectRoleLabel(t, u.role) }}, {{ t('through the organisation') }}</span>
-        <label v-else class="rz-field__hint" style="display: flex; align-items: center; gap: 8px">
-          <span class="rz-visually-hidden">{{ t('Role for {name}', { name: u.displayName || u.email || '' }) }}</span>
-          <select class="rz-select" :value="u.role" @change="changeRole(u.personId, ($event.target as HTMLSelectElement).value)">
-            <option v-if="u.role === 'developer'" value="developer" disabled>{{ projectRoleLabel(t, u.role) }}</option>
-            <option v-for="r in ROLES" :key="r" :value="r">{{ projectRoleLabel(t, r) }}</option>
-          </select>
-        </label>
+        <GTOverflowMenu v-else class="mr" align="right" :items="rolesFor(u.role)" @select="(r: OverflowMenuItem) => { if (r.value !== u.role) changeRole(u.personId, r.value!) }">
+          <template #trigger>
+            <span class="mr__trigger"><span class="rz-visually-hidden">{{ t('Role for {name}', { name: u.displayName || u.email || '' }) }}: </span>{{ projectRoleLabel(t, u.role) }}<GTIcon name="chevron-down" size="sm" aria-hidden="true" /></span>
+          </template>
+        </GTOverflowMenu>
       </div>
-      <dl v-if="members.length" class="mr" :aria-label="t('What each role can do')">
-        <div v-for="r in ROLES" :key="r"><dt>{{ projectRoleLabel(t, r) }}</dt><dd>{{ projectRoleNote(t, r) }}</dd></div>
-      </dl>
     </section>
 
     <section v-if="invitations.failed.value || invitations.open.value.length" style="margin-top: 24px">
@@ -124,8 +124,7 @@ function detail(i: OrgInvitation) {
 </template>
 
 <style scoped>
-.mr { margin: 16px 0 0; font-size: 13px; color: var(--rz-text-muted); }
-.mr div { display: grid; grid-template-columns: 96px 1fr; padding: 4px 0; }
-.mr dt { font-weight: 600; color: var(--rz-text); }
-.mr dd { margin: 0; }
+/* The button looks like the other fields that open a list. */
+.mr :deep(.gt-overflow-menu__trigger) { width: auto; height: auto; min-height: 40px; padding: 8px 12px; border: 1px solid var(--rz-border-strong); border-radius: var(--rz-radius); background: var(--rz-bg); color: var(--rz-text); }
+.mr__trigger { display: flex; align-items: center; gap: 8px; }
 </style>
