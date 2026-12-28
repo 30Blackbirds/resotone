@@ -7,6 +7,7 @@ import CommentItem from '~/components/editor/CommentItem.vue'
 import { useUndoToast } from '~/composables/useUndoToast'
 import { resolvedCount, threads, type Thread } from '~/utils/editor/comments'
 import { apiError, describe } from '~/utils/editor/errors'
+import { atRest } from '~/utils/editor/focusField'
 import type { Comment, CommentRights, Member } from '~/utils/editor/types'
 
 const props = defineProps<{
@@ -53,7 +54,8 @@ async function reveal() {
   if (!id || !list.value.some((c) => c.id === id)) return
   if (!shown.value.some((th) => [th.comment, ...th.replies].some((c) => c.id === id))) showResolved.value = true
   await nextTick()
-  const el = root.value?.querySelector<HTMLElement>(`[data-comment="${CSS.escape(id)}"]`)
+  // The tab that Comments takes the place of may still be fading out above it.
+  const el = await atRest(() => root.value?.querySelector<HTMLElement>(`[data-comment="${CSS.escape(id)}"]`))
   el?.scrollIntoView({ block: 'center' })
   el?.focus({ preventScroll: true })
 }

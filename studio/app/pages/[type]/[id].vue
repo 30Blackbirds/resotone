@@ -131,8 +131,11 @@ function blocked(): boolean {
 }
 
 async function publish() {
+  // The problems are listed already: one that is chosen while this waits for
+  // its answer keeps the cursor.
+  const before = components.selection.value
   await ed.publish(publish)
-  blocked()
+  if (components.selection.value === before) blocked()
 }
 
 async function onSchedule(at: Date, done: (ok: boolean) => void) {

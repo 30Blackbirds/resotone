@@ -13,6 +13,7 @@ const role = ref('editor')
 const comments = vi.fn(async () => [] as unknown[])
 let problems: Problem[] = []
 const saveDraft = vi.fn()
+const publish = vi.fn()
 vi.stubGlobal('useWorkspace', () => ({ role, me: ref({ person: { id: 'u1' } }), org: ref({ id: 'o1' }), project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
@@ -25,7 +26,7 @@ vi.stubGlobal('useResonans', () => ({
   getPreviewSettings: async () => null,
   previewEnvelope: async () => ({}),
   documentProblems: async () => problems,
-  editor: { members: async () => [], comments, draft: async () => pageDocument(), saveDraft, tree: async () => [] },
+  editor: { members: async () => [], comments, draft: async () => pageDocument(), saveDraft, publish, tree: async () => [] },
 }))
 vi.stubGlobal('useAsyncData', async (_key: unknown, load: () => Promise<unknown>) => ({ data: ref(await load()) }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
@@ -34,6 +35,7 @@ await stubShell()
 const Editor = (await import('./[id].vue')).default
 const EditorRail = (await import('~/components/editor/EditorRail.vue')).default
 const CommentsPanel = (await import('~/components/editor/CommentsPanel.vue')).default
+const EditorPublishMenu = (await import('~/components/editor/PublishMenu.vue')).default
 const none = defineComponent({ render: () => null })
 const Preview = defineComponent({
   name: 'VisualPreview',
@@ -58,7 +60,7 @@ async function open() {
       plugins: [plugins],
       stubs: { NuxtLink: true, transition: true, AssetPicker: true },
       components: {
-        EditorRail, VisualPreview: Preview, EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu: none, EditorConflictDialog: none,
+        EditorRail, VisualPreview: Preview, EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu, EditorConflictDialog: none,
         EditorInfoPanel: none, EditorCommentsPanel: CommentsPanel, EditorHistoryPanel: none, EditorJsonPanel: none, MediaLibraryHost: none, OrganisationContacts: none,
       },
     },
@@ -193,6 +195,35 @@ it('opens a broken rule in the language it is about (US-R113 AC-4)', async () =>
   await flushPromises()
   expect(preview().props('locale')).toBe('en')
   expect(heading()).toBe('card')
+})
+
+describe('Publish that is refused (US-R132)', () => {
+  const refused = { statusCode: 422, data: { code: 'rule_broken', error: 'x', problems: [] as Problem[] } }
+  const field = () => document.activeElement!.closest<HTMLElement>('[data-field-path]')?.dataset.fieldPath
+  let answer: () => void
+  beforeEach(async () => {
+    Element.prototype.scrollIntoView = vi.fn() // jsdom has none
+    role.value = 'publisher'
+    problems = ['body[0].headline', 'body[1].items[0].title'].map((path) => ({ path, field: path.split('.').pop()!, rule: 'required', message: 'x' }))
+    refused.data.problems = problems
+    publish.mockReset().mockImplementation(() => new Promise((_, no) => { answer = () => no(refused) }))
+    await open()
+    await click('Publish')
+  })
+
+  it('puts the cursor in the first field', async () => {
+    answer()
+    await vi.waitFor(() => expect(field()).toBe('body.0.headline'))
+  })
+
+  it('leaves the cursor in the field that was chosen while it waited for the answer', async () => {
+    await w.findAll('button').filter((b) => b.text().endsWith('is required')).at(-1)!.trigger('click')
+    await vi.waitFor(() => expect(field()).toBe('body.1.items.0.title'))
+    answer()
+    await flushPromises()
+    await new Promise((done) => setTimeout(done, 50))
+    expect(field()).toBe('body.1.items.0.title')
+  })
 })
 
 it('opens Info when the slug is refused (US-R123 AC-4)', async () => {
