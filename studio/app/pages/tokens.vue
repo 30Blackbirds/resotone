@@ -83,7 +83,7 @@ async function revoke(k: ApiKey) {
       </div>
       <form v-if="showForm" class="rz-row" style="align-items: flex-end" @submit.prevent="create">
         <label class="rz-row__main" style="gap: 4px">
-          <span class="rz-field__hint">{{ t('Name') }}</span>
+          <span class="rz-field__hint">{{ t('Name') }} <span class="gt-input-label__required" aria-hidden="true">*</span></span>
           <input v-model="name" class="rz-input" required :placeholder="t('Website build')">
         </label>
         <label style="display: flex; flex-direction: column; gap: 4px">

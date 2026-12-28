@@ -288,3 +288,24 @@ body:has(.rz-mbar__error) .gt-modal:has(.rz-overlay) {
   font-size: 12px;
   color: var(--rz-text-muted);
 }
+
+/* ---- Suggestions under a text field (the people of a mention) ----
+   The chosen one has the selection colour, as in every other list. */
+.gt-autocomplete__dropdown {
+  padding: 4px;
+  border-color: var(--rz-ink);
+  border-radius: 8px;
+}
+.gt-autocomplete__option {
+  min-height: 32px;
+  padding: 0 8px;
+  justify-content: center;
+  border-radius: 4px;
+}
+.gt-autocomplete__option--active {
+  background: var(--rz-selection);
+  color: var(--rz-on-selection);
+}
+.gt-autocomplete__option--active .gt-avatar {
+  color: inherit;
+}

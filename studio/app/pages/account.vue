@@ -156,6 +156,7 @@ const fieldError = (f: string) => (field.value === f ? error.value : '')
             :error-text="fieldError('currentPassword')"
             :show-label="t('Show')"
             :hide-label="t('Hide')"
+            required
           />
           <GTAlert v-if="error && !field" variant="error" role="alert">{{ error }}</GTAlert>
           <div>

@@ -48,6 +48,7 @@ async function save() {
         :show-label="t('Show')"
         :hide-label="t('Hide')"
         :error-text="form.fieldError('password')"
+        required
       />
       <GTPasswordInput
         v-model="repeat"
@@ -57,6 +58,7 @@ async function save() {
         :show-label="t('Show')"
         :hide-label="t('Hide')"
         :error-text="mismatch ? t('The two passwords are not the same.') : ''"
+        required
       />
       <GTAlert v-if="form.formError.value" variant="error" class="rp__alert" role="alert">{{ form.formError.value }}</GTAlert>
       <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ t('Save password') }}</GTButton>

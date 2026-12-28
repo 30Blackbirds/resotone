@@ -3,8 +3,9 @@
 import { expect } from '@playwright/test'
 import { age, SUBJECTS } from '../support/mail'
 import { seed } from '../support/seed'
+import { field } from '../support/fields'
 import { Given, Then, When } from '../support/fixtures'
-import { field, LINKS, openLink } from './accounts'
+import { LINKS, openLink } from './accounts'
 import { pressable } from './common'
 
 /** The inviter invites "I" to each of its organisations, as an editor of its

@@ -3,6 +3,7 @@
 // does, by role and visible text, never by CSS class.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
+import { field } from '../support/fields'
 import { Given, Then, When, type Options } from '../support/fixtures'
 
 /** The screens a scenario opens by name, and where they are. */
@@ -53,11 +54,11 @@ Then('I see no button {string}', async ({ page }, name: string) => {
 })
 
 Then('I see the fields {string}, {string} and {string}', async ({ page }, a: string, b: string, c: string) => {
-  for (const label of [a, b, c]) await expect(page.getByLabel(label, { exact: true })).toBeVisible()
+  for (const label of [a, b, c]) await expect(field(page, label)).toBeVisible()
 })
 
 Then('the {string} field says {string}', async ({ page }, label: string, text: string) => {
-  await expect(page.getByLabel(label, { exact: true })).toHaveAccessibleDescription(new RegExp(escape(text)))
+  await expect(field(page, label)).toHaveAccessibleDescription(new RegExp(escape(text)))
 })
 
 Then('I see the heading {string}', async ({ page }, text: string) => {
@@ -129,7 +130,7 @@ export function escape(text: string): string {
 }
 
 Then('I see the fields {string} and {string}', async ({ page }, a: string, b: string) => {
-  for (const label of [a, b]) await expect(page.getByLabel(label, { exact: true })).toBeVisible()
+  for (const label of [a, b]) await expect(field(page, label)).toBeVisible()
 })
 
 Then('I am told the administrator must set up email', async ({ page }) => {

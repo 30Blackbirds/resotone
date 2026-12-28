@@ -116,7 +116,10 @@ When('I paste a heading, a list and a bold word from another page', async ({ pag
   await box(page).evaluate((el, html) => {
     const data = new DataTransfer()
     data.setData('text/html', html)
-    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    // Firefox gives an event made by a script an empty clipboard of its own.
+    const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: data })
+    el.dispatchEvent(paste)
   }, `<h1 style="color: red">${PASTED.heading}</h1><ul><li>${PASTED.item}</li></ul><p><b>${PASTED.bold}</b><script>document.title = 'ran'</script></p>`)
 })
 

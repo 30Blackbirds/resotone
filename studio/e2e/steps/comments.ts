@@ -49,11 +49,12 @@ Then('the page has Comments open at the comment on {string}', async ({ page }, c
   await expect(panel(page).getByRole('textbox', { name: new RegExp(`^Comment on ${component}`) })).toBeVisible()
 })
 
-When('I reply to the comment', async ({ page }) => {
+When('I reply to the comment', async ({ page, browserName }) => {
   await panel(page).getByRole('button', { name: 'Reply', exact: true }).click()
   const box = panel(page).getByRole('textbox', { name: /^Reply/ })
   await box.fill(REPLY)
-  await box.press('Tab')
+  // On a Mac, Tab alone goes past the buttons in WebKit, as it does in Safari.
+  await box.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab')
   await page.keyboard.press('Enter')
 })
 

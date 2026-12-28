@@ -58,6 +58,7 @@ async function create() {
       :show-label="t('Show')"
       :hide-label="t('Hide')"
       :error-text="form.fieldError('password')"
+      required
     />
     <GTAlert v-if="form.formError.value" variant="error" class="suf__alert" role="alert">{{ form.formError.value }}</GTAlert>
     <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ t('Create account') }}</GTButton>

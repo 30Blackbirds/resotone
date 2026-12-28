@@ -220,10 +220,10 @@ async function remove(w: WebhookTarget) {
       <form v-if="form" class="wh__form" @submit.prevent="save">
         <h2 style="margin: 0 0 12px; font-size: 18px">{{ form.id ? t('Edit webhook') : t('New webhook') }}</h2>
 
-        <label class="rz-field__label" for="wh-name">{{ t('Name') }}</label>
+        <label class="rz-field__label" for="wh-name">{{ t('Name') }} <span class="gt-input-label__required" aria-hidden="true">*</span></label>
         <input id="wh-name" v-model="form.name" class="rz-input" maxlength="100" required />
 
-        <label class="rz-field__label" for="wh-url">{{ t('Address') }}</label>
+        <label class="rz-field__label" for="wh-url">{{ t('Address') }} <span class="gt-input-label__required" aria-hidden="true">*</span></label>
         <input id="wh-url" v-model="form.url" class="rz-input" placeholder="https://" spellcheck="false" required />
         <p class="rz-field__hint">{{ t('https only. Some deploy hooks carry their token in the address, so treat it as a secret.') }}</p>
 

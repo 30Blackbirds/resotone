@@ -11,13 +11,21 @@ Feature: Approve a page or send it back
     And "the reviewer" has the role "reviewer" in my project
     And "the publisher" has the role "publisher" in my project
     When "the editor" opens the page
-    And I send the page for review with a message
+    And I press "Send for review"
+    Then the dialog passes the accessibility check
+    When I press "Cancel"
+    Then the dialog "Send for review" is closed
+    When I send the page for review with a message
     Then the page is "In review"
     And the screen passes the accessibility check
     When "the reviewer" opens the page, which is among those that wait for review
     Then I see the message of the one who sent it
     And I see no button "Publish"
     And I see no button "Save"
+    When I press "Send back"
+    Then the dialog passes the accessibility check
+    When I press "Cancel"
+    Then the dialog "Send the page back" is closed
     When I send the page back and say what should change
     Then the page is "Sent back"
     When "the editor" opens the page

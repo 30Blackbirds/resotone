@@ -64,6 +64,7 @@ async function confirm() {
         :show-label="t('Show')"
         :hide-label="t('Hide')"
         :error-text="form.fieldError('password')"
+        required
       />
       <GTAlert v-if="form.formError.value" variant="error" class="cf__alert" role="alert">{{ form.formError.value }}</GTAlert>
       <GTButton type="submit" variant="primary" block :loading="form.busy.value">{{ t('Confirm and sign in') }}</GTButton>

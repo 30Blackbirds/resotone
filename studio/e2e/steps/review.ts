@@ -7,7 +7,7 @@ import { seed } from '../support/seed'
 import { signInInBrowser } from './accounts'
 import { escape } from './common'
 import { inContent, inTree, subject } from './content'
-import { project } from './globals'
+import { openDialog, project } from './globals'
 
 const MESSAGE = text(3)
 const CHANGE = text(4)
@@ -52,7 +52,7 @@ When('{string} opens the page, which is among those that wait for review', async
 
 When('I send the page for review with a message', async ({ page }) => {
   await button(page, 'Send for review').click()
-  const dialog = page.getByRole('dialog', { name: 'Send for review' })
+  const dialog = await openDialog(page, 'Send for review')
   await dialog.getByLabel(/^Message/).fill(MESSAGE)
   await dialog.getByRole('button', { name: 'Send for review', exact: true }).click()
   await expect(dialog).toHaveCount(0)
@@ -60,7 +60,7 @@ When('I send the page for review with a message', async ({ page }) => {
 
 When('I send the page back and say what should change', async ({ page }) => {
   await button(page, 'Send back').click()
-  const dialog = page.getByRole('dialog', { name: 'Send the page back' })
+  const dialog = await openDialog(page, 'Send the page back')
   await dialog.getByLabel('What should change?').fill(CHANGE)
   await dialog.getByRole('button', { name: 'Send back', exact: true }).click()
   await expect(dialog).toHaveCount(0)

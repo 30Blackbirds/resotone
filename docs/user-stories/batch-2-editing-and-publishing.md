@@ -1004,6 +1004,8 @@ As a Publisher, I want to be told which field stops me publishing, so that I can
 - A required field in a language other than the one being edited: all languages must be filled, or only the default? [CLARIFY: C42] (Unit)
 - Fields with "Show only when" that are hidden are not required (Unit).
 - A draft saved while **Publish** runs is checked against the rules before it goes live (API). The same goes for its approval (US-R166).
+- The panel has come to rest when the field gets the cursor, also when the field is in another tab: nothing moves under a click that follows (Unit).
+- A problem chosen while Publish waits for its answer keeps the cursor; the answer does not move it to the first one (Unit).
 
 ```gherkin
 Scenario: Required headline empty

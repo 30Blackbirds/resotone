@@ -83,23 +83,6 @@ export function stored(text: string, members: Member[], picked: string[] = []): 
   return out
 }
 
-/** The "@query" being typed just before the cursor, or null. */
-export function mentionQuery(before: string): string | null {
-  const m = /(?:^|\s)@([^\s@]{0,40})$/.exec(before)
-  return m ? m[1]! : null
-}
-
-/** Members whose name starts a word with the query. */
-export function suggestMembers(query: string, members: Member[], max = 6): Member[] {
-  const q = query.toLowerCase()
-  return members.filter((m) => m.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q))).slice(0, max)
-}
-
-/** Replaces the "@query" at the end with the chosen name. */
-export function insertMention(before: string, member: Member): string {
-  return before.replace(/@([^\s@]{0,40})$/, `@${member.name.replaceAll('$', '$$$$')} `)
-}
-
 /** The address of a comment: its page with Comments open and what it is about
  *  selected. */
 export const commentAddress = (m: Mention) => ({ path: `/${m.document.type}/${m.document.id}`, query: { comment: m.id, on: m.componentKey || undefined } })

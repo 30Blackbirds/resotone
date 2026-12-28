@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lampFor, legend } from './status'
 import {
-  threads, resolvedCount, initials, mentionedIds, stored, textParts, written, mentionQuery, suggestMembers, insertMention,
+  threads, resolvedCount, initials, mentionedIds, stored, textParts, written,
 } from './comments'
 import { apiError, describe as describeErr, conflictOf } from './errors'
 import { toInstant, scheduleProblem, partsOf } from './schedule'
@@ -72,16 +72,6 @@ describe('comments', () => {
     expect(mentionedIds(text)).toEqual([id1, id2])
     expect(mentionedIds('no one')).toEqual([])
     expect(written(text, (id) => (id === id1 ? agnes.name : 'Someone'))).toBe(`@${agnes.name} and @Someone, not @[x] <b>`)
-  })
-  it('suggests and inserts mentions', () => {
-    expect(mentionQuery('hi @Ag')).toBe('Ag')
-    expect(mentionQuery('@')).toBe('')
-    expect(mentionQuery('mail a@b')).toBeNull()
-    expect(mentionQuery('hi')).toBeNull()
-    const ms = [{ id: '1', name: agnes.name }, { id: '2', name: rasmus.name }]
-    expect(suggestMembers('hede', ms)).toEqual([ms[0]])
-    expect(suggestMembers('', ms)).toHaveLength(2)
-    expect(insertMention('hi @Ag', ms[0]!)).toBe(`hi @${agnes.name} `)
   })
 })
 

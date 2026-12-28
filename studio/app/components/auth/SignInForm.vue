@@ -55,6 +55,7 @@ async function sendAgain() {
         :show-label="t('Show')"
         :hide-label="t('Hide')"
         :error-text="form.fieldError('password')"
+        required
       />
       <GTButton v-if="config?.email" variant="link" :as="NuxtLink" class="sif__forgot" to="/forgot-password">{{ t('Forgot password') }}</GTButton>
     </div>

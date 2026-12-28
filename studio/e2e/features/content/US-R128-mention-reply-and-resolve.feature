@@ -27,6 +27,7 @@ Feature: Mention, reply to and resolve comments
     Then the reply is under the comment
     And no comment is waiting for me
     When I open the mention in Activity
-    And I resolve the comment
+    Then the page has Comments open at the comment on "banner"
+    When I resolve the comment
     Then the comment is only shown with the resolved ones
     And I got no mail about the comment

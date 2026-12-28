@@ -5,11 +5,10 @@ import { age, editorLink, mailsTo, SUBJECTS, waitForMails } from '../support/mai
 import { passwordOf, tagged } from '../support/people'
 import { organisation } from '../../test/fake'
 import { appCode } from '../support/appCode'
+import { field } from '../support/fields'
 import { seed } from '../support/seed'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { pressable } from './common'
-
-export const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 
 /** Mail kinds as a scenario names them, with where their link lands. */
 export const LINKS: Record<string, { subject: RegExp; path: string }> = {

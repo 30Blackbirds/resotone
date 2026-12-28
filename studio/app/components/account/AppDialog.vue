@@ -86,6 +86,7 @@ const download = () => downloadBlob(recoveryFile(fileTitle.value, codes.value), 
           :show-label="t('Show')"
           :hide-label="t('Hide')"
           :error-text="wrong('password')"
+          required
         />
         <AccountCodeField v-if="hasApp" v-model="code" :error-text="wrong('code')" />
         <GTAlert v-if="error && !field" variant="error" role="alert">{{ error }}</GTAlert>

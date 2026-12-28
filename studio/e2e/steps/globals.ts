@@ -7,6 +7,7 @@ import { album, band, text, venue } from '../../test/fake'
 import { tabLabel } from '../../app/utils/names'
 import { SUBJECTS } from '../support/mail'
 import { seed, slug } from '../support/seed'
+import { field } from '../support/fields'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { LINKS } from './accounts'
 import { escape, pressable } from './common'
@@ -394,7 +395,7 @@ When('I reopen Global settings on the navigation', async ({ page }) => {
 
 /** The dialog, once it has the focus. It takes it a frame after it opens, and
  *  text typed before that is lost. */
-async function openDialog(page: Page, name: string): Promise<Locator> {
+export async function openDialog(page: Page, name: string): Promise<Locator> {
   const dialog = page.getByRole('dialog', { name })
   await expect(dialog.locator(':focus')).toHaveCount(1)
   return dialog
@@ -404,17 +405,17 @@ When('I add an item linking to a page', async ({ page, world }) => {
   const pg = pages.get(world)!.spare!
   await pressable(page, 'Add item').click()
   const dialog = await openDialog(page, 'Add item')
-  await dialog.getByLabel('Label', { exact: true }).fill(band(5).name)
-  await dialog.getByLabel('Page', { exact: true }).selectOption({ label: `${pg.title} · /${pg.slug}` })
+  await field(dialog, 'Label').fill(band(5).name)
+  await field(dialog, 'Page').selectOption({ label: `${pg.title} · /${pg.slug}` })
   await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 })
 
 When('I add an item linking to an address', async ({ page }) => {
   await pressable(page, 'Add item').click()
   const dialog = await openDialog(page, 'Add item')
-  await dialog.getByLabel('Label', { exact: true }).fill(album(3).title)
+  await field(dialog, 'Label').fill(album(3).title)
   await dialog.getByLabel('A web address').check()
-  await dialog.getByLabel('Web address', { exact: true }).fill('https://example.com/shop')
+  await field(dialog, 'Web address').fill('https://example.com/shop')
   await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 })
 
@@ -430,7 +431,7 @@ When('I choose {string} on the item {int}', async ({ page }, action: string, n: 
 
 When('I change its label', async ({ page }) => {
   const dialog = await openDialog(page, 'Edit item')
-  await dialog.getByLabel('Label', { exact: true }).fill(album(4).title)
+  await field(dialog, 'Label').fill(album(4).title)
   await dialog.getByRole('button', { name: 'Done' }).click()
 })
 
