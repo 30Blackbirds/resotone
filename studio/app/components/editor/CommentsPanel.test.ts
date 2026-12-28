@@ -134,7 +134,7 @@ describe('mentions (US-R128)', () => {
     expect(people().map((p) => p.text())).toEqual(members.map((m) => expect.stringContaining(m.name)))
     await type(box(), `Look, @${person(11).name.slice(0, 3)}`)
     expect(people()).toHaveLength(1)
-    await people()[0]!.trigger('click')
+    await people()[0]!.trigger('mousedown')
     expect(box().element.value).toBe(`Look, @${person(11).name} `)
     expect(people()).toHaveLength(0)
     await w.get('.cm > form').trigger('submit')
@@ -170,6 +170,53 @@ describe('mentions (US-R128)', () => {
     expect(people().length).toBeGreaterThan(0)
   })
 
+  it('finds a member by any of their names, and none in an email address (AC-1)', async () => {
+    members = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ id: ID(i + 1), name: person(10 + i).name }))
+    await open()
+    await type(box(), '@')
+    expect(people()).toHaveLength(members.length)
+    const last = person(12).name.split(' ').at(-1)!
+    await type(box(), `@${last}`)
+    expect(people().map((p) => p.text())).toContainEqual(expect.stringContaining(person(12).name))
+    for (const none of [`mail@${last}`, `@ ${last}`, '@nobody at all']) {
+      await type(box(), none)
+      expect(people(), none).toHaveLength(0)
+    }
+  })
+
+  it('sends the one that was chosen when two have the same name (AC-1)', async () => {
+    members = [{ id: ID(1), name: person(10).name }, { id: ID(2), name: person(10).name }]
+    await open()
+    await type(box(), '@')
+    await people()[1]!.trigger('mousedown')
+    await w.get('.cm > form').trigger('submit')
+    expect(send).toHaveBeenCalledWith('d1', expect.objectContaining({ mentions: [ID(2)] }))
+  })
+
+  it('tells a screen reader about the list, each by name alone (AC-1)', async () => {
+    await open()
+    expect(box().attributes('aria-autocomplete')).toBe('list')
+    expect(box().attributes('aria-controls')).toBeUndefined()
+    await type(box(), '@')
+    const list = document.getElementById(box().attributes('aria-controls')!)!
+    expect(list.getAttribute('role')).toBe('listbox')
+    expect(list.getAttribute('aria-label')).toBe('People you can mention')
+    expect(people().map((p) => p.attributes('aria-selected'))).toEqual(['true', 'false'])
+    expect(people()[0]!.get('.gt-avatar').attributes('aria-hidden')).toBe('true')
+  })
+
+  it('Esc closes the list before it gives up a reply (AC-1)', async () => {
+    await open()
+    await press('Reply')
+    const area = w.get<HTMLTextAreaElement>('.cm__reply textarea')
+    await type(area, '@')
+    await area.trigger('keydown', { key: 'Escape' })
+    expect(people()).toHaveLength(0)
+    expect(w.find('.cm__reply').exists()).toBe(true)
+    await area.trigger('keydown', { key: 'Escape' })
+    expect(w.find('.cm__reply').exists()).toBe(false)
+  })
+
   it('marks who is mentioned from the id, and never a name that is only written (AC-2)', async () => {
     const [name, other] = [person(10).name, person(11).name]
     stored = [comment('a', { text: `@[${ID(1)}] @[${ID(3)}] <b>@${other}</b>`, mentions: [ID(1), ID(3)], mentionNames: { [ID(1)]: name } })]
@@ -186,7 +233,7 @@ describe('threads (US-R128)', () => {
     const area = w.get<HTMLTextAreaElement>('.cm__reply textarea')
     expect(document.activeElement).toBe(area.element)
     await type(area, '@')
-    await people()[0]!.trigger('click')
+    await people()[0]!.trigger('mousedown')
     await w.get('.cm__reply').trigger('submit')
     await flushPromises()
     expect(reply).toHaveBeenCalledWith('a', { text: `@[${ID(1)}] `, mentions: [ID(1)] })
@@ -302,4 +349,19 @@ it('goes to the comment the page was opened for, in a resolved thread too (US-R1
   await w.setProps({ show: { id: 'gone' } })
   await flushPromises()
   expect(document.activeElement).toBe(items()[0]!.element)
+})
+
+it('goes to the comment once the tab before it is gone, so the panel does not move under a click', async () => {
+  const tabs = document.createElement('div')
+  tabs.innerHTML = '<div role="tabpanel"></div><div role="tabpanel"></div>'
+  document.body.append(tabs)
+  w = mount(CommentsPanel, { attachTo: tabs.lastElementChild!, props: { documentId: 'd1', componentKey: 'k1', componentName, rights: nothing, show: { id: 'a' } }, global: { plugins: [plugins], stubs: { transition: true } } })
+  await flushPromises()
+  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(document.body)
+
+  tabs.firstElementChild!.remove()
+  await vi.waitFor(() => expect(document.activeElement).toBe(items()[0]!.element))
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  tabs.remove()
 })

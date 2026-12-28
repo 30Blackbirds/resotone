@@ -264,6 +264,7 @@ The delivery API is read-only and serves published documents. A preview key also
 **Measured.**
 - 13 of the 55 E2E scenarios check the screen with axe against the WCAG 2.1 A and AA rules, in the light and dark theme (`studio/e2e/steps/common.ts`). They cover sign-in, accounts and invitations.
 - Overlays and windows use Grundtone's modal, which moves focus in, keeps it there and returns it (`studio/app/components/shell/ShellOverlay.vue`). A list of shortcuts exists (`ShortcutsDialog.vue`). A visible focus style exists for links, buttons, inputs, selects and textareas (`studio/app/assets/theme.css`, `:focus-visible`).
+- A field that must be filled in has a star after its label. Grundtone draws it on its fields that are `required`; the few native fields draw their own. The star on a Grundtone field is hidden from screen readers, which are told by the field itself.
 - Clicks reach the page as soon as a dialog closes. Only the spot that was clicked last is covered, by Grundtone's dialogs, for 500 ms from the moment the dialog closes, so the second click of a double-click reaches nothing. This also holds when the answer took longer than that.
 - A dark theme variant exists, opt-in with `data-theme="dark"` (`theme.css`); Studio has no switch for it. `prefers-reduced-motion` is respected (`theme.css`). Toasts keep their time with it, which Grundtone sees to.
 - Not found: a written accessibility target. Not measured: keyboard behaviour of the editor and the page tree, and axe on the screens behind sign-in.
