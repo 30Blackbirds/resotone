@@ -1,3 +1,17 @@
+# [5.8.0](https://github.com/30blackbirds/resotone/compare/v5.7.0...v5.8.0) (2026-12-28)
+
+
+### Features
+
+* **api:** add the Reviewer role, the review of pages, and required approval ([414e178](https://github.com/30blackbirds/resotone/commit/414e178c22535f6b67fe4d40fa21505dd025d5ee))
+* **studio:** send pages for review, approve them and send them back ([f3651f5](https://github.com/30blackbirds/resotone/commit/f3651f5ca31b7173a73b4b91c79ea8c59f2a8587))
+
+
+### ACTION REQUIRED
+
+* **api:** run `resotone migrate` (0054) before the new API starts, and deploy Studio
+with it. The version before this one keeps running beside it.
+
 # [5.7.0](https://github.com/30blackbirds/resotone/compare/v5.6.0...v5.7.0) (2026-12-28)
 
 
