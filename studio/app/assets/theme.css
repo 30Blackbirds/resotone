@@ -354,7 +354,9 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
+  /* A toast goes away when its countdown ends. Grundtone's stands still here
+     and must keep its length, or the toast is gone at once. */
+  *:not(.gt-toast__countdown),
   *::before,
   *::after {
     animation-duration: 1ms !important;
