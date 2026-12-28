@@ -235,7 +235,7 @@ func (l *Legacy) CreateInvitation(ctx context.Context, project uuid.UUID, in use
 		return users.Invitation{}, fmt.Errorf("%w: email must be one email address", users.ErrInvitationInvalid)
 	}
 	if in.Role < auth.RoleViewer || in.Role > auth.RoleAdmin {
-		return users.Invitation{}, fmt.Errorf("%w: role must be viewer, editor, publisher, developer or admin", users.ErrInvitationInvalid)
+		return users.Invitation{}, fmt.Errorf("%w: role must be viewer, reviewer, editor, publisher, developer or admin", users.ErrInvitationInvalid)
 	}
 	days, err := invitationDays(in.Days)
 	if err != nil {

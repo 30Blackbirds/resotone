@@ -56,7 +56,7 @@ Scenario: A global component explains where it is edited
 ### US-R201 - Empty project and read-only access
 As a developer in a new project, I want a clear starting point, and as a non-admin I want to read the schema without changing it, so that nobody breaks it by accident.
 - A project with no components shows an empty state with **New component** (E2E). Assumed.
-- A Viewer, Editor or Publisher can open Components but sees no **New component**, **Rename**, **Save**, **Add field**, **Duplicate** or **Delete field**; fields are not draggable (E2E). Assumed read-only. `[CLARIFY: may roles below Admin open Components at all, or is it hidden for them?]`
+- A Viewer, Reviewer, Editor or Publisher can open Components but sees no **New component**, **Rename**, **Save**, **Add field**, **Duplicate** or **Delete field**; fields are not draggable (E2E). Assumed read-only. `[CLARIFY: may roles below Admin open Components at all, or is it hidden for them?]`
 - Every write call from a non-admin is refused with 403 even if the screen is bypassed (API).
 
 ```gherkin

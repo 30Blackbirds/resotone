@@ -101,14 +101,14 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 **Rule.**
 - Roles live in Resotone and are data. The OIDC provider only says who a person is. A role claim from a provider counts only if the operator opts in (see Measured).
 - Organisation roles, lowest first: Member, Admin, Owner (US-R030). The organisation owner can do everything in the organisation and all its projects.
-- Project roles, lowest first: Viewer reads. Editor writes drafts, edits global settings and media. Publisher also publishes, schedules and unpublishes. Developer also changes project settings, the preview address, webhooks and API keys (US-R051). Admin also changes components, lists and tags and manages people. Everyone with a role may comment.
-- Every story's Operations block names the lowest role that may do the thing. A higher role may always do it.
+- Project roles, lowest first: Viewer reads. Reviewer also approves pages or sends them back (US-R165). Editor writes drafts, edits global settings and media. Publisher also publishes, schedules and unpublishes. Developer also changes project settings, the preview address, webhooks and API keys (US-R051). Admin also changes components, lists and tags and manages people. Everyone with a role may comment. Approving is not part of the order: Reviewer, Publisher, Developer and Admin may, an Editor may not.
+- Every story's Operations block names the lowest role that may do the thing. A higher role may always do it, except approve (above).
 - Every API route has a minimum role in one table; there is no route without a role. A role check happens on the server; the UI hiding a button is only a convenience.
 - A user with no role, or a disabled user, gets 403 on every route (Measured below).
 - API keys never carry the admin role and cannot manage keys or users.
 
 **Measured.**
-- Five ordered project roles `viewer < editor < publisher < developer < admin`, plus `none` as the zero value that can do nothing: `internal/auth/role.go`. Three organisation roles, `member < admin < owner`: `internal/orgs/policy.go`.
+- Six ordered project roles `viewer < reviewer < editor < publisher < developer < admin`, plus `none` as the zero value that can do nothing: `internal/auth/role.go`. Three organisation roles, `member < admin < owner`: `internal/orgs/policy.go`.
 - A route table registers each project route with its minimum role; there is no other way onto the mux: `Routes()` in `internal/httpapi/httpapi.go`. `RequireRole` answers 403 `{"error":"requires role <name>"}` for too low a role and 404 for a project the person has no role in; 401 with `WWW-Authenticate: Bearer` for no or a bad token (`internal/auth/`). Routes about organisations, projects and people need a signed-in person and check the role in the store (`RequirePerson`, `internal/orgs/`).
 - Roles are Resotone's own records: memberships per organisation and per project (`migrations/0016-organisations-projects.sql`, `internal/orgs/`). The provider's role claim counts only if the operator sets `RESONANS_ROLE_CLAIM_GRANTS=1`; a map from provider values to roles is `RESONANS_ROLE_MAP` (`internal/auth/role.go`, `internal/config/config.go`). Settings, keys and webhooks need developer; users, invitations, components, lists and tags need admin; reading the schema, settings and comments, and writing comments, need viewer.
 - Tests per role: `internal/httpapi/roles_test.go`, `internal/orgs/policy_test.go`.

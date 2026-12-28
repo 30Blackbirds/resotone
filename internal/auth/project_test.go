@@ -134,3 +134,29 @@ func TestParseRoleKnowsDeveloper(t *testing.T) {
 		t.Error("developer is not between publisher and admin")
 	}
 }
+
+// US-R048, US-R165: a Reviewer ranks between Viewer and Editor. Approving is no
+// part of that order, so the roles that may are written out for every role.
+func TestReviewerRole(t *testing.T) {
+	order := []Role{RoleNone, RoleViewer, RoleReviewer, RoleEditor, RolePublisher, RoleDeveloper, RoleAdmin}
+	may := map[Role]bool{RoleReviewer: true, RolePublisher: true, RoleDeveloper: true, RoleAdmin: true}
+	for i, r := range order {
+		if got, ok := ParseRole(r.String()); got != r || ok != (r != RoleNone) {
+			t.Errorf("ParseRole(%s) = %v %v", r, got, ok)
+		}
+		for j, other := range order {
+			if j > 0 && r.AtLeast(other) != (i >= j) {
+				t.Errorf("%s at least %s = %v", r, other, r.AtLeast(other))
+			}
+		}
+		if r.MayReview() != may[r] {
+			t.Errorf("%s may review = %v", r, r.MayReview())
+		}
+	}
+	if RoleReviewer.NeedsSecondStep() {
+		t.Error("a Reviewer needs no second step")
+	}
+	if m, err := ParseRoleMap("proof=reviewer"); err != nil || m["proof"] != RoleReviewer {
+		t.Errorf("role map = %v %v", m, err)
+	}
+}

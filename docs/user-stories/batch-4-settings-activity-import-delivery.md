@@ -402,8 +402,8 @@ Scenario: Change the largest file
 As a project Admin, I want to give each member a project role, so that people can do what they should and no more.
 - Project settings > **Members and roles** has a table with **Name** and **Role** (E2E).
 - The organisation owner shows as "Admin, owner of <organisation>" and cannot be changed here (E2E, API).
-- For other members the role is picked from **Viewer**, **Editor**, **Publisher**, **Admin** and applied with **Save** (E2E).
-- The note explains: Viewer reads. Editor writes drafts. Publisher also publishes. Admin also changes components and settings (E2E).
+- For other members the role is picked from **Viewer**, **Reviewer**, **Editor**, **Publisher**, **Admin** and applied with **Save** (E2E).
+- The note explains each role: a Viewer reads and comments. A Reviewer also approves pages or sends them back. An Editor writes pages and sends them for review. A Publisher also publishes and approves. An Admin also runs the project (E2E).
 - Demoting or removing the last Admin is refused (API). [CLARIFY: the use case says "removing the last Admin: Assumed refused"; as the owner is always Admin, when can this occur?]
 - A role change takes effect on the person's next request, not at next sign-in (API, Integration).
 - An Admin may lower their own role only if another Admin or the owner remains (API). [CLARIFY: self-demotion rule.]
@@ -1010,10 +1010,10 @@ Scenario: Deleted page
 
 ### US-R344 - Act on what is waiting
 As a project member, I want a list of what needs someone now, so that open work gets done.
-- The right column **Waiting** lists: "Build hook failed" (coral, with service, status, time) with **Retry**; "<n> page(s) have unpublished changes" with **Review**; "<n> page(s) scheduled" with **Open**; "<n> comment(s) for you" with **Reply** (E2E).
+- The right column **Waiting** lists: "Build hook failed" (coral, with service, status, time) with **Retry**; "<n> page(s) have unpublished changes" with **Review**; "<n> page(s) scheduled" with **Open**; "<n> comment(s) for you" with **Reply**; "<n> page(s) to review" and "<n> page(s) sent back to you", which open the page (US-R167) (E2E).
 - **Retry** works as in US-R334 (E2E).
 - With one page, **Review** opens it; with several, **Review** opens a list of those pages (E2E). [CLARIFY: where **Review** and **Open** go with several items; not stated.]
-- **Reply** opens the page with Comments at the comment that has waited longest (E2E). A comment is "for you" when it mentions you, until you have replied or it is resolved (US-R128). Built; the other lines are not, so nothing is shown when no comment waits.
+- **Reply** opens the page with Comments at the comment that has waited longest (E2E). A comment is "for you" when it mentions you, until you have replied or it is resolved (US-R128). The lines for comments and reviews are built; the others are not.
 - Items only show for people who may act on them: Retry for Admin and Publisher, Review for Editor and above (API). [CLARIFY: not stated.]
 - Nothing waiting shows "Nothing waiting" (E2E).
 - The numbers update when the overlay is opened and when an item is dealt with (E2E).
@@ -1032,7 +1032,7 @@ Scenario: Review a changed page
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer sees; actions need their own role.
-- API: `GET /api/v1/activity/waiting`, for the project of the request; it has `comments` so far. 401, 403.
+- API: `GET /api/v1/activity/waiting`, for the project of the request; it has `comments`, `reviews` and `sentBack` so far. 401, 403.
 - User feedback: skeleton while loading; "Nothing waiting" empty state; failure shows a short error in the column only.
 - Activity: none.
 - Telemetry and errors: `activity.waiting.action` (kind). Sentry only for unexpected errors.

@@ -31,7 +31,7 @@ func TestVisitBodies_SeesLiveBinAndHistory(t *testing.T) {
 	}
 
 	var seen []Body
-	err := s.VisitBodies(tenantA, func(b Body) (json.RawMessage, bool, error) {
+	err := s.VisitBodies(context.Background(), tenantA, func(b Body) (json.RawMessage, bool, error) {
 		seen = append(seen, b)
 		return nil, false, nil
 	})
@@ -86,7 +86,7 @@ func TestVisitBodies_StoresChangedBodies(t *testing.T) {
 	}
 	keep := newDraft(t, s, tenantA, "post", "b")
 
-	err := s.VisitBodies(tenantA, func(b Body) (json.RawMessage, bool, error) {
+	err := s.VisitBodies(context.Background(), tenantA, func(b Body) (json.RawMessage, bool, error) {
 		if b.DocumentID != d.ID {
 			return nil, false, nil
 		}
@@ -128,7 +128,7 @@ func TestVisitBodies_ErrorStoresNothing(t *testing.T) {
 			if _, err := s.Publish(ctx, tenantA, d.ID); err != nil {
 				t.Fatal(err)
 			}
-			err := s.VisitBodies(tenantA, func(b Body) (json.RawMessage, bool, error) {
+			err := s.VisitBodies(context.Background(), tenantA, func(b Body) (json.RawMessage, bool, error) {
 				if (failOn == "history") == b.History {
 					return nil, false, boom
 				}
@@ -158,7 +158,7 @@ func TestRenameType(t *testing.T) {
 	b := newDraft(t, s, tenantA, "page", "b")
 	c := newDraft(t, s, tenantB, "post", "c")
 
-	s.RenameType(tenantA, "post", "article")
+	s.RenameType(context.Background(), tenantA, "post", "article")
 
 	check := func(d Document, want string) {
 		t.Helper()
@@ -186,8 +186,8 @@ func TestARenamedSingletonKeepsItsLiveName(t *testing.T) {
 	d := newDraft(t, s, tenantA, "Header", "header")
 	rename := func(from, to, slug, live string) {
 		t.Helper()
-		s.RenameType(tenantA, from, to)
-		s.MoveSingleton(tenantA, from, to, slug)
+		s.RenameType(context.Background(), tenantA, from, to)
+		s.MoveSingleton(context.Background(), tenantA, from, to, slug)
 		if got := s.LiveName(tenantA, to); got != live {
 			t.Errorf("%s renamed to %s is live as %q, want %q", from, to, got, live)
 		}

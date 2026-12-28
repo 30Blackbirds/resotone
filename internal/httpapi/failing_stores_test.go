@@ -17,6 +17,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/tags"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/comments"
@@ -123,6 +124,18 @@ func (failingContent) GetSchedule(context.Context, uuid.UUID, uuid.UUID) (conten
 
 func (failingContent) CancelSchedule(context.Context, uuid.UUID, uuid.UUID) error {
 	return errStoreDown
+}
+
+func (failingContent) SendForReview(context.Context, uuid.UUID, uuid.UUID, content.ReviewRequest) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) AnswerReview(context.Context, uuid.UUID, uuid.UUID, content.ReviewAnswer) (content.EditorDocument, error) {
+	return content.EditorDocument{}, errStoreDown
+}
+
+func (failingContent) OpenReviews(context.Context, uuid.UUID) ([]content.ReviewItem, error) {
+	return nil, errStoreDown
 }
 
 func (failingContent) RunDueSchedules(context.Context, time.Time, content.ScheduleCheck) (content.ScheduleRun, error) {
@@ -245,6 +258,14 @@ func (failingSettings) HomePage(context.Context, uuid.UUID) (uuid.UUID, error) {
 
 func (failingSettings) SetHomePage(context.Context, uuid.UUID, uuid.UUID) error { return errStoreDown }
 
+func (failingSettings) ApprovalRequired(context.Context, uuid.UUID) (bool, error) {
+	return false, errStoreDown
+}
+
+func (failingSettings) SetApprovalRequired(context.Context, uuid.UUID, bool) error {
+	return errStoreDown
+}
+
 type failingUsers struct{}
 
 func (failingUsers) List(context.Context, uuid.UUID) ([]users.User, error) {
@@ -275,6 +296,10 @@ func (failingComments) Get(context.Context, uuid.UUID, uuid.UUID) (comments.Comm
 }
 
 func (failingComments) Add(context.Context, uuid.UUID, comments.New) (comments.Comment, error) {
+	return comments.Comment{}, errStoreDown
+}
+
+func (failingComments) AddTx(context.Context, pgx.Tx, uuid.UUID, comments.New) (comments.Comment, error) {
 	return comments.Comment{}, errStoreDown
 }
 
@@ -386,10 +411,6 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		// store failure is measured with a singleton type in
 		// TestSingletonStoreFailureIsA500WithoutDetail.
 		"GET /api/v1/singleton/{type}": "no shipped singleton type; covered by its own cell",
-		// This actor has no user record, so it is mentioned nowhere and the
-		// route answers before the store; comments_test covers the store path.
-		"GET /api/v1/comments/mentions": "no user record; covered in comments_test",
-		"GET /api/v1/activity/waiting":  "no user record; covered in comments_test",
 	}
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
@@ -408,7 +429,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Components:    &components.Service{Store: failingComponents{}},
 		PreviewSecret: previewSecret,
 		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
-		Verifier:      fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin}},
+		Verifier:      fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin, UserID: admin}},
 	})
 	// The smallest body each write needs to get past validation to its store.
 	bodies := map[string]string{
@@ -417,6 +438,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/settings/preview":                   `{"previewUrl":""}`,
 		"PUT /api/v1/settings/home":                      `{"documentId":null}`,
 		"PUT /api/v1/settings/locales":                   `{"locales":["en"]}`,
+		"PUT /api/v1/settings/approval":                  `{"required":true}`,
 		"POST /api/v1/documents":                         `{"type":"post","slug":"x","title":"x","body":{}}`,
 		"PUT /api/v1/documents/{id}":                     `{"title":"x"}`,
 		"PATCH /api/v1/documents/{id}":                   `{"title":"x"}`,
@@ -490,8 +512,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 119 {
-		t.Fatalf("checked %d store routes, want 119 (127 routes, 8 not walked here)", checked)
+	if checked != 126 {
+		t.Fatalf("checked %d store routes, want 126 (132 routes, 6 not walked here)", checked)
 	}
 }
 

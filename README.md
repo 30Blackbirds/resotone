@@ -119,7 +119,7 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
   and preview. OpenAPI reference at `/docs/v1/`.
 - **Multi-tenant from the first commit**, enforced by Postgres row level security rather
   than by remembering a `where` clause ([tenant isolation](#tenant-isolation)).
-- **Its own accounts, with optional OpenID Connect single sign-on**, four roles and a
+- **Its own accounts, with optional OpenID Connect single sign-on**, six roles and a
   single-tenant mode. Resotone keeps its own small user table and assigns roles itself
   ([login and roles](#login-and-roles), [personal data](#personal-data)).
 - **Refuses to boot into an unsafe state.** No authentication, no database or no durable
@@ -135,7 +135,7 @@ The version number cannot say when Resotone is ready to rely on, so this list do
 | # | Capability | Today |
 | --- | --- | --- |
 | 1 | Clone it, run one command, and reach a working editor and API, with no registry account. | **Yes.** It builds from source, and CI boots it from a clean clone. Published images also exist, for amd64 only. |
-| 2 | Editors log in through any standard OpenID Connect provider, with four roles and a single-tenant mode. | **Yes, for two providers.** CI logs in through Dex; the authors run BetterAuth. Others are untested. |
+| 2 | Editors log in through any standard OpenID Connect provider, with six roles and a single-tenant mode. | **Yes, for two providers.** CI logs in through Dex; the authors run BetterAuth. Others are untested. |
 | 3 | Write in an English editor: rich text, blocks and media, then draft, preview, publish, history, rollback and a bin. | **Partly.** All of it works in English or Danish, but reference fields ask for a raw id, and the rich text editor is an interim one. |
 | 4 | Define your own content types. | **Partly.** Each project has its own components, stored in the database and changed through the API at once, with no rebuild. Studio's screens for them are not built yet. |
 | 5 | A site or app reads published content over a documented REST API, with locales, ETags and preview. | **Yes, with limits.** Nested expansion only works for the `course` type. Lists page with a cursor, 200 documents at most per page. |
@@ -664,12 +664,19 @@ request, whatever role they hold.
 | Role | Can |
 | --- | --- |
 | `viewer` | Read documents, their drafts and versions, schema, assets and settings, see the preview, and comment; edit and delete their own comments. |
-| `editor` | + create and edit drafts, the draft of a published document included, upload assets. |
-| `publisher` | + publish, edit a published document directly, delete and restore, roll back to an earlier version. |
+| `reviewer` | + approve pages that were sent for review, or send them back. Cannot edit or publish. |
+| `editor` | + create and edit drafts, send them for review, the draft of a published document included, upload assets. |
+| `publisher` | + publish, approve pages or send them back, edit a published document directly, delete and restore, roll back to an earlier version. |
 | `developer` | + change the project's settings, and manage its API keys and webhook targets. |
 | `admin` | + manage the project's people and their roles. |
 
-The four roles are Resotone's own; the provider does not define them. Roles are assigned
+Approving a page is the one thing that does not follow the order: a reviewer, publisher,
+developer or admin may, an editor may not. An approval belongs to a person, so an API key
+cannot be a reviewer and cannot approve. An admin can require that pages are approved by
+someone other than the last person who changed them before they are published; the setting
+is per project, off from the start, and holds for every way to publish a page.
+
+The six roles are Resotone's own; the provider does not define them. Roles are assigned
 **inside Resotone**, by an admin of the same tenant through the API below. A person who
 works in two tenants has one record, and one role, per tenant. An admin can never see or
 change another tenant's users.
@@ -707,7 +714,7 @@ caller's own, taken from the verified token; see the OpenAPI reference at `/docs
 | --- | --- |
 | `GET /api/v1/users` | List the tenant's users with role and status. |
 | `GET /api/v1/users/{id}` | One user. |
-| `PUT /api/v1/users/{id}/role` | Assign `viewer`, `editor`, `publisher` or `admin`. |
+| `PUT /api/v1/users/{id}/role` | Assign `viewer`, `reviewer`, `editor`, `publisher`, `developer` or `admin`. |
 | `POST /api/v1/users/{id}/disable`, `.../enable` | Block or allow login without losing the record. |
 | `GET /api/v1/users/{id}/export` | The user's data as Resotone holds it, as a JSON download. |
 | `DELETE /api/v1/users/{id}` | Erase the person's data ([see below](#personal-data)). |

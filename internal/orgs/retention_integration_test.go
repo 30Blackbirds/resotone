@@ -66,6 +66,7 @@ func (e *env) binDocument(p uuid.UUID, slug string, days int) uuid.UUID {
 		`insert into resonans_app.document_drafts (tenant_id, document_id, title, slug, body) values ($1, $2, 't', 's', '{}')`,
 		`insert into resonans_app.document_schedules (tenant_id, document_id, publish_at) values ($1, $2, now() + interval '1 day')`,
 		`insert into resonans_app.document_comments (tenant_id, id, document_id, body, author) values ($1, gen_random_uuid(), $2, 'b', 'a')`,
+		`insert into resonans_app.document_reviews (tenant_id, document_id, state, sent_by) values ($1, $2, 'in_review', 'a')`,
 	} {
 		if _, err := e.admin.Exec(e.ctx, q, p, id); err != nil {
 			e.t.Fatalf("%s: %v", q, err)
@@ -78,7 +79,7 @@ func (e *env) binDocument(p uuid.UUID, slug string, days int) uuid.UUID {
 // holds rows by document_id.
 func (e *env) documentRows(id uuid.UUID) int {
 	n := e.count(`documents where id = $1`, id)
-	for _, table := range []string{"document_versions", "document_drafts", "document_schedules", "document_comments"} {
+	for _, table := range []string{"document_versions", "document_drafts", "document_schedules", "document_comments", "document_reviews"} {
 		n += e.count(table+` where document_id = $1`, id)
 	}
 	return n
@@ -232,8 +233,8 @@ func TestRetentionEmptiesTheBin(t *testing.T) {
 	if n := e.documentRows(oldDoc); n != 0 {
 		t.Errorf("%d rows of the expired document are left", n)
 	}
-	if n := e.documentRows(recentDoc); n != 5 {
-		t.Errorf("the recent document has %d rows, want 5", n)
+	if n := e.documentRows(recentDoc); n != 6 {
+		t.Errorf("the recent document has %d rows, want 6", n)
 	}
 	if n := e.count(`documents where tenant_id = $1 and deleted_at is null`, live.ID); n != 1 {
 		t.Errorf("live documents = %d, want 1", n)

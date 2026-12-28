@@ -36,10 +36,10 @@ func (m *MemoryStore) List(_ context.Context, project uuid.UUID) ([]schema.Compo
 
 // Change runs fn on a copy and keeps it when fn succeeds. Document rewrites
 // are made as fn asks for them (the content store applies each one whole).
-func (m *MemoryStore) Change(_ context.Context, project uuid.UUID, fn func(Tx) error) error {
+func (m *MemoryStore) Change(ctx context.Context, project uuid.UUID, fn func(Tx) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tx := &memTx{project: project, rows: m.withLiveNames(project, m.rows[project]), docs: m.docs}
+	tx := &memTx{ctx: ctx, project: project, rows: m.withLiveNames(project, m.rows[project]), docs: m.docs}
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -85,6 +85,7 @@ func clone(cs []schema.Component) []schema.Component {
 }
 
 type memTx struct {
+	ctx     context.Context
 	project uuid.UUID
 	rows    []schema.Component
 	docs    *content.MemoryStore
@@ -151,7 +152,7 @@ func (t *memTx) Bodies(history bool, fn content.BodyVisitor) error {
 	if t.docs == nil {
 		return nil
 	}
-	return t.docs.VisitBodies(t.project, func(b content.Body) (json.RawMessage, bool, error) {
+	return t.docs.VisitBodies(t.ctx, t.project, func(b content.Body) (json.RawMessage, bool, error) {
 		if b.History && !history {
 			return nil, false, nil
 		}
@@ -203,14 +204,14 @@ func (t *memTx) Held() (map[string]Held, error) {
 
 func (t *memTx) MoveSingleton(from, to string) error {
 	if t.docs != nil {
-		t.docs.MoveSingleton(t.project, from, to, schema.SingletonSlug(to))
+		t.docs.MoveSingleton(t.ctx, t.project, from, to, schema.SingletonSlug(to))
 	}
 	return nil
 }
 
 func (t *memTx) RenameType(from, to string) error {
 	if t.docs != nil {
-		t.docs.RenameType(t.project, from, to)
+		t.docs.RenameType(t.ctx, t.project, from, to)
 	}
 	return nil
 }

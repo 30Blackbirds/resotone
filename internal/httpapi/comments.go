@@ -79,10 +79,29 @@ func (h *Handlers) commentsTenant(w http.ResponseWriter, r *http.Request) (uuid.
 	return tid, ok
 }
 
-// members is the project's active members with a role, by id. Without a user
-// store there are none, so no mention can be accepted.
-func (h *Handlers) members(r *http.Request, tenant uuid.UUID) (map[uuid.UUID]string, error) {
-	out := map[uuid.UUID]string{}
+// member is a project member with the role that decides what they may do.
+type member struct {
+	name string
+	role auth.Role
+}
+
+// people is the project's active members with a role, by id.
+type people map[uuid.UUID]member
+
+// name is the name of the person with this id, "" for anyone else: an API key,
+// someone who left, or nobody.
+func (p people) name(id string) string {
+	u, err := uuid.Parse(id)
+	if err != nil {
+		return ""
+	}
+	return p[u].name
+}
+
+// people lists them. Without a user store there are none, so no mention can be
+// accepted and nobody can be asked to review.
+func (h *Handlers) people(r *http.Request, tenant uuid.UUID) (people, error) {
+	out := people{}
 	if h.userAdmin == nil {
 		return out, nil
 	}
@@ -92,8 +111,22 @@ func (h *Handlers) members(r *http.Request, tenant uuid.UUID) (map[uuid.UUID]str
 	}
 	for _, u := range list {
 		if u.Status == "active" && u.Role != "none" && u.ErasedAt == nil {
-			out[u.ID] = u.DisplayName
+			role, _ := auth.ParseRole(u.Role)
+			out[u.ID] = member{name: u.DisplayName, role: role}
 		}
+	}
+	return out, nil
+}
+
+// members is their names, by id.
+func (h *Handlers) members(r *http.Request, tenant uuid.UUID) (map[uuid.UUID]string, error) {
+	ps, err := h.people(r, tenant)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]string, len(ps))
+	for id, p := range ps {
+		out[id] = p.name
 	}
 	return out, nil
 }
@@ -412,6 +445,7 @@ func (h *Handlers) waiting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out waitingComments
+	var toReview, sentBack waitingPages
 	if user != uuid.Nil {
 		found, err := h.comments.Waiting(r.Context(), tid, user)
 		if err != nil {
@@ -428,25 +462,33 @@ func (h *Handlers) waiting(w http.ResponseWriter, r *http.Request) {
 				out = waitingComments{Count: found.Count, First: &first[0]}
 			}
 		}
+		if toReview, sentBack, err = h.waitingReviews(r, tid, user); err != nil {
+			h.writeErr(w, err)
+			return
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"comments": out})
+	writeJSON(w, http.StatusOK, map[string]any{"comments": out, "reviews": toReview, "sentBack": sentBack})
 }
 
 // listMembers is who can be mentioned: the project's active members, by id
-// and name only (no address, no role).
+// and name only (no address, no role). ?review=true is who the caller can ask
+// to review a page: everyone else who may approve one.
 func (h *Handlers) listMembers(w http.ResponseWriter, r *http.Request) {
 	tid, ok := h.tenant(w, r)
 	if !ok {
 		return
 	}
-	names, err := h.members(r, tid)
+	members, err := h.people(r, tid)
 	if err != nil {
 		h.writeCommentErr(w, err)
 		return
 	}
-	out := make([]person, 0, len(names))
-	for id, n := range names {
-		out = append(out, person{ID: id, Name: n})
+	review := r.URL.Query().Get("review") == "true"
+	out := make([]person, 0, len(members))
+	for id, m := range members {
+		if !review || (m.role.MayReview() && id.String() != editorOf(r)) {
+			out = append(out, person{ID: id, Name: m.name})
+		}
 	}
 	sortPeople(out)
 	writeJSON(w, http.StatusOK, map[string]any{"members": out})

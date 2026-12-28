@@ -14,6 +14,7 @@ type tenantSettings struct {
 	previewURL   string
 	locales      []string
 	homePage     uuid.UUID
+	approval     bool
 }
 
 // MemoryStore is the in-memory Store for dev/tests.
@@ -74,4 +75,12 @@ func (m *MemoryStore) HomePage(_ context.Context, tenantID uuid.UUID) (uuid.UUID
 
 func (m *MemoryStore) SetHomePage(_ context.Context, tenantID, document uuid.UUID) error {
 	return m.change(tenantID, func(r *tenantSettings) { r.homePage = document })
+}
+
+func (m *MemoryStore) ApprovalRequired(_ context.Context, tenantID uuid.UUID) (bool, error) {
+	return m.read(tenantID).approval, nil
+}
+
+func (m *MemoryStore) SetApprovalRequired(_ context.Context, tenantID uuid.UUID, on bool) error {
+	return m.change(tenantID, func(r *tenantSettings) { r.approval = on })
 }

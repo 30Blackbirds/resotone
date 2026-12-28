@@ -49,13 +49,14 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 var _ Store = (*PostgresStore)(nil)
 
 // inTx runs fn inside a transaction with app.tenant_id set to tenantID for the
-// duration of the transaction (drives RLS).
+// duration of the transaction (drives RLS), and app.actor to who makes the
+// change (migrations/0054).
 func (s *PostgresStore) inTx(ctx context.Context, tenantID uuid.UUID, fn func(pgx.Tx) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("content: begin tx: %w", err)
 	}
-	if _, err := tx.Exec(ctx, "select set_config('app.tenant_id', $1, true)", tenantID.String()); err != nil {
+	if _, err := tx.Exec(ctx, "select set_config('app.tenant_id', $1, true), set_config('app.actor', $2, true)", tenantID.String(), Actor(ctx)); err != nil {
 		_ = tx.Rollback(ctx)
 		return fmt.Errorf("content: set tenant guc: %w", err)
 	}
@@ -314,6 +315,16 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 		}
 		if err := in.allowed(st.doc); err != nil {
 			return err
+		}
+		if st.doc.Status == StatusPublished && in.changesPage() {
+			// It would be live at once, so nobody can have approved it.
+			p, err := pageStateTx(ctx, tx, st.doc, in.types(st.doc.Type)...)
+			if err != nil {
+				return err
+			}
+			if p.required {
+				return ErrApprovalRequired
+			}
 		}
 		d, err = scanDocRow(ctx, tx.QueryRow(ctx, `
 			update resonans_app.documents set

@@ -283,6 +283,12 @@ func Run(ctx context.Context) error {
 		settingsStore = settings.NewPostgresStore(pool)
 	} else {
 		settingsStore = settings.NewMemoryStore()
+		if mem, ok := store.(*content.MemoryStore); ok {
+			mem.SetApprovalRequired(func(ctx context.Context, tenant uuid.UUID) bool {
+				on, _ := settingsStore.ApprovalRequired(ctx, tenant)
+				return on
+			})
+		}
 	}
 
 	// --- Users: Resotone's own record of who may do what ---

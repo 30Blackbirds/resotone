@@ -41,6 +41,8 @@ Give the agent the lowest role that does its job:
 | editor | the above, and `create`, `patch_fields`, `array_insert`, `array_patch`, `upload_asset` |
 | publisher | the above on published documents too, and `publish`, `unpublish`, `delete` |
 
+A key cannot be a reviewer, and no tool approves a page: an approval belongs to a person.
+
 ## Add it to an agent
 
 Every client below starts `resotone mcp` as a local process, so the `resotone` binary
@@ -188,6 +190,10 @@ Names and argument schemas are stable; a test fails if they change by accident.
   and fire the `published` webhook, so on a published document they need a publisher key,
   and an edit that breaks a rule of the type is refused (HTTP 422). With an editor key they
   change drafts only. `create` makes a draft; it is not served until `publish`.
+- **Approval.** A project can require that pages are approved before they are published.
+  `publish` and edits of a published document are then refused (HTTP 409,
+  `approval_required`) unless someone other than the last person who changed the page has
+  approved it. Leave a draft, and ask a person to send it for review in Studio.
 - **Versions.** `get` returns `version`. Pass it as `ifVersion` to the patch tools and a
   change made by someone else in between is refused as a conflict (HTTP 409) instead of
   mixed in. Read the document again, then redo the change.

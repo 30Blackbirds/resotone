@@ -111,7 +111,7 @@ func Standing(explicit auth.Role, org OrgRole) (auth.Role, string) {
 	return eff, ViaDirect
 }
 
-// ParseProjectRole is auth.ParseRole without "none": the five roles one can hold
+// ParseProjectRole is auth.ParseRole without "none": the roles one can hold
 // in a project.
 func ParseProjectRole(s string) (auth.Role, bool) {
 	r, ok := auth.ParseRole(s)

@@ -16,7 +16,7 @@ import (
 //
 // Derived from the JWT: Sub = the provider's user id, Tenant = the tenant claim
 // (or the fixed tenant in single-tenant mode), Role = the role claim mapped to
-// one of the four built-in roles. Handlers use Tenant to scope every content
+// one of the built-in roles. Handlers use Tenant to scope every content
 // query — a consumer cannot spoof another tenant by setting a tenant in the
 // request body/header, because it is only ever taken from the verified token or
 // the server's own configuration. Tenant is "" when the claim is missing/empty;
@@ -43,6 +43,9 @@ type Actor struct {
 	// UserID is Resotone's own record of this user, set once the login resolver
 	// has found or created it. The zero value means no record (dev, service).
 	UserID uuid.UUID
+	// KeyOwner is the person who made the API key this request came with. The
+	// zero value means no key, or one whose maker is not known.
+	KeyOwner uuid.UUID
 	// ProjectUnknown is set when the request named its project in the
 	// X-Resotone-Project header and that project does not exist, was deleted,
 	// or the person holds no role in it. Every project route answers 404

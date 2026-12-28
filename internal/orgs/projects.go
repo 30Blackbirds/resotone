@@ -852,7 +852,7 @@ func (t *txn) projectMembers(org, project, person uuid.UUID) ([]ProjectMember, e
 func (s *Store) SetProjectMember(ctx context.Context, caller, project, person uuid.UUID, role string) (ProjectMember, error) {
 	r, ok := ParseProjectRole(role)
 	if !ok {
-		return ProjectMember{}, invalid("role must be viewer, editor, publisher, developer or admin")
+		return ProjectMember{}, invalid("role must be viewer, reviewer, editor, publisher, developer or admin")
 	}
 	var out ProjectMember
 	err := s.inTx(ctx, func(t *txn) error {

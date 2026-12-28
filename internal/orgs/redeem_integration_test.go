@@ -138,8 +138,11 @@ func TestAcceptingNeverLowersARole(t *testing.T) {
 		invOrg, invProject   string // invited to
 		wantOrg, wantProject string
 	}{
-		"lower":  {"admin", "publisher", "member", "viewer", "admin", "publisher"},
-		"higher": {"member", "viewer", "admin", "developer", "admin", "developer"},
+		"lower":                   {"admin", "publisher", "member", "viewer", "admin", "publisher"},
+		"a reviewer to an editor": {"member", "reviewer", "member", "editor", "member", "editor"},
+		"an editor to a reviewer": {"member", "editor", "member", "reviewer", "member", "editor"},
+		"a viewer to a reviewer":  {"member", "viewer", "member", "reviewer", "member", "reviewer"},
+		"higher":                  {"member", "viewer", "admin", "developer", "admin", "developer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)

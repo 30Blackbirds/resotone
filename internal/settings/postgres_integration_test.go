@@ -112,9 +112,9 @@ func TestPostgresSettingsAreTenantScoped(t *testing.T) {
 
 // The home page and the languages of US-R041 and US-R043, project by project,
 // as a role that row-level security applies to.
-func TestPostgresHomePageAndLocales(t *testing.T) {
+func TestPostgresProjectSettings(t *testing.T) {
 	app, _ := settingsStores(t)
-	checkHomePageAndLocales(t, app)
+	checkProjectSettings(t, app)
 }
 
 // 🔴 An unreadable table is an ERROR, never the "no row" default. For the

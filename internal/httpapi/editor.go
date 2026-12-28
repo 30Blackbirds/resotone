@@ -197,7 +197,7 @@ func (h *Handlers) getDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, d)
+	h.writeEditorDocument(w, r, tid, d)
 }
 
 type draftBody struct {
@@ -259,7 +259,7 @@ func (h *Handlers) storeDraft(w http.ResponseWriter, r *http.Request, tid, id uu
 		h.writeEditorErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, d)
+	h.writeEditorDocument(w, r, tid, d)
 }
 
 var positions = regexp.MustCompile(`\[\d+\]`)
@@ -380,7 +380,7 @@ func (h *Handlers) publishChecked(w http.ResponseWriter, r *http.Request, tid uu
 			}
 		}
 		if errors.Is(err, content.ErrAlreadyPublished) {
-			writeJSON(w, http.StatusOK, map[string]any{"document": cur, "alreadyPublished": true})
+			h.writePublished(w, r, tid, cur, true)
 			return false
 		}
 		if err != nil {
@@ -392,9 +392,18 @@ func (h *Handlers) publishChecked(w http.ResponseWriter, r *http.Request, tid uu
 			// The site finds it by its new name now; the cached model still says the old one.
 			h.components.Touched(tid)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"document": d, "alreadyPublished": false})
+		h.writePublished(w, r, tid, d, false)
 		return true
 	}
+}
+
+func (h *Handlers) writePublished(w http.ResponseWriter, r *http.Request, tid uuid.UUID, d content.EditorDocument, already bool) {
+	v, err := h.editorView(r, tid, d)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"document": v, "alreadyPublished": already})
 }
 
 func (h *Handlers) unpublishDraft(w http.ResponseWriter, r *http.Request) {
@@ -411,7 +420,7 @@ func (h *Handlers) unpublishDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, d)
+	h.writeEditorDocument(w, r, tid, d)
 }
 
 func (h *Handlers) discardDraft(w http.ResponseWriter, r *http.Request) {
@@ -428,7 +437,7 @@ func (h *Handlers) discardDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, d)
+	h.writeEditorDocument(w, r, tid, d)
 }
 
 func (h *Handlers) documentHistory(w http.ResponseWriter, r *http.Request) {
@@ -484,7 +493,7 @@ func (h *Handlers) restoreVersion(w http.ResponseWriter, r *http.Request) {
 		h.writeEditorErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, d)
+	h.writeEditorDocument(w, r, tid, d)
 }
 
 // documentJSON is the document as the delivery API returns it (US-R138):

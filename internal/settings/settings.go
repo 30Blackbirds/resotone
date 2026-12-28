@@ -40,6 +40,11 @@ type Store interface {
 	HomePage(ctx context.Context, tenantID uuid.UUID) (uuid.UUID, error)
 	// SetHomePage replaces it; uuid.Nil clears it.
 	SetHomePage(ctx context.Context, tenantID, document uuid.UUID) error
+	// ApprovalRequired reports whether a page must be approved by someone else
+	// before it is published (US-R166). Off unless it was turned on.
+	ApprovalRequired(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	// SetApprovalRequired turns it on or off.
+	SetApprovalRequired(ctx context.Context, tenantID uuid.UUID, on bool) error
 }
 
 // languageTag is the form of a language tag (BCP 47), like "da" or "pt-BR".

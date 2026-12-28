@@ -8,8 +8,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// Role is what a verified actor may do in a project (ADR 0001 §3). The five
+// Role is what a verified actor may do in a project (ADR 0001 §3). The six
 // roles are ordered: each one includes everything the one below it can do.
+// Approving a page is the one thing outside that order (MayReview).
 // Developer sits between publisher and admin: it shapes the site (settings,
 // preview URL, webhooks, API keys) but does not manage people.
 //
@@ -21,6 +22,7 @@ type Role int
 const (
 	RoleNone Role = iota
 	RoleViewer
+	RoleReviewer
 	RoleEditor
 	RolePublisher
 	RoleDeveloper
@@ -30,6 +32,7 @@ const (
 var roleNames = map[Role]string{
 	RoleNone:      "none",
 	RoleViewer:    "viewer",
+	RoleReviewer:  "reviewer",
 	RoleEditor:    "editor",
 	RolePublisher: "publisher",
 	RoleDeveloper: "developer",
@@ -49,12 +52,26 @@ func (r Role) AtLeast(minRole Role) bool {
 	return r != RoleNone && minRole != RoleNone && r >= minRole
 }
 
-// ParseRole maps a role name to its Role. Only the five names are accepted;
+// MayReview reports whether r may approve a page or send it back. It is a list
+// and not a rank: an Editor is above a Reviewer in everything else, and must
+// not get this from it.
+func (r Role) MayReview() bool {
+	switch r {
+	case RoleReviewer, RolePublisher, RoleDeveloper, RoleAdmin:
+		return true
+	default:
+		return false
+	}
+}
+
+// ParseRole maps a role name to its Role. Only the six names are accepted;
 // "none" is not a role a token can claim.
 func ParseRole(s string) (Role, bool) {
 	switch strings.TrimSpace(s) {
 	case "viewer":
 		return RoleViewer, true
+	case "reviewer":
+		return RoleReviewer, true
 	case "editor":
 		return RoleEditor, true
 	case "publisher":
@@ -86,7 +103,7 @@ func ParseRoleMap(s string) (map[string]Role, error) {
 		}
 		role, known := ParseRole(v)
 		if !known {
-			return nil, fmt.Errorf("role map: %q maps to unknown role %q (want viewer|editor|publisher|developer|admin)", k, v)
+			return nil, fmt.Errorf("role map: %q maps to unknown role %q (want viewer|reviewer|editor|publisher|developer|admin)", k, v)
 		}
 		if _, dup := m[k]; dup {
 			return nil, fmt.Errorf("role map: %q is mapped twice", k)

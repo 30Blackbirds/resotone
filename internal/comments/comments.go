@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // MaxLength is the longest comment, in characters.
@@ -117,6 +118,9 @@ type Store interface {
 	// reply to a reply is stored under the top-level comment, and takes its
 	// component.
 	Add(ctx context.Context, tenant uuid.UUID, in New) (Comment, error)
+	// AddTx is Add as a part of a transaction of the caller's, whose tenant is
+	// set already.
+	AddTx(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, in New) (Comment, error)
 	// SetResolved resolves (by is who did it) or reopens a comment.
 	SetResolved(ctx context.Context, tenant, id uuid.UUID, resolved bool, by string) (Comment, error)
 	// Edit replaces the text and the mentions. EditedAt is set when the text

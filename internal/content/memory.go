@@ -24,6 +24,8 @@ type MemoryStore struct {
 	schedules map[uuid.UUID]memSchedule
 	folders   map[uuid.UUID]memFolder
 	addresses []oldAddress
+	reviews   map[uuid.UUID]Review
+	changes   map[uuid.UUID]memChange
 	// liveNames are the names that documents of renamed global components are
 	// delivered under until they are published again (documents.live_name).
 	liveNames map[uuid.UUID]string
@@ -33,6 +35,8 @@ type MemoryStore struct {
 	// knownTag answers whether a tenant has a tag: the memory twin of the
 	// Postgres trigger. nil accepts every well-formed tag.
 	knownTag func(tenantID uuid.UUID, name string) bool
+	// approvalRequired is the project's setting; nil is off everywhere.
+	approvalRequired func(ctx context.Context, tenantID uuid.UUID) bool
 }
 
 // NewMemoryStore constructs an empty in-memory store.
@@ -43,6 +47,8 @@ func NewMemoryStore() *MemoryStore {
 		liveNames: make(map[uuid.UUID]string),
 		schedules: make(map[uuid.UUID]memSchedule),
 		folders:   make(map[uuid.UUID]memFolder),
+		reviews:   make(map[uuid.UUID]Review),
+		changes:   make(map[uuid.UUID]memChange),
 		now:       time.Now,
 		newUUID:   uuid.New,
 	}
@@ -225,6 +231,7 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 
 	folder, slug, err := s.mfolders(tenantID).place(in.placement(), in.Slug)
 	if err != nil {
@@ -268,6 +275,7 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 
 	d, ok := s.byID[id]
 	if !ok || d.TenantID != tenantID {
@@ -278,6 +286,9 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	}
 	if err := in.allowed(d); err != nil {
 		return Document{}, err
+	}
+	if d.Status == StatusPublished && in.changesPage() && s.mpageState(ctx, d, in.types(d.Type)...).required {
+		return Document{}, ErrApprovalRequired
 	}
 	was := d
 	if in.Type != nil {
@@ -310,6 +321,7 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 func (s *MemoryStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 	st, err := s.mstate(ctx, tenantID, id)
 	if err != nil {
 		return Document{}, err
@@ -321,6 +333,7 @@ func (s *MemoryStore) Publish(ctx context.Context, tenantID, id uuid.UUID) (Docu
 func (s *MemoryStore) Unpublish(ctx context.Context, tenantID, id uuid.UUID) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 	st, err := s.mstate(ctx, tenantID, id)
 	if err != nil {
 		return Document{}, err
@@ -364,6 +377,7 @@ func (s *MemoryStore) SoftDeleteDraft(ctx context.Context, tenantID, id uuid.UUI
 func (s *MemoryStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, draftOnly bool) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 
 	d, ok := s.byID[id]
 	if !ok || d.TenantID != tenantID {
@@ -394,6 +408,7 @@ func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID, slug 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 
 	st, err := s.mread(ctx, tenantID, id)
 	if err != nil {
@@ -446,6 +461,8 @@ func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) error {
 	delete(s.drafts, id)
 	delete(s.schedules, id)
 	delete(s.liveNames, id)
+	delete(s.reviews, id)
+	delete(s.changes, id)
 	s.addresses = slices.DeleteFunc(s.addresses, func(a oldAddress) bool { return a.document == id })
 	s.versions = slices.DeleteFunc(s.versions, func(v Version) bool { return v.DocumentID == id })
 	return nil
