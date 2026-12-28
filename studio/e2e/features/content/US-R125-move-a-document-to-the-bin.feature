@@ -111,3 +111,18 @@ Feature: Move a document to the Bin and restore it
     Then the page tree shows only the page
     And no component of the page is selected
     And the answer was sent once
+
+  @AC-12
+  Scenario: A click where the answer was, after a slow deletion, reaches nothing under it
+    Given I have an organisation with a project
+    And the project has a page with a banner, two cards in a grid and a text
+    And the project has another page
+    And the API takes 800 ms to delete a page
+    And I am signed in in this browser
+    And I open the project
+    And I open the page in the editor
+    When I delete the other page from the page tree
+    And I click "Move to Bin" in the confirmation, and the same spot again once it closes
+    Then the page tree shows only the page
+    And no component of the page is selected
+    And the answer was sent once
