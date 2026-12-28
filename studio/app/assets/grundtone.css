@@ -211,6 +211,11 @@ body:has(.rz-mbar__error) .gt-modal:has(.rz-overlay) {
   align-items: flex-start;
   padding-top: 120px;
 }
+/* On a phone grundtone puts equal room above and below a dialog; this one
+   stays high on the screen. */
+.gt-modal:has(.gt-command-palette)::before {
+  flex: none;
+}
 .gt-modal:has(.gt-command-palette) .gt-modal__dialog {
   max-width: 600px;
 }

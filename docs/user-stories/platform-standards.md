@@ -264,8 +264,8 @@ The delivery API is read-only and serves published documents. A preview key also
 **Measured.**
 - 13 of the 55 E2E scenarios check the screen with axe against the WCAG 2.1 A and AA rules, in the light and dark theme (`studio/e2e/steps/common.ts`). They cover sign-in, accounts and invitations.
 - Overlays and windows use Grundtone's modal, which moves focus in, keeps it there and returns it (`studio/app/components/shell/ShellOverlay.vue`). A list of shortcuts exists (`ShortcutsDialog.vue`). A visible focus style exists for links, buttons, inputs, selects and textareas (`studio/app/assets/theme.css`, `:focus-visible`).
-- Clicks reach the page as soon as a dialog closes. For the length of a double-click, the spot that was clicked in the dialog is covered, for every dialog in one place (`studio/app/utils/doubleClick.ts`).
-- A dark theme variant exists, opt-in with `data-theme="dark"` (`theme.css`); Studio has no switch for it. `prefers-reduced-motion` is respected (`theme.css`).
+- Clicks reach the page as soon as a dialog closes. Grundtone's dialogs cover the spot that was clicked until 500 ms after that click, so the second click of a double-click reaches nothing. Clicks on a button that is switched off while it works do not count.
+- A dark theme variant exists, opt-in with `data-theme="dark"` (`theme.css`); Studio has no switch for it. `prefers-reduced-motion` is respected (`theme.css`). Toasts keep their time with it.
 - Not found: a written accessibility target. Not measured: keyboard behaviour of the editor and the page tree, and axe on the screens behind sign-in.
 
 **Rule: language.**

@@ -111,8 +111,9 @@ When('I double-click {string} in the confirmation', async ({ page, world }, name
   const box = (await dialog(page).getByRole('button', { name, exact: true }).boundingBox())!
   const at = [box.x + box.width / 2, box.y + box.height / 2] as const
   await page.mouse.click(...at)
-  // The second click comes when the dialog no longer takes it.
-  await expect(dialog(page)).toHaveCount(0)
+  // The second click comes as soon as the dialog no longer takes it, and in time
+  // to be a double-click: `expect` looks too seldom for that.
+  await page.waitForFunction(() => !document.querySelector('[role="dialog"], [role="alertdialog"]'), undefined, { timeout: 400 }).catch(() => {})
   await page.mouse.down({ clickCount: 2 })
   await page.mouse.up({ clickCount: 2 })
 })
