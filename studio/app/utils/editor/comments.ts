@@ -1,5 +1,5 @@
 // Comment threads, mentions and the small words around them (US-R124, R128).
-import type { Comment, Member } from './types'
+import type { Comment, Member, Mention } from './types'
 
 export interface Thread {
   comment: Comment
@@ -37,26 +37,52 @@ export function initials(name: string): string {
   return (first + last).toUpperCase()
 }
 
-/** The ids of the members named "@Name" in the text, longest names first so
- *  "@Maja Jensen" is not read as "@Maja". */
-export function mentionedIds(text: string, members: Member[]): string[] {
-  const lower = text.toLowerCase()
-  const ids: string[] = []
-  const sorted = [...members].filter((m) => m.name).sort((a, b) => b.name.length - a.name.length)
-  let rest = lower
-  for (const m of sorted) {
-    const needle = `@${m.name.toLowerCase()}`
-    if (rest.includes(needle)) {
-      ids.push(m.id)
-      rest = rest.split(needle).join(' ')
-    }
-  }
-  return ids
+/** Where a stored text mentions someone: "@[their id]", never their name. */
+const MENTION = /@\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\]/gi
+
+/** A stored text as the words in it and the ids of those it mentions, in turn. */
+export type Part = { text: string } | { id: string }
+export function textParts(text: string): Part[] {
+  // split keeps what the group matched: every second piece is an id.
+  return text.split(MENTION).map((s, i) => (i % 2 ? { id: s.toLowerCase() } : { text: s })).filter((p) => 'id' in p || p.text)
 }
 
-/** The "@query" being typed at the end of the text, or null. */
-export function mentionQuery(text: string): string | null {
-  const m = /(?:^|\s)@([^\s@]{0,40})$/.exec(text)
+/** The ids of those a stored text mentions. */
+export const mentionedIds = (text: string): string[] => textParts(text).flatMap((p) => ('id' in p ? [p.id] : []))
+
+/** A stored text as a person writes it, with the names in it. */
+export const written = (text: string, nameOf: (id: string) => string): string =>
+  textParts(text).map((p) => ('id' in p ? `@${nameOf(p.id)}` : p.text)).join('')
+
+const WORD = /[\p{L}\p{N}]/u
+
+/** What a person wrote as it is stored: "@Name" becomes the member's id. The
+ *  longest name wins, so "@Maja Jensen" is not read as "@Maja". When two members
+ *  have the same name it is the one that was picked, in the order of `picked`. */
+export function stored(text: string, members: Member[], picked: string[] = []): string {
+  const left = [...picked]
+  const named = members.filter((m) => m.name)
+  let out = ''
+  for (let i = 0; i < text.length; ) {
+    const at = text[i] === '@' && !WORD.test(text[i - 1] ?? '') ? i + 1 : 0
+    const here = at ? named.filter((m) => text.slice(at, at + m.name.length).toLowerCase() === m.name.toLowerCase() && !WORD.test(text[at + m.name.length] ?? '')) : []
+    if (!here.length) {
+      out += text[i++]
+      continue
+    }
+    const length = Math.max(...here.map((m) => m.name.length))
+    const same = here.filter((m) => m.name.length === length).map((m) => m.id)
+    const id = left.find((p) => same.includes(p)) ?? same[0]!
+    if (left.includes(id)) left.splice(left.indexOf(id), 1)
+    out += `@[${id}]`
+    i = at + length
+  }
+  return out
+}
+
+/** The "@query" being typed just before the cursor, or null. */
+export function mentionQuery(before: string): string | null {
+  const m = /(?:^|\s)@([^\s@]{0,40})$/.exec(before)
   return m ? m[1]! : null
 }
 
@@ -67,6 +93,10 @@ export function suggestMembers(query: string, members: Member[], max = 6): Membe
 }
 
 /** Replaces the "@query" at the end with the chosen name. */
-export function insertMention(text: string, member: Member): string {
-  return text.replace(/@([^\s@]{0,40})$/, `@${member.name} `)
+export function insertMention(before: string, member: Member): string {
+  return before.replace(/@([^\s@]{0,40})$/, `@${member.name.replaceAll('$', '$$$$')} `)
 }
+
+/** The address of a comment: its page with Comments open and what it is about
+ *  selected. */
+export const commentAddress = (m: Mention) => ({ path: `/${m.document.type}/${m.document.id}`, query: { comment: m.id, on: m.componentKey || undefined } })

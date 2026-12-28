@@ -38,6 +38,19 @@ publish.
 - A new page goes in the folder that was opened last, else in the open page's.
 - The preview URL keeps the slashes of `{slug}`, so the site's route must take several parts.
 
+## Comments
+
+A mention is stored in the text as `@[person id]`, so a changed name is right everywhere and a
+removed person has none. The API gives the names of those who are members now as `mentionNames`.
+
+- `app/utils/editor/comments.ts` is the only place that reads and writes that form: `textParts`,
+  `stored` (what was typed, as it is kept) and `written` (the other way, for editing).
+- `CommentBox` is the one box, for a comment, a reply and an edit, with the list of members;
+  `CommentText` shows a text; `CommentItem` is one comment with its menu.
+- `useCommentRights` says what the person may do; the API checks the same.
+- `components/activity/` has **Mentions** and **Waiting**. They open a page at
+  `?comment=<id>&on=<component key>`; the editor takes that out of the address again.
+
 ## Rich text
 
 The value is Portable Text ([docs/api/rich-text.md](../docs/api/rich-text.md)), edited with TipTap:

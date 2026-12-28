@@ -5,7 +5,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { navigateTo, plugins, resetNuxt, stubNuxt, stubShell, track } from '~/test/nuxt'
-import type { EditorStatus, PageFolder } from '~/utils/editor/types'
+import type { Comment, EditorStatus, PageFolder } from '~/utils/editor/types'
 import { album, band } from '../../../test/fake'
 
 const toasts: { text: string; undo?: () => void; error?: boolean }[] = []
@@ -19,7 +19,7 @@ vi.mock('@grundtone/vue', async (real) => {
 })
 stubNuxt()
 const role = ref<string | null>('publisher')
-vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
+vi.stubGlobal('useWorkspace', () => ({ role, me: ref({ person: { id: 'u1' } }), project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 const info = ref<{ binRetentionDays: number } | null>({ binRetentionDays: 30 })
 vi.stubGlobal('useInstallation', () => ({ info, load: async () => {} }))
@@ -36,7 +36,7 @@ const api = {
 }
 vi.stubGlobal('useResonans', () => api)
 const { useShell } = await stubShell()
-const { useNewPageFolder, useOpenPage, usePagesChanged } = await import('~/composables/usePageActions')
+const { useCommentRights, useNewPageFolder, useOpenPage, usePagesChanged } = await import('~/composables/usePageActions')
 const { useLeaveQuestion, useOverlayDirty, stayOnPage } = await import('~/composables/useLeaveGuard')
 const PageMenu = (await import('./PageMenu.vue')).default
 const PageDialogs = (await import('./PageDialogs.vue')).default
@@ -561,4 +561,20 @@ describe('New document (US-R111)', () => {
     await press('Retry')
     expect(select().options).toHaveLength(3)
   })
+})
+
+it('offers a comment\'s author, an Editor and an Admin what each may do to it (US-R128 AC-6, AC-7, AC-9)', () => {
+  const by = (author: string) => ({ author }) as Comment
+  const may = (as: string, c: Comment) => {
+    role.value = as
+    const r = useCommentRights()
+    return [r.edit(c), r.delete(c), r.resolve(c)]
+  }
+  for (const as of ['viewer', 'editor', 'publisher', 'admin']) expect(may(as, by('u1'))).toEqual([true, true, true])
+  expect(may('viewer', by('u2'))).toEqual([false, false, false])
+  expect(may('editor', by('u2'))).toEqual([false, false, true])
+  expect(may('publisher', by('u2'))).toEqual([false, false, true])
+  expect(may('admin', by('u2'))).toEqual([false, true, true])
+  // A comment whose author has been erased is nobody's.
+  expect(may('viewer', by(''))).toEqual([false, false, false])
 })

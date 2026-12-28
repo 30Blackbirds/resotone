@@ -2,7 +2,7 @@
 // The right side (design: Edit, Info, Comments, History, JSON). What the page
 // edits with is in the slot `edit`.
 import { GTTabPanel, GTTabs } from '@grundtone/vue'
-import type { Comment, EditorDocument, Member } from '~/utils/editor/types'
+import type { CommentRights, EditorDocument, Member } from '~/utils/editor/types'
 
 defineProps<{
   doc: EditorDocument
@@ -18,7 +18,9 @@ defineProps<{
   /** The component with this key; none when it is no longer on the page. */
   componentName: (key: string) => string | undefined
   members: Member[]
-  canResolve: (c: Comment) => boolean
+  commentRights: CommentRights
+  /** The comment the page was opened for. */
+  showComment?: { id: string }
 }>()
 const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: string]; tags: [tags: string[]]; restore: [version: number] }>()
 const { t } = useT()
@@ -43,7 +45,7 @@ const tabs = computed(() => [
         />
       </GTTabPanel>
       <GTTabPanel id="comments">
-        <EditorCommentsPanel v-if="tab === 'comments'" :document-id="doc.id" :component-key="componentKey" :component-name="componentName" :can-resolve="canResolve" />
+        <EditorCommentsPanel v-if="tab === 'comments'" :document-id="doc.id" :component-key="componentKey" :component-name="componentName" :rights="commentRights" :show="showComment" />
       </GTTabPanel>
       <GTTabPanel id="history">
         <EditorHistoryPanel v-if="tab === 'history'" :document-id="doc.id" :version="doc.version" :can-edit="canEdit" :members="members" @restore="(v: number) => emit('restore', v)" />

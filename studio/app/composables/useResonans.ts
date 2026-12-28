@@ -6,7 +6,7 @@ import type { DeliveryAccess } from '~/utils/apiKeys'
 import type { Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
 import type {
-  Comment, DraftInput, EditorDocument, HistoryEntry, Member, PageFolder, Schedule, TreeItem,
+  Comment, DraftInput, EditorDocument, HistoryEntry, Member, Mention, PageFolder, Schedule, TreeItem, Waiting,
 } from '~/utils/editor/types'
 import { listQuery } from '~/utils/media'
 import { isSecondStepRefusal, useSecondStep } from '~/composables/useSecondStep'
@@ -455,6 +455,11 @@ export function useResonans() {
       req<Comment>(`/api/v1/comments/${encodeURIComponent(commentId)}/replies`, { method: 'POST', body: input, headers: json }),
     setResolved: (commentId: string, resolved: boolean) =>
       req<Comment>(`/api/v1/comments/${encodeURIComponent(commentId)}/${resolved ? 'resolve' : 'reopen'}`, { method: 'POST' }),
+    editComment: (commentId: string, input: { text: string; mentions: string[] }) =>
+      req<Comment>(`/api/v1/comments/${encodeURIComponent(commentId)}`, { method: 'PATCH', body: input, headers: json }),
+    deleteComment: (commentId: string) => req(`/api/v1/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' }),
+    mentions: () => req<{ comments: Mention[] }>('/api/v1/comments/mentions').then((r) => r.comments),
+    waiting: () => req<Waiting>('/api/v1/activity/waiting'),
     members: () => req<{ members: Member[] }>('/api/v1/members').then((r) => r.members),
   }
 

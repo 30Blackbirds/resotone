@@ -50,7 +50,7 @@ async function go(address: Address) {
   return failure
 }
 export const router = { push: vi.fn(go), replace: vi.fn(go), beforeEach: listen(before), afterEach: listen(after) }
-export const navigateTo = vi.fn((to: string | { path: string }) => go({ path: typeof to === 'string' ? to : to.path }))
+export const navigateTo = vi.fn((to: string | (Address & { path: string })) => go(typeof to === 'string' ? { path: to } : to))
 export const track = vi.fn()
 const states = new Map<string, vue.Ref<unknown>>()
 

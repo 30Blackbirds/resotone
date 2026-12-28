@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lampFor, legend } from './status'
 import {
-  threads, resolvedCount, initials, mentionedIds, mentionQuery, suggestMembers, insertMention,
+  threads, resolvedCount, initials, mentionedIds, stored, textParts, written, mentionQuery, suggestMembers, insertMention,
 } from './comments'
 import { apiError, describe as describeErr, conflictOf } from './errors'
 import { toInstant, scheduleProblem, partsOf } from './schedule'
@@ -19,7 +19,7 @@ const agnes = person(10)
 const rasmus = person(11)
 
 const c = (id: string, extra: Partial<Comment> = {}): Comment => ({
-  id, documentId: 'd', componentKey: 'hero', text: id, author: 'u', authorName: 'U', mentions: [], createdAt: '2026-12-20T10:00:00Z', ...extra,
+  id, documentId: 'd', componentKey: 'hero', text: id, author: 'u', authorName: 'U', mentions: [], mentionNames: {}, createdAt: '2026-12-20T10:00:00Z', ...extra,
 })
 
 describe('status lamp', () => {
@@ -51,13 +51,27 @@ describe('comments', () => {
     expect(initials('  ')).toBe('?')
     expect(initials('Anna Maria Holm')).toBe('AH')
   })
-  it('finds mentions, longest name first', () => {
+  const [id1, id2, id3] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'] as const
+  it('stores a mention by id, longest name first', () => {
     // One member's name is the start of another's.
     const first = agnes.name.split(' ')[0]!
-    const ms = [{ id: '1', name: first }, { id: '2', name: agnes.name }, { id: '3', name: '' }]
-    expect(mentionedIds(`@${agnes.name} can you check?`, ms)).toEqual(['2'])
-    expect(mentionedIds(`@${first.toLowerCase()} and @${agnes.name}`, ms).sort()).toEqual(['1', '2'])
-    expect(mentionedIds('no one', ms)).toEqual([])
+    const ms = [{ id: id1, name: first }, { id: id2, name: agnes.name }, { id: id3, name: '' }]
+    expect(stored(`@${agnes.name} can you check?`, ms)).toBe(`@[${id2}] can you check?`)
+    expect(stored(`(@${first.toLowerCase()}, @${agnes.name})`, ms)).toBe(`(@[${id1}], @[${id2}])`)
+    for (const none of ['no one', `mail@${first}`, `@${first}x`, '@', '@@']) expect(stored(none, ms)).toBe(none)
+  })
+  it('stores the one that was picked when two have the same name', () => {
+    const twins = [{ id: id1, name: agnes.name }, { id: id2, name: agnes.name }]
+    const twice = `@${agnes.name} @${agnes.name}`
+    expect(stored(twice, twins, [id2, id1])).toBe(`@[${id2}] @[${id1}]`)
+    expect(stored(twice, twins)).toBe(`@[${id1}] @[${id1}]`)
+  })
+  it('reads the ids of a stored text, and writes the names back', () => {
+    const text = `@[${id1}] and @[${id2.toUpperCase()}], not @[x] <b>`
+    expect(textParts(text)).toEqual([{ id: id1 }, { text: ' and ' }, { id: id2 }, { text: ', not @[x] <b>' }])
+    expect(mentionedIds(text)).toEqual([id1, id2])
+    expect(mentionedIds('no one')).toEqual([])
+    expect(written(text, (id) => (id === id1 ? agnes.name : 'Someone'))).toBe(`@${agnes.name} and @Someone, not @[x] <b>`)
   })
   it('suggests and inserts mentions', () => {
     expect(mentionQuery('hi @Ag')).toBe('Ag')
