@@ -14,6 +14,7 @@ var (
 	editorPerson   = testfake.Person(10)
 	viewerPerson   = testfake.Person(11)
 	disabledPerson = testfake.Person(9)
+	adminPerson    = testfake.Person(8)
 	// Page titles: one with æ, ø or å for the slug, one without.
 	nordicTitle = testfake.Album(5).Title // "Ekko Fyrtårne"
 	plainTitle  = testfake.Album(0).Title // "Midnat Havn"

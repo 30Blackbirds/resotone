@@ -128,6 +128,30 @@ func decodeOptional(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return decodeJSON(w, r, dst)
 }
 
+// titledTree is the documents a filter keeps, each called what the editor
+// calls it: the title field names the document (US-R240), and while it is empty
+// the document's own title does.
+func (h *Handlers) titledTree(ctx context.Context, tid uuid.UUID, f content.TreeFilter) ([]content.TreeItem, error) {
+	titles := map[string]schema.Field{}
+	f.TitleFields = map[string]string{}
+	for _, dt := range schema.FromContext(ctx).DocTypes() {
+		if t, ok := schema.MarkedTitle(dt.Fields); ok {
+			titles[dt.Type], f.TitleFields[dt.Type] = t, t.Name
+		}
+	}
+	locale, err := h.mainLocale(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	items, err := h.editorial.Tree(ctx, tid, f)
+	for i, it := range items {
+		if t := schema.TitleText(titles[it.Type], it.TitleValue, locale); t != "" {
+			items[i].Title = t
+		}
+	}
+	return items, err
+}
+
 func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	if h.editorial == nil {
 		writeJSON(w, http.StatusNotImplemented, errBody("the editor is not available with this store"))
@@ -139,19 +163,8 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	reg := schema.FromContext(r.Context())
-	titles := map[string]schema.Field{}
-	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type"), TitleFields: map[string]string{}, Tags: q["tag"], Body: q.Get("problems") == "true"}
-	for _, dt := range reg.DocTypes() {
-		if t, ok := schema.MarkedTitle(dt.Fields); ok {
-			titles[dt.Type], f.TitleFields[dt.Type] = t, t.Name
-		}
-	}
-	locale, err := h.mainLocale(r.Context(), tid)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	items, err := h.editorial.Tree(r.Context(), tid, f)
+	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type"), Tags: q["tag"], Body: q.Get("problems") == "true"}
+	items, err := h.titledTree(r.Context(), tid, f)
 	if err != nil {
 		h.writeErr(w, err)
 		return
@@ -162,11 +175,6 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	for _, it := range items {
 		if dt, ok := reg.DocType(it.Type); ok && dt.Singleton {
 			continue
-		}
-		// The title field names the document (US-R240). While it is empty the
-		// document's own title does.
-		if t := schema.TitleText(titles[it.Type], it.TitleValue, locale); t != "" {
-			it.Title = t
 		}
 		out = append(out, it)
 	}

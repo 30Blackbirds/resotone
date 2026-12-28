@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 var (
@@ -260,5 +262,27 @@ func TestMemoryUpdateIfVersion(t *testing.T) {
 	}
 	if _, err := s.Update(ctx, tenant, d.ID, UpdateInput{Title: &title, IfVersion: &stale}); !errors.Is(err, ErrVersionConflict) {
 		t.Fatalf("at a stale version: %v, want ErrVersionConflict", err)
+	}
+}
+
+// The memory store's comments ask it which documents are in the bin.
+func TestMemoryBinned(t *testing.T) {
+	ctx := context.Background()
+	s, tenant := NewMemoryStore(), uuid.New()
+	d, err := s.Create(ctx, tenant, CreateInput{Type: "page", Slug: "home", Title: testfake.Album(0).Title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Binned(ctx, tenant, d.ID) || s.Binned(ctx, tenant, uuid.New()) {
+		t.Error("a live or unknown document is said to be in the bin")
+	}
+	if _, err := s.SoftDelete(ctx, tenant, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Binned(ctx, tenant, d.ID) {
+		t.Error("a deleted document is not in the bin")
+	}
+	if s.Binned(ctx, uuid.New(), d.ID) {
+		t.Error("another project is told about the document")
 	}
 }

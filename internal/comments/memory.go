@@ -11,9 +11,11 @@ import (
 
 // MemoryStore is the in-memory Store for tests and dev.
 type MemoryStore struct {
-	mu   sync.Mutex
-	rows map[uuid.UUID]memRow
-	now  func() time.Time
+	mu     sync.Mutex
+	rows   map[uuid.UUID]memRow
+	seq    int
+	now    func() time.Time
+	binned func(ctx context.Context, tenant, documentID uuid.UUID) bool
 }
 
 type memRow struct {
@@ -22,9 +24,10 @@ type memRow struct {
 	Comment
 }
 
-// NewMemoryStore returns an empty store.
-func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{rows: map[uuid.UUID]memRow{}, now: time.Now}
+// NewMemoryStore returns an empty store. binned says whether a document is in
+// the bin, which Postgres reads from the documents table.
+func NewMemoryStore(binned func(ctx context.Context, tenant, documentID uuid.UUID) bool) *MemoryStore {
+	return &MemoryStore{rows: map[uuid.UUID]memRow{}, now: time.Now, binned: binned}
 }
 
 var _ Store = (*MemoryStore)(nil)
@@ -73,8 +76,8 @@ func (m *MemoryStore) Get(_ context.Context, tenant, id uuid.UUID) (Comment, err
 
 // Add implements Store.
 func (m *MemoryStore) Add(_ context.Context, tenant uuid.UUID, in New) (Comment, error) {
-	in, err := in.normalize()
-	if err != nil {
+	var err error
+	if in.Text, in.Mentions, err = normalize(in.Text, in.Mentions); err != nil {
 		return Comment{}, err
 	}
 	m.mu.Lock()
@@ -95,7 +98,8 @@ func (m *MemoryStore) Add(_ context.Context, tenant uuid.UUID, in New) (Comment,
 		ID: uuid.New(), DocumentID: in.DocumentID, ParentID: in.ParentID, ComponentKey: in.ComponentKey,
 		Text: in.Text, Author: in.Author, Mentions: in.Mentions, CreatedAt: m.now().UTC(),
 	}
-	m.rows[c.ID] = memRow{tenant: tenant, seq: len(m.rows), Comment: c}
+	m.seq++
+	m.rows[c.ID] = memRow{tenant: tenant, seq: m.seq, Comment: c}
 	return clone(c), nil
 }
 
@@ -116,20 +120,114 @@ func (m *MemoryStore) SetResolved(_ context.Context, tenant, id uuid.UUID, resol
 	return clone(r.Comment), nil
 }
 
-// Mentioning implements Store.
-func (m *MemoryStore) Mentioning(_ context.Context, tenant, user uuid.UUID, limit int) ([]Comment, error) {
+// Edit implements Store.
+func (m *MemoryStore) Edit(_ context.Context, tenant, id uuid.UUID, in Edit) (Comment, error) {
+	text, mentions, err := normalize(in.Text, in.Mentions)
+	if err != nil {
+		return Comment{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	r, ok := m.get(tenant, id)
+	if !ok || r.DeletedAt != nil {
+		return Comment{}, ErrNotFound
+	}
+	if r.Text != text {
+		t := m.now().UTC()
+		r.EditedAt = &t
+	}
+	r.Text, r.Mentions = text, mentions
+	m.rows[id] = r
+	return clone(r.Comment), nil
+}
+
+// Delete implements Store.
+func (m *MemoryStore) Delete(_ context.Context, tenant, id uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.get(tenant, id)
+	if !ok || r.DeletedAt != nil {
+		return ErrNotFound
+	}
+	if m.hasReplies(id) {
+		t := m.now().UTC()
+		r.Text, r.Author, r.Mentions, r.ResolvedBy, r.DeletedAt = "", "", nil, "", &t
+		m.rows[id] = r
+		return nil
+	}
+	delete(m.rows, id)
+	if r.ParentID != nil && m.rows[*r.ParentID].DeletedAt != nil && !m.hasReplies(*r.ParentID) {
+		delete(m.rows, *r.ParentID)
+	}
+	return nil
+}
+
+func (m *MemoryStore) hasReplies(id uuid.UUID) bool {
+	for _, r := range m.rows {
+		if r.ParentID != nil && *r.ParentID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// mentioning is the rows that mention a user, newest first.
+func (m *MemoryStore) mentioning(ctx context.Context, tenant, user uuid.UUID) []memRow {
 	rows := []memRow{}
 	for _, r := range m.rows {
-		if r.tenant == tenant && slices.Contains(r.Mentions, user) {
+		if r.tenant == tenant && slices.Contains(r.Mentions, user) && !m.binned(ctx, tenant, r.DocumentID) {
 			rows = append(rows, r)
 		}
 	}
 	slices.SortFunc(rows, func(a, b memRow) int { return b.seq - a.seq })
+	return rows
+}
+
+// Mentioning implements Store.
+func (m *MemoryStore) Mentioning(ctx context.Context, tenant, user uuid.UUID, limit int) ([]Comment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rows := m.mentioning(ctx, tenant, user)
 	out := []Comment{}
 	for _, r := range rows[:min(len(rows), clampLimit(limit))] {
 		out = append(out, clone(r.Comment))
 	}
 	return out, nil
+}
+
+// Waiting implements Store.
+func (m *MemoryStore) Waiting(ctx context.Context, tenant, user uuid.UUID) (Waiting, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var w Waiting
+	for _, r := range m.mentioning(ctx, tenant, user) {
+		if r.Author == user.String() || m.dealtWith(r, user) {
+			continue
+		}
+		c := clone(r.Comment)
+		w.Count, w.First = w.Count+1, &c
+	}
+	return w, nil
+}
+
+func threadOf(c Comment) uuid.UUID {
+	if c.ParentID != nil {
+		return *c.ParentID
+	}
+	return c.ID
+}
+
+// dealtWith says whether a comment's thread is resolved, or the user has
+// written in it since.
+func (m *MemoryStore) dealtWith(c memRow, user uuid.UUID) bool {
+	thread := threadOf(c.Comment)
+	if m.rows[thread].ResolvedAt != nil {
+		return true
+	}
+	for _, r := range m.rows {
+		if threadOf(r.Comment) == thread && r.Author == user.String() && r.seq > c.seq {
+			return true
+		}
+	}
+	return false
 }

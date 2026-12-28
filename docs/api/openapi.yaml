@@ -3751,7 +3751,7 @@ paths:
   /api/v1/documents/{id}/comments:
     get:
       summary: "Comments on a document"
-      description: "Oldest first; a reply follows the comment it answers. Each carries the author's current name."
+      description: "Oldest first; a reply follows the comment it answers. Each carries the author's current name, and in mentionNames the current name of every member it mentions; someone who is no longer a member has no name in either. A comment that was edited has editedAt. A deleted comment that has replies has deletedAt and no text, author or mentions."
       security:
       - editorJWT: []
       responses:
@@ -3763,7 +3763,7 @@ paths:
           description: "Not found for this tenant"
     post:
       summary: "Comment on a component"
-      description: "Body {componentKey, text, mentions[]}. Plain text, at most 5000 characters. A Viewer may comment. Every mention must be an active member of the project, or 422 with code unknown_member."
+      description: "Body {componentKey, text, mentions[]}. Plain text, at most 5000 characters. A Viewer may comment. Where the text mentions a member it holds @[their user id], which counts as a mention without being in mentions. Every mention must be an active member of the project, or 422 with code unknown_member."
       security:
       - editorJWT: []
       responses:
@@ -3779,6 +3779,47 @@ paths:
           description: "Unknown member mentioned"
     parameters:
     - $ref: '#/components/parameters/DocumentID'
+  /api/v1/comments/{commentId}:
+    patch:
+      summary: "Edit a comment"
+      description: "Body {text, mentions[]}; both are replaced, by the rules of a new comment. The comment's author only. A deleted comment has no author."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '400':
+          description: "Empty or too long"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Not the author"
+        '404':
+          description: "No such comment"
+        '422':
+          description: "Unknown member mentioned"
+    delete:
+      summary: "Delete a comment"
+      description: "The comment's author or an administrator of the project. The text is removed from the database. A comment with replies stays, empty, until its last reply is deleted."
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: "Deleted"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Neither the author nor an administrator"
+        '404':
+          description: "No such comment"
+    parameters:
+    - name: commentId
+      in: path
+      required: true
+      description: "Comment identifier."
+      schema:
+        type: string
+        format: uuid
   /api/v1/comments/{commentId}/replies:
     post:
       summary: "Reply to a comment"
@@ -3853,7 +3894,18 @@ paths:
   /api/v1/comments/mentions:
     get:
       summary: "Comments that mention me"
-      description: "Newest first, ?limit up to 100. A request without a user record has none."
+      description: "Newest first, ?limit up to 100, each with its document {id, type, title}. Comments on a document in the bin are left out. A request without a user record, such as one with an API key, has none."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+        '401':
+          description: "No or invalid credentials"
+  /api/v1/activity/waiting:
+    get:
+      summary: "What waits for me"
+      description: "comments {count, first}: the comments of others that mention me in a thread that is not resolved and that I have not replied in since, and the one that has waited longest, with its document {id, type, title}. Comments on a document in the bin are left out."
       security:
       - editorJWT: []
       responses:

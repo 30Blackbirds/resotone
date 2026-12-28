@@ -175,6 +175,8 @@ type TreeFilter struct {
 	Body bool
 	// Tags keeps only the documents that carry every one of these tags.
 	Tags []string
+	// IDs keeps only these documents; nil keeps all.
+	IDs []uuid.UUID
 }
 
 // Editorial is the editor's side of the store: drafts that do not go live,

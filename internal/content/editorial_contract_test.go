@@ -286,6 +286,12 @@ func contractTree(t *testing.T, s editorialStore) {
 	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Type: "post"}); len(got) != 0 {
 		t.Errorf("type filter = %+v", got)
 	}
+	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{IDs: []uuid.UUID{items[0].ID, uuid.New()}}); len(got) != 1 || got[0].ID != items[0].ID {
+		t.Fatalf("by id = %+v", got)
+	}
+	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{IDs: []uuid.UUID{}}); len(got) != 0 {
+		t.Fatalf("by no id = %+v", got)
+	}
 	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Tags: []string{"tour"}}); len(got) != 0 {
 		t.Errorf("tag filter = %+v", got)
 	}

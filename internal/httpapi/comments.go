@@ -11,19 +11,24 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/comments"
+	"github.com/30blackbirds/resotone/internal/content"
 )
 
 // commentRoutes are the comment routes (US-R124, US-R128). A Viewer may
-// comment and reply; resolving needs an Editor or the comment's author.
+// comment and reply; resolving needs an Editor or the comment's author, editing
+// the author, and deleting the author or an Admin.
 func (h *Handlers) commentRoutes() []Route {
 	const viewer = auth.RoleViewer
 	return []Route{
 		{"GET /api/v1/documents/{id}/comments", viewer, h.listComments},
 		{"POST /api/v1/documents/{id}/comments", viewer, h.addComment},
+		{"PATCH /api/v1/comments/{commentId}", viewer, h.editComment},
+		{"DELETE /api/v1/comments/{commentId}", viewer, h.deleteComment},
 		{"POST /api/v1/comments/{commentId}/replies", viewer, h.replyComment},
 		{"POST /api/v1/comments/{commentId}/resolve", viewer, h.resolveComment(true)},
 		{"POST /api/v1/comments/{commentId}/reopen", viewer, h.resolveComment(false)},
 		{"GET /api/v1/comments/mentions", viewer, h.myMentions},
+		{"GET /api/v1/activity/waiting", viewer, h.waiting},
 		{"GET /api/v1/members", viewer, h.listMembers},
 	}
 }
@@ -34,11 +39,26 @@ type person struct {
 	Name string    `json:"name"`
 }
 
-// commentView is a comment with its author's current name, looked up when it
-// is read so an erased user's name leaves every comment with them.
+// commentView is a comment with the current names of its author and of the
+// members it mentions, looked up when it is read so an erased user's name leaves
+// every comment with them. Someone who is no longer a member has no name in it.
 type commentView struct {
 	comments.Comment
-	AuthorName string `json:"authorName"`
+	AuthorName   string               `json:"authorName"`
+	MentionNames map[uuid.UUID]string `json:"mentionNames"`
+}
+
+// pageRef is the document a comment is on, as Activity names it.
+type pageRef struct {
+	ID    uuid.UUID `json:"id"`
+	Type  string    `json:"type"`
+	Title string    `json:"title"`
+}
+
+// mentionView is a comment away from its page: in Activity.
+type mentionView struct {
+	commentView
+	Document pageRef `json:"document"`
 }
 
 // commentInput is the body of a new comment or reply.
@@ -82,7 +102,12 @@ func (h *Handlers) members(r *http.Request, tenant uuid.UUID) (map[uuid.UUID]str
 func views(cs []comments.Comment, names map[uuid.UUID]string) []commentView {
 	out := make([]commentView, len(cs))
 	for i, c := range cs {
-		out[i] = commentView{Comment: c}
+		out[i] = commentView{Comment: c, MentionNames: map[uuid.UUID]string{}}
+		for _, m := range c.Mentions {
+			if n, ok := names[m]; ok {
+				out[i].MentionNames[m] = n
+			}
+		}
 		if id, err := uuid.Parse(c.Author); err == nil {
 			out[i].AuthorName = names[id]
 		}
@@ -140,20 +165,30 @@ func (h *Handlers) listComments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"comments": views(cs, names)})
 }
 
-// add stores a comment or reply after checking every mention is a member.
-func (h *Handlers) add(w http.ResponseWriter, r *http.Request, tid uuid.UUID, in comments.New, event string) {
+// mentionable is the project's members, after checking that everyone a comment
+// mentions is one: in the list and in the text.
+func (h *Handlers) mentionable(w http.ResponseWriter, r *http.Request, tid uuid.UUID, text string, mentions []uuid.UUID) (map[uuid.UUID]string, bool) {
 	names, err := h.members(r, tid)
 	if err != nil {
 		h.writeCommentErr(w, err)
-		return
+		return nil, false
 	}
-	for _, m := range in.Mentions {
+	for _, m := range slices.Concat(mentions, comments.MentionedIn(text)) {
 		if _, ok := names[m]; !ok {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 				"code": "unknown_member", "error": "Only members of this project can be mentioned", "id": m,
 			})
-			return
+			return nil, false
 		}
+	}
+	return names, true
+}
+
+// add stores a comment or reply.
+func (h *Handlers) add(w http.ResponseWriter, r *http.Request, tid uuid.UUID, in comments.New, event string) {
+	names, ok := h.mentionable(w, r, tid, in.Text, in.Mentions)
+	if !ok {
+		return
 	}
 	in.Author = editorOf(r)
 	c, err := h.comments.Add(r.Context(), tid, in)
@@ -216,6 +251,59 @@ func (h *Handlers) replyComment(w http.ResponseWriter, r *http.Request) {
 	h.add(w, r, tid, comments.New{DocumentID: parent.DocumentID, ParentID: &parent.ID, Text: in.Text, Mentions: in.Mentions}, "comment.replied")
 }
 
+// wrote says whether the caller wrote a comment. A deleted comment has no
+// author, and a caller without an id is nobody's author.
+func wrote(r *http.Request, c comments.Comment) bool {
+	by := editorOf(r)
+	return by != "" && c.Author == by
+}
+
+// editComment replaces the text and mentions: the author's alone.
+func (h *Handlers) editComment(w http.ResponseWriter, r *http.Request) {
+	tid, c, ok := h.commentID(w, r)
+	if !ok {
+		return
+	}
+	if !wrote(r, c) {
+		writeJSON(w, http.StatusForbidden, errBody("only the comment's author can edit it"))
+		return
+	}
+	var in commentInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	names, ok := h.mentionable(w, r, tid, in.Text, in.Mentions)
+	if !ok {
+		return
+	}
+	c, err := h.comments.Edit(r.Context(), tid, c.ID, comments.Edit{Text: in.Text, Mentions: in.Mentions})
+	if err != nil {
+		h.writeCommentErr(w, err)
+		return
+	}
+	h.commentEvent(r, "comment.edited", tid, c)
+	writeJSON(w, http.StatusOK, views([]comments.Comment{c}, names)[0])
+}
+
+// deleteComment deletes a comment: the author's own, or any for an Admin.
+func (h *Handlers) deleteComment(w http.ResponseWriter, r *http.Request) {
+	tid, c, ok := h.commentID(w, r)
+	if !ok {
+		return
+	}
+	actor, _ := auth.ActorFromContext(r.Context())
+	if !actor.Role.AtLeast(auth.RoleAdmin) && !wrote(r, c) {
+		writeJSON(w, http.StatusForbidden, errBody("only the comment's author or an administrator can delete it"))
+		return
+	}
+	if err := h.comments.Delete(r.Context(), tid, c.ID); err != nil {
+		h.writeCommentErr(w, err)
+		return
+	}
+	h.commentEvent(r, "comment.deleted", tid, c)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // resolveComment resolves or reopens: an Editor and up, or the author.
 func (h *Handlers) resolveComment(resolved bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +312,7 @@ func (h *Handlers) resolveComment(resolved bool) http.HandlerFunc {
 			return
 		}
 		actor, _ := auth.ActorFromContext(r.Context())
-		if !actor.Role.AtLeast(auth.RoleEditor) && c.Author != editorOf(r) {
+		if !actor.Role.AtLeast(auth.RoleEditor) && !wrote(r, c) {
 			writeJSON(w, http.StatusForbidden, errBody("only an editor or the comment's author can do this"))
 			return
 		}
@@ -243,30 +331,105 @@ func (h *Handlers) resolveComment(resolved bool) http.HandlerFunc {
 	}
 }
 
-// myMentions is the comments that mention the signed-in person (Activity ›
-// Mentions). A request without a user record has none.
-func (h *Handlers) myMentions(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.commentsTenant(w, r)
-	if !ok {
-		return
-	}
-	actor, _ := auth.ActorFromContext(r.Context())
-	if actor.UserID == uuid.Nil {
-		writeJSON(w, http.StatusOK, map[string]any{"comments": []commentView{}})
-		return
-	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	cs, err := h.comments.Mentioning(r.Context(), tid, actor.UserID, limit)
-	if err != nil {
-		h.writeCommentErr(w, err)
-		return
+// onPages adds the page to comments that are shown away from it. A comment
+// whose page went to the bin since it was read is left out.
+func (h *Handlers) onPages(r *http.Request, tid uuid.UUID, cs []comments.Comment) ([]mentionView, error) {
+	out := []mentionView{}
+	if len(cs) == 0 {
+		return out, nil
 	}
 	names, err := h.members(r, tid)
 	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, len(cs))
+	for i, c := range cs {
+		ids[i] = c.DocumentID
+	}
+	items, err := h.titledTree(r.Context(), tid, content.TreeFilter{IDs: ids})
+	if err != nil {
+		return nil, err
+	}
+	pages := map[uuid.UUID]pageRef{}
+	for _, it := range items {
+		pages[it.ID] = pageRef{ID: it.ID, Type: it.Type, Title: it.Title}
+	}
+	for _, v := range views(cs, names) {
+		if p, ok := pages[v.DocumentID]; ok {
+			out = append(out, mentionView{commentView: v, Document: p})
+		}
+	}
+	return out, nil
+}
+
+// me is the tenant and the signed-in person of an Activity route. A request
+// without a user record, such as an API key's, is nobody: uuid.Nil.
+func (h *Handlers) me(w http.ResponseWriter, r *http.Request) (tid, user uuid.UUID, ok bool) {
+	tid, ok = h.commentsTenant(w, r)
+	if ok && h.editorial == nil {
+		writeJSON(w, http.StatusNotImplemented, errBody("the editor is not available with this store"))
+		return tid, uuid.Nil, false
+	}
+	actor, _ := auth.ActorFromContext(r.Context())
+	return tid, actor.UserID, ok
+}
+
+// myMentions is the comments that mention the signed-in person (Activity ›
+// Mentions).
+func (h *Handlers) myMentions(w http.ResponseWriter, r *http.Request) {
+	tid, user, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	var cs []comments.Comment
+	if user != uuid.Nil {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		var err error
+		if cs, err = h.comments.Mentioning(r.Context(), tid, user, limit); err != nil {
+			h.writeCommentErr(w, err)
+			return
+		}
+	}
+	out, err := h.onPages(r, tid, cs)
+	if err != nil {
 		h.writeCommentErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"comments": views(cs, names)})
+	writeJSON(w, http.StatusOK, map[string]any{"comments": out})
+}
+
+// waitingComments is the comments that wait for the signed-in person: how many,
+// and the one that has waited longest.
+type waitingComments struct {
+	Count int          `json:"count"`
+	First *mentionView `json:"first,omitempty"`
+}
+
+// waiting is what waits for the signed-in person (Activity › Waiting, US-R344).
+func (h *Handlers) waiting(w http.ResponseWriter, r *http.Request) {
+	tid, user, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	var out waitingComments
+	if user != uuid.Nil {
+		found, err := h.comments.Waiting(r.Context(), tid, user)
+		if err != nil {
+			h.writeCommentErr(w, err)
+			return
+		}
+		if found.First != nil {
+			first, err := h.onPages(r, tid, []comments.Comment{*found.First})
+			if err != nil {
+				h.writeCommentErr(w, err)
+				return
+			}
+			if len(first) > 0 {
+				out = waitingComments{Count: found.Count, First: &first[0]}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"comments": out})
 }
 
 // listMembers is who can be mentioned: the project's active members, by id
