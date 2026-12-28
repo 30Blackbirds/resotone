@@ -116,6 +116,7 @@ func (s *MemoryStore) RenameFolder(ctx context.Context, tenantID, id uuid.UUID, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 	old, err := s.mfolders(tenantID).byID(id)
 	if err != nil {
 		return Folder{}, err

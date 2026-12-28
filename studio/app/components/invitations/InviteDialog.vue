@@ -10,6 +10,7 @@ import {
   ORG_ROLES,
   orgRoleLabel,
   projectRoleLabel,
+  projectRoleNote,
   type OrgRole,
   type WorkspaceOrg,
   type WorkspaceProject,
@@ -48,6 +49,7 @@ const projectRoles = computed(() => [
   ...(props.project ? [] : [{ value: '', label: t('No access') }]),
   ...GIVEN_ROLES.map((r) => ({ value: r, label: projectRoleLabel(t, r) })),
 ])
+const noteOf = (role?: string) => { const r = GIVEN_ROLES.find((x) => x === role); return r && projectRoleNote(t, r) }
 const lifetimes = computed(() => INVITE_DAYS.map((d) => ({ value: String(d), label: t('{count} days', { count: d }) })))
 
 async function send() {
@@ -93,6 +95,7 @@ async function send() {
           :name="`invite-role-${p.id}`"
           :label="project ? t('Role') : p.name"
           :options="projectRoles"
+          :help-text="noteOf(roles[p.id])"
           @update:model-value="roles[p.id] = String($event)"
         />
       </template>

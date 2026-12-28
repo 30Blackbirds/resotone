@@ -6,6 +6,9 @@
 import { addBreadcrumb } from '@sentry/vue'
 
 export type EventName =
+  | 'project.approval_required_set'
+  | 'review.answered'
+  | 'review.sent'
   | 'account.language_chosen'
   | 'account.second_step_started'
   | 'account.app_set_up'

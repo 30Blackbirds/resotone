@@ -49,6 +49,9 @@ func TestEffectiveProjectRole(t *testing.T) {
 			t.Errorf("EffectiveProjectRole(%v, %v) = %v, want %v", c.explicit, c.org, got, c.want)
 		}
 	}
+	if r, ok := ParseProjectRole("reviewer"); !ok || r != auth.RoleReviewer {
+		t.Errorf("reviewer = %v %v", r, ok)
+	}
 	if r, ok := ParseProjectRole("developer"); !ok || r != auth.RoleDeveloper {
 		t.Error("developer is a project role")
 	}

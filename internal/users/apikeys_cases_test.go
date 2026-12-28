@@ -36,7 +36,7 @@ func runKeyCases(t *testing.T, s KeyAdmin) {
 		if err != nil {
 			t.Fatalf("verify: %v", err)
 		}
-		if a.Tenant != tenant.String() || a.Role != auth.RoleEditor || a.Sub != "apikey:"+k.ID.String() || a.UserID != uuid.Nil {
+		if a.Tenant != tenant.String() || a.Role != auth.RoleEditor || a.Sub != "apikey:"+k.ID.String() || a.UserID != uuid.Nil || a.KeyOwner != creator {
 			t.Fatalf("actor = %+v", a)
 		}
 		list, _ := s.ListKeys(ctx, tenant)
@@ -89,7 +89,7 @@ func runKeyCases(t *testing.T, s KeyAdmin) {
 			t.Fatalf("tenant lists %+v", list)
 		}
 		a, err := s.VerifyKey(ctx, otherKey)
-		if err != nil || a.Tenant != other.String() || a.Role != auth.RoleViewer {
+		if err != nil || a.Tenant != other.String() || a.Role != auth.RoleViewer || a.KeyOwner != uuid.Nil {
 			t.Fatalf("the other tenant's key = %+v, %v", a, err)
 		}
 	})
@@ -100,6 +100,7 @@ func runKeyCases(t *testing.T, s KeyAdmin) {
 			"no name":       {Name: "  ", Role: auth.RoleEditor},
 			"long name":     {Name: strings.Repeat("n", maxKeyNameLen+1), Role: auth.RoleEditor},
 			"admin":         {Name: "x", Role: auth.RoleAdmin},
+			"reviewer":      {Name: "x", Role: auth.RoleReviewer},
 			"no role":       {Name: "x", Role: auth.RoleNone},
 			"expiry passed": {Name: "x", Role: auth.RoleEditor, ExpiresAt: &past},
 		} {

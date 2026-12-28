@@ -196,6 +196,7 @@ type storedKey struct {
 	hash             []byte
 	role             string
 	access           auth.DeliveryAccess
+	owner            *uuid.UUID
 	revoked, expires *time.Time
 	lastUsed         *time.Time
 }
@@ -222,7 +223,11 @@ func (k storedKey) useIsStale(now time.Time) bool {
 
 // actor is who the key stands for: its tenant, and its role or its access.
 func (k storedKey) actor(p presentedKey) auth.Actor {
-	return auth.Actor{Sub: "apikey:" + p.id.String(), Tenant: p.tenant.String(), Role: parseRole(k.role), Delivery: k.access}
+	a := auth.Actor{Sub: "apikey:" + p.id.String(), Tenant: p.tenant.String(), Role: parseRole(k.role), Delivery: k.access}
+	if k.owner != nil {
+		a.KeyOwner = *k.owner
+	}
+	return a
 }
 
 const keyColumns = `id, name, role, coalesce(access, ''), coalesce(key_hint, ''), created_at, created_by, last_used_at, expires_at, revoked_at`
@@ -258,9 +263,9 @@ func (s *PostgresStore) verifyKey(ctx context.Context, key string, delivery bool
 		var k storedKey
 		var now time.Time
 		err := tx.QueryRow(ctx, `
-			select secret_hash, role, coalesce(access, ''), revoked_at, expires_at, last_used_at, now()
+			select secret_hash, role, coalesce(access, ''), created_by, revoked_at, expires_at, last_used_at, now()
 			from resonans_app.api_keys where id = $1 and tenant_id = $2`, p.id, p.tenant).
-			Scan(&k.hash, &k.role, &k.access, &k.revoked, &k.expires, &k.lastUsed, &now)
+			Scan(&k.hash, &k.role, &k.access, &k.owner, &k.revoked, &k.expires, &k.lastUsed, &now)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return auth.ErrInvalidKey
 		}
@@ -380,7 +385,7 @@ type memKey struct {
 }
 
 func (k *memKey) stored() storedKey {
-	return storedKey{hash: k.hash, role: k.Role, access: k.Access, revoked: k.RevokedAt, expires: k.ExpiresAt, lastUsed: k.LastUsedAt}
+	return storedKey{hash: k.hash, role: k.Role, access: k.Access, owner: k.CreatedBy, revoked: k.RevokedAt, expires: k.ExpiresAt, lastUsed: k.LastUsedAt}
 }
 
 func (m *MemoryStore) keyState() *memKeys {

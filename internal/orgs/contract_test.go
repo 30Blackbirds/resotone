@@ -83,6 +83,7 @@ var contractSteps = []contractStep{
 
 	// Project members.
 	{as: "ada", method: "PUT", path: "/projects/{site}/members/{zed}", body: `{"role":"viewer"}`, want: 409},
+	{as: "ada", method: "PUT", path: "/projects/{site}/members/{cy}", body: `{"role":"reviewer"}`, want: 200, has: map[string]any{"role": "reviewer", "via": "direct"}},
 	{as: "ada", method: "PUT", path: "/projects/{site}/members/{cy}", body: `{"role":"developer"}`, want: 200, has: map[string]any{"role": "developer", "via": "direct"}},
 	{as: "cy", method: "PUT", path: "/projects/{site}/members/{cy}", body: `{"role":"admin"}`, want: 403},
 	{as: "cy", method: "GET", path: "/projects/{site}/members", want: 403},

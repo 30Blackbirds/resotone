@@ -139,6 +139,11 @@ func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string,
 	if !force && s.liveNames[st.doc.ID] == "" && st.doc.Status == StatusPublished && st.draft == nil {
 		return st.doc, ErrAlreadyPublished
 	}
+	if st.pending() {
+		if err := s.mcheckApproved(ctx, st.doc); err != nil {
+			return Document{}, err
+		}
+	}
 	title, slug, body := st.current()
 	if err := s.mslugIndex(st.doc, slug); err != nil {
 		return Document{}, err
@@ -198,7 +203,7 @@ func (s *MemoryStore) meditor(ctx context.Context, tenantID, id uuid.UUID) (Edit
 		c := m.Schedule
 		sc = &c
 	}
-	return st.editor(sc), nil
+	return s.mpageState(ctx, st.doc).view(st.editor(sc), st.pending()), nil
 }
 
 // editorOp runs one locked step against a live document and returns the
@@ -213,9 +218,11 @@ func (s *MemoryStore) editorOp(ctx context.Context, tenantID, id uuid.UUID, base
 	if err := s.mcheckBase(st, base); err != nil {
 		return EditorDocument{}, err
 	}
+	count := s.mwatch(ctx)
 	if err := op(st); err != nil {
 		return EditorDocument{}, err
 	}
+	count()
 	return s.meditor(ctx, tenantID, id)
 }
 
@@ -445,6 +452,9 @@ func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter
 			at := sc.PublishAt
 			it.ScheduledAt = &at
 		}
+		if p := s.mpageState(ctx, d); p.review != nil && (p.review.State != ReviewApproved || p.approved()) {
+			it.Review, it.SentAt = p.review.State, &p.review.SentAt
+		}
 		out = append(out, it)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -463,7 +473,11 @@ func (s *MemoryStore) SetSchedule(ctx context.Context, tenantID, id uuid.UUID, a
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.mstate(ctx, tenantID, id); err != nil {
+	st, err := s.mstate(ctx, tenantID, id)
+	if err == nil && st.pending() {
+		err = s.mcheckApproved(ctx, st.doc)
+	}
+	if err != nil {
 		return Schedule{}, err
 	}
 	sc := Schedule{PublishAt: at.UTC(), Editor: changeFrom(ctx).Editor, CreatedAt: s.now().UTC()}
@@ -498,6 +512,7 @@ func (s *MemoryStore) CancelSchedule(ctx context.Context, tenantID, id uuid.UUID
 func (s *MemoryStore) RunDueSchedules(ctx context.Context, now time.Time, check ScheduleCheck) (ScheduleRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 	var run ScheduleRun
 	for id, sc := range s.schedules {
 		if sc.FailedAt != nil || sc.PublishAt.After(now) {

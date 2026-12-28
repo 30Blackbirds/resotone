@@ -130,3 +130,15 @@ func (s *PostgresStore) SetHomePage(ctx context.Context, tenantID, document uuid
 	}
 	return s.write(ctx, tenantID, "home_document_id", id)
 }
+
+// ApprovalRequired implements Store.
+func (s *PostgresStore) ApprovalRequired(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	var on bool
+	err := s.read(ctx, tenantID, "approval_required", &on)
+	return on, err
+}
+
+// SetApprovalRequired implements Store.
+func (s *PostgresStore) SetApprovalRequired(ctx context.Context, tenantID uuid.UUID, on bool) error {
+	return s.write(ctx, tenantID, "approval_required", on)
+}

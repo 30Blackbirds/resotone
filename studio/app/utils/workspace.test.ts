@@ -1,7 +1,7 @@
 // Where a person is (US-R023, US-R042), in one shape for both modes.
 import { describe, expect, it } from 'vitest'
 import type { Me } from '~/composables/useResonans'
-import { atLeast, currentOrg, DEV_ORG_ID, findProject, initials, orgRoleLabel, projectRoleLabel, workspaceFromMe, workspaceFromSpaces } from './workspace'
+import { PROJECT_ROLES, atLeast, mayReview, currentOrg, DEV_ORG_ID, findProject, initials, orgRoleLabel, projectRoleLabel, workspaceFromMe, workspaceFromSpaces } from './workspace'
 import { t } from '~/test/nuxt'
 import { band, organisation, person } from '../../test/fake'
 
@@ -17,6 +17,8 @@ describe('roles', () => {
     expect(atLeast('editor', 'editor')).toBe(true)
     expect(atLeast('editor', 'publisher')).toBe(false)
     expect(atLeast('developer', 'publisher')).toBe(true)
+    expect(atLeast('reviewer', 'viewer')).toBe(true)
+    expect(atLeast('reviewer', 'editor')).toBe(false)
   })
 
   it('lets an unknown or missing role do nothing', () => {
@@ -124,4 +126,9 @@ describe('initials', () => {
   ])('writes %j as %j', (name, want) => {
     expect(initials(name)).toBe(want)
   })
+})
+
+it('lets everyone but a Viewer and an Editor approve pages (US-R165 AC-1)', () => {
+  expect(PROJECT_ROLES.filter(mayReview)).toEqual(['reviewer', 'publisher', 'developer', 'admin'])
+  expect([null, undefined, '', 'owner'].some(mayReview)).toBe(false)
 })

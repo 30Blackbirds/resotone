@@ -82,7 +82,7 @@ func explain(err error) string {
 	case http.StatusForbidden:
 		hint = " This key's role is too low for the action (editor can create and edit, publisher can also publish, unpublish and delete), or the content type is disabled for the tenant. Do not retry."
 	case http.StatusConflict:
-		hint = " Conflict: the document changed since the version you hold, or is in the bin, or the slug is taken. Read it again with get, then redo the change on the current version."
+		hint = " Conflict: the document changed since the version you hold, or is in the bin, or the slug is taken. Read it again with get, then redo the change on the current version. If the message says the page must be approved, do not retry: a person must approve it in Studio."
 	case http.StatusNotFound:
 		hint = " Nothing with that id, slug or type exists for this tenant."
 	case http.StatusTooManyRequests:
@@ -570,7 +570,7 @@ func patch(ctx context.Context, c *Client, id string, ifVersion *int, title *str
 
 const ifVersionHelp = "The `version` from get. The change is refused with a conflict if the document has changed since; omit only when a concurrent edit of the same field does not matter."
 
-const liveNote = " Editing a published document is live on the website at once and needs the publisher role; editing a draft changes only the draft and needs the editor role."
+const liveNote = " Editing a published document is live on the website at once and needs the publisher role; editing a draft changes only the draft and needs the editor role. Where the project requires approval, a published document cannot be edited directly."
 
 func patchFieldsTool(c *Client) Tool {
 	type in struct {
@@ -774,7 +774,7 @@ func idTool(c *Client, name, desc, method, pathSuffix string, destructive bool) 
 func publishTool(c *Client) Tool {
 	return idTool(c, "publish",
 		"Publish a document: it goes LIVE on the website at once, with its current content. Publishing again after edits is not needed for a document that is already published. "+
-			"Needs the publisher role. Returns the document with its new version.",
+			"Needs the publisher role, and, where the project requires it, that a person has approved the page. Returns the document with its new version.",
 		http.MethodPost, "/publish", false)
 }
 

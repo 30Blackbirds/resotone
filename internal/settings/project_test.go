@@ -81,12 +81,12 @@ func TestPreviewURLForSite(t *testing.T) {
 	}
 }
 
-func TestMemoryStoreHomePageAndLocales(t *testing.T) {
-	checkHomePageAndLocales(t, NewMemoryStore())
+func TestMemoryStoreProjectSettings(t *testing.T) {
+	checkProjectSettings(t, NewMemoryStore())
 }
 
-// checkHomePageAndLocales is what both stores do.
-func checkHomePageAndLocales(t *testing.T, s Store) {
+// checkProjectSettings is what both stores do.
+func checkProjectSettings(t *testing.T, s Store) {
 	t.Helper()
 	ctx := context.Background()
 	a, b, page := uuid.New(), uuid.New(), uuid.New()
@@ -120,4 +120,19 @@ func checkHomePageAndLocales(t *testing.T, s Store) {
 	must(s.SetLocales(ctx, a, nil))
 	want("cleared", a, uuid.Nil)
 	want("the other", b, uuid.Nil, "sv")
+
+	approval := func(when string, tenant uuid.UUID, want bool) {
+		t.Helper()
+		if on, err := s.ApprovalRequired(ctx, tenant); err != nil || on != want {
+			t.Errorf("%s: approval required = %v, %v; want %v", when, on, err, want)
+		}
+	}
+	approval("no row", uuid.New(), false)
+	approval("never said", a, false)
+	must(s.SetApprovalRequired(ctx, a, true))
+	approval("on", a, true)
+	approval("another project", b, false)
+	want("approval changes nothing else", b, uuid.Nil, "sv")
+	must(s.SetApprovalRequired(ctx, a, false))
+	approval("off", a, false)
 }

@@ -5,7 +5,7 @@ info:
   summary: A self-hosted, multi-tenant headless CMS
   description: 'Two surfaces. /api/v1 is the editor API. A project (what earlier versions called a tenant)
     belongs to an organisation; a person holds a role in an organisation (member, admin, owner) and in
-    projects (viewer, editor, publisher, developer, admin). Organisation owners and admins are admins of
+    projects (viewer, reviewer, editor, publisher, developer, admin). Organisation owners and admins are admins of
     every project in it. The project of a request is, in order: an API key''s own project; the configured
     project in single-tenant mode; the X-Resotone-Project header; the verified tenant claim of the JWT.
     A header that is not a uuid is 400; a project that does not exist, was deleted, or in which the person
@@ -1116,7 +1116,7 @@ paths:
                   maxLength: 320
                 role:
                   type: string
-                  enum: [viewer, editor, publisher, developer, admin]
+                  enum: [viewer, reviewer, editor, publisher, developer, admin]
                 expiresInDays:
                   type: integer
                   minimum: 1
@@ -2311,7 +2311,7 @@ paths:
                         format: uuid
                       role:
                         type: string
-                        enum: [viewer, editor, publisher, developer, admin]
+                        enum: [viewer, reviewer, editor, publisher, developer, admin]
                   description: 'Project roles given on acceptance'
                 expiresInDays:
                   type: integer
@@ -2720,7 +2720,7 @@ paths:
               properties:
                 role:
                   type: string
-                  enum: [viewer, editor, publisher, developer, admin]
+                  enum: [viewer, reviewer, editor, publisher, developer, admin]
       responses:
         '200':
           description: 'OK'
@@ -3385,7 +3385,8 @@ paths:
         '409':
           description: The document is in the bin, changed since `ifVersion` (without it, kept
             changing while the edit was applied), or its fields changed meanwhile (code
-            model_changed)
+            model_changed). A published page in a project where pages must be approved is changed
+            as a draft (code approval_required)
         '422':
           description: A value breaks its field; or (code alt_required, with problems) an image without
             alt text was newly placed in a field that requires it; or (code rule_broken, with
@@ -3411,7 +3412,8 @@ paths:
         '409':
           description: The document is in the bin, changed since `ifVersion` (without it, kept
             changing while the edit was applied), or its fields changed meanwhile (code
-            model_changed)
+            model_changed). A published page in a project where pages must be approved is changed
+            as a draft (code approval_required)
         '422':
           description: A value breaks its field; or (code alt_required, with problems) an image without
             alt text was newly placed in a field that requires it; or (code rule_broken, with
@@ -3438,7 +3440,8 @@ paths:
           description: Not found for this tenant
         '409':
           description: baseVersion is not the current version, the document kept changing, or its
-            fields changed meanwhile (code model_changed)
+            fields changed meanwhile (code model_changed). The project requires an approval the page
+            does not have (code approval_required, PUT /api/v1/settings/approval)
         '422':
           description: The draft breaks rules of its component
           content:
@@ -3456,6 +3459,124 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Problem'
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/review:
+    post:
+      summary: Send a page for review
+      description: "Editor and up. The page is in review until someone who may approve answers, also when it was approved or sent back before. The answer is the document as GET /documents/{id}/draft gives it, with `review`."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                baseVersion:
+                  type: integer
+                  description: The version the sender has open. A newer one is a 409.
+                asked:
+                  type: string
+                  format: uuid
+                  description: The one person asked. Without it, everyone who may approve is.
+                message:
+                  type: string
+                  maxLength: 5000
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Bad body, or a message that is too long (`too_long`)
+        '403':
+          description: Below the role this route needs
+        '409':
+          description: Nothing differs from the published page (`nothing_to_review`), someone saved a newer version (`version_conflict`), or it is in the bin
+        '422':
+          description: The person asked cannot approve pages, or is the sender (`not_a_reviewer`), or the document is a global component (`not_a_page`)
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/review/approve:
+    post:
+      summary: Approve a page
+      description: "A person with role reviewer, publisher, developer or admin; an editor and an API key may not. The approval is for exactly the revision that is named, and any later change to the page ends it."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision:
+                  type: integer
+                  description: The `revision` of the draft the reviewer looked at.
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Bad body
+        '403':
+          description: May not approve pages, or is not a person
+        '409':
+          description: "The page changed since that revision (`changed_since_read`), is not in review or was answered (`not_in_review`), or the project requires an approval and the caller made the last change (`own_change`)"
+        '422':
+          description: The document is a global component (`not_a_page`)
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/review/send-back:
+    post:
+      summary: Send a page back
+      description: "The same people as approve. The message is also stored as a comment on the page, in the same step."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, message]
+              properties:
+                revision:
+                  type: integer
+                message:
+                  type: string
+                  maxLength: 5000
+                mentions:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Bad body, no message (`empty`), or one that is too long (`too_long`)
+        '403':
+          description: May not approve pages, or is not a person
+        '409':
+          description: "The page changed since that revision (`changed_since_read`), or is not in review or was answered (`not_in_review`)"
+        '422':
+          description: Someone mentioned is not a member (`unknown_member`), or the document is a global component (`not_a_page`)
+        '401':
+          description: No or invalid credentials
+        '404':
+          description: Not found for this tenant
     parameters:
     - $ref: '#/components/parameters/DocumentID'
   /api/v1/documents/{id}/unpublish:
@@ -3559,7 +3680,7 @@ paths:
   /api/v1/documents/{id}/draft:
     get:
       summary: "The draft the editor works on"
-      description: "A published document with unpublished changes answers its draft, with status \"changed\" and liveSlug when the slug changed. Its tags are the live ones: a tag has no draft."
+      description: "A published document with unpublished changes answers its draft, with status \"changed\" and liveSlug when the slug changed. Its tags are the live ones: a tag has no draft. revision counts the changes of the content, and changedBy and changedAt are the last one's. review is there while the page is in_review, sent_back or approved: who sent it, when and with what message, who was asked and who answered, and reason, the comment it was sent back with. changed is true when it was changed after it was approved. approvalMissing is true when publishing would answer approval_required."
       security:
       - editorJWT: []
       responses:
@@ -3733,6 +3854,8 @@ paths:
           description: "No or invalid credentials"
         '404':
           description: "Not found for this tenant"
+        '409':
+          description: "The project requires an approval the page does not have (code approval_required). It is checked again when the time comes; the schedule then has failedAt and lastError."
         '422':
           description: "Past time or empty required fields"
     delete:
@@ -3905,7 +4028,7 @@ paths:
   /api/v1/activity/waiting:
     get:
       summary: "What waits for me"
-      description: "comments {count, first}: the comments of others that mention me in a thread that is not resolved and that I have not replied in since, and the one that has waited longest, with its document {id, type, title}. Comments on a document in the bin are left out."
+      description: "comments {count, first}: the comments of others that mention me in a thread that is not resolved and that I have not replied in since, and the one that has waited longest, with its document {id, type, title}. Comments on a document in the bin are left out. reviews {count, first}: the pages in review that the caller may answer and did not send, and the one that has waited longest ({document, sentAt}). sentBack {count, first}: the pages the caller sent for review that were sent back."
       security:
       - editorJWT: []
       responses:
@@ -3919,6 +4042,12 @@ paths:
       description: "The project's active members, by id and name only."
       security:
       - editorJWT: []
+      parameters:
+      - name: review
+        in: query
+        description: "true lists only who the caller can ask to review a page: everyone else who may approve one."
+        schema:
+          type: boolean
       responses:
         '200':
           description: "OK"
@@ -5448,7 +5577,7 @@ paths:
   /api/v1/users/{id}/role:
     put:
       summary: "Assign a role"
-      description: "Admin only. Body {\"role\": \"viewer|editor|publisher|developer|admin\"}. The person must be a member of the project's organisation (404 otherwise). Organisation owners and admins administer every project, so there is no last-admin guard here."
+      description: "Admin only. Body {\"role\": \"viewer|reviewer|editor|publisher|developer|admin\"}. The person must be a member of the project's organisation (404 otherwise). Organisation owners and admins administer every project, so there is no last-admin guard here."
       security:
       - editorJWT: []
       responses:
@@ -5554,6 +5683,64 @@ paths:
           description: No or invalid credentials
         '404':
           description: Not found for this tenant
+  /api/v1/settings/approval:
+    get:
+      summary: Whether pages must be approved before they are published
+      description: Viewer and up. Off unless an admin turned it on.
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [required]
+                properties:
+                  required:
+                    type: boolean
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+    put:
+      summary: Turn the approval of pages on or off
+      description: "Admin. While it is on, everything that publishes a page (publish, a planned publish, and a change of a published page) answers 409 `approval_required` unless the page as it is now was approved by someone other than the last person who changed it. A planned publish is checked again when it runs. Global components, unpublishing and the bin are not covered. Who turned it on or off is logged."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [required]
+              properties:
+                required:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [required]
+                properties:
+                  required:
+                    type: boolean
+        '400':
+          description: Bad body
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
   /api/v1/settings/home:
     get:
       summary: The page the project opens on

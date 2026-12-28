@@ -44,7 +44,10 @@ type Event struct {
 // Change is what a caller knows about a write that the store does not: who
 // makes it, and how to read a document's languages (that needs the schema).
 type Change struct {
-	Editor  string
+	Editor string
+	// Person is who the change counts as made by when that is not Editor: the
+	// person who made the API key that Editor names.
+	Person  string
 	Locales func(Document) []string
 }
 

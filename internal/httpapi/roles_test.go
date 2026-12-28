@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 127 {
+	if len(routes) != 132 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -44,6 +44,8 @@ func TestEveryRouteHasARole(t *testing.T) {
 		isDeveloper := strings.Contains(rt.Pattern, " /api/v1/webhooks") || strings.Contains(rt.Pattern, " /api/v1/api-keys") ||
 			rt.Pattern == "PUT /api/v1/settings" || rt.Pattern == "PUT /api/v1/settings/preview" ||
 			rt.Pattern == "PUT /api/v1/settings/home" || rt.Pattern == "PUT /api/v1/settings/locales"
+		// Turning the approval rule on or off decides who can publish.
+		isAdminOnly = isAdminOnly || rt.Pattern == "PUT /api/v1/settings/approval"
 		if isAdminOnly && rt.MinRole != auth.RoleAdmin {
 			t.Errorf("%s must be admin only, got %v", rt.Pattern, rt.MinRole)
 		}
@@ -271,10 +273,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 124 routes (TestEveryRouteHasARole); 4 are
+		// The route table has 132 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 123 {
-			t.Fatalf("%s: checked %d routes, want 123", tc.name, checked)
+		if checked != 128 {
+			t.Fatalf("%s: checked %d routes, want 128", tc.name, checked)
 		}
 	}
 }

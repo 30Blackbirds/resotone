@@ -31,7 +31,7 @@ const busy = ref(false)
 const signedInAtStart = ref(false)
 
 const roleLabel = (role: string) =>
-  ({ viewer: t('a reader'), editor: t('an editor'), publisher: t('a publisher'), admin: t('an admin') })[role] ?? role
+  ({ viewer: t('a reader'), reviewer: t('a reviewer'), editor: t('an editor'), publisher: t('a publisher'), admin: t('an admin') })[role] ?? role
 
 onMounted(async () => {
   token.value = takeLinkToken() || sessionStorage.getItem(KEY) || ''

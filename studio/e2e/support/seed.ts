@@ -100,6 +100,18 @@ export const seed = {
   accept: (inst: Installation, s: Session, token: string) =>
     call(inst, 'POST', `invitation-links/${encodeURIComponent(token)}/accept`, {}, s),
 
+  /** An account with a role in the project, invited and accepted. */
+  async member(inst: Installation, s: Session, org: Org, p: Project, a: Actor, role: string): Promise<Session> {
+    const member = await seed.account(inst, a)
+    await seed.invite(inst, s, org, a.email, p, role)
+    await seed.accept(inst, member, await seed.linkToken(a.email, SUBJECTS.invitation, '/invite'))
+    return member
+  },
+
+  /** Whether pages of the project must be approved before they are published. */
+  requireApproval: (inst: Installation, s: Session, p: Project, required: boolean) =>
+    call(inst, 'PUT', 'settings/approval', { required }, s, p),
+
   forgotPassword: (inst: Installation, email: string) => call(inst, 'POST', 'auth/password/forgot', { email }),
 
   /** A key of the project for the delivery API; the answer is the key. */

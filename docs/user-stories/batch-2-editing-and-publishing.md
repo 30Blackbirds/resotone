@@ -14,7 +14,7 @@ Decisions applied
 - Menu bar replaces the left sidebar. Every function is reachable from one place; "No duplicates".
 - The editor is the main view. Pages are switched only in the editor's page tree (and with ⌘K). There is no Content overlay.
 - Overlays: one at a time; Media, Global settings, Components, Lists, Tags, Activity, Project settings, Getting started.
-- Project roles: Viewer reads, Editor writes drafts (and edits global settings, media, comments), Publisher also publishes, Admin also changes components and settings.
+- Project roles: Viewer reads, Reviewer also approves pages or sends them back, Editor writes drafts (and edits global settings, media, comments), Publisher also publishes, Admin also changes components and settings.
 - Status lamp (Published green, Draft empty, Changed coral) is shown wherever a document appears. Scheduled has no lamp of its own.
 - "Publish later", Unpublish and Discard changes are in the publish menu (the arrow next to Publish), not in Info.
 - Publishes within one minute are bundled into one webhook call.
@@ -932,7 +932,7 @@ As an editor, I want to save my changes as a draft, so that nothing is lost and 
 - Save fails (network or a conflict with someone else's edit): Studio says "Could not save, your changes are kept" and offers **Try again**; the person's changes stay on screen (E2E). [CLARIFY: use case says Assumed. C38]
 - Whether Studio also saves by itself is not stated. [CLARIFY: C6]
 - Leaving the editor (closing the tab, switching project) with unsaved changes warns first (E2E). [CLARIFY: C6]
-- A Viewer has no **Save** (API 403) (E2E, API).
+- A Viewer or a Reviewer has no **Save** (API 403) (E2E, API).
 - Save keeps the document's earlier states in History (Integration).
 
 ```gherkin
@@ -964,12 +964,13 @@ As a Publisher, I want to publish a document, so that visitors see it.
 - The delivery API returns the new version straight away (API).
 - Webhooks with the event "Published" are called; publishes within one minute are bundled into one call (Integration).
 - No confirmation step (E2E).
-- An Editor does not get **Publish**; the button is not shown, or shown disabled with "Ask a Publisher". [CLARIFY: use case says Assumed. C39] (E2E, API 403)
+- An Editor does not get **Publish**, but **Send for review** (US-R164) (E2E, API 403)
 - A required field is empty: US-R132 (E2E).
 - Publishing a document that is already up to date says "Already published" and does nothing (E2E, API).
 - Publishing fails: the document stays as it was and Studio says so (E2E).
 - A document linking to unpublished pages publishes anyway (E2E). [CLARIFY: see US-R152 C40]
 - Changing a published document directly through the API takes a Publisher; an Editor is refused and saves a draft (API 403).
+- Where pages must be approved first, a page without an approval is not published: US-R166 (API).
 
 ```gherkin
 Scenario: Publish
@@ -1002,7 +1003,7 @@ As a Publisher, I want to be told which field stops me publishing, so that I can
 - A required field inside a nested component that the page uses is checked too (Unit).
 - A required field in a language other than the one being edited: all languages must be filled, or only the default? [CLARIFY: C42] (Unit)
 - Fields with "Show only when" that are hidden are not required (Unit).
-- A draft saved while **Publish** runs is checked against the rules before it goes live (API).
+- A draft saved while **Publish** runs is checked against the rules before it goes live (API). The same goes for its approval (US-R166).
 
 ```gherkin
 Scenario: Required headline empty
@@ -1037,6 +1038,7 @@ As a Publisher, I want to schedule a publish, so that a page goes live at a chos
 - A required field empty at the time of scheduling is blocked as in US-R132; one that becomes empty before the time makes the publish fail and the person is told (Integration). [CLARIFY: C44 what happens if the publish fails when the time comes]
 - Scheduling again replaces the earlier schedule (API). See US-R139 for seeing and cancelling. [CLARIFY: C45]
 - Only a Publisher or Admin sees the item (E2E).
+- Where pages must be approved first, the approval is checked when the publish is planned and again when it runs: US-R166 (API).
 
 ```gherkin
 Scenario: Schedule a page
@@ -1066,8 +1068,9 @@ As a Publisher, I want to take a page off the live site, so that visitors no lon
 - Studio asks first: "Take Midnat Havn off the live site?" with **Cancel** and **Unpublish**. [CLARIFY: the prototype has no confirmation; Assumed in the use case. C27] (E2E)
 - Menus that link to the page: the item is skipped by the site or flagged in Global settings (US-R152). [CLARIFY: C40] (E2E)
 - A scheduled publish of the same document is not cancelled by Unpublish; it still runs. [CLARIFY: C45] (Integration)
-- A Viewer or Editor does not see the item (API 403) (E2E, API).
+- A Viewer, Reviewer or Editor does not see the item (API 403) (E2E, API).
 - A double-click on **Unpublish** in the confirmation unpublishes once, and the second click selects nothing on the page under the dialog (E2E).
+- It needs no approval, also where publishing does (US-R166) (API).
 
 ```gherkin
 Scenario: Unpublish
@@ -1615,6 +1618,122 @@ Scenario: Version in the menu
 - Background work: no.
 - PR: resotone 5.
 
+## Epic 10: Review and approval
+
+### US-R164 - Send a page for review
+As an Editor, I want to ask someone to look at my page, so that it is read before it is published.
+- An Editor and up has **Send for review**; a Publisher has it in the publishing menu. It is off when nothing differs from the published page (Unit, API).
+- The dialog asks who should look at it: anyone who can approve, or one person. It lists names only (US-R048), only people who can approve, and not the person who sends (Unit, API).
+- The page is saved first, and a message can be added. When the save is refused nothing is sent, and the message is kept (Unit).
+- The page says "In review" beside its lamp, and above the page who sent it, the message, and who is asked (Unit).
+- Asking one person points the page out to them; anyone who can approve may answer. When the person can no longer approve, or left, the page waits for anyone (API).
+- An approved page can be sent again. It is then in review, and the earlier approval is gone (API).
+- A page in review can still be edited, and stays in review (API).
+
+```gherkin
+Scenario: Send a page for review
+  Given I am an Editor and "Midnat Havn" is a draft
+  When I press "Send for review", write a message and send it
+  Then the page says "In review" and shows my message
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Editor. An API key with the role may send too.
+- API: `POST …/documents/{id}/review` {baseVersion, asked, message}; `GET …/members?review=true`. 403, 404, 409 `version_conflict` or `nothing_to_review`, 422 `not_a_reviewer`.
+- User feedback: spinner; "Sent for review"; errors with the reason.
+- Activity: `review.sent`.
+- Telemetry and errors: `review.sent` (one person or anyone; no names).
+- Background work: no. No mail is sent.
+- PR: resotone 6.
+
+### US-R165 - Approve a page or send it back
+As a Reviewer, I want to approve a page or say what should change, so that only pages someone has read go live.
+- A Reviewer, Publisher, Developer and Admin can answer a review. A Viewer, an Editor and an API key cannot: an approval belongs to a person (Unit, API).
+- **Send back** needs a message. The message is also a comment on the page (E2E, API).
+- **Approve** makes the page "Approved", and it says by whom (E2E, Unit).
+- A page that was sent back says who did it and why, until it is sent again, published, discarded or moved to the Bin (E2E, Unit).
+- An approval is for exactly the version that was read. Any later change to the draft, by anyone and in any way, ends it, and the page says "Changed since it was approved" (API, Unit).
+- When the page changed while it was read, the answer is refused, and Studio shows the page as it is now (API, Unit).
+- Of two answers at once the first counts; the second is told that the page is not in review any more (API).
+- Publishing the page, discarding its changes and moving it to the Bin end the review (API).
+- A Reviewer reads what a Viewer reads, drafts too, and comments. A Reviewer cannot change or publish anything (API).
+
+```gherkin
+Scenario: Send a page back
+  Given "Midnat Havn" is in review
+  When I press "Send back" and write "The date is wrong"
+  Then the page says "Sent back" with my message
+  And the message is a comment on the page
+
+Scenario: Approve
+  Given "Midnat Havn" is in review
+  When I press "Approve"
+  Then the page says "Approved" with my name
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Reviewer, Publisher, Developer or Admin; not Editor. Signed-in people only.
+- API: `POST …/documents/{id}/review/approve` {revision}; `POST …/documents/{id}/review/send-back` {revision, message, mentions}. 403, 404, 409 `not_in_review`, `changed_since_read` or `own_change`, 400 without a message.
+- User feedback: spinner; the page's state; a refused answer gives the reason.
+- Activity: `review.approved`, `review.sent_back`.
+- Telemetry and errors: `review.answered` (which answer; no names, no text).
+- Background work: no. No mail is sent.
+- PR: resotone 6.
+
+### US-R166 - Require approval before publishing
+As a project Admin, I want pages to be approved before they are published, so that nobody puts a page live alone.
+- Project settings has "Pages must be approved before they are published". It is off from the start, and only an Admin can change it; others see it (Unit, API).
+- When it is on, every way to publish a page is refused unless the current version is approved by someone other than the last person who changed it: **Publish**, the API, an API key, the MCP tools, a planned publish, and a direct change to a published page (API).
+- A planned publish is checked when it is planned and again when it runs. If it fails then, the page says why (API).
+- **Publish** is off while the approval is missing, and the page says so and offers **Send for review** (E2E, Unit).
+- While it is on, nobody can approve a page they changed last (API).
+- Unpublishing and moving to the Bin are not held back (API).
+- Global settings are not pages and are published without approval. The setting says so (Unit, API).
+- Turning it on or off is written to the log with who did it (API).
+
+```gherkin
+Scenario: Publish waits for an approval
+  Given pages must be approved before they are published
+  And I changed "Midnat Havn"
+  Then I cannot publish it
+  When someone else approves it
+  Then I can publish it
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Admin to change it; Viewer to read it.
+- API: `GET|PUT /api/v1/settings/approval` {required}. A refused publish is 409 `approval_required`.
+- User feedback: the switch saves at once; "Saved"; an error puts it back.
+- Activity: `project.approval_required_set`.
+- Telemetry and errors: `project.approval_required_set` (on or off).
+- Background work: the job that publishes planned pages checks the rule.
+- PR: resotone 6.
+
+### US-R167 - Find the pages that wait for review
+As a Reviewer, I want to see which pages wait, so that nobody waits for me.
+- The page tree says "In review", "Sent back" or "Approved" on each page that is so (Unit, API).
+- The tree has the filter "Waiting for review" with the number of pages. It shows the page that has waited longest first (Unit, API).
+- A Reviewer starts with the filter on (Unit).
+- With nothing waiting it says so, and the filter can be cleared (Unit).
+- Activity › Waiting has "2 pages to review" for those who can answer, and "1 page was sent back to you" for the one who sent it; both open the page that has waited longest (Unit, API).
+- Waiting counts the pages asked of me or of anyone, not those I sent. No mail is sent (API).
+
+```gherkin
+Scenario: A Reviewer opens the project
+  Given two pages are in review
+  When I open the project as a Reviewer
+  Then the tree shows those two, the oldest first
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: Viewer sees the states and the filter; the line in Waiting is for those who can answer.
+- API: `review` and `sentAt` in the page tree; `reviews` and `sentBack` in `GET …/activity/waiting`.
+- User feedback: "No pages are waiting for review".
+- Activity: none.
+- Telemetry and errors: `editor.tree_filtered` (by review), `activity.waiting.action` (kind).
+- Background work: no.
+- PR: resotone 6 and resotone 11.
+
 ---
 
 ## Clarifications
@@ -1630,7 +1749,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C27 Which actions confirm, and how (Unpublish, Discard) (US-R134, US-R135, US-R140).
 - C34 Delete and rename a tag and the effect on documents (US-R127).
 - C38 What a failed save looks like (US-R130).
-- C39 What an Editor sees instead of Publish (US-R131).
+- C39 Answered in US-R131 and US-R164: an Editor has Send for review where a Publisher has Publish.
 - C40 What happens to menu items that link to an unpublished or deleted page (US-R131, US-R134, US-R152).
 - C41 List all empty required fields or only the first (US-R132).
 - C42 Required fields in other languages (US-R132).

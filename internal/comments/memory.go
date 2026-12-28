@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // MemoryStore is the in-memory Store for tests and dev.
@@ -101,6 +102,11 @@ func (m *MemoryStore) Add(_ context.Context, tenant uuid.UUID, in New) (Comment,
 	m.seq++
 	m.rows[c.ID] = memRow{tenant: tenant, seq: m.seq, Comment: c}
 	return clone(c), nil
+}
+
+// AddTx implements Store: there is no transaction to share.
+func (m *MemoryStore) AddTx(ctx context.Context, _ pgx.Tx, tenant uuid.UUID, in New) (Comment, error) {
+	return m.Add(ctx, tenant, in)
 }
 
 // SetResolved implements Store.

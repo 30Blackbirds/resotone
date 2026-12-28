@@ -37,7 +37,7 @@ Stories (17): US-R023, US-R042, US-R057, US-R100, US-R101, US-R102, US-R103, US-
 
 ## M6 — resotone 6: Editor
 Depends on: 3, 5. Page tree, layers, right rail, publishing menu and scheduling, inline text through bridge v2.
-Stories (36): US-R110, US-R111, US-R112, US-R113, US-R114, US-R115, US-R116, US-R117, US-R118, US-R119, US-R120, US-R121, US-R122, US-R123, US-R124, US-R125, US-R126, US-R128, US-R130, US-R131, US-R132, US-R133, US-R134, US-R135, US-R136, US-R137, US-R138, US-R139, US-R140, US-R141, US-R235, US-R261, US-R262, US-R312, US-R367, US-R375.
+Stories (40): US-R110, US-R111, US-R112, US-R113, US-R114, US-R115, US-R116, US-R117, US-R118, US-R119, US-R120, US-R121, US-R122, US-R123, US-R124, US-R125, US-R126, US-R128, US-R130, US-R131, US-R132, US-R133, US-R134, US-R135, US-R136, US-R137, US-R138, US-R139, US-R140, US-R141, US-R164, US-R165, US-R166, US-R167, US-R235, US-R261, US-R262, US-R312, US-R367, US-R375.
 
 ## M7 — resotone 7: Global settings
 Depends on: 3, 6. Global components as tabs, several navigation components.

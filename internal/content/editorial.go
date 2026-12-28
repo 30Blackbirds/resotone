@@ -60,6 +60,15 @@ type EditorDocument struct {
 	// Tags are live at once, so they are not part of the draft (US-R127).
 	Tags     []string  `json:"tags"`
 	Schedule *Schedule `json:"schedule,omitempty"`
+	// Revision counts the changes of what is edited here; an answer to a review
+	// names the one it is about. ChangedBy and ChangedAt are the last one's.
+	Revision  int       `json:"revision"`
+	ChangedBy string    `json:"changedBy,omitempty"`
+	ChangedAt time.Time `json:"changedAt"`
+	Review    *Review   `json:"review,omitempty"`
+	// ApprovalMissing says that publishing is refused until someone else than
+	// ChangedBy has approved the page (US-R166).
+	ApprovalMissing bool `json:"approvalMissing,omitempty"`
 }
 
 // editorStatus is the lamp of a document with or without a pending draft.
@@ -153,6 +162,10 @@ type TreeItem struct {
 	Status      string     `json:"status"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+	// Review is the state of the page's review, "" when it has none or its
+	// approval is for what it was before; SentAt is when it was sent.
+	Review string     `json:"review,omitempty"`
+	SentAt *time.Time `json:"sentAt,omitempty"`
 	// TitleValue is the draft's value of the type's title field, as stored;
 	// nil when TreeFilter.TitleFields names none.
 	TitleValue json.RawMessage `json:"-"`
@@ -184,6 +197,7 @@ type TreeFilter struct {
 // tenant-scoped exactly like Store.
 type Editorial interface {
 	Folders
+	Reviews
 
 	// Draft is the document as the editor edits it.
 	Draft(ctx context.Context, tenantID, id uuid.UUID) (EditorDocument, error)

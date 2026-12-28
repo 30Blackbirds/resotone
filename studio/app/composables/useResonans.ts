@@ -448,6 +448,15 @@ export function useResonans() {
     schedule: (id: string, publishAt: string) =>
       req<Schedule>(doc(id, '/schedule'), { method: 'POST', body: { publishAt }, headers: json }),
     cancelSchedule: (id: string) => req(doc(id, '/schedule'), { method: 'DELETE' }),
+    // The review of a page (US-R164, US-R165); an answer names the revision that was read.
+    sendForReview: (id: string, input: { asked?: string; message: string; baseVersion?: number }) =>
+      req<EditorDocument>(doc(id, '/review'), { method: 'POST', body: input, headers: json }),
+    approve: (id: string, revision: number) =>
+      req<EditorDocument>(doc(id, '/review/approve'), { method: 'POST', body: { revision }, headers: json }),
+    sendBack: (id: string, revision: number, message: string) =>
+      req<EditorDocument>(doc(id, '/review/send-back'), { method: 'POST', body: { revision, message }, headers: json }),
+    /** Everyone else who can approve a page. */
+    reviewers: () => req<{ members: Member[] }>('/api/v1/members?review=true').then((r) => r.members),
     comments: (id: string) => req<{ comments: Comment[] }>(doc(id, '/comments')).then((r) => r.comments),
     comment: (id: string, input: { componentKey: string; text: string; mentions: string[] }) =>
       req<Comment>(doc(id, '/comments'), { method: 'POST', body: input, headers: json }),
@@ -640,6 +649,10 @@ export function useResonans() {
     locales: () => req<{ locales: string[] }>('/api/v1/settings/locales').then((r) => r.locales),
     setLocales: (locales: string[]) =>
       req<{ locales: string[] }>('/api/v1/settings/locales', { method: 'PUT', body: { locales }, headers: json }).then((r) => r.locales),
+    /** Whether pages must be approved before they are published (US-R166). */
+    approvalRequired: () => req<{ required: boolean }>('/api/v1/settings/approval').then((r) => r.required),
+    setApprovalRequired: (required: boolean) =>
+      req<{ required: boolean }>('/api/v1/settings/approval', { method: 'PUT', body: { required }, headers: json }).then((r) => r.required),
     getPreviewSettings: () => req<PreviewSettings>('/api/v1/settings/preview'),
     putPreviewSettings: (previewUrl: string) =>
       req<PreviewSettings>('/api/v1/settings/preview', {

@@ -207,7 +207,11 @@ func (s *PostgresStore) editorTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (
 	if err != nil {
 		return EditorDocument{}, err
 	}
-	return st.editor(sc), nil
+	p, err := pageStateTx(ctx, tx, st.doc)
+	if err != nil {
+		return EditorDocument{}, err
+	}
+	return p.view(st.editor(sc), st.pending()), nil
 }
 
 // Draft implements Editorial.
@@ -328,6 +332,11 @@ func (s *PostgresStore) publishTx(ctx context.Context, tx pgx.Tx, st editState, 
 		}
 		if !renamed {
 			return st.doc, ErrAlreadyPublished
+		}
+	}
+	if st.pending() {
+		if err := checkApproved(ctx, tx, st.doc); err != nil {
+			return Document{}, err
 		}
 	}
 	title, slug, body := st.current()
@@ -616,10 +625,12 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 	q := `
 		select d.id, d.type, coalesce(dr.title, d.title), coalesce(dr.slug, d.slug), d.folder_id, d.status,
 		       dr.document_id is not null, coalesce(dr.updated_at, d.updated_at), sc.publish_at,
+		       case when rv.state <> 'approved' or rv.revision = d.revision then rv.state else '' end, rv.sent_at,
 		       ` + titleValue + `, ` + body + `
 		from resonans_app.documents d
 		left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
 		left join resonans_app.document_schedules sc on sc.tenant_id = d.tenant_id and sc.document_id = d.id
+		left join resonans_app.document_reviews rv on rv.tenant_id = d.tenant_id and rv.document_id = d.id
 		where ` + strings.Join(conds, " and ") + `
 		order by coalesce(dr.slug, d.slug), d.id`
 	out := make([]TreeItem, 0)
@@ -632,10 +643,12 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 		for rows.Next() {
 			var it TreeItem
 			var hasDraft bool
-			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.FolderID, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &it.TitleValue, &it.Body); err != nil {
+			var review *string
+			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.FolderID, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &review, &it.SentAt, &it.TitleValue, &it.Body); err != nil {
 				return fmt.Errorf("content: tree scan: %w", err)
 			}
 			it.Status = editorStatus(it.Status, hasDraft)
+			it.reviewed(review)
 			it.read(ctx, f)
 			out = append(out, it)
 		}
@@ -659,8 +672,14 @@ func (s *PostgresStore) SetSchedule(ctx context.Context, tenantID, id uuid.UUID,
 		if _, err := tx.Exec(ctx, `select 1 from resonans_app.document_schedules where document_id = $1 for update`, id); err != nil {
 			return fmt.Errorf("content: lock schedule: %w", err)
 		}
-		if _, err := loadState(ctx, tx, id); err != nil {
+		st, err := loadState(ctx, tx, id)
+		if err != nil {
 			return err
+		}
+		if st.pending() {
+			if err := checkApproved(ctx, tx, st.doc); err != nil {
+				return err
+			}
 		}
 		return tx.QueryRow(ctx, `
 			insert into resonans_app.document_schedules (tenant_id, document_id, publish_at, editor)
@@ -792,7 +811,12 @@ func (s *PostgresStore) runSchedule(ctx context.Context, tenant, id uuid.UUID, n
 				return failSchedule(ctx, tx, id, reason.Error())
 			}
 		}
-		if _, err := s.publishTx(ctx, tx, st, ActionScheduledPublish, false); err != nil && !errors.Is(err, ErrAlreadyPublished) {
+		_, err = s.publishTx(ctx, tx, st, ActionScheduledPublish, false)
+		if errors.Is(err, ErrApprovalRequired) {
+			outcome = outcomeFailed
+			return failSchedule(ctx, tx, id, err.Error())
+		}
+		if err != nil && !errors.Is(err, ErrAlreadyPublished) {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `delete from resonans_app.document_schedules where document_id = $1`, id); err != nil {

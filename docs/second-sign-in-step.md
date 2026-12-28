@@ -22,7 +22,7 @@ either or both.
 | Where | Asked for the step | Not asked |
 | --- | --- | --- |
 | Organisation | `owner`, `admin` | `member` |
-| Project | `publisher`, `developer`, `admin` | `viewer`, `editor` |
+| Project | `publisher`, `developer`, `admin` | `viewer`, `reviewer`, `editor` |
 
 An organisation's owners and admins are admins of all its projects, so they need it there
 too. Creating an organisation makes you its owner, so that needs the step as well.

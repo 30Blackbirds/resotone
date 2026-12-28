@@ -5,7 +5,7 @@ Status: draft, 2026-12-18. What Resotone should do, one story at a time, with ac
 | File | Epics | Stories |
 |---|---|---|
 | [batch-1-accounts-organisations-projects.md](batch-1-accounts-organisations-projects.md) | 1–4 | US-R001–R080 (69) |
-| [batch-2-editing-and-publishing.md](batch-2-editing-and-publishing.md) | 5–9 | US-R100–R163 (49) |
+| [batch-2-editing-and-publishing.md](batch-2-editing-and-publishing.md) | 5–10 | US-R100–R167 (53) |
 | [batch-3-content-model-and-media.md](batch-3-content-model-and-media.md) | 10–13 | US-R200–R292 (83) |
 | [batch-4-settings-activity-import-delivery.md](batch-4-settings-activity-import-delivery.md) | 14–20 | US-R300–R387 (64) |
 | [platform-standards.md](platform-standards.md) | rules every story's Operations block refers to | |

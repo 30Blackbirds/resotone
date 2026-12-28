@@ -11,6 +11,29 @@ export interface Schedule {
   failedAt?: string
 }
 
+/** Where a page is in its review. */
+export type ReviewState = 'in_review' | 'sent_back' | 'approved'
+
+/** A page's review. A name is missing for someone who is no longer a member. */
+export interface Review {
+  state: ReviewState
+  sentBy: string
+  sentByName?: string
+  sentAt: string
+  message?: string
+  /** The one person who was asked; none when everyone who can approve was. */
+  asked?: string
+  askedName?: string
+  answeredBy?: string
+  answeredByName?: string
+  answeredAt?: string
+  /** The comment it was sent back with, and its text. */
+  commentId?: string
+  reason?: string
+  /** Changed since it was approved: the approval no longer counts. */
+  changed?: boolean
+}
+
 /** A document as the editor sees it: its draft, with what is live beside it. */
 export interface EditorDocument {
   id: string
@@ -31,6 +54,14 @@ export interface EditorDocument {
   schedule?: Schedule
   /** The names of its tags. They are live at once, not part of the draft. */
   tags: string[]
+  /** Counts the changes of the content: what an answer to a review is about. */
+  revision?: number
+  changedBy?: string
+  changedByName?: string
+  changedAt?: string
+  review?: Review
+  /** The project asks for an approval this page does not have. */
+  approvalMissing?: boolean
 }
 
 export interface DraftInput {
@@ -84,6 +115,9 @@ export interface TreeItem {
   scheduledAt?: string
   /** How many rules the draft breaks: it cannot be published until they are met. */
   problems?: number
+  review?: ReviewState
+  /** When it was sent for review. */
+  sentAt?: string
 }
 
 export interface Comment {
@@ -117,10 +151,18 @@ export interface Mention extends Comment {
   document: { id: string; type: string; title: string }
 }
 
-/** What waits for the signed-in person: how many comments, and the one that
- *  has waited longest. */
+/** Pages that wait: how many, and the one that has waited longest. */
+export interface WaitingPages {
+  count: number
+  first?: { document: Mention['document']; sentAt: string }
+}
+
+/** What waits for the signed-in person: comments, pages they can approve, and
+ *  their own pages that were sent back. */
 export interface Waiting {
   comments: { count: number; first?: Mention }
+  reviews: WaitingPages
+  sentBack: WaitingPages
 }
 
 export interface Member {

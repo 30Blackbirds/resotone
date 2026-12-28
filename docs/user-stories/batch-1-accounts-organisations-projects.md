@@ -15,7 +15,7 @@ Decisions applied (from the redesign and the maintainer's answers; rules that ar
 - Organisations, projects and memberships live in Resotone as data. An OIDC provider only says who a person is.
 - Resotone has its own sign-in: password, email link, create account, confirm email, forgot and reset password, accept invitation. OIDC single sign-on is optional per installation.
 - The project id is the old tenant id. Row-level security keeps keying on it; no content row moves.
-- Organisation roles: `owner`, `admin`, `member`. Project roles, in order: `viewer`, `editor`, `publisher`, `developer`, `admin`. An organisation `owner` or `admin` is project `admin` in every project of the organisation, implicitly and visibly (recommendation OQ-3).
+- Organisation roles: `owner`, `admin`, `member`. Project roles, in order: `viewer`, `reviewer`, `editor`, `publisher`, `developer`, `admin`. An organisation `owner` or `admin` is project `admin` in every project of the organisation, implicitly and visibly (recommendation OQ-3).
 - A person is one record per identity (issuer and subject) for the whole installation; memberships are separate tables.
 - The names and ids of a particular installation appear only in that operator's own script, outside this repository.
 
@@ -1348,7 +1348,7 @@ Scenario: Members outside the target
 As a project admin, I want to list, add, change and remove the project's members, so that the right people have the right role.
 - List, add, change role and remove are for project `admin` or, implicitly, organisation `admin` and `owner` (API).
 - The person must already be a member of the project's organisation (`409 not an organisation member`); add them there first (API).
-- Roles are `viewer`, `editor`, `publisher`, `developer`, `admin`; never above the caller's own; a `developer` cannot grant (API).
+- Roles are `viewer`, `reviewer`, `editor`, `publisher`, `developer`, `admin`; never above the caller's own; a `developer` cannot grant (API).
 - Removing drops the project membership only; a person who has only implicit access has no row, so the answer is `409 access comes from the organisation role; change that instead` (API).
 - No last-admin guard on a project, because an organisation owner always reaches it (API). [CLARIFY OQ-3: implicit project admin for org owners/admins or only explicit rows? Recommendation: "Implicit with a visible `via`." If decided "explicit only", the last-admin guard of the old model returns.]
 - [CLARIFY OQ-24: guests, a project role for someone who is not an organisation member. Recommendation: "No in PR 1 (one list of who is in); likely wanted later, add `guest` org role then."]
@@ -1431,7 +1431,7 @@ Scenario: Via is shown
 
 ### US-R051 - Roles decide what each person may do (OQ-11)
 As an organisation, I want every action checked against my role on the server on every request, so that a stale screen or token can never give access.
-- Project roles in order: viewer, editor, publisher, developer, admin; viewer, editor and publisher keep their earlier meaning; developer shapes the site (settings, preview URL, webhooks, API keys) but not people; admin adds members, invitations, rename, removal of a membership (Unit, API).
+- Project roles in order: viewer, reviewer, editor, publisher, developer, admin; viewer, editor and publisher keep their earlier meaning; reviewer reads, comments and answers reviews (US-R165). Answering a review is not part of the order: an editor ranks above a reviewer and cannot do it; developer shapes the site (settings, preview URL, webhooks, API keys) but not people; admin adds members, invitations, rename, removal of a membership (Unit, API).
 - Organisation roles: owner, admin, member as in US-R030 (Unit).
 - Roles are read from the database on every request, never from a token or client; removal and demotion take effect on the next request (Integration).
 - A person who is not a member of an organisation, project or invitation gets the same `404` (same body and status) as for something that does not exist; a member without the needed role gets `403 requires role X` (API).

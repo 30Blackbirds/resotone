@@ -4,7 +4,7 @@
 import { GTTabPanel, GTTabs } from '@grundtone/vue'
 import type { CommentRights, EditorDocument, Member } from '~/utils/editor/types'
 
-defineProps<{
+const props = defineProps<{
   doc: EditorDocument
   title: string
   slug: string
@@ -12,6 +12,8 @@ defineProps<{
   locale: string
   canEdit: boolean
   canPublish: boolean
+  /** A Reviewer reads and answers: no editing, and no JSON. */
+  reviewer?: boolean
   busy: boolean
   slugLocked: boolean
   slugError: string
@@ -26,11 +28,11 @@ const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: strin
 const { t } = useT()
 const tab = defineModel<string>('tab', { default: 'edit' })
 const tabs = computed(() => [
-  { id: 'edit', label: t('Edit') },
+  { id: 'edit', label: props.reviewer ? t('Content') : t('Edit') },
   { id: 'info', label: t('Info') },
   { id: 'comments', label: t('Comments') },
   { id: 'history', label: t('History') },
-  { id: 'json', label: t('JSON') },
+  ...(props.reviewer ? [] : [{ id: 'json', label: t('JSON') }]),
 ])
 </script>
 
@@ -45,12 +47,12 @@ const tabs = computed(() => [
         />
       </GTTabPanel>
       <GTTabPanel id="comments">
-        <EditorCommentsPanel v-if="tab === 'comments'" :document-id="doc.id" :component-key="componentKey" :component-name="componentName" :rights="commentRights" :show="showComment" />
+        <EditorCommentsPanel v-if="tab === 'comments'" :document-id="doc.id" :component-key="componentKey" :component-name="componentName" :rights="commentRights" :show="showComment" :sent-back="doc.review?.commentId" />
       </GTTabPanel>
       <GTTabPanel id="history">
         <EditorHistoryPanel v-if="tab === 'history'" :document-id="doc.id" :version="doc.version" :can-edit="canEdit" :members="members" @restore="(v: number) => emit('restore', v)" />
       </GTTabPanel>
-      <GTTabPanel id="json">
+      <GTTabPanel v-if="!reviewer" id="json">
         <EditorJsonPanel v-if="tab === 'json'" :document-id="doc.id" :slug="doc.slug" :locale="locale" :version="doc.version" />
       </GTTabPanel>
     </GTTabs>

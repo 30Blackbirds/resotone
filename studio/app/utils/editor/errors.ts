@@ -48,6 +48,12 @@ export function describe(t: Translate, action: 'save' | 'publish' | 'schedule' |
     case 'past_time':
     case 'nothing_to_discard':
     case 'unknown_member':
+    case 'approval_required':
+    case 'nothing_to_review':
+    case 'not_in_review':
+    case 'changed_since_read':
+    case 'own_change':
+    case 'not_a_reviewer':
       return errorText(t, e)
   }
   if (e.status === 403) return t('You do not have permission to do this')

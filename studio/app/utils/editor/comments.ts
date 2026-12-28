@@ -1,6 +1,9 @@
 // Comment threads, mentions and the small words around them (US-R124, R128).
 import type { Comment, Member, Mention } from './types'
 
+/** The most characters a comment, and a message in a review, can have. */
+export const MAX_COMMENT = 5000
+
 export interface Thread {
   comment: Comment
   replies: Comment[]

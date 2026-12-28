@@ -57,7 +57,7 @@ func (s *PostgresStore) inTx(ctx context.Context, project uuid.UUID, mode pgx.Tx
 		return fmt.Errorf("components: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := rls.Set(ctx, tx, "app.tenant_id", project.String()); err != nil {
+	if err := rls.Set(ctx, tx, "app.tenant_id", project.String(), "app.actor", content.Actor(ctx)); err != nil {
 		return err
 	}
 	if err := fn(tx); err != nil {

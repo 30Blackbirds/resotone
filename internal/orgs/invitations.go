@@ -285,7 +285,7 @@ func (t *txn) openInvitationsFor(email string) (ids, orgs []uuid.UUID, err error
 
 const (
 	orgRank  = `case %s when 'owner' then 3 when 'admin' then 2 when 'member' then 1 else 0 end`
-	projRank = `case %s when 'viewer' then 1 when 'editor' then 2 when 'publisher' then 3 when 'developer' then 4 when 'admin' then 5 else 0 end`
+	projRank = `case %s when 'viewer' then 1 when 'reviewer' then 2 when 'editor' then 3 when 'publisher' then 4 when 'developer' then 5 when 'admin' then 6 else 0 end`
 )
 
 // fill loads one invitation's grants.
@@ -516,7 +516,7 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 		for _, g := range in.Grants {
 			role, ok := ParseProjectRole(g.Role)
 			if !ok {
-				return invalid("grant role must be viewer, editor, publisher, developer or admin")
+				return invalid("grant role must be viewer, reviewer, editor, publisher, developer or admin")
 			}
 			if seen[g.ProjectID] {
 				return invalid("one grant per project")

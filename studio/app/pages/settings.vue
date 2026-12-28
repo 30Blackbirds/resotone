@@ -113,6 +113,8 @@ async function savePreview() {
 
     <ProjectSiteSettings />
 
+    <ProjectReviewSettings />
+
     <h2 style="margin: 32px 0 6px; font-size: 18px">{{ t('Visual editing') }}</h2>
     <p class="rz-field__hint" style="margin: 0 0 12px">
       {{ t('The preview URL of the site. Studio shows it in the editor and updates it live as you type.') }}

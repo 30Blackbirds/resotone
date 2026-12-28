@@ -213,6 +213,14 @@ func editorOf(r *http.Request) string {
 	return actor.Sub
 }
 
+// keyOwner is the person who made the API key of this request, "" without one.
+func keyOwner(r *http.Request) string {
+	if actor, _ := auth.ActorFromContext(r.Context()); actor.KeyOwner != uuid.Nil {
+		return actor.KeyOwner.String()
+	}
+	return ""
+}
+
 // withChange tells the store who makes the writes of this request and how to
 // read a document's languages, for the events it records. The editor is
 // Resotone's user id, or the token's subject where there is no user record:
@@ -226,6 +234,7 @@ func (h *Handlers) withChange(next http.HandlerFunc) http.HandlerFunc {
 		reg := schema.FromContext(r.Context())
 		ctx := content.WithChange(r.Context(), content.Change{
 			Editor:  editorOf(r),
+			Person:  keyOwner(r),
 			Locales: func(d content.Document) []string { return documentLocales(reg, d) },
 		})
 		next(w, r.WithContext(ctx))

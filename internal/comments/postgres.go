@@ -110,41 +110,47 @@ func (s *PostgresStore) Get(ctx context.Context, tenant, id uuid.UUID) (Comment,
 
 // Add implements Store.
 func (s *PostgresStore) Add(ctx context.Context, tenant uuid.UUID, in New) (Comment, error) {
+	var c Comment
+	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
+		var err error
+		c, err = s.AddTx(ctx, tx, tenant, in)
+		return err
+	})
+	return c, err
+}
+
+// AddTx implements Store.
+func (s *PostgresStore) AddTx(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, in New) (Comment, error) {
 	var err error
 	if in.Text, in.Mentions, err = normalize(in.Text, in.Mentions); err != nil {
 		return Comment{}, err
 	}
-	var c Comment
-	err = s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		if in.ParentID != nil {
-			// The top-level comment of the parent, on the same document.
-			var root uuid.UUID
-			var key string
-			err := tx.QueryRow(ctx, `select coalesce(p.parent_id, p.id), coalesce(r.component_key, p.component_key)
-				from resonans_app.document_comments p
-				left join resonans_app.document_comments r on r.tenant_id = p.tenant_id and r.id = p.parent_id
-				where p.tenant_id = $1 and p.id = $2 and p.document_id = $3`,
-				tenant, *in.ParentID, in.DocumentID).Scan(&root, &key)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			if err != nil {
-				return fmt.Errorf("comments: parent: %w", err)
-			}
-			in.ParentID, in.ComponentKey = &root, key
+	if in.ParentID != nil {
+		// The top-level comment of the parent, on the same document.
+		var root uuid.UUID
+		var key string
+		err := tx.QueryRow(ctx, `select coalesce(p.parent_id, p.id), coalesce(r.component_key, p.component_key)
+			from resonans_app.document_comments p
+			left join resonans_app.document_comments r on r.tenant_id = p.tenant_id and r.id = p.parent_id
+			where p.tenant_id = $1 and p.id = $2 and p.document_id = $3`,
+			tenant, *in.ParentID, in.DocumentID).Scan(&root, &key)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Comment{}, ErrNotFound
 		}
-		var err error
-		c, err = one(scan(tx.QueryRow(ctx, `insert into resonans_app.document_comments
-			(tenant_id, id, document_id, parent_id, component_key, body, author, mentions)
-			values ($1, $2, $3, $4, $5, $6, $7, $8) returning `+cols,
-			tenant, uuid.New(), in.DocumentID, in.ParentID, in.ComponentKey, in.Text, in.Author, in.Mentions)))
-		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.Code == "23503" {
-			// The comment it answers was deleted a moment ago.
-			return ErrNotFound
+		if err != nil {
+			return Comment{}, fmt.Errorf("comments: parent: %w", err)
 		}
-		return err
-	})
+		in.ParentID, in.ComponentKey = &root, key
+	}
+	c, err := one(scan(tx.QueryRow(ctx, `insert into resonans_app.document_comments
+		(tenant_id, id, document_id, parent_id, component_key, body, author, mentions)
+		values ($1, $2, $3, $4, $5, $6, $7, $8) returning `+cols,
+		tenant, uuid.New(), in.DocumentID, in.ParentID, in.ComponentKey, in.Text, in.Author, in.Mentions)))
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23503" {
+		// The comment it answers was deleted a moment ago.
+		return Comment{}, ErrNotFound
+	}
 	return c, err
 }
 

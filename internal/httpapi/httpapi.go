@@ -275,7 +275,7 @@ func (h *Handlers) Routes() []Route {
 		// The envelope is what a Viewer reads of a draft already, at
 		// /documents/{id}/json, for a body the caller sends.
 		{"POST /api/v1/preview/envelope", viewer, h.previewEnvelope},
-	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes())
+	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes(), h.reviewRoutes())
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -1053,6 +1053,9 @@ func (h *Handlers) restoreDocument(w http.ResponseWriter, r *http.Request) {
 
 // writeErr maps domain errors to HTTP status codes.
 func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
+	if writeReviewErr(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, content.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, errBody("not found"))

@@ -16,6 +16,8 @@ const props = defineProps<{
   rights: CommentRights
   /** The comment to show, when the page was opened for one. */
   show?: { id: string }
+  /** The comment the page was sent back with. */
+  sentBack?: string
 }>()
 const { t } = useT()
 const { editor } = useResonans()
@@ -39,6 +41,7 @@ async function load() {
 }
 watch(() => props.documentId, load, { immediate: true })
 watch(() => props.show, () => reveal())
+watch(() => props.sentBack, (id) => { if (id && !list.value.some((c) => c.id === id)) void load() })
 
 const shown = computed(() => threads(list.value, showResolved.value))
 const resolved = computed(() => resolvedCount(list.value))

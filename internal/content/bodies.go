@@ -1,6 +1,7 @@
 package content
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/google/uuid"
@@ -46,9 +47,10 @@ func (s *MemoryStore) PendingBodies(tenantID uuid.UUID) map[uuid.UUID]json.RawMe
 // VisitBodies runs fn over every body of the tenant, live, in the bin, in a
 // draft and in history, and stores the bodies fn changed. Nothing is stored unless every
 // call succeeds. A component rename or a field rename goes through here.
-func (s *MemoryStore) VisitBodies(tenantID uuid.UUID, fn BodyVisitor) error {
+func (s *MemoryStore) VisitBodies(ctx context.Context, tenantID uuid.UUID, fn BodyVisitor) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 	docs := map[uuid.UUID]json.RawMessage{}
 	vers := map[int]json.RawMessage{}
 	drafts := map[uuid.UUID]json.RawMessage{}
@@ -110,9 +112,10 @@ func (s *MemoryStore) VisitBodies(tenantID uuid.UUID, fn BodyVisitor) error {
 // the type's fixed slug: a renamed global component keeps its one document
 // reachable, under its old name on the site until it is published again
 // (US-R154).
-func (s *MemoryStore) MoveSingleton(tenantID uuid.UUID, from, to, slug string) {
+func (s *MemoryStore) MoveSingleton(ctx context.Context, tenantID uuid.UUID, from, to, slug string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 	for id, d := range s.byID {
 		if d.TenantID != tenantID || d.Type != to {
 			continue
@@ -145,9 +148,10 @@ func (s *MemoryStore) LiveName(tenantID uuid.UUID, docType string) string {
 }
 
 // RenameType moves every document of type from to type to.
-func (s *MemoryStore) RenameType(tenantID uuid.UUID, from, to string) {
+func (s *MemoryStore) RenameType(ctx context.Context, tenantID uuid.UUID, from, to string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.mwatch(ctx)()
 	for id, d := range s.byID {
 		if d.TenantID == tenantID && d.Type == from {
 			d.Type = to

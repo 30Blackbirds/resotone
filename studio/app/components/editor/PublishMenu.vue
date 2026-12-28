@@ -15,6 +15,7 @@ const emit = defineEmits<{
   cancelSchedule: []
   unpublish: []
   discard: []
+  review: []
 }>()
 const { t, dateTime } = useT()
 
@@ -25,9 +26,13 @@ const date = ref(start.date)
 const time = ref(start.time)
 const problem = ref('')
 
+/** Whether anything here is not what visitors see. */
+const differs = computed(() => props.dirty || props.doc.status !== 'published')
 const items = computed<OverflowMenuItem[]>(() => {
   const out: OverflowMenuItem[] = []
-  if (props.canPublish) out.push({ label: t('Publish later…'), value: 'later' })
+  if (props.canPublish) out.push({ label: t('Publish later…'), value: 'later', disabled: props.doc.approvalMissing })
+  // Where the header has no button for it: a Publisher need not ask.
+  if (props.canPublish && !props.doc.approvalMissing && differs.value) out.push({ label: t('Send for review…'), value: 'review' })
   if (props.canPublish && props.doc.schedule) out.push({ label: t('Cancel schedule'), value: 'cancel' })
   if (props.canPublish && props.doc.status !== 'draft') out.push({ label: t('Unpublish'), value: 'unpublish', danger: true })
   if (props.canEdit && (props.doc.status === 'changed' || props.dirty)) out.push({ label: t('Discard changes'), value: 'discard', danger: true })
@@ -38,7 +43,8 @@ function pick(item: OverflowMenuItem) {
   if (item.value === 'later') {
     problem.value = ''
     later.value = true
-  } else if (item.value) confirm.value = item.value as typeof confirm.value
+  } else if (item.value === 'review') emit('review')
+  else if (item.value) confirm.value = item.value as typeof confirm.value
 }
 
 function submitLater() {
@@ -78,7 +84,7 @@ const dialog = computed(() => {
       v-if="canPublish"
       variant="primary"
       :loading="busy === 'publish'"
-      :disabled="!!busy"
+      :disabled="!!busy || doc.approvalMissing"
       @click="emit('publish')"
     >
       {{ t('Publish') }}

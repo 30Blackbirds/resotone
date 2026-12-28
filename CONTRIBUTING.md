@@ -45,8 +45,8 @@ Go version comes from `go.mod` and is pinned; don't bump it in a feature PR.
   proves it. You do not need to write a browser test.
 - **Only a change to a key flow needs a browser scenario.** The key flows are signing in,
   creating and publishing a page, building a page of components, writing its fields,
-  finding pages by tag, mentioning a colleague in a comment and answering it, folders and
-  the addresses that follow them, uploading a file, roles and access, deletion, and
+  finding pages by tag, mentioning a colleague in a comment and answering it, reviewing and
+  approving a page, folders and the addresses that follow them, uploading a file, roles and access, deletion, and
   switching a field between one file and several.
 
 Every acceptance criterion in a [user story](docs/user-stories/README.md) has an automated

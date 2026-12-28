@@ -38,6 +38,15 @@ publish.
 - A new page goes in the folder that was opened last, else in the open page's.
 - The preview URL keeps the slashes of `{slug}`, so the site's route must take several parts.
 
+## Review
+
+- `app/utils/editor/review.ts` decides what a page says about its review; `ReviewTag` is the
+  state beside the lamp and in the tree, `ReviewNote` the line above the page.
+- `mayReview` in `app/utils/workspace.ts` is the one place that says which roles answer a
+  review. It is not a rank: an Editor may not. The API checks the same.
+- `useDraftEditor` sends and answers; an answer names the revision on screen, so the API can
+  refuse one for a page that changed.
+
 ## Comments
 
 A mention is stored in the text as `@[person id]`, so a changed name is right everywhere and a
