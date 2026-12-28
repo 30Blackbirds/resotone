@@ -1,3 +1,17 @@
+# [5.4.0](https://github.com/30blackbirds/resotone/compare/v5.3.1...v5.4.0) (2026-12-28)
+
+
+### Features
+
+* keep pages in folders, with addresses that follow them ([480ec75](https://github.com/30blackbirds/resotone/commit/480ec75ec8e763e381633780c834945cc6547ca8))
+
+
+### ACTION REQUIRED
+
+* Run `resotone migrate` (0052, it only adds) before the new API starts, and
+finish the roll-out before anyone makes a folder. A site's page route, also for preview, must
+take several parts, as [...slug], before its pages are put in folders.
+
 ## [5.3.1](https://github.com/30blackbirds/resotone/compare/v5.3.0...v5.3.1) (2026-12-27)
 
 
