@@ -62,9 +62,20 @@ The answer, and its `ETag`, change when a page that is pointed to is published, 
 address or is unpublished, although the document itself does not. A [webhook](../webhooks.md#events) names only the
 page that changed, not the ones that point to it.
 
-## Changed from 5.10
+## In Studio
 
-| | Up to 5.10 | Now |
+An editor chooses the page, file or document from a search, never by its id. When a document is
+opened, Studio says which of its links and references point to something that is deleted, which
+stops it from being published, and which point to something that is not published, which only leaves
+them out of the answer.
+
+A client of its own can do the same with [`GET /api/v1/documents/tree`](openapi.yaml): `q`, `type` and
+`limit` search, and `id`, up to 100 times, finds what a document points to. An id that is not in the
+answer is in the bin, gone, or in another project.
+
+## Changed from 5.11
+
+| | Up to 5.11 | Now |
 | --- | --- | --- |
 | Link field to a page or a file | the id in `target` | the same, and `page` or `href` |
 | Link field whose page or file is not there | delivered with its id | left out |

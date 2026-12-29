@@ -284,8 +284,10 @@ func contractTree(t *testing.T, s editorialStore) {
 	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Q: "zz%"}); len(got) != 0 {
 		t.Errorf("no match = %+v", got)
 	}
-	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{Type: "post"}); len(got) != 0 {
-		t.Errorf("type filter = %+v", got)
+	for want, types := range map[int][]string{0: {"post"}, 2: {"post", items[0].Type}} {
+		if got, err := s.Tree(ctxEd, tenantE, TreeFilter{Types: types}); err != nil || len(got) != want {
+			t.Errorf("types %v = %+v %v, want %d", types, got, err, want)
+		}
 	}
 	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{IDs: []uuid.UUID{items[0].ID, uuid.New()}}); len(got) != 1 || got[0].ID != items[0].ID {
 		t.Fatalf("by id = %+v", got)

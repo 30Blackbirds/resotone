@@ -179,8 +179,9 @@ type TreeItem struct {
 // TreeFilter narrows the page tree. Q matches the title, the title field's
 // value or the slug, case ignored.
 type TreeFilter struct {
-	Q    string
-	Type string
+	Q string
+	// Types keeps only documents of these types; none keeps all.
+	Types []string
 	// TitleFields names, per type, the field whose value is the document's
 	// title in lists (US-R240).
 	TitleFields map[string]string

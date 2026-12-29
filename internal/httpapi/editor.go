@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -153,6 +154,43 @@ func (h *Handlers) titledTree(ctx context.Context, tid uuid.UUID, f content.Tree
 	return items, err
 }
 
+const (
+	maxTreePage = 200
+	// maxTreeNamed is how many types, and how many ids, one call can name: an
+	// address that long still passes the proxies in front of the API.
+	maxTreeNamed = 100
+)
+
+// treeFilter reads what a call to the page tree asks for; limit is 0 when it
+// asks for everything.
+func treeFilter(q url.Values) (f content.TreeFilter, limit int, err error) {
+	f = content.TreeFilter{Q: q.Get("q"), Tags: q["tag"], Body: q.Get("problems") == "true"}
+	for _, typ := range q["type"] {
+		if typ != "" {
+			f.Types = append(f.Types, typ)
+		}
+	}
+	if len(f.Types) > maxTreeNamed {
+		return f, 0, fmt.Errorf("type can be given at most %d times", maxTreeNamed)
+	}
+	if len(q["id"]) > maxTreeNamed {
+		return f, 0, fmt.Errorf("id can be given at most %d times", maxTreeNamed)
+	}
+	for _, v := range q["id"] {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return f, 0, errors.New("id must be the id of a document")
+		}
+		f.IDs = append(f.IDs, id)
+	}
+	if v := q.Get("limit"); v != "" {
+		if limit, err = strconv.Atoi(v); err != nil || limit < 1 || limit > maxTreePage {
+			return f, 0, fmt.Errorf("limit must be 1 to %d", maxTreePage)
+		}
+	}
+	return f, limit, nil
+}
+
 func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	if h.editorial == nil {
 		writeJSON(w, http.StatusNotImplemented, errBody("the editor is not available with this store"))
@@ -164,20 +202,34 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	reg := schema.FromContext(r.Context())
-	f := content.TreeFilter{Q: q.Get("q"), Type: q.Get("type"), Tags: q["tag"], Body: q.Get("problems") == "true"}
+	f, limit, err := treeFilter(q)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return
+	}
 	items, err := h.titledTree(r.Context(), tid, f)
 	if err != nil {
 		h.writeErr(w, err)
 		return
 	}
 	// Global settings never show in the tree (US-R110): a singleton type's
-	// document is edited in Global settings.
+	// document is edited in Global settings. A reference can point to one, so
+	// whoever asks for them gets them, without the address no site uses.
+	globals := q.Get("globals") == "true"
 	out := items[:0]
 	for _, it := range items {
 		if dt, ok := reg.DocType(it.Type); ok && dt.Singleton {
-			continue
+			if !globals {
+				continue
+			}
+			it.Slug = ""
 		}
 		out = append(out, it)
+	}
+	answer := map[string]any{}
+	if limit > 0 {
+		answer["total"] = len(out)
+		out = out[:min(limit, len(out))]
 	}
 	if f.Body {
 		if err := h.flagBroken(r.Context(), tid, out); err != nil {
@@ -185,7 +237,8 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"documents": out})
+	answer["documents"] = out
+	writeJSON(w, http.StatusOK, answer)
 }
 
 func (h *Handlers) getDraft(w http.ResponseWriter, r *http.Request) {

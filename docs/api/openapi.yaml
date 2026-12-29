@@ -3735,10 +3735,53 @@ paths:
   /api/v1/documents/tree:
     get:
       summary: "The page tree"
-      description: "Every document with its status (draft, published, changed) and any scheduled publish. ?q searches title and slug, ?type and ?tag filter. `folderId` is the folder a page is in (GET /api/v1/document-folders has the folders). A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out."
+      description: "Every document with its status (draft, published, changed) and any scheduled publish. They come in the order of their addresses. `folderId` is the folder a page is in (GET /api/v1/document-folders has the folders). A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out unless `globals` asks for them. With `limit` the answer has `total`, how many there are in all."
       security:
       - editorJWT: []
       parameters:
+      - name: q
+        in: query
+        required: false
+        description: Keeps documents with this in their title or slug, case ignored.
+        schema:
+          type: string
+      - name: type
+        in: query
+        required: false
+        description: Keeps documents of this type; repeat it, at most 100 times, to keep those of any of them.
+        style: form
+        explode: true
+        schema:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+      - name: id
+        in: query
+        required: false
+        description: Keeps the document with this id; repeat it, at most 100 times, for several. One that is in the bin, gone or not in the project is not in the answer.
+        style: form
+        explode: true
+        schema:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+      - name: limit
+        in: query
+        required: false
+        description: At most this many documents, the first ones. Without it every document is answered.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: globals
+        in: query
+        required: false
+        description: "`true` keeps the documents of singleton types too, which a reference can point to. Their `slug` is empty."
+        schema:
+          type: boolean
       - name: tag
         in: query
         required: false
@@ -3754,6 +3797,8 @@ paths:
       responses:
         '200':
           description: "OK"
+        '400':
+          description: "`limit` is not 1 to 200, an `id` is not a document's id, or there are more than 100 of `type` or `id`"
         '401':
           description: "No or invalid credentials"
   /api/v1/documents/{id}/draft:

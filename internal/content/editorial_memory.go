@@ -429,7 +429,7 @@ func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter
 	q := strings.ToLower(strings.TrimSpace(f.Q))
 	out := make([]TreeItem, 0)
 	for _, d := range s.byID {
-		if d.TenantID != tenantID || d.DeletedAt != nil || (f.Type != "" && d.Type != f.Type) || !d.HasTags(f.Tags) ||
+		if d.TenantID != tenantID || d.DeletedAt != nil || (len(f.Types) > 0 && !slices.Contains(f.Types, d.Type)) || !d.HasTags(f.Tags) ||
 			(f.IDs != nil && !slices.Contains(f.IDs, d.ID)) {
 			continue
 		}
