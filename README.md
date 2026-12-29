@@ -952,15 +952,33 @@ folder's. See [Folders and addresses](#folders-and-addresses).
 **Renaming a global component.** The site finds a published one by its old name until it is
 published again, and by the new name after that.
 
-**One file or several.** An asset field can be switched to take several files, and back, while
-documents use it. To several, each value becomes a list with its file first. To one, the first
-file stays and the others are taken out of the field, after Studio has shown which ones and from
-where; they stay in Media. Published content, drafts and the bin are converted in one
-transaction, and saves of documents wait for it, usually well under a second. The site gets the
-other shape at once, so change its code at the same time; no webhook is sent for a change of the
-model. History keeps the files a version had, and restoring one fits it to the field.
-Through the API, a switch that takes files out is refused with a `409` (`confirm_dropped`) that
-names them and gives a `confirm` value; send that as the field's `confirmDropped` to go on.
+**Changing a field that has values.** A field can get another type, be translated or not, take
+one value or several, and get a time or lose it, while documents use it. Values follow where they
+can: text, textarea and rich text to each other, a number, a date or a choice to text, text that
+reads as a number to a number, and so on. `GET /api/v1/field-types` has the whole table in
+`convertsTo`; to a type that is not in it, every value is lost. To several, each value becomes a
+list with it first; to one, the first stays. A field that is no longer translated keeps the value
+in the main language, or the first language with one when that is empty. A day that gets a time
+begins at 00:00 in the project's time zone, or in that of the person who saves when the project
+has none.
+
+At Save, Studio shows how many values fit, and which are removed and from where, live ones first.
+Nothing changes until that is confirmed, and when a document was saved in the meantime it asks
+again. Published content, drafts, planned publishes and the bin are then converted in one
+transaction, and saves of documents wait for it. The site gets the new values at once, so change
+its code at the same time; no webhook is sent for a change of the model. History keeps its versions
+as they were, and restoring one converts it. Files stay in Media.
+Through the API the save is refused with a `409` (`confirm_dropped`) that names the values and
+gives a `confirm` value; send that as the field's `confirmDropped` to go on. A write of a document
+that was checked against the field as it was is refused (`409`, `model_changed`).
+
+**A Component field on documents that exist.** Each of them gets one component with its default
+values, in the save that adds the field, also where it is live. Studio says first how many, and
+warns when a required field in it has no default, because they cannot be published again until it
+is filled in. A later change of a default does not touch documents that have the component. Through
+the API: `409` (`confirm_filled`) and the field's `confirmFilled`. A component that would hold
+itself, directly or through others, is left out. Fields of this kind from before are filled in the
+next time their component is saved.
 
 **A choice that documents use.** An option field stores the value of a choice and shows its name,
 which can be written in each language and changed at any time. A site gets the value only. A value

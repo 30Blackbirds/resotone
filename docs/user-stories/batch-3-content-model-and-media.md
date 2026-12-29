@@ -524,27 +524,28 @@ Scenario: Rename moves stored values
 ### US-R219 - Change a field's type
 As a developer, I want to change a field's type and see first what would be lost, so that I never lose content by surprise.
 - The **Type** control says "Changing the type converts values where it can, and shows you first what is lost" (Unit).
-- After choosing a new type, Studio shows a dialog with how many values convert and how many are lost, with the person's choice to **Confirm** or **Cancel** (E2E). The dialog is not designed in the prototype.
-- **Cancel** leaves type and values unchanged (E2E).
+- At **Save**, Studio shows a dialog with how many values fit and how many are removed, which ones, from where and which are live. The person confirms or presses **Cancel** (Unit, API, E2E). Only exactly what was shown is removed; if a document was saved in the meantime it asks again (Unit, Integration).
+- **Cancel** leaves type and values unchanged (Unit, E2E).
 - A type change with no stored values needs no warning (Unit). When rules are dropped, the dialog still says which.
-- `[CLARIFY: the conversion table: which pairs convert (text to textarea, text to rich text, number to text, option to text, ...) and which lose everything (asset to number).]`
-- Rules of the old type that do not apply to the new type are dropped and shown in the dialog (E2E).
+- Values follow by one table that the preview and the save share (Unit, Integration, API). Decided: text, textarea and rich text to each other; number, date, choice and address to text; text to a number, date, choice, link or embed where it reads as one; one component and a list of components to each other. Every other pair loses the values. Published content, drafts, planned publishes and the bin change at once; History keeps its versions, and restoring one converts it. A write checked against the old field is refused (Integration).
+- Rules of the old type that do not apply to the new type are dropped and shown in the dialog (Unit).
 
 ```gherkin
 Scenario: Type change shows what is lost
   Given "release.year" is a Text field with values in 10 documents, 2 of which are not numbers
   When I change its type to "Number"
-  Then Studio shows "8 values convert, 2 cannot and will be lost"
-  And nothing changes until I press "Confirm"
+  And I press "Save"
+  Then Studio shows that 8 of 10 values fit and that 2 are removed
+  And nothing changes until I press "Remove 2 values and save"
 ```
 
 **Operations**
 - Role: Admin.
-- API: `POST .../components/{name}/fields/{field}/type-preview` returns counts (200); then `PUT` applies it (200; 422).
+- API: `POST .../components/{id}/fields/{field}/type-preview` returns counts and values (200); then `PUT` applies it (200; 409 `confirm_dropped`; 422).
 - User feedback: counts in a dialog; spinner during conversion; error with the reason.
 - Activity: `field.type_changed`.
 - Telemetry and errors: `field.type_changed` with old and new type only.
-- Background work: `[CLARIFY: large conversions as a job?]`
+- Background work: none. Decided: in the save, in one transaction.
 - PR: resotone 3, resotone 8.
 
 ### US-R220 - Translated or one value for all languages
@@ -552,7 +553,7 @@ As a developer, I want to say whether a field is translated, so that each langua
 - **Translated** says "Each language gets its own value. Off: one value for all languages" (Unit).
 - A translated field shows a value per project language in the editor, the language switch applies (E2E).
 - A non-translated field shows one value in every language (Unit).
-- `[CLARIFY: turning Translated off or on with existing values: off: which language's value is kept (default language?) and are the others deleted? on: is the existing value copied into every language or only the default?]` The use case says it is not stated. Until decided the change shows the same lost-values dialog as US-R219.
+- Turned off with values in it, each document keeps the value in the main language, or the first language with one when that is empty; the others are removed after the dialog of US-R219 says which (Unit, Integration). Turned on, the value becomes the main language's and nothing is lost, which is said under the box (Unit, Integration). Decided.
 
 ```gherkin
 Scenario: One value for all languages
@@ -881,9 +882,9 @@ Scenario: At least one component
 ### US-R233 - Rules for a single component
 As a developer, I want a field that always holds exactly one component, so that something like SEO data is always there.
 - Field type **Component: <name>** (for example `page.seo`); the Rules tab has **Component** to choose which, with the hint "Always exactly one, filled in on every document" (E2E).
-- Every document has exactly one, created empty with its defaults when the document or parent is created (Integration).
+- Every document has exactly one, created with its defaults when the document or parent is created (Unit, Integration). A component that would hold itself, directly or through others, is left out (Unit).
 - The choice is limited to Nestable and Universal components (Unit). Decided.
-- Adding this field to a component with existing documents gives each document an empty one (Integration).
+- Adding this field to a component with existing documents gives each document one with its defaults, in the same save (Integration, API). Studio says first how many get it, how many are live, and which required fields in it have no default (Unit).
 - The type exists in Add field (US-R213).
 
 ```gherkin
@@ -895,11 +896,11 @@ Scenario: One seo component in every page
 
 **Operations**
 - Role: Admin.
-- API: rules in `PUT`; 422 for an unknown component.
+- API: rules in `PUT`; 409 `confirm_filled` when documents get a component; 422 for an unknown component.
 - User feedback: none.
 - Activity: `field.updated`.
 - Telemetry and errors: none.
-- Background work: `[CLARIFY: backfilling empty components into existing documents: lazily on read, or a job?]`
+- Background work: none. Decided: existing documents are filled in by the save.
 - PR: resotone 3, resotone 8.
 
 ### US-R234 - Rules for Link
@@ -2147,8 +2148,8 @@ Fields
 12. US-R214: a native Table type, or Components field of rows.
 13. US-R217: labels and help text single-language or per language. Decided, see the story.
 14. US-R218: history versions on a field rename; job or request.
-15. US-R219: conversion table between types.
-16. US-R220: what happens to values when Translated is switched.
+15. US-R219: conversion table between types. Decided, see the story.
+16. US-R220: what happens to values when Translated is switched. Decided, see the story.
 17. US-R221: required per language or default language only.
 18. US-R222: default per language or copied. Decided, see the story.
 19. US-R223: save or publish blocked; regex dialect. Decided, see the story.
@@ -2160,7 +2161,7 @@ Fields
 25. US-R229: confirm the alt text floor rule; behaviour for existing images without alt text when the project rule is switched on. Decided, see the story.
 26. US-R230: valid combinations of Show as and several choices.
 27. US-R231: keep Documents of a type and Reference both, or merge. Decided, see the story.
-28. US-R233: which components may be a single component; backfill of existing documents. The first is decided, see the story.
+28. US-R233: which components may be a single component; backfill of existing documents. Decided, see the story.
 29. US-R234: flag or block a link to a deleted page on publish. Decided, see the story.
 30. US-R235: the link picker design. Decided, see the story.
 31. US-R236: rules for Reference. What a site gets, and that Option takes no documents, is decided, see the story.
