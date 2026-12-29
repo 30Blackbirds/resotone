@@ -143,7 +143,7 @@ func TestServiceFaults(t *testing.T) {
 			return err
 		},
 		"PreviewType": func(f *fixture, ids map[string]uuid.UUID) error {
-			_, err := f.svc.PreviewType(f.ctx, f.project, ids["post"], "title", text("title"))
+			_, err := f.svc.PreviewType(f.ctx, f.project, ids["post"], "title", PreviewInput{To: text("title")})
 			return err
 		},
 		"RemoveField": func(f *fixture, ids map[string]uuid.UUID) error {
@@ -151,7 +151,7 @@ func TestServiceFaults(t *testing.T) {
 			return err
 		},
 		"AddField": func(f *fixture, ids map[string]uuid.UUID) error {
-			_, err := f.svc.AddField(f.ctx, f.project, ids["post"], str("x"))
+			_, err := f.svc.AddField(f.ctx, f.project, ids["post"], FieldInput{Field: str("x")})
 			return err
 		},
 		"Ensure": func(f *fixture, _ map[string]uuid.UUID) error {
@@ -169,7 +169,7 @@ func TestServiceFaults(t *testing.T) {
 		"Usage":        {"components", "bodies"},
 		"Delete":       {"components", "bodies"},
 		"SaveRename":   {"components", "bodies", "update"},
-		"SaveType":     {"components", "bodies"},
+		"SaveType":     {"components", "bodies", "update"},
 		"PreviewType":  {"components", "bodies"},
 		"RemoveField":  {"components", "bodies", "update"},
 		"AddField":     {"list"},
@@ -212,8 +212,8 @@ func TestBodyNotJSONIsSkipped(t *testing.T) {
 	bad := content.Body{DocumentID: uuid.New(), Type: "post", Raw: json.RawMessage(`{not json`)}
 	f.svc.Store = &faultStore{MemoryStore: f.store, extra: []content.Body{bad}}
 
-	p, err := f.svc.PreviewType(f.ctx, f.project, post.ID, "title", text("title"))
-	if err != nil || p != (TypePreview{}) {
+	p, err := f.svc.PreviewType(f.ctx, f.project, post.ID, "title", PreviewInput{To: text("title")})
+	if err != nil || p.Values != 0 {
 		t.Errorf("PreviewType = %+v, %v", p, err)
 	}
 	if _, err := f.svc.Save(f.ctx, f.project, post.ID, SaveInput{Version: 1, Fields: []FieldInput{{Field: str("h"), RenamedFrom: "title"}}}); err != nil {

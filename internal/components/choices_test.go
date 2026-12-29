@@ -233,7 +233,7 @@ func TestDefaultOnTheProjectsClock(t *testing.T) {
 		t.Fatalf("in Copenhagen: %v", err)
 	}
 	f.svc.Zone = func(context.Context, uuid.UUID) (*time.Location, error) { return nil, errFault }
-	if _, err := f.svc.AddField(f.ctx, f.project, c.ID, str("note")); !errors.Is(err, errFault) {
+	if _, err := f.svc.AddField(f.ctx, f.project, c.ID, FieldInput{Field: str("note")}); !errors.Is(err, errFault) {
 		t.Errorf("a time zone that cannot be read = %v", err)
 	}
 	if _, err := f.svc.Create(f.ctx, f.project, "tour", schema.KindContentType); !errors.Is(err, errFault) {

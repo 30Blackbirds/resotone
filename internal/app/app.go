@@ -292,7 +292,10 @@ func Run(ctx context.Context) error {
 	}
 
 	componentSvc.Zone = func(ctx context.Context, project uuid.UUID) (*time.Location, error) {
-		return settings.Zone(ctx, settingsStore, project)
+		return settings.OwnZone(ctx, settingsStore, project)
+	}
+	componentSvc.Languages = func(ctx context.Context, project uuid.UUID) ([]string, error) {
+		return settings.Languages(ctx, settingsStore, project, cfg.DefaultLocale)
 	}
 
 	// --- Users: Resotone's own record of who may do what ---

@@ -66,15 +66,14 @@ func chooses(f schema.Field, listHas func(list, value string) bool) func(string)
 	return func(v string) bool { return slices.Contains(f.Options, v) }
 }
 
-// eachStoredField calls fn with every field of the input that was there before
-// and still has the same type.
+// eachStoredField calls fn with every field of the input that was there before.
 func eachStoredField(c schema.Component, in []FieldInput, fn func(was schema.Field, now FieldInput) error) error {
 	for _, fi := range in {
 		src := fi.Name
 		if fi.RenamedFrom != "" {
 			src = fi.RenamedFrom
 		}
-		if was, ok := activeField(c, src); ok && was.Type == fi.Type {
+		if was, ok := activeField(c, src); ok {
 			if err := fn(was, fi); err != nil {
 				return err
 			}
@@ -102,6 +101,9 @@ func confirmRemoved(tx Tx, c schema.Component, in []FieldInput, listHas func(lis
 	var removed []RemovedChoices
 	confirmed := true
 	err := eachStoredField(c, in, func(was schema.Field, now FieldInput) error {
+		if was.Type != now.Type {
+			return nil // the conversion says what does not fit
+		}
 		if was.List != "" && was.List == now.List {
 			return nil // the list says itself which entries can go
 		}

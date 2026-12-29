@@ -113,9 +113,9 @@ func TestADefaultMustBeInItsList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.AddField(f.ctx, f.project, c.ID, genre("style", "genres", rockValue))
+	_, err = f.svc.AddField(f.ctx, f.project, c.ID, FieldInput{Field: genre("style", "genres", rockValue)})
 	refused("a new field", err, "style")
-	_, err = f.svc.AddField(f.ctx, f.project, c.ID, genre("style", "nowhere", rockValue))
+	_, err = f.svc.AddField(f.ctx, f.project, c.ID, FieldInput{Field: genre("style", "nowhere", rockValue)})
 	refused("a list that is not there", err, "style")
 
 	// The value goes out of the list. The field keeps it, also under a new name.
@@ -131,7 +131,7 @@ func TestADefaultMustBeInItsList(t *testing.T) {
 	}
 
 	f.svc.Lists = failingLists{}
-	if _, err := f.svc.AddField(f.ctx, f.project, c.ID, str("note")); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+	if _, err := f.svc.AddField(f.ctx, f.project, c.ID, FieldInput{Field: str("note")}); err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Errorf("Save with lists that fail = %v", err)
 	}
 	if _, err := f.svc.Create(f.ctx, f.project, "single", schema.KindContentType, genre("genre", "genres", popValue)); err == nil || !strings.Contains(err.Error(), "cannot be read") {

@@ -231,11 +231,6 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, i
 	}
 	var out EditorDocument
 	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if in.Body != nil {
-			if err := checkModel(ctx, tx); err != nil {
-				return err
-			}
-		}
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -262,7 +257,9 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, i
 			}
 		}
 		if in.Body != nil {
-			body = *in.Body
+			if body, err = checkModel(ctx, tx, st.doc.Type, *in.Body); err != nil {
+				return err
+			}
 		}
 		if err := s.writeDraft(ctx, tx, st, title, slug, body, ActionSaved); err != nil {
 			return err
@@ -505,9 +502,6 @@ func (s *PostgresStore) Discard(ctx context.Context, tenantID, id uuid.UUID, bas
 func (s *PostgresStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UUID, version int, base *int) (EditorDocument, error) {
 	var out EditorDocument
 	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := checkModel(ctx, tx); err != nil {
-			return err
-		}
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
 			return err
@@ -526,6 +520,9 @@ func (s *PostgresStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UU
 			return fmt.Errorf("content: read version: %w", err)
 		}
 		if body, err = fitVersion(ctx, st.doc.Type, body); err != nil {
+			return err
+		}
+		if body, err = checkModel(ctx, tx, st.doc.Type, body); err != nil {
 			return err
 		}
 		// The current slug stays: an old one may belong to another page now (C50).

@@ -65,7 +65,7 @@ func mustCreate(t *testing.T, s *components.Service, project uuid.UUID, name str
 
 func mustAdd(t *testing.T, s *components.Service, project, id uuid.UUID, f schema.Field) schema.Component {
 	t.Helper()
-	c, err := s.AddField(context.Background(), project, id, f)
+	c, err := s.AddField(context.Background(), project, id, components.FieldInput{Field: f})
 	if err != nil {
 		t.Fatalf("AddField(%s): %v", f.Name, err)
 	}

@@ -495,8 +495,13 @@ components:
           description: On save only. The field's previous name; its values move with it.
         confirmDropped:
           type: string
-          description: On save only. Asset fields that go from several files to one. The `confirm`
-            of the report that says which files are taken out of the field.
+          description: On save only. A field that changes its type, Translated, Several or Include
+            time while documents have values in it. The `confirm` of the report that says which
+            values, or parts of them, are removed.
+        confirmFilled:
+          type: string
+          description: On save only. A Component field that documents lack. The `confirm` of the
+            report that says how many get the component.
         confirmRemoved:
           type: string
           description: On save only. Option fields that lose a choice documents use. The `confirm`
@@ -555,77 +560,177 @@ components:
           type: boolean
     TypePreview:
       type: object
-      required: [values, convert, lost]
+      description: What a change of a field does to the values documents hold in it. A value that is
+        the same in the draft and in what is published counts once.
+      required: [values, convert, lost, live]
       properties:
         values:
           type: integer
         convert:
           type: integer
+          description: Values that follow whole.
         lost:
           type: integer
-          description: Values that would be lost, or, for an asset field that goes to one file,
-            that lose files.
+          description: Values that are removed, or lose a part.
+        live:
+          type: integer
+          description: How many of the lost ones the site shows.
+        languages:
+          type: array
+          description: Only when a translated field gets one value for all languages.
+          items:
+            type: object
+            required: [locale, kept, lost, live]
+            properties:
+              locale: {type: string}
+              kept:
+                type: integer
+                description: Values that stay in this language, because it is the main one or the
+                  first with a value.
+              lost: {type: integer}
+              live: {type: integer}
+              first:
+                $ref: '#/components/schemas/DocumentAt'
+        timeZone:
+          type: string
+          description: The time zone a day begins in, when the change is between a day and a time.
+            The project's own, else the one in the request, else UTC.
         dropped:
-          $ref: '#/components/schemas/DroppedFiles'
-    DroppedFiles:
+          $ref: '#/components/schemas/Dropped'
+    DocumentAt:
       type: object
-      description: The files taken out of an asset field that goes from several files to one. The
-        first file of each value stays. The files stay in the media library.
-      required: [files, documents, places, first, confirm]
+      required: [documentId, type, title, slug]
+      properties:
+        documentId: {type: string, format: uuid}
+        type: {type: string}
+        title: {type: string}
+        slug:
+          type: string
+          description: Its whole address, folders included.
+    Dropped:
+      type: object
+      description: The values that lose something. Files stay in the media library, and History
+        keeps the versions as they were.
+      required: [documents, places, first, confirm]
       properties:
         files:
           type: integer
-          description: Each file counts once for every place it is taken out of.
+          description: Files taken out. Each counts once for every place it is taken out of.
         documents:
           type: integer
         places:
           type: integer
-          description: Values that lose files.
+          description: Values that lose something.
         first:
           type: array
-          maxItems: 20
-          description: The first places, by title.
+          maxItems: 50
+          description: At most 50 of them, live ones first and then by title, from the offset of
+            the request on.
           items:
-            type: object
-            required: [documentId, type, title, path, published, draft, bin, kept, files]
-            properties:
-              documentId: {type: string, format: uuid}
-              type: {type: string}
-              title: {type: string}
-              path:
-                type: string
-                description: Where the value is in the document, such as sections[2].pictures.
-              published:
-                type: boolean
-                description: It is in what the site is served.
-              draft:
-                type: boolean
-                description: It is in what is not published.
-              bin:
-                type: boolean
-                description: The document is in the bin.
-              kept:
-                $ref: '#/components/schemas/FileRef'
-              files:
-                type: array
-                maxItems: 5
-                items:
-                  $ref: '#/components/schemas/FileRef'
-              more:
-                type: integer
-                description: How many files are taken out besides the ones named.
+            allOf:
+            - $ref: '#/components/schemas/DocumentAt'
+            - type: object
+              required: [path, published, draft, bin, kept, lost]
+              properties:
+                path:
+                  type: string
+                  description: Where the value is in the document, such as sections[2].pictures.
+                published:
+                  type: boolean
+                  description: It is in what the site is served.
+                draft:
+                  type: boolean
+                  description: It is in what is not published.
+                bin:
+                  type: boolean
+                  description: The document is in the bin.
+                kept:
+                  type: array
+                  description: What stays of it. Empty when all of it is removed.
+                  items:
+                    $ref: '#/components/schemas/ValuePart'
+                lost:
+                  type: array
+                  maxItems: 5
+                  items:
+                    $ref: '#/components/schemas/ValuePart'
+                more:
+                  type: integer
+                  description: How many parts are removed besides the ones named.
         confirm:
           type: string
-          description: Stands for exactly these files. Send it as confirmDropped to take them out.
+          description: Stands for exactly these values. Send it as confirmDropped to remove them.
             When something was saved in between, it no longer fits.
-    FileRef:
+    ValuePart:
       type: object
-      required: [id]
+      description: A value or a part of one, for a person to read.
+      required: [kind]
       properties:
-        id: {type: string}
+        kind:
+          type: string
+          enum: [text, boolean, file, document, component, items, formatting]
+        locale:
+          type: string
+          description: The language of a translated value.
+        text: {type: string}
+        id:
+          type: string
+          description: The file or document.
         name:
           type: string
-          description: Left out when the file is no longer in the media library.
+          description: What the file or document is called. Left out when it is gone.
+        count:
+          type: integer
+          description: For items, how many there are.
+    Filled:
+      type: object
+      description: The documents that get a component, because a Component field is new or was never
+        filled in. It gets the default values of its fields.
+      required: [field, component, documents, live, places, confirm]
+      properties:
+        field: {type: string}
+        component: {type: string}
+        documents: {type: integer}
+        live:
+          type: integer
+          description: How many of them get it on the site at once.
+        places:
+          type: integer
+          description: Places that get one; a document can have several.
+        missing:
+          type: array
+          description: Rules the new component breaks as it is, such as a required field without a
+            default. The documents cannot be published again until they are met.
+          items:
+            $ref: '#/components/schemas/Problem'
+        confirm:
+          type: string
+          description: Stands for exactly these documents. Send it as confirmFilled to go on.
+    ConfirmNeeded:
+      type: object
+      description: Why a save was refused. With the code confirm_dropped, field, dropped and preview
+        are set; with confirm_removed, removed; with confirm_filled, filled. Other refusals have an
+        error alone.
+      required: [error]
+      properties:
+        error: {type: string}
+        code:
+          type: string
+        field:
+          type: string
+          description: The name the field is stored under now.
+        dropped:
+          $ref: '#/components/schemas/Dropped'
+        preview:
+          $ref: '#/components/schemas/TypePreview'
+        removed:
+          type: array
+          items:
+            $ref: '#/components/schemas/RemovedChoices'
+        filled:
+          type: array
+          items:
+            $ref: '#/components/schemas/Filled'
     Problem:
       type: object
       description: A rule of the component that a document breaks. It blocks publishing, not
@@ -4017,9 +4122,23 @@ paths:
   /api/v1/documents/{id}/versions/{version}/restore:
     post:
       summary: "Make an earlier version the draft"
-      description: "The current slug is kept. A file field that was switched between one file and several since then gets the shape it has now. Nothing goes live until the document is published."
+      description: "The current slug is kept. A field that changed its type, Translated, Several or Include time since then gets its value converted, and what does not fit is left out. Nothing goes live until the document is published."
       security:
       - editorJWT: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseVersion:
+                  type: integer
+                  description: The version the restore was made from. Refused when it is another by now.
+                timeZone:
+                  type: string
+                  description: The time zone of whoever restores, for a field that has a time since.
+                    Used only when the project has none.
       responses:
         '200':
           description: "OK"
@@ -5041,14 +5160,28 @@ paths:
   /api/v1/globals/{component}/versions/{version}/restore:
     post:
       summary: "Restore a version of a global component as the draft"
-      description: "Editor and up. Never publishes."
+      description: "Editor and up. Never publishes. A field that changed since then gets its value converted, as for a document."
       security:
       - editorJWT: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseVersion:
+                  type: integer
+                  description: The version the restore was made from. Refused when it is another by now.
+                timeZone:
+                  type: string
+                  description: The time zone of whoever restores, for a field that has a time since.
+                    Used only when the project has none.
       responses:
         '200':
           description: OK
         '400':
-          description: The version is not a number
+          description: The version is not a number, or the time zone is unknown
         '401':
           description: No or invalid credentials
         '403':
@@ -5139,7 +5272,7 @@ paths:
         '403':
           description: Below the role this route needs
         '409':
-          description: The name is taken, the component changed since it was read (reload), it is in use, a field change would lose values, or files would be taken out of a field without a confirmation (code confirm_dropped, with field and dropped as in DroppedFiles)
+          description: The name is taken, the component changed since it was read (reload), or it is in use
         '422':
           description: A name or a field setting breaks a rule; problems lists each
         '501':
@@ -5169,7 +5302,7 @@ paths:
           description: Components are not wired on this server
     put:
       summary: "Save a component's fields"
-      description: "Admin. Every active field in form order, with the version it was read at. A field left out is refused; remove it with DELETE .../fields/{field}. renamedFrom moves a field's values with it. A type change is applied only where no value is lost. An asset field can go from one file to several and back: stored values are converted in the same step, and when files are taken out, the save must confirm them (409 with code confirm_dropped, field and dropped). A choice that documents use goes the same way: 409 with code confirm_removed and removed, one RemovedChoices for each field, until each field sends its confirmRemoved."
+      description: "Admin. Every active field in form order, with the version it was read at. A field left out is refused; remove it with DELETE .../fields/{field}. renamedFrom moves a field's values with it. A field can change its type, Translated, Several and Include time while documents have values in it: published content, drafts, planned publishes and the bin are converted in the same step, and the site gets the new values at once. What does not fit is removed, and the save must confirm exactly that: 409 with code confirm_dropped, field, dropped and preview, one field at a time, until the field sends its confirmDropped. A choice that documents use goes the same way: 409 with code confirm_removed and removed, one RemovedChoices for each field, until each field sends its confirmRemoved. So does a Component field that documents lack: 409 with code confirm_filled and filled, until each field sends its confirmFilled. GET /api/v1/field-types says which types values can follow to."
       security:
       - editorJWT: []
       requestBody:
@@ -5190,6 +5323,10 @@ paths:
                   type: array
                   items:
                     type: string
+                timeZone:
+                  type: string
+                  description: The time zone of whoever saves, for a field that gets a time. Used
+                    only when the project has none.
       responses:
         '200':
           description: OK
@@ -5206,7 +5343,11 @@ paths:
         '404':
           description: No such component or field in this project
         '409':
-          description: The name is taken, the component changed since it was read (reload), it is in use, or a field change would lose values
+          description: The name is taken, the component changed since it was read (reload), it is in use, or the save needs a confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmNeeded'
         '422':
           description: A name or a field setting breaks a rule; problems lists each
         '501':
@@ -5398,8 +5539,8 @@ paths:
     - $ref: '#/components/parameters/ComponentVersion'
   /api/v1/components/{id}/fields/{field}/type-preview:
     post:
-      summary: "What a new field type would keep"
-      description: "Admin. Counts the stored values that fit the field as given and those that would be lost. For an asset field that goes to one file it names the files that are taken out. Nothing is changed."
+      summary: "What a change of a field does to its values"
+      description: "Admin. Counts the stored values that fit the field as given and those that lose something, and names the latter, 50 at a time. The save uses the same rules. Nothing is changed."
       security:
       - editorJWT: []
       requestBody:
@@ -5407,7 +5548,17 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ComponentField'
+              allOf:
+              - $ref: '#/components/schemas/ComponentField'
+              - type: object
+                properties:
+                  offset:
+                    type: integer
+                    minimum: 0
+                    description: How many of the values that lose something to leave out.
+                  timeZone:
+                    type: string
+                    description: As in the save.
       responses:
         '200':
           description: OK
@@ -5463,7 +5614,7 @@ paths:
   /api/v1/field-types:
     get:
       summary: "The field types a component can use"
-      description: "Viewer and up. With the asset kinds and rich-text formats a field can be limited to."
+      description: "Viewer and up. With the asset kinds and rich-text formats a field can be limited to, and in convertsTo the types the values of each type can follow to, whole or in part. To any other type all of them are lost."
       security:
       - editorJWT: []
       responses:

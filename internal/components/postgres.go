@@ -199,26 +199,26 @@ func (t *pgTx) Delete(id uuid.UUID) error {
 }
 
 // bodyQuery reads the bodies of one table as (row id, document id, type,
-// title, published, deleted, body). $1 is a document type, or "" for every type.
+// title, address, published, deleted, body). $1 is a document type, or "" for every type.
 type bodyQuery struct {
 	table, sql string
 	write      string // stores bodies $2 in the rows with ids $1
 }
 
 var (
-	documentBodies = bodyQuery{"documents", `select d.id, d.id, d.type, d.title, d.status = 'published', d.deleted_at is not null, d.body
+	documentBodies = bodyQuery{"documents", `select d.id, d.id, d.type, d.title, d.slug, d.status = 'published', d.deleted_at is not null, d.body
 	  from resonans_app.documents d
 	 where $1 = '' or d.type = $1
 	 order by d.id`, `update resonans_app.documents t set body = n.body::jsonb
 	  from unnest($1::uuid[], $2::text[]) n(id, body) where t.id = n.id`}
-	historyBodies = bodyQuery{"document_versions", `select v.id, v.document_id, d.type, v.title, false, d.deleted_at is not null, v.body
+	historyBodies = bodyQuery{"document_versions", `select v.id, v.document_id, d.type, v.title, d.slug, false, d.deleted_at is not null, v.body
 	  from resonans_app.document_versions v
 	  join resonans_app.documents d on d.id = v.document_id
 	 where $1 = '' or d.type = $1
 	 order by v.id`, `update resonans_app.document_versions t set body = n.body::jsonb
 	  from unnest($1::uuid[], $2::text[]) n(id, body) where t.id = n.id`}
 	// A draft's row is its document (one draft per document).
-	draftBodies = bodyQuery{"document_drafts", `select dr.document_id, dr.document_id, d.type, dr.title, false, d.deleted_at is not null, dr.body
+	draftBodies = bodyQuery{"document_drafts", `select dr.document_id, dr.document_id, d.type, dr.title, dr.slug, false, d.deleted_at is not null, dr.body
 	  from resonans_app.document_drafts dr
 	  join resonans_app.documents d on d.id = dr.document_id
 	 where $1 = '' or d.type = $1
@@ -235,7 +235,7 @@ func (t *pgTx) read(q bodyQuery, docType string, fn func(rowID uuid.UUID, b cont
 	for rows.Next() {
 		b := content.Body{History: q.table == historyBodies.table, Draft: q.table == draftBodies.table}
 		var rowID uuid.UUID
-		if err := rows.Scan(&rowID, &b.DocumentID, &b.Type, &b.Title, &b.Published, &b.Deleted, &b.Raw); err != nil {
+		if err := rows.Scan(&rowID, &b.DocumentID, &b.Type, &b.Title, &b.Slug, &b.Published, &b.Deleted, &b.Raw); err != nil {
 			return fmt.Errorf("components: scan body: %w", err)
 		}
 		if err := fn(rowID, b); err != nil {

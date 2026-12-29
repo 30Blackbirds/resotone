@@ -150,110 +150,6 @@ func TestSave_RenameSwapKeepsBothValues(t *testing.T) {
 	f.assertBody(d.ID, `{"b":"A","a":"B"}`)
 }
 
-func TestSave_TypeChanges(t *testing.T) {
-	enum := func(name string, opts ...string) schema.Field {
-		return schema.Field{Name: name, Type: schema.TypeEnum, Options: opts}
-	}
-	num := schema.Field{Name: "v", Type: schema.TypeNumber}
-	for _, tc := range []struct {
-		name    string
-		from    schema.Field
-		to      schema.Field
-		values  []string // JSON values of v, one document each
-		loss    *TypePreview
-		setting string
-	}{
-		{name: "text to textarea", from: str("v"), to: text("v"), values: []string{`"a"`, `"b"`}},
-		{name: "textarea to text", from: text("v"), to: str("v"), values: []string{`"a"`}},
-		{name: "option to text", from: enum("v", "x", "y"), to: str("v"), values: []string{`"x"`}},
-		{name: "text to option, all fit", from: str("v"), to: enum("v", "a", "b"), values: []string{`"a"`, `"b"`}},
-		{
-			name: "text to option, one does not fit", from: str("v"), to: enum("v", "a"), values: []string{`"a"`, `"zzz"`},
-			loss: &TypePreview{Values: 2, Convert: 1, Lost: 1}, setting: "type",
-		},
-		{
-			name: "number to text", from: num, to: str("v"), values: []string{`3`},
-			loss: &TypePreview{Values: 1, Lost: 1}, setting: "type",
-		},
-		{name: "number to text, no values", from: num, to: str("v")},
-		{name: "null is no value", from: num, to: str("v"), values: []string{`null`}},
-		{
-			name: "text to translated text", from: str("v"), to: schema.Field{Name: "v", Type: schema.TypeString, I18n: true}, values: []string{`"a"`},
-			loss: &TypePreview{Values: 1, Lost: 1}, setting: "i18n",
-		},
-		{name: "translated, no values", from: str("v"), to: schema.Field{Name: "v", Type: schema.TypeString, I18n: true}},
-		{
-			name: "include time", from: schema.Field{Name: "v", Type: schema.TypeDate}, to: schema.Field{Name: "v", Type: schema.TypeDate, IncludeTime: true}, values: []string{`"2026-01-02"`},
-			loss: &TypePreview{Values: 1, Lost: 1}, setting: "includeTime",
-		},
-		{name: "include time, no values", from: schema.Field{Name: "v", Type: schema.TypeDate}, to: schema.Field{Name: "v", Type: schema.TypeDate, IncludeTime: true}},
-		{
-			name: "several choices", from: enum("v", "a"), to: schema.Field{Name: "v", Type: schema.TypeEnum, Options: []string{"a"}, Multiple: true}, values: []string{`"a"`, `"a"`},
-			loss: &TypePreview{Values: 2, Lost: 2}, setting: "multiple",
-		},
-		{name: "several choices, no values", from: enum("v", "a"), to: schema.Field{Name: "v", Type: schema.TypeEnum, Options: []string{"a"}, Multiple: true}},
-		{
-			name: "several choices to text", from: schema.Field{Name: "v", Type: schema.TypeEnum, Options: []string{"a"}, Multiple: true}, to: str("v"), values: []string{`["a"]`},
-			loss: &TypePreview{Values: 1, Lost: 1}, setting: "type",
-		},
-		{name: "translated text to translated textarea", from: schema.Field{Name: "v", Type: schema.TypeString, I18n: true}, to: schema.Field{Name: "v", Type: schema.TypeText, I18n: true}, values: []string{`{"en":"a"}`}},
-		{
-			name: "translated text to option", from: schema.Field{Name: "v", Type: schema.TypeString, I18n: true}, to: enum("v", "a"), values: []string{`{"en":"a"}`},
-			loss: &TypePreview{Values: 1, Lost: 1}, setting: "type",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t)
-			c := f.put("post", schema.KindContentType, tc.from)
-			for i, v := range tc.values {
-				f.doc("post", "d"+string(rune('a'+i)), `{"v":`+v+`}`)
-			}
-			got, err := f.svc.Save(f.ctx, f.project, c.ID, SaveInput{Version: 1, Fields: inputs(tc.to)})
-			if tc.loss == nil {
-				if err != nil {
-					t.Fatalf("Save: %v", err)
-				}
-				if !reflect.DeepEqual(got.Fields[0], tc.to) {
-					t.Errorf("field = %+v, want %+v", got.Fields[0], tc.to)
-				}
-				return
-			}
-			var le *LossError
-			if !errors.As(err, &le) {
-				t.Fatalf("err = %v, want *LossError", err)
-			}
-			if le.Field != "v" || le.Setting != tc.setting || le.Preview != *tc.loss {
-				t.Errorf("LossError = %+v, want setting %s preview %+v", le, tc.setting, *tc.loss)
-			}
-			if le.Error() == "" {
-				t.Error("empty message")
-			}
-			if f.get(c.ID).Version != 1 {
-				t.Error("component changed despite the loss")
-			}
-		})
-	}
-}
-
-// A type change on a renamed field is judged on the values under the old name.
-func TestSave_RenameAndTypeChange(t *testing.T) {
-	f := newFixture(t)
-	c := f.put("post", schema.KindContentType, schema.Field{Name: "n", Type: schema.TypeNumber})
-	f.doc("post", "a", `{"n":1}`)
-	_, err := f.svc.Save(f.ctx, f.project, c.ID, SaveInput{Version: 1, Fields: []FieldInput{{Field: str("s"), RenamedFrom: "n"}}})
-	var le *LossError
-	if !errors.As(err, &le) || le.Field != "s" || le.Preview.Lost != 1 {
-		t.Fatalf("err = %v, want a loss of one value", err)
-	}
-}
-
-func TestLossError_Message(t *testing.T) {
-	e := &LossError{Field: "v", Setting: "type", Preview: TypePreview{Values: 3, Lost: 2}}
-	if got, want := e.Error(), "components: changing type of v would lose 2 of 3 stored value(s)"; got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
-	}
-}
-
 func TestPreviewType(t *testing.T) {
 	f := newFixture(t)
 	hero := f.put("hero", schema.KindNestable, str("v"), schema.Field{Name: "gone", Type: schema.TypeString, Removed: true})
@@ -261,20 +157,20 @@ func TestPreviewType(t *testing.T) {
 	f.doc("page", "a", `{"blocks":[{"_type":"hero","v":"a"},{"_type":"hero","v":"zz"}]}`)
 	f.published("page", "b", `{"blocks":[{"_type":"hero","v":"b"},{"_type":"hero"}]}`)
 
-	p, err := f.svc.PreviewType(f.ctx, f.project, hero.ID, "v", schema.Field{Name: "v", Type: schema.TypeEnum, Options: []string{"a", "b"}})
+	p, err := f.svc.PreviewType(f.ctx, f.project, hero.ID, "v", PreviewInput{To: schema.Field{Name: "v", Type: schema.TypeEnum, Options: []string{"a", "b"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (TypePreview{Values: 3, Convert: 2, Lost: 1}); p != want {
-		t.Errorf("preview = %+v, want %+v", p, want)
+	if p.Values != 3 || p.Convert != 2 || p.Lost != 1 || p.Live != 0 || p.Dropped.First[0].Path != "blocks[1].v" {
+		t.Errorf("preview = %+v, want 3 values, one lost", p)
 	}
-	if _, err := f.svc.PreviewType(f.ctx, f.project, hero.ID, "nope", str("nope")); !errors.Is(err, ErrFieldNotFound) {
+	if _, err := f.svc.PreviewType(f.ctx, f.project, hero.ID, "nope", PreviewInput{To: str("nope")}); !errors.Is(err, ErrFieldNotFound) {
 		t.Errorf("unknown field: %v", err)
 	}
-	if _, err := f.svc.PreviewType(f.ctx, f.project, hero.ID, "gone", str("gone")); !errors.Is(err, ErrFieldNotFound) {
+	if _, err := f.svc.PreviewType(f.ctx, f.project, hero.ID, "gone", PreviewInput{To: str("gone")}); !errors.Is(err, ErrFieldNotFound) {
 		t.Errorf("removed field: %v", err)
 	}
-	if _, err := f.svc.PreviewType(f.ctx, f.project, uuid.New(), "v", str("v")); !errors.Is(err, ErrNotFound) {
+	if _, err := f.svc.PreviewType(f.ctx, f.project, uuid.New(), "v", PreviewInput{To: str("v")}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown component: %v", err)
 	}
 	if len(f.changed) != 0 {
@@ -394,7 +290,7 @@ func TestRestoreField_SettingsMustStillCheck(t *testing.T) {
 func TestAddField(t *testing.T) {
 	f := newFixture(t)
 	post := f.put("post", schema.KindContentType, str("title"), schema.Field{Name: "old", Type: schema.TypeString, Removed: true})
-	got, err := f.svc.AddField(f.ctx, f.project, post.ID, text("body"))
+	got, err := f.svc.AddField(f.ctx, f.project, post.ID, FieldInput{Field: text("body")})
 	if err != nil {
 		t.Fatalf("AddField: %v", err)
 	}
@@ -402,14 +298,14 @@ func TestAddField(t *testing.T) {
 		t.Errorf("fields = %v, want %v", fieldNames(got), want)
 	}
 	for _, name := range []string{"title", "old"} {
-		if _, err := f.svc.AddField(f.ctx, f.project, post.ID, str(name)); !errors.Is(err, ErrFieldTaken) {
+		if _, err := f.svc.AddField(f.ctx, f.project, post.ID, FieldInput{Field: str(name)}); !errors.Is(err, ErrFieldTaken) {
 			t.Errorf("AddField(%s) = %v, want ErrFieldTaken", name, err)
 		}
 	}
-	if _, err := f.svc.AddField(f.ctx, f.project, post.ID, str("bad name")); err == nil {
+	if _, err := f.svc.AddField(f.ctx, f.project, post.ID, FieldInput{Field: str("bad name")}); err == nil {
 		t.Error("AddField with a bad name succeeded")
 	}
-	if _, err := f.svc.AddField(f.ctx, f.project, uuid.New(), str("x")); !errors.Is(err, ErrNotFound) {
+	if _, err := f.svc.AddField(f.ctx, f.project, uuid.New(), FieldInput{Field: str("x")}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown component: %v", err)
 	}
 }

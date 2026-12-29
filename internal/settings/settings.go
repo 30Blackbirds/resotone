@@ -82,6 +82,22 @@ func CheckLocales(in []string) ([]string, error) {
 	return out, nil
 }
 
+// Languages are a project's languages, its main one first: the installation's,
+// unless the project has languages of its own without it.
+func Languages(ctx context.Context, s Store, project uuid.UUID, installation string) ([]string, error) {
+	own, err := s.Locales(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	if i := slices.Index(own, installation); i > 0 {
+		own = slices.Insert(slices.Delete(slices.Clone(own), i, i+1), 0, installation)
+	}
+	if len(own) == 0 {
+		return []string{installation}, nil
+	}
+	return own, nil
+}
+
 // ErrInvalidPreviewURL is returned by ValidatePreviewURL.
 var ErrInvalidPreviewURL = errors.New("invalid preview url")
 

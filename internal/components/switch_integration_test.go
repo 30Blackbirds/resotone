@@ -43,7 +43,7 @@ func mustSwitch(t *testing.T, p pg, project uuid.UUID, c schema.Component, sever
 	err := switchTo(p, project, c, several, "")
 	var ce *components.ConfirmError
 	if errors.As(err, &ce) {
-		err = switchTo(p, project, c, several, ce.Dropped.Confirm)
+		err = switchTo(p, project, c, several, ce.Preview.Dropped.Confirm)
 	}
 	if err != nil {
 		t.Fatalf("switch (several: %t): %v", several, err)
@@ -110,7 +110,7 @@ func TestPostgresSwitchConvertsEveryPlace(t *testing.T) {
 
 	err := switchTo(p, project, c, false, "")
 	var ce *components.ConfirmError
-	if !errors.As(err, &ce) || ce.Dropped.Files != 4 || ce.Dropped.Documents != 3 {
+	if !errors.As(err, &ce) || ce.Preview.Dropped.Files != 4 || ce.Preview.Dropped.Documents != 3 {
 		t.Fatalf("unconfirmed switch = %v, want 4 files of 3 documents", err)
 	}
 	if got, _ := p.docs.Get(ctx, project, live.ID); true {
@@ -167,10 +167,10 @@ func TestPostgresSwitchStaysInItsProject(t *testing.T) {
 	mustDoc(t, p.docs, a, "album", "mine", `{"pictures":["a"]}`)
 	other := mustDoc(t, p.docs, b, "album", "theirs", `{"pictures":["x","y"]}`)
 
-	if prev, err := p.svc.PreviewType(ctx, a, mine.ID, "pictures", pictures(false)); err != nil || prev.Values != 1 || prev.Dropped != nil {
+	if prev, err := p.svc.PreviewType(ctx, a, mine.ID, "pictures", components.PreviewInput{To: pictures(false)}); err != nil || prev.Values != 1 || prev.Dropped != nil {
 		t.Fatalf("preview = %+v, %v; want project a's one value only", prev, err)
 	}
-	if _, err := p.svc.PreviewType(ctx, a, theirs.ID, "pictures", pictures(false)); !errors.Is(err, components.ErrNotFound) {
+	if _, err := p.svc.PreviewType(ctx, a, theirs.ID, "pictures", components.PreviewInput{To: pictures(false)}); !errors.Is(err, components.ErrNotFound) {
 		t.Fatalf("preview of b's component from a = %v", err)
 	}
 	mustSwitch(t, p, a, mine, false)
@@ -281,7 +281,7 @@ func TestPostgresSwitchWhileDocumentsAreSaved(t *testing.T) {
 			err := switchTo(p, project, c, several, "")
 			var ce *components.ConfirmError
 			if errors.As(err, &ce) {
-				err = switchTo(p, project, c, several, ce.Dropped.Confirm)
+				err = switchTo(p, project, c, several, ce.Preview.Dropped.Confirm)
 			}
 			if err == nil {
 				break
@@ -346,7 +346,7 @@ func TestPostgresMeasureSwitch(t *testing.T) {
 		}
 	}
 	start := time.Now()
-	prev, err := p.svc.PreviewType(ctx, project, c.ID, "pictures", pictures(false))
+	prev, err := p.svc.PreviewType(ctx, project, c.ID, "pictures", components.PreviewInput{To: pictures(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

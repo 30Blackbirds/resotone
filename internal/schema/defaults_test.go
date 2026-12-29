@@ -91,7 +91,7 @@ func TestApplyDefaultsInComponents(t *testing.T) {
 		}},
 	})
 	tests := []struct{ name, body, want string }{
-		{"in a list", `{"status":"","body":[{"_type":"ticket","_key":"a"}]}`, `{"status":"","body":[{"_type":"ticket","_key":"a","price":250,"seated":false}]}`},
+		{"in a list", `{"status":"","body":[{"_type":"ticket","_key":"a"}]}`, `{"status":"","body":[{"_type":"ticket","_key":"a","price":250,"seated":false}],"ticket":{"_type":"ticket","price":250,"seated":false}}`},
 		{"in a single component", `{"status":"","ticket":{"_type":"ticket"}}`, `{"status":"","ticket":{"_type":"ticket","price":250,"seated":false}}`},
 		{"beside the document's own", `{"ticket":{"_type":"ticket","price":1}}`, `{"status":"on sale","ticket":{"_type":"ticket","price":1,"seated":false}}`},
 		{
@@ -102,12 +102,13 @@ func TestApplyDefaultsInComponents(t *testing.T) {
 		{
 			"at every depth",
 			`{"status":"","body":[{"_type":"section","intro":[],"items":[{"_type":"section","intro":[],"aside":{"_type":"section","intro":[],"items":[{"_type":"ticket"}]}}]}]}`,
-			`{"status":"","body":[{"_type":"section","intro":[],"items":[{"_type":"section","intro":[],"aside":{"_type":"section","intro":[],"items":[{"_type":"ticket","price":250,"seated":false}]}}]}]}`,
+			`{"status":"","ticket":{"_type":"ticket","price":250,"seated":false},"body":[{"_type":"section","intro":[],"items":[{"_type":"section","intro":[],"aside":{"_type":"section","intro":[],"items":[{"_type":"ticket","price":250,"seated":false}]}}]}]}`,
 		},
-		// Neither the section's aside nor the document's ticket is made.
-		{"a component that is not there is not made", `{"status":"","body":[{"_type":"section","intro":[]}]}`, `{"status":"","body":[{"_type":"section","intro":[]}]}`},
+		// The document's ticket is made. The section's aside would be a section in a
+		// section, without end, and is not (US-R233).
+		{"a component that is not there is made", `{"status":"","body":[{"_type":"section","intro":[]}]}`, `{"status":"","body":[{"_type":"section","intro":[]}],"ticket":{"_type":"ticket","price":250,"seated":false}}`},
 		{"what is not a component is left for the shape check", `{"status":"","ticket":"x","body":[1,null,{"_type":"ghost"},{}]}`, `{"status":"","ticket":"x","body":[1,null,{"_type":"ghost"},{}]}`},
-		{"a list that is not one", `{"status":"","body":{"_type":"ticket"}}`, `{"status":"","body":{"_type":"ticket"}}`},
+		{"a list that is not one", `{"status":"","body":{"_type":"ticket"}}`, `{"status":"","body":{"_type":"ticket"},"ticket":{"_type":"ticket","price":250,"seated":false}}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

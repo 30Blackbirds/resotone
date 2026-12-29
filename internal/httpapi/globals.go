@@ -425,11 +425,15 @@ func (h *Handlers) restoreGlobal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in baseVersionBody
+	var in restoreBody
 	if !decodeOptional(w, r, &in) {
 		return
 	}
-	d, err := h.editorial.RestoreVersion(r.Context(), tid, cur.ID, version, in.BaseVersion)
+	ctx, ok := h.restoring(w, r, tid, in)
+	if !ok {
+		return
+	}
+	d, err := h.editorial.RestoreVersion(ctx, tid, cur.ID, version, in.BaseVersion)
 	if err != nil {
 		h.writeEditorErr(w, err)
 		return

@@ -7,9 +7,10 @@ import (
 
 // ApplyDefaults fills each field of a new document that the body leaves out and
 // that has a default value, in the document and in every component the body
-// holds, at every depth (US-R222). A value the body gives, even an empty one, is
-// kept, and a component the body leaves out is not made. A body that is not an
-// object is returned unchanged for the shape check to refuse.
+// holds, at every depth (US-R222), and makes the component of every Component
+// field the body leaves out (US-R233). A value the body gives, even an empty
+// one, is kept. A body that is not an object is returned unchanged for the
+// shape check to refuse.
 //
 // It is for a new document only: in a later save, a component without a value
 // may be one an editor has emptied.
@@ -22,7 +23,11 @@ func ApplyDefaults(r *Registry, docType string, body json.RawMessage) json.RawMe
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	var obj map[string]any
-	if dec.Decode(&obj) != nil || obj == nil || !fillDefaults(r, dt.Fields, obj) {
+	if dec.Decode(&obj) != nil || obj == nil {
+		return body
+	}
+	filled := fillDefaults(r, dt.Fields, obj)
+	if made := r.FillComponents(docType, obj, nil, nil); !filled && !made {
 		return body
 	}
 	out, err := json.Marshal(obj)
@@ -34,7 +39,8 @@ func ApplyDefaults(r *Registry, docType string, body json.RawMessage) json.RawMe
 
 // fillDefaults does ApplyDefaults for one object with these fields, and reports
 // whether it filled in anything. It only looks at components that are there, so
-// one that can hold itself ends where the body does.
+// one that can hold itself ends where the body does; FillComponents makes those
+// that are not.
 func fillDefaults(r *Registry, fields []Field, obj map[string]any) bool {
 	changed := false
 	component := func(v any) {

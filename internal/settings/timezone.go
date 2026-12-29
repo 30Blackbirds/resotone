@@ -44,3 +44,12 @@ func Zone(ctx context.Context, s Store, project uuid.UUID) (*time.Location, erro
 	}
 	return time.LoadLocation(name) // "" is UTC
 }
+
+// OwnZone is a project's own time zone, or nil when it has none.
+func OwnZone(ctx context.Context, s Store, project uuid.UUID) (*time.Location, error) {
+	name, err := s.TimeZone(ctx, project)
+	if err != nil || name == "" {
+		return nil, err
+	}
+	return time.LoadLocation(name)
+}

@@ -48,7 +48,7 @@ func dropped(t *testing.T, err error) Dropped {
 	if !errors.As(err, &ce) {
 		t.Fatalf("err = %v, want *ConfirmError", err)
 	}
-	return ce.Dropped
+	return *ce.Preview.Dropped
 }
 
 // US-R228 AC-7: every place a value can be gets a list with the file it had
@@ -115,8 +115,11 @@ func TestSwitchToOneAsksFirst(t *testing.T) {
 	if got.Files != 4 || got.Documents != 2 || len(got.First) != 3 || got.Confirm == "" {
 		t.Fatalf("report = %+v, want 4 files of 2 documents in 3 places", got)
 	}
-	if first := got.First[0]; first.DocumentID != binned.ID || !first.Bin || first.Path != "covers" || first.Kept.ID != "c" || first.Files[0].ID != "a" {
-		t.Errorf("first place = %+v, want the one in the bin, by title", first)
+	if first := got.First[0]; first.DocumentID != d.ID || !first.Published || first.Path != "covers" || first.Kept[0].ID != "a" || first.Lost[0].ID != "b" {
+		t.Errorf("first place = %+v, want the one that is live", first)
+	}
+	if second := got.First[1]; second.DocumentID != binned.ID || !second.Bin || second.Kept[0].ID != "c" || second.Lost[0].ID != "a" {
+		t.Errorf("second place = %+v, want the one in the bin, by title", second)
 	}
 	assertJSON(t, "refused", f.document(d.ID).Body, `{"covers":["a","b","c"]}`)
 	if f.get(album.ID).Version != 1 {
@@ -156,7 +159,7 @@ func TestSwitchToOneReport(t *testing.T) {
 	if got.Files != 1 || len(got.First) != 1 || !got.First[0].Published || !got.First[0].Draft {
 		t.Errorf("report = %+v, want one place, live and draft", got)
 	}
-	p, err := f.svc.PreviewType(f.ctx, f.project, album.ID, "covers", file("covers", false))
+	p, err := f.svc.PreviewType(f.ctx, f.project, album.ID, "covers", PreviewInput{To: file("covers", false)})
 	if err != nil || p.Dropped == nil || p.Dropped.Confirm != got.Confirm {
 		t.Errorf("preview = %+v, %v; want the report of the save", p, err)
 	}
@@ -178,15 +181,20 @@ func TestSwitchReportIsBounded(t *testing.T) {
 	for i := 1; i <= 8; i++ {
 		files += fmt.Sprintf(`,"f%d"`, i)
 	}
-	for i := range 30 {
+	for i := range 60 {
 		f.doc("album", fmt.Sprintf("d%02d", i), `{"covers":[`+files+`]}`)
 	}
 	got := dropped(t, f.saveFields(album.ID, FieldInput{Field: file("covers", false)}))
-	if got.Files != 240 || got.Documents != 30 || got.Places != 30 || len(got.First) != maxDroppedFrom {
+	if got.Files != 480 || got.Documents != 60 || got.Places != 60 || len(got.First) != maxShown {
 		t.Errorf("files %d, documents %d, places %d", got.Files, got.Documents, len(got.First))
 	}
-	if d := got.First[0]; len(d.Files) != maxDroppedFiles || d.More != 3 {
-		t.Errorf("first place has %d files and %d more", len(d.Files), d.More)
+	if d := got.First[0]; len(d.Lost) != maxLostShown || d.More != 3 {
+		t.Errorf("first place has %d files and %d more", len(d.Lost), d.More)
+	}
+	// The rest can be asked for, and nothing is told twice.
+	p, err := f.svc.PreviewType(f.ctx, f.project, album.ID, "covers", PreviewInput{To: file("covers", false), From: maxShown})
+	if err != nil || len(p.Dropped.First) != 60-maxShown || p.Dropped.Confirm != got.Confirm || p.Dropped.First[0].Title != "d50" {
+		t.Errorf("the rest = %+v, %v", p, err)
 	}
 }
 
@@ -207,7 +215,7 @@ func TestSwitchWithARenameAndInAList(t *testing.T) {
 	if !errors.As(err, &ce) || ce.Field != "covers" {
 		t.Fatalf("err = %v, want a report for covers", err)
 	}
-	covers.ConfirmDropped = ce.Dropped.Confirm
+	covers.ConfirmDropped = ce.Preview.Dropped.Confirm
 	inList := dropped(t, f.saveFields(album.ID, covers, tracks))
 	if inList.First[0].Path != "tracks[0].art" {
 		t.Errorf("path = %s", inList.First[0].Path)
@@ -258,7 +266,7 @@ func TestSwitchHandsStoreFailuresBack(t *testing.T) {
 	if err := f.saveFields(album.ID, FieldInput{Field: file("covers", false)}); !errors.Is(err, errFault) {
 		t.Errorf("Save = %v", err)
 	}
-	if _, err := f.svc.PreviewType(f.ctx, f.project, album.ID, "covers", file("covers", false)); !errors.Is(err, errFault) {
+	if _, err := f.svc.PreviewType(f.ctx, f.project, album.ID, "covers", PreviewInput{To: file("covers", false)}); !errors.Is(err, errFault) {
 		t.Errorf("PreviewType = %v", err)
 	}
 	f.svc.Store = &faultStore{MemoryStore: f.store, fail: "lock"}

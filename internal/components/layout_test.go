@@ -170,7 +170,7 @@ func TestUniversalComponentCountsBothWays(t *testing.T) {
 	if u, err := f.svc.Usage(f.ctx, f.project, band.ID); err != nil || u.Documents != 2 {
 		t.Errorf("usage = %+v, %v; want 2 documents", u, err)
 	}
-	if p, err := f.svc.PreviewType(f.ctx, f.project, band.ID, "name", text("name")); err != nil || p.Values != 3 {
+	if p, err := f.svc.PreviewType(f.ctx, f.project, band.ID, "name", PreviewInput{To: text("name")}); err != nil || p.Values != 3 {
 		t.Errorf("values = %+v, %v; want 3", p, err)
 	}
 }

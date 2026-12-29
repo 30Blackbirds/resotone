@@ -46,7 +46,7 @@ func (e modelEnv) component(t *testing.T, project uuid.UUID, name string, kind s
 		t.Fatalf("create %s: %v", name, err)
 	}
 	for _, f := range fields {
-		if c, err = e.svc.AddField(ctx, project, c.ID, f); err != nil {
+		if c, err = e.svc.AddField(ctx, project, c.ID, components.FieldInput{Field: f}); err != nil {
 			t.Fatalf("add %s.%s: %v", name, f.Name, err)
 		}
 	}
@@ -155,7 +155,7 @@ func TestDeliverySchemaServesTheProjectModel(t *testing.T) {
 	}
 
 	// A saved change moves the version and the ETag; the old tag is stale.
-	if _, err := e.svc.AddField(ctx, tenantA, art.ID, schema.Field{Name: "intro", Type: schema.TypeText}); err != nil {
+	if _, err := e.svc.AddField(ctx, tenantA, art.ID, components.FieldInput{Field: schema.Field{Name: "intro", Type: schema.TypeText}}); err != nil {
 		t.Fatal(err)
 	}
 	after, afterTag := schemaOf(t, e.h, tenantA)

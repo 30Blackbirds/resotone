@@ -271,7 +271,8 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 	}
 	var d Document
 	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := checkModel(ctx, tx); err != nil {
+		body, err := checkModel(ctx, tx, in.Type, in.Body)
+		if err != nil {
 			return err
 		}
 		folder, slug, err := s.folders(ctx, tx).place(in.placement(), in.Slug)
@@ -286,7 +287,7 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 			insert into resonans_app.documents (tenant_id, dataset, type, slug, title, body, status, tags, folder_id)
 			values ($1, $2, $3, $4, $5, $6, 'draft', coalesce($7, '{}'::text[]), $8)
 			returning `+documentColumns,
-			tenantID, DefaultDataset, in.Type, slug, in.Title, []byte(in.Body), in.Tags, folder)
+			tenantID, DefaultDataset, in.Type, slug, in.Title, []byte(body), in.Tags, folder)
 		var scanErr error
 		d, scanErr = scanDocRow(ctx, row)
 		if scanErr != nil {
@@ -308,17 +309,8 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 	if err := in.Validate(); err != nil {
 		return Document{}, err
 	}
-	var body any
-	if in.Body != nil {
-		body = []byte(*in.Body)
-	}
 	var d Document
 	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if in.Body != nil {
-			if err := checkModel(ctx, tx); err != nil {
-				return err
-			}
-		}
 		// The row is locked here, so its status and version hold until commit.
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
@@ -326,6 +318,18 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 		}
 		if err := in.allowed(st.doc); err != nil {
 			return err
+		}
+		var body any
+		if in.Body != nil {
+			docType := st.doc.Type
+			if in.Type != nil {
+				docType = *in.Type
+			}
+			checked, err := checkModel(ctx, tx, docType, *in.Body)
+			if err != nil {
+				return err
+			}
+			body = []byte(checked)
 		}
 		if st.doc.Status == StatusPublished && in.changesPage() {
 			// It would be live at once, so nobody can have approved it.
