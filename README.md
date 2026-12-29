@@ -962,6 +962,20 @@ model. History keeps the files a version had, and restoring one fits it to the f
 Through the API, a switch that takes files out is refused with a `409` (`confirm_dropped`) that
 names them and gives a `confirm` value; send that as the field's `confirmDropped` to go on.
 
+**A choice that documents use.** An option field stores the value of a choice and shows its name,
+which can be written in each language and changed at any time. A site gets the value only. A value
+that documents use can be removed, not changed: they keep it, live pages stay up, and none of them
+can be published again until an editor picks another. Studio says how many there are first.
+Through the API the save is refused with a `409` (`confirm_removed`) that counts them for each
+field and gives a `confirm` value; send that as the field's `confirmRemoved` to go on.
+`GET /api/v1/components/{id}/fields/{field}/choices` says which values are in use.
+
+**The time zone of a project.** Set under Settings, The site; empty from the start. Studio then
+shows and reads every date with a time, and Publish later, on that clock and names it. Without one,
+each person sees their own time zone, which is named too. Stored times are instants and never
+change with it, and a planned page keeps its moment. The earliest and latest day of a date with a
+time are days in the project's time zone, or in UTC when it has none.
+
 **Which project a request is for.** In this order: an API key's own project; in
 single-tenant mode, `RESONANS_TENANT_ID`; the `X-Resotone-Project` header; the token's
 tenant claim. A header naming a project the person has no role in gets the same `404
@@ -1417,7 +1431,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | Method | Route |
 | --- | --- |
 | `GET` | `/api/v1/schema` · `/api/v1/schema/{type}` |
-| `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview` · `/api/v1/settings/home` · `/api/v1/settings/locales` |
+| `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview` · `/api/v1/settings/home` · `/api/v1/settings/locales` · `/api/v1/settings/time-zone` |
 | `GET` | `/api/v1/documents?type=&status=&deleted=` · `/api/v1/documents/{id}` |
 | `GET` | `/api/v1/content/{type}/{slug}` (the slug may have `/` in it) |
 | `GET` `POST` | `/api/v1/document-folders` |

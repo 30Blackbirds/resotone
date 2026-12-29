@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -170,6 +171,16 @@ func counted(next http.Handler) http.Handler {
 	})
 }
 
+// deliveredFields are fields as a site sees them: a choice is its value, and
+// what editors call it stays in Studio (US-R231).
+func deliveredFields(fields []schema.Field) []schema.Field {
+	out := slices.Clone(fields)
+	for i := range out {
+		out[i].OptionNames, out[i].Of = nil, deliveredFields(out[i].Of)
+	}
+	return out
+}
+
 // deliverySchema is the project's content model for a developer or coding
 // agent (US-R368): every component with its kind and fields, field types and
 // the settings that matter for rendering, and a version that changes with
@@ -187,7 +198,7 @@ func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
 	}
 	comps := make([]deliveredComponent, 0, len(model))
 	for _, c := range model {
-		fields := c.Fields
+		fields := deliveredFields(c.Fields)
 		if fields == nil {
 			fields = []schema.Field{}
 		}
@@ -216,7 +227,7 @@ func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
 	}
 	blocks := map[string]any{}
 	for _, b := range reg.Blocks() {
-		blocks[b.Name] = map[string]any{"fields": b.Fields}
+		blocks[b.Name] = map[string]any{"fields": deliveredFields(b.Fields)}
 	}
 	h.writeRevalidated(w, r, map[string]any{
 		"version":       base64.RawURLEncoding.EncodeToString(sum[:12]),

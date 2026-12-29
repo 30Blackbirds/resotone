@@ -17,13 +17,15 @@ import (
 const homeSlug = "home"
 
 // projectSettingRoutes are the settings that say what the project's site is:
-// its home page and its languages.
+// its home page, its languages and its time zone.
 func (h *Handlers) projectSettingRoutes() []Route {
 	return []Route{
 		{"GET /api/v1/settings/home", auth.RoleViewer, h.getHomePage},
 		{"PUT /api/v1/settings/home", auth.RoleDeveloper, h.putHomePage},
 		{"GET /api/v1/settings/locales", auth.RoleViewer, h.getLocales},
 		{"PUT /api/v1/settings/locales", auth.RoleDeveloper, h.putLocales},
+		{"GET /api/v1/settings/time-zone", auth.RoleViewer, h.getTimeZone},
+		{"PUT /api/v1/settings/time-zone", auth.RoleDeveloper, h.putTimeZone},
 	}
 }
 
@@ -199,4 +201,45 @@ func (h *Handlers) putLocales(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.getLocales(w, r)
+}
+
+type timeZoneSetting struct {
+	TimeZone string `json:"timeZone"`
+}
+
+func (h *Handlers) getTimeZone(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.settingsTenant(w, r)
+	if !ok {
+		return
+	}
+	name, err := h.settings.TimeZone(r.Context(), tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, timeZoneSetting{TimeZone: name})
+}
+
+// putTimeZone chooses the project's time zone, or with "" goes back to none. No
+// stored time changes: pages that are planned go live at the same moment.
+func (h *Handlers) putTimeZone(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.settingsTenant(w, r)
+	if !ok {
+		return
+	}
+	var in timeZoneSetting
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	name, err := settings.CheckTimeZone(in.TimeZone)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "invalid_time_zone", "error": err.Error()})
+		return
+	}
+	if err := h.settings.SetTimeZone(r.Context(), tid, name); err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	h.auditEvent(r, "project.time_zone_set", tid, "timeZone", name)
+	writeJSON(w, http.StatusOK, timeZoneSetting{TimeZone: name})
 }

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeAsset is one file the fake lookups know.
@@ -68,6 +69,16 @@ func mustJSON(t *testing.T, s string) any {
 	return v
 }
 
+var copenhagen, newYork = zone("Europe/Copenhagen"), zone("America/New_York")
+
+func zone(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}
+
 func TestCheckValueRules(t *testing.T) {
 	text := Field{Name: "t", Type: TypeString, MinLength: intp(2), MaxLength: intp(3)}
 	num := Field{Name: "n", Type: TypeNumber, Min: floatp(1), Max: floatp(10), Integer: true}
@@ -118,7 +129,15 @@ func TestCheckValueRules(t *testing.T) {
 		{"date ok", date, `"2026-06-01"`, RuleOptions{}, nil},
 		{"date before earliest", date, `"2025-12-31"`, RuleOptions{}, []string{"d earliest"}},
 		{"date after latest", date, `"2027-01-01"`, RuleOptions{}, []string{"d latest"}},
-		{"timestamp read as its UTC day", date, `"2026-01-01T01:00:00+02:00"`, RuleOptions{}, []string{"d earliest"}},
+		// Without a time zone of the project a day is a day in UTC.
+		{"no time zone: the UTC day", date, `"2026-01-01T01:00:00+02:00"`, RuleOptions{}, []string{"d earliest"}},
+		{"the project's day is the first one", date, `"2025-12-31T23:00:00Z"`, RuleOptions{Zone: copenhagen}, nil},
+		{"the project's day is the one before", date, `"2025-12-31T22:59:00Z"`, RuleOptions{Zone: copenhagen}, []string{"d earliest"}},
+		{"the project's day is the last one", date, `"2026-12-31T22:59:00Z"`, RuleOptions{Zone: copenhagen}, nil},
+		{"the project's day is the one after", date, `"2026-12-31T23:00:00Z"`, RuleOptions{Zone: copenhagen}, []string{"d latest"}},
+		{"another project's day", date, `"2027-01-01T04:59:00Z"`, RuleOptions{Zone: newYork}, nil},
+		{"in summer the day starts an hour earlier", Field{Name: "d", Type: TypeDate, Earliest: "2026-06-01"}, `"2026-05-31T22:00:00Z"`, RuleOptions{Zone: copenhagen}, nil},
+		{"a date without a time is that day everywhere", date, `"2026-01-01"`, RuleOptions{Zone: newYork}, nil},
 		{"timestamp inside range", Field{Name: "d", Type: TypeDateTime, Earliest: "2026-01-01"}, `"2026-01-01T09:30:00Z"`, RuleOptions{}, nil},
 		{"unreadable date skipped", date, `"someday"`, RuleOptions{}, nil},
 		{"unreadable range setting ignored", Field{Name: "d", Type: TypeDate, Earliest: "soon"}, `"1999-01-01"`, RuleOptions{}, nil},

@@ -15,6 +15,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
 // componentTenant resolves the tenant from the verified actor and refuses when
@@ -48,15 +49,16 @@ func (h *Handlers) componentTarget(w http.ResponseWriter, r *http.Request) (tena
 // anything unexpected is a 500 that says nothing.
 func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err error) {
 	var (
-		settings *schema.SettingsError
-		inUse    *components.InUseError
-		loss     *components.LossError
-		cond     *components.ConditionError
-		confirm  *components.ConfirmError
+		invalid *schema.SettingsError
+		inUse   *components.InUseError
+		loss    *components.LossError
+		cond    *components.ConditionError
+		confirm *components.ConfirmError
+		removed *components.RemovedError
 	)
 	switch {
-	case errors.As(err, &settings):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": settings.Error(), "problems": settings.Problems})
+	case errors.As(err, &invalid):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": invalid.Error(), "problems": invalid.Problems})
 	case errors.As(err, &inUse):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": inUse.Error(), "usage": inUse.Usage})
 	case errors.As(err, &loss):
@@ -66,6 +68,8 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"code": "confirm_dropped", "error": confirm.Error(), "field": confirm.Field, "dropped": confirm.Dropped,
 		})
+	case errors.As(err, &removed):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "confirm_removed", "error": removed.Error(), "removed": removed.Fields})
 	case errors.As(err, &cond):
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "field_is_condition", "error": cond.Error(), "fields": cond.Fields})
 	case errors.Is(err, components.ErrNotFound):
@@ -390,6 +394,21 @@ func (h *Handlers) previewFieldType(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
+// fieldChoices says which choices of an option field documents use, and how
+// many: a value that is used cannot be changed (US-R231).
+func (h *Handlers) fieldChoices(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	used, err := h.components.ChoicesInUse(r.Context(), tenant, id, r.PathValue("field"))
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"choices": used})
+}
+
 // fieldTypes is the catalog the field picker offers (US-R212).
 func (h *Handlers) fieldTypes(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -494,6 +513,11 @@ func (h *Handlers) projectRules(ctx context.Context, tenant uuid.UUID, opt *sche
 		return err
 	}
 	opt.DefaultLocale, opt.Lookups = locale, &lookups{h: h, ctx: ctx, tenant: tenant}
+	if h.settings != nil {
+		if opt.Zone, err = settings.Zone(ctx, h.settings, tenant); err != nil {
+			return err
+		}
+	}
 	if h.media == nil {
 		return nil
 	}

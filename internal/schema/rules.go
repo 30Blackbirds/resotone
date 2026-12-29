@@ -67,6 +67,9 @@ type RuleOptions struct {
 	// images chosen before the rule was switched on stay publishable.
 	ProjectRequiresAlt bool
 	Lookups            Lookups
+	// Zone is the project's time zone: which day a date with a time falls on.
+	// nil is UTC.
+	Zone *time.Location
 	// SkipRequired checks a draft: every rule but "fill this in" (required,
 	// and the fewest components of an empty list), so a half-written draft
 	// can be saved while a value that is there must still be right.
@@ -286,26 +289,31 @@ func (c *ruleCheck) number(f Field, n float64, path string) {
 	}
 }
 
-// dayOf reads the calendar day of a date or an RFC 3339 timestamp.
-func dayOf(s string) (time.Time, bool) {
+// dayOf reads the calendar day of a date, or the day an RFC 3339 timestamp
+// falls on in a time zone; nil is UTC.
+func dayOf(s string, zone *time.Location) (time.Time, bool) {
 	if d, err := time.Parse(time.DateOnly, s); err == nil {
 		return d, true
 	}
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return time.Date(t.UTC().Year(), t.UTC().Month(), t.UTC().Day(), 0, 0, 0, 0, time.UTC), true
+		if zone == nil {
+			zone = time.UTC
+		}
+		y, m, d := t.In(zone).Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC), true
 	}
 	return time.Time{}, false
 }
 
 func (c *ruleCheck) date(f Field, s, path string) {
-	d, ok := dayOf(s)
+	d, ok := dayOf(s, c.opt.Zone)
 	if !ok {
 		return
 	}
-	if e, ok := dayOf(f.Earliest); ok && d.Before(e) {
+	if e, ok := dayOf(f.Earliest, nil); ok && d.Before(e) {
 		c.add(path, f.Name, "earliest", "is before %s", f.Earliest)
 	}
-	if l, ok := dayOf(f.Latest); ok && d.After(l) {
+	if l, ok := dayOf(f.Latest, nil); ok && d.After(l) {
 		c.add(path, f.Name, "latest", "is after %s", f.Latest)
 	}
 }

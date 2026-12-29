@@ -142,3 +142,15 @@ func (s *PostgresStore) ApprovalRequired(ctx context.Context, tenantID uuid.UUID
 func (s *PostgresStore) SetApprovalRequired(ctx context.Context, tenantID uuid.UUID, on bool) error {
 	return s.write(ctx, tenantID, "approval_required", on)
 }
+
+// TimeZone implements Store.
+func (s *PostgresStore) TimeZone(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	var out string
+	err := s.read(ctx, tenantID, "time_zone", &out)
+	return out, err
+}
+
+// SetTimeZone implements Store.
+func (s *PostgresStore) SetTimeZone(ctx context.Context, tenantID uuid.UUID, name string) error {
+	return s.write(ctx, tenantID, "time_zone", name)
+}

@@ -74,11 +74,14 @@ type Field struct {
 	Of       []Field   `yaml:"of" json:"of,omitempty"`             // array: element sub-fields
 	Items    FieldType `yaml:"items" json:"items,omitempty"`       // array: scalar element kind ("string") instead of Of
 	Options  []string  `yaml:"options" json:"options,omitempty"`   // enum: allowed values; array of strings: allowed items
-	List     string    `yaml:"list" json:"list,omitempty"`         // enum: takes its values from this project list instead of Options
-	Schemes  []string  `yaml:"schemes" json:"schemes,omitempty"`   // url: allowed schemes (default http, https)
-	Hosts    []string  `yaml:"hosts" json:"hosts,omitempty"`       // url: exact host or "*.example.com"
-	Pattern  string    `yaml:"pattern" json:"pattern,omitempty"`   // string: anchored RE2 the value must match
-	Format   string    `yaml:"format" json:"format,omitempty"`     // string: named format ("email")
+	// OptionNames is what editors see instead of an option's value: by option,
+	// then by language. A missing name is the main language's, then the value.
+	OptionNames map[string]map[string]string `yaml:"optionNames" json:"optionNames,omitempty"`
+	List        string                       `yaml:"list" json:"list,omitempty"`       // enum: takes its values from this project list instead of Options
+	Schemes     []string                     `yaml:"schemes" json:"schemes,omitempty"` // url: allowed schemes (default http, https)
+	Hosts       []string                     `yaml:"hosts" json:"hosts,omitempty"`     // url: exact host or "*.example.com"
+	Pattern     string                       `yaml:"pattern" json:"pattern,omitempty"` // string: anchored RE2 the value must match
+	Format      string                       `yaml:"format" json:"format,omitempty"`   // string: named format ("email")
 
 	// Settings added with components in the database (M3). All optional; the
 	// rules they set are checked when a document is published (US-R244).

@@ -45,6 +45,11 @@ type Store interface {
 	ApprovalRequired(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// SetApprovalRequired turns it on or off.
 	SetApprovalRequired(ctx context.Context, tenantID uuid.UUID, on bool) error
+	// TimeZone returns the IANA name of the project's time zone ("" = none).
+	TimeZone(ctx context.Context, tenantID uuid.UUID) (string, error)
+	// SetTimeZone replaces it. Callers check it first (CheckTimeZone); ""
+	// clears it.
+	SetTimeZone(ctx context.Context, tenantID uuid.UUID, name string) error
 }
 
 // languageTag is the form of a language tag (BCP 47), like "da" or "pt-BR".

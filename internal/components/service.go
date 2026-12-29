@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,6 +30,9 @@ type Service struct {
 	Lists interface {
 		AllEntries(ctx context.Context, project uuid.UUID, list string) ([]lists.Entry, error)
 	}
+	// Zone reads the project's time zone, so that a default value with a time
+	// is held against the earliest and latest day there. nil: UTC.
+	Zone func(ctx context.Context, project uuid.UUID) (*time.Location, error)
 }
 
 // Usage says where a component is used (US-R206).
@@ -95,6 +99,9 @@ type FieldInput struct {
 	// ConfirmDropped is the Confirm of the report of the files that a switch
 	// from several files to one takes out of the field (US-R228).
 	ConfirmDropped string `json:"confirmDropped,omitempty"`
+	// ConfirmRemoved is the Confirm of the report of the choices that go from
+	// the field while documents use them (US-R231).
+	ConfirmRemoved string `json:"confirmRemoved,omitempty"`
 }
 
 // SaveInput replaces a component's fields in the order given (US-R208,
@@ -149,8 +156,11 @@ func nameUsed(all []schema.Component, name string, except uuid.UUID) bool {
 // "Add navigation" creates one with its navigation field (US-R153).
 func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, kind schema.Kind, fields ...schema.Field) (schema.Component, error) {
 	c := schema.Component{Name: name, Kind: kind, Fields: append([]schema.Field{}, fields...)}
+	for i, f := range c.Fields {
+		c.Fields[i] = schema.TidyChoices(f)
+	}
 	var out schema.Component
-	listHas, err := s.listValues(ctx, project, c.Fields)
+	inputs, err := s.settingsInputs(ctx, project, c.Fields, nil)
 	if err != nil {
 		return out, err
 	}
@@ -159,7 +169,7 @@ func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, ki
 		if err != nil {
 			return err
 		}
-		if err := schema.CheckSettings(all, c, schema.SettingsInputs{ListHas: listHas}); err != nil {
+		if err := schema.CheckSettings(all, c, inputs); err != nil {
 			return err
 		}
 		if nameUsed(all, name, uuid.Nil) {
@@ -413,14 +423,23 @@ func (s *Service) Delete(ctx context.Context, project, id uuid.UUID) error {
 // in the input, under its name or renamed (RenamedFrom); a field is deleted
 // only with RemoveField. A type or shape change is applied only when no
 // stored value is lost; an asset field that is switched to one file keeps the
-// first, once the save confirms the files that go.
+// first, once the save confirms the files that go. A choice that documents use
+// goes once the save confirms that.
 func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput) (schema.Component, error) {
 	var out schema.Component
+	in.Fields = slices.Clone(in.Fields)
 	fields := make([]schema.Field, len(in.Fields))
 	for i, f := range in.Fields {
-		fields[i] = f.Field
+		in.Fields[i].Field = schema.TidyChoices(f.Field)
+		fields[i] = in.Fields[i].Field
 	}
-	listHas, err := s.listValues(ctx, project, fields)
+	// What is stored now; when it changes before the transaction, the version
+	// refuses the save.
+	stored, err := s.Get(ctx, project, id)
+	if err != nil {
+		return out, err
+	}
+	inputs, err := s.settingsInputs(ctx, project, fields, resourced(stored, in.Fields))
 	if err != nil {
 		return out, err
 	}
@@ -451,7 +470,8 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		for _, r := range renames {
 			was[r[1]] = r[0]
 		}
-		if err := schema.CheckSettings(all, c, schema.SettingsInputs{Renamed: was, ListHas: listHas}); err != nil {
+		inputs.Renamed = was
+		if err := schema.CheckSettings(all, c, inputs); err != nil {
 			return err
 		}
 		if err := checkLoss(tx, c, all, in.Fields); err != nil {
@@ -459,6 +479,9 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		}
 		switched := switchedFields(old, in.Fields)
 		if err := confirmDropped(tx, old, switched); err != nil {
+			return err
+		}
+		if err := confirmRemoved(tx, old, in.Fields, inputs.ListHas); err != nil {
 			return err
 		}
 		if len(renames)+len(switched) > 0 {
@@ -482,29 +505,44 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 	return out, err
 }
 
-// listValues reads the lists that the default values of fields are taken from,
-// and answers which values they have. It runs before the change's transaction:
-// a second connection asked for inside one can wait for itself. A list the
-// project does not have has no values.
-func (s *Service) listValues(ctx context.Context, project uuid.UUID, fields []schema.Field) (func(list, value string) bool, error) {
+// settingsInputs reads what the project decides about the settings of fields:
+// its time zone, and the values of the lists that default values are taken from
+// and of the lists named in also. It runs before the change's transaction: a
+// second connection asked for inside one can wait for itself. A list the project
+// does not have has no values.
+func (s *Service) settingsInputs(ctx context.Context, project uuid.UUID, fields []schema.Field, also []string) (schema.SettingsInputs, error) {
+	var in schema.SettingsInputs
+	if s.Zone != nil {
+		zone, err := s.Zone(ctx, project)
+		if err != nil {
+			return in, err
+		}
+		in.Zone = zone
+	}
 	if s.Lists == nil {
-		return nil, nil
+		return in, nil
+	}
+	for _, f := range fields {
+		if len(f.Default) > 0 {
+			also = append(also, f.List)
+		}
 	}
 	values := map[string]map[string]bool{}
-	for _, f := range fields {
-		if f.List == "" || len(f.Default) == 0 || values[f.List] != nil {
+	for _, list := range also {
+		if list == "" || values[list] != nil {
 			continue
 		}
-		entries, err := s.Lists.AllEntries(ctx, project, f.List)
+		entries, err := s.Lists.AllEntries(ctx, project, list)
 		if err != nil && !errors.Is(err, lists.ErrNotFound) {
-			return nil, err
+			return in, err
 		}
-		values[f.List] = make(map[string]bool, len(entries))
+		values[list] = make(map[string]bool, len(entries))
 		for _, e := range entries {
-			values[f.List][e.Value] = true
+			values[list][e.Value] = true
 		}
 	}
-	return func(list, value string) bool { return values[list][value] }, nil
+	in.ListHas = func(list, value string) bool { return values[list][value] }
+	return in, nil
 }
 
 // mergeFields lays the input over the stored fields: the result is the input

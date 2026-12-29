@@ -3,6 +3,7 @@ package schema
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/mediaembed"
 )
 
@@ -40,6 +42,8 @@ type SettingsInputs struct {
 	// ListHas reports whether the project's list has an entry with the value.
 	// nil: lists cannot be read, so a default taken from one is not checked.
 	ListHas func(list, value string) bool
+	// Zone is the project's time zone; nil is UTC.
+	Zone *time.Location
 }
 
 // CheckComponent is CheckSettings without further inputs.
@@ -53,7 +57,8 @@ func CheckComponent(all []Component, c Component) error {
 //
 // Two settings were once saved without a check: a default that is not in the
 // field's list, and a site nothing can be embedded from. They are refused when
-// they are new or changed, so a component that already has one can be saved.
+// they are new or changed, so a component that already has one can be saved. So
+// is a default date outside its range, which another time zone can cause.
 func CheckSettings(all []Component, c Component, in SettingsInputs) error {
 	k := settingsCheck{byName: map[string][]Component{}, stored: map[string]Field{}, in: in}
 	for _, o := range all {
@@ -252,6 +257,7 @@ func (k *settingsCheck) choices(f Field) {
 	if err := checkEnumOptions("", f); err != nil {
 		k.add(f.Name, "options", "%s", strings.TrimPrefix(err.Error(), "schema: ."+f.Name+" (enum) "))
 	}
+	k.choiceNames(f)
 	switch f.Display {
 	case "", DisplayDropdown:
 	case DisplayRadio:
@@ -265,6 +271,44 @@ func (k *settingsCheck) choices(f Field) {
 	default:
 		k.add(f.Name, "display", "show as dropdown, radio or checkboxes")
 	}
+}
+
+func (k *settingsCheck) choiceNames(f Field) {
+	for _, value := range slices.Sorted(maps.Keys(f.OptionNames)) {
+		if !containsString(f.Options, value) {
+			k.add(f.Name, "options", "%q has a name and is not one of the choices", value)
+		}
+		names := f.OptionNames[value]
+		for _, locale := range slices.Sorted(maps.Keys(names)) {
+			if !lists.ValidLocale(locale) {
+				k.add(f.Name, "options", "%q is not a language code such as da or en", locale)
+			} else if !lists.ValidEntryName(names[locale]) {
+				k.add(f.Name, "options", "the name of a choice is one line of at most %d characters", lists.MaxName)
+			}
+		}
+	}
+}
+
+// TidyChoices returns the field without the spaces around the names of its
+// choices, and without empty names.
+func TidyChoices(f Field) Field {
+	var tidy map[string]map[string]string
+	for value, names := range f.OptionNames {
+		for locale, name := range names {
+			if name = strings.TrimSpace(name); name == "" {
+				continue
+			}
+			if tidy == nil {
+				tidy = map[string]map[string]string{}
+			}
+			if tidy[value] == nil {
+				tidy[value] = map[string]string{}
+			}
+			tidy[value][locale] = name
+		}
+	}
+	f.OptionNames = tidy
+	return f
 }
 
 func (k *settingsCheck) blocks(f Field) {
@@ -305,8 +349,12 @@ func (k *settingsCheck) defaultValue(f Field) {
 		k.add(f.Name, "default", "the default value does not fit the field: %s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
 		return
 	}
-	var opt RuleOptions
-	if k.in.ListHas != nil && f.List != "" && !sameChoice(f, k.was(f)) {
+	was := k.was(f)
+	if f.IncludeTime && was.IncludeTime && f.Earliest == was.Earliest && f.Latest == was.Latest && sameChoice(f, was) {
+		return
+	}
+	opt := RuleOptions{Zone: k.in.Zone}
+	if k.in.ListHas != nil && f.List != "" && !sameChoice(f, was) {
 		opt.Lookups = listLookup{has: k.in.ListHas}
 	}
 	for _, p := range CheckValue(r, f, v, opt) {

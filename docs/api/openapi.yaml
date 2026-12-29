@@ -444,6 +444,29 @@ components:
           description: Filled in when a document or a component inside one is created without a
             value for the field, and never later. It must follow the field's own rules, also be in
             its `list`; that list is read when the default or the list is new or changed.
+        earliest:
+          type: string
+          format: date
+          description: Date fields. The first day a value can be. For a date with a time it is that
+            day in the project's time zone, or in UTC when the project has none.
+        latest:
+          type: string
+          format: date
+          description: Date fields. The last day a value can be, read as earliest is.
+        options:
+          type: array
+          description: Enum fields. The choices, in order, when they do not come from a `list`. A
+            document stores the value, and a site gets the value.
+          items: {type: string}
+        optionNames:
+          type: object
+          description: Enum fields. What editors see instead of a value, by value and language. Any
+            can be left out; the project's main language is shown then, else the value. They are not
+            in the delivery API.
+          additionalProperties:
+            type: object
+            additionalProperties: {type: string, maxLength: 200}
+          example: {lp: {da: Vinyl-LP, en: Vinyl LP}}
         width:
           type: string
           enum: [full, half]
@@ -474,6 +497,47 @@ components:
           type: string
           description: On save only. Asset fields that go from several files to one. The `confirm`
             of the report that says which files are taken out of the field.
+        confirmRemoved:
+          type: string
+          description: On save only. Option fields that lose a choice documents use. The `confirm`
+            of the report that says how many use it.
+    TimeZoneSetting:
+      type: object
+      required: [timeZone]
+      additionalProperties: false
+      properties:
+        timeZone:
+          type: string
+          description: A name from the IANA time zone database, such as Europe/Copenhagen. Empty is
+            none.
+    ChoiceUse:
+      type: object
+      required: [value, documents, live]
+      properties:
+        value: {type: string}
+        documents:
+          type: integer
+          description: Documents that hold the value, those in the bin included.
+        live:
+          type: integer
+          description: How many of them are published with the value.
+    RemovedChoices:
+      type: object
+      description: The choices documents use that a save takes away from one field. The value stays
+        in the documents.
+      required: [field, choices, confirm]
+      properties:
+        field:
+          type: string
+          description: The name the field is stored under now.
+        choices:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChoiceUse'
+        confirm:
+          type: string
+          description: Stands for exactly these choices in exactly these documents. Send it as
+            confirmRemoved on the field. When something was saved in between, it no longer fits.
     ComponentUsage:
       type: object
       required: [fields, documents, unused]
@@ -5105,7 +5169,7 @@ paths:
           description: Components are not wired on this server
     put:
       summary: "Save a component's fields"
-      description: "Admin. Every active field in form order, with the version it was read at. A field left out is refused; remove it with DELETE .../fields/{field}. renamedFrom moves a field's values with it. A type change is applied only where no value is lost. An asset field can go from one file to several and back: stored values are converted in the same step, and when files are taken out, the save must confirm them (409 with code confirm_dropped, field and dropped)."
+      description: "Admin. Every active field in form order, with the version it was read at. A field left out is refused; remove it with DELETE .../fields/{field}. renamedFrom moves a field's values with it. A type change is applied only where no value is lost. An asset field can go from one file to several and back: stored values are converted in the same step, and when files are taken out, the save must confirm them (409 with code confirm_dropped, field and dropped). A choice that documents use goes the same way: 409 with code confirm_removed and removed, one RemovedChoices for each field, until each field sends its confirmRemoved."
       security:
       - editorJWT: []
       requestBody:
@@ -5353,6 +5417,38 @@ paths:
                 $ref: '#/components/schemas/TypePreview'
         '400':
           description: Bad id or body; the message names the member
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: No such component or field in this project
+        '501':
+          description: Components are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/ComponentID'
+    - $ref: '#/components/parameters/FieldName'
+  /api/v1/components/{id}/fields/{field}/choices:
+    get:
+      summary: "The choices of a field that documents use"
+      description: "Viewer and up. Only values that are in a document are listed, also one that is no longer a choice."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [choices]
+                properties:
+                  choices:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChoiceUse'
+        '400':
+          description: Bad id
         '401':
           description: No or invalid credentials
         '403':
@@ -5991,6 +6087,51 @@ paths:
           description: OK
         '400':
           description: Not language tags, or too many (`invalid_locales`)
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+  /api/v1/settings/time-zone:
+    get:
+      summary: The time zone of the project
+      description: "Viewer and up. Empty when the project has none: the days of a date with a time are then days in UTC, and Studio shows each person their own time zone."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeZoneSetting'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+    put:
+      summary: Set the time zone of the project
+      description: Developer and up. It changes no stored time and no planned publish. The earliest and latest day of a date with a time are days in this time zone from the next check on.
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimeZoneSetting'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeZoneSetting'
+        '400':
+          description: Not the name of a time zone (`invalid_time_zone`)
         '401':
           description: No or invalid credentials
         '403':

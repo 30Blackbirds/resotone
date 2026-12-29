@@ -360,3 +360,27 @@ func TestEnvelopeResolvesComponentsAndLists(t *testing.T) {
 		t.Errorf("notAList = %v, want a single value resolved as one file", data["notAList"])
 	}
 }
+
+// What editors call a choice is not a site's business: the schema, its version
+// and its ETag are as they were (US-R231).
+func TestDeliverySchemaDoesNotNameChoices(t *testing.T) {
+	e := newModelEnv(t)
+	format := schema.Field{Name: "format", Type: schema.TypeEnum, Options: []string{"lp", "cd"}}
+	c := e.component(t, tenantA, "album", schema.KindNestable, format)
+	before, etag := schemaOf(t, e.h, tenantA)
+
+	format.OptionNames = map[string]map[string]string{"lp": {"da": "Vinyl-LP", "en": "Vinyl LP"}}
+	if _, err := e.svc.Save(context.Background(), tenantA, c.ID, components.SaveInput{Version: c.Version, Fields: []components.FieldInput{{Field: format}}}); err != nil {
+		t.Fatal(err)
+	}
+	body := get(e.h, "/delivery/v1/schema", "", tenantA.String()).Body
+	if bytes.Contains(body.Bytes(), []byte("optionNames")) || bytes.Contains(body.Bytes(), []byte("Vinyl")) {
+		t.Errorf("the schema names a choice: %s", body)
+	}
+	if after, now := schemaOf(t, e.h, tenantA); after.Version != before.Version || now != etag {
+		t.Errorf("version %s and ETag %s became %s and %s", before.Version, etag, after.Version, now)
+	}
+	if model, _ := e.svc.Get(context.Background(), tenantA, c.ID); model.Fields[0].OptionNames["lp"]["en"] != "Vinyl LP" {
+		t.Error("answering a site took the names from the stored component")
+	}
+}

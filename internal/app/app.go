@@ -291,6 +291,10 @@ func Run(ctx context.Context) error {
 		}
 	}
 
+	componentSvc.Zone = func(ctx context.Context, project uuid.UUID) (*time.Location, error) {
+		return settings.Zone(ctx, settingsStore, project)
+	}
+
 	// --- Users: Resotone's own record of who may do what ---
 	var userStore auth.UserStore
 	var userAdmin users.Admin // nil without a database: the user routes answer 501
