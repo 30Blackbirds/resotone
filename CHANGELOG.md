@@ -1,3 +1,13 @@
+# [5.12.0](https://github.com/30blackbirds/resotone/compare/v5.11.0...v5.12.0) (2026-12-29)
+
+
+### Features
+
+* **api:** find documents by several types and ids ([8cc8158](https://github.com/30blackbirds/resotone/commit/8cc8158db33deb5f3994a0558dfe66017d1ea1be))
+* **delivery:** say where links and references lead ([58f7ba6](https://github.com/30blackbirds/resotone/commit/58f7ba67dccac561e456fe00b19827d39c097b0a))
+* **studio:** choose what a link or a reference points to ([524c056](https://github.com/30blackbirds/resotone/commit/524c0562ec8def05947ebf15be2436396aad1c61))
+* **studio:** let a new link field open in a new tab ([196a4f8](https://github.com/30blackbirds/resotone/commit/196a4f879f932c80756df64433f1299bdb2f2ebc))
+
 # [5.11.0](https://github.com/30blackbirds/resotone/compare/v5.10.0...v5.11.0) (2026-12-29)
 
 
