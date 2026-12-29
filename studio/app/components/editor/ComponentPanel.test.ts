@@ -148,8 +148,10 @@ describe('the panel (US-R113)', () => {
     editor.select('hero')
     await flushPromises()
     expect(fields()).toEqual(['body.0.headline', 'body.0.buttons', 'body'])
-    expect(field('body.0.headline').querySelector('label')!.textContent).toContain('*')
-    expect(field('body.0.buttons').querySelector('.rz-field__label')!.textContent).not.toContain('*')
+    const star = (path: string) => field(path).querySelector('.rz-field__label .gt-input-label__required')
+    expect(star('body.0.headline')).not.toBeNull()
+    expect(field('body.0.headline').querySelector('input')!.getAttribute('aria-required')).toBe('true')
+    expect(star('body.0.buttons')).toBeNull()
   })
 
   it('makes a published page changed, and keeps the other values (AC-3)', async () => {

@@ -64,6 +64,8 @@ const { t } = useT()
 .pt__title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .pt__flag { flex: none; display: inline-flex; color: var(--rz-danger); }
 .pt__item--current .pt__flag { color: inherit; }
+/* The state of a review has no fill of its own: ink on the selection, in dark too. */
+.pt__item--current :deep(.gt-badge) { color: inherit; outline-color: currentColor; }
 .pt__menu { flex: none; }
 .pt__menu :deep(.gt-overflow-menu__trigger) { min-width: 28px; min-height: 28px; padding: 0; color: inherit; }
 .pt__none { margin: 0; padding: 6px 8px 6px calc(8px + var(--pt-depth) * 16px); font-size: 13px; color: var(--rz-text-muted); }

@@ -138,7 +138,7 @@ const nothing = computed(() => {
       <section v-for="c in found.changes" :key="`${c.whole} ${c.key}`" class="cw__card" :aria-label="c.key ? [c.type, c.title].filter(Boolean).join(' · ') : t('Page')">
         <header>
           <h2><span class="cw__kind">{{ c.key ? c.type : t('Page') }}</span> {{ c.key ? c.title : t('Info') }}</h2>
-          <GTBadge variant="neutral" size="sm">{{ tagOf(c) }}</GTBadge>
+          <GTBadge variant="neutral" outlined size="sm">{{ tagOf(c) }}</GTBadge>
           <GTButton v-if="selectable.has(c.key)" variant="link" size="sm" @click="emit('show', c)">{{ t('Show on the page') }}</GTButton>
         </header>
         <p v-if="c.moved" class="cw__moved">{{ movedWords(t, c.moved, title) }}</p>

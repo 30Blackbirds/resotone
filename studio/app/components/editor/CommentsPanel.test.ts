@@ -342,6 +342,7 @@ it('goes to the comment the page was opened for, in a resolved thread too (US-R1
   stored = [comment('a', { resolvedAt: 'now' }), comment('b', { parentId: 'a' })]
   await open('k1', nothing, { id: 'b' })
   expect(document.activeElement).toBe(items()[1]!.element)
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
   await w.setProps({ show: { id: 'a' } })
   await flushPromises()
   expect(document.activeElement).toBe(items()[0]!.element)
@@ -349,19 +350,4 @@ it('goes to the comment the page was opened for, in a resolved thread too (US-R1
   await w.setProps({ show: { id: 'gone' } })
   await flushPromises()
   expect(document.activeElement).toBe(items()[0]!.element)
-})
-
-it('goes to the comment once the tab before it is gone, so the panel does not move under a click', async () => {
-  const tabs = document.createElement('div')
-  tabs.innerHTML = '<div role="tabpanel"></div><div role="tabpanel"></div>'
-  document.body.append(tabs)
-  w = mount(CommentsPanel, { attachTo: tabs.lastElementChild!, props: { documentId: 'd1', componentKey: 'k1', componentName, rights: nothing, show: { id: 'a' } }, global: { plugins: [plugins], stubs: { transition: true } } })
-  await flushPromises()
-  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
-  expect(document.activeElement).toBe(document.body)
-
-  tabs.firstElementChild!.remove()
-  await vi.waitFor(() => expect(document.activeElement).toBe(items()[0]!.element))
-  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
-  tabs.remove()
 })

@@ -68,7 +68,7 @@ describe('US-R168: what is listed', () => {
   it('AC-4: has a group for each component with what happened to it, and the page itself first', async () => {
     api.getDocument.mockResolvedValue(side(card('c1'), card('c2'), card('c3'), card('c4')))
     await open({ ...side(card('c5'), card('c1', { title: tour(0).name }), card('c4'), card('c3')), title: album(1).title, slug: 'new' })
-    expect(cards().map((c) => c.get('.gt-badge').text())).toEqual(['Changed', 'Added', 'Changed', 'Removed', 'Moved'])
+    expect(cards().map((c) => c.get('.gt-badge--outlined').text())).toEqual(['Changed', 'Added', 'Changed', 'Removed', 'Moved'])
     expect(cards()[0]!.get('h2').text()).toBe('Page Info')
     expect(cards()[4]!.text()).toMatch(/Was number \d, is now number \d\./)
     expect(count()).toBe('6 changes')

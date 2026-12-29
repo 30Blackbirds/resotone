@@ -65,7 +65,7 @@ const brokenId = useId()
 /** Ties the text to what it is about: the box typed in, else the whole field. */
 const ONE_BOX: Field['type'][] = ['string', 'text', 'richtext', 'number', 'date', 'datetime', 'url', 'mediaEmbed', 'reference']
 const saying = computed(() => (broken.value.length ? { 'aria-describedby': brokenId } : {}))
-const said = computed(() => (broken.value.length ? { ...saying.value, 'aria-invalid': 'true' as const } : {}))
+const said = computed(() => ({ 'aria-required': props.field.required ? ('true' as const) : undefined, ...(broken.value.length && { ...saying.value, 'aria-invalid': 'true' as const }) }))
 const around = computed(() => (broken.value.length && !ONE_BOX.includes(props.field.type) ? { ...saying.value, role: 'group', 'aria-labelledby': labelId } : {}))
 
 const holds = computed(() => holdsComponents(props.field))
@@ -207,9 +207,7 @@ const urlInvalid = computed(() => {
     v-bind="around"
   >
     <label :id="labelId" class="rz-field__label">
-      {{ heading ?? fieldName }}
-      <span v-if="field.required" style="color: var(--rz-danger)">*</span>
-      <span class="rz-chip" v-if="field.i18n">{{ languages.length > 1 ? language : 'i18n' }}</span>
+      {{ heading ?? fieldName }}<span v-if="field.required" class="gt-input-label__required" aria-hidden="true" /> <span class="rz-chip" v-if="field.i18n">{{ languages.length > 1 ? language : 'i18n' }}</span>
       <span class="rz-chip">{{ field.type }}</span>
     </label>
 

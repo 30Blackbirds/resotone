@@ -39,11 +39,12 @@ async function submit() {
         </div>
       </div>
 
-      <label class="rz-field__label" for="space-name">{{ t('Space name') }} <span style="color: var(--rz-danger)">*</span></label>
+      <label class="rz-field__label" for="space-name">{{ t('Space name') }}<span class="gt-input-label__required" aria-hidden="true" /></label>
       <input
         id="space-name"
         v-model="name"
         class="rz-input"
+        required
         :placeholder="t('My new space')"
         @keydown.enter="submit"
       />

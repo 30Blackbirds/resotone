@@ -30,7 +30,7 @@ function toggle(value: string, on: boolean) {
 </script>
 
 <template>
-  <div v-if="several || field.display === 'radio'" :role="several ? 'group' : 'radiogroup'" :aria-labelledby="labelledBy">
+  <div v-if="several || field.display === 'radio'" :role="several ? 'group' : 'radiogroup'" :aria-required="(field.required && !several) || undefined" :aria-labelledby="labelledBy">
     <label v-for="c in shown" :key="c.value" class="of__choice">
       <input v-if="several" type="checkbox" :checked="picked.includes(c.value)" @change="toggle(c.value, ($event.target as HTMLInputElement).checked)" />
       <input v-else type="radio" :name="group" :checked="picked[0] === c.value" @change="emit('update:modelValue', c.value)" />
@@ -41,6 +41,7 @@ function toggle(value: string, on: boolean) {
   <select
     v-else
     class="rz-input"
+    :aria-required="field.required || undefined"
     :aria-labelledby="labelledBy"
     :value="picked[0] ?? ''"
     @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value || undefined)"

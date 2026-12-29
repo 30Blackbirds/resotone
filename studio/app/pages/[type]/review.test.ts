@@ -75,7 +75,7 @@ it.each([
   await open(as, page({ review: inReview }))
   expect(offered()).toEqual(want)
   expect(w.get('.rn').text()).toContain(`${person(8).name} sent this page for review`)
-  expect(w.get('.ve-head').text()).toContain('In review')
+  expect(w.get('.ve-head .gt-badge--outlined').text()).toBe('In review')
 })
 
 it('US-R165 AC-1: has no answer to give on a page that is not in review, or without a person', async () => {
