@@ -1,3 +1,10 @@
+# [5.11.0](https://github.com/30blackbirds/resotone/compare/v5.10.0...v5.11.0) (2026-12-29)
+
+
+### Features
+
+* **studio:** move to Grundtone 3.30.0 with outlined badges ([057209d](https://github.com/30blackbirds/resotone/commit/057209d7f916ecd1ac3d918ec2a4b40af7a015d1))
+
 # [5.10.0](https://github.com/30blackbirds/resotone/compare/v5.9.0...v5.10.0) (2026-12-29)
 
 
