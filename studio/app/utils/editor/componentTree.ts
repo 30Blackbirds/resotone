@@ -172,9 +172,17 @@ export function movePlace(body: Body, { slot, index, siblings }: Place, by: -1 |
 export const randomKey = (): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('')
 
-export const newComponent = (type: string, key = randomKey()): Component => ({
+/** A new component with the default values of its fields, as a new document has
+ *  its own (US-R222). A component inside it is a new one of its own when it is
+ *  added, so nothing is made here that could hold itself. */
+export const newComponent = (type: string, components: Model['components'], key = randomKey()): Component => ({
   _type: type,
   _key: key,
+  ...Object.fromEntries(
+    fieldsOf(type, components)
+      .filter((f) => f.default !== undefined && f.default !== null)
+      .map((f) => [f.name, cloneJson(f.default)]),
+  ),
 })
 
 /** A deep copy in which everything that has a key gets a new one: the

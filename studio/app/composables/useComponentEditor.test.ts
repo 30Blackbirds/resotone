@@ -16,6 +16,8 @@ beforeEach(() => track.mockClear())
 type Opened = Awaited<ReturnType<typeof openPage>>
 const keys = ({ editor }: Opened) => editor.places.value.map((p) => p.key)
 const slot = ({ editor }: Opened, path: string) => editor.places.value.find((p) => p.slot.path === path)!.slot
+/** The list of cards of a grid, before there is anything in it. */
+const slotOf = (content: typeof model, path: string) => ({ field: content.components.find((c) => c.name === 'grid')!.fields[0]!, path })
 const ORDER = ['hero', 'buy', 'grid', 'card1', 'card2', 'prose', 'gone']
 
 describe('the selection', () => {
@@ -89,6 +91,22 @@ describe('adding (US-R115)', () => {
     expect(keys(p)).toEqual(['hero', 'buy', added, 'grid', 'card1', 'card2', 'prose', 'gone'])
     expect(p.editor.selected.value!.component._type).toBe('prose')
     expect(track).toHaveBeenLastCalledWith('editor.component_added', { component: 'prose' })
+  })
+
+  it('fills in the defaults of what is added, at every depth, and nothing later (US-R222)', async () => {
+    const content = structuredClone(model)
+    const fields = (name: string) => content.components.find((c) => c.name === name)!.fields
+    fields('grid').push({ name: 'columns', type: 'number', default: 2 })
+    fields('card').push({ name: 'badge', type: 'string', default: text(2) })
+    content.fields[1]!.allow!.push('card')
+    const p = await openPage({ content, body: {} })
+    p.editor.add({ field: content.fields[1]!, path: 'body' }, 'grid')
+    p.editor.add(slotOf(content, 'body.0.items'), 'card')
+    p.editor.add({ field: content.fields[2]!, path: 'footer' }, 'card')
+    expect(p.ed.current.value.body).toMatchObject({ body: [{ _type: 'grid', columns: 2, items: [{ _type: 'card', badge: text(2) }] }], footer: { _type: 'card', badge: text(2) } })
+    p.editor.setField('badge', undefined)
+    p.editor.setField('link', 'x')
+    expect(p.ed.current.value.body.footer).not.toHaveProperty('badge')
   })
 
   it('counts a component as selected in the list around it too', async () => {

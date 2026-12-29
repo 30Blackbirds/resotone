@@ -11,6 +11,7 @@ import { useContentLanguages } from '~/composables/useContentLanguages'
 import { defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
 import { groupLabel, groupOf } from '~/utils/fieldLayout'
 import { assetKinds, DEFAULT_LINK_KINDS, formats, linkKinds, typeLabels } from '~/utils/fieldOptions'
+import { fromClock, toClock } from '~/utils/zonedTime'
 
 const props = defineProps<{
   draft: DraftField[]
@@ -282,8 +283,10 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               />
               <div v-else-if="f.type === 'date'" class="fs__native">
                 <label :for="`${uid}-default`">{{ t('Default value') }}</label>
-                <input :id="`${uid}-default`" class="rz-input" type="date" :value="defaultText" @input="setDefault(($event.target as HTMLInputElement).value)" />
-                <p class="rz-field__hint">{{ errors.default || t('Filled in on new documents') }}</p>
+                <input v-if="f.includeTime" :id="`${uid}-default`" key="time" class="rz-input" type="datetime-local" :value="toClock(defaultText)" @input="setDefault(fromClock(($event.target as HTMLInputElement).value))" />
+                <input v-else :id="`${uid}-default`" key="day" class="rz-input" type="date" :value="defaultText" @input="setDefault(($event.target as HTMLInputElement).value)" />
+                <p v-if="errors.default" class="rz-field__hint fs__error">{{ errors.default }}</p>
+                <p v-else class="rz-field__hint">{{ t('Filled in on new documents') }}</p>
               </div>
               <GTInput
                 v-else
@@ -303,7 +306,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
             <template v-if="f.type === 'string' || f.type === 'text'">
               <div class="fs__pair">
                 <GTInput :model-value="text(f.minLength)" name="min-length" type="number" block placeholder="0" :disabled="!canEdit" :label="t('Shortest')" :error-text="errors.minLength" @update:model-value="number('minLength', $event)" />
-                <GTInput :model-value="text(f.maxLength)" name="max-length" type="number" block :placeholder="t('No limit')" :disabled="!canEdit" :label="t('Longest')" :help-text="t('Characters')" :error-text="errors.maxLength" @update:model-value="number('maxLength', $event)" />
+                <GTInput :model-value="text(f.maxLength)" name="max-length" type="number" block :placeholder="f.type === 'string' ? '80' : t('No limit')" :disabled="!canEdit" :label="t('Longest')" :help-text="t('Characters')" :error-text="errors.maxLength" @update:model-value="number('maxLength', $event)" />
               </div>
               <GTInput :model-value="f.pattern ?? ''" class="fs__mono" name="pattern" block :placeholder="t('Optional')" :disabled="!canEdit" :label="t('Pattern')" :help-text="t('A regular expression the value must match')" :error-text="errors.pattern" @update:model-value="change({ pattern: $event })" />
             </template>
@@ -369,7 +372,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               </div>
             </template>
 
-            <GTSelect placeholder="" v-else-if="f.type === 'component'" :model-value="f.component ?? ''" :options="nestable" name="component" :disabled="!canEdit" :label="t('Component')" :help-text="t('Always exactly one, filled in on every document')" :error-text="errors.component" @update:model-value="change({ component: $event })" />
+            <GTSelect :placeholder="t('Choose a component')" v-else-if="f.type === 'component'" :model-value="f.component ?? ''" :options="nestable" name="component" :disabled="!canEdit" :label="t('Component')" :help-text="t('Always exactly one, filled in on every document')" :error-text="errors.component" @update:model-value="change({ component: $event })" />
 
             <GTInput v-else-if="f.type === 'mediaEmbed'" :model-value="(f.sites ?? []).join(', ')" class="fs__mono" name="sites" block :placeholder="t('Any')" :disabled="!canEdit" :label="t('Allowed sites')" :help-text="t('Comma-separated')" :error-text="errors.sites" @change="change({ sites: ($event.target as HTMLInputElement).value.split(',').map((x) => x.trim()).filter(Boolean) })" />
 

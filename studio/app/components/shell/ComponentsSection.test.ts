@@ -3,7 +3,7 @@
 // before something is lost.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { ref, toValue } from 'vue'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { FieldTypeInfo, ModelComponent } from '~/utils/components'
 
@@ -71,6 +71,7 @@ stubNuxt()
 const role = ref<string | null>('admin')
 vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useResonans', () => ({ listAssets: async () => ({ rules: { requireAlt } }), locales: async () => locales }))
+vi.stubGlobal('toValue', toValue)
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const { useShell } = await stubShell()
 const ComponentsSection = (await import('./ComponentsSection.vue')).default
@@ -412,6 +413,50 @@ describe('the settings of a field (US-R216)', () => {
     expect(sent()[2]).toEqual({ name: 'caption', type: 'text', default: 'Hi' })
   })
 
+  it('a Date with time has a default with a time, stored as an instant (US-R222, US-R227)', async () => {
+    store[2]!.fields = [{ name: 'doors', type: 'date', default: '2027-01-31' }] as never
+    await open('quote')
+    await tab('Rules')
+    const box = () => document.body.querySelector<HTMLInputElement>('.fs__native input')!
+    const pickDate = async (value: string) => {
+      box().value = value
+      box().dispatchEvent(new Event('input'))
+      await flushPromises()
+    }
+    expect([box().type, box().value]).toEqual(['date', '2027-01-31'])
+    await tick('include-time')
+    expect([box().type, box().value]).toEqual(['datetime-local', ''])
+    await pickDate('2027-01-31T19:30')
+    expect(box().value).toBe('2027-01-31T19:30')
+    await press('Save')
+    expect(sent()).toEqual([{ name: 'doors', type: 'date', includeTime: true, default: new Date(2027, 0, 31, 19, 30).toISOString() }])
+    await pickDate('')
+    await press('Save')
+    expect(sent()).toEqual([{ name: 'doors', type: 'date', includeTime: true }])
+  })
+
+  it('suggests 80 as the longest Text, and saves no limit nobody chose (US-R223)', async () => {
+    store[2]!.fields = [{ name: 'words', type: 'string' }, { name: 'body', type: 'text' }] as never
+    await open('quote')
+    await tab('Rules')
+    expect(input('max-length')).toMatchObject({ value: '', placeholder: '80' })
+    await type_('min-length', '1')
+    await pick('body')
+    await tab('Rules')
+    expect(input('max-length')!.placeholder).toBe('No limit')
+    await press('Save')
+    expect(sent()).toEqual([{ name: 'words', type: 'string', minLength: 1 }, { name: 'body', type: 'text' }])
+  })
+
+  it('US-R219 AC-1, US-R220 AC-1, US-R222 AC-1: say what the type, Translated and a default do', async () => {
+    await open('hero')
+    await tab('General')
+    expect(page()).toContain('Changing the type converts values where it can, and shows you first what is lost')
+    expect(page()).toContain('Each language gets its own value. Off: one value for all languages')
+    await tab('Rules')
+    expect(page()).toContain('Filled in on new documents')
+  })
+
   it('locks the alt text rule when the project has it, and leaves it to the field when not (US-R229)', async () => {
     requireAlt = true
     await open('hero')
@@ -508,6 +553,32 @@ describe('adding, copying and deleting fields', () => {
     await press('Save')
     expect(sent().at(-1)).toEqual({ name: 'cards', type: 'blocks', allow: ['hero', 'quote'] })
     expect(track).toHaveBeenCalledWith('field.added', { type: 'blocks' })
+  })
+
+  it('asks which component a Component field takes, and does not take the first (US-R233)', async () => {
+    await open('page')
+    await press('Add field')
+    await type_('new-field-name', 'banner')
+    expect(input('new-field-component')).toBeNull()
+    await type_('new-field-type', 'component')
+    expect(input('new-field-component')!.value).toBe('')
+    expect([...input('new-field-component')!.options].map((o) => o.textContent!.trim())).toEqual(['Choose a component', 'hero', 'quote'])
+    await press('Add')
+    expect(page()).toContain('Choose a component.')
+    expect(fields()).toEqual(['body'])
+    await type_('new-field-component', 'quote')
+    expect(page()).not.toContain('Choose a component.')
+    await press('Add')
+    await press('Save')
+    expect(sent().at(-1)).toEqual({ name: 'banner', type: 'component', component: 'quote' })
+  })
+
+  it('says what is missing when there is no component to choose', async () => {
+    store = [comp('page', 'content_type', [])]
+    await open('page')
+    await press('Add field')
+    await type_('new-field-type', 'component')
+    expect(page()).toContain('Create a nestable or universal component first')
   })
 
   it('a new link may open in a new tab, and one that is saved keeps its setting (US-R234)', async () => {
@@ -660,6 +731,15 @@ describe('another type (US-R219)', () => {
     expect(track).toHaveBeenCalledWith('field.type_changed', { from: 'string', to: 'number' })
   })
 
+  it('AC-4: changes at once, with nothing said, when no value is stored and no rule goes', async () => {
+    await open('quote')
+    await type_('field-type', 'string')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(page()).not.toContain('Stored values')
+    await press('Save')
+    expect(sent()).toEqual([{ name: 'words', type: 'string' }])
+  })
+
   it('is not offered when values would be lost, and Cancel leaves the type', async () => {
     api.previewType.mockResolvedValueOnce({ values: 3, convert: 1, lost: 2 })
     await open('hero')
@@ -685,6 +765,20 @@ describe('a refused save', () => {
     expect(page()).toContain('a length cannot be negative')
     expect(input('field-help')!.value).toBe('typed')
     expect(button('Save')!.hasAttribute('disabled')).toBe(false)
+  })
+
+  it.each([
+    ['mediaEmbed', { sites: ['spotify.com'] }, 'sites', 'nothing can be embedded from "spotify.com". Sites that can be used: youtube.com, vimeo.com'],
+    ['date', {}, 'default', 'the default value breaks a rule: x is before 2027-01-01'],
+    ['enum', { list: 'genres', default: 'pop' }, 'default', 'the default value breaks a rule: x has "pop", which is not one of the choices'],
+  ])('shows what is wrong with a %s at its setting', async (type, over, setting, message) => {
+    store[2]!.fields = [{ name: 'x', type, ...over }] as never
+    api.save.mockRejectedValueOnce(refused(422, { error: 'x', problems: [{ field: 'x', setting, message }] }))
+    await open('quote')
+    await type_('field-help', 'typed')
+    await press('Save')
+    await tab('Rules')
+    expect(page()).toContain(message)
   })
 
   it.each([

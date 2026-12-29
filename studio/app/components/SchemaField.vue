@@ -6,6 +6,7 @@ import ComponentList from '~/components/editor/ComponentList.vue'
 import LinkField from '~/components/editor/LinkField.vue'
 import OptionField from '~/components/editor/OptionField.vue'
 import ReferenceField from '~/components/editor/ReferenceField.vue'
+import TextCount from '~/components/editor/TextCount.vue'
 import { fieldLabel, MARK_EMPTY } from '~/utils/components'
 import { COMPONENT_EDITOR } from '~/composables/useComponentEditor'
 import { useContentLanguages } from '~/composables/useContentLanguages'
@@ -13,6 +14,7 @@ import { fieldsOf, holdsComponents } from '~/utils/editor/componentTree'
 import { filledIn, SELECTED_PATH } from '~/utils/fieldLayout'
 import { FIELD_PROBLEMS, rulesBroken } from '~/utils/fieldProblems'
 import { fieldKinds, languageName } from '~/utils/media'
+import { fromClock, toClock } from '~/utils/zonedTime'
 import type { BlockType, Field } from '~/composables/useResonans'
 
 // The editor is most of its own weight, so it is fetched with the first text shown.
@@ -65,9 +67,15 @@ const broken = computed(() => (allProblems?.value.length && props.path ? rulesBr
 const brokenId = useId()
 /** Ties the text to what it is about: the box typed in, else the whole field. */
 const ONE_BOX: Field['type'][] = ['string', 'text', 'richtext', 'number', 'date', 'datetime', 'url', 'mediaEmbed']
-const saying = computed(() => (broken.value.length ? { 'aria-describedby': brokenId } : {}))
-const said = computed(() => ({ 'aria-required': props.field.required ? ('true' as const) : undefined, ...(broken.value.length && { ...saying.value, 'aria-invalid': 'true' as const }) }))
-const around = computed(() => (broken.value.length && !ONE_BOX.includes(props.field.type) ? { ...saying.value, role: 'group', 'aria-labelledby': labelId } : {}))
+const countId = useId()
+/** The longest a text may be, when the field has a limit: then it is counted. */
+const longest = computed(() => (['string', 'text'].includes(props.field.type) ? props.field.maxLength : undefined))
+const said = computed(() => ({
+  'aria-required': props.field.required ? ('true' as const) : undefined,
+  'aria-describedby': [longest.value !== undefined && countId, broken.value.length && brokenId].filter(Boolean).join(' ') || undefined,
+  'aria-invalid': broken.value.length ? ('true' as const) : undefined,
+}))
+const around = computed(() => (broken.value.length && !ONE_BOX.includes(props.field.type) ? { 'aria-describedby': brokenId, role: 'group', 'aria-labelledby': labelId } : {}))
 
 const holds = computed(() => holdsComponents(props.field))
 // A Viewer reads: every control in the field is off (US-R113). A list of
@@ -137,18 +145,13 @@ function commitJson() {
 
 const scalar = computed(() => String(props.modelValue ?? ''))
 
-// datetime: the form uses a local `datetime-local` input; the stored value is
-// RFC 3339 (UTC). An unparseable stored value shows as empty rather than throwing.
-const datetimeLocal = computed(() => {
-  const d = new Date(scalar.value)
-  if (!scalar.value || Number.isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+// The arrows of a number stay within its rules. What is typed is taken as it is:
+// the rules are the API's, and never stop a draft. Whole numbers are counted
+// from the smallest, so that has to be whole too.
+const numberLimits = computed(() => {
+  const { min, max, integer } = props.field
+  return { min: integer && min !== undefined ? Math.ceil(min) : min, max, step: integer ? 1 : 'any' }
 })
-function setDatetime(v: string) {
-  const d = new Date(v)
-  set(v && !Number.isNaN(d.getTime()) ? d.toISOString() : undefined)
-}
 
 // mediaEmbed: the editor pastes a URL (or an embed snippet); the server
 // recognises the provider, normalises and stores {provider,id,url,options}.
@@ -261,7 +264,7 @@ const urlInvalid = computed(() => {
     />
     <input :aria-labelledby="labelId"
       v-else-if="field.type === 'number'"
-      v-bind="said"
+      v-bind="{ ...said, ...numberLimits }"
       class="rz-input"
       type="number"
       :value="scalar"
@@ -282,8 +285,8 @@ const urlInvalid = computed(() => {
       v-bind="said"
       class="rz-input"
       type="datetime-local"
-      :value="datetimeLocal"
-      @input="setDatetime(($event.target as HTMLInputElement).value)"
+      :value="toClock(scalar)"
+      @input="set(fromClock(($event.target as HTMLInputElement).value) || undefined)"
     />
     <template v-else-if="field.type === 'url'">
       <input :aria-labelledby="labelId"
@@ -370,6 +373,7 @@ const urlInvalid = computed(() => {
     </template>
 
     <p v-else class="rz-field__hint">{{ t('Unknown field type: {type}', { type: field.type }) }}</p>
+    <TextCount v-if="longest !== undefined" :id="countId" :value="isI18nScalar ? i18nText : scalar" :max="longest" />
     <div v-if="broken.length" :id="brokenId" class="rz-field__hint rz-field__broken">
       <p v-for="b in broken" :key="b">{{ b }}</p>
     </div>

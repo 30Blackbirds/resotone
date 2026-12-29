@@ -138,7 +138,7 @@ describe('another type', () => {
   })
   it('starts with what the API needs', () => {
     expect(typeDefaults('blocks', ['card'])).toEqual({ allow: ['card'] })
-    expect(typeDefaults('component', ['card'])).toEqual({ component: 'card' })
+    expect(typeDefaults('component', ['card'])).toEqual({})
     expect(typeDefaults('reference', [], ['page', 'post'])).toEqual({ refs: ['page'] })
     expect(typeDefaults('richtext').formatting).toHaveLength(4)
     expect(typeDefaults('asset')).toEqual({ assetKinds: ['images'], requireAlt: true })

@@ -191,13 +191,12 @@ export function titleState(draft: DraftField[], key: string): { can: boolean; on
 // Settings every type has; the rest belong to one type and go when it changes.
 const COMMON: (keyof DraftField)[] = ['key', 'was', 'name', 'label', 'help', 'required', 'group', 'width', 'showWhen']
 
-/** The settings a new field of a type starts with. */
+/** The settings a new field of a type starts with. Which component a Component
+ *  field takes is not one of them: that is for the developer to say. */
 export function typeDefaults(type: FieldType, nestable: string[] = [], contentTypes: string[] = []): Partial<Field> {
   switch (type) {
     case 'blocks':
       return { allow: [...nestable] }
-    case 'component':
-      return { component: nestable[0] }
     case 'reference':
       return { refs: contentTypes.slice(0, 1) }
     case 'richtext':

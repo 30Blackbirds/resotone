@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Field } from '~/composables/useResonans'
 import { model, pageBody } from '~/test/componentPage'
-import { band, text } from '../../../test/fake'
+import { band, richText, text } from '../../../test/fake'
 import {
   allowedIn, componentLine, copyComponent, countInside, insertAt, movePlace, newComponent, pathTo, placeAt, placesOf, randomKey, removePlace,
-  setAt, valueAt, whyNotAdd, whyNotRemove, withKeys, type Component,
+  setAt, valueAt, whyNotAdd, whyNotRemove, withKeys, type Component, type Model,
 } from './componentTree'
 
 const places = (body = pageBody()) => placesOf(body, model)
@@ -96,10 +96,10 @@ describe('changes', () => {
 
   it('adds to a list, to a list that is not there yet, and to a single component field', () => {
     const slot = place('card1').slot
-    expect(keys(unchanged((b) => insertAt(b, slot, 1, newComponent('card', 'new'))))).toEqual(['hero', 'buy', 'grid', 'card1', 'new', 'card2', 'prose', 'gone'])
+    expect(keys(unchanged((b) => insertAt(b, slot, 1, newComponent('card', [], 'new'))))).toEqual(['hero', 'buy', 'grid', 'card1', 'new', 'card2', 'prose', 'gone'])
     const [, body, footer] = model.fields
-    expect(insertAt({}, { field: body!, path: 'body' }, 0, newComponent('hero', 'new'))).toEqual({ body: [{ _type: 'hero', _key: 'new' }] })
-    expect(insertAt({}, { field: footer!, path: 'footer' }, 0, newComponent('card', 'new'))).toEqual({ footer: { _type: 'card', _key: 'new' } })
+    expect(insertAt({}, { field: body!, path: 'body' }, 0, newComponent('hero', [], 'new'))).toEqual({ body: [{ _type: 'hero', _key: 'new' }] })
+    expect(insertAt({}, { field: footer!, path: 'footer' }, 0, newComponent('card', [], 'new'))).toEqual({ footer: { _type: 'card', _key: 'new' } })
   })
 
   it('removes a component with what is inside it', () => {
@@ -154,6 +154,27 @@ describe('keys', () => {
 
 describe('a new component', () => {
   it('says nothing of the form of a text: there is one', () => {
-    expect(newComponent('rich_text', 'k')).toEqual({ _type: 'rich_text', _key: 'k' })
+    expect(newComponent('rich_text', [], 'k')).toEqual({ _type: 'rich_text', _key: 'k' })
+  })
+
+  it('has the default values of its fields, each a copy of its own, and nothing for the rest (US-R222)', () => {
+    const intro = richText(text(0))
+    const components: Model['components'] = [
+      {
+        name: 'ticket',
+        fields: [
+          { name: 'price', type: 'number', default: 0 },
+          { name: 'seated', type: 'boolean', default: false },
+          { name: 'intro', type: 'richtext', default: intro },
+          { name: 'note', type: 'string' },
+          { name: 'old', type: 'string', default: null },
+          // It can hold itself: nothing is made inside it.
+          { name: 'extra', type: 'component', component: 'ticket' },
+        ],
+      },
+    ]
+    const made = newComponent('ticket', components, 'k')
+    expect(made).toEqual({ _type: 'ticket', _key: 'k', price: 0, seated: false, intro })
+    expect(made.intro).not.toBe(intro)
   })
 })

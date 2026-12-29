@@ -328,15 +328,18 @@ const nameMessage = (why: 'empty' | 'shape' | 'taken') =>
   why === 'empty' ? t('Enter a name.') : why === 'shape' ? t('Start with a letter; then letters, digits and _ only.') : t('The component already has a field with this name.')
 
 // Add field, and the name of a copy: one dialog.
-const adding = reactive({ open: false, copyOf: '', name: '', type: 'string' as FieldType, required: false, i18n: true, tried: false })
+const adding = reactive({ open: false, copyOf: '', name: '', type: 'string' as FieldType, component: '', required: false, i18n: true, tried: false })
 const addingInfo = computed(() => types.value.find((x) => x.type === adding.type))
 const addingError = computed(() => {
   const why = adding.tried ? fieldNameProblem(adding.name, takenNames.value) : ''
   return why ? nameMessage(why) : ''
 })
+/** A Component field takes one component, and which one is never guessed. */
+const asksComponent = computed(() => !adding.copyOf && adding.type === 'component')
+const componentError = computed(() => (adding.tried && asksComponent.value && !adding.component ? t('Choose a component.') : ''))
 const offered = computed(() => types.value.filter((x) => x.offered).map((x) => ({ value: x.type, label: typeName.value[x.type] ?? x.label })))
 function startAdd() {
-  Object.assign(adding, { open: true, copyOf: '', name: '', type: 'string', required: false, i18n: true, tried: false })
+  Object.assign(adding, { open: true, copyOf: '', name: '', type: 'string', component: '', required: false, i18n: true, tried: false })
 }
 function startCopy() {
   Object.assign(adding, { open: true, copyOf: field.value!.key, name: '', tried: false })
@@ -344,7 +347,7 @@ function startCopy() {
 watch(() => adding.type, () => (adding.i18n = !!addingInfo.value?.translatedByDefault))
 function add() {
   adding.tried = true
-  if (addingError.value) return
+  if (addingError.value || componentError.value) return
   const name = adding.name.trim()
   if (adding.copyOf) {
     draft.value = duplicateField(draft.value, adding.copyOf, name)
@@ -355,6 +358,7 @@ function add() {
       ...(adding.required && { required: true }),
       ...(addingInfo.value?.translatable && adding.i18n && { i18n: true }),
       ...defaultsFor(adding.type),
+      ...(asksComponent.value && { component: adding.component }),
     })
   }
   fieldKey.value = draft.value.find((f) => f.name === name)!.key
@@ -691,6 +695,17 @@ async function remove() {
         <GTInput v-model="adding.name" :label="t('Name')" name="new-field-name" block required :error-text="addingError" />
         <template v-if="!adding.copyOf">
           <GTSelect placeholder="" v-model="adding.type" :label="t('Type')" name="new-field-type" :options="offered" />
+          <GTSelect
+            v-if="asksComponent"
+            v-model="adding.component"
+            name="new-field-component"
+            required
+            :label="t('Component')"
+            :placeholder="t('Choose a component')"
+            :options="nestable.map((name) => ({ value: name, label: name }))"
+            :help-text="nestable.length ? undefined : t('Create a nestable or universal component first')"
+            :error-text="componentError"
+          />
           <GTCheckbox v-model="adding.required" name="new-field-required" :label="t('Required')" />
           <GTCheckbox v-if="addingInfo?.translatable" v-model="adding.i18n" name="new-field-i18n" :label="t('Translated')" />
         </template>
