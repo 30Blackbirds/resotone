@@ -6,9 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -74,53 +74,64 @@ func TestPostgresRemovingAUsedChoice(t *testing.T) {
 	wantBody(t, "live", got.Body, `{"format":"tape"}`)
 }
 
-// Somebody picks the choice in document after document while it is removed. A
-// removal goes through only when it counted every document that holds it.
+// pickStore calls pick when a change is about to write the component, after it
+// has counted the documents.
+type pickStore struct {
+	components.Store
+	pick func()
+}
+
+type pickTx struct {
+	components.Tx
+	pick func()
+}
+
+func (s pickStore) Change(ctx context.Context, project uuid.UUID, fn func(components.Tx) error) error {
+	return s.Store.Change(ctx, project, func(tx components.Tx) error { return fn(pickTx{tx, s.pick}) })
+}
+
+func (t pickTx) Update(c schema.Component, ifVersion int) (schema.Component, error) {
+	t.pick()
+	return t.Tx.Update(c, ifVersion)
+}
+
+// Somebody picks the choice while it is removed. A removal goes through only
+// when it counted every document that holds it: one saved before the count asks
+// again, and one saved after it waits until the choice is gone.
 func TestPostgresRemovingAChoiceThatIsBeingPicked(t *testing.T) {
 	p := pgStores(t)
 	project := uuid.New()
 	c := withFormats(t, p, project)
 	mustDoc(t, p.docs, project, "album", "first", `{"format":"tape"}`)
-	const more = 20
-	// The model of the writer is read once: a write checked against choices
-	// that changed since is refused.
-	writer := withModel(t, p, project)
-	stored := make(chan int, 1)
-	failed := make(chan error, 1)
-	go func() {
-		n := 1
-		for i := range more {
-			_, err := p.docs.Create(writer, project, content.CreateInput{Type: "album", Slug: fmt.Sprintf("d%d", i), Title: "d", Body: json.RawMessage(`{"format":"tape"}`)})
-			if errors.Is(err, content.ErrModelChanged) {
-				break
-			}
-			if err != nil {
-				failed <- err
-				break
-			}
-			n++
-		}
-		stored <- n
-	}()
-	confirm, counted := "", 0
-	for {
-		err := saveChoices(p, project, c, confirm, "lp")
-		if err == nil {
-			break
-		}
+	refused := func(confirm string, documents int) string {
+		t.Helper()
 		var re *components.RemovedError
-		if !errors.As(err, &re) {
-			t.Fatalf("remove: %v", err)
+		if err := saveChoices(p, project, c, confirm, "lp"); !errors.As(err, &re) || re.Fields[0].Choices[0].Documents != documents {
+			t.Fatalf("remove = %v, want it refused for %d documents", err, documents)
 		}
-		confirm, counted = re.Fields[0].Confirm, re.Fields[0].Choices[0].Documents
+		return re.Fields[0].Confirm
 	}
-	held := <-stored
-	select {
-	case err := <-failed:
-		t.Fatal(err)
-	default:
+	old := refused("", 1)
+	mustDoc(t, p.docs, project, "album", "second", `{"format":"tape"}`)
+	confirm := refused(old, 2)
+
+	saved := make(chan error, 1)
+	p.svc.Store = pickStore{p.svc.Store, func() {
+		go func() {
+			_, err := p.docs.Create(context.Background(), project, content.CreateInput{Type: "album", Slug: "third", Title: "third", Body: json.RawMessage(`{"format":"tape"}`)})
+			saved <- err
+		}()
+		select {
+		case err := <-saved:
+			t.Errorf("a document was saved between the count and the removal (%v)", err)
+			saved <- err
+		case <-time.After(500 * time.Millisecond):
+		}
+	}}
+	if err := saveChoices(p, project, c, confirm, "lp"); err != nil {
+		t.Fatalf("confirmed = %v", err)
 	}
-	if counted != held {
-		t.Errorf("confirmed for %d documents, %d hold the choice", counted, held)
+	if err := <-saved; err != nil {
+		t.Errorf("the document that waited = %v", err)
 	}
 }
