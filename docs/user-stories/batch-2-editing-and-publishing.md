@@ -1035,7 +1035,7 @@ As a Publisher, I want to schedule a publish, so that a page goes live at a chos
 - **Schedule** schedules it and says "Scheduled"; **Cancel** and Esc close without scheduling (E2E, API).
 - A time in the past is refused with "Pick a time in the future" (Unit, API).
 - At the time the document is published as in US-R131, with the draft as it is then, and webhooks are called (Integration).
-- The time zone is shown in the dialog and the time is stored in UTC. [CLARIFY: the time zone is not stated; project time zone or the person's? C43] (Unit, E2E)
+- The time is on the clock of the project's time zone, or of the person's own when the project has none; the dialog says which. It is stored in UTC, and a planned page keeps its moment when the project's time zone changes (Unit, E2E). Decided.
 - Until then it shows in Activity › Waiting as "1 page is scheduled" and in the feed as "scheduled" (E2E).
 - A required field empty at the time of scheduling is blocked as in US-R132; one that becomes empty before the time makes the publish fail and the person is told (Integration). [CLARIFY: C44 what happens if the publish fails when the time comes]
 - Scheduling again replaces the earlier schedule (API). See US-R139 for seeing and cancelling. [CLARIFY: C45]
@@ -1789,7 +1789,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C40 What happens to menu items that link to an unpublished or deleted page (US-R131, US-R134, US-R152).
 - C41 List all empty required fields or only the first (US-R132).
 - C42 Required fields in other languages (US-R132).
-- C43 Time zone for Publish later (US-R133).
+- C43 Answered in US-R133: the project's time zone, else the person's own.
 - C44 What happens when a scheduled publish fails (US-R133).
 - C45 Scheduling again replaces the schedule; Unpublish and schedules (US-R133, US-R134).
 - C46 Discarded changes stay in History; webhooks not called (US-R135).

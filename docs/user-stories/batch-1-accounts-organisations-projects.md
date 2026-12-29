@@ -1141,6 +1141,7 @@ As a project member, I want to open a project, so that I can work in its editor.
 - The command palette (⌘K) lists projects of every organisation the person is in (E2E).
 - The setting holds the document, so a changed slug does not lose it. While that page is in the bin the setting counts as not made, Settings says so, and it counts again when the page is restored (API, Integration, Unit).
 - In a window narrower than 768 px the project opens on the list of content, because the document editor does not fit there yet (Unit).
+- "Time zone" in Settings is empty from the start and is chosen by a Developer or above among the IANA names, found by city; the API refuses another name. Before it is saved Settings says that no stored time changes. Dates with a time (US-R227) and Publish later (US-R133) use it (API, Unit, E2E).
 
 ```gherkin
 Scenario: Open

@@ -601,7 +601,7 @@ As a developer, I want a default value filled in on new documents, so that edito
 - The default is applied when a document or a nested component is created, at every depth, not to existing documents. A value that was sent is kept, also an empty one, and a later save fills in nothing (Unit, API).
 - The control for the default matches the field's type (a choice for Yes or no and for Option, a date picker for Date, with a time when the field has one) (Unit).
 - A default that breaks the field's own rules is refused when saving the component, also one that is not in the list the field takes its choices from (API 422, Unit). A stored default that breaks a rule because its list changed later is refused only when the default or the list of the field is changed (Unit, API).
-- For a translated field the default is copied to every language `[CLARIFY: or a default per language?]`.
+- For a translated field the one default is copied to every language (Unit). Decided: no default per language.
 
 ```gherkin
 Scenario: Default on a new document
@@ -721,9 +721,11 @@ As a developer, I want a date field with an optional time and range, so that edi
 - **Include time** is off by default; on, editors pick a date and a time (E2E).
 - **Earliest** and **Latest** are an optional range; editors can only pick within it (E2E).
 - Earliest after Latest is refused when saving the component with a message (Unit, API 422). Assumed.
-- Dates are stored in one agreed format; with time, in UTC with the project's time zone shown `[CLARIFY: how is a date with time stored and which zone does the editor show? The `date` type stores ISO 8601: a date, or a date and time with its offset]`.
+- A date is stored as ISO 8601; one with a time as an instant, with its offset. Editors see and type it on the clock of the project's time zone, which is named under the field; a project with none shows each person their own, named too (Unit, E2E). Decided. The zone is a setting of the project (US-R041), and a stored time never changes because the zone does (E2E).
 - A stored date outside a later-tightened range is flagged, not changed (Integration). See US-R209.
 - The delivery API returns ISO 8601: a date as `YYYY-MM-DD`, and a date with time with its offset (API).
+- For a date with a time, Earliest and Latest are whole days in the project's time zone, or in UTC when it has none (Unit, API). Decided.
+- An hour that clocks skip in spring is taken as the same time after the change; an hour that comes twice in autumn is the first of the two (Unit). Decided.
 
 ```gherkin
 Scenario: Range is enforced
@@ -819,13 +821,16 @@ Scenario: Choices come from a list
 - Background work: no.
 - PR: resotone 3, resotone 4, resotone 8.
 
-### US-R231 - Option with typed choices or documents of a type
-As a developer, I want to type a short fixed set of choices, or pick from the documents of one type, so that I do not need a list for everything.
-- **Choices typed here** shows inputs for the values (technical value, name per language) and the default (E2E). Not designed in the prototype; derived from the redesign ("option with inline values and default").
-- **Documents of a type** asks which content type (E2E). The delivered value is the document's id (API).
-- `[CLARIFY: "Documents of a type" overlaps with Reference to a document (US-R236). Keep both or merge? If merged, this story is reduced to typed choices.]`
+### US-R231 - Option with typed choices
+As a developer, I want to type a short fixed set of choices, so that I do not need a list for everything.
+- **Choices typed here** is a row per choice with its value and its name in each of the project's languages. Rows can be added, removed and put in order (Unit, E2E). Decided.
+- Documents of a type are no source of choices: that is Reference to a document (US-R236). Decided.
+- Names are optional. Editors see the name in the language of Studio, else in the project's main language, else the value, in the field, in Changes and in the generic preview (Unit). Decided.
+- Documents store the value and the site gets the value; the names are not in the delivery API (API). Decided.
 - Typed choices are unique in value; a duplicate is refused (Unit).
-- Removing a typed choice that documents use: warning with count, then it can be done; the value stays in the documents and stops their next publish (E2E). Decided; the warning is not built yet.
+- The value of a choice that documents use cannot be changed in Studio, only removed (Unit). Decided.
+- Removing a typed choice that documents use asks first, with the number of documents and how many are live; then it can be done. The server refuses a save that is not confirmed, and what is confirmed is what is removed: other documents by then are asked about again (Unit, API, Integration, E2E). Decided.
+- The value stays in those documents. The editor shows it as no longer a choice, and it stops their next publish (Unit, E2E). Decided.
 
 ```gherkin
 Scenario: Typed choices
@@ -836,7 +841,7 @@ Scenario: Typed choices
 
 **Operations**
 - Role: Admin.
-- API: rules in `PUT` (422 duplicate value, unknown type).
+- API: rules in `PUT` (422 duplicate value, or a name for no choice); 409 for a removed choice that documents use.
 - User feedback: inline.
 - Activity: `field.updated`.
 - Telemetry and errors: none extra.
@@ -959,7 +964,7 @@ As a developer, I want a field that points to another document, so that content 
 - A reference to a deleted document is flagged in the editor when the document with the reference is opened (Unit). Decided. The delivery API leaves it out (Integration, API). Decided.
 - A reference to an unpublished document is not delivered: the field is left out, and in a field that takes several only that entry (Integration, API). A preview leaves it out too. Decided.
 - A delivered reference has the document's id, its real type and its current slug, also when the field takes several types; `expand` adds the document (API). Decided.
-- `[CLARIFY: overlaps with Option from "Documents of a type" (US-R231).]`
+- An Option field does not take its choices from documents; this type does that (US-R231). Decided.
 
 ```gherkin
 Scenario: Reference limited to one type
@@ -2145,20 +2150,20 @@ Fields
 15. US-R219: conversion table between types.
 16. US-R220: what happens to values when Translated is switched.
 17. US-R221: required per language or default language only.
-18. US-R222: default per language or copied.
+18. US-R222: default per language or copied. Decided, see the story.
 19. US-R223: save or publish blocked; regex dialect. Decided, see the story.
 20. US-R224: confirm existing text keeps removed formatting; allowed components inside text.
 21. US-R225: Number rules (smallest, largest, step, whole numbers, decimal or float). Decided, see the story.
 22. US-R226: Yes or no tri-state; meaning of Required.
-23. US-R227: storage of date with time and time zone.
+23. US-R227: storage of date with time and time zone. Decided, see the story.
 24. US-R228: maximum number of files in a gallery; kind changes. Switching between one file and several is decided, see the story.
 25. US-R229: confirm the alt text floor rule; behaviour for existing images without alt text when the project rule is switched on. Decided, see the story.
 26. US-R230: valid combinations of Show as and several choices.
-27. US-R231: keep Documents of a type and Reference both, or merge.
+27. US-R231: keep Documents of a type and Reference both, or merge. Decided, see the story.
 28. US-R233: which components may be a single component; backfill of existing documents. The first is decided, see the story.
 29. US-R234: flag or block a link to a deleted page on publish. Decided, see the story.
 30. US-R235: the link picker design. Decided, see the story.
-31. US-R236: rules for Reference, and Option from "Documents of a type". What a site gets is decided, see the story.
+31. US-R236: rules for Reference. What a site gets, and that Option takes no documents, is decided, see the story.
 32. US-R237: subdomain matching; meaning of an empty list. Decided, see the story.
 33. US-R238: groups per component or project-wide; translated. Decided, see the story.
 34. US-R239: default width. Decided, see the story.
