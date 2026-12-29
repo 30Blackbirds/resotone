@@ -1,8 +1,13 @@
 package components
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
@@ -70,5 +75,66 @@ func TestListUsageFaults(t *testing.T) {
 	u := ListUsage{Service: &Service{Store: &faultStore{MemoryStore: f.store, extra: []content.Body{{Type: "band", Raw: []byte("{")}}}}}
 	if n, _, err := u.DocumentsHolding(f.ctx, f.project, "genres", rockValue); err != nil || n != 0 {
 		t.Fatalf("not JSON: %d, %v", n, err)
+	}
+}
+
+// failingLists answers every read with an error that is not "no such list".
+type failingLists struct{}
+
+func (failingLists) AllEntries(context.Context, uuid.UUID, string) ([]lists.Entry, error) {
+	return nil, errors.New("the lists cannot be read")
+}
+
+// A default taken from a list must be one of its values, in a new component, a
+// new field and a changed one (US-R222).
+func TestADefaultMustBeInItsList(t *testing.T) {
+	f := newFixture(t)
+	store := lists.NewMemoryStore()
+	f.svc.Lists = store
+	if _, err := store.Create(f.ctx, f.project, lists.NewList{Name: "genres", Label: "Genres"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddEntries(f.ctx, f.project, "genres", []lists.Entry{{Value: jazzValue}, {Value: popValue}}); err != nil {
+		t.Fatal(err)
+	}
+	genre := func(name, list, value string) schema.Field {
+		return schema.Field{Name: name, Type: schema.TypeEnum, List: list, Default: json.RawMessage(`"` + value + `"`)}
+	}
+	refused := func(what string, err error, field string) {
+		t.Helper()
+		if ps := settingsProblems(t, err); len(ps) != 1 || ps[0].Field != field || ps[0].Setting != "default" {
+			t.Errorf("%s: problems = %+v, want the default of %s", what, ps, field)
+		}
+	}
+
+	_, err := f.svc.Create(f.ctx, f.project, "album", schema.KindContentType, genre("genre", "genres", rockValue))
+	refused("a new component", err, "genre")
+	c, err := f.svc.Create(f.ctx, f.project, "album", schema.KindContentType, genre("genre", "genres", jazzValue), genre("mood", "genres", popValue))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.AddField(f.ctx, f.project, c.ID, genre("style", "genres", rockValue))
+	refused("a new field", err, "style")
+	_, err = f.svc.AddField(f.ctx, f.project, c.ID, genre("style", "nowhere", rockValue))
+	refused("a list that is not there", err, "style")
+
+	// The value goes out of the list. The field keeps it, also under a new name.
+	if err := store.DeleteEntry(f.ctx, f.project, "genres", jazzValue); err != nil {
+		t.Fatal(err)
+	}
+	c, err = f.svc.Save(f.ctx, f.project, c.ID, SaveInput{Version: c.Version, Fields: []FieldInput{
+		{Field: genre("style", "genres", jazzValue), RenamedFrom: "genre"},
+		{Field: genre("mood", "genres", popValue)},
+	}})
+	if err != nil {
+		t.Fatalf("a rename was stopped by the old default: %v", err)
+	}
+
+	f.svc.Lists = failingLists{}
+	if _, err := f.svc.AddField(f.ctx, f.project, c.ID, str("note")); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Errorf("Save with lists that fail = %v", err)
+	}
+	if _, err := f.svc.Create(f.ctx, f.project, "single", schema.KindContentType, genre("genre", "genres", popValue)); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Errorf("Create with lists that fail = %v", err)
 	}
 }

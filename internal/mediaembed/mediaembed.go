@@ -69,6 +69,14 @@ var hosts = map[string]string{
 	"open.qobuz.com": Qobuz, "play.qobuz.com": Qobuz, "widget.qobuz.com": Qobuz, "www.qobuz.com": Qobuz,
 }
 
+// Sites are the hosts of the canonical URLs, one for each provider: what a
+// field's allowed sites are compared with. Any other accepted host, such as
+// youtu.be, is turned into one of these.
+var Sites = []string{"bandcamp.com", "www.youtube.com", "vimeo.com", "soundcloud.com", "tidal.com", "open.qobuz.com"}
+
+// Names are the same sites as people write them.
+var Names = []string{"bandcamp.com", "youtube.com", "vimeo.com", "soundcloud.com", "tidal.com", "qobuz.com"}
+
 func fail(format string, a ...any) (Embed, error) {
 	return Embed{}, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }

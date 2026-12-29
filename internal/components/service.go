@@ -3,6 +3,7 @@ package components
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -21,6 +23,12 @@ type Service struct {
 	// Changed is told after a change commits, so a cached registry of the
 	// project is dropped at once (US-R208). nil is allowed.
 	Changed func(project uuid.UUID)
+	// Lists reads the entries of a project's list, so that a default value
+	// taken from one is among them (US-R222). nil: such a default is not
+	// checked.
+	Lists interface {
+		AllEntries(ctx context.Context, project uuid.UUID, list string) ([]lists.Entry, error)
+	}
 }
 
 // Usage says where a component is used (US-R206).
@@ -142,12 +150,16 @@ func nameUsed(all []schema.Component, name string, except uuid.UUID) bool {
 func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, kind schema.Kind, fields ...schema.Field) (schema.Component, error) {
 	c := schema.Component{Name: name, Kind: kind, Fields: append([]schema.Field{}, fields...)}
 	var out schema.Component
-	err := s.change(ctx, project, func(tx Tx) error {
+	listHas, err := s.listValues(ctx, project, c.Fields)
+	if err != nil {
+		return out, err
+	}
+	err = s.change(ctx, project, func(tx Tx) error {
 		all, err := tx.Components()
 		if err != nil {
 			return err
 		}
-		if err := schema.CheckComponent(all, c); err != nil {
+		if err := schema.CheckSettings(all, c, schema.SettingsInputs{ListHas: listHas}); err != nil {
 			return err
 		}
 		if nameUsed(all, name, uuid.Nil) {
@@ -404,7 +416,15 @@ func (s *Service) Delete(ctx context.Context, project, id uuid.UUID) error {
 // first, once the save confirms the files that go.
 func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput) (schema.Component, error) {
 	var out schema.Component
-	err := s.change(ctx, project, func(tx Tx) error {
+	fields := make([]schema.Field, len(in.Fields))
+	for i, f := range in.Fields {
+		fields[i] = f.Field
+	}
+	listHas, err := s.listValues(ctx, project, fields)
+	if err != nil {
+		return out, err
+	}
+	err = s.change(ctx, project, func(tx Tx) error {
 		all, err := tx.Components()
 		if err != nil {
 			return err
@@ -427,7 +447,11 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		} else {
 			c.ListColumns = renamed(c.ListColumns, renames)
 		}
-		if err := schema.CheckComponent(all, c); err != nil {
+		was := make(map[string]string, len(renames))
+		for _, r := range renames {
+			was[r[1]] = r[0]
+		}
+		if err := schema.CheckSettings(all, c, schema.SettingsInputs{Renamed: was, ListHas: listHas}); err != nil {
 			return err
 		}
 		if err := checkLoss(tx, c, all, in.Fields); err != nil {
@@ -456,6 +480,31 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		return err
 	})
 	return out, err
+}
+
+// listValues reads the lists that the default values of fields are taken from,
+// and answers which values they have. It runs before the change's transaction:
+// a second connection asked for inside one can wait for itself. A list the
+// project does not have has no values.
+func (s *Service) listValues(ctx context.Context, project uuid.UUID, fields []schema.Field) (func(list, value string) bool, error) {
+	if s.Lists == nil {
+		return nil, nil
+	}
+	values := map[string]map[string]bool{}
+	for _, f := range fields {
+		if f.List == "" || len(f.Default) == 0 || values[f.List] != nil {
+			continue
+		}
+		entries, err := s.Lists.AllEntries(ctx, project, f.List)
+		if err != nil && !errors.Is(err, lists.ErrNotFound) {
+			return nil, err
+		}
+		values[f.List] = make(map[string]bool, len(entries))
+		for _, e := range entries {
+			values[f.List][e.Value] = true
+		}
+	}
+	return func(list, value string) bool { return values[list][value] }, nil
 }
 
 // mergeFields lays the input over the stored fields: the result is the input

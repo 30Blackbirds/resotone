@@ -400,6 +400,48 @@ func TestBuildEnvelopePassthroughs(t *testing.T) {
 	}
 }
 
+// A date is a day and a date with time is an instant with its offset, both in
+// ISO 8601 as they are stored, also inside a component (US-R227 AC-6).
+func TestDatesAreServedAsISO8601(t *testing.T) {
+	dates := []schema.Field{
+		{Name: "day", Type: schema.TypeDate},
+		{Name: "doors", Type: schema.TypeDate, IncludeTime: true},
+	}
+	r := schema.Build([]schema.Component{
+		{Name: "concert", Kind: schema.KindContentType, Fields: append([]schema.Field{{Name: "next", Type: schema.TypeComponent, Component: "night"}}, dates...)},
+		{Name: "night", Kind: schema.KindNestable, Fields: dates},
+	})
+	ctx := context.Background()
+	s := content.NewMemoryStore()
+	d, err := s.Create(ctx, tenantA, content.CreateInput{
+		Type: "concert", Slug: "c", Title: testfake.Venue(0).Name,
+		Body: json.RawMessage(`{"day":"2027-01-31","doors":"2027-01-31T18:30:00.000Z","next":{"_type":"night","day":"2028-02-29","doors":"2028-02-29T20:00:00+01:00"}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, tenantA, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec := get(NewRouter(Deps{TrustHeaderWithoutToken: true, Schemas: schema.Static{R: r}, Store: s}), "/delivery/v1/concert/c", "", tenantA.String())
+	type night struct{ Day, Doors string }
+	var env struct {
+		Data struct {
+			night
+			Next night
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("%d %s: %v", rec.Code, rec.Body, err)
+	}
+	if got := env.Data.night; got != (night{"2027-01-31", "2027-01-31T18:30:00.000Z"}) {
+		t.Errorf("the document's dates = %+v", got)
+	}
+	if got := env.Data.Next; got != (night{"2028-02-29", "2028-02-29T20:00:00+01:00"}) {
+		t.Errorf("the component's dates = %+v", got)
+	}
+}
+
 // A value in neither the requested nor the default locale used to come from
 // Go's random map order: one request answered DE, the next FR, under the same
 // ETag (measured: 760 / 126 / 114 of 1000). Every request must now get the

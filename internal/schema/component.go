@@ -99,11 +99,15 @@ func Empty() *Registry {
 // Build makes a registry from a project's components. It does not check the
 // field settings (CheckComponents does that when a component is saved), so a
 // project whose stored model has drifted still loads: a document is flagged,
-// never made unreadable (US-R209).
+// never made unreadable (US-R209). Its types have each default in the form it is
+// filled in with, so an editor that fills one in need not know how it is typed.
 func Build(components []Component) *Registry {
 	r := Empty()
 	for _, c := range components {
 		active := c.ActiveFields()
+		for i, f := range active {
+			active[i].Default = defaultOf(f)
+		}
 		if c.Kind.IsDocument() {
 			dt := DocType{
 				Type:      c.Name,

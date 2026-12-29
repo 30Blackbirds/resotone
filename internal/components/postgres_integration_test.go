@@ -13,11 +13,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
 
@@ -26,6 +29,7 @@ type pg struct {
 	store    *components.PostgresStore
 	docs     *content.PostgresStore
 	migrator *components.PostgresStore
+	app      *pgxpool.Pool
 }
 
 func pgStores(t *testing.T) pg {
@@ -42,6 +46,7 @@ func pgStores(t *testing.T) pg {
 		store:    st,
 		docs:     content.NewPostgresStore(app),
 		migrator: components.NewPostgresStore(pool),
+		app:      app,
 	}
 }
 
@@ -438,5 +443,43 @@ func TestPostgresUsageCounts(t *testing.T) {
 	}
 	if len(got) != len(want) {
 		t.Errorf("listed %d components, want %d", len(got), len(want))
+	}
+}
+
+// The list a default is taken from is read from the same database, and a stored
+// default, which jsonb writes with other spaces, is not a changed one.
+func TestPostgresADefaultMustBeInItsList(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	project := uuid.New()
+	store := lists.NewPostgresStore(p.app)
+	p.svc.Lists = store
+	in, out := testfake.Tag(4), testfake.Tag(6)
+	if _, err := store.Create(ctx, project, lists.NewList{Name: "genres", Label: "Genres"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddEntries(ctx, project, "genres", []lists.Entry{{Value: in, Names: map[string]string{}}, {Value: out, Names: map[string]string{}}}); err != nil {
+		t.Fatal(err)
+	}
+	genres := func(values ...string) schema.Field {
+		raw, err := json.Marshal(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return schema.Field{Name: "genres", Type: schema.TypeEnum, List: "genres", Multiple: true, Default: raw}
+	}
+	c := mustCreate(t, p.svc, project, "album", schema.KindContentType)
+	c = mustAdd(t, p.svc, project, c.ID, genres(in, out))
+	if err := store.DeleteEntry(ctx, project, "genres", out); err != nil {
+		t.Fatal(err)
+	}
+	c = mustAdd(t, p.svc, project, c.ID, field("note", schema.TypeString))
+
+	_, err := p.svc.Save(ctx, project, c.ID, components.SaveInput{Version: c.Version, Fields: []components.FieldInput{
+		{Field: genres(out)}, {Field: field("note", schema.TypeString)},
+	}})
+	var se *schema.SettingsError
+	if !errors.As(err, &se) || se.Problems[0].Field != "genres" || se.Problems[0].Setting != "default" {
+		t.Fatalf("a changed default that is not in the list = %v", err)
 	}
 }
