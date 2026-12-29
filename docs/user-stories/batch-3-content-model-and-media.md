@@ -900,18 +900,19 @@ Scenario: One seo component in every page
 ### US-R234 - Rules for Link
 As a developer, I want to say which kinds of link a field accepts, so that editors link only to what makes sense.
 - **Can link to**: Pages in this project, Web addresses (both on by default), Email, Files from Media (E2E). At least one must be on (Unit).
-- **Allow opening in a new tab** is on by default (E2E).
+- **Allow opening in a new tab** is on in a new field; a field that exists keeps what it has (Unit). Decided.
 - A link to a page is stored by the document's id and follows renames and moves of that page (Integration, API).
-- A link to a page that is later deleted is flagged in the editor (E2E). `[CLARIFY: and on publish? Not stated.]`
+- A link to a page that is later deleted is flagged in the editor (E2E). `[CLARIFY: and on publish? Not stated.]` A site does not get it: a link to a page that is not published, is in the bin or is gone, or to a file that is gone, is left out, as in a rich text and a menu (Integration, API). Decided.
 - A web address must be a valid URL, an email a valid address (Unit).
 - A link to a file from Media follows the file if it is replaced (US-R288) (Integration).
-- The delivery API returns the link with its kind, target and the new-tab flag (API).
+- The delivery API returns the link with its kind, target and the new-tab flag, and where it leads: `href` for a web address, an email and a file, `page` with id, type and current slug for a page; the same as a link in a rich text, at every depth (Unit, API). Decided.
 
 ```gherkin
 Scenario: Link to a page follows a rename
   Given "hero.link" points to the page "Midnat Havn"
   When an editor renames the page's slug
-  Then the link still opens "Midnat Havn" and the delivered URL is the new slug
+  And publishes the page
+  Then the link still opens "Midnat Havn" and is delivered with the new slug
 ```
 
 **Operations**
@@ -950,8 +951,9 @@ As a developer, I want a field that points to another document, so that content 
 - The type **Reference to a document** is in Add field and exists in Resotone (`reference`); the prototype's field settings has no case for it (gap).
 - Assumed: the Rules tab says which content types may be referenced (one or several) (E2E). `[CLARIFY: the use case is "not designed". Confirm rules: allowed content types; allow several; show as.]`
 - The stored value is the document's id; the editor shows its title and lamp (E2E).
-- A reference to a deleted document is flagged in the editor (E2E). `[CLARIFY: and what does the delivery API return?]`
-- A reference to an unpublished document is not delivered in published mode `[CLARIFY: or delivered as null?]` (API).
+- A reference to a deleted document is flagged in the editor (E2E). The delivery API leaves it out (Integration, API). Decided.
+- A reference to an unpublished document is not delivered: the field is left out, and in a field that takes several only that entry (Integration, API). A preview leaves it out too. Decided.
+- A delivered reference has the document's id, its real type and its current slug, also when the field takes several types; `expand` adds the document (API). Decided.
 - `[CLARIFY: overlaps with Option from "Documents of a type" (US-R231).]`
 
 ```gherkin
@@ -2149,9 +2151,9 @@ Fields
 26. US-R230: valid combinations of Show as and several choices.
 27. US-R231: keep Documents of a type and Reference both, or merge.
 28. US-R233: which components may be a single component; backfill of existing documents.
-29. US-R234: flag or block a link to a deleted page.
+29. US-R234: flag or block a link to a deleted page on publish. What a site gets is decided, see the story.
 30. US-R235: the link picker design.
-31. US-R236: rules, delivery behaviour and deleted or unpublished targets for Reference.
+31. US-R236: rules for Reference, and Option from "Documents of a type". What a site gets is decided, see the story.
 32. US-R237: subdomain matching; meaning of an empty list.
 33. US-R238: groups per component or project-wide; translated. Decided, see the story.
 34. US-R239: default width. Decided, see the story.

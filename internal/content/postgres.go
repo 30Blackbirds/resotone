@@ -31,6 +31,9 @@ func tagError(err error) error {
 
 const documentColumns = `id, tenant_id, dataset, type, slug, title, body, status, version, published_at, created_at, updated_at, deleted_at, tags, folder_id`
 
+// columnsWithoutBody is documentColumns with an empty body (ListFilter.NoBody).
+var columnsWithoutBody = strings.Replace(documentColumns, " body,", " '{}'::jsonb as body,", 1)
+
 // PostgresStore is the persistent, RLS-backed Store. Every operation runs in a
 // transaction that first sets the tenant GUC (set_config('app.tenant_id', …,
 // is_local=true)), so the documents_tenant_isolation RLS policy scopes all rows
@@ -113,6 +116,10 @@ func listConds(f ListFilter) ([]string, *query.Builder) {
 		args = append(args, f.Status)
 		conds = append(conds, fmt.Sprintf("status = $%d", len(args)))
 	}
+	if len(f.IDs) > 0 {
+		args = append(args, f.IDs)
+		conds = append(conds, fmt.Sprintf("id = any($%d::uuid[])", len(args)))
+	}
 	if len(f.Tags) > 0 {
 		args = append(args, f.Tags)
 		conds = append(conds, fmt.Sprintf("tags @> $%d::text[]", len(args)))
@@ -151,7 +158,11 @@ func listQuery(f ListFilter) (string, []any) {
 		cond, args = afterCond(f.Order, *f.After, args)
 		conds = append(conds, cond)
 	}
-	q := "select " + documentColumns + documentsFrom + strings.Join(conds, " and ") + " order by " + order
+	columns := documentColumns
+	if f.NoBody {
+		columns = columnsWithoutBody
+	}
+	q := "select " + columns + documentsFrom + strings.Join(conds, " and ") + " order by " + order
 	if f.Limit > 0 {
 		args = append(args, f.Limit)
 		q += fmt.Sprintf(" limit $%d", len(args))

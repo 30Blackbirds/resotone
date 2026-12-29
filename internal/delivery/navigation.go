@@ -22,7 +22,7 @@ import (
 // the menu is served.
 
 // resolveNavigation replaces the items of every navigation field in env.Data.
-func (h *Handlers) resolveNavigation(ctx context.Context, tid uuid.UUID, env Envelope, dt schema.DocType) error {
+func (h *Handlers) resolveNavigation(ctx context.Context, tid uuid.UUID, env Envelope, reg *schema.Registry, dt schema.DocType) error {
 	for _, f := range dt.Fields {
 		if f.Type != schema.TypeNavigation {
 			continue
@@ -33,7 +33,7 @@ func (h *Handlers) resolveNavigation(ctx context.Context, tid uuid.UUID, env Env
 		}
 		items := make([]any, 0, len(raw))
 		for _, el := range raw {
-			item, err := h.navigationItem(ctx, tid, el)
+			item, err := h.navigationItem(ctx, tid, reg, el)
 			if err != nil {
 				return err
 			}
@@ -48,7 +48,7 @@ func (h *Handlers) resolveNavigation(ctx context.Context, tid uuid.UUID, env Env
 
 // navigationItem is one stored item as the site gets it, or nil when it is
 // left out.
-func (h *Handlers) navigationItem(ctx context.Context, tid uuid.UUID, el any) (map[string]any, error) {
+func (h *Handlers) navigationItem(ctx context.Context, tid uuid.UUID, reg *schema.Registry, el any) (map[string]any, error) {
 	obj, _ := el.(map[string]any)
 	link, _ := obj["link"].(map[string]any)
 	kind, _ := link["kind"].(string)
@@ -68,7 +68,7 @@ func (h *Handlers) navigationItem(ctx context.Context, tid uuid.UUID, el any) (m
 		if err != nil {
 			return nil, err
 		}
-		out["page"] = pageRef(d)
+		out["page"] = pageRef(reg, d)
 	default:
 		return nil, nil
 	}
@@ -88,5 +88,5 @@ func (h *Handlers) withNavigation(ctx context.Context, tid uuid.UUID, env Envelo
 	if !ok {
 		return nil
 	}
-	return h.resolveNavigation(ctx, tid, env, dt)
+	return h.resolveNavigation(ctx, tid, env, reg, dt)
 }

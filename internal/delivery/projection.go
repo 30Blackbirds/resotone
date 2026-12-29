@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -66,48 +67,97 @@ func parseFields(reg *schema.Registry, typ, raw string, exp *expandTree) (*proje
 		if path == "*" {
 			return &projection{}, ""
 		}
-		if msg := root.add(reg, dt.Fields, strings.Split(path, "."), fmt.Sprintf("type %q", typ), true, exp); msg != "" {
+		at := []level{{dt.Fields, fmt.Sprintf("type %q", typ), true}}
+		if msg := root.add(reg, at, strings.Split(path, "."), exp); msg != "" {
 			return nil, msg
 		}
 	}
 	return root, ""
 }
 
-// add selects path below p, checking each segment against fields.
-func (p *projection) add(reg *schema.Registry, fields []schema.Field, path []string, owner string, top bool, exp *expandTree) string {
-	name := path[0]
-	f, ok := findField(fields, name)
-	switch {
-	case ok:
-	case top && name == "title":
-		// The title is a document column that every envelope surfaces in data.
-		f = schema.Field{Name: "title", Type: schema.TypeString}
-	case name == "":
-		return "fields: an empty name (check for a stray comma or dot)"
-	default:
-		return fmt.Sprintf("fields: unknown field %q on %s", name, owner)
+// level is where a path has come to: the fields of a content type, or of the
+// items of an array. A reference that takes several types leads to one of each,
+// and a name is right when one of them has it.
+type level struct {
+	fields []schema.Field
+	owner  string
+	doc    bool // a document, which also has a title
+}
+
+// targets are the content types a reference field may name.
+func targets(reg *schema.Registry, f schema.Field) []level {
+	var out []level
+	for _, typ := range schema.RefsOf(f) {
+		if dt, ok := reg.DocType(typ); ok {
+			out = append(out, level{dt.Fields, fmt.Sprintf("type %q (the target of %s)", typ, f.Name), true})
+		}
 	}
-	existing, seen := p.fields[name]
-	if len(path) == 1 {
+	return out
+}
+
+// merge adds the levels of more that at does not have yet. Types that refer to
+// each other would otherwise double the work with every step of a path.
+func merge(at, more []level) []level {
+	for _, m := range more {
+		if !slices.ContainsFunc(at, func(l level) bool { return l.owner == m.owner && l.doc && m.doc }) {
+			at = append(at, m)
+		}
+	}
+	return at
+}
+
+// add selects path below p, checking each segment against the fields of at.
+func (p *projection) add(reg *schema.Registry, at []level, path []string, exp *expandTree) string {
+	name := path[0]
+	if name == "" {
+		return "fields: an empty name (check for a stray comma or dot)"
+	}
+	var (
+		below []level // the items of an array, or the documents of a reference that is expanded
+		known bool
+		msg   string
+	)
+	refuse := func(format string, args ...any) {
+		msg = fmt.Sprintf("fields: "+format, args...)
+	}
+	for _, l := range at {
+		f, ok := findField(l.fields, name)
+		if !ok && l.doc && name == "title" {
+			// The title is a document column that every envelope surfaces in data.
+			f, ok = schema.Field{Name: "title", Type: schema.TypeString}, true
+		}
+		if !ok {
+			if msg == "" { // another type can say more
+				refuse("unknown field %q on %s", name, l.owner)
+			}
+			continue
+		}
+		known = true
+		if len(path) == 1 {
+			break
+		}
+		switch {
+		case f.Type == schema.TypeArray && len(f.Of) > 0:
+			below = append(below, level{f.Of, "the items of " + name, false})
+		case f.Type == schema.TypeReference:
+			to := targets(reg, f)
+			if sub := exp.child(name); sub == nil || !sub.here || len(to) == 0 {
+				refuse("%s is a reference; add it to expand to select inside it", name)
+				continue
+			}
+			below = merge(below, to)
+		default:
+			refuse("%s is a %s field and has no fields below it", name, f.Type)
+		}
+	}
+	if len(path) == 1 && known {
 		p.fields[name] = nil // the whole field; wins over a narrower selection
 		return ""
 	}
-	// What lies below the field: the items of an array of objects, or the
-	// document a reference names when the request expands it.
-	var below []schema.Field
-	belowOwner, belowTop := "the items of "+name, false
-	switch {
-	case f.Type == schema.TypeArray && len(f.Of) > 0:
-		below = f.Of
-	case f.Type == schema.TypeReference:
-		target, known := reg.DocType(f.Ref)
-		if sub := exp.child(name); sub == nil || !sub.here || !known {
-			return fmt.Sprintf("fields: %s is a reference; add it to expand to select inside it", name)
-		}
-		below, belowOwner, belowTop = target.Fields, fmt.Sprintf("type %q (the target of %s)", f.Ref, name), true
-	default:
-		return fmt.Sprintf("fields: %s is a %s field and has no fields below it", name, f.Type)
+	if len(below) == 0 {
+		return msg
 	}
+	existing, seen := p.fields[name]
 	if seen && existing == nil {
 		return "" // the whole field is already selected
 	}
@@ -115,7 +165,7 @@ func (p *projection) add(reg *schema.Registry, fields []schema.Field, path []str
 		existing = &projection{fields: map[string]*projection{}}
 		p.fields[name] = existing
 	}
-	return existing.add(reg, below, path[1:], belowOwner, belowTop, exp.child(name))
+	return existing.add(reg, below, path[1:], exp.child(name))
 }
 
 func findField(fields []schema.Field, name string) (schema.Field, bool) {
@@ -127,14 +177,12 @@ func findField(fields []schema.Field, name string) (schema.Field, bool) {
 	return schema.Field{}, false
 }
 
-// prune cuts a resolved array of objects down to the selected item fields.
-// Editor meta keys (_key, _type) stay, as they do everywhere else.
-func (p *projection) prune(v any) any {
-	if p == nil || p.fields == nil {
-		return v
-	}
+// prune cuts the resolved value of an array of objects down to the selected
+// item fields. Editor meta keys (_key, _type) stay, as they do everywhere else.
+// A reference stays whole: what is selected below it is cut where it is expanded.
+func (p *projection) prune(f schema.Field, v any) any {
 	arr, ok := v.([]any)
-	if !ok {
+	if p == nil || p.fields == nil || f.Type != schema.TypeArray || !ok {
 		return v
 	}
 	out := make([]any, 0, len(arr))
@@ -149,7 +197,8 @@ func (p *projection) prune(v any) any {
 			if strings.HasPrefix(k, "_") {
 				kept[k] = val
 			} else if sub, ok := p.fields[k]; ok {
-				kept[k] = sub.prune(val)
+				item, _ := findField(f.Of, k)
+				kept[k] = sub.prune(item, val)
 			}
 		}
 		out = append(out, kept)

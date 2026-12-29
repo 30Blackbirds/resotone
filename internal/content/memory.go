@@ -92,6 +92,9 @@ func (s *MemoryStore) selectDocs(ctx context.Context, tenantID uuid.UUID, f List
 		if f.Where != nil && !f.Where.Match(queryDoc(d), env) {
 			continue
 		}
+		if f.NoBody {
+			d.Body = json.RawMessage(`{}`)
+		}
 		out = append(out, readDoc(ctx, d))
 	}
 	return out
@@ -135,6 +138,9 @@ func (f ListFilter) matches(d Document) bool {
 		return false
 	}
 	if f.Status != "" && d.Status != f.Status {
+		return false
+	}
+	if len(f.IDs) > 0 && !slices.Contains(f.IDs, d.ID) {
 		return false
 	}
 	if !d.HasTags(f.Tags) {

@@ -1322,7 +1322,7 @@ Both are 404 for a type that is not a singleton. `singleton` is a reserved type 
 the document directly instead of a list.
 
 Field types: `string · text · richtext · number · boolean · date · datetime · url · enum ·
-asset · reference · blocks · array`.
+asset · link · reference · blocks · array`.
 
 - `richtext` — [Portable Text](docs/api/rich-text.md), an array of blocks; one per language when `i18n`.
   A string is a 422. Until 5.0 it was HTML: [upgrading](docs/api/upgrade-5.0.md).
@@ -1359,8 +1359,12 @@ asset · reference · blocks · array`.
 - **`_key` on components.** The server gives the components in a `blocks` or `component` field no key.
   Studio does: it writes a `_key` on each one when it saves a document, and a copy of a component gets
   new keys at every depth. A component written through the API may carry its own.
-- A `reference` inside an array item is validated and delivered like a top-level one
-  (`{ref:{id,type}}`), and an `asset` is resolved the same way.
+- `link` — `{kind, target, newTab}` to a page, a web address, an email address or a file. `reference` —
+  the id of another document. Delivery adds where a link leads (`href`, or `page: {id, type, slug}`) and
+  gives a reference as `{ref: {id, type, slug}}`. One to a document that is not published is left
+  out. See [Links and references](docs/api/links-and-references.md).
+- A `reference` or `link` inside an array item is validated and delivered like a top-level one, and an
+  `asset` is resolved the same way.
 - `mediaEmbed` — a player from Bandcamp, YouTube, Vimeo, SoundCloud, Tidal or Qobuz. Write a pasted
   URL or an `<iframe>` embed snippet (or send the stored object back); it is stored and delivered as
   `{provider, id, url, options}`. See [Media embeds](#media-embeds). Also available as the

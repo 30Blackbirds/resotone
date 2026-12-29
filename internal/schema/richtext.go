@@ -194,7 +194,7 @@ func richArray(b map[string]any, name, path string) ([]any, error) {
 // Portable Text tools write is taken too.
 func validateRichLink(def map[string]any, path string) error {
 	if _, set := def["kind"]; !set {
-		if href, ok := def["href"].(string); !ok || !safeAddress(href) {
+		if href, ok := def["href"].(string); !ok || !SafeAddress(href) {
 			return richErr(path, "is a link and needs kind and target, or an href; an address starts with http://, https:// or mailto:")
 		}
 		return safeAddresses(def, path)
@@ -208,7 +208,7 @@ func validateRichLink(def map[string]any, path string) error {
 	if err := validateLinkShape(link, path); err != nil {
 		return fmt.Errorf("%w: %s", ErrRichText, strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
 	}
-	if target := link["target"].(string); link["kind"] == LinkURL && !safeAddress(target) {
+	if target := link["target"].(string); link["kind"] == LinkURL && !SafeAddress(target) {
 		return richErr(path+".target", "must start with http://, https:// or mailto:")
 	}
 	return safeAddresses(def, path)
@@ -216,15 +216,15 @@ func validateRichLink(def map[string]any, path string) error {
 
 var safeHref = regexp.MustCompile(`(?i)^(?:https?://|mailto:)[^\s\x00-\x1f\x7f]+$`)
 
-// safeAddress reports whether an address may be a link's: absolute, and with a
+// SafeAddress reports whether an address may be a link's: absolute, and with a
 // scheme that opens a page or a mail and runs nothing.
-func safeAddress(s string) bool { return safeHref.MatchString(s) }
+func SafeAddress(s string) bool { return safeHref.MatchString(s) }
 
 // addressKeys are the names under which an object holds an address a site puts
 // in a link, a frame or an image. An href is always a link, so it follows the
 // link rule; the others may be relative, but never have another scheme.
 var addressKeys = map[string]func(string) bool{
-	"href": safeAddress, "url": safeOrRelative, "src": safeOrRelative,
+	"href": SafeAddress, "url": safeOrRelative, "src": safeOrRelative,
 }
 
 var hasScheme = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
@@ -237,7 +237,7 @@ func safeOrRelative(s string) bool {
 		}
 		return r
 	}, s)
-	return !hasScheme.MatchString(plain) || safeAddress(plain)
+	return !hasScheme.MatchString(plain) || SafeAddress(plain)
 }
 
 // safeAddresses refuses an object that holds an unsafe address, at any depth.

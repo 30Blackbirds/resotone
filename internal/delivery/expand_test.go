@@ -180,15 +180,16 @@ func TestExpandInsideArrayItems(t *testing.T) {
 	}
 	for i, why := range map[int]string{
 		1: "a draft", 2: "a deleted document", 3: "another tenant's document", 5: "an id that is not a uuid",
-		6: "a published document of another type than the field declares",
 	} {
-		target, _ := dig(t, links, i, "target").(map[string]any)
-		if target == nil || target["ref"] == nil {
-			t.Errorf("links[%d] lost its ref: %v", i, links[i])
+		if target, has := links[i].(map[string]any)["target"]; has {
+			t.Errorf("links[%d] names %s: %v", i, why, target)
 		}
-		if target["document"] != nil {
-			t.Errorf("links[%d] expanded %s: %v", i, why, target["document"])
-		}
+	}
+	// A published document of another type than the field declares is named, as
+	// what it is, and not expanded.
+	other := dig(t, links, 6, "target").(map[string]any)
+	if other["document"] != nil || dig(t, other, "ref", "type") != "article" || dig(t, other, "ref", "slug") != "plain" {
+		t.Errorf("links[6] = %v, want the article's ref alone", other)
 	}
 	if _, has := links[4].(map[string]any)["target"]; has {
 		t.Errorf("links[4] has no target, got %v", links[4])
@@ -206,9 +207,8 @@ func TestExpandTenantIsolation(t *testing.T) {
 	if body == nil {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	cat := dig(t, body, "data", "category").(map[string]any)
-	if cat["document"] != nil || strings.Contains(rec.Body.String(), "News") {
-		t.Errorf("tenant B was handed tenant A's document: %s", rec.Body.String())
+	if cat, has := dig(t, body, "data").(map[string]any)["category"]; has || strings.Contains(rec.Body.String(), "News") || strings.Contains(rec.Body.String(), fx.ids["news"]) {
+		t.Errorf("tenant B was handed tenant A's document (%v): %s", cat, rec.Body.String())
 	}
 	// Positive control: the same expansion resolves for the owner.
 	own, _ := fx.doc(t, tenantA, "/delivery/v1/article/root?expand=category")

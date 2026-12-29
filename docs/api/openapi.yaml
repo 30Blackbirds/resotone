@@ -185,8 +185,8 @@ components:
       description: 'Comma-separated paths to reference fields to resolve, for example
         `category,items.product.offers.shop`. Each reference on the path gets the referenced document
         as `document` next to its `ref`. A path follows at most 4 references; one request expands at
-        most 500 documents (more is a 400). Only a published, not-deleted document of the declared
-        type in the same tenant is expanded; any other reference keeps only its `ref`. A name the
+        most 500 documents (more is a 400). Only a published, not-deleted document of a declared
+        type in the same tenant is expanded; a document of another type keeps only its `ref`. A name the
         schema does not declare, or that is not a reference, is a 400. On the list, `expand` needs
         `fields`. On `course`, an `expand` containing `modules` keeps its older meaning (the module and
         lesson tree). See docs/api/delivery-query.md.'
@@ -692,15 +692,61 @@ components:
             type: string
         data:
           type: object
-          description: The fields by name. A `richtext` field is a RichText.
+          description: The fields by name. A `richtext` field is a RichText, a `link` field a Link and
+            a `reference` field a Reference, or a list of them. A link or reference to what is not
+            published, or is gone, is left out.
         components:
           type: array
-          description: The components in order. A `richtext` field of one is a RichText.
+          description: The components in order. The fields of one are as in `data`.
           items:
             type: object
         localeFallback:
           type: boolean
           description: Present and true when a field fell back to the default locale.
+    Link:
+      description: A link field as delivered (docs/api/links-and-references.md). `kind`, `target` and
+        `newTab` are as stored. The field is left out when it leads nowhere.
+      type: object
+      required: [kind, target]
+      properties:
+        kind:
+          type: string
+          enum: [page, url, email, asset]
+        target:
+          type: string
+          description: The id of the page or the file, the web address or the email address.
+        newTab:
+          type: boolean
+        href:
+          type: string
+          description: Where a `url`, `email` or `asset` link leads; for a file its address now. Left
+            out when a `url` target is not an http, https or mailto address.
+        page:
+          $ref: '#/components/schemas/DocumentRef'
+    Reference:
+      description: A reference field as delivered. The field, or the entry of a list, is left out when
+        the document is not published or is gone.
+      type: object
+      required: [ref]
+      properties:
+        ref:
+          $ref: '#/components/schemas/DocumentRef'
+        document:
+          description: The document's own envelope, only where `expand` names the field.
+          type: object
+    DocumentRef:
+      description: A published document that is pointed to, with the address it has now.
+      type: object
+      required: [id, type, slug]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        slug:
+          type: string
     RichText:
       description: Portable Text, the one form of a rich text (docs/api/rich-text.md). A string of
         HTML, as before 5.0, is refused with 422 and code invalid_value. Items of another _type are
@@ -784,8 +830,10 @@ components:
           format: date-time
         summary:
           description: From the document's `summary`, `description` or `excerpt` field, in that order.
-        author: {}
-        category: {}
+        author:
+          description: The document's `author` field; a reference is a Reference.
+        category:
+          description: The document's `category` field; a reference is a Reference.
         thumbnail:
           type: object
           required: [url]

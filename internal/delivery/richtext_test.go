@@ -185,3 +185,11 @@ type unreadablePages struct{ *content.MemoryStore }
 func (unreadablePages) Get(context.Context, uuid.UUID, uuid.UUID) (content.Document, error) {
 	return content.Document{}, errPages
 }
+
+// List fails when it is asked for the pages that are linked to.
+func (u unreadablePages) List(ctx context.Context, tenant uuid.UUID, f content.ListFilter) ([]content.Document, error) {
+	if len(f.IDs) > 0 {
+		return nil, errPages
+	}
+	return u.MemoryStore.List(ctx, tenant, f)
+}

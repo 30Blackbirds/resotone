@@ -246,7 +246,7 @@ func (c *htmlConverter) node(n *html.Node, in *inlineState) {
 
 func (c *htmlConverter) anchor(n *html.Node, in *inlineState) {
 	for _, a := range n.Attr {
-		if href := strings.TrimSpace(a.Val); a.Key == "href" && safeAddress(href) {
+		if href := strings.TrimSpace(a.Val); a.Key == "href" && SafeAddress(href) {
 			next := inlineState{}
 			if in != nil {
 				next = *in

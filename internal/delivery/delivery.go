@@ -336,8 +336,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		// so a list can carry bodies; without it, the summary it always was.
 		items := make([]Envelope, 0, len(docs))
 		x := h.newExpander(r.Context(), tid, locale)
-		for _, d := range docs {
-			env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, x.res, sel)
+		for _, env := range x.envelopes(docs, sel) {
 			if env.err != nil {
 				h.writeErr(w, env.err)
 				return
@@ -353,9 +352,12 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		resp["items"] = items
 	} else {
 		items := make([]map[string]any, 0, len(docs))
-		for _, d := range docs {
-			env := BuildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, Resolver{Assets: h.assets})
-			items = append(items, summarize(d, env))
+		for i, env := range h.newExpander(r.Context(), tid, locale).envelopes(docs, summaryFields) {
+			if env.err != nil {
+				h.writeErr(w, env.err)
+				return
+			}
+			items = append(items, summarize(docs[i], env))
 		}
 		resp["items"] = items
 	}
@@ -618,7 +620,8 @@ func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uui
 		}
 		key = append(key, "fields:"+q.Get("fields"))
 	}
-	env := buildEnvelope(r.Context(), tid, d, schema.FromContext(r.Context()), locale, h.defaultLocale, NewResolver(h.store, h.assets), sel)
+	x := h.newExpander(r.Context(), tid, locale)
+	env := x.envelopes([]content.Document{d}, sel)[0]
 	if err := h.withNavigation(r.Context(), tid, env, schema.FromContext(r.Context())); err != nil {
 		h.writeErr(w, err)
 		return
@@ -630,7 +633,6 @@ func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uui
 		h.expandCourseTree(r.Context(), tid, env, locale)
 	}
 	if tree != nil {
-		x := h.newExpander(r.Context(), tid, locale)
 		x.expandEnvelope(env, tree, sel)
 		if h.expandFailed(w, x) {
 			return
@@ -736,6 +738,13 @@ func extractRefID(el any) string {
 	}
 	return ""
 }
+
+// summaryFields are the fields summarize reads: a summary does not look up what
+// the rest of the document points to.
+var summaryFields = &projection{fields: map[string]*projection{
+	"title": nil, "summary": nil, "description": nil, "excerpt": nil,
+	"author": nil, "category": nil, "coverImage": nil, "modules": nil,
+}}
 
 // summarize builds the catalog summary (§D courseSummary shape) from a document
 // + its envelope.

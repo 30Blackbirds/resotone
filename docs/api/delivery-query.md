@@ -157,19 +157,21 @@ fields=*                             every field: the whole document
 
 ## `expand`
 
-A reference field is delivered as `{"ref": {"type": "category", "id": "…"}}`. `expand` names the
+A [reference field](links-and-references.md) is delivered as
+`{"ref": {"type": "category", "id": "…", "slug": "news"}}`. `expand` names the
 references to resolve; each then also carries the referenced document, as the envelope its own
 route returns:
 
 ```json
 "category": {
-  "ref": { "type": "category", "id": "0b7c…" },
+  "ref": { "type": "category", "id": "0b7c…", "slug": "news" },
   "document": { "id": "0b7c…", "type": "category", "slug": "news", "locale": "da",
                 "version": 3, "publishedAt": "…", "data": { "title": "News", "label": "News" } }
 }
 ```
 
-`ref` stays as it was, so code that reads it keeps working.
+`ref` stays as it was, so code that reads it keeps working. In a field that takes several documents
+each one gets its `document`.
 
 ```text
 expand=category                          a reference field of the document
@@ -182,15 +184,19 @@ expand=category,links.target             several paths
 * A path names fields: arrays of objects are passed through, every reference on the path is
   expanded, and the path ends at a reference. A name the schema does not declare, a field that
   is not a reference, or a path that ends at a list is a `400`.
+* A reference that takes several content types is followed to each of them. A name on the path is
+  right when one of the types has it; a document of a type without it is given without it. The same
+  goes for `fields`.
 * **Depth:** a path follows at most **4** references. A fifth is a `400`.
 * **Cycles:** a document is not expanded inside itself. Where a chain of references returns to a
   document already being expanded, that reference keeps only its `ref`.
 * **Size:** one request expands at most **500** distinct documents, counted over every item of a
   list. A request that needs more is a `400`, never a partly expanded response; lower `limit`,
   add a `filter`, or expand less. A document referred to from many places is read once.
-* **What is expanded:** only a published, not-deleted document of the type the field declares,
-  in the caller's tenant. A reference to a draft, to a deleted document, to another type or to
-  another tenant's document keeps only its `ref`, exactly as if it had not been expanded.
+* **What is expanded:** only a published, not-deleted document of a type the field declares,
+  in the caller's tenant. A reference to a draft, to a deleted document or to another tenant's
+  document is left out, with or without `expand`. One to a document of another type keeps only its
+  `ref`.
 * **With `fields`:** a path into an expanded reference selects among that document's fields:
   `expand=category&fields=title,category.label`. A reference that `fields` leaves out is not
   expanded. Selecting inside a reference that is not in `expand` is a `400`.

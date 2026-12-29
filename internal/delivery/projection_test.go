@@ -104,9 +104,13 @@ func TestListFields(t *testing.T) {
 func TestDocumentFields(t *testing.T) {
 	h, s := queryRouter(t)
 	ctx := context.Background()
+	news, err := s.GetPublished(ctx, tenantA, "category", "news")
+	if err != nil {
+		t.Fatal(err)
+	}
 	d, err := s.Create(ctx, tenantA, content.CreateInput{
 		Type: "article", Slug: "linked", Title: "Linked",
-		Body: []byte(`{"kind":"news","order":3,"tags":["a"],"links":[{"_key":"k1","label":"Home","target":"x"},{"label":"Docs"}]}`),
+		Body: []byte(`{"kind":"news","order":3,"tags":["a"],"links":[{"_key":"k1","label":"Home","target":"` + news.ID.String() + `"},{"label":"Docs"}]}`),
 	})
 	if err != nil {
 		t.Fatal(err)
