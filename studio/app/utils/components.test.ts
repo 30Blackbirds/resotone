@@ -74,7 +74,7 @@ describe('problemText', () => {
   const fields = [{ name: 'genre', type: 'string' as const, label: 'Genre of music' }]
   it('names a top-level field by its label', () => {
     expect(problemText(t, { path: 'genre', field: 'genre', rule: 'choice', message: 'genre has "polka", which is not one of the choices' }, { fields })).toBe(
-      'Genre of music: genre has "polka", which is not one of the choices',
+      'Genre of music: polka is no longer a choice',
     )
   })
   it('names a place inside a block by its path', () => {

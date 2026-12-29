@@ -92,6 +92,7 @@ export const settingLabels = (t: Translate): Record<string, string> => ({
   requireAlt: t('Require alt text'),
   multiple: t('Several values'),
   options: t('Choices'),
+  optionNames: t('Names of the choices'),
   list: t('Choices come from'),
   display: t('Show as'),
   allow: t('Allowed components'),

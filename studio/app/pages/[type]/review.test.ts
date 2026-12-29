@@ -19,7 +19,7 @@ const approve = vi.fn<(id: string, revision: number) => Promise<EditorDocument>>
 vi.stubGlobal('useWorkspace', () => ({ role, me, org: ref({ id: 'o1' }), project: ref({ id: 'p1' }) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useResonans', () => ({
-  locales: async () => [],
+  timeZone: async () => '', locales: async () => [],
   bodyProblems: async () => [],
   schema: async () => ({ docTypes: [{ type: 'page', fields: [{ name: 'lead', type: 'string' }] }], blocks: [] }),
   getPreviewSettings: async () => null,

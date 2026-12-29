@@ -126,6 +126,12 @@ export const seed = {
     return c
   },
 
+  /** The saved fields of a component. */
+  async fields(inst: Installation, s: Session, p: Project, name: string) {
+    const { components } = await call<{ components: { name: string; fields: { name: string; options?: string[] }[] }[] }>(inst, 'GET', 'components', undefined, s, p)
+    return components.find((c) => c.name === name)?.fields ?? []
+  },
+
   /** A navigation component, as Add navigation makes it. */
   navigation: (inst: Installation, s: Session, p: Project, name: string) =>
     call(inst, 'POST', 'globals', { name, kind: 'navigation' }, s, p),
@@ -176,6 +182,9 @@ export const seed = {
   /** A page as the editor opens it: its draft and its status. */
   draft: (inst: Installation, s: Session, p: Project, id: string) =>
     call<{ title: string; slug: string; folderId?: string; status: string; version: number; body: Record<string, unknown> }>(inst, 'GET', `documents/${id}/draft`, undefined, s, p),
+
+  /** When a page is planned to be published; it fails when it is not. */
+  schedule: (inst: Installation, s: Session, p: Project, id: string) => call<{ publishAt: string }>(inst, 'GET', `documents/${id}/schedule`, undefined, s, p),
 
   publishPage: (inst: Installation, s: Session, p: Project, id: string) => call(inst, 'POST', `documents/${id}/publish`, {}, s, p),
 

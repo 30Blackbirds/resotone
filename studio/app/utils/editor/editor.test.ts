@@ -97,18 +97,22 @@ describe('errors', () => {
 })
 
 describe('schedule', () => {
-  const now = new Date(2026, 11, 20, 12, 0)
+  const now = new Date('2026-12-20T12:00:00Z')
+  // Nowhere near the time zone of the machine this runs on, or a test is lucky.
+  const zone = 'Asia/Tokyo'
+  const on = (day: string, month: string, year: string, time: string) => toInstant({ day, month, year }, time, zone)
   it('builds an instant and refuses past or impossible times', () => {
-    const at = toInstant({ day: '24', month: '12', year: '2026' }, '09:30')
-    expect(at?.getHours()).toBe(9)
+    const at = on('24', '12', '2026', '09:30')
+    expect(at?.toISOString()).toBe('2026-12-24T00:30:00.000Z')
     expect(scheduleProblem(t, at, now)).toBe('')
-    expect(scheduleProblem(t, toInstant({ day: '1', month: '1', year: '2020' }, '10:00'), now)).toBe('Pick a time in the future')
-    expect(toInstant({ day: '31', month: '2', year: '2027' }, '10:00')).toBeNull()
-    expect(toInstant({ day: '1', month: '1', year: '2027' }, '25:00')).toBeNull()
-    expect(toInstant({ day: '1', month: '1', year: '2027' }, 'soon')).toBeNull()
-    expect(toInstant({ day: '', month: '1', year: '2027' }, '10:00')).toBeNull()
+    expect(on('4', '1', '2027', '9:05')?.toISOString()).toBe('2027-01-04T00:05:00.000Z')
+    expect(scheduleProblem(t, on('1', '1', '2020', '10:00'), now)).toBe('Pick a time in the future')
+    expect(on('31', '2', '2027', '10:00')).toBeNull()
+    expect(on('1', '1', '2027', '25:00')).toBeNull()
+    expect(on('1', '1', '2027', 'soon')).toBeNull()
+    expect(on('', '1', '2027', '10:00')).toBeNull()
     expect(scheduleProblem(t, null, now)).toBe('Enter a date and a time')
-    expect(partsOf(new Date(2027, 0, 2, 7, 5))).toEqual({ date: { day: '2', month: '1', year: '2027' }, time: '07:05' })
+    expect(partsOf(new Date('2027-01-01T22:05:00Z'), zone)).toEqual({ date: { day: '2', month: '1', year: '2027' }, time: '07:05' })
   })
 })
 

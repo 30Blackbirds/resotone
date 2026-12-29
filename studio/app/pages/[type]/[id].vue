@@ -23,6 +23,7 @@ import { GTAlert, GTButton } from '@grundtone/vue'
 import { useComponentEditor } from '~/composables/useComponentEditor'
 import { useBodyProblems } from '~/composables/useBodyProblems'
 import { useContentLanguages } from '~/composables/useContentLanguages'
+import { useTimeZone } from '~/composables/useTimeZone'
 import { useEditorHistory } from '~/composables/useEditorHistory'
 import { useCommentRights, useOpenPage, usePageRights, usePagesChanged, type PageRef } from '~/composables/usePageActions'
 import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
@@ -62,7 +63,8 @@ const blocksField = computed(() => docType.value?.fields.find((f) => f.type === 
 const body = computed(() => ed.current.value.body)
 // The one language of the panel, the preview and the JSON (US-R120).
 const { language: locale, main: mainLanguage, languages, load: loadLanguages } = useContentLanguages()
-onMounted(loadLanguages)
+const { load: loadZone } = useTimeZone()
+onMounted(() => Promise.all([loadLanguages(), loadZone()]))
 /** What the page is called on screen: its title field when it has one, as in the
  *  page tree (US-R240). */
 const title = computed(() => documentTitle(ed.current.value, docType.value?.fields, mainLanguage.value) || t('Untitled'))

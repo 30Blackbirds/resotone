@@ -17,6 +17,7 @@ import LanguageSelect from '~/components/editor/LanguageSelect.vue'
 import { useBodyProblems } from '~/composables/useBodyProblems'
 import { useComponentEditor } from '~/composables/useComponentEditor'
 import { useContentLanguages } from '~/composables/useContentLanguages'
+import { useTimeZone } from '~/composables/useTimeZone'
 import { useEditorHistory } from '~/composables/useEditorHistory'
 import type { Field } from '~/composables/useResonans'
 import { holdsComponents, withKeys } from '~/utils/editor/componentTree'
@@ -140,7 +141,8 @@ const fields = computed(() => (current.value ? formFields(current.value.componen
 const hasTranslated = (list: Field[]) => list.some((f) => f.i18n)
 const translated = computed(() => hasTranslated(fields.value) || (fields.value.some(holdsComponents) && blockDefs.value.some((b) => hasTranslated(b.fields))))
 const { language, load: loadLanguages } = useContentLanguages()
-onMounted(loadLanguages)
+const { load: loadZone } = useTimeZone()
+onMounted(() => Promise.all([loadLanguages(), loadZone()]))
 
 const panel = useComponentEditor(ed, { model, canEdit: () => canEdit.value, locale: () => language.value })
 const history = useEditorHistory(ed, panel)

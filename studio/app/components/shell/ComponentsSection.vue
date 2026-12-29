@@ -12,14 +12,17 @@ import {
 } from '@grundtone/vue'
 import FieldList from '~/components/model/FieldList.vue'
 import FieldSettings from '~/components/model/FieldSettings.vue'
+import RemoveChoicesDialog from '~/components/model/RemoveChoicesDialog.vue'
 import SwitchFilesDialog, { type Switched } from '~/components/model/SwitchFilesDialog.vue'
-import { useComponents, type Dropped, type TypePreview } from '~/composables/useComponents'
+import { useComponents, type Confirmed, type Dropped, type RemovedChoices, type TypePreview } from '~/composables/useComponents'
+import { useContentLanguages } from '~/composables/useContentLanguages'
 import { useLists, type List } from '~/composables/useLists'
 import type { Field, FieldType } from '~/composables/useResonans'
 import {
   addField, changeField, changedSettings, dependsOn, dropField, droppedSettings, duplicateField, fieldNameProblem, isChanged, isReordered,
   namedComponents, rebase, savedNames, sharedNames, switchedFields, toDraft, toFields, typeDefaults, withType, type DraftField,
 } from '~/utils/componentDraft'
+import { optionName } from '~/utils/choices'
 import type { ComponentKind, FieldTypeInfo, ModelComponent } from '~/utils/components'
 import { apiError } from '~/utils/editor/errors'
 import { apiText, errorText } from '~/utils/errorText'
@@ -29,7 +32,8 @@ import { GLOBAL_NAME } from '~/utils/names'
 import { track } from '~/utils/telemetry'
 import { atLeast } from '~/utils/workspace'
 
-const { t } = useT()
+const { t, locale } = useT()
+const { main } = useContentLanguages()
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
@@ -219,6 +223,17 @@ const renamesSay = computed(() =>
 // another shape, and files can go. Both are said before the save.
 const switching = reactive({ open: false, fields: [] as Switched[], again: false })
 
+// Choices that documents use and that are gone from the draft. Only the server
+// knows which, so it is asked by saving: it saves nothing before that is
+// confirmed.
+const removing = reactive({ open: false, fields: [] as RemovedChoices[], again: false })
+/** What has been confirmed for the save that is under way. */
+let confirmed: Confirmed = {}
+const choiceName = (name: string, value: string) => {
+  const f = opened.value?.component.fields.find((x) => x.name === name)
+  return f ? optionName(f, value, locale.value, main.value) : value
+}
+
 /** What `to` does to the values stored in the saved field `was`. */
 const previewOf = (c: ModelComponent, was: string, to: DraftField) =>
   api.previewType(c.id, was, toFields([{ ...to, was: '', showWhen: undefined }])[0]!)
@@ -236,6 +251,7 @@ async function save() {
   }
   if (!opened.value || busy.value) return
   const c = opened.value.component
+  confirmed = {}
   const switched = switchedFields(c, draft.value)
   switching.fields = []
   if (switched.length) {
@@ -258,8 +274,9 @@ async function save() {
   else void send()
 }
 
-async function send(confirmed: Record<string, string> = {}) {
+async function send(also: Confirmed = {}) {
   askRename.value = false
+  confirmed = { ...confirmed, ...also }
   if (!opened.value || busy.value) return
   const { component: c, draft: sent } = opened.value
   busy.value = 'save'
@@ -268,11 +285,11 @@ async function send(confirmed: Record<string, string> = {}) {
     report(c, sent)
     if (isOpen(c)) fieldKey.value = savedNames(sent).get(fieldKey.value) ?? fieldKey.value
     take(c, saved, (now) => rebase(now, sent, saved))
-    switching.open = false
+    switching.open = removing.open = false
     toast.success(t('Saved'))
   } catch (e) {
     if (!askAgain(e, c)) {
-      switching.open = false
+      switching.open = removing.open = false
       refuse(e, c)
     }
   } finally {
@@ -280,11 +297,18 @@ async function send(confirmed: Record<string, string> = {}) {
   }
 }
 
-/** Shows the files again when they are others than the ones confirmed: someone
- *  saved a document in between. */
+/** Shows what the save would take away when that is not what was confirmed:
+ *  used choices, or files that are others because someone saved a document. */
 function askAgain(e: unknown, c: ModelComponent): boolean {
   const { code, data } = apiError(e)
-  if (code !== 'confirm_dropped' || !isOpen(c)) return false
+  if (!isOpen(c)) return false
+  if (code === 'confirm_removed') {
+    Object.assign(removing, { fields: data.removed as RemovedChoices[], again: !!confirmed.removed, open: true })
+    switching.open = false
+    return true
+  }
+  if (code !== 'confirm_dropped') return false
+  removing.open = false
   const dropped = data.dropped as Dropped
   const now: Switched = { was: String(data.field), several: false, preview: { values: dropped.places, convert: 0, lost: dropped.places, dropped } }
   const known = switching.fields.some((f) => f.was === now.was)
@@ -659,6 +683,7 @@ async function remove() {
             class="cs__settings"
             :draft="draft"
             :field="field"
+            :component="opened!.component"
             :types="types"
             :components="components"
             :lists="lists"
@@ -765,7 +790,15 @@ async function remove() {
       :also="renames.length ? renamesSay : ''"
       :again="switching.again"
       :loading="busy === 'save'"
-      @confirm="send"
+      @confirm="(dropped) => send({ dropped })"
+    />
+    <RemoveChoicesDialog
+      v-model:open="removing.open"
+      :fields="removing.fields"
+      :name-of="choiceName"
+      :again="removing.again"
+      :loading="busy === 'save'"
+      @confirm="(removed) => send({ removed })"
     />
     <GTConfirmDialog
       :open="!!next"

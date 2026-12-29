@@ -25,11 +25,12 @@ export function translate(locale: string, key: string, params?: TParams): string
   })
 }
 
-/** A date, or a date and time, as the language writes it; '' for none. */
-export function formatDate(locale: string, iso: string | null | undefined, time = false): string {
+/** A date, or a date and time, as the language writes it; '' for none. The
+ *  clock is the reader's own unless a time zone is given. */
+export function formatDate(locale: string, iso: string | null | undefined, time = false, timeZone?: string): string {
   if (!iso) return ''
   const { code, format } = pickLanguage(locale)
-  return writeDate(iso, { locale: format ?? code, dateStyle: 'medium', time })
+  return writeDate(iso, { locale: format ?? code, dateStyle: 'medium', time, timeZone })
 }
 
 /** How long ago, as the language writes it: "5 min ago", and the date after a
@@ -55,6 +56,6 @@ export function useT() {
     t: ((key, params) => translate(locale.value, key, params)) as Translate,
     date: (iso?: string | null) => formatDate(locale.value, iso),
     ago: (iso: string) => formatAgo(locale.value, iso),
-    dateTime: (iso?: string | null) => formatDate(locale.value, iso, true),
+    dateTime: (iso?: string | null, timeZone?: string) => formatDate(locale.value, iso, true, timeZone),
   }
 }

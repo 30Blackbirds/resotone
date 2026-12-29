@@ -43,8 +43,30 @@ export interface Dropped {
   confirm: string
 }
 
+/** How many documents hold a choice, those in the bin too, and how many of them
+ *  visitors see it on (US-R231). */
+export interface ChoiceUse {
+  value: string
+  documents: number
+  live: number
+}
+
+/** The choices documents use that a save takes away from a field, by its saved
+ *  name. `confirm` stands for exactly this, and a save sends it back. */
+export interface RemovedChoices {
+  field: string
+  choices: ChoiceUse[]
+  confirm: string
+}
+
+/** What a save lets go, by the field's saved name. */
+export interface Confirmed {
+  dropped?: Record<string, string>
+  removed?: Record<string, string>
+}
+
 /** A field as a save sends it. */
-export type FieldInput = Field & { renamedFrom?: string; confirmDropped?: string }
+export type FieldInput = Field & { renamedFrom?: string; confirmDropped?: string; confirmRemoved?: string }
 
 export function componentsClient(request: Request) {
   const json = { 'Content-Type': 'application/json' }
@@ -64,6 +86,8 @@ export function componentsClient(request: Request) {
       request<{ component: ModelComponent; documentsWithValues: number }>(at(c.id, `/fields/${enc(field)}?version=${c.version}`), { method: 'DELETE' }),
     restoreField: (c: Pick<ModelComponent, 'id' | 'version'>, field: string) =>
       request<ModelComponent>(at(c.id, `/fields/${enc(field)}/restore?version=${c.version}`), { method: 'POST' }),
+    /** Which values of an Option field documents hold. */
+    choicesInUse: (id: string, field: string) => request<{ choices: ChoiceUse[] }>(at(id, `/fields/${enc(field)}/choices`)).then((r) => r.choices),
     previewType: (id: string, field: string, to: Field) =>
       request<TypePreview>(at(id, `/fields/${enc(field)}/type-preview`), { method: 'POST', body: to, headers: json }),
   }

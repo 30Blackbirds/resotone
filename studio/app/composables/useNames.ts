@@ -2,7 +2,10 @@
 // choices of lists. Each is read once, the first time it is asked for, and is
 // '' until it is here.
 import { entryName, useLists, type ListEntry } from '~/composables/useLists'
+import { useContentLanguages } from '~/composables/useContentLanguages'
+import { useTimeZone } from '~/composables/useTimeZone'
 import { useTargets } from '~/composables/useTargets'
+import { optionName } from '~/utils/choices'
 import type { Names } from '~/utils/editor/valueWords'
 import type { MediaAsset } from '~/utils/media'
 
@@ -27,6 +30,8 @@ export function useNames() {
   const { t, locale, date, dateTime } = useT()
   const { getAsset } = useResonans()
   const lists = useLists()
+  const { main } = useContentLanguages()
+  const { zone } = useTimeZone()
   const targets = useTargets()
   const files = useReads(getAsset)
   const entries = useReads<ListEntry[]>((list) => lists.entries(list, { limit: MOST }).then((p) => p.entries))
@@ -51,15 +56,16 @@ export function useNames() {
       return page.title || page.slug
     },
     file: (id) => fileCalled(id, t('A file that is no longer there')),
-    choice(list, value) {
-      if (!list) return value
-      const all = entries.get(list)
+    choice(field, value) {
+      if (!field.list) return optionName(field, value, locale.value, main.value)
+      const all = entries.get(field.list)
       if (!all) return ''
       const entry = all instanceof Error ? undefined : all.find((e) => e.value === value)
-      return entry ? entryName(entry, locale.value) : value
+      return entry ? entryName(entry, locale.value, main.value) : value
     },
-    // A date without a time is that day everywhere.
-    date: (iso, time) => (time ? dateTime(iso) : date(`${iso}T00:00`)),
+    // A date without a time is that day everywhere. One with a time is on the
+    // clock it was typed on.
+    date: (iso, time) => (time ? dateTime(iso, zone.value) : date(`${iso}T00:00`)),
   }
 
   return {

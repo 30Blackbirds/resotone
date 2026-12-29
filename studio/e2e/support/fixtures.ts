@@ -81,6 +81,9 @@ export const STRICT_TAG = '@strict'
 /** The tag for the Studio whose sign-in provider does not answer. */
 export const PROVIDER_DOWN_TAG = '@provider-down'
 
+/** The tag for a browser in another time zone than any project is given. */
+export const LISBON_TAG = '@in-lisbon'
+
 const installationOf = (tags: string[]): Installation => {
   if (tags.includes(BARE_TAG)) return stack.bare
   if (tags.includes(STRICT_TAG)) return stack.strict
@@ -103,6 +106,9 @@ export const test = base.extend<Options & { world: World }>({
   },
   baseURL: async ({ $tags }, use) => {
     await use(installationOf($tags).studio)
+  },
+  timezoneId: async ({ timezoneId, $tags }, use) => {
+    await use($tags.includes(LISBON_TAG) ? 'Europe/Lisbon' : timezoneId)
   },
   world: async ({ $tags }, use) => {
     // Lower case: the API stores addresses lower-cased, and the tag ends up in one.

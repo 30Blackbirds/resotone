@@ -6,6 +6,8 @@
 import { debounce } from '@grundtone/utils'
 import { GTAlert, GTButton } from '@grundtone/vue'
 import EditorStatusLamp from '~/components/editor/StatusLamp.vue'
+import { useActiveOption } from '~/composables/useActiveOption'
+import { highlight } from '~/utils/highlight'
 import { placeOf } from '~/utils/editor/targets'
 import type { TreeItem } from '~/utils/editor/types'
 
@@ -29,11 +31,9 @@ const { editor } = useResonans()
 const q = ref('')
 const found = shallowRef<{ q: string; items: TreeItem[]; total: number }>()
 const failed = ref(false)
-/** The result Enter chooses; -1 while an answer is awaited. */
-const active = ref(-1)
 const list = useTemplateRef<HTMLElement>('list')
-const uid = useId()
-const optionId = (i: number) => `${uid}-${i}`
+// None is active while an answer is awaited.
+const { active, onKey, listId, optionId } = useActiveOption({ count: () => items.value.length, list, choose: (i) => emit('choose', items.value[i]!) })
 
 let latest = 0
 async function search() {
@@ -75,35 +75,7 @@ const count = computed(() => {
   return shown.length === 1 ? t('{n} page', { n: 1 }) : t('{n} pages', { n: shown.length })
 })
 
-/** A title in three parts: before what was searched for, that, and after it. */
-function parts(title: string, text: string) {
-  const at = text ? title.toLowerCase().indexOf(text.toLowerCase()) : -1
-  return at < 0 ? { before: title } : { before: title.slice(0, at), hit: title.slice(at, at + text.length), after: title.slice(at + text.length) }
-}
-const options = computed(() => items.value.map((item) => ({ item, title: parts(item.title || item.slug, found.value!.q) })))
-
-function go(to: number) {
-  const n = items.value.length
-  if (!n || active.value < 0) return
-  active.value = (to + n) % n
-  void nextTick(() => list.value?.children[active.value]?.scrollIntoView?.({ block: 'nearest' }))
-}
-const KEYS: Record<string, () => void> = {
-  ArrowDown: () => go(active.value + 1),
-  ArrowUp: () => go(active.value - 1),
-  Home: () => go(0),
-  End: () => go(-1),
-  Enter: () => {
-    const item = items.value[active.value]
-    if (item) emit('choose', item)
-  },
-}
-function onKey(e: KeyboardEvent) {
-  const act = !e.isComposing && KEYS[e.key]
-  if (!act) return
-  e.preventDefault()
-  act()
-}
+const options = computed(() => items.value.map((item) => ({ item, title: highlight(item.title || item.slug, found.value!.q) })))
 </script>
 
 <template>
@@ -118,19 +90,19 @@ function onKey(e: KeyboardEvent) {
       :aria-label="label"
       :placeholder="label"
       :aria-expanded="items.length > 0"
-      :aria-controls="items.length ? `${uid}-list` : undefined"
+      :aria-controls="items.length ? listId : undefined"
       :aria-activedescendant="active >= 0 && items.length ? optionId(active) : undefined"
       :value="q"
       @input="onInput"
       @keydown="onKey"
     />
-    <ul v-if="items.length" :id="`${uid}-list`" ref="list" class="ts__list" role="listbox" :aria-label="label">
+    <ul v-if="items.length" :id="listId" ref="list" class="ts__list" role="listbox" :aria-label="label">
       <li
         v-for="({ item, title }, i) in options"
         :id="optionId(i)"
         :key="item.id"
-        class="ts__option"
-        :class="{ 'ts__option--on': i === active }"
+        class="rz-option"
+        :class="{ 'rz-option--on': i === active }"
         role="option"
         :aria-selected="i === active"
         @mousedown.prevent
@@ -139,7 +111,7 @@ function onKey(e: KeyboardEvent) {
         <EditorStatusLamp :status="item.status" dot-only />
         <span class="ts__text">
           <span>{{ title.before }}<mark v-if="title.hit">{{ title.hit }}</mark>{{ title.after }}</span>
-          <span class="ts__place">{{ placeOf(item) }}</span>
+          <span class="rz-option__more">{{ placeOf(item) }}</span>
         </span>
       </li>
     </ul>
@@ -167,23 +139,6 @@ function onKey(e: KeyboardEvent) {
   overflow-y: auto;
   list-style: none;
 }
-.ts__option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.ts__option:hover {
-  background: var(--rz-selection-soft);
-}
-.ts__option--on,
-.ts__option--on:hover,
-.ts__option--on .ts__place {
-  background: var(--rz-selection);
-  color: var(--rz-on-selection);
-}
 .ts__text {
   display: flex;
   flex: 1;
@@ -191,14 +146,6 @@ function onKey(e: KeyboardEvent) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ts__text mark {
-  background: none;
-  color: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.ts__place,
 .ts__said {
   font-size: 13px;
   color: var(--rz-text-muted);

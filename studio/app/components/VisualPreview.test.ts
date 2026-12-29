@@ -22,6 +22,7 @@ vi.stubGlobal('ResizeObserver', class {
 vi.stubGlobal('useAuth', () => ({}))
 vi.stubGlobal('useWorkspace', () => ({ project: ref({ id: project }) }))
 vi.stubGlobal('useResonans', () => ({ previewToken: async () => ({ token: 'test' }) }))
+vi.stubGlobal('useNames', () => ({ names: { choice: (_: unknown, v: string) => v } }))
 await stubShell()
 const VisualPreview = (await import('./VisualPreview.vue')).default
 

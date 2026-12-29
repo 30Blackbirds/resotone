@@ -38,12 +38,14 @@ export const languageCodesOnly = (t: Translate) => t('Use language codes such as
 
 /** Which field of a project the API refused, and why; null when the refusal is
  *  about something else. */
-export function fieldRefusal(t: Translate, e: unknown): { field: 'siteUrl' | 'locales' | 'source' | 'home'; text: string } | null {
+export function fieldRefusal(t: Translate, e: unknown): { field: 'siteUrl' | 'locales' | 'source' | 'home' | 'timeZone'; text: string } | null {
   switch (errorCode(e)) {
     case 'invalid_site_url':
       return { field: 'siteUrl', text: t('Enter the address of a site, such as https://www.example.com.') }
     case 'invalid_locales':
       return { field: 'locales', text: languageCodesOnly(t) }
+    case 'invalid_time_zone':
+      return { field: 'timeZone', text: t('The server does not know this time zone. Choose another city.') }
     case 'source_not_found':
       return { field: 'source', text: t('That project is gone, or you can no longer open it. Choose another.') }
     case 'not_a_page':

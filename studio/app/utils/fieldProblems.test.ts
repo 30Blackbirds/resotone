@@ -29,6 +29,9 @@ describe('the rules a field breaks', () => {
     expect(shown(gone, f({ type: 'richtext' }))).toHaveLength(1)
     expect(shown([p('body.0.headline', { rule: 'linkTarget', message: 'headline must be an email address' })], f({ type: 'link' }))).toHaveLength(1)
   })
+  it('say what to do about a value that is no longer a choice (US-R231)', () => {
+    expect(shown([p('body.0.headline', { rule: 'choice', message: 'headline has "tape", which is not one of the choices' })])).toEqual(['Pick another choice. The page cannot be published until then.'])
+  })
   it('leave alt text to the file, and say a thing once', () => {
     expect(shown([p('body.0.headline', { rule: 'alt' })])).toEqual([])
     expect(shown([p('body.0.headline'), p('body.0.headline')])).toHaveLength(1)

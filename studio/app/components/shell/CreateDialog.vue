@@ -125,8 +125,8 @@ async function create() {
     await (props.kind === 'project' ? createProject(n) : createOrganisation(n))
   } catch (e) {
     const why = fieldRefusal(t, e)
-    if (why && why.field !== 'home') {
-      siteErrors[why.field] = why.text
+    if (why && why.field in siteErrors) {
+      siteErrors[why.field as keyof typeof siteErrors] = why.text
       return
     }
     addressError.value = props.kind === 'organisation' ? addressRefusal(t, e) : ''

@@ -19,7 +19,7 @@ vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 vi.stubGlobal('useResonans', () => ({
-  locales: async () => [],
+  timeZone: async () => '', locales: async () => [],
   bodyProblems: async () => [],
   request: vi.fn(),
   schema: async () => ({ docTypes: [{ type: 'page', fields: model.fields }], blocks: model.components }),

@@ -3,11 +3,14 @@
 // The first two settings of Rules are the same for every type; the rest are
 // what the type needs. Every change goes to the component's draft, so another
 // field can be opened without losing it.
-import { GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIconButton, GTInput, GTModal, GTSelect, GTStack, GTTabPanel, GTTabs, GTTextarea } from '@grundtone/vue'
+import { GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIconButton, GTInput, GTModal, GTSelect, GTStack, GTTabPanel, GTTabs } from '@grundtone/vue'
 import type { Field, FieldType } from '~/composables/useResonans'
 import type { List } from '~/composables/useLists'
 import { conditionChoices, groupChoices, titleState, type DraftField } from '~/utils/componentDraft'
 import { useContentLanguages } from '~/composables/useContentLanguages'
+import { useTimeZone } from '~/composables/useTimeZone'
+import ZoneNote from '~/components/editor/ZoneNote.vue'
+import ChoiceRows from '~/components/model/ChoiceRows.vue'
 import { defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
 import { groupLabel, groupOf } from '~/utils/fieldLayout'
 import { assetKinds, DEFAULT_LINK_KINDS, formats, linkKinds, typeLabels } from '~/utils/fieldOptions'
@@ -16,6 +19,8 @@ import { fromClock, toClock } from '~/utils/zonedTime'
 const props = defineProps<{
   draft: DraftField[]
   field: DraftField
+  /** The component as it is saved. */
+  component: ModelComponent
   types: FieldTypeInfo[]
   components: ModelComponent[]
   lists: List[]
@@ -97,31 +102,20 @@ const sources = computed(() => [
   ...props.lists.map((l) => ({ value: l.name, label: t('The list "{name}"', { name: l.name }) })),
   { value: TYPED, label: t('Choices typed here') },
 ])
-const setSource = (v: string) => change(v === TYPED ? { list: undefined, default: undefined } : { list: v, options: undefined, default: undefined })
-// One choice per line. Lines are kept as typed while typing; what is stored
-// has no empty ones.
-const typedChoices = ref('')
-watch(
-  () => f.value.key,
-  () => (typedChoices.value = (f.value.options ?? []).join('\n')),
-  { immediate: true },
-)
-function setChoices(v: string) {
-  typedChoices.value = v
-  change({ options: v.split('\n').map((x) => x.trim()).filter(Boolean) })
-}
+const setSource = (v: string) => change(v === TYPED ? { list: undefined, default: undefined } : { list: v, options: undefined, optionNames: undefined, default: undefined })
 // Several choices are check boxes or a drop-down; one is radio buttons or one.
 const displays = computed(() => [
   { value: 'dropdown', label: t('Dropdown') },
   f.value.multiple ? { value: 'checkboxes', label: t('Checkboxes') } : { value: 'radio', label: t('Radio buttons') },
 ])
-const choices = useChoices(() => f.value, locale)
+const { choices } = useChoices(() => f.value, locale)
 
 const FURTHER: FieldType[] = ['string', 'text', 'richtext', 'number', 'date', 'asset', 'enum', 'link', 'reference', 'blocks', 'component', 'mediaEmbed']
 
 // The default is one value; a translated field gets it in every language.
-const { languages, load: loadLanguages } = useContentLanguages()
-onMounted(loadLanguages)
+const { languages, main, load: loadLanguages } = useContentLanguages()
+const { zone, range, load: loadZone } = useTimeZone()
+onMounted(() => Promise.all([loadLanguages(), loadZone()]))
 const WITH_DEFAULT: FieldType[] = ['string', 'text', 'richtext', 'number', 'boolean', 'date', 'enum']
 const defaultText = computed(() => {
   const d = f.value.default
@@ -283,8 +277,9 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               />
               <div v-else-if="f.type === 'date'" class="fs__native">
                 <label :for="`${uid}-default`">{{ t('Default value') }}</label>
-                <input v-if="f.includeTime" :id="`${uid}-default`" key="time" class="rz-input" type="datetime-local" :value="toClock(defaultText)" @input="setDefault(fromClock(($event.target as HTMLInputElement).value))" />
+                <input v-if="f.includeTime" :id="`${uid}-default`" key="time" class="rz-input" type="datetime-local" :value="toClock(defaultText, zone)" v-bind="range(f)" @input="setDefault(fromClock(($event.target as HTMLInputElement).value, zone))" />
                 <input v-else :id="`${uid}-default`" key="day" class="rz-input" type="date" :value="defaultText" @input="setDefault(($event.target as HTMLInputElement).value)" />
+                <ZoneNote v-if="f.includeTime" />
                 <p v-if="errors.default" class="rz-field__hint fs__error">{{ errors.default }}</p>
                 <p v-else class="rz-field__hint">{{ t('Filled in on new documents') }}</p>
               </div>
@@ -352,7 +347,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
 
             <template v-else-if="f.type === 'enum'">
               <GTSelect placeholder="" :model-value="source" :options="sources" name="choices-from" :disabled="!canEdit" :label="t('Choices come from')" :help-text="t('Lists are shared between fields and edited under Lists')" :error-text="errors.list" @update:model-value="setSource" />
-              <GTTextarea v-if="!f.list" :model-value="typedChoices" name="choices" block :rows="4" :disabled="!canEdit" :label="t('Choices')" :help-text="t('One on each line')" :error-text="errors.options" @update:model-value="setChoices" />
+              <ChoiceRows v-if="!f.list" :field="f" :component="component" :languages="languages" :main="main" :can-edit="canEdit" :error-text="errors.options" @change="change" />
               <GTCheckbox :model-value="!!f.multiple" name="multiple" :disabled="!canEdit" :label="t('Allow several choices')" @update:model-value="setShape({ multiple: $event, display: undefined })" />
               <GTSelect placeholder="" :model-value="f.display ?? 'dropdown'" :options="displays" name="display" :disabled="!canEdit" :label="t('Show as')" :error-text="errors.display" @update:model-value="change({ display: $event as Field['display'] })" />
             </template>

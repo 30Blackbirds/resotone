@@ -5,6 +5,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref, toValue } from 'vue'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
+import type { ChoiceUse } from '~/composables/useComponents'
 import type { FieldTypeInfo, ModelComponent } from '~/utils/components'
 
 const { track, toast } = vi.hoisted(() => ({ track: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }))
@@ -59,6 +60,7 @@ const api = {
     s.version++
     return copy(s)
   }),
+  choicesInUse: vi.fn(async (): Promise<ChoiceUse[]> => []),
   previewType: vi.fn(async () => ({ values: 0, convert: 0, lost: 0 })),
 }
 vi.mock('~/composables/useComponents', () => ({ useComponents: () => api }))
@@ -70,7 +72,7 @@ vi.mock('~/composables/useLists', async (real) => ({
 stubNuxt()
 const role = ref<string | null>('admin')
 vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
-vi.stubGlobal('useResonans', () => ({ listAssets: async () => ({ rules: { requireAlt } }), locales: async () => locales }))
+vi.stubGlobal('useResonans', () => ({ listAssets: async () => ({ rules: { requireAlt } }), timeZone: async () => '', locales: async () => locales }))
 vi.stubGlobal('toValue', toValue)
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const { useShell } = await stubShell()
@@ -124,6 +126,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   role.value = 'admin'
   requireAlt = false
+  locales = []
   store = [
     comp('page', 'content_type', [{ name: 'body', type: 'blocks', allow: ['hero'] }], [], 4),
     comp('hero', 'nestable', [
@@ -365,7 +368,7 @@ describe('the settings of a field (US-R216)', () => {
     ['number', {}, ['min', 'max', 'integer']],
     ['date', {}, ['include-time']],
     ['asset', {}, ['asset-kinds', 'require-alt', 'multiple']],
-    ['enum', { options: ['a'] }, ['choices-from', 'choices', 'multiple', 'display']],
+    ['enum', { options: ['a'] }, ['choices-from', 'choice-value', 'multiple', 'display']],
     ['link', {}, ['link-kinds', 'new-tab']],
     ['reference', { refs: ['page'] }, ['refs']],
     ['blocks', { allow: ['hero'] }, ['allow', 'min-items', 'max-items']],
@@ -715,6 +718,92 @@ describe('one file or several (US-R228 AC-7)', () => {
     await press('Save')
     expect(page()).toContain('Something went wrong. Try again.')
     expect(api.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('typed choices (US-R231)', () => {
+  const dialog = ':is([role="dialog"], [role="alertdialog"])'
+  const rows = () => all('.cr li')
+  const boxes = (i: number) => [...rows()[i]!.querySelectorAll('input')]
+  const write = async (el: HTMLInputElement, value: string) => {
+    el.value = value
+    el.dispatchEvent(new Event('input'))
+    await flushPromises()
+  }
+  const sentField = () => sent()[0] as any
+  const names = { lp: { da: 'Vinylplade', en: 'Vinyl LP' }, tape: { da: 'Kassette', en: 'Cassette tape' } }
+  async function openChoices(used: ChoiceUse[] = [], over = {}) {
+    locales = ['da', 'en']
+    find('id-quote').fields = [{ name: 'format', type: 'enum', options: ['lp', 'tape'], optionNames: structuredClone(names), ...over }]
+    api.choicesInUse.mockResolvedValueOnce(used)
+    await open('quote')
+    await tab('Rules')
+  }
+  const refusal = (confirm: string, documents = 6) =>
+    refused(409, { code: 'confirm_removed', error: 'x', removed: [{ field: 'format', choices: [{ value: 'tape', documents, live: 4 }], confirm }] })
+
+  it('are rows with a value and a name in each language; one that is used is no box', async () => {
+    await openChoices([{ value: 'tape', documents: 6, live: 4 }])
+    expect(api.choicesInUse).toHaveBeenCalledWith('id-quote', 'format')
+    expect(rows()).toHaveLength(2)
+    expect(boxes(0)[0]!.value).toBe('lp')
+    expect(rows()[1]!.querySelector('code')!.textContent).toBe('tape')
+    expect(boxes(1).every((x) => x.name === 'choice-name')).toBe(true)
+  })
+
+  it('cannot be typed in while it is not known which are used', async () => {
+    find('id-quote').fields = [{ name: 'format', type: 'enum', options: ['lp'] }]
+    api.choicesInUse.mockRejectedValueOnce(new Error('offline'))
+    await open('quote')
+    await tab('Rules')
+    expect(rows()[0]!.querySelector('[name="choice-value"]')).toBeNull()
+  })
+
+  it('are added, named and saved; an empty row is not', async () => {
+    await openChoices()
+    await press('Add choice')
+    expect(document.activeElement).toBe(boxes(2)[0])
+    expect(button('Save')!.hasAttribute('disabled')).toBe(true)
+    await write(boxes(2)[0]!, 'cd')
+    await write(boxes(2)[1]!, 'Cd')
+    await press('Save')
+    expect(sentField()).toMatchObject({ options: ['lp', 'tape', 'cd'], optionNames: { ...names, cd: { da: 'Cd' } } })
+    expect(sentField().confirmRemoved).toBeUndefined()
+  })
+
+  it('a removed one that documents use is asked about first; Cancel saves nothing more', async () => {
+    await openChoices([{ value: 'tape', documents: 6, live: 4 }])
+    await press('Remove tape')
+    api.save.mockRejectedValueOnce(refusal('sum-1'))
+    await press('Save')
+    const said = all(dialog).map((x) => x.textContent!.replace(/\s+/g, ' ')).join(' ')
+    for (const text of ['Remove the choice tape?', '6', 'documents use tape (Cassette tape). 4 of them are live', 'They cannot be published again until an editor picks another choice in each.']) expect(said).toContain(text)
+    await press('Cancel', dialog)
+    expect(api.save).toHaveBeenCalledOnce()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('what is confirmed is what is removed: other documents by then are asked about again', async () => {
+    await openChoices([{ value: 'tape', documents: 6, live: 4 }])
+    await press('Remove tape')
+    api.save.mockRejectedValueOnce(refusal('sum-1')).mockRejectedValueOnce(refusal('sum-2', 7))
+    await press('Save')
+    await press('Remove the choice and save', dialog)
+    expect(sentField().confirmRemoved).toBe('sum-1')
+    expect(page()).toContain('A document was saved in the meantime')
+    await press('Remove the choice and save', dialog)
+    expect(sentField()).toMatchObject({ confirmRemoved: 'sum-2', options: ['lp'], optionNames: { lp: names.lp } })
+    expect(all(dialog)).toHaveLength(0)
+    expect(toast.success).toHaveBeenCalledWith('Saved')
+  })
+
+  it('go with their names when the choices come from a list', async () => {
+    await openChoices()
+    await type_('choices-from', 'genres')
+    await press('Save')
+    expect(sentField().list).toBe('genres')
+    expect(sentField().options).toBeUndefined()
+    expect(sentField().optionNames).toBeUndefined()
   })
 })
 

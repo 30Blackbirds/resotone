@@ -42,6 +42,8 @@ export interface Field {
   of?: Field[]
   items?: FieldType
   options?: string[]
+  /** enum: what editors see instead of a value, by value and language */
+  optionNames?: Record<string, Record<string, string>>
   /** enum: the project list its values come from, instead of options */
   list?: string
   schemes?: string[]
@@ -672,6 +674,10 @@ export function useResonans() {
     locales: () => req<{ locales: string[] }>('/api/v1/settings/locales').then((r) => r.locales),
     setLocales: (locales: string[]) =>
       req<{ locales: string[] }>('/api/v1/settings/locales', { method: 'PUT', body: { locales }, headers: json }).then((r) => r.locales),
+    /** The project's time zone, an IANA name; '' for none. */
+    timeZone: () => req<{ timeZone: string }>('/api/v1/settings/time-zone').then((r) => r.timeZone),
+    setTimeZone: (timeZone: string) =>
+      req<{ timeZone: string }>('/api/v1/settings/time-zone', { method: 'PUT', body: { timeZone }, headers: json }).then((r) => r.timeZone),
     /** Whether pages must be approved before they are published (US-R166). */
     approvalRequired: () => req<{ required: boolean }>('/api/v1/settings/approval').then((r) => r.required),
     setApprovalRequired: (required: boolean) =>
