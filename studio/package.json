@@ -59,7 +59,7 @@
       "source-map-js": "^1.2.2",
       "shell-quote": "^1.11.0",
       "serialize-javascript": "^7.1.2",
-      "node-forge": "^1.4.4",
+      "node-forge": "^1.6.0",
       "tar": "^8.0.2",
       "glob": "^14.0.6",
       "minimatch": "^11.0.8"

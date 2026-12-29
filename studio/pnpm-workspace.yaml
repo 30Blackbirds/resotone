@@ -1,7 +1,9 @@
-# pnpm 10: settings live here (the package.json `pnpm` field is no longer read).
-# esbuild's postinstall must be allowed to run, or nuxt build fails with
-# ERR_PNPM_IGNORED_BUILDS on fresh installs (CI/Docker).
+# pnpm 10.0.0, which package.json pins, reads only `packages` here. Its other
+# settings, such as the overrides, are in the `pnpm` field of package.json. A
+# newer pnpm that starts the pinned one warns that it does not read that field;
+# the pinned one does. From pnpm 11 they belong here: move them with the pin.
 packages:
   - '.'
+# Only a newer pnpm reads this.
 onlyBuiltDependencies:
   - esbuild
