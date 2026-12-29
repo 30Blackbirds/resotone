@@ -1,3 +1,11 @@
+# [5.13.0](https://github.com/30blackbirds/resotone/compare/v5.12.0...v5.13.0) (2026-12-29)
+
+
+### Features
+
+* **api:** give new components their defaults and check two field settings ([6b02ed6](https://github.com/30blackbirds/resotone/commit/6b02ed6c9d0c59df52470fad5a69d68473c37523))
+* **studio:** show the length of a text and ask which component a field takes ([5533c81](https://github.com/30blackbirds/resotone/commit/5533c81f3087b7a7bb68e87518ebd76df978a91b))
+
 # [5.12.0](https://github.com/30blackbirds/resotone/compare/v5.11.0...v5.12.0) (2026-12-29)
 
 
