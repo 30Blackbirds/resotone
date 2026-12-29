@@ -191,7 +191,7 @@ export function titleState(draft: DraftField[], key: string): { can: boolean; on
 // Settings every type has; the rest belong to one type and go when it changes.
 const COMMON: (keyof DraftField)[] = ['key', 'was', 'name', 'label', 'help', 'required', 'group', 'width', 'showWhen']
 
-/** The settings a type starts with, where the API needs one. */
+/** The settings a new field of a type starts with. */
 export function typeDefaults(type: FieldType, nestable: string[] = [], contentTypes: string[] = []): Partial<Field> {
   switch (type) {
     case 'blocks':
@@ -204,6 +204,8 @@ export function typeDefaults(type: FieldType, nestable: string[] = [], contentTy
       return { formatting: [...DEFAULT_FORMATS] }
     case 'asset':
       return { assetKinds: ['images'], requireAlt: true }
+    case 'link':
+      return { newTab: true }
     default:
       return {}
   }
