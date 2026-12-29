@@ -9,4 +9,4 @@ defineProps<{ state: ReviewState }>()
 const { t } = useT()
 </script>
 
-<template><GTBadge variant="neutral" size="sm">{{ reviewLabel(t, state) }}</GTBadge></template>
+<template><GTBadge variant="neutral" outlined size="sm">{{ reviewLabel(t, state) }}</GTBadge></template>

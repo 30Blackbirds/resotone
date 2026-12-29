@@ -27,7 +27,7 @@ function open(props: Record<string, unknown> = {}, doc: Partial<EditorDocument> 
     global: { plugins: [plugins], components: { EditorStatusLamp, ShellStatusLamp } },
   })
 }
-const slug = (w: ReturnType<typeof open>) => w.get<HTMLInputElement>('[data-meta="slug"] input, input[data-meta="slug"]')
+const slug = (w: ReturnType<typeof open>) => w.get<HTMLInputElement>('[data-meta="slug"] input')
 const row = (w: ReturnType<typeof open>, name: string) => w.findAll('dt').find((x) => x.text() === name)!.element.nextElementSibling!.textContent!.trim()
 beforeEach(() => {
   resetNuxt()
@@ -76,7 +76,7 @@ it('copies the id, and says so (AC-9)', async () => {
 
 describe('the folder (AC-5, AC-8, AC-10)', () => {
   const folder = { id: 'f1', parentId: null, name: tag(0), path: 'releases', pages: 1, published: 1 }
-  const select = (w: ReturnType<typeof open>) => w.get<HTMLSelectElement>('[data-meta="folder"] select, select[data-meta="folder"]')
+  const select = (w: ReturnType<typeof open>) => w.get<HTMLSelectElement>('[data-meta="folder"] select')
   beforeEach(() => editor.folders.mockResolvedValue([folder]))
 
   it('AC-5: shows the folder of the address, and only the last part can be typed', async () => {

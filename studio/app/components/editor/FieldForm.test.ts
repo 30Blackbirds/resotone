@@ -46,6 +46,23 @@ describe('the form', () => {
     expect(intro!.find('.rz-field__hint').exists()).toBe(false)
   })
 
+  // The star is drawn by the style, and is for the eye alone.
+  it.each<[string, Partial<Field>, string]>([
+    ['a text', {}, 'input'],
+    ['a translated text', { i18n: true }, 'input'],
+    ['a rich text', { type: 'richtext' }, 'rich-text-field-stub'],
+    ['a drop-down', { type: 'enum', options: ['a'] }, 'select'],
+    ['radio buttons', { type: 'enum', options: ['a'], display: 'radio' }, '[role="radiogroup"]'],
+  ])('says that %s is required, with a star that is no part of its name', (_name, over, control) => {
+    const w = make([f('lead', { ...over, required: true }), f('intro', over)])
+    const [lead, intro] = w.findAll('.rz-field')
+    expect(lead!.get('.gt-input-label__required').attributes('aria-hidden')).toBe('true')
+    expect(lead!.get('label').text()).toMatch(/^Lead [^*]*$/)
+    expect(lead!.get(control).attributes('aria-required')).toBe('true')
+    expect(intro!.find('.gt-input-label__required').exists()).toBe(false)
+    expect(intro!.get(control).attributes('aria-required')).toBeUndefined()
+  })
+
   it('has a tab per group in use, in the order of their first fields', async () => {
     const w = make([f('heading'), f('meta', { group: 'SEO' }), f('lead'), f('contact', { group: 'Press' })])
     expect(w.findAll('[role="tab"]').map((x) => x.text())).toEqual(['Content', 'SEO', 'Press'])

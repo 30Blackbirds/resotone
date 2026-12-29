@@ -202,7 +202,7 @@ Then('the tab shows the fields {string}', async ({ page }, list: string) => {
 })
 
 Then('the field {string} is marked required', async ({ page }, label: string) => {
-  await expect(fieldBox(page, label).locator('.rz-field__label')).toContainText('*')
+  await expect(fieldBox(page, label).locator('.rz-field__label .gt-input-label__required')).toBeVisible()
 })
 
 Then('the field {string} says {string}', async ({ page }, label: string, help: string) => {
