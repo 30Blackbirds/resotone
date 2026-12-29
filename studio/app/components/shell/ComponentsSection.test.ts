@@ -5,14 +5,15 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref, toValue } from 'vue'
 import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
-import type { ChoiceUse } from '~/composables/useComponents'
+import type { ChoiceUse, TypePreview } from '~/composables/useComponents'
 import type { FieldTypeInfo, ModelComponent } from '~/utils/components'
 
 const { track, toast } = vi.hoisted(() => ({ track: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('~/utils/telemetry', () => ({ track }))
 vi.mock('@grundtone/vue', async (real) => ({ ...(await real<object>()), useToast: () => toast }))
 
-const type = (t: string, translatable = false, offered = true) => ({ type: t, label: t, translatable, translatedByDefault: translatable, offered, defaultable: true }) as unknown as FieldTypeInfo
+const follows: Record<string, string[]> = { string: ['text', 'richtext', 'number'], text: ['string', 'richtext', 'number'] }
+const type = (t: string, translatable = false, offered = true) => ({ type: t, label: t, translatable, translatedByDefault: translatable, offered, defaultable: true, convertsTo: follows[t] ?? [] }) as unknown as FieldTypeInfo
 const fieldTypes = [
   type('string', true), type('text', true), type('richtext', true), type('number'), type('boolean'), type('date'), type('asset'), type('enum'),
   type('link'), type('reference'), type('blocks'), type('component'), type('mediaEmbed'), type('url', false, false),
@@ -22,6 +23,8 @@ const comp = (name: string, kind: ModelComponent['kind'], fields: ModelComponent
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 let store: ModelComponent[]
+/** What a change does to the values of a field, by its name. */
+let reports: Record<string, TypePreview> = {}
 let requireAlt = false
 let locales: string[] = []
 const find = (id: string) => store.find((c) => c.id === id)!
@@ -43,7 +46,7 @@ const api = {
   rename: vi.fn(async (c: ModelComponent, name: string) => Object.assign(find(c.id), { name })),
   save: vi.fn(async (c: ModelComponent, fields: ModelComponent['fields']) => {
     const s = at(c)
-    s.fields = [...fields.map(({ renamedFrom: _r, ...f }: any) => f), ...s.fields.filter((f) => f.removed)]
+    s.fields = [...fields.map(({ renamedFrom: _r, confirmDropped: _d, confirmFilled: _f, confirmRemoved: _c, ...f }: any) => f), ...s.fields.filter((f) => f.removed)]
     s.version++
     return copy(s)
   }),
@@ -61,7 +64,7 @@ const api = {
     return copy(s)
   }),
   choicesInUse: vi.fn(async (): Promise<ChoiceUse[]> => []),
-  previewType: vi.fn(async () => ({ values: 0, convert: 0, lost: 0 })),
+  previewType: vi.fn(async (_id: string, name: string, _to: object, _offset = 0): Promise<TypePreview> => reports[name] ?? { values: 0, convert: 0, lost: 0, live: 0 }),
 }
 vi.mock('~/composables/useComponents', () => ({ useComponents: () => api }))
 vi.mock('~/composables/useLists', async (real) => ({
@@ -117,7 +120,7 @@ const tab = (name: string) => {
   all('[role="tab"]').find((b) => b.textContent!.trim() === name)!.click()
   return flushPromises()
 }
-const sent = () => api.save.mock.calls.at(-1)![1]
+const sent = (): any[] => api.save.mock.calls.at(-1)![1]
 const page = () => document.body.textContent!.replace(/\s+/g, ' ')
 
 beforeEach(() => {
@@ -125,6 +128,7 @@ beforeEach(() => {
   document.body.innerHTML = ''
   vi.clearAllMocks()
   role.value = 'admin'
+  reports = {}
   requireAlt = false
   locales = []
   store = [
@@ -610,7 +614,7 @@ describe('adding, copying and deleting fields', () => {
   })
 
   it('asks before deleting, with the number of values, and can restore', async () => {
-    api.previewType.mockResolvedValueOnce({ values: 2, convert: 2, lost: 0 })
+    reports.caption = { values: 2, convert: 2, lost: 0, live: 0 }
     await open('hero')
     await type_('field-help', 'kept')
     await pick('caption')
@@ -638,15 +642,22 @@ describe('adding, copying and deleting fields', () => {
   })
 })
 
+const ask = ':is([role="dialog"], [role="alertdialog"])'
+const asked = () => all(ask).map((x) => x.textContent!.replace(/\s+/g, ' ')).join(' ')
+/** NuxtLink is left as it is written here. */
+const links = () => all(`${ask} nuxtlink`)
+/** One value that loses something, live in a page unless `over` says else. */
+const place = (title: string, over: object = {}) => ({
+  documentId: title, type: 'page', title, slug: `releases/${title}`, path: 'body[1].heading', published: true, draft: false, bin: false,
+  kept: [], lost: [{ kind: 'text' as const, text: 'Spring 1979' }], ...over,
+})
+const dropped = (confirm: string, first = [place('Midnat Havn')], places = first.length) => ({ documents: places, places, first, confirm })
+
 describe('one file or several (US-R228 AC-7)', () => {
-  const dialog = ':is([role="dialog"], [role="alertdialog"])'
-  const said = () => all(dialog).map((x) => x.textContent!.replace(/\s+/g, ' ')).join(' ')
-  const place = (title: string, files: string[], more = 0) => ({
-    documentId: title, type: 'page', title, path: 'body[1].cover_image', published: true, draft: false, bin: false,
-    kept: { id: 'k', name: 'kept.jpg' }, files: files.map((name) => ({ id: name, name })), more,
+  const file = (name: string) => ({ kind: 'file' as const, id: name, name })
+  const files = (confirm: string, title = 'Midnat Havn') => ({
+    ...dropped(confirm, [place(title, { path: 'body[1].cover_image', kept: [file('kept.jpg')], lost: [file('b.jpg'), { kind: 'file', id: 'gone' }], more: 2 })], 3), files: 7,
   })
-  const dropped = (confirm: string, title = album) => ({ files: 7, documents: 3, places: 3, first: [place(title, ['b.jpg', 'c.jpg'], 2)], confirm })
-  const album = 'Paranoid'
   async function switched(several: boolean) {
     find('id-hero').fields.find((f) => f.name === 'cover_image')!.multiple = !several
     await open('hero')
@@ -656,17 +667,16 @@ describe('one file or several (US-R228 AC-7)', () => {
   }
   const sentField = () => sent().find((f: any) => f.name === 'cover_image') as any
 
-  it('to several: says the site gets a list and that no file is lost, then saves', async () => {
+  it('to several: says the site gets a list and that nothing is lost, then saves', async () => {
+    reports.cover_image = { values: 4, convert: 4, lost: 0, live: 0 }
     await switched(true)
-    api.previewType.mockResolvedValueOnce({ values: 4, convert: 4, lost: 0 })
     await press('Save')
     expect(api.save).not.toHaveBeenCalled()
-    expect(said()).toContain('Stored values: 4. Each becomes a list with its file first. No file is lost.')
-    expect(said()).toContain('The site gets a list instead of one file')
-    await press('Save', dialog)
+    for (const text of ['Change cover_image?', 'All 4 values fit, so nothing is lost. Each becomes a list with its value first.', 'The site gets a list instead of one value']) expect(asked()).toContain(text)
+    await press('Save', ask)
     expect(sentField()).toMatchObject({ multiple: true })
     expect(sentField().confirmDropped).toBeUndefined()
-    expect(all(dialog)).toHaveLength(0)
+    expect(all(ask)).toHaveLength(0)
   })
 
   it('saves at once when the field holds nothing', async () => {
@@ -676,43 +686,45 @@ describe('one file or several (US-R228 AC-7)', () => {
   })
 
   it('to one: shows which files go from where, and Cancel saves nothing', async () => {
+    reports.cover_image = { values: 5, convert: 2, lost: 3, live: 1, dropped: files('sum-1') }
     await switched(false)
-    api.previewType.mockResolvedValueOnce({ values: 5, convert: 2, lost: 3, dropped: dropped('sum-1') } as any)
     await press('Save')
-    for (const text of ['Files taken out: 7. Documents: 3. The files stay in Media.', album, 'body[1].cover_image · published', 'Keeps kept.jpg', 'Takes out b.jpg, c.jpg and 2 more', 'and 2 more', 'The site gets one file instead of a list']) {
-      expect(said()).toContain(text)
+    for (const text of ['2of 5 values fit', '3do not fit whole, and the rest of them is removed. 1 of them is live', 'Midnat HavnLive', '/releases/Midnat Havn · body[1].cover_image', 'kept.jpg stays', 'b.jpg is removed', 'A file that is no longer in Media is removed', 'and 2 more', 'Showing 1 of 3', 'The site gets one value instead of a list', 'The files stay in Media.']) {
+      expect(asked()).toContain(text)
     }
-    await press('Cancel', dialog)
+    await press('Cancel', ask)
     expect(api.save).not.toHaveBeenCalled()
   })
 
   it('sends back what was confirmed, and asks again when the files are others by then', async () => {
+    reports.cover_image = { values: 5, convert: 2, lost: 3, live: 1, dropped: files('sum-1') }
     await switched(false)
-    api.previewType.mockResolvedValueOnce({ values: 5, convert: 2, lost: 3, dropped: dropped('sum-1') } as any)
-    api.save.mockRejectedValueOnce(refused(409, { code: 'confirm_dropped', error: 'x', field: 'cover_image', dropped: dropped('sum-2', 'Master of Reality') }))
+    const now = files('sum-2', 'Rav Fortissimo')
+    api.save.mockRejectedValueOnce(refused(409, { code: 'confirm_dropped', error: 'x', field: 'cover_image', dropped: now, preview: { values: 6, convert: 3, lost: 3, live: 1, dropped: now } }))
     await press('Save')
-    await press('Take them out and save', dialog)
+    await press('Remove what does not fit and save', ask)
     expect(sentField().confirmDropped).toBe('sum-1')
-    expect(said()).toContain('A document was saved in the meantime')
-    expect(said()).toContain('Master of Reality')
-    await press('Take them out and save', dialog)
+    expect(asked()).toContain('A document was saved in the meantime')
+    expect(asked()).toContain('Rav Fortissimo')
+    expect(asked()).toContain('3of 6 values fit')
+    await press('Remove what does not fit and save', ask)
     expect(sentField().confirmDropped).toBe('sum-2')
-    expect(all(dialog)).toHaveLength(0)
+    expect(all(ask)).toHaveLength(0)
     expect(toast.success).toHaveBeenCalledWith('Saved')
   })
 
   it('says a new name in the same question', async () => {
+    reports.cover_image = { values: 1, convert: 1, lost: 0, live: 0 }
     await switched(true)
     await tab('General')
     await type_('field-name', 'covers')
-    api.previewType.mockResolvedValueOnce({ values: 1, convert: 1, lost: 0 })
     await press('Save')
-    expect(said()).toContain('cover_image to covers')
-    await press('Save', dialog)
+    expect(asked()).toContain('cover_image to covers')
+    await press('Save', ask)
     expect(sent().find((f: any) => f.name === 'covers')).toMatchObject({ renamedFrom: 'cover_image', multiple: true })
   })
 
-  it('keeps the change when the files cannot be looked up', async () => {
+  it('keeps the change when the values cannot be looked up', async () => {
     await switched(false)
     api.previewType.mockRejectedValueOnce(refused(500, { error: 'x' }))
     await press('Save')
@@ -808,35 +820,259 @@ describe('typed choices (US-R231)', () => {
 })
 
 describe('another type (US-R219)', () => {
-  it('says what fits and which rules go, and changes it when confirmed', async () => {
-    api.previewType.mockResolvedValueOnce({ values: 3, convert: 3, lost: 0 })
+  const toNumber = async () => {
     await open('hero')
     await type_('field-type', 'number')
-    expect(page()).toContain('Stored values: 3. All of them fit')
-    expect(page()).toContain('removed: Longest')
-    await press('Change the type')
+  }
+
+  it('changes the draft only; Save says what goes, from where, and what the site gets', async () => {
+    reports.heading = { values: 10, convert: 8, lost: 2, live: 1, dropped: dropped('sum-1', [place('Midnat Havn'), place('Skygger Vinyl', { path: 'heading', published: false, draft: true, type: 'site' })]) }
+    await toNumber()
+    expect(all(ask)).toHaveLength(0)
     await press('Save')
-    expect(sent()[0]).toEqual({ name: 'heading', type: 'number', required: true })
+    expect(api.save).not.toHaveBeenCalled()
+    for (const text of [
+      'Change heading to Number?', '8of 10 values fit and are converted', '2do not fit and are removed. 1 of them is live', 'Midnat HavnLive', 'Skygger VinylDraft', 'Spring 1979 is removed',
+      'removed: Longest', 'The site gets the new values at once, also on live pages. Change the code that reads heading as well.', 'History keeps the old versions',
+    ]) expect(asked()).toContain(text)
+    // A page has an editor to open, beside this one; the settings of the site do not.
+    expect(links().map((a) => [a.textContent, a.getAttribute('to'), a.getAttribute('target')])).toEqual([['Midnat Havn', '/page/Midnat Havn', '_blank']])
+    await press('Remove 2 values and save', ask)
+    expect(sent()[0]).toEqual({ name: 'heading', type: 'number', required: true, confirmDropped: 'sum-1' })
     expect(track).toHaveBeenCalledWith('field.type_changed', { from: 'string', to: 'number' })
   })
 
-  it('AC-4: changes at once, with nothing said, when no value is stored and no rule goes', async () => {
+  it('AC-3: Cancel saves nothing', async () => {
+    reports.heading = { values: 1, convert: 0, lost: 1, live: 1, dropped: dropped('sum-1') }
+    await toNumber()
+    await press('Save')
+    expect(asked()).toContain('1does not fit and is removed. It is live')
+    expect(button('Remove 1 value and save', ask)).toBeTruthy()
+    await press('Cancel', ask)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('says it when everything fits, and it is no red button then', async () => {
+    reports.heading = { values: 3, convert: 3, lost: 0, live: 0 }
+    await toNumber()
+    await press('Save')
+    expect(asked()).toContain('All 3 values fit, so nothing is lost.')
+    expect(asked()).not.toContain('History keeps')
+    expect(button('Change the type and save', ask)!.className).not.toContain('negative')
+    await press('Change the type and save', ask)
+    expect(sent()[0].confirmDropped).toBeUndefined()
+  })
+
+  it('AC-4: saves with nothing said when no value is stored and no rule goes', async () => {
     await open('quote')
     await type_('field-type', 'string')
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
-    expect(page()).not.toContain('Stored values')
     await press('Save')
+    expect(all(ask)).toHaveLength(0)
     expect(sent()).toEqual([{ name: 'words', type: 'string' }])
   })
 
-  it('is not offered when values would be lost, and Cancel leaves the type', async () => {
-    api.previewType.mockResolvedValueOnce({ values: 3, convert: 1, lost: 2 })
-    await open('hero')
+  it('AC-4: with no value, it still says which rules go', async () => {
+    await toNumber()
+    await press('Save')
+    expect(asked()).toContain('removed: Longest')
+    expect(asked()).not.toContain('The site gets')
+  })
+
+  it('the saved type again brings its rules back, and there is nothing to save', async () => {
+    await toNumber()
+    await type_('field-type', 'string')
+    await tab('Rules')
+    expect(input('max-length')!.value).toBe('80')
+    expect(button('Save')!.hasAttribute('disabled')).toBe(true)
+  })
+
+  it('a title that moved to another field in the meantime stays there', async () => {
+    store[2]!.fields = [{ name: 'words', type: 'text', useAsTitle: true }, { name: 'by', type: 'string' }] as never
+    await open('quote')
     await type_('field-type', 'number')
-    expect(page()).toContain('2 of 3 stored values do not fit')
-    expect(button('Change the type')!.hasAttribute('disabled')).toBe(true)
-    await press('Cancel', '[role="dialog"]')
-    expect(input('field-type')!.value).toBe('string')
+    await pick('by')
+    await tab('Display')
+    await tick('use-as-title')
+    await pick('words')
+    await tab('General')
+    await type_('field-type', 'text')
+    await press('Save')
+    expect(sent()).toEqual([{ name: 'words', type: 'text' }, { name: 'by', type: 'string', useAsTitle: true }])
+  })
+
+  it('groups the types by whether values can follow, once there are values', async () => {
+    const groups = () => [...input('field-type')!.querySelectorAll('optgroup')].map((g) => [g.label, [...g.querySelectorAll('option')].slice(0, 4).map((o) => o.value)])
+    await open('hero')
+    expect(groups()).toEqual([])
+    reports.heading = { values: 10, convert: 10, lost: 0, live: 0 }
+    w.unmount()
+    await open('hero')
+    expect(groups()).toEqual([['Values can follow', ['string', 'text', 'richtext', 'number']], ['All 10 values would be lost', ['boolean', 'date', 'asset', 'enum']]])
+    // The groups are of the saved type, whatever is chosen now.
+    await type_('field-type', 'number')
+    expect(groups()[0]![1]).toEqual(['string', 'text', 'richtext', 'number'])
+  })
+
+  it('shows more of a long list, and starts it again when it is another by then', async () => {
+    const first = dropped('sum-1', [place('Midnat Havn')], 3)
+    reports.heading = { values: 5, convert: 2, lost: 3, live: 3, dropped: first }
+    await toNumber()
+    await press('Save')
+    expect(asked()).toContain('3 of them are live, and those are listed first')
+    expect(asked()).toContain('Showing 1 of 3')
+    reports.heading = { ...reports.heading, dropped: dropped('sum-1', [place('Rav')], 3) }
+    await press('Show 2 more', ask)
+    expect(api.previewType.mock.calls.at(-1)![3]).toBe(1)
+    expect(asked()).toContain('Showing 2 of 3')
+    expect(asked()).toContain('Midnat Havn')
+    reports.heading = { ...reports.heading, dropped: dropped('sum-2', [place('Ulve Nordlys')], 1) }
+    await press('Show 1 more', ask)
+    expect(asked()).toContain('A document was saved in the meantime')
+    expect(asked()).toContain('Ulve Nordlys')
+    expect(asked()).not.toContain('Midnat Havn')
+    await press('Remove 3 values and save', ask)
+    expect(sent()[0].confirmDropped).toBe('sum-2')
+  })
+
+  it('closes and says so when more cannot be read', async () => {
+    reports.heading = { values: 5, convert: 2, lost: 3, live: 0, dropped: dropped('sum-1', [place('Midnat Havn')], 3) }
+    await toNumber()
+    await press('Save')
+    api.previewType.mockRejectedValueOnce(refused(500, { error: 'x' }))
+    await press('Show 2 more', ask)
+    expect(all(ask)).toHaveLength(0)
+    expect(page()).toContain('Something went wrong. Try again.')
+  })
+
+  it('two fields are one question, each under its name', async () => {
+    reports.heading = { values: 2, convert: 1, lost: 1, live: 0, dropped: dropped('sum-1') }
+    reports.caption = { values: 3, convert: 2, lost: 1, live: 0, dropped: dropped('sum-2') }
+    await toNumber()
+    await pick('caption')
+    await type_('field-type', 'number')
+    await press('Save')
+    for (const text of ['Change 2 fields?', 'heading to Number', 'caption to Number', 'None of them is live']) expect(asked()).toContain(text)
+    await press('Remove 2 values and save', ask)
+    expect(sent().filter((f: any) => f.confirmDropped).map((f: any) => [f.name, f.confirmDropped])).toEqual([['heading', 'sum-1'], ['caption', 'sum-2']])
+  })
+
+  it.each([
+    ['a day that gets a time', { type: 'date' }, { type: 'date', includeTime: true }, 'A day without a time gets 00:00, Copenhagen time.'],
+    ['a time that becomes a day', { type: 'date', includeTime: true }, { type: 'date' }, 'The day is the one in Copenhagen.'],
+    ['a time as text', { type: 'date', includeTime: true }, { type: 'string' }, 'in UTC: 2027-01-31T18:30:00Z'],
+  ])('names the clock: %s', async (_, from, to, says) => {
+    store[2]!.fields = [{ name: 'doors', ...from }] as never
+    reports.doors = { values: 2, convert: 2, lost: 0, live: 0, timeZone: 'Europe/Copenhagen' }
+    await open('quote')
+    if (to.type !== from.type) await type_('field-type', to.type)
+    else {
+      await tab('Rules')
+      await tick('include-time')
+    }
+    await press('Save')
+    expect(asked()).toContain(says)
+  })
+
+  it('writes every kind of value in words', async () => {
+    const lost = [{ kind: 'boolean', text: 'true' }, { kind: 'boolean', text: 'false' }, { kind: 'document', id: 'x', name: 'Ekko' }, { kind: 'document', id: 'y' }, { kind: 'items', count: 1 }, { kind: 'items', count: 3 }, { kind: 'formatting' }, { kind: 'component', text: 'hero' }]
+    reports.heading = { values: 1, convert: 0, lost: 1, live: 0, dropped: dropped('s', [place('Midnat Havn', { lost, bin: true })]) }
+    await toNumber()
+    await press('Save')
+    for (const text of ['Yes is', 'No is', 'Ekko is', 'A document that is gone is', '1 entry is', '3 entries is', 'Formatting is', 'hero is', 'in the bin']) expect(asked()).toContain(text)
+    expect(links()).toHaveLength(0)
+  })
+})
+
+describe('one value for all languages (US-R220)', () => {
+  const languages = [
+    { locale: 'en', kept: 9, lost: 0, live: 0 },
+    { locale: 'da', kept: 1, lost: 2, live: 1, first: { documentId: 'r', type: 'page', title: 'Rav', slug: 'releases/rav' } },
+  ]
+  async function translated(on: boolean) {
+    locales = ['da', 'en']
+    find('id-hero').fields.find((f) => f.name === 'caption')!.i18n = !on
+    await open('hero')
+    await pick('caption')
+    await tick('field-i18n')
+  }
+  const stays = { kept: [{ kind: 'text', locale: 'en', text: 'New record' }], lost: [{ kind: 'text', locale: 'da', text: 'Ny plade' }] }
+
+  it('off: says which language stays, and which values go', async () => {
+    reports.caption = { values: 10, convert: 8, lost: 2, live: 1, languages, dropped: dropped('sum-1', [place('Midnat Havn', stays)], 1) }
+    await translated(false)
+    await press('Save')
+    for (const text of ['One value for all languages?', '9documents keep the English value', '1keeps the Danish value, because English is empty: Rav', '2Danish values are removed. 1 of them is live', 'English: New record stays', 'Danish: Ny plade is removed', 'The site gets the one value at once, in every language']) {
+      expect(asked()).toContain(text)
+    }
+    await press('Remove 2 values and save', ask)
+    const caption = sent().find((f: any) => f.name === 'caption')
+    expect(caption.confirmDropped).toBe('sum-1')
+    expect(caption.i18n).toBeUndefined()
+  })
+
+  it('on: asks nothing, and says under the box that nothing is lost', async () => {
+    reports.caption = { values: 10, convert: 10, lost: 0, live: 0 }
+    await translated(true)
+    expect(page()).toContain('Nothing is lost: the 10 values become English, and other languages show the English text until they are translated.')
+    await press('Save')
+    expect(all(ask)).toHaveLength(0)
+    expect(sent().find((f: any) => f.name === 'caption').i18n).toBe(true)
+  })
+})
+
+describe('a Component field on documents that exist (US-R233)', () => {
+  const filled = (confirm: string, over = {}) => ({
+    field: 'banner', component: 'hero', documents: 10, live: 7, places: 10, confirm,
+    missing: [{ path: 'heading', field: 'heading', rule: 'required', message: 'x' }], ...over,
+  })
+  const refusal = (...of: object[]) => refused(409, { code: 'confirm_filled', error: 'x', filled: of })
+  async function addBanner() {
+    await open('page')
+    await press('Add field')
+    await type_('new-field-type', 'component')
+    await type_('new-field-name', 'banner')
+    await type_('new-field-component', 'hero')
+    await press('Add')
+  }
+
+  it('says how many get one, how many are live, and what has to be filled in', async () => {
+    await addBanner()
+    api.save.mockRejectedValueOnce(refusal(filled('sum-1')))
+    await press('Save')
+    for (const text of ['Add banner to 10 documents?', '10documents each get one hero, filled in with its default values', '7of them are live', 'heading in hero is required and has no default.', 'none of the 10 can be published again until it is filled in.', 'New documents get one too.']) {
+      expect(asked()).toContain(text)
+    }
+    await press('Add to 10 documents and save', ask)
+    expect(sent().at(-1)).toEqual({ name: 'banner', type: 'component', component: 'hero', confirmFilled: 'sum-1' })
+    expect(all(ask)).toHaveLength(0)
+  })
+
+  it('asks again when it is other documents by then, and warns of nothing when nothing is missing', async () => {
+    await addBanner()
+    api.save.mockRejectedValueOnce(refusal(filled('sum-1'))).mockRejectedValueOnce(refusal(filled('sum-2', { documents: 1, live: 0, missing: undefined })))
+    await press('Save')
+    expect(asked()).not.toContain('A document was saved in the meantime')
+    await press('Add to 10 documents and save', ask)
+    expect(asked()).toContain('A document was saved in the meantime')
+    expect(asked()).toContain('Add banner to 1 document?')
+    expect(asked()).not.toContain('published again')
+    await press('Add to 1 document and save', ask)
+    expect(sent().at(-1).confirmFilled).toBe('sum-2')
+  })
+
+  it('comes after what another field loses, and both are confirmed in the save', async () => {
+    store[0]!.fields.push({ name: 'year', type: 'string' })
+    reports.year = { values: 2, convert: 1, lost: 1, live: 0, dropped: dropped('sum-1') }
+    await addBanner()
+    await pick('year')
+    await type_('field-type', 'number')
+    api.save.mockRejectedValueOnce(refusal(filled('sum-2')))
+    await press('Save')
+    await press('Remove 1 value and save', ask)
+    expect(asked()).toContain('Add banner to 10 documents?')
+    expect(asked()).not.toContain('Number')
+    await press('Add to 10 documents and save', ask)
+    expect(sent().map((f: any) => f.confirmDropped ?? f.confirmFilled)).toEqual([undefined, 'sum-1', 'sum-2'])
   })
 })
 
@@ -871,7 +1107,6 @@ describe('a refused save', () => {
   })
 
   it.each([
-    [refused(409, { error: 'x', field: 'heading', setting: 'i18n', preview: { values: 3, convert: 1, lost: 2 } }), 'Changing "Translated" of heading would lose 2 of 3 stored values'],
     [refused(409, { error: 'x', code: 'field_taken' }), 'A deleted field keeps its name'],
     [refused(409, { error: 'x', code: 'field_is_condition', fields: ['caption'] }), 'filled in: caption'],
     [refused(0, {}), 'Could not save, your changes are kept'],
@@ -1034,7 +1269,8 @@ describe('a component, its draft and its version stay together', () => {
 
 describe('deleting and restoring say what they know', () => {
   it('the number of values is unknown when it cannot be counted', async () => {
-    api.previewType.mockRejectedValueOnce(refused(500, { error: 'x' }))
+    const e = refused(500, { error: 'x' })
+    api.previewType.mockRejectedValueOnce(e).mockRejectedValueOnce(e)
     await open('hero')
     await press('Delete field')
     expect(page()).toContain('How many documents have a value in it could not be counted')

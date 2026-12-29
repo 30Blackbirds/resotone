@@ -9,6 +9,7 @@ import type {
   Comment, DocumentVersion, DraftInput, EditorDocument, HistoryEntry, Member, Mention, PageFolder, Schedule, TreeItem, Waiting,
 } from '~/utils/editor/types'
 import { listQuery } from '~/utils/media'
+import { ownZone } from '~/utils/zonedTime'
 import { isSecondStepRefusal, useSecondStep } from '~/composables/useSecondStep'
 import { traceHeaders } from '~/utils/traceContext'
 import type { AssetPatch, ListQuery, MediaAsset, MediaFolder, MediaPage, MediaUse } from '~/utils/media'
@@ -467,7 +468,7 @@ export function useResonans() {
     /** One version with its content. */
     version: (id: string, version: number) => req<DocumentVersion>(doc(id, `/versions/${version}`)),
     restore: (id: string, version: number) =>
-      req<EditorDocument>(doc(id, `/versions/${version}/restore`), { method: 'POST' }),
+      req<EditorDocument>(doc(id, `/versions/${version}/restore`), { method: 'POST', body: { timeZone: ownZone() }, headers: json }),
     json: (id: string, state: 'draft' | 'published', locale: string) =>
       req<Record<string, unknown>>(doc(id, `/json?state=${state}&locale=${encodeURIComponent(locale)}`)),
     schedule: (id: string, publishAt: string) =>

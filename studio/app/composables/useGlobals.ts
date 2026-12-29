@@ -5,6 +5,7 @@
 import type { Request } from './useLists'
 import type { DraftApi } from './useDraftEditor'
 import type { Global } from '~/utils/globals'
+import { ownZone } from '~/utils/zonedTime'
 import type { EditorDocument, HistoryEntry } from '~/utils/editor/types'
 
 const enc = encodeURIComponent
@@ -42,7 +43,7 @@ export function globalsClient(request: Request) {
           }),
         unpublish: () => Promise.reject(new Error('global settings are not unpublished')),
         discard: (name) => request<EditorDocument>(at(name, '/discard'), { method: 'POST' }),
-        restore: (name, version) => request<EditorDocument>(at(name, `/versions/${version}/restore`), { method: 'POST' }),
+        restore: (name, version) => request<EditorDocument>(at(name, `/versions/${version}/restore`), { method: 'POST', body: { timeZone: ownZone() }, headers: json }),
         schedule: () => Promise.reject(new Error('global settings are not scheduled')),
         cancelSchedule: () => Promise.reject(new Error('global settings are not scheduled')),
       }

@@ -56,7 +56,7 @@ export const namedComponents = (c: Pick<ModelComponent, 'fields'>): string =>
 const isSet = (v: unknown): boolean => v !== undefined && v !== null && v !== '' && v !== false
 
 /** The fields as the API takes them; a renamed field says what it was, and one
- *  with a confirmation which files or choices it lets go. */
+ *  with a confirmation what it lets go or fills in. */
 export function toFields(draft: DraftField[], confirmed: Confirmed = {}): FieldInput[] {
   const names = new Map(draft.map((f) => [f.key, f.name]))
   return draft.map(({ key: _key, was, ...f }) => {
@@ -66,6 +66,7 @@ export function toFields(draft: DraftField[], confirmed: Confirmed = {}): FieldI
     for (const [k, v] of Object.entries(f)) if (isSet(v) || (k === 'default' && v === false)) out[k] = v
     if (was && was !== f.name) out.renamedFrom = was
     if (was && confirmed.dropped?.[was]) out.confirmDropped = confirmed.dropped[was]
+    if (confirmed.filled?.[f.name]) out.confirmFilled = confirmed.filled[f.name]
     if (was && confirmed.removed?.[was]) out.confirmRemoved = confirmed.removed[was]
     return out as unknown as FieldInput
   })
@@ -99,14 +100,29 @@ export function changedSettings(c: Pick<ModelComponent, 'fields'>, draft: DraftF
   return [...names].sort()
 }
 
-/** The saved fields that switch between one file and several (US-R228). */
-export function switchedFields(c: Pick<ModelComponent, 'fields'>, draft: DraftField[]): DraftField[] {
+/** A saved field that keeps its values in another way than before. */
+export interface Reshaped {
+  from: DraftField
+  to: DraftField
+}
+
+/** The saved fields whose stored values change with the draft: another type,
+ *  translated or not, one value or several, with a time or without. The API
+ *  decides it the same way (internal/schema, Reshapes). */
+export function reshapedFields(c: Pick<ModelComponent, 'fields'>, draft: DraftField[]): Reshaped[] {
   const before = new Map(toDraft(c).map((f) => [f.was, f]))
-  return draft.filter((f) => {
-    const b = before.get(f.was)
-    return f.type === 'asset' && b?.type === 'asset' && !!f.multiple !== !!b.multiple
+  return draft.flatMap((to) => {
+    const from = before.get(to.was)
+    if (!from) return []
+    const same = from.type === to.type && (['i18n', 'multiple', 'includeTime'] as const).every((k) => !!from[k] === !!to[k])
+    return same ? [] : [{ from, to }]
   })
 }
+
+/** Turning Translated on moves every value to the main language and nothing
+ *  else, so there is nothing to ask. */
+export const onlyTranslates = ({ from, to }: Reshaped): boolean =>
+  from.type === to.type && !from.i18n && !!to.i18n && !!from.multiple === !!to.multiple && !!from.includeTime === !!to.includeTime
 
 /** Whether the saved fields are in another order. */
 export function isReordered(c: Pick<ModelComponent, 'fields'>, draft: DraftField[]): boolean {
@@ -220,6 +236,12 @@ export function withType(f: DraftField, info: FieldTypeInfo, defaults: Partial<F
   if (canBeTitle(info.type) && f.useAsTitle) out.useAsTitle = true
   return { ...out, ...defaults }
 }
+
+/** The field with its saved type again: the rules it had come back with it. */
+export const withSavedType = (f: DraftField, saved: DraftField): DraftField => ({
+  ...Object.fromEntries(Object.entries(cloneJson(saved)).filter(([k]) => !COMMON.includes(k as keyof DraftField))),
+  ...Object.fromEntries(COMMON.filter((k) => f[k] !== undefined).map((k) => [k, f[k]])),
+}) as unknown as DraftField
 
 /** The rules a type change drops, by setting name, for the dialog that asks. */
 export const droppedSettings = (f: DraftField, next: DraftField): string[] =>

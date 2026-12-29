@@ -3,6 +3,7 @@
 // component's name. Names come from rockfaker (seed 42).
 import { describe, expect, it, vi } from 'vitest'
 import { band } from '../../test/fake'
+import { ownZone } from '~/utils/zonedTime'
 
 vi.stubGlobal('useRuntimeConfig', () => ({ public: {} }))
 const { globalsClient } = await import('./useGlobals')
@@ -70,7 +71,7 @@ describe('a global in the draft editor', () => {
       [`/api/v1/globals/${name}/publish`, 'POST', { baseVersion: 2 }],
       [`/api/v1/globals/${name}/publish`, 'POST', {}],
       [`/api/v1/globals/${name}/discard`, 'POST', undefined],
-      [`/api/v1/globals/${name}/versions/1/restore`, 'POST', undefined],
+      [`/api/v1/globals/${name}/versions/1/restore`, 'POST', { timeZone: ownZone() }],
     ])
   })
 

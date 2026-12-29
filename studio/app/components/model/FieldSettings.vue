@@ -3,7 +3,7 @@
 // The first two settings of Rules are the same for every type; the rest are
 // what the type needs. Every change goes to the component's draft, so another
 // field can be opened without losing it.
-import { GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIconButton, GTInput, GTModal, GTSelect, GTStack, GTTabPanel, GTTabs } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIconButton, GTInput, GTModal, GTSelect, GTStack, GTTabPanel, GTTabs } from '@grundtone/vue'
 import type { Field, FieldType } from '~/composables/useResonans'
 import type { List } from '~/composables/useLists'
 import { conditionChoices, groupChoices, titleState, type DraftField } from '~/utils/componentDraft'
@@ -14,6 +14,7 @@ import ChoiceRows from '~/components/model/ChoiceRows.vue'
 import { defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
 import { groupLabel, groupOf } from '~/utils/fieldLayout'
 import { assetKinds, DEFAULT_LINK_KINDS, formats, linkKinds, typeLabels } from '~/utils/fieldOptions'
+import { languageName } from '~/utils/media'
 import { fromClock, toClock } from '~/utils/zonedTime'
 
 const props = defineProps<{
@@ -31,6 +32,8 @@ const props = defineProps<{
   busy?: boolean
   /** What is wrong with a setting, by its name, after a refused save. */
   errors: Record<string, string>
+  /** How many values documents hold in the field. */
+  values: number
 }>()
 const emit = defineEmits<{
   change: [change: Partial<Field>]
@@ -53,19 +56,14 @@ const tabs = computed(() => [
 const info = computed(() => props.types.find((x) => x.type === f.value.type))
 const change = (c: Partial<Field>) => emit('change', c)
 
-// A choice that only opens a dialog (another type, a new group) leaves the
-// drop-down on it, though the field has not changed: it goes back until it has.
+// The choice that only opens a dialog (a new group) leaves the drop-down on it,
+// though the field has not changed: it goes back until it has.
 const root = ref<HTMLElement | null>(null)
 async function settle(name: string, value: () => string) {
   await nextTick()
   const el = root.value?.querySelector<HTMLSelectElement>(`select[name="${name}"]`)
   if (el) el.value = value()
 }
-function chooseType(to: string) {
-  emit('type', to as FieldType)
-  void settle('field-type', () => f.value.type)
-}
-
 // Text boxes give strings: an empty one is no limit, anything else a number.
 const text = (v: unknown) => (v === undefined || v === null ? '' : String(v))
 function number(name: 'minLength' | 'maxLength' | 'min' | 'max' | 'minItems' | 'maxItems', v: string) {
@@ -73,10 +71,31 @@ function number(name: 'minLength' | 'maxLength' | 'min' | 'max' | 'minItems' | '
   change({ [name]: v.trim() === '' || Number.isNaN(n) ? undefined : n })
 }
 
-// The types to choose: those offered for new fields, and the field's own.
-const typeOptions = computed(() =>
-  props.types.filter((x) => x.offered || x.type === f.value.type).map((x) => ({ value: x.type, label: labels.value[x.type] ?? x.label })),
-)
+// The types to choose: those offered for new fields, the field's own and the
+// one it is saved with. Once it has values, those that would lose them all are
+// a group of their own.
+const saved = computed(() => props.component.fields.find((x) => x.name === f.value.was && !x.removed))
+const typeOptions = computed(() => {
+  const all = props.types
+    .filter((x) => x.offered || x.type === f.value.type || x.type === saved.value?.type)
+    .map((x) => ({ value: x.type, label: labels.value[x.type] ?? x.label }))
+  const from = saved.value && props.types.find((x) => x.type === saved.value!.type)
+  if (!from || !props.values) return all
+  const follows = (type: FieldType) => type === from.type || from.convertsTo.includes(type)
+  const groups = [
+    { label: t('Values can follow'), options: all.filter((x) => follows(x.value)) },
+    { label: props.values === 1 ? t('The 1 value would be lost') : t('All {n} values would be lost', { n: props.values }), options: all.filter((x) => !follows(x.value)) },
+  ]
+  return groups.filter((g) => g.options.length)
+})
+// Translated on loses nothing, so it is said here and not asked about.
+const becomesTranslated = computed(() => !!props.values && !!f.value.i18n && !!saved.value && !saved.value.i18n && saved.value.type === f.value.type)
+const translatedSays = computed(() => {
+  const language = languageName(main.value, locale.value)
+  return props.values === 1
+    ? t('Nothing is lost: the 1 value becomes {language}, and other languages show the {language} text until they are translated.', { language })
+    : t('Nothing is lost: the {n} values become {language}, and other languages show the {language} text until they are translated.', { n: props.values, language })
+})
 
 // --- rules --------------------------------------------------------------------
 // The last box that is on cannot be turned off: a field that allows nothing
@@ -226,7 +245,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               :label="t('Type')"
               :help-text="t('Changing the type converts values where it can, and shows you first what is lost')"
               :error-text="errors.type"
-              @update:model-value="chooseType"
+              @update:model-value="emit('type', $event as FieldType)"
             />
             <GTInput
               :model-value="f.help ?? ''"
@@ -248,6 +267,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               :help-text="t('Each language gets its own value. Off: one value for all languages')"
               @update:model-value="setShape({ i18n: $event })"
             />
+            <GTAlert v-if="becomesTranslated" variant="info">{{ translatedSays }}</GTAlert>
           </GTStack>
         </fieldset>
       </GTTabPanel>

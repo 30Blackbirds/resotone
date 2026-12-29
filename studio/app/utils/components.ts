@@ -47,6 +47,8 @@ export interface FieldTypeInfo {
   translatable: boolean
   translatedByDefault: boolean
   offered: boolean
+  /** The types its values can follow to; to any other they are all lost. */
+  convertsTo: FieldType[]
 }
 
 // A rule of the component that a document breaks. It blocks publishing, not

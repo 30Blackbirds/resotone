@@ -2,7 +2,7 @@
 // screen, and what the site is served is read back. The files are the images of
 // upload.ts, the pages are named after a rockfaker venue and album (seed 42).
 import { expect, type Page } from '@playwright/test'
-import { venue } from '../../test/fake'
+import { album, venue } from '../../test/fake'
 import { seed, slug } from '../support/seed'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { delivered, makePage, subjects } from './content'
@@ -44,14 +44,14 @@ When('both images are in the published poster', async ({ world }) => {
 })
 
 Then('the dialog says which image is taken out of the page', async ({ page, world }) => {
-  for (const text of [TITLE, `Keeps ${first(world).name}`, `Takes out ${second(world).name}`, 'The site gets one file instead of a list']) {
+  for (const text of [TITLE, `${first(world).name} stays`, `${second(world).name} is removed`, 'The site gets one value instead of a list']) {
     await expect(dialog(page)).toContainText(text)
   }
 })
 
 When('I save and confirm it', async ({ page }) => {
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await dialog(page).getByRole('button', { name: 'Take them out and save' }).click()
+  await dialog(page).getByRole('button', { name: 'Remove what does not fit and save' }).click()
 })
 
 /** The poster as the site is served it, by the ids of its files. */
@@ -68,6 +68,48 @@ Then('the published page has the first image alone', async ({ world }) => expect
 Then('both images are still in Media', async ({ world }) => {
   const { s, p, inst } = project(world)
   for (const id of gigs.get(world)!.images) expect(await seed.assetStatus(inst, s, p, id)).toBe(200)
+})
+
+// --- Another type (US-R219) ------------------------------------------------------------
+
+const RELEASE = 'release'
+const YEARS = ['1979', 'Spring 1979']
+const releases = new WeakMap<World, string[]>()
+
+Given('the project has two published releases, and the year of one is not a number', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.component(inst, s, p, RELEASE, 'content_type', [{ name: 'year', type: 'string', label: 'Year' }])
+  const ids: string[] = []
+  for (const [i, year] of YEARS.entries()) {
+    const { title } = album(i)
+    ids.push((await seed.page(inst, s, p, RELEASE, title, slug(title, world.tag), true, { year })).id)
+  }
+  releases.set(world, ids)
+})
+
+When('I change the year to {string} and save', async ({ page }, type: string) => {
+  await page.goto(`/content?overlay=components&tab=${RELEASE}`)
+  await page.locator('select[name="field-type"]').selectOption({ label: type })
+  await saveComponent(page)
+})
+
+Then('the dialog says which year is removed', async ({ page }) => {
+  for (const text of ['Change year to Number?', 'of 2 values fit and are converted', 'It is live', album(1).title, `${YEARS[1]} is removed`]) {
+    await expect(dialog(page)).toContainText(text)
+  }
+  await expect(dialog(page)).not.toContainText(album(0).title)
+})
+
+/** The years as the site is served them. */
+const years = async (world: World) => {
+  const { s, p, inst } = project(world)
+  return Promise.all(releases.get(world)!.map(async (id) => (await seed.served(inst, s, p, id)).data.year ?? null))
+}
+Then('the site still gets both years as text', async ({ world }) => {
+  expect(await years(world)).toEqual(YEARS)
+})
+Then('the site gets the year that fits as a number, and none for the other', async ({ world }) => {
+  await expect.poll(() => years(world)).toEqual([1979, null])
 })
 
 // --- Typed choices (US-R231) ----------------------------------------------------------

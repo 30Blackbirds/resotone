@@ -10,7 +10,7 @@ Feature: Switch a field between one file and several
     And I am signed in in this browser
     And I open the project
     When I switch the poster to several files and save
-    Then the dialog says "No file is lost"
+    Then the dialog says "so nothing is lost"
     And the dialog passes the accessibility check
     When I press "Save" in the dialog
     Then the published page has a list with the first image
