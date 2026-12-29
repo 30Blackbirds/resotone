@@ -64,6 +64,7 @@ export const API_TEXTS: readonly string[] = [
   '{name} is not a content type of this project',
   'choose a nestable or universal component ({name} is not one)',
   '{name} is not a site such as youtube.com',
+  'nothing can be embedded from {name}. Sites that can be used: {sites}',
   'a length cannot be negative',
   'the shortest length is longer than the longest',
   'earliest must be a date YYYY-MM-DD',

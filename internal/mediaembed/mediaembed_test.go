@@ -2,6 +2,7 @@ package mediaembed
 
 import (
 	"errors"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -284,6 +285,31 @@ func TestEveryAllowedHostIsExercised(t *testing.T) {
 	for h := range hosts {
 		if !used[h] {
 			t.Errorf("allowed host %q has no accepted test case", h)
+		}
+	}
+}
+
+// Sites has the host of every canonical URL and no other, and each of Names is
+// one of them or the site above it.
+func TestSitesAreTheCanonicalHosts(t *testing.T) {
+	got := map[string]bool{}
+	for in := range accepted {
+		e, err := Normalize(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := url.Parse(e.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[u.Hostname()] = true
+	}
+	if len(got) != len(Sites) || len(Names) != len(Sites) {
+		t.Errorf("hosts of canonical URLs = %v, Sites = %v, Names = %v", got, Sites, Names)
+	}
+	for i, s := range Sites {
+		if !got[s] || (s != Names[i] && !strings.HasSuffix(s, "."+Names[i])) {
+			t.Errorf("site %q, named %q", s, Names[i])
 		}
 	}
 }

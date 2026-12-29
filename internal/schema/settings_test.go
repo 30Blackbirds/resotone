@@ -92,6 +92,9 @@ func TestCheckComponentFieldSettings(t *testing.T) {
 			Field{Name: "t", Type: TypeMediaEmbed, Sites: []string{"", "localhost", "https://x.com", "*.x.com", "a b.com"}},
 			[]string{"t sites", "t sites", "t sites", "t sites", "t sites"},
 		},
+		{"sites with a subdomain", Field{Name: "t", Type: TypeMediaEmbed, Sites: []string{"www.youtube.com", " qobuz.com ", "open.qobuz.com"}}, nil},
+		// youtu.be is stored as www.youtube.com, so nothing would match it.
+		{"sites nothing is embedded from", Field{Name: "t", Type: TypeMediaEmbed, Sites: []string{"vimeo.com", "spotify.com", "youtu.be"}}, []string{"t sites", "t sites"}},
 		{"url ok", Field{Name: "t", Type: TypeURL, Schemes: []string{"https"}, Hosts: []string{"*.example.com"}}, nil},
 		{"url bad scheme", Field{Name: "t", Type: TypeURL, Schemes: []string{"ftp"}}, []string{"t hosts"}},
 		{"array ok", Field{Name: "t", Type: TypeArray, Items: TypeString}, nil},
@@ -174,6 +177,74 @@ func TestCheckComponentDefaults(t *testing.T) {
 		})
 	}
 }
+
+// A default taken from a list must be in it, and an allowed site must be one
+// Resotone can embed from. Both could once be saved without that, so a stored
+// setting that breaks it is only refused when it is changed.
+func TestCheckSettingsOfAStoredComponent(t *testing.T) {
+	has := func(list, value string) bool {
+		return list == "genres" && value == "jazz" || list == "moods" && value == "calm"
+	}
+	genre := func(change func(*Field)) Field {
+		f := Field{Name: "genre", Type: TypeEnum, List: "genres", Default: json.RawMessage(`"polka"`)}
+		if change != nil {
+			change(&f)
+		}
+		return f
+	}
+	several := func(raw string) func(*Field) {
+		return func(f *Field) { f.Multiple, f.Default = true, json.RawMessage(raw) }
+	}
+	video := func(sites ...string) Field { return Field{Name: "video", Type: TypeMediaEmbed, Sites: sites} }
+	tests := []struct {
+		name    string
+		stored  *Field // nil: the field is new
+		f       Field
+		renamed map[string]string
+		message string // "": it is saved
+	}{
+		{"new, in the list", nil, genre(func(f *Field) { f.Default = json.RawMessage(`"jazz"`) }), nil, ""},
+		{"new, no default", nil, genre(func(f *Field) { f.Default = nil }), nil, ""},
+		{"new, not in the list", nil, genre(nil), nil, `the default value breaks a rule: genre has "polka", which is not one of the choices`},
+		{"new, one of several is not", nil, genre(several(`["jazz","polka"]`)), nil, `the default value breaks a rule: genre has "polka", which is not one of the choices`},
+		{"stored, another setting changed", ptr(genre(nil)), genre(func(f *Field) { f.Help = "x" }), nil, ""},
+		{"stored, written with other spaces", ptr(genre(several(`["jazz", "polka"]`))), genre(several(`["jazz","polka"]`)), nil, ""},
+		{"stored, and renamed", ptr(genre(nil)), genre(func(f *Field) { f.Name = "style" }), map[string]string{"style": "genre"}, ""},
+		{"stored, changed to another that is not", ptr(genre(nil)), genre(func(f *Field) { f.Default = json.RawMessage(`"waltz"`) }), nil, `the default value breaks a rule: genre has "waltz", which is not one of the choices`},
+		{"stored, another list", ptr(genre(nil)), genre(func(f *Field) { f.List = "moods" }), nil, `the default value breaks a rule: genre has "polka", which is not one of the choices`},
+
+		{"site stored, another setting changed", ptr(video("spotify.com")), Field{Name: "video", Type: TypeMediaEmbed, Required: true, Sites: []string{"spotify.com"}}, nil, ""},
+		{"site stored, and renamed", ptr(video("spotify.com")), Field{Name: "clip", Type: TypeMediaEmbed, Sites: []string{"spotify.com"}}, map[string]string{"clip": "video"}, ""},
+		{"site stored, the list changed", ptr(video("spotify.com")), video("spotify.com", "vimeo.com"), nil, `nothing can be embedded from "spotify.com". Sites that can be used: bandcamp.com, youtube.com, vimeo.com, soundcloud.com, tidal.com, qobuz.com`},
+		{"site stored, taken out", ptr(video("spotify.com")), video(), nil, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			id := uuid.New()
+			all := []Component{{ID: id, Name: "release", Kind: KindContentType}}
+			if tc.stored != nil {
+				all[0].Fields = []Field{*tc.stored}
+			}
+			err := CheckSettings(all, Component{ID: id, Name: "release", Kind: KindContentType, Fields: []Field{tc.f}}, SettingsInputs{Renamed: tc.renamed, ListHas: has})
+			if tc.message == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var se *SettingsError
+			if !errors.As(err, &se) || len(se.Problems) != 1 || se.Problems[0].Field != tc.f.Name || se.Problems[0].Message != tc.message {
+				t.Fatalf("err = %v, want one problem of %s: %s", err, tc.f.Name, tc.message)
+			}
+		})
+	}
+	// Without the lists there is nothing to compare with.
+	if err := CheckComponent(nil, Component{Name: "release", Kind: KindContentType, Fields: []Field{genre(nil)}}); err != nil {
+		t.Errorf("no lists: %v", err)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
 
 func TestCheckComponentNameKindAndFieldNames(t *testing.T) {
 	tests := []struct {

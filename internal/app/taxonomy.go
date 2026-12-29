@@ -20,7 +20,9 @@ import (
 // Lists ask the components what uses them (components.ListUsage).
 func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *components.Service, logger *slog.Logger) (*lists.Service, *tags.Service) {
 	if pool != nil {
-		return &lists.Service{Store: lists.NewPostgresStore(pool), Usage: components.ListUsage{Service: comps}, Logger: logger},
+		listStore := lists.NewPostgresStore(pool)
+		comps.Lists = listStore
+		return &lists.Service{Store: listStore, Usage: components.ListUsage{Service: comps}, Logger: logger},
 			&tags.Service{Store: tags.NewPostgresStore(pool), Logger: logger}
 	}
 	var tagStore *tags.MemoryStore
@@ -34,6 +36,8 @@ func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *
 		tagStore.SetFiles(mem)
 		mem.SetTagCheck(tagStore.Has)
 	}
-	return &lists.Service{Store: lists.NewMemoryStore(), Usage: components.ListUsage{Service: comps}, Logger: logger},
+	listStore := lists.NewMemoryStore()
+	comps.Lists = listStore
+	return &lists.Service{Store: listStore, Usage: components.ListUsage{Service: comps}, Logger: logger},
 		&tags.Service{Store: tagStore, Logger: logger}
 }

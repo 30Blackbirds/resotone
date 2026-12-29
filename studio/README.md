@@ -105,6 +105,10 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
   one choice for the panel, the page and the JSON.
 - `app/composables/useBodyProblems.ts` — the rules the values on screen break, said under each field.
   The API is asked (`POST /api/v1/problems`), so no rule is written in Studio.
+- `app/components/editor/TextCount.vue` — the count under a text with a longest length, in code
+  points as the API counts. It is read aloud when typing pauses.
+- `app/utils/zonedTime.ts` — which clock a date with time is typed in: the browser's. The page and the
+  default value of a field both ask here.
 - `app/components/editor/ComponentPanel.vue` — the path, the buttons and the fields of the selected
   component. `ComponentList.vue` is a field that holds components, `LayersPanel.vue` the tree.
 - `app/components/editor/PageTree.vue` — the pages of the project. What was searched for, the

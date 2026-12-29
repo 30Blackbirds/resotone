@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
@@ -554,6 +556,108 @@ func TestCreateDocumentAppliesDefaults(t *testing.T) {
 	if got := bodyOf(decodeInto[content.Document](t, rec))["byline"]; got != "The editors" {
 		t.Fatalf("byline without a body = %v, want the default", got)
 	}
+}
+
+// A new document's components get their defaults too, at every depth. A later
+// save fills in nothing: a component in it without a value may be one an editor
+// has emptied.
+func TestCreateDocumentAppliesDefaultsInComponents(t *testing.T) {
+	e := newCompEnv(t)
+	e.createComp(t, "ticket", schema.KindNestable,
+		map[string]any{"name": "price", "type": "number", "default": 250},
+		map[string]any{"name": "note", "type": "string", "default": testfake.Tag(6)})
+	section := e.createComp(t, "section", schema.KindNestable, map[string]any{"name": "ticket", "type": "component", "component": "ticket"})
+	rec := do(t, e.h, http.MethodPost, "/api/v1/components/"+section.ID.String()+"/fields", tenantA,
+		map[string]any{"name": "items", "type": "blocks", "allow": []string{"section"}})
+	wantStatus(t, rec, http.StatusCreated, "a section holds sections")
+	e.createComp(t, "concert", schema.KindContentType, map[string]any{"name": "body", "type": "blocks", "allow": []string{"section"}})
+
+	ticket := func(raw json.RawMessage) map[string]any {
+		var b struct {
+			Body []struct {
+				Items []struct{ Ticket map[string]any }
+			}
+		}
+		if err := json.Unmarshal(raw, &b); err != nil || len(b.Body) != 1 || len(b.Body[0].Items) != 1 {
+			t.Fatalf("body = %s, %v", raw, err)
+		}
+		return b.Body[0].Items[0].Ticket
+	}
+	body := func(ticket map[string]any) map[string]any {
+		return map[string]any{"body": []any{map[string]any{"_type": "section", "_key": "a", "items": []any{map[string]any{"_type": "section", "_key": "b", "ticket": ticket}}}}}
+	}
+	d := e.createDoc(t, "concert", "c", body(map[string]any{"_type": "ticket", "note": ""}))
+	if got := ticket(d.Body); got["price"] != 250.0 || got["note"] != "" {
+		t.Fatalf("ticket = %v, want the default price and the empty note that was sent", got)
+	}
+
+	rec = do(t, e.h, http.MethodPut, "/api/v1/documents/"+d.ID.String()+"/draft", tenantA, map[string]any{"body": body(map[string]any{"_type": "ticket"}), "baseVersion": d.Version})
+	wantStatus(t, rec, http.StatusOK, "save an emptied ticket")
+	rec = do(t, e.h, http.MethodGet, "/api/v1/documents/"+d.ID.String()+"/draft", tenantA, nil)
+	if got := ticket(decodeInto[content.Document](t, rec).Body); len(got) != 1 {
+		t.Fatalf("ticket after a save = %v, want it as it was saved", got)
+	}
+}
+
+// A component from before two settings were checked: it is read, its documents
+// are published and served, and it can be changed as long as those settings are
+// left alone.
+func TestAStoredComponentWithASettingThatIsNowRefused(t *testing.T) {
+	e := newCompEnv(t)
+	ctx, project := context.Background(), uuid.MustParse(tenantA)
+	store := lists.NewMemoryStore()
+	e.svc.Lists = store
+	genre, other := testfake.Tag(4), testfake.Tag(6)
+	if _, err := store.Create(ctx, project, lists.NewList{Name: "genres", Label: "Genres"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddEntries(ctx, project, "genres", []lists.Entry{{Value: genre}}); err != nil {
+		t.Fatal(err)
+	}
+	fields := func(def string, sites ...string) []any {
+		return []any{
+			map[string]any{"name": "genre", "type": "enum", "list": "genres", "default": def},
+			map[string]any{"name": "video", "type": "mediaEmbed", "sites": sites},
+		}
+	}
+	old := schema.Component{ID: uuid.New(), Name: "release", Kind: schema.KindContentType, Version: 1, Fields: []schema.Field{
+		{Name: "genre", Type: schema.TypeEnum, List: "genres", Default: json.RawMessage(`"` + other + `"`)},
+		{Name: "video", Type: schema.TypeMediaEmbed, Sites: []string{"spotify.com"}},
+	}}
+	e.svc.Store.(*components.MemoryStore).Put(project, old)
+	path := "/api/v1/components/" + old.ID.String()
+
+	rec := do(t, e.h, http.MethodGet, path, tenantA, nil)
+	wantStatus(t, rec, http.StatusOK, "read it")
+	d := e.createDoc(t, "release", "r", map[string]any{"genre": genre})
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/documents/"+d.ID.String()+"/publish", tenantA, nil), http.StatusOK, "publish")
+	wantStatus(t, do(t, e.h, http.MethodGet, "/api/v1/content/release/r", tenantA, nil), http.StatusOK, "serve")
+
+	same := fields(other, "spotify.com")
+	same[0].(map[string]any)["help"] = testfake.Text(0)
+	rec = do(t, e.h, http.MethodPut, path, tenantA, map[string]any{"version": 1, "fields": same})
+	wantStatus(t, rec, http.StatusOK, "change another setting")
+	rec = do(t, e.h, http.MethodPost, path+"/fields", tenantA, map[string]any{"name": "note", "type": "string"})
+	wantStatus(t, rec, http.StatusCreated, "add a field")
+	// Deleting a field and taking it back is no change of its settings.
+	wantStatus(t, do(t, e.h, http.MethodDelete, path+"/fields/genre", tenantA, nil), http.StatusOK, "delete the field")
+	rec = do(t, e.h, http.MethodPost, path+"/fields/genre/restore", tenantA, nil)
+	wantStatus(t, rec, http.StatusOK, "restore the field")
+	c := decodeInto[schema.Component](t, rec)
+
+	changed := append(fields(testfake.Tag(7), "spotify.com", "vimeo.com"), map[string]any{"name": "note", "type": "string"})
+	rec = do(t, e.h, http.MethodPut, path, tenantA, map[string]any{"version": c.Version, "fields": changed})
+	wantStatus(t, rec, http.StatusUnprocessableEntity, "change both to what is refused")
+	var said []string
+	for _, p := range decodeInto[struct{ Problems []schema.SettingProblem }](t, rec).Problems {
+		said = append(said, p.Field+" "+p.Setting)
+	}
+	if !slices.Equal(said, []string{"genre default", "video sites"}) {
+		t.Fatalf("problems = %v", said)
+	}
+	right := append(fields(genre, "vimeo.com"), map[string]any{"name": "note", "type": "string"})
+	rec = do(t, e.h, http.MethodPut, path, tenantA, map[string]any{"version": c.Version, "fields": right})
+	wantStatus(t, rec, http.StatusOK, "put both right")
 }
 
 // The rules of a component block publishing, never saving: the draft is kept,

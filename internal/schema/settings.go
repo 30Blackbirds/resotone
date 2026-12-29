@@ -3,10 +3,14 @@ package schema
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/mediaembed"
 )
 
 // SettingProblem is one invalid field setting, found when a component is
@@ -28,13 +32,35 @@ func (e *SettingsError) Error() string {
 	return "schema: invalid component: " + strings.Join(parts, "; ")
 }
 
-// CheckComponent checks a component's name, kind and every field's settings
+// SettingsInputs is what CheckSettings can use beyond the components.
+type SettingsInputs struct {
+	// Renamed gives the stored name of each field that gets another name in
+	// this save.
+	Renamed map[string]string
+	// ListHas reports whether the project's list has an entry with the value.
+	// nil: lists cannot be read, so a default taken from one is not checked.
+	ListHas func(list, value string) bool
+}
+
+// CheckComponent is CheckSettings without further inputs.
+func CheckComponent(all []Component, c Component) error {
+	return CheckSettings(all, c, SettingsInputs{})
+}
+
+// CheckSettings checks a component's name, kind and every field's settings
 // against the project's other components (all, which may include c itself in
 // its stored form). nil means it may be saved.
-func CheckComponent(all []Component, c Component) error {
-	k := settingsCheck{byName: map[string][]Component{}}
+//
+// Two settings were once saved without a check: a default that is not in the
+// field's list, and a site nothing can be embedded from. They are refused when
+// they are new or changed, so a component that already has one can be saved.
+func CheckSettings(all []Component, c Component, in SettingsInputs) error {
+	k := settingsCheck{byName: map[string][]Component{}, stored: map[string]Field{}, in: in}
 	for _, o := range all {
 		if c.ID != uuid.Nil && o.ID == c.ID {
+			for _, f := range o.Fields {
+				k.stored[f.Name] = f
+			}
 			continue // c's stored form; c itself is added below
 		}
 		k.byName[o.Name] = append(k.byName[o.Name], o)
@@ -69,7 +95,17 @@ func CheckComponent(all []Component, c Component) error {
 
 type settingsCheck struct {
 	byName   map[string][]Component
+	stored   map[string]Field // the component's fields as they are stored
+	in       SettingsInputs
 	problems []SettingProblem
+}
+
+// was is the stored form of a field; the zero Field when it is new.
+func (k *settingsCheck) was(f Field) Field {
+	if from, ok := k.in.Renamed[f.Name]; ok {
+		return k.stored[from]
+	}
+	return k.stored[f.Name]
 }
 
 func (k *settingsCheck) add(field, setting, format string, args ...any) {
@@ -146,11 +182,7 @@ func (k *settingsCheck) typeSettings(f Field) {
 			k.add(f.Name, "component", "choose a nestable or universal component (%q is not one)", f.Component)
 		}
 	case TypeMediaEmbed:
-		for _, s := range f.Sites {
-			if h := strings.ToLower(strings.TrimSpace(s)); h == "" || !strings.Contains(h, ".") || strings.ContainsAny(h, "*/:@ ?#") {
-				k.add(f.Name, "sites", "%q is not a site such as youtube.com", s)
-			}
-		}
+		k.sites(f)
 	case TypeURL:
 		if err := checkURLConstraints("", f); err != nil {
 			k.add(f.Name, "hosts", "%s", err.Error())
@@ -158,6 +190,17 @@ func (k *settingsCheck) typeSettings(f Field) {
 	case TypeArray:
 		if err := checkArrayShape("", f); err != nil {
 			k.add(f.Name, "of", "%s", err.Error())
+		}
+	}
+}
+
+func (k *settingsCheck) sites(f Field) {
+	changed := !slices.Equal(f.Sites, k.was(f).Sites)
+	for _, s := range f.Sites {
+		if h := strings.ToLower(strings.TrimSpace(s)); h == "" || !strings.Contains(h, ".") || strings.ContainsAny(h, "*/:@ ?#") {
+			k.add(f.Name, "sites", "%q is not a site such as youtube.com", s)
+		} else if changed && !slices.ContainsFunc(mediaembed.Sites, func(host string) bool { return siteAllowed([]string{s}, host) }) {
+			k.add(f.Name, "sites", "nothing can be embedded from %q. Sites that can be used: %s", s, strings.Join(mediaembed.Names, ", "))
 		}
 	}
 }
@@ -262,7 +305,27 @@ func (k *settingsCheck) defaultValue(f Field) {
 		k.add(f.Name, "default", "the default value does not fit the field: %s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
 		return
 	}
-	for _, p := range CheckValue(r, f, v, RuleOptions{}) {
+	var opt RuleOptions
+	if k.in.ListHas != nil && f.List != "" && !sameChoice(f, k.was(f)) {
+		opt.Lookups = listLookup{has: k.in.ListHas}
+	}
+	for _, p := range CheckValue(r, f, v, opt) {
 		k.add(f.Name, "default", "the default value breaks a rule: %s", p.Message)
 	}
 }
+
+// sameChoice reports whether two forms of a field have the same default from the
+// same list. The stored form may be written with other spaces.
+func sameChoice(a, b Field) bool {
+	var x, y any
+	return a.List == b.List && json.Unmarshal(a.Default, &x) == nil && json.Unmarshal(b.Default, &y) == nil && reflect.DeepEqual(x, y)
+}
+
+// listLookup is the Lookups of a default value: of what they can answer, a field
+// with a default asks only for the entries of a list.
+type listLookup struct {
+	Lookups
+	has func(list, value string) bool
+}
+
+func (l listLookup) ListHas(list, value string) bool { return l.has(list, value) }

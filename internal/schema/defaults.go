@@ -1,34 +1,28 @@
 package schema
 
 import (
+	"bytes"
 	"encoding/json"
 )
 
-// ApplyDefaults fills each top-level field of a new document that the body
-// leaves out and that has a default value. A value the body gives, even an
-// empty one, is kept. A body that is not an object is returned unchanged for
-// the shape check to refuse.
+// ApplyDefaults fills each field of a new document that the body leaves out and
+// that has a default value, in the document and in every component the body
+// holds, at every depth (US-R222). A value the body gives, even an empty one, is
+// kept, and a component the body leaves out is not made. A body that is not an
+// object is returned unchanged for the shape check to refuse.
+//
+// It is for a new document only: in a later save, a component without a value
+// may be one an editor has emptied.
 func ApplyDefaults(r *Registry, docType string, body json.RawMessage) json.RawMessage {
 	dt, ok := r.DocType(docType)
 	if !ok {
 		return body
 	}
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(body, &obj) != nil || obj == nil {
-		return body
-	}
-	changed := false
-	for _, f := range dt.Fields {
-		if len(f.Default) == 0 {
-			continue
-		}
-		if _, set := obj[f.Name]; set {
-			continue
-		}
-		obj[f.Name] = defaultOf(f)
-		changed = true
-	}
-	if !changed {
+	// Numbers keep the digits they were sent with.
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var obj map[string]any
+	if dec.Decode(&obj) != nil || obj == nil || !fillDefaults(r, dt.Fields, obj) {
 		return body
 	}
 	out, err := json.Marshal(obj)
@@ -36,6 +30,36 @@ func ApplyDefaults(r *Registry, docType string, body json.RawMessage) json.RawMe
 		return body
 	}
 	return out
+}
+
+// fillDefaults does ApplyDefaults for one object with these fields, and reports
+// whether it filled in anything. It only looks at components that are there, so
+// one that can hold itself ends where the body does.
+func fillDefaults(r *Registry, fields []Field, obj map[string]any) bool {
+	changed := false
+	component := func(v any) {
+		c, _ := v.(map[string]any)
+		name, _ := c["_type"].(string)
+		if def, ok := r.Block(name); ok && fillDefaults(r, def.Fields, c) {
+			changed = true
+		}
+	}
+	for _, f := range fields {
+		v, set := obj[f.Name]
+		switch {
+		case !set && len(f.Default) > 0:
+			obj[f.Name] = f.Default
+			changed = true
+		case f.Type == TypeComponent:
+			component(v)
+		case f.Type == TypeBlocks:
+			items, _ := v.([]any)
+			for _, el := range items {
+				component(el)
+			}
+		}
+	}
+	return changed
 }
 
 // defaultOf is a field's default value in the shape its value has. The default

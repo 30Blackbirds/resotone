@@ -3,6 +3,7 @@ package schema
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -63,6 +64,70 @@ func TestApplyDefaults(t *testing.T) {
 		if out := ApplyDefaults(r, tc.typ, json.RawMessage(tc.body)); string(out) != tc.body {
 			t.Errorf("%s %s: got %s", tc.typ, tc.body, out)
 		}
+	}
+}
+
+// A component gets its defaults wherever the body holds one (US-R222): in a list
+// of components, in a single component, and inside another component of the same
+// kind.
+func TestApplyDefaultsInComponents(t *testing.T) {
+	r := Build([]Component{
+		{Name: "concert", Kind: KindContentType, Fields: []Field{
+			{Name: "status", Type: TypeString, Default: json.RawMessage(`"on sale"`)},
+			{Name: "body", Type: TypeBlocks, Allow: []string{"section", "ticket"}},
+			{Name: "ticket", Type: TypeComponent, Component: "ticket"},
+		}},
+		// A section can hold sections, and its single component is a section too.
+		{Name: "section", Kind: KindNestable, Fields: []Field{
+			{Name: "intro", Type: TypeRichText, Default: json.RawMessage(`"Doors open"`)},
+			{Name: "items", Type: TypeBlocks, Allow: []string{"section", "ticket"}},
+			{Name: "aside", Type: TypeComponent, Component: "section"},
+		}},
+		{Name: "ticket", Kind: KindUniversal, Fields: []Field{
+			{Name: "price", Type: TypeNumber, Default: json.RawMessage(`250`)},
+			{Name: "seated", Type: TypeBoolean, Default: json.RawMessage(`false`)},
+			{Name: "note", Type: TypeString},
+			{Name: "old", Type: TypeString, Removed: true, Default: json.RawMessage(`"x"`)},
+		}},
+	})
+	tests := []struct{ name, body, want string }{
+		{"in a list", `{"status":"","body":[{"_type":"ticket","_key":"a"}]}`, `{"status":"","body":[{"_type":"ticket","_key":"a","price":250,"seated":false}]}`},
+		{"in a single component", `{"status":"","ticket":{"_type":"ticket"}}`, `{"status":"","ticket":{"_type":"ticket","price":250,"seated":false}}`},
+		{"beside the document's own", `{"ticket":{"_type":"ticket","price":1}}`, `{"status":"on sale","ticket":{"_type":"ticket","price":1,"seated":false}}`},
+		{
+			"what was sent is kept, empty or not",
+			`{"status":null,"ticket":{"_type":"ticket","price":null,"seated":true},"body":[{"_type":"ticket","price":0,"seated":null}]}`,
+			`{"status":null,"ticket":{"_type":"ticket","price":null,"seated":true},"body":[{"_type":"ticket","price":0,"seated":null}]}`,
+		},
+		{
+			"at every depth",
+			`{"status":"","body":[{"_type":"section","intro":[],"items":[{"_type":"section","intro":[],"aside":{"_type":"section","intro":[],"items":[{"_type":"ticket"}]}}]}]}`,
+			`{"status":"","body":[{"_type":"section","intro":[],"items":[{"_type":"section","intro":[],"aside":{"_type":"section","intro":[],"items":[{"_type":"ticket","price":250,"seated":false}]}}]}]}`,
+		},
+		// Neither the section's aside nor the document's ticket is made.
+		{"a component that is not there is not made", `{"status":"","body":[{"_type":"section","intro":[]}]}`, `{"status":"","body":[{"_type":"section","intro":[]}]}`},
+		{"what is not a component is left for the shape check", `{"status":"","ticket":"x","body":[1,null,{"_type":"ghost"},{}]}`, `{"status":"","ticket":"x","body":[1,null,{"_type":"ghost"},{}]}`},
+		{"a list that is not one", `{"status":"","body":{"_type":"ticket"}}`, `{"status":"","body":{"_type":"ticket"}}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ApplyDefaults(r, "concert", json.RawMessage(tc.body))
+			if !reflect.DeepEqual(asMap(t, got), asMap(t, json.RawMessage(tc.want))) {
+				t.Errorf("got  %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+
+	// A rich text gets its default in the form it is stored in.
+	got := asMap(t, ApplyDefaults(r, "concert", json.RawMessage(`{"body":[{"_type":"section"}]}`)))
+	section, _ := got["body"].([]any)[0].(map[string]any)
+	if PlainText(section["intro"]) != "Doors open" {
+		t.Errorf("intro = %v", section["intro"])
+	}
+
+	// A number that was sent is written back with the digits it had.
+	if got := string(ApplyDefaults(r, "concert", json.RawMessage(`{"ticket":{"_type":"ticket","price":9007199254740993}}`))); !strings.Contains(got, `"price":9007199254740993`) {
+		t.Errorf("the number changed: %s", got)
 	}
 }
 

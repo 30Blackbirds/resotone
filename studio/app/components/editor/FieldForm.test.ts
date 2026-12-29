@@ -117,6 +117,106 @@ describe('the form', () => {
   })
 })
 
+describe('the length of a text (US-R223)', () => {
+  const line = (w: ReturnType<typeof make>) => w.get('.tc__line')
+  const spoken = (w: ReturnType<typeof make>) => w.get('.tc [role="status"]').text()
+
+  it.each<[string, Partial<Field>, (v: string) => unknown]>([
+    ['a Text', {}, (v) => v],
+    ['a Textarea', { type: 'text' }, (v) => v],
+    ['a translated Text', { i18n: true }, (v) => ({ en: v })],
+    ['a translated Textarea', { type: 'text', i18n: true }, (v) => ({ en: v })],
+  ])('%s with a limit shows it and the count while typing, and keeps what is too long', async (_name, over, stored) => {
+    const w = make([f('lead', { ...over, maxLength: 5 }), f('intro', over)], { lead: stored('abc') })
+    expect(w.findAll('.tc')).toHaveLength(1)
+    expect(line(w).text()).toBe('3 of 5 characters')
+    const box = w.get<HTMLInputElement>('input, textarea')
+    expect(w.get(`[id="${box.attributes('aria-describedby')}"]`).text()).toBe('At most 5 characters')
+    expect(box.attributes('maxlength')).toBeUndefined()
+
+    await box.setValue('abcdefg')
+    expect(w.emitted('update')!.at(-1)).toEqual(['lead', stored('abcdefg')])
+    await w.setProps({ values: { lead: stored('abcdefg') } })
+    expect(line(w).text()).toBe('7 of 5 characters, 2 too many')
+    expect(box.element.value).toBe('abcdefg')
+  })
+
+  it('counts an emoji as one character, as the API does', () => {
+    expect(line(make([f('lead', { maxLength: 2 })], { lead: '🎸é' })).text()).toBe('2 of 2 characters')
+  })
+
+  it('counts an empty text, and one that may hold nothing', () => {
+    expect(line(make([f('lead', { maxLength: 80 })])).text()).toBe('0 of 80 characters')
+    expect(line(make([f('lead', { maxLength: 0 })], { lead: 'a' })).text()).toBe('1 of 0 characters, 1 too many')
+  })
+
+  it('is read aloud once typing pauses, and not when the text changes by itself', async () => {
+    vi.useFakeTimers()
+    const w = make([f('lead', { maxLength: 5 })])
+    document.body.append(w.element)
+    try {
+      await w.setProps({ values: { lead: 'a' } })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(spoken(w)).toBe('')
+      w.get<HTMLInputElement>('input').element.focus()
+      for (const v of ['ab', 'abc', 'abcdef']) {
+        await w.setProps({ values: { lead: v } })
+        await vi.advanceTimersByTimeAsync(500)
+        expect(spoken(w)).toBe('')
+      }
+      await vi.advanceTimersByTimeAsync(500)
+      expect(spoken(w)).toBe('6 of 5 characters, 1 too many')
+    } finally {
+      w.unmount()
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('a Number (US-R226)', () => {
+  it.each<[string, Partial<Field>, Record<string, string | undefined>]>([
+    ['without rules', {}, { min: undefined, max: undefined, step: 'any' }],
+    ['with a range', { min: -1.5, max: 10 }, { min: '-1.5', max: '10', step: 'any' }],
+    ['of whole numbers', { min: 0, max: 10, integer: true }, { min: '0', max: '10', step: '1' }],
+    ['of whole numbers from a fraction', { min: 0.5, integer: true }, { min: '1', max: undefined, step: '1' }],
+  ])('%s has them in its box, and keeps a value outside', async (_name, over, want) => {
+    const w = make([f('price', { type: 'number', ...over })])
+    const box = w.get('input')
+    expect({ min: box.attributes('min'), max: box.attributes('max'), step: box.attributes('step') }).toEqual(want)
+    await box.setValue('99.5')
+    expect(w.emitted('update')!.at(-1)).toEqual(['price', 99.5])
+  })
+})
+
+describe('Translated (US-R220)', () => {
+  const settings = (over: Partial<Field>) => [f('lead', over), f('intro', { type: 'text', ...over })]
+  it('AC-3: turned off, a text is one value and names no language', async () => {
+    const w = make(settings({}), { lead: text(0) })
+    const [lead] = w.findAll('.rz-field')
+    expect(lead!.text()).not.toContain('en')
+    await lead!.get('input').setValue(text(1))
+    expect(w.emitted('update')!.at(-1)).toEqual(['lead', text(1)])
+  })
+  it('turned on, only the language on screen is written', async () => {
+    const w = make(settings({ i18n: true }), { lead: { da: text(0) } })
+    await w.get('input').setValue(text(1))
+    expect(w.emitted('update')!.at(-1)).toEqual(['lead', { da: text(0), en: text(1) }])
+  })
+})
+
+describe('a Date with time (US-R227)', () => {
+  it('is typed in local time and stored as an instant', async () => {
+    const w = make([f('doors', { type: 'date', includeTime: true })])
+    await w.get('input[type="datetime-local"]').setValue('2027-01-31T19:30')
+    const stored = new Date(2027, 0, 31, 19, 30).toISOString()
+    expect(w.emitted('update')!.at(-1)).toEqual(['doors', stored])
+    await w.setProps({ values: { doors: stored } })
+    expect(w.get<HTMLInputElement>('input').element.value).toBe('2027-01-31T19:30')
+    await w.get('input').setValue('')
+    expect(w.emitted('update')!.at(-1)).toEqual(['doors', undefined])
+  })
+})
+
 describe('an Option field', () => {
   const genre = f('genre', { type: 'enum', options: ['rock', 'jazz'] })
   it('is radio buttons when set to, one choice at a time', async () => {

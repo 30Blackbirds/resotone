@@ -1381,7 +1381,9 @@ asset · link · reference · blocks · array`.
   is passed through as stored.
 
 `GET /api/v1/schema` serves the registry so an editor can generate its own forms and
-list of components from it.
+list of components from it. A field's `default` is in the form it is filled in with. A new document
+gets the defaults of the fields its body leaves out, in the components inside it too; a client that
+adds a component to a document later fills them in itself, since a save never does.
 
 ### Media embeds
 

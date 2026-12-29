@@ -106,7 +106,7 @@ export function useComponentEditor(ed: Pick<ReturnType<typeof useDraftEditor>, '
    *  when that is in the same list, else at the end. */
   function add(slot: Slot, type: string) {
     if (!canEdit() || !offer(slot).names.includes(type)) return
-    const component = newComponent(type)
+    const component = newComponent(type, model().components)
     // Selected in the list itself, or somewhere inside one of its components.
     const after = trail.value.find((p) => p.slot.path === slot.path)
     ed.setBody(insertAt(body.value, slot, after ? after.index + 1 : holds(slot).length, component))

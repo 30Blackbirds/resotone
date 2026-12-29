@@ -440,6 +440,10 @@ components:
           type: string
           maxLength: 40
           description: The tab the field is under in the editor. Empty is Content.
+        default:
+          description: Filled in when a document or a component inside one is created without a
+            value for the field, and never later. It must follow the field's own rules, also be in
+            its `list`; that list is read when the default or the list is new or changed.
         width:
           type: string
           enum: [full, half]
@@ -453,6 +457,12 @@ components:
           type: string
           description: Another field of the same component. The field is shown only when that one
             is filled in. A hidden field keeps its value and none of its rules apply.
+        sites:
+          type: array
+          items: {type: string}
+          description: Media embed fields. The sites an embed may come from, their subdomains
+            included. Empty is every site Resotone can embed (bandcamp.com, youtube.com, vimeo.com,
+            soundcloud.com, tidal.com, qobuz.com). A new or changed list with another site is refused.
         requireAlt:
           type: boolean
           description: Asset fields. An image needs alt text before it can be used here. The
@@ -3351,7 +3361,8 @@ paths:
     post:
       summary: Create a draft
       description: 'The body is validated against its type: required fields, unknown fields, the block
-        allowlist , nested blocks and arrays. `title`, `slug` and `status` are columns, not body fields. For a singleton
+        allowlist , nested blocks and arrays. A field the body leaves out gets its default, in the
+        components inside it too; what is sent is kept, also an empty value. `title`, `slug` and `status` are columns, not body fields. For a singleton
         type the slug is fixed (omit it or send the fixed one) and a second document is a 409. A slug
         with `/` puts the page in the folder with that address, which must exist (`code` no_folder). With
         `folderId`, `slug` is only the last part of the address.'
@@ -4247,7 +4258,8 @@ paths:
     get:
       summary: The content-type registry
       description: The editor generates its forms and block palette from this. Types are declared in YAML
-        and versioned in git, so this changes with a deploy rather than at runtime.
+        and versioned in git, so this changes with a deploy rather than at runtime. The `default` of
+        a field is in the form it is filled in with, so that of a rich text is an array of blocks.
       security:
       - editorJWT: []
       responses:
