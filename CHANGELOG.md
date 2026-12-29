@@ -1,3 +1,12 @@
+# [5.10.0](https://github.com/30blackbirds/resotone/compare/v5.9.0...v5.10.0) (2026-12-29)
+
+
+### Features
+
+* **api:** read one version of a document with its content ([33f6034](https://github.com/30blackbirds/resotone/commit/33f603465b2f2ab18c548502f6282394e832cf9a))
+* **studio:** show what changed on a page ([2931caf](https://github.com/30blackbirds/resotone/commit/2931cafa0a7b90e20babe85b04a19b546f7919fc))
+* **studio:** show what each role can do where it is chosen ([bf583a8](https://github.com/30blackbirds/resotone/commit/bf583a8b11dbae448efe352c08e934cee71563a1))
+
 # [5.9.0](https://github.com/30blackbirds/resotone/compare/v5.8.0...v5.9.0) (2026-12-28)
 
 
