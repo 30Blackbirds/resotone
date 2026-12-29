@@ -380,9 +380,9 @@ Scenario: Name taken
 As a developer, I want one list of field types everywhere, so that I can create every type I can later configure.
 - The type list in **Add field** and the type in field settings come from the same list (Unit).
 - The list contains: Text, Textarea, Rich text, Number, Yes or no, Date, Asset, Option, Link, Reference to a document, Components, **Component: <name>** (one component), Media embed (E2E). Table is US-R214.
-- **Component: <name>** is offered in Add field and asks which component (US-R233) (E2E). Closes the gap in the use case.
+- **Component: <name>** is offered in Add field and asks which component (US-R233); none is chosen by itself (Unit). Closes the gap in the use case.
 - "Option" and "Options" are one type **Option**; several choices is the setting **Allow several choices** (US-R230) (E2E). `[CLARIFY: confirm that the separate "Options" entry is dropped from Add field.]`
-- **Translated** default is one rule: `[CLARIFY: on for every type in Add field, but on only for text types in field settings. Which? Proposal: on for text, textarea, rich text, link and media embed; off for the others.]`
+- Text, Textarea and Rich text can be **Translated**, and are by default; no other type can (Unit). Decided.
 - A field type that has no settings case never exists: Reference gets its settings in US-R236 (Unit).
 
 ```gherkin
@@ -523,10 +523,10 @@ Scenario: Rename moves stored values
 
 ### US-R219 - Change a field's type
 As a developer, I want to change a field's type and see first what would be lost, so that I never lose content by surprise.
-- The **Type** control says "Changing the type converts values where it can, and shows you first what is lost" (E2E).
+- The **Type** control says "Changing the type converts values where it can, and shows you first what is lost" (Unit).
 - After choosing a new type, Studio shows a dialog with how many values convert and how many are lost, with the person's choice to **Confirm** or **Cancel** (E2E). The dialog is not designed in the prototype.
 - **Cancel** leaves type and values unchanged (E2E).
-- A type change with no stored values needs no warning (E2E).
+- A type change with no stored values needs no warning (Unit). When rules are dropped, the dialog still says which.
 - `[CLARIFY: the conversion table: which pairs convert (text to textarea, text to rich text, number to text, option to text, ...) and which lose everything (asset to number).]`
 - Rules of the old type that do not apply to the new type are dropped and shown in the dialog (E2E).
 
@@ -549,9 +549,9 @@ Scenario: Type change shows what is lost
 
 ### US-R220 - Translated or one value for all languages
 As a developer, I want to say whether a field is translated, so that each language gets its own value only where it should.
-- **Translated** says "Each language gets its own value. Off: one value for all languages" (E2E).
+- **Translated** says "Each language gets its own value. Off: one value for all languages" (Unit).
 - A translated field shows a value per project language in the editor, the language switch applies (E2E).
-- A non-translated field shows one value in every language (E2E).
+- A non-translated field shows one value in every language (Unit).
 - `[CLARIFY: turning Translated off or on with existing values: off: which language's value is kept (default language?) and are the others deleted? on: is the existing value copied into every language or only the default?]` The use case says it is not stated. Until decided the change shows the same lost-values dialog as US-R219.
 
 ```gherkin
@@ -597,10 +597,10 @@ Scenario: Required blocks publishing only
 
 ### US-R222 - A default value
 As a developer, I want a default value filled in on new documents, so that editors start with sensible content.
-- **Default value** says "Filled in on new documents" (E2E).
-- The default is applied when a document or a nested component is created, not to existing documents (Integration).
-- The control for the default matches the field's type (a toggle for Yes or no, a date picker for Date, a choice for Option) (E2E).
-- A default that breaks the field's own rules is refused when saving the component (API 422, Unit).
+- **Default value** says "Filled in on new documents" (Unit).
+- The default is applied when a document or a nested component is created, at every depth, not to existing documents. A value that was sent is kept, also an empty one, and a later save fills in nothing (Unit, API).
+- The control for the default matches the field's type (a choice for Yes or no and for Option, a date picker for Date, with a time when the field has one) (Unit).
+- A default that breaks the field's own rules is refused when saving the component, also one that is not in the list the field takes its choices from (API 422, Unit). A stored default that breaks a rule because its list changed later is refused only when the default or the list of the field is changed (Unit, API).
 - For a translated field the default is copied to every language `[CLARIFY: or a default per language?]`.
 
 ```gherkin
@@ -621,13 +621,13 @@ Scenario: Default on a new document
 
 ### US-R223 - Rules for Text and Textarea
 As a developer, I want length and pattern rules on text, so that editors enter well-formed values.
-- **Shortest** (placeholder 0) and **Longest** in characters; Text suggests 80, Textarea shows "No limit" (E2E).
+- **Shortest** (placeholder 0) and **Longest** in characters; Text suggests 80, which is not saved by itself; Textarea shows "No limit" (Unit).
 - **Pattern** is an optional regular expression the value must match (E2E).
 - Shortest greater than Longest, a negative number, and an invalid regular expression are refused when saving the component with a message (Unit, API 422).
-- Values outside the rules cannot be published; `[CLARIFY: or even saved? the use case says "cannot save or publish (Assumed which of the two)". Proposal: saved as draft with a warning, blocked at publish, like Required.]`
+- Values outside the rules are saved in a draft and named while they are typed, and cannot be published (Unit, API). Decided.
 - Length is counted in characters (code points), not bytes (Unit).
-- The editor shows the allowed length and the current count (E2E). Assumed.
-- Which regex dialect is used (the same on server and in the browser) `[CLARIFY]`. Storyblok regex settings are the source.
+- The editor shows the allowed length and the current count under a field with a limit. What is too long is said in words and never cut, and the count is read aloud when typing pauses (Unit). Decided.
+- Only the server reads the pattern, as Go's RE2; the browser asks it when typing pauses, so the two cannot differ (Unit). Decided.
 
 ```gherkin
 Scenario: Pattern is checked
@@ -673,9 +673,9 @@ Scenario: Toolbar follows the rules
 ### US-R225 - Number rules
 As a developer, I want limits on a number, so that a price or a year cannot be nonsense.
 - The use case says a number has only Required and Default value ("This type has no further rules") and calls that thin; the redesign lists no rules for Number (gap).
-- `[CLARIFY: should Number get **Smallest**, **Largest**, **Step** and whole numbers only? Proposal for the first version: Smallest, Largest, Whole numbers only. If not wanted, the story reduces to "Number has no further rules".]`
-- If wanted: Smallest greater than Largest is refused when saving the component (Unit, API 422); a value outside the range cannot be published (API); the editor input respects step and range (E2E).
-- Number stores a decimal exactly (no floating point rounding for prices) `[CLARIFY: decimal or float?]` (Unit).
+- Number has **Smallest**, **Largest** and **Whole numbers only**, and no Step (Unit). Decided.
+- Smallest greater than Largest is refused when saving the component (Unit, API 422); a value outside the range is saved in a draft and cannot be published (API); the arrows of the editor's input stay within the range and, for whole numbers, on them (Unit).
+- A number is a floating point number, exact to about 15 digits: a price keeps its value. Decided.
 
 ```gherkin
 Scenario: Number within range
@@ -723,7 +723,7 @@ As a developer, I want a date field with an optional time and range, so that edi
 - Earliest after Latest is refused when saving the component with a message (Unit, API 422). Assumed.
 - Dates are stored in one agreed format; with time, in UTC with the project's time zone shown `[CLARIFY: how is a date with time stored and which zone does the editor show? The `date` type stores ISO 8601: a date, or a date and time with its offset]`.
 - A stored date outside a later-tightened range is flagged, not changed (Integration). See US-R209.
-- The delivery API returns ISO 8601 (API).
+- The delivery API returns ISO 8601: a date as `YYYY-MM-DD`, and a date with time with its offset (API).
 
 ```gherkin
 Scenario: Range is enforced
@@ -825,7 +825,7 @@ As a developer, I want to type a short fixed set of choices, or pick from the do
 - **Documents of a type** asks which content type (E2E). The delivered value is the document's id (API).
 - `[CLARIFY: "Documents of a type" overlaps with Reference to a document (US-R236). Keep both or merge? If merged, this story is reduced to typed choices.]`
 - Typed choices are unique in value; a duplicate is refused (Unit).
-- Removing a typed choice that documents use: warning with count, like US-R255 (E2E).
+- Removing a typed choice that documents use: warning with count, then it can be done; the value stays in the documents and stops their next publish (E2E). Decided; the warning is not built yet.
 
 ```gherkin
 Scenario: Typed choices
@@ -877,7 +877,7 @@ Scenario: At least one component
 As a developer, I want a field that always holds exactly one component, so that something like SEO data is always there.
 - Field type **Component: <name>** (for example `page.seo`); the Rules tab has **Component** to choose which, with the hint "Always exactly one, filled in on every document" (E2E).
 - Every document has exactly one, created empty with its defaults when the document or parent is created (Integration).
-- The choice is limited to Nestable and Universal components (Unit). `[CLARIFY: confirm; the use case does not say.]`
+- The choice is limited to Nestable and Universal components (Unit). Decided.
 - Adding this field to a component with existing documents gives each document an empty one (Integration).
 - The type exists in Add field (US-R213).
 
@@ -981,8 +981,8 @@ Scenario: Reference limited to one type
 As a developer, I want to limit a media embed to certain sites, so that editors embed only trusted video and audio.
 - **Allowed sites** is a comma-separated list of hosts, for example `youtube.com, vimeo.com, soundcloud.com, bandcamp.com` (E2E).
 - A URL from another site is refused in the editor with a message (E2E, API 422). Assumed.
-- Matching is by host; subdomains of an allowed site match (`www.youtube.com`) (Unit). `[CLARIFY: confirm subdomain matching, and whether an empty list means "any site" or "none".]`
-- Spaces around entries are ignored; an entry that is not a host is refused when saving the component (Unit).
+- Matching is by host; subdomains of an allowed site match (`www.youtube.com`), and an empty list allows every site Resotone can embed (Unit). Decided.
+- Spaces around entries are ignored; an entry that is not a host, or that Resotone cannot embed from, is refused when saving the component, with the sites that can be used (Unit). A stored list with such an entry is refused only when the list is changed (Unit, API).
 - The delivery API returns the URL and the site (API). Embedding is the site's job.
 
 ```gherkin
@@ -1145,8 +1145,8 @@ Scenario: Delete shows the cost
 ### US-R244 - When rules apply: save, publish, or both
 As a developer, I want one clear moment when a field rule is enforced, so that editors are not surprised.
 - The use case leaves open whether values outside a rule block save or publish; it does say that required blocks publish.
-- Proposal: all rules block **publish** only; drafts can always be saved, and the editor shows the problem as it is typed (E2E, API).
-- `[CLARIFY: confirm that drafts are never blocked by a rule.]`
+- All rules block **publish** only; drafts can always be saved, and the editor shows the problem as it is typed (E2E, API). Decided.
+- Two things that are not field rules do stop a draft: a newly placed image without alt text (US-R229), and a value that cannot be read as its type (API). Decided.
 - The same rule check runs on the server for every write; the browser check is for comfort only (API).
 - The error response lists every broken field and rule at once, not one at a time (API).
 - A Publisher's direct edit of a published document passes the same check as publish, with the same error, and is recorded in History as a publication (API).
@@ -2138,7 +2138,7 @@ Components
 10. US-R211: is anything beyond a Components field needed for "a list of X"? Decided, see the story.
 
 Fields
-11. US-R213: drop "Options" from Add field; one Translated default rule.
+11. US-R213: drop "Options" from Add field; one Translated default rule. The Translated rule is decided, see the story.
 12. US-R214: a native Table type, or Components field of rows.
 13. US-R217: labels and help text single-language or per language. Decided, see the story.
 14. US-R218: history versions on a field rename; job or request.
@@ -2146,26 +2146,26 @@ Fields
 16. US-R220: what happens to values when Translated is switched.
 17. US-R221: required per language or default language only.
 18. US-R222: default per language or copied.
-19. US-R223: save or publish blocked; regex dialect.
+19. US-R223: save or publish blocked; regex dialect. Decided, see the story.
 20. US-R224: confirm existing text keeps removed formatting; allowed components inside text.
-21. US-R225: Number rules (smallest, largest, step, whole numbers, decimal or float).
+21. US-R225: Number rules (smallest, largest, step, whole numbers, decimal or float). Decided, see the story.
 22. US-R226: Yes or no tri-state; meaning of Required.
 23. US-R227: storage of date with time and time zone.
 24. US-R228: maximum number of files in a gallery; kind changes. Switching between one file and several is decided, see the story.
 25. US-R229: confirm the alt text floor rule; behaviour for existing images without alt text when the project rule is switched on. Decided, see the story.
 26. US-R230: valid combinations of Show as and several choices.
 27. US-R231: keep Documents of a type and Reference both, or merge.
-28. US-R233: which components may be a single component; backfill of existing documents.
+28. US-R233: which components may be a single component; backfill of existing documents. The first is decided, see the story.
 29. US-R234: flag or block a link to a deleted page on publish. Decided, see the story.
 30. US-R235: the link picker design. Decided, see the story.
 31. US-R236: rules for Reference, and Option from "Documents of a type". What a site gets is decided, see the story.
-32. US-R237: subdomain matching; meaning of an empty list.
+32. US-R237: subdomain matching; meaning of an empty list. Decided, see the story.
 33. US-R238: groups per component or project-wide; translated. Decided, see the story.
 34. US-R239: default width. Decided, see the story.
 35. US-R240: which types may be the title. Decided, see the story.
 36. US-R241: condition scope; hidden required fields. Decided, see the story.
 37. US-R243: what happens to stored values after Delete field; undo.
-38. US-R244: confirm that rules never block drafts.
+38. US-R244: confirm that rules never block drafts. Decided, see the story.
 
 Lists and tags
 39. US-R250: list size limits and search.
