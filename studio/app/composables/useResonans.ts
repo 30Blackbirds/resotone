@@ -6,7 +6,7 @@ import type { DeliveryAccess } from '~/utils/apiKeys'
 import type { Problem } from '~/utils/components'
 import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
 import type {
-  Comment, DraftInput, EditorDocument, HistoryEntry, Member, Mention, PageFolder, Schedule, TreeItem, Waiting,
+  Comment, DocumentVersion, DraftInput, EditorDocument, HistoryEntry, Member, Mention, PageFolder, Schedule, TreeItem, Waiting,
 } from '~/utils/editor/types'
 import { listQuery } from '~/utils/media'
 import { isSecondStepRefusal, useSecondStep } from '~/composables/useSecondStep'
@@ -441,6 +441,8 @@ export function useResonans() {
       req<{ versions: HistoryEntry[] }>(doc(id, `/versions?limit=${limit}${before ? `&before=${before}` : ''}`)).then(
         (r) => r.versions,
       ),
+    /** One version with its content. */
+    version: (id: string, version: number) => req<DocumentVersion>(doc(id, `/versions/${version}`)),
     restore: (id: string, version: number) =>
       req<EditorDocument>(doc(id, `/versions/${version}/restore`), { method: 'POST' }),
     json: (id: string, state: 'draft' | 'published', locale: string) =>

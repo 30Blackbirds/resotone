@@ -101,6 +101,15 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
 - `app/components/editor/TagsField.vue` — the tags of a page, in Info. They have no draft: a change
   is live at once.
 
+**Changes** compares the page on screen with the published page or a version:
+
+- `app/utils/editor/compare.ts` — what was changed, added, removed or moved. Components are matched
+  by `_key`. `textChanges.ts` compares the words of a text, with `diff`. Pure functions, no network.
+- `app/utils/editor/valueWords.ts` — what a stored value says to a person. `useNames.ts` reads the
+  names of pages, files and choices, each once.
+- `app/components/editor/ChangesView.vue` — the view. The address has `?view=changes`, and
+  `&version=<n>` for a version.
+
 A project without a site to preview gets a generic preview, whose cards can be clicked too. On a real
 site, a click selects a component when the page includes the bridge (`internal/bridge`).
 

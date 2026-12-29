@@ -307,6 +307,37 @@ components:
       schema:
         type: integer
   schemas:
+    DocumentVersion:
+      type: object
+      description: A document as it was in one version.
+      required: [id, documentId, version, title, body, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        title:
+          type: string
+        slug:
+          type: string
+          description: The whole address, as `releases/midnat-havn`.
+        body:
+          type: object
+          additionalProperties: true
+        status:
+          type: string
+        action:
+          type: string
+          description: What happened, as in the version history.
+        editor:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
     Folder:
       type: object
       description: A folder of pages.
@@ -3793,6 +3824,28 @@ paths:
           description: "The title field holds no free text, as a number or a date (code title_field, with field)"
     parameters:
     - $ref: '#/components/parameters/DocumentID'
+  /api/v1/documents/{id}/versions/{version}:
+    get:
+      summary: "One version with its content"
+      description: "Viewer and up. The title, the address and the body the document had in that version, with what happened, who and when, as in the version history. slug is the whole address; it is left out for a version from before the address was kept. A version that does not exist and one of another project have the same answer. Nothing is changed."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentVersion'
+        '400':
+          description: "The id is not a UUID, or the version is not a whole number"
+        '401':
+          description: "No or invalid credentials"
+        '404':
+          description: "Not found for this tenant"
+    parameters:
+    - $ref: '#/components/parameters/DocumentID'
+    - $ref: '#/components/parameters/Version'
   /api/v1/documents/{id}/versions/{version}/restore:
     post:
       summary: "Make an earlier version the draft"

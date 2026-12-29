@@ -23,8 +23,10 @@ const props = defineProps<{
   commentRights: CommentRights
   /** The comment the page was opened for. */
   showComment?: { id: string }
+  /** The version the page is compared with now. */
+  compared?: number
 }>()
-const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: string]; tags: [tags: string[]]; restore: [version: number] }>()
+const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: string]; tags: [tags: string[]]; restore: [version: number]; compare: [version: number] }>()
 const { t } = useT()
 const tab = defineModel<string>('tab', { default: 'edit' })
 const tabs = computed(() => [
@@ -50,7 +52,7 @@ const tabs = computed(() => [
         <EditorCommentsPanel v-if="tab === 'comments'" :document-id="doc.id" :component-key="componentKey" :component-name="componentName" :rights="commentRights" :show="showComment" :sent-back="doc.review?.commentId" />
       </GTTabPanel>
       <GTTabPanel id="history">
-        <EditorHistoryPanel v-if="tab === 'history'" :document-id="doc.id" :version="doc.version" :can-edit="canEdit" :members="members" @restore="(v: number) => emit('restore', v)" />
+        <EditorHistoryPanel v-if="tab === 'history'" :document-id="doc.id" :version="doc.version" :can-edit="canEdit" :members="members" comparable :compared="compared" @restore="(v: number) => emit('restore', v)" @compare="(v: number) => emit('compare', v)" />
       </GTTabPanel>
       <GTTabPanel v-if="!reviewer" id="json">
         <EditorJsonPanel v-if="tab === 'json'" :document-id="doc.id" :slug="doc.slug" :locale="locale" :version="doc.version" />

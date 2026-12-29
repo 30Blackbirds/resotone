@@ -55,6 +55,15 @@ async function press(name: string) {
   ;[...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!.click()
   await flushPromises()
 }
+/** The role menu of a direct member: its button, and its roles once open. */
+const role = () => w.get('.mr button')
+const roles = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+async function choose(name: string) {
+  await role().trigger('click')
+  await flushPromises()
+  roles().find((r) => r.textContent!.trim().startsWith(name))!.click()
+  await flushPromises()
+}
 beforeEach(() => {
   w?.unmount()
   document.body.innerHTML = ''
@@ -121,19 +130,32 @@ it('says who has access through the organisation, and offers no role for them', 
   await open()
   const [direct, implicit] = w.findAll('.rz-row')
   expect(direct!.text()).not.toContain('through the organisation')
-  expect(direct!.get('select').element.value).toBe('editor')
+  expect(role().text()).toBe(`Role for ${person(0).name}: Editor`)
   expect(implicit!.text()).toContain('Admin, through the organisation')
-  expect(implicit!.find('select').exists()).toBe(false)
+  expect(implicit!.find('button').exists()).toBe(false)
+})
+
+it('says what each role can do where it is chosen, and which one they have (US-R050)', async () => {
+  await open()
+  await role().trigger('click')
+  await flushPromises()
+  expect(roles().map((r) => r.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+    expect.stringMatching(/^Viewer ?Reads and comments/), expect.stringMatching(/^Reviewer ?Reads, comments, and approves/), expect.stringMatching(/^Editor ?Writes pages/),
+    expect.stringMatching(/^Publisher ?Also publishes/), expect.stringMatching(/^Admin ?Also runs/),
+  ])
+  expect(roles().filter((r) => r.getAttribute('aria-current')).map((r) => r.textContent)).toEqual([expect.stringContaining('Editor')])
+  roles()[2]!.click()
+  await flushPromises()
+  expect(writes()).toEqual([])
 })
 
 it('changes a role, and shows what the server then says', async () => {
   answer(`PUT ${MEMBERS}/m0`, {})
   await open()
   members({ via: 'direct', role: 'viewer', status: 'disabled' })
-  await w.get('select').setValue('viewer')
-  await flushPromises()
+  await choose('Viewer')
   expect(writes()).toEqual([[`PUT ${MEMBERS}/m0`, { role: 'viewer' }, undefined]])
-  expect(w.get('select').element.value).toBe('viewer')
+  expect(role().text()).toContain('Viewer')
   expect(w.get('.rz-row').text()).toContain('Disabled')
   expect(w.text()).toContain('Saved')
 })
@@ -142,8 +164,7 @@ it('says why a role was refused, and when the members could not be read', async 
   refuse(`PUT ${MEMBERS}/m0`, 403)
   await open()
   refuse(`GET ${MEMBERS}`, 500)
-  await w.get('select').setValue('viewer')
-  await flushPromises()
+  await choose('Viewer')
   expect(w.text()).toContain('You may not do this.')
   expect(w.text()).toContain('Could not load the members. Try again.')
 })

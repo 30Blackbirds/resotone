@@ -46,6 +46,25 @@ const press = async (name: string) => {
   await flushPromises()
 }
 
+describe('US-R168 AC-3: the way to the changes', () => {
+  const link = (d: EditorDocument, comparing = false) => {
+    w = mount(ReviewNote, { props: { doc: d, canEdit: false, canPublish: false, members: [], comparing }, global: { plugins: [plugins] } })
+    return w.findAll('button').find((b) => b.text() === 'See what changed since it was published')
+  }
+  it('is on a page in review that is published', async () => {
+    await link(doc({ review: review({}) }))!.trigger('click')
+    expect(w.emitted('compare')).toHaveLength(1)
+  })
+  it.each([
+    ['never published', doc({ status: 'draft', review: review({}) }), false],
+    ['sent back', doc({ review: review({ state: 'sent_back' }) }), false],
+    ['shown as changes already', doc({ review: review({}) }), true],
+  ])('is not on one that is %s', (_, d, comparing) => {
+    expect(link(d, comparing)).toBeUndefined()
+    expect(w.find('.rn').exists()).toBe(true)
+  })
+})
+
 describe('what the note says', () => {
   it('nothing for a page with no review and nothing missing', () => {
     expect(reviewNote(t, doc(), EDITS)).toBeNull()

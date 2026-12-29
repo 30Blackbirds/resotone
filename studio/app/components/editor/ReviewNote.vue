@@ -6,12 +6,14 @@ import { initials, written } from '~/utils/editor/comments'
 import { reviewNote } from '~/utils/editor/review'
 import type { EditorDocument, Member } from '~/utils/editor/types'
 
-const props = defineProps<{ doc: EditorDocument; canEdit: boolean; canPublish: boolean; members: Member[] }>()
-const emit = defineEmits<{ send: [] }>()
+const props = defineProps<{ doc: EditorDocument; canEdit: boolean; canPublish: boolean; members: Member[]; /** Whether what changed is on screen already. */ comparing?: boolean }>()
+const emit = defineEmits<{ send: []; compare: [] }>()
 const { t, ago } = useT()
 const note = computed(() => reviewNote(t, props.doc, { edit: props.canEdit, publish: props.canPublish }))
 /** A comment holds ids where it mentions someone. */
 const message = computed(() => written(note.value?.message ?? '', (id) => props.members.find((m) => m.id === id)?.name || t('Someone')))
+/** A page in review has something to compare with once it is published (US-R168). */
+const canCompare = computed(() => !props.comparing && props.doc.review?.state === 'in_review' && props.doc.status !== 'draft')
 </script>
 
 <template>
@@ -21,6 +23,7 @@ const message = computed(() => written(note.value?.message ?? '', (id) => props.
       <p><strong>{{ note.heading }}</strong> <span v-if="note.when" class="rn__when"><template v-if="note.by">{{ note.by }}, </template><time :datetime="note.when">{{ ago(note.when) }}</time></span></p>
       <p v-if="message" class="rn__message">{{ message }}</p>
       <p v-if="note.next">{{ note.next }}</p>
+      <GTButton v-if="canCompare" variant="link" size="sm" @click="emit('compare')">{{ t('See what changed since it was published') }}</GTButton>
     </div>
     <GTButton v-if="note.again" variant="outlined" size="sm" @click="emit('send')">{{ t('Send for review') }}</GTButton>
   </section>

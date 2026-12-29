@@ -100,8 +100,14 @@ export interface HistoryEntry {
   action: HistoryAction
   editor?: string
   title: string
+  /** The whole address; none for a version from before it was kept. */
   slug?: string
   createdAt: string
+}
+
+/** One version with its content. */
+export interface DocumentVersion extends HistoryEntry {
+  body: Record<string, unknown>
 }
 
 export interface TreeItem {

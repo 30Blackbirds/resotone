@@ -219,7 +219,8 @@ type Editorial interface {
 	RestoreVersion(ctx context.Context, tenantID, id uuid.UUID, version int, baseVersion *int) (EditorDocument, error)
 	// History lists what happened to the document, newest first.
 	History(ctx context.Context, tenantID, id uuid.UUID, p HistoryPage) ([]HistoryEntry, error)
-	// VersionBody is the content a History entry holds.
+	// VersionBody is the content a History entry holds, with what the entry
+	// records. An entry from before the address was kept has an empty Slug.
 	VersionBody(ctx context.Context, tenantID, id uuid.UUID, version int) (Version, error)
 	// Tree lists the live (not binned) documents for the page tree.
 	Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter) ([]TreeItem, error)

@@ -56,6 +56,9 @@ importers:
       '@tiptap/pm':
         specifier: 3.35.3
         version: 3.35.3
+      diff:
+        specifier: 9.0.0
+        version: 9.0.0
       jose:
         specifier: 6.2.13
         version: 6.2.13
@@ -7073,8 +7076,7 @@ snapshots:
 
   devalue@6.0.4: {}
 
-  diff@9.0.0:
-    optional: true
+  diff@9.0.0: {}
 
   dot-prop@10.2.0:
     dependencies:

@@ -27,6 +27,7 @@ export const subject = (world: World): Subject => {
 
 export const NEW_TITLE = album(3).title
 const TYPED = text(0)
+const SUMMARY = text(5)
 const TYPED_LATER = text(1)
 
 // --- Arranging the project ------------------------------------------------------
@@ -68,6 +69,11 @@ Given('the project has {int} more pages', async ({ world }, count: number) => {
 Given('the project has a page that is published', async ({ world }) => {
   await contentType(world)
   subjects.set(world, await makePage(world, TYPE, 0, true))
+})
+
+Given('the project has a page with a summary that is published', async ({ world }) => {
+  await contentType(world)
+  subjects.set(world, await makePage(world, TYPE, 0, true, { summary: SUMMARY }))
 })
 
 Given('that page is chosen as the home page', async ({ world }) => {
@@ -229,6 +235,13 @@ When('I change the page', async ({ page }) => {
 
 When('I change the page again', async ({ page }) => {
   await input(page, 'Summary').fill(TYPED_LATER)
+})
+
+Then('I see what was removed from the summary and what was added', async ({ page }) => {
+  const changes = page.getByRole('region', { name: 'Changes', exact: true })
+  await expect(changes.getByRole('status').filter({ hasText: /^1 change$/ })).toBeVisible()
+  await expect(changes.getByRole('deletion').first()).toContainText(`removed: ${SUMMARY.split(' ')[0]}`)
+  await expect(changes.getByRole('insertion').first()).toContainText(`added: ${TYPED.split(' ')[0]}`)
 })
 
 Then('my change is still on screen', async ({ page }) => {

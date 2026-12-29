@@ -46,6 +46,7 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 		"a binned document drops its schedule":           contractScheduleBinned,
 		"a taken slug fails the schedule":                contractScheduleSlugTaken,
 		"an unknown version is not found":                contractUnknownVersion,
+		"a version has its title, address and body":      contractVersionContent,
 		"a published document leaves the bin as a draft": contractRestoreFromBin,
 		"a draft leaves the bin as it was":               contractRestoreDraftFromBin,
 		"a refused restore changes nothing":              contractRestoreFromBinRefused,
@@ -485,6 +486,14 @@ func contractIsolation(t *testing.T, s editorialStore) {
 	if _, err := s.History(ctxEd, tenantF, d.ID, HistoryPage{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("history across tenants: %v", err)
 	}
+	// US-R168: the version is there for its own tenant, so the refusal is
+	// about whose it is.
+	if _, err := s.VersionBody(ctxEd, tenantE, d.ID, 1); err != nil {
+		t.Fatalf("version 1 for its own tenant: %v", err)
+	}
+	if v, err := s.VersionBody(ctxEd, tenantF, d.ID, 1); !errors.Is(err, ErrNotFound) || v.Title != "" || v.Body != nil {
+		t.Errorf("version across tenants: %+v, %v", v, err)
+	}
 }
 
 func TestMemoryEditorialContract(t *testing.T) {
@@ -534,6 +543,27 @@ func contractScheduleSlugTaken(t *testing.T, s editorialStore) {
 	sc, err := s.GetSchedule(ctxEd, tenantE, p.ID)
 	if err != nil || sc.FailedAt == nil || sc.LastError == "" {
 		t.Errorf("schedule = %+v %v, want it kept with the reason", sc, err)
+	}
+}
+
+// US-R168: each version is what was saved then, whatever came after it.
+func contractVersionContent(t *testing.T, s editorialStore) {
+	first, second := testfake.Album(0), testfake.Album(1)
+	d, err := s.Create(ctxEd, tenantE, CreateInput{Type: "page", Slug: "first", Title: first.Title, Body: json.RawMessage(`{"h":"a"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slug := "second"
+	ed := edSave(t, s, d.ID, DraftInput{Title: &second.Title, Slug: &slug, Body: body(`{"h":"b"}`)})
+	for _, want := range []Version{
+		{Version: d.Version, Title: first.Title, Slug: "first", Body: json.RawMessage(`{"h":"a"}`), Action: ActionCreated},
+		{Version: ed.Version, Title: second.Title, Slug: "second", Body: json.RawMessage(`{"h":"b"}`), Action: ActionSaved},
+	} {
+		v, err := s.VersionBody(ctxEd, tenantE, d.ID, want.Version)
+		if err != nil || v.DocumentID != d.ID || v.Version != want.Version || v.Title != want.Title || v.Slug != want.Slug ||
+			v.Action != want.Action || v.Editor != "user-1" || v.CreatedAt.IsZero() || !jsonEqual(v.Body, want.Body) {
+			t.Errorf("version %d = %+v (%s), %v; want %+v", want.Version, v, v.Body, err, want)
+		}
 	}
 }
 

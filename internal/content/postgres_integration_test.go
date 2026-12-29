@@ -69,6 +69,14 @@ func TestPostgresIsolationIsTheRoles(t *testing.T) {
 			"nothing below can show that RLS is what isolates", err)
 	}
 
+	// US-R168, with its own control: the version is there for the migrator.
+	if v, err := migrator.VersionBody(ctx, tenantB, a.ID, 1); err != nil || v.Title != a.Title {
+		t.Fatalf("control: the migrator could not read the version as another tenant: %+v, %v", v, err)
+	}
+	if _, err := app.VersionBody(ctx, tenantB, a.ID, 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("VersionBody across tenants err = %v, want ErrNotFound", err)
+	}
+
 	if _, err := app.Get(ctx, tenantB, a.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Get across tenants err = %v, want ErrNotFound", err)
 	}
