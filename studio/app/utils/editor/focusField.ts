@@ -1,7 +1,8 @@
 // Gives a field of the form the cursor, wherever the form is about to show it.
 
-// The toolbar of a rich text is not what is typed in.
-const CONTROL = 'input, textarea, select:not([role="group"] > *), [contenteditable="true"]'
+// The toolbar of a rich text is not what is typed in, and a link that is
+// chosen has a button that changes it.
+const CONTROL = '[data-choose], input, textarea, select:not([role="group"] > *), [contenteditable="true"]'
 
 /** Focuses what is typed or chosen in, inside an element; a list of components
  *  has only its buttons. */

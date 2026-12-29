@@ -64,6 +64,12 @@ An event is a change to **what the delivery API serves**. Nothing a draft does i
 | `deleted` | A published document is put in the bin. Deleting it there for good sends nothing more. |
 | `test` | An administrator [sent a test](#sending-a-test-event). A target cannot subscribe to it. |
 
+An event names the document that changed and no other. The delivery API also gives other answers
+then: a page that [links or refers](api/links-and-references.md) to the document has its new address, or no longer has the
+link. A receiver that rebuilds or clears single pages has to include those; `previousSlug` tells it
+that an address changed. A target limited to some `contentTypes` hears nothing about a page of
+another type that its pages link to.
+
 Creating, editing or deleting a draft sends nothing. Restoring a document from the bin sends
 nothing either: it comes back as a draft.
 

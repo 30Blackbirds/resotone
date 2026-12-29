@@ -599,9 +599,9 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 	}
 	args := []any{DefaultDataset, titles}
 	const titleValue = `(coalesce(dr.body, d.body) -> ($2::jsonb ->> d.type))`
-	if f.Type != "" {
-		args = append(args, f.Type)
-		conds = append(conds, fmt.Sprintf("d.type = $%d", len(args)))
+	if len(f.Types) > 0 {
+		args = append(args, f.Types)
+		conds = append(conds, fmt.Sprintf("d.type = any($%d)", len(args)))
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		args = append(args, "%"+likeEscape(strings.ToLower(q))+"%")

@@ -49,9 +49,29 @@ func (e Envelope) Err() error { return e.err }
 // It is for a preview: a renamed global component has the name it will be
 // published under.
 func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, res Resolver) Envelope {
-	env := buildEnvelope(ctx, tenantID, doc, reg, locale, defaultLocale, res, nil)
+	env := buildEnvelopes(ctx, tenantID, []content.Document{doc}, reg, locale, defaultLocale, res, nil)[0]
 	env.Type, env.Slug = doc.Type, doc.Slug
 	return env
+}
+
+// buildEnvelopes builds the envelope of each document. The pages they all link
+// to are read first, in one query.
+func buildEnvelopes(ctx context.Context, tenantID uuid.UUID, docs []content.Document, reg *schema.Registry, locale, defaultLocale string, res Resolver, sel *projection) []Envelope {
+	build := func(res Resolver) []Envelope {
+		out := make([]Envelope, len(docs))
+		for i, d := range docs {
+			out[i] = buildEnvelope(ctx, tenantID, d, reg, locale, defaultLocale, res, sel)
+		}
+		return out
+	}
+	err := res.readAhead(ctx, tenantID, func(ask Resolver) { build(ask) })
+	out := build(res)
+	for i := range out {
+		if err != nil {
+			out[i].err = err
+		}
+	}
+	return out
 }
 
 // buildEnvelope is BuildEnvelope limited to the fields sel selects (nil: all).
@@ -76,9 +96,7 @@ func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 		env.Data = body // best-effort passthrough for unknown types
 		return env
 	}
-	if name := reg.DeliveredName(doc.Type); name != doc.Type {
-		env.Type, env.Slug = name, schema.SingletonSlug(name)
-	}
+	env.Type, env.Slug = deliveredAs(reg, doc)
 	rc := &resolveCtx{ctx: ctx, tenantID: tenantID, reg: reg, locale: locale, def: defaultLocale, assets: res.Assets, pages: res.Pages}
 	for _, f := range dt.Fields {
 		v, ok := body[f.Name]
@@ -89,7 +107,9 @@ func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 			env.Components = rc.resolveBlocks(v)
 			continue
 		}
-		env.Data[f.Name] = sel.child(f.Name).prune(rc.resolveValue(f, v))
+		if v, ok := rc.resolveValue(f, v); ok {
+			env.Data[f.Name] = sel.child(f.Name).prune(f, v)
+		}
 	}
 	// The document title is a metadata column (not a body field); surface it in
 	// data so consumers rendering only `data` have it.
@@ -167,42 +187,37 @@ type resolveCtx struct {
 	err      error
 }
 
-func (rc *resolveCtx) resolveValue(f schema.Field, v any) any {
+// resolveValue is a stored value as the site gets it, or false when the field
+// is left out: what it points to is not published, or is gone.
+func (rc *resolveCtx) resolveValue(f schema.Field, v any) (any, bool) {
 	if f.I18n && isI18nScalar(f.Type) {
 		v = rc.resolveI18n(v)
 		if f.Type != schema.TypeRichText {
-			return v
+			return v, true
 		}
-	}
-	if items, ok := v.([]any); ok && f.Multiple && (f.Type == schema.TypeAsset || f.Type == schema.TypeReference) {
-		one := f
-		one.Multiple = false
-		out := make([]any, len(items))
-		for i, it := range items {
-			out[i] = rc.resolveValue(one, it)
-		}
-		return out
 	}
 	switch f.Type {
 	case schema.TypeRichText:
-		return rc.resolveRichText(v)
+		return rc.resolveRichText(v), true
 	case schema.TypeAsset:
-		return rc.resolveAsset(v)
-	case schema.TypeReference:
-		if id, ok := v.(string); ok {
-			typ := f.Ref
-			if typ == "" && len(f.Refs) == 1 {
-				typ = f.Refs[0]
+		if items, ok := v.([]any); ok && f.Multiple {
+			out := make([]any, len(items))
+			for i, it := range items {
+				out[i] = rc.resolveAsset(it)
 			}
-			return map[string]any{"ref": map[string]any{"type": rc.reg.DeliveredName(typ), "id": id}}
+			return out, true
 		}
-		return v
+		return rc.resolveAsset(v), true
+	case schema.TypeLink:
+		return rc.resolveLinkField(v)
+	case schema.TypeReference:
+		return rc.resolveReference(f, v)
 	case schema.TypeComponent:
 		// One nested component, resolved like a block. A value without a
 		// _type is of the field's component.
 		obj, ok := v.(map[string]any)
 		if !ok {
-			return v
+			return v, true
 		}
 		typ, _ := obj["_type"].(string)
 		if typ == "" {
@@ -210,15 +225,15 @@ func (rc *resolveCtx) resolveValue(f schema.Field, v any) any {
 		}
 		def, ok := rc.reg.Block(typ)
 		if !ok {
-			return v
+			return v, true
 		}
 		out := rc.resolveFields(def.Fields, obj)
 		out["_type"] = typ
-		return out
+		return out, true
 	case schema.TypeArray:
-		return rc.resolveArray(f, v)
+		return rc.resolveArray(f, v), true
 	default:
-		return v
+		return v, true
 	}
 }
 
@@ -350,7 +365,9 @@ func (rc *resolveCtx) resolveFields(fields []schema.Field, obj map[string]any) m
 			out[f.Name] = rc.resolveBlocks(v)
 			continue
 		}
-		out[f.Name] = rc.resolveValue(f, v)
+		if v, ok := rc.resolveValue(f, v); ok {
+			out[f.Name] = v
+		}
 	}
 	return out
 }

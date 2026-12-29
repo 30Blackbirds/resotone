@@ -13,6 +13,14 @@ export const CODE = 'code'
  *  The API has the same rule (internal/schema/richtext.go) and decides. */
 export const isSafeAddress = (v: unknown): v is string => typeof v === 'string' && /^(?:https?:\/\/|mailto:)[^\s\u0000-\u001f\u007f]+$/i.test(v)
 
+/** An address as people type it, with the scheme it needs: "example.com" is a
+ *  site and "a@example.com" a mailbox. Anything else stays as it is. */
+export function asAddress(typed: string): string {
+  const text = typed.trim()
+  if (/^[^\s:/@]+\.[^\s:@]+$/.test(text)) return `https://${text}`
+  return /^[^\s:/@]+@[^\s:/@]+$/.test(text) ? `mailto:${text}` : text
+}
+
 /** The address a link opens; '' for a page or a file, which is an id. */
 export function addressOf(link: Obj): string {
   const v = link.kind === undefined ? link.href : link.kind === 'email' ? `mailto:${String(link.target)}` : link.kind === 'url' ? link.target : ''

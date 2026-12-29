@@ -6,6 +6,7 @@ import { GTButton, GTOverflowMenu, GTSortableList, type OverflowMenuItem } from 
 import AltPrompt from '~/components/editor/AltPrompt.vue'
 import AssetCard from '~/components/editor/AssetCard.vue'
 import { assetIdOf } from '~/utils/editor/assetValue'
+import { rowsOf } from '~/utils/editor/rowKeys'
 import { movedText, moveItems } from '~/utils/grundtoneTexts'
 import type { FileKind, MediaAsset } from '~/utils/media'
 import { track } from '~/utils/telemetry'
@@ -19,16 +20,7 @@ const prompt = useTemplateRef<InstanceType<typeof AltPrompt>>('prompt')
 const list = useTemplateRef<{ move: (from: number, to: number) => void }>('list')
 
 const values = computed<unknown[]>(() => (Array.isArray(props.modelValue) ? props.modelValue : []))
-/** Each file once in the list has its id as key; one that is there again has a number too. */
-const rows = computed(() => {
-  const seen = new Map<string, number>()
-  return values.value.map((value) => {
-    const id = assetIdOf(value)
-    const n = seen.get(id) ?? 0
-    seen.set(id, n + 1)
-    return { key: `${id}:${n}`, id, value }
-  })
-})
+const rows = computed(() => rowsOf(values.value, assetIdOf))
 const known = reactive(new Map<string, MediaAsset>())
 const nameOf = (id: string) => known.get(id)?.filename ?? id
 

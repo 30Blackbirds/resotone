@@ -6,15 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { model, openPage, pageBody, TITLE } from '~/test/componentPage'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import type { TreeQuery } from '~/composables/useResonans'
 import { MARK_EMPTY } from '~/utils/components'
 import type { Component, Model } from '~/utils/editor/componentTree'
+import type { TreeItem } from '~/utils/editor/types'
 import { band, text } from '../../../test/fake'
+import { pageId, treePage } from '../../../test/pages'
 
+const { useEditorHistory } = await import('~/composables/useEditorHistory')
 const { useContentLanguages } = await import('~/composables/useContentLanguages')
 stubNuxt()
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
 vi.stubGlobal('useMediaOverlay', () => ({ open: vi.fn() }))
-vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: { tree: async () => [] } }))
+const tree = vi.fn(async (_f: TreeQuery): Promise<TreeItem[]> => [])
+vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: { tree } }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const ComponentPanel = (await import('./ComponentPanel.vue')).default
 const LayersPanel = (await import('./LayersPanel.vue')).default
@@ -431,5 +436,43 @@ describe('the mark of an empty required field (US-R132 AC-2)', () => {
     const content: Model = { ...model, fields: [{ name: 'top', type: 'component', component: 'hero' }, { name: 'end', type: 'component', component: 'card' }] }
     await open({ body: {}, content }, true)
     expect(marked()).toEqual(['top'])
+  })
+})
+
+describe('what a page points to (US-R235)', () => {
+  it('is read in one call when the page opens, also for the components that are not on screen', async () => {
+    tree.mockClear()
+    tree.mockResolvedValue([treePage(1)])
+    const content: Model = {
+      fields: [{ name: 'band', type: 'reference', refs: ['page'] }, { name: 'body', type: 'blocks', allow: ['teaser'] }],
+      components: [{ name: 'teaser', fields: [{ name: 'to', type: 'link' }] }],
+    }
+    const teaser = (key: string, target: string) => ({ _type: 'teaser', _key: key, to: { kind: 'page', target } })
+    const { editor } = await open({ content, body: { band: pageId(1), body: [teaser('a', pageId(2)), teaser('b', pageId(1))] } })
+    expect(tree.mock.calls).toEqual([[{ ids: [pageId(1), pageId(2)], globals: true }]])
+    expect(panel().text()).toContain(treePage(1).title)
+    editor.select('a')
+    await flushPromises()
+    expect(panel().text()).toContain('Deleted page')
+    expect(tree).toHaveBeenCalledOnce()
+  })
+
+  it('is saved as it is written, before Use address is pressed, and taken back by Undo', async () => {
+    const content: Model = { fields: [{ name: 'to', type: 'link', linkKinds: ['url'] }], components: [] }
+    const { ed, api, editor } = await open({ content, body: {} })
+    await press('To: Choose a link')
+    expect(ed.dirty.value).toBe(false)
+    const box = panel().get<HTMLInputElement>('.tp input')
+    await box.setValue('example.c')
+    await box.setValue('example.com')
+    expect(ed.dirty.value).toBe(true)
+    await ed.save()
+    expect(api.saveDraft).toHaveBeenCalledWith('d1', expect.objectContaining({ body: { to: { kind: 'url', target: 'https://example.com' } } }))
+    expect(box.element.value).toBe('example.com')
+    expect(document.activeElement).toBe(box.element)
+    useEditorHistory(ed, editor).keys.undo()
+    await flushPromises()
+    expect(ed.current.value.body.to).toBeUndefined()
+    expect(box.element.value).toBe('')
   })
 })

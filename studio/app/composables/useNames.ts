@@ -2,7 +2,7 @@
 // choices of lists. Each is read once, the first time it is asked for, and is
 // '' until it is here.
 import { entryName, useLists, type ListEntry } from '~/composables/useLists'
-import { usePages } from '~/composables/usePages'
+import { useTargets } from '~/composables/useTargets'
 import type { Names } from '~/utils/editor/valueWords'
 import type { MediaAsset } from '~/utils/media'
 
@@ -27,7 +27,7 @@ export function useNames() {
   const { t, locale, date, dateTime } = useT()
   const { getAsset } = useResonans()
   const lists = useLists()
-  const { pages, loading, read } = usePages()
+  const targets = useTargets()
   const files = useReads(getAsset)
   const entries = useReads<ListEntry[]>((list) => lists.entries(list, { limit: MOST }).then((p) => p.entries))
 
@@ -41,20 +41,14 @@ export function useNames() {
     return f instanceof Error ? gone(f, missing) : (f?.filename ?? '')
   }
 
-  let started = false
   const names: Names = {
     page(id) {
-      if (!started) {
-        started = true
-        void read()
-      }
-      const page = pages.value.find((p) => p.id === id)
-      if (page) return page.title || page.slug
-      if (loading.value) return ''
-      // The page being edited is always there, so no pages is no answer.
-      if (!pages.value.length) return t('A name that could not be read')
+      const page = targets.get(id)
+      if (!page) return ''
+      if (page === 'unread') return t('A name that could not be read')
       // A field that is gone from the model does not say what its id is of.
-      return fileCalled(id, t('Something that is no longer there'))
+      if (page === 'gone') return fileCalled(id, t('Something that is no longer there'))
+      return page.title || page.slug
     },
     file: (id) => fileCalled(id, t('A file that is no longer there')),
     choice(list, value) {

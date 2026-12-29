@@ -1469,7 +1469,7 @@ As a website, I want to fetch a published page by slug and language, so that I c
 - A missing translation returns the default language's value when fall back is on (API, US-R313).
 - Unknown slug or a document that is not published returns 404 with the same body for both, so the API does not tell whether a draft exists (API). [CLARIFY: assumed in the use case.]
 - A slug with slashes (`releases/midnat-havn`) works (API).
-- Resolved links in the JSON use the linked page's current slug (API).
+- Resolved links and references in the JSON use the current slug of the page they point to; one that is not published is left out (Integration, API). Decided.
 - A response carries cache headers so that a CDN can cache it and an ETag so that unchanged pages return 304 (API). [CLARIFY: caching rules are not stated.]
 - Asset values carry a URL, dimensions and alt text for the requested language (API).
 - Filtering by tag is not part of this story (API). [CLARIFY: "promised on the Tags screen but not specified".]

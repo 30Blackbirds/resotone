@@ -183,7 +183,14 @@ func TestPreviewDraftUsesTheTokenProjectModel(t *testing.T) {
 	// is a reference to pages.
 	e.component(t, tenantB, "page", schema.KindContentType,
 		schema.Field{Name: "related", Type: schema.TypeReference, Refs: []string{"page"}})
-	target := uuid.NewString()
+	page, err := e.docs.Create(ctx, tenantB, content.CreateInput{Type: "page", Slug: "t", Title: "T"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.docs.Publish(ctx, tenantB, page.ID); err != nil {
+		t.Fatal(err)
+	}
+	target := page.ID.String()
 	if _, err := e.docs.Create(ctx, tenantB, content.CreateInput{Type: "page", Slug: "d", Title: "D", Body: json.RawMessage(`{"related":"` + target + `"}`)}); err != nil {
 		t.Fatal(err)
 	}

@@ -26,6 +26,8 @@ func TestListQuery(t *testing.T) {
 		{"type and status", ListFilter{Type: "page", Status: StatusPublished}, []string{"type = $1", "status = $2"}, nil, 2},
 		{"only the bin", ListFilter{Deleted: DeletedOnly}, []string{"deleted_at is not null"}, nil, 0},
 		{"bin and the rest", ListFilter{Deleted: DeletedInclude}, nil, []string{"deleted_at is"}, 0},
+		{"by id", ListFilter{IDs: []uuid.UUID{id}}, []string{"id = any($1::uuid[])", "title, body, status"}, nil, 1},
+		{"no body", ListFilter{NoBody: true}, []string{"title, '{}'::jsonb as body, status"}, []string{", body,"}, 0},
 		{"page", ListFilter{Type: "post", Limit: 10, Offset: 20}, []string{"limit $2", "offset $3"}, nil, 3},
 		{"published order", ListFilter{Order: OrderPublished}, []string{"published_at desc nulls last"}, nil, 0},
 		{"after, created", ListFilter{After: &ListCursor{At: at, ID: id}}, []string{"(created_at < $2 or (created_at = $2 and id > $1))"}, nil, 2},

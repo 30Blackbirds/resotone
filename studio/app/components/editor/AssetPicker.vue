@@ -41,10 +41,10 @@ async function choose() {
   <div class="ap">
     <AssetCard v-if="id" class="ap__file" :value="modelValue" :asset="chosen?.id === id ? chosen : undefined" :disabled="disabled" @update:value="emit('update:modelValue', $event)" />
     <span v-else class="ap__file ap__file--empty">{{ t('No file chosen') }}</span>
-    <GTButton size="sm" variant="secondary" :disabled="disabled" @click="choose">
+    <GTButton type="button" size="sm" variant="secondary" :disabled="disabled" @click="choose">
       {{ id ? t('Replace file') : t('Choose a file') }}
     </GTButton>
-    <GTButton v-if="id" size="sm" variant="link" :disabled="disabled" @click="emit('update:modelValue', '')">
+    <GTButton type="button" v-if="id" size="sm" variant="link" :disabled="disabled" @click="emit('update:modelValue', '')">
       {{ t('Remove') }}
     </GTButton>
     <AltPrompt ref="prompt" />

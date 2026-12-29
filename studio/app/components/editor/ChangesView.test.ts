@@ -8,6 +8,7 @@ import type { Side } from '~/utils/editor/compare'
 import type { EditorDocument, HistoryEntry } from '~/utils/editor/types'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import { album, band, people, richText, text, tour, venue } from '../../../test/fake'
+import { pageId, treePage } from '../../../test/pages'
 
 stubNuxt()
 const notFound = Object.assign(new Error('404'), { response: { status: 404 } })
@@ -18,7 +19,7 @@ const api = {
     if (!FILES[id]) throw notFound
     return { id, kind: 'image', filename: FILES[id], url: `/_assets/${id}.jpg` }
   }),
-  editor: { history: vi.fn<() => Promise<HistoryEntry[]>>(), version: vi.fn<(id: string, v: number) => Promise<Side>>(), tree: vi.fn(async () => [{ id: 'p2', title: album(2).title, slug: 'two' }]) },
+  editor: { history: vi.fn<() => Promise<HistoryEntry[]>>(), version: vi.fn<(id: string, v: number) => Promise<Side>>(), tree: vi.fn(async () => [treePage(2)]) },
 }
 vi.stubGlobal('useResonans', () => api)
 vi.stubGlobal('useAssetPictures', (await import('~/composables/useAssetPictures')).useAssetPictures)
@@ -95,7 +96,7 @@ describe('US-R168: what is listed', () => {
   })
 
   it('AC-6: gives values in words, never ids', async () => {
-    api.getDocument.mockResolvedValue(side(card('c1', { on: false, day: '2026-12-01', venue: 'v1', sizes: ['S'], more: { kind: 'page', target: 'p2' }, next: 'p2' })))
+    api.getDocument.mockResolvedValue(side(card('c1', { on: false, day: '2026-12-01', venue: 'v1', sizes: ['S'], more: { kind: 'page', target: pageId(2) }, next: pageId(2) })))
     await open(side(card('c1', { on: true, day: '2026-12-02', venue: 'v2', sizes: ['S', 'M'], more: { kind: 'asset', target: 'quay', newTab: true }, next: 'gone' })))
     expect(rows()).toEqual([
       'Sold out: removed: No added: Yes', 'Day: removed: 1 Dec 2026 added: 2 Dec 2026', `Venue: removed: ${venue(0).name} added: ${venue(1).name}`, 'Sizes: removed: S added: S M',
@@ -107,14 +108,14 @@ describe('US-R168: what is listed', () => {
   it('AC-6: says when a name could not be read, without the id', async () => {
     api.editor.tree.mockRejectedValueOnce(new Error('500'))
     api.getAsset.mockRejectedValueOnce(new Error('500'))
-    await open(side(card('c1', { next: 'p2', image: 'quay' })))
+    await open(side(card('c1', { next: pageId(2), image: 'quay' })))
     expect(w.get('.cw__card').text().match(/A name that could not be read/g)).toHaveLength(2)
-    expect(w.text()).not.toMatch(/p2|quay/)
+    expect(w.text()).not.toMatch(new RegExp(`${pageId(2)}|quay`))
   })
 
   it('AC-5: says what happened to formatting and to links in rich text', async () => {
     const words = richText(text(0), 'b')
-    const bold = [{ ...words[0]!, style: 'h2', children: [{ ...words[0]!.children[0]!, marks: ['strong', 'l'] }], markDefs: [{ _type: 'link', _key: 'l', kind: 'page', target: 'p2' }] }]
+    const bold = [{ ...words[0]!, style: 'h2', children: [{ ...words[0]!.children[0]!, marks: ['strong', 'l'] }], markDefs: [{ _type: 'link', _key: 'l', kind: 'page', target: pageId(2) }] }]
     api.getDocument.mockResolvedValue(side(card('c1', { text: words })))
     await open(side(card('c1', { text: bold })))
     expect(rows()).toEqual([`Text: ${text(0)} (now bold, links to ${album(2).title}) Was Paragraph, is now Heading 2`.replace(') Was', ')Was')])

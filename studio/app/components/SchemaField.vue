@@ -5,6 +5,7 @@ import AssetPicker from '~/components/editor/AssetPicker.vue'
 import ComponentList from '~/components/editor/ComponentList.vue'
 import LinkField from '~/components/editor/LinkField.vue'
 import OptionField from '~/components/editor/OptionField.vue'
+import ReferenceField from '~/components/editor/ReferenceField.vue'
 import { fieldLabel, MARK_EMPTY } from '~/utils/components'
 import { COMPONENT_EDITOR } from '~/composables/useComponentEditor'
 import { useContentLanguages } from '~/composables/useContentLanguages'
@@ -63,7 +64,7 @@ const allProblems = inject(FIELD_PROBLEMS, null)
 const broken = computed(() => (allProblems?.value.length && props.path ? rulesBroken(t, allProblems.value, props.field, props.path, fieldName.value, language.value) : []))
 const brokenId = useId()
 /** Ties the text to what it is about: the box typed in, else the whole field. */
-const ONE_BOX: Field['type'][] = ['string', 'text', 'richtext', 'number', 'date', 'datetime', 'url', 'mediaEmbed', 'reference']
+const ONE_BOX: Field['type'][] = ['string', 'text', 'richtext', 'number', 'date', 'datetime', 'url', 'mediaEmbed']
 const saying = computed(() => (broken.value.length ? { 'aria-describedby': brokenId } : {}))
 const said = computed(() => ({ 'aria-required': props.field.required ? ('true' as const) : undefined, ...(broken.value.length && { ...saying.value, 'aria-invalid': 'true' as const }) }))
 const around = computed(() => (broken.value.length && !ONE_BOX.includes(props.field.type) ? { ...saying.value, role: 'group', 'aria-labelledby': labelId } : {}))
@@ -135,9 +136,6 @@ function commitJson() {
 }
 
 const scalar = computed(() => String(props.modelValue ?? ''))
-
-// A reference says which types it takes: several, or the older single one.
-const refTypes = computed(() => (props.field.refs?.length ? props.field.refs : [props.field.ref ?? '']).join(', '))
 
 // datetime: the form uses a local `datetime-local` input; the stored value is
 // RFC 3339 (UTC). An unparseable stored value shows as empty rather than throwing.
@@ -317,7 +315,7 @@ const urlInvalid = computed(() => {
       <p class="rz-field__hint">{{ t('For Bandcamp, paste the embed code from Share / Embed.') }}</p>
     </template>
     <OptionField v-else-if="field.type === 'enum'" :field="field" :labelled-by="labelId" :model-value="modelValue" @update:model-value="set" />
-    <LinkField v-else-if="field.type === 'link'" :field="field" :name="fieldName" :model-value="modelValue" @update:model-value="set" />
+    <LinkField v-else-if="field.type === 'link'" :field="field" :name="fieldName" :model-value="modelValue" :readonly="locked" @update:model-value="set" />
     <label v-else-if="field.type === 'boolean'" style="display: flex; gap: 8px; align-items: center">
       <input
         type="checkbox"
@@ -335,14 +333,7 @@ const urlInvalid = computed(() => {
       @update:model-value="set"
     />
     <AssetPicker v-else-if="field.type === 'asset'" :model-value="modelValue" :require-alt="field.requireAlt" :kinds="fieldKinds(field.assetKinds)" @update:model-value="set" />
-    <input :aria-labelledby="labelId"
-      v-else-if="field.type === 'reference'"
-      v-bind="said"
-      class="rz-input"
-      :placeholder="t('{ref} id', { ref: refTypes })"
-      :value="scalar"
-      @input="set(($event.target as HTMLInputElement).value)"
-    />
+    <ReferenceField v-else-if="field.type === 'reference'" :field="field" :name="fieldName" :model-value="modelValue" :readonly="locked" @update:model-value="set" />
 
     <!-- components: a list to choose from, or the one there is -->
     <ComponentList v-else-if="holds" :field="field" :path="path ?? field.name" :labelled-by="labelId" />

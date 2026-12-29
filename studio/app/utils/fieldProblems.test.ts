@@ -22,6 +22,13 @@ describe('the rules a field breaks', () => {
     expect(shown(inside, f({ type: 'blocks' }))).toEqual([])
     expect(shown(inside, f({ type: 'link' }))).toHaveLength(1)
   })
+  it('leave a target that is gone to the link or reference itself, and to nothing else', () => {
+    const gone = [p('body.0.headline', { rule: 'linkTarget', message: 'headline links to a page that no longer exists' })]
+    expect(shown(gone, f({ type: 'link' }))).toEqual([])
+    expect(shown([p('body.0.headline.1', { rule: 'reference', message: 'headline points to a document that no longer exists' })], f({ type: 'reference' }))).toEqual([])
+    expect(shown(gone, f({ type: 'richtext' }))).toHaveLength(1)
+    expect(shown([p('body.0.headline', { rule: 'linkTarget', message: 'headline must be an email address' })], f({ type: 'link' }))).toHaveLength(1)
+  })
   it('leave alt text to the file, and say a thing once', () => {
     expect(shown([p('body.0.headline', { rule: 'alt' })])).toEqual([])
     expect(shown([p('body.0.headline'), p('body.0.headline')])).toHaveLength(1)

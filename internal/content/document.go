@@ -168,6 +168,11 @@ type ListFilter struct {
 	Status string
 	// Slug keeps only the documents whose slug is exactly this.
 	Slug string
+	// IDs, when set, keeps only the documents with one of these ids.
+	IDs []uuid.UUID
+	// NoBody leaves the bodies out ({}), for a caller that needs only what the
+	// documents are and where they are.
+	NoBody bool
 	// Deleted selects which side of the bin to list. The zero value excludes
 	// deleted documents, so every existing caller keeps its meaning and no
 	// deleted document can appear in a listing by accident.

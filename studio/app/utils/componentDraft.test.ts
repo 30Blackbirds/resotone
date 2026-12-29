@@ -144,6 +144,12 @@ describe('another type', () => {
     expect(typeDefaults('asset')).toEqual({ assetKinds: ['images'], requireAlt: true })
     expect(typeDefaults('string')).toEqual({})
   })
+  it('lets a new link open in a new tab, and leaves the ones there are as they were (US-R234)', () => {
+    expect(typeDefaults('link')).toEqual({ newTab: true })
+    const saved = { fields: [f('more', { type: 'link' })] }
+    expect(toFields(toDraft(saved))).toEqual([{ name: 'more', type: 'link' }])
+    expect(isChanged(saved, toDraft(saved))).toBe(false)
+  })
 })
 
 it('groups to choose are the three every component has, then its own (US-R238)', () => {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -66,48 +67,67 @@ func parseExpand(reg *schema.Registry, typ, raw string) (*expandTree, string) {
 	root := &expandTree{children: map[string]*expandTree{}}
 	for _, path := range paths {
 		path = strings.TrimSpace(path)
-		if msg := root.add(reg, dt.Fields, strings.Split(path, "."), path, typ); msg != "" {
+		if msg := root.add(reg, level{dt.Fields, typ, true}, strings.Split(path, "."), path); msg != "" {
 			return nil, msg
 		}
 	}
 	return root, ""
 }
 
-func (t *expandTree) add(reg *schema.Registry, fields []schema.Field, segs []string, path, owner string) string {
-	node, depth := t, 0
+func (t *expandTree) add(reg *schema.Registry, from level, segs []string, path string) string {
+	node, depth, at := t, 0, []level{from}
 	for i, name := range segs {
 		if name == "" {
 			return "expand: an empty name (check for a stray comma or dot)"
 		}
-		f, ok := findField(fields, name)
-		if !ok {
-			return fmt.Sprintf("expand: unknown field %q on %s", name, owner)
+		var (
+			below     []level
+			reference bool
+			msg       string
+		)
+		refuse := func(format string, args ...any) {
+			msg = fmt.Sprintf("expand: "+format, args...)
+		}
+		for _, l := range at {
+			f, ok := findField(l.fields, name)
+			switch {
+			case !ok:
+				if msg == "" { // another type can say more
+					refuse("unknown field %q on %s", name, l.owner)
+				}
+			case f.Type == schema.TypeReference:
+				to := targets(reg, f)
+				if len(to) == 0 {
+					refuse("%s references %q, which is not a content type", name, strings.Join(schema.RefsOf(f), ", "))
+					continue
+				}
+				reference = true
+				below = merge(below, to)
+			case f.Type == schema.TypeArray && len(f.Of) > 0:
+				if i == len(segs)-1 {
+					refuse("%s is a list; name the reference inside it (for example %s.<field>)", path, path)
+					continue
+				}
+				below = append(below, level{f.Of, "the items of " + name, false})
+			default:
+				refuse("%s is a %s field, not a reference", name, f.Type)
+			}
+		}
+		if len(below) == 0 {
+			return msg
 		}
 		next := node.children[name]
 		if next == nil {
 			next = &expandTree{children: map[string]*expandTree{}}
 			node.children[name] = next
 		}
-		node = next
-		switch {
-		case f.Type == schema.TypeReference:
+		node, at = next, below
+		if reference {
 			depth++
 			if depth > maxExpandDepth {
 				return fmt.Sprintf("expand: %s follows more than %d references", path, maxExpandDepth)
 			}
-			target, ok := reg.DocType(f.Ref)
-			if !ok {
-				return fmt.Sprintf("expand: %s references %q, which is not a content type", name, f.Ref)
-			}
 			node.here = true
-			fields, owner = target.Fields, fmt.Sprintf("type %q (the target of %s)", f.Ref, name)
-		case f.Type == schema.TypeArray && len(f.Of) > 0:
-			if i == len(segs)-1 {
-				return fmt.Sprintf("expand: %s is a list; name the reference inside it (for example %s.<field>)", path, path)
-			}
-			fields, owner = f.Of, "the items of "+name
-		default:
-			return fmt.Sprintf("expand: %s is a %s field, not a reference", name, f.Type)
 		}
 	}
 	return ""
@@ -129,12 +149,17 @@ func (h *Handlers) newExpander(ctx context.Context, tid uuid.UUID, locale string
 	return &expander{h: h, ctx: ctx, tid: tid, locale: locale, docs: map[string]*content.Document{}, res: NewResolver(h.store, h.assets)}
 }
 
-// load returns the published document id of type typ, or nil. Only a
-// published, not-deleted document of the declared type in the caller's tenant
+// envelopes builds the envelope of each document with the request's resolver.
+func (x *expander) envelopes(docs []content.Document, sel *projection) []Envelope {
+	return buildEnvelopes(x.ctx, x.tid, docs, schema.FromContext(x.ctx), x.locale, x.h.defaultLocale, x.res, sel)
+}
+
+// load returns the published document id of one of the types, or nil. Only a
+// published, not-deleted document of a declared type in the caller's tenant
 // is ever returned: the same rule the single-document routes hold.
-func (x *expander) load(typ, id string) *content.Document {
+func (x *expander) load(types []string, id string) *content.Document {
 	if d, seen := x.docs[id]; seen {
-		if d != nil && d.Type != typ {
+		if d != nil && !slices.Contains(types, d.Type) {
 			return nil
 		}
 		return d
@@ -154,7 +179,7 @@ func (x *expander) load(typ, id string) *content.Document {
 		x.err = err
 		return nil
 	}
-	if d.Type != typ {
+	if !slices.Contains(types, d.Type) {
 		return nil
 	}
 	return &d
@@ -173,9 +198,16 @@ func (x *expander) expand(fields []schema.Field, obj map[string]any, tree *expan
 		}
 		switch f.Type {
 		case schema.TypeReference:
-			if sub.here {
-				x.expandRef(f, v, sub, sel.child(name), chain)
+			if !sub.here {
+				continue
 			}
+			if refs, ok := v.([]any); ok {
+				for _, ref := range refs {
+					x.expandRef(f, ref, sub, sel.child(name), chain)
+				}
+				continue
+			}
+			x.expandRef(f, v, sub, sel.child(name), chain)
 		case schema.TypeArray:
 			items, _ := v.([]any)
 			for _, it := range items {
@@ -188,13 +220,13 @@ func (x *expander) expand(fields []schema.Field, obj map[string]any, tree *expan
 }
 
 // expandRef adds the referenced document to a resolved reference value
-// ({"ref": {"type", "id"}}) under "document". A reference whose target is not
-// deliverable keeps only its ref.
+// ({"ref": {"type", "id", "slug"}}) under "document". A reference whose target
+// is not of a type the field takes keeps only its ref.
 func (x *expander) expandRef(f schema.Field, v any, sub *expandTree, sel *projection, chain []string) {
 	holder, _ := v.(map[string]any)
 	ref, _ := holder["ref"].(map[string]any)
 	id, _ := ref["id"].(string)
-	if id == "" {
+	if id == "" || x.err != nil {
 		return
 	}
 	for _, seen := range chain {
@@ -202,11 +234,11 @@ func (x *expander) expandRef(f schema.Field, v any, sub *expandTree, sel *projec
 			return
 		}
 	}
-	d := x.load(f.Ref, id)
+	d := x.load(schema.RefsOf(f), id)
 	if d == nil {
 		return
 	}
-	env := buildEnvelope(x.ctx, x.tid, *d, schema.FromContext(x.ctx), x.locale, x.h.defaultLocale, x.res, sel)
+	env := x.envelopes([]content.Document{*d}, sel)[0]
 	if env.err != nil {
 		x.err = env.err
 		return

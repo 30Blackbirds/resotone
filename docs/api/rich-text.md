@@ -43,7 +43,7 @@ Up to 4.x a rich text was a string of HTML. See [Upgrading a site to 5.0](upgrad
 | `listItem`, `level` | `bullet` or `number`, from level 1; left out when the block is not in a list |
 | `marks` | `strong`, `em`, `underline`, `strike-through`, `code`, or the `_key` of one of the block's `markDefs` |
 | line break | `\n` in a span's `text` |
-| link | `kind` is `url` or `email` with an `href`, `page` with a `page`, or `asset` with the file's address as `href`; `newTab` when set |
+| link | as a [link field](links-and-references.md): `kind` is `url` or `email` with an `href`, `page` with a `page`, or `asset` with the file's address as `href`; `newTab` when set |
 | image | `asset` as an asset field is delivered |
 
 A page is given as it is now, so a page that got a new slug needs no change in the texts that link

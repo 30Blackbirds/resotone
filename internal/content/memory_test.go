@@ -286,3 +286,26 @@ func TestMemoryBinned(t *testing.T) {
 		t.Error("another project is told about the document")
 	}
 }
+
+// A list by id holds the documents asked for that pass its other conditions,
+// and without bodies when those are not wanted.
+func TestMemoryListByID(t *testing.T) {
+	s, ctx := NewMemoryStore(), context.Background()
+	live, draft := newDraft(t, s, tenantA, "album", "live"), newDraft(t, s, tenantA, "album", "draft")
+	newDraft(t, s, tenantA, "album", "other")
+	foreign := newDraft(t, s, tenantB, "album", "foreign")
+	if _, err := s.Publish(ctx, tenantA, live.ID); err != nil {
+		t.Fatal(err)
+	}
+	ids := []uuid.UUID{live.ID, draft.ID, foreign.ID, uuid.New()}
+	if got, err := s.List(ctx, tenantA, ListFilter{IDs: ids}); err != nil || len(got) != 2 {
+		t.Errorf("by id = %v, %v; want the two of the project", got, err)
+	}
+	got, err := s.List(ctx, tenantA, ListFilter{IDs: ids, Status: StatusPublished, NoBody: true})
+	if err != nil || len(got) != 1 || got[0].ID != live.ID || got[0].Slug != "live" || string(got[0].Body) != "{}" {
+		t.Errorf("published by id, no body = %+v, %v", got, err)
+	}
+	if d, err := s.Get(ctx, tenantA, live.ID); err != nil || string(d.Body) != `{"blocks":[]}` {
+		t.Errorf("the stored body = %s, %v", d.Body, err)
+	}
+}

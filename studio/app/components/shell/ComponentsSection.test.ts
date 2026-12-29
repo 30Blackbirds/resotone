@@ -510,6 +510,17 @@ describe('adding, copying and deleting fields', () => {
     expect(track).toHaveBeenCalledWith('field.added', { type: 'blocks' })
   })
 
+  it('a new link may open in a new tab, and one that is saved keeps its setting (US-R234)', async () => {
+    store[2]!.fields = [{ name: 'more', type: 'link' }] as never
+    await open('quote')
+    await press('Add field')
+    await type_('new-field-type', 'link')
+    await type_('new-field-name', 'tickets')
+    await press('Add')
+    await press('Save')
+    expect(sent()).toEqual([{ name: 'more', type: 'link' }, { name: 'tickets', type: 'link', newTab: true }])
+  })
+
   it('duplicates right after the original, asks for a new name, and selects the copy (US-R242)', async () => {
     await open('hero')
     await press('Duplicate')

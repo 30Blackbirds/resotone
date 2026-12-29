@@ -274,6 +274,20 @@ export interface Schema {
   blocks: BlockType[]
 }
 
+/** What is asked of the page tree; what is left out narrows nothing. */
+export interface TreeQuery {
+  /** Text in the title or the address. */
+  q?: string
+  type?: string | string[]
+  ids?: string[]
+  tag?: string
+  limit?: number
+  /** With the documents of global components, which a reference can point to. */
+  globals?: boolean
+  /** With how many rules each breaks. */
+  problems?: boolean
+}
+
 export interface Document {
   id: string
   tenantId: string
@@ -401,18 +415,25 @@ export function useResonans() {
   const json = { 'Content-Type': 'application/json' }
   const doc = (id: string, rest = '') => `/api/v1/documents/${encodeURIComponent(id)}${rest}`
 
+  function readTree<T>(f: TreeQuery) {
+    const q = new URLSearchParams()
+    if (f.q) q.set('q', f.q)
+    for (const type of [f.type ?? []].flat()) if (type) q.append('type', type)
+    for (const id of f.ids ?? []) q.append('id', id)
+    if (f.tag) q.set('tag', f.tag)
+    if (f.limit) q.set('limit', String(f.limit))
+    if (f.globals) q.set('globals', 'true')
+    if (f.problems) q.set('problems', 'true')
+    const qs = q.toString()
+    return req<T>(`/api/v1/documents/tree${qs ? `?${qs}` : ''}`)
+  }
+
   // The editor (M6): drafts that do not go live, publishing, history,
   // schedules, the page tree and comments.
   const editor = {
-    tree: (f: { q?: string; type?: string; tag?: string; problems?: boolean } = {}) => {
-      const q = new URLSearchParams()
-      if (f.q) q.set('q', f.q)
-      if (f.type) q.set('type', f.type)
-      if (f.tag) q.set('tag', f.tag)
-      if (f.problems) q.set('problems', 'true')
-      const qs = q.toString()
-      return req<{ documents: TreeItem[] }>(`/api/v1/documents/tree${qs ? `?${qs}` : ''}`).then((r) => r.documents)
-    },
+    tree: (f: TreeQuery = {}) => readTree<{ documents: TreeItem[] }>(f).then((r) => r.documents),
+    /** The first documents a search finds, and how many there are in all. */
+    findDocuments: (f: TreeQuery & { limit: number }) => readTree<{ documents: TreeItem[]; total: number }>(f),
     folders: () => req<{ folders: PageFolder[] }>('/api/v1/document-folders').then((r) => r.folders),
     createFolder: (name: string, parentId: string | null) =>
       req<PageFolder>('/api/v1/document-folders', { method: 'POST', body: { name, parentId }, headers: json }),

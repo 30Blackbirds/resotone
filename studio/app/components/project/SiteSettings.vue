@@ -6,7 +6,7 @@ import { GTAlert, GTButton, GTSelect, GTStack } from '@grundtone/vue'
 import { useContentLanguages } from '~/composables/useContentLanguages'
 import LanguagesField from '~/components/project/LanguagesField.vue'
 import type { HomePage } from '~/composables/useResonans'
-import { usePages } from '~/composables/usePages'
+import type { TreeItem } from '~/utils/editor/types'
 import { errorText } from '~/utils/errorText'
 import { fieldRefusal } from '~/utils/projects'
 import { atLeast } from '~/utils/workspace'
@@ -23,7 +23,7 @@ let savedLocales: string[] = []
 const { own: inUse } = useContentLanguages()
 /** Typed in Languages and not a language code yet. */
 const unfinished = ref('')
-const { pages, read } = usePages()
+const pages = shallowRef<TreeItem[]>([])
 const errors = reactive({ home: '', locales: '', other: '' })
 const note = ref('')
 const busy = ref(false)
@@ -49,7 +49,8 @@ function showLocales(list: string[]) {
 
 onMounted(async () => {
   try {
-    const [h, l] = await Promise.all([api.homePage(), api.locales(), read()])
+    const [h, l, all] = await Promise.all([api.homePage(), api.locales(), api.editor.tree().catch(() => [])])
+    pages.value = all
     show(h)
     showLocales(l)
   } catch (e) {
