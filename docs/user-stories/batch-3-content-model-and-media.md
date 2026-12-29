@@ -902,7 +902,7 @@ As a developer, I want to say which kinds of link a field accepts, so that edito
 - **Can link to**: Pages in this project, Web addresses (both on by default), Email, Files from Media (E2E). At least one must be on (Unit).
 - **Allow opening in a new tab** is on in a new field; a field that exists keeps what it has (Unit). Decided.
 - A link to a page is stored by the document's id and follows renames and moves of that page (Integration, API).
-- A link to a page that is later deleted is flagged in the editor (E2E). `[CLARIFY: and on publish? Not stated.]` A site does not get it: a link to a page that is not published, is in the bin or is gone, or to a file that is gone, is left out, as in a rich text and a menu (Integration, API). Decided.
+- A link to a page that is later deleted is flagged in the editor when the page with the link is opened (US-R235), and stops that page from being published (Unit). Decided. A site does not get it: a link to a page that is not published, is in the bin or is gone, or to a file that is gone, is left out, as in a rich text and a menu (Integration, API). Decided.
 - A web address must be a valid URL, an email a valid address (Unit).
 - A link to a file from Media follows the file if it is replaced (US-R288) (Integration).
 - The delivery API returns the link with its kind, target and the new-tab flag, and where it leads: `href` for a web address, an email and a file, `page` with id, type and current slug for a page; the same as a link in a rich text, at every depth (Unit, API). Decided.
@@ -926,9 +926,14 @@ Scenario: Link to a page follows a rename
 
 ### US-R235 - A link picker in the editor
 As an editor, I want to pick a link target rather than type an address, so that links stay valid.
-- In the prototype the sample hero's Link is a plain text box with `/releases/midnat-havn`; the picker is not designed (gap).
-- `[CLARIFY: design the picker: a popover with the allowed kinds as tabs, a page search for "Pages in this project", a text box for web address and email, and the Media library for "Files from Media". Until designed this story is a placeholder owned by the editor batch.]`
-- Whatever it looks like, it offers only the kinds the field allows and shows the chosen page by title and status lamp (E2E).
+- A link that is chosen is a row with the page's lamp, title, address and type, a **Change** button and a cross that clears it. **Open in a new tab** is under it when the field allows it (Unit, E2E). Decided.
+- **Change**, or **Choose a link** when there is none, opens the picker in the row's place, with a tab for each kind the field allows: Page, Web address, Email, File. With one kind there are no tabs (Unit). Decided.
+- A page is found by its title or address, on the server. Pages are shown before anything is typed. That it looks, found nothing or failed is said in words, and a late answer never replaces a newer one (Unit). Decided.
+- A web address or an email is part of the page while it is written, so **Save** takes it along. **Use address** and Enter close the picker. **Cancel**, Escape, an emptied box and another tab put back what was there when the picker opened; Undo takes back the typing. A file is taken from Media (Unit). Decided.
+- It is worked with the keys: arrows, Home and End move in the results, Enter chooses, Escape leaves. The cursor goes back to the button it was opened from, or the one in its place (Unit, E2E). Decided.
+- When a document is opened, a link to a page or a file that is in the bin or gone is said to be deleted, and one to a page that is not published says that the site leaves it out until it is. Nothing is claimed while that is read, or when it could not be (Unit, E2E). Decided.
+- A Viewer sees the row and cannot change it (Unit). Decided.
+- A link in a rich text (US-R118) is chosen with the same picker (Unit). Decided.
 
 ```gherkin
 Scenario: Only allowed kinds are offered
@@ -939,8 +944,8 @@ Scenario: Only allowed kinds are offered
 
 **Operations**
 - Role: Editor.
-- API: `GET /api/v1/projects/{project}/documents?search=` for the page search (200).
-- User feedback: search results with lamp; empty result line.
+- API: `GET /api/v1/documents/tree` with `q`, `type` and `limit` for the search and `id` for what a document points to (200); a bad `limit` or `id` is a 400.
+- User feedback: search results with lamp; empty result line; the count is read out.
 - Activity: none.
 - Telemetry and errors: none.
 - Background work: no.
@@ -950,8 +955,8 @@ Scenario: Only allowed kinds are offered
 As a developer, I want a field that points to another document, so that content such as an author or a release is reused rather than copied.
 - The type **Reference to a document** is in Add field and exists in Resotone (`reference`); the prototype's field settings has no case for it (gap).
 - Assumed: the Rules tab says which content types may be referenced (one or several) (E2E). `[CLARIFY: the use case is "not designed". Confirm rules: allowed content types; allow several; show as.]`
-- The stored value is the document's id; the editor shows its title and lamp (E2E).
-- A reference to a deleted document is flagged in the editor (E2E). The delivery API leaves it out (Integration, API). Decided.
+- The stored value is the document's id, or a list of ids in the editor's order; the editor shows each by title and lamp, chosen with the picker of a link (US-R235) among the allowed types only. In a field that takes several a document is not added twice, and each can be moved, changed and removed (Unit). Decided.
+- A reference to a deleted document is flagged in the editor when the document with the reference is opened (Unit). Decided. The delivery API leaves it out (Integration, API). Decided.
 - A reference to an unpublished document is not delivered: the field is left out, and in a field that takes several only that entry (Integration, API). A preview leaves it out too. Decided.
 - A delivered reference has the document's id, its real type and its current slug, also when the field takes several types; `expand` adds the document (API). Decided.
 - `[CLARIFY: overlaps with Option from "Documents of a type" (US-R231).]`
@@ -2151,8 +2156,8 @@ Fields
 26. US-R230: valid combinations of Show as and several choices.
 27. US-R231: keep Documents of a type and Reference both, or merge.
 28. US-R233: which components may be a single component; backfill of existing documents.
-29. US-R234: flag or block a link to a deleted page on publish. What a site gets is decided, see the story.
-30. US-R235: the link picker design.
+29. US-R234: flag or block a link to a deleted page on publish. Decided, see the story.
+30. US-R235: the link picker design. Decided, see the story.
 31. US-R236: rules for Reference, and Option from "Documents of a type". What a site gets is decided, see the story.
 32. US-R237: subdomain matching; meaning of an empty list.
 33. US-R238: groups per component or project-wide; translated. Decided, see the story.

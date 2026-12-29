@@ -32,7 +32,7 @@ const me = {
 }
 const refused = Object.assign(new Error('forbidden'), { statusCode: 403, data: { code: 'second_step_required' } })
 const ended = Object.assign(new Error('unauthorised'), { statusCode: 401 })
-const fetch = vi.fn(async (url: string) => {
+const fetch = vi.fn(async (url: string): Promise<unknown> => {
   if (url.endsWith('/me')) return me
   if (url.endsWith('/installation')) throw refused
   throw ended
@@ -133,4 +133,14 @@ it('says it for a refused upload too (US-R015)', async () => {
   vi.stubGlobal('XMLHttpRequest', Refused)
   await expect(useResonans().uploadAsset(new File(['x'], 'x.png'))).rejects.toMatchObject({ status: 403 })
   expect(useSecondStep().dialog.value).toBe(true)
+})
+
+it('asks the page tree for several types and several documents (US-R235)', async () => {
+  const answer = { documents: [], total: 0 }
+  fetch.mockResolvedValueOnce(answer)
+  await expect(useResonans().editor.findDocuments({ q: 'a b', type: ['album', 'page'], limit: 20, globals: true })).resolves.toEqual(answer)
+  expect(fetch.mock.lastCall![0]).toMatch(/\/documents\/tree\?q=a\+b&type=album&type=page&limit=20&globals=true$/)
+  fetch.mockResolvedValueOnce(answer)
+  await expect(useResonans().editor.tree({ ids: ['1', '2'] })).resolves.toEqual([])
+  expect(fetch.mock.lastCall![0]).toMatch(/\/documents\/tree\?id=1&id=2$/)
 })

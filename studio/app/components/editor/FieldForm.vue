@@ -7,7 +7,7 @@
 import { GTTabPanel, GTTabs } from '@grundtone/vue'
 import SchemaField from '~/components/SchemaField.vue'
 import { useContentLanguages } from '~/composables/useContentLanguages'
-import { usePages } from '~/composables/usePages'
+import { useTargets } from '~/composables/useTargets'
 import { SELECTED_PATH, groupFields, groupLabel, groupOf, visibleFields } from '~/utils/fieldLayout'
 import type { BlockType, Field } from '~/composables/useResonans'
 
@@ -22,8 +22,8 @@ const emit = defineEmits<{ update: [name: string, value: unknown] }>()
 
 const { t } = useT()
 const { main } = useContentLanguages()
-// Every Link field in here, however deep, shares one list of pages.
-usePages()
+// Every link and reference in here, however deep, shares what is read of them.
+useTargets()
 
 const shown = computed(() => visibleFields(props.fields, props.values, main.value))
 const groups = computed(() => groupFields(shown.value))

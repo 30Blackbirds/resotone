@@ -14,12 +14,14 @@ export const FIELD_PROBLEMS: InjectionKey<Readonly<Ref<FieldProblem[]>>> = Symbo
 
 /** What to say under the field on `path`. A translated field answers for the
  *  language on screen; a list of components for itself, not for what is in it.
- *  Alt text is asked for where the file is chosen (US-R119). */
+ *  Alt text is asked for where the file is chosen (US-R119), and a link and a
+ *  reference say themselves that what they point to is gone (US-R235). */
 export function rulesBroken(t: Translate, problems: readonly FieldProblem[], field: Field, path: string, label: string, locale: string): string[] {
   const at = field.i18n ? `${path}.${locale}` : path
   const inside = (p: string) => !holdsComponents(field) && p.startsWith(`${at}.`)
+  const saysGone = field.type === 'link' || field.type === 'reference'
   const said = problems
-    .filter((p) => p.rule !== 'alt' && (p.path === at || inside(p.path)))
+    .filter((p) => p.rule !== 'alt' && !(saysGone && p.message.endsWith(' no longer exists')) && (p.path === at || inside(p.path)))
     // The API names the field by its technical name.
     .map((p) => (p.field && p.message.startsWith(`${p.field} `) ? label + p.message.slice(p.field.length) : p.message))
     .map((m) => apiText(t, m) ?? t('Something in the form is not right. Check it and try again.'))

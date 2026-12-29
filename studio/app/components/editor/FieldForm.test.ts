@@ -13,8 +13,7 @@ import { band, text } from '../../../test/fake'
 
 stubNuxt()
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'en' }) }))
-const tree = vi.fn(async () => [{ id: 'p1', title: band(0).name, slug: 'a' }])
-vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: { tree } }))
+vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: {} }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const FieldForm = (await import('./FieldForm.vue')).default
 
@@ -27,7 +26,6 @@ const shown = (w: ReturnType<typeof make>) => w.findAll('[data-field-path]').map
 
 beforeEach(() => {
   resetNuxt()
-  tree.mockClear()
 })
 
 describe('the form', () => {
@@ -137,46 +135,6 @@ describe('an Option field', () => {
   })
 })
 
-describe('a Link field', () => {
-  it('offers pages and web addresses unless it says otherwise, and stores what it links to', async () => {
-    const w = make([f('cta', { type: 'link' })], { cta: { kind: 'url', target: '' } })
-    expect(w.findAll('option').map((o) => o.attributes('value'))).toEqual(['page', 'url'])
-    await w.get('input[type="url"]').setValue('https://example.com')
-    expect(w.emitted('update')).toEqual([['cta', { kind: 'url', target: 'https://example.com' }]])
-  })
-  it('asks about a new tab only when allowed', async () => {
-    const w = make([f('cta', { type: 'link', linkKinds: ['email'], newTab: true })], { cta: { kind: 'email', target: text(0) } })
-    expect(w.find('select').exists()).toBe(false)
-    await w.get('input[type="checkbox"]').setValue(true)
-    expect(w.emitted('update')![0]![1]).toMatchObject({ newTab: true })
-  })
-  it('lets a stored new tab be cleared when the field no longer allows it', async () => {
-    const cta = { kind: 'url', target: 'https://example.com', newTab: true }
-    const w = make([f('cta', { type: 'link' })], { cta })
-    await w.get('input[type="checkbox"]').setValue(false)
-    await w.get('input[type="url"]').setValue('https://example.org')
-    expect(w.emitted('update')).toEqual([
-      ['cta', { kind: 'url', target: 'https://example.com' }],
-      ['cta', { kind: 'url', target: 'https://example.org' }],
-    ])
-  })
-  it('reads the pages once for the whole form, and only when a field needs them', async () => {
-    const link = (name: string) => f(name, { type: 'link' })
-    const w = make([link('one'), link('two'), link('more')])
-    await flushPromises()
-    expect(tree).not.toHaveBeenCalled()
-    for (const select of w.findAll('.lf select:nth-of-type(2)')) await select.trigger('focus')
-    await flushPromises()
-    expect(tree).toHaveBeenCalledTimes(1)
-    expect(w.findAll('.lf select:nth-of-type(2)').map((x) => x.text())).toEqual(Array(3).fill(expect.stringContaining(band(0).name)))
-  })
-  it('names the page a link already goes to', async () => {
-    const w = make([f('cta', { type: 'link' })], { cta: { kind: 'page', target: 'p1' } })
-    await flushPromises()
-    expect(w.get<HTMLSelectElement>('.lf select:nth-of-type(2)').element.selectedOptions[0]!.text).toBe(band(0).name)
-  })
-})
-
 describe('an emptied field', () => {
   it.each([
     ['a date with a time', { type: 'date', includeTime: true }, '2026-12-23T10:00:00Z', 'input[type="datetime-local"]'],
@@ -190,21 +148,18 @@ describe('an emptied field', () => {
 })
 
 describe('files (US-R228, US-R290)', () => {
-  it('are chosen among the kinds the field allows, one or several, also for a link', () => {
+  it('are chosen among the kinds the field allows, one or several', () => {
     const w = make([
       f('hero', { type: 'asset', assetKinds: ['images'], requireAlt: true }),
       f('gallery', { type: 'asset', assetKinds: ['images', 'videos'], multiple: true }),
       f('any', { type: 'asset' }),
-      f('more', { type: 'link', linkKinds: ['asset'] }),
-    ], { hero: 'a1', gallery: ['a1', 'a2'], more: { kind: 'asset', target: 'a3' } })
-    const [hero, any, link] = w.findAllComponents({ name: 'AssetPicker' })
+    ], { hero: 'a1', gallery: ['a1', 'a2'] })
+    const [hero, any] = w.findAllComponents({ name: 'AssetPicker' })
     expect(hero!.props()).toMatchObject({ modelValue: 'a1', kinds: ['image'], requireAlt: true })
     expect(any!.props()).toMatchObject({ kinds: [] })
-    expect(link!.props('modelValue')).toBe('a3')
     const gallery = w.getComponent({ name: 'AssetGallery' })
     expect(gallery.props()).toMatchObject({ modelValue: ['a1', 'a2'], kinds: ['image', 'video'] })
-    link!.vm.$emit('update:modelValue', 'a4')
     gallery.vm.$emit('update:modelValue', ['a2', 'a1'])
-    expect(w.emitted('update')).toEqual([['more', { kind: 'asset', target: 'a4' }], ['gallery', ['a2', 'a1']]])
+    expect(w.emitted('update')).toEqual([['gallery', ['a2', 'a1']]])
   })
 })

@@ -7,10 +7,11 @@ import { GTBreadcrumb, GTIconButton } from '@grundtone/vue'
 import FieldForm from '~/components/editor/FieldForm.vue'
 import SchemaField from '~/components/SchemaField.vue'
 import { COMPONENT_EDITOR, type ComponentEditor } from '~/composables/useComponentEditor'
-import { usePages } from '~/composables/usePages'
+import { useTargets } from '~/composables/useTargets'
 import { useUndoToast } from '~/composables/useUndoToast'
 import { fieldLabel } from '~/utils/components'
 import { fieldsOf } from '~/utils/editor/componentTree'
+import { targetIds } from '~/utils/editor/targets'
 import { focusControl } from '~/utils/editor/focusField'
 import { SELECTED_PATH } from '~/utils/fieldLayout'
 import type { Field } from '~/composables/useResonans'
@@ -36,10 +37,15 @@ provide(COMPONENT_EDITOR, {
   },
 })
 provide(SELECTED_PATH, props.editor.selectedPath)
-// Every form shown here, one after another, shares one list of pages.
-usePages()
 
 const { selected, trail, blocked, deleted, components, canEdit } = props.editor
+
+// What the whole document points to is read in one call when it opens, so a
+// field says at once when its target is gone. Every form shown here shares it.
+const targets = useTargets()
+watchEffect(() => {
+  for (const id of targetIds(props.editor.body.value, { fields: props.fields, components: components.value })) targets.get(id)
+})
 
 /** The list at the bottom: the document's first field with components. */
 const main = computed(() => props.fields.find((f) => f.type === 'blocks'))

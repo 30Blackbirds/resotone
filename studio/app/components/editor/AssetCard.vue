@@ -5,6 +5,7 @@
 import { GTAlert, GTButton, GTIcon } from '@grundtone/vue'
 import { assetIdOf, ownAltOf, ownAltPatch, ownAltText } from '~/utils/editor/assetValue'
 import type { MediaAsset } from '~/utils/media'
+import { errorStatus } from '~/utils/shell'
 
 const props = defineProps<{
   value: unknown
@@ -12,7 +13,7 @@ const props = defineProps<{
   asset?: MediaAsset
   disabled?: boolean
 }>()
-const emit = defineEmits<{ 'update:value': [id: string]; loaded: [MediaAsset] }>()
+const emit = defineEmits<{ 'update:value': [id: string]; loaded: [MediaAsset]; /** The file is in the bin or gone. */ missing: [] }>()
 const { t } = useT()
 const { getAsset, patchAsset } = useResonans()
 const { info } = useInstallation()
@@ -29,9 +30,11 @@ watch(
       if (id.value === now) {
         file.value = a
         emit('loaded', a)
+        if (a.deletedAt) emit('missing')
       }
-    } catch {
+    } catch (e) {
       // A missing file keeps its id on screen, so nothing is hidden.
+      if (id.value === now && errorStatus(e) === 404) emit('missing')
     }
   },
   { immediate: true },

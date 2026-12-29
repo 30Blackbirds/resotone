@@ -24,24 +24,19 @@ watch(
 )
 
 function save() {
-  let target = String(value.value.target ?? '').trim()
-  if (value.value.kind === 'url') {
-    // "example.com" is what people type.
-    if (/^[^\s:/@]+\.[^\s:@]+$/.test(target)) target = `https://${target}`
-    else if (/^[^\s:/@]+@[^\s:/@]+$/.test(target)) target = `mailto:${target}`
-  }
-  wrong.value = value.value.kind === 'url' ? !isSafeAddress(target) : !target
-  if (!wrong.value) emit('save', { ...value.value, target })
+  const { kind, target } = value.value
+  wrong.value = kind === 'url' && !!target ? !isSafeAddress(target) : !target
+  if (!wrong.value) emit('save', value.value)
 }
 </script>
 
 <template>
-  <GTModal :open="open" :title="t('Link')" @update:open="(v: boolean) => !v && emit('close')">
+  <GTModal :open="open" :title="t('Link')" initial-focus=".tp input, [data-choose]" @update:open="(v: boolean) => !v && emit('close')">
     <GTStack as="form" novalidate @submit.prevent="save">
       <GTAlert v-if="wrong" variant="error" role="alert">
-        {{ value.kind === 'url' ? t('Write an address that starts with https://, http:// or mailto:') : t('Choose what the link goes to.') }}
+        {{ value.kind === 'url' && value.target ? t('Write an address that starts with https://, http:// or mailto:') : t('Choose what the link goes to.') }}
       </GTAlert>
-      <LinkField :field="FIELD" :name="t('Link to')" :model-value="value" @update:model-value="value = { ...$event }" />
+      <LinkField choosing :field="FIELD" :name="t('Link to')" :model-value="value" @update:model-value="value = { ...$event }" />
     </GTStack>
     <template #footer>
       <GTButton v-if="link" variant="link" @click="emit('remove')">{{ t('Remove link') }}</GTButton>

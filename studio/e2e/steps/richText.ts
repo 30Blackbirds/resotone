@@ -26,6 +26,9 @@ const box = (page: Page) => page.getByRole('tabpanel', { name: 'Edit', exact: tr
 const toolbar = (page: Page) => page.getByRole('group', { name: 'Formatting' })
 const words = (b: Block) => b.children.map((c) => c.text).join('')
 
+/** The page the scenario's page links to. */
+export const otherPage = (world: World) => others.get(world)!
+
 Given('another page is published', async ({ world }) => {
   others.set(world, await makePage(world, CAMPAIGN, 1, true))
 })
@@ -80,9 +83,8 @@ When('I link the last word to the other page', async ({ page, world }) => {
   await selectWord(page, LAST, 'last')
   await toolbar(page).getByRole('button', { name: 'Link' }).click()
   const dialog = page.getByRole('dialog', { name: 'Link' })
-  await dialog.getByRole('combobox', { name: /Links to/ }).selectOption({ label: 'Pages in this project' })
-  await dialog.getByRole('combobox', { name: 'Link to', exact: true }).focus()
-  await dialog.getByRole('combobox', { name: 'Link to', exact: true }).selectOption({ label: others.get(world)!.title })
+  await dialog.getByRole('tab', { name: 'Page' }).click()
+  await dialog.getByRole('option', { name: otherPage(world).title }).click()
   await dialog.getByRole('button', { name: 'Save link' }).click()
   await expect(dialog).toBeHidden()
   await expect(box(page).locator('a')).toHaveText(LAST)

@@ -21,7 +21,6 @@ GT-independent core: shell + schema-driven nav + document list + generic
 document editor (scalars + field-level da/en). **Sequenced next**:
 
 - grundtone theme mapped onto the theming variables.
-- A picker for reference fields (they currently take an id).
 - Email doc-type authoring (Beslutning R amendment).
 
 ## Folders of pages
@@ -73,6 +72,22 @@ The value is Portable Text ([docs/api/rich-text.md](../docs/api/rich-text.md)), 
 
 It is not `GTRichText`, which drops formatting it does not know, asks for links by address only and
 has an undo of its own. Its style classes are used, so the two look the same.
+
+## Links and references
+
+One picker chooses what a link field, a link in a text and a reference point to:
+
+- `components/editor/TargetPicker.vue` — a tab for each kind that is allowed. An address is stored
+  while it is written, and Cancel puts back what was there; a page or a file is stored when it is
+  chosen. `LinkField` and `ReferenceField` show what is chosen with `TargetRow`.
+- `components/editor/TargetSearch.vue` — the search box and its results. It stands in for
+  `GTAutocomplete`, which cannot show a lamp for each suggestion.
+- `composables/useTargets.ts` — the documents behind the ids. `ComponentPanel` asks for all of a
+  document's when it opens, in one call, so a field says at once that its target is deleted or not
+  published. While that is not known, nothing is claimed.
+- `utils/editor/targets.ts` — where the ids are in a document, and the words for each case.
+
+A reference may allow a global component. It is found and shown like any other, with no address.
 
 ## The components of a page
 

@@ -6,14 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import { cloneJson } from '~/utils/cloneJson'
 import type { Obj } from '~/utils/richText/portableText'
-import { album, band, richText, text } from '../../test/fake'
+import { band, richText, text } from '../../test/fake'
+import { pageId, treePage } from '../../test/pages'
 
 vi.mock('~/utils/telemetry', () => ({ track: vi.fn() }))
 stubNuxt()
-const PAGE = { id: 'p1', title: album(0).title, slug: 'album' }
 const FILE = { id: 'a1', filename: 'cover.png', mime: 'image/png', kind: 'image', alt: band(1).name }
-const tree = vi.fn(async () => [PAGE])
-vi.stubGlobal('useResonans', () => ({ editor: { tree }, getAsset: async () => FILE, patchAsset: vi.fn(), listAssets: async () => ({ rules: {} }) }))
+const findDocuments = async () => ({ documents: [treePage(0)], total: 1 })
+vi.stubGlobal('useResonans', () => ({ editor: { tree: async () => [], findDocuments }, getAsset: async () => FILE, patchAsset: vi.fn(), listAssets: async () => ({ rules: {} }) }))
 const pick = vi.fn(async (_: object) => [FILE] as object[] | null)
 vi.stubGlobal('useMediaOverlay', () => ({ open: pick }))
 vi.stubGlobal('useAssetPictures', () => () => '')
@@ -132,19 +132,14 @@ describe('a link', () => {
     await flushPromises()
     await tool('Link').trigger('click')
     await flushPromises()
-    const kind = inDialog('select')
-    kind.value = 'page'
-    kind.dispatchEvent(new Event('change'))
+    expect(document.activeElement).toBe(inDialog('input[type="url"]')) // to write in at once
+    button('Page').click()
     await flushPromises()
-    const pages = inDialog('select:nth-of-type(2)')
-    pages.dispatchEvent(new Event('focus'))
-    await flushPromises()
-    pages.value = 'p1'
-    pages.dispatchEvent(new Event('change'))
+    document.body.querySelector<HTMLElement>('[role="option"]')!.click()
     await flushPromises()
     button('Save link').click()
     await flushPromises()
-    expect(linkOf(latest())).toEqual({ _type: 'link', _key: expect.any(String), kind: 'page', target: 'p1' })
+    expect(linkOf(latest())).toEqual({ _type: 'link', _key: expect.any(String), kind: 'page', target: pageId(0) })
     expect((latest()[0]!.children as Obj[])[0]).toMatchObject({ text: text(0).slice(0, 3), marks: [linkOf(latest())!._key] })
   })
 
@@ -155,13 +150,16 @@ describe('a link', () => {
     await flushPromises()
     await tool('Link').trigger('click')
     await flushPromises()
+    expect(inDialog('[role="group"] b').textContent).toBe('https://example.com')
+    // What is written is used by Save link, without Use address first.
+    inDialog('[data-choose]').click()
+    await flushPromises()
     const type = async (v: string) => {
       inDialog('input[type="url"]').value = v
       inDialog('input[type="url"]').dispatchEvent(new Event('input'))
       button('Save link').click()
       await flushPromises()
     }
-    expect(inDialog('input[type="url"]').value).toBe('https://example.com')
     await type('javascript:alert(1)')
     expect(inDialog('[role="alert"]').textContent).toContain('https://')
     expect(sent()).toBeUndefined()
@@ -172,6 +170,25 @@ describe('a link', () => {
     button('Remove link').click()
     await flushPromises()
     expect(latest()[0]).toMatchObject({ markDefs: [], children: [{ text: 'words', marks: [] }] })
+  })
+
+  it('is saved by Save link alone, not by a button that chooses what it goes to', async () => {
+    const stored = [{ ...richText('x')[0], markDefs: [{ _type: 'link', _key: 'l', kind: 'url', target: 'https://example.com' }], children: [{ _type: 'span', _key: 's', text: 'words', marks: ['l'] }] }]
+    await open({ modelValue: stored })
+    editor().commands.setTextSelection(3)
+    await flushPromises()
+    await tool('Link').trigger('click')
+    await flushPromises()
+    const submit = vi.fn()
+    inDialog('form').addEventListener('submit', submit)
+    const named = (name: string) => [...inDialog('form').querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent!.trim()) === name)!
+    for (const name of ['Change https://example.com', 'Page', 'Web address', 'Use address', 'Change https://example.com', 'Cancel', 'Remove https://example.com', 'Link to: Choose a link', 'Page', 'Cancel']) {
+      named(name).click()
+      await flushPromises()
+      expect(document.querySelector('[role="alert"]'), name).toBeNull()
+    }
+    expect(submit).not.toHaveBeenCalled()
+    expect(sent()).toBeUndefined()
   })
 })
 
