@@ -1,25 +1,31 @@
 <script setup lang="ts">
 // What a navigation item links to (US-R152): a page with its slug, an address
-// marked external, or a page that is gone.
+// marked external, or a page that is gone. A page that could not be asked for
+// is not called gone.
 import { GTIcon } from '@grundtone/vue'
-import type { LinkView } from '~/utils/globals'
+import { useTargets } from '~/composables/useTargets'
+import type { NavItem } from '~/utils/globals'
 
-defineProps<{ view: LinkView }>()
+const props = defineProps<{ link: NavItem['link'] }>()
 const { t } = useT()
+const targets = useTargets()
+const page = computed(() => (props.link.kind === 'page' ? targets.get(props.link.target) : undefined))
 </script>
 
 <template>
-  <span v-if="view.kind === 'url'" class="nl">
-    <span class="nl__mono">{{ view.url }}</span>
+  <span v-if="link.kind === 'url'" class="nl">
+    <span class="nl__mono">{{ link.target }}</span>
     <span class="nl__muted">{{ t('external') }}</span>
   </span>
-  <span v-else-if="view.kind === 'page'" class="nl">
+  <span v-else-if="page === undefined" class="nl__muted">{{ t('One moment…') }}</span>
+  <span v-else-if="page === 'gone'" class="nl__flag">{{ t('page is gone') }}</span>
+  <span v-else-if="page === 'unread'" class="nl__muted">{{ t('A name that could not be read') }}</span>
+  <span v-else class="nl">
     <GTIcon name="file" size="sm" aria-hidden="true" />
-    {{ view.title }}
-    <span class="nl__mono nl__muted">/{{ view.slug }}</span>
-    <span v-if="!view.published" class="nl__flag">{{ t('page is not published') }}</span>
+    {{ page.title || page.slug }}
+    <span class="nl__mono nl__muted">/{{ page.slug }}</span>
+    <span v-if="page.status === 'draft'" class="nl__flag">{{ t('page is not published') }}</span>
   </span>
-  <span v-else class="nl__flag">{{ t('page is gone') }}</span>
 </template>
 
 <style scoped>

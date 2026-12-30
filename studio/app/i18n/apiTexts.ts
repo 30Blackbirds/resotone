@@ -43,7 +43,9 @@ export const API_TEXTS: readonly string[] = [
   'images',
   'components inside text',
   '{field} holds {name}, which must be a {component}',
-  '{field} needs a label on item {n}',
+  '{field} needs a label',
+  'Item {n} ({label})',
+  'Item {n}',
   'the project has no component {name}',
   '{n} problem(s) need fixing before publishing',
 

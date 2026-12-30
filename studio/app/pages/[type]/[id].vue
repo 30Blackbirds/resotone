@@ -19,6 +19,7 @@ import ReviewTag from '~/components/editor/ReviewTag.vue'
 import SendBackDialog from '~/components/editor/SendBackDialog.vue'
 import SendForReviewDialog from '~/components/editor/SendForReviewDialog.vue'
 import SideRail from '~/components/editor/SideRail.vue'
+import UndoButtons from '~/components/editor/UndoButtons.vue'
 import { GTAlert, GTButton, GTIconButton } from '@grundtone/vue'
 import { useComponentEditor } from '~/composables/useComponentEditor'
 import { useBodyProblems } from '~/composables/useBodyProblems'
@@ -331,8 +332,7 @@ function onPreviewText(envPath: string, value: string) {
       <ReviewTag v-if="shownReview(doc)" :state="shownReview(doc)!" />
       <template v-if="canEdit">
         <span class="ed__line" aria-hidden="true" />
-        <GTIconButton variant="unstyled" class="rz-quiet" icon="undo" :label="t('Undo')" :disabled="!ed.canUndo.value" @click="history.undo()" />
-        <GTIconButton variant="unstyled" class="rz-quiet" icon="redo" :label="t('Redo')" :disabled="!ed.canRedo.value" @click="history.redo()" />
+        <UndoButtons :can-undo="ed.canUndo.value" :can-redo="ed.canRedo.value" @undo="history.undo()" @redo="history.redo()" />
       </template>
       <span class="ed__unsaved" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
       <span class="ed__space" />

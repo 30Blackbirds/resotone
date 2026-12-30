@@ -17,7 +17,7 @@ interface Link {
   newTab?: boolean
 }
 
-const props = defineProps<{ field: Field; name: string; modelValue: unknown; readonly?: boolean; /** Open the picker at once when there is no link. */ choosing?: boolean }>()
+const props = defineProps<{ field: Field; name: string; modelValue: unknown; readonly?: boolean; /** Open the picker at once when there is no link. */ choosing?: boolean; /** What to do about a page that is gone, where that does not stop publishing. */ gone?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [Link | undefined] }>()
 
 const { t } = useT()
@@ -31,7 +31,10 @@ const lost = ref('')
 const words = computed<TargetWords | null>(() => {
   const { kind, target } = link.value ?? {}
   if (!target) return null
-  if (kind === 'page') return targetWords(t, targets.get(target))
+  if (kind === 'page') {
+    const said = targetWords(t, targets.get(target))
+    return said.error && props.gone ? { ...said, error: props.gone } : said
+  }
   if (kind !== 'asset') return { title: target, sub: kind === 'email' ? t('Email') : t('Web address') }
   if (lost.value !== target) return { title: t('File') }
   return { title: t('Deleted file'), sub: t('It is in the bin or gone'), error: t('Choose another file, or remove the link. The page cannot be published until then.') }

@@ -27,14 +27,16 @@ describe('globals client', () => {
     expect(f.calls[0]!.path).toBe('/api/v1/globals')
   })
 
-  it('adds a navigation and renames one', async () => {
+  it('adds a navigation, renames one and removes one', async () => {
     const f = fakeRequest({})
     const c = globalsClient(f.request)
     await c.addNavigation(name)
     await c.rename(name, other)
+    await c.removeNavigation(other)
     expect(f.calls.map((x) => [x.path, x.opts.method, x.opts.body])).toEqual([
       ['/api/v1/globals', 'POST', { name, kind: 'navigation' }],
       [`/api/v1/globals/${name}`, 'PATCH', { name: other }],
+      [`/api/v1/globals/${other}`, 'DELETE', undefined],
     ])
   })
 

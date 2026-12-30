@@ -5,13 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { album, band } from '../../test/fake'
 import {
   formFields,
+  globalLabel,
   itemsOf,
-  linkView,
   moveItem,
   navigationField,
   componentNameProblem,
   newKey,
   pickTab,
+  tabOrder,
   validAddress,
   type Global,
   type GlobalComponent,
@@ -90,17 +91,6 @@ describe('items (US-R153, US-R154)', () => {
     expect(validAddress('ftp://example.com')).toBe(false)
     expect(validAddress('example.com')).toBe(false)
   })
-
-  it('shows a page with its slug, an address as external, and a page that is gone', () => {
-    const pages = [
-      { id: 'p1', title: album(0).title, slug: 'tour', status: 'published' },
-      { id: 'p2', title: album(2).title, slug: 'press', status: 'draft' },
-    ]
-    expect(linkView(a, pages)).toEqual({ kind: 'page', title: album(0).title, slug: 'tour', published: true })
-    expect(linkView(c, pages)).toEqual({ kind: 'page', title: album(2).title, slug: 'press', published: false })
-    expect(linkView(b, pages)).toEqual({ kind: 'url', url: 'https://example.com' })
-    expect(linkView(item('d', 'x', { kind: 'page', target: 'gone' }), pages)).toEqual({ kind: 'missing' })
-  })
 })
 
 describe('components (US-R150, US-R151)', () => {
@@ -121,6 +111,21 @@ describe('components (US-R150, US-R151)', () => {
     expect(tabLabel('mainMenu')).toBe('Main menu')
     expect(tabLabel('General')).toBe('General')
     expect(tabLabel(main)).toBe(tabLabel(main).charAt(0).toUpperCase() + tabLabel(main).slice(1))
+  })
+
+  it('puts the general settings first, then the navigations, then the rest, each by age', () => {
+    const [general, seo, cookies] = ['General', 'SEO_defaults', 'Cookies'].map((n) => global(n))
+    const [header, foot] = [global(main, true), global(footer, true)]
+    const order = (gs: Global[]) => tabOrder(gs).map((g) => g.component.name)
+    expect(order([general!, seo!, header, cookies!, foot])).toEqual(['General', main, footer, 'SEO_defaults', 'Cookies'])
+    expect(order([header, general!, foot])).toEqual(['General', main, footer])
+    expect(order([header, foot])).toEqual([main, footer])
+    expect(order([])).toEqual([])
+  })
+
+  it('calls a navigation by its exact name, and anything else in words', () => {
+    expect(globalLabel(global('foot_Menu', true))).toBe('foot_Menu')
+    expect(globalLabel(global('SEO_defaults'))).toBe('SEO defaults')
   })
 
   it('opens the tab asked for when it exists, else the first', () => {

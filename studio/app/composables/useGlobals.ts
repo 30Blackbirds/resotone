@@ -19,6 +19,7 @@ export function globalsClient(request: Request) {
     addNavigation: (name: string) =>
       request<Global>('/api/v1/globals', { method: 'POST', body: { name, kind: 'navigation' }, headers: json }),
     rename: (name: string, to: string) => request<Global>(at(name), { method: 'PATCH', body: { name: to }, headers: json }),
+    removeNavigation: (name: string) => request<void>(at(name), { method: 'DELETE' }),
     history: (name: string, before?: number, limit = 30) =>
       request<{ versions: HistoryEntry[] }>(at(name, `/versions?limit=${limit}${before ? `&before=${before}` : ''}`)).then(
         (r) => r.versions,

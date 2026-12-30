@@ -41,6 +41,7 @@ describe("the API's sentences (US-R011 AC-1)", () => {
   })
 
   it('keep their values, also when a value is a sentence', () => {
+    expect(apiText(daT, 'Item 3 (Nordlys) needs a label')).toBe('Punkt 3 (Nordlys) mangler en tekst')
     expect(apiText(daT, 'title is longer than 60 characters')).toBe('title er længere end 60 tegn')
     expect(apiText(daT, 'Words uses bold and italic, which is not allowed here')).toBe('Words bruger fed og kursiv, som ikke er tilladt her')
     expect(apiText(daT, 'the default value breaks a rule: n is above 5')).toBe('standardværdien bryder en regel: n er over 5')

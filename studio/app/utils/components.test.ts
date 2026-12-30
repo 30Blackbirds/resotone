@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { t } from '~/test/nuxt'
+import { band } from '../../test/fake'
 import { activeFields, defaultLabel, fieldAt, fieldLabel, problemsFrom, problemText, type ComponentField } from './components'
 
 describe('defaultLabel', () => {
@@ -112,5 +113,10 @@ describe('problemText', () => {
     expect(problemText(t, { rule: 'unknownComponent', message: 'the project has no component x' })).toBe(
       'the project has no component x',
     )
+  })
+  it('says a problem of a navigation as it is, since it names its item (US-R152)', () => {
+    const menu = [{ name: 'items', type: 'navigation' as const }]
+    for (const [rule, message] of [['linkTarget', `Item 3 (${band(0).name}) links to a page that no longer exists`], ['required', 'Item 1 needs a label']] as const)
+      expect(problemText(t, { path: 'items[2].link', field: 'items', rule, message }, { fields: menu })).toBe(message)
   })
 })

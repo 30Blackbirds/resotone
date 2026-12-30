@@ -155,6 +155,8 @@ export function problemText(t: Translate, p: Problem, context: ProblemContext = 
   const gone = p.rule === 'choice' && / has ("(?:[^"\\]|\\.)*"), which is not one of the choices$/.exec(p.message)?.[1]
   const says = gone ? t('{value} is no longer a choice', { value: unquoted(gone) }) : apiText(t, p.message) ?? t('Something in the form is not right. Check it and try again.')
   if (!p.path && !p.field) return says
+  // The sentence names the item of a navigation itself.
+  if (context.fields.some((f) => f.type === 'navigation' && f.name === p.field)) return says
   if (p.rule === 'required') return t('{field} is required', { field: problemLabel(p, context) })
   const { fields } = context
   const top = p.path && !/[.[]/.test(p.path) ? fields.find((f) => f.name === p.path) : undefined
