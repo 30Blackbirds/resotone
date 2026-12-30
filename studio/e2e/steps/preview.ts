@@ -7,6 +7,7 @@ import { Given, Then, When, type World } from '../support/fixtures'
 import type { Site } from '../support/site'
 import { subject, SUMMARY, TYPE } from './content'
 import { project } from './globals'
+import { saveSettings, settings } from './settings'
 
 const OTHER_SUMMARY = text(2)
 const NOT_THERE = 'This page is not on the site'
@@ -47,8 +48,6 @@ Given('the page has another summary that is not published', async ({ world }) =>
 
 // --- Project settings --------------------------------------------------------------
 
-const settings = (page: Page) => page.getByRole('dialog', { name: 'Project settings' })
-
 When('I press {string} over the page', async ({ page }, name: string) => {
   await page.getByRole('main').getByRole('button', { name, exact: true }).click()
 })
@@ -57,11 +56,7 @@ When('I add the address of the site as {string}', async ({ page, site }, name: s
   await settings(page).getByRole('button', { name: 'Add preview URL' }).click()
   await settings(page).getByRole('textbox', { name: 'Name', exact: true }).fill(name)
   await settings(page).getByRole('textbox', { name: 'URL', exact: true }).fill((await site.origin()) + PREVIEW)
-  await settings(page).getByRole('button', { name: 'Save', exact: true }).click()
-})
-
-Then('the preview settings say {string}', async ({ page }, words: string) => {
-  await expect(settings(page).getByRole('status').filter({ hasText: words })).toBeVisible()
+  await saveSettings(page)
 })
 
 // --- The editor ---------------------------------------------------------------------

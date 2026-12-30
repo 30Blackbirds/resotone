@@ -9,6 +9,6 @@ Feature: Upload refused by the project's rules
     And I open the project
     When I open Media
     And I drop a file that is too large, a program and an image on Media
-    Then the large file is refused as "Larger than 25 MB, the limit for this project."
-    And the program is refused as "This type of file is not allowed in this project."
+    Then the large file is refused as "Larger than 50 MB, the limit for this project."
+    And the program is refused as "exe is not an allowed file type"
     And the image is uploaded
