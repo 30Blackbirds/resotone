@@ -2,6 +2,7 @@ package webhooks
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -43,6 +44,9 @@ var _ Queue = (*MemoryQueue)(nil)
 // transaction here to share, which is one of the reasons the in-memory stores
 // are for development only.
 func (q *MemoryQueue) Record(ctx context.Context, ev content.Event) {
+	if ev.Type == EventPublished {
+		q.dropSavedDrafts(ev)
+	}
 	targets, err := q.targets.List(ctx, ev.TenantID)
 	if err != nil {
 		return
@@ -54,6 +58,24 @@ func (q *MemoryQueue) Record(ctx context.Context, ev content.Event) {
 		}
 	}
 	q.add(eventFrom(ev), wanted)
+}
+
+// dropSavedDrafts drops what was not sent yet of the drafts of a document that
+// is published now.
+func (q *MemoryQueue) dropSavedDrafts(published content.Event) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	drop := map[uuid.UUID]bool{}
+	for id, ev := range q.events {
+		drop[id] = ev.Type == EventDraftSaved && ev.TenantID == published.TenantID && ev.DocumentID == published.DocumentID
+	}
+	for _, d := range q.deliveries {
+		if d.Attempts > 0 {
+			drop[d.event] = false
+		}
+	}
+	maps.DeleteFunc(q.events, func(id uuid.UUID, _ Event) bool { return drop[id] })
+	maps.DeleteFunc(q.deliveries, func(_ uuid.UUID, d *memDelivery) bool { return drop[d.event] })
 }
 
 // EnqueueTest stores a test event for one target.
@@ -76,7 +98,7 @@ func (q *MemoryQueue) add(ev Event, targets []uuid.UUID) {
 	ev.Locales = slices.Clone(ev.Locales)
 	q.events[ev.ID] = ev
 	for _, target := range targets {
-		d := &memDelivery{tenant: ev.TenantID, event: ev.ID, next: now}
+		d := &memDelivery{tenant: ev.TenantID, event: ev.ID, next: now.Add(hold(ev.Type))}
 		d.ID, d.TargetID, d.State, d.CreatedAt, d.UpdatedAt = uuid.New(), target, StatePending, now, now
 		q.deliveries[d.ID] = d
 	}

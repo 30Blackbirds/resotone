@@ -772,7 +772,7 @@ components:
         enabled: {type: boolean}
         events:
           type: array
-          items: {type: string, enum: [published, unpublished, deleted]}
+          items: {type: string, enum: [published, unpublished, deleted, draft_saved]}
         contentTypes:
           type: array
           description: Empty means every content type.
@@ -803,7 +803,7 @@ components:
           type: object
           properties:
             id: {type: string, format: uuid}
-            type: {type: string, enum: [published, unpublished, deleted, test]}
+            type: {type: string, enum: [published, unpublished, deleted, draft_saved, test]}
             contentType: {type: string}
             documentId: {type: string, format: uuid}
             slug: {type: string}
@@ -824,7 +824,7 @@ components:
         events:
           type: array
           minItems: 1
-          items: {type: string, enum: [published, unpublished, deleted]}
+          items: {type: string, enum: [published, unpublished, deleted, draft_saved]}
         contentTypes:
           type: array
           maxItems: 50

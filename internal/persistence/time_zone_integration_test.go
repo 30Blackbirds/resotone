@@ -26,8 +26,8 @@ func TestUpgradeGivesNoProjectATimeZone(t *testing.T) {
 	if _, err := pool.Exec(ctx, write, old); err != nil {
 		t.Fatal(err)
 	}
-	if applied, err := Migrate(ctx, pool); err != nil || len(applied) != 1 {
-		t.Fatalf("migrate = %v, %v; want one migration", applied, err)
+	if applied, err := Migrate(ctx, pool); err != nil || len(applied) == 0 || applied[0] != "0055_project_time_zone.sql" {
+		t.Fatalf("migrate = %v, %v; want 0055 and what came after it", applied, err)
 	}
 	for _, project := range []uuid.UUID{old, later} {
 		if _, err := pool.Exec(ctx, write, project); err != nil {

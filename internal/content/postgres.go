@@ -355,8 +355,14 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 			where id = $1
 			returning `+documentColumns,
 			id, in.Type, in.Title, body, in.Tags))
-		if err != nil || d.Status != StatusPublished {
+		if err != nil {
 			return err
+		}
+		if d.Status != StatusPublished {
+			if !in.changesPage() {
+				return nil
+			}
+			return s.emit(ctx, tx, EventDraftSaved, d, d)
 		}
 		// An edit of a published document is served at once, so it is a
 		// publication: in History, and for a listener.

@@ -232,6 +232,12 @@ func TestDocumentJSONView(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) || rec.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("state %q = %d %s", state, rec.Code, rec.Body)
 		}
+		// US-R138 AC-1: what it is, whether it is live, and since when.
+		env := decodeAs[map[string]any](t, rec)
+		status := map[bool]string{true: "published", false: "changed"}[state == "published"]
+		if env["id"] != d.ID.String() || env["type"] != "page" || env["slug"] != "home" || env["locale"] != "da" || env["status"] != status || env["updatedAt"] == nil {
+			t.Errorf("state %q says %v", state, env)
+		}
 		// Tags are live at once, so the draft has them as the live page does.
 		if !strings.Contains(rec.Body.String(), `"tags":["`+pressTag+`"]`) {
 			t.Errorf("state %q has no tags: %s", state, rec.Body)
@@ -328,6 +334,13 @@ func TestEditorRolesThroughTheRouter(t *testing.T) {
 		{auth.RoleViewer, http.MethodGet, path(draft.ID, "/versions/1"), http.StatusOK},
 		{auth.RoleViewer, http.MethodPut, path(draft.ID, "/draft"), http.StatusForbidden},
 		{auth.RoleViewer, http.MethodPost, path(draft.ID, "/versions/1/restore"), http.StatusForbidden},
+		{auth.RoleViewer, http.MethodPost, path(live.ID, "/discard"), http.StatusForbidden},
+		{auth.RoleReviewer, http.MethodPost, path(live.ID, "/discard"), http.StatusForbidden},
+		{auth.RoleReviewer, http.MethodPost, path(live.ID, "/versions/1/restore"), http.StatusForbidden},
+		{auth.RoleEditor, http.MethodPost, path(live.ID, "/discard"), http.StatusConflict}, // may, but nothing differs
+		{auth.RoleViewer, http.MethodPost, path(live.ID, "/unpublish"), http.StatusForbidden},
+		{auth.RoleReviewer, http.MethodPost, path(live.ID, "/unpublish"), http.StatusForbidden},
+		{auth.RoleEditor, http.MethodPost, path(live.ID, "/unpublish"), http.StatusForbidden},
 		{auth.RoleEditor, http.MethodPost, path(draft.ID, "/publish"), http.StatusForbidden},
 		{auth.RoleEditor, http.MethodPost, path(draft.ID, "/schedule"), http.StatusForbidden},
 		{auth.RoleEditor, http.MethodDelete, path(live.ID, ""), http.StatusForbidden},

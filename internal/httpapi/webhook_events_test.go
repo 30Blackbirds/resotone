@@ -90,15 +90,17 @@ func TestEditorActionsBecomeEvents(t *testing.T) {
 		name, method, path, body string
 		want                     string // "" = no event
 	}{
-		{"edit of a draft", "PUT", path, `{"title":"Hello 2"}`, ""},
+		{"edit of a draft", "PUT", path, `{"title":"Hello 2"}`, "draft_saved"},
 		{"publish", "POST", path + "/publish", "", "published"},
+		{"save a draft while published", "PUT", path + "/draft", `{"title":"Hello 2b"}`, "draft_saved"},
+		{"discard it", "POST", path + "/discard", "", ""}, // US-R135 AC-6
 		{"edit while published", "PUT", path, `{"title":"Hello 3"}`, "published"},
 		{"patch while published", "PATCH", path, `{"title":"Hello 4"}`, "published"},
 		{"a read", "GET", path, "", ""},
 		{"delete", "DELETE", path, "", "deleted"},
 		{"restore", "POST", path + "/restore", "", ""},
 		{"publish after restore", "POST", path + "/publish", "", "published"},
-		{"restore a version", "POST", path + "/versions/3/restore", "", ""},
+		{"restore a version", "POST", path + "/versions/3/restore", "", "draft_saved"},
 		{"unpublish", "POST", path + "/unpublish", "", "unpublished"},
 	}
 	for _, s := range steps {
@@ -130,7 +132,7 @@ func TestEditorActionsBecomeEvents(t *testing.T) {
 	}
 
 	// The log, through the API: one row per event the target asked for
-	// (published and deleted; it did not ask for unpublished), all pending.
+	// (published and deleted; it did not ask for the others), all pending.
 	w = rig.call(t, "GET", "/api/v1/webhooks/"+target.ID.String()+"/deliveries", "")
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("log = %d %s", w.Code, w.Body.String())

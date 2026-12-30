@@ -259,10 +259,17 @@ func TestAnEventNamesThePreviousAddress(t *testing.T) {
 		wantStatus(t, rig.call(t, step.method, step.url, step.body), http.StatusOK, step.method+" "+step.url)
 	}
 	var got [][2]string
+	moved := folderPath + "/hello"
 	for _, e := range rig.events {
+		// A move saves a draft: visitors have no other address yet.
+		if e.Type == content.EventDraftSaved {
+			if e.PreviousSlug != "" {
+				t.Errorf("a saved draft names a previous address: %+v", e)
+			}
+			continue
+		}
 		got = append(got, [2]string{e.Slug, e.PreviousSlug})
 	}
-	moved := folderPath + "/hello"
 	if want := [][2]string{{"hello", ""}, {moved, "hello"}, {"hello", moved}}; !slices.Equal(got, want) {
 		t.Errorf("slug and previous slug = %v, want %v", got, want)
 	}

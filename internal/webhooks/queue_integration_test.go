@@ -56,6 +56,13 @@ func pgQueue(t *testing.T) (queueUnderTest, *pgxpool.Pool, *pgxpool.Pool) {
 				t.Fatal(err)
 			}
 		},
+		due: func(t *testing.T, tenant uuid.UUID) {
+			t.Helper()
+			if _, err := admin.Exec(context.Background(),
+				`update resonans_app.webhook_deliveries set next_attempt_at = now() where tenant_id = $1`, tenant); err != nil {
+				t.Fatal(err)
+			}
+		},
 	}, app, admin
 }
 

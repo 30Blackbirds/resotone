@@ -319,6 +319,8 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	if d.Status == StatusPublished {
 		s.mhistory(ctx, d, ActionPublished, d.Title, d.Slug, d.Body, d.Status)
 		s.emit(ctx, EventPublished, was, d)
+	} else if in.changesPage() {
+		s.emit(ctx, EventDraftSaved, d, d)
 	}
 	return readDoc(ctx, d), nil
 }

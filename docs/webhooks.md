@@ -40,7 +40,7 @@ under **Settings → Webhooks** or through the editor API (`/api/v1/webhooks`, d
 | Field | Meaning |
 | --- | --- |
 | `url` | Where the request goes. `https`, a host, no credentials, no fragment. See [Where a webhook may be sent](#where-a-webhook-may-be-sent). |
-| `events` | At least one of `published`, `unpublished`, `deleted`. |
+| `events` | At least one of `published`, `unpublished`, `deleted`, `draft_saved`. |
 | `contentTypes` | Only events for these types. Empty or left out: every type. |
 | `bodyMode` | `json` (default), `empty`, or `github_dispatch`. See [The request](#the-request). |
 | `secret` | Optional. Signs every request. Write-only. |
@@ -55,13 +55,16 @@ A tenant can have 20 targets.
 
 ## Events
 
-An event is a change to **what the delivery API serves**. Nothing a draft does is an event.
+An event is a change to **what the delivery API serves**. The one exception is `draft_saved`, which
+tells that someone is working on a page. A target hears about drafts only when it asks for that
+event: no target gets it by itself, and it is not ticked in a new one.
 
 | Event | When |
 | --- | --- |
 | `published` | A document is published. A published document is edited (`PUT` or `PATCH`): an edit of a published document is live at once, so it is a publication. |
 | `unpublished` | A published document goes back to a draft (rollback). |
 | `deleted` | A published document is put in the bin. Deleting it there for good sends nothing more. |
+| `draft_saved` | A draft is saved in the editor, renamed, moved or restored from History, or a document that is not published is edited (`PUT` or `PATCH`). See [Saved drafts](#saved-drafts). |
 | `test` | An administrator [sent a test](#sending-a-test-event). A target cannot subscribe to it. |
 
 An event names the document that changed and no other. The delivery API also gives other answers
@@ -70,13 +73,27 @@ link. A receiver that rebuilds or clears single pages has to include those; `pre
 that an address changed. A target limited to some `contentTypes` hears nothing about a page of
 another type that its pages link to.
 
-Creating, editing or deleting a draft sends nothing. Restoring a document from the bin sends
+Creating or deleting a draft, discarding changes and changing only the tags of a draft send nothing.
+Restoring a document from the bin sends
 nothing either: it comes back as a draft.
 
 A change of the content model sends nothing, also when it changes what the site is served, as a
 renamed field or one that [takes several files instead of one](../README.md) does. Rebuild the
 site after it. The same goes for a list or a tag that is renamed or deleted: a renamed tag is on
 every document at once, and a site that asks for the old one finds nothing.
+
+### Saved drafts
+
+`draft_saved` is for a system that follows the work, as a preview that is built from drafts. Do not
+rebuild a public site on it.
+
+- It has the same fields as the other events, and nothing of the draft: `slug` and `version` are the
+  draft's. The delivery API still answers with what is published, or 404 when nothing is. The draft
+  itself is read as described in [Preview from a site](#preview-from-a-site).
+- It waits 10 seconds before it is sent. When the document is published in that time, the event is
+  dropped: a save that publishes sends `published` and nothing else.
+- When the publish is refused, the draft was saved all the same, and the event is sent.
+- Each save is an event of its own.
 
 The event is stored in the same database transaction as the change. A change that happened
 has its event, and an event exists only for a change that happened.
@@ -120,7 +137,7 @@ plus the target's own extra header, if it has one. It can never replace one of t
 | Field | Meaning |
 | --- | --- |
 | `id` | The event's id (`X-Resotone-Event-Id`). |
-| `type` | `published`, `unpublished`, `deleted` or `test`. |
+| `type` | `published`, `unpublished`, `deleted`, `draft_saved` or `test`. |
 | `tenant` | The tenant the document belongs to. |
 | `contentType`, `documentId`, `slug` | The document. `documentId` is `null` for a test. |
 | `previousSlug` | Only when a publish changed the live address: the one the document had until now. It redirects to the new one, so refresh both. |
@@ -225,7 +242,7 @@ the delivery API answers.
 | Concurrency | At most 4 requests in flight for the whole server. |
 | Order | None. Two events for one document can arrive in either order; compare `version`. |
 | Response | Read up to 64 KiB and discarded. Nothing a target answers is stored or acted on. |
-| Latency | The queue is read once a second, so a delivery normally leaves within about a second of the change. |
+| Latency | The queue is read once a second, so a delivery normally leaves within about a second of the change. A [saved draft](#saved-drafts) waits 10 seconds more. |
 
 A target that is disabled after an event was recorded is not sent that event. Deleting a
 target removes its pending deliveries and its log. Deleting a project fails its pending
@@ -374,7 +391,7 @@ a test should start it, and leave it out if not.
 
 ## Preview from a site
 
-Webhooks are about published content. Showing a **draft** on a site is a different
+A webhook never carries content, not even for a saved draft. Showing a **draft** on a site is a different
 mechanism that already exists, and a site opts into it by itself:
 
 1. An editor asks for a preview token: `POST /api/v1/preview-token` with
@@ -389,10 +406,14 @@ The Studio does this for you when a preview URL is set under Settings: it opens 
 preview page with `{token}` filled in. The server needs `RESONANS_PREVIEW_SECRET`. A preview
 token is for a person looking at a draft; do not use it in a build.
 
+The **JSON** tab of the editor shows what the delivery API returns. For **Draft** that is what a
+delivery key with access **Preview** gets with `?draft=true`, or a site with a preview token. A key
+with access **Published** gets the published page only.
+
 ## What is not there
 
 - No ordering, and no combining of several changes into one request.
 - No per-target retry settings, and no manual "send again" for a failed delivery.
-- No event for drafts, assets, users or settings.
+- No event for assets, users or settings, and none for a draft that is created, deleted or discarded.
 - No signature a GitHub workflow can check (see above).
 - No rate limit per target beyond the 4 requests in flight for the whole server.

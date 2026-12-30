@@ -306,7 +306,11 @@ func (s *PostgresStore) writeDraft(ctx context.Context, tx pgx.Tx, st editState,
 		where id = $1 returning version`, d.ID, title, slug, []byte(body)).Scan(&d.Version); err != nil {
 		return fmt.Errorf("content: save draft: %w", err)
 	}
-	return recordHistory(ctx, tx, d, action, title, slug, body, editorStatus(d.Status, !sameContent(d, title, slug, body)))
+	if err := recordHistory(ctx, tx, d, action, title, slug, body, editorStatus(d.Status, !sameContent(d, title, slug, body))); err != nil {
+		return err
+	}
+	saved := draftSaved(d, title, slug, body)
+	return s.emit(ctx, tx, EventDraftSaved, saved, saved)
 }
 
 // mapSlugViolation turns the unique index's refusal into ErrSlugConflict.

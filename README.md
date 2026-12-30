@@ -1545,13 +1545,15 @@ The Studio has the same under Settings → Webhooks, with each target's delivery
 **Send test** button. `POST /api/v1/webhooks/{id}/test` queues an event of type `test` for one
 target, enabled or not; it is sent like any other event and its outcome is in the log.
 
-**Events.** An event is a change to what the delivery API serves. Nothing a draft does is one.
+**Events.** An event is a change to what the delivery API serves, except `draft_saved`, which a
+target gets only when it asks for it.
 
 | Event | When |
 | --- | --- |
 | `published` | A document is published; a published document is edited (`PUT`, `PATCH`: the edit is live at once). |
 | `unpublished` | A published document goes back to a draft (rollback). |
 | `deleted` | A published document is put in the bin. |
+| `draft_saved` | A draft is saved. Sent after 10 seconds, and not when the document is published in that time. |
 
 The event is written in the same database transaction as the change, with one pending
 delivery per target that asked for it, so neither exists without the other.

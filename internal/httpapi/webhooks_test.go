@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,7 +108,7 @@ func TestWebhookCRUD(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Webhooks) != 1 || len(list.Events) != 3 || !list.CanStoreSecrets || list.MaxWebhooks != webhooks.MaxTargets {
+	if len(list.Webhooks) != 1 || !slices.Equal(list.Events, webhooks.Events) || !list.CanStoreSecrets || list.MaxWebhooks != webhooks.MaxTargets {
 		t.Fatalf("list = %+v", list)
 	}
 
