@@ -61,7 +61,7 @@ Given('the project has a page that asks whether the concert is sold out', async 
   subjects.set(world, await makePage(world, CAMPAIGN, 0, false))
 })
 
-const soldOut = (page: Page, answer: string) => page.getByRole('group', { name: /^Sold out/ }).getByRole('radio', { name: answer, exact: true })
+const soldOut = (page: Page, answer: string) => page.getByRole('radiogroup', { name: /^Sold out/ }).getByRole('radio', { name: answer, exact: true })
 
 Then('neither Yes nor No is chosen', async ({ page }) => {
   for (const answer of ['Yes', 'No']) await expect(soldOut(page, answer)).not.toBeChecked()
