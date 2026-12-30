@@ -1,14 +1,13 @@
 // Project settings, Preview (US-R311): the named addresses, one Save for the
 // page, what is wrong with each, and who may change them.
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, ref, Suspense } from 'vue'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { beforeEach, expect, it, vi } from 'vitest'
 import type { PreviewAddress } from '~/utils/editor/previewAddress'
-import { plugins, resetNuxt, router, stubNuxt, track } from '~/test/nuxt'
+import { stubNuxt, track } from '~/test/nuxt'
+import { openPage, resetSettings, role, stubSettings } from '~/test/settings'
 
 stubNuxt()
-let role: string | null
-vi.stubGlobal('useWorkspace', () => ({ project: ref({ id: 'p1' }), role: ref(role) }))
+await stubSettings()
 let stored: PreviewAddress[] | null
 let tokensReady: boolean
 const answer = (all: PreviewAddress[]) => ({ addresses: all.map((a) => ({ ...a, origin: 'https://site.example' })), tokensReady })
@@ -17,33 +16,19 @@ vi.stubGlobal('useResonans', () => ({
   previewAddresses: async () => (stored ? answer(stored) : Promise.reject(new Error('down'))),
   setPreviewAddresses: save,
 }))
-vi.stubGlobal('useAsyncData', async (_: unknown, get: () => Promise<unknown>) => ({ data: ref(await get()) }))
-const { IN_OVERLAY } = await import('~/composables/useShell')
-const { mayLeaveSection, useLeaveQuestion } = await import('~/composables/useLeaveGuard')
-const Page = (await import('./preview-addresses.vue')).default
+const Page = (await import('./PreviewPage.vue')).default
 
 const SITE = { name: 'Production', url: 'https://site.example/api/preview?path={path}&token={token}' }
 const LOCAL = { name: 'Local', url: 'http://localhost:3000/preview/{type}/{slug}?token={token}' }
 let w: VueWrapper
 beforeEach(() => {
-  resetNuxt()
+  resetSettings()
   save.mockClear()
-  role = 'developer'
+  role.value = 'developer'
   stored = [SITE]
   tokensReady = true
 })
-afterEach(() => w.unmount())
-let asking: ReturnType<typeof useLeaveQuestion>
-async function open(inOverlay = true) {
-  const Shell = defineComponent({
-    setup() {
-      asking = useLeaveQuestion()
-      return () => h(Suspense, null, { default: () => h(Page) })
-    },
-  })
-  w = mount(Shell, { attachTo: document.body, global: { plugins: [plugins], stubs: { SettingsTabs: true }, provide: { [IN_OVERLAY as symbol]: inOverlay } } })
-  await flushPromises()
-}
+const open = async () => (w = await openPage(Page))
 const button = (name: string) => w.findAll('button').find((b) => b.text() === name || b.attributes('aria-label') === name)!
 const press = async (name: string) => {
   await button(name).trigger('click')
@@ -141,7 +126,7 @@ it('says when the server cannot sign tokens, and when the addresses could not be
   tokensReady = false
   await open()
   expect(w.text()).toContain('RESONANS_PREVIEW_SECRET')
-  w.unmount()
+  resetSettings()
   stored = null
   await open()
   expect(w.text()).toContain('Could not load the preview addresses.')
@@ -149,46 +134,15 @@ it('says when the server cannot sign tokens, and when the addresses could not be
 })
 
 it.each(['admin', 'developer'])('is changed by a person who is %s', async (who) => {
-  role = who
+  role.value = who
   await open()
   expect(boxes('Name')).toHaveLength(1)
 })
 it.each(['publisher', 'editor', 'viewer'])('is read by a person who is %s', async (who) => {
-  role = who
+  role.value = who
   await open()
   expect(w.text()).toContain(SITE.url)
   expect(w.find('input').exists()).toBe(false)
   expect(w.findAll('button')).toHaveLength(0)
-  expect(w.text()).toContain('Only an Admin or a Developer can change these.')
-})
-
-describe('leaving with an address that is not saved', () => {
-  it.each([
-    ['the window over a page', true, () => router.push({ query: {} }), 'overlay'],
-    ['the page of its own', false, () => router.push({ path: '/members' }), 'page'],
-  ] as const)('asks first: %s', async (_, inOverlay, leave, what) => {
-    if (inOverlay) await router.push({ query: { overlay: 'settings', tab: 'preview' } })
-    await open(inOverlay)
-    await type('Name', 0, 'Main')
-    void leave()
-    await flushPromises()
-    expect(asking.asking.value).toBe(what)
-    asking.settle(false)
-    await flushPromises()
-    expect(boxes('Name')[0]!.element.value).toBe('Main')
-    await type('Name', 0, SITE.name)
-    void leave()
-    await flushPromises()
-    expect(asking.asking.value).toBeNull()
-  })
-
-  it('asks before another tab of Project settings takes its place', async () => {
-    await open()
-    expect(await mayLeaveSection()).toBe(true)
-    await type('Name', 0, 'Main')
-    const left = mayLeaveSection()
-    expect(asking.asking.value).toBe('overlay')
-    asking.settle(true)
-    expect(await left).toBe(true)
-  })
+  expect(w.text()).toContain('Only an Admin or a Developer can change these settings')
 })

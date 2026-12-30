@@ -239,6 +239,17 @@ button {
   color: var(--rz-text);
 }
 
+/* A table in a page of settings, with the row under it that adds one. */
+.rz-tablebox {
+  border: 1px solid var(--rz-border);
+  border-radius: var(--rz-radius-md);
+  background: var(--rz-surface);
+}
+.rz-tablebox > .rz-addrow {
+  width: calc(100% - 32px);
+  margin: 8px 16px 16px;
+}
+
 /* A result in a list under a search box, with what was searched for marked. */
 .rz-option {
   display: flex;
@@ -300,6 +311,7 @@ button {
 }
 .rz-row__name {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .rz-row__detail {
   color: var(--rz-text-muted);

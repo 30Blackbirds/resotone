@@ -1,7 +1,7 @@
 // Invitations to an organisation, as the two Members pages show them. Kept
 // out of the pages so the rules can be tested without a browser.
 import type { NewInvitation, OrgInvitation } from '~/composables/useResonans'
-import { errorCode, errorStatus } from '~/utils/shell'
+import { errorCode, errorStatus, type Translate } from '~/utils/shell'
 import { projectRoleLabel } from '~/utils/workspace'
 
 /** The invitations still worth showing beside the members, one per address:
@@ -47,13 +47,13 @@ export function renewal(i: OrgInvitation): NewInvitation {
   }
 }
 
-/** Why an invitation was refused, as a sentence for the inviter. */
-export function inviteRefusal(t: (key: string) => string, e: unknown): string {
+/** Why an invitation to an address was refused, as a sentence for the inviter. */
+export function inviteRefusal(t: Translate, e: unknown, address: string): string {
   switch (errorCode(e)) {
     case 'already_invited':
       return t('This address already has an open invitation.')
     case 'already_member':
-      return t('A member already has this address. Change their role instead.')
+      return t('{address} is already a member. Change their role instead.', { address })
     case 'too_many_invitations':
       return t('The organisation has too many open invitations. Withdraw some first.')
     case 'invitation_closed':

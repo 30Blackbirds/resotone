@@ -35,6 +35,7 @@ import { fieldsOf, withKeys } from '~/utils/editor/componentTree'
 import type { Change } from '~/utils/editor/compare'
 import { shownReview } from '~/utils/editor/review'
 import { usePreviewAddresses } from '~/composables/usePreviewAddresses'
+import { useSiteNote } from '~/composables/useSiteNote'
 import { joinSlug, splitSlug } from '~/utils/editor/folders'
 import { focusField } from '~/utils/editor/focusField'
 import type { Member, TreeItem } from '~/utils/editor/types'
@@ -61,6 +62,15 @@ const fieldsOfType = (type?: string) => sch.value?.docTypes.find((d) => d.type =
 const ed = useDraftEditor(t, editor, () => id.value, (b, d) => withKeys(b, { fields: fieldsOfType(d.type), components: sch.value?.blocks ?? [] }))
 await useAsyncData(() => `draft-${id.value}`, () => ed.load().then(() => true), { watch: [id] })
 const doc = computed(() => ed.doc.value)
+// Beside "Published" when a build of the site follows.
+const siteNote = ref('')
+const noteOfSite = useSiteNote()
+watch(ed.notice, async (n) => {
+  siteNote.value = ''
+  if (n?.did !== 'published' || !doc.value) return
+  const note = await noteOfSite(doc.value.type)
+  if (ed.notice.value === n) siteNote.value = note
+})
 
 const docType = computed(() => sch.value?.docTypes.find((d) => d.type === doc.value?.type))
 const blocksField = computed(() => docType.value?.fields.find((f) => f.type === 'blocks')?.name)
@@ -381,7 +391,7 @@ function onPreviewText(envPath: string, value: string) {
           <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
         </GTAlert>
         <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
-          {{ ed.notice.value.text }}
+          {{ ed.notice.value.text }}<template v-if="siteNote">. {{ siteNote }}</template>
           <GTButton v-if="ed.notice.value.retry" variant="link" size="sm" @click="ed.notice.value.retry()">{{ t('Try again') }}</GTButton>
         </GTAlert>
         <!-- The rules the saved draft breaks block publishing only (US-R244). -->

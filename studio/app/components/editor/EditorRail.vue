@@ -46,7 +46,7 @@ const heading = computed(() => {
 
 <template>
   <aside class="er" :aria-label="t('Page details')">
-    <GTTabs v-model="tab" class="er__tabs rz-rail-tabs" orientation="vertical" :tabs="tabs" :aria-label="t('Page details')">
+    <GTTabs v-model="tab" class="er__tabs rz-rail-tabs" orientation="vertical" icon-only list-position="end" :tabs="tabs" :aria-label="t('Page details')">
       <h2 v-if="heading" class="er__title rz-panel-title">{{ heading }}</h2>
       <GTTabPanel id="edit"><slot name="edit" /></GTTabPanel>
       <GTTabPanel id="info">

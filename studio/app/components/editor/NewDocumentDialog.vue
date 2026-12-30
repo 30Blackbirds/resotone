@@ -34,9 +34,11 @@ async function readTypes() {
   types.value = null
   unread.value = false
   try {
-    const { docTypes } = await useResonans().schema()
+    const api = useResonans()
+    // The project's default type is chosen, and can be changed (US-R310).
+    const [{ docTypes }, settings] = await Promise.all([api.schema(), api.documentSettings().catch(() => null)])
     types.value = docTypes.filter((d) => !d.singleton).map((d) => d.type)
-    if (types.value.length === 1) type.value = types.value[0]!
+    type.value = types.value.length === 1 ? types.value[0]! : (types.value.find((x) => x === settings?.defaultType) ?? '')
   } catch {
     unread.value = true
   }

@@ -7,7 +7,7 @@ const { t } = useT()
 // Kept while another page is opened.
 const open = useState<'' | 'pages' | 'layers'>('editor-side', () => 'pages')
 const panels = computed(() => [
-  { id: 'pages', label: t('Pages'), icon: 'file' },
+  { id: 'pages', label: t('Pages'), icon: 'files' },
   { id: 'layers', label: t('Layers'), icon: 'layers' },
 ] as const)
 </script>

@@ -4,7 +4,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { plugins, readLanguages, resetNuxt, stubNuxt } from '~/test/nuxt'
 import { useAssetPictures } from '~/composables/useAssetPictures'
 import type { MediaAsset, MediaUse } from '~/utils/media'
 import { album, band, person, tag, text } from '../../../test/fake'
@@ -18,7 +18,7 @@ const inUse: MediaAsset = { ...inBin, deletedAt: null }
 const api = {
   assetPreview: vi.fn(async (_id: string) => new Blob(['picture'])),
   assetUsage: vi.fn(async (_id: string): Promise<MediaUse[]> => []),
-  locales: vi.fn(async (): Promise<string[]> => []),
+  languages: vi.fn(async () => readLanguages()),
   patchAsset: vi.fn(async (_id: string, patch: Partial<MediaAsset>) => ({ ...inUse, ...patch })),
   restoreAsset: vi.fn(async () => ({ ...inBin, deletedAt: null })),
   purgeAsset: vi.fn(async () => undefined),
@@ -282,7 +282,7 @@ describe('the texts', () => {
   })
 
   it('has an alt text for each language of the project, the main one first (US-R282)', async () => {
-    api.locales.mockResolvedValueOnce(['en', 'da'])
+    api.languages.mockResolvedValueOnce(readLanguages(['en', 'da']))
     const w = await open({ altTexts: { de: text(2) } })
     expect(w.findAll('label').map((l) => l.text()).filter((l) => l.startsWith('Alt text'))).toEqual(['Alt text (Danish)', 'Alt text (English)', 'Alt text (German)'])
     expect(field(w, 'Alt text (Danish)').element.value).toBe(inUse.alt)
@@ -296,7 +296,7 @@ describe('the texts', () => {
   })
 
   it('has one alt text, with no language to name, when the project has one language', async () => {
-    api.locales.mockRejectedValueOnce(new Error('down'))
+    api.languages.mockRejectedValueOnce(new Error('down'))
     const w = await open()
     expect(w.findAll('label').map((l) => l.text()).filter((l) => l.startsWith('Alt text'))).toEqual(['Alt text'])
     w.unmount()

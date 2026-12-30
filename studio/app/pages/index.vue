@@ -30,7 +30,15 @@ watch(
   },
   { immediate: true },
 )
+/** Projects being copied are followed until they are ready (US-R319). */
+const copying = computed(() => ws.orgs.value.some((o) => o.projects.some((p) => p.copying)))
+const follow = useFollow(async () => {
+  await ws.loadMe()
+  return copying.value
+})
+watch(copying, (some) => some && follow(), { immediate: true })
 const lines = (p: WorkspaceProject) => {
+  if (p.copying) return [t('Copying, {percent} %', { percent: p.copying.percent })]
   const s = summaries.value.get(p.id)
   return s ? summaryLines(t, ago, s) : []
 }

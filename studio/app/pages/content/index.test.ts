@@ -1,6 +1,6 @@
 // A project with nothing in it opens here (US-R041 AC-7).
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, Suspense } from 'vue'
 import { navigateTo, plugins, resetNuxt, route, stubNuxt } from '~/test/nuxt'
 import { album } from '../../../test/fake'
@@ -11,12 +11,14 @@ vi.stubGlobal('definePageMeta', () => {})
 const openDialog = vi.fn()
 vi.stubGlobal('useShell', () => ({ openDialog }))
 vi.stubGlobal('useRuntimeConfig', () => ({ public: {} }))
-vi.stubGlobal('useSpaces', () => ({ activeId: ref('p1') }))
+const activeId = ref('p1')
+vi.stubGlobal('useSpaces', () => ({ activeId }))
 vi.stubGlobal('useResonans', () => ({
   schema: async () => ({ docTypes: [{ type: 'page', fields: [] }], blocks: [] }),
   listDocuments: async () => documents,
 }))
-vi.stubGlobal('useAsyncData', async (_key: string, load: () => Promise<unknown>) => ({ data: ref(await load()), pending: ref(false), refresh: vi.fn() }))
+const refresh = vi.fn()
+vi.stubGlobal('useAsyncData', async (_key: string, load: () => Promise<unknown>) => ({ data: ref(await load()), pending: ref(false), refresh }))
 const role = ref('editor')
 vi.stubGlobal('useWorkspace', () => ({ role }))
 const Content = (await import('./index.vue')).default
@@ -27,9 +29,11 @@ const open = async () => {
   return w
 }
 const button = (w: Awaited<ReturnType<typeof open>>, name: string) => w.findAll('button').filter((b) => b.text() === name)
+enableAutoUnmount(afterEach)
 beforeEach(() => {
   resetNuxt()
   openDialog.mockClear()
+  refresh.mockClear()
   role.value = 'editor'
 })
 
@@ -64,4 +68,15 @@ it.each([['editor', 1], ['viewer', 0]])('opens the dialog at the old address /co
   await open()
   expect(openDialog).toHaveBeenCalledTimes(times)
   expect(navigateTo).toHaveBeenCalledWith('/content', { replace: true })
+})
+
+it('reads the pages of another project that is opened here, and asks nothing when it is gone', async () => {
+  const w = await open()
+  activeId.value = 'p2'
+  await flushPromises()
+  expect(refresh).toHaveBeenCalledTimes(1)
+  w.unmount()
+  activeId.value = 'p1'
+  await flushPromises()
+  expect(refresh).toHaveBeenCalledTimes(1)
 })

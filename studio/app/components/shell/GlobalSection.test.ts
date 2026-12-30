@@ -4,7 +4,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, ref } from 'vue'
-import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
+import { plugins, resetNuxt, route, stubNuxt, stubShell, readLanguages } from '~/test/nuxt'
 import type { EditorDocument } from '~/utils/editor/types'
 import type { Global } from '~/utils/globals'
 import { band, person, text } from '../../../test/fake'
@@ -30,7 +30,7 @@ const role = ref<string | null>('publisher')
 vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
-vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [{ name: 'column', fields: [{ name: 'heading', type: 'string', useAsTitle: true }] }] }), documentProblems: async () => [], timeZone: async () => '', locales: async () => [], bodyProblems: async () => [] }))
+vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [{ name: 'column', fields: [{ name: 'heading', type: 'string', useAsTitle: true }] }] }), documentProblems: async () => [], timeZone: async () => '', languages: async () => readLanguages(), siteBuilds: async () => [], bodyProblems: async () => [] }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
 vi.stubGlobal('useMediaOverlay', (await import('~/composables/useMediaOverlay')).useMediaOverlay)
 

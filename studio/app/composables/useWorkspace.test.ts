@@ -1,6 +1,6 @@
 // A page with unsaved changes is asked about before the project or the
 // organisation changes, so "Stay" keeps the project open (US-R130).
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import { navigateTo, resetNuxt, route, stubNuxt } from '~/test/nuxt'
@@ -299,5 +299,56 @@ describe('US-R011 AC-5: the language of the interface', () => {
     setLanguage.mockRejectedValueOnce(new Error('down'))
     await expect(ws.chooseLanguage('da')).rejects.toThrow()
     expect(useWorkspace().me.value?.person.language).toBe('en')
+  })
+})
+
+describe('US-R319: a project that is being copied', () => {
+  const copying = { id: 'p9', name: band(2).name, role: 'admin', copying: { from: 'p1', percent: 3 } }
+  const having = (...projects: object[]) => ({ orgs: [{ ...me.orgs[0]!, projects }] }) as never
+  const source = me.orgs[0]!.projects[0]!
+  beforeEach(() => (projectId.value = 'p9'))
+  afterEach(() => (projectId.value = 'p1'))
+
+  it('gives nobody a role in it, and opens without asking for its home page', async () => {
+    const ws = useWorkspace()
+    ws.me.value = having(copying)
+    expect(ws.role.value).toBeNull()
+    await ws.openProject(ws.project.value!)
+    expect(homePage).not.toHaveBeenCalled()
+    expect(route.path).toBe('/content')
+  })
+
+  it('is followed until it is ready, and then has its role', async () => {
+    const ws = useWorkspace()
+    ws.me.value = having(source, copying)
+    readMe.mockResolvedValue(having(source, { ...copying, copying: { from: 'p1', percent: 60 } }))
+    await ws.followCopy()
+    expect(ws.project.value?.copying?.percent).toBe(60)
+    readMe.mockResolvedValue(having(source, { ...copying, copying: undefined }))
+    await ws.followCopy()
+    expect(ws.role.value).toBe('admin')
+    await ws.followCopy() // there is nothing left to follow
+    expect(readMe).toHaveBeenCalledTimes(2)
+    expect(navigateTo).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['where it was started, which says why', [source], { id: 'p1', name: source.name }, '/content', { overlay: 'settings', tab: 'danger' }],
+    ['the projects, when the person cannot open that', [], null, '/', {}],
+  ])('that failed is left for %s', async (_, left, picked, path, query) => {
+    const ws = useWorkspace()
+    ws.me.value = having(source, copying)
+    readMe.mockResolvedValue(having(...left))
+    await ws.followCopy()
+    expect(pickProject).toHaveBeenCalledWith(picked)
+    expect(route).toMatchObject({ path, query })
+  })
+
+  it('is not left when the person has gone to another meanwhile', async () => {
+    const ws = useWorkspace()
+    ws.me.value = having(source, copying)
+    readMe.mockImplementation(async () => ((projectId.value = 'p1'), having(source)))
+    await ws.followCopy()
+    expect(pickProject).not.toHaveBeenCalled()
   })
 })

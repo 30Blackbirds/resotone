@@ -4,7 +4,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref, toValue } from 'vue'
-import { plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
+import { plugins, readLanguages, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
 import type { ChoiceUse, TypePreview } from '~/composables/useComponents'
 import type { FieldTypeInfo, ModelComponent } from '~/utils/components'
 
@@ -77,7 +77,7 @@ vi.mock('~/composables/useLists', async (real) => ({
 stubNuxt()
 const role = ref<string | null>('admin')
 vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
-vi.stubGlobal('useResonans', () => ({ listAssets: async () => ({ rules: { requireAlt } }), timeZone: async () => '', locales: async () => locales }))
+vi.stubGlobal('useResonans', () => ({ listAssets: async () => ({ rules: { requireAlt } }), timeZone: async () => '', languages: async () => readLanguages(locales) }))
 vi.stubGlobal('toValue', toValue)
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const { useShell } = await stubShell()

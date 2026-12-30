@@ -1,10 +1,11 @@
 // Where a role is too low, the page names the organisation's owners and admins
-// (US-R028 AC-2): a document whose save is refused, and the webhooks.
+// (US-R028 AC-2): a document whose save is refused. Project settings has its own
+// test of it, in SettingsSection.test.ts.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, Suspense, type Component } from 'vue'
 import { answer, clearRequests, manageComponents, stubManage } from '~/test/manage'
-import { plugins, resetNuxt, route, stubNuxt } from '~/test/nuxt'
+import { plugins, readLanguages, resetNuxt, route, stubNuxt } from '~/test/nuxt'
 import { album, band, organisation, person } from '../../test/fake'
 
 stubNuxt()
@@ -26,12 +27,11 @@ vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).u
 
 const refused = (statusCode: number) => vi.fn(async () => Promise.reject(Object.assign(new Error('refused'), { statusCode, data: {} })))
 const saveDraft = refused(403)
-const listWebhooks = vi.fn()
 await stubManage({
   schema: async () => ({ docTypes: [{ type: 'page', fields: [] }], blocks: [] }),
   previewAddresses: async () => null, homePage: async () => null,
   documentProblems: async () => [],
-  locales: async () => [],
+  languages: async () => readLanguages(),
   timeZone: async () => '',
   bodyProblems: async () => [],
   editor: {
@@ -39,7 +39,6 @@ await stubManage({
     draft: async () => ({ id: 'd1', type: 'page', title: album(0).title, slug: 'd1', status: 'draft', version: 1, body: {} }),
     saveDraft,
   },
-  listWebhooks,
   getSettings: async () => null,
 })
 const components = await manageComponents()
@@ -52,7 +51,7 @@ async function open(page: Component) {
       plugins: [plugins],
       components,
       stubs: {
-        ...Object.fromEntries(['SettingsTabs', 'NuxtLink', 'FieldForm', 'EditorPageTree', 'EditorStatusLamp', 'EditorPublishMenu', 'EditorConflictDialog'].map((c) => [c, true])),
+        ...Object.fromEntries(['NuxtLink', 'FieldForm', 'EditorPageTree', 'EditorStatusLamp', 'EditorPublishMenu', 'EditorConflictDialog'].map((c) => [c, true])),
         EditorRail: { name: 'EditorRail', emits: ['update:title'], render: () => null },
       },
     },
@@ -78,17 +77,4 @@ it('a document names them when saving is refused, and not before', async () => {
   expect(saveDraft).toHaveBeenCalled()
   expect(w.text()).toContain('You no longer have edit access.')
   expect(w.text()).toContain(NAMES)
-})
-
-it('the webhooks page names them when it is for administrators only, and not to one', async () => {
-  const Webhooks = (await import('./webhooks.vue')).default
-  listWebhooks.mockImplementation(refused(403))
-  await open(Webhooks)
-  expect(w.text()).toContain('Only an administrator can manage them.')
-  expect(w.text()).toContain(NAMES)
-  w.unmount()
-  listWebhooks.mockImplementation(async () => ({ webhooks: [], events: [], canStoreSecrets: true }))
-  await open(Webhooks)
-  expect(w.text()).toContain('No webhooks yet.')
-  expect(w.text()).not.toContain('Owners and admins')
 })

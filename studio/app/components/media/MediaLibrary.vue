@@ -42,6 +42,7 @@ import {
   type MediaProblem,
   type MediaRules,
 } from '~/utils/media'
+import { brokenRules, typeName } from '~/utils/mediaRules'
 
 const props = withDefaults(
   defineProps<{
@@ -260,19 +261,27 @@ const uploadRows = computed<FileUploadProgress[]>(() =>
 )
 const showUpload = ref(props.startUpload)
 
+/** What is marked on a file: no alt text, and the project's rules it breaks
+ *  because it was there before them (US-R314). */
+function flags(a: MediaAsset | undefined): string[] {
+  if (!a || a.deletedAt) return []
+  const broken = brokenRules(a, rules.value).map((r) => (r === 'size' ? t('Larger than allowed') : t('Type not allowed')))
+  return [...(needsAlt(a) ? [t('No alt text')] : []), ...broken]
+}
+
 const tooLarge = (maxBytes: number) => t('Larger than {max}, the limit for this project.', { max: formatBytes(maxBytes, locale.value) })
-const wrongType = () => t('This type of file is not allowed in this project.')
+const wrongType = (file: File) => t('{type} is not an allowed file type', { type: /\.(\w+)$/.exec(file.name)?.[1]?.toLowerCase() ?? typeName(file.type) })
 function refusal(file: File): string | null {
   const r = checkUpload(file, rules.value, props.kinds)
   if (!r) return null
   if (r.reason === 'too_large') return tooLarge(r.maxBytes)
-  return r.reason === 'kind_not_allowed' ? t('This field takes {kinds} only.', { kinds: kindsTaken.value }) : wrongType()
+  return r.reason === 'kind_not_allowed' ? t('This field takes {kinds} only.', { kinds: kindsTaken.value }) : wrongType(file)
 }
 /** Why the server refused a file, in the words used here when it is one of the
  *  project's rules: they are unknown when the library could not be read. */
-function serverRefusal(e: unknown): string {
+function serverRefusal(e: unknown, file: File): string {
   const p = problemOf(t, e)
-  return p.maxBytes ? tooLarge(p.maxBytes) : p.allowed ? wrongType() : p.message
+  return p.maxBytes ? tooLarge(p.maxBytes) : p.allowed ? wrongType(file) : p.message
 }
 
 /** Sends one file, its row showing the progress; the asset, or null when it was
@@ -294,7 +303,7 @@ async function send(u: Upload, keepDuplicate: boolean): Promise<MediaAsset | nul
     if (asset) {
       Object.assign(u, { state: 'duplicate', message: t('Already in Media.') })
       duplicates.value.push({ upload: u, asset })
-    } else Object.assign(u, { state: 'refused', message: serverRefusal(e) })
+    } else Object.assign(u, { state: 'refused', message: serverRefusal(e, u.file) })
     return null
   }
 }
@@ -550,9 +559,7 @@ function changed(a: MediaAsset) {
           <span class="ml__ext">{{ (item.name.split('.').pop() || '').slice(0, 4).toUpperCase() }}</span>
         </template>
         <template #badge="{ item }">
-          <span v-if="byId.get(String(item.id)) && needsAlt(byId.get(String(item.id))!) && !byId.get(String(item.id))!.deletedAt" class="ml__flag">
-            {{ t('No alt text') }}
-          </span>
+          <span v-for="flag in flags(byId.get(String(item.id)))" :key="flag" class="ml__flag">{{ flag }}</span>
         </template>
       </GTMediaGrid>
       <GTButton v-if="next" type="button" variant="secondary" :loading="loading" @click="load(true)">{{ t('Show more') }}</GTButton>
@@ -711,6 +718,9 @@ function changed(a: MediaAsset) {
   color: var(--rz-text-muted);
 }
 .ml__flag {
+  display: inline-block;
+  margin: 2px 2px 0 0;
+  white-space: nowrap;
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 4px;

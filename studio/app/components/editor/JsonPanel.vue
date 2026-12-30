@@ -3,6 +3,7 @@
 // draft or as published, in one language. Copy and download.
 import { GTButton, GTCodeBlock, GTIcon, GTSpinner, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
 import SaidText from '~/components/SaidText.vue'
+import { useCopy } from '~/composables/useCopy'
 import { download, fileName, ordered, pretty } from '~/utils/editor/json'
 import { apiError } from '~/utils/editor/errors'
 
@@ -34,14 +35,8 @@ async function load() {
 watch(() => [props.documentId, props.locale, props.version, state.value], load, { immediate: true })
 watch(state, (now) => track('document.json_viewed', { state: now }), { immediate: true })
 
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(pretty(value.value))
-    toast.success(t('Copied'))
-  } catch {
-    toast.error(t('Could not copy'))
-  }
-}
+const toClipboard = useCopy()
+const copy = () => toClipboard(pretty(value.value))
 function save() {
   const file = fileName(address.value, props.locale, state.value)
   download(file, value.value)

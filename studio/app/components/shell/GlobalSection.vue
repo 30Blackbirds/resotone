@@ -24,6 +24,7 @@ import { useContentLanguages } from '~/composables/useContentLanguages'
 import { useTimeZone } from '~/composables/useTimeZone'
 import { useEditorHistory } from '~/composables/useEditorHistory'
 import type { Field } from '~/composables/useResonans'
+import { useSiteNote } from '~/composables/useSiteNote'
 import { holdsComponents, withKeys } from '~/utils/editor/componentTree'
 import { fateOfChanges, nothingToDiscard } from '~/utils/editor/discard'
 import { apiError } from '~/utils/editor/errors'
@@ -196,6 +197,7 @@ async function restore(version: number) {
   await ed.restore(version)
 }
 
+const noteOfSite = useSiteNote()
 const DONE = { published: 'global.published', discarded: 'global.changes_discarded', restored: 'global.version_restored' } as const
 // Notices say what happened as a toast, the same words as the page editor.
 watch(ed.notice, (n) => {
@@ -203,6 +205,7 @@ watch(ed.notice, (n) => {
   toast.success(n.text)
   ed.notice.value = null
   if (n.did) track(DONE[n.did], component())
+  if (n.did === 'published') void noteOfSite(ed.doc.value?.type ?? '').then((note) => note && toast.info(note))
   // Published, the site finds it by its new name.
   if (n.did === 'published' && current.value) delete current.value.component.liveName
 })

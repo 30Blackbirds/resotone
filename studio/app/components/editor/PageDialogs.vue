@@ -80,7 +80,7 @@ const submit = () =>
   <GTModal :open="is('slug')" :title="t('Restore {name}', { name: title })" size="sm" @update:open="(v: boolean) => !v && close()">
     <form id="page-slug" class="pd" novalidate @submit.prevent="submit">
       <p class="pd__text">{{ asked?.ask === 'slug' && !asked.again ? `${asked.why}.` : '' }} {{ t('Choose a new address.') }}</p>
-      <GTInput v-model="text" :label="t('Slug')" :prefix="within || undefined" :help-text="within ? t('In the folder {path}', { path: within }) : t('Lowercase letters, digits and hyphens')" :error-text="error" required block autocomplete="off" />
+      <GTInput v-model="text" :label="t('Slug')" :prefix="within || undefined" :help-text="within ? t('In the folder {path}', { path: within }) : t('Lowercase letters, digits, underscores and hyphens')" :error-text="error" required block autocomplete="off" />
     </form>
     <template #footer>
       <GTButton variant="secondary" size="sm" :disabled="busy" @click="close">{{ t('Cancel') }}</GTButton>

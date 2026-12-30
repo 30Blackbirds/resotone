@@ -35,8 +35,8 @@ const siteErrors = reactive({ siteUrl: '', locales: '', source: '' })
 /** Every project the person can open, in any organisation, to copy from. */
 const sources = computed(() =>
   ws.orgs.value
-    .filter((o) => o.projects.length)
-    .map((o) => ({ label: o.name, options: o.projects.map((p) => ({ value: p.id, label: p.name })) })),
+    .map((o) => ({ label: o.name, options: o.projects.filter((p) => !p.copying).map((p) => ({ value: p.id, label: p.name })) }))
+    .filter((o) => o.options.length),
 )
 const starts = computed(() => [
   { value: 'empty', label: t('Empty project') },

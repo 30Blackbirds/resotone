@@ -20,7 +20,7 @@ import { track } from '~/utils/telemetry'
 import { Heartbeat } from '~/utils/editor/heartbeat'
 import { chooseAddress, chosenAddress, fillAddress, sitePath } from '~/utils/editor/previewAddress'
 import { SiteAnswer, siteAnswers } from '~/utils/editor/siteAnswer'
-import { atLeast } from '~/utils/workspace'
+import { mayChange } from '~/utils/settingsPages'
 
 const props = defineProps<{
   /** The project's addresses; null when they could not be read. */
@@ -70,7 +70,7 @@ function pick(name: string) {
   track('preview.address_picked', { addresses: addresses.value.length })
 }
 /** Who may change the addresses in Project settings (US-R311). */
-const canSet = computed(() => !ws.role.value || atLeast(ws.role.value, 'developer'))
+const canSet = computed(() => mayChange('preview', ws.role.value))
 
 const frame = ref<HTMLIFrameElement | null>(null)
 const src = ref('')

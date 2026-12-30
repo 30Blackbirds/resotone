@@ -3,7 +3,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, Suspense } from 'vue'
-import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
+import { navigateTo, plugins, readLanguages, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
 import type { EditorDocument } from '~/utils/editor/types'
 import { album, person, text } from '../../../test/fake'
 
@@ -19,7 +19,7 @@ const approve = vi.fn<(id: string, revision: number) => Promise<EditorDocument>>
 vi.stubGlobal('useWorkspace', () => ({ role, me, org: ref({ id: 'o1' }), project: ref({ id: 'p1' }) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useResonans', () => ({
-  timeZone: async () => '', locales: async () => [],
+  timeZone: async () => '', languages: async () => readLanguages(),
   bodyProblems: async () => [],
   schema: async () => ({ docTypes: [{ type: 'page', fields: [{ name: 'lead', type: 'string' }] }], blocks: [] }),
   previewAddresses: async () => null, homePage: async () => null,
