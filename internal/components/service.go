@@ -339,15 +339,7 @@ func usages(tx Tx, all, cs []schema.Component) ([]Usage, error) {
 	}
 	out := make([]Usage, len(cs))
 	for i, c := range cs {
-		u := Usage{Fields: []string{}}
-		for _, o := range all {
-			for _, f := range o.ActiveFields() {
-				if namesComponent(f, c) {
-					u.Fields = append(u.Fields, o.Name+"."+f.Name)
-				}
-			}
-		}
-		sort.Strings(u.Fields)
+		u := Usage{Fields: fieldsNaming(all, c)}
 		switch h := held[c.Name]; {
 		case c.Kind.IsDocument() && c.Kind.IsNestable():
 			u.Documents = h.Either
@@ -360,6 +352,20 @@ func usages(tx Tx, all, cs []schema.Component) ([]Usage, error) {
 		out[i] = u
 	}
 	return out, nil
+}
+
+// fieldsNaming lists the fields whose settings name c, as "Component.field".
+func fieldsNaming(all []schema.Component, c schema.Component) []string {
+	out := []string{}
+	for _, o := range all {
+		for _, f := range o.ActiveFields() {
+			if namesComponent(f, c) {
+				out = append(out, o.Name+"."+f.Name)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // namesComponent reports whether a field's settings name the component.
@@ -399,6 +405,32 @@ func (s *Service) Delete(ctx context.Context, project, id uuid.UUID) error {
 			return &InUseError{Usage: u}
 		}
 		return tx.Delete(id)
+	})
+}
+
+// RemoveNavigation removes a navigation for good with its one document, in the
+// bin or not (US-R153). Its items are its own, so a document is no reason to
+// refuse, as it is for Delete; a field that names it is.
+func (s *Service) RemoveNavigation(ctx context.Context, project, id uuid.UUID) error {
+	return s.change(ctx, project, func(tx Tx) error {
+		all, err := tx.Components()
+		if err != nil {
+			return err
+		}
+		c, err := find(all, id)
+		if err != nil {
+			return err
+		}
+		if !c.IsNavigation() {
+			return ErrNotNavigation
+		}
+		if fields := fieldsNaming(all, c); len(fields) > 0 {
+			return &InUseError{Usage: Usage{Fields: fields}}
+		}
+		if err := tx.Delete(id); err != nil {
+			return err
+		}
+		return tx.PurgeType(c.Name)
 	})
 }
 

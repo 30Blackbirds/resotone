@@ -220,7 +220,7 @@ describe('Publish later (US-R133)', () => {
     useTimeZone().setting.value = 'Asia/Tokyo'
     w = mount(PublishMenu, { props: { title: album(0).title, doc: doc({ schedule: { publishAt: '2027-01-15T18:30:00Z' } as EditorDocument['schedule'] }), dirty: false, busy: '', canPublish: true, canEdit: true }, global: { plugins: [plugins] }, attachTo: document.body })
     expect(document.body.textContent).toMatch(/Publishes 16 Jan 2027, 03:30, Tokyo time/)
-    ;(inBody('.pm .gt-overflow-menu__trigger') as HTMLButtonElement).click()
+    ;(inBody('.pm [aria-haspopup="menu"]') as HTMLButtonElement).click()
     await flushPromises()
     ;[...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes('Publish later'))!.click()
     await flushPromises()
@@ -233,7 +233,7 @@ describe('Publish later (US-R133)', () => {
 describe('Publish (US-R166 AC-4)', () => {
   const menu = async (more: Partial<EditorDocument>) => {
     w = mount(PublishMenu, { props: { title: album(0).title, doc: doc(more), dirty: false, busy: '', canPublish: true, canEdit: true }, global: { plugins: [plugins] }, attachTo: document.body })
-    ;(inBody('.pm .gt-overflow-menu__trigger') as HTMLButtonElement).click()
+    ;(inBody('.pm [aria-haspopup="menu"]') as HTMLButtonElement).click()
     await flushPromises()
     return [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
   }

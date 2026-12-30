@@ -188,6 +188,19 @@ describe('useDraftEditor', () => {
     expect(api.saveDraft).toHaveBeenCalledWith('d1', { body: { a: text(0) }, baseVersion: 5 })
   })
 
+  it('US-R155: saves what was never saved before it is published, also with nothing filled in', async () => {
+    const empty = { ...base, id: '', body: {}, status: 'draft' as const, version: 0 }
+    const api = fakeApi({ draft: vi.fn(async () => structuredClone(empty)), saveDraft: vi.fn(async () => ({ ...empty, id: 'd1', version: 1 })) })
+    const ed = useDraftEditor(t, api, () => 'd1')
+    await ed.load()
+    expect(await ed.save()).toBe(true)
+    expect(api.saveDraft).not.toHaveBeenCalled() // Save alone has nothing to save
+    await ed.publish()
+    expect(api.saveDraft).toHaveBeenCalledExactlyOnceWith('d1', { body: {}, baseVersion: 0 })
+    expect(api.publish).toHaveBeenCalledExactlyOnceWith('d1', 1)
+    expect(ed.notice.value?.text).toBe('Published')
+  })
+
   it('does not publish when the save before it fails', async () => {
     const api = fakeApi({ saveDraft: vi.fn(async () => { throw new Error('offline') }) })
     const ed = useDraftEditor(t, api, () => 'd1')

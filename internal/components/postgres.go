@@ -20,12 +20,19 @@ import (
 // PostgresStore keeps components in resonans_app.components. Every
 // transaction sets app.tenant_id to the project, so row level security scopes
 // the components and the documents a change rewrites.
-type PostgresStore struct{ pool *pgxpool.Pool }
+type PostgresStore struct {
+	pool   *pgxpool.Pool
+	outbox content.Outbox // nil = documents that go are not reported
+}
 
 // NewPostgresStore wraps a pool.
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
 
 var _ Store = (*PostgresStore)(nil)
+
+// SetOutbox makes the store report the documents a change takes off the site to
+// o, the content store's. Call it before the store is used.
+func (s *PostgresStore) SetOutbox(o content.Outbox) { s.outbox = o }
 
 // componentColumns ends with the name a renamed global component's document is
 // still delivered under, which its document holds (schema.Component.LiveName).
@@ -48,7 +55,7 @@ func (s *PostgresStore) List(ctx context.Context, project uuid.UUID) ([]schema.C
 // Change runs fn in one read-write transaction.
 func (s *PostgresStore) Change(ctx context.Context, project uuid.UUID, fn func(Tx) error) error {
 	return s.inTx(ctx, project, pgx.ReadWrite, func(tx pgx.Tx) error {
-		return fn(&pgTx{ctx: ctx, tx: tx, project: project})
+		return fn(&pgTx{ctx: ctx, tx: tx, project: project, outbox: s.outbox})
 	})
 }
 
@@ -74,6 +81,7 @@ type pgTx struct {
 	ctx     context.Context
 	tx      pgx.Tx
 	project uuid.UUID
+	outbox  content.Outbox
 }
 
 func scanComponent(row pgx.Row) (schema.Component, error) {
@@ -200,6 +208,11 @@ func (t *pgTx) Delete(id uuid.UUID) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// PurgeType implements Tx.
+func (t *pgTx) PurgeType(docType string) error {
+	return content.PurgeType(t.ctx, t.tx, t.outbox, docType)
 }
 
 // bodyQuery reads the bodies of one table as (row id, document id, type,

@@ -11,9 +11,12 @@ const { track } = vi.hoisted(() => ({ track: vi.fn() }))
 vi.mock('~/utils/telemetry', () => ({ track }))
 
 stubNuxt()
-const page = { id: 'd1', title: album(0).title, slug: 'first', status: 'published' }
-const draft = { id: 'd2', title: album(1).title, slug: 'second', status: 'draft' }
-vi.stubGlobal('useResonans', () => ({ editor: { tree: async () => [page, draft] } }))
+const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
+const page = { id: id(1), type: 'page', title: album(0).title, slug: 'first', status: 'published' }
+const draft = { id: id(2), type: 'page', title: album(1).title, slug: 'second', status: 'draft' }
+const spare = { id: id(3), type: 'page', title: album(2).title, slug: 'third', status: 'published' }
+const tree = vi.fn(async (_: { ids: string[] }) => [page, draft])
+vi.stubGlobal('useResonans', () => ({ editor: { tree, findDocuments: async () => ({ documents: [page, spare], total: 2 }) } }))
 const NavigationEditor = (await import('./NavigationEditor.vue')).default
 
 const [A, B, C] = [band(0).name, band(1).name, band(2).name]
@@ -43,10 +46,11 @@ async function choose(label: string, action: string) {
 beforeEach(() => {
   resetNuxt()
   track.mockClear()
+  tree.mockClear()
   items.value = [
-    { _key: 'a', label: A, link: { kind: 'page', target: 'd1' } },
+    { _key: 'a', label: A, link: { kind: 'page', target: page.id } },
     { _key: 'b', label: B, link: { kind: 'url', target: ADDRESS } },
-    { _key: 'c', label: C, link: { kind: 'page', target: 'd2' } },
+    { _key: 'c', label: C, link: { kind: 'page', target: draft.id } },
   ]
 })
 afterEach(() => w.unmount())
@@ -63,9 +67,21 @@ describe('the table', () => {
   })
 
   it('flags a page that is gone', async () => {
-    items.value = [{ _key: 'a', label: A, link: { kind: 'page', target: 'nowhere' } }]
+    items.value = [{ _key: 'a', label: A, link: { kind: 'page', target: id(9) } }]
     await open()
     expect(row(A).text()).toContain('page is gone')
+  })
+
+  it('does not call a page gone when the pages could not be read', async () => {
+    tree.mockRejectedValueOnce(new Error('offline'))
+    await open()
+    expect(row(A).text()).toContain('A name that could not be read')
+    expect(w.text()).not.toContain('page is gone')
+  })
+
+  it('reads only the pages in use', async () => {
+    await open()
+    expect(tree.mock.calls.map(([asked]) => asked.ids)).toEqual([[page.id, draft.id]])
   })
 
   it('has no grips and no menus for who can only read', async () => {
@@ -107,5 +123,69 @@ describe('the menu of an item', () => {
     expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe(A)
     await choose(B, 'Remove')
     expect(order()).toEqual([A, C])
+  })
+})
+
+describe('the dialog of an item', () => {
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+  const press = async (name: string) => {
+    ;[...dialog()!.querySelectorAll('button')].find((b) => b.textContent!.trim() === name)!.click()
+    await flushPromises()
+  }
+  const fill = async (el: HTMLInputElement, value: string) => {
+    el.value = value
+    el.dispatchEvent(new Event('input'))
+    await flushPromises()
+  }
+  const label = () => dialog()!.querySelector<HTMLInputElement>('input[name="label"]')!
+  const add = async () => {
+    await w.get('.rz-addrow').trigger('click')
+    await flushPromises()
+  }
+
+  it('finds the page with the search a link has', async () => {
+    await open()
+    await add()
+    await fill(label(), band(3).name)
+    await press('Choose a link')
+    await vi.waitFor(() => expect(dialog()!.querySelectorAll('[role="option"]')).toHaveLength(2))
+    dialog()!.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click()
+    await flushPromises()
+    expect(dialog()!.textContent).toContain(spare.title)
+    dialog()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()
+    await press('Add')
+    expect(dialog()).toBeNull()
+    expect(items.value.at(-1)).toMatchObject({ label: band(3).name, link: { kind: 'page', target: spare.id, newTab: true } })
+    // The page that was just found is not asked for again.
+    expect(row(band(3).name).text()).toContain('/third')
+    expect(tree).toHaveBeenCalledOnce()
+  })
+
+  it('asks for a label and a link, and for an address that is one', async () => {
+    await open()
+    await add()
+    await press('Add')
+    expect(dialog()!.textContent).toContain('Give the item a label.')
+    expect(dialog()!.textContent).toContain('Choose a page or a web address.')
+    await fill(label(), band(3).name)
+    await press('Choose a link')
+    ;[...dialog()!.querySelectorAll<HTMLElement>('[role="tab"]')].find((x) => x.textContent!.includes('Web address'))!.click()
+    await flushPromises()
+    const url = dialog()!.querySelector<HTMLInputElement>('input[type="url"]')!
+    await fill(url, 'ftp://example.com')
+    await press('Add')
+    expect(dialog()!.textContent).toContain('Enter a web address that starts with https://')
+    expect(items.value).toHaveLength(3)
+    await fill(url, 'example.com/shop')
+    await press('Add')
+    expect(items.value.at(-1)!.link).toEqual({ kind: 'url', target: 'https://example.com/shop' })
+  })
+
+  it('says what to do about a page that is gone, and that it does not stop publishing', async () => {
+    items.value = [{ _key: 'a', label: A, link: { kind: 'page', target: id(9) } }]
+    await open()
+    await choose(A, 'Edit')
+    expect(dialog()!.textContent).toContain('Choose another page. The site leaves this item out until then.')
+    expect(dialog()!.textContent).not.toContain('cannot be published')
   })
 })

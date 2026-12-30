@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Global settings (US-R150–R156): one place for everything that is not a page.
-// Its tabs are the project's global components, in the order they were made,
-// each with its one document and a lamp for its state. A navigation component
-// gets a table of items; any other gets its fields. Every change is a draft
-// until Publish, the same as a page, with history and Discard changes.
+// Its tabs are the project's global components, the general settings first and
+// then the navigations, each with its one document and a lamp for its state. A
+// navigation component gets a table of items; any other gets its fields. Every
+// change is a draft until Publish, the same as a page, with history and Discard
+// changes.
 //
 // The tab is in the address (?tab=), so it survives a reload. Leaving a tab or
 // the window with unsaved changes asks first.
@@ -12,6 +13,8 @@ import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import ConflictDialog from '~/components/editor/ConflictDialog.vue'
 import ComponentPanel from '~/components/editor/ComponentPanel.vue'
 import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
+import PublishButton from '~/components/editor/PublishButton.vue'
+import UndoButtons from '~/components/editor/UndoButtons.vue'
 import NavigationEditor from '~/components/globals/NavigationEditor.vue'
 import ShellStatusLamp from '~/components/shell/StatusLamp.vue'
 import LanguageSelect from '~/components/editor/LanguageSelect.vue'
@@ -22,13 +25,14 @@ import { useTimeZone } from '~/composables/useTimeZone'
 import { useEditorHistory } from '~/composables/useEditorHistory'
 import type { Field } from '~/composables/useResonans'
 import { holdsComponents, withKeys } from '~/utils/editor/componentTree'
+import { fateOfChanges, nothingToDiscard } from '~/utils/editor/discard'
 import { apiError } from '~/utils/editor/errors'
 import { errorText } from '~/utils/errorText'
 import { lampFor } from '~/utils/editor/status'
 import type { Member } from '~/utils/editor/types'
 import { problemText } from '~/utils/components'
-import { formFields, itemsOf, navigationField, componentNameProblem, pickTab, type Global, type NavItem } from '~/utils/globals'
-import { GLOBAL_NAME, tabLabel } from '~/utils/names'
+import { componentNameProblem, formFields, globalLabel, itemsOf, navigationField, pickTab, tabOrder, type Global, type NavItem } from '~/utils/globals'
+import { GLOBAL_NAME } from '~/utils/names'
 import { track } from '~/utils/telemetry'
 import { atLeast } from '~/utils/workspace'
 
@@ -45,7 +49,8 @@ const { editor, schema, documentProblems } = useResonans()
 // still decides.
 const canEdit = computed(() => !ws.role.value || atLeast(ws.role.value, 'editor'))
 const canPublish = computed(() => !ws.role.value || atLeast(ws.role.value, 'publisher'))
-// A developer adds a navigation; renaming one changes what the site asks for.
+// A developer adds a navigation; renaming or removing one changes what the site
+// can ask for.
 const canAdd = computed(() => !ws.role.value || atLeast(ws.role.value, 'developer'))
 const canAdmin = computed(() => !ws.role.value || atLeast(ws.role.value, 'admin'))
 
@@ -56,7 +61,7 @@ const members = ref<Member[]>([])
 const blockDefs = ref<Awaited<ReturnType<typeof schema>>['blocks']>([])
 
 async function loadList() {
-  globals.value = await api.list()
+  globals.value = tabOrder(await api.list())
 }
 
 // --- the tab ----------------------------------------------------------------
@@ -105,7 +110,7 @@ watch(
 
 // A tab is known by its component's id: a rename does not change it.
 const tabs = computed(() =>
-  globals.value.map((g) => ({ id: g.component.id, label: tabLabel(g.component.name), icon: g.navigation ? 'menu' : 'sliders-horizontal' })),
+  globals.value.map((g) => ({ id: g.component.id, label: globalLabel(g), icon: g.navigation ? 'menu' : 'sliders-horizontal' })),
 )
 const byId = (id: string) => globals.value.find((g) => g.component.id === id)!
 
@@ -172,6 +177,11 @@ useEditorCommands().register({
   publish: () => { if (mayPublish.value) void publish() },
   ...history.keys,
 }, canPublish)
+// Discard changes is under the arrow of Publish, as on a page (US-R135).
+const more = computed(() => {
+  const why = ed.doc.value ? nothingToDiscard(t, ed.doc.value, ed.dirty.value) : ''
+  return [{ items: [{ label: t('Discard changes'), value: 'discard', icon: 'undo', disabled: !!why || !!ed.busy.value, hint: why }] }]
+})
 const askDiscard = ref(false)
 async function discard() {
   askDiscard.value = false
@@ -254,6 +264,34 @@ async function submitName() {
   }
 }
 
+// --- remove a navigation --------------------------------------------------------
+const removing = reactive({ open: false, busy: false, error: '' })
+function askRemove() {
+  Object.assign(removing, { open: true, busy: false, error: '' })
+}
+async function removeNavigation() {
+  const name = tab.value
+  removing.busy = true
+  removing.error = ''
+  try {
+    await api.removeNavigation(name)
+    track('global.navigation_removed', { component: name })
+    toast.success(t('Navigation removed'))
+    removing.open = false
+    ed.clear()
+    globals.value = globals.value.filter((g) => g.component.name !== name)
+    if (globals.value[0]) await openTab(globals.value[0].component.name)
+  } catch (e) {
+    const err = apiError(e)
+    const { fields } = (err.data.usage ?? {}) as { fields?: string[] }
+    removing.error = fields?.length
+      ? t('{fields} can still hold this navigation. Change it in Components first.', { fields: fields.join(', ') })
+      : errorText(t, err)
+  } finally {
+    removing.busy = false
+  }
+}
+
 function openComponents() {
   void shell.openSection('components')
 }
@@ -267,10 +305,9 @@ function openComponents() {
         <p class="gs__lede">{{ t('Everything for the whole site. Not a page, so it never shows up among the pages') }}</p>
       </div>
       <GTCluster v-if="current && canEdit" gap="sm">
-        <GTButton variant="outlined" :disabled="!ed.canUndo.value" @click="history.undo()">{{ t('Undo') }}</GTButton>
-        <GTButton variant="outlined" :disabled="!ed.canRedo.value" @click="history.redo()">{{ t('Redo') }}</GTButton>
-        <GTButton variant="outlined" :loading="ed.busy.value === 'save'" :disabled="!maySave" @click="save">{{ t('Save') }}</GTButton>
-        <GTButton v-if="canPublish" variant="primary" :loading="ed.busy.value === 'publish'" :disabled="!mayPublish" @click="publish">{{ t('Publish') }}</GTButton>
+        <UndoButtons :can-undo="ed.canUndo.value" :can-redo="ed.canRedo.value" @undo="history.undo()" @redo="history.redo()" />
+        <GTButton variant="outlined" raised :loading="ed.busy.value === 'save'" :disabled="!maySave" @click="save">{{ t('Save') }}</GTButton>
+        <PublishButton :groups="more" :can-publish="canPublish" :loading="ed.busy.value === 'publish'" :disabled="!mayPublish" @publish="publish" @select="askDiscard = true" />
       </GTCluster>
     </GTCluster>
 
@@ -311,11 +348,14 @@ function openComponents() {
         <GTCluster v-if="ed.busy.value === 'load'" as="p" gap="sm" class="gs__wait" role="status"><GTSpinner size="sm" :aria-label="t('Loading…')" /> {{ t('One moment…') }}</GTCluster>
         <GTStack v-else-if="current" gap="md">
           <GTCluster align="center" gap="sm" class="gs__panelhead">
-            <h3 class="gs__name">{{ current.navigation ? current.component.name : tabLabel(current.component.name) }}</h3>
+            <h3 class="gs__name">{{ globalLabel(current) }}</h3>
             <span v-if="current.navigation" class="gs__mono gs__muted">{{ t('navigation') }}</span>
             <span class="gs__sp" />
             <LanguageSelect v-if="translated" />
-            <GTButton v-if="current.navigation && canAdmin" variant="outlined" size="sm" :disabled="ed.dirty.value" :title="ed.dirty.value ? t('Save first') : undefined" @click="startRename">{{ t('Rename') }}</GTButton>
+            <template v-if="current.navigation && canAdmin">
+              <GTButton variant="outlined" size="sm" raised :disabled="ed.dirty.value" :title="ed.dirty.value ? t('Save first') : undefined" @click="startRename">{{ t('Rename') }}</GTButton>
+              <GTButton variant="outlined" size="sm" raised :disabled="!!ed.busy.value" @click="askRemove">{{ t('Remove navigation') }}</GTButton>
+            </template>
           </GTCluster>
 
           <GTAlert v-if="current.component.liveName" variant="info">
@@ -336,7 +376,7 @@ function openComponents() {
             :key="tab"
             :editor="panel"
             :fields="fields"
-            :title="tabLabel(current.component.name)"
+            :title="globalLabel(current)"
             :heading-level="4"
           />
 
@@ -347,9 +387,6 @@ function openComponents() {
 
           <details v-if="saved" class="gs__history">
             <summary>{{ t('History') }}</summary>
-            <GTCluster v-if="canEdit && ed.doc.value?.status === 'changed'" class="gs__discard">
-              <GTButton variant="outlined" size="sm" :disabled="!!ed.busy.value" @click="askDiscard = true">{{ t('Discard changes') }}</GTButton>
-            </GTCluster>
             <EditorHistoryPanel
               :document-id="ed.doc.value!.id"
               :version="ed.doc.value!.version"
@@ -377,7 +414,8 @@ function openComponents() {
           name="name"
           block
           required
-          :help-text="t('A new navigation component. The site asks for it by name in the delivery API')"
+          :placeholder="nameForm.renaming ? undefined : 'Sidebar'"
+          :help-text="nameForm.renaming ? t('The site asks for the navigation by this name in the delivery API') : t('A new navigation component. The site asks for it by name in the delivery API')"
           :error-text="nameError"
           @input="nameForm.warned = false"
         />
@@ -409,12 +447,25 @@ function openComponents() {
       action="discard"
       v-model:open="askDiscard"
       :title="t('Discard changes?')"
-      :message="t('The draft goes back to what is published.')"
+      :message="`${t('The draft goes back to what is published.')} ${ed.doc.value ? fateOfChanges(t, ed.doc.value, ed.dirty.value) : ''}`"
       :confirm-label="t('Discard changes')"
       :cancel-label="t('Cancel')"
       destructive
       @confirm="discard"
     />
+    <ConfirmDialog
+      action="remove_navigation"
+      v-model:open="removing.open"
+      :title="t('Remove the navigation {name}?', { name: tab })"
+      :message="t('A site that still asks for {name} gets nothing. Its items and its history are removed for good.', { name: tab })"
+      :confirm-label="t('Remove navigation')"
+      :cancel-label="t('Cancel')"
+      :loading="removing.busy"
+      destructive
+      @confirm="removeNavigation"
+    >
+      <GTAlert v-if="removing.error" variant="error" role="alert">{{ removing.error }}</GTAlert>
+    </ConfirmDialog>
   </GTStack>
 </template>
 
@@ -477,6 +528,8 @@ function openComponents() {
 }
 .gs__name {
   margin: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
 .gs__sp {
   flex: 1;
@@ -502,8 +555,5 @@ function openComponents() {
 .gs__history summary {
   cursor: pointer;
   font-weight: 500;
-}
-.gs__discard {
-  margin: var(--space-sm, 8px) 0;
 }
 </style>

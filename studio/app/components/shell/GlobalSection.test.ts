@@ -45,14 +45,22 @@ const api = {
 const component = (name: string, navigation = false) =>
   ({ component: { id: `c-${name}`, name, kind: 'global', fields: [{ name: 'tagline', type: 'string' }] }, document: document_({}), navigation }) as unknown as Global
 let globals: Global[]
+/** What the server answers a new name with, when it refuses it. */
+let refusal: unknown
+const removeNavigation = vi.fn(async (name: string) => void (globals = globals.filter((g) => g.component.name !== name)))
 vi.stubGlobal('useGlobals', () => ({
   list: async () => [...globals],
   draftApi: () => api,
   history: async () => [],
-  addNavigation: async (name: string) => void globals.push(component(name)),
+  addNavigation: async (name: string) => {
+    if (refusal) throw refusal
+    globals.push(component(name, true))
+  },
+  rename: async () => {},
+  removeNavigation,
 }))
 
-const { useEditorCommands, useShellKeys } = await stubShell()
+const { useEditorCommands, useShell, useShellKeys } = await stubShell()
 const ShellOverlay = (await import('./ShellOverlay.vue')).default
 // The window loads its section when it opens. Loaded here, the first test does
 // not wait for it to compile.
@@ -74,7 +82,7 @@ async function openGlobal() {
   await vi.waitFor(() => expect(document.querySelector('[name="tagline"]')).not.toBeNull())
   await flushPromises()
 }
-const button = (name: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)
+const button = (name: string) => [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)
 async function press(name: string) {
   button(name)!.click()
   await flushPromises()
@@ -91,6 +99,12 @@ async function key(k: string, shiftKey = false) {
   await flushPromises()
   return e
 }
+/** "Discard changes" in the menu under the arrow of Publish. */
+async function discardItem() {
+  document.querySelector<HTMLElement>('header [aria-haspopup="menu"]')!.click()
+  await flushPromises()
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent!.includes('Discard changes'))!
+}
 const save = () => key('s')
 const publish = () => key('P', true)
 
@@ -101,6 +115,7 @@ beforeEach(() => {
   version = 1
   role.value = 'publisher'
   globals = [component('site')]
+  refusal = undefined
 })
 afterEach(() => {
   w.unmount()
@@ -237,7 +252,7 @@ describe('a renamed navigation (US-R154 AC-4)', () => {
     expect(document.querySelector('[role="tab"]')!.textContent).toContain('Changed')
     expect(document.body.textContent).toContain('The site still finds this as "header".')
     // There are no changes to discard: the name is not part of the draft.
-    expect(button('Discard changes')).toBeUndefined()
+    expect((await discardItem()).getAttribute('aria-disabled')).toBe('true')
     api.publish.mockResolvedValueOnce({ document: { ...document_({}), status: 'published' }, alreadyPublished: false })
     await press('Publish')
     expect(track).toHaveBeenCalledWith('global.published', { component: 'site' })
@@ -377,5 +392,172 @@ describe('the tabs', () => {
     expect(asked()).toBe(false)
     expect(open()).toBe(tab('footer'))
     expect(document.querySelector<HTMLInputElement>('[name="tagline"]')!.value).toBe(text(0))
+  })
+})
+
+describe('Discard changes (US-R156 AC-5)', () => {
+  const reason = (x: HTMLElement) => document.getElementById(x.getAttribute('aria-describedby') ?? '')?.textContent
+  const document_is = (more: Partial<EditorDocument>) => api.draft.mockResolvedValueOnce({ ...document_({ tagline: text(0) }), ...more })
+
+  it.each([
+    ['never published', { status: 'draft' }, 'Never published'],
+    ['without changes', { status: 'published', publishedAt: '2026-12-01T10:00:00Z' }, 'No changes'],
+  ] as const)('is there but off, with its reason, for one %s', async (_, more, why) => {
+    document_is(more)
+    await openGlobal()
+    const item = await discardItem()
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(reason(item)).toBe(why)
+  })
+
+  it('takes back what is not saved too, after a question', async () => {
+    document_is({ status: 'published' })
+    await openGlobal()
+    await type(text(2))
+    ;(await discardItem()).click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('The draft goes back to what is published. The changes are not saved, so they are not in History.')
+    await press('Discard changes')
+    expect(document.querySelector<HTMLInputElement>('[name="tagline"]')!.value).toBe(text(0))
+    expect(track).toHaveBeenCalledWith('global.changes_discarded', { component: 'site' })
+  })
+
+  it('is for an Editor too, and not for a Viewer', async () => {
+    role.value = 'editor'
+    await openGlobal()
+    expect(await discardItem()).toBeDefined()
+    w.unmount()
+    role.value = 'viewer'
+    await openGlobal()
+    expect(document.querySelector('header [aria-haspopup="menu"]')).toBeNull()
+  })
+})
+
+describe('Publish before the first save (US-R155)', () => {
+  const never = () => ({ ...document_({}), id: '', status: 'draft' as const, version: 0 })
+  it('saves it first, then publishes', async () => {
+    api.draft.mockResolvedValueOnce(never())
+    await openGlobal()
+    await press('Publish')
+    expect(api.saveDraft).toHaveBeenCalledExactlyOnceWith('site', { body: {}, baseVersion: 0 })
+    expect(api.publish).toHaveBeenCalledOnce()
+    expect(toast.success).toHaveBeenLastCalledWith('Published')
+  })
+
+  it('is still stopped by a required field', async () => {
+    api.draft.mockResolvedValueOnce(never())
+    api.publish.mockRejectedValueOnce({ statusCode: 422, data: { code: 'rule_broken', error: 'x', problems: [{ path: 'tagline', field: 'tagline', rule: 'required', message: 'tagline is required' }] } })
+    await openGlobal()
+    await press('Publish')
+    expect(document.body.textContent).toContain('Fix this before publishing')
+    expect(toast.success).not.toHaveBeenCalledWith('Published')
+  })
+})
+
+it('US-R155 AC-5: Save and Publish are for the open tab only', async () => {
+  globals.push(component('footer'))
+  await openGlobal()
+  await type(text(2))
+  await save()
+  await publish()
+  expect(api.saveDraft.mock.calls.map(([name]) => name)).toEqual(['site'])
+  expect((api.publish.mock.calls as unknown[][]).map(([name]) => name)).toEqual(['site'])
+})
+
+it('US-R151 AC-4: a placeholder the site does not know is kept as text', async () => {
+  await openGlobal()
+  await type('{page} · {unknown}')
+  await save()
+  expect(api.saveDraft).toHaveBeenCalledWith('site', expect.objectContaining({ body: { tagline: '{page} · {unknown}' } }))
+})
+
+describe('naming a navigation', () => {
+  beforeEach(() => (role.value = 'admin'))
+
+  it('US-R153 AC-4: a name the server refuses is said in the dialog, which stays', async () => {
+    await openGlobal()
+    await press('Add navigation')
+    expect(document.querySelector<HTMLInputElement>('[name="name"]')!.placeholder).toBe('Sidebar')
+    await type('header', 'name')
+    refusal = { statusCode: 409, data: { error: 'taken' } }
+    await press('Add')
+    expect(document.querySelector('form [role="alert"]')!.textContent).toContain('The project already has a component with this name.')
+    refusal = { statusCode: 422, data: { error: 'the name is reserved: "header" is used by the delivery API' } }
+    await press('Add')
+    expect(document.querySelector('form [role="alert"]')!.textContent).toContain('the name is reserved')
+    expect(document.querySelector<HTMLInputElement>('[name="name"]')!.value).toBe('header')
+  })
+
+  it('US-R154 AC-1: Rename has its own help, not that of a new navigation', async () => {
+    globals = [component('foot_Menu', true)]
+    await openGlobal()
+    expect(document.querySelector('[role="tab"]')!.textContent).toContain('foot_Menu')
+    await press('Rename')
+    expect(document.body.textContent).toContain('The site asks for the navigation by this name in the delivery API')
+    expect(document.body.textContent).not.toContain('A new navigation component')
+  })
+})
+
+describe('removing a navigation (US-R153 AC-7)', () => {
+  beforeEach(() => (globals = [component('site'), component('foot_Menu', true)]))
+  async function ask() {
+    route.query = { tab: 'foot_Menu' }
+    await openGlobal()
+    ;[...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((x) => x.textContent!.includes('foot_Menu'))!.click()
+    await flushPromises()
+    await press('Remove navigation')
+  }
+  /** The button of the question, not the one that opened it. */
+  async function confirm() {
+    ;[...document.querySelectorAll<HTMLElement>('button')].filter((b) => b.textContent!.trim() === 'Remove navigation').at(-1)!.click()
+    await flushPromises()
+  }
+
+  it.each([['admin', true], ['developer', false], ['publisher', false]] as const)('is for an Admin: %s, %s', async (as, may) => {
+    role.value = as
+    globals = [component('foot_Menu', true)]
+    await openGlobal()
+    expect(!!button('Remove navigation')).toBe(may)
+  })
+
+  it('is not for a global that is no navigation', async () => {
+    role.value = 'admin'
+    await openGlobal()
+    expect(button('Remove navigation')).toBeUndefined()
+  })
+
+  it('names the menu in the question, and opens the first tab after', async () => {
+    role.value = 'admin'
+    await ask()
+    expect(document.body.textContent).toContain('Remove the navigation foot_Menu?')
+    expect(document.body.textContent).toContain('A site that still asks for foot_Menu gets nothing.')
+    expect(removeNavigation).not.toHaveBeenCalled()
+    await confirm()
+    expect(removeNavigation).toHaveBeenCalledExactlyOnceWith('foot_Menu')
+    expect(route.query.tab).toBe('site')
+    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(1)
+    expect(toast.success).toHaveBeenCalledWith('Navigation removed')
+    expect(track.mock.calls).toEqual(expect.arrayContaining([['confirm.accepted', { action: 'remove_navigation' }], ['global.navigation_removed', { component: 'foot_Menu' }]]))
+  })
+
+  it('drops what was not saved in the last one, and says there are none', async () => {
+    role.value = 'admin'
+    globals = [component('foot_Menu', true)]
+    await openGlobal()
+    await type(text(2))
+    expect(useShell().overlayDirty.value).toBe(true)
+    await press('Remove navigation')
+    await confirm()
+    expect(document.body.textContent).toContain('No global components yet')
+    expect(useShell().overlayDirty.value).toBe(false)
+  })
+
+  it('says which field still holds it, and removes nothing', async () => {
+    role.value = 'admin'
+    removeNavigation.mockRejectedValueOnce({ statusCode: 409, data: { error: 'x', usage: { fields: ['teaser.menu'] } } })
+    await ask()
+    await confirm()
+    expect(document.body.textContent).toContain('teaser.menu can still hold this navigation. Change it in Components first.')
+    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(2)
   })
 })

@@ -273,6 +273,9 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 	}
 	s.byID[d.ID] = d
 	s.mhistory(ctx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status)
+	if in.SavedDraft {
+		s.emit(ctx, EventDraftSaved, d, d)
+	}
 	return readDoc(ctx, d), nil
 }
 
@@ -466,6 +469,29 @@ func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) error {
 	if d.DeletedAt == nil {
 		return ErrNotDeleted
 	}
+	s.mpurge(id)
+	return nil
+}
+
+// PurgeType is the in-memory store's PurgeType: every document of a type goes
+// for good, and one that visitors could see is reported as deleted.
+func (s *MemoryStore) PurgeType(ctx context.Context, tenantID uuid.UUID, docType string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, d := range s.byID {
+		if d.TenantID != tenantID || d.Type != docType {
+			continue
+		}
+		if d.Status == StatusPublished && d.DeletedAt == nil {
+			s.emit(ctx, EventDeleted, d, d)
+		}
+		s.mpurge(id)
+	}
+}
+
+// mpurge removes a document and everything that belongs to it. The caller
+// holds the lock.
+func (s *MemoryStore) mpurge(id uuid.UUID) {
 	delete(s.byID, id)
 	delete(s.drafts, id)
 	delete(s.schedules, id)
@@ -474,5 +500,4 @@ func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) error {
 	delete(s.changes, id)
 	s.addresses = slices.DeleteFunc(s.addresses, func(a oldAddress) bool { return a.document == id })
 	s.versions = slices.DeleteFunc(s.versions, func(v Version) bool { return v.DocumentID == id })
-	return nil
 }

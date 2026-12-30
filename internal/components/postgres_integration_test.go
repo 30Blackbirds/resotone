@@ -11,8 +11,10 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/components"
@@ -505,5 +507,108 @@ func TestPostgresADefaultMustBeInItsList(t *testing.T) {
 	var se *schema.SettingsError
 	if !errors.As(err, &se) || se.Problems[0].Field != "genres" || se.Problems[0].Setting != "default" {
 		t.Fatalf("a changed default that is not in the list = %v", err)
+	}
+}
+
+// removals is an outbox that keeps what a removed navigation reported, or
+// fails.
+type removals struct {
+	events []content.Event
+	fail   error
+}
+
+func (o *removals) Record(_ context.Context, _ pgx.Tx, ev content.Event) error {
+	o.events = append(o.events, ev)
+	return o.fail
+}
+
+// US-R153: a removed navigation takes its document, draft, history and planned
+// publish with it, in one transaction, and only its own project's.
+func TestPostgresRemoveNavigation(t *testing.T) {
+	ctx := context.Background()
+	p := pgStores(t)
+	out := &removals{}
+	p.store.SetOutbox(out)
+	project, other := uuid.New(), uuid.New()
+	add := func(project uuid.UUID, name string, published bool) (schema.Component, content.Document) {
+		t.Helper()
+		nav := schema.NewNavigation(name)
+		c, err := p.svc.Create(ctx, project, nav.Name, nav.Kind, nav.Fields...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := mustDoc(t, p.docs, project, name, schema.SingletonSlug(name), `{"items":[]}`)
+		if published {
+			if _, err := p.docs.Publish(ctx, project, d.ID); err != nil {
+				t.Fatal(err)
+			}
+			edited := json.RawMessage(`{"items":[{"_key":"a","label":"` + testfake.Venue(0).Name + `","link":{"kind":"url","target":"https://example.test/"}}]}`)
+			if _, err := p.docs.SaveDraft(ctx, project, d.ID, content.DraftInput{Body: &edited}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.docs.SetSchedule(ctx, project, d.ID, time.Now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return c, d
+	}
+	left := func(id uuid.UUID) int {
+		t.Helper()
+		var n int
+		if err := p.pool.QueryRow(ctx, `select (select count(*) from resonans_app.documents where id = $1)
+			+ (select count(*) from resonans_app.document_drafts where document_id = $1)
+			+ (select count(*) from resonans_app.document_versions where document_id = $1)
+			+ (select count(*) from resonans_app.document_schedules where document_id = $1)`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	header, doc := add(project, "Header", true)
+	_, theirs := add(other, "Header", true)
+	before := left(doc.ID)
+	if before < 5 {
+		t.Fatalf("control: the menu has %d rows, want a document, a draft, versions and a planned publish", before)
+	}
+
+	// Another project cannot, and a failure takes nothing.
+	if err := p.svc.RemoveNavigation(ctx, other, header.ID); !errors.Is(err, components.ErrNotFound) {
+		t.Fatalf("remove by another project = %v", err)
+	}
+	out.fail = errors.New("outbox down")
+	if err := p.svc.RemoveNavigation(ctx, project, header.ID); !errors.Is(err, out.fail) {
+		t.Fatalf("remove with a failing outbox = %v", err)
+	}
+	if _, err := p.svc.Get(ctx, project, header.ID); err != nil || left(doc.ID) != before {
+		t.Fatalf("a failed removal took something: %v, %d of %d rows left", err, left(doc.ID), before)
+	}
+
+	out.fail, out.events = nil, nil
+	if err := p.svc.RemoveNavigation(ctx, project, header.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := left(doc.ID); n != 0 {
+		t.Errorf("%d rows of the menu are left", n)
+	}
+	if len(out.events) != 1 || out.events[0].Type != content.EventDeleted || out.events[0].DocumentID != doc.ID || out.events[0].TenantID != project {
+		t.Errorf("reported %+v, want one deleted", out.events)
+	}
+	if left(theirs.ID) != before {
+		t.Error("the other project's menu was touched")
+	}
+
+	// In the bin, or never published: gone, and nothing to tell.
+	out.events = nil
+	footer, binned := add(project, "Footer", true)
+	if _, err := p.docs.SoftDelete(ctx, project, binned.ID); err != nil {
+		t.Fatal(err)
+	}
+	sidebar, draft := add(project, "Sidebar", false)
+	for _, c := range []schema.Component{footer, sidebar} {
+		if err := p.svc.RemoveNavigation(ctx, project, c.ID); err != nil {
+			t.Fatalf("remove %s: %v", c.Name, err)
+		}
+	}
+	if left(binned.ID)+left(draft.ID) != 0 || len(out.events) != 0 {
+		t.Errorf("left %d and %d rows, reported %+v", left(binned.ID), left(draft.ID), out.events)
 	}
 }

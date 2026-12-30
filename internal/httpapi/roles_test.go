@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 139 {
+	if len(routes) != 140 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -164,6 +164,7 @@ func TestRouterEnforcesRoles(t *testing.T) {
 		{auth.RolePublisher, http.MethodPost, "/api/v1/globals", true, http.StatusForbidden},
 		{auth.RoleDeveloper, http.MethodPost, "/api/v1/globals", false, 0},
 		{auth.RoleDeveloper, http.MethodPatch, "/api/v1/globals/Header", true, http.StatusForbidden},
+		{auth.RoleDeveloper, http.MethodDelete, "/api/v1/globals/Header", true, http.StatusForbidden},
 		{auth.RoleViewer, http.MethodGet, "/api/v1/globals", false, 0},
 		{auth.RoleEditor, http.MethodPut, "/api/v1/globals/General/draft", false, 0},
 		{auth.RoleViewer, http.MethodPost, "/api/v1/globals/General/discard", true, http.StatusForbidden},
@@ -274,10 +275,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 139 routes (TestEveryRouteHasARole); 4 are
+		// The route table has 140 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 135 {
-			t.Fatalf("%s: checked %d routes, want 135", tc.name, checked)
+		if checked != 136 {
+			t.Fatalf("%s: checked %d routes, want 136", tc.name, checked)
 		}
 	}
 }

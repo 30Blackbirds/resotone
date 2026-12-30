@@ -5,7 +5,6 @@
 // renamed page keeps its place. The items are the draft's: Save and Publish are
 // the window's, as for any field.
 import {
-  GTAlert,
   GTButton,
   GTEmptyState,
   GTIcon,
@@ -16,8 +15,11 @@ import {
   GTTable,
 } from '@grundtone/vue'
 import type { OverflowMenuItem, TableColumn } from '@grundtone/vue'
+import LinkField from '~/components/editor/LinkField.vue'
 import NavigationLink from '~/components/globals/NavigationLink.vue'
-import { linkView, moveItem, newKey, validAddress, type LinkKind, type LinkView, type NavItem, type PageChoice } from '~/utils/globals'
+import type { Field } from '~/composables/useResonans'
+import { useTargets } from '~/composables/useTargets'
+import { moveItem, newKey, validAddress, type NavItem } from '~/utils/globals'
 import { movedText, moveItems } from '~/utils/grundtoneTexts'
 import { track } from '~/utils/telemetry'
 
@@ -25,18 +27,11 @@ const props = defineProps<{ name: string; items: NavItem[]; canEdit: boolean }>(
 const emit = defineEmits<{ 'update:items': [NavItem[]] }>()
 
 const { t } = useT()
-const { editor } = useResonans()
-
-const pages = ref<PageChoice[]>([])
-onMounted(async () => {
-  pages.value = await editor
-    .tree()
-    .then((docs) => docs.map((d) => ({ id: d.id, title: d.title || d.slug, slug: d.slug, status: d.status })))
-    .catch(() => [])
-})
+// The pages of the table and of the item's dialog, each read once.
+useTargets()
 
 // The table's rows, by column; `index` is the item's place, for its menu.
-const rows = computed(() => props.items.map((it, index) => ({ key: it._key, label: it.label, link: linkView(it, pages.value), index })))
+const rows = computed(() => props.items.map((it, index) => ({ key: it._key, label: it.label, link: it.link, index })))
 const columns = computed<TableColumn[]>(() => [
   { key: 'label', label: t('Label') },
   { key: 'link', label: t('Links to') },
@@ -48,51 +43,37 @@ function setItems(next: NavItem[]) {
 }
 
 // --- add and edit ------------------------------------------------------------
-const form = reactive({
-  open: false,
-  index: -1,
-  label: '',
-  kind: 'page' as LinkKind,
-  page: '',
-  url: '',
-  newTab: false,
-  tried: false,
-})
+/** What an item links to, chosen with the field a page's links have. */
+const LINK: Field = { name: 'link', type: 'link', linkKinds: ['page', 'url'], newTab: true }
+const linkLabelId = useId()
+const linkErrorId = useId()
+const form = reactive({ open: false, index: -1, label: '', link: undefined as NavItem['link'] | undefined, tried: false })
 
 function startAdd() {
-  Object.assign(form, { open: true, index: -1, label: '', kind: 'page', page: '', url: '', newTab: false, tried: false })
+  Object.assign(form, { open: true, index: -1, label: '', link: undefined, tried: false })
 }
 function startEdit(i: number) {
-  const it = props.items[i]!
-  Object.assign(form, {
-    open: true,
-    index: i,
-    label: it.label,
-    kind: it.link.kind,
-    page: it.link.kind === 'page' ? it.link.target : '',
-    url: it.link.kind === 'url' ? it.link.target : '',
-    newTab: !!it.link.newTab,
-    tried: false,
-  })
+  const { label, link } = props.items[i]!
+  Object.assign(form, { open: true, index: i, label, link, tried: false })
 }
 
 const labelError = computed(() => (form.tried && !form.label.trim() ? t('Give the item a label.') : ''))
-const pageError = computed(() => (form.tried && form.kind === 'page' && !form.page ? t('Choose a page.') : ''))
-const urlError = computed(() =>
-  form.tried && form.kind === 'url' && !validAddress(form.url) ? t('Enter a web address that starts with https://') : '',
-)
+const linkError = computed(() => {
+  if (!form.tried) return ''
+  if (!form.link?.target) return t('Choose a page or a web address.')
+  return form.link.kind === 'url' && !validAddress(form.link.target) ? t('Enter a web address that starts with https://') : ''
+})
 
 function saveItem() {
   form.tried = true
-  if (labelError.value || pageError.value || urlError.value) return
-  const link: NavItem['link'] = { kind: form.kind, target: form.kind === 'page' ? form.page : form.url.trim() }
-  if (form.newTab) link.newTab = true
+  if (labelError.value || linkError.value) return
+  const changed = { label: form.label.trim(), link: form.link! }
   const next = props.items.slice()
   if (form.index < 0) {
-    next.push({ _key: newKey(props.items), label: form.label.trim(), link })
+    next.push({ _key: newKey(props.items), ...changed })
     track('navigation.item_added', { component: props.name, items: next.length })
   } else {
-    next[form.index] = { ...next[form.index]!, label: form.label.trim(), link }
+    next[form.index] = { ...next[form.index]!, ...changed }
   }
   setItems(next)
   form.open = false
@@ -125,12 +106,11 @@ function onMenu(i: number, item: OverflowMenuItem) {
 </script>
 
 <template>
-  <GTStack gap="md" class="ne">
+  <div class="ne" :class="{ 'ne--menus': canEdit }">
     <GTTable
       v-if="items.length"
       ref="table"
-      class="ne__box"
-      :class="{ 'ne__box--menus': canEdit }"
+      density="compact"
       :columns="columns"
       :rows="rows"
       row-key="key"
@@ -143,7 +123,7 @@ function onMenu(i: number, item: OverflowMenuItem) {
       :announce-move="movedText(t)"
       @reorder="({ from, to }) => move(from, to)"
     >
-      <template #cell-link="{ value }"><NavigationLink :view="value as LinkView" /></template>
+      <template #cell-link="{ value }"><NavigationLink :link="value as NavItem['link']" /></template>
       <template #cell-index="{ value }">
         <GTOverflowMenu
           :items="menu(value as number)"
@@ -155,71 +135,61 @@ function onMenu(i: number, item: OverflowMenuItem) {
     </GTTable>
     <GTEmptyState v-else :heading-level="3" :title="t('No items yet')" :text="t('Add the pages and addresses this navigation links to.')" />
 
-    <button v-if="canEdit" type="button" class="rz-addrow" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add item') }}</button>
+    <button v-if="canEdit" type="button" class="rz-addrow ne__add" @click="startAdd"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add item') }}</button>
 
     <GTModal v-model:open="form.open" :title="form.index < 0 ? t('Add item') : t('Edit item')">
       <GTStack as="form" @submit.prevent="saveItem">
         <GTInput v-model="form.label" :label="t('Label')" name="label" block required :error-text="labelError" />
-        <fieldset class="ne__kind">
-          <legend>{{ t('Links to') }}</legend>
-          <label><input v-model="form.kind" type="radio" name="kind" value="page" /> {{ t('A page') }}</label>
-          <label><input v-model="form.kind" type="radio" name="kind" value="url" /> {{ t('A web address') }}</label>
-        </fieldset>
-        <div v-if="form.kind === 'page'" class="rz-field">
-          <label class="rz-field__label" for="ne-page">{{ t('Page') }}</label>
-          <select id="ne-page" v-model="form.page" class="rz-input" :aria-invalid="!!pageError">
-            <option value="">{{ t('Choose a page') }}</option>
-            <option v-for="p in pages" :key="p.id" :value="p.id">{{ p.title }} · /{{ p.slug }}</option>
-          </select>
-          <p v-if="pageError" class="rz-field__hint ne__error">{{ pageError }}</p>
+        <div class="rz-field" role="group" :aria-labelledby="linkLabelId" :aria-describedby="linkError ? linkErrorId : undefined">
+          <span :id="linkLabelId" class="rz-field__label">{{ t('Links to') }}</span>
+          <LinkField v-model="form.link" :field="LINK" :name="t('Links to')" :gone="t('Choose another page. The site leaves this item out until then.')" />
+          <p v-if="linkError" :id="linkErrorId" class="rz-field__hint ne__error" role="alert">{{ linkError }}</p>
         </div>
-        <GTInput v-else v-model="form.url" :label="t('Web address')" name="url" type="url" block required :error-text="urlError" />
-        <label class="ne__newtab"><input v-model="form.newTab" type="checkbox" /> {{ t('Open in a new tab') }}</label>
-        <GTAlert v-if="form.kind === 'page'" variant="info">{{ t('Items link to pages, so a renamed page keeps its place in the menu') }}</GTAlert>
       </GTStack>
       <template #footer>
         <GTButton variant="outlined" @click="form.open = false">{{ t('Cancel') }}</GTButton>
         <GTButton variant="primary" @click="saveItem">{{ form.index < 0 ? t('Add') : t('Done') }}</GTButton>
       </template>
     </GTModal>
-  </GTStack>
+  </div>
 </template>
 
 <style scoped>
-.ne__box {
+.ne {
+  overflow-x: auto;
   border: 1px solid var(--rz-border);
   border-radius: var(--rz-radius-sm);
 }
 /* A row's menu opens past the edge of the table. On a narrow screen the table
    may be wider than its box, and scrolls in it instead. */
 @media (min-width: 48rem) {
-  .ne__box {
+  .ne,
+  .ne :deep(.table-wrapper) {
     overflow: visible;
   }
 }
-.ne__box :deep(th) {
-  color: var(--rz-text);
+.ne :deep(th) {
+  background: var(--rz-surface-2);
+  color: var(--rz-text-muted);
+  font-size: 12px;
   text-transform: none;
   letter-spacing: normal;
 }
-.ne__box--menus :deep(td:last-child) {
+.ne :deep(td) {
+  font-size: 14px;
+}
+/* Room for what the item links to, with its menu in view. */
+@media (max-width: 47.99rem) {
+  .ne :deep(:is(th, td)) {
+    padding-inline: 6px;
+  }
+}
+.ne--menus :deep(td:last-child) {
   text-align: right;
 }
-.ne__kind {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  gap: var(--space-md, 16px);
-}
-.ne__kind legend {
-  font-weight: 500;
-  margin-bottom: var(--space-xs, 6px);
-}
-.ne__newtab {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.ne__add {
+  width: calc(100% - 32px);
+  margin: 8px 16px 16px;
 }
 .ne__error {
   color: var(--rz-danger);

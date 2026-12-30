@@ -968,7 +968,7 @@ As a Publisher, I want to publish a document, so that visitors see it.
 - A required field is empty: US-R132 (E2E).
 - Publishing a document that is already up to date says "Already published" and does nothing (E2E, API).
 - Publishing fails: the document stays as it was and Studio says so (E2E).
-- A document linking to unpublished pages publishes anyway (E2E). [CLARIFY: see US-R152 C40]
+- A document linking to unpublished pages publishes anyway (E2E). Decided, for a menu see US-R152.
 - Changing a published document directly through the API takes a Publisher; an Editor is refused and saves a draft (API 403).
 - Where pages must be approved first, a page without an approval is not published: US-R166 (API).
 
@@ -1068,7 +1068,7 @@ As a Publisher, I want to take a page off the live site, so that visitors no lon
 - Studio says "Unpublished"; the lamp shows Draft; the delivery API no longer returns the page (E2E, API).
 - Webhooks with the event "Unpublished" are called (Integration).
 - Studio asks first: "Unpublish Midnat Havn?", says that visitors can no longer see it and that the draft stays, and has **Cancel** and **Unpublish** (E2E). Decided.
-- Menus that link to the page: the item is skipped by the site or flagged in Global settings (US-R152). [CLARIFY: C40] (E2E)
+- Menus that link to the page: the item is left out of what the site gets and flagged in Global settings (US-R152) (E2E). Decided.
 - A scheduled publish of the same document is not cancelled by Unpublish; it still runs (Integration). Decided.
 - A Viewer, Reviewer or Editor does not see the item (API 403) (E2E, API).
 - A double-click on **Unpublish** in the confirmation unpublishes once, and the second click selects nothing on the page under the dialog (E2E).
@@ -1292,14 +1292,14 @@ Scenario: A newer version exists
 
 ### US-R150 - Edit the site's general settings
 As an editor, I want to edit the settings that belong to the whole site, so that the site name, logo and contacts are in one place.
-- Menu bar › **Global settings** (and ⌘K › Go to) opens the overlay with the tab **General** (E2E).
+- Menu bar › **Global settings** (and ⌘K › Go to) opens the overlay with the tab **General** (E2E). Decided: the tabs are the first global component that is no navigation, then the navigations, then the rest, each by age.
 - The tab shows the fields of the project's general settings component, for example **Site name**, **Logo** (asset with **Change**), **Contact email**, **Address**, **Footer text** (E2E).
 - The fields are defined by the project in Components (kind Global); none is built in (API).
 - Each global component of the project gets a tab; a new global component gets a tab at once (E2E).
 - **Change** on an asset opens the picker (US-R119) (E2E).
 - Field rules, help text and required marks work as in US-R113 (E2E).
 - A project with no global components shows "No global components yet" and, for an Admin, a link to Components (E2E).
-- Translated fields follow a language menu in the overlay. [CLARIFY: the redesign mentions a language switch; the overlay has none. C54] (E2E)
+- Translated fields follow a language menu in the overlay (E2E). Decided: the menu is in the panel, and is there when the tab has a translated field.
 - An Editor edits; a Viewer reads (E2E, API).
 - The prototype's sample data has one global component only; the tab rule applies to however many the project has (E2E).
 
@@ -1328,10 +1328,10 @@ Scenario: A new global component
 As an editor, I want default SEO values, so that pages without their own still have a title, description and share image.
 - Tab **SEO defaults** shows **Title pattern** (for example `{page} · <site name>`), **Default description** ("Used when a page has no description of its own") and **Default share image** with **Change** (E2E).
 - **Save** and **Publish** store them as in US-R155 (E2E).
-- Resotone only stores the values; the site applies them through the delivery API (API). [CLARIFY: Assumed in the use case. C55]
-- The title pattern's placeholders are documented in the field's help text; an unknown placeholder is refused or left as text. [CLARIFY: C55]
+- Resotone only stores the values; the site applies them through the delivery API (API). Decided.
+- The title pattern's placeholders are documented in the field's help text; an unknown placeholder is left as text (Unit, API). Decided.
 - **Change** on the share image has no action in the prototype; it uses the picker (US-R119) (E2E).
-- The tab exists only if the project has an SEO defaults global component (E2E). [CLARIFY: the prototype's `seo` is Universal, not Global. C56]
+- The tab exists only if the project has an SEO defaults global component (E2E). Decided: it is Global, not Universal.
 
 ```gherkin
 Scenario: Set the default description
@@ -1354,12 +1354,12 @@ As an editor, I want to edit the items of a menu, so that the site's navigation 
 - A navigation tab (for example **Header**) shows its name and the word "navigation", **Rename** (US-R154), and a table of items: grip, **Label**, **Links to** and **More** (E2E).
 - **Links to** shows a page with its slug, or an external address marked "external" (E2E).
 - Dragging an item by its grip reorders it; the order is kept with the draft (E2E). Also possible with the keyboard (move up and down) (E2E).
-- **Add item** adds an item: a label, and a page (chosen from the project's documents) or an address (E2E).
-- **More** on an item: **Edit** and **Remove** (E2E). [CLARIFY: Assumed in the use case. C57]
+- **Add item** adds an item: a label, and a page (found with the search a link field has) or an address, opened in a new tab or not (E2E, Unit).
+- **More** on an item: **Edit** and **Remove** (E2E). Decided: both are in the item's menu.
 - Page links are stored by document id, so a renamed page keeps its place (API).
-- A linked page that is deleted or unpublished: the item is flagged "page is not published" in the table; nothing is removed automatically (E2E). [CLARIFY: C40]
+- A linked page that is unpublished or in the Bin: the item stays and is flagged, "page is not published" or "page is gone", and the site does not get it; it is back on the site with the page. Neither **Save** nor **Publish** is refused for it. A new link to a page that does not exist is refused, and the message names the item (E2E, API, Unit). Decided. A page that could not be read is not called gone (Unit).
 - An external address must be a valid URL (Unit, API).
-- The `navItem` component has `children`, so menus can nest. The table shows a flat list; nesting is not designed. [CLARIFY: C58 nested menus in the first version?]
+- The `navItem` component has `children`, so menus can nest. The table shows a flat list, and a nested item is refused (API). Decided: no nested menus in the first version.
 - The prototype has no action for **Add item**, **More** or dragging; all are built in this story.
 - An empty navigation says "No items yet" with **Add item** (E2E).
 
@@ -1381,7 +1381,7 @@ Scenario: A linked page is unpublished
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Editor.
-- API: the navigation is a global component's draft: `PUT …/globals/{component}/draft`; 422 for a bad address or a link to a document that does not exist.
+- API: the navigation is a global component's draft: `PUT …/globals/{component}/draft`; 422 for a bad address or a new link to a document that does not exist.
 - User feedback: result in the table; "Saved as draft"; empty "No items yet"; errors inline.
 - Activity: `global.draft_saved`.
 - Telemetry and errors: `navigation.item_added`, `navigation.item_removed`, `navigation.reordered` (counts only).
@@ -1390,13 +1390,13 @@ Scenario: A linked page is unpublished
 
 ### US-R153 - Add a navigation
 As a developer, I want to add another navigation, so that the site can have a header, a footer and more menus.
-- **Add navigation** under the tabs opens the dialog "Add navigation" asking for **Name** (for example "Sidebar") with the hint "A new navigation component. The site asks for it by name in the delivery API" (E2E).
+- **Add navigation** under the tabs opens the dialog "Add navigation" asking for **Name** (with "Sidebar" as an example in the empty field) with the hint "A new navigation component. The site asks for it by name in the delivery API" (E2E).
 - **Add** creates it and a new tab appears (E2E, API).
 - **Cancel** and Esc close without creating (E2E).
 - A name that is empty or already taken is refused with a message and the dialog stays open (Unit, API).
-- Only Admin (and Developer role) sees **Add navigation** (Unit, API). [CLARIFY: C59 the button is in an overlay editors use]
-- Each navigation is its own component or an entry of one `navigation` component. [CLARIFY: C60; the redesign and the dialog say "component", the Components sample shows one Global `navigation` with a `name` field]
-- Removing a navigation is not designed. [CLARIFY: C61]
+- Only Admin (and Developer role) sees **Add navigation** (Unit, API). Decided: a Developer and an Admin add, an Admin renames and removes.
+- Each navigation is its own component (API). Decided.
+- **Remove navigation** beside **Rename** removes the open navigation for good, with its draft, history and planned publish, also when its document lies in the Bin. Admin only, and navigations only. Studio asks first: the question names the navigation and says that a site that still asks for it gets nothing. The name is free again. Webhooks get `deleted` when it was published, and nothing when it was not. A navigation that a component's field can hold is not removed, and Studio names the field (E2E, API, Integration, Unit). Decided.
 - The name may be used in a URL by the site, so letters, digits, dashes and underscores are allowed, a letter first (Unit, API).
 
 ```gherkin
@@ -1409,24 +1409,30 @@ Scenario: Name taken
   Given a navigation "Header" exists
   When I enter "Header" in "Add navigation"
   Then I see an error that the name is taken and nothing is added
+
+Scenario: Remove a navigation
+  Given I am an Admin and the navigation "Sidebar" is published
+  When I press "Remove navigation" and confirm
+  Then the tab "Sidebar" is gone
+  And the site gets 404 when it asks for "Sidebar"
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Admin (Assumed).
-- API: `POST …/globals` {name, kind: navigation}; 201; 403; 409 name taken; 422 name not allowed.
+- Role: Developer and Admin to add; Admin to remove.
+- API: `POST …/globals` {name, kind: navigation}; 201; 403; 409 name taken; 422 name not allowed. `DELETE …/globals/{component}`; 204; 403; 404; 409 a field names it; 422 not a navigation.
 - User feedback: spinner on **Add**; the new tab opens; errors inline.
-- Activity: `global.navigation_created`.
-- Telemetry and errors: `global.navigation_created`.
-- Background work: no.
+- Activity: `global.navigation_created`, `global.navigation_removed`.
+- Telemetry and errors: `global.navigation_created`, `global.navigation_removed`.
+- Background work: the `deleted` webhook for a published navigation.
 - PR: resotone 7.
 
 ### US-R154 - Rename a navigation
 As a developer, I want to rename a navigation, so that its name matches what the site asks for.
-- **Rename** on a navigation tab opens a dialog with the current name; the person types a new name and saves (E2E). [CLARIFY: Assumed in the use case; not designed. C62]
+- **Rename** on a navigation tab opens a dialog with the current name; the person types a new name and saves (E2E). Decided.
 - Studio warns: "The site asks for this navigation by name. Change the site as well, or it will stop finding it." and needs a second click to continue (E2E).
 - A name that is empty or taken is refused (Unit, API).
-- The delivery API serves the navigation under the new name from the next publish; the old name no longer answers. Until then only the old name does, the tab shows "Changed" and says so, and the old name stays taken (API, Integration, Unit). [CLARIFY: C62 does the old name redirect for a while?]
-- Admin only (Assumed) (API 403). [CLARIFY: C59]
+- The delivery API serves the navigation under the new name from the next publish; the old name no longer answers. Until then only the old name does, the tab shows "Changed" and says so, and the old name stays taken (API, Integration, Unit). Decided: the old name then gets 404, and does not redirect.
+- Admin only (API 403). Decided. A global component that is no navigation can be renamed through the API, and is `global.renamed` in the activity log.
 - The prototype's **Rename** has no action.
 
 ```gherkin
@@ -1439,7 +1445,7 @@ Scenario: Rename with a warning
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Admin (Assumed).
+- Role: Admin.
 - API: `PATCH …/globals/{component}` {name}; 200; 403; 404; 409 taken.
 - User feedback: warning, then the new tab name; errors inline.
 - Activity: `global.navigation_renamed`.
@@ -1451,11 +1457,11 @@ Scenario: Rename with a warning
 As an editor and a Publisher, I want to save and publish the global settings, so that the whole site uses the new values.
 - **Save** (top right) says "Saved as draft" (E2E, API).
 - **Publish** says "Published"; the delivery API returns the new values (E2E, API).
-- Publishing is for Publisher and above (Assumed); an Editor sees **Save** only (E2E, API 403). [CLARIFY: C63]
+- Publishing is for Publisher and above; an Editor sees **Save** only (E2E, API 403). Decided.
 - Required fields empty block **Publish** as in US-R132; **Save** is allowed (E2E, API).
-- Whether **Save** and **Publish** cover all tabs or only the open one is not stated. [CLARIFY: C64]
-- Global settings has draft and published states but the overlay shows no status lamp, no History and no way to discard. [CLARIFY: C65; add them or not in the first version?]
-- Webhooks "Draft saved" and "Published" are called as for documents (Integration).
+- **Save** and **Publish** cover the open tab only (Unit). Decided.
+- Status lamp, History and **Discard changes** are there from the first version: US-R156. Decided.
+- Webhooks "Draft saved" and "Published" are called as for documents (Integration). Decided: the first save of a global component sends "Draft saved" once, and a save that publishes sends "Published" alone. **Publish** on one that was never saved saves it first (Unit, API).
 - Two people editing the same global settings: as US-R141, with **Reload** and **Keep mine** (API, Unit).
 - Closing the overlay with unsaved changes asks first (US-R101) (E2E).
 - A failed save keeps the person's changes and says so (E2E).
@@ -1481,13 +1487,13 @@ Scenario: Editor cannot publish
 - Background work: yes: webhooks, as US-R131.
 - PR: resotone 7.
 
-### US-R156 - Status, history and language in Global settings (not yet designed)
+### US-R156 - Status, history and language in Global settings
 As an editor, I want global settings to show their status and history and let me switch language, so that they behave like pages.
-- **Not yet designed.** [CLARIFY: C65, C54]
+- The status lamp, History, the language menu and **Discard changes** work on the open tab, as they do on a page (E2E, Unit). Decided.
 - A status lamp for each tab shows Published, Draft or Changed (E2E).
 - A History list per global component with **Restore** as in US-R137 (E2E).
 - A language menu in the overlay for translated fields (E2E).
-- **Discard changes** for a global component with unpublished changes (E2E).
+- **Discard changes** is in the menu under the arrow of **Publish**, for everyone who may edit. It goes back to what is published, also from changes that are not saved. With nothing to discard it is off and says why (E2E, Unit). Decided.
 
 ```gherkin
 Scenario: Lamp on a tab
@@ -1783,7 +1789,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C34 Answered in US-R260: a new technical tag follows on every document, a deleted one is taken off.
 - C38 Answered in US-R130: Studio says so, keeps the changes on screen and offers Try again.
 - C39 Answered in US-R131 and US-R164: an Editor has Send for review where a Publisher has Publish.
-- C40 What happens to menu items that link to an unpublished or deleted page (US-R131, US-R134, US-R152).
+- C40 Answered in US-R152: the item stays and is flagged, and the site does not get it.
 - C41 List all empty required fields or only the first (US-R132).
 - C42 Required fields in other languages (US-R132).
 - C43 Answered in US-R133: the project's time zone, else the person's own.
@@ -1797,18 +1803,18 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C51 Answered in US-R138: "Not published yet".
 - C52 Answered in US-R141: a question with Reload and Keep mine.
 - C53 Answered in US-R141: no.
-- C54 Language switch in Global settings (US-R150, US-R156).
-- C55 SEO defaults: placeholders in the title pattern, stored only (US-R151).
-- C56 The SEO defaults component is Global, not Universal (US-R151).
-- C57 Edit and Remove on a navigation item (US-R152).
-- C58 Nested menu items (US-R152).
-- C59 Who may add and rename navigations (US-R153, US-R154).
-- C60 Is each navigation its own component or an entry of one (US-R153).
-- C61 Removing a navigation (US-R153).
-- C62 Renaming a navigation and the old name (US-R154).
-- C63 Who may publish global settings (US-R155).
-- C64 Save and Publish cover all tabs or one (US-R155).
-- C65 Status lamp, History and Discard for global settings (US-R155, US-R156).
+- C54 Answered in US-R150: a menu in the panel, when the tab has a translated field.
+- C55 Answered in US-R151: stored only; an unknown placeholder stays as text and the site applies them.
+- C56 Answered in US-R151: it is Global.
+- C57 Answered in US-R152: both are in the item's menu.
+- C58 Answered in US-R152: a flat list; a nested item is refused.
+- C59 Answered in US-R153: a Developer and an Admin add, an Admin renames and removes.
+- C60 Answered in US-R153: its own component.
+- C61 Answered in US-R153: an Admin removes it, for good.
+- C62 Answered in US-R154: the old name answers until the next publish, then 404. No redirect.
+- C63 Answered in US-R155: a Publisher and up.
+- C64 Answered in US-R155: the open tab only.
+- C65 Answered in US-R156: all three.
 - C66 Where the documentation and changelog live (US-R160).
 - C67 Who may see the project id in the API dialog (US-R161).
 - C68 Support address missing; "Report a problem" pointing elsewhere; what the issue is filled with (US-R162).

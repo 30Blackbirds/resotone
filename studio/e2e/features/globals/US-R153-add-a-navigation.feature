@@ -39,3 +39,17 @@ Feature: Add a navigation
     And I close the window
     Then the dialog "Add navigation" is closed
     And there is no tab for the new navigation
+
+  @AC-7
+  Scenario: A navigation the site no longer uses is removed for good
+    Given the project has a navigation with three items
+    And the navigation is published
+    And I reload the page
+    When I open the tab of the navigation
+    Then the site gets the navigation
+    When I press "Remove navigation"
+    Then I am asked whether to remove the navigation, by its name
+    And the dialog passes the accessibility check
+    When I press "Remove navigation" in the dialog
+    Then there is no tab for the navigation
+    And the site gets nothing for the navigation

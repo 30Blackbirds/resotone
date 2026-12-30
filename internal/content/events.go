@@ -14,7 +14,8 @@ import (
 //   - published: a document was published, or a published document was edited
 //     (an edit of a published document is live at once).
 //   - unpublished: a published document went back to a draft (rollback).
-//   - deleted: a published document was put in the bin.
+//   - deleted: a published document was put in the bin, or removed with its
+//     component.
 //   - draft_saved: a draft was saved (US-R130), also by a restored version.
 //     Nothing visitors see changed.
 const (
@@ -104,10 +105,14 @@ type Outbox interface {
 func (s *PostgresStore) SetOutbox(o Outbox) { s.outbox = o }
 
 func (s *PostgresStore) emit(ctx context.Context, tx pgx.Tx, typ string, before, d Document) error {
-	if s.outbox == nil {
+	return report(ctx, tx, s.outbox, typ, before, d)
+}
+
+func report(ctx context.Context, tx pgx.Tx, o Outbox, typ string, before, d Document) error {
+	if o == nil {
 		return nil
 	}
-	return s.outbox.Record(ctx, tx, newEvent(ctx, typ, before, d))
+	return o.Record(ctx, tx, newEvent(ctx, typ, before, d))
 }
 
 // SetOutbox makes the in-memory store report its changes to fn, called with

@@ -90,6 +90,14 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
     }
   }
 
+  /** Lets go of a document that is gone, with what was typed in it. */
+  function clear() {
+    doc.value = null
+    current.value = { title: '', slug: '', body: {} }
+    undo.clear()
+    undoTick.value++
+  }
+
   let burst = { of: '', at: 0 }
 
   /** Records the state before a change, `of` the field with this id. */
@@ -152,8 +160,14 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   /** Saves what changed. Returns false when the save did not happen; "Try again"
    *  then runs `again`, the whole action the save was part of. */
   async function save(again: () => unknown = save): Promise<boolean> {
-    if (!doc.value || !dirty.value) return true
+    return !doc.value || !dirty.value || store(again)
+  }
+
+  async function store(again: () => unknown): Promise<boolean> {
+    if (!doc.value) return false
     const patch: DraftInput = draftPatch(saved.value!, current.value)
+    // The first save makes the document, also when nothing is filled in.
+    if (doc.value.version === 0) patch.body = current.value.body
     // The slug here is the last part; the folder is the one the page is in, also
     // when it got another name since.
     if (patch.slug !== undefined) patch.folderId = doc.value.folderId ?? null
@@ -172,9 +186,10 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
     return true
   }
 
-  /** Saves first, then publishes that version. */
+  /** Saves first, then publishes that version. What was never saved, as a
+   *  global can be, is saved as it is. */
   async function publish(again: () => unknown = publish) {
-    if (!(await save(again))) return
+    if (!(await (doc.value?.version === 0 ? store(again) : save(again)))) return
     const sent = current.value
     const r = await run('publish', 'publish', () => api.publish(id(), doc.value?.version))
     if (!r) return
@@ -296,7 +311,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
 
   return {
     doc, current, busy, notice, problems, conflict, refused, slugError, dirty, canUndo, canRedo,
-    load, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
+    load, clear, save, publish, unpublish, discard, restore, schedule, cancelSchedule, resolveConflict,
     renamed, setTags, sendForReview, answerReview,
     setBody, setMeta,
     undo: () => step(undo.undo(current.value)),

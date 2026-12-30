@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // PurgeBin as the app role: only documents in this project's bin that went
@@ -120,5 +121,42 @@ func TestPostgresPurgeSparesADocumentBeingRestored(t *testing.T) {
 	}
 	if d, err := app.Get(ctx, tenant, id); err != nil || d.IsDeleted() {
 		t.Errorf("after both = %+v, %v; want the restored draft", d, err)
+	}
+}
+
+// A type goes with its documents in one transaction: when the outbox refuses
+// or the connection is gone, nothing is removed.
+func TestPostgresPurgeType(t *testing.T) {
+	app, _ := stores(t)
+	log := &eventLog{}
+	out := &txOutbox{log: log, t: t}
+	app.SetOutbox(out)
+	purge := func(ctx context.Context, tenant uuid.UUID, docType string) error {
+		return app.inTx(ctx, tenant, func(tx pgx.Tx) error { return PurgeType(ctx, tx, out, docType) })
+	}
+	runPurgeType(t, app, log, purge)
+
+	ctx, tenant := context.Background(), uuid.New()
+	d := pgDraft(t, app, tenant, "Menu", genreName(0))
+	if _, err := app.Publish(ctx, tenant, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	out.fail = errors.New("outbox down")
+	if err := purge(ctx, tenant, "Menu"); !errors.Is(err, out.fail) {
+		t.Fatalf("purge with a failing outbox = %v", err)
+	}
+	err := app.inTx(ctx, tenant, func(tx pgx.Tx) error {
+		gone, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := PurgeType(gone, tx, out, "Menu"); err == nil {
+			t.Error("PurgeType on a canceled context returned no error")
+		}
+		return errors.New("roll back")
+	})
+	if err == nil {
+		t.Fatal("the transaction was not rolled back")
+	}
+	if got, err := app.Get(ctx, tenant, d.ID); err != nil || got.Status != StatusPublished {
+		t.Fatalf("after two failed removals the document is %+v, %v; want it published", got, err)
 	}
 }

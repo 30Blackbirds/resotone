@@ -47,6 +47,15 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 		t.Fatal(err)
 	}
 	expect("create")
+	// US-R155: a document made by the first save of a draft is a saved draft.
+	first, err := s.Create(ctx, tenant, CreateInput{Type: "General", Slug: "general", Title: "General", Body: body, SavedDraft: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(log.events) != 1 || log.events[0].DocumentID != first.ID || log.events[0].Version != 1 || log.events[0].Editor != "user-1" {
+		t.Fatalf("a first save reported %+v", log.events)
+	}
+	expect("first save", EventDraftSaved)
 	if _, err := s.Update(ctx, tenant, d.ID, UpdateInput{Title: &title}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,6 +215,63 @@ func runDraftEventCases(ctx context.Context, t *testing.T, s Store, live Documen
 	if _, err := ed.Discard(ctx, live.TenantID, live.ID, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// runPurgeType removes a type with its documents on any store (US-R153 AC-7):
+// a live published one is reported as deleted, a draft and one already in the
+// bin are not, and other types and other projects stay.
+func runPurgeType(t *testing.T, s Store, log *eventLog, purge func(ctx context.Context, tenant uuid.UUID, docType string) error) {
+	t.Helper()
+	ctx, tenant, other := context.Background(), uuid.New(), uuid.New()
+	create := func(tenant uuid.UUID, docType, slug string, published bool) uuid.UUID {
+		t.Helper()
+		d, err := s.Create(ctx, tenant, CreateInput{Type: docType, Slug: slug, Title: slug})
+		if err == nil && published {
+			_, err = s.Publish(ctx, tenant, d.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.ID
+	}
+	live, draft, binned := create(tenant, "Menu", "a", true), create(tenant, "Menu", "b", false), create(tenant, "Menu", "c", true)
+	if _, err := s.SoftDelete(ctx, tenant, binned); err != nil {
+		t.Fatal(err)
+	}
+	page, elsewhere := create(tenant, "page", "d", true), create(other, "Menu", "a", true)
+	log.events = nil
+
+	if err := purge(ctx, tenant, "Menu"); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if len(log.events) != 1 || log.events[0].Type != EventDeleted || log.events[0].DocumentID != live {
+		t.Fatalf("reported %+v, want the published one as deleted and no other", log.events)
+	}
+	for _, id := range []uuid.UUID{live, draft, binned} {
+		if _, err := s.Get(ctx, tenant, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Get(removed) = %v, want ErrNotFound", err)
+		}
+	}
+	if _, err := s.Get(ctx, tenant, page); err != nil {
+		t.Errorf("a page went too: %v", err)
+	}
+	if _, err := s.Get(ctx, other, elsewhere); err != nil {
+		t.Errorf("another project's menu went too: %v", err)
+	}
+	log.events = nil
+	if err := purge(ctx, tenant, "Menu"); err != nil || len(log.events) != 0 {
+		t.Errorf("with nothing left = %v, reported %+v", err, log.events)
+	}
+}
+
+func TestMemoryStorePurgeType(t *testing.T) {
+	s := NewMemoryStore()
+	log := &eventLog{}
+	s.SetOutbox(func(_ context.Context, ev Event) { log.events = append(log.events, ev) })
+	runPurgeType(t, s, log, func(ctx context.Context, tenant uuid.UUID, docType string) error {
+		s.PurgeType(ctx, tenant, docType)
+		return nil
+	})
 }
 
 func TestMemoryStoreReportsChangesToWhatIsPublished(t *testing.T) {

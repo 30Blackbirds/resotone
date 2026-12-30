@@ -63,8 +63,8 @@ event: no target gets it by itself, and it is not ticked in a new one.
 | --- | --- |
 | `published` | A document is published. A published document is edited (`PUT` or `PATCH`): an edit of a published document is live at once, so it is a publication. |
 | `unpublished` | A published document goes back to a draft (rollback). |
-| `deleted` | A published document is put in the bin. Deleting it there for good sends nothing more. |
-| `draft_saved` | A draft is saved in the editor, renamed, moved or restored from History, or a document that is not published is edited (`PUT` or `PATCH`). See [Saved drafts](#saved-drafts). |
+| `deleted` | A published document is put in the bin. Deleting it there for good sends nothing more. A published [navigation](../README.md#content-model) that is removed in Global settings sends it too: it does not go through the bin. |
+| `draft_saved` | A draft is saved in the editor, renamed, moved or restored from History, or a document that is not published is edited (`PUT` or `PATCH`). The first save of a global component sends it too, though it makes the document. See [Saved drafts](#saved-drafts). |
 | `test` | An administrator [sent a test](#sending-a-test-event). A target cannot subscribe to it. |
 
 An event names the document that changed and no other. The delivery API also gives other answers

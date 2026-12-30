@@ -2,7 +2,7 @@
 // pure rules of a navigation's items, so they can be tested without Nuxt.
 import type { Field } from '~/composables/useResonans'
 import type { EditorDocument } from '~/utils/editor/types'
-import { TECHNICAL_NAME } from '~/utils/names'
+import { tabLabel, TECHNICAL_NAME } from '~/utils/names'
 
 export interface GlobalComponent {
   id: string
@@ -23,14 +23,12 @@ export interface Global {
   document: EditorDocument
 }
 
-export type LinkKind = 'page' | 'url'
-
 /** One item of a navigation, as stored: a page by its document id, or a web
  *  address. */
 export interface NavItem {
   _key: string
   label: string
-  link: { kind: LinkKind; target: string; newTab?: boolean }
+  link: { kind: 'page' | 'url'; target: string; newTab?: boolean }
 }
 
 /** Why a component cannot have this name, or '' when it can. Names compare
@@ -88,27 +86,18 @@ export function itemsOf(v: unknown): NavItem[] {
   return Array.isArray(v) ? (v as NavItem[]) : []
 }
 
-/** A page a navigation item can link to. */
-export interface PageChoice {
-  id: string
-  title: string
-  slug: string
-  status: string
+/** The globals in the order of their tabs, from the oldest-first the API gives:
+ *  the first that is no navigation, as the general settings are, then the
+ *  navigations, then the rest. */
+export function tabOrder(globals: Global[]): Global[] {
+  const first = globals.find((g) => !g.navigation)
+  const place = (g: Global) => (g === first ? 0 : g.navigation ? 1 : 2)
+  return globals.slice().sort((a, b) => place(a) - place(b))
 }
 
-/** What an item links to, for the table: a page with its slug, an address
- *  marked external, or a page that is gone or not published. */
-export type LinkView =
-  | { kind: 'page'; title: string; slug: string; published: boolean }
-  | { kind: 'missing' }
-  | { kind: 'url'; url: string }
-
-export function linkView(item: NavItem, pages: PageChoice[]): LinkView {
-  if (item.link.kind === 'url') return { kind: 'url', url: item.link.target }
-  const p = pages.find((x) => x.id === item.link.target)
-  if (!p) return { kind: 'missing' }
-  return { kind: 'page', title: p.title, slug: p.slug, published: p.status !== 'draft' }
-}
+/** What a tab and its panel are called: a navigation by its exact name, which
+ *  the site asks for, anything else by its name in words. */
+export const globalLabel = (g: Global): string => (g.navigation ? g.component.name : tabLabel(g.component.name))
 
 /** The tab a link to Global settings opens: the asked one when it exists,
  *  else the first. */

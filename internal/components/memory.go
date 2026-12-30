@@ -153,6 +153,13 @@ func (t *memTx) Delete(id uuid.UUID) error {
 	return ErrNotFound
 }
 
+func (t *memTx) PurgeType(docType string) error {
+	if t.docs != nil {
+		t.docs.PurgeType(t.ctx, t.project, docType)
+	}
+	return nil
+}
+
 // Lock does nothing: this store is for dev and tests, and applies the bodies of
 // one Bodies call at once.
 func (t *memTx) Lock() error { return nil }

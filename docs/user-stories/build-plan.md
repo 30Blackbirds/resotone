@@ -41,7 +41,7 @@ Stories (42): US-R110, US-R111, US-R112, US-R113, US-R114, US-R115, US-R116, US-
 
 ## M7 — resotone 7: Global settings
 Depends on: 3, 6. Global components as tabs, several navigation components.
-Stories (8): US-R150, US-R151, US-R152, US-R153, US-R154, US-R155, US-R156, US-R369.
+Stories (8): US-R150, US-R151, US-R152, US-R153, US-R154, US-R155, US-R156, US-R369. The open questions (C40, C54 to C65) are decided, see the stories.
 
 ## M8 — resotone 8: Components and Lists screens
 Depends on: 3, 4, 5. Field settings per type.

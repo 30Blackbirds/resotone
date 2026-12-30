@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -278,7 +279,8 @@ func TestNavigationItems(t *testing.T) {
 	if !strings.Contains(string(d.Body), page) {
 		t.Fatalf("saved %s", d.Body)
 	}
-	// A bad address or a page that does not exist is refused at save.
+	// A bad address or a new link to a page that does not exist is refused at
+	// save, and the answer names the item.
 	for what, it := range map[string]map[string]any{
 		"bad address":  item("c", menuLabel, "url", "not an address"),
 		"missing page": item("c", menuLabel, "page", uuid.NewString()),
@@ -286,7 +288,7 @@ func TestNavigationItems(t *testing.T) {
 	} {
 		rec := do(t, e.h, http.MethodPut, "/api/v1/globals/Header/draft", tenantA, map[string]any{"body": map[string]any{"items": []any{it}}, "baseVersion": d.Version})
 		wantStatus(t, rec, http.StatusUnprocessableEntity, what)
-		if !strings.Contains(rec.Body.String(), `"problems"`) {
+		if !strings.Contains(rec.Body.String(), `"problems"`) || !strings.Contains(rec.Body.String(), "Item 1 ("+menuLabel+")") {
 			t.Fatalf("%s: %s", what, rec.Body)
 		}
 	}
@@ -300,6 +302,127 @@ func TestNavigationItems(t *testing.T) {
 	// An empty navigation is fine.
 	e.save(t, "Header", map[string]any{"items": []any{}}, d.Version)
 	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/Header/publish", tenantA, nil), http.StatusOK, "publish empty")
+}
+
+// US-R152 (C40): an item whose page went to the bin stays where it is. It stops
+// neither Save nor Publish, but no other item may be given that page.
+func TestAnItemWhosePageIsInTheBin(t *testing.T) {
+	e := newGlobalsEnv(t)
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals", tenantA, map[string]any{"name": "Header", "kind": "navigation"}), http.StatusCreated, "add")
+	page := e.page(t, pageTitle, "midnat-havn")
+	item := func(key, label string) map[string]any {
+		return map[string]any{"_key": key, "label": label, "link": map[string]any{"kind": "page", "target": page, "newTab": true}}
+	}
+	d := e.save(t, "Header", map[string]any{"items": []any{item("a", menuLabel)}}, 0)
+	if _, err := e.docs.SoftDelete(context.Background(), e.tid, uuid.MustParse(page)); err != nil {
+		t.Fatal(err)
+	}
+	d = e.save(t, "Header", map[string]any{"items": []any{item("a", pageTitle)}}, d.Version)
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/Header/publish", tenantA, nil), http.StatusOK, "publish")
+	if !strings.Contains(string(d.Body), page) {
+		t.Fatalf("the item lost its page: %s", d.Body)
+	}
+	rec := do(t, e.h, http.MethodPut, "/api/v1/globals/Header/draft", tenantA, map[string]any{"body": map[string]any{"items": []any{item("a", pageTitle), item("b", menuLabel)}}})
+	wantStatus(t, rec, http.StatusUnprocessableEntity, "a new item with the page")
+	if !strings.Contains(rec.Body.String(), "Item 2 ("+menuLabel+") links to a page that no longer exists") {
+		t.Fatalf("the answer does not name the item: %s", rec.Body)
+	}
+}
+
+// US-R153: a navigation is removed for good with its document, draft and
+// history, and its name is free. The site is told once.
+func TestRemoveANavigation(t *testing.T) {
+	e := newGlobalsEnv(t)
+	var told []string
+	e.docs.SetOutbox(func(_ context.Context, ev content.Event) { told = append(told, ev.Type+" "+ev.DocType) })
+	nav := func(name string) content.EditorDocument {
+		t.Helper()
+		wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals", tenantA, map[string]any{"name": name, "kind": "navigation"}), http.StatusCreated, "add "+name)
+		return e.save(t, name, map[string]any{"items": []any{map[string]any{"_key": "a", "label": menuLabel, "link": map[string]any{"kind": "url", "target": siteAddress}}}}, 0)
+	}
+	remove := func(name string, want int) string {
+		t.Helper()
+		rec := do(t, e.h, http.MethodDelete, "/api/v1/globals/"+name, tenantA, nil)
+		wantStatus(t, rec, want, "remove "+name)
+		return rec.Body.String()
+	}
+	publish := func(name string) {
+		t.Helper()
+		wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals/"+name+"/publish", tenantA, nil), http.StatusOK, "publish "+name)
+	}
+
+	live := nav("Header")
+	publish("Header")
+	e.save(t, "Header", map[string]any{"items": []any{}}, live.Version+1)
+	told = nil
+	remove("Header", http.StatusNoContent)
+	if strings.Join(told, ",") != "deleted Header" {
+		t.Errorf("the site was told %v, want one deleted", told)
+	}
+	if _, err := e.docs.Get(context.Background(), e.tid, live.ID); !errors.Is(err, content.ErrNotFound) {
+		t.Errorf("its document is still there: %v", err)
+	}
+	if got := names(e.list(t)); strings.Join(got, ",") != "General" {
+		t.Errorf("tabs = %v", got)
+	}
+	remove("Header", http.StatusNotFound)
+
+	// The name is free, and the new menu has nothing of the old one.
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/globals", tenantA, map[string]any{"name": "header", "kind": "navigation"}), http.StatusCreated, "add again")
+	if d := e.list(t)[1].Document; d.Version != 0 || string(d.Body) != "{}" {
+		t.Errorf("the new menu starts with %+v", d)
+	}
+	told = nil
+	remove("header", http.StatusNoContent) // never saved
+
+	// One that lies in the bin goes too, and the site was told already.
+	binned := nav("Footer")
+	publish("Footer")
+	if _, err := e.docs.SoftDelete(context.Background(), e.tid, binned.ID); err != nil {
+		t.Fatal(err)
+	}
+	told = nil
+	remove("Footer", http.StatusNoContent)
+	if len(told) != 0 {
+		t.Errorf("a menu nobody saw was reported: %v", told)
+	}
+	if _, err := e.docs.Get(context.Background(), e.tid, binned.ID); !errors.Is(err, content.ErrNotFound) {
+		t.Errorf("the binned document is still there: %v", err)
+	}
+
+	// Anything else is deleted in Components.
+	if body := remove("General", http.StatusUnprocessableEntity); !strings.Contains(body, `"not_a_navigation"`) {
+		t.Errorf("remove General = %s", body)
+	}
+	// While a field names it, it stays (US-R204).
+	nav("Sidebar")
+	e.component(t, "teaser", schema.KindNestable, schema.Field{Name: "menu", Type: schema.TypeReference, Refs: []string{"Sidebar"}})
+	if body := remove("Sidebar", http.StatusConflict); !strings.Contains(body, `"teaser.menu"`) {
+		t.Errorf("remove Sidebar = %s", body)
+	}
+	if n := strings.Count(e.logs.String(), "global.navigation_removed"); n != 3 {
+		t.Errorf("%d audit lines for three removed menus", n)
+	}
+}
+
+// US-R155: the first save of a global is a saved draft; a new page is not.
+func TestTheFirstSaveOfAGlobalIsReported(t *testing.T) {
+	e := newGlobalsEnv(t)
+	var told []string
+	e.docs.SetOutbox(func(_ context.Context, ev content.Event) { told = append(told, ev.Type) })
+	d := e.save(t, "General", map[string]any{"siteName": siteName}, 0)
+	if strings.Join(told, ",") != content.EventDraftSaved {
+		t.Errorf("the first save reported %v", told)
+	}
+	e.save(t, "General", map[string]any{"siteName": otherName}, d.Version)
+	if len(told) != 2 {
+		t.Errorf("the second save reported %v", told[1:])
+	}
+	told = nil
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/documents", tenantA, map[string]any{"type": "page", "slug": "new", "title": pageTitle, "body": map[string]any{}}), http.StatusCreated, "new page")
+	if len(told) != 0 {
+		t.Errorf("a new page reported %v", told)
+	}
 }
 
 func TestRenameANavigation(t *testing.T) {
@@ -326,6 +449,11 @@ func TestRenameANavigation(t *testing.T) {
 	wantStatus(t, do(t, e.h, http.MethodPatch, "/api/v1/globals/Nowhere", tenantA, map[string]any{"name": "Elsewhere"}), http.StatusNotFound, "unknown")
 	if !strings.Contains(e.logs.String(), "global.navigation_renamed") {
 		t.Fatal("no audit line for the rename")
+	}
+	// Another global has its own line in the log.
+	wantStatus(t, do(t, e.h, http.MethodPatch, "/api/v1/globals/General", tenantA, map[string]any{"name": "Site"}), http.StatusOK, "rename General")
+	if log := e.logs.String(); strings.Count(log, "global.navigation_renamed") != 1 || strings.Count(log, "global.renamed") != 1 {
+		t.Errorf("audit lines: %s", log)
 	}
 }
 

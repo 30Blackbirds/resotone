@@ -84,6 +84,8 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 		writeJSON(w, http.StatusConflict, errBody("the component changed since you read it; reload it and make your change again"))
 	case errors.Is(err, components.ErrKindChange):
 		writeJSON(w, http.StatusUnprocessableEntity, errBody("a component's kind cannot be changed after it is created"))
+	case errors.Is(err, components.ErrNotNavigation):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "not_a_navigation", "error": "only a navigation can be removed here; another global component is deleted in Components"})
 	case errors.Is(err, components.ErrFieldDropped):
 		writeJSON(w, http.StatusUnprocessableEntity, errBody(err.Error()))
 	default:

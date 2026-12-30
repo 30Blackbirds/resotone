@@ -372,7 +372,7 @@ func Run(ctx context.Context) error {
 	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
 	registries.Lists = listSvc.Store
 
-	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, registries, logger)
+	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, componentStore, registries, logger)
 	if err != nil {
 		return err
 	}
@@ -885,7 +885,7 @@ func Revision() string { return revision }
 //
 // The content store is told to record its changes in the queue, which is
 // returned for the dispatcher. Nothing is sent from here.
-func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, schemas schema.Source, logger *slog.Logger) (*webhooks.Service, webhooks.Queue, error) {
+func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, comps components.Store, schemas schema.Source, logger *slog.Logger) (*webhooks.Service, webhooks.Queue, error) {
 	var sealer *webhooks.Sealer
 	if key == "" {
 		logger.Info("webhook_secrets_unavailable",
@@ -903,8 +903,10 @@ func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, schem
 	if pool != nil {
 		pgQueue := webhooks.NewPostgresQueue(pool)
 		store, queue = webhooks.NewPostgresStore(pool), pgQueue
-		if pg, ok := docs.(*content.PostgresStore); ok {
-			pg.SetOutbox(pgQueue)
+		for _, st := range []any{docs, comps} {
+			if pg, ok := st.(interface{ SetOutbox(content.Outbox) }); ok {
+				pg.SetOutbox(pgQueue)
+			}
 		}
 	} else {
 		memStore := webhooks.NewMemoryStore()
