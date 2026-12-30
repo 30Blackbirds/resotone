@@ -5,7 +5,7 @@ import { expect, type Page } from '@playwright/test'
 import { band, tour } from '../../test/fake'
 import { seed } from '../support/seed'
 import { Given, Then, When } from '../support/fixtures'
-import { CAMPAIGN, makePage, shortcut, subject, subjects } from './content'
+import { CAMPAIGN, delivered, makePage, shortcut, subject, subjects } from './content'
 import { project } from './globals'
 
 const field = (page: Page, label: string) => page.getByRole('main').getByRole('textbox', { name: new RegExp(`^${label}`) })
@@ -51,6 +51,30 @@ Then('the headline is empty', async ({ page }) => {
 
 Then('the headline is the English one', async ({ page }) => {
   await expect(field(page, 'Headline')).toHaveValue(HEADLINE.en)
+})
+
+// --- A Yes or no that has to be answered (US-R226) -----------------------------
+
+Given('the project has a page that asks whether the concert is sold out', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.component(inst, s, p, CAMPAIGN, 'content_type', [{ name: 'sold_out', type: 'boolean', label: 'Sold out', required: true }])
+  subjects.set(world, await makePage(world, CAMPAIGN, 0, false))
+})
+
+const soldOut = (page: Page, answer: string) => page.getByRole('group', { name: /^Sold out/ }).getByRole('radio', { name: answer, exact: true })
+
+Then('neither Yes nor No is chosen', async ({ page }) => {
+  for (const answer of ['Yes', 'No']) await expect(soldOut(page, answer)).not.toBeChecked()
+})
+
+When('I choose No with the keyboard', async ({ page }) => {
+  await soldOut(page, 'Yes').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(soldOut(page, 'No')).toBeChecked()
+})
+
+Then('the site is told that the concert is not sold out', async ({ world }) => {
+  await expect.poll(async () => (await delivered(world, CAMPAIGN))?.sold_out).toBe(false)
 })
 
 const onPage = (page: Page, words: string) => page.frameLocator('iframe').getByText(words).first()

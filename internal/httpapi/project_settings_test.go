@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -127,7 +128,43 @@ func TestTheProjectsLocales(t *testing.T) {
 // Without a settings store the routes say so.
 func TestProjectSettingsWithoutAStore(t *testing.T) {
 	h := NewRouter(Deps{Store: content.NewMemoryStore()})
-	for _, c := range [][2]string{{http.MethodGet, homePath}, {http.MethodPut, homePath}, {http.MethodGet, "/api/v1/settings/locales"}, {http.MethodPut, "/api/v1/settings/locales"}} {
+	for _, c := range [][2]string{{http.MethodGet, homePath}, {http.MethodPut, homePath}, {http.MethodGet, "/api/v1/settings/locales"}, {http.MethodPut, "/api/v1/settings/locales"}, {http.MethodGet, zonePath}, {http.MethodPut, zonePath}} {
 		wantStatus(t, do(t, h, c[0], c[1], tenantA, map[string]any{}), http.StatusNotImplemented, c[0]+" "+c[1])
 	}
+}
+
+const zonePath = "/api/v1/settings/time-zone"
+
+// The project's time zone: none from the start, only a known name, one per
+// project, and in the audit log.
+func TestTheProjectsTimeZone(t *testing.T) {
+	e := newCompEnv(t)
+	read := func(tenant, want string) {
+		t.Helper()
+		rec := do(t, e.h, http.MethodGet, zonePath, tenant, nil)
+		wantStatus(t, rec, http.StatusOK, "read")
+		if got := decodeInto[timeZoneSetting](t, rec).TimeZone; got != want {
+			t.Errorf("time zone = %q, want %q", got, want)
+		}
+	}
+	read(tenantA, "")
+	rec := do(t, e.h, http.MethodPut, zonePath, tenantA, map[string]any{"timeZone": " Europe/Copenhagen "})
+	wantStatus(t, rec, http.StatusOK, "set")
+	if got := decodeInto[timeZoneSetting](t, rec).TimeZone; got != "Europe/Copenhagen" {
+		t.Errorf("answer = %q", got)
+	}
+	if log := e.logs.String(); !strings.Contains(log, "project.time_zone_set") || !strings.Contains(log, "Europe/Copenhagen") {
+		t.Error("the change is not in the audit log")
+	}
+	for _, unknown := range []string{"Europe/Atlantis", "Local", "+01:00"} {
+		rec := do(t, e.h, http.MethodPut, zonePath, tenantA, map[string]any{"timeZone": unknown})
+		wantStatus(t, rec, http.StatusBadRequest, unknown)
+		if got := decodeInto[map[string]string](t, rec)["code"]; got != "invalid_time_zone" {
+			t.Errorf("%s: code = %q", unknown, got)
+		}
+	}
+	read(tenantA, "Europe/Copenhagen")
+	read(tenantB, "")
+	wantStatus(t, do(t, e.h, http.MethodPut, zonePath, tenantA, map[string]any{"timeZone": ""}), http.StatusOK, "clear")
+	read(tenantA, "")
 }

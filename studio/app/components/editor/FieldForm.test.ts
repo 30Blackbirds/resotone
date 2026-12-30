@@ -8,12 +8,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import type { Field } from '~/composables/useResonans'
+import { useTimeZone } from '~/composables/useTimeZone'
 import { SELECTED_PATH } from '~/utils/fieldLayout'
 import { band, text } from '../../../test/fake'
 
 stubNuxt()
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'en' }) }))
-vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: {} }))
+let timeZone = ''
+vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: {}, timeZone: async () => timeZone }))
 vi.stubGlobal('useChoices', (await import('~/composables/useChoices')).useChoices)
 const FieldForm = (await import('./FieldForm.vue')).default
 
@@ -231,7 +233,35 @@ describe('an Option field', () => {
   })
   it('keeps a stored value that is no longer a choice on screen', () => {
     const w = make([genre], { genre: 'polka' })
-    expect(w.findAll('option').map((o) => o.text())).toEqual(['—', 'rock', 'jazz', 'polka'])
+    expect(w.findAll('option').map((o) => o.text())).toEqual(['—', 'rock', 'jazz', 'polka (no longer a choice)'])
+    expect(w.get('select').attributes('aria-invalid')).toBe('true')
+    expect(make([genre], { genre: 'rock' }).get('select').attributes('aria-invalid')).toBeUndefined()
+  })
+  it('US-R231: shows the names, and stores the value', async () => {
+    const named = { ...genre, optionNames: { rock: { da: 'Rockmusik', en: 'Rock music' }, jazz: { en: 'Jazz music' } } }
+    const w = make([named])
+    expect(w.findAll('option').map((o) => o.text())).toEqual(['—', 'Rock music', 'Jazz music'])
+    await w.get('select').setValue('jazz')
+    expect(w.emitted('update')).toEqual([['genre', 'jazz']])
+  })
+})
+
+describe('US-R227: a date with a time', () => {
+  const at = f('at', { type: 'date', includeTime: true, earliest: '2027-01-01', latest: '2027-01-31' })
+  it('is on the clock of the project, says so, and has the limits of the field', async () => {
+    timeZone = 'Asia/Tokyo'
+    await useTimeZone().load()
+    const w = make([at], { at: '2027-01-15T18:30:00Z' })
+    const input = w.get<HTMLInputElement>('input[type="datetime-local"]')
+    expect(input.element.value).toBe('2027-01-16T03:30')
+    expect(input.attributes()).toMatchObject({ min: '2027-01-01T00:00', max: '2027-01-31T23:59' })
+    expect(w.get(`[id="${input.attributes('aria-describedby')}"]`).text()).toBe('Tokyo time (Asia/Tokyo), as set for the project')
+    await input.setValue('2027-01-16T04:00')
+    expect(w.emitted('update')).toEqual([['at', '2027-01-15T19:00:00.000Z']])
+  })
+  it('without a time is a day, on no clock', () => {
+    const w = make([{ ...at, includeTime: false }], { at: '2027-01-15' })
+    expect(w.text()).not.toContain('time zone')
   })
 })
 

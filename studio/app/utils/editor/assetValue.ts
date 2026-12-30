@@ -29,3 +29,20 @@ export function ownAltPatch(alt: OwnAlt, main: string): AssetPatch {
   const { [main]: mainText, ...others } = alt
   return { ...(mainText ? { alt: mainText } : {}), ...(Object.keys(others).length ? { altTexts: others } : {}) }
 }
+
+export interface FileCount {
+  n: number
+  fewest: number
+  most?: number
+  missing: number
+  over: number
+}
+
+/** How many files a gallery holds against its Fewest and Most, counted as the
+ *  API does (internal/schema/rules.go fileCount). null when nothing limits it,
+ *  or no number can meet both. */
+export function countOf(values: unknown[], fewest = 0, most?: number): FileCount | null {
+  if ((fewest <= 0 && most === undefined) || (most !== undefined && (most < 0 || fewest > most))) return null
+  const n = values.filter(assetIdOf).length
+  return { n, fewest: Math.max(0, fewest), most, missing: Math.max(0, fewest - n), over: Math.max(0, n - (most ?? n)) }
+}

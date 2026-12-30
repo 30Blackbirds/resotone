@@ -291,6 +291,14 @@ func Run(ctx context.Context) error {
 		}
 	}
 
+	componentSvc.Zone = func(ctx context.Context, project uuid.UUID) (*time.Location, error) {
+		return settings.OwnZone(ctx, settingsStore, project)
+	}
+	languages := func(ctx context.Context, project uuid.UUID) ([]string, error) {
+		return settings.Languages(ctx, settingsStore, project, cfg.DefaultLocale)
+	}
+	componentSvc.Languages = languages
+
 	// --- Users: Resotone's own record of who may do what ---
 	var userStore auth.UserStore
 	var userAdmin users.Admin // nil without a database: the user routes answer 501
@@ -479,6 +487,7 @@ func Run(ctx context.Context) error {
 		TrustHeaderWithoutToken: deliveryDevAuth,
 		PreviewSecret:           cfg.PreviewSecret,
 		DefaultLocale:           cfg.DefaultLocale,
+		Languages:               languages,
 		Projects:                projectGate(orgStore),
 		Logger:                  logger,
 	})

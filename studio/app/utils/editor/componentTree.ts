@@ -172,16 +172,19 @@ export function movePlace(body: Body, { slot, index, siblings }: Place, by: -1 |
 export const randomKey = (): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('')
 
-/** A new component with the default values of its fields, as a new document has
- *  its own (US-R222). A component inside it is a new one of its own when it is
- *  added, so nothing is made here that could hold itself. */
-export const newComponent = (type: string, components: Model['components'], key = randomKey()): Component => ({
+/** A new component with the default values of its fields and the one component
+ *  of each Component field, as a new document has its own (US-R222, US-R233).
+ *  One that would hold itself, directly or through others, is left out. */
+export const newComponent = (type: string, components: Model['components'], key = randomKey(), within: string[] = []): Component => ({
   _type: type,
   _key: key,
   ...Object.fromEntries(
-    fieldsOf(type, components)
-      .filter((f) => f.default !== undefined && f.default !== null)
-      .map((f) => [f.name, cloneJson(f.default)]),
+    fieldsOf(type, components).flatMap((f): [string, unknown][] => {
+      if (f.default !== undefined && f.default !== null) return [[f.name, cloneJson(f.default)]]
+      const inside = [...within, type]
+      if (f.type !== 'component' || !f.component || inside.includes(f.component)) return []
+      return [[f.name, newComponent(f.component, components, randomKey(), inside)]]
+    }),
   ),
 })
 

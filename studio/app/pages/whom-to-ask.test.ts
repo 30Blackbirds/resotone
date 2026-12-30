@@ -32,6 +32,7 @@ await stubManage({
   getPreviewSettings: async () => null,
   documentProblems: async () => [],
   locales: async () => [],
+  timeZone: async () => '',
   bodyProblems: async () => [],
   editor: {
     members: async () => [],

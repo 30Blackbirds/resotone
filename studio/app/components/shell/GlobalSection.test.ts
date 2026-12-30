@@ -30,7 +30,7 @@ const role = ref<string | null>('publisher')
 vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1' }), projectOpen: ref(true) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
-vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [{ name: 'column', fields: [{ name: 'heading', type: 'string', useAsTitle: true }] }] }), documentProblems: async () => [], locales: async () => [], bodyProblems: async () => [] }))
+vi.stubGlobal('useResonans', () => ({ editor: { members: async () => [{ id: 'u2', name: person(1).name }] }, schema: async () => ({ blocks: [{ name: 'column', fields: [{ name: 'heading', type: 'string', useAsTitle: true }] }] }), documentProblems: async () => [], timeZone: async () => '', locales: async () => [], bodyProblems: async () => [] }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
 vi.stubGlobal('useMediaOverlay', (await import('~/composables/useMediaOverlay')).useMediaOverlay)
 

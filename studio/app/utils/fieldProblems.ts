@@ -20,10 +20,15 @@ export function rulesBroken(t: Translate, problems: readonly FieldProblem[], fie
   const at = field.i18n ? `${path}.${locale}` : path
   const inside = (p: string) => !holdsComponents(field) && p.startsWith(`${at}.`)
   const saysGone = field.type === 'link' || field.type === 'reference'
+  const says = (p: FieldProblem) => {
+    // What to do about it; which value it is, the field shows itself (US-R231).
+    if (p.rule === 'choice') return t('Pick another choice. The page cannot be published until then.')
+    // The API names the field by its technical name.
+    const named = p.field && p.message.startsWith(`${p.field} `) ? label + p.message.slice(p.field.length) : p.message
+    return apiText(t, named) ?? t('Something in the form is not right. Check it and try again.')
+  }
   const said = problems
     .filter((p) => p.rule !== 'alt' && !(saysGone && p.message.endsWith(' no longer exists')) && (p.path === at || inside(p.path)))
-    // The API names the field by its technical name.
-    .map((p) => (p.field && p.message.startsWith(`${p.field} `) ? label + p.message.slice(p.field.length) : p.message))
-    .map((m) => apiText(t, m) ?? t('Something in the form is not right. Check it and try again.'))
+    .map(says)
   return [...new Set(said)]
 }

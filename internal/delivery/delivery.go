@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +60,9 @@ type Deps struct {
 	TrustHeaderWithoutToken bool
 	PreviewSecret           string // verifies preview tokens; empty disables preview
 	DefaultLocale           string // "" means DefaultLocale
+	// Languages are a project's languages, its main one first. nil: every
+	// project has DefaultLocale alone.
+	Languages func(ctx context.Context, project uuid.UUID) ([]string, error)
 	// Projects answers whether a project was deleted; a deleted project's
 	// content is 404 everywhere. nil serves every project (no database).
 	Projects ProjectGate
@@ -112,16 +116,20 @@ type Handlers struct {
 	projects      ProjectGate
 	previewSecret []byte
 	defaultLocale string
+	languages     func(ctx context.Context, project uuid.UUID) ([]string, error)
 	log           *slog.Logger
 }
 
 // NewRouter builds the delivery handler: published-only read routes wrapped in
 // the service-auth middleware (which resolves the tenant onto the context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, schemas: d.Schemas, assets: d.Assets, projects: d.Projects, previewSecret: []byte(d.PreviewSecret), log: d.Logger}
+	h := &Handlers{store: d.Store, schemas: d.Schemas, assets: d.Assets, projects: d.Projects, previewSecret: []byte(d.PreviewSecret), languages: d.Languages, log: d.Logger}
 	h.defaultLocale = d.DefaultLocale
 	if h.defaultLocale == "" {
 		h.defaultLocale = DefaultLocale
+	}
+	if h.languages == nil {
+		h.languages = func(context.Context, uuid.UUID) ([]string, error) { return []string{h.defaultLocale}, nil }
 	}
 
 	mux := http.NewServeMux()
@@ -170,14 +178,34 @@ func counted(next http.Handler) http.Handler {
 	})
 }
 
+// deliveredFields are fields as a site sees them: a choice is its value, and
+// what editors call it stays in Studio (US-R231).
+func deliveredFields(fields []schema.Field) []schema.Field {
+	out := slices.Clone(fields)
+	for i := range out {
+		out[i].OptionNames, out[i].Of = nil, deliveredFields(out[i].Of)
+	}
+	return out
+}
+
 // deliverySchema is the project's content model for a developer or coding
 // agent (US-R368): every component with its kind and fields, field types and
 // the settings that matter for rendering, and a version that changes with
 // any saved change. The model is the key's project's only; a project with no
-// components answers an empty list. "docTypes" and "blocks" are the shape
+// components answers an empty list. The project's languages are told beside the
+// model and do not move its version. "docTypes" and "blocks" are the shape
 // this route had before components moved to the database, kept for clients
 // that read it.
 func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.tenant(w, r)
+	if !ok {
+		return
+	}
+	languages, err := h.languages(r.Context(), tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
 	reg := schema.FromContext(r.Context())
 	model := reg.Model()
 	type deliveredComponent struct {
@@ -187,7 +215,7 @@ func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
 	}
 	comps := make([]deliveredComponent, 0, len(model))
 	for _, c := range model {
-		fields := c.Fields
+		fields := deliveredFields(c.Fields)
 		if fields == nil {
 			fields = []schema.Field{}
 		}
@@ -216,11 +244,12 @@ func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
 	}
 	blocks := map[string]any{}
 	for _, b := range reg.Blocks() {
-		blocks[b.Name] = map[string]any{"fields": b.Fields}
+		blocks[b.Name] = map[string]any{"fields": deliveredFields(b.Fields)}
 	}
 	h.writeRevalidated(w, r, map[string]any{
 		"version":       base64.RawURLEncoding.EncodeToString(sum[:12]),
 		"defaultLocale": h.defaultLocale,
+		"languages":     languages,
 		"components":    comps,
 		"docTypes":      docTypes,
 		"blocks":        blocks,

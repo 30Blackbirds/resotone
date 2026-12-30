@@ -181,6 +181,7 @@ func (h *Handlers) Routes() []Route {
 		{"DELETE /api/v1/components/{id}/fields/{field}", admin, h.removeComponentField},
 		{"POST /api/v1/components/{id}/fields/{field}/restore", admin, h.restoreComponentField},
 		{"POST /api/v1/components/{id}/fields/{field}/type-preview", admin, h.previewFieldType},
+		{"GET /api/v1/components/{id}/fields/{field}/choices", viewer, h.fieldChoices},
 		{"GET /api/v1/field-types", viewer, h.fieldTypes},
 		// Per-project settings (content profile: enabled doc-types). Changing
 		// them shapes the site: developer and up.

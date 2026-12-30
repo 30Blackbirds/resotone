@@ -8,12 +8,14 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
 // Service is the content model's rules: what a change may do, and what it
@@ -29,6 +31,13 @@ type Service struct {
 	Lists interface {
 		AllEntries(ctx context.Context, project uuid.UUID, list string) ([]lists.Entry, error)
 	}
+	// Zone reads the project's time zone, nil when it has none: a default value
+	// with a time is held against the earliest and latest day there, and a day
+	// that gets a time gets 00:00 there. A nil func: no project has one.
+	Zone func(ctx context.Context, project uuid.UUID) (*time.Location, error)
+	// Languages reads the project's languages, the main one first: the one that
+	// stays when a field is no longer translated. nil: there is none.
+	Languages func(ctx context.Context, project uuid.UUID) ([]string, error)
 }
 
 // Usage says where a component is used (US-R206).
@@ -61,40 +70,20 @@ func (e *ConditionError) Error() string {
 // Is makes errors.Is(err, ErrCondition) hold.
 func (e *ConditionError) Is(target error) bool { return target == ErrCondition }
 
-// TypePreview counts what a field's type change would do to stored values
-// (US-R219).
-type TypePreview struct {
-	Values  int `json:"values"`  // stored values of the field
-	Convert int `json:"convert"` // values that fit the new type as they are
-	Lost    int `json:"lost"`    // values that would be lost, or lose files
-	// Dropped names the files a switch from several files to one takes out;
-	// nil when none is (US-R228).
-	Dropped *Dropped `json:"dropped,omitempty"`
-}
-
-// LossError refuses a change that would lose stored values. A type change is
-// applied only when every value fits the new type; a change of Translated,
-// Include time or several values is applied only when the field holds no
-// values. Only an asset field's values are converted when it takes several
-// files or one again, see ConfirmError.
-type LossError struct {
-	Field   string
-	Setting string // "type", "i18n", "includeTime", "multiple"
-	Preview TypePreview
-}
-
-func (e *LossError) Error() string {
-	return fmt.Sprintf("components: changing %s of %s would lose %d of %d stored value(s)", e.Setting, e.Field, e.Preview.Lost, e.Preview.Values)
-}
-
 // FieldInput is a field in a save. RenamedFrom names the field it was, when
 // its technical name changes; stored values move with it (US-R218).
 type FieldInput struct {
 	schema.Field
 	RenamedFrom string `json:"renamedFrom,omitempty"`
-	// ConfirmDropped is the Confirm of the report of the files that a switch
-	// from several files to one takes out of the field (US-R228).
+	// ConfirmDropped is the Confirm of the report of what a change of type,
+	// Translated or shape takes out of the field (US-R219, US-R220, US-R228).
 	ConfirmDropped string `json:"confirmDropped,omitempty"`
+	// ConfirmRemoved is the Confirm of the report of the choices that go from
+	// the field while documents use them (US-R231).
+	ConfirmRemoved string `json:"confirmRemoved,omitempty"`
+	// ConfirmFilled is the Confirm of the report of the documents that get the
+	// component of a Component field (US-R233).
+	ConfirmFilled string `json:"confirmFilled,omitempty"`
 }
 
 // SaveInput replaces a component's fields in the order given (US-R208,
@@ -103,6 +92,9 @@ type SaveInput struct {
 	Version     int          `json:"version"`
 	Fields      []FieldInput `json:"fields"`
 	ListColumns []string     `json:"listColumns,omitempty"`
+	// TimeZone is that of the person who saves. It says when a day begins where
+	// the project has no time zone of its own.
+	TimeZone string `json:"timeZone,omitempty"`
 }
 
 // List returns the project's components, sorted by name.
@@ -149,8 +141,11 @@ func nameUsed(all []schema.Component, name string, except uuid.UUID) bool {
 // "Add navigation" creates one with its navigation field (US-R153).
 func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, kind schema.Kind, fields ...schema.Field) (schema.Component, error) {
 	c := schema.Component{Name: name, Kind: kind, Fields: append([]schema.Field{}, fields...)}
+	for i, f := range c.Fields {
+		c.Fields[i] = schema.TidyChoices(f)
+	}
 	var out schema.Component
-	listHas, err := s.listValues(ctx, project, c.Fields)
+	inputs, err := s.settingsInputs(ctx, project, c.Fields, nil)
 	if err != nil {
 		return out, err
 	}
@@ -159,7 +154,7 @@ func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, ki
 		if err != nil {
 			return err
 		}
-		if err := schema.CheckSettings(all, c, schema.SettingsInputs{ListHas: listHas}); err != nil {
+		if err := schema.CheckSettings(all, c, inputs); err != nil {
 			return err
 		}
 		if nameUsed(all, name, uuid.Nil) {
@@ -411,16 +406,29 @@ func (s *Service) Delete(ctx context.Context, project, id uuid.UUID) error {
 
 // Save replaces a component's fields (US-R208). Every existing field must be
 // in the input, under its name or renamed (RenamedFrom); a field is deleted
-// only with RemoveField. A type or shape change is applied only when no
-// stored value is lost; an asset field that is switched to one file keeps the
-// first, once the save confirms the files that go.
+// only with RemoveField. A change of type, Translated or shape converts the
+// stored values, once the save confirms what is lost of them. A choice that
+// documents use goes, and a Component field gives documents their component,
+// once the save confirms that.
 func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput) (schema.Component, error) {
 	var out schema.Component
+	in.Fields = slices.Clone(in.Fields)
 	fields := make([]schema.Field, len(in.Fields))
 	for i, f := range in.Fields {
-		fields[i] = f.Field
+		in.Fields[i].Field = schema.TidyChoices(f.Field)
+		fields[i] = in.Fields[i].Field
 	}
-	listHas, err := s.listValues(ctx, project, fields)
+	// What is stored now; when it changes before the transaction, the version
+	// refuses the save.
+	stored, err := s.Get(ctx, project, id)
+	if err != nil {
+		return out, err
+	}
+	inputs, err := s.settingsInputs(ctx, project, fields, resourced(stored, in.Fields))
+	if err != nil {
+		return out, err
+	}
+	conv, err := s.conversion(ctx, project, inputs, in.TimeZone)
 	if err != nil {
 		return out, err
 	}
@@ -451,27 +459,26 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		for _, r := range renames {
 			was[r[1]] = r[0]
 		}
-		if err := schema.CheckSettings(all, c, schema.SettingsInputs{Renamed: was, ListHas: listHas}); err != nil {
+		inputs.Renamed = was
+		if err := schema.CheckSettings(all, c, inputs); err != nil {
 			return err
 		}
-		if err := checkLoss(tx, c, all, in.Fields); err != nil {
+		changes, at := changedFields(old, in.Fields)
+		m := &remodel{
+			c: old, changes: changes, renames: renames, conv: conv,
+			before: schema.Build(all), after: schema.Build(replaced(all, c)),
+			fills: slices.ContainsFunc(c.ActiveFields(), func(f schema.Field) bool { return f.Type == schema.TypeComponent }),
+		}
+		touches, err := m.confirm(tx, in.Fields, at)
+		if err != nil {
 			return err
 		}
-		switched := switchedFields(old, in.Fields)
-		if err := confirmDropped(tx, old, switched); err != nil {
+		if err := confirmRemoved(tx, old, in.Fields, inputs.ListHas); err != nil {
 			return err
 		}
-		if len(renames)+len(switched) > 0 {
-			sc := scope{name: c.Name, root: c.Kind.IsDocument(), nested: c.Kind.IsNestable()}
-			// The history follows a rename. A version in it keeps the files it had
-			// when a field is switched, and is converted when it is restored.
+		if touches || len(renames) > 0 {
 			if err := tx.Bodies(len(renames) > 0, func(b content.Body) (json.RawMessage, bool, error) {
-				return rewrite(b.Raw, func(v any) bool {
-					root := sc
-					root.root = sc.root && b.Type == c.Name
-					fitted := !b.History && fitBody(v, root, switched)
-					return renameKeys(v, root, renames) || fitted
-				})
+				return m.apply(b, observer{})
 			}); err != nil {
 				return err
 			}
@@ -482,29 +489,74 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 	return out, err
 }
 
-// listValues reads the lists that the default values of fields are taken from,
-// and answers which values they have. It runs before the change's transaction:
-// a second connection asked for inside one can wait for itself. A list the
-// project does not have has no values.
-func (s *Service) listValues(ctx context.Context, project uuid.UUID, fields []schema.Field) (func(list, value string) bool, error) {
+// replaced is all with c in the place of the component it is a new form of.
+func replaced(all []schema.Component, c schema.Component) []schema.Component {
+	out := slices.Clone(all)
+	for i := range out {
+		if out[i].ID == c.ID {
+			out[i] = c
+		}
+	}
+	return out
+}
+
+// conversion is how the project's values are converted. person is the time zone
+// of whoever asks, for a project without one.
+func (s *Service) conversion(ctx context.Context, project uuid.UUID, in schema.SettingsInputs, person string) (schema.Conversion, error) {
+	c := schema.Conversion{Zone: in.Zone, ListHas: in.ListHas}
+	if name, err := settings.CheckTimeZone(person); err != nil {
+		return c, &schema.SettingsError{Problems: []schema.SettingProblem{{Setting: "timeZone", Message: err.Error()}}}
+	} else if name != "" && c.Zone == nil {
+		if c.Zone, err = time.LoadLocation(name); err != nil {
+			return c, fmt.Errorf("components: time zone: %w", err)
+		}
+	}
+	if s.Languages == nil {
+		return c, nil
+	}
+	var err error
+	c.Languages, err = s.Languages(ctx, project)
+	return c, err
+}
+
+// settingsInputs reads what the project decides about the settings of fields:
+// its time zone, and the values of the lists that default values are taken from
+// and of the lists named in also. It runs before the change's transaction: a
+// second connection asked for inside one can wait for itself. A list the project
+// does not have has no values.
+func (s *Service) settingsInputs(ctx context.Context, project uuid.UUID, fields []schema.Field, also []string) (schema.SettingsInputs, error) {
+	var in schema.SettingsInputs
+	if s.Zone != nil {
+		zone, err := s.Zone(ctx, project)
+		if err != nil {
+			return in, err
+		}
+		in.Zone = zone
+	}
 	if s.Lists == nil {
-		return nil, nil
+		return in, nil
+	}
+	for _, f := range fields {
+		if len(f.Default) > 0 {
+			also = append(also, f.List)
+		}
 	}
 	values := map[string]map[string]bool{}
-	for _, f := range fields {
-		if f.List == "" || len(f.Default) == 0 || values[f.List] != nil {
+	for _, list := range also {
+		if list == "" || values[list] != nil {
 			continue
 		}
-		entries, err := s.Lists.AllEntries(ctx, project, f.List)
+		entries, err := s.Lists.AllEntries(ctx, project, list)
 		if err != nil && !errors.Is(err, lists.ErrNotFound) {
-			return nil, err
+			return in, err
 		}
-		values[f.List] = make(map[string]bool, len(entries))
+		values[list] = make(map[string]bool, len(entries))
 		for _, e := range entries {
-			values[f.List][e.Value] = true
+			values[list][e.Value] = true
 		}
 	}
-	return func(list, value string) bool { return values[list][value] }, nil
+	in.ListHas = func(list, value string) bool { return values[list][value] }
+	return in, nil
 }
 
 // mergeFields lays the input over the stored fields: the result is the input
@@ -581,59 +633,31 @@ func renamed(names []string, renames [][2]string) []string {
 	return out
 }
 
-// checkLoss refuses a change of type, Translated, Include time or several
-// values that would lose stored values.
-func checkLoss(tx Tx, c schema.Component, all []schema.Component, in []FieldInput) error {
-	old, err := find(all, c.ID)
-	if err != nil {
-		return err
-	}
-	byName := map[string]schema.Field{}
-	for _, f := range old.ActiveFields() {
-		byName[f.Name] = f
-	}
-	for _, fi := range in {
-		src := fi.Name
-		if fi.RenamedFrom != "" {
-			src = fi.RenamedFrom
-		}
-		was, ok := byName[src]
-		if !ok {
-			continue
-		}
-		setting := ""
-		switch {
-		case was.Type != fi.Type:
-			setting = "type"
-		case was.I18n != fi.I18n:
-			setting = "i18n"
-		case was.IncludeTime != fi.IncludeTime:
-			setting = "includeTime"
-		case was.Multiple != fi.Multiple && was.Type != schema.TypeAsset:
-			setting = "multiple"
-		}
-		if setting == "" {
-			continue
-		}
-		p, err := preview(tx, old, was, fi.Field)
-		if err != nil {
-			return err
-		}
-		if setting != "type" && p.Values > 0 {
-			p.Lost, p.Convert = p.Values, 0
-		}
-		if p.Lost > 0 {
-			return &LossError{Field: fi.Name, Setting: setting, Preview: p}
-		}
-	}
-	return nil
+// PreviewInput asks what a field would do to stored values if it were To.
+type PreviewInput struct {
+	To schema.Field
+	// From is how many of the values that lose something are left out: the report
+	// names some of them at a time.
+	From int
+	// TimeZone is as in SaveInput.
+	TimeZone string
 }
 
-// PreviewType counts what changing a field to the given field would do to
-// stored values (US-R219), without changing anything.
-func (s *Service) PreviewType(ctx context.Context, project, id uuid.UUID, field string, to schema.Field) (TypePreview, error) {
+// PreviewType says what changing a field to the given one does to stored values
+// (US-R219), without changing anything.
+func (s *Service) PreviewType(ctx context.Context, project, id uuid.UUID, field string, in PreviewInput) (TypePreview, error) {
 	var p TypePreview
-	err := s.Store.Change(ctx, project, func(tx Tx) error {
+	in.To = schema.TidyChoices(in.To)
+	in.To.Name = field
+	inputs, err := s.settingsInputs(ctx, project, nil, []string{in.To.List})
+	if err != nil {
+		return p, err
+	}
+	conv, err := s.conversion(ctx, project, inputs, in.TimeZone)
+	if err != nil {
+		return p, err
+	}
+	err = s.Store.Change(ctx, project, func(tx Tx) error {
 		all, err := tx.Components()
 		if err != nil {
 			return err
@@ -646,7 +670,14 @@ func (s *Service) PreviewType(ctx context.Context, project, id uuid.UUID, field 
 		if !ok {
 			return ErrFieldNotFound
 		}
-		p, err = preview(tx, c, was, to)
+		m := &remodel{c: c, changes: []schema.Change{{From: was, To: in.To}}, conv: conv, before: schema.Build(all)}
+		r := newLossReport()
+		err = tx.Current(typeOf(c), func(b content.Body) error {
+			_, _, err := m.apply(b, observer{converted: func(_ int, path string, before json.RawMessage, fit schema.Fit) { r.add(b, path, before, fit) }})
+			return err
+		})
+		p = r.preview(in.From)
+		p.TimeZone = m.zoneFor(m.changes[0])
 		return err
 	})
 	return p, err
@@ -659,23 +690,6 @@ func activeField(c schema.Component, name string) (schema.Field, bool) {
 		}
 	}
 	return schema.Field{}, false
-}
-
-func preview(tx Tx, c schema.Component, from, to schema.Field) (TypePreview, error) {
-	var p TypePreview
-	if schema.SwitchesAssets(from, to) {
-		to.Name = from.Name
-		return previewSwitch(tx, c, to)
-	}
-	err := storedValues(tx, c, from.Name, func(_ uuid.UUID, val any) {
-		p.Values++
-		if converts(from, to, val) {
-			p.Convert++
-		} else {
-			p.Lost++
-		}
-	})
-	return p, err
 }
 
 // documentsWithValues counts the documents, in the bin too, whose current
@@ -697,43 +711,13 @@ func storedValues(tx Tx, c schema.Component, field string, fn func(doc uuid.UUID
 // eachStored runs fn over the decoded bodies of the documents and drafts that
 // can hold c, with where c is in each.
 func eachStored(tx Tx, c schema.Component, fn func(b content.Body, v any, s scope)) error {
-	docType := "" // it can be inside any document
-	if !c.Kind.IsNestable() {
-		docType = c.Name
-	}
-	return tx.Current(docType, func(b content.Body) error {
+	return tx.Current(typeOf(c), func(b content.Body) error {
 		var v any
 		if json.Unmarshal(b.Raw, &v) == nil {
-			fn(b, v, scope{name: c.Name, root: c.Kind.IsDocument() && b.Type == c.Name, nested: c.Kind.IsNestable()})
+			fn(b, v, scopeIn(c, b))
 		}
 		return nil
 	})
-}
-
-func isText(t schema.FieldType) bool { return t == schema.TypeString || t == schema.TypeText }
-
-// converts reports whether a stored value fits the new field as it is. Only
-// changes that need no rewrite of the value are offered: Text and Textarea
-// into each other, one choice into text, and text into one choice when the
-// text is one of the choices. Every other change keeps working only on a
-// field with no values.
-func converts(from, to schema.Field, v any) bool {
-	if from.Type == to.Type {
-		return true
-	}
-	if from.I18n != to.I18n {
-		return false
-	}
-	str, isString := v.(string)
-	switch {
-	case isText(from.Type) && isText(to.Type):
-		return true
-	case from.Type == schema.TypeEnum && !from.Multiple && isText(to.Type):
-		return isString
-	case isText(from.Type) && to.Type == schema.TypeEnum && !to.Multiple:
-		return isString && slices.Contains(to.Options, str)
-	}
-	return false
 }
 
 // RemoveField deletes a field from forms, schema and delivery and keeps its
@@ -818,7 +802,7 @@ func shownWhen(c schema.Component, field string) []string {
 }
 
 // AddField appends one field (US-R212). It is Save with the field added.
-func (s *Service) AddField(ctx context.Context, project, id uuid.UUID, f schema.Field) (schema.Component, error) {
+func (s *Service) AddField(ctx context.Context, project, id uuid.UUID, f FieldInput) (schema.Component, error) {
 	c, err := s.Get(ctx, project, id)
 	if err != nil {
 		return schema.Component{}, err
@@ -832,7 +816,7 @@ func (s *Service) AddField(ctx context.Context, project, id uuid.UUID, f schema.
 			return schema.Component{}, ErrFieldTaken
 		}
 	}
-	in.Fields = append(in.Fields, FieldInput{Field: f})
+	in.Fields = append(in.Fields, f)
 	return s.Save(ctx, project, id, in)
 }
 

@@ -254,12 +254,15 @@ func (s *PostgresStore) savedDocument(ctx context.Context, tenantID uuid.UUID, w
 		row := tx.QueryRow(ctx, `
 			select d.id, d.tenant_id, d.dataset, d.type, coalesce(dr.slug, d.slug), coalesce(dr.title, d.title),
 			       coalesce(dr.body, d.body), d.status, d.version, d.published_at, d.created_at,
-			       coalesce(dr.updated_at, d.updated_at), d.deleted_at, d.tags, d.folder_id
+			       coalesce(dr.updated_at, d.updated_at), d.deleted_at, d.tags, d.folder_id,
+			       dr.document_id is not null
 			from resonans_app.documents d
 			left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
 			where d.dataset = $1 and d.deleted_at is null and `+where, append([]any{DefaultDataset}, args...)...)
+		var hasDraft bool
 		var scanErr error
-		d, scanErr = scanDocRow(ctx, row)
+		d, scanErr = scanDocRow(ctx, row, &hasDraft)
+		d.HasDraft = hasDraft
 		return scanErr
 	})
 	return d, err
@@ -271,7 +274,8 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 	}
 	var d Document
 	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := checkModel(ctx, tx); err != nil {
+		body, err := checkModel(ctx, tx, in.Type, in.Body)
+		if err != nil {
 			return err
 		}
 		folder, slug, err := s.folders(ctx, tx).place(in.placement(), in.Slug)
@@ -286,7 +290,7 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 			insert into resonans_app.documents (tenant_id, dataset, type, slug, title, body, status, tags, folder_id)
 			values ($1, $2, $3, $4, $5, $6, 'draft', coalesce($7, '{}'::text[]), $8)
 			returning `+documentColumns,
-			tenantID, DefaultDataset, in.Type, slug, in.Title, []byte(in.Body), in.Tags, folder)
+			tenantID, DefaultDataset, in.Type, slug, in.Title, []byte(body), in.Tags, folder)
 		var scanErr error
 		d, scanErr = scanDocRow(ctx, row)
 		if scanErr != nil {
@@ -308,17 +312,8 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 	if err := in.Validate(); err != nil {
 		return Document{}, err
 	}
-	var body any
-	if in.Body != nil {
-		body = []byte(*in.Body)
-	}
 	var d Document
 	err := s.inWriteTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if in.Body != nil {
-			if err := checkModel(ctx, tx); err != nil {
-				return err
-			}
-		}
 		// The row is locked here, so its status and version hold until commit.
 		st, err := loadState(ctx, tx, id)
 		if err != nil {
@@ -326,6 +321,18 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 		}
 		if err := in.allowed(st.doc); err != nil {
 			return err
+		}
+		var body any
+		if in.Body != nil {
+			docType := st.doc.Type
+			if in.Type != nil {
+				docType = *in.Type
+			}
+			checked, err := checkModel(ctx, tx, docType, *in.Body)
+			if err != nil {
+				return err
+			}
+			body = []byte(checked)
 		}
 		if st.doc.Status == StatusPublished && in.changesPage() {
 			// It would be live at once, so nobody can have approved it.
@@ -397,20 +404,21 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-func scanDoc(ctx context.Context, sc scanner) (Document, error) {
+// scanDoc reads documentColumns, and into more the columns after them.
+func scanDoc(ctx context.Context, sc scanner, more ...any) (Document, error) {
 	var d Document
-	if err := sc.Scan(
+	if err := sc.Scan(append([]any{
 		&d.ID, &d.TenantID, &d.Dataset, &d.Type, &d.Slug, &d.Title,
 		&d.Body, &d.Status, &d.Version, &d.PublishedAt, &d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Tags, &d.FolderID,
-	); err != nil {
+	}, more...)...); err != nil {
 		return Document{}, err
 	}
 	d.Body = readBody(ctx, d.Type, d.Body)
 	return d, nil
 }
 
-func scanDocRow(ctx context.Context, row pgx.Row) (Document, error) {
-	d, err := scanDoc(ctx, row)
+func scanDocRow(ctx context.Context, row pgx.Row, more ...any) (Document, error) {
+	d, err := scanDoc(ctx, row, more...)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Document{}, ErrNotFound

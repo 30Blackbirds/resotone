@@ -47,6 +47,8 @@ export interface FieldTypeInfo {
   translatable: boolean
   translatedByDefault: boolean
   offered: boolean
+  /** The types its values can follow to; to any other they are all lost. */
+  convertsTo: FieldType[]
 }
 
 // A rule of the component that a document breaks. It blocks publishing, not
@@ -136,12 +138,22 @@ function problemLabel(p: Problem, context: ProblemContext): string {
   return field && field.name === p.field ? fieldLabel(field) : defaultLabel(p.field ?? '')
 }
 
+/** A value as Go quotes it (%q), without the quotes. */
+function unquoted(s: string): string {
+  try {
+    return JSON.parse(s) as string
+  } catch {
+    return s.slice(1, -1) // an escape JSON does not have
+  }
+}
+
 // problemText is one line for a problem: which field, and what is wrong. An
 // empty required field is named by its label (US-R132). For other rules the
 // path names the place inside a block ("body[2].heading"); a top-level field
 // shows its label.
 export function problemText(t: Translate, p: Problem, context: ProblemContext = { fields: [] }): string {
-  const says = apiText(t, p.message) ?? t('Something in the form is not right. Check it and try again.')
+  const gone = p.rule === 'choice' && / has ("(?:[^"\\]|\\.)*"), which is not one of the choices$/.exec(p.message)?.[1]
+  const says = gone ? t('{value} is no longer a choice', { value: unquoted(gone) }) : apiText(t, p.message) ?? t('Something in the form is not right. Check it and try again.')
   if (!p.path && !p.field) return says
   if (p.rule === 'required') return t('{field} is required', { field: problemLabel(p, context) })
   const { fields } = context

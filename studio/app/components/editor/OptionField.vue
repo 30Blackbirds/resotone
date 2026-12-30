@@ -8,7 +8,7 @@ const props = defineProps<{ field: Field; modelValue: unknown; labelledBy: strin
 const emit = defineEmits<{ 'update:modelValue': [unknown] }>()
 
 const { t, locale } = useT()
-const choices = useChoices(() => props.field, locale)
+const { choices, isGone } = useChoices(() => props.field, locale)
 const group = useId()
 
 const several = computed(() => !!props.field.multiple)
@@ -20,8 +20,9 @@ const picked = computed<string[]>(() => {
 // by opening the page.
 const shown = computed(() => [
   ...choices.value,
-  ...picked.value.filter((v) => !choices.value.some((c) => c.value === v)).map((v) => ({ value: v, label: v })),
+  ...picked.value.filter((v) => !choices.value.some((c) => c.value === v)).map((v) => ({ value: v, label: isGone(v) ? t('{value} (no longer a choice)', { value: v }) : v })),
 ])
+const wrong = computed(() => picked.value.some(isGone))
 
 function toggle(value: string, on: boolean) {
   const next = shown.value.map((c) => c.value).filter((v) => (v === value ? on : picked.value.includes(v)))
@@ -32,7 +33,7 @@ function toggle(value: string, on: boolean) {
 <template>
   <div v-if="several || field.display === 'radio'" :role="several ? 'group' : 'radiogroup'" :aria-required="(field.required && !several) || undefined" :aria-labelledby="labelledBy">
     <label v-for="c in shown" :key="c.value" class="of__choice">
-      <input v-if="several" type="checkbox" :checked="picked.includes(c.value)" @change="toggle(c.value, ($event.target as HTMLInputElement).checked)" />
+      <input v-if="several" type="checkbox" :aria-invalid="isGone(c.value) || undefined" :checked="picked.includes(c.value)" @change="toggle(c.value, ($event.target as HTMLInputElement).checked)" />
       <input v-else type="radio" :name="group" :checked="picked[0] === c.value" @change="emit('update:modelValue', c.value)" />
       <span>{{ c.label }}</span>
     </label>
@@ -41,6 +42,8 @@ function toggle(value: string, on: boolean) {
   <select
     v-else
     class="rz-input"
+    :class="{ 'of--wrong': wrong }"
+    :aria-invalid="wrong || undefined"
     :aria-required="field.required || undefined"
     :aria-labelledby="labelledBy"
     :value="picked[0] ?? ''"
@@ -52,6 +55,10 @@ function toggle(value: string, on: boolean) {
 </template>
 
 <style scoped>
+.of--wrong,
+.of--wrong:hover {
+  border-color: var(--rz-danger);
+}
 .of__choice {
   display: flex;
   gap: 8px;

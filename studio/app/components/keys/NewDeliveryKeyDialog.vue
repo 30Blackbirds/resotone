@@ -6,6 +6,7 @@ import { GTAlert, GTButton, GTCopyBox, GTDateInput, GTInput, GTModal, GTSelect, 
 import type { DeliveryAccess } from '~/utils/apiKeys'
 import { accessLabel, keyRefusal } from '~/utils/apiKeys'
 import { toInstant } from '~/utils/editor/schedule'
+import { ownZone } from '~/utils/zonedTime'
 import { copyTexts } from '~/utils/grundtoneTexts'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -35,7 +36,7 @@ const accesses = computed(() => (['published', 'preview'] as const).map((value) 
 function expiry(): Date | undefined | null {
   const { day, month, year } = expires.value
   if (!day && !month && !year) return undefined
-  const at = toInstant(expires.value, '23:59')
+  const at = toInstant(expires.value, '23:59', ownZone())
   return at && at.getTime() > Date.now() ? at : null
 }
 

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeAsset is one file the fake lookups know.
@@ -68,6 +69,16 @@ func mustJSON(t *testing.T, s string) any {
 	return v
 }
 
+var copenhagen, newYork = zone("Europe/Copenhagen"), zone("America/New_York")
+
+func zone(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}
+
 func TestCheckValueRules(t *testing.T) {
 	text := Field{Name: "t", Type: TypeString, MinLength: intp(2), MaxLength: intp(3)}
 	num := Field{Name: "n", Type: TypeNumber, Min: floatp(1), Max: floatp(10), Integer: true}
@@ -118,7 +129,15 @@ func TestCheckValueRules(t *testing.T) {
 		{"date ok", date, `"2026-06-01"`, RuleOptions{}, nil},
 		{"date before earliest", date, `"2025-12-31"`, RuleOptions{}, []string{"d earliest"}},
 		{"date after latest", date, `"2027-01-01"`, RuleOptions{}, []string{"d latest"}},
-		{"timestamp read as its UTC day", date, `"2026-01-01T01:00:00+02:00"`, RuleOptions{}, []string{"d earliest"}},
+		// Without a time zone of the project a day is a day in UTC.
+		{"no time zone: the UTC day", date, `"2026-01-01T01:00:00+02:00"`, RuleOptions{}, []string{"d earliest"}},
+		{"the project's day is the first one", date, `"2025-12-31T23:00:00Z"`, RuleOptions{Zone: copenhagen}, nil},
+		{"the project's day is the one before", date, `"2025-12-31T22:59:00Z"`, RuleOptions{Zone: copenhagen}, []string{"d earliest"}},
+		{"the project's day is the last one", date, `"2026-12-31T22:59:00Z"`, RuleOptions{Zone: copenhagen}, nil},
+		{"the project's day is the one after", date, `"2026-12-31T23:00:00Z"`, RuleOptions{Zone: copenhagen}, []string{"d latest"}},
+		{"another project's day", date, `"2027-01-01T04:59:00Z"`, RuleOptions{Zone: newYork}, nil},
+		{"in summer the day starts an hour earlier", Field{Name: "d", Type: TypeDate, Earliest: "2026-06-01"}, `"2026-05-31T22:00:00Z"`, RuleOptions{Zone: copenhagen}, nil},
+		{"a date without a time is that day everywhere", date, `"2026-01-01"`, RuleOptions{Zone: newYork}, nil},
 		{"timestamp inside range", Field{Name: "d", Type: TypeDateTime, Earliest: "2026-01-01"}, `"2026-01-01T09:30:00Z"`, RuleOptions{}, nil},
 		{"unreadable date skipped", date, `"someday"`, RuleOptions{}, nil},
 		{"unreadable range setting ignored", Field{Name: "d", Type: TypeDate, Earliest: "soon"}, `"1999-01-01"`, RuleOptions{}, nil},
@@ -469,5 +488,54 @@ func TestRichTextFormatting(t *testing.T) {
 	unset := Field{Name: "body", Type: TypeRichText}
 	if ps := CheckValue(Empty(), unset, convertText("<h2>x</h2><blockquote>y</blockquote>", true), RuleOptions{}); len(ps) != 0 {
 		t.Errorf("unset formatting reported: %v", ps)
+	}
+}
+
+// US-R228: a field for several files says how many are missing or too many.
+func TestCheckRulesFileCount(t *testing.T) {
+	photos := func(fewest, most *int) Field {
+		return Field{Name: "photos", Type: TypeAsset, Multiple: true, MinItems: fewest, MaxItems: most}
+	}
+	one := photos(intp(2), intp(0))
+	one.Multiple = false
+	required := photos(intp(2), nil)
+	required.Required = true
+	draft := RuleOptions{SkipRequired: true}
+	tests := map[string]struct {
+		f    Field
+		body string
+		opt  RuleOptions
+		want string
+	}{
+		"too few":                  {photos(intp(3), nil), `{"photos":["a"]}`, RuleOptions{}, "minItems photos needs more files: 2 missing (at least 3)"},
+		"none, not required":       {photos(intp(1), nil), `{}`, RuleOptions{}, "minItems photos needs more files: 1 missing (at least 1)"},
+		"an empty list":            {photos(intp(1), nil), `{"photos":[]}`, RuleOptions{}, "minItems photos needs more files: 1 missing (at least 1)"},
+		"none, required":           {required, `{}`, RuleOptions{}, "required photos is required"},
+		"too many":                 {photos(nil, intp(1)), `{"photos":["a","b",{"asset":"c"}]}`, RuleOptions{}, "maxItems photos has too many files: 2 over (at most 1)"},
+		"a place without a file":   {photos(intp(2), intp(2)), `{"photos":["a","",{"asset":"b"},{"alt":"x"}]}`, RuleOptions{}, ""},
+		"one file from before":     {photos(intp(2), nil), `{"photos":"a"}`, RuleOptions{}, "minItems photos needs more files: 1 missing (at least 2)"},
+		"no numbers":               {photos(nil, nil), `{"photos":["a","b"]}`, RuleOptions{}, ""},
+		"while typing, none yet":   {photos(intp(1), nil), `{}`, draft, ""},
+		"while typing, too many":   {photos(nil, intp(1)), `{"photos":["a","b"]}`, draft, "maxItems photos has too many files: 1 over (at most 1)"},
+		"one file: no rule":        {one, `{"photos":"a"}`, RuleOptions{}, ""},
+		"numbers nothing can meet": {photos(intp(3), intp(1)), `{"photos":["a","b"]}`, RuleOptions{}, ""},
+		"a most below zero":        {photos(nil, intp(-1)), `{"photos":["a"]}`, RuleOptions{}, ""},
+		"a fewest below zero":      {photos(intp(-1), nil), `{}`, RuleOptions{}, ""},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := Build([]Component{{Name: "album", Kind: KindContentType, Fields: []Field{tc.f}}})
+			ps, err := CheckRules(r, "album", json.RawMessage(tc.body), tc.opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, p := range ps {
+				got = append(got, p.Rule+" "+p.Message)
+			}
+			if s := strings.Join(got, "; "); s != tc.want {
+				t.Errorf("problems = %q, want %q", s, tc.want)
+			}
+		})
 	}
 }

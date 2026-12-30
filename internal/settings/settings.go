@@ -45,6 +45,11 @@ type Store interface {
 	ApprovalRequired(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// SetApprovalRequired turns it on or off.
 	SetApprovalRequired(ctx context.Context, tenantID uuid.UUID, on bool) error
+	// TimeZone returns the IANA name of the project's time zone ("" = none).
+	TimeZone(ctx context.Context, tenantID uuid.UUID) (string, error)
+	// SetTimeZone replaces it. Callers check it first (CheckTimeZone); ""
+	// clears it.
+	SetTimeZone(ctx context.Context, tenantID uuid.UUID, name string) error
 }
 
 // languageTag is the form of a language tag (BCP 47), like "da" or "pt-BR".
@@ -75,6 +80,22 @@ func CheckLocales(in []string) ([]string, error) {
 		return nil, ErrInvalidLocales
 	}
 	return out, nil
+}
+
+// Languages are a project's languages, its main one first: the installation's,
+// unless the project has languages of its own without it.
+func Languages(ctx context.Context, s Store, project uuid.UUID, installation string) ([]string, error) {
+	own, err := s.Locales(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	if i := slices.Index(own, installation); i > 0 {
+		own = slices.Insert(slices.Delete(slices.Clone(own), i, i+1), 0, installation)
+	}
+	if len(own) == 0 {
+		return []string{installation}, nil
+	}
+	return own, nil
 }
 
 // ErrInvalidPreviewURL is returned by ValidatePreviewURL.

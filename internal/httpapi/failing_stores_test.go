@@ -262,6 +262,10 @@ func (failingSettings) ApprovalRequired(context.Context, uuid.UUID) (bool, error
 	return false, errStoreDown
 }
 
+func (failingSettings) TimeZone(context.Context, uuid.UUID) (string, error) { return "", errStoreDown }
+
+func (failingSettings) SetTimeZone(context.Context, uuid.UUID, string) error { return errStoreDown }
+
 func (failingSettings) SetApprovalRequired(context.Context, uuid.UUID, bool) error {
 	return errStoreDown
 }
@@ -438,6 +442,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/settings/preview":                   `{"previewUrl":""}`,
 		"PUT /api/v1/settings/home":                      `{"documentId":null}`,
 		"PUT /api/v1/settings/locales":                   `{"locales":["en"]}`,
+		"PUT /api/v1/settings/time-zone":                 `{"timeZone":"Europe/Copenhagen"}`,
 		"PUT /api/v1/settings/approval":                  `{"required":true}`,
 		"POST /api/v1/documents":                         `{"type":"post","slug":"x","title":"x","body":{}}`,
 		"PUT /api/v1/documents/{id}":                     `{"title":"x"}`,
@@ -512,8 +517,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 127 {
-		t.Fatalf("checked %d store routes, want 127 (133 routes, 6 not walked here)", checked)
+	if checked != 130 {
+		t.Fatalf("checked %d store routes, want 130 (136 routes, 6 not walked here)", checked)
 	}
 }
 

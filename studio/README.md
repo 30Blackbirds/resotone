@@ -96,7 +96,8 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
 - `app/utils/editor/componentTree.ts` — where the components of a body are, and adding, moving,
   copying and removing one. Pure functions; a component is known by its `_key`, never by its place.
 - `app/composables/useComponentEditor.ts` — the selection, the limits of a field (**Fewest** and
-  **Most**) and what a change says. Every change is one step of `useDraftEditor`'s undo.
+  **Most**) and what a change says. Every change is one step of `useDraftEditor`'s undo. A gallery
+  of files has the same two limits; `components/editor/AssetGallery.vue` says how many there are.
 - `app/utils/editor/undo.ts` — the steps back, for the page and for one field of it. They reach back
   to when the page was opened, past a save too. `useEditorHistory.ts` decides what ⌘Z is about: the
   field with the cursor first, then the page. A box whose text is not in the document has
@@ -107,8 +108,12 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
   The API is asked (`POST /api/v1/problems`), so no rule is written in Studio.
 - `app/components/editor/TextCount.vue` — the count under a text with a longest length, in code
   points as the API counts. It is read aloud when typing pauses.
-- `app/utils/zonedTime.ts` — which clock a date with time is typed in: the browser's. The page and the
-  default value of a field both ask here.
+- `app/composables/useTimeZone.ts` — the clock a date with time is shown and typed on: the project's
+  time zone, or the browser's when the project has none. The page, the default value of a field and
+  Publish later all ask here. `app/utils/zonedTime.ts` does the arithmetic, and `ZoneNote.vue` names
+  the zone under the box.
+- `app/utils/choices.ts` — the name of a typed choice: in the language of Studio, else in the main
+  language, else its value.
 - `app/components/editor/ComponentPanel.vue` — the path, the buttons and the fields of the selected
   component. `ComponentList.vue` is a field that holds components, `LayersPanel.vue` the tree.
 - `app/components/editor/PageTree.vue` — the pages of the project. What was searched for, the

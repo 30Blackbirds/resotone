@@ -14,6 +14,8 @@ const home = (documentId: string | null, source: HomePage['source'], i?: number)
 const api = {
   homePage: vi.fn(async () => home(null, 'slug', 0)),
   setHomePage: vi.fn(async (id: string | null) => home(id, 'setting', 1)),
+  timeZone: vi.fn(async () => 'Europe/Copenhagen'),
+  setTimeZone: vi.fn(async (z: string) => z),
   locales: vi.fn(async () => ['da']),
   setLocales: vi.fn(async (l: string[]) => l),
   editor: { tree: async () => pages },
@@ -125,4 +127,26 @@ it('takes languages with commas or spaces between, each once, and says what it d
   await w.get('form').trigger('submit')
   await flushPromises()
   expect(api.setLocales).toHaveBeenCalledExactlyOnceWith(['da', 'en-GB'])
+})
+
+it('US-R041: saves the time zone, and says first what that does', async () => {
+  const w = await open()
+  expect(w.text()).not.toContain('No stored time is changed')
+  const box = w.get('[role="combobox"]')
+  await box.setValue('lisbon')
+  await box.trigger('keydown', { key: 'Enter' })
+  expect(w.text()).toContain('No stored time is changed, and the site gets the same times as before.')
+  expect(w.text()).toContain('what is 19:30 in Copenhagen is shown as 18:30 in Lisbon. Pages that are planned go live at the same moment.')
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.setTimeZone).toHaveBeenCalledExactlyOnceWith('Europe/Lisbon')
+  expect(api.setLocales).not.toHaveBeenCalled()
+  expect(w.text()).not.toContain('No stored time is changed')
+
+  await w.get('[aria-label="Clear the time zone"]').trigger('click')
+  expect(w.text()).toContain('Each person sees them in their own time zone.')
+  api.setTimeZone.mockRejectedValueOnce({ statusCode: 400, data: { code: 'invalid_time_zone' } })
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(w.text()).toContain('The server does not know this time zone. Choose another city.')
 })

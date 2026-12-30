@@ -15,6 +15,7 @@ type tenantSettings struct {
 	locales      []string
 	homePage     uuid.UUID
 	approval     bool
+	timeZone     string
 }
 
 // MemoryStore is the in-memory Store for dev/tests.
@@ -83,4 +84,12 @@ func (m *MemoryStore) ApprovalRequired(_ context.Context, tenantID uuid.UUID) (b
 
 func (m *MemoryStore) SetApprovalRequired(_ context.Context, tenantID uuid.UUID, on bool) error {
 	return m.change(tenantID, func(r *tenantSettings) { r.approval = on })
+}
+
+func (m *MemoryStore) TimeZone(_ context.Context, tenantID uuid.UUID) (string, error) {
+	return m.read(tenantID).timeZone, nil
+}
+
+func (m *MemoryStore) SetTimeZone(_ context.Context, tenantID uuid.UUID, name string) error {
+	return m.change(tenantID, func(r *tenantSettings) { r.timeZone = name })
 }

@@ -3,19 +3,25 @@
 // The first two settings of Rules are the same for every type; the rest are
 // what the type needs. Every change goes to the component's draft, so another
 // field can be opened without losing it.
-import { GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIconButton, GTInput, GTModal, GTSelect, GTStack, GTTabPanel, GTTabs, GTTextarea } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCheckbox, GTCheckboxGroup, GTCluster, GTIconButton, GTInput, GTModal, GTSelect, GTStack, GTTabPanel, GTTabs } from '@grundtone/vue'
 import type { Field, FieldType } from '~/composables/useResonans'
 import type { List } from '~/composables/useLists'
 import { conditionChoices, groupChoices, titleState, type DraftField } from '~/utils/componentDraft'
 import { useContentLanguages } from '~/composables/useContentLanguages'
+import { useTimeZone } from '~/composables/useTimeZone'
+import ZoneNote from '~/components/editor/ZoneNote.vue'
+import ChoiceRows from '~/components/model/ChoiceRows.vue'
 import { defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
 import { groupLabel, groupOf } from '~/utils/fieldLayout'
 import { assetKinds, DEFAULT_LINK_KINDS, formats, linkKinds, typeLabels } from '~/utils/fieldOptions'
+import { languageName } from '~/utils/media'
 import { fromClock, toClock } from '~/utils/zonedTime'
 
 const props = defineProps<{
   draft: DraftField[]
   field: DraftField
+  /** The component as it is saved. */
+  component: ModelComponent
   types: FieldTypeInfo[]
   components: ModelComponent[]
   lists: List[]
@@ -26,6 +32,8 @@ const props = defineProps<{
   busy?: boolean
   /** What is wrong with a setting, by its name, after a refused save. */
   errors: Record<string, string>
+  /** How many values documents hold in the field. */
+  values: number
 }>()
 const emit = defineEmits<{
   change: [change: Partial<Field>]
@@ -48,19 +56,14 @@ const tabs = computed(() => [
 const info = computed(() => props.types.find((x) => x.type === f.value.type))
 const change = (c: Partial<Field>) => emit('change', c)
 
-// A choice that only opens a dialog (another type, a new group) leaves the
-// drop-down on it, though the field has not changed: it goes back until it has.
+// The choice that only opens a dialog (a new group) leaves the drop-down on it,
+// though the field has not changed: it goes back until it has.
 const root = ref<HTMLElement | null>(null)
 async function settle(name: string, value: () => string) {
   await nextTick()
   const el = root.value?.querySelector<HTMLSelectElement>(`select[name="${name}"]`)
   if (el) el.value = value()
 }
-function chooseType(to: string) {
-  emit('type', to as FieldType)
-  void settle('field-type', () => f.value.type)
-}
-
 // Text boxes give strings: an empty one is no limit, anything else a number.
 const text = (v: unknown) => (v === undefined || v === null ? '' : String(v))
 function number(name: 'minLength' | 'maxLength' | 'min' | 'max' | 'minItems' | 'maxItems', v: string) {
@@ -68,10 +71,31 @@ function number(name: 'minLength' | 'maxLength' | 'min' | 'max' | 'minItems' | '
   change({ [name]: v.trim() === '' || Number.isNaN(n) ? undefined : n })
 }
 
-// The types to choose: those offered for new fields, and the field's own.
-const typeOptions = computed(() =>
-  props.types.filter((x) => x.offered || x.type === f.value.type).map((x) => ({ value: x.type, label: labels.value[x.type] ?? x.label })),
-)
+// The types to choose: those offered for new fields, the field's own and the
+// one it is saved with. Once it has values, those that would lose them all are
+// a group of their own.
+const saved = computed(() => props.component.fields.find((x) => x.name === f.value.was && !x.removed))
+const typeOptions = computed(() => {
+  const all = props.types
+    .filter((x) => x.offered || x.type === f.value.type || x.type === saved.value?.type)
+    .map((x) => ({ value: x.type, label: labels.value[x.type] ?? x.label }))
+  const from = saved.value && props.types.find((x) => x.type === saved.value!.type)
+  if (!from || !props.values) return all
+  const follows = (type: FieldType) => type === from.type || from.convertsTo.includes(type)
+  const groups = [
+    { label: t('Values can follow'), options: all.filter((x) => follows(x.value)) },
+    { label: props.values === 1 ? t('The 1 value would be lost') : t('All {n} values would be lost', { n: props.values }), options: all.filter((x) => !follows(x.value)) },
+  ]
+  return groups.filter((g) => g.options.length)
+})
+// Translated on loses nothing, so it is said here and not asked about.
+const becomesTranslated = computed(() => !!props.values && !!f.value.i18n && !!saved.value && !saved.value.i18n && saved.value.type === f.value.type)
+const translatedSays = computed(() => {
+  const language = languageName(main.value, locale.value)
+  return props.values === 1
+    ? t('Nothing is lost: the 1 value becomes {language}, and other languages show the {language} text until they are translated.', { language })
+    : t('Nothing is lost: the {n} values become {language}, and other languages show the {language} text until they are translated.', { n: props.values, language })
+})
 
 // --- rules --------------------------------------------------------------------
 // The last box that is on cannot be turned off: a field that allows nothing
@@ -97,31 +121,20 @@ const sources = computed(() => [
   ...props.lists.map((l) => ({ value: l.name, label: t('The list "{name}"', { name: l.name }) })),
   { value: TYPED, label: t('Choices typed here') },
 ])
-const setSource = (v: string) => change(v === TYPED ? { list: undefined, default: undefined } : { list: v, options: undefined, default: undefined })
-// One choice per line. Lines are kept as typed while typing; what is stored
-// has no empty ones.
-const typedChoices = ref('')
-watch(
-  () => f.value.key,
-  () => (typedChoices.value = (f.value.options ?? []).join('\n')),
-  { immediate: true },
-)
-function setChoices(v: string) {
-  typedChoices.value = v
-  change({ options: v.split('\n').map((x) => x.trim()).filter(Boolean) })
-}
+const setSource = (v: string) => change(v === TYPED ? { list: undefined, default: undefined } : { list: v, options: undefined, optionNames: undefined, default: undefined })
 // Several choices are check boxes or a drop-down; one is radio buttons or one.
 const displays = computed(() => [
   { value: 'dropdown', label: t('Dropdown') },
   f.value.multiple ? { value: 'checkboxes', label: t('Checkboxes') } : { value: 'radio', label: t('Radio buttons') },
 ])
-const choices = useChoices(() => f.value, locale)
+const { choices } = useChoices(() => f.value, locale)
 
 const FURTHER: FieldType[] = ['string', 'text', 'richtext', 'number', 'date', 'asset', 'enum', 'link', 'reference', 'blocks', 'component', 'mediaEmbed']
 
 // The default is one value; a translated field gets it in every language.
-const { languages, load: loadLanguages } = useContentLanguages()
-onMounted(loadLanguages)
+const { languages, main, load: loadLanguages } = useContentLanguages()
+const { zone, range, load: loadZone } = useTimeZone()
+onMounted(() => Promise.all([loadLanguages(), loadZone()]))
 const WITH_DEFAULT: FieldType[] = ['string', 'text', 'richtext', 'number', 'boolean', 'date', 'enum']
 const defaultText = computed(() => {
   const d = f.value.default
@@ -139,6 +152,8 @@ function asDefault(v: string, f: Pick<Field, 'type' | 'i18n' | 'multiple'>): unk
 const setDefault = (v: string) => change({ default: asDefault(v, f.value) })
 // A default has the shape of the field, so it follows Translated and Several.
 const setShape = (c: Partial<Field>) => change({ ...c, default: asDefault(defaultText.value, { ...f.value, ...c }) })
+/** One file has no fewest and no most, so they go with Several files. */
+const setSeveral = (on: boolean) => change({ multiple: on, ...(!on && { minItems: undefined, maxItems: undefined }) })
 const defaultOptions = computed(() => [
   { value: '', label: t('None') },
   ...(f.value.type === 'boolean'
@@ -232,7 +247,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               :label="t('Type')"
               :help-text="t('Changing the type converts values where it can, and shows you first what is lost')"
               :error-text="errors.type"
-              @update:model-value="chooseType"
+              @update:model-value="emit('type', $event as FieldType)"
             />
             <GTInput
               :model-value="f.help ?? ''"
@@ -254,6 +269,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               :help-text="t('Each language gets its own value. Off: one value for all languages')"
               @update:model-value="setShape({ i18n: $event })"
             />
+            <GTAlert v-if="becomesTranslated" variant="info">{{ translatedSays }}</GTAlert>
           </GTStack>
         </fieldset>
       </GTTabPanel>
@@ -283,8 +299,9 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               />
               <div v-else-if="f.type === 'date'" class="fs__native">
                 <label :for="`${uid}-default`">{{ t('Default value') }}</label>
-                <input v-if="f.includeTime" :id="`${uid}-default`" key="time" class="rz-input" type="datetime-local" :value="toClock(defaultText)" @input="setDefault(fromClock(($event.target as HTMLInputElement).value))" />
+                <input v-if="f.includeTime" :id="`${uid}-default`" key="time" class="rz-input" type="datetime-local" :value="toClock(defaultText, zone)" v-bind="range(f)" @input="setDefault(fromClock(($event.target as HTMLInputElement).value, zone))" />
                 <input v-else :id="`${uid}-default`" key="day" class="rz-input" type="date" :value="defaultText" @input="setDefault(($event.target as HTMLInputElement).value)" />
+                <ZoneNote v-if="f.includeTime" />
                 <p v-if="errors.default" class="rz-field__hint fs__error">{{ errors.default }}</p>
                 <p v-else class="rz-field__hint">{{ t('Filled in on new documents') }}</p>
               </div>
@@ -347,12 +364,12 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
                 :help-text="projectAlt ? t('Required by the project') : undefined"
                 @update:model-value="change({ requireAlt: $event })"
               />
-              <GTCheckbox :model-value="!!f.multiple" name="multiple" :disabled="!canEdit" :label="t('Several files')" :help-text="t('Turns the field into a gallery')" @update:model-value="change({ multiple: $event })" />
+              <GTCheckbox :model-value="!!f.multiple" name="multiple" :disabled="!canEdit" :label="t('Several files')" :help-text="t('Turns the field into a gallery')" @update:model-value="setSeveral" />
             </template>
 
             <template v-else-if="f.type === 'enum'">
               <GTSelect placeholder="" :model-value="source" :options="sources" name="choices-from" :disabled="!canEdit" :label="t('Choices come from')" :help-text="t('Lists are shared between fields and edited under Lists')" :error-text="errors.list" @update:model-value="setSource" />
-              <GTTextarea v-if="!f.list" :model-value="typedChoices" name="choices" block :rows="4" :disabled="!canEdit" :label="t('Choices')" :help-text="t('One on each line')" :error-text="errors.options" @update:model-value="setChoices" />
+              <ChoiceRows v-if="!f.list" :field="f" :component="component" :languages="languages" :main="main" :can-edit="canEdit" :error-text="errors.options" @change="change" />
               <GTCheckbox :model-value="!!f.multiple" name="multiple" :disabled="!canEdit" :label="t('Allow several choices')" @update:model-value="setShape({ multiple: $event, display: undefined })" />
               <GTSelect placeholder="" :model-value="f.display ?? 'dropdown'" :options="displays" name="display" :disabled="!canEdit" :label="t('Show as')" :error-text="errors.display" @update:model-value="change({ display: $event as Field['display'] })" />
             </template>
@@ -364,17 +381,16 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
 
             <GTCheckboxGroup v-else-if="f.type === 'reference'" :model-value="f.refs ?? (f.ref ? [f.ref] : [])" name="refs" :options="contentTypes" :disabled="!canEdit" :label="t('Content types')" :error-text="errors.refs" @update:model-value="change({ refs: $event, ref: undefined })" />
 
-            <template v-else-if="f.type === 'blocks'">
-              <GTCheckboxGroup :model-value="f.allow ?? []" name="allow" :options="nestable" :disabled="!canEdit" :label="t('Allowed components')" :help-text="allowHelp" :error-text="errors.allow" @update:model-value="change({ allow: $event })" />
-              <div class="fs__pair">
-                <GTInput :model-value="text(f.minItems)" name="min-items" type="number" block placeholder="0" :disabled="!canEdit" :label="t('Fewest')" :error-text="errors.minItems" @update:model-value="number('minItems', $event)" />
-                <GTInput :model-value="text(f.maxItems)" name="max-items" type="number" block :placeholder="t('No limit')" :disabled="!canEdit" :label="t('Most')" :error-text="errors.maxItems" @update:model-value="number('maxItems', $event)" />
-              </div>
-            </template>
+            <GTCheckboxGroup v-else-if="f.type === 'blocks'" :model-value="f.allow ?? []" name="allow" :options="nestable" :disabled="!canEdit" :label="t('Allowed components')" :help-text="allowHelp" :error-text="errors.allow" @update:model-value="change({ allow: $event })" />
 
             <GTSelect :placeholder="t('Choose a component')" v-else-if="f.type === 'component'" :model-value="f.component ?? ''" :options="nestable" name="component" :disabled="!canEdit" :label="t('Component')" :help-text="t('Always exactly one, filled in on every document')" :error-text="errors.component" @update:model-value="change({ component: $event })" />
 
             <GTInput v-else-if="f.type === 'mediaEmbed'" :model-value="(f.sites ?? []).join(', ')" class="fs__mono" name="sites" block :placeholder="t('Any')" :disabled="!canEdit" :label="t('Allowed sites')" :help-text="t('Comma-separated')" :error-text="errors.sites" @change="change({ sites: ($event.target as HTMLInputElement).value.split(',').map((x) => x.trim()).filter(Boolean) })" />
+
+            <div v-if="f.type === 'blocks' || (f.type === 'asset' && f.multiple)" class="fs__pair">
+              <GTInput :model-value="text(f.minItems)" name="min-items" type="number" block placeholder="0" :disabled="!canEdit" :label="t('Fewest')" :error-text="errors.minItems" @update:model-value="number('minItems', $event)" />
+              <GTInput :model-value="text(f.maxItems)" name="max-items" type="number" block :placeholder="t('No limit')" :disabled="!canEdit" :label="t('Most')" :error-text="errors.maxItems" @update:model-value="number('maxItems', $event)" />
+            </div>
 
             <p v-if="!FURTHER.includes(f.type)" class="fs__muted fs__none">{{ t('This type has no further rules') }}</p>
           </GTStack>

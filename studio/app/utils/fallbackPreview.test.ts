@@ -30,6 +30,14 @@ it('draws a card for every component, inside the card of the one it is in', () =
   expect(page.querySelector('[data-resotone-path="components.1"] [data-resotone-path="components.1.items.1"]')).not.toBeNull()
 })
 
+it('calls a choice what it is called, also when there are several (US-R231)', () => {
+  const field = { name: 'format', type: 'enum' as const, options: ['lp', 'cd'] }
+  const body = { data: { format: 'lp' }, components: [{ _type: 'record', _key: 'k', format: ['lp', 'cd'] }] }
+  const tree = renderBody(body, [field], [{ name: 'record', fields: [{ ...field, multiple: true }] }], labels, (_, v) => ({ lp: 'Vinyl LP' })[v] ?? '')
+  expect(JSON.stringify(tree)).toContain('Vinyl LP')
+  expect(JSON.stringify(tree)).toContain('Vinyl LP, cd')
+})
+
 it('names a component the project no longer has, and shows nothing of it', () => {
   const page = draw({ body: [{ _type: 'gone', _key: 'k', title: band(4).name }] })
   const card = page.querySelector('[data-resotone-path="components.0"]')!

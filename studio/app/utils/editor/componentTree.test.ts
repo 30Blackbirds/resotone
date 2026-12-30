@@ -177,4 +177,17 @@ describe('a new component', () => {
     expect(made).toEqual({ _type: 'ticket', _key: 'k', price: 0, seated: false, intro })
     expect(made.intro).not.toBe(intro)
   })
+
+  it('holds the one component of each Component field, and stops at one that would hold itself (US-R233)', () => {
+    const one = (name: string, component: string, more: object = {}) => ({ name, type: 'component' as const, component, ...more })
+    const components: Model['components'] = [
+      { name: 'ticket', fields: [one('venue', 'venue'), one('again', 'ticket'), one('unset', '')] },
+      { name: 'venue', fields: [{ name: 'open', type: 'boolean', default: true }, one('ticket', 'ticket'), one('map', 'map')] },
+      { name: 'map', fields: [] },
+    ]
+    const key = expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/)
+    expect(newComponent('ticket', components, 'k')).toEqual({
+      _type: 'ticket', _key: 'k', venue: { _type: 'venue', _key: key, open: true, map: { _type: 'map', _key: key } },
+    })
+  })
 })

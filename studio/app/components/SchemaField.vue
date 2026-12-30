@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { GTIconButton } from '@grundtone/vue'
+import { GTIconButton, GTRadioGroup } from '@grundtone/vue'
 import AssetGallery from '~/components/editor/AssetGallery.vue'
 import AssetPicker from '~/components/editor/AssetPicker.vue'
 import ComponentList from '~/components/editor/ComponentList.vue'
 import LinkField from '~/components/editor/LinkField.vue'
 import OptionField from '~/components/editor/OptionField.vue'
 import ReferenceField from '~/components/editor/ReferenceField.vue'
+import ZoneNote from '~/components/editor/ZoneNote.vue'
 import TextCount from '~/components/editor/TextCount.vue'
 import { fieldLabel, MARK_EMPTY } from '~/utils/components'
 import { COMPONENT_EDITOR } from '~/composables/useComponentEditor'
 import { useContentLanguages } from '~/composables/useContentLanguages'
+import { useTimeZone } from '~/composables/useTimeZone'
 import { fieldsOf, holdsComponents } from '~/utils/editor/componentTree'
 import { filledIn, SELECTED_PATH } from '~/utils/fieldLayout'
 import { FIELD_PROBLEMS, rulesBroken } from '~/utils/fieldProblems'
@@ -42,6 +44,7 @@ const emit = defineEmits<{ 'update:modelValue': [unknown] }>()
 const fieldName = computed(() => fieldLabel(props.field))
 const labelId = useId()
 const { language, languages, main } = useContentLanguages()
+const { zone, range } = useTimeZone()
 
 // The field is empty and blocks publishing (US-R132).
 const markEmpty = inject(MARK_EMPTY, null)
@@ -68,11 +71,13 @@ const brokenId = useId()
 /** Ties the text to what it is about: the box typed in, else the whole field. */
 const ONE_BOX: Field['type'][] = ['string', 'text', 'richtext', 'number', 'date', 'datetime', 'url', 'mediaEmbed']
 const countId = useId()
+const zoneId = useId()
+const hasTime = computed(() => props.field.type === 'datetime' || (props.field.type === 'date' && !!props.field.includeTime))
 /** The longest a text may be, when the field has a limit: then it is counted. */
 const longest = computed(() => (['string', 'text'].includes(props.field.type) ? props.field.maxLength : undefined))
 const said = computed(() => ({
   'aria-required': props.field.required ? ('true' as const) : undefined,
-  'aria-describedby': [longest.value !== undefined && countId, broken.value.length && brokenId].filter(Boolean).join(' ') || undefined,
+  'aria-describedby': [longest.value !== undefined && countId, hasTime.value && zoneId, broken.value.length && brokenId].filter(Boolean).join(' ') || undefined,
   'aria-invalid': broken.value.length ? ('true' as const) : undefined,
 }))
 const around = computed(() => (broken.value.length && !ONE_BOX.includes(props.field.type) ? { 'aria-describedby': brokenId, role: 'group', 'aria-labelledby': labelId } : {}))
@@ -144,6 +149,11 @@ function commitJson() {
 }
 
 const scalar = computed(() => String(props.modelValue ?? ''))
+
+// A Yes or no field that has to be answered is two choices, and neither is made
+// before somebody makes it (US-R226). A box that is not ticked would say No.
+const answers = computed(() => [{ value: 'true', label: t('Yes') }, { value: 'false', label: t('No') }])
+const answer = computed(() => (typeof props.modelValue === 'boolean' ? String(props.modelValue) : undefined))
 
 // The arrows of a number stay within its rules. What is typed is taken as it is:
 // the rules are the API's, and never stop a draft. Whole numbers are counted
@@ -271,7 +281,7 @@ const urlInvalid = computed(() => {
       @input="set(($event.target as HTMLInputElement).value === '' ? undefined : Number(($event.target as HTMLInputElement).value))"
     />
     <input :aria-labelledby="labelId"
-      v-else-if="field.type === 'date' && !field.includeTime"
+      v-else-if="field.type === 'date' && !hasTime"
       v-bind="said"
       :min="field.earliest"
       :max="field.latest"
@@ -280,14 +290,16 @@ const urlInvalid = computed(() => {
       :value="scalar"
       @input="set(($event.target as HTMLInputElement).value || undefined)"
     />
-    <input :aria-labelledby="labelId"
-      v-else-if="field.type === 'datetime' || field.type === 'date'"
-      v-bind="said"
-      class="rz-input"
-      type="datetime-local"
-      :value="toClock(scalar)"
-      @input="set(fromClock(($event.target as HTMLInputElement).value) || undefined)"
-    />
+    <template v-else-if="hasTime">
+      <input :aria-labelledby="labelId"
+        v-bind="{ ...said, ...range(field) }"
+        class="rz-input"
+        type="datetime-local"
+        :value="toClock(scalar, zone)"
+        @input="set(fromClock(($event.target as HTMLInputElement).value, zone) || undefined)"
+      />
+      <ZoneNote :id="zoneId" />
+    </template>
     <template v-else-if="field.type === 'url'">
       <input :aria-labelledby="labelId"
         v-bind="said"
@@ -319,6 +331,7 @@ const urlInvalid = computed(() => {
     </template>
     <OptionField v-else-if="field.type === 'enum'" :field="field" :labelled-by="labelId" :model-value="modelValue" @update:model-value="set" />
     <LinkField v-else-if="field.type === 'link'" :field="field" :name="fieldName" :model-value="modelValue" :readonly="locked" @update:model-value="set" />
+    <GTRadioGroup v-else-if="field.type === 'boolean' && field.required" :aria-labelledby="labelId" :options="answers" required :model-value="answer" @update:model-value="set($event === 'true')" />
     <label v-else-if="field.type === 'boolean'" style="display: flex; gap: 8px; align-items: center">
       <input
         type="checkbox"
@@ -333,6 +346,8 @@ const urlInvalid = computed(() => {
       :model-value="modelValue"
       :require-alt="field.requireAlt"
       :kinds="fieldKinds(field.assetKinds)"
+      :fewest="field.minItems"
+      :most="field.maxItems"
       @update:model-value="set"
     />
     <AssetPicker v-else-if="field.type === 'asset'" :model-value="modelValue" :require-alt="field.requireAlt" :kinds="fieldKinds(field.assetKinds)" @update:model-value="set" />

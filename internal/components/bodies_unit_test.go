@@ -56,9 +56,10 @@ func (r *bodiesRows) Scan(dest ...any) error {
 	*dest[1].(*uuid.UUID) = r.row[1].(uuid.UUID)
 	*dest[2].(*string) = r.row[2].(string)
 	*dest[3].(*string) = "A title"
-	*dest[4].(*bool) = strings.HasSuffix(r.from, ".documents")
-	*dest[5].(*bool) = r.row[3].(bool)
-	*dest[6].(*json.RawMessage) = r.row[4].(json.RawMessage)
+	*dest[4].(*string) = "an-address"
+	*dest[5].(*bool) = strings.HasSuffix(r.from, ".documents")
+	*dest[6].(*bool) = r.row[3].(bool)
+	*dest[7].(*json.RawMessage) = r.row[4].(json.RawMessage)
 	return nil
 }
 

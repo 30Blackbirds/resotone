@@ -82,6 +82,12 @@ func convertText(s string, isHTML bool) []any {
 	} else if markup, tags := onlyTags(s); tags {
 		return convertHTML(markup)
 	}
+	return paragraphs(s)
+}
+
+// paragraphs is a plain text as Portable Text: a paragraph for each line that
+// has words. Nothing in it is read as HTML.
+func paragraphs(s string) []any {
 	c := htmlConverter{out: []any{}}
 	for line := range strings.Lines(s) {
 		if line = strings.TrimRight(line, "\r\n"); strings.TrimSpace(line) != "" {

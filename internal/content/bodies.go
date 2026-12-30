@@ -14,6 +14,7 @@ type Body struct {
 	DocumentID uuid.UUID
 	Type       string
 	Title      string
+	Slug       string // the whole address, as Document.Slug
 	// Published marks what is live now: not a draft, nor a version in history.
 	Published bool
 	// History marks a snapshot in document_versions, not the live body.
@@ -58,7 +59,7 @@ func (s *MemoryStore) VisitBodies(ctx context.Context, tenantID uuid.UUID, fn Bo
 		if d.TenantID != tenantID {
 			continue
 		}
-		nb, changed, err := fn(Body{DocumentID: id, Type: d.Type, Title: d.Title, Published: d.Status == StatusPublished, Deleted: d.DeletedAt != nil, Raw: d.Body})
+		nb, changed, err := fn(Body{DocumentID: id, Type: d.Type, Title: d.Title, Slug: d.Slug, Published: d.Status == StatusPublished, Deleted: d.DeletedAt != nil, Raw: d.Body})
 		if err != nil {
 			return err
 		}
@@ -71,7 +72,7 @@ func (s *MemoryStore) VisitBodies(ctx context.Context, tenantID uuid.UUID, fn Bo
 		if !ok || d.TenantID != tenantID {
 			continue
 		}
-		nb, changed, err := fn(Body{DocumentID: id, Type: d.Type, Title: dr.Title, Draft: true, Deleted: d.DeletedAt != nil, Raw: dr.Body})
+		nb, changed, err := fn(Body{DocumentID: id, Type: d.Type, Title: dr.Title, Slug: dr.Slug, Draft: true, Deleted: d.DeletedAt != nil, Raw: dr.Body})
 		if err != nil {
 			return err
 		}
@@ -84,7 +85,7 @@ func (s *MemoryStore) VisitBodies(ctx context.Context, tenantID uuid.UUID, fn Bo
 		if !ok || d.TenantID != tenantID {
 			continue
 		}
-		nb, changed, err := fn(Body{DocumentID: v.DocumentID, Type: d.Type, Title: v.Title, History: true, Deleted: d.DeletedAt != nil, Raw: v.Body})
+		nb, changed, err := fn(Body{DocumentID: v.DocumentID, Type: d.Type, Title: v.Title, Slug: d.Slug, History: true, Deleted: d.DeletedAt != nil, Raw: v.Body})
 		if err != nil {
 			return err
 		}

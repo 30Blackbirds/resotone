@@ -27,6 +27,7 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 	t.Helper()
 	cells := map[string]func(t *testing.T, s editorialStore){
 		"draft of a published document is not live":      contractDraftNotLive,
+		"what is live does not tell of a draft":          contractLiveKeepsItsTime,
 		"publish makes the draft live":                   contractPublishDraft,
 		"already published does nothing":                 contractAlreadyPublished,
 		"a stale version is a conflict":                  contractVersionConflict,
@@ -114,6 +115,51 @@ func contractDraftNotLive(t *testing.T, s editorialStore) {
 	}
 	if !jsonEqual(ed.Body, json.RawMessage(`{"h":"b"}`)) {
 		t.Errorf("draft body = %s", ed.Body)
+	}
+}
+
+// A read of what is live is the same whether a draft was saved, moved to another
+// address or discarded; a read of the draft says that there is one.
+func contractLiveKeepsItsTime(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	live := func(when string) {
+		t.Helper()
+		byID, err := s.Get(ctxEd, tenantE, d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bySlug, err := s.GetPublished(ctxEd, tenantE, "page", "home")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, got := range []Document{byID, bySlug} {
+			if got.EditorStatus() != StatusPublished || !got.UpdatedAt.Equal(d.UpdatedAt) {
+				t.Errorf("%s: live is %s, updated %s; want published, %s", when, got.EditorStatus(), got.UpdatedAt, d.UpdatedAt)
+			}
+		}
+	}
+	saved := func(when, status string, later bool) {
+		t.Helper()
+		got, err := s.GetDraft(ctxEd, tenantE, d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.EditorStatus() != status || got.UpdatedAt.After(d.UpdatedAt) != later {
+			t.Errorf("%s: the draft is %s, updated %s (live %s)", when, got.EditorStatus(), got.UpdatedAt, d.UpdatedAt)
+		}
+	}
+	saved("published", StatusPublished, false)
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`), Slug: strp("home-2")})
+	live("a draft was saved")
+	saved("a draft was saved", StatusChanged, true)
+	if _, err := s.Discard(ctxEd, tenantE, d.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	live("the draft was discarded")
+	saved("the draft was discarded", StatusPublished, false)
+	never := edCreate(t, s, tenantE, "never")
+	if got, err := s.GetDraft(ctxEd, tenantE, never.ID); err != nil || got.EditorStatus() != StatusDraft {
+		t.Errorf("never published = %s, %v", got.EditorStatus(), err)
 	}
 }
 

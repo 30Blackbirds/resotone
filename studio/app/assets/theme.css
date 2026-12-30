@@ -91,10 +91,6 @@
   }
 }
 
-* {
-  box-sizing: border-box;
-}
-
 html,
 body,
 #__nuxt {
@@ -241,6 +237,36 @@ button {
 .rz-addrow:hover {
   border-color: var(--rz-ink);
   color: var(--rz-text);
+}
+
+/* A result in a list under a search box, with what was searched for marked. */
+.rz-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.rz-option:hover {
+  background: var(--rz-selection-soft);
+}
+.rz-option--on,
+.rz-option--on:hover,
+.rz-option--on .rz-option__more {
+  background: var(--rz-selection);
+  color: var(--rz-on-selection);
+}
+.rz-option mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rz-option__more {
+  font-size: 13px;
+  color: var(--rz-text-muted);
 }
 
 /* Settings rows (prototype: Members, API keys): a tile, a name with a

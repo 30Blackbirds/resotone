@@ -93,7 +93,7 @@ func TestPostgresModelLockFailures(t *testing.T) {
 	if err := LockModel(ctx, tx, uuid.New(), true); err == nil {
 		t.Error("no error from a lock that was not taken")
 	}
-	if err := checkModel(schema.WithRegistry(ctx, schema.Build([]schema.Component{{Name: "page"}})), tx); err == nil {
+	if _, err := checkModel(schema.WithRegistry(ctx, schema.Build([]schema.Component{{Name: "page"}})), tx, "page", nil); err == nil {
 		t.Error("no error from a model that was not read")
 	}
 }

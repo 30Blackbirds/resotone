@@ -77,7 +77,7 @@ func (u ListUsage) DocumentsHolding(ctx context.Context, tenant uuid.UUID, list,
 				k := kinds[ref.Component]
 				sc := scope{name: ref.Component, root: k.IsDocument() && b.Type == ref.Component, nested: k.IsNestable()}
 				eachValue(v, sc, ref.Field, func(val any) {
-					if holds(val, value) {
+					if slices.Contains(choicesOf(val), value) {
 						docs[b.DocumentID] = true
 						if !seen[ref] {
 							seen[ref] = true
@@ -90,15 +90,4 @@ func (u ListUsage) DocumentsHolding(ctx context.Context, tenant uuid.UUID, list,
 		})
 	})
 	return len(docs), held, err
-}
-
-// holds reports whether a stored choice, one or several, is value.
-func holds(val any, value string) bool {
-	switch t := val.(type) {
-	case string:
-		return t == value
-	case []any:
-		return slices.Contains(t, any(value))
-	}
-	return false
 }

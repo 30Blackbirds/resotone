@@ -13,8 +13,8 @@ import type { Formatting, Setting } from './textChanges'
 export interface Names {
   page: (id: string) => string
   file: (id: string) => string
-  /** A choice of an Option field, by its list when it has one. */
-  choice: (list: string | undefined, value: string) => string
+  /** A choice of an Option field, from its list or typed on it. */
+  choice: (field: Pick<Field, 'list' | 'options' | 'optionNames'>, value: string) => string
   date: (iso: string, time: boolean) => string
 }
 
@@ -47,7 +47,7 @@ export function wordsFor(t: Translate, names: Names) {
     }
     const text = String(v)
     if (field.type === 'reference') return names.page(text)
-    if (field.type === 'enum') return names.choice(field.list, text)
+    if (field.type === 'enum') return names.choice(field, text)
     if (field.type === 'date' || field.type === 'datetime') return Number.isNaN(Date.parse(text)) ? text : names.date(text, text.includes('T'))
     return text
   }

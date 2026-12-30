@@ -412,40 +412,49 @@ func IsPortableText(items []any) bool {
 // images have a _type that says what they are in the text, also in a project
 // with a component of that name.
 func VisitComponents(v any, fn func(obj map[string]any, path string, isRoot bool)) {
-	var walk func(v any, path string, isRoot bool)
-	list := func(items []any, path string, skip func(typ any) bool) {
+	visitComponents(v, func(obj map[string]any, path string, isRoot bool, _ []string) { fn(obj, path, isRoot) })
+}
+
+// visitComponents is VisitComponents that also tells which components an object
+// is inside, itself included; the document is none.
+func visitComponents(v any, fn func(obj map[string]any, path string, isRoot bool, within []string)) {
+	var walk func(v any, path string, isRoot bool, within []string)
+	list := func(items []any, path string, within []string, skip func(typ any) bool) {
 		for i, el := range items {
 			if o, ok := el.(map[string]any); ok && skip != nil && skip(o["_type"]) {
 				continue
 			}
-			walk(el, fmt.Sprintf("%s[%d]", path, i), false)
+			walk(el, fmt.Sprintf("%s[%d]", path, i), false, within)
 		}
 	}
 	is := func(names ...string) func(any) bool {
 		return func(typ any) bool { s, _ := typ.(string); return containsString(names, s) }
 	}
-	walk = func(v any, path string, isRoot bool) {
+	walk = func(v any, path string, isRoot bool, within []string) {
 		switch t := v.(type) {
 		case map[string]any:
-			fn(t, path, isRoot)
+			if name, ok := t["_type"].(string); ok && !isRoot {
+				within = append(within[:len(within):len(within)], name)
+			}
+			fn(t, path, isRoot, within)
 			for k, child := range t {
-				walk(child, joinPath(path, k), false)
+				walk(child, joinPath(path, k), false, within)
 			}
 		case []any:
 			if !IsPortableText(t) {
-				list(t, path, nil)
+				list(t, path, within, nil)
 				return
 			}
-			list(t, path, is(PTBlock, PTImage))
+			list(t, path, within, is(PTBlock, PTImage))
 			for i, el := range t {
 				if b, ok := el.(map[string]any); ok && b["_type"] == PTBlock {
 					children, _ := b["children"].([]any)
-					list(children, fmt.Sprintf("%s[%d].children", path, i), is(PTSpan, PTImage))
+					list(children, fmt.Sprintf("%s[%d].children", path, i), within, is(PTSpan, PTImage))
 				}
 			}
 		}
 	}
-	walk(v, "", true)
+	walk(v, "", true, nil)
 }
 
 // eachRichText calls fn with every rich text field's value in obj, at any

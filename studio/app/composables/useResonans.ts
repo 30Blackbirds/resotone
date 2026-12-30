@@ -9,6 +9,7 @@ import type {
   Comment, DocumentVersion, DraftInput, EditorDocument, HistoryEntry, Member, Mention, PageFolder, Schedule, TreeItem, Waiting,
 } from '~/utils/editor/types'
 import { listQuery } from '~/utils/media'
+import { ownZone } from '~/utils/zonedTime'
 import { isSecondStepRefusal, useSecondStep } from '~/composables/useSecondStep'
 import { traceHeaders } from '~/utils/traceContext'
 import type { AssetPatch, ListQuery, MediaAsset, MediaFolder, MediaPage, MediaUse } from '~/utils/media'
@@ -42,6 +43,8 @@ export interface Field {
   of?: Field[]
   items?: FieldType
   options?: string[]
+  /** enum: what editors see instead of a value, by value and language */
+  optionNames?: Record<string, Record<string, string>>
   /** enum: the project list its values come from, instead of options */
   list?: string
   schemes?: string[]
@@ -465,7 +468,7 @@ export function useResonans() {
     /** One version with its content. */
     version: (id: string, version: number) => req<DocumentVersion>(doc(id, `/versions/${version}`)),
     restore: (id: string, version: number) =>
-      req<EditorDocument>(doc(id, `/versions/${version}/restore`), { method: 'POST' }),
+      req<EditorDocument>(doc(id, `/versions/${version}/restore`), { method: 'POST', body: { timeZone: ownZone() }, headers: json }),
     json: (id: string, state: 'draft' | 'published', locale: string) =>
       req<Record<string, unknown>>(doc(id, `/json?state=${state}&locale=${encodeURIComponent(locale)}`)),
     schedule: (id: string, publishAt: string) =>
@@ -672,6 +675,10 @@ export function useResonans() {
     locales: () => req<{ locales: string[] }>('/api/v1/settings/locales').then((r) => r.locales),
     setLocales: (locales: string[]) =>
       req<{ locales: string[] }>('/api/v1/settings/locales', { method: 'PUT', body: { locales }, headers: json }).then((r) => r.locales),
+    /** The project's time zone, an IANA name; '' for none. */
+    timeZone: () => req<{ timeZone: string }>('/api/v1/settings/time-zone').then((r) => r.timeZone),
+    setTimeZone: (timeZone: string) =>
+      req<{ timeZone: string }>('/api/v1/settings/time-zone', { method: 'PUT', body: { timeZone }, headers: json }).then((r) => r.timeZone),
     /** Whether pages must be approved before they are published (US-R166). */
     approvalRequired: () => req<{ required: boolean }>('/api/v1/settings/approval').then((r) => r.required),
     setApprovalRequired: (required: boolean) =>

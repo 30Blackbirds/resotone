@@ -3,7 +3,9 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { plugins, resetNuxt, stubNuxt, t } from '~/test/nuxt'
+import { useTimeZone } from '~/composables/useTimeZone'
 import { MAX_COMMENT } from '~/utils/editor/comments'
+import { partsOf } from '~/utils/editor/schedule'
 import { reviewNote, shownReview } from '~/utils/editor/review'
 import type { EditorDocument, Member, Review } from '~/utils/editor/types'
 import { album, people, person, text } from '../../../test/fake'
@@ -197,6 +199,21 @@ describe('a message over the limit is not cut, and not sent', () => {
     await fill(tooLong.slice(10))
     await press(action)
     expect(send).toHaveBeenCalledOnce()
+  })
+})
+
+describe('Publish later (US-R133)', () => {
+  it('is on the clock of the project, and says whose that is', async () => {
+    useTimeZone().setting.value = 'Asia/Tokyo'
+    w = mount(PublishMenu, { props: { doc: doc({ schedule: { publishAt: '2027-01-15T18:30:00Z' } as EditorDocument['schedule'] }), dirty: false, busy: '', canPublish: true, canEdit: true }, global: { plugins: [plugins] }, attachTo: document.body })
+    expect(document.body.textContent).toMatch(/Publishes 16 Jan 2027, 03:30, Tokyo time/)
+    ;(inBody('[aria-label="More publishing actions"]') as HTMLButtonElement).click()
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes('Publish later'))!.click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('Tokyo time (Asia/Tokyo), as set for the project. For example 09:00')
+    const soon = partsOf(new Date(Date.now() + 3600_000), 'Asia/Tokyo')
+    expect([...document.body.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].map((x) => x.value)).toContain(soon.date.year)
   })
 })
 

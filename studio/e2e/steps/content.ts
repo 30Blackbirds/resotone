@@ -260,6 +260,15 @@ async function expectStored(world: World, summary: string, status?: string) {
     .toMatchObject({ summary, ...(status && { status }) })
 }
 
+/** The page's fields as the delivery API gives them to a site; nothing while it
+ *  is not published. */
+export async function delivered(world: World, type: string): Promise<Record<string, unknown> | undefined> {
+  const { s, p, inst } = project(world)
+  world.deliveryKey ||= await seed.deliveryKey(inst, s, p, 'Site', 'published')
+  const res = await fetch(`${inst.api}/delivery/v1/by-id/${type}/${subject(world).id}`, { headers: { authorization: `Bearer ${world.deliveryKey}` } })
+  return res.ok ? ((await res.json()) as { data: Record<string, unknown> }).data : undefined
+}
+
 Then('my change is saved', async ({ world }) => {
   await expectStored(world, TYPED)
 })

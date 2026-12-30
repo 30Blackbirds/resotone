@@ -10,7 +10,7 @@ const [page, file] = [album(0).title, `${venue(0).name}.jpg`]
 const { valueWords, linkWords, objectName } = wordsFor(t, {
   page: (id) => (id === 'p1' ? page : '?'),
   file: (id) => (id === 'a1' ? file : '?'),
-  choice: (list, value) => (list ? `${value} of ${list}` : value),
+  choice: ({ list }, value) => (list ? `${value} of ${list}` : value),
   date: (iso, time) => `${time ? 'time' : 'day'} ${iso.slice(0, 10)}`,
 })
 const f = (type: Field['type'], more: Partial<Field> = {}): Field => ({ name: 'x', type, ...more })

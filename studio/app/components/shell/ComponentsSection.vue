@@ -10,16 +10,20 @@ import {
   GTAlert, GTBadge, GTButton, GTCheckbox, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTRadioGroup, GTSelect, GTSpinner,
   GTStack, useToast,
 } from '@grundtone/vue'
+import FieldChangeDialog, { type FieldChange } from '~/components/model/FieldChangeDialog.vue'
 import FieldList from '~/components/model/FieldList.vue'
 import FieldSettings from '~/components/model/FieldSettings.vue'
-import SwitchFilesDialog, { type Switched } from '~/components/model/SwitchFilesDialog.vue'
-import { useComponents, type Dropped, type TypePreview } from '~/composables/useComponents'
+import RemoveChoicesDialog from '~/components/model/RemoveChoicesDialog.vue'
+import { useComponents, type Confirmed, type Filled, type RemovedChoices, type TypePreview } from '~/composables/useComponents'
+import { useContentLanguages } from '~/composables/useContentLanguages'
 import { useLists, type List } from '~/composables/useLists'
 import type { Field, FieldType } from '~/composables/useResonans'
 import {
   addField, changeField, changedSettings, dependsOn, dropField, droppedSettings, duplicateField, fieldNameProblem, isChanged, isReordered,
-  namedComponents, rebase, savedNames, sharedNames, switchedFields, toDraft, toFields, typeDefaults, withType, type DraftField,
+  namedComponents, onlyTranslates, rebase, reshapedFields, savedNames, sharedNames, toDraft, toFields, typeDefaults, withSavedType, withType,
+  type DraftField, type Reshaped,
 } from '~/utils/componentDraft'
+import { optionName } from '~/utils/choices'
 import type { ComponentKind, FieldTypeInfo, ModelComponent } from '~/utils/components'
 import { apiError } from '~/utils/editor/errors'
 import { apiText, errorText } from '~/utils/errorText'
@@ -29,7 +33,8 @@ import { GLOBAL_NAME } from '~/utils/names'
 import { track } from '~/utils/telemetry'
 import { atLeast } from '~/utils/workspace'
 
-const { t } = useT()
+const { t, locale } = useT()
+const { main } = useContentLanguages()
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
@@ -193,10 +198,6 @@ function refuse(e: unknown, c: ModelComponent) {
     error.value = t('Other fields are shown only when this one is filled in: {fields}. Change them and save first.', { fields: (data.fields as string[]).join(', ') })
   } else if (err.code === 'field_taken') {
     error.value = t('The component already has a field with this name. A deleted field keeps its name.')
-  } else if (typeof data.setting === 'string') {
-    const p = data.preview as TypePreview
-    const setting = data.setting === 'type' ? t('Type') : (settingName.value[data.setting] ?? data.setting)
-    error.value = t('Changing "{setting}" of {field} would lose {lost} of {values} stored values, so it is not saved.', { setting, field: String(data.field), lost: p.lost, values: p.values })
   } else if (err.status === 409) {
     stale.value = true
     error.value = t('Someone else changed this component. Load it again and make your change once more.')
@@ -215,13 +216,29 @@ const renamesSay = computed(() =>
   t('Stored values follow the new names: {names}. A site that reads the old names stops finding them.', { names: renames.value.map((f) => t('{from} to {to}', { from: f.was, to: f.name })).join(', ') }),
 )
 
-// A field with files in it that takes several, or one again: the site gets
-// another shape, and files can go. Both are said before the save.
-const switching = reactive({ open: false, fields: [] as Switched[], again: false })
+// Fields that keep their values in another way from now on, and Component fields
+// that documents get a component in: what that does is said before the save.
+const changing = reactive({ open: false, changes: [] as FieldChange[], fills: [] as Filled[], again: false, reading: false })
+
+// Choices that documents use and that are gone from the draft. Only the server
+// knows which, so it is asked by saving: it saves nothing before that is
+// confirmed.
+const removing = reactive({ open: false, fields: [] as RemovedChoices[], again: false })
+/** What has been confirmed for the save that is under way. */
+let confirmed: Confirmed = {}
+const choiceName = (name: string, value: string) => {
+  const f = opened.value?.component.fields.find((x) => x.name === name)
+  return f ? optionName(f, value, locale.value, main.value) : value
+}
 
 /** What `to` does to the values stored in the saved field `was`. */
-const previewOf = (c: ModelComponent, was: string, to: DraftField) =>
-  api.previewType(c.id, was, toFields([{ ...to, was: '', showWhen: undefined }])[0]!)
+const previewOf = (c: ModelComponent, was: string, to: DraftField, offset = 0) =>
+  api.previewType(c.id, was, toFields([{ ...to, was: '', showWhen: undefined }])[0]!, offset)
+
+const called = (settings: string[]) => settings.map((s) => settingName.value[s] ?? s)
+const changeOf = ({ from, to }: Reshaped, preview: TypePreview): FieldChange => ({
+  from, to, preview, dropped: from.type === to.type ? [] : called(droppedSettings(from, to)),
+})
 
 async function save() {
   clearErrors()
@@ -236,16 +253,16 @@ async function save() {
   }
   if (!opened.value || busy.value) return
   const c = opened.value.component
-  const switched = switchedFields(c, draft.value)
-  switching.fields = []
-  if (switched.length) {
+  confirmed = {}
+  const reshaped = reshapedFields(c, draft.value).filter((r) => !onlyTranslates(r))
+  if (reshaped.length) {
     busy.value = 'save'
     try {
-      const previews = await Promise.all(switched.map((f) => previewOf(c, f.was, f)))
+      const previews = await Promise.all(reshaped.map((r) => previewOf(c, r.from.name, r.to)))
       if (!isOpen(c)) return
-      const fields = switched.map((f, i) => ({ was: f.was, several: !!f.multiple, preview: previews[i]! })).filter((f) => f.preview.values)
-      Object.assign(switching, { fields, again: false, open: fields.length > 0 })
-      if (switching.open) return
+      const changes = reshaped.map((r, i) => changeOf(r, previews[i]!)).filter((x) => x.preview.values || x.dropped.length)
+      Object.assign(changing, { changes, fills: [], again: false, open: changes.length > 0 })
+      if (changing.open) return
     } catch (e) {
       refuse(e, c)
       return
@@ -258,8 +275,37 @@ async function save() {
   else void send()
 }
 
-async function send(confirmed: Record<string, string> = {}) {
+/** The report on the screen is what is confirmed. */
+function confirmChange() {
+  if (changing.fills.length) void send({ filled: Object.fromEntries(changing.fills.map((f) => [f.field, f.confirm])) })
+  else void send({ dropped: Object.fromEntries(changing.changes.flatMap(({ from, preview: { dropped } }) => (dropped ? [[from.name, dropped.confirm]] : []))) })
+}
+
+/** The next values that lose something. When they are others by now, the list
+ *  starts again with them. */
+async function showMore(name: string) {
+  const c = opened.value!.component
+  const { from, to, preview: { dropped: shown } } = changing.changes.find((x) => x.from.name === name)!
+  changing.reading = true
+  try {
+    let preview = await previewOf(c, name, to, shown!.first.length)
+    if (preview.dropped?.confirm === shown!.confirm) preview.dropped.first = [...shown!.first, ...preview.dropped.first]
+    else {
+      preview = await previewOf(c, name, to)
+      changing.again = true
+    }
+    changing.changes = changing.changes.map((x) => (x.from.name === name ? changeOf({ from, to }, preview) : x))
+  } catch (e) {
+    changing.open = false
+    refuse(e, c)
+  } finally {
+    changing.reading = false
+  }
+}
+
+async function send(also: Confirmed = {}) {
   askRename.value = false
+  confirmed = { ...confirmed, ...also }
   if (!opened.value || busy.value) return
   const { component: c, draft: sent } = opened.value
   busy.value = 'save'
@@ -268,11 +314,11 @@ async function send(confirmed: Record<string, string> = {}) {
     report(c, sent)
     if (isOpen(c)) fieldKey.value = savedNames(sent).get(fieldKey.value) ?? fieldKey.value
     take(c, saved, (now) => rebase(now, sent, saved))
-    switching.open = false
+    changing.open = removing.open = false
     toast.success(t('Saved'))
   } catch (e) {
-    if (!askAgain(e, c)) {
-      switching.open = false
+    if (!askAgain(e, c, sent)) {
+      changing.open = removing.open = false
       refuse(e, c)
     }
   } finally {
@@ -280,16 +326,28 @@ async function send(confirmed: Record<string, string> = {}) {
   }
 }
 
-/** Shows the files again when they are others than the ones confirmed: someone
- *  saved a document in between. */
-function askAgain(e: unknown, c: ModelComponent): boolean {
+/** Shows what the save would do to documents when that is not what was
+ *  confirmed: used choices, values that are lost, or components they get. */
+function askAgain(e: unknown, c: ModelComponent, sent: DraftField[]): boolean {
   const { code, data } = apiError(e)
-  if (code !== 'confirm_dropped' || !isOpen(c)) return false
-  const dropped = data.dropped as Dropped
-  const now: Switched = { was: String(data.field), several: false, preview: { values: dropped.places, convert: 0, lost: dropped.places, dropped } }
-  const known = switching.fields.some((f) => f.was === now.was)
-  const fields = known ? switching.fields.map((f) => (f.was === now.was ? { ...now, preview: { ...f.preview, dropped } } : f)) : [...switching.fields, now]
-  Object.assign(switching, { fields, again: true, open: true })
+  if (!isOpen(c)) return false
+  if (code === 'confirm_removed') {
+    Object.assign(removing, { fields: data.removed as RemovedChoices[], again: !!confirmed.removed, open: true })
+    changing.open = false
+    return true
+  }
+  if (code === 'confirm_filled') {
+    Object.assign(changing, { changes: [], fills: data.filled as Filled[], again: !!confirmed.filled, open: true })
+    removing.open = false
+    return true
+  }
+  const now = code === 'confirm_dropped' && reshapedFields(c, sent).find((r) => r.from.name === data.field)
+  if (!now) return false
+  removing.open = false
+  const next = changeOf(now, data.preview as TypePreview)
+  const known = changing.changes.some((x) => x.from.name === data.field)
+  const changes = known ? changing.changes.map((x) => (x.from.name === data.field ? next : x)) : [...changing.changes, next]
+  Object.assign(changing, { changes, fills: [], again: true, open: true })
   return true
 }
 
@@ -365,36 +423,33 @@ function add() {
   adding.open = false
 }
 
-// Another type: what it does to stored values and which rules go is shown
-// before it is done. The API never converts by dropping data, so a change that
-// would lose values cannot be made.
-const retype = reactive({ open: false, next: null as DraftField | null, preview: null as TypePreview | null, dropped: [] as string[] })
-async function changeType(type: FieldType) {
-  const c = opened.value!.component
+// Another type only changes the draft. What it does to stored values and which
+// rules go is said at Save; the saved type again brings its rules back.
+function changeType(type: FieldType) {
   const f = field.value!
   const to = types.value.find((x) => x.type === type)
   if (!to || type === f.type) return
   clearErrors()
-  const nextField = withType(f, to, defaultsFor(type))
-  let preview: TypePreview | null = null
-  if (f.was) {
-    try {
-      preview = await previewOf(c, f.was, nextField)
-    } catch (e) {
-      refuse(e, c)
-      return
-    }
-    if (!isOpen(c)) return
-  }
-  Object.assign(retype, { next: nextField, preview, dropped: droppedSettings(f, nextField).map((s) => settingName.value[s] ?? s) })
-  if (preview?.values || retype.dropped.length) retype.open = true
-  else applyType()
+  const saved = toDraft(opened.value!.component).find((x) => x.name === f.was)
+  const next = saved?.type === type ? withSavedType(f, saved) : withType(f, to, defaultsFor(type))
+  // Another field may have become the title in the meantime.
+  if (draft.value.some((x) => x.key !== f.key && x.useAsTitle)) next.useAsTitle = undefined
+  draft.value = draft.value.map((x) => (x.key === f.key ? next : x))
 }
-function applyType() {
-  const to = retype.next!
-  draft.value = draft.value.map((f) => (f.key === to.key ? to : f))
-  retype.open = false
-}
+
+// How many values the open field has, for what the type menu and Translated say
+// about them. A component that is in no document has none.
+const stored = reactive({ key: '', values: 0 })
+watch(
+  () => (canEdit.value && field.value?.was ? `${current.value!.id} ${current.value!.version} ${field.value.was}` : ''),
+  async (key) => {
+    Object.assign(stored, { key, values: 0 })
+    if (!key || !current.value!.usage?.documents) return
+    const values = await countValues(opened.value!.component, field.value!.was)
+    if (stored.key === key) stored.values = values ?? 0
+  },
+  { immediate: true },
+)
 
 // Deleting a field acts at once, so it asks and says how many values are in it.
 const dropping = reactive({ open: false, key: '', name: '', message: '', busy: false })
@@ -659,6 +714,7 @@ async function remove() {
             class="cs__settings"
             :draft="draft"
             :field="field"
+            :component="opened!.component"
             :types="types"
             :components="components"
             :lists="lists"
@@ -666,6 +722,7 @@ async function remove() {
             :can-edit="canEdit"
             :busy="!!busy"
             :errors="errors"
+            :values="stored.values"
             @change="change"
             @type="changeType"
             @duplicate="startCopy"
@@ -717,20 +774,6 @@ async function remove() {
       </template>
     </GTModal>
 
-    <GTModal v-model:open="retype.open" :title="t('Change the type?')">
-      <GTStack>
-        <GTAlert v-if="retype.preview?.lost" variant="warning">
-          {{ t('{lost} of {values} stored values do not fit the new type and would be lost. Change or empty them first.', { lost: retype.preview.lost, values: retype.preview.values }) }}
-        </GTAlert>
-        <p v-else-if="retype.preview?.values">{{ t('Stored values: {n}. All of them fit the new type, so nothing is lost.', { n: retype.preview.values }) }}</p>
-        <p v-if="retype.dropped.length">{{ t('These settings do not apply to the new type and are removed: {settings}', { settings: retype.dropped.join(', ') }) }}</p>
-      </GTStack>
-      <template #footer>
-        <GTButton variant="outlined" @click="retype.open = false">{{ t('Cancel') }}</GTButton>
-        <GTButton variant="primary" :disabled="!!retype.preview?.lost" @click="applyType">{{ t('Change the type') }}</GTButton>
-      </template>
-    </GTModal>
-
     <GTConfirmDialog
       v-model:open="dropping.open"
       :title="t('Delete the field {name}?', { name: dropping.name })"
@@ -759,13 +802,26 @@ async function remove() {
       :cancel-label="t('Cancel')"
       @confirm="send()"
     />
-    <SwitchFilesDialog
-      v-model:open="switching.open"
-      :fields="switching.fields"
-      :also="renames.length ? renamesSay : ''"
-      :again="switching.again"
+    <FieldChangeDialog
+      v-model:open="changing.open"
+      :changes="changing.changes"
+      :fills="changing.fills"
+      :components="components"
+      :main="main"
+      :also="renames.length && !changing.fills.length ? renamesSay : ''"
+      :again="changing.again"
+      :reading="changing.reading"
       :loading="busy === 'save'"
-      @confirm="send"
+      @confirm="confirmChange"
+      @more="showMore"
+    />
+    <RemoveChoicesDialog
+      v-model:open="removing.open"
+      :fields="removing.fields"
+      :name-of="choiceName"
+      :again="removing.again"
+      :loading="busy === 'save'"
+      @confirm="(removed) => send({ removed })"
     />
     <GTConfirmDialog
       :open="!!next"

@@ -157,7 +157,14 @@ type Document struct {
 	// document for a deleted one — and a client that does know gets the fact
 	// rather than having to infer it from an absence.
 	DeletedAt *time.Time `json:"deletedAt,omitempty"`
+	// HasDraft says that a saved draft is on top of what is live. Only the reads
+	// that give the draft set it (GetBySlug, GetDraft).
+	HasDraft bool `json:"-"`
 }
+
+// EditorStatus is Status, or StatusChanged for a live document read with a
+// draft on top.
+func (d Document) EditorStatus() string { return editorStatus(d.Status, d.HasDraft) }
 
 // IsDeleted reports whether the document is in the bin.
 func (d Document) IsDeleted() bool { return d.DeletedAt != nil }

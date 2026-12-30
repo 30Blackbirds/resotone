@@ -21,7 +21,7 @@ const saveDraft = vi.fn()
 vi.stubGlobal('useWorkspace', () => ({ role: ref('editor'), me: ref(null), org: ref({ id: 'o1' }), project: ref({ id: 'p1' }) }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useResonans', () => ({
-  locales: async () => [],
+  timeZone: async () => '', locales: async () => [],
   bodyProblems: async () => [],
   schema: async () => ({ docTypes: [{ type: 'page', fields: [{ name: 'lead', type: 'string' }] }], blocks: [] }),
   getPreviewSettings: async () => null,

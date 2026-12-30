@@ -167,11 +167,18 @@ function send(message: Record<string, unknown>) {
   win.postMessage({ source: FROM_STUDIO, v: fallback.value ? BRIDGE_VERSION : bridgeVersion.value, ...message }, target)
 }
 
+// Drawn again when a name it shows has been read.
+const { names } = useNames()
+const drawn = computed(() =>
+  fallback.value && props.envelope
+    ? renderBody(toRaw(props.envelope), props.docFields, props.blockDefs, { document: t('document'), unknown: t('unknown') }, names.choice)
+    : undefined,
+)
+
 function pushEnvelope(env: Record<string, unknown> | null) {
   if (!env) return
   if (fallback.value) {
-    const labels = { document: t('document'), unknown: t('unknown') }
-    send({ type: 'render', tree: renderBody(toRaw(env), props.docFields, props.blockDefs, labels) })
+    send({ type: 'render', tree: drawn.value })
   } else {
     send({ type: 'update', envelope: toRaw(env) })
   }
@@ -217,8 +224,8 @@ function sendSelection() {
 }
 
 watch(
-  () => props.envelope,
-  (env) => pushEnvelope(env),
+  [() => props.envelope, drawn],
+  ([env]) => pushEnvelope(env),
 )
 watch(() => [props.selected, props.selectedKey], sendSelection)
 watch(inline, (on) => send({ type: 'inline', enabled: on }))

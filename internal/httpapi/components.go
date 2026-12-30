@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
 // componentTenant resolves the tenant from the verified actor and refuses when
@@ -48,24 +48,28 @@ func (h *Handlers) componentTarget(w http.ResponseWriter, r *http.Request) (tena
 // anything unexpected is a 500 that says nothing.
 func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err error) {
 	var (
-		settings *schema.SettingsError
-		inUse    *components.InUseError
-		loss     *components.LossError
-		cond     *components.ConditionError
-		confirm  *components.ConfirmError
+		invalid *schema.SettingsError
+		inUse   *components.InUseError
+		cond    *components.ConditionError
+		confirm *components.ConfirmError
+		removed *components.RemovedError
+		filled  *components.FilledError
 	)
 	switch {
-	case errors.As(err, &settings):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": settings.Error(), "problems": settings.Problems})
+	case errors.As(err, &invalid):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": invalid.Error(), "problems": invalid.Problems})
 	case errors.As(err, &inUse):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": inUse.Error(), "usage": inUse.Usage})
-	case errors.As(err, &loss):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": loss.Error(), "field": loss.Field, "setting": loss.Setting, "preview": loss.Preview})
 	case errors.As(err, &confirm):
-		h.nameDropped(r, &confirm.Dropped)
+		h.nameDropped(r, confirm.Preview.Dropped)
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"code": "confirm_dropped", "error": confirm.Error(), "field": confirm.Field, "dropped": confirm.Dropped,
+			"code": "confirm_dropped", "error": confirm.Error(), "field": confirm.Field,
+			"dropped": confirm.Preview.Dropped, "preview": confirm.Preview,
 		})
+	case errors.As(err, &filled):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "confirm_filled", "error": filled.Error(), "filled": filled.Fields})
+	case errors.As(err, &removed):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "confirm_removed", "error": removed.Error(), "removed": removed.Fields})
 	case errors.As(err, &cond):
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "field_is_condition", "error": cond.Error(), "fields": cond.Fields})
 	case errors.Is(err, components.ErrNotFound):
@@ -90,30 +94,45 @@ func (h *Handlers) componentError(w http.ResponseWriter, r *http.Request, err er
 	}
 }
 
-// nameDropped fills in the names of the files in a report. A file that is gone
-// from Media keeps its id only.
+// nameDropped fills in the names of the files and documents in a report. One
+// that is gone keeps its id only.
 func (h *Handlers) nameDropped(r *http.Request, d *components.Dropped) {
 	actor, _ := auth.ActorFromContext(r.Context())
 	tenant, err := uuid.Parse(actor.Tenant)
-	if err != nil || h.media == nil || d == nil {
+	if err != nil || d == nil {
 		return
 	}
-	names := map[string]string{}
-	fill := func(f *components.FileRef) {
-		name, known := names[f.ID]
-		if id, err := uuid.Parse(f.ID); err == nil && !known {
+	nameOf := func(p schema.Part) string {
+		id, err := uuid.Parse(p.ID)
+		switch {
+		case err != nil:
+		case p.Kind == schema.PartFile && h.media != nil:
 			if a, err := h.media.Get(r.Context(), tenant, id); err == nil {
-				name = a.Filename
+				return a.Filename
 			}
-			names[f.ID] = name
+		case p.Kind == schema.PartDocument && h.store != nil:
+			if doc, err := h.store.Get(r.Context(), tenant, id); err == nil {
+				return doc.Title
+			}
 		}
-		f.Name = name
+		return ""
 	}
-	for i := range d.First {
-		fill(&d.First[i].Kept)
-		for j := range d.First[i].Files {
-			fill(&d.First[i].Files[j])
+	names := map[string]string{}
+	fill := func(parts []schema.Part) {
+		for i, p := range parts {
+			if p.ID == "" {
+				continue
+			}
+			key := p.Kind + p.ID
+			if _, known := names[key]; !known {
+				names[key] = nameOf(p)
+			}
+			parts[i].Name = names[key]
 		}
+	}
+	for _, from := range d.First {
+		fill(from.Kept)
+		fill(from.Lost)
 	}
 }
 
@@ -300,7 +319,7 @@ func (h *Handlers) addComponentField(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var f schema.Field
+	var f components.FieldInput
 	if !decodeStrict(w, r, &f) {
 		return
 	}
@@ -369,19 +388,28 @@ func (h *Handlers) restoreComponentField(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, c)
 }
 
-// previewFieldType says, before a save, how many stored values a new field
-// type keeps and how many it would lose (US-R214). Switching an asset field to
-// one file, it names the files that are taken out (US-R228).
+// previewTypeRequest is a field as it would be saved, how many of the values
+// that lose something to leave out, and the time zone of whoever asks.
+type previewTypeRequest struct {
+	schema.Field
+	Offset   int    `json:"offset"`
+	TimeZone string `json:"timeZone"`
+}
+
+// previewFieldType says, before a save, what another type, Translated setting
+// or shape does to the stored values, and names those that lose something
+// (US-R219, US-R220, US-R228).
 func (h *Handlers) previewFieldType(w http.ResponseWriter, r *http.Request) {
 	tenant, id, ok := h.componentTarget(w, r)
 	if !ok {
 		return
 	}
-	var to schema.Field
-	if !decodeStrict(w, r, &to) {
+	var in previewTypeRequest
+	if !decodeStrict(w, r, &in) {
 		return
 	}
-	p, err := h.components.PreviewType(r.Context(), tenant, id, r.PathValue("field"), to)
+	p, err := h.components.PreviewType(r.Context(), tenant, id, r.PathValue("field"),
+		components.PreviewInput{To: in.Field, From: in.Offset, TimeZone: in.TimeZone})
 	if err != nil {
 		h.componentError(w, r, err)
 		return
@@ -390,10 +418,26 @@ func (h *Handlers) previewFieldType(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
+// fieldChoices says which choices of an option field documents use, and how
+// many: a value that is used cannot be changed (US-R231).
+func (h *Handlers) fieldChoices(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.componentTarget(w, r)
+	if !ok {
+		return
+	}
+	used, err := h.components.ChoicesInUse(r.Context(), tenant, id, r.PathValue("field"))
+	if err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"choices": used})
+}
+
 // fieldTypes is the catalog the field picker offers (US-R212).
 func (h *Handlers) fieldTypes(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"fieldTypes": schema.FieldTypes,
+		"convertsTo": schema.ConvertsToAll(),
 		"assetKinds": schema.AssetKindNames(),
 		"formatting": schema.FormatNames(),
 	})
@@ -494,6 +538,11 @@ func (h *Handlers) projectRules(ctx context.Context, tenant uuid.UUID, opt *sche
 		return err
 	}
 	opt.DefaultLocale, opt.Lookups = locale, &lookups{h: h, ctx: ctx, tenant: tenant}
+	if h.settings != nil {
+		if opt.Zone, err = settings.Zone(ctx, h.settings, tenant); err != nil {
+			return err
+		}
+	}
 	if h.media == nil {
 		return nil
 	}
@@ -510,11 +559,11 @@ func (h *Handlers) mainLocale(ctx context.Context, tenant uuid.UUID) (string, er
 	if h.settings == nil {
 		return h.defaultLocale, nil
 	}
-	own, err := h.settings.Locales(ctx, tenant)
-	if err != nil || len(own) == 0 || slices.Contains(own, h.defaultLocale) {
+	langs, err := settings.Languages(ctx, h.settings, tenant, h.defaultLocale)
+	if err != nil {
 		return h.defaultLocale, err
 	}
-	return own[0], nil
+	return langs[0], nil
 }
 
 // flagBroken counts, for every item, the rules that keep it from being

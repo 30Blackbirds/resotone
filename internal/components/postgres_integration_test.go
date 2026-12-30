@@ -65,7 +65,7 @@ func mustCreate(t *testing.T, s *components.Service, project uuid.UUID, name str
 
 func mustAdd(t *testing.T, s *components.Service, project, id uuid.UUID, f schema.Field) schema.Component {
 	t.Helper()
-	c, err := s.AddField(context.Background(), project, id, f)
+	c, err := s.AddField(context.Background(), project, id, components.FieldInput{Field: f})
 	if err != nil {
 		t.Fatalf("AddField(%s): %v", f.Name, err)
 	}
@@ -258,6 +258,13 @@ func TestPostgresFieldRenameMovesValues(t *testing.T) {
 	post := mustCreate(t, p.svc, project, "post", schema.KindContentType)
 	post = mustAdd(t, p.svc, project, post.ID, field("subtitle", schema.TypeString))
 	d := mustDoc(t, p.docs, project, "post", "a", `{"subtitle":"kept"}`)
+	if _, err := p.docs.PublishDraft(ctx, project, d.ID, nil, content.ActionPublished); err != nil {
+		t.Fatal(err)
+	}
+	waiting := json.RawMessage(`{"subtitle":"waiting"}`)
+	if _, err := p.docs.SaveDraft(ctx, project, d.ID, content.DraftInput{Body: &waiting}); err != nil {
+		t.Fatal(err)
+	}
 
 	in := components.SaveInput{Version: post.Version, Fields: []components.FieldInput{
 		{Field: field("lead", schema.TypeString), RenamedFrom: "subtitle"},
@@ -270,6 +277,22 @@ func TestPostgresFieldRenameMovesValues(t *testing.T) {
 	_ = json.Unmarshal(got.Body, &body)
 	if body["lead"] != "kept" || body["subtitle"] != nil {
 		t.Fatalf("body after field rename = %s", got.Body)
+	}
+	// So do the draft and every version in the history: one that is restored
+	// has its value under the name the field has now.
+	draft, err := p.docs.GetDraft(ctx, project, d.ID)
+	if err != nil || !strings.Contains(string(draft.Body), `"lead"`) || strings.Contains(string(draft.Body), "subtitle") {
+		t.Errorf("draft after field rename = %s, %v", draft.Body, err)
+	}
+	versions, err := p.docs.History(ctx, project, d.ID, content.HistoryPage{})
+	if err != nil || len(versions) < 3 {
+		t.Fatalf("history = %d versions, %v; want created, published and changed", len(versions), err)
+	}
+	for _, v := range versions {
+		old, err := p.docs.VersionBody(ctx, project, d.ID, v.Version)
+		if err != nil || !strings.Contains(string(old.Body), `"lead"`) || strings.Contains(string(old.Body), "subtitle") {
+			t.Errorf("version %d after field rename = %s, %v", v.Version, old.Body, err)
+		}
 	}
 	// A stale version is refused.
 	if _, err := p.svc.Save(ctx, project, post.ID, in); !errors.Is(err, components.ErrStale) {

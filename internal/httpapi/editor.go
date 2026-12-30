@@ -19,6 +19,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 
 	"github.com/30blackbirds/resotone/internal/observability"
 )
@@ -120,6 +121,37 @@ func (h *Handlers) writeEditorErr(w http.ResponseWriter, err error) {
 // baseVersion is the optional {"baseVersion": n} of a publishing action.
 type baseVersionBody struct {
 	BaseVersion *int `json:"baseVersion"`
+}
+
+// restoreBody is what a restore may say: the version it was made from, and the
+// time zone of whoever restores, which says when a day begins where the project
+// has none and a date has a time since.
+type restoreBody struct {
+	baseVersionBody
+	TimeZone string `json:"timeZone"`
+}
+
+// restoring puts what an old version is converted with on the context.
+func (h *Handlers) restoring(w http.ResponseWriter, r *http.Request, tid uuid.UUID, in restoreBody) (context.Context, bool) {
+	person, err := settings.CheckTimeZone(in.TimeZone)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return nil, false
+	}
+	conv := schema.Conversion{Languages: []string{h.defaultLocale}}
+	if h.settings != nil {
+		if conv.Languages, err = settings.Languages(r.Context(), h.settings, tid, h.defaultLocale); err == nil {
+			conv.Zone, err = settings.OwnZone(r.Context(), h.settings, tid)
+		}
+	}
+	if err == nil && conv.Zone == nil {
+		conv.Zone, err = time.LoadLocation(person) // "" is UTC
+	}
+	if err != nil {
+		h.writeErr(w, err)
+		return nil, false
+	}
+	return schema.WithConversion(r.Context(), conv), true
 }
 
 // decodeOptional decodes a body that may be empty.
@@ -567,11 +599,15 @@ func (h *Handlers) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in baseVersionBody
+	var in restoreBody
 	if !decodeOptional(w, r, &in) {
 		return
 	}
-	d, err := h.editorial.RestoreVersion(r.Context(), tid, id, version, in.BaseVersion)
+	ctx, ok := h.restoring(w, r, tid, in)
+	if !ok {
+		return
+	}
+	d, err := h.editorial.RestoreVersion(ctx, tid, id, version, in.BaseVersion)
 	if err != nil {
 		h.writeEditorErr(w, err)
 		return
@@ -600,7 +636,7 @@ func (h *Handlers) documentJSON(w http.ResponseWriter, r *http.Request) {
 		}
 		doc = content.Document{
 			ID: d.ID, TenantID: tid, Dataset: content.DefaultDataset, Type: d.Type, Slug: d.Slug, Title: d.Title,
-			Body: d.Body, Status: content.StatusDraft, Version: d.Version, PublishedAt: d.PublishedAt,
+			Body: d.Body, Status: d.Status, Version: d.Version, PublishedAt: d.PublishedAt,
 			CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
 		}
 	case "published":

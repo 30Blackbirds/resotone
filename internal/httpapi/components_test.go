@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -410,13 +411,13 @@ func TestComponentTypePreviewAndLoss(t *testing.T) {
 		wantStatus(t, rec, http.StatusOK, "type preview")
 		return decodeInto[components.TypePreview](t, rec)
 	}
-	if p := preview("headline", map[string]any{"name": "headline", "type": "text"}); p != (components.TypePreview{Values: 2, Convert: 2}) {
+	if p := preview("headline", map[string]any{"name": "headline", "type": "text"}); p.Values != 2 || p.Convert != 2 || p.Dropped != nil {
 		t.Fatalf("text -> textarea = %+v, want 2 values, all kept", p)
 	}
-	if p := preview("headline", map[string]any{"name": "headline", "type": "number"}); p != (components.TypePreview{Values: 2, Lost: 2}) {
+	if p := preview("headline", map[string]any{"name": "headline", "type": "number"}); p.Values != 2 || p.Lost != 2 || p.Live != 0 {
 		t.Fatalf("text -> number = %+v, want 2 values, all lost", p)
 	}
-	if p := preview("mood", map[string]any{"name": "mood", "type": "enum", "options": []string{"happy", "calm"}}); p != (components.TypePreview{Values: 2, Convert: 1, Lost: 1}) {
+	if p := preview("mood", map[string]any{"name": "mood", "type": "enum", "options": []string{"happy", "calm"}}); p.Values != 2 || p.Convert != 1 || p.Lost != 1 || p.Dropped.First[0].Lost[0].Text != "sad" {
 		t.Fatalf("text -> option = %+v, want 1 kept, 1 lost", p)
 	}
 
@@ -432,19 +433,26 @@ func TestComponentTypePreviewAndLoss(t *testing.T) {
 	rec = do(t, e.h, http.MethodPost, "/api/v1/components/x/fields/headline/type-preview", tenantA, map[string]any{"name": "headline", "type": "text"})
 	wantStatus(t, rec, http.StatusBadRequest, "preview invalid id")
 
-	// A save that would lose values is refused with the preview.
+	if rest := preview("headline", map[string]any{"name": "headline", "type": "number", "offset": 1}); len(rest.Dropped.First) != 1 || rest.Lost != 2 {
+		t.Errorf("from the second value on = %+v", rest)
+	}
+	rec = do(t, e.h, http.MethodPost, base+"/fields/headline/type-preview", tenantA, map[string]any{"name": "headline", "type": "text", "timeZone": "Local"})
+	wantStatus(t, rec, http.StatusUnprocessableEntity, "a time zone that is none")
+
+	// A save that would lose values is refused with the same report.
 	rec = do(t, e.h, http.MethodPut, base, tenantA, map[string]any{"version": c.Version, "fields": []any{
 		map[string]any{"name": "headline", "type": "number"},
 		map[string]any{"name": "mood", "type": "string"},
 	}})
 	wantStatus(t, rec, http.StatusConflict, "lossy type change")
 	loss := decodeInto[struct {
+		Code    string                 `json:"code"`
 		Error   string                 `json:"error"`
 		Field   string                 `json:"field"`
-		Setting string                 `json:"setting"`
 		Preview components.TypePreview `json:"preview"`
+		Dropped components.Dropped     `json:"dropped"`
 	}](t, rec)
-	if loss.Field != "headline" || loss.Setting != "type" || loss.Preview.Lost != 2 || loss.Error == "" {
+	if loss.Code != "confirm_dropped" || loss.Field != "headline" || loss.Preview.Lost != 2 || loss.Error == "" || loss.Dropped.Confirm == "" {
 		t.Fatalf("loss answer = %+v", loss)
 	}
 	// A change that keeps every value goes through.
@@ -995,12 +1003,12 @@ func TestComponentSwitchToOneFile(t *testing.T) {
 		t.Fatalf("answer = %+v", told)
 	}
 	place := told.Dropped.First[0]
-	if place.DocumentID.String() != d.ID.String() || place.Kept.Name != testfake.Album(0).Title+".png" || place.Files[1].Name != testfake.Album(2).Title+".png" {
+	if place.DocumentID.String() != d.ID.String() || place.Kept[0].Name != testfake.Album(0).Title+".png" || place.Lost[1].Name != testfake.Album(2).Title+".png" {
 		t.Errorf("place = %+v, want the files by name", place)
 	}
 	rec = do(t, e.h, http.MethodPost, path+"/fields/covers/type-preview", tenantA, field)
 	wantStatus(t, rec, http.StatusOK, "preview")
-	if p := decodeInto[components.TypePreview](t, rec); p.Dropped == nil || p.Dropped.Confirm != told.Dropped.Confirm || p.Dropped.First[0].Kept.Name == "" {
+	if p := decodeInto[components.TypePreview](t, rec); p.Dropped == nil || p.Dropped.Confirm != told.Dropped.Confirm || p.Dropped.First[0].Kept[0].Name == "" {
 		t.Errorf("preview = %+v, want the same report", p)
 	}
 
@@ -1020,6 +1028,55 @@ func TestComponentSwitchToOneFile(t *testing.T) {
 	}
 }
 
+// US-R233: an API caller is told which documents would get the component, adds
+// the field with the confirmation, and a new document has it from the start.
+func TestComponentFieldOnDocumentsThatExist(t *testing.T) {
+	e := newCompEnv(t)
+	e.createComp(t, "seo", schema.KindNestable, map[string]any{"name": "index", "type": "boolean", "default": true}, map[string]any{"name": "text", "type": "string", "required": true})
+	c := e.createComp(t, "article", schema.KindContentType, map[string]any{"name": "headline", "type": "string"})
+	d := e.createDoc(t, "article", "a", map[string]any{"headline": "x"})
+	field := map[string]any{"name": "seo", "type": "component", "component": "seo"}
+	add := func() *httptest.ResponseRecorder {
+		return do(t, e.h, http.MethodPost, "/api/v1/components/"+c.ID.String()+"/fields", tenantA, field)
+	}
+	rec := add()
+	wantStatus(t, rec, http.StatusConflict, "unconfirmed field")
+	told := decodeInto[struct {
+		Code, Error string
+		Filled      []components.Filled
+	}](t, rec)
+	if told.Code != "confirm_filled" || told.Error == "" || told.Filled[0].Documents != 1 || told.Filled[0].Missing[0].Field != "text" {
+		t.Fatalf("answer = %+v", told)
+	}
+	field["confirmFilled"] = told.Filled[0].Confirm
+	wantStatus(t, add(), http.StatusCreated, "confirmed field")
+	tenant := uuid.MustParse(tenantA)
+	for name, id := range map[string]uuid.UUID{"there before": d.ID, "new": e.createDoc(t, "article", "b", map[string]any{"headline": "y"}).ID} {
+		got, err := e.docs.Get(context.Background(), tenant, id)
+		if err != nil || !strings.Contains(string(got.Body), `"index":true`) {
+			t.Errorf("%s = %s, %v", name, got.Body, err)
+		}
+	}
+}
+
+// The names of documents and files a value points to are told; one that is
+// gone has its id.
+func TestTypePreviewNamesWhatValuesPointTo(t *testing.T) {
+	e := newCompEnv(t)
+	c := e.createComp(t, "article", schema.KindContentType, map[string]any{"name": "to", "type": "link"})
+	target := e.createDoc(t, "article", "target", map[string]any{})
+	gone := uuid.NewString()
+	for slug, id := range map[string]string{"a": target.ID.String(), "b": gone} {
+		e.createDoc(t, "article", slug, map[string]any{"to": map[string]any{"kind": "page", "target": id}})
+	}
+	rec := do(t, e.h, http.MethodPost, "/api/v1/components/"+c.ID.String()+"/fields/to/type-preview", tenantA, map[string]any{"name": "to", "type": "string"})
+	wantStatus(t, rec, http.StatusOK, "preview")
+	first := decodeInto[components.TypePreview](t, rec).Dropped.First
+	if len(first) != 2 || first[0].Lost[0].Name != target.Title || first[1].Lost[0].Name != "" || first[1].Lost[0].ID != gone {
+		t.Errorf("rows = %+v", first)
+	}
+}
+
 // A write that was checked against fields that changed since is a conflict the
 // caller can act on.
 func TestModelChangedIsAConflict(t *testing.T) {
@@ -1028,4 +1085,77 @@ func TestModelChangedIsAConflict(t *testing.T) {
 	if got := decodeInto[map[string]string](t, rec); rec.Code != http.StatusConflict || got["code"] != "model_changed" || got["error"] == "" {
 		t.Errorf("answer = %d %v", rec.Code, got)
 	}
+}
+
+// US-R228: a page with too few or too many files is saved as a draft, and is
+// not published, planned or changed live until the number fits.
+func TestFewestAndMostFiles(t *testing.T) {
+	e := newCompEnv(t)
+	ctx, tenant := context.Background(), uuid.MustParse(tenantA)
+	files := make([]string, 4)
+	for i := range files {
+		a, err := e.media.Upload(ctx, tenant, testfake.Album(i).Title+".png", "", []byte("\x89PNG\r\n\x1a\n"+strconv.Itoa(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[i] = a.ID.String()
+	}
+	e.createComp(t, "album", schema.KindContentType, map[string]any{"name": "covers", "type": "asset", "multiple": true, "minItems": 2, "maxItems": 3})
+	d := e.createDoc(t, "album", "a", map[string]any{"covers": files[:1]})
+	path := "/api/v1/documents/" + d.ID.String()
+	send := func(method, to string, body any) *httptest.ResponseRecorder {
+		return do(t, e.h, method, path+to, tenantA, body)
+	}
+	refused := func(rec *httptest.ResponseRecorder, what, message string) {
+		t.Helper()
+		wantStatus(t, rec, http.StatusUnprocessableEntity, what)
+		if ps := decodeInto[struct{ Problems []schema.Problem }](t, rec).Problems; len(ps) != 1 || ps[0].Message != message {
+			t.Errorf("%s: problems = %+v, want %q", what, ps, message)
+		}
+	}
+	covers := func(n int) map[string]any { return map[string]any{"body": map[string]any{"covers": files[:n]}} }
+	at := map[string]any{"publishAt": time.Now().Add(time.Hour)}
+	const few, many = "covers needs more files: 1 missing (at least 2)", "covers has too many files: 1 over (at most 3)"
+
+	refused(send(http.MethodPost, "/publish", nil), "publish with too few", few)
+	refused(send(http.MethodPost, "/schedule", at), "plan with too few", few)
+	wantStatus(t, send(http.MethodPut, "/draft", covers(4)), http.StatusOK, "save a draft with too many")
+	refused(send(http.MethodPost, "/publish", nil), "publish with too many", many)
+	wantStatus(t, send(http.MethodPut, "/draft", covers(2)), http.StatusOK, "save a draft that fits")
+	wantStatus(t, send(http.MethodPost, "/schedule", at), http.StatusCreated, "plan what fits")
+
+	// The number is checked again when the time comes.
+	wantStatus(t, send(http.MethodPut, "/draft", covers(1)), http.StatusOK, "take a file away")
+	run, err := e.docs.RunDueSchedules(ScheduleContext(ctx, e.regs), time.Now().Add(2*time.Hour), ScheduleCheck(Deps{Store: e.docs, Schemas: e.regs, Media: e.media}))
+	if err != nil || run.Published != 0 {
+		t.Fatalf("run = %+v, %v; want nothing published", run, err)
+	}
+	wantStatus(t, send(http.MethodPut, "/draft", covers(3)), http.StatusOK, "add files")
+	wantStatus(t, send(http.MethodPost, "/publish", nil), http.StatusOK, "publish what fits")
+	refused(send(http.MethodPut, "", covers(4)), "change the live page", many)
+	wantStatus(t, do(t, e.h, http.MethodGet, "/api/v1/content/album/a", tenantA, nil), http.StatusOK, "it is still live")
+}
+
+// Numbers of files that were stored before they were a rule: the component can
+// still be changed, and its page is still served.
+func TestStoredFileCountsDoNotBlockOtherChanges(t *testing.T) {
+	e := newCompEnv(t)
+	number := func(n int) *int { return &n }
+	old := schema.Component{ID: uuid.New(), Name: "album", Kind: schema.KindContentType, Version: 1, Fields: []schema.Field{
+		{Name: "cover", Type: schema.TypeAsset, MinItems: number(2)},
+		{Name: "covers", Type: schema.TypeAsset, Multiple: true, MinItems: number(5), MaxItems: number(1)},
+	}}
+	e.svc.Store.(*components.MemoryStore).Put(uuid.MustParse(tenantA), old)
+	d := e.createDoc(t, "album", "a", map[string]any{})
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/documents/"+d.ID.String()+"/publish", tenantA, nil), http.StatusOK, "publish")
+	path := "/api/v1/components/" + old.ID.String()
+	fields := func(help string, most int) map[string]any {
+		return map[string]any{"version": 1, "fields": []any{
+			map[string]any{"name": "cover", "type": "asset", "minItems": 2, "help": help},
+			map[string]any{"name": "covers", "type": "asset", "multiple": true, "minItems": 5, "maxItems": most},
+		}}
+	}
+	wantStatus(t, do(t, e.h, http.MethodPut, path, tenantA, fields("", 2)), http.StatusUnprocessableEntity, "change a number to one that does not fit")
+	wantStatus(t, do(t, e.h, http.MethodPut, path, tenantA, fields(testfake.Text(0), 1)), http.StatusOK, "change the help text")
+	wantStatus(t, do(t, e.h, http.MethodGet, "/api/v1/content/album/a", tenantA, nil), http.StatusOK, "the page is live")
 }

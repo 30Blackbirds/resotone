@@ -36,8 +36,12 @@ function label(type: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
+/** What a choice of an Option field is called. */
+type ChoiceName = (f: Field, value: string) => string
+
 // Short, plain representation of a value for a card's meta line.
-function short(f: Field, v: unknown): string {
+function short(f: Field, v: unknown, choice: ChoiceName): string {
+  if (f.type === 'enum') return (Array.isArray(v) ? v : [v]).map((x) => choice(f, String(x)) || String(x)).join(', ')
   if (f.type === 'asset') {
     const a = v as Record<string, unknown>
     return String(a?.alt ? `"${a.alt}"` : (a?.url ?? 'asset'))
@@ -58,22 +62,22 @@ const PRIMARY = ['heading', 'title', 'quote', 'label', 'value', 'caption', 'vide
 // element carries the same data-resotone-path contract as the real bridge, so
 // selection works identically — only the VIEW is generic. The components inside
 // a block are cards inside its card, each selected on its own (US-R112).
-function card(path: string, type: string, fields: Field[], values: Record<string, unknown>, components: BlockType[]): Tree {
+function card(path: string, type: string, fields: Field[], values: Record<string, unknown>, components: BlockType[], choice: ChoiceName): Tree {
   const filled = fields.filter((f) => !holdsComponents(f) && values[f.name] != null && values[f.name] !== '')
   const inside = fields.filter(holdsComponents).flatMap((f) =>
     componentsIn(f, values[f.name]).map((c, i) => {
       const at = f.type === 'component' ? `${path}.${f.name}` : `${path}.${f.name}.${i}`
-      return card(at, c._type, fieldsOf(c._type, components), c, components)
+      return card(at, c._type, fieldsOf(c._type, components), c, components, choice)
     }),
   )
   const primary = PRIMARY.map((n) => filled.find((f) => f.name === n)).find(Boolean)
   const at = (f: Field) => ({ 'data-resotone-path': `${path}.${f.name}` })
   const body: Tree[] = primary
-    ? [['div', { class: 'body', ...at(primary) }, ...(primary.type === 'richtext' ? richTree(values[primary.name]) : [['b', {}, short(primary, values[primary.name])] as Tree])]]
+    ? [['div', { class: 'body', ...at(primary) }, ...(primary.type === 'richtext' ? richTree(values[primary.name]) : [['b', {}, short(primary, values[primary.name], choice)] as Tree])]]
     : []
   const meta = filled
     .filter((f) => f !== primary)
-    .flatMap((f, i): Tree[] => [...(i ? [' · '] : []), ['span', at(f), `${f.name}: ${short(f, values[f.name])}`]])
+    .flatMap((f, i): Tree[] => [...(i ? [' · '] : []), ['span', at(f), `${f.name}: ${short(f, values[f.name], choice)}`]])
   return [
     'div',
     { class: 'gblk', 'data-resotone-path': path },
@@ -93,16 +97,17 @@ export function renderBody(
   docFields: Field[],
   blockDefs: BlockType[],
   labels: { document: string; unknown: string },
+  choice: ChoiceName = (_, value) => value,
 ): Tree[] {
   const data = env.data ?? {}
   const docCardFields: Field[] = [{ name: 'title', type: 'string' }, ...docFields.filter((f) => f.type !== 'blocks')]
-  const own = card('data', labels.document, docCardFields, data, blockDefs) as Exclude<Tree, string>
+  const own = card('data', labels.document, docCardFields, data, blockDefs, choice) as Exclude<Tree, string>
   own[1]['data-resotone-path'] = 'data.title'
   return [
     own,
     ...(env.components ?? []).map((b, i) => {
       const type = String(b._type ?? '')
-      return card(`components.${i}`, type || labels.unknown, fieldsOf(type, blockDefs), b, blockDefs)
+      return card(`components.${i}`, type || labels.unknown, fieldsOf(type, blockDefs), b, blockDefs, choice)
     }),
   ]
 }

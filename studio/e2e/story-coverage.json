@@ -36,7 +36,11 @@
       "US-R026 @AC-1", "US-R045 @AC-2", "US-R125 @AC-2", "US-R125 @AC-4", "US-R125 @AC-5", "US-R125 @AC-6", "US-R125 @AC-8", "US-R125 @AC-11", "US-R125 @AC-12",
       "US-R289 @AC-1", "US-R289 @AC-4", "US-R289 @AC-7"
     ],
-    "Switching a field between one file and several": ["US-R228 @AC-7"]
+    "Switching a field between one file and several": ["US-R228 @AC-5", "US-R228 @AC-7"],
+    "Changing the type of a field that has values": ["US-R219 @AC-2", "US-R219 @AC-3"],
+    "Times on the clock of the project": ["US-R041 @AC-12", "US-R133 @AC-5", "US-R227 @AC-4"],
+    "Answering a Yes or no that is required": ["US-R226 @AC-3"],
+    "Choices with names": ["US-R231 @AC-1", "US-R231 @AC-7", "US-R231 @AC-8"]
   },
   "marker": "E2E"
 }

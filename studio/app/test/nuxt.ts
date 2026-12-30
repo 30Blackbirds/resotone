@@ -18,6 +18,7 @@ const VUE = [
   'shallowRef',
   'shallowReactive',
   'toRaw',
+  'toValue',
   'onMounted',
   'onBeforeUnmount',
   'nextTick',
@@ -69,7 +70,7 @@ export function stubNuxt() {
   // stubs its own.
   vi.stubGlobal('useInstallation', () => ({ info: vue.ref({ defaultLocale: 'en' }) }))
   vi.stubGlobal('useWorkspace', () => ({ project: vue.ref(null), role: vue.ref(null) }))
-  vi.stubGlobal('useT', () => ({ locale: vue.ref('en'), t, date: (iso?: string) => formatDate('en', iso), ago: (iso: string) => formatAgo('en', iso), dateTime: (iso?: string) => formatDate('en', iso, true) }))
+  vi.stubGlobal('useT', () => ({ locale: vue.ref('en'), t, date: (iso?: string) => formatDate('en', iso), ago: (iso: string) => formatAgo('en', iso), dateTime: (iso?: string, zone?: string) => formatDate('en', iso, true, zone) }))
   vi.stubGlobal('useState', <T>(key: string, init: () => T) => {
     if (!states.has(key)) states.set(key, vue.ref(init()) as vue.Ref<unknown>)
     return states.get(key) as vue.Ref<T>

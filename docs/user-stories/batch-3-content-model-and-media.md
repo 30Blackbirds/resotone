@@ -167,8 +167,8 @@ Scenario: Delete a component in use is refused
 
 ### US-R205 - Change a component's kind
 As a developer, I want to change a component from one kind to another, so that I can fix a wrong choice without rebuilding it.
-- `[CLARIFY: the use case states there is no way to change a component's kind. Is it wanted? If yes, which changes are allowed (nestable to universal is harmless; content type to nestable orphans documents) and what is shown first?]`
-- Until decided: kind is shown but not editable after create; the API refuses a kind change with 422 (API).
+- The kind never changes; a new component is made instead, because a change could leave pages without a content type (Unit). Decided.
+- The kind is shown as text next to the name, and the API refuses a change with 422 (Unit, API).
 
 ```gherkin
 Scenario: Kind is fixed after create
@@ -275,7 +275,7 @@ As a developer, I want documents that break a new rule flagged and not broken, s
 - Documents that are published stay published and are served as they were (API).
 - A flagged document cannot be published until it is valid again (E2E, API).
 - The editor shows which field is wrong, using the same wording as the required-field block (E2E).
-- The Components screen shows how many documents are affected before **Save** `[CLARIFY: is this preview wanted, or only a flag afterwards?]`.
+- **Save** does not say first how many documents a new rule affects; they are flagged in the page tree right after. Decided.
 
 ```gherkin
 Scenario: New required field
@@ -296,10 +296,10 @@ Scenario: New required field
 
 ### US-R210 - Valid technical names
 As a developer, I want clear rules for technical names, so that names work in the API and in code.
-- Each kind of name has one rule, checked by the API and shown in Studio, which refuses a name that is empty, already used in its scope, or not valid, and says which (Unit, API). A component and a field: letters, digits and `_`, a letter first, at most 64 (`navItem`, `nav_item`). A list: the same in lower case, at most 63 (`genres`). A tag: lower case letters, digits, `-` and `_`, a letter or a digit first, at most 63 (`post-punk`, `2026`). A value in a list is free text.
+- Each kind of name has one rule, checked by the API and shown in Studio, which refuses a name that is empty, already used in its scope, or not valid, and says which (Unit, API). A component and a field: letters, digits and `_`, a letter first, at most 64 (`navItem`, `nav_item`); the name of a Global component may also have `-` (`main-menu`). A list: the same in lower case, at most 63 (`genres`). A tag: lower case letters, digits, `-` and `_`, a letter or a digit first, at most 63 (`post-punk`, `2026`). A value in a list is free text.
 - Uniqueness scope: component names are unique in the project; field names in the component; list names in the project; values in the list; tags in the project (Integration).
-- `[CLARIFY: reserved words are not stated.]`
-- Names are case-sensitive or not `[CLARIFY]`.
+- A component cannot be called `schema`, `preview`, `singleton` or `documents`: the delivery API has those addresses. A field can (Unit). Decided.
+- Component names ignore case: `Hero` is taken when `hero` exists (Unit, Integration). Field names do not: `title` and `Title` are two fields. List names are lower case only (Unit). Decided.
 
 ```gherkin
 Scenario Outline: Names are checked
@@ -405,8 +405,8 @@ Scenario: One component as a field type
 ### US-R214 - A table field
 As a developer, I want a table field type, so that editors can enter rows and columns such as a price list.
 - The redesign asks for **table**; neither the Add field list nor the settings have it, and the importer turns tables into a Components field of rows (gap).
-- `[CLARIFY: is a native Table field type wanted in the first version, or is "Components field of rows" the answer? If native: columns fixed in settings, or free? Header row? Rules?]`
-- Until decided: no Table type; the importer's mapping stands (Integration).
+- There is no Table type: a table is a Components field of rows. Decided.
+- The importer maps a table to that (US-R353).
 
 ```gherkin
 Scenario: No table type yet
@@ -498,9 +498,9 @@ Scenario: Default label
 
 ### US-R218 - Rename a field's technical name
 As a developer, I want to rename a field's technical name and have stored values follow, so that I do not lose content.
-- **Technical name** says "Used in the API. Changing it renames stored values" (E2E).
-- After a rename, stored values of every document of the component sit under the new name, drafts, published versions and history alike `[CLARIFY: history versions: rewritten, or kept with the old name and mapped on restore?]` (Integration).
-- Studio warns before saving that the site's code reading the old name breaks (E2E). Assumed.
+- **Technical name** says "Used in the API. Changing it renames stored values" (Unit).
+- After a rename, stored values of every document of the component sit under the new name, drafts, published versions and history alike (Unit, Integration). Decided: the versions in History are rewritten too.
+- Studio warns before saving that a site that reads the old name stops finding the values (Unit). Decided.
 - A name already used in the component is refused (409) (API).
 - Rename plus other changes in one save is one atomic change (Integration).
 
@@ -515,36 +515,37 @@ Scenario: Rename moves stored values
 **Operations**
 - Role: Admin.
 - API: part of `PUT .../components/{name}` with the old and new name (200; 409; 422).
-- User feedback: warning dialog with count of documents; spinner during save.
+- User feedback: warning dialog with the old and the new name; spinner during save.
 - Activity: `field.renamed`.
 - Telemetry and errors: `field.renamed`.
-- Background work: `[CLARIFY: in the request, or a job for large projects?]`
+- Background work: no, the values are renamed in the request. Decided.
 - PR: resotone 3, resotone 8.
 
 ### US-R219 - Change a field's type
 As a developer, I want to change a field's type and see first what would be lost, so that I never lose content by surprise.
 - The **Type** control says "Changing the type converts values where it can, and shows you first what is lost" (Unit).
-- After choosing a new type, Studio shows a dialog with how many values convert and how many are lost, with the person's choice to **Confirm** or **Cancel** (E2E). The dialog is not designed in the prototype.
-- **Cancel** leaves type and values unchanged (E2E).
+- At **Save**, Studio shows a dialog with how many values fit and how many are removed, which ones, from where and which are live. The person confirms or presses **Cancel** (Unit, API, E2E). Only exactly what was shown is removed; if a document was saved in the meantime it asks again (Unit, Integration).
+- **Cancel** leaves type and values unchanged (Unit, E2E).
 - A type change with no stored values needs no warning (Unit). When rules are dropped, the dialog still says which.
-- `[CLARIFY: the conversion table: which pairs convert (text to textarea, text to rich text, number to text, option to text, ...) and which lose everything (asset to number).]`
-- Rules of the old type that do not apply to the new type are dropped and shown in the dialog (E2E).
+- Values follow by one table that the preview and the save share (Unit, Integration, API). Decided: text, textarea and rich text to each other; number, date, choice and address to text; text to a number, date, choice, link or embed where it reads as one; one component and a list of components to each other. Every other pair loses the values. Published content, drafts, planned publishes and the bin change at once; History keeps its versions, and restoring one converts it. A write checked against the old field is refused (Integration).
+- Rules of the old type that do not apply to the new type are dropped and shown in the dialog (Unit).
 
 ```gherkin
 Scenario: Type change shows what is lost
   Given "release.year" is a Text field with values in 10 documents, 2 of which are not numbers
   When I change its type to "Number"
-  Then Studio shows "8 values convert, 2 cannot and will be lost"
-  And nothing changes until I press "Confirm"
+  And I press "Save"
+  Then Studio shows that 8 of 10 values fit and that 2 are removed
+  And nothing changes until I press "Remove 2 values and save"
 ```
 
 **Operations**
 - Role: Admin.
-- API: `POST .../components/{name}/fields/{field}/type-preview` returns counts (200); then `PUT` applies it (200; 422).
+- API: `POST .../components/{id}/fields/{field}/type-preview` returns counts and values (200); then `PUT` applies it (200; 409 `confirm_dropped`; 422).
 - User feedback: counts in a dialog; spinner during conversion; error with the reason.
 - Activity: `field.type_changed`.
 - Telemetry and errors: `field.type_changed` with old and new type only.
-- Background work: `[CLARIFY: large conversions as a job?]`
+- Background work: none. Decided: in the save, in one transaction.
 - PR: resotone 3, resotone 8.
 
 ### US-R220 - Translated or one value for all languages
@@ -552,7 +553,7 @@ As a developer, I want to say whether a field is translated, so that each langua
 - **Translated** says "Each language gets its own value. Off: one value for all languages" (Unit).
 - A translated field shows a value per project language in the editor, the language switch applies (E2E).
 - A non-translated field shows one value in every language (Unit).
-- `[CLARIFY: turning Translated off or on with existing values: off: which language's value is kept (default language?) and are the others deleted? on: is the existing value copied into every language or only the default?]` The use case says it is not stated. Until decided the change shows the same lost-values dialog as US-R219.
+- Turned off with values in it, each document keeps the value in the main language, or the first language with one when that is empty; the others are removed after the dialog of US-R219 says which (Unit, Integration). Turned on, the value becomes the main language's and nothing is lost, which is said under the box (Unit, Integration). Decided.
 
 ```gherkin
 Scenario: One value for all languages
@@ -601,7 +602,7 @@ As a developer, I want a default value filled in on new documents, so that edito
 - The default is applied when a document or a nested component is created, at every depth, not to existing documents. A value that was sent is kept, also an empty one, and a later save fills in nothing (Unit, API).
 - The control for the default matches the field's type (a choice for Yes or no and for Option, a date picker for Date, with a time when the field has one) (Unit).
 - A default that breaks the field's own rules is refused when saving the component, also one that is not in the list the field takes its choices from (API 422, Unit). A stored default that breaks a rule because its list changed later is refused only when the default or the list of the field is changed (Unit, API).
-- For a translated field the default is copied to every language `[CLARIFY: or a default per language?]`.
+- For a translated field the one default is copied to every language (Unit). Decided: no default per language.
 
 ```gherkin
 Scenario: Default on a new document
@@ -650,9 +651,9 @@ Scenario: Pattern is checked
 As a developer, I want to choose which formatting rich text allows, so that editors keep to the design.
 - **Allowed formatting**: Headings, Bold and italic, Links, Lists (on by default), Quotes, Images, Components inside text (off by default) (E2E).
 - The editor toolbar offers only the allowed formatting (E2E).
-- Removing a formatting that documents already use: existing text keeps it until edited (Integration). Assumed, not stated. `[CLARIFY: confirm. And is it flagged on publish?]`
+- Removing a formatting that documents already use: existing text keeps it, and the next publish says that it is not allowed; a button in the field removes it (Unit). Decided.
 - Pasted text that carries a disallowed formatting is stripped of it (E2E). Assumed.
-- Turning on **Components inside text** shows a list of which components may go inside text `[CLARIFY: not designed; Storyblok has allowed blocks in richtext]`.
+- Later, not in M3: which components may go inside text is settled before the import from Storyblok (M13). Until then **Components inside text** is offered only to a field that already has it (Unit). Decided.
 
 ```gherkin
 Scenario: Toolbar follows the rules
@@ -696,9 +697,10 @@ Scenario: Number within range
 ### US-R226 - Yes or no
 As a developer, I want a Yes or no field, so that editors can switch an option on or off.
 - Only Required and Default value apply; the tab says "This type has no further rules" (E2E).
-- The editor shows a toggle; empty ("not answered") and "No" are different states when Required is off `[CLARIFY: is Yes or no tri-state, or does it always hold Yes or No?]`.
-- Required on a Yes or no field means "must be answered", not "must be Yes" (Unit). `[CLARIFY: confirm.]`
-- The delivery API returns `true` or `false` (API).
+- With Required off, the editor shows one box to tick. With Required on, it shows **Yes** and **No** with neither chosen until somebody chooses, wherever the field is shown (Unit). Turning Required on or off changes no stored value (Unit). Decided.
+- Required on a Yes or no field means "must be answered", not "must be Yes": No can be published, no answer cannot (Unit, E2E). Decided.
+- The delivery API returns `true` or `false`, and leaves the field out while nobody has answered (API). Decided.
+- The default value is None, Yes or No; None leaves the field unanswered (Unit). Decided.
 
 ```gherkin
 Scenario: No further rules
@@ -721,9 +723,11 @@ As a developer, I want a date field with an optional time and range, so that edi
 - **Include time** is off by default; on, editors pick a date and a time (E2E).
 - **Earliest** and **Latest** are an optional range; editors can only pick within it (E2E).
 - Earliest after Latest is refused when saving the component with a message (Unit, API 422). Assumed.
-- Dates are stored in one agreed format; with time, in UTC with the project's time zone shown `[CLARIFY: how is a date with time stored and which zone does the editor show? The `date` type stores ISO 8601: a date, or a date and time with its offset]`.
+- A date is stored as ISO 8601; one with a time as an instant, with its offset. Editors see and type it on the clock of the project's time zone, which is named under the field; a project with none shows each person their own, named too (Unit, E2E). Decided. The zone is a setting of the project (US-R041), and a stored time never changes because the zone does (E2E).
 - A stored date outside a later-tightened range is flagged, not changed (Integration). See US-R209.
 - The delivery API returns ISO 8601: a date as `YYYY-MM-DD`, and a date with time with its offset (API).
+- For a date with a time, Earliest and Latest are whole days in the project's time zone, or in UTC when it has none (Unit, API). Decided.
+- An hour that clocks skip in spring is taken as the same time after the change; an hour that comes twice in autumn is the first of the two (Unit). Decided.
 
 ```gherkin
 Scenario: Range is enforced
@@ -747,7 +751,7 @@ As a developer, I want to say which files an asset field takes, so that editors 
 - **Require alt text** is on by default (E2E). Precedence with the project rule: US-R229.
 - **Several files** "Turns the field into a gallery" (E2E). The delivered value is then a list (API).
 - The media picker (US-R290) shows only allowed kinds (E2E).
-- A maximum number of files is not offered. `[CLARIFY: is a Fewest/Most for galleries wanted, like Components?]`
+- **Fewest** and **Most** limit the number of files, only while **Several files** is on; empty is no limit (Unit). A fewest above the most, a negative number and a limit on a field for one file are refused with 422 (Unit, API). A draft is saved whatever the number. Publishing, a planned publish and a change to a live page wait until it fits, and say how many files are missing or too many (Unit, API, E2E). What is published stays up. Decided.
 - Changing the allowed kinds does not change files already chosen; those are flagged on publish if they no longer match (Integration). Assumed.
 - Switching a single-file field to Several files keeps the existing file as the first item; the reverse keeps the first and shows what is dropped (Unit, Integration, API, E2E). Nothing is dropped before it is confirmed, also through the API. It covers published content, drafts, planned publishes and the bin; History keeps what a version had, and restoring one converts it. The files stay in Media.
 
@@ -819,13 +823,16 @@ Scenario: Choices come from a list
 - Background work: no.
 - PR: resotone 3, resotone 4, resotone 8.
 
-### US-R231 - Option with typed choices or documents of a type
-As a developer, I want to type a short fixed set of choices, or pick from the documents of one type, so that I do not need a list for everything.
-- **Choices typed here** shows inputs for the values (technical value, name per language) and the default (E2E). Not designed in the prototype; derived from the redesign ("option with inline values and default").
-- **Documents of a type** asks which content type (E2E). The delivered value is the document's id (API).
-- `[CLARIFY: "Documents of a type" overlaps with Reference to a document (US-R236). Keep both or merge? If merged, this story is reduced to typed choices.]`
+### US-R231 - Option with typed choices
+As a developer, I want to type a short fixed set of choices, so that I do not need a list for everything.
+- **Choices typed here** is a row per choice with its value and its name in each of the project's languages. Rows can be added, removed and put in order (Unit, E2E). Decided.
+- Documents of a type are no source of choices: that is Reference to a document (US-R236). Decided.
+- Names are optional. Editors see the name in the language of Studio, else in the project's main language, else the value, in the field, in Changes and in the generic preview (Unit). Decided.
+- Documents store the value and the site gets the value; the names are not in the delivery API (API). Decided.
 - Typed choices are unique in value; a duplicate is refused (Unit).
-- Removing a typed choice that documents use: warning with count, then it can be done; the value stays in the documents and stops their next publish (E2E). Decided; the warning is not built yet.
+- The value of a choice that documents use cannot be changed in Studio, only removed (Unit). Decided.
+- Removing a typed choice that documents use asks first, with the number of documents and how many are live; then it can be done. The server refuses a save that is not confirmed, and what is confirmed is what is removed: other documents by then are asked about again (Unit, API, Integration, E2E). Decided.
+- The value stays in those documents. The editor shows it as no longer a choice, and it stops their next publish (Unit, E2E). Decided.
 
 ```gherkin
 Scenario: Typed choices
@@ -836,7 +843,7 @@ Scenario: Typed choices
 
 **Operations**
 - Role: Admin.
-- API: rules in `PUT` (422 duplicate value, unknown type).
+- API: rules in `PUT` (422 duplicate value, or a name for no choice); 409 for a removed choice that documents use.
 - User feedback: inline.
 - Activity: `field.updated`.
 - Telemetry and errors: none extra.
@@ -876,9 +883,9 @@ Scenario: At least one component
 ### US-R233 - Rules for a single component
 As a developer, I want a field that always holds exactly one component, so that something like SEO data is always there.
 - Field type **Component: <name>** (for example `page.seo`); the Rules tab has **Component** to choose which, with the hint "Always exactly one, filled in on every document" (E2E).
-- Every document has exactly one, created empty with its defaults when the document or parent is created (Integration).
+- Every document has exactly one, created with its defaults when the document or parent is created (Unit, Integration). A component that would hold itself, directly or through others, is left out (Unit).
 - The choice is limited to Nestable and Universal components (Unit). Decided.
-- Adding this field to a component with existing documents gives each document an empty one (Integration).
+- Adding this field to a component with existing documents gives each document one with its defaults, in the same save (Integration, API). Studio says first how many get it, how many are live, and which required fields in it have no default (Unit).
 - The type exists in Add field (US-R213).
 
 ```gherkin
@@ -890,11 +897,11 @@ Scenario: One seo component in every page
 
 **Operations**
 - Role: Admin.
-- API: rules in `PUT`; 422 for an unknown component.
+- API: rules in `PUT`; 409 `confirm_filled` when documents get a component; 422 for an unknown component.
 - User feedback: none.
 - Activity: `field.updated`.
 - Telemetry and errors: none.
-- Background work: `[CLARIFY: backfilling empty components into existing documents: lazily on read, or a job?]`
+- Background work: none. Decided: existing documents are filled in by the save.
 - PR: resotone 3, resotone 8.
 
 ### US-R234 - Rules for Link
@@ -959,7 +966,7 @@ As a developer, I want a field that points to another document, so that content 
 - A reference to a deleted document is flagged in the editor when the document with the reference is opened (Unit). Decided. The delivery API leaves it out (Integration, API). Decided.
 - A reference to an unpublished document is not delivered: the field is left out, and in a field that takes several only that entry (Integration, API). A preview leaves it out too. Decided.
 - A delivered reference has the document's id, its real type and its current slug, also when the field takes several types; `expand` adds the document (API). Decided.
-- `[CLARIFY: overlaps with Option from "Documents of a type" (US-R231).]`
+- An Option field does not take its choices from documents; this type does that (US-R231). Decided.
 
 ```gherkin
 Scenario: Reference limited to one type
@@ -2129,36 +2136,36 @@ Components
 1. US-R201: may roles below Admin open Components at all?
 2. US-R203: rename allowed once a component is used; blocking confirmation; in the request or as a job?
 3. US-R204: is delete wanted; what happens to documents using a deleted component (until decided: refuse while used).
-4. US-R205: change of kind wanted; which changes are allowed?
+4. US-R205: change of kind wanted; which changes are allowed? Decided, see the story.
 5. US-R206: freshness of the "used" counts.
 6. US-R207: filter for unused; definition of "unused" for content types and Global components. Decided, see the story.
 7. US-R208: save per component or every change at once; live update of open editors.
-8. US-R209: what the delivery API returns for a published document that no longer fits; preview of affected documents before Save; flags computed on read or by a job.
-9. US-R210: allowed characters, length, reserved words and case rules for technical names.
+8. US-R209: what the delivery API returns for a published document that no longer fits; preview of affected documents before Save; flags computed on read or by a job. Decided, see the story.
+9. US-R210: allowed characters, length, reserved words and case rules for technical names. Decided, see the story.
 10. US-R211: is anything beyond a Components field needed for "a list of X"? Decided, see the story.
 
 Fields
 11. US-R213: drop "Options" from Add field; one Translated default rule. The Translated rule is decided, see the story.
-12. US-R214: a native Table type, or Components field of rows.
+12. US-R214: a native Table type, or Components field of rows. Decided, see the story.
 13. US-R217: labels and help text single-language or per language. Decided, see the story.
-14. US-R218: history versions on a field rename; job or request.
-15. US-R219: conversion table between types.
-16. US-R220: what happens to values when Translated is switched.
+14. US-R218: history versions on a field rename; job or request. Decided, see the story.
+15. US-R219: conversion table between types. Decided, see the story.
+16. US-R220: what happens to values when Translated is switched. Decided, see the story.
 17. US-R221: required per language or default language only.
-18. US-R222: default per language or copied.
+18. US-R222: default per language or copied. Decided, see the story.
 19. US-R223: save or publish blocked; regex dialect. Decided, see the story.
-20. US-R224: confirm existing text keeps removed formatting; allowed components inside text.
+20. US-R224: confirm existing text keeps removed formatting; allowed components inside text. Decided, see the story.
 21. US-R225: Number rules (smallest, largest, step, whole numbers, decimal or float). Decided, see the story.
-22. US-R226: Yes or no tri-state; meaning of Required.
-23. US-R227: storage of date with time and time zone.
-24. US-R228: maximum number of files in a gallery; kind changes. Switching between one file and several is decided, see the story.
+22. US-R226: Yes or no tri-state; meaning of Required. Decided, see the story.
+23. US-R227: storage of date with time and time zone. Decided, see the story.
+24. US-R228: maximum number of files in a gallery; kind changes. Decided, see the story.
 25. US-R229: confirm the alt text floor rule; behaviour for existing images without alt text when the project rule is switched on. Decided, see the story.
 26. US-R230: valid combinations of Show as and several choices.
-27. US-R231: keep Documents of a type and Reference both, or merge.
-28. US-R233: which components may be a single component; backfill of existing documents. The first is decided, see the story.
+27. US-R231: keep Documents of a type and Reference both, or merge. Decided, see the story.
+28. US-R233: which components may be a single component; backfill of existing documents. Decided, see the story.
 29. US-R234: flag or block a link to a deleted page on publish. Decided, see the story.
 30. US-R235: the link picker design. Decided, see the story.
-31. US-R236: rules for Reference, and Option from "Documents of a type". What a site gets is decided, see the story.
+31. US-R236: rules for Reference. What a site gets, and that Option takes no documents, is decided, see the story.
 32. US-R237: subdomain matching; meaning of an empty list. Decided, see the story.
 33. US-R238: groups per component or project-wide; translated. Decided, see the story.
 34. US-R239: default width. Decided, see the story.

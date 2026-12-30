@@ -4,9 +4,12 @@
 // cannot be undone by a click ask first, naming the page.
 import { GTButton, GTConfirmDialog, GTDateInput, GTInput, GTModal, GTOverflowMenu, GTAlert } from '@grundtone/vue'
 import type { OverflowMenuItem } from '@grundtone/vue'
+import ZoneNote from '~/components/editor/ZoneNote.vue'
+import { useTimeZone } from '~/composables/useTimeZone'
 import { partsOf, scheduleProblem, toInstant } from '~/utils/editor/schedule'
 import { apiText } from '~/utils/errorText'
 import type { EditorDocument } from '~/utils/editor/types'
+import { cityOf, ownZone } from '~/utils/zonedTime'
 
 const props = defineProps<{ doc: EditorDocument; dirty: boolean; busy: string; canPublish: boolean; canEdit: boolean }>()
 const emit = defineEmits<{
@@ -21,9 +24,15 @@ const { t, dateTime } = useT()
 
 const confirm = ref<'' | 'unpublish' | 'discard' | 'cancel'>('')
 const later = ref(false)
-const start = partsOf(new Date(Date.now() + 3600_000))
-const date = ref(start.date)
-const time = ref(start.time)
+const { zone } = useTimeZone()
+const date = ref({ day: '', month: '', year: '' })
+const time = ref('')
+/** When the page is published, with whose clock that is when it is not the
+ *  reader's own. */
+const publishes = computed(() => {
+  const when = dateTime(props.doc.schedule?.publishAt, zone.value)
+  return zone.value === ownZone() ? t('Publishes {when}', { when }) : t('Publishes {when}, {city} time', { when, city: cityOf(zone.value) })
+})
 const problem = ref('')
 
 /** Whether anything here is not what visitors see. */
@@ -42,13 +51,16 @@ const items = computed<OverflowMenuItem[]>(() => {
 function pick(item: OverflowMenuItem) {
   if (item.value === 'later') {
     problem.value = ''
+    const start = partsOf(new Date(Date.now() + 3600_000), zone.value)
+    date.value = start.date
+    time.value = start.time
     later.value = true
   } else if (item.value === 'review') emit('review')
   else if (item.value) confirm.value = item.value as typeof confirm.value
 }
 
 function submitLater() {
-  const at = toInstant(date.value, time.value)
+  const at = toInstant(date.value, time.value, zone.value)
   problem.value = scheduleProblem(t, at)
   if (problem.value || !at) return
   emit('schedule', at, (ok) => { if (ok) later.value = false })
@@ -78,7 +90,7 @@ const dialog = computed(() => {
 <template>
   <div class="pm">
     <p v-if="doc.schedule" class="pm__when">
-      {{ doc.schedule.failedAt ? t('Scheduled publish failed: {reason}', { reason: apiText(t, doc.schedule.lastError || '') ?? t('Something went wrong. Try again.') }) : t('Publishes {when}', { when: dateTime(doc.schedule.publishAt) }) }}
+      {{ doc.schedule.failedAt ? t('Scheduled publish failed: {reason}', { reason: apiText(t, doc.schedule.lastError || '') ?? t('Something went wrong. Try again.') }) : publishes }}
     </p>
     <GTButton
       v-if="canPublish"
@@ -104,7 +116,8 @@ const dialog = computed(() => {
 
     <GTModal :open="later" :title="t('Publish later')" @update:open="(v: boolean) => (later = v)">
       <GTDateInput v-model="date" :label="t('Date')" :day-label="t('Day')" :month-label="t('Month')" :year-label="t('Year')" />
-      <GTInput v-model="time" :label="t('Time')" :help-text="t('Your own time zone, for example 09:00')" :char-width="8" />
+      <GTInput v-model="time" :label="t('Time')" :char-width="8" />
+      <ZoneNote>{{ t('. For example 09:00') }}</ZoneNote>
       <GTAlert v-if="problem" variant="error">{{ problem }}</GTAlert>
       <div class="pm__actions">
         <GTButton variant="secondary" @click="later = false">{{ t('Cancel') }}</GTButton>

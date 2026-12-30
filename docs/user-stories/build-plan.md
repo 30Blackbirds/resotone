@@ -53,7 +53,7 @@ Stories (22): US-R270, US-R271, US-R272, US-R273, US-R274, US-R275, US-R277, US-
 
 ## M10 — resotone 10: Project settings
 Depends on: 1, 5. Preview, languages, webhooks with bundled build hooks, API keys, members, import/export, danger zone.
-Stories (21): US-R310, US-R311, US-R313, US-R314, US-R315, US-R316, US-R317, US-R318, US-R319, US-R320, US-R321, US-R330, US-R331, US-R332, US-R333, US-R334, US-R335, US-R336, US-R337, US-R372, US-R373.
+Stories (21): US-R310, US-R311, US-R313, US-R314, US-R315, US-R316, US-R317, US-R318, US-R319, US-R320, US-R321, US-R330, US-R331, US-R332, US-R333, US-R334, US-R335, US-R336, US-R337, US-R372, US-R373. US-R372 also takes US-R374's criterion about a site that is still building.
 
 ## M11 — resotone 11: Activity and usage
 Depends on: 1, 10. Audit table written by every change, usage counters, 90-day clean-up.
@@ -61,10 +61,10 @@ Stories (9): US-R340, US-R341, US-R342, US-R343, US-R344, US-R345, US-R346, US-R
 
 ## M12 — resotone 12: Getting started and client packages
 Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge, the agent prompt.
-Stories (9): US-R300, US-R301, US-R302, US-R303, US-R304, US-R305, US-R306, US-R370, US-R371.
+Stories (9): US-R300, US-R301, US-R302, US-R303, US-R304, US-R305, US-R306, US-R370, US-R371. US-R370 and US-R371 also take US-R374's criterion that the published site has no preview or bridge code.
 
 ## M13 — resotone 13: Import from Storyblok
-Depends on: 3, 4, 9. API or pulled files; report and resume.
+Depends on: 3, 4, 9. API or pulled files; report and resume. Which components may go inside text (US-R224) is settled before this one.
 Stories (10): US-R350, US-R351, US-R352, US-R353, US-R354, US-R355, US-R356, US-R357, US-R358, US-R359.
 
 ## Clarifications per batch

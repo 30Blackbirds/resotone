@@ -36,7 +36,8 @@ var (
 const (
 	maxLabel = 100
 	maxValue = 200
-	maxName  = 200
+	// MaxName is the most characters in the name of a choice.
+	MaxName = 200
 	// MaxEntries is the most entries one list may hold, and so the most rows
 	// one import may carry.
 	MaxEntries = 5000
@@ -205,6 +206,11 @@ func cleanValue(v string) (string, error) {
 	return v, nil
 }
 
+// ValidEntryName reports whether n can be the name of a choice.
+func ValidEntryName(n string) bool {
+	return n != "" && len([]rune(n)) <= MaxName && strings.IndexFunc(n, unicode.IsControl) < 0
+}
+
 // cleanNames checks an entry's names and drops the empty ones. It never
 // returns nil.
 func cleanNames(names map[string]string) (map[string]string, error) {
@@ -217,8 +223,8 @@ func cleanNames(names map[string]string) (map[string]string, error) {
 		if n == "" {
 			continue
 		}
-		if len([]rune(n)) > maxName || strings.IndexFunc(n, unicode.IsControl) >= 0 {
-			return nil, fmt.Errorf("%w: a name is 1-%d characters without control characters", ErrInvalid, maxName)
+		if !ValidEntryName(n) {
+			return nil, fmt.Errorf("%w: a name is 1-%d characters without control characters", ErrInvalid, MaxName)
 		}
 		out[loc] = n
 	}

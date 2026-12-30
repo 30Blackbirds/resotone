@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -120,6 +121,26 @@ func checkProjectSettings(t *testing.T, s Store) {
 	must(s.SetLocales(ctx, a, nil))
 	want("cleared", a, uuid.Nil)
 	want("the other", b, uuid.Nil, "sv")
+
+	zone := func(when string, tenant uuid.UUID, want string) {
+		t.Helper()
+		if got, err := s.TimeZone(ctx, tenant); err != nil || got != want {
+			t.Errorf("%s: time zone = %q, %v; want %q", when, got, err, want)
+		}
+	}
+	zone("no row", uuid.New(), "")
+	zone("never said", a, "")
+	must(s.SetTimeZone(ctx, a, "Europe/Copenhagen"))
+	zone("set", a, "Europe/Copenhagen")
+	zone("another project", b, "")
+	want("the time zone changes nothing else", b, uuid.Nil, "sv")
+	if loc, err := Zone(ctx, s, a); err != nil || loc.String() != "Europe/Copenhagen" {
+		t.Errorf("Zone = %v, %v", loc, err)
+	}
+	must(s.SetTimeZone(ctx, a, ""))
+	if loc, err := Zone(ctx, s, a); err != nil || loc != time.UTC {
+		t.Errorf("Zone without one = %v, %v; want UTC", loc, err)
+	}
 
 	approval := func(when string, tenant uuid.UUID, want bool) {
 		t.Helper()
