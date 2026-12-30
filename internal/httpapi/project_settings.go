@@ -17,7 +17,7 @@ import (
 const homeSlug = "home"
 
 // projectSettingRoutes are the settings that say what the project's site is:
-// its home page, its languages and its time zone.
+// its home page, its languages, its time zone and the addresses it is shown from.
 func (h *Handlers) projectSettingRoutes() []Route {
 	return []Route{
 		{"GET /api/v1/settings/home", auth.RoleViewer, h.getHomePage},
@@ -26,6 +26,10 @@ func (h *Handlers) projectSettingRoutes() []Route {
 		{"PUT /api/v1/settings/locales", auth.RoleDeveloper, h.putLocales},
 		{"GET /api/v1/settings/time-zone", auth.RoleViewer, h.getTimeZone},
 		{"PUT /api/v1/settings/time-zone", auth.RoleDeveloper, h.putTimeZone},
+		{"GET /api/v1/settings/preview-addresses", auth.RoleViewer, h.getPreviewAddresses},
+		{"PUT /api/v1/settings/preview-addresses", auth.RoleDeveloper, h.putPreviewAddresses},
+		{"GET /api/v1/settings/preview", auth.RoleViewer, h.getPreviewSettings},
+		{"PUT /api/v1/settings/preview", auth.RoleDeveloper, h.putPreviewSettings},
 	}
 }
 

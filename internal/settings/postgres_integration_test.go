@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/testpg"
@@ -25,6 +26,15 @@ func settingsStores(t *testing.T) (app, migrator *PostgresStore) {
 	return NewPostgresStore(testpg.AppPool(t, pool, scopedDSN, "settings_it_app")), NewPostgresStore(pool)
 }
 
+func firstPreview(ctx context.Context, s Store, tenant uuid.UUID) (string, error) {
+	all, err := s.PreviewAddresses(ctx, tenant)
+	return FirstPreviewURL(all), err
+}
+
+func setFirstPreview(ctx context.Context, s Store, tenant uuid.UUID, template string) error {
+	return s.SetPreviewAddresses(ctx, tenant, WithFirstPreviewURL(nil, template))
+}
+
 func TestPostgresSettingsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	app, _ := settingsStores(t)
@@ -34,7 +44,7 @@ func TestPostgresSettingsRoundTrip(t *testing.T) {
 	if got, err := app.EnabledTypes(ctx, tenant); err != nil || len(got) != 0 {
 		t.Fatalf("EnabledTypes(no row) = %v, %v; want empty", got, err)
 	}
-	if got, err := app.PreviewURL(ctx, tenant); err != nil || got != "" {
+	if got, err := firstPreview(ctx, app, tenant); err != nil || got != "" {
 		t.Fatalf("PreviewURL(no row) = %q, %v; want empty", got, err)
 	}
 
@@ -43,17 +53,17 @@ func TestPostgresSettingsRoundTrip(t *testing.T) {
 	if err := app.SetEnabledTypes(ctx, tenant, []string{"post", "page"}); err != nil {
 		t.Fatalf("SetEnabledTypes: %v", err)
 	}
-	if got, err := app.PreviewURL(ctx, tenant); err != nil || got != "" {
+	if got, err := firstPreview(ctx, app, tenant); err != nil || got != "" {
 		t.Fatalf("PreviewURL after only the profile was set = %q, %v; want empty, no error", got, err)
 	}
 	const tpl = "https://site.example/preview/{type}/{slug}?token={token}"
-	if err := app.SetPreviewURL(ctx, tenant, tpl); err != nil {
+	if err := setFirstPreview(ctx, app, tenant, tpl); err != nil {
 		t.Fatalf("SetPreviewURL: %v", err)
 	}
 	if got, _ := app.EnabledTypes(ctx, tenant); len(got) != 2 || got[0] != "post" || got[1] != "page" {
 		t.Fatalf("EnabledTypes after setting the preview = %v; the profile was overwritten", got)
 	}
-	if got, _ := app.PreviewURL(ctx, tenant); got != tpl {
+	if got, _ := firstPreview(ctx, app, tenant); got != tpl {
 		t.Fatalf("PreviewURL = %q, want %q", got, tpl)
 	}
 
@@ -64,16 +74,16 @@ func TestPostgresSettingsRoundTrip(t *testing.T) {
 	if got, _ := app.EnabledTypes(ctx, tenant); len(got) != 0 {
 		t.Fatalf("EnabledTypes after reset = %v, want empty", got)
 	}
-	if err := app.SetPreviewURL(ctx, tenant, ""); err != nil {
+	if err := setFirstPreview(ctx, app, tenant, ""); err != nil {
 		t.Fatalf("SetPreviewURL(\"\"): %v", err)
 	}
-	if got, _ := app.PreviewURL(ctx, tenant); got != "" {
+	if got, _ := firstPreview(ctx, app, tenant); got != "" {
 		t.Fatalf("PreviewURL after reset = %q", got)
 	}
 
 	// A tenant whose row was created by the PREVIEW first keeps an empty profile.
 	other := uuid.New()
-	if err := app.SetPreviewURL(ctx, other, tpl); err != nil {
+	if err := setFirstPreview(ctx, app, other, tpl); err != nil {
 		t.Fatalf("SetPreviewURL(other): %v", err)
 	}
 	if got, err := app.EnabledTypes(ctx, other); err != nil || len(got) != 0 {
@@ -88,13 +98,13 @@ func TestPostgresSettingsAreTenantScoped(t *testing.T) {
 	if err := app.SetEnabledTypes(ctx, a, []string{"post"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.SetPreviewURL(ctx, a, "https://a.example/p?token={token}"); err != nil {
+	if err := setFirstPreview(ctx, app, a, "https://a.example/p?token={token}"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := app.EnabledTypes(ctx, b); err != nil || len(got) != 0 {
 		t.Errorf("tenant b's profile = %v, %v; want empty", got, err)
 	}
-	if got, err := app.PreviewURL(ctx, b); err != nil || got != "" {
+	if got, err := firstPreview(ctx, app, b); err != nil || got != "" {
 		t.Errorf("tenant b's preview = %q, %v; want empty", got, err)
 	}
 	// B writing its own row must not touch A's.
@@ -115,6 +125,47 @@ func TestPostgresSettingsAreTenantScoped(t *testing.T) {
 func TestPostgresProjectSettings(t *testing.T) {
 	app, _ := settingsStores(t)
 	checkProjectSettings(t, app)
+}
+
+// The preview addresses of US-R311, project by project, as a role that row-level
+// security applies to.
+func TestPostgresPreviewAddresses(t *testing.T) {
+	app, _ := settingsStores(t)
+	checkPreviewAddresses(t, app)
+}
+
+// 🔴 US-R311: row-level security alone keeps the addresses of a project from
+// another. The rows are read and written past the store, with no "where" to
+// hide behind.
+func TestPostgresPreviewAddressesAreTenantIsolated(t *testing.T) {
+	ctx := context.Background()
+	app, _ := settingsStores(t)
+	mine, theirs := uuid.New(), uuid.New()
+	for _, p := range []uuid.UUID{mine, theirs} {
+		if err := app.SetPreviewAddresses(ctx, p, []PreviewAddress{previewAt("Production"), previewAt("Staging")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := app.inTx(ctx, mine, func(tx pgx.Tx) error {
+		var seen int
+		if err := tx.QueryRow(ctx, `select count(*) from resonans_app.tenant_settings where more_previews <> '[]'`).Scan(&seen); err != nil {
+			return err
+		}
+		if seen != 1 {
+			t.Errorf("a project reads the addresses of %d projects, want its own only", seen)
+		}
+		tag, err := tx.Exec(ctx, `update resonans_app.tenant_settings set preview_name = 'Mine', more_previews = '[]'`)
+		if tag.RowsAffected() != 1 {
+			t.Errorf("a project changes the addresses of %d projects, want its own only", tag.RowsAffected())
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := app.PreviewAddresses(ctx, theirs); err != nil || len(got) != 2 || got[0].Name != "Production" {
+		t.Errorf("the other project's addresses = %v, %v", got, err)
+	}
 }
 
 // 🔴 An unreadable table is an ERROR, never the "no row" default. For the
@@ -146,7 +197,7 @@ func TestPostgresSettingsFailClosedWhenTheTableIsUnreadable(t *testing.T) {
 	if got, err := app.EnabledTypes(ctx, tenant); err == nil {
 		t.Errorf("EnabledTypes on an unreadable table = %v, nil; want an error, not the all-types default", got)
 	}
-	if got, err := app.PreviewURL(ctx, tenant); err == nil {
+	if got, err := firstPreview(ctx, app, tenant); err == nil {
 		t.Errorf("PreviewURL on an unreadable table = %q, nil; want an error", got)
 	}
 	if got, err := app.HomePage(ctx, tenant); err == nil {
@@ -155,7 +206,7 @@ func TestPostgresSettingsFailClosedWhenTheTableIsUnreadable(t *testing.T) {
 	if err := app.SetEnabledTypes(ctx, tenant, []string{"page"}); err == nil {
 		t.Error("SetEnabledTypes without the grant succeeded")
 	}
-	if err := app.SetPreviewURL(ctx, tenant, "https://x.example/p?token={token}"); err == nil {
+	if err := setFirstPreview(ctx, app, tenant, "https://x.example/p?token={token}"); err == nil {
 		t.Error("SetPreviewURL without the grant succeeded")
 	}
 

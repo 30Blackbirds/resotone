@@ -24,6 +24,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
+	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/users"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
@@ -240,11 +241,13 @@ func (failingSettings) SetEnabledTypes(context.Context, uuid.UUID, []string) err
 	return errStoreDown
 }
 
-func (failingSettings) PreviewURL(context.Context, uuid.UUID) (string, error) {
-	return "", errStoreDown
+func (failingSettings) PreviewAddresses(context.Context, uuid.UUID) ([]settings.PreviewAddress, error) {
+	return nil, errStoreDown
 }
 
-func (failingSettings) SetPreviewURL(context.Context, uuid.UUID, string) error { return errStoreDown }
+func (failingSettings) SetPreviewAddresses(context.Context, uuid.UUID, []settings.PreviewAddress) error {
+	return errStoreDown
+}
 
 func (failingSettings) Locales(context.Context, uuid.UUID) ([]string, error) {
 	return nil, errStoreDown
@@ -440,6 +443,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/settings":                           `{"enabledTypes":[]}`,
 		"PUT /api/v1/users/{id}/role":                    `{"role":"editor"}`,
 		"PUT /api/v1/settings/preview":                   `{"previewUrl":""}`,
+		"PUT /api/v1/settings/preview-addresses":         `{"addresses":[]}`,
 		"PUT /api/v1/settings/home":                      `{"documentId":null}`,
 		"PUT /api/v1/settings/locales":                   `{"locales":["en"]}`,
 		"PUT /api/v1/settings/time-zone":                 `{"timeZone":"Europe/Copenhagen"}`,
@@ -517,8 +521,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 131 {
-		t.Fatalf("checked %d store routes, want 131 (137 routes, 6 not walked here)", checked)
+	if checked != 133 {
+		t.Fatalf("checked %d store routes, want 133 (139 routes, 6 not walked here)", checked)
 	}
 }
 

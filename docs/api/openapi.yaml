@@ -525,6 +525,43 @@ components:
           type: string
           description: A name from the IANA time zone database, such as Europe/Copenhagen. Empty is
             none.
+    PreviewAddress:
+      type: object
+      required: [name, url]
+      properties:
+        name:
+          type: string
+          maxLength: 60
+          description: What the address is picked by. The project's only one with that name, upper
+            and lower case being the same.
+        url:
+          type: string
+          maxLength: 2000
+          description: An https address with a fixed host (http for localhost alone). `{token}` must
+            be in it. `{path}` is the page's path on the site, such as `/releases/midnat-havn`, and
+            `/` for the home page; `{type}`, `{slug}` and `{locale}` can be used as well.
+          example: https://www.example.com/api/preview?path={path}&token={token}
+    PreviewAddresses:
+      type: object
+      required: [addresses, tokensReady]
+      properties:
+        addresses:
+          type: array
+          description: In the order they were saved. The first is shown until a person picks another.
+          items:
+            allOf:
+            - $ref: '#/components/schemas/PreviewAddress'
+            - type: object
+              required: [origin]
+              properties:
+                origin:
+                  type: string
+                  description: The one origin Studio exchanges messages with while it shows this
+                    address. Empty when the address is no longer accepted.
+        tokensReady:
+          type: boolean
+          description: False on a server without a key to sign preview tokens. No address works
+            there.
     ChoiceUse:
       type: object
       required: [value, documents, live]
@@ -6370,9 +6407,65 @@ paths:
           description: Below the role this route needs
         '501':
           description: Not wired on this server
+  /api/v1/settings/preview-addresses:
+    get:
+      summary: The addresses the editor can show the project's site from
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewAddresses'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+    put:
+      summary: Replace the project's preview addresses
+      description: Developer and up. The list takes the place of the one before it.
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [addresses]
+              properties:
+                addresses:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '#/components/schemas/PreviewAddress'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewAddresses'
+        '400':
+          description: Nothing is saved. `code` is `name_required`, `name_too_long`, `name_taken` or
+            `invalid_url`, and `index` is the place of the first address it is about, from 0; or
+            `too_many_addresses`.
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
   /api/v1/settings/preview:
     get:
-      summary: The preview base URL for this tenant
+      summary: The first preview address of the project
+      description: For a client from before a project could have several. Use
+        `/api/v1/settings/preview-addresses`.
+      deprecated: true
       security:
       - editorJWT: []
       responses:
@@ -6380,19 +6473,28 @@ paths:
           description: OK
         '401':
           description: No or invalid credentials
-        '404':
-          description: Not found for this tenant
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
     put:
-      summary: Set the preview base URL
+      summary: Change the first preview address of the project
+      description: Developer and up. The address keeps its name and the others stay. An empty
+        address takes the first away, and the next one is first.
+      deprecated: true
       security:
       - editorJWT: []
       responses:
         '200':
           description: OK
+        '400':
+          description: Not an https address with a fixed host and `{token}`
         '401':
           description: No or invalid credentials
-        '404':
-          description: Not found for this tenant
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
   /api/v1/video/embed:
     get:
       summary: Embed URL for a video id

@@ -935,7 +935,7 @@ is chosen. Project members who join the new organisation with the move are plain
 and stay disabled if they were.
 
 **A new project.** It takes a name and, if you like, the site's address, its languages and
-another project to start from. The address becomes the preview URL with
+another project to start from. The address becomes the first preview address, "Production", with
 `/preview/{type}/{slug}?token={token}&locale={locale}` after it, or is kept as it is when it
 has `{token}` in it. Started from another project, it gets a copy of that project's
 components and of the lists they use, and no documents or files.
@@ -1470,7 +1470,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | Method | Route |
 | --- | --- |
 | `GET` | `/api/v1/schema` · `/api/v1/schema/{type}` |
-| `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview` · `/api/v1/settings/home` · `/api/v1/settings/locales` · `/api/v1/settings/time-zone` |
+| `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview-addresses` · `/api/v1/settings/preview` · `/api/v1/settings/home` · `/api/v1/settings/locales` · `/api/v1/settings/time-zone` |
 | `GET` | `/api/v1/documents?type=&status=&deleted=` · `/api/v1/documents/{id}` |
 | `GET` | `/api/v1/content/{type}/{slug}` (the slug may have `/` in it) |
 | `GET` `POST` | `/api/v1/document-folders` |

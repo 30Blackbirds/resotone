@@ -11,7 +11,7 @@ import (
 // tenantSettings is one tenant's row.
 type tenantSettings struct {
 	enabledTypes []string
-	previewURL   string
+	previews     []PreviewAddress
 	locales      []string
 	homePage     uuid.UUID
 	approval     bool
@@ -54,12 +54,12 @@ func (m *MemoryStore) SetEnabledTypes(_ context.Context, tenantID uuid.UUID, typ
 	return m.change(tenantID, func(r *tenantSettings) { r.enabledTypes = slices.Clone(types) })
 }
 
-func (m *MemoryStore) PreviewURL(_ context.Context, tenantID uuid.UUID) (string, error) {
-	return m.read(tenantID).previewURL, nil
+func (m *MemoryStore) PreviewAddresses(_ context.Context, tenantID uuid.UUID) ([]PreviewAddress, error) {
+	return slices.Clone(m.read(tenantID).previews), nil
 }
 
-func (m *MemoryStore) SetPreviewURL(_ context.Context, tenantID uuid.UUID, template string) error {
-	return m.change(tenantID, func(r *tenantSettings) { r.previewURL = template })
+func (m *MemoryStore) SetPreviewAddresses(_ context.Context, tenantID uuid.UUID, all []PreviewAddress) error {
+	return m.change(tenantID, func(r *tenantSettings) { r.previews = slices.Clone(all) })
 }
 
 func (m *MemoryStore) Locales(_ context.Context, tenantID uuid.UUID) ([]string, error) {

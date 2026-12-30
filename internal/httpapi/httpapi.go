@@ -187,10 +187,6 @@ func (h *Handlers) Routes() []Route {
 		// them shapes the site: developer and up.
 		{"GET /api/v1/settings", viewer, h.getSettings},
 		{"PUT /api/v1/settings", developer, h.putSettings},
-		// Visual editing: the project's frontend preview URL template. The URL
-		// is framed inside the editor; setting it is a developer's decision.
-		{"GET /api/v1/settings/preview", viewer, h.getPreviewSettings},
-		{"PUT /api/v1/settings/preview", developer, h.putPreviewSettings},
 		// Users and roles. Admin only, including the reads: the list holds personal
 		// data. Every query is scoped to the caller's own tenant.
 		{"GET /api/v1/users", admin, h.listUsers},
@@ -522,64 +518,6 @@ func (h *Handlers) previewEnvelope(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, env)
-}
-
-// getPreviewSettings returns the preview URL template and the origin derived
-// from it (the Studio's postMessage allow-list of one).
-func (h *Handlers) getPreviewSettings(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	if h.settings == nil {
-		writeJSON(w, http.StatusNotImplemented, errBody("settings store not configured"))
-		return
-	}
-	tpl, err := h.settings.PreviewURL(r.Context(), tid)
-	if err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	origin := ""
-	if tpl != "" {
-		// A stored value that no longer validates (rule tightened later) is
-		// reported without an origin, so the Studio refuses to talk to it.
-		origin, _ = settings.ValidatePreviewURL(tpl)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"previewUrl":    tpl,
-		"previewOrigin": origin,
-		"previewReady":  origin != "" && len(h.previewSecret) > 0,
-	})
-}
-
-// putPreviewSettings validates and stores the template ("" = turn off).
-func (h *Handlers) putPreviewSettings(w http.ResponseWriter, r *http.Request) {
-	tid, ok := h.tenant(w, r)
-	if !ok {
-		return
-	}
-	if h.settings == nil {
-		writeJSON(w, http.StatusNotImplemented, errBody("settings store not configured"))
-		return
-	}
-	var in struct {
-		PreviewURL string `json:"previewUrl"`
-	}
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	if in.PreviewURL != "" {
-		if _, err := settings.ValidatePreviewURL(in.PreviewURL); err != nil {
-			writeJSON(w, http.StatusBadRequest, errBody("previewUrl must be an absolute https URL (http only for localhost) with a fixed host and a {token} placeholder"))
-			return
-		}
-	}
-	if err := h.settings.SetPreviewURL(r.Context(), tid, in.PreviewURL); err != nil {
-		h.writeErr(w, err)
-		return
-	}
-	h.getPreviewSettings(w, r)
 }
 
 func (h *Handlers) videoEmbed(w http.ResponseWriter, r *http.Request) {
