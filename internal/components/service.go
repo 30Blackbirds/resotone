@@ -3,7 +3,6 @@ package components
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -13,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
-	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
 )
@@ -25,12 +23,6 @@ type Service struct {
 	// Changed is told after a change commits, so a cached registry of the
 	// project is dropped at once (US-R208). nil is allowed.
 	Changed func(project uuid.UUID)
-	// Lists reads the entries of a project's list, so that a default value
-	// taken from one is among them (US-R222). nil: such a default is not
-	// checked.
-	Lists interface {
-		AllEntries(ctx context.Context, project uuid.UUID, list string) ([]lists.Entry, error)
-	}
 	// Zone reads the project's time zone, nil when it has none: a default value
 	// with a time is held against the earliest and latest day there, and a day
 	// that gets a time gets 00:00 there. A nil func: no project has one.
@@ -145,13 +137,19 @@ func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, ki
 		c.Fields[i] = schema.TidyChoices(f)
 	}
 	var out schema.Component
-	inputs, err := s.settingsInputs(ctx, project, c.Fields, nil)
+	inputs, err := s.settingsInputs(ctx, project)
 	if err != nil {
 		return out, err
 	}
 	err = s.change(ctx, project, func(tx Tx) error {
 		all, err := tx.Components()
 		if err != nil {
+			return err
+		}
+		if err := listsAreThere(ctx, tx, project, c.Fields); err != nil {
+			return err
+		}
+		if inputs.ListHas, err = listHas(ctx, tx, project, defaultLists(c.Fields)); err != nil {
 			return err
 		}
 		if err := schema.CheckSettings(all, c, inputs); err != nil {
@@ -418,13 +416,7 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		in.Fields[i].Field = schema.TidyChoices(f.Field)
 		fields[i] = in.Fields[i].Field
 	}
-	// What is stored now; when it changes before the transaction, the version
-	// refuses the save.
-	stored, err := s.Get(ctx, project, id)
-	if err != nil {
-		return out, err
-	}
-	inputs, err := s.settingsInputs(ctx, project, fields, resourced(stored, in.Fields))
+	inputs, err := s.settingsInputs(ctx, project)
 	if err != nil {
 		return out, err
 	}
@@ -444,6 +436,15 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		if in.Version != c.Version {
 			return ErrStale
 		}
+		// Under the lock: a value taken out of a list, or a list out of the
+		// project, while this save waited is not there for it either.
+		if err := listsAreThere(ctx, tx, project, newlyListed(c, in.Fields)); err != nil {
+			return err
+		}
+		if inputs.ListHas, err = listHas(ctx, tx, project, append(defaultLists(fields), resourced(c, in.Fields)...)); err != nil {
+			return err
+		}
+		conv.ListHas = inputs.ListHas
 		next, renames, err := mergeFields(c, in.Fields)
 		if err != nil {
 			return err
@@ -463,10 +464,16 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 		if err := schema.CheckSettings(all, c, inputs); err != nil {
 			return err
 		}
+		filledFrom := replaced(all, c)
+		if tx.Lists() != nil {
+			if filledFrom, err = usable(ctx, tx.Lists(), project, filledFrom); err != nil {
+				return err
+			}
+		}
 		changes, at := changedFields(old, in.Fields)
 		m := &remodel{
 			c: old, changes: changes, renames: renames, conv: conv,
-			before: schema.Build(all), after: schema.Build(replaced(all, c)),
+			before: schema.Build(all), after: schema.Build(filledFrom),
 			fills: slices.ContainsFunc(c.ActiveFields(), func(f schema.Field) bool { return f.Type == schema.TypeComponent }),
 		}
 		touches, err := m.confirm(tx, in.Fields, at)
@@ -503,7 +510,7 @@ func replaced(all []schema.Component, c schema.Component) []schema.Component {
 // conversion is how the project's values are converted. person is the time zone
 // of whoever asks, for a project without one.
 func (s *Service) conversion(ctx context.Context, project uuid.UUID, in schema.SettingsInputs, person string) (schema.Conversion, error) {
-	c := schema.Conversion{Zone: in.Zone, ListHas: in.ListHas}
+	c := schema.Conversion{Zone: in.Zone}
 	if name, err := settings.CheckTimeZone(person); err != nil {
 		return c, &schema.SettingsError{Problems: []schema.SettingProblem{{Setting: "timeZone", Message: err.Error()}}}
 	} else if name != "" && c.Zone == nil {
@@ -519,44 +526,26 @@ func (s *Service) conversion(ctx context.Context, project uuid.UUID, in schema.S
 	return c, err
 }
 
-// settingsInputs reads what the project decides about the settings of fields:
-// its time zone, and the values of the lists that default values are taken from
-// and of the lists named in also. It runs before the change's transaction: a
-// second connection asked for inside one can wait for itself. A list the project
-// does not have has no values.
-func (s *Service) settingsInputs(ctx context.Context, project uuid.UUID, fields []schema.Field, also []string) (schema.SettingsInputs, error) {
+// settingsInputs reads what the project decides about the settings of fields: its
+// time zone. It runs before the change's transaction: a second connection asked
+// for inside one can wait for itself.
+func (s *Service) settingsInputs(ctx context.Context, project uuid.UUID) (schema.SettingsInputs, error) {
 	var in schema.SettingsInputs
-	if s.Zone != nil {
-		zone, err := s.Zone(ctx, project)
-		if err != nil {
-			return in, err
-		}
-		in.Zone = zone
-	}
-	if s.Lists == nil {
+	if s.Zone == nil {
 		return in, nil
 	}
-	for _, f := range fields {
-		if len(f.Default) > 0 {
-			also = append(also, f.List)
-		}
+	var err error
+	in.Zone, err = s.Zone(ctx, project)
+	return in, err
+}
+
+// listHas answers which values the named lists have in the transaction; nil when
+// lists cannot be read.
+func listHas(ctx context.Context, tx Tx, project uuid.UUID, names []string) (func(list, value string) bool, error) {
+	if tx.Lists() == nil {
+		return nil, nil
 	}
-	values := map[string]map[string]bool{}
-	for _, list := range also {
-		if list == "" || values[list] != nil {
-			continue
-		}
-		entries, err := s.Lists.AllEntries(ctx, project, list)
-		if err != nil && !errors.Is(err, lists.ErrNotFound) {
-			return in, err
-		}
-		values[list] = make(map[string]bool, len(entries))
-		for _, e := range entries {
-			values[list][e.Value] = true
-		}
-	}
-	in.ListHas = func(list, value string) bool { return values[list][value] }
-	return in, nil
+	return listValues(ctx, tx.Lists(), project, names)
 }
 
 // mergeFields lays the input over the stored fields: the result is the input
@@ -649,7 +638,7 @@ func (s *Service) PreviewType(ctx context.Context, project, id uuid.UUID, field 
 	var p TypePreview
 	in.To = schema.TidyChoices(in.To)
 	in.To.Name = field
-	inputs, err := s.settingsInputs(ctx, project, nil, []string{in.To.List})
+	inputs, err := s.settingsInputs(ctx, project)
 	if err != nil {
 		return p, err
 	}
@@ -669,6 +658,9 @@ func (s *Service) PreviewType(ctx context.Context, project, id uuid.UUID, field 
 		was, ok := activeField(c, field)
 		if !ok {
 			return ErrFieldNotFound
+		}
+		if conv.ListHas, err = listHas(ctx, tx, project, []string{in.To.List}); err != nil {
+			return err
 		}
 		m := &remodel{c: c, changes: []schema.Change{{From: was, To: in.To}}, conv: conv, before: schema.Build(all)}
 		r := newLossReport()
@@ -771,6 +763,9 @@ func (s *Service) toggleField(ctx context.Context, project, id uuid.UUID, field 
 				}
 			}
 			c.Fields = slices.Insert(c.Fields, at, f)
+			if err := listsAreThere(ctx, tx, project, []schema.Field{f}); err != nil {
+				return err
+			}
 			if err := schema.CheckComponent(all, c); err != nil {
 				return err
 			}

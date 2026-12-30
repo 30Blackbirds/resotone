@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -20,38 +21,36 @@ import (
 	"github.com/30blackbirds/resotone/internal/tags"
 )
 
-// usageStub is the components side, as M3 will answer it.
-type usageStub struct{}
-
-func (usageStub) FieldsUsing(_ context.Context, _ uuid.UUID, list string) ([]lists.FieldRef, error) {
-	if list == "genres" {
-		return []lists.FieldRef{{Component: "release", Field: "genre"}}, nil
-	}
-	return nil, nil
-}
-
-func (usageStub) DocumentsHolding(_ context.Context, _ uuid.UUID, list, value string) (int, []lists.FieldRef, error) {
-	if list == "genres" && value == rockValue {
-		return 12, []lists.FieldRef{{Component: "release", Field: "genre"}}, nil
-	}
-	return 0, nil, nil
-}
-
 // taxonomyRouter is a router with lists and tags in memory, documents kept in
 // step with tags, and the caller's role fixed.
 func taxonomyRouter(t *testing.T, role auth.Role) http.Handler {
 	t.Helper()
+	h, _ := taxonomyDeps(t, role)
+	return h
+}
+
+// taxonomyDeps is taxonomyRouter with the stores behind it, wired as the app
+// does: the lists ask the components what uses them.
+func taxonomyDeps(t *testing.T, role auth.Role) (http.Handler, Deps) {
+	t.Helper()
 	docs := content.NewMemoryStore()
 	tagStore := tags.NewMemoryStore(docs)
 	docs.SetTagCheck(tagStore.Has)
-	return NewRouter(Deps{
-		Store:    docs,
-		Schemas:  schema.Static{R: mustRegistry(t)},
-		Settings: settings.NewMemoryStore(),
-		Lists:    &lists.Service{Store: lists.NewMemoryStore(), Usage: usageStub{}},
-		Tags:     &tags.Service{Store: tagStore},
-		Verifier: fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: role}},
-	})
+	listStore := lists.NewMemoryStore()
+	comps := components.NewMemoryStore(docs)
+	comps.SetLists(listStore)
+	svc := &components.Service{Store: comps}
+	d := Deps{
+		Store:         docs,
+		Schemas:       schema.Static{R: mustRegistry(t)},
+		Settings:      settings.NewMemoryStore(),
+		Lists:         &lists.Service{Store: listStore, Usage: components.ListUsage{Service: svc}},
+		Components:    svc,
+		Tags:          &tags.Service{Store: tagStore},
+		DefaultLocale: "da",
+		Verifier:      fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: role}},
+	}
+	return NewRouter(d), d
 }
 
 func call(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -111,22 +110,58 @@ func TestListsAPI(t *testing.T) {
 	expect(t, call(t, h, "GET", "/api/v1/lists/venues", nil), 404, "not found")
 }
 
-func TestListsInUseAreRefused(t *testing.T) {
-	h := taxonomyRouter(t, auth.RoleAdmin)
+// A list and a value in use: who uses them is told, a value goes once that is
+// confirmed, and the fields follow a new name (US-R252, US-R255, US-R258).
+func TestListsInUse(t *testing.T) {
+	h, d := taxonomyDeps(t, auth.RoleAdmin)
+	project := uuid.MustParse(tenantA)
+	release := schema.Component{ID: uuid.New(), Name: "release", Kind: schema.KindContentType, Version: 1, Fields: []schema.Field{
+		{Name: "genre", Label: "Genre", Type: schema.TypeEnum, List: "genres", Default: json.RawMessage(`"` + rockValue + `"`)},
+	}}
+	d.Components.Store.(*components.MemoryStore).Put(project, release)
 	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]string{"name": "genres"}), 201, "genres")
-	expect(t, call(t, h, "POST", "/api/v1/lists/genres/entries", map[string]any{"entries": []map[string]string{{"value": rockValue}}}), 201, rockValue)
-	expect(t, call(t, h, "GET", "/api/v1/lists/genres/usage", nil), 200, `{"component":"release","field":"genre"}`)
-	// US-R252: a list in use is not deleted, and the refusal names the field.
+	expect(t, call(t, h, "POST", "/api/v1/lists/genres/entries", map[string]any{"entries": []map[string]string{{"value": rockValue}, {"value": popValue}}}), 201, rockValue)
+	doc, err := d.Store.Create(context.Background(), project, content.CreateInput{Type: "release", Slug: "a", Title: "a", Body: json.RawMessage(`{"genre":"` + rockValue + `"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Store.Publish(context.Background(), project, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	field := `{"component":"release","field":"genre","label":"Genre"}`
+	expect(t, call(t, h, "GET", "/api/v1/lists/genres/usage", nil), 200, `{"fields":[`+field+`]}`)
 	w := call(t, h, "DELETE", "/api/v1/lists/genres", nil)
 	expect(t, w, 409, "used by release.genre")
-	expect(t, call(t, h, "PATCH", "/api/v1/lists/genres", map[string]string{"name": "styles"}), 409, "release.genre")
-	// US-R255: a value documents hold is not deleted; the count comes back.
-	w = call(t, h, "DELETE", "/api/v1/lists/genres/entries/"+rockValue, nil)
-	expect(t, w, 409, `"documents":12`)
-	expect(t, call(t, h, "GET", "/api/v1/lists/genres/entries", nil), 200, `"total":1`)
+	expect(t, w, 409, `"code":"list_in_use"`)
+
+	entry := "/api/v1/lists/genres/entries/" + rockValue
+	use := decodeInto[lists.Use](t, call(t, h, "GET", entry+"/usage", nil))
+	if use.Documents != 1 || use.Live != 1 || len(use.Fields) != 1 || len(use.Defaults) != 1 || use.Confirm == "" {
+		t.Fatalf("use = %+v", use)
+	}
+	expect(t, call(t, h, "GET", "/api/v1/lists/genres/entries/"+popValue+"/usage", nil), 200, `{"documents":0,"live":0,"fields":[],"defaults":[],"confirm":"`)
+	expect(t, call(t, h, "GET", "/api/v1/lists/genres/entries/nope/usage", nil), 404, "not found")
+	expect(t, call(t, h, "PATCH", entry, map[string]string{"value": "other"}), 409, `"code":"value_in_use"`)
+	for _, confirm := range []string{"", "?confirm=old"} {
+		w = call(t, h, "DELETE", entry+confirm, nil)
+		expect(t, w, 409, `"code":"value_in_use"`)
+		expect(t, w, 409, `"documents":1,"live":1`)
+	}
+
+	expect(t, call(t, h, "PATCH", "/api/v1/lists/genres", map[string]string{"name": "styles"}), 200, `"name":"styles"`)
+	expect(t, call(t, h, "GET", "/api/v1/lists/styles/usage", nil), 200, field)
+	entry = "/api/v1/lists/styles/entries/" + rockValue
+	expect(t, call(t, h, "DELETE", entry+"?confirm="+use.Confirm, nil), 204, "")
+	expect(t, call(t, h, "GET", "/api/v1/lists/styles/entries", nil), 200, `"total":1`)
+	// US-R255 AC-2: the document keeps the value and stays published.
+	now, err := d.Store.Get(context.Background(), project, doc.ID)
+	if err != nil || now.Status != content.StatusPublished || !strings.Contains(string(now.Body), rockValue) || now.Version != doc.Version+1 {
+		t.Fatalf("the document = %+v, %v", now, err)
+	}
 }
 
-func importCSV(t *testing.T, h http.Handler, list, csv string, multi bool) *httptest.ResponseRecorder {
+func importCSV(t *testing.T, h http.Handler, list, csv string, multi bool, query ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var body bytes.Buffer
 	ct := "text/csv"
@@ -139,7 +174,7 @@ func importCSV(t *testing.T, h http.Handler, list, csv string, multi bool) *http
 	} else {
 		body.WriteString(csv)
 	}
-	r := httptest.NewRequest("POST", "/api/v1/lists/"+list+"/import", &body)
+	r := httptest.NewRequest("POST", "/api/v1/lists/"+list+"/import"+strings.Join(query, ""), &body)
 	r.Header.Set("Authorization", "Bearer x")
 	r.Header.Set("Content-Type", ct)
 	w := httptest.NewRecorder()
@@ -148,10 +183,13 @@ func importCSV(t *testing.T, h http.Handler, list, csv string, multi bool) *http
 }
 
 func TestListImportExport(t *testing.T) {
-	h := taxonomyRouter(t, auth.RoleAdmin)
+	h, d := taxonomyDeps(t, auth.RoleAdmin)
+	if err := d.Settings.SetLocales(context.Background(), uuid.MustParse(tenantA), []string{"da", "en", "pt-BR"}); err != nil {
+		t.Fatal(err)
+	}
 	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]string{"name": "venues"}), 201, "venues")
-	expect(t, importCSV(t, h, "venues", "value;da;en\n"+vegaValue+";"+vegaName+";"+vegaName+"\n=evil;+x;\n", true), 200, `{"added":2,"updated":0}`)
-	expect(t, importCSV(t, h, "venues", "value,da\n"+vegaValue+","+vegaName+" DK\n"+rustValue+","+rustName+"\n", false), 200, `{"added":1,"updated":1}`)
+	expect(t, importCSV(t, h, "venues", "value;da;en\n"+vegaValue+";"+vegaName+";"+vegaName+"\n=evil;+x;\n", true), 200, `{"added":2,"updated":0,"unchanged":0}`)
+	expect(t, importCSV(t, h, "venues", "value,da\n"+vegaValue+","+vegaName+" DK\n"+rustValue+","+rustName+"\n", false), 200, `{"added":1,"updated":1,"unchanged":0}`)
 	// US-R256: wrong columns change nothing and say what is wrong.
 	expect(t, importCSV(t, h, "venues", "id,title\n1,x\n", false), 422, `the column \"value\" is missing`)
 	expect(t, importCSV(t, h, "venues", "value\nx\nx\n", false), 422, `"line":3`)
@@ -170,8 +208,8 @@ func TestListImportExport(t *testing.T) {
 	h.ServeHTTP(w, r)
 	expect(t, w, 400, "multipart field")
 
-	w = call(t, h, "GET", "/api/v1/lists/venues/export?languages=da,en,sv", nil)
-	expect(t, w, 200, "value,da,en,sv\n")
+	w = call(t, h, "GET", "/api/v1/lists/venues/export?languages=da,sv", nil)
+	expect(t, w, 200, "\uFEFFvalue,da,en,pt-BR,sv\n")
 	if cd := w.Header().Get("Content-Disposition"); cd != `attachment; filename=venues.csv` {
 		t.Errorf("Content-Disposition = %q", cd)
 	}
@@ -180,18 +218,61 @@ func TestListImportExport(t *testing.T) {
 	}
 	body := w.Body.String()
 	// The second file had no English column: the English name stayed.
-	if !strings.Contains(body, vegaValue+","+vegaName+" DK,"+vegaName+",") || !strings.Contains(body, "'=evil,'+x,,") {
+	if !strings.Contains(body, vegaValue+","+vegaName+" DK,"+vegaName+",,\n") || !strings.Contains(body, "'=evil,'+x,,,\n") {
 		t.Fatalf("export = %q", body)
 	}
 	// US-R257: export then import gives the same list back.
 	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]string{"name": "copy"}), 201, "copy")
-	expect(t, importCSV(t, h, "copy", body, false), 200, `{"added":3,"updated":0}`)
+	expect(t, importCSV(t, h, "copy", body, false), 200, `{"added":3,"updated":0,"unchanged":0}`)
 	again := call(t, h, "GET", "/api/v1/lists/copy/export?languages=sv", nil).Body.String()
 	if again != body {
 		t.Fatalf("round trip:\n%s\nvs\n%s", again, body)
 	}
 	expect(t, call(t, h, "GET", "/api/v1/lists/venues/export?languages=Danish", nil), 400, "not a language code")
 	expect(t, call(t, h, "GET", "/api/v1/lists/nope/export", nil), 404, "not found")
+}
+
+// US-R256: the check stores nothing, names every refused row, and the import
+// that names it is refused when the list changed so that it would do another
+// thing.
+func TestListImportCheck(t *testing.T) {
+	h, d := taxonomyDeps(t, auth.RoleAdmin)
+	if err := d.Settings.SetLocales(context.Background(), uuid.MustParse(tenantA), []string{"da", "pt-BR"}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]string{"name": "venues"}), 201, "venues")
+	csv := "value,da,PT-br\n" + vegaValue + "," + vegaName + "," + vegaName + "\n"
+	w := importCSV(t, h, "venues", csv, true, "?check=1")
+	expect(t, w, 200, `"languages":["da","pt-BR"],"rows":[{"line":2,"status":"new","value":"`+vegaValue+`"`)
+	check := decodeInto[lists.ImportCheck](t, w)
+	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries", nil), 200, `"total":0`)
+
+	expect(t, call(t, h, "POST", "/api/v1/lists/venues/entries", map[string]any{"entries": []map[string]string{{"value": vegaValue}}}), 201, vegaValue)
+	w = importCSV(t, h, "venues", csv, true, "?confirm="+check.Confirm)
+	expect(t, w, 409, `"code":"list_changed"`)
+	again := decodeInto[struct{ Check lists.ImportCheck }](t, w).Check
+	if again.Added != 0 || again.Updated != 1 || again.Confirm == check.Confirm {
+		t.Fatalf("the new check = %+v", again)
+	}
+	expect(t, importCSV(t, h, "venues", csv, false, "?confirm="+again.Confirm), 200, `{"added":0,"updated":1,"unchanged":0}`)
+	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries", nil), 200, `"pt-BR":"`+vegaName+`"`)
+
+	bad := "value\n" + rustValue + "\n.\n\"\"\n" + rustValue + "\n"
+	expect(t, importCSV(t, h, "venues", bad, false, "?check=1"), 200, `"refused":3`)
+	w = importCSV(t, h, "venues", bad, false)
+	expect(t, w, 422, `"line":3`)
+	expect(t, w, 422, `{"line":5,"status":"refused","value":"`+rustValue+`","names":{},"problem":{"code":"duplicate","line":2,`)
+	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries", nil), 200, `"total":1`)
+	expect(t, importCSV(t, h, "venues", csv, false, "?check=yes"), 400, "check must be 1")
+	expect(t, importCSV(t, h, "nope", csv, false, "?check=1"), 404, "not found")
+
+	// Names in a language the project no longer has are kept, and left out of
+	// the export.
+	if err := d.Settings.SetLocales(context.Background(), uuid.MustParse(tenantA), []string{"da"}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, call(t, h, "GET", "/api/v1/lists/venues/export", nil), 200, "\uFEFFvalue,da\n"+vegaValue+","+vegaName+"\n")
+	expect(t, call(t, h, "GET", "/api/v1/lists/venues/entries", nil), 200, `"pt-BR":"`+vegaName+`"`)
 }
 
 // US-R264: everyone reads lists and tags; only an admin changes them.

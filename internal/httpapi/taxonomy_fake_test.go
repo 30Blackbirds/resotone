@@ -15,6 +15,7 @@ var (
 	mediaTag    = genreName(7)
 	pressTag    = genreName(1)
 	pressLabel  = testfake.Tag(1)
+	popValue    = genreName(6)
 	rockValue   = genreName(4)
 	rockName    = testfake.Tag(4)
 	loppenValue = venueName(1)

@@ -19,6 +19,9 @@ const DefaultTTL = 2 * time.Second
 // registry, built from its components and kept for a short time.
 type Registries struct {
 	Store Store
+	// Lists reads the values of the lists that default values are taken from;
+	// nil: a default is filled in whether its list has it or not.
+	Lists listReader
 	TTL   time.Duration // 0 = DefaultTTL; negative = no caching
 	Now   func() time.Time
 
@@ -59,6 +62,11 @@ func (r *Registries) Registry(ctx context.Context, project uuid.UUID) (*schema.R
 	cs, err := r.Store.List(ctx, project)
 	if err != nil {
 		return nil, err
+	}
+	if r.Lists != nil {
+		if cs, err = usable(ctx, r.Lists, project, cs); err != nil {
+			return nil, err
+		}
 	}
 	reg := schema.Build(cs)
 	if r.ttl() > 0 {

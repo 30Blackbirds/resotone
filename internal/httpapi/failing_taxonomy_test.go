@@ -55,8 +55,12 @@ func (failingLists) DeleteEntry(context.Context, uuid.UUID, string, string) erro
 	return errStoreDown
 }
 
-func (failingLists) Import(context.Context, uuid.UUID, string, []lists.Entry, []string) (lists.ImportResult, error) {
-	return lists.ImportResult{}, errStoreDown
+func (failingLists) Put(context.Context, uuid.UUID, string, func([]lists.Entry) ([]lists.Entry, error)) error {
+	return errStoreDown
+}
+
+func (failingLists) Entry(context.Context, uuid.UUID, string, string) (lists.Entry, error) {
+	return lists.Entry{}, errStoreDown
 }
 
 type failingTags struct{}

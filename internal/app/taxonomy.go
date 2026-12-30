@@ -21,7 +21,6 @@ import (
 func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *components.Service, logger *slog.Logger) (*lists.Service, *tags.Service) {
 	if pool != nil {
 		listStore := lists.NewPostgresStore(pool)
-		comps.Lists = listStore
 		return &lists.Service{Store: listStore, Usage: components.ListUsage{Service: comps}, Logger: logger},
 			&tags.Service{Store: tags.NewPostgresStore(pool), Logger: logger}
 	}
@@ -37,7 +36,9 @@ func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *
 		mem.SetTagCheck(tagStore.Has)
 	}
 	listStore := lists.NewMemoryStore()
-	comps.Lists = listStore
+	if mem, ok := comps.Store.(*components.MemoryStore); ok {
+		mem.SetLists(listStore)
+	}
 	return &lists.Service{Store: listStore, Usage: components.ListUsage{Service: comps}, Logger: logger},
 		&tags.Service{Store: tagStore, Logger: logger}
 }

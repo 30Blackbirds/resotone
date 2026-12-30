@@ -161,7 +161,7 @@ func TestAnotherSourceOfChoices(t *testing.T) {
 	if err := f.saveFields(album.ID, FieldInput{Field: format("lp", "tape")}); err != nil {
 		t.Fatal(err)
 	}
-	f.svc.Lists = store
+	f.store.SetLists(store)
 
 	got := removed(t, f.saveFields(album.ID, FieldInput{Field: from("formats")}))
 	if !reflect.DeepEqual(got[0].Choices, []ChoiceUse{{Value: "tape", Documents: 1}}) {
@@ -176,7 +176,7 @@ func TestAnotherSourceOfChoices(t *testing.T) {
 	if err := f.saveFields(album.ID, FieldInput{Field: from("carriers")}); err != nil {
 		t.Fatalf("the same list: %v", err)
 	}
-	f.svc.Lists = failingLists{}
+	f.store.SetLists(failingLists{})
 	if err := f.saveFields(album.ID, FieldInput{Field: from("formats")}); err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Errorf("lists that fail = %v", err)
 	}

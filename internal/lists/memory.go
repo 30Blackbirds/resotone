@@ -170,11 +170,29 @@ func (m *MemoryStore) AllEntries(_ context.Context, tenant uuid.UUID, list strin
 	if err != nil {
 		return nil, err
 	}
+	return l.all(), nil
+}
+
+func (l *memList) all() []Entry {
 	out := make([]Entry, len(l.entries))
 	for i, e := range l.entries {
 		out[i] = cloneEntry(e, i)
 	}
-	return out, nil
+	return out
+}
+
+func (m *MemoryStore) Entry(_ context.Context, tenant uuid.UUID, list, value string) (Entry, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	l, err := m.find(tenant, list)
+	if err != nil {
+		return Entry{}, err
+	}
+	i := l.index(value)
+	if i < 0 {
+		return Entry{}, ErrNotFound
+	}
+	return cloneEntry(l.entries[i], i), nil
 }
 
 func (m *MemoryStore) AddEntries(_ context.Context, tenant uuid.UUID, list string, in []Entry) ([]Entry, error) {
@@ -264,31 +282,24 @@ func (m *MemoryStore) DeleteEntry(_ context.Context, tenant uuid.UUID, list, val
 	return nil
 }
 
-func (m *MemoryStore) Import(_ context.Context, tenant uuid.UUID, list string, in []Entry, locales []string) (ImportResult, error) {
+func (m *MemoryStore) Put(_ context.Context, tenant uuid.UUID, list string, plan func([]Entry) ([]Entry, error)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l, err := m.find(tenant, list)
 	if err != nil {
-		return ImportResult{}, err
+		return err
 	}
-	var res ImportResult
-	for _, e := range in {
+	put, err := plan(l.all())
+	if err != nil {
+		return err
+	}
+	for _, e := range put {
 		if i := l.index(e.Value); i >= 0 {
-			names := maps.Clone(l.entries[i].Names)
-			if names == nil {
-				names = map[string]string{}
-			}
-			for _, loc := range locales {
-				delete(names, loc)
-			}
-			maps.Copy(names, e.Names)
-			l.entries[i].Names = names
-			res.Updated++
+			l.entries[i].Names = maps.Clone(e.Names)
 			continue
 		}
 		l.entries = append(l.entries, cloneEntry(e, 0))
-		res.Added++
 	}
 	l.UpdatedAt = m.now().UTC()
-	return res, nil
+	return nil
 }

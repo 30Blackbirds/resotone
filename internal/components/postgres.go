@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/rls"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
@@ -97,6 +98,9 @@ func scanComponent(row pgx.Row) (schema.Component, error) {
 
 // Lock implements Tx.
 func (t *pgTx) Lock() error { return content.LockModel(t.ctx, t.tx, t.project, true) }
+
+// Lists implements Tx.
+func (t *pgTx) Lists() lists.Store { return lists.InTx(t.tx) }
 
 func (t *pgTx) Components() ([]schema.Component, error) {
 	rows, err := t.tx.Query(t.ctx, `select `+componentColumns+` from resonans_app.components order by created_at, name`)

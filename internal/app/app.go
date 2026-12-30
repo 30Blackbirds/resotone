@@ -369,6 +369,9 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Webhook targets ---
+	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
+	registries.Lists = listSvc.Store
+
 	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, registries, logger)
 	if err != nil {
 		return err
@@ -394,8 +397,6 @@ func Run(ctx context.Context) error {
 		stopDispatcher()
 		<-dispatcherDone
 	}()
-
-	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
 
 	// Stored files whose record is gone (a file removed for good, the old bytes
 	// of a replace, a purged project) are deleted here, and tried again while
@@ -431,7 +432,7 @@ func Run(ctx context.Context) error {
 	if ed, ok := store.(content.Editorial); ok {
 		// Read anew for each publish: one that fails a rule is not tried again,
 		// so the rule must not come from a model another process just changed.
-		fresh := &components.Registries{Store: componentStore, TTL: -1}
+		fresh := &components.Registries{Store: componentStore, Lists: listSvc.Store, TTL: -1}
 		scheduleCtx, stopSchedules := context.WithCancel(httpapi.ScheduleContext(ctx, registries))
 		schedulesDone := make(chan struct{})
 		go func() {

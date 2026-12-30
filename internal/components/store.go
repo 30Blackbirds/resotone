@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -66,6 +67,9 @@ type Tx interface {
 	// what is read of them here is what is changed (content.LockModel). A
 	// change of the model takes it first.
 	Lock() error
+	// Lists are the project's lists in this transaction; nil when the store has
+	// none, and then what a field takes from a list is not checked.
+	Lists() lists.Store
 	// Bodies runs fn over every document body of the project, live, in the
 	// bin, in drafts and, when history is asked for, in history, and stores
 	// the ones it changes.

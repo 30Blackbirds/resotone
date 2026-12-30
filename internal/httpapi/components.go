@@ -556,10 +556,7 @@ func (h *Handlers) projectRules(ctx context.Context, tenant uuid.UUID, opt *sche
 // has languages of its own without it. The editor shows only the project's
 // languages, so nobody could fill in another.
 func (h *Handlers) mainLocale(ctx context.Context, tenant uuid.UUID) (string, error) {
-	if h.settings == nil {
-		return h.defaultLocale, nil
-	}
-	langs, err := settings.Languages(ctx, h.settings, tenant, h.defaultLocale)
+	langs, err := h.projectLanguages(ctx, tenant)
 	if err != nil {
 		return h.defaultLocale, err
 	}

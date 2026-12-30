@@ -25,8 +25,10 @@ var ErrTooLarge = errors.New("lists: the file is too large")
 // CSVError is a file Import refuses: the line and what is wrong with it.
 // Line 0 is the file as a whole.
 type CSVError struct {
-	Line int    `json:"line"`
-	Msg  string `json:"message"`
+	Line int
+	Msg  string
+	// Rows are all the refused rows, when the file could be read.
+	Rows []ImportRow
 }
 
 func (e *CSVError) Error() string {
@@ -39,77 +41,119 @@ func (e *CSVError) Error() string {
 // Is makes errors.Is(err, ErrInvalid) hold, so a bad file is a 422.
 func (e *CSVError) Is(target error) bool { return target == ErrInvalid }
 
+// Problem is why a row of a file is refused.
+type Problem struct {
+	// Code is what is wrong: missing, dots, value, duplicate, cells or name.
+	Code string `json:"code"`
+	// Line is the row that has the same value, for a duplicate.
+	Line int `json:"line,omitempty"`
+	// Language is the column of a name that is refused.
+	Language string `json:"language,omitempty"`
+	Message  string `json:"message"`
+}
+
+// Row is one row of a file as it was read.
+type Row struct {
+	Line  int
+	Value string
+	// Names has the names that are filled in; an empty cell is left out.
+	Names   map[string]string
+	Problem *Problem
+}
+
+// File is an import file: its language columns and its rows.
+type File struct {
+	Languages []string
+	Rows      []Row
+}
+
 // formulaStart are the first characters a spreadsheet reads as a formula.
 const formulaStart = "=+-@\t\r"
 
-// ParseCSV reads an import file and returns its entries and its language
-// columns: UTF-8 (a byte order mark is skipped), comma
-// or semicolon separated (whichever the header uses; Danish Excel writes
-// semicolons), a header with "value" and one column per language. A cell
-// Export escaped against formulas is read back as it was.
-func ParseCSV(r io.Reader) ([]Entry, []string, error) {
-	entries, locales, err := parseCSV(r)
-	if err != nil {
-		return nil, nil, err
-	}
-	return entries, locales, nil
-}
+// byteOrderMark starts a UTF-8 file. Excel reads letters such as those of Danish wrong without it.
+const byteOrderMark = "\uFEFF"
 
-func parseCSV(r io.Reader) (out []Entry, locales []string, err error) {
+// ParseCSV reads an import file: UTF-8, comma or semicolon separated (whichever
+// the header uses; Danish Excel writes semicolons), a header with "value" and
+// one column per language. A column is one of the known languages whatever its
+// case. A file that cannot be read as a whole is an error; what is wrong with a
+// row is on the row. A cell Export escaped against formulas is read back as it
+// was.
+func ParseCSV(r io.Reader, known []string) (File, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxCSVBytes+1))
 	if err != nil {
-		return nil, nil, err
+		return File{}, err
 	}
 	if len(data) > MaxCSVBytes {
-		return nil, nil, ErrTooLarge
+		return File{}, ErrTooLarge
 	}
-	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF}) // a UTF-8 byte order mark
+	data = bytes.TrimPrefix(data, []byte(byteOrderMark))
 	if !utf8.Valid(data) {
-		return nil, nil, &CSVError{Msg: "the file is not UTF-8; save it as CSV UTF-8"}
+		return File{}, &CSVError{Msg: "the file is not UTF-8; save it as CSV UTF-8"}
 	}
 	cr := csv.NewReader(bytes.NewReader(data))
 	cr.Comma = delimiter(data)
-	cr.FieldsPerRecord = 0 // every row as wide as the header
+	cr.FieldsPerRecord = -1 // a row of another width is refused on its line
 	header, err := cr.Read()
 	if errors.Is(err, io.EOF) {
-		return nil, nil, &CSVError{Msg: "the file is empty"}
+		return File{}, &CSVError{Msg: "the file is empty"}
 	}
 	if err != nil {
-		return nil, nil, csvReadError(err)
+		return File{}, csvReadError(err)
 	}
-	locales, err = readHeader(header)
-	if err != nil {
-		return nil, nil, err
+	var f File
+	if f.Languages, err = readHeader(header, known); err != nil {
+		return File{}, err
 	}
 	seen := map[string]int{}
 	for {
 		rec, err := cr.Read()
 		if errors.Is(err, io.EOF) {
-			break
+			return f, nil
 		}
 		if err != nil {
-			return nil, nil, csvReadError(err)
+			return File{}, csvReadError(err)
 		}
-		line, _ := cr.FieldPos(0)
-		if len(out) == MaxEntries {
-			return nil, nil, ErrTooLarge
+		if len(f.Rows) == MaxEntries {
+			return File{}, ErrTooLarge
 		}
-		e := Entry{Value: unescape(rec[0]), Names: map[string]string{}}
-		for i, loc := range locales {
-			if n := unescape(rec[i+1]); n != "" {
-				e.Names[loc] = n
-			}
+		row := readRow(rec, f.Languages)
+		row.Line, _ = cr.FieldPos(0)
+		if first, dup := seen[row.Value]; !dup {
+			seen[row.Value] = row.Line
+		} else if row.Problem == nil {
+			row.Problem = &Problem{Code: "duplicate", Line: first, Message: fmt.Sprintf("the value %q is also on line %d", row.Value, first)}
 		}
-		if _, err := cleanValue(e.Value); err != nil {
-			return nil, nil, &CSVError{Line: line, Msg: "the value is empty, too long or holds control characters"}
-		}
-		if first, dup := seen[e.Value]; dup {
-			return nil, nil, &CSVError{Line: line, Msg: fmt.Sprintf("the value %q is also on line %d", e.Value, first)}
-		}
-		seen[e.Value] = line
-		out = append(out, e)
+		f.Rows = append(f.Rows, row)
 	}
-	return out, locales, nil
+}
+
+// readRow reads one row and says what is wrong with it by itself.
+func readRow(rec, languages []string) Row {
+	row := Row{Value: unescape(rec[0]), Names: map[string]string{}}
+	if len(rec) != len(languages)+1 {
+		row.Problem = &Problem{Code: "cells", Message: fmt.Sprintf("the row has %d cells and the header has %d", len(rec), len(languages)+1)}
+		return row
+	}
+	switch _, err := cleanValue(row.Value); {
+	case row.Value == "":
+		row.Problem = &Problem{Code: "missing", Message: "the value is empty"}
+	case isDots(row.Value):
+		row.Problem = &Problem{Code: "dots", Message: `a value cannot be "." or ".."`}
+	case err != nil:
+		row.Problem = &Problem{Code: "value", Message: fmt.Sprintf("the value is over %d characters or holds control characters", maxValue)}
+	}
+	for i, loc := range languages {
+		n := unescape(rec[i+1])
+		if n == "" {
+			continue
+		}
+		row.Names[loc] = n
+		if row.Problem == nil && !ValidEntryName(n) {
+			row.Problem = &Problem{Code: "name", Language: loc, Message: fmt.Sprintf("the name in %s is over %d characters or holds control characters", loc, MaxName)}
+		}
+	}
+	return row
 }
 
 func csvReadError(err error) error {
@@ -130,32 +174,45 @@ func delimiter(data []byte) rune {
 }
 
 // readHeader checks the header and returns its language columns.
-func readHeader(header []string) ([]string, error) {
-	for i := range header {
-		header[i] = strings.ToLower(strings.TrimSpace(header[i]))
-	}
-	if header[0] != ValueColumn {
-		if slices.Contains(header, ValueColumn) {
+func readHeader(header, known []string) ([]string, error) {
+	isValue := func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), ValueColumn) }
+	if !isValue(header[0]) {
+		if slices.ContainsFunc(header, isValue) {
 			return nil, &CSVError{Line: 1, Msg: `"value" must be the first column`}
 		}
 		return nil, &CSVError{Line: 1, Msg: `the column "value" is missing`}
 	}
-	locales := header[1:]
-	for i, loc := range locales {
+	locales := []string{}
+	for _, column := range header[1:] {
+		loc := language(strings.TrimSpace(column), known)
 		if !ValidLocale(loc) {
 			return nil, &CSVError{Line: 1, Msg: fmt.Sprintf("the column %q is not a language code such as da or en", loc)}
 		}
-		if slices.Contains(locales[:i], loc) {
+		if slices.Contains(locales, loc) {
 			return nil, &CSVError{Line: 1, Msg: fmt.Sprintf("the column %q is there twice", loc)}
 		}
+		locales = append(locales, loc)
 	}
 	return locales, nil
+}
+
+// language is the known language a column names, else the column with its
+// language part in lower case: pt-BR keeps its region as it is written.
+func language(column string, known []string) string {
+	if i := slices.IndexFunc(known, func(l string) bool { return strings.EqualFold(l, column) }); i >= 0 {
+		return known[i]
+	}
+	lang, region, _ := strings.Cut(column, "-")
+	return strings.TrimSuffix(strings.ToLower(lang)+"-"+region, "-")
 }
 
 // WriteCSV writes entries with a value column and a name column per language,
 // in order. A cell a spreadsheet would run as a formula is escaped with a
 // leading apostrophe (US-R257).
 func WriteCSV(w io.Writer, entries []Entry, locales []string) error {
+	if _, err := io.WriteString(w, byteOrderMark); err != nil {
+		return err
+	}
 	cw := csv.NewWriter(w)
 	if err := cw.Write(append([]string{ValueColumn}, locales...)); err != nil {
 		return err
@@ -174,19 +231,24 @@ func WriteCSV(w io.Writer, entries []Entry, locales []string) error {
 	return cw.Error()
 }
 
+// isFormula reports whether s starts as a formula does, behind the apostrophes
+// it may have: those are escaped too, so that one of them can be taken away.
+func isFormula(s string) bool {
+	s = strings.TrimLeft(s, "'")
+	return s != "" && strings.ContainsRune(formulaStart, rune(s[0]))
+}
+
 func escape(s string) string {
-	if s != "" && strings.ContainsRune(formulaStart, rune(s[0])) {
+	if isFormula(s) {
 		return "'" + s
 	}
 	return s
 }
 
-// unescape undoes escape, so Export then Import gives the same list. A value
-// that really starts with an apostrophe and a formula character is read
-// without its apostrophe: the price of a safe export.
+// unescape undoes escape, so Export then Import gives the same list.
 func unescape(s string) string {
 	s = strings.TrimSpace(s)
-	if len(s) > 1 && s[0] == '\'' && strings.ContainsRune(formulaStart, rune(s[1])) {
+	if strings.HasPrefix(s, "'") && isFormula(s) {
 		return s[1:]
 	}
 	return s

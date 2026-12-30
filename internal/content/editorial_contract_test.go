@@ -52,6 +52,7 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 		"a draft leaves the bin as it was":               contractRestoreDraftFromBin,
 		"a refused restore changes nothing":              contractRestoreFromBinRefused,
 		"a restore can take another slug":                contractRestoreWithSlug,
+		"a restored version's old slug may be taken":     contractRestoreOldSlugTaken,
 		"only a document in the bin is purged":           contractPurge,
 		"a copy starts with its tags":                    contractTags,
 		"an edit of live content is in history":          contractLiveEditHistory,
@@ -293,6 +294,30 @@ func contractRestore(t *testing.T, s editorialStore) {
 	}
 	if _, err := s.RestoreVersion(ctxEd, tenantE, d.ID, 999, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown version: %v", err)
+	}
+}
+
+// US-R137 AC-10: the version that is restored had an address another page has
+// taken since.
+func contractRestoreOldSlugTaken(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	edSave(t, s, d.ID, DraftInput{Body: body(`{"h":"b"}`), Slug: strp("home-x")})
+	if _, err := s.PublishDraft(ctxEd, tenantE, d.ID, nil, ActionPublished); err != nil {
+		t.Fatal(err)
+	}
+	other := edPublished(t, s, "home")
+	ed, err := s.RestoreVersion(ctxEd, tenantE, d.ID, 1, nil)
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if ed.Slug != "home-x" || !jsonEqual(ed.Body, json.RawMessage(`{"h":"a"}`)) {
+		t.Errorf("restored = %q %s, want home-x with the old content", ed.Slug, ed.Body)
+	}
+	if _, err := s.PublishDraft(ctxEd, tenantE, d.ID, nil, ActionPublished); err != nil {
+		t.Errorf("publish what was restored: %v", err)
+	}
+	if live, err := s.GetPublished(ctxEd, tenantE, "page", "home"); err != nil || live.ID != other.ID {
+		t.Errorf("home is %v, %v; want the other page", live.ID, err)
 	}
 }
 

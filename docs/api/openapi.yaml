@@ -4562,7 +4562,7 @@ paths:
           description: "Lists are not wired on this server"
     patch:
       summary: "Rename a list"
-      description: "Admin. Body {name?, label?}. The technical name cannot change while a field uses the list (409 with the fields)."
+      description: "Admin. Body {name?, label?}. Every field that uses the list follows a new technical name, also a deleted field that can be restored; no document changes. A site that looks for the old name in the content model has to be changed."
       security:
       - editorJWT: []
       requestBody:
@@ -4579,7 +4579,7 @@ paths:
         '404':
           description: "No such list in this project"
         '409':
-          description: "The name is taken, or a field uses the list: {error, fields}"
+          description: "The name is taken"
         '422':
           description: "Not valid"
         '401':
@@ -4599,7 +4599,7 @@ paths:
         '404':
           description: "No such list in this project"
         '409':
-          description: "A field uses the list: {error, fields}"
+          description: "A field uses the list: {code: list_in_use, error, fields}"
         '401':
           description: "No or invalid credentials"
         '403':
@@ -4620,7 +4620,7 @@ paths:
       - editorJWT: []
       responses:
         '200':
-          description: "{fields: [{component, field}]}"
+          description: "{fields: [{component, field, label}]}. A field inside a list of objects is after the name of that list: tracks.mood."
         '404':
           description: "No such list in this project"
         '401':
@@ -4715,7 +4715,7 @@ paths:
           type: string
     patch:
       summary: "Change an entry"
-      description: "Admin. Body {value?, names?}; names replaces every name. The value cannot change while documents hold it."
+      description: "Admin. Body {value?, names?}; names replaces every name. The value cannot change while documents hold it or a field has it as its default value."
       security:
       - editorJWT: []
       requestBody:
@@ -4732,7 +4732,7 @@ paths:
         '404':
           description: "No such list or value"
         '409':
-          description: "The new value is taken, or documents hold the value: {error, documents, fields}"
+          description: "The new value is taken, or the value is in use: {code: value_in_use, error, use}"
         '422':
           description: "Not valid"
         '401':
@@ -4743,16 +4743,51 @@ paths:
           description: "Lists are not wired on this server"
     delete:
       summary: "Delete an entry"
-      description: "Admin. Refused while documents hold the value."
+      description: "Admin. A value that documents hold, or that a field has as its default value, is deleted only with confirm. The documents keep it and stay published; they cannot be published again before another value is chosen."
       security:
       - editorJWT: []
+      parameters:
+      - name: confirm
+        in: query
+        required: false
+        description: "The confirm of the use the caller was shown. When the use is another by now, the answer is 409 with the new one."
+        schema:
+          type: string
       responses:
         '204':
           description: "Deleted"
         '404':
           description: "No such list or value"
         '409':
-          description: "Documents hold the value: {error, documents, fields}"
+          description: "The value is in use and confirm does not name that use: {code: value_in_use, error, use: {documents, live, fields, defaults, confirm}}"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Below the role this route needs, or no project in context"
+        '501':
+          description: "Lists are not wired on this server"
+  /api/v1/lists/{list}/entries/{value}/usage:
+    parameters:
+      - name: list
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: value
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: "Who holds an entry"
+      description: "Viewer and up. documents counts the bin too; live is how many of them are published. fields are the fields that hold the value, defaults the fields that have it as their default value."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "{documents, live, fields, defaults, confirm}"
+        '404':
+          description: "No such list or value"
         '401':
           description: "No or invalid credentials"
         '403':
@@ -4806,9 +4841,23 @@ paths:
           type: string
     post:
       summary: "Import entries from CSV"
-      description: "Admin. A UTF-8 file, comma or semicolon separated, header value and a language code per column; as text/csv or the multipart field file. New values are added at the end, existing values get the names in the file, nothing is deleted; all or none."
+      description: "Admin. A UTF-8 file, comma or semicolon separated, header value and a language code per column; as text/csv or the multipart field file. New values are added at the end, existing values get the names in the file, an empty cell keeps the name, nothing is deleted. One refused row stops the whole file."
       security:
       - editorJWT: []
+      parameters:
+      - name: check
+        in: query
+        required: false
+        description: "1 says what the file would do, row by row, and stores nothing"
+        schema:
+          type: string
+          enum: ["1"]
+      - name: confirm
+        in: query
+        required: false
+        description: "The confirm of a check. When the list changed so that the file would do something else, the answer is 409 with the new check. Without it the file is imported into the list as it is."
+        schema:
+          type: string
       requestBody:
         required: true
         content:
@@ -4817,17 +4866,19 @@ paths:
               type: object
       responses:
         '200':
-          description: "{added, updated}"
+          description: "{added, updated, unchanged}; with check=1 also {refused, languages, confirm, rows: [{line, status, value, names, was, problem}]}, where status is new, changed, unchanged or refused"
         '400':
-          description: "No file field"
+          description: "No file field, or check is not 1"
         '404':
           description: "No such list in this project"
+        '409':
+          description: "The list changed since the check: {code: list_changed, error, check}"
         '413':
           description: "Over 1 MiB or 5000 rows"
         '415':
           description: "Not CSV or multipart"
         '422':
-          description: "The file is wrong: {error, line}"
+          description: "The file is wrong: {error, line, rows}. rows are all the refused rows, when the file could be read."
         '401':
           description: "No or invalid credentials"
         '403':
@@ -4843,14 +4894,14 @@ paths:
           type: string
     get:
       summary: "Download a list as CSV"
-      description: "Viewer and up. <list>.csv, UTF-8, a value column and a column per language. A cell starting with = + - @ is escaped with an apostrophe."
+      description: "Viewer and up. <list>.csv, UTF-8, with a byte order mark so that Excel reads it right; a value column and a column per language of the project. A cell starting with = + - @ is escaped with an apostrophe, which an import takes away again."
       security:
       - editorJWT: []
       parameters:
       - name: languages
         in: query
         required: false
-        description: "Comma-separated language columns to include even when no entry has a name in them"
+        description: "Comma-separated languages to include besides those of the project, such as one it no longer has"
         schema:
           type: string
       responses:
