@@ -149,7 +149,20 @@ export const da: Record<string, string> = {
   '{name} is larger than {max}.': '{name} er større end {max}.',
   'Generic preview: you are seeing the structure, not your real site.':
     'Generisk preview — I ser strukturen, ikke jeres rigtige site.',
-  'Add a preview bridge': 'Tilføj preview-bro',
+  'Preview address': 'Forhåndsvisningsadresse',
+  'No preview address is set. You are seeing the structure, not your real site.':
+    'Der er ingen forhåndsvisningsadresse. Du ser strukturen, ikke jeres rigtige site.',
+  'An Admin or a Developer can set one.': 'En Admin eller en Developer kan tilføje en.',
+  'Set a preview address': 'Tilføj en forhåndsvisningsadresse',
+  'See the preview addresses': 'Se forhåndsvisningsadresserne',
+  'No answer': 'Intet svar',
+  'The site did not answer at {name}': 'Sitet svarede ikke på {name}',
+  'Studio tried {origin}. Is the site running there?': 'Studio prøvede {origin}. Kører sitet der?',
+  'Or the browser stopped it: Safari opens no http address from here, and Chrome asks first.':
+    'Eller browseren stoppede det: Safari åbner ingen http-adresse herfra, og Chrome spørger først.',
+  'You can keep editing. When the site answers, it is shown.': 'Du kan redigere videre. Når sitet svarer, vises det.',
+  'Show {name}': 'Vis {name}',
+  'Hide this message': 'Skjul denne besked',
   'Generic preview of {address}': 'Generisk preview af {address}',
   'Preview of {address}': 'Preview af {address}',
 
@@ -179,16 +192,29 @@ export const da: Record<string, string> = {
   'All on': 'Alle til',
   'All off': 'Alle fra',
   'Save profile': 'Gem profil',
-  'Visual editing': 'Visuel redigering',
-  'The preview URL of the site. Studio shows it in the editor and updates it live as you type.':
-    'Sitets preview-URL. Studio viser den i editoren og opdaterer den live mens du skriver.',
+  URL: 'URL',
+  'Preview addresses': 'Forhåndsvisningsadresser',
+  'The editor shows the site from one of these addresses. Pick one in the editor':
+    'Editoren viser sitet fra en af disse adresser. Vælg en i editoren',
+  'Could not load the preview addresses.': 'Kunne ikke hente forhåndsvisningsadresserne.',
+  'No preview address yet': 'Ingen forhåndsvisningsadresse endnu',
+  'Add one so editors can see drafts on the site.': 'Tilføj en, så redaktører kan se kladder på sitet.',
+  'Add preview URL': 'Tilføj preview-URL',
+  'the new address': 'den nye adresse',
+  'The first address is shown until a person picks another.': 'Den første adresse vises, indtil man selv vælger en anden.',
+  'Only an Admin or a Developer can change these.': 'Kun en Admin eller en Developer kan ændre dem.',
+  'The address has no {path} or {slug}, so the editor cannot open a page':
+    'Adressen har hverken {path} eller {slug}, så editoren kan ikke åbne en side',
+  'Give the address a name': 'Giv adressen et navn',
+  'Another address has this name': 'En anden adresse har det navn',
+  'Add {token}. The site needs it to show the draft': 'Tilføj {token}. Sitet skal bruge det for at vise kladden',
+  'Use https. http is for localhost only': 'Brug https. http er kun til localhost',
+  'This is not an address with a fixed host': 'Det er ikke en adresse med en fast host',
   'Placeholders:': 'Pladsholdere:',
   and: 'og',
   '(required). https only; http only for localhost.': '(påkrævet). Kun https — http kun for localhost.',
-  'Studio only talks to': 'Studio taler kun med',
   'The server has no preview key (RESONANS_PREVIEW_SECRET), so the preview cannot open.':
     'Serveren har ingen preview-nøgle (RESONANS_PREVIEW_SECRET), så preview kan ikke åbnes.',
-  'Save preview URL': 'Gem preview-URL',
 
   // Block library
 
@@ -1464,7 +1490,8 @@ export const da: Record<string, string> = {
   'doc-type disabled for this tenant: {type}': 'Dokumenttypen er slået fra i projektet: {type}',
   'singleton type {type} already has its document; update that one': '{type} har allerede sit ene dokument; ret det i stedet',
   'requires role publisher to delete a published document': 'Kun en udgiver kan slette et udgivet dokument',
-  'previewUrl must be an absolute https URL (http only for localhost) with a fixed host and a {token} placeholder': 'Adressen skal være en fuld https-adresse (http kun for localhost) med et fast værtsnavn og pladsholderen {token}',
+  'a project has at most {n} preview addresses': 'Et projekt har højst {n} forhåndsvisningsadresser',
+  'the name of a preview address is at most {n} characters': 'Navnet på en forhåndsvisningsadresse er højst {n} tegn',
   'name is required, at most {n} characters': 'Et navn er påkrævet, højst {n} tegn',
   'url is required, at most {n} characters': 'En adresse er påkrævet, højst {n} tegn',
   'url must not contain spaces or control characters': 'Adressen må ikke indeholde mellemrum eller kontroltegn',

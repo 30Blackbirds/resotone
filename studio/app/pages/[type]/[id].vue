@@ -33,6 +33,7 @@ import { documentTitle } from '~/utils/fieldLayout'
 import { fieldsOf, withKeys } from '~/utils/editor/componentTree'
 import type { Change } from '~/utils/editor/compare'
 import { shownReview } from '~/utils/editor/review'
+import { usePreviewAddresses } from '~/composables/usePreviewAddresses'
 import { joinSlug, splitSlug } from '~/utils/editor/folders'
 import { focusField } from '~/utils/editor/focusField'
 import type { Member, TreeItem } from '~/utils/editor/types'
@@ -45,7 +46,7 @@ const { t } = useT()
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.params.id as string)
-const { schema, getPreviewSettings, previewEnvelope, editor, documentProblems } = useResonans()
+const { schema, homePage, previewEnvelope, editor, documentProblems } = useResonans()
 const ws = useWorkspace()
 
 const { data: sch } = await useAsyncData('schema-edit', () => schema())
@@ -218,9 +219,8 @@ async function showChange({ key, rows }: Change) {
   else components.select(key)
 }
 
-const { data: previewSettings } = await useAsyncData('preview-settings', () =>
-  getPreviewSettings().catch(() => null),
-)
+// The page the project opens on is the front page of the site (US-R041).
+const [{ data: preview }, { data: home }] = await Promise.all([usePreviewAddresses(), useAsyncData(`home-page-${ws.project.value?.id ?? ''}`, () => homePage().catch(() => null))])
 
 // Live envelope: rebuilt from the unsaved body, debounced. `seq` drops a slow
 // response that arrives after a newer one, so the preview never goes back in time.
@@ -404,7 +404,8 @@ function onPreviewText(envPath: string, value: string) {
         :locale="locale"
         v-model:fullscreen="fullscreen"
         class="ed__stage"
-        :settings="previewSettings ?? { previewUrl: '', previewOrigin: '', previewReady: false }"
+        :preview="preview ?? null"
+        :home="home?.document?.id === doc.id"
         :type="doc.type"
         :slug="slug"
         :envelope="envelope"

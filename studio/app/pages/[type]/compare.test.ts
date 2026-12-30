@@ -24,7 +24,7 @@ vi.stubGlobal('useResonans', () => ({
   bodyProblems: async () => [],
   request: vi.fn(),
   schema: async () => ({ docTypes: [{ type: 'page', fields: model.fields }], blocks: model.components }),
-  getPreviewSettings: async () => null,
+  previewAddresses: async () => null, homePage: async () => null,
   previewEnvelope,
   documentProblems: async () => [],
   getDocument: async () => pageDocument(),

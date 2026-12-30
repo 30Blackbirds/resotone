@@ -9,6 +9,7 @@ const inOverlay = inject(IN_OVERLAY, false)
 const route = useRoute()
 const tabs = computed(() => [
   { to: '/settings', label: t('General') },
+  { to: '/preview-addresses', label: t('Preview') },
   { to: '/members', label: t('Members') },
   { to: '/tokens', label: t('API keys') },
   { to: '/webhooks', label: t('Webhooks') },

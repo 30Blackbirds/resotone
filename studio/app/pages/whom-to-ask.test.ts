@@ -29,7 +29,7 @@ const saveDraft = refused(403)
 const listWebhooks = vi.fn()
 await stubManage({
   schema: async () => ({ docTypes: [{ type: 'page', fields: [] }], blocks: [] }),
-  getPreviewSettings: async () => null,
+  previewAddresses: async () => null, homePage: async () => null,
   documentProblems: async () => [],
   locales: async () => [],
   timeZone: async () => '',

@@ -24,7 +24,7 @@ vi.stubGlobal('useResonans', () => ({
   timeZone: async () => '', locales: async () => [],
   bodyProblems: async () => [],
   schema: async () => ({ docTypes: [{ type: 'page', fields: [{ name: 'lead', type: 'string' }] }], blocks: [] }),
-  getPreviewSettings: async () => null,
+  previewAddresses: async () => null, homePage: async () => null,
   previewEnvelope: async () => ({}),
   documentProblems: async () => [],
   editor: { members: async () => [], draft: async () => structuredClone(page), saveDraft },

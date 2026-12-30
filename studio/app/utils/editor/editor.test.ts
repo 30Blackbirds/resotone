@@ -8,7 +8,7 @@ import { toInstant, scheduleProblem, partsOf } from './schedule'
 import { actionLabel, canRestore, nextBefore } from './history'
 import { fileName, ordered, pretty } from './json'
 import { isDirty, draftPatch, stable } from './dirty'
-import { chosenAddress, chooseAddress, fillAddress } from './previewAddress'
+import { addressProblems, chosenAddress, chooseAddress, fillAddress, namesPage, sitePath } from './previewAddress'
 import type { Comment, HistoryEntry } from './types'
 import { person } from '../../../test/fake'
 import { t } from '../../test/nuxt'
@@ -165,8 +165,37 @@ describe('preview address', () => {
     chooseAddress('Local', 'p', store)
     expect(chosenAddress(list, 'p', store)?.name).toBe('Local')
     expect(chosenAddress(list, 'other', store)?.name).toBe('Production')
-    expect(fillAddress(list[1]!.url, { path: '/' })).toBe('http://localhost:3000/api/preview?path=%2F')
-    expect(fillAddress('https://s.example/p/{type}/{slug}?t={token}', { type: 'page', slug: 'a b', token: 'x.y' })).toBe('https://s.example/p/page/a%20b?t=x.y')
-    expect(fillAddress('{path}{type}', {})).toBe('%2F')
+    expect(chosenAddress(list.slice(0, 1), 'p', store)?.name).toBe('Production') // the chosen one was removed
+  })
+
+  const page = { type: 'page', slug: 'releases/a b', locale: 'da', token: 'x.y&z' }
+  it.each([
+    ['https://s.example/p/{type}/{slug}?t={token}&l={locale}', 'https://s.example/p/page/releases/a%20b?t=x.y%26z&l=da'],
+    ['https://s.example/api/preview?path={path}&t={token}', 'https://s.example/api/preview?path=%2Freleases%2Fa%20b&t=x.y%26z'],
+    ['https://s.example/{path}?t={token}', 'https://s.example/releases/a%20b?t=x.y%26z'],
+    ['https://s.example/draft{path}?t={token}', 'https://s.example/draft/releases/a%20b?t=x.y%26z'],
+    ['https://s.example/', 'https://s.example/'], // the token goes only where it is asked for
+  ])('fills %s in, and a slug adds nothing to it (US-R312)', (url, filled) => {
+    expect(fillAddress(url, { ...page, path: sitePath(page.slug, false) })).toBe(filled)
+  })
+  it('has "/" as the path of the front page', () => {
+    const at = (url: string) => fillAddress(url, { ...page, path: sitePath('home', true) })
+    expect(at('https://s.example/{path}?t=1')).toBe('https://s.example/?t=1')
+    expect(at('https://s.example/p?path={path}')).toBe('https://s.example/p?path=%2F')
+  })
+
+  it.each([['?path={path}', true], ['/{slug}', true], ['/{type}', false], ['/', false]])('knows whether %s names the page (US-R311)', (rest, names) => {
+    expect(namesPage(`https://s.example${rest}`)).toBe(names)
+  })
+
+  it('says what is wrong with each address (US-R311)', () => {
+    const all = ['https://s.example/{slug}?t={token}', 'http://localhost:3000/?t={token}', 'http://s.example/?t={token}', 'https://s.example/{slug}', ''].map((url, i) => ({ name: ['Production', 'Local', ' production', '', 'Other'][i]!, url }))
+    expect(addressProblems(all)).toEqual([
+      { name: '', url: '' },
+      { name: '', url: '' },
+      { name: 'name_taken', url: 'not_https' },
+      { name: 'name_required', url: 'no_token' },
+      { name: '', url: 'not_https' },
+    ])
   })
 })

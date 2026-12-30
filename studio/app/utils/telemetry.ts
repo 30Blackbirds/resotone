@@ -7,6 +7,9 @@ import { addBreadcrumb } from '@sentry/vue'
 
 export type EventName =
   | 'project.approval_required_set'
+  | 'project.preview_addresses_saved'
+  | 'preview.address_picked'
+  | 'preview.load_failed'
   | 'review.answered'
   | 'review.sent'
   | 'account.language_chosen'

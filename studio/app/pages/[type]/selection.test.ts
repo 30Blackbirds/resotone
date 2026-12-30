@@ -23,7 +23,7 @@ vi.stubGlobal('useResonans', () => ({
   bodyProblems: async () => [],
   request: vi.fn(),
   schema: async () => ({ docTypes: [{ type: 'page', fields: model.fields }], blocks: model.components }),
-  getPreviewSettings: async () => null,
+  previewAddresses: async () => null, homePage: async () => null,
   previewEnvelope: async () => ({}),
   documentProblems: async () => problems,
   editor: { members: async () => [], comments, draft: async () => pageDocument(), saveDraft, publish, tree: async () => [] },

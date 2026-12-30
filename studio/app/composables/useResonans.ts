@@ -8,6 +8,7 @@ import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhoo
 import type {
   Comment, DocumentVersion, DraftInput, EditorDocument, HistoryEntry, Member, Mention, PageFolder, Schedule, TreeItem, Waiting,
 } from '~/utils/editor/types'
+import type { PreviewAddress } from '~/utils/editor/previewAddress'
 import { listQuery } from '~/utils/media'
 import { ownZone } from '~/utils/zonedTime'
 import { isSecondStepRefusal, useSecondStep } from '~/composables/useSecondStep'
@@ -310,12 +311,12 @@ export interface Document {
   deletedAt?: string
 }
 
-export interface PreviewSettings {
-  previewUrl: string
-  // The ONLY origin the Studio exchanges postMessages with ("" = not usable).
-  previewOrigin: string
-  // URL stored AND preview tokens can be signed on the server.
-  previewReady: boolean
+/** The addresses the site can be shown from, the first one first (US-R311). */
+export interface PreviewAddresses {
+  // `origin` is the ONLY one Studio exchanges postMessages with ("" = not usable).
+  addresses: (PreviewAddress & { origin: string })[]
+  // Whether the server can sign preview tokens; without them no address works.
+  tokensReady: boolean
 }
 
 export interface CreateInput {
@@ -686,13 +687,9 @@ export function useResonans() {
     approvalRequired: () => req<{ required: boolean }>('/api/v1/settings/approval').then((r) => r.required),
     setApprovalRequired: (required: boolean) =>
       req<{ required: boolean }>('/api/v1/settings/approval', { method: 'PUT', body: { required }, headers: json }).then((r) => r.required),
-    getPreviewSettings: () => req<PreviewSettings>('/api/v1/settings/preview'),
-    putPreviewSettings: (previewUrl: string) =>
-      req<PreviewSettings>('/api/v1/settings/preview', {
-        method: 'PUT',
-        body: { previewUrl },
-        headers: { 'Content-Type': 'application/json' },
-      }),
+    previewAddresses: () => req<PreviewAddresses>('/api/v1/settings/preview-addresses'),
+    setPreviewAddresses: (addresses: PreviewAddress[]) =>
+      req<PreviewAddresses>('/api/v1/settings/preview-addresses', { method: 'PUT', body: { addresses }, headers: json }),
     previewToken: (type: string, slug: string) =>
       req<{ token: string; expiresInSeconds: number }>('/api/v1/preview-token', {
         method: 'POST',

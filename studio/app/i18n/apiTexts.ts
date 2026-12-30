@@ -121,7 +121,8 @@ export const API_TEXTS: readonly string[] = [
   'doc-type disabled for this tenant: {type}',
   'singleton type {type} already has its document; update that one',
   'requires role publisher to delete a published document',
-  'previewUrl must be an absolute https URL (http only for localhost) with a fixed host and a {token} placeholder',
+  'a project has at most {n} preview addresses',
+  'the name of a preview address is at most {n} characters',
 
   // Webhooks (internal/webhooks).
   'name is required, at most {n} characters',

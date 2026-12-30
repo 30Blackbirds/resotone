@@ -35,7 +35,7 @@ publish.
   project's folders for every part of the screen.
 - `FolderField` is the one place to choose a folder: in New document, **Move to folder** and Info.
 - A new page goes in the folder that was opened last, else in the open page's.
-- The preview URL keeps the slashes of `{slug}`, so the site's route must take several parts.
+- A preview address keeps the slashes of `{slug}` and `{path}`, so the site's route must take several parts.
 
 ## Review
 
@@ -129,7 +129,10 @@ The editor's frame goes from edge to edge (page meta `fill`, read in `app.vue`):
 
 - `app/pages/[type]/[id].vue` — the document bar over three parts: Pages and Layers (`SideRail.vue`),
   the site, and Edit, Info, Comments, History and JSON (`EditorRail.vue`).
-- `app/components/VisualPreview.vue` — the site in a window, with the sizes over it.
+- `app/components/VisualPreview.vue` — the site in a window, with the sizes and the choice of preview
+  address over it. It talks only to the origin of the address that is shown.
+- `app/utils/editor/previewAddress.ts` — which address a person sees, what is filled in to it, and
+  what is wrong with one. `siteAnswer.ts` finds out whether a site without an answer is there at all.
 - `app/assets/editor.css` — the icon rails and the quiet buttons, shared by the parts.
 
 **Changes** compares the page on screen with the published page or a version:
