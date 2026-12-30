@@ -1,3 +1,26 @@
+# [5.14.0](https://github.com/30blackbirds/resotone/compare/v5.13.0...v5.14.0) (2026-12-30)
+
+
+### Features
+
+* **api:** convert stored values when a field changes its type or shape ([722e6c3](https://github.com/30blackbirds/resotone/commit/722e6c30284632ab1df4beba73cfc37da363ab74))
+* **api:** give a project a time zone and names to typed choices ([91e3b51](https://github.com/30blackbirds/resotone/commit/91e3b51ae8a17c15e24614a03290920c87628c4f))
+* **api:** limit the files of a gallery and say a page's status ([a77c696](https://github.com/30blackbirds/resotone/commit/a77c69649aa41425d9843cca3cc47982306facf0))
+* **studio:** ask Yes or No in a required field and count a gallery's files ([b5db0e7](https://github.com/30blackbirds/resotone/commit/b5db0e7b035462c082d0ddafc8c72a5e03e62e5c))
+* **studio:** show dates on the project's clock and name typed choices ([7e9c3fb](https://github.com/30blackbirds/resotone/commit/7e9c3fb7d34d5fdd452c4b1a39fca592c5453a4b))
+* **studio:** show what a field change does to its values before the save ([85a6901](https://github.com/30blackbirds/resotone/commit/85a6901c1fa399f01569a406d655dd2a572d147a))
+
+
+### ACTION REQUIRED
+
+* **api:** a fewest or most already stored on a field for several files now counts when a
+page is published. Check such fields if you set them through the API.
+* **api:** a script that reads confirm_dropped finds lost instead of files, and kept is a
+list. Adding a Component field to a component in use needs confirmFilled.
+* **api:** run `resotone migrate` (0055) before the new API starts. A script that removes
+used choices through the components API now gets a 409 (confirm_removed) and must send
+confirmRemoved for the field to go on.
+
 # [5.13.0](https://github.com/30blackbirds/resotone/compare/v5.12.0...v5.13.0) (2026-12-29)
 
 
