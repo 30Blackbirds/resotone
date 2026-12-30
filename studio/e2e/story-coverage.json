@@ -36,6 +36,10 @@
     "Keys for the delivery API": [
       "US-R336 @AC-1", "US-R336 @AC-2", "US-R336 @AC-3", "US-R337 @AC-1", "US-R337 @AC-2", "US-R337 @AC-3"
     ],
+    "Settings of a project": [
+      "US-R310 @AC-1", "US-R310 @AC-8", "US-R313 @AC-4", "US-R315 @AC-3", "US-R316 @AC-2", "US-R318 @AC-2", "US-R318 @AC-3", "US-R318 @AC-9", "US-R319 @AC-1", "US-R319 @AC-4", "US-R319 @AC-5", "US-R319 @AC-9", "US-R321 @AC-1", "US-R321 @AC-3", "US-R321 @AC-4"
+    ],
+    "Webhooks": ["US-R330 @AC-1", "US-R330 @AC-2", "US-R330 @AC-10", "US-R331 @AC-2", "US-R331 @AC-4", "US-R333 @AC-1", "US-R333 @AC-2", "US-R333 @AC-5", "US-R333 @AC-6"],
     "Deletion": [
       "US-R026 @AC-1", "US-R045 @AC-2", "US-R125 @AC-2", "US-R125 @AC-4", "US-R125 @AC-5", "US-R125 @AC-6", "US-R125 @AC-8", "US-R125 @AC-11", "US-R125 @AC-12",
       "US-R153 @AC-7", "US-R289 @AC-1", "US-R289 @AC-4", "US-R289 @AC-7"

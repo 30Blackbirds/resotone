@@ -10,6 +10,7 @@ Feature: Delete a project that has content
     And I am signed in in this browser
     And I open the project
     When I press "Project settings"
+    And I go to "Danger zone" in the settings
     And I press "Delete project"
     Then I am asked to type the address of what I delete
     And I see "1 document"

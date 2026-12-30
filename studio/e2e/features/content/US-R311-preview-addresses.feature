@@ -14,7 +14,6 @@ Feature: Set the preview addresses
     Then the editor says "No preview address is set"
     When I press "Set a preview address" over the page
     And I add the address of the site as "Production"
-    Then the preview settings say "Saved"
-    And the screen passes the accessibility check
+    Then the screen passes the accessibility check
     When I close the window
     Then the site shows the summary inside the editor

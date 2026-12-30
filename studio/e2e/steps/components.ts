@@ -13,13 +13,14 @@ interface Gig {
   id: string
   images: string[]
 }
-const gigs = new WeakMap<World, Gig>()
+/** The page with the poster and the images of a scenario. */
+export const gigs = new WeakMap<World, Gig>()
 const TITLE = venue(1).name
 
 Given('the project has two images and a published page with the first as its poster', async ({ world }) => {
   const { s, p, inst } = project(world)
   const images: string[] = []
-  for (const file of [first(world), second(world)]) images.push((await seed.file(inst, s, p, file.name, new Uint8Array(file.buffer))).id)
+  for (const file of [first(world), second(world)]) images.push((await seed.usableFile(inst, s, p, file.name, new Uint8Array(file.buffer))).id)
   await seed.component(inst, s, p, 'gig', 'content_type', [{ name: 'poster', type: 'asset', label: 'Poster', assetKinds: ['images'] }])
   const { id } = await seed.page(inst, s, p, 'gig', TITLE, slug(TITLE, world.tag), true, { poster: images[0] })
   gigs.set(world, { id, images })

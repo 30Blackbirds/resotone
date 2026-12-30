@@ -8,7 +8,7 @@ Feature: Create an API key
     And I am signed in in this browser
     And I open the project
     And I press "Project settings"
-    And I open the tab "API keys"
+    And I go to "API keys" in the settings
 
   @AC-1 @AC-2 @AC-3
   Scenario: Create a preview key and see it once
