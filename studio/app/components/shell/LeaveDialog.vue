@@ -2,7 +2,7 @@
 // The one question before unsaved changes are lost (US-R010, US-R101,
 // US-R130): "Leave without saving?" for the page, "Discard unsaved changes?"
 // when only the window over it closes or is replaced.
-import { GTConfirmDialog } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { useLeaveQuestion } from '~/composables/useLeaveGuard'
 
 const { t } = useT()
@@ -23,7 +23,8 @@ watch(asking, (what) => what && (asked.value = what), { immediate: true })
 </script>
 
 <template>
-  <GTConfirmDialog
+  <ConfirmDialog
+    :action="asked === 'page' ? 'leave' : 'discard_unsaved'"
     :open="asking !== null"
     v-bind="words[asked]"
     destructive

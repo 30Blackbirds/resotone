@@ -58,6 +58,16 @@ it('US-R110 AC-1: shows each document with an icon for its type and its lamp', a
   expect(w.emitted('open')).toEqual([[item(1, { type: 'release', status: 'changed' })]])
 })
 
+it('US-R110 AC-2: narrows by what is typed and by one type, and offers all types', async () => {
+  const w = await make()
+  expect(w.get('select').findAll('option').map((o) => o.text())).toEqual(['All types', 'Page', 'Release'])
+  tree.mockResolvedValue([item(1)])
+  await w.get('input[type="search"]').setValue(album(1).title)
+  await vi.waitFor(() => expect(tree).toHaveBeenLastCalledWith(expect.objectContaining({ q: album(1).title, type: '' })))
+  await flushPromises()
+  expect(titles(w)).toEqual([album(1).title])
+})
+
 it('US-R110 AC-5: explains the lamps', async () => {
   const legend = (await make()).get('.pt__legend').text()
   for (const word of ['Published', 'Draft', 'Changed since published']) expect(legend).toContain(word)

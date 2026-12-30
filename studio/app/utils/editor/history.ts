@@ -1,4 +1,4 @@
-// History list words (US-R135).
+// History list words (US-R137).
 import type { Translate } from '~/utils/shell'
 import type { HistoryAction, HistoryEntry } from './types'
 

@@ -1,14 +1,18 @@
 <script setup lang="ts">
-// History (US-R135): who did what when, newest first, with Restore. Restoring
+// History (US-R137): who did what when, newest first, with Restore. Restoring
 // makes that version the draft; nothing goes live until Publish. Compare shows
 // what changed since a version (US-R168).
-import { GTButton, GTConfirmDialog, GTSpinner } from '@grundtone/vue'
+import { GTButton, GTSpinner } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import EditorStatusLamp from '~/components/editor/StatusLamp.vue'
 import { actionLabel, canRestore, nextBefore } from '~/utils/editor/history'
-import type { HistoryEntry, Member } from '~/utils/editor/types'
+import type { EditorStatus, HistoryEntry, Member } from '~/utils/editor/types'
 
 const props = defineProps<{
   documentId: string
   version: number
+  /** What the newest version is to visitors. */
+  status: EditorStatus
   canEdit: boolean
   members: Member[]
   /** Where the history comes from, when not the document's own (a global's). */
@@ -58,13 +62,15 @@ const who = (id?: string) => props.members.find((m) => m.id === id)?.name || t('
           <p class="hp__what"><strong>{{ actionLabel(t, e.action) }}</strong> · {{ who(e.editor) }}</p>
           <p class="hp__when"><time :datetime="e.createdAt">{{ ago(e.createdAt) }}</time> · {{ t('Version {n}', { n: e.version }) }}</p>
         </div>
+        <EditorStatusLamp v-if="e.version === newest" :status="status" />
         <GTButton v-if="comparable && canRestore(e, newest)" variant="link" size="sm" :aria-label="t('Compare with version {n}', { n: e.version })" @click="emit('compare', e.version)">{{ t('Compare') }}</GTButton>
         <GTButton v-if="canEdit && canRestore(e, newest)" variant="outlined" size="sm" @click="pending = e">{{ t('Restore') }}</GTButton>
       </li>
     </ol>
     <GTSpinner v-if="loading" size="sm" :aria-label="t('Loading…')" />
     <GTButton v-else-if="more" variant="link" size="sm" @click="load(more)">{{ t('Show older') }}</GTButton>
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="restore"
       :open="!!pending"
       :title="t('Restore version {n}?', { n: pending?.version ?? 0 })"
       :message="t('It becomes the draft. Nothing goes live until you publish.')"

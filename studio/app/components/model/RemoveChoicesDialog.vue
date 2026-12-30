@@ -2,7 +2,7 @@
 // Asks before choices that documents use are removed (US-R231): how many use
 // each, how many of them are live, and what it means. Confirming sends back
 // what stands for exactly those documents.
-import { GTConfirmDialog } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import UsedValues from '~/components/model/UsedValues.vue'
 import type { RemovedChoices } from '~/composables/useComponents'
 
@@ -26,7 +26,8 @@ const confirm = () => emit('confirm', Object.fromEntries(props.fields.map((f) =>
 </script>
 
 <template>
-  <GTConfirmDialog
+  <ConfirmDialog
+    action="remove_choices"
     v-model:open="open"
     :title="title"
     :confirm-label="one ? t('Remove the choice and save') : t('Remove the choices and save')"
@@ -36,5 +37,5 @@ const confirm = () => emit('confirm', Object.fromEntries(props.fields.map((f) =>
     @confirm="confirm"
   >
     <UsedValues :values="choices" :again="again" :until="t('until an editor picks another choice in each.')" />
-  </GTConfirmDialog>
+  </ConfirmDialog>
 </template>

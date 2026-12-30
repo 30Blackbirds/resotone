@@ -28,6 +28,7 @@ const remove = (typed: string) => run((p) => ws.endAccess(() => api.deleteProjec
 
 <template>
   <DangerConfirmAddress
+    action="delete_project"
     v-model:open="open"
     :title="t('Delete {name}?', { name: project?.name ?? t('Project') })"
     :address="project?.slug"

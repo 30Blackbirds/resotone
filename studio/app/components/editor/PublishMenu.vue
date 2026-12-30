@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// The publish menu (US-R131–R134, R136): Publish, and under the arrow
-// Publish later, Cancel schedule, Unpublish and Discard changes. The ones that
-// cannot be undone by a click ask first, naming the page.
-import { GTButton, GTConfirmDialog, GTDateInput, GTInput, GTModal, GTOverflowMenu, GTAlert } from '@grundtone/vue'
-import type { OverflowMenuItem } from '@grundtone/vue'
+// The publish menu (US-R131–R135, US-R139, US-R140): Publish, and under the
+// arrow Publish later, Cancel schedule, Unpublish and Discard changes. The ones
+// that cannot be undone by a click ask first, naming the page.
+import { GTButton, GTDateInput, GTInput, GTModal, GTOverflowMenu, GTAlert } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import type { OverflowMenuGroup, OverflowMenuItem } from '@grundtone/vue'
 import ZoneNote from '~/components/editor/ZoneNote.vue'
 import { useTimeZone } from '~/composables/useTimeZone'
 import { partsOf, scheduleProblem, toInstant } from '~/utils/editor/schedule'
@@ -11,7 +12,7 @@ import { apiText } from '~/utils/errorText'
 import type { EditorDocument } from '~/utils/editor/types'
 import { cityOf, ownZone } from '~/utils/zonedTime'
 
-const props = defineProps<{ doc: EditorDocument; dirty: boolean; busy: string; canPublish: boolean; canEdit: boolean }>()
+const props = defineProps<{ doc: EditorDocument; /** What the page is called on screen. */ title: string; dirty: boolean; busy: string; canPublish: boolean; canEdit: boolean }>()
 const emit = defineEmits<{
   publish: []
   schedule: [at: Date, done: (ok: boolean) => void]
@@ -37,15 +38,23 @@ const problem = ref('')
 
 /** Whether anything here is not what visitors see. */
 const differs = computed(() => props.dirty || props.doc.status !== 'published')
-const items = computed<OverflowMenuItem[]>(() => {
+/** Why there is no published version to go back to; empty when there is. */
+const nothingToDiscard = computed(() => {
+  if (props.doc.status === 'draft') return props.doc.publishedAt ? t('Not published') : t('Never published')
+  return differs.value ? '' : t('No changes')
+})
+const groups = computed<OverflowMenuGroup[]>(() => {
   const out: OverflowMenuItem[] = []
-  if (props.canPublish) out.push({ label: t('Publish later…'), value: 'later', disabled: props.doc.approvalMissing })
-  // Where the header has no button for it: a Publisher need not ask.
-  if (props.canPublish && !props.doc.approvalMissing && differs.value) out.push({ label: t('Send for review…'), value: 'review' })
-  if (props.canPublish && props.doc.schedule) out.push({ label: t('Cancel schedule'), value: 'cancel' })
-  if (props.canPublish && props.doc.status !== 'draft') out.push({ label: t('Unpublish'), value: 'unpublish', danger: true })
-  if (props.canEdit && (props.doc.status === 'changed' || props.dirty)) out.push({ label: t('Discard changes'), value: 'discard', danger: true })
-  return out
+  if (props.canPublish) {
+    out.push({ label: t('Publish later…'), value: 'later', icon: 'calendar', disabled: props.doc.approvalMissing })
+    if (props.doc.schedule) out.push({ label: t('Cancel schedule'), value: 'cancel', icon: 'close' })
+    // Where the header has no button for it: a Publisher need not ask.
+    if (!props.doc.approvalMissing && differs.value) out.push({ label: t('Send for review…'), value: 'review', icon: 'send' })
+    if (props.doc.status !== 'draft') out.push({ label: t('Unpublish'), value: 'unpublish', icon: 'external-link' })
+  }
+  const why = nothingToDiscard.value
+  const discard = { label: t('Discard changes'), value: 'discard', icon: 'undo', disabled: !!why, hint: why }
+  return [out, props.canEdit ? [discard] : []].filter((g) => g.length).map((g) => ({ items: g }))
 })
 
 function pick(item: OverflowMenuItem) {
@@ -74,15 +83,22 @@ function confirmed() {
   else if (what === 'cancel') emit('cancelSchedule')
 }
 
+/** Only a saved change is in History. */
+const discarded = computed(() => {
+  if (!props.dirty) return t('The page goes back to what is published. The changes stay in History.')
+  return props.doc.status === 'changed'
+    ? t('The page goes back to what is published. The changes you saved stay in History, the others do not.')
+    : t('The page goes back to what is published. The changes are not saved, so they are not in History.')
+})
 const dialog = computed(() => {
-  const title = props.doc.title || t('Untitled')
+  const { title } = props
   switch (confirm.value) {
     case 'unpublish':
-      return { title: t('Unpublish {title}?', { title }), message: t('Visitors can no longer see it. The draft stays.'), label: t('Unpublish') }
+      return { action: 'unpublish' as const, title: t('Unpublish {title}?', { title }), message: t('Visitors can no longer see it. The draft stays.'), label: t('Unpublish') }
     case 'discard':
-      return { title: t('Discard changes to {title}?', { title }), message: t('The page goes back to what is published. The changes stay in History.'), label: t('Discard changes') }
+      return { action: 'discard' as const, title: t('Discard changes to {title}?', { title }), message: discarded.value, label: t('Discard changes') }
     default:
-      return { title: t('Cancel the schedule of {title}?', { title }), message: t('The page will not be published by itself.'), label: t('Cancel schedule') }
+      return { action: 'cancel_schedule' as const, title: t('Cancel the schedule of {title}?', { title }), message: t('The page will not be published by itself.'), label: t('Cancel schedule') }
   }
 })
 </script>
@@ -101,9 +117,10 @@ const dialog = computed(() => {
     >
       {{ t('Publish') }}
     </GTButton>
-    <GTOverflowMenu v-if="items.length" :items="items" align="right" :aria-label="t('More publishing actions')" @select="pick" />
+    <GTOverflowMenu v-if="groups.length" :groups="groups" align="right" :aria-label="t('More publishing actions')" @select="pick" />
 
-    <GTConfirmDialog
+    <ConfirmDialog
+      :action="dialog.action"
       :open="!!confirm"
       :title="dialog.title"
       :message="dialog.message"
@@ -114,9 +131,12 @@ const dialog = computed(() => {
       @confirm="confirmed"
     />
 
-    <GTModal :open="later" :title="t('Publish later')" @update:open="(v: boolean) => (later = v)">
+    <!-- The cursor starts in Day: it is there before anyone can type, and so
+         nothing that is typed goes to another control. -->
+    <GTModal :open="later" :title="t('Publish later')" initial-focus="input" @update:open="(v: boolean) => (later = v)">
+      <p class="pm__what">{{ t('{title} goes live at the chosen time', { title }) }}</p>
       <GTDateInput v-model="date" :label="t('Date')" :day-label="t('Day')" :month-label="t('Month')" :year-label="t('Year')" />
-      <GTInput v-model="time" :label="t('Time')" :char-width="8" />
+      <GTInput v-model="time" class="pm__time" :label="t('Time')" :char-width="8" />
       <ZoneNote>{{ t('. For example 09:00') }}</ZoneNote>
       <GTAlert v-if="problem" variant="error">{{ problem }}</GTAlert>
       <div class="pm__actions">
@@ -130,5 +150,7 @@ const dialog = computed(() => {
 <style scoped>
 .pm { display: flex; align-items: center; gap: 8px; }
 .pm__when { margin: 0; color: var(--rz-text-muted); font-size: 13px; }
+.pm__what { margin: 0 0 16px; color: var(--rz-text-muted); }
+.pm__time { margin-top: 12px; }
 .pm__actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 </style>

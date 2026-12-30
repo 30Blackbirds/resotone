@@ -2,6 +2,7 @@
 // Webhooks: where this space sends a request when its content changes. The
 // signing secret and the header value are write-only: the server stores them
 // encrypted and returns only whether one is set and the end of it.
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { errorText } from '~/utils/errorText'
 import { deliveryResult, emptyForm, formFrom, toInput, type WebhookDelivery, type WebhookForm, type WebhookTarget } from '~/utils/webhooks'
 
@@ -30,6 +31,7 @@ const eventLabels = computed<Record<string, string>>(() => ({
   published: t('Published'),
   unpublished: t('Unpublished'),
   deleted: t('Deleted'),
+  draft_saved: t('Draft saved'),
   test: t('Test'),
 }))
 const eventLabel = (e: string) => eventLabels.value[e] ?? e
@@ -122,13 +124,15 @@ const stateLabels = computed<Record<string, string>>(() => ({
   failed: t('Failed'),
 }))
 
-async function remove(w: WebhookTarget) {
-  if (!confirm(t('Delete the webhook "{name}"? Nothing more is sent to it.', { name: w.name }))) return
+const deleting = ref({ open: false, id: '', name: '' })
+async function remove() {
+  const { id } = deleting.value
+  deleting.value.open = false
   msg.value = ''
   try {
-    await deleteWebhook(w.id)
-    if (form.value?.id === w.id) form.value = null
-    if (logFor.value === w.id) logFor.value = ''
+    await deleteWebhook(id)
+    if (form.value?.id === id) form.value = null
+    if (logFor.value === id) logFor.value = ''
     await refresh()
   } catch (e) {
     msg.value = message(e)
@@ -141,7 +145,7 @@ async function remove(w: WebhookTarget) {
     <SettingsTabs />
     <h2 style="margin: 0 0 6px">{{ t('Webhooks') }}</h2>
     <p class="rz-field__hint" style="margin: 0 0 18px">
-      {{ t('A webhook sends a request to an address you choose when content is published, unpublished or deleted, for example to rebuild a site.') }}
+      {{ t('A webhook sends a request to an address you choose when content is published, unpublished or deleted, for example to rebuild a site. It can also tell when a draft is saved.') }}
     </p>
 
     <p v-if="error" class="rz-field__hint" style="color: var(--rz-danger)">
@@ -170,7 +174,7 @@ async function remove(w: WebhookTarget) {
         <button class="rz-btn rz-btn--sm" type="button" :disabled="testing === w.id" @click="sendTest(w)">{{ t('Send test') }}</button>
         <button class="rz-btn rz-btn--sm" type="button" @click="showLog(w)">{{ t('Log') }}</button>
         <button class="rz-btn rz-btn--sm" type="button" @click="edit(w)">{{ t('Edit') }}</button>
-        <button class="rz-btn rz-btn--sm" type="button" @click="remove(w)">{{ t('Delete') }}</button>
+        <button class="rz-btn rz-btn--sm" type="button" @click="deleting = { open: true, id: w.id, name: w.name }">{{ t('Delete') }}</button>
         <div v-if="logFor === w.id" class="wh__log">
           <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 6px">
             <strong>{{ t('Delivery log') }}</strong>
@@ -283,6 +287,17 @@ async function remove(w: WebhookTarget) {
         </div>
       </form>
     </template>
+
+    <ConfirmDialog
+      v-model:open="deleting.open"
+      action="delete_webhook"
+      :title="t('Delete the webhook {name}?', { name: deleting.name })"
+      :message="t('Nothing more is sent to it.')"
+      :confirm-label="t('Delete')"
+      :cancel-label="t('Cancel')"
+      destructive
+      @confirm="remove"
+    />
   </div>
 </template>
 

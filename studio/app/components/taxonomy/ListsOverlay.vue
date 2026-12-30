@@ -10,7 +10,6 @@ import {
   GTAlert,
   GTButton,
   GTCluster,
-  GTConfirmDialog,
   GTEmptyState,
   GTIcon,
   GTOverflowMenu,
@@ -21,6 +20,7 @@ import {
   GTTable,
   useToast,
 } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import type { OverflowMenuGroup, OverflowMenuItem } from '@grundtone/vue'
 import DeleteValueDialog from '~/components/taxonomy/DeleteValueDialog.vue'
 import FieldLink from '~/components/taxonomy/FieldLink.vue'
@@ -348,7 +348,8 @@ onMounted(() => Promise.all([loadLists(), loadLanguages()]))
       <DeleteValueDialog v-if="about.entry && about.use" v-model:open="about.deleting" :list="current.name" :entry="about.entry" :use="about.use" :fields="usage" @deleted="afterEntryChange" />
       <ImportDialog v-model:open="importing" :list="current" @imported="afterEntryChange" />
     </template>
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_list"
       v-model:open="deleting.open"
       :title="t('Delete the list {label}?', { label: deleting.list?.label ?? '' })"
       :message="t('Its {n} values go with it. A list that a field uses cannot be deleted.', { n: deleting.list?.entries ?? 0 })"

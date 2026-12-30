@@ -7,7 +7,8 @@
 //
 // The tab is in the address (?tab=), so it survives a reload. Leaving a tab or
 // the window with unsaved changes asks first.
-import { GTAlert, GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTSpinner, GTStack, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCluster, GTEmptyState, GTIcon, GTInput, GTModal, GTSpinner, GTStack, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import ConflictDialog from '~/components/editor/ConflictDialog.vue'
 import ComponentPanel from '~/components/editor/ComponentPanel.vue'
 import EditorHistoryPanel from '~/components/editor/HistoryPanel.vue'
@@ -352,6 +353,7 @@ function openComponents() {
             <EditorHistoryPanel
               :document-id="ed.doc.value!.id"
               :version="ed.doc.value!.version"
+              :status="ed.doc.value!.status"
               :can-edit="canEdit"
               :members="members"
               :fetch="(before, limit) => api.history(tab, before, limit)"
@@ -391,7 +393,8 @@ function openComponents() {
       </template>
     </GTModal>
 
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="leave"
       :open="leaving"
       :title="t('Leave without saving?')"
       :message="t('Your changes in {name} are not saved.', { name: tab })"
@@ -402,7 +405,8 @@ function openComponents() {
       @confirm="leave(true)"
     />
     <ConflictDialog :conflict="ed.conflict.value" :members="members" :title="t('This changed while you edited it')" @resolve="settle" />
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="discard"
       v-model:open="askDiscard"
       :title="t('Discard changes?')"
       :message="t('The draft goes back to what is published.')"

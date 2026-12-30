@@ -368,6 +368,7 @@ function onPreviewText(envPath: string, value: string) {
         <GTButton v-if="asksHere" :variant="doc.review?.state === 'in_review' ? 'outlined' : 'primary'" :disabled="!differs || !!ed.busy.value" @click="asking = true">{{ t('Send for review') }}</GTButton>
         <EditorPublishMenu
           :doc="doc"
+          :title="title"
           :dirty="ed.dirty.value"
           :busy="ed.busy.value"
           :can-publish="canPublish"

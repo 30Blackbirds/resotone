@@ -46,6 +46,10 @@ it('shows the slug, the type, the status and the id (AC-1)', () => {
   expect(w.text()).not.toMatch(/publish/i)
 })
 
+it.each([['draft', 'Draft'], ['published', 'Published'], ['changed', 'Changed']] as const)('says "%s" next to the lamp, also to a Viewer (US-R136 AC-2, AC-7)', (status, word) => {
+  expect(row(open({ canEdit: false, canPublish: false }, { status }), 'Status')).toContain(word)
+})
+
 it('changes the slug (AC-2), which a Viewer cannot, and nobody for a page of its own kind', async () => {
   const w = open()
   await slug(w).setValue('tour')

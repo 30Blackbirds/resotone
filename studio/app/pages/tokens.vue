@@ -4,6 +4,7 @@
 // never manage the space. A key is shown once, right after it is made: the
 // server keeps only a hash, so it cannot be shown again.
 import { GTCopyBox, GTIcon } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import DeliveryKeys from '~/components/keys/DeliveryKeys.vue'
 import SettingsTabs from '~/components/SettingsTabs.vue'
 import type { ApiKey } from '~/composables/useResonans'
@@ -54,11 +55,12 @@ async function create() {
   }
 }
 
-async function revoke(k: ApiKey) {
-  if (!confirm(t('Revoke "{name}"? Anything using it stops working right away.', { name: k.name }))) return
+const revoking = ref({ open: false, id: '', name: '' })
+async function revoke() {
+  revoking.value.open = false
   msg.value = ''
   try {
-    await revokeApiKey(k.id)
+    await revokeApiKey(revoking.value.id)
     await refresh()
   } catch (e) {
     msg.value = keyRefusal(t, e)
@@ -104,12 +106,23 @@ async function revoke(k: ApiKey) {
           <span class="rz-row__name">{{ k.name }}</span>
           <span class="rz-row__detail">{{ detail(k) }}</span>
         </div>
-        <button v-if="!k.revokedAt" type="button" class="rz-btn rz-btn--revoke" @click="revoke(k)">{{ t('Revoke') }}</button>
+        <button v-if="!k.revokedAt" type="button" class="rz-btn rz-btn--revoke" @click="revoking = { open: true, id: k.id, name: k.name }">{{ t('Revoke') }}</button>
       </div>
       <p class="rz-field__hint" style="margin-top: 16px">
         {{ t('For build jobs and agents. A key can read, edit or publish, never manage the space.') }}
       </p>
     </section>
+
+    <ConfirmDialog
+      v-model:open="revoking.open"
+      action="revoke_key"
+      :title="t('Revoke {name}?', { name: revoking.name })"
+      :message="t('Anything using it stops working right away.')"
+      :confirm-label="t('Revoke')"
+      :cancel-label="t('Cancel')"
+      destructive
+      @confirm="revoke"
+    />
   </div>
 </template>
 

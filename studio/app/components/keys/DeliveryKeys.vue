@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // A project's read-only keys for the delivery API (US-R336, US-R337): the keys
 // that work, masked, and the ways to make and revoke one.
-import { GTButton, GTCluster, GTConfirmDialog, GTEmptyState, GTStack, GTTable, useToast } from '@grundtone/vue'
+import { GTButton, GTCluster, GTEmptyState, GTStack, GTTable, useToast } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import NewDeliveryKeyDialog from '~/components/keys/NewDeliveryKeyDialog.vue'
 import type { ApiKey } from '~/composables/useResonans'
 import { accessLabel, keyRefusal } from '~/utils/apiKeys'
@@ -75,7 +76,8 @@ async function revoke() {
     </GTTable>
 
     <NewDeliveryKeyDialog v-model:open="creating" @created="emit('changed')" />
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="revoke_key"
       v-model:open="confirm.open"
       :title="t('Revoke {name}?', { name: confirm.name })"
       :message="t('Sites that use this key stop getting content at once. A revoked key cannot be brought back.')"

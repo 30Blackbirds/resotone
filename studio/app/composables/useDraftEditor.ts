@@ -20,9 +20,11 @@ export interface DraftApi {
   draft: (id: string) => Promise<EditorDocument>
   saveDraft: (id: string, input: DraftInput) => Promise<EditorDocument>
   publish: (id: string, baseVersion?: number) => Promise<{ document: EditorDocument; alreadyPublished: boolean }>
-  unpublish: (id: string) => Promise<EditorDocument>
-  discard: (id: string) => Promise<EditorDocument>
-  restore: (id: string, version: number) => Promise<EditorDocument>
+  // The version it is based on goes with each, so nothing newer is replaced
+  // without a question (US-R141).
+  unpublish: (id: string, baseVersion?: number) => Promise<EditorDocument>
+  discard: (id: string, baseVersion?: number) => Promise<EditorDocument>
+  restore: (id: string, version: number, baseVersion?: number) => Promise<EditorDocument>
   schedule: (id: string, publishAt: string) => Promise<unknown>
   cancelSchedule: (id: string) => Promise<unknown>
   /** The review of a page; none for what is not one. */
@@ -185,7 +187,7 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   }
 
   async function unpublish() {
-    const d = await run('unpublish', 'other', () => api.unpublish(id()))
+    const d = await run('unpublish', 'other', () => api.unpublish(id(), doc.value?.version))
     if (d) {
       doc.value = d
       notice.value = { kind: 'success', text: t('Unpublished') }
@@ -220,9 +222,10 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
     return false
   }
 
-  /** Throws away the unpublished changes, saved and unsaved. */
+  /** Throws away the unpublished changes, saved and unsaved. Where none is
+   *  saved, what is published is here already, and there is nothing to ask for. */
   async function discard() {
-    const d = await run('discard', 'other', () => api.discard(id()))
+    const d = await run('discard', 'other', async () => (doc.value?.status === 'published' ? doc.value : api.discard(id(), doc.value?.version)))
     if (d) {
       record(ALL)
       take(d)
@@ -231,11 +234,11 @@ export function useDraftEditor(t: Translate, api: DraftApi, id: () => string, pr
   }
 
   async function restore(version: number) {
-    const d = await run('restore', 'other', () => api.restore(id(), version))
+    const d = await run('restore', 'other', () => api.restore(id(), version, doc.value?.version))
     if (d) {
       record(ALL)
       take(d)
-      notice.value = { kind: 'success', text: t('Version {n} restored as a draft', { n: version }), did: 'restored' }
+      notice.value = { kind: 'success', text: t('Restored as a new draft'), did: 'restored' }
     }
   }
 

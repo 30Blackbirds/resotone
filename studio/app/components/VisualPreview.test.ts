@@ -21,7 +21,8 @@ vi.stubGlobal('ResizeObserver', class {
 })
 vi.stubGlobal('useAuth', () => ({}))
 vi.stubGlobal('useWorkspace', () => ({ project: ref({ id: project }) }))
-vi.stubGlobal('useResonans', () => ({ previewToken: async () => ({ token: 'test' }) }))
+const previewToken = vi.fn(async (_type: string, _slug: string) => ({ token: 'short lived' }))
+vi.stubGlobal('useResonans', () => ({ previewToken }))
 vi.stubGlobal('useNames', () => ({ names: { choice: (_: unknown, v: string) => v } }))
 await stubShell()
 const VisualPreview = (await import('./VisualPreview.vue')).default
@@ -55,6 +56,22 @@ const ready = (...capabilities: string[]) => say({ type: 'ready', href: SITE, ca
 const box = () => w.get<HTMLInputElement>('input[type="checkbox"]').element
 const HINT = 'This site does not support editing on the page'
 const typed = { type: 'text', path: 'components.0.headline', value: text(0) }
+
+describe('the address of the site', () => {
+  it('has the short-lived token of this page in it and no key (US-R375 AC-3)', async () => {
+    await open()
+    expect(previewToken).toHaveBeenLastCalledWith('page', 'home')
+    const src = new URL(w.get('iframe').attributes('src')!)
+    expect(src.origin + src.pathname).toBe(`${SITE}/home`)
+    expect([...src.searchParams]).toEqual([['token', 'short lived']])
+    expect(src.href).not.toMatch(/rk_|key/i)
+  })
+
+  it.each([['the site', true], ['the generic preview', false]])('%s is named after the page, and says it is the draft (US-R136 AC-3)', async (_, site) => {
+    await open({ site })
+    expect(w.get('iframe').attributes('title')).toContain('/home, draft')
+  })
+})
 
 describe('"Edit text on the page"', () => {
   it('is off until it is ticked; what is typed on the page counts only then (AC-1)', async () => {

@@ -449,10 +449,12 @@ export function useResonans() {
       req<EditorDocument>(doc(id, '/draft'), { method: 'PUT', body: input, headers: json }),
     publish: (id: string, baseVersion?: number) =>
       req<{ document: EditorDocument; alreadyPublished: boolean }>(doc(id, '/publish'), {
-        method: 'POST', body: baseVersion ? { baseVersion } : {}, headers: json,
+        method: 'POST', body: { baseVersion }, headers: json,
       }),
-    unpublish: (id: string) => req<EditorDocument>(doc(id, '/unpublish'), { method: 'POST' }),
-    discard: (id: string) => req<EditorDocument>(doc(id, '/discard'), { method: 'POST' }),
+    unpublish: (id: string, baseVersion?: number) =>
+      req<EditorDocument>(doc(id, '/unpublish'), { method: 'POST', body: { baseVersion }, headers: json }),
+    discard: (id: string, baseVersion?: number) =>
+      req<EditorDocument>(doc(id, '/discard'), { method: 'POST', body: { baseVersion }, headers: json }),
     /** A new draft with this title, the same content and the same tags. */
     duplicate: (id: string, title: string) =>
       req<Document>(doc(id, '/duplicate'), { method: 'POST', body: { title }, headers: json }),
@@ -468,8 +470,8 @@ export function useResonans() {
       ),
     /** One version with its content. */
     version: (id: string, version: number) => req<DocumentVersion>(doc(id, `/versions/${version}`)),
-    restore: (id: string, version: number) =>
-      req<EditorDocument>(doc(id, `/versions/${version}/restore`), { method: 'POST', body: { timeZone: ownZone() }, headers: json }),
+    restore: (id: string, version: number, baseVersion?: number) =>
+      req<EditorDocument>(doc(id, `/versions/${version}/restore`), { method: 'POST', body: { timeZone: ownZone(), baseVersion }, headers: json }),
     json: (id: string, state: 'draft' | 'published', locale: string) =>
       req<Record<string, unknown>>(doc(id, `/json?state=${state}&locale=${encodeURIComponent(locale)}`)),
     schedule: (id: string, publishAt: string) =>

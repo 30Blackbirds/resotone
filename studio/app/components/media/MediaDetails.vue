@@ -3,7 +3,8 @@
 // point, folder, address, where it is used, and replace, download, delete. A
 // Viewer reads all of it and may download; every change is for those who may
 // edit. There is no Save: a text is saved when the person leaves it.
-import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog, GTCopyButton, GTIconButton, GTSelect } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCheckbox, GTCopyButton, GTIconButton, GTSelect } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import MediaDetailField from '~/components/media/MediaDetailField.vue'
 import { copyTexts } from '~/utils/grundtoneTexts'
 import {
@@ -347,7 +348,8 @@ const editable = computed(() => props.canEdit && !inBin.value)
     </div>
     <p v-if="editable && uses?.length" class="md__muted">{{ t('A file that is used cannot be deleted. Remove it where it is used first.') }}</p>
 
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_file"
       v-model:open="confirming"
       :title="t('Delete this file?')"
       :message="t('It moves to the bin, where it can be restored.')"
@@ -356,7 +358,8 @@ const editable = computed(() => props.canEdit && !inBin.value)
       destructive
       @confirm="remove"
     />
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_file_for_good"
       v-model:open="confirmingPurge"
       :title="t('Delete {name} permanently?', { name: asset.filename })"
       :message="t('The file and its stored copies are removed for good. This cannot be undone.')"

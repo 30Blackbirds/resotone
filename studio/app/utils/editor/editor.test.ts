@@ -6,7 +6,7 @@ import {
 import { apiError, describe as describeErr, conflictOf } from './errors'
 import { toInstant, scheduleProblem, partsOf } from './schedule'
 import { actionLabel, canRestore, nextBefore } from './history'
-import { pretty, fileName } from './json'
+import { fileName, ordered, pretty } from './json'
 import { isDirty, draftPatch, stable } from './dirty'
 import { chosenAddress, chooseAddress, fillAddress } from './previewAddress'
 import type { Comment, HistoryEntry } from './types'
@@ -130,10 +130,16 @@ describe('history', () => {
 })
 
 describe('json view', () => {
+  it('says what the document is before its content (US-R138 AC-1)', () => {
+    const given = { version: 2, updatedAt: 'x', data: {}, status: 'draft', locale: 'da', slug: 's', type: 'page', id: '1' }
+    expect(Object.keys(ordered(given))).toEqual(['id', 'type', 'slug', 'locale', 'status', 'updatedAt', 'version', 'data'])
+    expect(ordered(given)).toEqual(given)
+  })
+
   it('pretty-prints and names the file', () => {
     expect(pretty({ a: 1 })).toBe('{\n  "a": 1\n}')
-    expect(fileName('night-songs', 'draft', 'da')).toBe('night-songs.draft.da.json')
-    expect(fileName('', 'published', 'en')).toBe('document.published.en.json')
+    expect(fileName('releases/night-songs', 'da', 'draft')).toBe('releases-night-songs.da.draft.json')
+    expect(fileName('', 'en', 'published')).toBe('document.en.published.json')
   })
 })
 

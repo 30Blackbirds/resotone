@@ -135,6 +135,7 @@ export const da: Record<string, string> = {
   'Could not get the preview token: {message}': 'Kunne ikke hente preview-token: {message}',
   'Generic preview': 'Generisk preview',
   'Draft preview': 'Draft-preview',
+  '/{slug}, draft': '/{slug}, kladde',
   Connected: 'Forbundet',
   'Waiting for preview…': 'Venter på preview…',
   'Viewport width': 'Visningsbredde',
@@ -151,8 +152,8 @@ export const da: Record<string, string> = {
   'Generic preview: you are seeing the structure, not your real site.':
     'Generisk preview — I ser strukturen, ikke jeres rigtige site.',
   'Add a preview bridge': 'Tilføj preview-bro',
-  'Generic draft preview': 'Generisk draft-preview',
-  'Live draft preview': 'Live draft-preview',
+  'Generic preview of {address}': 'Generisk preview af {address}',
+  'Preview of {address}': 'Preview af {address}',
 
   // Spaces
   'Back to Spaces': 'Tilbage til Spaces',
@@ -573,9 +574,11 @@ export const da: Record<string, string> = {
   'Manage webhooks': 'Administrér webhooks',
   Unpublished: 'Afpubliceret',
   Deleted: 'Slettet',
-  'Delete the webhook "{name}"? Nothing more is sent to it.': 'Slet webhooken "{name}"? Der sendes ikke mere til den.',
-  'A webhook sends a request to an address you choose when content is published, unpublished or deleted, for example to rebuild a site.':
-    'En webhook sender en forespørgsel til en adresse, du vælger, når indhold udgives, afpubliceres eller slettes, for eksempel for at genopbygge et site.',
+  'Draft saved': 'Kladde gemt',
+  'Delete the webhook {name}?': 'Slet webhooken {name}?',
+  'Nothing more is sent to it.': 'Der sendes ikke mere til den.',
+  'A webhook sends a request to an address you choose when content is published, unpublished or deleted, for example to rebuild a site. It can also tell when a draft is saved.':
+    'En webhook sender en forespørgsel til en adresse, du vælger, når indhold udgives, afpubliceres eller slettes, for eksempel for at genopbygge et site. Den kan også fortælle, når en kladde gemmes.',
   'Could not load webhooks. Only an administrator can manage them.':
     'Kunne ikke hente webhooks. Kun en administrator kan administrere dem.',
   'The server has no key for secrets (RESONANS_WEBHOOK_KEY), so a webhook cannot have a signing secret or a header value.':
@@ -687,7 +690,7 @@ export const da: Record<string, string> = {
   "last used {date}": "sidst brugt {date}",
   "never used": "aldrig brugt",
   "expires {date}": "udløber {date}",
-  "Revoke \"{name}\"? Anything using it stops working right away.": "Tilbagekald \"{name}\"? Alt der bruger det, holder op med at virke med det samme.",
+  "Anything using it stops working right away.": "Alt der bruger den, holder op med at virke med det samme.",
   "Copy your new key now. It is shown only once.": "Kopiér din nye nøgle nu. Den vises kun én gang.",
   "Copied": "Kopieret",
   "Copy": "Kopiér",
@@ -874,6 +877,14 @@ export const da: Record<string, string> = {
   'Unpublish {title}?': 'Afpublicér {title}?',
   'Visitors can no longer see it. The draft stays.': 'Besøgende kan ikke længere se den. Kladden bliver.',
   'Discard changes to {title}?': 'Kassér ændringer i {title}?',
+  'The page goes back to what is published. The changes you saved stay in History, the others do not.':
+    'Siden går tilbage til det udgivne. De ændringer, du har gemt, bliver i Historik, de andre gør ikke.',
+  'The page goes back to what is published. The changes are not saved, so they are not in History.':
+    'Siden går tilbage til det udgivne. Ændringerne er ikke gemt, så de er ikke i Historik.',
+  'Never published': 'Aldrig udgivet',
+  '{title} goes live at the chosen time': '{title} går live på det valgte tidspunkt',
+  'The same JSON the delivery API returns for {slug}, locale {locale}': "Den samme JSON, som delivery-API'et returnerer for {slug}, sprog {locale}",
+  'Downloaded {file}': 'Hentede {file}',
   'The page goes back to what is published. The changes stay in History.': 'Siden går tilbage til det udgivne. Ændringerne bliver i Historik.',
   'Cancel the schedule of {title}?': 'Annullér planlægningen af {title}?',
   'The page will not be published by itself.': 'Siden bliver ikke udgivet af sig selv.',
@@ -1503,7 +1514,7 @@ export const da: Record<string, string> = {
   'the column {name} is there twice': 'kolonnen {name} er der to gange',
 
   // Language, publishing and time
-  'Version {n} restored as a draft': 'Version {n} er gendannet som kladde',
+  'Restored as a new draft': 'Gendannet som en ny kladde',
   'This is not valid JSON': 'Det er ikke gyldig JSON',
   'Default': 'Standard',
   'The language could not be saved. Try again.': 'Sproget kunne ikke gemmes. Prøv igen.',

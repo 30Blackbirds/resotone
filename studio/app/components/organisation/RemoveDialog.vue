@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The question before a member is removed (US-R031): what they lose, and what
 // stays and keeps working.
-import { GTConfirmDialog } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 
 defineProps<{ name: string; org: string; busy: boolean }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -10,7 +10,8 @@ const { t } = useT()
 </script>
 
 <template>
-  <GTConfirmDialog
+  <ConfirmDialog
+    action="remove_member"
     v-model:open="open"
     :title="t('Remove {name} from {org}?', { name, org })"
     :confirm-label="t('Remove member')"
@@ -25,7 +26,7 @@ const { t } = useT()
       <li>{{ t('What they made stays') }}</li>
       <li>{{ t('API keys they created keep working, and so do their webhooks. Revoke them in each project if they should stop') }}</li>
     </ul>
-  </GTConfirmDialog>
+  </ConfirmDialog>
 </template>
 
 <style scoped>

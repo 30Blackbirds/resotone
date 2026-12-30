@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Info (US-R123, US-R138): title, folder, slug and id. The folder's part of the
+// Info (US-R123, US-R136): title, folder, slug, status and id. The folder's part of the
 // address is shown and only the last part can be typed. A new address goes live
 // with the next publish, which this says while it is pending. The tags are live at
 // once (US-R127).

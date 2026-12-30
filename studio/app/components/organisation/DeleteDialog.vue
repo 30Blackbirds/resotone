@@ -23,6 +23,7 @@ const remove = (typed: string) => run((o) => ws.endAccess(() => api.deleteOrgani
 
 <template>
   <DangerConfirmAddress
+    action="delete_organisation"
     v-model:open="open"
     :title="t('Delete {name}?', { name: org?.name ?? t('Organisation') })"
     :address="org?.slug"

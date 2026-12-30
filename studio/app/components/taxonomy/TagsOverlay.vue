@@ -8,7 +8,6 @@ import {
   GTAlert,
   GTButton,
   GTCluster,
-  GTConfirmDialog,
   GTEmptyState,
   GTInput,
   GTModal,
@@ -20,6 +19,7 @@ import {
   GTTag,
   useToast,
 } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import CountList from '~/components/CountList.vue'
 import SaidText from '~/components/SaidText.vue'
 import type { OverflowMenuItem } from '@grundtone/vue'
@@ -227,7 +227,8 @@ onMounted(load)
       </template>
     </GTModal>
 
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_tag"
       v-model:open="confirm.open"
       :title="t('Delete the tag {label}?', { label: confirm.tag?.label ?? '' })"
       :confirm-label="t('Delete the tag')"
@@ -244,7 +245,7 @@ onMounted(load)
           {{ t('Change its code and rebuild the site. Resotone does not tell the site.') }}
         </GTAlert>
       </GTStack>
-    </GTConfirmDialog>
+    </ConfirmDialog>
   </GTStack>
 </template>
 

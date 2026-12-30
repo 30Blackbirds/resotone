@@ -54,6 +54,8 @@ const connected = ref(false)
 // What the site's bridge announced: its protocol version and what it can do.
 const bridgeVersion = ref(BRIDGE_VERSION)
 const capabilities = ref<string[]>([])
+/** What the frame is called (US-R136): the page's address, and that it is the draft. */
+const address = computed(() => t('/{slug}, draft', { slug: props.slug }))
 const canInline = computed(() => capabilities.value.includes('inline'))
 // The site is there, so what its bridge has not announced it does not have.
 const loaded = ref(false)
@@ -316,7 +318,7 @@ onBeforeUnmount(() => {
         ref="frame"
         :srcdoc="srcdoc"
         class="pv__frame pv__frame--generic"
-        :title="t('Generic draft preview')"
+        :title="t('Generic preview of {address}', { address })"
         sandbox="allow-scripts"
       />
       <div v-else-if="src" ref="stage" class="pv__stage">
@@ -326,7 +328,7 @@ onBeforeUnmount(() => {
             :src="src"
             :style="frameStyle"
             class="pv__frame"
-            :title="t('Live draft preview')"
+            :title="t('Preview of {address}', { address })"
             referrerpolicy="no-referrer"
             @load="loaded = true"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"

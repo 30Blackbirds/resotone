@@ -14,7 +14,7 @@ const { translate } = await import('~/composables/useT')
 /** What each tag must be given, when its other attributes match `when`. */
 const NEEDS: { tag: string; attr: string; when?: RegExp }[] = [
   { tag: 'GTAlert', attr: 'close-label', when: /\bdismissible\b/ },
-  { tag: 'GTCodeBlock', attr: 'failed-text', when: /\bcopyable\b/ },
+  { tag: 'GTCodeBlock', attr: 'failed-text', when: /(?<!:)\bcopyable\b/ },
   { tag: 'GTCopyBox', attr: 'copyTexts' },
   { tag: 'GTKbd', attr: 'key-names', when: /^(?![^]*aria-hidden="true")/ },
   { tag: 'GTPasswordInput', attr: 'show-label' },

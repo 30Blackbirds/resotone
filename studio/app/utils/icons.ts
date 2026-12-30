@@ -54,6 +54,7 @@ export const STUDIO_ICONS = {
   music: iconRegistry.music,
   calendar: iconRegistry.calendar,
   pencil: iconRegistry.pencil,
+  undo: iconRegistry.undo,
 } satisfies IconRegistry
 
 /** The names Studio may pass to GTIcon. */

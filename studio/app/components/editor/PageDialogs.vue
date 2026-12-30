@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The questions a page's menu and the Bin ask (US-R125, US-R126). One of each
 // for the whole Studio, so they are the same wherever they are asked from.
-import { GTAlert, GTButton, GTConfirmDialog, GTInput, GTModal } from '@grundtone/vue'
+import { GTAlert, GTButton, GTInput, GTModal } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import FolderField from '~/components/editor/FolderField.vue'
 import { splitSlug } from '~/utils/editor/folders'
 import { usePageActions, type PageQuestion } from '~/composables/usePageActions'
@@ -87,7 +88,8 @@ const submit = () =>
     </template>
   </GTModal>
 
-  <GTConfirmDialog
+  <ConfirmDialog
+    action="move_to_bin"
     :open="is('bin')"
     :title="t('Move {title} to the Bin?', { title })"
     :confirm-label="t('Move to Bin')"
@@ -101,9 +103,10 @@ const submit = () =>
     <p v-else class="pd__text">{{ t('You can restore it from the Bin.') }}</p>
     <p v-if="asked && hasUnsaved(asked.page)" class="pd__text">{{ t('Your unsaved changes will be lost.') }}</p>
     <GTAlert v-if="error" variant="error" role="alert">{{ error }}</GTAlert>
-  </GTConfirmDialog>
+  </ConfirmDialog>
 
-  <GTConfirmDialog
+  <ConfirmDialog
+    action="delete_for_good"
     :open="is('purge')"
     :title="t('Delete {title} for good?', { title })"
     :confirm-label="t('Delete for good')"
@@ -115,7 +118,7 @@ const submit = () =>
   >
     <p class="pd__text">{{ t('This cannot be undone.') }}</p>
     <GTAlert v-if="error" variant="error" role="alert">{{ error }}</GTAlert>
-  </GTConfirmDialog>
+  </ConfirmDialog>
 </template>
 
 <style scoped>
