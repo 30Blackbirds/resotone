@@ -298,7 +298,7 @@ As an editor, I want a tree of the project's documents, so that I can open any p
 - **Find a page** narrows the tree by title and slug; a type filter offers **All types** or one content type (E2E, API).
 - Folders hold documents and folders, shown indented, and open and close. What is open is remembered while the person works. A search or a filter opens every folder that holds a match and leaves out the others. A folder with nothing in it says "No pages in this folder" (E2E).
 - A click on a document opens it: the site in the middle and the document bar switch to it (E2E).
-- A legend under the tree explains the lamps, among them Published, Draft and Changed since published (E2E).
+- A legend under the tree explains the lamps, in this order: Published, Draft, Changed since published, Scheduled and Schedule failed (E2E, Unit).
 - Pressing **Pages** again hides the panel and gives the site more room (E2E).
 - No match shows an empty line "No pages match" with a way to clear the filter (E2E).
 - A project with no documents shows "No pages yet" and a **New document** button for those who may create (E2E).
@@ -659,7 +659,7 @@ Scenario: Edit the Danish headline
 
 ### US-R121 - Check the page at another screen size
 As an editor, I want to see the page at tablet and mobile width, so that I know how it looks on those devices.
-- Above the site: **Desktop**, **Tablet**, **Mobile**; the current one is marked (E2E).
+- Above the site, at the left: **Desktop**, **Tablet** and **Mobile** as three icons with their names; the current one is marked. The generic preview has none, as it does not follow the width (E2E).
 - **Tablet** narrows the site window to 768 pixels and **Mobile** to 390; the site lays out for that width (E2E).
 - The choice stays while the person switches pages in the same project (E2E).
 - Available to every project role (E2E).
@@ -683,7 +683,7 @@ Scenario: Mobile view
 
 ### US-R122 - Undo and redo
 As an editor, I want to undo and redo my changes, so that mistakes cost nothing.
-- **Undo** and **Redo** in the document bar and ⌘Z, ⌘⇧Z revert and bring back the last change in this document (E2E).
+- **Undo** and **Redo**, two icons with their names in the document bar, and ⌘Z, ⌘⇧Z revert and bring back the last change in this document (E2E).
 - With nothing to undo or redo the button is disabled (E2E).
 - A new change after an undo drops the redo stack (Unit).
 - Undo covers field edits, adding, moving, duplicating and deleting components (E2E).
@@ -713,7 +713,7 @@ Scenario: Undo and redo a headline
 
 ### US-R123 - See and change document info
 As an editor, I want to see and edit a document's slug and status, so that its address is right.
-- Right rail › **Info** shows **Folder** and **Slug** (editable), **Type** (read-only), **Status** with its lamp, and the document id (E2E).
+- Right rail › **Info** shows **Folder** and **Slug** (editable), **Type** (read-only, a link to the pages of that type), **Status** with its lamp, and the document id (E2E).
 - Changing the slug is saved with the draft (E2E).
 - A slug with characters outside a to z, 0 to 9, dash and underscore is refused when the project does not allow special characters (project settings) (Unit, API).
 - A slug already used by another document is refused with "That slug is used by <title>" (API).
@@ -1126,7 +1126,7 @@ Scenario: Never published
 As a project member, I want to see at a glance what visitors see, so that I know what is live.
 - The status lamp shows green Published, empty Draft, coral Changed in the page tree, the document bar, ⌘K, Activity rows and Info (E2E). Activity rows come with M11.
 - The status word is shown next to the lamp wherever there is room, so that colour is not the only cue (E2E).
-- The site window's title shows the URL and "draft" (E2E).
+- The site window's title shows the page's address and "draft": the site's domain when the project has a site, and always the slug. It never shows the preview's own URL, which has a token (Unit).
 - The legend under the tree explains them (E2E).
 - The lamp has states of its own for Scheduled and for a scheduled publish that failed; the document bar says when (US-R139) (E2E). Decided.
 - The lamp updates when the status changes without reloading, in the same browser (E2E).
@@ -1208,7 +1208,7 @@ Scenario: Not published
 - API: `GET …/documents/{id}/json?state=draft|published&locale=`; the same shape as `GET /delivery/v1/documents/{slug}`; 404 for a state that does not exist.
 - User feedback: skeleton while loading; "Not published yet"; error with retry.
 - Activity: none.
-- Telemetry and errors: `document.json_viewed`, `document.json_downloaded`.
+- Telemetry and errors: `document.json_viewed`, `document.json_downloaded` (the state only).
 - Background work: no.
 - PR: resotone 6.
 
