@@ -1546,7 +1546,7 @@ As an editor, I want to see unpublished changes on the real site inside the edit
 - The site turns on draft mode and fetches the draft with a key of access **Drafts and published** (API, Integration).
 - A key with access Published cannot read drafts; the call returns the published version only (API).
 - The editor shows the draft in the middle pane (E2E).
-- With no preview address set, the editor says "No preview address is set" and links to Project settings > Preview and to Getting started (E2E).
+- With no preview address set, the editor says "No preview address is set" and links to Project settings > Preview and to Getting started (E2E). The link to Getting started comes with M12.
 - If the site does not load, the editor says "The site did not answer" and keeps the field panel working (E2E).
 - A preview request with a non-existing page shows the site's own 404 inside the editor (E2E).
 - The draft shows what the editor typed after at most a short delay, without publishing (E2E, Integration). [CLARIFY: how the draft reaches the site: the site refetches or the bridge sends content.]
@@ -1809,7 +1809,7 @@ Scenario: Unpublished page
 
 ### US-R375 - Keep the preview key away from visitors
 As a developer, I want the preview key to stay on the server and out of the browser of visitors, so that nobody reads drafts by guessing.
-- The documentation and Getting started show the preview key only in server-side settings and name the draft-mode route as the place it is used (E2E). [CLARIFY: how the key reaches the site.]
+- The documentation and Getting started show the preview key only in server-side settings and name the draft-mode route as the place it is used (E2E). Getting started comes with M12. [CLARIFY: how the key reaches the site.]
 - The draft-mode route on the site accepts only requests from the editor that carry a signed, short-lived token that Studio makes for the preview address (API, Integration). [CLARIFY: proposal; the use cases only say the site turns on draft mode.]
 - Studio never puts a key into the preview URL (Unit).
 - A preview token is valid for one project and one path and expires after a short time (Unit). [CLARIFY: time.]
