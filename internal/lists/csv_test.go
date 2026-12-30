@@ -22,15 +22,28 @@ func TestParseCSV(t *testing.T) {
 		{"header only", "value,da\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, _, err := ParseCSV(strings.NewReader(tc.in))
+			got, err := ParseCSV(strings.NewReader(tc.in), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if s := render(got); s != tc.want {
+			if s := render(got.entries(t)); s != tc.want {
 				t.Fatalf("got %q; want %q", s, tc.want)
 			}
 		})
 	}
+}
+
+// entries are the file's rows, none of which may be refused.
+func (f File) entries(t *testing.T) []Entry {
+	t.Helper()
+	out := []Entry{}
+	for _, r := range f.Rows {
+		if r.Problem != nil {
+			t.Errorf("line %d is refused: %+v", r.Line, r.Problem)
+		}
+		out = append(out, Entry{Value: r.Value, Names: r.Names})
+	}
+	return out
 }
 
 func render(es []Entry) string {
@@ -55,15 +68,12 @@ func TestParseCSVRefuses(t *testing.T) {
 		{"value not first", "da,value\nx,y\n", 1, `"value" must be the first column`},
 		{"not a language", "value,Danish name\nx,y\n", 1, "is not a language code"},
 		{"language twice", "value,da,da\nx,y,z\n", 1, "is there twice"},
-		{"duplicate value", "value\n" + vegaValue + "\n" + loppenValue + "\n" + vegaValue + "\n", 4, "also on line 2"},
-		{"empty value", "value,da\n," + vegaName + "\n", 2, "the value is empty"},
-		{"ragged row", "value,da\n" + vegaValue + "\n", 2, "wrong number of fields"},
 		{"empty file", "", 0, "the file is empty"},
 		{"not UTF-8", "value\n\xff\xfe\n", 0, "not UTF-8"},
 		{"bad quote", "value\n\"" + vegaValue + "\n", 2, "quote"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := ParseCSV(strings.NewReader(tc.in))
+			_, err := ParseCSV(strings.NewReader(tc.in), nil)
 			var ce *CSVError
 			if !errors.As(err, &ce) || !errors.Is(err, ErrInvalid) {
 				t.Fatalf("err = %v; want a CSVError", err)
@@ -77,7 +87,7 @@ func TestParseCSVRefuses(t *testing.T) {
 
 func TestParseCSVSizeLimits(t *testing.T) {
 	big := "value\n" + strings.Repeat("x", MaxCSVBytes)
-	if _, _, err := ParseCSV(strings.NewReader(big)); !errors.Is(err, ErrTooLarge) {
+	if _, err := ParseCSV(strings.NewReader(big), nil); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("over the byte limit = %v", err)
 	}
 	var b strings.Builder
@@ -85,7 +95,7 @@ func TestParseCSVSizeLimits(t *testing.T) {
 	for i := 0; i <= MaxEntries; i++ {
 		fmt.Fprintf(&b, "v%d\n", i)
 	}
-	if _, _, err := ParseCSV(strings.NewReader(b.String())); !errors.Is(err, ErrTooLarge) {
+	if _, err := ParseCSV(strings.NewReader(b.String()), nil); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("over the row limit = %v", err)
 	}
 }
@@ -94,6 +104,7 @@ func TestWriteCSVEscapesFormulasAndRoundTrips(t *testing.T) {
 	in := []Entry{
 		{Value: "=cmd|' /C calc'!A0", Names: map[string]string{"da": "+danger", "en": "@SUM(1)"}},
 		{Value: "-1", Names: map[string]string{"da": "minus one"}},
+		{Value: "'=1", Names: map[string]string{"da": "''@x", "en": "'n Roll"}},
 		{Value: vegaValue, Names: map[string]string{"da": vegaName + ", København"}},
 	}
 	var buf bytes.Buffer
@@ -101,7 +112,7 @@ func TestWriteCSVEscapesFormulasAndRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
-	if lines[0] != "value,da,en" || len(lines) != 4 {
+	if lines[0] != byteOrderMark+"value,da,en" || len(lines) != 5 {
 		t.Fatalf("csv = %q", buf.String())
 	}
 	for _, l := range lines[1:] {
@@ -112,16 +123,73 @@ func TestWriteCSVEscapesFormulasAndRoundTrips(t *testing.T) {
 			}
 		}
 	}
-	back, locales, err := ParseCSV(&buf)
-	if err != nil || strings.Join(locales, ",") != "da,en" {
-		t.Fatalf("parse = %v, %v", locales, err)
+	back, err := ParseCSV(&buf, nil)
+	if err != nil || strings.Join(back.Languages, ",") != "da,en" {
+		t.Fatalf("parse = %v, %v", back.Languages, err)
 	}
-	if render(back) != render(in) {
-		t.Fatalf("round trip:\n got %s\nwant %s", render(back), render(in))
+	if got := render(back.entries(t)); got != render(in) {
+		t.Fatalf("round trip:\n got %s\nwant %s", got, render(in))
 	}
 	// An empty list is only the header.
 	buf.Reset()
-	if err := WriteCSV(&buf, nil, []string{"da"}); err != nil || buf.String() != "value,da\n" {
+	if err := WriteCSV(&buf, nil, []string{"da"}); err != nil || buf.String() != byteOrderMark+"value,da\n" {
 		t.Fatalf("empty export = %q, %v", buf.String(), err)
+	}
+}
+
+// US-R256: every row that is wrong is named, with its line in the file and what
+// is wrong, and the others are read.
+func TestParseCSVNamesEveryRefusedRow(t *testing.T) {
+	long := strings.Repeat("x", maxValue+1)
+	f, err := ParseCSV(strings.NewReader("value,da\n"+
+		vegaValue+",\"over\ntwo lines\"\n"+
+		","+vegaName+"\n"+
+		".,x\n"+
+		"..,x\n"+
+		loppenValue+"\n"+
+		vegaValue+",again\n"+
+		long+",x\n"+
+		"ok,"+long+"\n"+
+		rustValue+","+rustName+"\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type refused struct {
+		line     int
+		code     string
+		first    int
+		language string
+	}
+	var got []refused
+	for _, r := range f.Rows {
+		if r.Problem != nil {
+			got = append(got, refused{r.Line, r.Problem.Code, r.Problem.Line, r.Problem.Language})
+			if r.Problem.Message == "" {
+				t.Errorf("line %d says nothing", r.Line)
+			}
+		}
+	}
+	want := []refused{{2, "name", 0, "da"}, {4, "missing", 0, ""}, {5, "dots", 0, ""}, {6, "dots", 0, ""}, {7, "cells", 0, ""}, {8, "duplicate", 2, ""}, {9, "value", 0, ""}, {10, "name", 0, "da"}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("refused = %v\n   want = %v", got, want)
+	}
+	if len(f.Rows) != 9 || f.Rows[8].Names["da"] != rustName {
+		t.Errorf("rows = %+v", f.Rows)
+	}
+}
+
+// A column is the project's language whatever its case, and one the project
+// does not have keeps its region as it is written.
+func TestParseCSVKeepsRegionLanguages(t *testing.T) {
+	for in, want := range map[string]string{
+		"pt-BR": "pt-BR", "PT-br": "pt-BR", "Da": "da", "EN-GB": "en-GB", "zh-Hant-TW": "zh-Hant-TW",
+	} {
+		f, err := ParseCSV(strings.NewReader("value,"+in+"\nx,y\n"), []string{"da", "pt-BR"})
+		if err != nil || f.Languages[0] != want {
+			t.Errorf("%s = %v, %v; want %s", in, f.Languages, err, want)
+		}
+	}
+	if _, err := ParseCSV(strings.NewReader("value,pt-br,pt-BR\nx,y,z\n"), []string{"pt-BR"}); err == nil {
+		t.Error("one language in two columns was read")
 	}
 }

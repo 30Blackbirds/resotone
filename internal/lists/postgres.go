@@ -1,7 +1,9 @@
 package lists
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -20,20 +22,30 @@ import (
 // two changes to one list's order never interleave.
 type PostgresStore struct {
 	pool *pgxpool.Pool
+	tx   pgx.Tx // set when the store works in the transaction of another
 }
 
 // NewPostgresStore wraps a pool.
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
 
+// InTx is the store in a transaction that is already scoped to the tenant: what
+// it does is stored when that transaction is.
+func InTx(tx pgx.Tx) *PostgresStore { return &PostgresStore{tx: tx} }
+
 var _ Store = (*PostgresStore)(nil)
 
 func (s *PostgresStore) inTx(ctx context.Context, tenant uuid.UUID, fn func(pgx.Tx) error) error {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := rls.Set(ctx, tx, "app.tenant_id", tenant.String()); err != nil {
-			return err
-		}
-		return fn(tx)
-	})
+	var err error
+	if s.tx != nil {
+		err = fn(s.tx)
+	} else {
+		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			if err := rls.Set(ctx, tx, "app.tenant_id", tenant.String()); err != nil {
+				return err
+			}
+			return fn(tx)
+		})
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return ErrConflict
@@ -247,6 +259,31 @@ func (s *PostgresStore) AddEntries(ctx context.Context, tenant uuid.UUID, list s
 	return out, err
 }
 
+func oneEntry(ctx context.Context, tx pgx.Tx, id uuid.UUID, value string) (Entry, error) {
+	rows, err := tx.Query(ctx, ordered+` select value, names, idx from o where value = $2`, id, value)
+	if err != nil {
+		return Entry{}, fmt.Errorf("lists: entry: %w", err)
+	}
+	found, err := scanEntries(rows)
+	if err != nil || len(found) == 0 {
+		return Entry{}, cmp.Or(err, ErrNotFound)
+	}
+	return found[0], nil
+}
+
+func (s *PostgresStore) Entry(ctx context.Context, tenant uuid.UUID, list, value string) (Entry, error) {
+	var e Entry
+	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
+		id, err := listID(ctx, tx, tenant, list)
+		if err != nil {
+			return err
+		}
+		e, err = oneEntry(ctx, tx, id, value)
+		return err
+	})
+	return e, err
+}
+
 func (s *PostgresStore) UpdateEntry(ctx context.Context, tenant uuid.UUID, list, value string, p EntryPatch) (Entry, error) {
 	var e Entry
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
@@ -271,8 +308,7 @@ func (s *PostgresStore) UpdateEntry(ctx context.Context, tenant uuid.UUID, list,
 		if p.Value != nil {
 			v = *p.Value
 		}
-		if err := tx.QueryRow(ctx, ordered+` select value, names, idx from o where value = $2`, id, v).
-			Scan(&e.Value, &e.Names, &e.Position); err != nil {
+		if e, err = oneEntry(ctx, tx, id, v); err != nil {
 			return err
 		}
 		return touch(ctx, tx, id)
@@ -334,45 +370,40 @@ func (s *PostgresStore) DeleteEntry(ctx context.Context, tenant uuid.UUID, list,
 	})
 }
 
-func (s *PostgresStore) Import(ctx context.Context, tenant uuid.UUID, list string, in []Entry, locales []string) (ImportResult, error) {
-	if locales == nil {
-		locales = []string{}
-	}
-	var res ImportResult
-	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
+func (s *PostgresStore) Put(ctx context.Context, tenant uuid.UUID, list string, plan func([]Entry) ([]Entry, error)) error {
+	return s.inTx(ctx, tenant, func(tx pgx.Tx) error {
 		id, err := lock(ctx, tx, tenant, list)
 		if err != nil {
 			return err
 		}
-		pos, n, err := next(ctx, tx, id)
+		have, err := allEntries(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		for _, e := range in {
-			// The file's languages are replaced, the others kept.
-			tag, err := tx.Exec(ctx, `update resonans_app.list_entries
-				set names = (names - $4::text[]) || $3::jsonb, updated_at = now()
-				where list_id = $1 and value = $2`, id, e.Value, e.Names, locales)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() > 0 {
-				res.Updated++
-				continue
-			}
-			if err := insert(ctx, tx, tenant, id, e, pos+res.Added); err != nil {
-				return err
-			}
-			res.Added++
+		put, err := plan(have)
+		if err != nil || len(put) == 0 {
+			return err
 		}
-		// The service's limit is checked before the lock; this one holds it
-		// against an add that ran in between.
-		if n+res.Added > MaxEntries {
-			return fmt.Errorf("%w: a list holds at most %d entries", ErrInvalid, MaxEntries)
+		values, names := make([]string, len(put)), make([]string, len(put))
+		for i, e := range put {
+			said, err := json.Marshal(e.Names)
+			if err != nil {
+				return fmt.Errorf("lists: encode names: %w", err)
+			}
+			values[i], names[i] = e.Value, string(said)
+		}
+		// One statement, whatever the number of rows. A value the list has keeps
+		// its place.
+		if _, err := tx.Exec(ctx, `insert into resonans_app.list_entries as e (tenant_id, list_id, value, names, position)
+			select $1, $2, n.value, n.names::jsonb,
+			       (select coalesce(max(position) + 1, 0) from resonans_app.list_entries where list_id = $2) + n.at - 1
+			  from unnest($3::text[], $4::text[]) with ordinality as n(value, names, at)
+			on conflict (tenant_id, list_id, value) do update set names = excluded.names, updated_at = now()`,
+			tenant, id, values, names); err != nil {
+			return fmt.Errorf("lists: import: %w", err)
 		}
 		return touch(ctx, tx, id)
 	})
-	return res, err
 }
 
 // pgxTx is pgx.Tx, named for the integration cells.

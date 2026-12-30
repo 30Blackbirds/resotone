@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -99,10 +100,7 @@ func TestPostgresListsLifecycle(t *testing.T) {
 	}
 
 	// Import: adds, updates the file's languages only, all or nothing.
-	res, err := s.Import(ctx, tenant, "venues", []Entry{
-		{Value: vegaValue, Names: map[string]string{"da": vegaName + " DK"}},
-		{Value: "pumpehuset", Names: map[string]string{"da": "Pumpehuset"}},
-	}, []string{"da"})
+	res, err := s.Import(ctx, tenant, "venues", file(t, "value,da\n"+vegaValue+","+vegaName+" DK\npumpehuset,Pumpehuset\n"), "")
 	if err != nil || res != (ImportResult{Added: 1, Updated: 1}) {
 		t.Fatalf("import = %+v, %v", res, err)
 	}
@@ -112,10 +110,10 @@ func TestPostgresListsLifecycle(t *testing.T) {
 	}
 
 	// Delete an entry, rename and delete the list; entries go with it.
-	if err := s.DeleteEntry(ctx, tenant, "venues", loppenValue); err != nil {
+	if err := s.DeleteEntry(ctx, tenant, "venues", loppenValue, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteEntry(ctx, tenant, "venues", loppenValue); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteEntry(ctx, tenant, "venues", loppenValue, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice = %v", err)
 	}
 	name, label := "places", "Places"
@@ -150,7 +148,7 @@ func TestPostgresListsLifecycle(t *testing.T) {
 	if _, err := s.Store.AllEntries(ctx, tenant, "places"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("all entries of deleted = %v", err)
 	}
-	if _, err := s.Store.Import(ctx, tenant, "places", nil, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Import(ctx, tenant, "places", file(t, "value\nx\n"), ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("import into deleted = %v", err)
 	}
 	if err := s.Store.DeleteEntry(ctx, tenant, "places", "x"); !errors.Is(err, ErrNotFound) {
@@ -238,5 +236,93 @@ func TestPostgresConcurrentAdds(t *testing.T) {
 	}
 	if len(all) != 10 {
 		t.Fatalf("%d entries", len(all))
+	}
+}
+
+// US-R256: an import does what its check said, or asks again. An entry that is
+// added while the import decides waits for it, and one row that cannot be
+// stored stores none.
+func TestPostgresImportIsHeldAgainstItsCheck(t *testing.T) {
+	ctx := context.Background()
+	s, _ := pgService(t)
+	tenant := uuid.New()
+	mustCreate(t, s, tenant, "venues", vegaValue)
+	f := file(t, "value,da\n"+vegaValue+","+vegaName+"\n"+rustValue+","+rustName+"\n")
+	c, err := s.CheckImport(ctx, tenant, "venues", f)
+	if err != nil || c.Added != 1 || c.Updated != 1 {
+		t.Fatalf("check = %+v, %v", c, err)
+	}
+
+	other := make(chan error, 1)
+	err = s.Store.Put(ctx, tenant, "venues", func(have []Entry) ([]Entry, error) {
+		go func() {
+			_, err := s.Store.AddEntries(ctx, tenant, "venues", []Entry{{Value: rustValue, Names: map[string]string{}}})
+			other <- err
+		}()
+		select {
+		case err := <-other:
+			t.Errorf("an entry was added while an import decided (%v)", err)
+			other <- err
+		case <-time.After(500 * time.Millisecond):
+		}
+		return []Entry{{Value: loppenValue, Names: map[string]string{"da": loppenName}}, {Value: "a\tb", Names: map[string]string{}}}, nil
+	})
+	if err == nil {
+		t.Error("a value the table refuses was stored")
+	}
+	if err := <-other; err != nil {
+		t.Fatalf("the entry that waited = %v", err)
+	}
+	if got := values(t, s, tenant, "venues"); got != vegaValue+","+rustValue {
+		t.Fatalf("after the failed import = %s", got)
+	}
+
+	var changed *CheckChangedError
+	if _, err := s.Import(ctx, tenant, "venues", f, c.Confirm); !errors.As(err, &changed) || changed.Check.Added != 0 || changed.Check.Updated != 2 {
+		t.Fatalf("import with an old check = %v", err)
+	}
+	if res, err := s.Import(ctx, tenant, "venues", f, changed.Check.Confirm); err != nil || res.Updated != 2 {
+		t.Fatalf("import = %+v, %v", res, err)
+	}
+}
+
+// An export read back gives the same list, a name that looks like a formula
+// included (US-R257).
+func TestPostgresExportRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s, _ := pgService(t)
+	tenant := uuid.New()
+	mustCreate(t, s, tenant, "venues")
+	in := []Entry{
+		{Value: "=1", Names: map[string]string{"da": "+" + vegaName, "pt-BR": "'=" + rustName}},
+		{Value: "'-2", Names: map[string]string{"pt-BR": "'" + loppenName}},
+		{Value: vegaValue, Names: map[string]string{"da": vegaName + "; \"" + rustName + "\", é"}},
+	}
+	if _, err := s.AddEntries(ctx, tenant, "venues", in); err != nil {
+		t.Fatal(err)
+	}
+	export := func(list string) string {
+		t.Helper()
+		all, err := s.Export(ctx, tenant, list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		if err := WriteCSV(&b, all, []string{"da", "pt-BR"}); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	mustCreate(t, s, tenant, "copy")
+	first := export("venues")
+	if _, err := s.Import(ctx, tenant, "copy", file(t, first), ""); err != nil {
+		t.Fatal(err)
+	}
+	if again := export("copy"); again != first {
+		t.Fatalf("round trip:\n%s\nvs\n%s", again, first)
+	}
+	all, err := s.Export(ctx, tenant, "copy")
+	if err != nil || render(all) != render(in) {
+		t.Fatalf("read back %s\n     want %s", render(all), render(in))
 	}
 }

@@ -1419,6 +1419,25 @@ list of components from it. A field's `default` is in the form it is filled in w
 gets the defaults of the fields its body leaves out, in the components inside it too; a client that
 adds a component to a document later fills them in itself, since a save never does.
 
+### Lists and tags
+
+**Lists** are choices that several fields share: a value, which documents store and sites read, and
+a name for each language of the project, which editors see. An administrator manages them in Studio
+under **Lists**; every member can read and export them. A list has at most 5,000 values.
+
+- *Deleting a value* that documents use is possible after a question that says how many, and how many
+  are live. They keep the value and stay up, and cannot be published again until another is chosen.
+  A list cannot be deleted while a field uses it.
+- *Renaming a list* takes the fields that use it along. No document changes, but the schema that a
+  site reads has the new name.
+- *CSV*: the first column is `value`, then one per language (`value,da,en`), UTF-8, with commas or
+  semicolons. Studio shows what a file does before anything is stored. New values are added and
+  names updated, an empty cell keeps the name, and nothing is deleted. One bad row stops the file.
+
+**Tags** sort documents and files. They count at once, also on a published document, and a site
+[asks for them](docs/api/delivery-query.md#tags) with `?tag=`. Renaming or deleting a tag changes
+every document at once and [sends no webhook](docs/webhooks.md#events).
+
 ### Media embeds
 
 A `mediaEmbed` value is recognised from the pasted text alone. **The URL is never fetched.** Rules
@@ -1456,6 +1475,11 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `GET` | `/api/v1/content/{type}/{slug}` (the slug may have `/` in it) |
 | `GET` `POST` | `/api/v1/document-folders` |
 | `PATCH` `DELETE` | `/api/v1/document-folders/{id}` |
+| `GET` `POST` | `/api/v1/lists` · `/api/v1/tags` |
+| `PATCH` `DELETE` | `/api/v1/lists/{list}` · `/api/v1/tags/{tag}` |
+| `GET` `POST` | `/api/v1/lists/{list}/entries` |
+| `PATCH` `DELETE` | `/api/v1/lists/{list}/entries/{value}` |
+| `POST` `GET` | `/api/v1/lists/{list}/import` · `GET /api/v1/lists/{list}/export` |
 | `POST` `PUT` | `/api/v1/documents` · `/api/v1/documents/{id}` |
 | `PATCH` | `/api/v1/documents/{id}` |
 | `GET` `POST` `DELETE` | `/api/v1/api-keys` · `/api/v1/api-keys` · `/api/v1/api-keys/{id}` |

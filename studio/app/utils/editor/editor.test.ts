@@ -119,6 +119,7 @@ describe('schedule', () => {
 describe('history', () => {
   it('labels, restores and pages', () => {
     expect(actionLabel(t, 'scheduled_publish')).toBe('Published on schedule')
+    expect(actionLabel(t, 'saved')).toBe('Edited')
     expect(actionLabel(t, 'odd')).toBe('odd')
     const e = (v: number): HistoryEntry => ({ version: v, action: 'saved', title: 't', createdAt: 'x' })
     expect(canRestore(e(3), 3)).toBe(false)

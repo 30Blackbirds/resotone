@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // The page tree (US-R110–R112, US-R127, US-R167): the folders and every document, with an
-// icon for its content type and its lamp, a search, a type and a tag filter and the legend,
-// and the Bin at the bottom. A draft that breaks its component's rules, also
+// icon for its content type and its lamp, a search, filters with the number of pages they
+// leave, the legend, and the Bin at the bottom. The filters are kept in the browser. A draft that breaks its component's rules, also
 // one that was tightened since, has a flag (US-R209). Singleton types are not
 // here: they live in Global settings, and the server leaves them out.
 // The rows (PageBranch) are GTButton "unstyled" in lists in lists. GTTreeView
 // has folders too, but only one row at a time has its menu, that menu is outside
 // the tree, and an empty folder has no place for the text that says so.
-import { GTAlert, GTButton, GTIcon, GTIconButton, GTSearchField, GTSelect, GTSkeleton } from '@grundtone/vue'
+import { GTAlert, GTButton, GTIcon, GTIconButton, GTSearchField, GTSelect, GTSkeleton, GTTag } from '@grundtone/vue'
 import PageBranch from '~/components/editor/PageBranch.vue'
 import { useFolderActions } from '~/composables/useFolderActions'
 import { useNewPageFolder, usePagesChanged } from '~/composables/usePageActions'
@@ -15,6 +15,7 @@ import { usePageFolders } from '~/composables/usePageFolders'
 import { useProjectTags } from '~/composables/useProjectTags'
 import { levelsOf, trailOf } from '~/utils/editor/folders'
 import { legend } from '~/utils/editor/status'
+import { keepFilter, keptFilter } from '~/utils/editor/treeFilter'
 import type { PageFolder, TreeItem } from '~/utils/editor/types'
 import { tabLabel } from '~/utils/names'
 
@@ -28,10 +29,10 @@ const project = ws.project.value?.id ?? ''
 
 // Another page is another component: what was searched for, and the list with
 // its place, wait here for it. They are the project's.
-interface Filters { q: string; type: string; tag: string }
+interface Filters { q: string; type: string; tags: string[] }
 interface Seen extends Filters { project: string; items: TreeItem[] | null; /** What `items` answers. */ asked: Filters; scroll: number; /** The folders that are open. */ open: string[]; /** Only what waits for a review, the oldest first. */ waiting: boolean }
-const noFilters = (): Filters => ({ q: '', type: '', tag: '' })
-const fresh = (): Seen => ({ project, ...noFilters(), items: null, asked: noFilters(), scroll: 0, open: [], waiting: ws.role.value === 'reviewer' })
+const noFilters = (): Filters => ({ q: '', type: '', tags: [] })
+const fresh = (): Seen => ({ project, ...noFilters(), items: null, asked: noFilters(), scroll: 0, open: [], waiting: ws.role.value === 'reviewer', ...keptFilter(project) })
 const seen = useState<Seen>('page-tree', fresh)
 if (seen.value.project !== project) seen.value = fresh()
 
@@ -44,37 +45,40 @@ let latest = 0
 
 async function load() {
   const mine = ++latest
-  const { type, tag } = seen.value
+  const { type, tags: all } = seen.value
   const q = seen.value.q.trim()
   try {
-    const [items] = await Promise.all([editor.tree({ q, type, tag, problems: true }), loadFolders()])
+    const [items] = await Promise.all([editor.tree({ q, type, tags: all, problems: true }), loadFolders()])
     if (mine !== latest) return // a slow answer to an older question
     const { asked } = seen.value
-    if (asked.q !== q || asked.type !== type || asked.tag !== tag) closed.value = []
-    Object.assign(seen.value, { items, asked: { q, type, tag } })
+    if (asked.q !== q || asked.type !== type || asked.tags.join() !== all.join()) closed.value = []
+    Object.assign(seen.value, { items, asked: { q, type, tags: all } })
     failed.value = false
   } catch {
     if (mine === latest) failed.value = true
   }
 }
-watch(() => [seen.value.q, seen.value.type, seen.value.tag], () => {
-  track('editor.tree_filtered', { by: (['q', 'type', 'tag'] as const).filter((k) => seen.value[k]).join(',') })
+watch(() => [seen.value.q, seen.value.type, seen.value.tags], () => {
+  track('editor.tree_filtered', { by: (['q', 'type', 'tags'] as const).filter((k) => seen.value[k].length).join(',') })
   void load()
 })
+watch(() => [seen.value.type, seen.value.tags, seen.value.waiting], () => keepFilter(seen.value, project))
 watch(usePagesChanged(), load)
 onMounted(load)
 
 // A tag that was deleted cannot be chosen away again.
 watch(tags, (all) => {
-  if (seen.value.tag && !all.some((x) => x.name === seen.value.tag)) seen.value.tag = ''
+  const left = seen.value.tags.filter((name) => all.some((x) => x.name === name))
+  if (left.length < seen.value.tags.length) seen.value.tags = left
 })
 const nothing = computed(() => {
   if (seen.value.waiting) return t('No pages are waiting for review')
-  const { q, type, tag } = seen.value.asked
+  const { q, type, tags: all } = seen.value.asked
   if (q || type) return t('No pages match')
-  return tag ? t('No pages with this tag') : t('No pages yet')
+  if (all.length > 1) return t('No page has all of these tags. Take one away to see more.')
+  return all.length ? t('No pages with this tag') : t('No pages yet')
 })
-const filtered = computed(() => seen.value.waiting || Object.values(seen.value.asked).some(Boolean))
+const filtered = computed(() => seen.value.waiting || Object.values(seen.value.asked).some((x) => x.length > 0))
 
 // A search opens every folder it finds a page in; what is closed then is closed
 // until the next one. Else a folder is closed until someone opens it, or a page
@@ -108,6 +112,11 @@ function toggle(f: PageFolder) {
 keepOpenTo(() => seen.value.items?.find((it) => it.id === props.currentId)?.folderId)
 keepOpenTo(() => chosen.value)
 
+/** How many pages the filters leave. */
+const count = computed(() => {
+  const n = (seen.value.waiting ? inReview.value : (seen.value.items ?? [])).length
+  return n === 1 ? t('{n} page', { n }) : t('{n} pages', { n })
+})
 const clear = () => Object.assign(seen.value, noFilters(), { waiting: false })
 const review = computed({
   get: () => (seen.value.waiting ? 'waiting' : ''),
@@ -124,7 +133,9 @@ const keepPlace = () => { seen.value.scroll = list.value?.scrollTop ?? 0 }
 
 const newDocument = () => shell.openDialog('new-document')
 const typeOptions = computed(() => [{ value: '', label: t('All types') }, ...props.types.map((v) => ({ value: v, label: tabLabel(v) }))])
-const tagOptions = computed(() => [{ value: '', label: t('All tags') }, ...tags.value.map((x) => ({ value: x.name, label: labelOf(x.name) }))])
+const freeTags = computed(() => tags.value.filter((x) => !seen.value.tags.includes(x.name)).map((x) => ({ value: x.name, label: labelOf(x.name) })))
+const addTag = (name: string) => name && (seen.value.tags = [...seen.value.tags, name])
+const takeTag = (name: string) => (seen.value.tags = seen.value.tags.filter((x) => x !== name))
 </script>
 
 <template>
@@ -138,8 +149,22 @@ const tagOptions = computed(() => [{ value: '', label: t('All tags') }, ...tags.
     </div>
     <GTSearchField v-model="seen.q" :label="t('Find a page')" :placeholder="t('Find a page')" size="sm" :button-label="t('Search')" :debounce="250" />
     <GTSelect v-model="seen.type" placeholder="" :aria-label="t('Type')" :options="typeOptions" size="sm" />
-    <GTSelect v-if="tags.length" v-model="seen.tag" placeholder="" :aria-label="t('Tag')" :options="tagOptions" size="sm" />
+    <div v-if="tags.length" class="pt__tags" role="group" :aria-label="t('With all of these tags')">
+      <template v-if="seen.tags.length">
+        <span class="pt__label" aria-hidden="true">{{ t('With all of these tags') }}</span>
+        <ul>
+          <li v-for="name in seen.tags" :key="name">
+            <GTTag :label="labelOf(name)" size="sm" dismissible :remove-label="(label: string) => t('Remove the tag {name}', { name: label })" @dismiss="takeTag(name)" />
+          </li>
+        </ul>
+      </template>
+      <GTSelect v-if="freeTags.length" model-value="" :aria-label="t('Add a tag')" :placeholder="seen.tags.length ? t('Add a tag') : t('All tags')" :options="freeTags" size="sm" @update:model-value="addTag" />
+    </div>
     <GTSelect v-model="review" placeholder="" :aria-label="t('Review')" :options="reviewOptions" size="sm" />
+    <div class="pt__count" :class="{ 'pt__count--none': !filtered }">
+      <b role="status">{{ filtered && seen.items ? count : '' }}</b>
+      <GTButton v-if="filtered" variant="link" size="sm" @click="clear">{{ t('Clear the filters') }}</GTButton>
+    </div>
 
     <div ref="list" class="pt__scroll" @scroll.passive="keepPlace">
       <GTAlert v-if="failed" variant="error" role="alert">
@@ -152,8 +177,7 @@ const tagOptions = computed(() => [{ value: '', label: t('All tags') }, ...tags.
       </div>
       <div v-else-if="!level.pages.length && !level.folders.length" class="pt__empty" role="status">
         <p>{{ nothing }}</p>
-        <GTButton v-if="filtered" variant="outlined" size="sm" @click="clear">{{ t('Clear the filters') }}</GTButton>
-        <GTButton v-else-if="canEdit" variant="outlined" size="sm" @click="newDocument">{{ t('New document') }}</GTButton>
+        <GTButton v-if="!filtered && canEdit" variant="outlined" size="sm" @click="newDocument">{{ t('New document') }}</GTButton>
       </div>
       <PageBranch v-else :level="level" :current-id="currentId" :can-edit="canEdit" :is-open="isOpen" :chosen="chosen" @open="(it: TreeItem) => emit('open', it)" @toggle="toggle" />
       <p v-if="seen.waiting && inReview.length" class="pt__hint">{{ ws.role.value === 'reviewer' ? t('The oldest is first. A Reviewer starts with this filter on.') : t('The oldest is first.') }}</p>
@@ -177,7 +201,12 @@ const tagOptions = computed(() => [{ value: '', label: t('All tags') }, ...tags.
    in a row (position: absolute) is cut off here too, and the page behind does
    not get as long as the list. */
 .pt__scroll { position: relative; flex: 1; min-height: 120px; overflow-y: auto; margin: 0 -4px; padding: 4px; }
-.pt__legend { list-style: none; margin: 0; padding: 0; }
+.pt__legend, .pt__tags ul { list-style: none; margin: 0; padding: 0; }
+.pt__tags { display: grid; gap: 6px; }
+.pt__tags ul { display: flex; flex-wrap: wrap; gap: 4px; }
+.pt__label { font-size: 13px; font-weight: 600; }
+.pt__count { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.pt__count--none { display: none; }
 .pt__row { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 4px; }
 .pt__row :deep(.gt-btn__content) { flex: 1; min-width: 0; gap: 8px; }
 .pt__bin { flex: none; }

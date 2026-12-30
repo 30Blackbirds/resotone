@@ -6,9 +6,10 @@
 // has a value, which documents store, a name per language, and a place in the
 // list's manual order.
 //
-// Nothing here changes a document. A list or a value that is in use is refused
-// rather than removed (ErrInUse), and the refusal says what uses it; what uses
-// it is answered by a Usage, which the components side supplies.
+// Nothing here changes a document. A list that a field uses is not removed, and
+// a value that documents hold is not changed; it is removed once the caller
+// confirms exactly who holds it (InUseError). What uses a list is answered by a
+// Usage, which the components side supplies.
 package lists
 
 import (
@@ -124,62 +125,102 @@ type Page struct {
 	Total   int     `json:"total"`
 }
 
-// ImportResult is what an import did.
-type ImportResult struct {
-	Added   int `json:"added"`
-	Updated int `json:"updated"`
-}
-
 // FieldRef names a component's field.
 type FieldRef struct {
 	Component string `json:"component"`
-	Field     string `json:"field"`
+	// Field is the field's name; one inside a list of objects is after the
+	// name of that list: "tracks.mood".
+	Field string `json:"field"`
+	// Label is what editors see, when the field has one.
+	Label string `json:"label,omitempty"`
 }
 
 // String is the reference as Studio shows it: component.field.
 func (f FieldRef) String() string { return f.Component + "." + f.Field }
 
-// InUseError is ErrInUse with what uses the list or the value.
+// Use says who holds a value of a list.
+type Use struct {
+	// Documents counts the bin too, since a document can come back from it.
+	Documents int `json:"documents"`
+	// Live is how many of them visitors see the value on.
+	Live int `json:"live"`
+	// Fields are the fields documents hold it in.
+	Fields []FieldRef `json:"fields"`
+	// Defaults are the fields that have it as their default value.
+	Defaults []FieldRef `json:"defaults"`
+	// Confirm stands for exactly this use. Deleting the value takes it; when
+	// something changed in between, it no longer fits, and the delete is
+	// refused with the use as it is then.
+	Confirm string `json:"confirm"`
+}
+
+// used reports whether anything holds the value.
+func (u Use) used() bool { return u.Documents > 0 || len(u.Defaults) > 0 }
+
+// InUseError is ErrInUse with what uses the list, or one value of it.
 type InUseError struct {
-	Fields    []FieldRef `json:"fields"`
-	Documents int        `json:"documents"`
+	// Fields use the list; set when the list itself is refused.
+	Fields []FieldRef
+	// Use is who holds the value; set when a value is refused.
+	Use *Use
 }
 
 func (e *InUseError) Error() string {
-	refs := make([]string, len(e.Fields))
-	for i, f := range e.Fields {
+	if e.Use == nil {
+		return "used by " + joined(e.Fields)
+	}
+	if e.Use.Documents == 0 {
+		return "it is the default value of " + joined(e.Use.Defaults)
+	}
+	return fmt.Sprintf("used by %d documents (%s)", e.Use.Documents, joined(e.Use.Fields))
+}
+
+func joined(fields []FieldRef) string {
+	refs := make([]string, len(fields))
+	for i, f := range fields {
 		refs[i] = f.String()
 	}
-	if e.Documents > 0 {
-		return fmt.Sprintf("used by %d documents (%s)", e.Documents, strings.Join(refs, ", "))
-	}
-	return "used by " + strings.Join(refs, ", ")
+	return strings.Join(refs, ", ")
 }
 
 // Is makes errors.Is(err, ErrInUse) hold.
 func (e *InUseError) Is(target error) bool { return target == ErrInUse }
 
-// Usage answers what uses a list. The components side implements it: it knows
-// which fields take their choices from which list, and where documents hold
-// their values.
+// Usage answers what uses the lists. The components side implements it: it
+// knows which fields take their choices from which list, and where documents
+// hold their values.
 type Usage interface {
+	// Read runs fn over the lists and what uses them.
+	Read(ctx context.Context, tenant uuid.UUID, fn func(Model) error) error
+	// Change is Read in one transaction that no change to the components and no
+	// write of a document overlaps, so what fn is told still holds when what it
+	// does is stored. Nothing is stored when fn fails.
+	Change(ctx context.Context, tenant uuid.UUID, fn func(Model) error) error
+}
+
+// Model is a project's lists and what uses them, in one transaction.
+type Model interface {
+	Lists() Store
 	// FieldsUsing returns the fields that take their choices from the list.
-	FieldsUsing(ctx context.Context, tenant uuid.UUID, list string) ([]FieldRef, error)
-	// DocumentsHolding returns how many documents hold value in a field that
-	// uses the list, and which of those fields hold it.
-	DocumentsHolding(ctx context.Context, tenant uuid.UUID, list, value string) (int, []FieldRef, error)
+	FieldsUsing(list string) ([]FieldRef, error)
+	// Use returns who holds the value in a field that uses the list.
+	Use(list, value string) (Use, error)
+	// Follow points every field that uses the list from, also a deleted one that
+	// can be restored, at the list to.
+	Follow(from, to string) error
 }
 
-// NoUsage is the Usage until components are wired: nothing uses any list.
-type NoUsage struct{}
+// unused is the Usage without components: nothing uses any list.
+type unused struct{ store Store }
 
-func (NoUsage) FieldsUsing(context.Context, uuid.UUID, string) ([]FieldRef, error) {
-	return []FieldRef{}, nil
-}
+func (u unused) Read(_ context.Context, _ uuid.UUID, fn func(Model) error) error   { return fn(u) }
+func (u unused) Change(_ context.Context, _ uuid.UUID, fn func(Model) error) error { return fn(u) }
+func (u unused) Lists() Store                                                      { return u.store }
 
-func (NoUsage) DocumentsHolding(context.Context, uuid.UUID, string, string) (int, []FieldRef, error) {
-	return 0, nil, nil
-}
+func (unused) FieldsUsing(string) ([]FieldRef, error) { return nil, nil }
+
+func (unused) Use(string, string) (Use, error) { return Use{}, nil }
+func (unused) Follow(string, string) error     { return nil }
 
 // cleanLabel trims a label; an empty one is def.
 func cleanLabel(label, def string) (string, error) {
@@ -200,11 +241,18 @@ func invalidName() error {
 // cleanValue checks an entry's value.
 func cleanValue(v string) (string, error) {
 	v = strings.TrimSpace(v)
-	if v == "" || len([]rune(v)) > maxValue || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+	switch {
+	case v == "" || len([]rune(v)) > maxValue || strings.IndexFunc(v, unicode.IsControl) >= 0:
 		return "", fmt.Errorf("%w: a value is 1-%d characters without control characters", ErrInvalid, maxValue)
+	case isDots(v):
+		return "", fmt.Errorf("%w: a value cannot be \".\" or \"..\"", ErrInvalid)
 	}
 	return v, nil
 }
+
+// isDots reports whether v is a path of its own in an address, where a value is
+// one part: the entry could be added and never reached again.
+func isDots(v string) bool { return v == "." || v == ".." }
 
 // ValidEntryName reports whether n can be the name of a choice.
 func ValidEntryName(n string) bool {
@@ -275,5 +323,3 @@ func clampQuery(q Query) Query {
 	q.Offset = max(q.Offset, 0)
 	return q
 }
-
-func errorsIsInUse(err error) bool { return errors.Is(err, ErrInUse) }

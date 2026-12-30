@@ -95,6 +95,23 @@ func resourced(c schema.Component, in []FieldInput) []string {
 	return names
 }
 
+// newlyListed are the fields of the input that take their choices from another
+// list than the stored field does: a new field, and one that is changed.
+func newlyListed(c schema.Component, in []FieldInput) []schema.Field {
+	had := map[string][]string{}
+	_ = eachStoredField(c, in, func(was schema.Field, now FieldInput) error {
+		had[now.Name] = listsOf([]schema.Field{was})
+		return nil
+	})
+	var out []schema.Field
+	for _, fi := range in {
+		if slices.ContainsFunc(listsOf([]schema.Field{fi.Field}), func(l string) bool { return !slices.Contains(had[fi.Name], l) }) {
+			out = append(out, fi.Field)
+		}
+	}
+	return out
+}
+
 // confirmRemoved refuses a save that would take used choices away without
 // naming them.
 func confirmRemoved(tx Tx, c schema.Component, in []FieldInput, listHas func(list, value string) bool) error {
@@ -182,10 +199,15 @@ func choicesInUse(tx Tx, c schema.Component, field string, counts func(string) b
 		out.Choices = append(out.Choices, use)
 	}
 	slices.SortFunc(out.Choices, func(a, b ChoiceUse) int { return strings.Compare(a.Value, b.Value) })
-	slices.Sort(signed)
-	sum := sha256.Sum256([]byte(strings.Join(signed, "\n")))
-	out.Confirm = hex.EncodeToString(sum[:])
+	out.Confirm = signature(signed)
 	return out, err
+}
+
+// signature stands for exactly these lines, in any order.
+func signature(lines []string) string {
+	slices.Sort(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:])
 }
 
 // choicesOf is a stored choice, one or several, as a list.

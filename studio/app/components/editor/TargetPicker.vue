@@ -155,6 +155,10 @@ onMounted(() => (root.value?.querySelector<HTMLElement>('input') ?? root.value?.
   background: var(--rz-selection-soft);
   box-shadow: none;
 }
+/* The picker stands inside the editor's own tabs, whose line reaches these too. */
+.tp :deep(.gt-tabs__tab--active)::after {
+  content: none;
+}
 .tp :deep(.gt-tabs__panel) {
   padding-top: 8px;
 }

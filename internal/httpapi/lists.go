@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"slices"
@@ -12,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/lists"
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
 // listRoutes are the routes of the project's lists (US-R250 to US-R258,
@@ -27,6 +30,7 @@ func (h *Handlers) listRoutes(viewer, admin authRole) []Route {
 		{"GET /api/v1/lists/{list}/entries", viewer, h.listEntries},
 		{"POST /api/v1/lists/{list}/entries", admin, h.addListEntries},
 		{"PATCH /api/v1/lists/{list}/entries/{value}", admin, h.updateListEntry},
+		{"GET /api/v1/lists/{list}/entries/{value}/usage", viewer, h.listEntryUse},
 		{"POST /api/v1/lists/{list}/entries/{value}/move", admin, h.moveListEntry},
 		{"DELETE /api/v1/lists/{list}/entries/{value}", admin, h.deleteListEntry},
 		{"POST /api/v1/lists/{list}/import", admin, h.importList},
@@ -49,13 +53,20 @@ func (h *Handlers) withLists(w http.ResponseWriter, r *http.Request) (uuid.UUID,
 func (h *Handlers) listErr(w http.ResponseWriter, err error) {
 	var inUse *lists.InUseError
 	var bad *lists.CSVError
+	var changed *lists.CheckChangedError
 	switch {
+	case errors.As(err, &inUse) && inUse.Use != nil:
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "value_in_use", "error": inUse.Error(), "use": inUse.Use})
 	case errors.As(err, &inUse):
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": inUse.Error(), "fields": inUse.Fields, "documents": inUse.Documents,
-		})
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "list_in_use", "error": inUse.Error(), "fields": inUse.Fields})
+	case errors.As(err, &changed):
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "list_changed", "error": changed.Error(), "check": changed.Check})
 	case errors.As(err, &bad):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": bad.Error(), "line": bad.Line})
+		body := map[string]any{"error": bad.Error(), "line": bad.Line}
+		if len(bad.Rows) > 0 {
+			body["rows"] = bad.Rows
+		}
+		writeJSON(w, http.StatusUnprocessableEntity, body)
 	case errors.Is(err, lists.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, errBody("not found"))
 	case errors.Is(err, lists.ErrConflict):
@@ -228,6 +239,20 @@ func (h *Handlers) updateListEntry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
+// listEntryUse says who holds a value, which is what deleting it asks about.
+func (h *Handlers) listEntryUse(w http.ResponseWriter, r *http.Request) {
+	tid, ok := h.withLists(w, r)
+	if !ok {
+		return
+	}
+	u, err := h.lists.EntryUse(r.Context(), tid, r.PathValue("list"), r.PathValue("value"))
+	if err != nil {
+		h.listErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
 func (h *Handlers) moveListEntry(w http.ResponseWriter, r *http.Request) {
 	tid, ok := h.withLists(w, r)
 	if !ok {
@@ -250,12 +275,14 @@ func (h *Handlers) moveListEntry(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// deleteListEntry removes a value. One that is in use takes ?confirm, from the
+// use the caller was shown.
 func (h *Handlers) deleteListEntry(w http.ResponseWriter, r *http.Request) {
 	tid, ok := h.withLists(w, r)
 	if !ok {
 		return
 	}
-	if err := h.lists.DeleteEntry(r.Context(), tid, r.PathValue("list"), r.PathValue("value")); err != nil {
+	if err := h.lists.DeleteEntry(r.Context(), tid, r.PathValue("list"), r.PathValue("value"), r.URL.Query().Get("confirm")); err != nil {
 		h.listErr(w, err)
 		return
 	}
@@ -263,51 +290,86 @@ func (h *Handlers) deleteListEntry(w http.ResponseWriter, r *http.Request) {
 }
 
 // importList reads a CSV file, as the multipart field "file" or as the whole
-// body with a text/csv content type.
+// body with a text/csv content type. With ?check=1 it says what the file would
+// do and stores nothing; ?confirm names such a check.
 func (h *Handlers) importList(w http.ResponseWriter, r *http.Request) {
 	tid, ok := h.withLists(w, r)
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, lists.MaxCSVBytes+uploadFormSlack)
-	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	var (
-		entries []lists.Entry
-		locales []string
-		err     error
-	)
-	switch mt {
-	case "multipart/form-data":
-		file, _, ferr := r.FormFile("file")
-		if ferr != nil {
-			if isTooLarge(ferr) {
-				h.listErr(w, lists.ErrTooLarge)
-				return
-			}
-			writeJSON(w, http.StatusBadRequest, errBody(`send the CSV file as the multipart field "file"`))
+	q := r.URL.Query()
+	checking := q.Get("check") != ""
+	if checking && q.Get("check") != "1" {
+		writeJSON(w, http.StatusBadRequest, errBody("check must be 1"))
+		return
+	}
+	languages, err := h.projectLanguages(r.Context(), tid)
+	if err != nil {
+		h.internalErr(w, "lists_error", err)
+		return
+	}
+	file, ok := h.listFile(w, r, languages)
+	if !ok {
+		return
+	}
+	if checking {
+		c, err := h.lists.CheckImport(r.Context(), tid, r.PathValue("list"), file)
+		if err != nil {
+			h.listErr(w, err)
 			return
 		}
-		defer func() { _ = file.Close() }()
-		entries, locales, err = lists.ParseCSV(file)
-	case "text/csv":
-		entries, locales, err = lists.ParseCSV(r.Body)
-	default:
-		writeJSON(w, http.StatusUnsupportedMediaType, errBody("send a CSV file (text/csv or multipart/form-data)"))
+		writeJSON(w, http.StatusOK, c)
 		return
 	}
-	if isTooLarge(err) {
-		err = lists.ErrTooLarge
-	}
-	if err != nil {
-		h.listErr(w, err)
-		return
-	}
-	res, err := h.lists.Import(r.Context(), tid, r.PathValue("list"), entries, locales)
+	res, err := h.lists.Import(r.Context(), tid, r.PathValue("list"), file, q.Get("confirm"))
 	if err != nil {
 		h.listErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// listFile reads the CSV file of an import; it has answered when it returns
+// false.
+func (h *Handlers) listFile(w http.ResponseWriter, r *http.Request, languages []string) (lists.File, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, lists.MaxCSVBytes+uploadFormSlack)
+	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	var body io.Reader = r.Body
+	switch mt {
+	case "multipart/form-data":
+		file, _, err := r.FormFile("file")
+		if isTooLarge(err) {
+			h.listErr(w, lists.ErrTooLarge)
+			return lists.File{}, false
+		}
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errBody(`send the CSV file as the multipart field "file"`))
+			return lists.File{}, false
+		}
+		defer func() { _ = file.Close() }()
+		body = file
+	case "text/csv":
+	default:
+		writeJSON(w, http.StatusUnsupportedMediaType, errBody("send a CSV file (text/csv or multipart/form-data)"))
+		return lists.File{}, false
+	}
+	f, err := lists.ParseCSV(body, languages)
+	if isTooLarge(err) {
+		err = lists.ErrTooLarge
+	}
+	if err != nil {
+		h.listErr(w, err)
+		return lists.File{}, false
+	}
+	return f, true
+}
+
+// projectLanguages are the project's languages, its main one first.
+func (h *Handlers) projectLanguages(ctx context.Context, tenant uuid.UUID) ([]string, error) {
+	if h.settings == nil {
+		return []string{h.defaultLocale}, nil
+	}
+	return settings.Languages(ctx, h.settings, tenant, h.defaultLocale)
 }
 
 func isTooLarge(err error) bool {
@@ -316,20 +378,19 @@ func isTooLarge(err error) bool {
 }
 
 // exportList downloads a list as <list>.csv: a value column and a name column
-// for each language its entries use and each one ?languages names, so a
-// project's languages are columns even before any entry has a name in them.
+// for each language of the project and each one ?languages names. Names in a
+// language the project no longer has are left out, and kept in the list.
 func (h *Handlers) exportList(w http.ResponseWriter, r *http.Request) {
 	tid, ok := h.withLists(w, r)
 	if !ok {
 		return
 	}
 	name := r.PathValue("list")
-	l, err := h.lists.Get(r.Context(), tid, name)
+	locales, err := h.projectLanguages(r.Context(), tid)
 	if err != nil {
-		h.listErr(w, err)
+		h.internalErr(w, "lists_error", err)
 		return
 	}
-	locales := l.Languages
 	for _, loc := range strings.Split(r.URL.Query().Get("languages"), ",") {
 		loc = strings.TrimSpace(loc)
 		if loc == "" {

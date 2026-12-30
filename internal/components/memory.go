@@ -9,21 +9,27 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
 // MemoryStore keeps components in memory, for dev and tests. Documents are
 // the in-memory content store's. A Change is applied only when fn succeeds.
 type MemoryStore struct {
-	mu   sync.Mutex
-	rows map[uuid.UUID][]schema.Component // project -> components, oldest first
-	docs *content.MemoryStore             // nil: no documents
+	mu    sync.Mutex
+	rows  map[uuid.UUID][]schema.Component // project -> components, oldest first
+	docs  *content.MemoryStore             // nil: no documents
+	lists lists.Store                      // nil: no lists
 }
 
 // NewMemoryStore keeps components beside docs (which may be nil).
 func NewMemoryStore(docs *content.MemoryStore) *MemoryStore {
 	return &MemoryStore{rows: map[uuid.UUID][]schema.Component{}, docs: docs}
 }
+
+// SetLists gives the store the project's lists. What a change does to them is
+// done at once, also when the change fails after it.
+func (m *MemoryStore) SetLists(l lists.Store) { m.lists = l }
 
 var _ Store = (*MemoryStore)(nil)
 
@@ -39,7 +45,7 @@ func (m *MemoryStore) List(_ context.Context, project uuid.UUID) ([]schema.Compo
 func (m *MemoryStore) Change(ctx context.Context, project uuid.UUID, fn func(Tx) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tx := &memTx{ctx: ctx, project: project, rows: m.withLiveNames(project, m.rows[project]), docs: m.docs}
+	tx := &memTx{ctx: ctx, project: project, rows: m.withLiveNames(project, m.rows[project]), docs: m.docs, lists: m.lists}
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -89,7 +95,10 @@ type memTx struct {
 	project uuid.UUID
 	rows    []schema.Component
 	docs    *content.MemoryStore
+	lists   lists.Store
 }
+
+func (t *memTx) Lists() lists.Store { return t.lists }
 
 func (t *memTx) Components() ([]schema.Component, error) { return clone(t.rows), nil }
 

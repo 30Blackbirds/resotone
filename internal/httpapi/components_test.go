@@ -614,7 +614,7 @@ func TestAStoredComponentWithASettingThatIsNowRefused(t *testing.T) {
 	e := newCompEnv(t)
 	ctx, project := context.Background(), uuid.MustParse(tenantA)
 	store := lists.NewMemoryStore()
-	e.svc.Lists = store
+	e.svc.Store.(*components.MemoryStore).SetLists(store)
 	genre, other := testfake.Tag(4), testfake.Tag(6)
 	if _, err := store.Create(ctx, project, lists.NewList{Name: "genres", Label: "Genres"}); err != nil {
 		t.Fatal(err)

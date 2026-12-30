@@ -168,11 +168,14 @@ export const API_TEXTS: readonly string[] = [
   // The second sign-in step (internal/auth/secondstep.go).
   'this role needs a second sign-in step',
 
-  // A file of list entries (internal/lists/csv.go).
+  // An Option field and its list (internal/components/lists.go).
+  'the project has no list {name}',
+
+  // A file of list entries (internal/lists).
+  // What is wrong with a row has a code, and its words in ImportDialog.vue.
   'the file is not UTF-8; save it as CSV UTF-8',
   'the file is empty',
-  'the value is empty, too long or holds control characters',
-  'the value {value} is also on line {line}',
+  'a list holds at most {max} values, and this file would make it {n}',
   '"value" must be the first column',
   'the column "value" is missing',
   'the column {name} is not a language code such as da or en',

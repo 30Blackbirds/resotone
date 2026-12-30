@@ -224,10 +224,17 @@ func TestDocumentJSONView(t *testing.T) {
 	}
 	do(t, h, http.MethodPost, path(d.ID, "/publish"), tenantA, nil)
 	do(t, h, http.MethodPut, path(d.ID, "/draft"), tenantA, map[string]any{"title": "Draft title"})
+	if rec := do(t, h, http.MethodPatch, "/api/v1/documents/"+d.ID.String(), tenantA, map[string]any{"tags": []string{pressTag}}); rec.Code != http.StatusOK {
+		t.Fatalf("tag it = %d %s", rec.Code, rec.Body)
+	}
 	for state, want := range map[string]string{"draft": "Draft title", "": "Draft title", "published": `"Home"`} {
 		rec := do(t, h, http.MethodGet, path(d.ID, "/json?locale=da&state="+state), tenantA, nil)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) || rec.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("state %q = %d %s", state, rec.Code, rec.Body)
+		}
+		// Tags are live at once, so the draft has them as the live page does.
+		if !strings.Contains(rec.Body.String(), `"tags":["`+pressTag+`"]`) {
+			t.Errorf("state %q has no tags: %s", state, rec.Body)
 		}
 	}
 	if rec := do(t, h, http.MethodGet, path(d.ID, "/json?state=x"), tenantA, nil); rec.Code != http.StatusBadRequest {

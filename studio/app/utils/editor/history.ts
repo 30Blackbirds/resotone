@@ -4,7 +4,7 @@ import type { HistoryAction, HistoryEntry } from './types'
 
 const words = (t: Translate): Record<HistoryAction, string> => ({
   created: t('Created'),
-  saved: t('Saved'),
+  saved: t('Edited'),
   published: t('Published'),
   unpublished: t('Unpublished'),
   discarded: t('Changes discarded'),

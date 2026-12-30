@@ -48,6 +48,12 @@ export const slug = (name: string, tag: string) =>
     .replace(/[\s_]+/g, '-')
     .slice(0, 40)}-${tag}`.toLowerCase()
 
+/** A value of a list. */
+export interface ListValue {
+  value: string
+  names: Record<string, string>
+}
+
 export const seed = {
   /** Signs up; the account is unconfirmed until its mailed link is used. */
   signUp: (inst: Installation, a: Actor) =>
@@ -226,6 +232,18 @@ export const seed = {
   /** Makes a tag of the project. */
   tag: (inst: Installation, s: Session, p: Project, label: string) =>
     call(inst, 'POST', 'tags', { name: slug(label, 'tag'), label }, s, p),
+
+  /** Puts tags on a page, by their names. */
+  setTags: (inst: Installation, s: Session, p: Project, id: string, tags: string[]) =>
+    call(inst, 'PATCH', `documents/${id}`, { tags }, s, p),
+
+  /** Makes a list with values. */
+  async list(inst: Installation, s: Session, p: Project, name: string, entries: ListValue[]) {
+    await call(inst, 'POST', 'lists', { name, label: name }, s, p)
+    await call(inst, 'POST', `lists/${name}/entries`, { entries }, s, p)
+  },
+  entries: async (inst: Installation, s: Session, p: Project, list: string) =>
+    (await call<{ entries: ListValue[] }>(inst, 'GET', `lists/${list}/entries`, undefined, s, p)).entries,
 
   /** Moves a page to the bin. */
   binPage: (inst: Installation, s: Session, p: Project, id: string) => call(inst, 'DELETE', `documents/${id}`, undefined, s, p),

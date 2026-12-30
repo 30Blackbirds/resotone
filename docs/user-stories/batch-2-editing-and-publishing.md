@@ -858,9 +858,9 @@ Scenario: Move a published page
 As an editor, I want to put tags on a document and filter the tree by tag, so that I can find related pages.
 - Tags are put on a document in Info. They are live at once, also on a published document, and Info says so (Unit).
 - In Info the editor adds and removes tags from the project's tags (E2E).
-- The page tree gets a tag filter next to the type filter (E2E).
+- The page tree gets a tag filter next to the type filter (E2E). Several tags find the pages that have all of them (US-R262).
 - The delivery API returns a document's tags and can filter by them (API).
-- A tag that is deleted in Tags disappears from documents (Integration). [CLARIFY: C34 delete and rename tag; see the lists-and-tags stories]
+- A tag that is deleted in Tags disappears from documents, and one that gets another technical name is renamed on them (Integration). Decided, see US-R260.
 - A document with no tags shows nothing extra (E2E).
 - A Viewer sees the tags but cannot change them (E2E).
 
@@ -873,7 +873,7 @@ Scenario: Filter by tag
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Editor for drafts; Publisher for a published document, since tags are live at once.
-- API: tags in `PATCH …/documents/{id}` {tags}; filter `GET …/documents?tag=`; delivery `GET /delivery/v1/documents?tag=`; 422 unknown tag.
+- API: tags in `PATCH …/documents/{id}` {tags}; filter `GET /api/v1/documents/tree?tag=`; delivery `GET /delivery/v1/{type}?tag=`; 422 unknown tag.
 - User feedback: tag chips; empty tree filter "No pages with this tag".
 - Activity: `document.tags_changed`.
 - Telemetry and errors: `document.tags_changed` (counts only).
@@ -1150,20 +1150,20 @@ Scenario: Lamp after a change
 
 ### US-R137 - See history and restore a version
 As an editor, I want to see a document's versions and bring one back, so that I can undo older mistakes.
-- Right rail › **History** lists versions, newest first: what happened (Published, Edited hero, Edited text, Created), who and when (E2E, API).
+- Right rail › **History** lists versions, newest first: what happened (Published, Edited, Created), who and when (E2E, API). What was edited is seen with **Compare**. Decided.
 - The newest shows its status; the others have **Restore** (E2E).
 - **Restore** makes the old content the new draft, says "Restored as a new draft", and publishes nothing (E2E, API).
 - The restore is itself a new entry in History (E2E).
 - History is also reached from an Activity row about the page (activity stories) and opens the right rail (E2E). [CLARIFY: the row should highlight the version it was about; not built in the prototype. C48]
 - **Compare** on an older version shows what changed since it (US-R168) (Unit).
-- History opens with a loading state and an empty state ("No history yet") (E2E).
+- History opens with a loading state and an empty state ("No history yet") (Unit).
 - A Viewer sees History but has no **Restore** (E2E, API 403).
 - A long history loads in pages ("Show older") (API).
-- Restoring a version that has a slug now used elsewhere keeps the document's current slug (Integration). [CLARIFY: C50]
+- Restoring a version that has a slug now used elsewhere keeps the document's current slug, and the page that has the old one keeps that (Integration). Decided.
 
 ```gherkin
 Scenario: Restore
-  Given "Home" has the versions "Published", "Edited hero", "Created"
+  Given "Home" has the versions "Published", "Edited", "Created"
   When I press "Restore" on "Created"
   Then I see "Restored as a new draft"
   And the draft has the content of "Created"
@@ -1783,7 +1783,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C5 ⌘S inside an overlay saves that overlay (US-R106).
 - C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).
 - C27 Which actions confirm, and how (Unpublish, Discard) (US-R134, US-R135, US-R140).
-- C34 Delete and rename a tag and the effect on documents (US-R127).
+- C34 Answered in US-R260: a new technical tag follows on every document, a deleted one is taken off.
 - C38 What a failed save looks like (US-R130).
 - C39 Answered in US-R131 and US-R164: an Editor has Send for review where a Publisher has Publish.
 - C40 What happens to menu items that link to an unpublished or deleted page (US-R131, US-R134, US-R152).
@@ -1796,7 +1796,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C47 How a scheduled document shows (lamp or text) (US-R136, US-R139).
 - C48 History opened from Activity highlights the version (US-R137).
 - C49 Answered in US-R168: a version is compared with the page as it is on screen. Two old versions are not compared with each other.
-- C50 Restoring a version whose slug is taken (US-R137).
+- C50 Answered in US-R137: the document keeps the slug it has now.
 - C51 JSON of a never-published document (US-R138).
 - C52 How two people editing one document are handled (US-R141).
 - C53 Presence: show who else has the document open (US-R141).

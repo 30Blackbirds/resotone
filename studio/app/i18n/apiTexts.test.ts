@@ -26,7 +26,8 @@ const sentences = [
   ...said('webhooks/webhooks.go', /invalid\("((?:\\.|[^"\\])*)"/g).filter((s) => !s.startsWith('bodyMode') && !s.startsWith('unknown') && !s.startsWith('contentTypes')),
   ...said('media/details.go', /"%w: ([^"]*)"/g),
   ...said('auth/secondstep.go', /SecondStepRefusal = "(this role [^"]*)"/g),
-  ...said('lists/csv.go', /Msg: (?:fmt\.Sprintf\()?(?:"((?:\\.|[^"\\])*)"|`([^`]*)`)/g),
+  ...said('components/lists.go', /Message: "(the project has no list )"/g).map((x) => `${x}abc`),
+  ...['lists/csv.go', 'lists/import.go'].flatMap((f) => said(f, /Msg: (?:fmt\.Sprintf\()?(?:"((?:\\.|[^"\\])*)"|`([^`]*)`)/g)),
 ].map(sample)
 
 describe("the API's sentences (US-R011 AC-1)", () => {

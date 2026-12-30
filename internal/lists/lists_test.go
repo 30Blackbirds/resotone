@@ -12,26 +12,41 @@ import (
 	"github.com/google/uuid"
 )
 
-// fakeUsage says a list is used by fields, and how many documents hold each
-// value.
+// fakeUsage says a list is used by fields, and who holds each value.
 type fakeUsage struct {
-	fields map[string][]FieldRef
-	held   map[string]int
-	err    error
+	store    Store
+	fields   map[string][]FieldRef
+	use      map[string]Use
+	followed []string
+	err      error
 }
 
-func (f fakeUsage) FieldsUsing(_ context.Context, _ uuid.UUID, list string) ([]FieldRef, error) {
-	return f.fields[list], f.err
+func (f *fakeUsage) Read(_ context.Context, _ uuid.UUID, fn func(Model) error) error { return fn(f) }
+
+func (f *fakeUsage) Change(_ context.Context, _ uuid.UUID, fn func(Model) error) error { return fn(f) }
+
+func (f *fakeUsage) Lists() Store { return f.store }
+
+func (f *fakeUsage) FieldsUsing(list string) ([]FieldRef, error) { return f.fields[list], f.err }
+
+func (f *fakeUsage) Use(list, value string) (Use, error) { return f.use[list+"/"+value], f.err }
+
+func (f *fakeUsage) Follow(from, to string) error {
+	f.followed = append(f.followed, from+">"+to)
+	return f.err
 }
 
-func (f fakeUsage) DocumentsHolding(_ context.Context, _ uuid.UUID, list, value string) (int, []FieldRef, error) {
-	return f.held[list+"/"+value], f.fields[list], f.err
-}
+var releaseGenre = FieldRef{Component: "release", Field: "genre"}
 
-func newService(t *testing.T, u Usage) (*Service, *bytes.Buffer, uuid.UUID) {
+func newService(t *testing.T, u *fakeUsage) (*Service, *bytes.Buffer, uuid.UUID) {
 	t.Helper()
 	var log bytes.Buffer
-	return &Service{Store: NewMemoryStore(), Usage: u, Logger: slog.New(slog.NewTextHandler(&log, nil))}, &log, uuid.New()
+	s := &Service{Store: NewMemoryStore(), Logger: slog.New(slog.NewTextHandler(&log, nil))}
+	if u != nil {
+		u.store = s.Store
+		s.Usage = u
+	}
+	return s, &log, uuid.New()
 }
 
 func mustCreate(t *testing.T, s *Service, tenant uuid.UUID, name string, values ...string) {
@@ -121,7 +136,7 @@ func TestCreateRefusals(t *testing.T) {
 
 func TestRenameAndDelete(t *testing.T) {
 	ctx := context.Background()
-	u := fakeUsage{fields: map[string][]FieldRef{"genres": {{"release", "genre"}}}}
+	u := &fakeUsage{fields: map[string][]FieldRef{"genres": {releaseGenre}}}
 	s, _, tenant := newService(t, u)
 	mustCreate(t, s, tenant, "genres", rockValue)
 	mustCreate(t, s, tenant, "venues", vegaValue)
@@ -130,29 +145,30 @@ func TestRenameAndDelete(t *testing.T) {
 	if l, err := s.Update(ctx, tenant, "genres", Patch{Label: &label}); err != nil || l.Label != label {
 		t.Fatalf("relabel = %+v, %v", l, err)
 	}
-	// The label of a list in use may change, its name may not.
-	name := "styles"
-	_, err := s.Update(ctx, tenant, "genres", Patch{Name: &name})
+	err := s.Delete(ctx, tenant, "genres")
 	var inUse *InUseError
-	if !errors.As(err, &inUse) || len(inUse.Fields) != 1 || inUse.Fields[0].String() != "release.genre" {
-		t.Fatalf("rename of a used list = %v; want InUseError naming release.genre", err)
-	}
-	if err := s.Delete(ctx, tenant, "genres"); !errors.Is(err, ErrInUse) {
-		t.Fatalf("delete of a used list = %v; want ErrInUse", err)
+	if !errors.As(err, &inUse) || !errors.Is(err, ErrInUse) || len(inUse.Fields) != 1 || inUse.Fields[0] != releaseGenre {
+		t.Fatalf("delete of a used list = %v; want InUseError naming release.genre", err)
 	}
 	if err.Error() != "used by release.genre" {
 		t.Errorf("message = %q", err.Error())
 	}
-	// Unused: rename and delete go through; entries go with the list.
+	// A label, and the name the list already has, ask no field to follow.
+	same := "genres"
+	if _, err := s.Update(ctx, tenant, "genres", Patch{Name: &same, Label: &label}); err != nil || len(u.followed) != 0 {
+		t.Fatalf("the same name = %v, followed %v", err, u.followed)
+	}
+	// US-R252: another name, and the fields that use the list follow it.
+	name := "styles"
 	if l, err := s.Update(ctx, tenant, "venues", Patch{Name: &name}); err != nil || l.Name != "styles" || l.Entries != 1 {
-		t.Fatalf("rename unused = %+v, %v", l, err)
+		t.Fatalf("rename = %+v, %v", l, err)
+	}
+	if strings.Join(u.followed, ",") != "venues>styles" {
+		t.Fatalf("followed = %v", u.followed)
 	}
 	taken := "genres"
-	if _, err := s.Update(ctx, tenant, "styles", Patch{Name: &taken}); !errors.Is(err, ErrInUse) {
-		// genres is in use, but the check is on the list being renamed: styles is unused.
-		if !errors.Is(err, ErrConflict) {
-			t.Fatalf("rename onto a taken name = %v; want ErrConflict", err)
-		}
+	if _, err := s.Update(ctx, tenant, "styles", Patch{Name: &taken}); !errors.Is(err, ErrConflict) || len(u.followed) != 1 {
+		t.Fatalf("rename onto a taken name = %v, followed %v; want ErrConflict", err, u.followed)
 	}
 	bad := "Bad"
 	if _, err := s.Update(ctx, tenant, "styles", Patch{Name: &bad}); !errors.Is(err, ErrInvalid) {
@@ -179,22 +195,29 @@ func TestRenameAndDelete(t *testing.T) {
 func TestUsageErrorsAreReturned(t *testing.T) {
 	ctx := context.Background()
 	down := errors.New("components store down")
-	s, _, tenant := newService(t, fakeUsage{err: down})
+	s, _, tenant := newService(t, &fakeUsage{err: down})
 	mustCreate(t, s, tenant, "genres", rockValue)
 	if err := s.Delete(ctx, tenant, "genres"); !errors.Is(err, down) {
 		t.Errorf("Delete = %v", err)
 	}
-	if err := s.DeleteEntry(ctx, tenant, "genres", rockValue); !errors.Is(err, down) {
+	if err := s.DeleteEntry(ctx, tenant, "genres", rockValue, ""); !errors.Is(err, down) {
 		t.Errorf("DeleteEntry = %v", err)
 	}
 	if _, err := s.Used(ctx, tenant, "genres"); !errors.Is(err, down) {
 		t.Errorf("Used = %v", err)
 	}
+	if _, err := s.EntryUse(ctx, tenant, "genres", rockValue); !errors.Is(err, down) {
+		t.Errorf("EntryUse = %v", err)
+	}
+	name := "styles"
+	if _, err := s.Update(ctx, tenant, "genres", Patch{Name: &name}); !errors.Is(err, down) {
+		t.Errorf("Update = %v", err)
+	}
 }
 
 func TestUsed(t *testing.T) {
 	ctx := context.Background()
-	u := fakeUsage{fields: map[string][]FieldRef{"genres": {{"release", "genre"}}}}
+	u := &fakeUsage{fields: map[string][]FieldRef{"genres": {releaseGenre}}}
 	s, _, tenant := newService(t, u)
 	mustCreate(t, s, tenant, "genres")
 	mustCreate(t, s, tenant, "venues")
@@ -210,7 +233,7 @@ func TestUsed(t *testing.T) {
 	// Without a Usage nothing is used.
 	plain := &Service{Store: s.Store}
 	if got, _ := plain.Used(ctx, tenant, "genres"); len(got) != 0 {
-		t.Fatalf("NoUsage says %v", got)
+		t.Fatalf("without a Usage, used by %v", got)
 	}
 }
 
@@ -236,6 +259,8 @@ func TestEntries(t *testing.T) {
 		{[]Entry{{Value: "a"}, {Value: "a"}}, ErrInvalid},
 		{[]Entry{{Value: ""}}, ErrInvalid},
 		{[]Entry{{Value: "a\tb"}}, ErrInvalid},
+		{[]Entry{{Value: "."}}, ErrInvalid},
+		{[]Entry{{Value: " .. "}}, ErrInvalid},
 		{[]Entry{{Value: strings.Repeat("v", 201)}}, ErrInvalid},
 		{[]Entry{{Value: "a", Names: map[string]string{"Danish": "x"}}}, ErrInvalid},
 		{[]Entry{{Value: "a", Names: map[string]string{"da": strings.Repeat("n", 201)}}}, ErrInvalid},
@@ -272,7 +297,10 @@ func TestEntries(t *testing.T) {
 
 func TestUpdateMoveDeleteEntries(t *testing.T) {
 	ctx := context.Background()
-	u := fakeUsage{held: map[string]int{"genres/" + rockValue: 12}, fields: map[string][]FieldRef{"genres": {{"release", "genre"}}}}
+	u := &fakeUsage{use: map[string]Use{
+		"genres/" + rockValue: {Documents: 12, Live: 3, Fields: []FieldRef{releaseGenre}, Confirm: "twelve"},
+		"genres/" + jazzValue: {Confirm: "free"},
+	}, fields: map[string][]FieldRef{"genres": {releaseGenre}}}
 	s, log, tenant := newService(t, u)
 	mustCreate(t, s, tenant, "genres", rockValue, jazzValue, popValue)
 
@@ -329,26 +357,38 @@ func TestUpdateMoveDeleteEntries(t *testing.T) {
 		t.Fatalf("move unknown = %v", err)
 	}
 
-	// Delete: refused with the count while held (US-R255), done when free.
-	err = s.DeleteEntry(ctx, tenant, "genres", rockValue)
-	var inUse *InUseError
-	if !errors.As(err, &inUse) || inUse.Documents != 12 {
-		t.Fatalf("delete held = %v; want 12 documents", err)
+	// US-R255: while it is held it goes only with the confirmation of exactly
+	// who holds it.
+	for _, confirm := range []string{"", "eleven"} {
+		err = s.DeleteEntry(ctx, tenant, "genres", rockValue, confirm)
+		var inUse *InUseError
+		if !errors.As(err, &inUse) || inUse.Use == nil || inUse.Use.Documents != 12 || inUse.Use.Live != 3 || inUse.Use.Confirm != "twelve" {
+			t.Fatalf("delete held with %q = %v; want 12 documents", confirm, err)
+		}
 	}
-	if !strings.Contains(err.Error(), "12 documents") || !strings.Contains(log.String(), "list.entry_delete_refused") {
+	if err.Error() != "used by 12 documents (release.genre)" || !strings.Contains(log.String(), "list.entry_delete_refused") {
 		t.Errorf("message %q / log %q", err.Error(), log.String())
 	}
-	if err := s.DeleteEntry(ctx, tenant, "genres", popValue); err != nil {
+	if got := values(t, s, tenant, "genres"); got != rockValue+","+popValue+","+bebopValue {
+		t.Fatalf("after the refusals = %s", got)
+	}
+	if err := s.DeleteEntry(ctx, tenant, "genres", popValue, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := values(t, s, tenant, "genres"); got != rockValue+","+bebopValue {
 		t.Fatalf("after delete = %s", got)
 	}
-	if err := s.DeleteEntry(ctx, tenant, "genres", popValue); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteEntry(ctx, tenant, "genres", popValue, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice = %v", err)
 	}
-	if err := s.DeleteEntry(ctx, tenant, "nope", popValue); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteEntry(ctx, tenant, "nope", popValue, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete in unknown list = %v", err)
+	}
+	if err := s.DeleteEntry(ctx, tenant, "genres", rockValue, "twelve"); err != nil {
+		t.Fatalf("delete held and confirmed = %v", err)
+	}
+	if got := values(t, s, tenant, "genres"); got != bebopValue {
+		t.Fatalf("after the confirmed delete = %s", got)
 	}
 }
 
@@ -366,23 +406,37 @@ func TestEntryLimit(t *testing.T) {
 	if _, err := s.AddEntries(ctx, tenant, "big", []Entry{{Value: "one-more"}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("add past the limit = %v", err)
 	}
-	// An import of values the list has fits; one new value does not.
-	if res, err := s.Import(ctx, tenant, "big", many[:3], nil); err != nil || res.Updated != 3 {
+	// An import of values the list has fits; one new value does not, and the
+	// check says so before anything is imported.
+	if res, err := s.Import(ctx, tenant, "big", file(t, "value,da\nv0,x\nv1,\n"), ""); err != nil || res != (ImportResult{Updated: 1, Unchanged: 1}) {
 		t.Fatalf("re-import = %+v, %v", res, err)
 	}
-	if _, err := s.Import(ctx, tenant, "big", []Entry{{Value: "new"}}, nil); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("import past the limit = %v", err)
+	for what, err := range map[string]error{
+		"check":  second(s.CheckImport(ctx, tenant, "big", file(t, "value\nnew\n"))),
+		"import": second(s.Import(ctx, tenant, "big", file(t, "value\nnew\n"), "")),
+	} {
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "at most 5000 values") {
+			t.Errorf("%s past the limit = %v", what, err)
+		}
 	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+func file(t *testing.T, csv string) File {
+	t.Helper()
+	f, err := ParseCSV(strings.NewReader(csv), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
 }
 
 func TestImportAndExport(t *testing.T) {
 	ctx := context.Background()
 	s, log, tenant := newService(t, nil)
 	mustCreate(t, s, tenant, "venues", vegaValue)
-	res, err := s.Import(ctx, tenant, "venues", []Entry{
-		{Value: vegaValue, Names: map[string]string{"da": vegaName, "en": vegaName}},
-		{Value: loppenValue, Names: map[string]string{"da": loppenName}},
-	}, []string{"da", "en"})
+	res, err := s.Import(ctx, tenant, "venues", file(t, "value,da,en\n"+vegaValue+","+vegaName+","+vegaName+"\n"+loppenValue+","+loppenName+",\n"), "")
 	if err != nil || res != (ImportResult{Added: 1, Updated: 1}) {
 		t.Fatalf("import = %+v, %v", res, err)
 	}
@@ -390,21 +444,28 @@ func TestImportAndExport(t *testing.T) {
 	if err != nil || len(all) != 2 || all[0].Names["en"] != vegaName || all[1].Value != loppenValue {
 		t.Fatalf("export = %+v, %v", all, err)
 	}
-	// A file with only Danish names keeps the English ones.
-	if _, err := s.Import(ctx, tenant, "venues", []Entry{{Value: vegaValue, Names: map[string]string{"da": vegaName + " DK"}}}, []string{"da"}); err != nil {
+	// US-R256: a file with only Danish names keeps the English ones, and an
+	// empty cell keeps the name.
+	if _, err := s.Import(ctx, tenant, "venues", file(t, "value,da\n"+vegaValue+","+vegaName+" DK\n"+loppenValue+",\n"), ""); err != nil {
 		t.Fatal(err)
 	}
-	if all, _ := s.Export(ctx, tenant, "venues"); all[0].Names["da"] != vegaName+" DK" || all[0].Names["en"] != vegaName {
-		t.Fatalf("partial import = %+v", all[0].Names)
+	if all, _ := s.Export(ctx, tenant, "venues"); all[0].Names["da"] != vegaName+" DK" || all[0].Names["en"] != vegaName || all[1].Names["da"] != loppenName {
+		t.Fatalf("partial import = %+v", all)
 	}
-	if _, err := s.Import(ctx, tenant, "venues", nil, []string{"Danish"}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("bad locale = %v", err)
+	// One refused row stops the whole file, and every one of them is told.
+	_, err = s.Import(ctx, tenant, "venues", file(t, "value\n"+rustValue+"\n.\n"+rustValue+"\n"), "")
+	var bad *CSVError
+	if !errors.As(err, &bad) || bad.Line != 3 || len(bad.Rows) != 2 || bad.Rows[1].Problem.Line != 2 {
+		t.Fatalf("a refused file = %+v", err)
 	}
-	if _, err := s.Import(ctx, tenant, "venues", []Entry{{Value: "a"}, {Value: "a"}}, nil); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("duplicate import = %v", err)
+	if all, _ := s.Export(ctx, tenant, "venues"); len(all) != 2 {
+		t.Fatalf("a refused file stored %+v", all)
 	}
-	if _, err := s.Import(ctx, tenant, "nope", []Entry{{Value: "a"}}, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Import(ctx, tenant, "nope", file(t, "value\na\n"), ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("import into unknown = %v", err)
+	}
+	if _, err := s.CheckImport(ctx, tenant, "nope", file(t, "value\na\n")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("check of unknown = %v", err)
 	}
 	if _, err := s.Export(ctx, tenant, "nope"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("export unknown = %v", err)
@@ -413,6 +474,74 @@ func TestImportAndExport(t *testing.T) {
 		if !strings.Contains(log.String(), ev) {
 			t.Errorf("log lacks %s", ev)
 		}
+	}
+}
+
+// US-R256: the check says what each row would do and stores nothing, and the
+// import does what the check said or nothing.
+func TestImportIsHeldAgainstItsCheck(t *testing.T) {
+	ctx := context.Background()
+	s, _, tenant := newService(t, nil)
+	mustCreate(t, s, tenant, "venues", vegaValue, loppenValue)
+	f := file(t, "value,da\n"+vegaValue+","+vegaName+"\n"+loppenValue+",\n"+rustValue+","+rustName+"\n")
+	c, err := s.CheckImport(ctx, tenant, "venues", f)
+	if err != nil || c.ImportResult != (ImportResult{Added: 1, Updated: 1, Unchanged: 1}) || c.Refused != 0 || c.Confirm == "" {
+		t.Fatalf("check = %+v, %v", c, err)
+	}
+	if r := c.Rows; r[0].Status != RowChanged || r[0].Was["da"] != strings.ToUpper(vegaValue) || r[1].Status != RowUnchanged || r[2].Status != RowNew || r[2].Line != 4 {
+		t.Errorf("rows = %+v", r)
+	}
+	if got := values(t, s, tenant, "venues"); got != vegaValue+","+loppenValue {
+		t.Fatalf("the check stored %s", got)
+	}
+	bad, err := s.CheckImport(ctx, tenant, "venues", file(t, "value\n.\n"+rustValue+"\n"))
+	if err != nil || bad.Refused != 1 || bad.Added != 1 || bad.Confirm != "" || bad.Rows[0].Status != RowRefused {
+		t.Fatalf("check of a bad file = %+v, %v", bad, err)
+	}
+
+	// Somebody adds the new value: the file would do something else now.
+	mustAdd := func(v string) {
+		t.Helper()
+		if _, err := s.AddEntries(ctx, tenant, "venues", []Entry{{Value: v}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustAdd(rustValue)
+	_, err = s.Import(ctx, tenant, "venues", f, c.Confirm)
+	var changed *CheckChangedError
+	if !errors.As(err, &changed) || changed.Check.Added != 0 || changed.Check.Updated != 2 {
+		t.Fatalf("import after a change = %v", err)
+	}
+	if all, _ := s.Export(ctx, tenant, "venues"); all[2].Names["da"] != "" {
+		t.Fatal("the refused import stored a name")
+	}
+	// A change that the file has nothing to do with asks nothing.
+	mustAdd(jazzValue)
+	if res, err := s.Import(ctx, tenant, "venues", f, changed.Check.Confirm); err != nil || res.Updated != 2 {
+		t.Fatalf("confirmed import = %+v, %v", res, err)
+	}
+}
+
+func TestEntryUse(t *testing.T) {
+	ctx := context.Background()
+	s, _, tenant := newService(t, &fakeUsage{use: map[string]Use{"genres/" + rockValue: {Defaults: []FieldRef{releaseGenre}, Confirm: "default"}}})
+	mustCreate(t, s, tenant, "genres", rockValue, jazzValue)
+	u, err := s.EntryUse(ctx, tenant, "genres", jazzValue)
+	if err != nil || u.Documents != 0 || u.Fields == nil || u.Defaults == nil {
+		t.Fatalf("free = %#v, %v", u, err)
+	}
+	for _, path := range [][2]string{{"genres", "nope"}, {"nope", rockValue}} {
+		if _, err := s.EntryUse(ctx, tenant, path[0], path[1]); !errors.Is(err, ErrNotFound) {
+			t.Errorf("use of %v = %v", path, err)
+		}
+	}
+	// A value that is only a default is asked about too.
+	err = s.DeleteEntry(ctx, tenant, "genres", rockValue, "")
+	if !errors.Is(err, ErrInUse) || err.Error() != "it is the default value of release.genre" {
+		t.Fatalf("delete a default = %v", err)
+	}
+	if err := s.DeleteEntry(ctx, tenant, "genres", rockValue, "default"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -429,13 +558,9 @@ func TestEntryNameFallback(t *testing.T) {
 	}
 }
 
-func TestNoUsageAndErrors(t *testing.T) {
-	n, f, err := NoUsage{}.DocumentsHolding(context.Background(), uuid.New(), "l", "v")
-	if n != 0 || f != nil || err != nil {
-		t.Fatal("NoUsage holds something")
-	}
-	e := &InUseError{Documents: 2, Fields: []FieldRef{{"a", "b"}, {"c", "d"}}}
-	if e.Error() != "used by 2 documents (a.b, c.d)" || !errors.Is(e, ErrInUse) {
+func TestNamesAndErrors(t *testing.T) {
+	e := &InUseError{Use: &Use{Documents: 2, Fields: []FieldRef{{Component: "a", Field: "b"}, {Component: "c", Field: "d.e"}}}}
+	if e.Error() != "used by 2 documents (a.b, c.d.e)" || !errors.Is(e, ErrInUse) {
 		t.Fatalf("InUseError = %q", e.Error())
 	}
 	if !ValidName("genres_2") || ValidName("_x") || !ValidLocale("en-GB") || ValidLocale("EN") {

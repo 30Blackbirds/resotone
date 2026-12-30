@@ -38,6 +38,7 @@ const press = async (w: Tree, name: string) => {
 
 beforeEach(() => {
   resetNuxt()
+  localStorage.clear()
   tree.mockReset().mockResolvedValue([])
   folders.mockReset().mockResolvedValue([])
   role.value = 'editor'
@@ -72,7 +73,7 @@ it('US-R110 AC-7: says when nothing matches, and clears the filters', async () =
   expect(track).toHaveBeenCalledWith('editor.tree_filtered', { by: 'type' })
   tree.mockResolvedValue([item(0)])
   await press(w, 'Clear the filters')
-  expect(tree).toHaveBeenLastCalledWith({ q: '', type: '', tag: '', problems: true })
+  expect(tree).toHaveBeenLastCalledWith({ q: '', type: '', tags: [], problems: true })
   expect(titles(w)).toEqual([item(0).title])
 })
 
@@ -159,30 +160,96 @@ it('leaves out a slow answer to an older question', async () => {
   expect(titles(w)).toEqual([item(1).title])
 })
 
-describe('the tag filter (US-R127 AC-3)', () => {
-  const projectTag: Tag = { id: 't', name: 'live', label: tag(0), documents: 1, files: 0, createdAt: '', updatedAt: '' }
-
-  it('is there only when the project has tags, and asks the API', async () => {
-    expect((await make()).find('select[aria-label="Tag"]').exists()).toBe(false)
-    tags = [projectTag]
-    const w = await make()
-    const filter = w.get<HTMLSelectElement>('select[aria-label="Tag"]')
-    expect(filter.text()).toContain(tag(0))
-    await filter.setValue('live')
+describe('the filters (US-R127 AC-3, US-R262)', () => {
+  const projectTag = (i: number): Tag => ({ id: `t${i}`, name: `tag-${i}`, label: tag(i), documents: 1, files: 0, createdAt: '', updatedAt: '' })
+  const add = async (w: Tree, i: number) => {
+    await w.get<HTMLSelectElement>('select[aria-label="Add a tag"]').setValue(`tag-${i}`)
     await flushPromises()
-    expect(tree).toHaveBeenLastCalledWith({ q: '', type: '', tag: 'live', problems: true })
-    expect(w.text()).toContain('No pages with this tag')
+  }
+  const count = (w: Tree) => w.get('.pt__count [role=status]').text()
+  const asked = (more: object = {}) => ({ q: '', type: '', tags: [], problems: true, ...more })
+  const group = (w: Tree) => w.find('[role=group][aria-label="With all of these tags"]')
+
+  it('US-R262 AC-1, AC-2: a page has all of the tags that are chosen, and each can be taken away', async () => {
+    expect(group(await make()).exists()).toBe(false)
+    tags = [projectTag(0), projectTag(1)]
+    const w = await make()
+    expect(count(w)).toBe('')
+    tree.mockResolvedValue([item(0), item(1)])
+    await add(w, 0)
+    expect(tree).toHaveBeenLastCalledWith(asked({ tags: ['tag-0'] }))
+    expect(count(w)).toBe('2 pages')
+    tree.mockResolvedValue([item(0)])
+    await add(w, 1)
+    expect(tree).toHaveBeenLastCalledWith(asked({ tags: ['tag-0', 'tag-1'] }))
+    expect(count(w)).toBe('1 page')
+    expect(track).toHaveBeenLastCalledWith('editor.tree_filtered', { by: 'tags' })
+    // Nothing more to choose.
+    expect(w.find('select[aria-label="Add a tag"]').exists()).toBe(false)
+    await press(w, `Remove the tag ${tag(0)}`)
+    expect(tree).toHaveBeenLastCalledWith(asked({ tags: ['tag-1'] }))
   })
 
-  it('lets go of a tag that was deleted', async () => {
-    tags = [projectTag]
+  it('US-R262 AC-3: says when no page has the tag, or all of them', async () => {
+    tags = [projectTag(0), projectTag(1)]
     const w = await make()
-    await w.get('select[aria-label="Tag"]').setValue('live')
-    tags = []
+    await add(w, 0)
+    expect(w.get('.pt__empty').text()).toBe('No pages with this tag')
+    await add(w, 1)
+    expect(w.get('.pt__empty').text()).toBe('No page has all of these tags. Take one away to see more.')
+    expect(count(w)).toBe('0 pages')
+  })
+
+  it('US-R262 AC-4: one press clears every filter, and is there only while one is on', async () => {
+    tags = [projectTag(0)]
+    const w = await make()
+    expect(button(w, 'Clear the filters')).toBeUndefined()
+    await add(w, 0)
+    await w.get<HTMLSelectElement>('select[aria-label="Type"]').setValue('release')
+    await w.get<HTMLSelectElement>('select[aria-label="Review"]').setValue('waiting')
+    await press(w, 'Clear the filters')
+    expect(tree).toHaveBeenLastCalledWith(asked())
+    expect(w.get<HTMLSelectElement>('select[aria-label="Review"]').element.value).toBe('')
+    expect(button(w, 'Clear the filters')).toBeUndefined()
+  })
+
+  it('US-R262 AC-4: remembers the filter in the browser for each project, but not what was searched for', async () => {
+    tags = [projectTag(0)]
+    const w = await make()
+    await add(w, 0)
+    await w.get<HTMLSelectElement>('select[aria-label="Type"]').setValue('release')
+    w.unmount()
+    resetNuxt()
+    const next = await make()
+    expect(tree).toHaveBeenLastCalledWith(asked({ type: 'release', tags: ['tag-0'] }))
+    expect(button(next, 'Clear the filters')).toBeDefined()
+    next.unmount()
+    project.value = { id: 'p2' }
+    await make()
+    expect(tree).toHaveBeenLastCalledWith(asked())
+    expect(JSON.parse(localStorage.getItem('resotone.pageFilter.p1')!)).toEqual({ type: 'release', tags: ['tag-0'], waiting: false })
+  })
+
+  it('US-R262 AC-4: a Reviewer who turned the review filter off finds it off', async () => {
+    role.value = 'reviewer'
+    const w = await make({ canEdit: false })
+    await w.get<HTMLSelectElement>('select[aria-label="Review"]').setValue('')
+    await flushPromises()
+    w.unmount()
+    resetNuxt()
+    expect((await make({ canEdit: false })).get<HTMLSelectElement>('select[aria-label="Review"]').element.value).toBe('')
+  })
+
+  it('US-R127 AC-5: lets go of a tag that was deleted', async () => {
+    tags = [projectTag(0), projectTag(1)]
+    const w = await make()
+    await add(w, 0)
+    await add(w, 1)
+    tags = [projectTag(1)]
     await useShell().openSection('tags')
     await useShell().closeOverlay()
     await flushPromises()
-    expect(tree).toHaveBeenLastCalledWith({ q: '', type: '', tag: '', problems: true })
+    expect(tree).toHaveBeenLastCalledWith(asked({ tags: ['tag-1'] }))
   })
 })
 

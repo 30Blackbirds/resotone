@@ -6,8 +6,8 @@
 // The parent names the box by `id` in its aria-describedby: that reads the
 // limit once. The count itself is read when typing pauses, not at every key.
 //
-// Of our own because GTInput has no count, and GTTextarea counts UTF-16 units
-// (an emoji is two) and reads the count aloud at every key.
+// Of our own because GTInput and GTTextarea count UTF-16 units (an emoji is
+// two) and read the count aloud at every key.
 import { debounce } from '@grundtone/utils'
 
 const props = defineProps<{ id: string; value: string; max: number }>()

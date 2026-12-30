@@ -30,6 +30,7 @@ type pg struct {
 	docs     *content.PostgresStore
 	migrator *components.PostgresStore
 	app      *pgxpool.Pool
+	pool     *pgxpool.Pool // the migrator's, which row level security does not bind
 }
 
 func pgStores(t *testing.T) pg {
@@ -47,6 +48,7 @@ func pgStores(t *testing.T) pg {
 		docs:     content.NewPostgresStore(app),
 		migrator: components.NewPostgresStore(pool),
 		app:      app,
+		pool:     pool,
 	}
 }
 
@@ -476,7 +478,6 @@ func TestPostgresADefaultMustBeInItsList(t *testing.T) {
 	p := pgStores(t)
 	project := uuid.New()
 	store := lists.NewPostgresStore(p.app)
-	p.svc.Lists = store
 	in, out := testfake.Tag(4), testfake.Tag(6)
 	if _, err := store.Create(ctx, project, lists.NewList{Name: "genres", Label: "Genres"}); err != nil {
 		t.Fatal(err)

@@ -472,7 +472,7 @@ When('I press "Delete for good" on the page', async ({ page, world }) => {
 // --- Tags on a page ---------------------------------------------------------------------------
 
 const TAG = tag(0)
-const pageTags = (page: Page) => page.getByRole('main').getByRole('group', { name: 'Tags' })
+const pageTags = (page: Page) => page.getByRole('main').getByRole('group', { name: 'Tags', exact: true })
 
 Given('the project has another page and a tag', async ({ world }) => {
   await makePage(world, TYPE, 1, false)
@@ -489,7 +489,31 @@ Then('the page has the tag', async ({ page }) => {
 })
 
 When('I choose the tag in the page tree', async ({ page }) => {
-  await tree(page).getByRole('combobox', { name: 'Tag', exact: true }).selectOption({ label: TAG })
+  await tree(page).getByRole('combobox', { name: 'Add a tag' }).selectOption({ label: TAG })
+})
+
+/** Two tags; the page has both, another page the first. */
+const TAGS = [tag(1), tag(2)]
+const others = new WeakMap<World, string>()
+Given('the project has a page with two tags and a page with one of them', async ({ world }) => {
+  await contentType(world)
+  const { s, p, inst } = project(world)
+  for (const label of TAGS) await seed.tag(inst, s, p, label)
+  const [both, one] = [await makePage(world, TYPE, 0, false), await makePage(world, TYPE, 1, false)]
+  const names = TAGS.map((label) => slug(label, 'tag'))
+  await seed.setTags(inst, s, p, both.id, names)
+  await seed.setTags(inst, s, p, one.id, names.slice(0, 1))
+  subjects.set(world, both)
+  others.set(world, one.title)
+})
+When(/^I choose the (first|second) tag in the page tree$/, async ({ page }, which: string) => {
+  await tree(page).getByRole('combobox', { name: 'Add a tag' }).selectOption({ label: TAGS[which === 'first' ? 0 : 1]! })
+})
+Then('the page tree says {string}', async ({ page }, count: string) => {
+  await expect(tree(page).getByRole('status').filter({ hasText: count })).toBeVisible()
+})
+Then('the page tree shows both pages', async ({ page, world }) => {
+  for (const title of [subject(world).title, others.get(world)!]) await expect(inTree(page, title)).toBeVisible()
 })
 
 Then('the page tree shows only the page', async ({ page, world }) => {

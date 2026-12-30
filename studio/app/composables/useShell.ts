@@ -48,18 +48,19 @@ export function useShell() {
   })
 
   function withoutOverlay(): LocationQuery {
-    const { overlay: _o, tab: _t, ...rest } = route.query
+    const { overlay: _o, tab: _t, field: _f, ...rest } = route.query
     return rest
   }
 
   /** Opens a section over the page, replacing an open one (US-R101). False
    *  when the person stayed with the unsaved changes in the open one: the
-   *  leave guard asks, and the router then answers with why it stopped. */
-  async function openSection(id: SectionId): Promise<boolean> {
+   *  leave guard asks, and the router then answers with why it stopped.
+   *  `at` is the place in it, for a section that has places in the address. */
+  async function openSection(id: SectionId, at: { tab?: string; field?: string } = {}): Promise<boolean> {
     menu.value = null
     if (overlay.value === id) return true
     // One overlay at a time: another section replaces it, in the history too.
-    const query = { ...withoutOverlay(), overlay: id }
+    const query = { ...withoutOverlay(), overlay: id, ...at }
     if (await (overlay.value ? router.replace({ query }) : router.push({ query }))) return false
     overlayDirty.value = false
     track('shell.overlay_opened', { section: id })

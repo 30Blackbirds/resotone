@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/content"
-	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
@@ -415,7 +414,7 @@ func TestIncludeTimeUsesTheProjectsClock(t *testing.T) {
 // Text becomes a choice from a list only when the list has it.
 func TestTextToAChoiceFromAList(t *testing.T) {
 	f := newFixture(t)
-	f.svc.Lists = fixedLists{"genres": {"rock"}}
+	f.listService("rock")
 	c := f.put("album", schema.KindContentType, str("genre"))
 	f.doc("album", "a", `{"genre":"rock"}`)
 	f.doc("album", "b", `{"genre":"polka"}`)
@@ -427,16 +426,6 @@ func TestTextToAChoiceFromAList(t *testing.T) {
 	if ce := asked(t, f.saveFields(c.ID, FieldInput{Field: to})); ce.Preview.Dropped.Confirm != p.Dropped.Confirm {
 		t.Error("the save and the preview disagree")
 	}
-}
-
-type fixedLists map[string][]string
-
-func (l fixedLists) AllEntries(_ context.Context, _ uuid.UUID, list string) ([]lists.Entry, error) {
-	var out []lists.Entry
-	for _, v := range l[list] {
-		out = append(out, lists.Entry{Value: v})
-	}
-	return out, nil
 }
 
 // US-R233, D3: a new Component field is written with its defaults into every

@@ -5,7 +5,8 @@
 // fields is a draft until Save, which sends it in one step; only deleting or
 // restoring a field acts at once, after asking. Below Admin it can be read.
 //
-// The component is in the address (?tab=), so it survives a reload.
+// The component is in the address (?tab=), so it survives a reload; a link to
+// one of its fields has that too (?field=).
 import {
   GTAlert, GTBadge, GTButton, GTCheckbox, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTRadioGroup, GTSelect, GTSpinner,
   GTStack, useToast,
@@ -65,7 +66,7 @@ async function load() {
   try {
     ;[components.value, types.value] = await Promise.all([api.list(), api.fieldTypes()])
     track('components.viewed', { components: components.value.length })
-    show(wanted.value)
+    show(wanted.value, String(route.query.field ?? ''))
   } catch (e) {
     loadError.value = errorText(t, e)
   } finally {
@@ -137,7 +138,7 @@ function choose(name: string, fieldName = '') {
 async function openComponent(name: string, fieldName = '') {
   next.value = null
   show(components.value.find((c) => c.name === name), fieldName)
-  await router.replace({ query: { ...route.query, tab: name } })
+  await router.replace({ query: { ...route.query, tab: name, field: undefined } })
 }
 
 /** Whether `c` is still what is open, and not opened anew since: every opening
