@@ -1,9 +1,8 @@
 <script setup lang="ts">
 // Finds a document by its title or address (US-R235): a search box with what
 // it finds under it, each with its lamp, title, address and type. The search is
-// the server's. GTAutocomplete can show all of that in its `suggestion` slot,
-// but has no place for a search that failed or for what to do when nothing is
-// found.
+// the server's. GTAutocomplete can show all of that but what to do when nothing
+// is found, and its results lie over the page, not in the picker.
 import { debounce } from '@grundtone/utils'
 import { GTAlert, GTButton } from '@grundtone/vue'
 import EditorStatusLamp from '~/components/editor/StatusLamp.vue'

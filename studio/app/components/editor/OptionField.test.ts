@@ -28,9 +28,19 @@ async function show(modelValue: unknown, field: Partial<Field> = {}) {
 type Shown = Awaited<ReturnType<typeof show>>
 const box = (w: Shown) => w.get<HTMLInputElement>('[role=combobox]')
 const options = (w: Shown) => w.findAll('[role=option]').map((o) => o.text())
-const said = (w: Shown) => w.get('[role=status]').text()
+/** What is read out, now that it is said. */
+const said = (w: Shown) => w.findAll('[role=status]').map((x) => x.text()).filter(Boolean).join(' ')
+/** What stands under the field about its choices. */
+const notes = (w: Shown) => (box(w).attributes('aria-describedby') ?? '').split(' ').filter(Boolean).map((id) => document.getElementById(id)!.textContent!.trim()).join(' ')
+/** Puts the cursor in the box, which opens it. */
+async function enter(w: Shown) {
+  box(w).element.focus()
+  await flushPromises()
+}
 async function search(w: Shown, text: string) {
-  vi.useFakeTimers()
+  await enter(w)
+  // Only the waiting: Vue compares the clock with when a listener was added.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   await box(w).setValue(text)
   await vi.advanceTimersByTimeAsync(200)
   vi.useRealTimers()
@@ -55,27 +65,28 @@ describe('a list with more than 500 values', () => {
 
   it('finds a value by its name, and chooses it with the keyboard', async () => {
     const w = await show(undefined)
-    await box(w).trigger('click')
-    await flushPromises()
+    await enter(w)
     expect(options(w)).toHaveLength(20)
     expect(said(w)).toBe('The first 20 of 601. Write more to find others.')
     await search(w, venue(0).name.slice(0, 4).toUpperCase())
-    expect(options(w)).toEqual([`${venue(0).name} ${slug(0)}`])
+    expect(options(w)).toEqual([venue(0).name + slug(0)])
     await box(w).trigger('keydown', { key: 'Enter' })
     expect(w.emitted('update:modelValue')).toEqual([[slug(0)]])
     expect(options(w)).toEqual([])
     w.unmount()
   })
 
-  it('takes the choice away, and leaves it when the search is left', async () => {
+  it('keeps the choice when the search is left, and takes it away with its cross', async () => {
     const w = await show(slug(0))
     await search(w, 'hall-1')
     await box(w).trigger('keydown', { key: 'Escape' })
     expect(box(w).element.value).toBe(venue(0).name)
     await search(w, 'hall-1')
-    await box(w).trigger('blur')
+    box(w).element.blur()
+    await flushPromises()
+    expect(box(w).element.value).toBe(venue(0).name)
     expect(w.emitted('update:modelValue')).toBeUndefined()
-    await w.get('button[aria-label="Clear the choice"]').trigger('click')
+    await w.get(`button[aria-label="Remove ${venue(0).name}"]`).trigger('click')
     expect(w.emitted('update:modelValue')).toEqual([[undefined]])
     w.unmount()
   })
@@ -84,7 +95,7 @@ describe('a list with more than 500 values', () => {
     const w = await show(['hall-1', slug(0)], { multiple: true })
     expect(w.findAll('.gt-tag').map((x) => x.text())).toEqual(['Hall 1', venue(0).name].map((name) => expect.stringContaining(name)))
     await search(w, 'hall-599')
-    await w.get('[role=option]').trigger('click')
+    await w.get('[role=option]').trigger('mousedown')
     expect(w.emitted('update:modelValue')).toEqual([[['hall-1', slug(0), 'hall-599']]])
     await w.get('button[aria-label="Remove Hall 1"]').trigger('click')
     expect(w.emitted('update:modelValue')!.at(-1)).toEqual([[slug(0)]])
@@ -93,25 +104,72 @@ describe('a list with more than 500 values', () => {
 
   it('US-R255 AC-2: says that a value was deleted from the list, and only then', async () => {
     const w = await show('gone-hall')
-    expect(box(w).element.value).toBe('gone-hall (no longer a choice)')
+    expect(box(w).element.value).toBe('gone-hall')
     expect(box(w).attributes('aria-invalid')).toBe('true')
+    expect(notes(w)).toBe('No longer a choice')
     w.unmount()
     entries.mockImplementationOnce(entries.getMockImplementation()!).mockRejectedValueOnce(new Error('down'))
     const unsure = await show('gone-hall')
     expect(box(unsure).element.value).toBe('gone-hall')
+    expect(box(unsure).attributes('aria-invalid')).toBeUndefined()
+    expect(notes(unsure)).toBe('')
     unsure.unmount()
+    const several = await show(['hall-1', 'gone-hall'], { multiple: true })
+    expect(notes(several)).toBe('gone-hall: No longer a choice')
+    expect(box(several).attributes('aria-invalid')).toBe('true')
+    several.unmount()
   })
 
   it('says when nothing is found and when the search failed', async () => {
     const w = await show(undefined)
     await search(w, 'xyz')
     expect(said(w)).toBe('No choice is called “xyz”')
+    expect(w.get('[role=listbox]').text()).toBe('No choice is called “xyz”')
     entries.mockRejectedValueOnce(new Error('down'))
     await search(w, 'hall')
     expect(w.get('[role=alert]').text()).toContain('The search failed.')
-    await w.get('[role=alert] button').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Try again')!.trigger('click')
     await flushPromises()
+    expect(w.find('[role=alert]').exists()).toBe(false)
     expect(options(w)).toHaveLength(20)
+    w.unmount()
+  })
+
+  it('says so when a search finds only what is chosen', async () => {
+    const w = await show([slug(0)], { multiple: true })
+    await search(w, venue(0).name)
+    expect(options(w)).toEqual([])
+    expect(said(w)).toBe('What matches is chosen already')
+    w.unmount()
+  })
+
+  it('drops a slow answer to an older question', async () => {
+    const w = await show(undefined)
+    await enter(w)
+    let late!: (page: { entries: ListEntry[]; total: number }) => void
+    entries.mockImplementationOnce(() => new Promise((done) => (late = done)))
+    await search(w, 'hall-1')
+    await search(w, 'xyz')
+    late({ entries: store.slice(0, 2), total: 2 })
+    await flushPromises()
+    expect(options(w)).toEqual([])
+    expect(said(w)).toBe('No choice is called “xyz”')
+    w.unmount()
+  })
+
+  it('is named by the label of the field, and says that it is required', async () => {
+    const w = await show(undefined, { required: true })
+    expect(box(w).attributes('aria-labelledby')).toBe('l')
+    expect(box(w).attributes('aria-required')).toBe('true')
+    w.unmount()
+    const free = await show(undefined)
+    expect(box(free).attributes('aria-required')).toBeUndefined()
+    free.unmount()
+  })
+
+  it('keeps its own Undo while a search is typed', async () => {
+    const w = await show(undefined)
+    expect(box(w).element.closest('[data-own-undo]')).not.toBeNull()
     w.unmount()
   })
 })

@@ -81,7 +81,7 @@ One picker chooses what a link field, a link in a text and a reference point to:
   while it is written, and Cancel puts back what was there; a page or a file is stored when it is
   chosen. `LinkField` and `ReferenceField` show what is chosen with `TargetRow`.
 - `components/editor/TargetSearch.vue` — the search box and its results. `GTAutocomplete`
-  can show the same suggestions, but not a search that failed or what to do when nothing is found.
+  can show the same suggestions, but not what to do when nothing is found, and its results lie over the page.
 - `composables/useTargets.ts` — the documents behind the ids. `ComponentPanel` asks for all of a
   document's when it opens, in one call, so a field says at once that its target is deleted or not
   published. While that is not known, nothing is claimed.
@@ -114,6 +114,9 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
   the zone under the box.
 - `app/utils/choices.ts` — the name of a typed choice: in the language of Studio, else in the main
   language, else its value.
+- `app/components/ChoicePicker.vue` — one or several choices from a list too long for a drop-down:
+  Grundtone's `GTItemPicker` with Studio's words. The server searches. A field on a page and the
+  default value of a field both use it.
 - `app/components/editor/ComponentPanel.vue` — the path, the buttons and the fields of the selected
   component. `ComponentList.vue` is a field that holds components, `LayersPanel.vue` the tree.
 - `app/components/editor/PageTree.vue` — the pages of the project. What was searched for, the

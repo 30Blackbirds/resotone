@@ -16,6 +16,7 @@ const NEEDS: { tag: string; attr: string; when?: RegExp }[] = [
   { tag: 'GTAlert', attr: 'close-label', when: /\bdismissible\b/ },
   { tag: 'GTCodeBlock', attr: 'failed-text', when: /(?<!:)\bcopyable\b/ },
   { tag: 'GTCopyBox', attr: 'copyTexts' },
+  ...['search-label', 'no-results-text', 'failed-text', 'retry-text', 'loading-text', 'more-text', 'remove-label', 'chosen-text', 'removed-text'].map((attr) => ({ tag: 'GTItemPicker', attr })),
   { tag: 'GTKbd', attr: 'key-names', when: /^(?![^]*aria-hidden="true")/ },
   { tag: 'GTPasswordInput', attr: 'show-label' },
   { tag: 'GTSearchField', attr: 'button-label' },
