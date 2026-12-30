@@ -3,6 +3,7 @@ package schema
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 	"time"
@@ -157,10 +158,12 @@ func (c *ruleCheck) fields(fields []Field, obj map[string]any, prefix string) {
 			case c.opt.SkipRequired:
 			case f.Required:
 				c.add(path, f.Name, "required", "is required")
+			// An empty list is not filled in, yet it is short of the fewest
+			// the field takes.
 			case f.Type == TypeBlocks && f.MinItems != nil && *f.MinItems > 0:
-				// An empty list is not filled in, yet it is short of the
-				// fewest the field takes.
 				c.blocks(f, []any{}, path)
+			case f.Type == TypeAsset:
+				c.fileCount(f, v, path)
 			}
 			continue
 		}
@@ -352,7 +355,39 @@ func (c *ruleCheck) isChoice(f Field, s string) bool {
 	return c.opt.Lookups == nil || c.opt.Lookups.ListHas(f.List, s)
 }
 
+// fileCount checks how many files a field for several holds (US-R228). Numbers
+// that no list can meet are not a rule: they were stored when nothing read them.
+func (c *ruleCheck) fileCount(f Field, v any, path string) {
+	fewest, most := 0, math.MaxInt
+	if f.MinItems != nil {
+		fewest = *f.MinItems
+	}
+	if f.MaxItems != nil {
+		most = *f.MaxItems
+	}
+	if !f.Multiple || most < 0 || fewest > most {
+		return
+	}
+	n := 0
+	list, ok := v.([]any)
+	if !ok {
+		list = []any{v}
+	}
+	for _, el := range list {
+		if id, _ := assetValue(el); id != "" {
+			n++
+		}
+	}
+	if n < fewest {
+		c.add(path, f.Name, "minItems", "needs more files: %d missing (at least %d)", fewest-n, fewest)
+	}
+	if n > most {
+		c.add(path, f.Name, "maxItems", "has too many files: %d over (at most %d)", n-most, most)
+	}
+}
+
 func (c *ruleCheck) eachAsset(f Field, v any, path string) {
+	c.fileCount(f, v, path)
 	if arr, ok := v.([]any); ok {
 		for i, el := range arr {
 			c.asset(f, el, fmt.Sprintf("%s[%d]", path, i))

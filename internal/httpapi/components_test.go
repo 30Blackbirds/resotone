@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -1084,4 +1085,77 @@ func TestModelChangedIsAConflict(t *testing.T) {
 	if got := decodeInto[map[string]string](t, rec); rec.Code != http.StatusConflict || got["code"] != "model_changed" || got["error"] == "" {
 		t.Errorf("answer = %d %v", rec.Code, got)
 	}
+}
+
+// US-R228: a page with too few or too many files is saved as a draft, and is
+// not published, planned or changed live until the number fits.
+func TestFewestAndMostFiles(t *testing.T) {
+	e := newCompEnv(t)
+	ctx, tenant := context.Background(), uuid.MustParse(tenantA)
+	files := make([]string, 4)
+	for i := range files {
+		a, err := e.media.Upload(ctx, tenant, testfake.Album(i).Title+".png", "", []byte("\x89PNG\r\n\x1a\n"+strconv.Itoa(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[i] = a.ID.String()
+	}
+	e.createComp(t, "album", schema.KindContentType, map[string]any{"name": "covers", "type": "asset", "multiple": true, "minItems": 2, "maxItems": 3})
+	d := e.createDoc(t, "album", "a", map[string]any{"covers": files[:1]})
+	path := "/api/v1/documents/" + d.ID.String()
+	send := func(method, to string, body any) *httptest.ResponseRecorder {
+		return do(t, e.h, method, path+to, tenantA, body)
+	}
+	refused := func(rec *httptest.ResponseRecorder, what, message string) {
+		t.Helper()
+		wantStatus(t, rec, http.StatusUnprocessableEntity, what)
+		if ps := decodeInto[struct{ Problems []schema.Problem }](t, rec).Problems; len(ps) != 1 || ps[0].Message != message {
+			t.Errorf("%s: problems = %+v, want %q", what, ps, message)
+		}
+	}
+	covers := func(n int) map[string]any { return map[string]any{"body": map[string]any{"covers": files[:n]}} }
+	at := map[string]any{"publishAt": time.Now().Add(time.Hour)}
+	const few, many = "covers needs more files: 1 missing (at least 2)", "covers has too many files: 1 over (at most 3)"
+
+	refused(send(http.MethodPost, "/publish", nil), "publish with too few", few)
+	refused(send(http.MethodPost, "/schedule", at), "plan with too few", few)
+	wantStatus(t, send(http.MethodPut, "/draft", covers(4)), http.StatusOK, "save a draft with too many")
+	refused(send(http.MethodPost, "/publish", nil), "publish with too many", many)
+	wantStatus(t, send(http.MethodPut, "/draft", covers(2)), http.StatusOK, "save a draft that fits")
+	wantStatus(t, send(http.MethodPost, "/schedule", at), http.StatusCreated, "plan what fits")
+
+	// The number is checked again when the time comes.
+	wantStatus(t, send(http.MethodPut, "/draft", covers(1)), http.StatusOK, "take a file away")
+	run, err := e.docs.RunDueSchedules(ScheduleContext(ctx, e.regs), time.Now().Add(2*time.Hour), ScheduleCheck(Deps{Store: e.docs, Schemas: e.regs, Media: e.media}))
+	if err != nil || run.Published != 0 {
+		t.Fatalf("run = %+v, %v; want nothing published", run, err)
+	}
+	wantStatus(t, send(http.MethodPut, "/draft", covers(3)), http.StatusOK, "add files")
+	wantStatus(t, send(http.MethodPost, "/publish", nil), http.StatusOK, "publish what fits")
+	refused(send(http.MethodPut, "", covers(4)), "change the live page", many)
+	wantStatus(t, do(t, e.h, http.MethodGet, "/api/v1/content/album/a", tenantA, nil), http.StatusOK, "it is still live")
+}
+
+// Numbers of files that were stored before they were a rule: the component can
+// still be changed, and its page is still served.
+func TestStoredFileCountsDoNotBlockOtherChanges(t *testing.T) {
+	e := newCompEnv(t)
+	number := func(n int) *int { return &n }
+	old := schema.Component{ID: uuid.New(), Name: "album", Kind: schema.KindContentType, Version: 1, Fields: []schema.Field{
+		{Name: "cover", Type: schema.TypeAsset, MinItems: number(2)},
+		{Name: "covers", Type: schema.TypeAsset, Multiple: true, MinItems: number(5), MaxItems: number(1)},
+	}}
+	e.svc.Store.(*components.MemoryStore).Put(uuid.MustParse(tenantA), old)
+	d := e.createDoc(t, "album", "a", map[string]any{})
+	wantStatus(t, do(t, e.h, http.MethodPost, "/api/v1/documents/"+d.ID.String()+"/publish", tenantA, nil), http.StatusOK, "publish")
+	path := "/api/v1/components/" + old.ID.String()
+	fields := func(help string, most int) map[string]any {
+		return map[string]any{"version": 1, "fields": []any{
+			map[string]any{"name": "cover", "type": "asset", "minItems": 2, "help": help},
+			map[string]any{"name": "covers", "type": "asset", "multiple": true, "minItems": 5, "maxItems": most},
+		}}
+	}
+	wantStatus(t, do(t, e.h, http.MethodPut, path, tenantA, fields("", 2)), http.StatusUnprocessableEntity, "change a number to one that does not fit")
+	wantStatus(t, do(t, e.h, http.MethodPut, path, tenantA, fields(testfake.Text(0), 1)), http.StatusOK, "change the help text")
+	wantStatus(t, do(t, e.h, http.MethodGet, "/api/v1/content/album/a", tenantA, nil), http.StatusOK, "the page is live")
 }

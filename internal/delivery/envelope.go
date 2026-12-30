@@ -24,12 +24,18 @@ type AssetResolver interface {
 // fields are resolved to the requested locale (LocaleFallback flags any fallback
 // to the default locale); asset ids are expanded to CDN URLs.
 type Envelope struct {
-	ID          string     `json:"id"`
-	Type        string     `json:"type"`
-	Slug        string     `json:"slug"`
-	Locale      string     `json:"locale"`
-	Version     int        `json:"version"`
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Slug    string `json:"slug"`
+	Locale  string `json:"locale"`
+	Version int    `json:"version"`
+	// Status is "published" for published content. A preview also says "draft",
+	// and "changed" for a live document with a draft on top.
+	Status      string     `json:"status"`
 	PublishedAt *time.Time `json:"publishedAt,omitempty"`
+	// UpdatedAt is when what is delivered was last changed: the published
+	// content, or in a preview the draft. Left out when nothing is saved yet.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 	// Tags are the technical names of the document's tags (US-R263); left
 	// out when it has none.
 	Tags           []string         `json:"tags,omitempty"`
@@ -81,7 +87,10 @@ func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 	env := Envelope{
 		ID: doc.ID.String(), Type: doc.Type, Slug: doc.Slug,
 		Locale: locale, Version: doc.Version, PublishedAt: doc.PublishedAt,
-		Tags: doc.Tags, Data: map[string]any{},
+		Status: doc.EditorStatus(), Tags: doc.Tags, Data: map[string]any{},
+	}
+	if !doc.UpdatedAt.IsZero() {
+		env.UpdatedAt = &doc.UpdatedAt
 	}
 	var body map[string]any
 	if err := json.Unmarshal(doc.Body, &body); err != nil {

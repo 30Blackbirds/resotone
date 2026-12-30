@@ -636,7 +636,7 @@ func (h *Handlers) documentJSON(w http.ResponseWriter, r *http.Request) {
 		}
 		doc = content.Document{
 			ID: d.ID, TenantID: tid, Dataset: content.DefaultDataset, Type: d.Type, Slug: d.Slug, Title: d.Title,
-			Body: d.Body, Status: content.StatusDraft, Version: d.Version, PublishedAt: d.PublishedAt,
+			Body: d.Body, Status: d.Status, Version: d.Version, PublishedAt: d.PublishedAt,
 			CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
 		}
 	case "published":

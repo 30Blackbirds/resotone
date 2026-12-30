@@ -61,6 +61,11 @@ func TestCheckComponentFieldSettings(t *testing.T) {
 		{"asset kinds ok", Field{Name: "t", Type: TypeAsset, AssetKinds: []string{AssetImages, AssetAudio}}, nil},
 		{"asset kind unknown", Field{Name: "t", Type: TypeAsset, AssetKinds: []string{"fonts"}}, []string{"t assetKinds"}},
 		{"asset kinds empty", Field{Name: "t", Type: TypeAsset, AssetKinds: []string{}}, []string{"t assetKinds"}},
+		{"asset fewest and most", Field{Name: "t", Type: TypeAsset, Multiple: true, MinItems: intp(0), MaxItems: intp(3)}, nil},
+		{"asset negative count", Field{Name: "t", Type: TypeAsset, Multiple: true, MinItems: intp(-1)}, []string{"t minItems"}},
+		{"asset fewest above most", Field{Name: "t", Type: TypeAsset, Multiple: true, MinItems: intp(3), MaxItems: intp(1)}, []string{"t minItems"}},
+		{"asset for one file, fewest", Field{Name: "t", Type: TypeAsset, MinItems: intp(1)}, []string{"t minItems"}},
+		{"asset for one file, most", Field{Name: "t", Type: TypeAsset, MaxItems: intp(1)}, []string{"t minItems"}},
 		{"enum ok", Field{Name: "t", Type: TypeEnum, Options: []string{"a", "b"}}, nil},
 		{"enum no options", Field{Name: "t", Type: TypeEnum}, []string{"t options"}},
 		{"enum repeated option", Field{Name: "t", Type: TypeEnum, Options: []string{"a", "a"}}, []string{"t options"}},
@@ -321,5 +326,38 @@ func TestSettingsErrorMessage(t *testing.T) {
 	want := "schema: invalid component: a name is required; n the smallest value is larger than the largest"
 	if err.Error() != want {
 		t.Fatalf("Error() = %q\nwant      %q", err.Error(), want)
+	}
+}
+
+// US-R228: the fewest and most files could be stored on any asset field before
+// they were a rule. What is stored is let through as long as it is unchanged.
+func TestStoredFileCountsAreLetThrough(t *testing.T) {
+	id := uuid.New()
+	files := func(several bool, fewest, most *int, help string) Field {
+		return Field{Name: "photos", Type: TypeAsset, Multiple: several, MinItems: fewest, MaxItems: most, Help: help}
+	}
+	tests := map[string]struct {
+		stored, saved Field
+		ok            bool
+	}{
+		"one file, another setting changed":        {files(false, intp(2), intp(1), ""), files(false, intp(2), intp(1), "x"), true},
+		"several, another setting changed":         {files(true, intp(-1), nil, ""), files(true, intp(-1), nil, "x"), true},
+		"one file, a number changed":               {files(false, nil, intp(1), ""), files(false, nil, intp(2), ""), false},
+		"several, a number changed to another bad": {files(true, intp(5), intp(1), ""), files(true, intp(4), intp(1), ""), false},
+		"one file becomes several, numbers bad":    {files(false, intp(5), intp(1), ""), files(true, intp(5), intp(1), ""), false},
+		"one file becomes several, numbers fit":    {files(false, intp(1), intp(5), ""), files(true, intp(1), intp(5), ""), true},
+		"several becomes one, numbers kept":        {files(true, intp(1), intp(5), ""), files(false, intp(1), intp(5), ""), false},
+		"several becomes one, numbers gone":        {files(true, intp(1), intp(5), ""), files(false, nil, nil, ""), true},
+		"another type before":                      {Field{Name: "photos", Type: TypeBlocks, MinItems: intp(1)}, files(false, intp(1), nil, ""), false},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			c := Component{ID: id, Name: "album", Kind: KindContentType, Fields: []Field{tc.stored}}
+			next := c
+			next.Fields = []Field{tc.saved}
+			if err := CheckComponent([]Component{c}, next); (err == nil) != tc.ok {
+				t.Errorf("err = %v, want ok %t", err, tc.ok)
+			}
+		})
 	}
 }

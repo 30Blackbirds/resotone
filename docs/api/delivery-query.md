@@ -134,8 +134,8 @@ a filter before paging deep.
 
 Without `fields`, a list item is a summary (`id`, `slug`, `type`, `title`, `updatedAt`, and a
 few optional properties), and a site that needs more fetches each document. With `fields`, an
-item is **the document's envelope** — `id`, `type`, `slug`, `locale`, `version`, `publishedAt`,
-`data`, `components` — exactly as `GET /delivery/v1/{type}/{slug}` returns it, with `data` and
+item is **the document's envelope** — `id`, `type`, `slug`, `locale`, `status`, `updatedAt`,
+`version`, `publishedAt`, `data`, `components` — exactly as `GET /delivery/v1/{type}/{slug}` returns it, with `data` and
 `components` limited to the fields named. One request then carries what the page needs.
 
 ```text
@@ -146,7 +146,7 @@ fields=*                             every field: the whole document
 ```
 
 * A name is a top-level field of the type, or `title`. `id`, `type`, `slug`, `locale`,
-  `version` and `publishedAt` are always present and are not selected.
+  `version`, `status`, `updatedAt` and `publishedAt` are always present and are not selected.
 * A dotted path selects inside the items of an array of objects; the items keep their `_key`
   and `_type`. Naming the whole field and a path into it keeps the whole field.
 * A name the schema does not declare is a `400`. At most 50 names, 1024 bytes.
@@ -166,6 +166,7 @@ route returns:
 "category": {
   "ref": { "type": "category", "id": "0b7c…", "slug": "news" },
   "document": { "id": "0b7c…", "type": "category", "slug": "news", "locale": "da",
+                "status": "published", "updatedAt": "…",
                 "version": 3, "publishedAt": "…", "data": { "title": "News", "label": "News" } }
 }
 ```

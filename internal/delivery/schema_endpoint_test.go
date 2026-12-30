@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -54,8 +55,9 @@ func (e modelEnv) component(t *testing.T, project uuid.UUID, name string, kind s
 }
 
 type deliveredModel struct {
-	Version       string `json:"version"`
-	DefaultLocale string `json:"defaultLocale"`
+	Version       string   `json:"version"`
+	DefaultLocale string   `json:"defaultLocale"`
+	Languages     []string `json:"languages"`
 	Components    []struct {
 		Name   string         `json:"name"`
 		Kind   schema.Kind    `json:"kind"`
@@ -92,7 +94,7 @@ func TestDeliverySchemaOfAnEmptyProject(t *testing.T) {
 		t.Fatalf("components = %s, want [] (not null)", got)
 	}
 	m, _ := schemaOf(t, e.h, tenantA)
-	if m.Version == "" || m.DefaultLocale != DefaultLocale || len(m.DocTypes) != 0 || len(m.Blocks) != 0 {
+	if m.Version == "" || m.DefaultLocale != DefaultLocale || !slices.Equal(m.Languages, []string{DefaultLocale}) || len(m.DocTypes) != 0 || len(m.Blocks) != 0 {
 		t.Fatalf("empty model = %+v", m)
 	}
 }
@@ -382,5 +384,32 @@ func TestDeliverySchemaDoesNotNameChoices(t *testing.T) {
 	}
 	if model, _ := e.svc.Get(context.Background(), tenantA, c.ID); model.Fields[0].OptionNames["lp"]["en"] != "Vinyl LP" {
 		t.Error("answering a site took the names from the stored component")
+	}
+}
+
+// The languages are the project's own, and changing them moves the ETag but not
+// the version of the model.
+func TestDeliverySchemaTellsTheLanguages(t *testing.T) {
+	languages := map[uuid.UUID][]string{tenantA: {"en"}, tenantB: {"en", "fr"}}
+	var failed error
+	h := NewRouter(Deps{
+		Store: content.NewMemoryStore(), Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true, DefaultLocale: "en",
+		Languages: func(_ context.Context, project uuid.UUID) ([]string, error) { return languages[project], failed },
+	})
+	before, etag := schemaOf(t, h, tenantA)
+	languages[tenantA] = []string{"en", "da"}
+	after, moved := schemaOf(t, h, tenantA)
+	if !slices.Equal(before.Languages, []string{"en"}) || !slices.Equal(after.Languages, []string{"en", "da"}) || after.DefaultLocale != "en" {
+		t.Errorf("languages = %v, then %v, default %s", before.Languages, after.Languages, after.DefaultLocale)
+	}
+	if after.Version != before.Version || moved == etag {
+		t.Errorf("version %s then %s, ETag %s then %s; want the same version and another ETag", before.Version, after.Version, etag, moved)
+	}
+	if other, _ := schemaOf(t, h, tenantB); !slices.Equal(other.Languages, []string{"en", "fr"}) {
+		t.Errorf("the other project's languages = %v", other.Languages)
+	}
+	failed = errors.New("dial 10.0.0.9")
+	if rec := get(h, "/delivery/v1/schema", "", tenantA.String()); rec.Code != http.StatusInternalServerError || bytes.Contains(rec.Body.Bytes(), []byte("10.0.0.9")) {
+		t.Errorf("languages that cannot be read = %d %s", rec.Code, rec.Body)
 	}
 }

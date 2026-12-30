@@ -490,3 +490,52 @@ func TestRichTextFormatting(t *testing.T) {
 		t.Errorf("unset formatting reported: %v", ps)
 	}
 }
+
+// US-R228: a field for several files says how many are missing or too many.
+func TestCheckRulesFileCount(t *testing.T) {
+	photos := func(fewest, most *int) Field {
+		return Field{Name: "photos", Type: TypeAsset, Multiple: true, MinItems: fewest, MaxItems: most}
+	}
+	one := photos(intp(2), intp(0))
+	one.Multiple = false
+	required := photos(intp(2), nil)
+	required.Required = true
+	draft := RuleOptions{SkipRequired: true}
+	tests := map[string]struct {
+		f    Field
+		body string
+		opt  RuleOptions
+		want string
+	}{
+		"too few":                  {photos(intp(3), nil), `{"photos":["a"]}`, RuleOptions{}, "minItems photos needs more files: 2 missing (at least 3)"},
+		"none, not required":       {photos(intp(1), nil), `{}`, RuleOptions{}, "minItems photos needs more files: 1 missing (at least 1)"},
+		"an empty list":            {photos(intp(1), nil), `{"photos":[]}`, RuleOptions{}, "minItems photos needs more files: 1 missing (at least 1)"},
+		"none, required":           {required, `{}`, RuleOptions{}, "required photos is required"},
+		"too many":                 {photos(nil, intp(1)), `{"photos":["a","b",{"asset":"c"}]}`, RuleOptions{}, "maxItems photos has too many files: 2 over (at most 1)"},
+		"a place without a file":   {photos(intp(2), intp(2)), `{"photos":["a","",{"asset":"b"},{"alt":"x"}]}`, RuleOptions{}, ""},
+		"one file from before":     {photos(intp(2), nil), `{"photos":"a"}`, RuleOptions{}, "minItems photos needs more files: 1 missing (at least 2)"},
+		"no numbers":               {photos(nil, nil), `{"photos":["a","b"]}`, RuleOptions{}, ""},
+		"while typing, none yet":   {photos(intp(1), nil), `{}`, draft, ""},
+		"while typing, too many":   {photos(nil, intp(1)), `{"photos":["a","b"]}`, draft, "maxItems photos has too many files: 1 over (at most 1)"},
+		"one file: no rule":        {one, `{"photos":"a"}`, RuleOptions{}, ""},
+		"numbers nothing can meet": {photos(intp(3), intp(1)), `{"photos":["a","b"]}`, RuleOptions{}, ""},
+		"a most below zero":        {photos(nil, intp(-1)), `{"photos":["a"]}`, RuleOptions{}, ""},
+		"a fewest below zero":      {photos(intp(-1), nil), `{}`, RuleOptions{}, ""},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := Build([]Component{{Name: "album", Kind: KindContentType, Fields: []Field{tc.f}}})
+			ps, err := CheckRules(r, "album", json.RawMessage(tc.body), tc.opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, p := range ps {
+				got = append(got, p.Rule+" "+p.Message)
+			}
+			if s := strings.Join(got, "; "); s != tc.want {
+				t.Errorf("problems = %q, want %q", s, tc.want)
+			}
+		})
+	}
+}

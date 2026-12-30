@@ -31,6 +31,7 @@ const keyedPreviewSecret = "preview-secret-for-tests"
 // "wip" was never published.
 type keyedAPI struct {
 	h         http.Handler
+	docs      *content.MemoryStore
 	keys      *users.MemoryStore
 	published map[uuid.UUID]string
 	preview   map[uuid.UUID]string
@@ -47,7 +48,7 @@ func newKeyed(t *testing.T) keyedAPI {
 	ctx := context.Background()
 	s := content.NewMemoryStore()
 	k := keyedAPI{
-		keys: users.NewMemoryStore(), published: map[uuid.UUID]string{}, preview: map[uuid.UUID]string{},
+		docs: s, keys: users.NewMemoryStore(), published: map[uuid.UUID]string{}, preview: map[uuid.UUID]string{},
 		ids: map[uuid.UUID]map[string]uuid.UUID{}, keyIDs: map[uuid.UUID]uuid.UUID{}, logs: &bytes.Buffer{},
 	}
 	must := func(err error) {
@@ -370,5 +371,101 @@ func TestWrongDeliveryKeysAreCountedForTheRealAddress(t *testing.T) {
 	}
 	if rec := l.from("10.0.0.2", "198.51.100.0", "wrong"); rec.Code != http.StatusTooManyRequests {
 		t.Errorf("the same client behind the proxy = %d, want 429", rec.Code)
+	}
+}
+
+// told is the status and the time an answer gives, of a document or of the
+// first in a list.
+func told(t *testing.T, h http.Handler, path, key string) (string, time.Time) {
+	t.Helper()
+	rec := get(h, path, key, "")
+	var out struct {
+		Envelope
+		Items []Envelope `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%s = %d %s", path, rec.Code, rec.Body)
+	}
+	env := out.Envelope
+	if len(out.Items) > 0 {
+		env = out.Items[0]
+	}
+	if env.UpdatedAt == nil {
+		t.Fatalf("%s has no updatedAt: %s", path, rec.Body)
+	}
+	return env.Status, *env.UpdatedAt
+}
+
+// US-R365 AC-1: published content is "published", with the time it was last
+// changed, whatever is saved in the draft and whichever route reads it.
+func TestPublishedAnswerTellsStatusAndTimeOfWhatIsLive(t *testing.T) {
+	k := newKeyed(t)
+	id := k.ids[tenantA]["tour"]
+	live, err := k.docs.Get(t.Context(), tenantA, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(when string) {
+		t.Helper()
+		for _, key := range []string{k.published[tenantA], k.preview[tenantA]} {
+			for _, path := range []string{"/delivery/v1/post/tour", "/delivery/v1/by-id/post/" + id.String(), "/delivery/v1/post?fields=title"} {
+				if status, at := told(t, k.h, path, key); status != "published" || !at.Equal(live.UpdatedAt) {
+					t.Errorf("%s: %s = %s %s, want published %s", when, path, status, at, live.UpdatedAt)
+				}
+			}
+		}
+		if status, at := told(t, k.h, "/delivery/v1/post/tour?draft=true", k.published[tenantA]); status != "published" || !at.Equal(live.UpdatedAt) {
+			t.Errorf("%s: a published key that asks for the draft is told %s %s", when, status, at)
+		}
+	}
+	read("with a draft")
+	title := draftTitle(3)
+	if _, err := k.docs.SaveDraft(t.Context(), tenantA, id, content.DraftInput{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	read("the draft saved again")
+	if _, err := k.docs.Discard(t.Context(), tenantA, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	read("the draft discarded")
+	if _, err := k.docs.SaveDraft(t.Context(), tenantA, id, content.DraftInput{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.docs.PublishDraft(t.Context(), tenantA, id, nil, content.ActionPublished); err != nil {
+		t.Fatal(err)
+	}
+	if status, at := told(t, k.h, "/delivery/v1/post/"+"tour", k.published[tenantA]); status != "published" || !at.After(live.UpdatedAt) {
+		t.Errorf("after a publish = %s %s, want a later time than %s", status, at, live.UpdatedAt)
+	}
+}
+
+// A preview tells what is saved: that a live document has changes, and when
+// they were saved.
+func TestPreviewAnswerTellsStatusAndTimeOfTheDraft(t *testing.T) {
+	k := newKeyed(t)
+	live, err := k.docs.Get(t.Context(), tenantA, k.ids[tenantA]["tour"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		"/delivery/v1/post/tour?draft=true":                                               "changed",
+		"/delivery/v1/by-id/post/" + live.ID.String() + "?draft=true":                     "changed",
+		"/delivery/v1/preview/post/tour-next?token=" + previewToken(tenantA, "tour-next"): "changed",
+		"/delivery/v1/post/wip?draft=true":                                                "draft",
+	} {
+		if status, at := told(t, k.h, path, k.preview[tenantA]); status != want || !at.After(live.UpdatedAt) {
+			t.Errorf("%s = %s %s, want %s after %s", path, status, at, want, live.UpdatedAt)
+		}
+	}
+}
+
+// US-R368 AC-5: a key of either kind reads the content model.
+func TestBothKeysReadTheSchema(t *testing.T) {
+	k := newKeyed(t)
+	for _, key := range []string{k.published[tenantA], k.preview[tenantA]} {
+		rec := get(k.h, "/delivery/v1/schema", key, "")
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"docTypes":{`) || !strings.Contains(rec.Body.String(), `"post"`) {
+			t.Errorf("schema = %d %s", rec.Code, rec.Body)
+		}
 	}
 }

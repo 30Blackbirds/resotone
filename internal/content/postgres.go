@@ -254,12 +254,15 @@ func (s *PostgresStore) savedDocument(ctx context.Context, tenantID uuid.UUID, w
 		row := tx.QueryRow(ctx, `
 			select d.id, d.tenant_id, d.dataset, d.type, coalesce(dr.slug, d.slug), coalesce(dr.title, d.title),
 			       coalesce(dr.body, d.body), d.status, d.version, d.published_at, d.created_at,
-			       coalesce(dr.updated_at, d.updated_at), d.deleted_at, d.tags, d.folder_id
+			       coalesce(dr.updated_at, d.updated_at), d.deleted_at, d.tags, d.folder_id,
+			       dr.document_id is not null
 			from resonans_app.documents d
 			left join resonans_app.document_drafts dr on dr.tenant_id = d.tenant_id and dr.document_id = d.id
 			where d.dataset = $1 and d.deleted_at is null and `+where, append([]any{DefaultDataset}, args...)...)
+		var hasDraft bool
 		var scanErr error
-		d, scanErr = scanDocRow(ctx, row)
+		d, scanErr = scanDocRow(ctx, row, &hasDraft)
+		d.HasDraft = hasDraft
 		return scanErr
 	})
 	return d, err
@@ -401,20 +404,21 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-func scanDoc(ctx context.Context, sc scanner) (Document, error) {
+// scanDoc reads documentColumns, and into more the columns after them.
+func scanDoc(ctx context.Context, sc scanner, more ...any) (Document, error) {
 	var d Document
-	if err := sc.Scan(
+	if err := sc.Scan(append([]any{
 		&d.ID, &d.TenantID, &d.Dataset, &d.Type, &d.Slug, &d.Title,
 		&d.Body, &d.Status, &d.Version, &d.PublishedAt, &d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Tags, &d.FolderID,
-	); err != nil {
+	}, more...)...); err != nil {
 		return Document{}, err
 	}
 	d.Body = readBody(ctx, d.Type, d.Body)
 	return d, nil
 }
 
-func scanDocRow(ctx context.Context, row pgx.Row) (Document, error) {
-	d, err := scanDoc(ctx, row)
+func scanDocRow(ctx context.Context, row pgx.Row, more ...any) (Document, error) {
+	d, err := scanDoc(ctx, row, more...)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Document{}, ErrNotFound

@@ -490,6 +490,16 @@ components:
           type: boolean
           description: Asset fields. An image needs alt text before it can be used here. The
             project's own rule is a floor; this can only add to it.
+        minItems:
+          type: integer
+          minimum: 0
+          description: Components fields, and asset fields with `multiple`. The fewest a document
+            must hold to be published. A draft is saved with any number.
+        maxItems:
+          type: integer
+          minimum: 0
+          description: The most, as `minItems`. Both are refused on an asset field for one file, and
+            when the fewest is more than the most.
         renamedFrom:
           type: string
           description: On save only. The field's previous name; its values move with it.
@@ -847,7 +857,7 @@ components:
         resolved to the requested locale and asset ids expanded to URLs; `components` is the doc type's
         block field. The property list is checked against the server's type by a test.
       type: object
-      required: [id, type, slug, locale, version, data]
+      required: [id, type, slug, locale, version, status, data]
       additionalProperties: false
       properties:
         id:
@@ -861,9 +871,22 @@ components:
           type: string
         version:
           type: integer
+        status:
+          type: string
+          enum: [published, changed, draft]
+          description: Published content is always `published`. A preview tells what is saved,
+            `draft` for a document that is not live and `changed` for a live one whose draft differs
+            from it.
         publishedAt:
           type: string
           format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the content in this answer was last changed. For published content that is
+            its last publish, a direct change of the live document or a restore from the bin; in a
+            preview it is the last save. A change of the content model, or of a file or page that is
+            pointed to, does not move it; the ETag does. Left out for a document that is not saved.
         tags:
           type: array
           description: The technical names of the document's tags; left out when it has none.
@@ -1053,14 +1076,21 @@ components:
             selects, ignoring `limit`, `offset` and `cursor`.
     DeliverySchema:
       type: object
-      required: [version, defaultLocale, components, docTypes, blocks]
+      required: [version, defaultLocale, languages, components, docTypes, blocks]
       additionalProperties: false
       properties:
         version:
           type: string
-          description: Changes whenever the model does.
+          description: Changes whenever the model does. The languages are not part of it.
         defaultLocale:
           type: string
+          description: The language a field falls back to, the same for every project.
+        languages:
+          type: array
+          minItems: 1
+          items: {type: string}
+          description: The project's languages, for `locale`, its main one first. That is `defaultLocale` when
+            the project has it.
         components:
           type: array
           items:

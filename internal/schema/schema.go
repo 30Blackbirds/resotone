@@ -106,8 +106,8 @@ type Field struct {
 	Multiple   bool     `yaml:"multiple" json:"multiple,omitempty"`     // asset: a gallery; enum: several choices
 	Display    string   `yaml:"display" json:"display,omitempty"`       // enum: dropdown, radio, checkboxes
 
-	MinItems *int `yaml:"minItems" json:"minItems,omitempty"` // blocks: fewest
-	MaxItems *int `yaml:"maxItems" json:"maxItems,omitempty"` // blocks: most
+	MinItems *int `yaml:"minItems" json:"minItems,omitempty"` // blocks, asset with several files: fewest
+	MaxItems *int `yaml:"maxItems" json:"maxItems,omitempty"` // blocks, asset with several files: most
 
 	Component string   `yaml:"component" json:"component,omitempty"` // component: the one component
 	Refs      []string `yaml:"refs" json:"refs,omitempty"`           // reference: allowed content types

@@ -226,6 +226,7 @@ func (s *MemoryStore) GetDraft(ctx context.Context, tenantID, id uuid.UUID) (Doc
 func (s *MemoryStore) saved(ctx context.Context, d Document) Document {
 	c := readDoc(ctx, d)
 	if dr, ok := s.drafts[d.ID]; ok {
+		c.HasDraft = true
 		c.Title, c.Slug, c.Body, c.UpdatedAt = dr.Title, dr.Slug, readBody(ctx, d.Type, append(json.RawMessage(nil), dr.Body...)), dr.UpdatedAt
 	}
 	return c

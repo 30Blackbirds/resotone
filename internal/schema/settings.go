@@ -58,7 +58,8 @@ func CheckComponent(all []Component, c Component) error {
 // Two settings were once saved without a check: a default that is not in the
 // field's list, and a site nothing can be embedded from. They are refused when
 // they are new or changed, so a component that already has one can be saved. So
-// is a default date outside its range, which another time zone can cause.
+// is a default date outside its range, which another time zone can cause, and a
+// number of files that no field or list can meet, from before it was a rule.
 func CheckSettings(all []Component, c Component, in SettingsInputs) error {
 	k := settingsCheck{byName: map[string][]Component{}, stored: map[string]Field{}, in: in}
 	for _, o := range all {
@@ -163,6 +164,7 @@ func (k *settingsCheck) typeSettings(f Field) {
 		if f.AssetKinds != nil && len(f.AssetKinds) == 0 {
 			k.add(f.Name, "assetKinds", "at least one kind of file must be allowed")
 		}
+		k.files(f)
 	case TypeEnum:
 		k.choices(f)
 	case TypeLink:
@@ -320,6 +322,26 @@ func (k *settingsCheck) blocks(f Field) {
 			k.add(f.Name, "allow", "%q is not a nestable or universal component", name)
 		}
 	}
+	k.counts(f)
+}
+
+// files checks the fewest and most files. What is stored already is let through:
+// it could be saved before the numbers meant anything.
+func (k *settingsCheck) files(f Field) {
+	was := k.was(f)
+	if was.Type == TypeAsset && was.Multiple == f.Multiple && equal(was.MinItems, f.MinItems) && equal(was.MaxItems, f.MaxItems) {
+		return
+	}
+	if !f.Multiple && (f.MinItems != nil || f.MaxItems != nil) {
+		k.add(f.Name, "minItems", "only a field for several files has a fewest and a most")
+		return
+	}
+	k.counts(f)
+}
+
+func equal(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
+
+func (k *settingsCheck) counts(f Field) {
 	if !nonNegative(f.MinItems) || !nonNegative(f.MaxItems) {
 		k.add(f.Name, "minItems", "a count cannot be negative")
 	}
