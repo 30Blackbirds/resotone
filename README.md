@@ -215,6 +215,8 @@ you use Bunny storage). With the bundled Postgres, a database dump looks like th
 docker compose exec -T postgres pg_dump -U resotone_migrator -Fc resotone > resotone.dump
 ```
 
+An [export](docs/project-export.md) of a project is not a backup: it cannot be imported.
+
 Back the asset volume up with whatever you already use for Docker volumes, and test a
 restore. Deleted assets keep their bytes (see [Deleting content](#deleting-content)).
 
@@ -376,6 +378,7 @@ a wrong optional one is logged as a warning, and its default is used.
 | `BUNNY_STORAGE_ZONE` | none | no | The storage zone. |
 | `BUNNY_STORAGE_KEY` | none | yes | The key to it. |
 | `BUNNY_CDN_BASE` | `PUBLIC_URL` | no | The address of the CDN in front. |
+| `RESONANS_MAX_UPLOAD_MB` | `50` | no | The largest file a project may choose to allow. |
 | `RESONANS_VARIANT_CACHE_MB` | `1024` | no | Room for resized images; `0` for none. |
 | `RESONANS_VARIANT_CACHE_DIR` | in the storage | no | Where they are kept. |
 | `RESONANS_VIDEO_PROVIDER` | none | no | `vimeo` turns on videos from Vimeo. |
@@ -988,7 +991,7 @@ Through the API the save is refused with a `409` (`confirm_removed`) that counts
 field and gives a `confirm` value; send that as the field's `confirmRemoved` to go on.
 `GET /api/v1/components/{id}/fields/{field}/choices` says which values are in use.
 
-**The time zone of a project.** Set under Settings, The site; empty from the start. Studio then
+**The time zone of a project.** Set under Project settings > Project; empty from the start. Studio then
 shows and reads every date with a time, and Publish later, on that clock and names it. Without one,
 each person sees their own time zone, which is named too. Stored times are instants and never
 change with it, and a planned page keeps its moment. The earliest and latest day of a date with a
@@ -1173,10 +1176,16 @@ the logout, and editors stay logged in with a message saying so.
    tenant claim still finds a project whose id it names. When your provider stops sending the
    claim, or the project you want is another one, send its id in the `X-Resotone-Project`
    header. API keys are not affected: a key belongs to its project.
-8. After migrating a database you manage yourself, run
+8. **Exports and duplicates of projects** came with migration 0060, which adds one table and
+   one column. With the `disk` storage each archive is kept beside the media files for seven
+   days, and a project duplicated with its content stores its media twice, so leave
+   [room for them](docs/project-export.md#for-the-operator). When several servers share the
+   database, duplicate no project until all of them are upgraded: an older one does not know
+   that a new project [is not ready](docs/project-duplicate.md#for-the-operator).
+9. After migrating a database you manage yourself, run
    [deploy/assert-rls-coverage.sql](deploy/assert-rls-coverage.sql) again. It now also
    checks the organisation, project and person tables.
-9. **ACTION REQUIRED when `RESONANS_DELIVERY_TOKEN` is set.** The delivery API accepts only
+10. **ACTION REQUIRED when `RESONANS_DELIVERY_TOKEN` is set.** The delivery API accepts only
    the projects' own [read-only keys](#read-only-keys-for-the-delivery-api). In this order:
    1. Make a key for each project: **Project settings > API keys > New key**, or
       `POST /api/v1/api-keys`. An MCP server that used the token needs one too, as
@@ -1495,7 +1504,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | Method | Route |
 | --- | --- |
 | `GET` | `/api/v1/schema` · `/api/v1/schema/{type}` |
-| `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview-addresses` · `/api/v1/settings/preview` · `/api/v1/settings/home` · `/api/v1/settings/locales` · `/api/v1/settings/time-zone` |
+| `GET` `PUT` | `/api/v1/settings` · `/api/v1/settings/preview-addresses` · `/api/v1/settings/preview` · `/api/v1/settings/home` · `/api/v1/settings/languages` · `/api/v1/settings/documents` · `/api/v1/settings/media` · `/api/v1/settings/locales` · `/api/v1/settings/time-zone` |
 | `GET` | `/api/v1/documents?type=&status=&deleted=` · `/api/v1/documents/{id}` |
 | `GET` | `/api/v1/content/{type}/{slug}` (the slug may have `/` in it) |
 | `GET` `POST` | `/api/v1/document-folders` |
@@ -1522,7 +1531,10 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `GET` `POST` | `/api/v1/webhooks` |
 | `GET` `PUT` `DELETE` | `/api/v1/webhooks/{id}` |
 | `GET` | `/api/v1/webhooks/{id}/deliveries?limit=` |
-| `POST` | `/api/v1/webhooks/{id}/test` |
+| `POST` | `/api/v1/webhooks/{id}/run` · `/api/v1/webhooks/{id}/retry` · `/api/v1/webhooks/{id}/test` · `/api/v1/webhooks/{id}/secret` |
+| `GET` | `/api/v1/webhook-status` · `/api/v1/site-builds` |
+| `GET` `POST` | `/api/v1/exports` · `GET /api/v1/exports/{id}/download` |
+| `GET` `POST` | `/api/v1/projects/{projectId}/duplicates` ([Duplicate a project](docs/project-duplicate.md)) |
 
 #### Webhook targets
 
@@ -1530,8 +1542,9 @@ Everything about webhooks in one place, with worked examples for a Vercel deploy
 GitHub `repository_dispatch`: [docs/webhooks.md](docs/webhooks.md). The short version follows.
 
 A webhook target is an address a tenant wants a request sent to when its content changes.
-The routes are admin only, reads included, because a deploy hook's address often carries its
-token.
+The routes are for Developers and Admins, reads included, because a deploy hook's address often
+carries its token. A Publisher can [start a build](docs/webhooks.md#sending-a-call-by-hand), and sees no
+address.
 
 ```json
 {
@@ -1550,25 +1563,28 @@ token.
 - `url`: absolute `https`, with a host, without credentials and without a fragment, and not
   an address the server may not send to ([Where a webhook may be sent](#where-a-webhook-may-be-sent)).
 - `events`: at least one of the three. `contentTypes`: empty or left out means every type.
-- `bodyMode`: `json`, `empty` for deploy hooks that ignore the body, or `github_dispatch`
-  for GitHub's `repository_dispatch` endpoint.
+- `bodyMode`: `empty` is a build hook, a plain POST that gets one call for all that changed within
+  a minute; `json` is signed JSON, one call for each change; `github_dispatch` is for GitHub's
+  `repository_dispatch` endpoint.
 - `secret` (for signing) and `headerValue` (one extra request header, for hooks that want a
   token) are **write-only**. They are encrypted before they are stored (AES-256-GCM, key from
   `RESONANS_WEBHOOK_KEY`) and no response returns them: a target shows `hasSecret`,
   `secretHint` and `headerHint`, which are the last four characters, or nothing for a value
-  shorter than 16.
+  shorter than 16. A new `json` target without a `secret` gets one that Resotone makes: it is in the
+  answer to that request, and to `POST /api/v1/webhooks/{id}/secret`, which makes a new one, and in
+  no other.
 - On `PUT`, every field is replaced by the body, except that a `secret` or `headerValue` left
   out stays as stored. `"secret": ""` removes the secret; an empty `headerName` removes the
-  header. Renaming the header needs its value again.
-- Without `RESONANS_WEBHOOK_KEY` a target with a `secret` or `headerValue` is a 409; targets
-  without them work. The key must be at least 32 characters, and a shorter one stops the boot.
+  header. Renaming the header needs its value again, and so does another host in the `url`.
+- Without `RESONANS_WEBHOOK_KEY` a target with a `secret` or `headerValue`, and so every new `json`
+  target, is a 409; the others work. The key must be at least 32 characters, and a shorter one stops the boot.
   With a different key the stored values cannot be read and have to be entered again.
 - A tenant can have 20 targets. Header names the sender sets itself (`Host`, `Content-Type`,
   `Idempotency-Key`, `X-Resotone-*` and the like) are refused.
 
-The Studio has the same under Settings → Webhooks, with each target's delivery log and a
-**Send test** button. `POST /api/v1/webhooks/{id}/test` queues an event of type `test` for one
-target, enabled or not; it is sent like any other event and its outcome is in the log.
+The Studio has the same under Project settings > Webhooks, with each target's last call, its log, and
+**Run now**, **Retry** and **Send a test**
+([Sending a call by hand](docs/webhooks.md#sending-a-call-by-hand)).
 
 **Events.** An event is a change to what the delivery API serves, except `draft_saved`, which a
 target gets only when it asks for it.
@@ -1596,13 +1612,14 @@ delivery per target that asked for it, so neither exists without the other.
   "locales": ["da", "en"],
   "version": 7,
   "editor": "5f0e...",
-  "occurredAt": "2026-01-02T03:04:05Z"
+  "occurredAt": "2026-01-02T03:04:05Z",
+  "status": "published"
 }
 ```
 
 It says what changed and holds none of the content: read the document through the API.
 `locales` are the languages the document has text in, `version` is the document's version
-after the change, and `editor` is the user's id in Resotone (the token subject where there is
+after the change, `status` is what the document then is, and `editor` is the user's id in Resotone (the token subject where there is
 no user record), never a name or an email. With `bodyMode: "empty"` the body is empty and the
 headers still say everything below. With `bodyMode: "github_dispatch"` the payload is wrapped
 as `{"event_type": "resotone_<type>", "client_payload": {...}}`.
@@ -1630,7 +1647,7 @@ body, and rows are kept for 30 days.
 
 ##### Where a webhook may be sent
 
-A target is written by a tenant's administrator, who is not the operator of the network the
+A target is written by a project's Developer or Admin, who is not the operator of the network the
 server runs in. So the server sends a webhook to a public address over https and to nothing
 else: not to itself, its database, a neighbour on a private network, or a cloud metadata
 endpoint.
@@ -1860,7 +1877,8 @@ does.
 
 Uploads are typed from their **content**, never from the filename or the client's
 `Content-Type`, against a short allowlist (PNG, JPEG, GIF, WebP, still AVIF, PDF, ZIP,
-MP3), up to 25 MiB. No `text/*` type is accepted, because an SVG or HTML file carrying a
+MP3), up to the size the project chose under Project settings > Media: 50 MB in a new project,
+25 MB in one from before there was a choice, and never more than `RESONANS_MAX_UPLOAD_MB`. No `text/*` type is accepted, because an SVG or HTML file carrying a
 script sniffs as `text/plain` and would then execute on the origin serving it.
 [docs/images.md](docs/images.md#what-can-be-uploaded) has the details and the SVG policy. `/_assets` re-derives the
 type from the bytes with the same allowlist on the way out, so a file that reached the

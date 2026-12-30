@@ -136,7 +136,7 @@ The delivery API is read-only and serves published documents. A preview key also
   - 403 role too low, no role, disabled user, unknown tenant scope.
   - 404 not found. Across projects always 404, never 403 or 409, so a caller cannot learn that an id exists elsewhere (`openapi.yaml`).
   - 409 conflict. A deleted document or asset is 409, not 404 ("in the bin" differs from "never existed"). 409 also for a version conflict: "document changed since that version; read it again" (`content.ErrVersionConflict`, optimistic concurrency on the version).
-  - 413 upload over 25 MiB (`maxUploadBytes`); request bodies are capped at 1 MiB (`decodeJSON`, unknown fields rejected).
+  - 413 upload over the project's largest file, which is never above `RESONANS_MAX_UPLOAD_MB`; request bodies are capped at 1 MiB (`decodeJSON`, unknown fields rejected).
   - 410 a link or an invitation that has expired or was used.
   - 422 a value that breaks a rule of the content model, a list, a tag or a schedule.
   - 429 too many requests, with `Retry-After`.
@@ -185,8 +185,11 @@ The delivery API is read-only and serves published documents. A preview key also
 - A scheduled publish is a row in `document_schedules` (`migrations/0030-document-drafts-schedules.sql`). Every process looks for due rows every 30 seconds, and the store makes sure each one runs once (`internal/content/schedule_runner.go`). A schedule that could not publish stays, with the reason.
 - Mail goes through an outbox table, is sent over SMTP and is retried after 1, 5 and 30 minutes, 2 hours and 6 hours (`internal/mail/outbox.go`). The log line names the mail by id and kind.
 
+**Measured: jobs of a project (`internal/jobs/`).**
+- Long work on a whole project is a row in `project_jobs` (`migrations/0060_project_jobs.sql`), one of a kind at a time in a project. Every process looks for one every 5 seconds and holds it with a lease of 2 minutes, which it renews. A job whose process died is taken up again, and fails after three attempts. The first kind is `export` (US-R318).
+
 **Gaps (redesign vs code).**
-- A publish within one minute is bundled into one call; "Run now" starts a build by hand; draft saved is an event (M10). The code has no bundling, no "Run now" distinct from the `test` event, and no `draft saved` event (docs/webhooks.md, "What is not there"). Build hook kind (plain POST) maps to body mode `empty`; "Signed JSON" maps to `json` with a secret. Not measured whether the names map one to one.
+- What happens within one minute is bundled into one call for a build hook; "Run now" starts a build by hand; draft saved is an event. The kinds are the body modes: a build hook is `empty`, Signed JSON is `json` with a secret, and a GitHub workflow is `github_dispatch` (docs/webhooks.md).
 - Import from Storyblok (M13): not built. A long import needs the same rules: stored status, resumable or restartable, a downloadable report, token used once and never stored.
 
 ---
@@ -331,11 +334,11 @@ For the reader of this file. Each one is a decision or a piece of work, not a fi
 2. **Sign-in with a provider.** Resotone's own accounts, mail and sign-in limits are built (M2), beside single sign-on. A map from a provider's groups to organisations is not.
 3. **Components.** Components are stored per project in the database (M3) and lists are built (M4). The delivered JSON still uses `_type`, the field type is still `blocks`, and Studio still has a `blocks` page; the Components screen is M8.
 4. **Activity.** The feed with 90 day retention and CSV export is built in M11.
-5. **Webhooks.** Code: events published, unpublished, deleted, draft saved (US-R130), test; no bundling; no "run now". Redesign: bundling within one minute, Run now, build hook and signed JSON kinds (M10).
+5. **Webhooks.** As the redesign has them since M10: build hooks bundled within one minute, Run now, and kinds. Failures in Activity come with M11.
 6. **Import.** No importer exists (M13).
 7. **Error shape.** Only the newer routes have a stable `code`, and no route has a request id. The stories ask for error codes and references.
 8. **Naming of events.** Most log events are snake_case; stories use `domain.action`.
 9. **Telemetry.** No custom metrics, so "Usage" (API requests, delivery traffic, storage) has no source yet.
-10. **Project settings.** Languages are a list per project in the redesign. Preview addresses are one since M6 (`migrations/0056_preview_addresses.sql`). The code has one default content locale for the installation, and a set of enabled content types per project (`PUT /api/v1/settings`). M10 changes this.
+10. **Project settings.** As the redesign has them since M10 (`migrations/0058_project_settings.sql`). A project that never chose its languages uses those of the installation.
 11. **Localisation.** Studio interface is English-key with a Danish dictionary. The default content locale is `da`. The redesign says nothing on defaults; `da` as a product default is open. `[CLARIFY]`.
-12. **Studio structure.** The menu bar, overlays, command palette (M5) and the editor (M6) are built. Global settings (M7) says it is not built yet, project settings are the earlier pages shown as tabs (M10), Activity opens the earlier dashboard until M11, and Getting started (M12) is not built.
+12. **Studio structure.** The menu bar, overlays, command palette (M5) and the editor (M6) are built. Global settings (M7) says it is not built yet, Activity opens the earlier dashboard until M11, and Getting started (M12) is not built.
