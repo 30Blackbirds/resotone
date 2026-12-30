@@ -172,6 +172,20 @@ describe('upload', () => {
     w.unmount()
   })
 
+  it('sends only the file chosen last when the box is used again', async () => {
+    const w = make({ startUpload: true })
+    await flushPromises()
+    const input = w.get<HTMLInputElement>('.gt-file-upload__input')
+    for (const i of [3, 4]) {
+      Object.defineProperty(input.element, 'files', { value: [file(i)], configurable: true })
+      await input.trigger('change')
+      await flushPromises()
+    }
+    expect(api.uploadAsset.mock.calls.map(([f]) => (f as unknown as File).name)).toEqual([file(3).name, file(4).name])
+    expect(w.findAll('.gt-file-upload__upload')).toHaveLength(2)
+    w.unmount()
+  })
+
   it('opens the file picker on Upload, and puts the rows away on Clear list', async () => {
     const w = make()
     await flushPromises()
