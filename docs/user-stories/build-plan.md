@@ -6,7 +6,7 @@ Status: draft, 2026-12-18. The stories in this folder, grouped into milestones i
 - Rules in `platform-standards.md` apply to every story; its open points (error `code` and request id, event naming, WCAG target) were meant to be settled before milestone 5 and are still open.
 - A milestone is done when every story in it passes its criteria at the stated test layer.
 - Acceptance tests (decided 2026-12-21, changed 2026-12-23): every acceptance criterion in a milestone's stories has an automated test that runs in CI, not only locally, at the lowest layer that proves it: unit, integration or API.
-  - Browser tests (E2E) cover the key flows only: signing in, creating and publishing a page, uploading a file, roles and access, deletion, and switching a field between one file and several. A criterion marked E2E outside them is proved at a lower layer.
+  - Browser tests (E2E) cover the key flows only: signing in, creating and publishing a page, uploading a file, roles and access, deletion, seeing the draft on the site, and switching a field between one file and several. A criterion marked E2E outside them is proved at a lower layer.
   - A key-flow criterion marked E2E gets one Playwright scenario, written with playwright-bdd as Gherkin in a `.feature` file and tagged with the story and the criterion (for example `@US-R007 @AC-2`). Unit and integration tests back the logic behind it.
   - A pull request runs the scenarios in Chromium, in the light and dark theme. Chromium, Firefox and WebKit run every night, and by hand before a release.
   - A generic coverage check (its own `pnpm` script, story location and key flows from config) fails when a criterion of a key flow has no scenario. A milestone that builds a key flow adds its criteria to the config.
@@ -37,7 +37,7 @@ Stories (17): US-R023, US-R042, US-R057, US-R100, US-R101, US-R102, US-R103, US-
 
 ## M6 — resotone 6: Editor
 Depends on: 3, 5. Page tree, layers, right rail, publishing menu and scheduling, inline text through bridge v2.
-Stories (41): US-R110, US-R111, US-R112, US-R113, US-R114, US-R115, US-R116, US-R117, US-R118, US-R119, US-R120, US-R121, US-R122, US-R123, US-R124, US-R125, US-R126, US-R128, US-R130, US-R131, US-R132, US-R133, US-R134, US-R135, US-R136, US-R137, US-R138, US-R139, US-R140, US-R141, US-R164, US-R165, US-R166, US-R167, US-R168, US-R235, US-R261, US-R262, US-R312, US-R367, US-R375.
+Stories (42): US-R110, US-R111, US-R112, US-R113, US-R114, US-R115, US-R116, US-R117, US-R118, US-R119, US-R120, US-R121, US-R122, US-R123, US-R124, US-R125, US-R126, US-R128, US-R130, US-R131, US-R132, US-R133, US-R134, US-R135, US-R136, US-R137, US-R138, US-R139, US-R140, US-R141, US-R164, US-R165, US-R166, US-R167, US-R168, US-R235, US-R261, US-R262, US-R311, US-R312, US-R367, US-R375. US-R311 came from M10, since US-R312 needs it.
 
 ## M7 — resotone 7: Global settings
 Depends on: 3, 6. Global components as tabs, several navigation components.
@@ -52,8 +52,8 @@ Depends on: 5. Library, folders, alt text, picking a file for a field.
 Stories (22): US-R270, US-R271, US-R272, US-R273, US-R274, US-R275, US-R277, US-R278, US-R279, US-R280, US-R281, US-R282, US-R283, US-R284, US-R285, US-R286, US-R287, US-R288, US-R289, US-R290, US-R291, US-R292.
 
 ## M10 — resotone 10: Project settings
-Depends on: 1, 5. Preview, languages, webhooks with bundled build hooks, API keys, members, import/export, danger zone.
-Stories (21): US-R310, US-R311, US-R313, US-R314, US-R315, US-R316, US-R317, US-R318, US-R319, US-R320, US-R321, US-R330, US-R331, US-R332, US-R333, US-R334, US-R335, US-R336, US-R337, US-R372, US-R373. US-R372 also takes US-R374's criterion about a site that is still building.
+Depends on: 1, 5. The menu at the left, languages, webhooks with bundled build hooks, API keys, members, import/export, danger zone.
+Stories (20): US-R310, US-R313, US-R314, US-R315, US-R316, US-R317, US-R318, US-R319, US-R320, US-R321, US-R330, US-R331, US-R332, US-R333, US-R334, US-R335, US-R336, US-R337, US-R372, US-R373. US-R372 also takes US-R374's criterion about a site that is still building.
 
 ## M11 — resotone 11: Activity and usage
 Depends on: 1, 10. Audit table written by every change, usage counters, 90-day clean-up.

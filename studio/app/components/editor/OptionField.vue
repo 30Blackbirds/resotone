@@ -3,7 +3,7 @@
 // field or taken from one of the project's lists, shown as a drop-down, radio
 // buttons or check boxes, or a search when the list is too long for those. The
 // value is stored; the name is what is shown.
-import ChoiceSearch from '~/components/ChoiceSearch.vue'
+import ChoicePicker from '~/components/ChoicePicker.vue'
 import type { Field } from '~/composables/useResonans'
 
 const props = defineProps<{ field: Field; modelValue: unknown; labelledBy: string }>()
@@ -33,11 +33,11 @@ function toggle(value: string, on: boolean) {
 </script>
 
 <template>
-  <ChoiceSearch
+  <ChoicePicker
     v-if="many"
     :picked="picked"
     :several="several"
-    :labelled-by="labelledBy"
+    :aria-labelledby="labelledBy"
     :name-of="nameOf"
     :is-gone="isGone"
     :find="find"

@@ -289,7 +289,8 @@ body:has(.rz-mbar__error) .gt-modal:has(.rz-overlay) {
   color: var(--rz-text-muted);
 }
 
-/* ---- Suggestions under a text field (the people of a mention) ----
+/* ---- Suggestions under a text field (the people of a mention, the choices of
+   a long list) ----
    The chosen one has the selection colour, as in every other list. */
 .gt-autocomplete__dropdown {
   padding: 4px;
@@ -298,15 +299,27 @@ body:has(.rz-mbar__error) .gt-modal:has(.rz-overlay) {
 }
 .gt-autocomplete__option {
   min-height: 32px;
-  padding: 0 8px;
+  padding: 4px 8px;
   justify-content: center;
   border-radius: 4px;
+}
+.gt-autocomplete__option-description {
+  font-size: 12px;
+  color: var(--rz-text-muted);
 }
 .gt-autocomplete__option--active {
   background: var(--rz-selection);
   color: var(--rz-on-selection);
   --gt-autocomplete-bar: 0px;
 }
-.gt-autocomplete__option--active .gt-avatar {
+.gt-autocomplete__option--active :is(.gt-avatar, .gt-autocomplete__option-description) {
   color: inherit;
+}
+.gt-autocomplete__foot {
+  padding: 8px;
+}
+/* In a page's form its box is as the native ones beside it. */
+.rz-field .gt-item-picker .gt-input {
+  min-height: 40px;
+  font-size: inherit;
 }

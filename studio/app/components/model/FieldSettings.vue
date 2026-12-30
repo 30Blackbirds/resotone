@@ -10,7 +10,7 @@ import { conditionChoices, groupChoices, titleState, type DraftField } from '~/u
 import { useContentLanguages } from '~/composables/useContentLanguages'
 import { useTimeZone } from '~/composables/useTimeZone'
 import ZoneNote from '~/components/editor/ZoneNote.vue'
-import ChoiceSearch from '~/components/ChoiceSearch.vue'
+import ChoicePicker from '~/components/ChoicePicker.vue'
 import ChoiceRows from '~/components/model/ChoiceRows.vue'
 import { defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
 import { groupLabel, groupOf } from '~/utils/fieldLayout'
@@ -291,11 +291,19 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               @update:model-value="change({ required: $event })"
             />
             <template v-if="WITH_DEFAULT.includes(f.type)">
-              <div v-if="f.type === 'enum' && many" class="fs__native">
-                <span :id="`${uid}-default-label`">{{ t('Default value') }}</span>
-                <ChoiceSearch :picked="defaultText ? [defaultText] : []" :labelled-by="`${uid}-default-label`" :name-of="nameOf" :is-gone="isGone" :find="find" :disabled="!canEdit" @change="setDefault($event[0] ?? '')" />
-                <p class="rz-field__hint" :class="{ fs__error: errors.default || goneSays }">{{ errors.default || goneSays || t('Filled in on new documents') }}</p>
-              </div>
+              <ChoicePicker
+                v-if="f.type === 'enum' && many"
+                :picked="defaultText ? [defaultText] : []"
+                :name-of="nameOf"
+                :is-gone="isGone"
+                :gone-text="goneSays"
+                :find="find"
+                :disabled="!canEdit"
+                :label="t('Default value')"
+                :help-text="t('Filled in on new documents')"
+                :error-text="errors.default"
+                @change="setDefault($event[0] ?? '')"
+              />
               <GTSelect placeholder=""
                 v-else-if="f.type === 'boolean' || f.type === 'enum'"
                 :model-value="defaultText"
@@ -473,7 +481,6 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
 .fs__mono :deep(input) {
   font-family: var(--rz-font-mono);
 }
-.fs__native > span,
 .fs__native label {
   display: block;
   margin-bottom: 5px;

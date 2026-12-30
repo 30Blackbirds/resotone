@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Info (US-R123, US-R138): title, folder, slug and id. The folder's part of the
+// Info (US-R123, US-R136): title, folder, slug, status and id. The folder's part of the
 // address is shown and only the last part can be typed. A new address goes live
 // with the next publish, which this says while it is pending. The tags are live at
 // once (US-R127).
@@ -67,7 +67,7 @@ async function copyId() {
     <TagsField :tags="doc.tags" :can-edit="canEdit" :needs-publisher="doc.status !== 'draft' && !canPublish" :busy="busy" @change="(v: string[]) => emit('tags', v)" />
     <GTSummaryList variant="borderless">
       <GTSummaryItem :label="t('Status')"><EditorStatusLamp :status="doc.status" :schedule="doc.schedule" /></GTSummaryItem>
-      <GTSummaryItem :label="t('Type')">{{ doc.type }}</GTSummaryItem>
+      <GTSummaryItem :label="t('Type')"><NuxtLink class="ip__type" :to="`/${doc.type}`">{{ doc.type }}</NuxtLink></GTSummaryItem>
       <GTSummaryItem :label="t('ID')">
         <code>{{ doc.id }}</code>
         <GTButton variant="link" size="sm" @click="copyId">{{ copied ? t('Copied') : t('Copy') }}</GTButton>
@@ -78,4 +78,5 @@ async function copyId() {
 
 <style scoped>
 .ip { display: flex; flex-direction: column; gap: 12px; }
+.ip__type { text-decoration: underline; }
 </style>

@@ -132,6 +132,8 @@ func (s *MemoryStore) mwriteDraft(ctx context.Context, st editState, title, slug
 	d.Version++
 	s.byID[d.ID] = d
 	s.mhistory(ctx, d, action, title, slug, body, editorStatus(d.Status, !sameContent(d, title, slug, body)))
+	saved := draftSaved(d, title, slug, body)
+	s.emit(ctx, EventDraftSaved, saved, saved)
 	return nil
 }
 

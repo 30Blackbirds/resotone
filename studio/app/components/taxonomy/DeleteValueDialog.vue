@@ -2,7 +2,8 @@
 // Asks before a value of a list is deleted (US-R255): how many documents use
 // it, where, and what becomes of them. Deleting sends back what stands for
 // exactly those documents; when they are others by then, it asks again.
-import { GTAlert, GTConfirmDialog, GTStack, useToast } from '@grundtone/vue'
+import { GTAlert, GTStack, useToast } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import CodeList from '~/components/CodeList.vue'
 import UsedValues from '~/components/model/UsedValues.vue'
 import SaidText from '~/components/SaidText.vue'
@@ -61,7 +62,8 @@ async function remove() {
 </script>
 
 <template>
-  <GTConfirmDialog
+  <ConfirmDialog
+    action="delete_value"
     v-model:open="open"
     :title="t('Delete the value {value}?', { value: entry.value })"
     :confirm-label="t('Delete the value')"
@@ -94,7 +96,7 @@ async function remove() {
         </SaidText>
       </GTAlert>
     </GTStack>
-  </GTConfirmDialog>
+  </ConfirmDialog>
 </template>
 
 <style scoped>

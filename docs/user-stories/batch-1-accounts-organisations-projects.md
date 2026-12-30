@@ -1196,7 +1196,7 @@ As an organisation admin or owner, I want to create a project, so that a new sit
 - The creator also gets an explicit project `admin` membership so they keep access if later demoted at organisation level (API).
 - A client cannot supply an id; only the operator can adopt one (US-R073) (API).
 - No content types are created: Resotone ships none (API, E2E). Studio opens the new project with Getting started on top (E2E).
-- "Site URL" creates the first preview URL (assumed); it is the same data as Preview URLs in project settings (Integration). An address without `{token}` gets the path `/preview/{type}/{slug}?token={token}&locale={locale}` (assumed). Locales are language tags such as `da` and `en-GB`, at most 50 (assumed). [CLARIFY C-19: confirm.]
+- "Site URL" creates the first preview address, "Production" (assumed); it is the same data as Preview in project settings (Integration). An address without `{token}` gets the path `/preview/{type}/{slug}?token={token}&locale={locale}` (assumed). Locales are language tags such as `da` and `en-GB`, at most 50 (assumed). [CLARIFY C-19: confirm.]
 - "Components from another project" shows a second list to choose the source project, limited to projects I can reach (assumed) (E2E). It copies the components and the lists their fields use, and no documents or files (assumed) (Integration). [CLARIFY C-20: confirm.]
 - "Moving from Storyblok? Import a space" opens the import window (US-R350) (E2E).
 - A slug is defaulted from the name and unique inside the organisation; a deleted project's slug stays reserved (API). Two creators with one slug: one `201`, one `409` (Integration).

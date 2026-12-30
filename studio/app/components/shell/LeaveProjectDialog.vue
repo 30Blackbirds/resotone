@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Leaves the open project (US-R049). Asked from the project menu, since every
 // role may leave and only admins reach the project's settings.
-import { GTConfirmDialog, useToast } from '@grundtone/vue'
+import { useToast } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { changeRefusal } from '~/utils/organisations'
 
 const { t } = useT()
@@ -31,7 +32,8 @@ async function leave() {
 </script>
 
 <template>
-  <GTConfirmDialog
+  <ConfirmDialog
+    action="leave_project"
     :open="open"
     :title="t('Leave {name}?', { name })"
     :message="t('You can no longer open the project. What you made stays, and API keys and webhooks you set up keep working. Only an admin can let you in again.')"

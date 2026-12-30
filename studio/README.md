@@ -35,7 +35,7 @@ publish.
   project's folders for every part of the screen.
 - `FolderField` is the one place to choose a folder: in New document, **Move to folder** and Info.
 - A new page goes in the folder that was opened last, else in the open page's.
-- The preview URL keeps the slashes of `{slug}`, so the site's route must take several parts.
+- A preview address keeps the slashes of `{slug}` and `{path}`, so the site's route must take several parts.
 
 ## Review
 
@@ -81,7 +81,7 @@ One picker chooses what a link field, a link in a text and a reference point to:
   while it is written, and Cancel puts back what was there; a page or a file is stored when it is
   chosen. `LinkField` and `ReferenceField` show what is chosen with `TargetRow`.
 - `components/editor/TargetSearch.vue` — the search box and its results. `GTAutocomplete`
-  can show the same suggestions, but not a search that failed or what to do when nothing is found.
+  can show the same suggestions, but not what to do when nothing is found, and its results lie over the page.
 - `composables/useTargets.ts` — the documents behind the ids. `ComponentPanel` asks for all of a
   document's when it opens, in one call, so a field says at once that its target is deleted or not
   published. While that is not known, nothing is claimed.
@@ -114,6 +114,9 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
   the zone under the box.
 - `app/utils/choices.ts` — the name of a typed choice: in the language of Studio, else in the main
   language, else its value.
+- `app/components/ChoicePicker.vue` — one or several choices from a list too long for a drop-down:
+  Grundtone's `GTItemPicker` with Studio's words. The server searches. A field on a page and the
+  default value of a field both use it.
 - `app/components/editor/ComponentPanel.vue` — the path, the buttons and the fields of the selected
   component. `ComponentList.vue` is a field that holds components, `LayersPanel.vue` the tree.
 - `app/components/editor/PageTree.vue` — the pages of the project. What was searched for, the
@@ -124,6 +127,16 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
   Whoever shows a list of pages reads it again when `usePagesChanged` counts up.
 - `app/components/editor/TagsField.vue` — the tags of a page, in Info. They have no draft: a change
   is live at once.
+
+The editor's frame goes from edge to edge (page meta `fill`, read in `app.vue`):
+
+- `app/pages/[type]/[id].vue` — the document bar over three parts: Pages and Layers (`SideRail.vue`),
+  the site, and Edit, Info, Comments, History and JSON (`EditorRail.vue`).
+- `app/components/VisualPreview.vue` — the site in a window, with the sizes and the choice of preview
+  address over it. It talks only to the origin of the address that is shown.
+- `app/utils/editor/previewAddress.ts` — which address a person sees, what is filled in to it, and
+  what is wrong with one. `siteAnswer.ts` finds out whether a site without an answer is there at all.
+- `app/assets/editor.css` — the icon rails and the quiet buttons, shared by the parts.
 
 **Changes** compares the page on screen with the published page or a version:
 

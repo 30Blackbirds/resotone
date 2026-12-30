@@ -34,6 +34,7 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 		"discard drops the draft and keeps history":      contractDiscard,
 		"discard needs a published document":             contractDiscardNeverPublished,
 		"unpublish keeps the draft":                      contractUnpublishKeepsDraft,
+		"unpublish keeps a planned publish":              contractUnpublishKeepsSchedule,
 		"restore makes an old version the new draft":     contractRestore,
 		"slug in another document's draft is taken":      contractSlugTakenByDraft,
 		"tree shows draft titles and lamps":              contractTree,
@@ -267,6 +268,28 @@ func contractUnpublishKeepsDraft(t *testing.T, s editorialStore) {
 	}
 	if _, err := s.GetPublished(ctxEd, tenantE, "page", "home"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("still live: %v", err)
+	}
+}
+
+// US-R134 AC-6: the page is off the site until the planned time, and then live.
+func contractUnpublishKeepsSchedule(t *testing.T, s editorialStore) {
+	d := edPublished(t, s, "home")
+	at := time.Now().Add(time.Hour).Truncate(time.Second)
+	if _, err := s.SetSchedule(ctxEd, tenantE, d.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	ed, err := s.UnpublishDraft(ctxEd, tenantE, d.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ed.Schedule == nil || !ed.Schedule.PublishAt.Equal(at) {
+		t.Fatalf("the plan is gone: %+v", ed.Schedule)
+	}
+	if _, err := s.RunDueSchedules(context.Background(), at.Add(time.Second), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetPublished(ctxEd, tenantE, "page", "home"); err != nil {
+		t.Errorf("not live at the planned time: %v", err)
 	}
 }
 

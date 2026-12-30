@@ -8,9 +8,22 @@
 // The component is in the address (?tab=), so it survives a reload; a link to
 // one of its fields has that too (?field=).
 import {
-  GTAlert, GTBadge, GTButton, GTCheckbox, GTCluster, GTConfirmDialog, GTEmptyState, GTIcon, GTInput, GTModal, GTRadioGroup, GTSelect, GTSpinner,
-  GTStack, useToast,
+  GTAlert,
+  GTBadge,
+  GTButton,
+  GTCheckbox,
+  GTCluster,
+  GTEmptyState,
+  GTIcon,
+  GTInput,
+  GTModal,
+  GTRadioGroup,
+  GTSelect,
+  GTSpinner,
+  GTStack,
+  useToast,
 } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import FieldChangeDialog, { type FieldChange } from '~/components/model/FieldChangeDialog.vue'
 import FieldList from '~/components/model/FieldList.vue'
 import FieldSettings from '~/components/model/FieldSettings.vue'
@@ -775,7 +788,8 @@ async function remove() {
       </template>
     </GTModal>
 
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_field"
       v-model:open="dropping.open"
       :title="t('Delete the field {name}?', { name: dropping.name })"
       :message="dropping.message"
@@ -785,7 +799,8 @@ async function remove() {
       destructive
       @confirm="drop"
     />
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_component"
       v-model:open="deleting.open"
       :title="t('Delete the component {name}?', { name: current?.name ?? '' })"
       :message="t('No field and no document uses it. It cannot be restored.')"
@@ -795,7 +810,8 @@ async function remove() {
       destructive
       @confirm="remove"
     />
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="rename_fields"
       v-model:open="askRename"
       :title="t('Rename fields?')"
       :message="renamesSay"
@@ -824,7 +840,8 @@ async function remove() {
       :loading="busy === 'save'"
       @confirm="(removed) => send({ removed })"
     />
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="leave"
       :open="!!next"
       :title="t('Leave without saving?')"
       :message="t('Your changes in {name} are not saved.', { name: current?.name ?? '' })"

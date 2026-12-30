@@ -1,7 +1,6 @@
 // Folders and addresses as the Studio shows them (US-R110, US-R123).
 import { describe, expect, it } from 'vitest'
 import { album, band } from '../../../test/fake'
-import { fillPreviewUrl } from '../visualEditing'
 import { encodeSlug, fullName, joinSlug, levelsOf, publishedBelow, splitSlug, trailOf } from './folders'
 import type { PageFolder, TreeItem } from './types'
 
@@ -15,9 +14,8 @@ describe('an address (US-R123 AC-5)', () => {
     expect(joinSlug(within, last)).toBe(slug)
   })
 
-  it('keeps its slashes in a preview URL, and nothing else of its own', () => {
+  it('keeps its slashes in an address, and nothing else of its own', () => {
     expect(encodeSlug('a/b?x=1')).toBe('a/b%3Fx%3D1')
-    expect(fillPreviewUrl('https://example.com/{slug}?t={type}', { slug: 'a/home', type: 'page', token: '', locale: '' })).toBe('https://example.com/a/home?t=page')
   })
 })
 

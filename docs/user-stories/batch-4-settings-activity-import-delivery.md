@@ -273,50 +273,50 @@ Scenario: Empty name
 ### US-R311 - Set the preview addresses
 As a developer, I want to list the addresses the editor can show my site from, so that editors see drafts on the real site.
 - Project settings > **Preview** has a table with **Name** and **URL** and the text "The editor shows the site from one of these addresses. Pick one in the editor" (E2E).
-- **Add preview URL** adds a row; each row can be edited and removed (E2E). [CLARIFY: editing and removing rows are not designed in the prototype; assumed.]
-- A URL needs the placeholder `{path}`; without it Studio warns "The address has no {path}, the editor cannot open a page" and still lets the person save (Unit, E2E). [CLARIFY: warn only, or refuse?]
-- A URL must be a valid http or https address; `http://localhost` is allowed (Unit, API).
-- A name is required and unique within the project (Unit, API).
-- Rows are saved with **Save**; the same page is reached from Getting started > **Set the preview URL** (E2E).
-- Saved addresses are what the editor offers in US-R312 (Integration).
-- With no preview address the editor says "No preview address is set" with a link to Project settings > Preview and Getting started (E2E).
+- **Add preview URL** adds a row; each row can be edited and removed (E2E). Decided: rows are changed in place. Nothing is stored before **Save**, so removing one asks nothing, and leaving with a change that is not saved does. The first address is the one shown until a person picks another; it is not marked and rows are not reordered.
+- A URL needs the placeholder `{path}` or `{slug}`; without both Studio warns "The address has no {path} or {slug}, so the editor cannot open a page" and still lets the person save (Unit). Decided. `{path}` is the path of the page on the site, such as `/releases/midnat-havn`, and `/` for the front page; `{type}`, `{slug}` and `{locale}` can be used too.
+- A URL must be a valid https address with a fixed host; http is for `localhost` only. `{token}` must be in it, since the site shows the draft only with the token (Unit, API). Decided.
+- A name is required, at most 60 characters, and unique within the project, upper and lower case being the same (Unit, API). A project has at most 20 addresses (API). Decided.
+- Rows are saved with one **Save** for the page (E2E). The same page is reached from Getting started > **Set the preview URL**, which comes with M12.
+- Saved addresses are what the editor offers in US-R312 (E2E).
+- With no preview address the editor says "No preview address is set" with a link to Project settings > Preview for a person who may change it, and says who can to one who may not (Unit). The link to Getting started comes with M12.
 
 ```gherkin
 Scenario: Add a local preview address
   Given I am Admin and Project settings is open on "Preview"
-  When I press "Add preview URL", enter "Local" and "http://localhost:3000/api/preview?path={path}" and press "Save"
+  When I press "Add preview URL", enter "Local" and "http://localhost:3000/api/preview?path={path}&token={token}" and press "Save"
   Then I see "Saved"
   And "Local" is listed in the table
 
 Scenario: Missing placeholder
   Given Project settings is open on "Preview"
-  When I add the URL "https://example.test/preview" without "{path}"
-  Then I see "The address has no {path}, the editor cannot open a page"
+  When I add the URL "https://example.test/preview?token={token}" without "{path}" and "{slug}"
+  Then I see "The address has no {path} or {slug}, so the editor cannot open a page"
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: `PUT /api/v1/projects/{project}/preview-urls`. 401, 403, 404, 422 (bad URL, duplicate name).
+- Role: project Developer or Admin (US-R051). Everyone with a role in the project can read the addresses.
+- API: `GET` and `PUT /api/v1/settings/preview-addresses`. 400 (`name_required`, `name_too_long`, `name_taken`, `invalid_url` with the `index` of the address, or `too_many_addresses`), 401, 403, 404. The address a project had before is the first one, "Production". `GET` and `PUT /api/v1/settings/preview` read and change the first address only, for clients made before there could be several.
 - User feedback: Save spinner and "Saved"; inline errors per row; empty state "No preview address yet. Add one so editors can see drafts on the site".
-- Activity: `project.preview_urls_changed`.
-- Telemetry and errors: `project.preview_urls.saved` (row count only). Sentry only for unexpected errors.
+- Activity: the change is in the audit log as `project.preview_addresses_set`; the row in Activity comes with M11.
+- Telemetry and errors: `project.preview_addresses_saved` (row count only). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 10.
+- PR: resotone 6. The menu of Project settings that the prototype has at the left comes with M10; until then **Preview** is a tab.
 
 ### US-R312 - Pick a preview address in the editor
 As an editor, I want to pick which preview address the editor shows, so that I can switch between the production site and a local one.
-- The editor shows a control with the names of the saved preview addresses; the first is used by default (E2E). [CLARIFY: the control is not designed. Where does it sit, what is the default, and is the choice kept per person?]
+- The editor shows a control with the names of the saved preview addresses; the first is used by default (E2E). Decided: it sits over the site, after the sizes. The choice is the person's own, kept per project in the browser.
 - Choosing an address reloads the middle pane with that address and the open page's path in `{path}` (E2E).
-- With one address the control is shown but has nothing to pick, or is hidden (E2E). [CLARIFY: show or hide.]
-- A page that fails to load shows "The site did not answer at <name>" and offers to pick another address (E2E).
-- The choice does not change the project's settings for other people (Integration).
+- With one address the control is not shown (Unit). Decided.
+- A page that fails to load shows "The site did not answer at <name>" and offers to pick another address (E2E). Decided: it is said when the bridge has not answered in 10 seconds and a request for the front page of the address fails too, so a site without the bridge is not taken for a silent one. That request has no token, no path and no cookies. The message offers **Reload** and can be hidden; it goes away when the site answers, and the panel works all the while. Studio cannot tell a silent site from one the browser stops: Safari shows no http site inside a Studio on https, and Chrome asks first. Nor from a site without the bridge whose front page sends `Cross-Origin-Resource-Policy: same-origin`.
+- The choice does not change the project's settings for other people (Unit).
 
 ```gherkin
 Scenario: Switch to the local site
   Given the project has the preview addresses "Production" and "Local"
   And I am editing the page "Home"
   When I choose "Local" in the preview address control
-  Then the middle pane loads "http://localhost:3000/api/preview?path=/" 
+  Then the middle pane loads "http://localhost:3000/api/preview?path=/&token=..."
 
 Scenario: Site does not answer
   Given I chose "Local" and no site runs on my machine
@@ -325,12 +325,12 @@ Scenario: Site does not answer
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer (it is a view choice, no change to data).
-- API: none; the choice is kept in the browser or in the person's preferences. [CLARIFY]
+- API: none; the choice is kept in the browser. Decided.
 - User feedback: pane shows a spinner while loading; failure text as above; empty state links to Project settings > Preview.
 - Activity: none.
 - Telemetry and errors: `preview.address_picked`, `preview.load_failed` (no URL in telemetry, since it may be a private address). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 6 (editor), settings in resotone 10.
+- PR: resotone 6.
 
 ### US-R313 - Set the languages
 As a project Admin, I want to say which languages the project has, so that the editor, lists and delivery API follow.
@@ -1546,10 +1546,10 @@ As an editor, I want to see unpublished changes on the real site inside the edit
 - The site turns on draft mode and fetches the draft with a key of access **Drafts and published** (API, Integration).
 - A key with access Published cannot read drafts; the call returns the published version only (API).
 - The editor shows the draft in the middle pane (E2E).
-- With no preview address set, the editor says "No preview address is set" and links to Project settings > Preview and to Getting started (E2E).
+- With no preview address set, the editor says "No preview address is set" and links to Project settings > Preview and to Getting started (Unit). The link to Getting started comes with M12.
 - If the site does not load, the editor says "The site did not answer" and keeps the field panel working (E2E).
 - A preview request with a non-existing page shows the site's own 404 inside the editor (E2E).
-- The draft shows what the editor typed after at most a short delay, without publishing (E2E, Integration). [CLARIFY: how the draft reaches the site: the site refetches or the bridge sends content.]
+- The draft shows what the editor typed after at most a short delay, without publishing (E2E, Integration). Decided: the bridge sends the site what is on screen in the editor, in the shape of the delivery API; nothing is saved for it.
 - Drafts are only returned for the project the key belongs to (API).
 
 ```gherkin
@@ -1568,12 +1568,12 @@ Scenario: No preview address
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer in Studio; the site uses a preview key.
-- API: `GET /delivery/v1/documents/{slug}?draft=true` or a draft header with a preview key. 200, 401, 403 (published key asks draft explicitly), 404. [CLARIFY: how a call asks for a draft.]
+- API: `GET /delivery/v1/preview/{type}/{slug}?token=<token>` with the token Studio made and a key of access **Drafts and published**. 200, 401 (no key; a wrong or expired token), 403 (a token for another page, or a key that reads no drafts), 404. Without a token, `?draft=true` on the ordinary routes gives a preview key the draft. Decided.
 - User feedback: pane spinner; failure text; empty text.
 - Activity: none.
-- Telemetry and errors: `preview.loaded`, `preview.failed`. No URLs. Sentry only for unexpected errors.
+- Telemetry and errors: `preview.load_failed` (number of addresses only). No URLs. Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 6, resotone 12.
+- PR: resotone 6; Getting started and the packages in resotone 12.
 
 ### US-R368 - A developer or coding agent reads the schema
 As a developer or coding agent, I want to read the project's components and fields, so that the site's code matches them.
@@ -1809,10 +1809,10 @@ Scenario: Unpublished page
 
 ### US-R375 - Keep the preview key away from visitors
 As a developer, I want the preview key to stay on the server and out of the browser of visitors, so that nobody reads drafts by guessing.
-- The documentation and Getting started show the preview key only in server-side settings and name the draft-mode route as the place it is used (E2E). [CLARIFY: how the key reaches the site.]
-- The draft-mode route on the site accepts only requests from the editor that carry a signed, short-lived token that Studio makes for the preview address (API, Integration). [CLARIFY: proposal; the use cases only say the site turns on draft mode.]
+- The documentation and Getting started show the preview key only in server-side settings and name the draft-mode route as the place it is used (E2E). Decided: the key is a setting of the site's server, as in `examples/visual-editing`; Studio never has it. Getting started and its browser test come with M12.
+- The draft-mode route on the site accepts only requests from the editor that carry a signed, short-lived token that Studio makes for the preview address (API, Integration). Decided: the site gives the token to Resotone, which checks it. The site needs no secret for that.
 - Studio never puts a key into the preview URL (Unit).
-- A preview token is valid for one project and one path and expires after a short time (Unit). [CLARIFY: time.]
+- A preview token is valid for one project and one page (its type and slug) and expires after 15 minutes (Unit). Decided.
 - A visitor who opens the preview address directly sees the published site, not drafts (E2E).
 - The preview token is not logged (Unit).
 
@@ -1825,7 +1825,7 @@ Scenario: Visitor opens the preview address
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer in Studio makes the token (project member); the site checks it.
-- API: `POST /api/v1/projects/{project}/preview-tokens`. 401, 403, 404.
+- API: `POST /api/v1/preview-token`. 401, 403, 404.
 - User feedback: none visible; an expired token shows a reload in the pane.
 - Activity: none.
 - Telemetry and errors: `preview.token.issued`. Never the token. Sentry only for unexpected errors.
@@ -2087,7 +2087,7 @@ Scenario: Defaults
 Getting started
 1. Are Done marks and the dismissed flag stored per person or per project? Should Resotone detect steps itself? (US-R300, US-R306)
 2. **Invite people** in step 8: organisation page or the project dialog? (US-R301, US-R317)
-3. The `.env` example needs a preview key for the live preview; two keys, or one preview key kept on the server? (US-R301, US-R375)
+3. The `.env` example needs a preview key for the live preview; two keys, or one preview key kept on the server? (US-R301) Decided for the site: one preview key on its server, see US-R375. The `.env` example is settled in M12.
 4. Which steps does the agent view's "Done" button mark, 3 to 5 or 2 to 6? (US-R303)
 5. What does the agent prompt say when the project has no content types? (US-R303)
 6. Where do the framework guides live, and what do the Documentation, Delivery API and Source code links open? (US-R302, US-R306)
@@ -2097,8 +2097,8 @@ Getting started
 Project settings
 9. Slugs with special characters when the option is turned off: keep existing ones? (US-R310)
 10. Is a project name unique per organisation? (US-R310)
-11. Preview URL without `{path}`: warn or refuse? Editing and removing rows. (US-R311)
-12. Where is the preview address picker in the editor, what is the default, and is the choice kept per person? One address: show or hide? (US-R312)
+11. Preview URL without `{path}`: warn or refuse? Editing and removing rows. (US-R311) Decided, see the story.
+12. Where is the preview address picker in the editor, what is the default, and is the choice kept per person? One address: show or hide? (US-R312) Decided, see the story.
 13. Language codes allowed; removing a language with content: hide or delete? (US-R313)
 14. Which wins when both the project and the asset field require alt text? Do media rules have an installation upper bound? (US-R314, US-R386)
 15. Last-Admin rule and self-demotion; default project role of organisation members. (US-R315)
@@ -2142,8 +2142,8 @@ Import
 Delivery
 46. Use of `RESOTONE_PROJECT`; CORS. (US-R366) Decided, see the story.
 47. Default locale, caching headers, tag filtering. (US-R365) Decided, see the story.
-48. How a call asks for a draft; how the draft reaches the site. (US-R367)
-49. Preview token design. (US-R375)
+48. How a call asks for a draft; how the draft reaches the site. (US-R367) Decided, see the story.
+49. Preview token design. (US-R375) Decided, see the story.
 50. Schema shape, version and visibility by key access. (US-R368) Decided, see the story.
 51. Endpoint for a navigation by name; handling of unpublished links; draft globals in preview. (US-R369)
 52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371)

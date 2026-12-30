@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The editor (M6): Pages and Layers | the page itself | Edit, Info, Comments,
-// History, JSON. Every edit is a draft (PUT /draft): nothing goes live until
+// The editor (M6): the document's bar over Pages and Layers | the page itself |
+// Edit, Info, Comments, History, JSON. Every edit is a draft (PUT /draft): nothing goes live until
 // Publish (US-R130). Same editor for every content type.
 //
 // Visual mode shows the site in draft mode in the middle, updated live from the
@@ -19,7 +19,7 @@ import ReviewTag from '~/components/editor/ReviewTag.vue'
 import SendBackDialog from '~/components/editor/SendBackDialog.vue'
 import SendForReviewDialog from '~/components/editor/SendForReviewDialog.vue'
 import SideRail from '~/components/editor/SideRail.vue'
-import { GTAlert, GTButton } from '@grundtone/vue'
+import { GTAlert, GTButton, GTIconButton } from '@grundtone/vue'
 import { useComponentEditor } from '~/composables/useComponentEditor'
 import { useBodyProblems } from '~/composables/useBodyProblems'
 import { useContentLanguages } from '~/composables/useContentLanguages'
@@ -29,21 +29,24 @@ import { useCommentRights, useOpenPage, usePageRights, usePagesChanged, type Pag
 import { bodyToEnvelopePath, envelopeToBodyPath } from '~/utils/visualEditing'
 import { errorText } from '~/utils/errorText'
 import { saveRefusal } from '~/utils/shell'
-import { tabLabel } from '~/utils/names'
 import { documentTitle } from '~/utils/fieldLayout'
 import { fieldsOf, withKeys } from '~/utils/editor/componentTree'
 import type { Change } from '~/utils/editor/compare'
 import { shownReview } from '~/utils/editor/review'
+import { usePreviewAddresses } from '~/composables/usePreviewAddresses'
 import { joinSlug, splitSlug } from '~/utils/editor/folders'
 import { focusField } from '~/utils/editor/focusField'
 import type { Member, TreeItem } from '~/utils/editor/types'
 import { fieldAt, MARK_EMPTY, problemText, type Problem } from '~/utils/components'
 
+// The frame goes from edge to edge under the menu bar.
+definePageMeta({ fill: true })
+
 const { t } = useT()
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => route.params.id as string)
-const { schema, getPreviewSettings, previewEnvelope, editor, documentProblems } = useResonans()
+const { schema, homePage, previewEnvelope, editor, documentProblems } = useResonans()
 const ws = useWorkspace()
 
 const { data: sch } = await useAsyncData('schema-edit', () => schema())
@@ -216,9 +219,8 @@ async function showChange({ key, rows }: Change) {
   else components.select(key)
 }
 
-const { data: previewSettings } = await useAsyncData('preview-settings', () =>
-  getPreviewSettings().catch(() => null),
-)
+// The page the project opens on is the front page of the site (US-R041).
+const [{ data: preview }, { data: home }] = await Promise.all([usePreviewAddresses(), useAsyncData(`home-page-${ws.project.value?.id ?? ''}`, () => homePage().catch(() => null))])
 
 // Live envelope: rebuilt from the unsaved body, debounced. `seq` drops a slow
 // response that arrives after a newer one, so the preview never goes back in time.
@@ -319,242 +321,220 @@ function onPreviewText(envPath: string, value: string) {
 
 <template>
   <div v-if="doc" class="ed">
-    <SideRail v-show="!fullscreen">
-      <template #pages>
-        <EditorPageTree
-          :current-id="doc.id"
-          :can-edit="canEdit"
-          :types="(sch?.docTypes || []).filter((d) => !d.singleton).map((d) => d.type)"
-          @open="openPage"
-        />
-      </template>
-      <template #layers><LayersPanel :editor="components" :type="doc.type" :title="title" /></template>
-    </SideRail>
-    <div class="ed__main">
-      <header class="ve-head">
-        <div class="ve-page">
-          <nav class="ve-crumb" :aria-label="t('Breadcrumb')">
-            <NuxtLink :to="`/${doc.type}`">{{ tabLabel(doc.type) }}</NuxtLink>
-            <span aria-hidden="true"> / </span>
-            <h1 class="ve-crumb__here">{{ title }}</h1>
-          </nav>
-          <PageMenu :page="pageRef" :single="!!docType?.singleton" />
-        </div>
-        <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
-        <ReviewTag v-if="shownReview(doc)" :state="shownReview(doc)!" />
-        <span class="ve-msg" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
-        <LanguageSelect />
-        <fieldset class="ve-toggle" :aria-label="t('View')">
-          <button v-for="v in views" :key="v.id" type="button" :class="{ on: view === v.id }" :aria-pressed="view === v.id" @click="setView(v.id)">{{ v.label }}</button>
-        </fieldset>
-        <template v-if="canEdit">
-          <GTButton variant="outlined" size="sm" :disabled="!ed.canUndo.value" @click="history.undo()">{{ t('Undo') }}</GTButton>
-          <GTButton variant="outlined" size="sm" :disabled="!ed.canRedo.value" @click="history.redo()">{{ t('Redo') }}</GTButton>
-        </template>
-        <GTButton
-          v-if="canEdit"
-          variant="secondary"
-          :disabled="!ed.dirty.value || !!ed.busy.value"
-          :loading="ed.busy.value === 'save'"
-          @click="ed.save()"
-        >
-          {{ t('Save') }}
-        </GTButton>
-        <!-- An answer is for what is saved, so not over changes that are not. -->
-        <template v-if="answers">
-          <GTButton variant="outlined" :disabled="ed.dirty.value || !!ed.busy.value" @click="sendingBack = true">{{ t('Send back') }}</GTButton>
-          <GTButton :variant="canPublish ? 'outlined' : 'primary'" :disabled="ed.dirty.value || !!ed.busy.value" :loading="ed.busy.value === 'review' && !sendingBack && !asking" @click="answer()">{{ t('Approve') }}</GTButton>
-        </template>
-        <GTButton v-if="asksHere" :variant="doc.review?.state === 'in_review' ? 'outlined' : 'primary'" :disabled="!differs || !!ed.busy.value" @click="asking = true">{{ t('Send for review') }}</GTButton>
-        <EditorPublishMenu
-          :doc="doc"
-          :dirty="ed.dirty.value"
-          :busy="ed.busy.value"
-          :can-publish="canPublish"
-          :can-edit="canEdit"
-          @publish="publish()"
-          @schedule="onSchedule"
-          @cancel-schedule="ed.cancelSchedule()"
-          @unpublish="ed.unpublish()"
-          @discard="ed.discard()"
-          @review="asking = true"
-        />
-      </header>
-      <GTAlert v-if="refusal" variant="warning">
-        {{ refusal }}
-        <OrganisationContacts v-if="ed.refused.value === 403 && ws.org.value" :org-id="ws.org.value.id" />
-        <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
-      </GTAlert>
-      <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
-        {{ ed.notice.value.text }}
-        <GTButton v-if="ed.notice.value.retry" variant="link" size="sm" @click="ed.notice.value.retry()">{{ t('Try again') }}</GTButton>
-      </GTAlert>
-      <!-- The rules the saved draft breaks block publishing only (US-R244). -->
-      <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
-        <ul class="ed__missing">
-          <li v-for="(p, i) in ed.problems.value" :key="i">
-            <GTButton v-if="p.path" variant="link" size="sm" @click="openProblem(p)">{{ textOf(p) }}</GTButton>
-            <span v-else>{{ textOf(p) }}</span>
-          </li>
-        </ul>
-      </GTAlert>
-      <ReviewNote :doc="doc" :can-edit="canEdit" :can-publish="canPublish" :members="members" :comparing="view === 'changes'" @send="asking = true" @compare="setView('changes')" />
-      <p v-if="visual && envelopeError" class="rz-field__hint" style="color: var(--rz-danger); margin: 0 0 8px">
-        {{ envelopeError }}
-      </p>
-
-      <div ref="work" class="ed__work">
-        <VisualPreview
-          v-if="visual"
-          :locale="locale"
-          v-model:fullscreen="fullscreen"
-          class="ed__stage"
-          :settings="previewSettings ?? { previewUrl: '', previewOrigin: '', previewReady: false }"
-          :type="doc.type"
-          :slug="slug"
-          :envelope="envelope"
-          :selected="selectedInPreview"
-          :doc-fields="docType?.fields || []"
-          :block-defs="sch?.blocks || []"
-          :selected-key="components.selectedKey.value"
-          :can-edit="canEdit"
-          @select="onPreviewSelect"
-          @select-key="components.select"
-          @text="onPreviewText"
-        />
-        <ChangesView
-          v-else-if="view === 'changes'"
-          class="ed__stage"
-          :version="compared"
-          :doc="doc"
-          :now="onScreen"
-          :title="title"
-          :model="model"
-          :main="mainLanguage"
-          :languages="languages"
-          :locale="locale"
-          @update:version="(v?: number) => setView('changes', v)"
-          @show="showChange"
-        />
-        <EditorRail
-          v-show="!fullscreen || !visual"
-          v-model:tab="rail"
-          :class="{ 'ed__rail--wide': view === 'form' }"
-          :doc="doc"
-          :title="ed.current.value.title"
-          :slug="ed.current.value.slug"
-          :component-key="components.selectedKey.value"
-          :locale="locale"
-          :can-edit="canEdit"
-          :can-publish="canPublish"
-          :reviewer="ws.role.value === 'reviewer'"
-          :busy="!!ed.busy.value"
-          :slug-locked="!!docType?.singleton"
-          :slug-error="ed.slugError.value"
-          :component-name="componentName"
-          :members="members"
-          :comment-rights="commentRights"
-          :show-comment="showComment"
-          @update:title="(v: string) => ed.setMeta('title', v)"
-          @update:slug="(v: string) => ed.setMeta('slug', v)"
-          @tags="setTags"
-          :compared="compared"
-          @restore="(v: number) => ed.restore(v)"
-          @compare="(v: number) => setView('changes', v)"
-        >
-          <template #edit>
-            <ComponentPanel v-if="docType" :editor="components" :fields="docType.fields" :title="title" />
-            <p v-else class="rz-field__hint">{{ t('Unknown document type "{type}": not in the schema.', { type: doc.type }) }}</p>
-          </template>
-        </EditorRail>
+    <header class="ed__bar">
+      <div class="ed__page">
+        <h1>{{ title }}</h1>
+        <span class="ed__address">/{{ slug }}</span>
       </div>
+      <PageMenu :page="pageRef" :single="!!docType?.singleton" />
+      <EditorStatusLamp :status="doc.status" :schedule="doc.schedule" size="md" />
+      <ReviewTag v-if="shownReview(doc)" :state="shownReview(doc)!" />
+      <template v-if="canEdit">
+        <span class="ed__line" aria-hidden="true" />
+        <GTIconButton variant="unstyled" class="rz-quiet" icon="undo" :label="t('Undo')" :disabled="!ed.canUndo.value" @click="history.undo()" />
+        <GTIconButton variant="unstyled" class="rz-quiet" icon="redo" :label="t('Redo')" :disabled="!ed.canRedo.value" @click="history.redo()" />
+      </template>
+      <span class="ed__unsaved" role="status">{{ ed.dirty.value ? t('Unsaved changes') : '' }}</span>
+      <span class="ed__space" />
+      <fieldset class="ed__views" :aria-label="t('View')">
+        <button v-for="v in views" :key="v.id" type="button" class="rz-quiet" :aria-pressed="view === v.id" @click="setView(v.id)">{{ v.label }}</button>
+      </fieldset>
+      <LanguageSelect />
+      <GTButton v-if="canEdit" variant="outlined" size="sm" raised :disabled="!ed.dirty.value || !!ed.busy.value" :loading="ed.busy.value === 'save'" @click="ed.save()">{{ t('Save') }}</GTButton>
+      <!-- An answer is for what is saved, so not over changes that are not. -->
+      <template v-if="answers">
+        <GTButton size="sm" variant="outlined" :disabled="ed.dirty.value || !!ed.busy.value" @click="sendingBack = true">{{ t('Send back') }}</GTButton>
+        <GTButton size="sm" :variant="canPublish ? 'outlined' : 'primary'" :disabled="ed.dirty.value || !!ed.busy.value" :loading="ed.busy.value === 'review' && !sendingBack && !asking" @click="answer()">{{ t('Approve') }}</GTButton>
+      </template>
+      <GTButton v-if="asksHere" size="sm" :variant="doc.review?.state === 'in_review' ? 'outlined' : 'primary'" :disabled="!differs || !!ed.busy.value" @click="asking = true">{{ t('Send for review') }}</GTButton>
+      <EditorPublishMenu
+        :doc="doc"
+        :title="title"
+        :dirty="ed.dirty.value"
+        :busy="ed.busy.value"
+        :can-publish="canPublish"
+        :can-edit="canEdit"
+        @publish="publish()"
+        @schedule="onSchedule"
+        @cancel-schedule="ed.cancelSchedule()"
+        @unpublish="ed.unpublish()"
+        @discard="ed.discard()"
+        @review="asking = true"
+      />
+    </header>
+    <div ref="work" class="ed__body">
+      <SideRail v-show="!fullscreen" class="ed__left">
+        <template #pages>
+          <EditorPageTree
+            :current-id="doc.id"
+            :can-edit="canEdit"
+            :types="(sch?.docTypes || []).filter((d) => !d.singleton).map((d) => d.type)"
+            @open="openPage"
+          />
+        </template>
+        <template #layers><LayersPanel :editor="components" :type="doc.type" :title="title" /></template>
+      </SideRail>
+      <div class="ed__notes">
+        <GTAlert v-if="refusal" variant="warning">
+          {{ refusal }}
+          <OrganisationContacts v-if="ed.refused.value === 403 && ws.org.value" :org-id="ws.org.value.id" />
+          <GTButton variant="link" size="sm" @click="navigateTo('/')">{{ t('Choose a project') }}</GTButton>
+        </GTAlert>
+        <GTAlert v-if="ed.notice.value" :variant="ed.notice.value.kind" dismissible :close-label="t('Close')" @close="ed.notice.value = null">
+          {{ ed.notice.value.text }}
+          <GTButton v-if="ed.notice.value.retry" variant="link" size="sm" @click="ed.notice.value.retry()">{{ t('Try again') }}</GTButton>
+        </GTAlert>
+        <!-- The rules the saved draft breaks block publishing only (US-R244). -->
+        <GTAlert v-if="ed.problems.value.length" variant="warning" :heading="t('Fix this before publishing')">
+          <ul class="ed__missing">
+            <li v-for="(p, i) in ed.problems.value" :key="i">
+              <GTButton v-if="p.path" variant="link" size="sm" @click="openProblem(p)">{{ textOf(p) }}</GTButton>
+              <span v-else>{{ textOf(p) }}</span>
+            </li>
+          </ul>
+        </GTAlert>
+        <ReviewNote :doc="doc" :can-edit="canEdit" :can-publish="canPublish" :members="members" :comparing="view === 'changes'" @send="asking = true" @compare="setView('changes')" />
+        <p v-if="visual && envelopeError" class="ed__error">
+          {{ envelopeError }}
+        </p>
+      </div>
+
+      <VisualPreview
+        v-if="visual"
+        :locale="locale"
+        v-model:fullscreen="fullscreen"
+        class="ed__stage"
+        :preview="preview ?? null"
+        :home="home?.document?.id === doc.id"
+        :type="doc.type"
+        :slug="slug"
+        :envelope="envelope"
+        :selected="selectedInPreview"
+        :doc-fields="docType?.fields || []"
+        :block-defs="sch?.blocks || []"
+        :selected-key="components.selectedKey.value"
+        :can-edit="canEdit"
+        @select="onPreviewSelect"
+        @select-key="components.select"
+        @text="onPreviewText"
+      />
+      <ChangesView
+        v-else-if="view === 'changes'"
+        class="ed__stage"
+        :version="compared"
+        :doc="doc"
+        :now="onScreen"
+        :title="title"
+        :model="model"
+        :main="mainLanguage"
+        :languages="languages"
+        :locale="locale"
+        @update:version="(v?: number) => setView('changes', v)"
+        @show="showChange"
+      />
+      <EditorRail
+        v-show="!fullscreen || !visual"
+        v-model:tab="rail"
+        class="ed__right"
+        :class="{ 'ed__right--wide': view === 'form' }"
+        :doc="doc"
+        :title="ed.current.value.title"
+        :slug="ed.current.value.slug"
+        :component-key="components.selectedKey.value"
+        :locale="locale"
+        :can-edit="canEdit"
+        :can-publish="canPublish"
+        :reviewer="ws.role.value === 'reviewer'"
+        :busy="!!ed.busy.value"
+        :slug-locked="!!docType?.singleton"
+        :slug-error="ed.slugError.value"
+        :component-name="componentName"
+        :members="members"
+        :comment-rights="commentRights"
+        :show-comment="showComment"
+        @update:title="(v: string) => ed.setMeta('title', v)"
+        @update:slug="(v: string) => ed.setMeta('slug', v)"
+        @tags="setTags"
+        :compared="compared"
+        @restore="(v: number) => ed.restore(v)"
+        @compare="(v: number) => setView('changes', v)"
+      >
+        <template #edit>
+          <ComponentPanel v-if="docType" :editor="components" :fields="docType.fields" :title="title" />
+          <p v-else class="rz-field__hint">{{ t('Unknown document type "{type}": not in the schema.', { type: doc.type }) }}</p>
+        </template>
+      </EditorRail>
     </div>
 
     <SendForReviewDialog v-model:open="asking" :title="title" :busy="!!ed.busy.value" :send="sendForReview" />
     <SendBackDialog v-model:open="sendingBack" :to="doc.review?.sentByName || t('Someone')" :busy="!!ed.busy.value" :send="answer" />
     <EditorConflictDialog :conflict="ed.conflict.value" :members="members" @resolve="(k: 'mine' | 'theirs') => ed.resolveConflict(k)" />
   </div>
-  <p v-else class="rz-field__hint">{{ t('Loading…') }}</p>
+  <p v-else class="ed__loading">{{ t('Loading…') }}</p>
 </template>
 
 <style scoped>
-/* As high as the window under the menu bar (36px) and the page's top padding
-   (32px), with 16px below, so that only its parts scroll and the header stays. */
-.ed { display: flex; gap: 16px; height: calc(100vh - 84px); min-height: 480px; margin-bottom: -40px; }
-.ed__main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ed__work { flex: 1; min-height: 0; margin-top: 8px; display: flex; gap: 16px; }
-.ed__stage { flex: 1; min-width: 0; }
-.ed__rail--wide { flex: 0 1 720px; border-left: 0; padding-left: 0; }
-.ed__missing { margin: 8px 0 0; padding-left: 16px; }
-.ve-head {
+/* As high as the window under the menu bar, so that only its parts scroll. The
+   desk shows behind the site. */
+.ed { display: flex; flex-direction: column; height: 100%; min-height: 480px; }
+.ed__bar {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
   flex-wrap: wrap;
-  margin: -24px 0 8px;
-  min-height: 56px;
+  gap: 4px 8px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--rz-ink);
+  background: var(--rz-surface);
 }
-.ve-page {
+.ed__page { min-width: 0; max-width: 320px; }
+.ed__page h1,
+.ed__address { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed__page h1 { margin: 0; font: 600 14px/16px var(--rz-font); letter-spacing: normal; }
+.ed__address { display: block; font: 11px/14px var(--rz-font-mono); color: var(--rz-text-muted); }
+/* What does not fit is on a line of its own, still at the right. */
+.ed__bar > :last-child { margin-left: auto; }
+.ed__line { width: 1px; height: 20px; background: var(--rz-border-strong); }
+.ed__unsaved { font-size: 13px; color: var(--rz-text-muted); }
+.ed__space { flex: 1; }
+.ed__views { display: flex; gap: 4px; margin: 0; padding: 0; min-width: 0; border: 0; }
+.ed__views button { padding: 0 8px; font-size: 13px; }
+.ed__body {
   flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  min-height: 0;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr) auto;
 }
-.ve-crumb {
-  min-width: 0;
-  color: var(--rz-text-muted);
-  font-size: 15px;
+.ed__left { grid-area: 1 / 1 / 3; }
+.ed__right { grid-area: 1 / 3 / 3; }
+.ed__right--wide { grid-area: 2 / 2 / 3 / 4; width: auto; border-left: 0; }
+.ed__right--wide :deep(.gt-tabs__panels > *) { max-width: 720px; }
+.ed__stage { grid-area: 2 / 2; min-width: 0; min-height: 0; }
+/* A long list of problems scrolls here: the page under it stays in view. */
+.ed__notes { grid-area: 1 / 2; display: grid; gap: 8px; max-height: 40vh; padding: 16px 24px 0; overflow-y: auto; }
+.ed__notes:not(:has(> *)) { display: none; }
+.ed__missing { margin: 8px 0 0; padding-left: 16px; }
+.ed__error { margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--rz-surface); font-size: 13px; color: var(--rz-danger); }
+.ed__loading { margin: 0; padding: 16px; color: var(--rz-text-muted); }
+@media (max-width: 1400px) {
+  .ed__page { max-width: 200px; }
 }
-.ve-crumb a {
-  color: var(--rz-text-muted);
-}
-.ve-crumb a:hover {
-  color: var(--rz-primary-dark);
-}
-.ve-crumb__here {
-  display: inline;
-  margin: 0;
-  font: inherit;
-  color: var(--rz-text);
-}
-.ve-msg {
-  color: var(--rz-text-muted);
-  font-size: 14px;
-}
-.ve-toggle {
-  display: flex;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  border: 1px solid var(--rz-border);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.ve-toggle button {
-  font-size: 13px;
-  padding: 6px 12px;
-  border: 0;
-  background: var(--rz-bg);
-  color: var(--rz-text-muted);
-  cursor: pointer;
-}
-.ve-toggle button.on {
-  background: var(--rz-selection-soft);
-  color: var(--rz-primary-tint-text);
-  font-weight: 600;
-}
+/* Too narrow for three side by side: the panel is under the page. */
 @media (max-width: 1100px) {
-  .ed {
-    height: auto;
-    margin-bottom: 0;
-  }
-  .ed__work {
-    flex-direction: column;
-  }
-  .ed__stage {
-    height: 90vh;
-    flex: none;
-  }
+  .ed { height: auto; min-height: 100%; }
+  .ed__body { grid-template: auto 90vh auto / auto minmax(0, 1fr); }
+  .ed__left { grid-area: 1 / 1 / 4; }
+  .ed__right { grid-area: 3 / 2; width: auto; border-left: 0; border-top: 1px solid var(--rz-ink); }
+  .ed__right--wide { grid-area: 2 / 2 / 4; border-top: 0; }
+}
+@media (max-width: 640px) {
+  .ed__body { grid-template: auto auto 90vh auto / minmax(0, 1fr); }
+  .ed__left { grid-area: 1 / 1; }
+  .ed__notes { grid-area: 2 / 1; padding-inline: 12px; }
+  .ed__stage { grid-area: 3 / 1; padding-inline: 12px; }
+  .ed__right { grid-area: 4 / 1; }
+  .ed__right--wide { grid-area: 3 / 1 / 5; }
 }
 </style>

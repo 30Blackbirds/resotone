@@ -45,6 +45,8 @@ const tabs = computed(() => ({
   modelValue: `${uid}-${tab.value}`,
   tabs: props.kinds.map((k) => ({ id: `${uid}-${k}`, label: labels.value[k]! })),
   variant: 'segment' as const,
+  size: 'sm' as const,
+  wrap: true,
   ariaLabel: t('Links to'),
   'onUpdate:modelValue': (id: string) => show(id.slice(uid.length + 1)),
 }))
@@ -133,33 +135,16 @@ onMounted(() => (root.value?.querySelector<HTMLElement>('input') ?? root.value?.
   border-radius: var(--rz-radius);
   background: var(--rz-bg);
   box-shadow: 4px 4px 0 var(--shadow-hard-color);
+  --gt-tabs-background: none;
+  --gt-tabs-border: 1px solid var(--rz-border-strong);
+  --gt-tabs-radius: var(--rz-radius);
+  --gt-tabs-active-background: var(--rz-selection-soft);
+  --gt-tabs-active-shadow: none;
 }
 .tp__acts {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
-}
-.tp :deep(.gt-tabs__list) {
-  flex-wrap: wrap;
-  padding: 2px;
-  border: 1px solid var(--rz-border-strong);
-  border-radius: var(--rz-radius);
-  background: none;
-}
-.tp :deep(.gt-tabs__tab) {
-  min-height: 28px;
-  padding: 2px 6px;
-}
-.tp :deep(.gt-tabs__tab--active) {
-  background: var(--rz-selection-soft);
-  box-shadow: none;
-}
-/* The picker stands inside the editor's own tabs, whose line reaches these too. */
-.tp :deep(.gt-tabs__tab--active)::after {
-  content: none;
-}
-.tp :deep(.gt-tabs__panel) {
-  padding-top: 8px;
 }
 </style>

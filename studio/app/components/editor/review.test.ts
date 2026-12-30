@@ -202,12 +202,25 @@ describe('a message over the limit is not cut, and not sent', () => {
   })
 })
 
+it.each([
+  ['Send for review', SendForReviewDialog, { title: album(0).title }],
+  ['Send back', SendBackDialog, { to: EDITOR }],
+] as const)('%s counts an emoji as one character, as the API does', async (action, dialog, more) => {
+  const send = vi.fn(async () => true)
+  w = mount(dialog as typeof SendBackDialog, { props: { open: true, busy: false, send, ...more } as never, global: { plugins: [plugins] }, attachTo: document.body })
+  await flushPromises()
+  await fill('🎸'.repeat(MAX_COMMENT))
+  expect(document.body.textContent).toContain('Characters left: 0')
+  await press(action)
+  expect(send).toHaveBeenCalledOnce()
+})
+
 describe('Publish later (US-R133)', () => {
   it('is on the clock of the project, and says whose that is', async () => {
     useTimeZone().setting.value = 'Asia/Tokyo'
-    w = mount(PublishMenu, { props: { doc: doc({ schedule: { publishAt: '2027-01-15T18:30:00Z' } as EditorDocument['schedule'] }), dirty: false, busy: '', canPublish: true, canEdit: true }, global: { plugins: [plugins] }, attachTo: document.body })
+    w = mount(PublishMenu, { props: { title: album(0).title, doc: doc({ schedule: { publishAt: '2027-01-15T18:30:00Z' } as EditorDocument['schedule'] }), dirty: false, busy: '', canPublish: true, canEdit: true }, global: { plugins: [plugins] }, attachTo: document.body })
     expect(document.body.textContent).toMatch(/Publishes 16 Jan 2027, 03:30, Tokyo time/)
-    ;(inBody('[aria-label="More publishing actions"]') as HTMLButtonElement).click()
+    ;(inBody('.pm .gt-overflow-menu__trigger') as HTMLButtonElement).click()
     await flushPromises()
     ;[...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes('Publish later'))!.click()
     await flushPromises()
@@ -219,8 +232,8 @@ describe('Publish later (US-R133)', () => {
 
 describe('Publish (US-R166 AC-4)', () => {
   const menu = async (more: Partial<EditorDocument>) => {
-    w = mount(PublishMenu, { props: { doc: doc(more), dirty: false, busy: '', canPublish: true, canEdit: true }, global: { plugins: [plugins] }, attachTo: document.body })
-    ;(inBody('[aria-label="More publishing actions"]') as HTMLButtonElement).click()
+    w = mount(PublishMenu, { props: { title: album(0).title, doc: doc(more), dirty: false, busy: '', canPublish: true, canEdit: true }, global: { plugins: [plugins] }, attachTo: document.body })
+    ;(inBody('.pm .gt-overflow-menu__trigger') as HTMLButtonElement).click()
     await flushPromises()
     return [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
   }

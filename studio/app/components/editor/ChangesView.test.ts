@@ -229,7 +229,7 @@ describe('US-R168 AC-10: when there is nothing to list', () => {
 it('US-R137 AC-7: History says when there is none yet', async () => {
   const HistoryPanel = (await import('./HistoryPanel.vue')).default
   api.editor.history.mockResolvedValue([])
-  w = mount(HistoryPanel, { props: { documentId: 'd1', version: 1, members: [], canEdit: true }, global: { plugins: [plugins] } })
+  w = mount(HistoryPanel, { props: { documentId: 'd1', version: 1, status: 'draft', members: [], canEdit: true }, global: { plugins: [plugins] } })
   expect(w.text()).not.toContain('No history yet')
   await flushPromises()
   expect(w.text()).toBe('No history yet')
@@ -238,7 +238,7 @@ it('US-R137 AC-7: History says when there is none yet', async () => {
 describe('US-R168 AC-9: Compare in History', async () => {
   const HistoryPanel = (await import('./HistoryPanel.vue')).default
   async function history(props: { canEdit: boolean; comparable?: boolean; compared?: number }) {
-    w = mount(HistoryPanel, { props: { documentId: 'd1', version: 12, members: people().slice(0, 1).map((p) => ({ id: 'u', name: p.name })), ...props }, global: { plugins: [plugins] } })
+    w = mount(HistoryPanel, { props: { documentId: 'd1', version: 12, status: 'draft', members: people().slice(0, 1).map((p) => ({ id: 'u', name: p.name })), ...props }, global: { plugins: [plugins] } })
     await flushPromises()
     return w.findAll('.hp__row').map((r) => r.findAll('button').map((b) => b.text()))
   }

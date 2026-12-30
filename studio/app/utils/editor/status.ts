@@ -25,8 +25,8 @@ export function lampFor(t: Translate, status: EditorStatus, schedule?: { failedA
 
 /** Every lamp, for the legend under the page tree. */
 export const legend = (t: Translate): Lamp[] => [
-  lampFor(t, 'draft'),
   lampFor(t, 'published'),
+  lampFor(t, 'draft'),
   { ...lampFor(t, 'changed'), label: t('Changed since published') },
   lampFor(t, 'draft', 'x'),
   lampFor(t, 'draft', { failedAt: 'x' }),

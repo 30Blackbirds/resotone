@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto'
 import type { Cookie, Request } from '@playwright/test'
 import { test as base, createBdd } from 'playwright-bdd'
 import { Cast } from './people'
+import { Site } from './site'
 import type { Asset, Org, Project, Session } from './seed'
 import { stack, type Installation } from './stack'
 
@@ -90,7 +91,7 @@ const installationOf = (tags: string[]): Installation => {
   return tags.includes(PROVIDER_DOWN_TAG) ? stack.down : stack.full
 }
 
-export const test = base.extend<Options & { world: World }>({
+export const test = base.extend<Options & { world: World; site: Site }>({
   theme: ['light', { option: true }],
   page: async ({ page, theme }, use) => {
     if (theme === 'dark') {
@@ -109,6 +110,11 @@ export const test = base.extend<Options & { world: World }>({
   },
   timezoneId: async ({ timezoneId, $tags }, use) => {
     await use($tags.includes(LISBON_TAG) ? 'Europe/Lisbon' : timezoneId)
+  },
+  site: async ({ $tags }, use) => {
+    const site = new Site(installationOf($tags))
+    await use(site)
+    await site.stop()
   },
   world: async ({ $tags }, use) => {
     // Lower case: the API stores addresses lower-cased, and the tag ends up in one.

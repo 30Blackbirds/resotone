@@ -67,9 +67,11 @@ const api = {
   previewType: vi.fn(async (_id: string, name: string, _to: object, _offset = 0): Promise<TypePreview> => reports[name] ?? { values: 0, convert: 0, lost: 0, live: 0 }),
 }
 vi.mock('~/composables/useComponents', () => ({ useComponents: () => api }))
+/** The answer about the list "genres"; a test may make the list a long one. */
+let genres = (_search?: string) => ({ entries: [{ value: 'rock', names: {} }], total: 1 })
 vi.mock('~/composables/useLists', async (real) => ({
   ...(await real<object>()),
-  useLists: () => ({ lists: async () => [{ id: 'l1', name: 'genres', label: 'Genres' }], entries: async () => ({ entries: [{ value: 'rock', names: {} }], total: 1 }) }),
+  useLists: () => ({ lists: async () => [{ id: 'l1', name: 'genres', label: 'Genres' }], entries: async (_list: string, q: { search?: string }) => genres(q.search) }),
 }))
 
 stubNuxt()
@@ -189,6 +191,47 @@ describe('the list', () => {
     expect([...input('field-default')!.options].map((o) => o.text)).toEqual(['None', 'rock', 'jazz (no longer a choice)'])
     await type_('field-default', 'rock')
     expect(page()).not.toContain('no longer in the list')
+  })
+
+  describe('the default from a list with more than 500 values', () => {
+    const box = () => all('[role="combobox"]').find((x) => document.querySelector(`label[for="${x.id}"]`)?.textContent === 'Default value') as HTMLInputElement
+    const notes = () => box().getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent!.trim())
+    const short = genres
+    beforeEach(() => {
+      genres = (search = '') => (search && !'rock'.includes(search) ? { entries: [], total: 0 } : { entries: [{ value: 'rock', names: {} }], total: search ? 1 : 501 })
+    })
+    afterEach(() => void (genres = short))
+    async function openWith(value?: string) {
+      store[2]!.fields = [{ name: 'genre', type: 'enum', list: 'genres', default: value }]
+      await open('quote')
+      await tab('Rules')
+    }
+
+    it('is searched for, and can be taken away', async () => {
+      await openWith()
+      expect(notes()).toEqual(['Filled in on new documents'])
+      box().focus()
+      await flushPromises()
+      document.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(box().value).toBe('rock')
+      await press('Remove rock')
+      expect(box().value).toBe('')
+    })
+
+    it('US-R255: says once that it is no longer in the list', async () => {
+      await openWith('jazz')
+      expect(box().value).toBe('jazz')
+      expect(box().getAttribute('aria-invalid')).toBe('true')
+      expect(notes()).toEqual(['Filled in on new documents', 'jazz is no longer in the list, so new documents get no default. Choose another.'])
+    })
+
+    it('is off for one who may not change it', async () => {
+      role.value = 'editor'
+      await openWith('rock')
+      expect(box().disabled).toBe(true)
+      expect(button('Remove rock')).toBeUndefined()
+    })
   })
 
   it('US-R200 AC-4: says that the order is what editors see, and where a global component is edited', async () => {

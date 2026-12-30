@@ -101,7 +101,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 **Rule.**
 - Roles live in Resotone and are data. The OIDC provider only says who a person is. A role claim from a provider counts only if the operator opts in (see Measured).
 - Organisation roles, lowest first: Member, Admin, Owner (US-R030). The organisation owner can do everything in the organisation and all its projects.
-- Project roles, lowest first: Viewer reads. Reviewer also approves pages or sends them back (US-R165). Editor writes drafts, edits global settings and media. Publisher also publishes, schedules and unpublishes. Developer also changes project settings, the preview address, webhooks and API keys (US-R051). Admin also changes components, lists and tags and manages people. Everyone with a role may comment. Approving is not part of the order: Reviewer, Publisher, Developer and Admin may, an Editor may not.
+- Project roles, lowest first: Viewer reads. Reviewer also approves pages or sends them back (US-R165). Editor writes drafts, edits global settings and media. Publisher also publishes, schedules and unpublishes. Developer also changes project settings, the preview addresses, webhooks and API keys (US-R051). Admin also changes components, lists and tags and manages people. Everyone with a role may comment. Approving is not part of the order: Reviewer, Publisher, Developer and Admin may, an Editor may not.
 - Every story's Operations block names the lowest role that may do the thing. A higher role may always do it, except approve (above).
 - Every API route has a minimum role in one table; there is no route without a role. A role check happens on the server; the UI hiding a button is only a convenience.
 - A user with no role, or a disabled user, gets 403 on every route (Measured below).
@@ -179,7 +179,7 @@ The delivery API is read-only and serves published documents. A preview key also
 - A change writes an event row in the same transaction as the change; a dispatcher reads due deliveries from a Postgres queue using `for update skip locked` (`queue_postgres.go`, `queue_integration_test.go`).
 - Default policy (`dispatcher.go`, `DefaultPolicy`): poll every 1 second, concurrency 4, batch 20, 8 attempts, backoff from 15 seconds doubling up to 15 minutes (give or take a fifth), lease 2 minutes, events and logs kept 30 days.
 - Request headers `X-Resotone-Event`, `X-Resotone-Event-Id`, `X-Resotone-Delivery` (same on every attempt), `X-Resotone-Timestamp`, and `X-Resotone-Signature: v1=<hex>` (HMAC over `timestamp "." body`) when a secret is set. Body modes `json`, `empty`, `github_dispatch`. The secret and a custom header value are encrypted at rest with `RESONANS_WEBHOOK_KEY`.
-- An address guard refuses private, loopback, link-local and metadata addresses unless `RESONANS_WEBHOOK_ALLOW_PRIVATE=1` (`guard.go`). 20 targets per tenant. Events: `published`, `unpublished`, `deleted`, and `test`.
+- An address guard refuses private, loopback, link-local and metadata addresses unless `RESONANS_WEBHOOK_ALLOW_PRIVATE=1` (`guard.go`). 20 targets per tenant. Events: `published`, `unpublished`, `deleted`, `draft_saved`, and `test`.
 
 **Measured: publish later and mail.**
 - A scheduled publish is a row in `document_schedules` (`migrations/0030-document-drafts-schedules.sql`). Every process looks for due rows every 30 seconds, and the store makes sure each one runs once (`internal/content/schedule_runner.go`). A schedule that could not publish stays, with the reason.
@@ -331,11 +331,11 @@ For the reader of this file. Each one is a decision or a piece of work, not a fi
 2. **Sign-in with a provider.** Resotone's own accounts, mail and sign-in limits are built (M2), beside single sign-on. A map from a provider's groups to organisations is not.
 3. **Components.** Components are stored per project in the database (M3) and lists are built (M4). The delivered JSON still uses `_type`, the field type is still `blocks`, and Studio still has a `blocks` page; the Components screen is M8.
 4. **Activity.** The feed with 90 day retention and CSV export is built in M11.
-5. **Webhooks.** Code: events published, unpublished, deleted, test; no bundling; no "run now"; no draft-saved event. Redesign: bundling within one minute, Run now, build hook and signed JSON kinds, draft saved (M10).
+5. **Webhooks.** Code: events published, unpublished, deleted, draft saved (US-R130), test; no bundling; no "run now". Redesign: bundling within one minute, Run now, build hook and signed JSON kinds (M10).
 6. **Import.** No importer exists (M13).
 7. **Error shape.** Only the newer routes have a stable `code`, and no route has a request id. The stories ask for error codes and references.
 8. **Naming of events.** Most log events are snake_case; stories use `domain.action`.
 9. **Telemetry.** No custom metrics, so "Usage" (API requests, delivery traffic, storage) has no source yet.
-10. **Project settings.** Languages and previews are lists per project in the redesign. The code has one preview address per project (`migrations/0007-tenant-preview-url.sql`), one default content locale for the installation, and a set of enabled content types per project (`PUT /api/v1/settings`). M10 changes this.
+10. **Project settings.** Languages are a list per project in the redesign. Preview addresses are one since M6 (`migrations/0056_preview_addresses.sql`). The code has one default content locale for the installation, and a set of enabled content types per project (`PUT /api/v1/settings`). M10 changes this.
 11. **Localisation.** Studio interface is English-key with a Danish dictionary. The default content locale is `da`. The redesign says nothing on defaults; `da` as a product default is open. `[CLARIFY]`.
 12. **Studio structure.** The menu bar, overlays, command palette (M5) and the editor (M6) are built. Global settings (M7) says it is not built yet, project settings are the earlier pages shown as tabs (M10), Activity opens the earlier dashboard until M11, and Getting started (M12) is not built.

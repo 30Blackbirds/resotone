@@ -58,20 +58,20 @@ describe('a global in the draft editor', () => {
     expect(f.calls[0]!.path).toBe(`/api/v1/globals/${name}`)
   })
 
-  it('saves the body on its version, publishes, discards and restores', async () => {
+  it('saves the body on its version, publishes, discards and restores, each naming the version it is based on (US-R141 AC-4)', async () => {
     const f = fakeRequest({})
     const d = globalsClient(f.request).draftApi()
     await d.saveDraft(name, { body: { siteName: other }, baseVersion: 0 })
     await d.publish(name, 2)
     await d.publish(name)
-    await d.discard(name)
-    await d.restore(name, 1)
+    await d.discard(name, 3)
+    await d.restore(name, 1, 4)
     expect(f.calls.map((x) => [x.path, x.opts.method, x.opts.body])).toEqual([
       [`/api/v1/globals/${name}/draft`, 'PUT', { body: { siteName: other }, baseVersion: 0 }],
       [`/api/v1/globals/${name}/publish`, 'POST', { baseVersion: 2 }],
       [`/api/v1/globals/${name}/publish`, 'POST', {}],
-      [`/api/v1/globals/${name}/discard`, 'POST', undefined],
-      [`/api/v1/globals/${name}/versions/1/restore`, 'POST', { timeZone: ownZone() }],
+      [`/api/v1/globals/${name}/discard`, 'POST', { baseVersion: 3 }],
+      [`/api/v1/globals/${name}/versions/1/restore`, 'POST', { timeZone: ownZone(), baseVersion: 4 }],
     ])
   })
 

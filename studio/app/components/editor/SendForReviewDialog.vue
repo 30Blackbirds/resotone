@@ -3,6 +3,7 @@
 // of one of them. Names only: who has which role is for Admins (US-R048).
 import { GTAlert, GTButton, GTModal, GTSelect, GTTextarea } from '@grundtone/vue'
 import type { Member } from '~/utils/editor/types'
+import { characters } from '~/utils/characters'
 import { counterTexts } from '~/utils/grundtoneTexts'
 import { MAX_COMMENT } from '~/utils/editor/comments'
 
@@ -31,7 +32,7 @@ const options = computed(() => [
 ])
 
 async function submit() {
-  if (props.busy || message.value.length > MAX_COMMENT) return
+  if (props.busy || characters(message.value) > MAX_COMMENT) return
   const sent = await props.send({ asked: asked.value || undefined, message: message.value.trim() })
   // The page says why it was not sent; what was written is here again then.
   open.value = false

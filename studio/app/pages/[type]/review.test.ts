@@ -22,7 +22,7 @@ vi.stubGlobal('useResonans', () => ({
   timeZone: async () => '', locales: async () => [],
   bodyProblems: async () => [],
   schema: async () => ({ docTypes: [{ type: 'page', fields: [{ name: 'lead', type: 'string' }] }], blocks: [] }),
-  getPreviewSettings: async () => null,
+  previewAddresses: async () => null, homePage: async () => null,
   previewEnvelope: async () => ({}),
   documentProblems: async () => [],
   editor: { members: async () => [], reviewers: async () => [], draft, approve, sendBack: vi.fn(), sendForReview: vi.fn() },
@@ -52,8 +52,8 @@ async function open(as: string, d: EditorDocument) {
   await flushPromises()
 }
 const NAMES = ['Send back', 'Approve', 'Send for review', 'Publish', 'Save']
-const offered = () => w.get('.ve-head').findAll('button').map((b) => b.text()).filter((x) => NAMES.includes(x))
-const button = (name: string) => w.get('.ve-head').findAll('button').find((b) => b.text() === name)!
+const offered = () => w.get('.ed__bar').findAll('button').map((b) => b.text()).filter((x) => NAMES.includes(x))
+const button = (name: string) => w.get('.ed__bar').findAll('button').find((b) => b.text() === name)!
 beforeEach(() => {
   w?.unmount()
   resetNuxt()
@@ -75,7 +75,7 @@ it.each([
   await open(as, page({ review: inReview }))
   expect(offered()).toEqual(want)
   expect(w.get('.rn').text()).toContain(`${person(8).name} sent this page for review`)
-  expect(w.get('.ve-head .gt-badge--outlined').text()).toBe('In review')
+  expect(w.get('.ed__bar .gt-badge--outlined').text()).toBe('In review')
 })
 
 it('US-R165 AC-1: has no answer to give on a page that is not in review, or without a person', async () => {

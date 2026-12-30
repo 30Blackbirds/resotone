@@ -55,6 +55,10 @@ export async function mayLeavePage({ askOnce = false } = {}): Promise<boolean> {
   return leave
 }
 
+/** Whether a part of the window over the page may be left for another part of
+ *  it, such as a tab of Project settings. */
+export const mayLeaveSection = () => mayLeave('overlay')
+
 /** The page was not left after all: its changes are asked about again. */
 export function stayOnPage() {
   released = false

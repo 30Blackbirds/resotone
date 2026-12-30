@@ -24,7 +24,7 @@ vi.stubGlobal('useResonans', () => ({
   bodyProblems: async () => [],
   request: vi.fn(),
   schema: async () => ({ docTypes: [{ type: 'page', fields: model.fields }], blocks: model.components }),
-  getPreviewSettings: async () => null,
+  previewAddresses: async () => null, homePage: async () => null,
   previewEnvelope,
   documentProblems: async () => [],
   getDocument: async () => pageDocument(),
@@ -79,13 +79,13 @@ async function click(name: string, nth = 0) {
   await w.findAll('button').filter((b) => b.text() === name)[nth]!.trigger('click')
   await flushPromises()
 }
-const pressed = () => w.findAll('.ve-toggle button').filter((b) => b.attributes('aria-pressed') === 'true').map((b) => b.text())
+const pressed = () => w.findAll('.ed__views button').filter((b) => b.attributes('aria-pressed') === 'true').map((b) => b.text())
 const view = () => w.find('.cw')
 
 it.each(['viewer', 'reviewer', 'editor', 'publisher'])('US-R168 AC-1: a %s has Changes beside Form and Visual', async (as) => {
   role.value = as
   await open()
-  expect(w.findAll('.ve-toggle button').map((b) => b.text())).toEqual(['Form', 'Visual', 'Changes'])
+  expect(w.findAll('.ed__views button').map((b) => b.text())).toEqual(['Form', 'Visual', 'Changes'])
   expect(pressed()).toEqual(['Visual'])
   await click('Changes')
   expect(pressed()).toEqual(['Changes'])

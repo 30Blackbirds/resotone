@@ -298,13 +298,13 @@ As an editor, I want a tree of the project's documents, so that I can open any p
 - **Find a page** narrows the tree by title and slug; a type filter offers **All types** or one content type (E2E, API).
 - Folders hold documents and folders, shown indented, and open and close. What is open is remembered while the person works. A search or a filter opens every folder that holds a match and leaves out the others. A folder with nothing in it says "No pages in this folder" (E2E).
 - A click on a document opens it: the site in the middle and the document bar switch to it (E2E).
-- A legend under the tree explains the lamps: Published, Draft, Changed since published (E2E).
+- A legend under the tree explains the lamps, in this order: Published, Draft, Changed since published, Scheduled and Schedule failed (E2E, Unit).
 - Pressing **Pages** again hides the panel and gives the site more room (E2E).
 - No match shows an empty line "No pages match" with a way to clear the filter (E2E).
 - A project with no documents shows "No pages yet" and a **New document** button for those who may create (E2E).
 - Global settings never show in the tree (E2E).
 - A Viewer sees and opens documents but has no **+** and no **Bin** actions (E2E).
-- Switching with unsaved edits: the draft is kept in the editor and not lost; see US-R130 for the open question about autosave. [CLARIFY: C6] (E2E)
+- Switching with unsaved edits asks first, and nothing is lost without a choice (US-R130) (E2E). [CLARIFY: C6, whether Studio also saves by itself]
 - **New folder** at the top of the tree makes a folder. A folder's own menu has **New page here**, **New folder**, **Rename** and **Delete**; a Viewer has neither. See US-R126 (E2E).
 - A tree longer than its panel scrolls in the panel; the editor around it does not get longer (E2E).
 
@@ -659,7 +659,7 @@ Scenario: Edit the Danish headline
 
 ### US-R121 - Check the page at another screen size
 As an editor, I want to see the page at tablet and mobile width, so that I know how it looks on those devices.
-- Above the site: **Desktop**, **Tablet**, **Mobile**; the current one is marked (E2E).
+- Above the site, at the left: **Desktop**, **Tablet** and **Mobile** as three icons with their names; the current one is marked. The generic preview has none, as it does not follow the width (E2E).
 - **Tablet** narrows the site window to 768 pixels and **Mobile** to 390; the site lays out for that width (E2E).
 - The choice stays while the person switches pages in the same project (E2E).
 - Available to every project role (E2E).
@@ -683,7 +683,7 @@ Scenario: Mobile view
 
 ### US-R122 - Undo and redo
 As an editor, I want to undo and redo my changes, so that mistakes cost nothing.
-- **Undo** and **Redo** in the document bar and ⌘Z, ⌘⇧Z revert and bring back the last change in this document (E2E).
+- **Undo** and **Redo**, two icons with their names in the document bar, and ⌘Z, ⌘⇧Z revert and bring back the last change in this document (E2E).
 - With nothing to undo or redo the button is disabled (E2E).
 - A new change after an undo drops the redo stack (Unit).
 - Undo covers field edits, adding, moving, duplicating and deleting components (E2E).
@@ -713,7 +713,7 @@ Scenario: Undo and redo a headline
 
 ### US-R123 - See and change document info
 As an editor, I want to see and edit a document's slug and status, so that its address is right.
-- Right rail › **Info** shows **Folder** and **Slug** (editable), **Type** (read-only), **Status** with its lamp, and the document id (E2E).
+- Right rail › **Info** shows **Folder** and **Slug** (editable), **Type** (read-only, a link to the pages of that type), **Status** with its lamp, and the document id (E2E).
 - Changing the slug is saved with the draft (E2E).
 - A slug with characters outside a to z, 0 to 9, dash and underscore is refused when the project does not allow special characters (project settings) (Unit, API).
 - A slug already used by another document is refused with "That slug is used by <title>" (API).
@@ -927,9 +927,9 @@ As an editor, I want to save my changes as a draft, so that nothing is lost and 
 - **Save** and ⌘S store the draft and say "Saved as draft" (E2E, API).
 - A published document then shows the "Changed" lamp; a draft stays Draft (E2E).
 - A draft with empty required fields can be saved (E2E, API).
-- Webhooks with the event "Draft saved" are called (Integration).
+- Webhooks that ask for the event "Draft saved" are called. It is off unless a webhook asks for it, and never sent for a save that publishes. It says which page, and nothing of what is in it (Integration). Decided. It waits 10 seconds, and is dropped when the page is published in that time (`docs/webhooks.md`).
 - **Save** is disabled when nothing changed (E2E).
-- Save fails (network or a conflict with someone else's edit): Studio says "Could not save, your changes are kept" and offers **Try again**; the person's changes stay on screen (E2E). [CLARIFY: use case says Assumed. C38]
+- Save fails (network or a conflict with someone else's edit): Studio says "Could not save, your changes are kept" and offers **Try again**; the person's changes stay on screen (E2E). Decided.
 - Whether Studio also saves by itself is not stated. [CLARIFY: C6]
 - Leaving the editor (closing the tab, switching project) with unsaved changes warns first (E2E). [CLARIFY: C6]
 - A Viewer or a Reviewer has no **Save** (API 403) (E2E, API).
@@ -962,7 +962,7 @@ As a Publisher, I want to publish a document, so that visitors see it.
 - **Publish**, ⌘⇧P and ⌘K › **Publish this page** save and publish in one step and say "Published" (E2E, API).
 - The lamp turns green (E2E).
 - The delivery API returns the new version straight away (API).
-- Webhooks with the event "Published" are called; publishes within one minute are bundled into one call (Integration).
+- Webhooks with the event "Published" are called; publishes within one minute are bundled into one call (Integration). The bundling comes with M10 (US-R372).
 - No confirmation step (E2E).
 - An Editor does not get **Publish**, but **Send for review** (US-R164) (E2E, API 403)
 - A required field is empty: US-R132 (E2E).
@@ -1031,14 +1031,14 @@ Scenario: Draft is allowed
 
 ### US-R133 - Publish later
 As a Publisher, I want to schedule a publish, so that a page goes live at a chosen time.
-- The arrow next to **Publish** › **Publish later…** opens the dialog "Publish later" with "<title> goes live at the chosen time" and **Date and time** (E2E).
+- The arrow next to **Publish** › **Publish later…** opens the dialog "Publish later" with "<title> goes live at the chosen time" and the date and the time (E2E). The cursor starts in the day.
 - **Schedule** schedules it and says "Scheduled"; **Cancel** and Esc close without scheduling (E2E, API).
 - A time in the past is refused with "Pick a time in the future" (Unit, API).
 - At the time the document is published as in US-R131, with the draft as it is then, and webhooks are called (Integration).
 - The time is on the clock of the project's time zone, or of the person's own when the project has none; the dialog says which. It is stored in UTC, and a planned page keeps its moment when the project's time zone changes (Unit, E2E). Decided.
-- Until then it shows in Activity › Waiting as "1 page is scheduled" and in the feed as "scheduled" (E2E).
-- A required field empty at the time of scheduling is blocked as in US-R132; one that becomes empty before the time makes the publish fail and the person is told (Integration). [CLARIFY: C44 what happens if the publish fails when the time comes]
-- Scheduling again replaces the earlier schedule (API). See US-R139 for seeing and cancelling. [CLARIFY: C45]
+- Until then it shows in Activity › Waiting as "1 page is scheduled" and in the feed as "scheduled" (E2E). Comes with Activity (M11).
+- A required field empty at the time of scheduling is blocked as in US-R132; one that becomes empty before the time makes the publish fail and the person is told in the document bar and by the lamp. It is not tried again by itself (Integration). Decided.
+- Scheduling again replaces the earlier schedule (API). Decided. See US-R139 for seeing and cancelling.
 - Only a Publisher or Admin sees the item (E2E).
 - Where pages must be approved first, the approval is checked when the publish is planned and again when it runs: US-R166 (API).
 
@@ -1067,9 +1067,9 @@ As a Publisher, I want to take a page off the live site, so that visitors no lon
 - Publish arrow › **Unpublish** is shown only for a published document (E2E).
 - Studio says "Unpublished"; the lamp shows Draft; the delivery API no longer returns the page (E2E, API).
 - Webhooks with the event "Unpublished" are called (Integration).
-- Studio asks first: "Take Midnat Havn off the live site?" with **Cancel** and **Unpublish**. [CLARIFY: the prototype has no confirmation; Assumed in the use case. C27] (E2E)
+- Studio asks first: "Unpublish Midnat Havn?", says that visitors can no longer see it and that the draft stays, and has **Cancel** and **Unpublish** (E2E). Decided.
 - Menus that link to the page: the item is skipped by the site or flagged in Global settings (US-R152). [CLARIFY: C40] (E2E)
-- A scheduled publish of the same document is not cancelled by Unpublish; it still runs. [CLARIFY: C45] (Integration)
+- A scheduled publish of the same document is not cancelled by Unpublish; it still runs (Integration). Decided.
 - A Viewer, Reviewer or Editor does not see the item (API 403) (E2E, API).
 - A double-click on **Unpublish** in the confirmation unpublishes once, and the second click selects nothing on the page under the dialog (E2E).
 - It needs no approval, also where publishing does (US-R166) (API).
@@ -1093,12 +1093,12 @@ Scenario: Unpublish
 
 ### US-R135 - Discard changes
 As an editor, I want to throw away my unpublished changes, so that the draft is the published version again.
-- Publish arrow › **Discard changes** is enabled only when the document is published and has changes (E2E).
+- Publish arrow › **Discard changes** is always there for those who may edit, and enabled only when the document is published and has changes, saved or not (E2E). Changes that are only on screen are taken back there, and nothing is stored. Decided.
 - Studio says "Changes discarded"; the draft is the published version; the lamp turns green (E2E, API).
-- Studio asks first: "Discard changes to Midnat Havn? They stay in History." with **Cancel** and **Discard**. [CLARIFY: the prototype has no confirmation; Assumed in the use case. C27]
-- The discarded changes stay in History and can be restored (US-R137) (E2E, Assumed). [CLARIFY: C46]
-- On a document never published the item is disabled with a hint (E2E).
-- Webhooks are not called (nothing public changed) (Integration). [CLARIFY: C46]
+- Studio asks first: "Discard changes to Midnat Havn?" with **Cancel** and **Discard changes**, and says that saved changes stay in History and the others do not (E2E). Decided.
+- The discarded changes stay in History and can be restored (US-R137) (E2E). Decided.
+- A disabled item says why in words: "Never published", "Not published" for a page that was taken off the site, or "No changes" (E2E). Decided.
+- Webhooks are not called (nothing public changed) (Integration). Decided.
 - Editor and above may discard (use case); a Viewer may not (API).
 
 ```gherkin
@@ -1124,11 +1124,11 @@ Scenario: Never published
 
 ### US-R136 - Read a document's status
 As a project member, I want to see at a glance what visitors see, so that I know what is live.
-- The status lamp shows green Published, empty Draft, coral Changed in the page tree, the document bar, ⌘K, Activity rows and Info (E2E).
+- The status lamp shows green Published, empty Draft, coral Changed in the page tree, the document bar, ⌘K, Activity rows and Info (E2E). Activity rows come with M11.
 - The status word is shown next to the lamp wherever there is room, so that colour is not the only cue (E2E).
-- The site window's title shows the URL and "draft" (E2E).
-- The legend under the tree explains the three (E2E).
-- Scheduled has no lamp of its own. [CLARIFY: C47 see US-R139] (E2E)
+- The site window's title shows the page's address and "draft": the site's domain when the project has a site, and always the slug. It never shows the preview's own URL, which has a token (Unit).
+- The legend under the tree explains them (E2E).
+- The lamp has states of its own for Scheduled and for a scheduled publish that failed; the document bar says when (US-R139) (E2E). Decided.
 - The lamp updates when the status changes without reloading, in the same browser (E2E).
 - All project roles see it (E2E).
 
@@ -1154,7 +1154,7 @@ As an editor, I want to see a document's versions and bring one back, so that I 
 - The newest shows its status; the others have **Restore** (E2E).
 - **Restore** makes the old content the new draft, says "Restored as a new draft", and publishes nothing (E2E, API).
 - The restore is itself a new entry in History (E2E).
-- History is also reached from an Activity row about the page (activity stories) and opens the right rail (E2E). [CLARIFY: the row should highlight the version it was about; not built in the prototype. C48]
+- History is also reached from an Activity row about the page (activity stories) and opens the right rail (E2E). Comes with Activity (M11). [CLARIFY: the row should highlight the version it was about; not built in the prototype. C48]
 - **Compare** on an older version shows what changed since it (US-R168) (Unit).
 - History opens with a loading state and an empty state ("No history yet") (Unit).
 - A Viewer sees History but has no **Restore** (E2E, API 403).
@@ -1183,12 +1183,12 @@ Scenario: Restore
 As a developer, I want to see a document exactly as the delivery API returns it, so that I can build the site against it.
 - Right rail › **JSON** shows id, type, slug, locale, status, updatedAt and the fields with nested components (`_type`, `_key`) (E2E, API).
 - **Draft** and **Published** switch the view; the JSON follows the language picked in the document bar (E2E).
-- **Published** on a never-published document says "Not published yet" (E2E). [CLARIFY: Assumed in the use case. C51]
+- **Published** on a never-published document says "Not published yet" (E2E). Decided.
 - **Copy** copies the JSON; a short "Copied" is shown (E2E).
 - **Download** saves `<slug>.<locale>.<draft|published>.json`; slashes in the slug become dashes (Unit, E2E).
-- A note says it is the same JSON the API returns for `/<slug>` in that locale (E2E).
+- A note says it is the same JSON the delivery API returns for `/<slug>` in that locale (E2E). For **Draft** that takes a key that may read drafts, or a preview token. The view puts id, type, slug, locale, status and updatedAt first; the API has the same fields in its own order. Decided.
 - The JSON is the real data of the document, not sample data (API). Note: the prototype's JSON is fixed sample data.
-- Long JSON is scrollable and keeps its indentation (E2E).
+- Long JSON scrolls in a box of its own and keeps its indentation (E2E). Decided.
 - All project roles may see it; draft JSON needs project read access (API).
 
 ```gherkin
@@ -1208,19 +1208,18 @@ Scenario: Not published
 - API: `GET …/documents/{id}/json?state=draft|published&locale=`; the same shape as `GET /delivery/v1/documents/{slug}`; 404 for a state that does not exist.
 - User feedback: skeleton while loading; "Not published yet"; error with retry.
 - Activity: none.
-- Telemetry and errors: `document.json_viewed`, `document.json_downloaded`.
+- Telemetry and errors: `document.json_viewed`, `document.json_downloaded` (the state only).
 - Background work: no.
 - PR: resotone 6.
 
-### US-R139 - See and cancel a schedule (not yet designed)
+### US-R139 - See and cancel a schedule
 As a Publisher, I want to see when a page is scheduled and cancel it, so that I am not surprised.
-- **Not yet designed.** The schedule shows only in Activity › Waiting and the feed; the document itself shows nothing and the lamp has no "scheduled" state. The criteria are the smallest reading. [CLARIFY: C47]
-- The document bar shows "Goes live <date and time>" for a scheduled document (E2E). [CLARIFY: C47 lamp or text]
+- The document bar shows "Publishes <date and time>" for a scheduled document, and its lamp says Scheduled (E2E). Decided.
 - The publish menu has **Cancel schedule** while one exists (E2E, API).
 - A schedule can be changed by scheduling again (US-R133) (API).
-- The page tree shows a small mark for scheduled documents (E2E). [CLARIFY: C47]
+- The lamp in the page tree says Scheduled too (E2E). Decided.
 - A schedule disappears when it has run or when it is cancelled (Integration).
-- Waiting in Activity shows the same schedules (E2E).
+- Waiting in Activity shows the same schedules (E2E). Comes with Activity (M11).
 
 ```gherkin
 Scenario: Cancel a schedule
@@ -1238,13 +1237,12 @@ Scenario: Cancel a schedule
 - Background work: yes: the job from US-R133 must skip a cancelled schedule.
 - PR: resotone 6.
 
-### US-R140 - Confirmations for risky document actions (not yet designed)
+### US-R140 - Confirmations for risky document actions
 As an editor, I want a pause before something is hard to take back, so that I do not unpublish or discard by mistake.
-- **Not yet designed.** The prototype has no confirmation for Unpublish, Discard changes or delete. [CLARIFY: C27 which actions confirm and how]
-- Unpublish, Discard changes, Move to Bin and Delete for good each open a dialog that names the document and says what will happen (E2E).
+- Unpublish, Discard changes, Cancel schedule, Move to Bin and Delete for good each open a dialog that names the document and says what will happen (E2E). Decided.
 - The dialog's main button names the action, not "OK"; **Cancel** is the first choice for Esc (E2E).
 - Publish does not confirm (decided in the prototype) (E2E).
-- ⌘K › Publish this page does not confirm either; Unpublish and Discard from ⌘K, if offered, would confirm (E2E). [CLARIFY: C27]
+- ⌘K › Publish this page does not confirm either; Unpublish and Discard from ⌘K, if offered, would confirm (E2E). Decided.
 - A confirmation dialog traps focus and reads aloud what it will do (E2E).
 
 ```gherkin
@@ -1259,17 +1257,16 @@ Scenario: Cancel the confirmation
 - API: none of its own.
 - User feedback: the dialog, then the action's own message.
 - Activity: none until confirmed.
-- Telemetry and errors: `confirm.shown`, `confirm.accepted`, `confirm.cancelled` (action name).
+- Telemetry and errors: `confirm.shown`, `confirm.accepted`, `confirm.cancelled` (action name), counted in one place for every question in Studio.
 - Background work: no.
 - PR: resotone 6.
 
-### US-R141 - Two people editing one document (not yet designed)
+### US-R141 - Two people editing one document
 As an editor, I want to know when someone else changes the same document, so that we do not overwrite each other.
-- **Not yet designed.** Neither source addresses it. The criteria state only what must not happen: silent loss of work. [CLARIFY: C52 choice of approach: lock, merge, last-write-wins with a warning]
-- When I save and someone else has saved since I opened the document, Studio does not overwrite: it says "<name> saved a newer version" and offers **Reload** and **Keep mine for now** (E2E, API 409). [CLARIFY: C52]
+- When I save and someone else has saved since I opened the document, Studio does not overwrite: it says "<name> saved a newer version" and offers **Reload** and **Keep mine** (E2E, API 409). A question, no lock and no merge. Decided.
 - My unsaved changes are never discarded without my choice (E2E).
-- Studio shows who else has the document open. [CLARIFY: C53 presence: wanted or not]
-- The same check applies to Publish, Restore and Discard (API).
+- Studio does not show who else has the document open. Decided.
+- The same check applies to Publish, Unpublish, Restore and Discard (API).
 - Global settings has the same problem (US-R155) (API).
 
 ```gherkin
@@ -1286,7 +1283,7 @@ Scenario: A newer version exists
 - User feedback: dialog with the two choices; no data lost.
 - Activity: none.
 - Telemetry and errors: `document.save_conflict` (expected outcome, not Sentry).
-- Background work: no (live presence, if wanted, needs a channel; see C53).
+- Background work: no.
 - PR: resotone 6.
 
 ---
@@ -1782,24 +1779,24 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C4 Import from Storyblok in the New menu or not (US-R102).
 - C5 ⌘S inside an overlay saves that overlay (US-R106).
 - C6 Autosave, and a warning when leaving with unsaved changes (US-R110, US-R130).
-- C27 Which actions confirm, and how (Unpublish, Discard) (US-R134, US-R135, US-R140).
+- C27 Answered in US-R140: Unpublish, Discard changes, Cancel schedule, Move to Bin and Delete for good ask first; Publish never does.
 - C34 Answered in US-R260: a new technical tag follows on every document, a deleted one is taken off.
-- C38 What a failed save looks like (US-R130).
+- C38 Answered in US-R130: Studio says so, keeps the changes on screen and offers Try again.
 - C39 Answered in US-R131 and US-R164: an Editor has Send for review where a Publisher has Publish.
 - C40 What happens to menu items that link to an unpublished or deleted page (US-R131, US-R134, US-R152).
 - C41 List all empty required fields or only the first (US-R132).
 - C42 Required fields in other languages (US-R132).
 - C43 Answered in US-R133: the project's time zone, else the person's own.
-- C44 What happens when a scheduled publish fails (US-R133).
-- C45 Scheduling again replaces the schedule; Unpublish and schedules (US-R133, US-R134).
-- C46 Discarded changes stay in History; webhooks not called (US-R135).
-- C47 How a scheduled document shows (lamp or text) (US-R136, US-R139).
+- C44 Answered in US-R133: the document bar and the lamp say so, and it is not tried again by itself.
+- C45 Answered in US-R133 and US-R134: scheduling again replaces the schedule, and Unpublish keeps it.
+- C46 Answered in US-R135: they stay in History, and no webhook is called.
+- C47 Answered in US-R136 and US-R139: the lamp says Scheduled, and the document bar says when.
 - C48 History opened from Activity highlights the version (US-R137).
 - C49 Answered in US-R168: a version is compared with the page as it is on screen. Two old versions are not compared with each other.
 - C50 Answered in US-R137: the document keeps the slug it has now.
-- C51 JSON of a never-published document (US-R138).
-- C52 How two people editing one document are handled (US-R141).
-- C53 Presence: show who else has the document open (US-R141).
+- C51 Answered in US-R138: "Not published yet".
+- C52 Answered in US-R141: a question with Reload and Keep mine.
+- C53 Answered in US-R141: no.
 - C54 Language switch in Global settings (US-R150, US-R156).
 - C55 SEO defaults: placeholders in the title pattern, stored only (US-R151).
 - C56 The SEO defaults component is Global, not Universal (US-R151).

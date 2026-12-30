@@ -2,7 +2,8 @@
 // The questions about a folder of pages (US-R110, US-R126): its name, and
 // whether it is deleted. A folder that holds anything cannot be, and this says
 // what it holds.
-import { GTAlert, GTButton, GTConfirmDialog, GTInput, GTModal } from '@grundtone/vue'
+import { GTAlert, GTButton, GTInput, GTModal } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { useFolderActions, type FolderQuestion } from '~/composables/useFolderActions'
 import { usePageFolders } from '~/composables/usePageFolders'
 import { apiError } from '~/utils/editor/errors'
@@ -76,7 +77,8 @@ const submit = () => name.value.trim() && answer((q) => (q.ask === 'new' ? creat
     </template>
   </GTModal>
 
-  <GTConfirmDialog
+  <ConfirmDialog
+    action="delete_folder"
     :open="question?.ask === 'delete' && !held"
     :title="t('Delete the folder {name}?', { name: asked?.folder?.name ?? '' })"
     :confirm-label="t('Delete')"
@@ -88,7 +90,7 @@ const submit = () => name.value.trim() && answer((q) => (q.ask === 'new' ? creat
   >
     <p class="fd__text">{{ t('It is empty. A page in the Bin that was in it comes back without a folder.') }}</p>
     <GTAlert v-if="error" variant="error" role="alert">{{ error }}</GTAlert>
-  </GTConfirmDialog>
+  </ConfirmDialog>
 </template>
 
 <style scoped>

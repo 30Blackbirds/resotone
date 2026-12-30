@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The time zone of a project (US-R041): a list to search by city or by the
-// name of the zone, and a button that takes the choice away. GTAutocomplete has
-// no such button; when it has, it can take this file's place.
+// name of the zone, and a button that takes the choice away. GTAutocomplete can
+// do most of it, but has no place for the full name beside what is chosen.
 import { GTIconButton } from '@grundtone/vue'
 import { useActiveOption } from '~/composables/useActiveOption'
 import { highlight } from '~/utils/highlight'

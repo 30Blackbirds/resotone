@@ -2,9 +2,12 @@
 // The question before an organisation or a project is deleted: the slot says
 // what is lost and what can be restored, and the button works once the address
 // is typed. The server compares the address too.
-import { GTConfirmDialog, GTInput } from '@grundtone/vue'
+import { GTInput } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import type { ConfirmAction } from '~/utils/telemetry'
 
 const props = defineProps<{
+  action: ConfirmAction
   title: string
   /** The address to type; undefined until it is known. */
   address?: string
@@ -17,6 +20,7 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ confirm: [typed: string]; reload: [] }>()
 const { t } = useT()
+const dialog = useTemplateRef<InstanceType<typeof ConfirmDialog>>('dialog')
 
 const typed = ref('')
 watch(open, () => (typed.value = ''))
@@ -27,7 +31,9 @@ function confirm() {
 </script>
 
 <template>
-  <GTConfirmDialog
+  <ConfirmDialog
+    ref="dialog"
+    :action="action"
     v-model:open="open"
     :title="title"
     :confirm-label="confirmLabel"
@@ -38,7 +44,7 @@ function confirm() {
     destructive
     @confirm="confirm"
   >
-    <form class="ca" @submit.prevent="confirm">
+    <form class="ca" @submit.prevent="ready && dialog?.accept()">
       <slot />
       <!-- There before the address is known, so that it has the focus from the start. -->
       <GTInput
@@ -51,7 +57,7 @@ function confirm() {
       />
       <DangerRefusal :error="error" :stale="stale" @reload="$emit('reload')" />
     </form>
-  </GTConfirmDialog>
+  </ConfirmDialog>
 </template>
 
 <style scoped>

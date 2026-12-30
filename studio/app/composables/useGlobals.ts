@@ -38,12 +38,17 @@ export function globalsClient(request: Request) {
         publish: (name, baseVersion) =>
           request<{ document: EditorDocument; alreadyPublished: boolean }>(at(name, '/publish'), {
             method: 'POST',
-            body: baseVersion ? { baseVersion } : {},
+            body: { baseVersion },
             headers: json,
           }),
         unpublish: () => Promise.reject(new Error('global settings are not unpublished')),
-        discard: (name) => request<EditorDocument>(at(name, '/discard'), { method: 'POST' }),
-        restore: (name, version) => request<EditorDocument>(at(name, `/versions/${version}/restore`), { method: 'POST', body: { timeZone: ownZone() }, headers: json }),
+        discard: (name, baseVersion) => request<EditorDocument>(at(name, '/discard'), { method: 'POST', body: { baseVersion }, headers: json }),
+        restore: (name, version, baseVersion) =>
+          request<EditorDocument>(at(name, `/versions/${version}/restore`), {
+            method: 'POST',
+            body: { timeZone: ownZone(), baseVersion },
+            headers: json,
+          }),
         schedule: () => Promise.reject(new Error('global settings are not scheduled')),
         cancelSchedule: () => Promise.reject(new Error('global settings are not scheduled')),
       }

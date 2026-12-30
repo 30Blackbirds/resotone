@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Comments on the selected component (US-R124) with mentions, replies,
 // resolving, editing and deleting (US-R128).
-import { GTAlert, GTButton, GTCheckbox, GTConfirmDialog } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCheckbox } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import CommentBox from '~/components/editor/CommentBox.vue'
 import CommentItem from '~/components/editor/CommentItem.vue'
 import { useUndoToast } from '~/composables/useUndoToast'
@@ -135,7 +136,8 @@ const all = (th: Thread) => [th.comment, ...th.replies]
 
     <CommentBox :label="t('Comment on {target}', { target })" :action="t('Comment')" :members="members" :rows="3" :send="add" />
 
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_comment"
       :open="!!deleting" :title="t('Delete the comment?')"
       :message="replies(deleting) ? t('The text is deleted for good. The replies stay.') : t('It is deleted for good.')"
       :confirm-label="t('Delete')" :cancel-label="t('Cancel')" destructive :loading="busy"

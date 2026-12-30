@@ -65,8 +65,9 @@ describe('formFrom', () => {
     expect(stored.events).toEqual(['published'])
   })
 
-  it('starts a new target enabled, with every event', () => {
+  it('starts a new target enabled, with every change of the site and no saved drafts (US-R130 AC-4)', () => {
     expect(emptyForm()).toMatchObject({ id: '', enabled: true, events: ['published', 'unpublished', 'deleted'] })
+    expect(emptyForm().events).not.toContain('draft_saved')
   })
 })
 

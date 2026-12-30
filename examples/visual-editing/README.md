@@ -23,15 +23,19 @@ select block/field in editor ◄─ select ─ click on [data-resotone-path]
 ```
 
 All messages are `{ source, v: 1, type, ... }`. The Studio accepts messages only
-from the iframe's window **and** the origin derived from the tenant's preview URL,
+from the iframe's window **and** the origin of the preview address that is shown,
 and posts only to that origin. The bridge accepts messages only from
 `window.parent` **and** its configured `studioOrigin`, and posts only to it.
 
 ## Integrating a frontend
 
-1. **Preview route.** Add a route matching the tenant's preview URL template,
+1. **Preview route.** Add a route matching the project's preview address,
    for example `/preview/{type}/{slug}?token={token}&locale={locale}`. Render the
-   draft server-side from `GET /delivery/v1/preview/{type}/{slug}?token=…&locale=…`.
+   draft server-side from `GET /delivery/v1/preview/{type}/{slug}?token=…&locale=…`, with a
+   delivery key of access **Drafts and published** in `Authorization: Bearer <key>`. The key is a
+   setting of the site's server (`RESONANS_DELIVERY_KEY` here) and never reaches a browser.
+   Without a valid token, show the published page or your own 404: whoever opens the address
+   by hand is a visitor.
    The slug of a page in a folder has `/` in it (`releases/midnat-havn`), so the route
    must take several parts: `[...slug]` in Nuxt and Next.js. The same goes for the site's
    own route for a page.
@@ -39,7 +43,10 @@ and posts only to that origin. The bridge accepts messages only from
    Send `Cache-Control: no-store`.
 2. **Frame protection.** On the preview route only, send
    `Content-Security-Policy: frame-ancestors <studio origin>`, so no other site
-   can frame the draft.
+   can frame the draft. Studio also asks for the front page of the address when the bridge has
+   not answered in 10 seconds, without token, path or cookies. A front page with
+   `Cross-Origin-Resource-Policy: same-origin` refuses that, and a site without the bridge then
+   counts as not answering.
 3. **Bridge.** On the preview route only, load
    `<resotone>/bridge/v1/resotone-bridge.js` and call:
 
@@ -61,8 +68,10 @@ and posts only to that origin. The bridge accepts messages only from
    delivery API, so the production renderer is reused as is. Render draft strings
    as text, never through `innerHTML` without the site's normal sanitizing.
 
-Then enter the preview URL under **Studio → Indstillinger → Visuel redigering**.
-It must be `https` (plain `http` only for `localhost`), have a fixed host, and
+Then add the address under **Project settings > Preview** in Studio. A project can have several,
+such as the live site and one on your own machine; each editor picks which one to see.
+`{path}` is the page's path on the site, such as `/releases/midnat-havn`, and `/` for the front page.
+An address must be `https` (plain `http` only for `localhost`), have a fixed host, and
 contain `{token}`.
 
 ## Run locally
@@ -81,9 +90,9 @@ cd studio && RESONANS_DEV_API=http://localhost:3998 NUXT_PUBLIC_DEV_TENANT=11111
 cd examples/visual-editing && RESONANS_URL=http://localhost:3998 STUDIO_ORIGIN=http://localhost:3030 node server.mjs
 ```
 
-Set the preview URL to
+Add the preview address
 `http://localhost:4100/preview/{type}/{slug}?token={token}&locale={locale}`,
-create a `page` document, and open it with **Visuel**.
+create a `page` document, and open it with **Visual**.
 
 The bridge is served with `Cache-Control: max-age=300`. After changing the
 bridge, a browser can keep running the old script for up to five minutes; the

@@ -124,6 +124,10 @@ export const seed = {
   deliveryKey: async (inst: Installation, s: Session, p: Project, name: string, access: 'published' | 'preview') =>
     (await call<{ key: string }>(inst, 'POST', 'api-keys', { name, access }, s, p)).key,
 
+  /** The addresses the editor can show the site from. */
+  previewAddresses: (inst: Installation, s: Session, p: Project, addresses: { name: string; url: string }[]) =>
+    call(inst, 'PUT', 'settings/preview-addresses', { addresses }, s, p),
+
   /** A component of the project with its fields, as an administrator makes
    *  one in Components. */
   async component(inst: Installation, s: Session, p: Project, name: string, kind: string, fields: Record<string, unknown>[]) {

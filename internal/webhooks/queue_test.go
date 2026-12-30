@@ -22,6 +22,8 @@ type queueUnderTest struct {
 	test   func(ctx context.Context, ev Event, target uuid.UUID) error
 	// age moves every event of the tenant d into the past.
 	age func(t *testing.T, tenant uuid.UUID, d time.Duration)
+	// due ends the wait of every pending delivery of the tenant.
+	due func(t *testing.T, tenant uuid.UUID)
 }
 
 func memoryQueue(t *testing.T) queueUnderTest {
@@ -45,6 +47,15 @@ func memoryQueue(t *testing.T) queueUnderTest {
 				if ev.TenantID == tenant {
 					ev.OccurredAt = ev.OccurredAt.Add(-d)
 					q.events[id] = ev
+				}
+			}
+		},
+		due: func(_ *testing.T, tenant uuid.UUID) {
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			for _, d := range q.deliveries {
+				if d.tenant == tenant {
+					d.next = q.now()
 				}
 			}
 		},
@@ -164,6 +175,55 @@ func runQueueCases(t *testing.T, q queueUnderTest) {
 		}
 		if jobs, _ := q.Claim(ctx, tenant, 10, time.Minute); len(jobs) != 0 {
 			t.Fatal("a finished delivery was claimed")
+		}
+	})
+
+	t.Run("a saved draft waits, and a publish of that document drops it (US-R130 AC-4)", func(t *testing.T) {
+		tenant := uuid.New()
+		target := mustTarget(t, q.svc, tenant, func(in *Input) { in.Events = []string{EventDraftSaved, EventPublished} })
+		// A target that did not ask gets none.
+		others := mustTarget(t, q.svc, tenant, nil)
+		saved, other := changeEvent(tenant, EventDraftSaved, "post"), changeEvent(tenant, EventDraftSaved, "post")
+		q.record(t, saved)
+		q.record(t, other)
+		if jobs, _ := q.Claim(ctx, tenant, 10, time.Minute); len(jobs) != 0 {
+			t.Fatalf("a saved draft was sent at once: %+v", jobs)
+		}
+		rows, _ := q.svc.Log(ctx, tenant, target.ID, 0)
+		if len(rows) != 2 || rows[0].NextAttemptAt == nil || rows[0].NextAttemptAt.Sub(rows[0].CreatedAt).Round(time.Second) != draftHold {
+			t.Fatalf("log of two saved drafts = %+v; want both waiting %s", rows, draftHold)
+		}
+		if rows, _ := q.svc.Log(ctx, tenant, others.ID, 0); len(rows) != 0 {
+			t.Fatalf("a target that did not ask got %+v", rows)
+		}
+
+		published := changeEvent(tenant, EventPublished, "post")
+		published.DocumentID = saved.DocumentID
+		q.record(t, published)
+		rows, _ = q.svc.Log(ctx, tenant, target.ID, 0)
+		var left []uuid.UUID
+		for _, r := range rows {
+			left = append(left, r.Event.ID)
+		}
+		if len(left) != 2 || !slices.Contains(left, published.ID) || !slices.Contains(left, other.ID) {
+			t.Fatalf("after the publish the log has %v; want the publish and the other document's draft", left)
+		}
+	})
+
+	t.Run("a saved draft that was sent stays in the log when the document is published", func(t *testing.T) {
+		tenant := uuid.New()
+		target := mustTarget(t, q.svc, tenant, func(in *Input) { in.Events = []string{EventDraftSaved} })
+		saved := changeEvent(tenant, EventDraftSaved, "post")
+		q.record(t, saved)
+		q.due(t, tenant)
+		if jobs, _ := q.Claim(ctx, tenant, 10, time.Minute); len(jobs) != 1 || jobs[0].Event.Type != EventDraftSaved {
+			t.Fatalf("claimed after the wait = %+v", jobs)
+		}
+		published := changeEvent(tenant, EventPublished, "post")
+		published.DocumentID = saved.DocumentID
+		q.record(t, published)
+		if rows, _ := q.svc.Log(ctx, tenant, target.ID, 0); len(rows) != 1 || rows[0].Event.ID != saved.ID {
+			t.Fatalf("log = %+v; want the draft that was sent", rows)
 		}
 	})
 

@@ -16,7 +16,8 @@ export type { Filled }
 // US-R233): which values follow, which are removed and from where, and which
 // documents get a new component. The numbers and rows are the API's, and
 // confirming sends back what stands for exactly them.
-import { GTAlert, GTButton, GTConfirmDialog, GTStack } from '@grundtone/vue'
+import { GTAlert, GTButton, GTStack } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import ShellStatusLamp from '~/components/shell/StatusLamp.vue'
 import type { DocumentRef, DroppedFrom, Part } from '~/composables/useComponents'
 import type { ModelComponent } from '~/utils/components'
@@ -167,7 +168,8 @@ const mustFill = (f: Filled) => (f.missing ?? []).map((p) => ({ field: p.field, 
 </script>
 
 <template>
-  <GTConfirmDialog
+  <ConfirmDialog
+    action="change_fields"
     v-model:open="open"
     :title="title"
     :confirm-label="confirmLabel"
@@ -241,7 +243,7 @@ const mustFill = (f: Filled) => (f.missing ?? []).map((p) => ({ field: p.field, 
       <p v-if="lost">{{ t('History keeps the old versions, so a removed value can still be read there.') }}</p>
       <p v-if="also">{{ also }}</p>
     </GTStack>
-  </GTConfirmDialog>
+  </ConfirmDialog>
 </template>
 
 <style scoped>

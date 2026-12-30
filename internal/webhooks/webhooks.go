@@ -30,10 +30,24 @@ const (
 	EventPublished   = content.EventPublished
 	EventUnpublished = content.EventUnpublished
 	EventDeleted     = content.EventDeleted
+	EventDraftSaved  = content.EventDraftSaved
 )
 
+// draftHold is how long a saved draft waits before it is sent. Publishing is a
+// save and then a publish, and a publish drops what still waits of its
+// document: 'published' says it all.
+const draftHold = 10 * time.Second
+
+// hold is how long an event of this type waits before it is sent.
+func hold(event string) time.Duration {
+	if event == EventDraftSaved {
+		return draftHold
+	}
+	return 0
+}
+
 // Events is every event, in the order they are listed to a caller.
-var Events = []string{EventPublished, EventUnpublished, EventDeleted}
+var Events = []string{EventPublished, EventUnpublished, EventDeleted, EventDraftSaved}
 
 // Body modes: what the request to the target carries.
 const (

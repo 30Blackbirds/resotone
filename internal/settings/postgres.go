@@ -89,16 +89,43 @@ func (s *PostgresStore) SetEnabledTypes(ctx context.Context, tenantID uuid.UUID,
 	return s.write(ctx, tenantID, "enabled_types", list(types))
 }
 
-// PreviewURL implements Store.
-func (s *PostgresStore) PreviewURL(ctx context.Context, tenantID uuid.UUID) (string, error) {
-	var out string
-	err := s.read(ctx, tenantID, "preview_url", &out)
-	return out, err
+// PreviewAddresses implements Store. The first is in a column of its own, which
+// the version before there were several reads and writes; it is empty when that
+// version took the first address away and left the others.
+func (s *PostgresStore) PreviewAddresses(ctx context.Context, tenantID uuid.UUID) ([]PreviewAddress, error) {
+	var first PreviewAddress
+	var more []PreviewAddress
+	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select preview_name, preview_url, more_previews from resonans_app.tenant_settings where tenant_id = $1`, tenantID).
+			Scan(&first.Name, &first.URL, &more)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("settings: read preview addresses: %w", err)
+		}
+		return nil
+	})
+	if err != nil || first.URL == "" {
+		return more, err
+	}
+	return append([]PreviewAddress{first}, more...), nil
 }
 
-// SetPreviewURL implements Store.
-func (s *PostgresStore) SetPreviewURL(ctx context.Context, tenantID uuid.UUID, template string) error {
-	return s.write(ctx, tenantID, "preview_url", template)
+// SetPreviewAddresses implements Store.
+func (s *PostgresStore) SetPreviewAddresses(ctx context.Context, tenantID uuid.UUID, all []PreviewAddress) error {
+	first, more := PreviewAddress{Name: DefaultPreviewAddress}, []PreviewAddress{}
+	if len(all) > 0 {
+		first, more = all[0], append(more, all[1:]...)
+	}
+	return s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx,
+			`insert into resonans_app.tenant_settings (tenant_id, preview_name, preview_url, more_previews, updated_at)
+			 values ($1, $2, $3, $4, now())
+			 on conflict (tenant_id) do update set preview_name = excluded.preview_name, preview_url = excluded.preview_url,
+			   more_previews = excluded.more_previews, updated_at = now()`,
+			tenantID, first.Name, first.URL, more); err != nil {
+			return fmt.Errorf("settings: write preview addresses: %w", err)
+		}
+		return nil
+	})
 }
 
 // Locales implements Store.

@@ -6,7 +6,7 @@ import { errorText } from '~/utils/errorText'
 
 const { t } = useT()
 const auth = useAuth()
-const { getSettings, putSettings, getPreviewSettings, putPreviewSettings } = useResonans()
+const { getSettings, putSettings } = useResonans()
 
 const presets = computed<{ label: string; types: string[] }[]>(() => [
   { label: t('Web (blog + pages)'), types: ['post', 'page'] },
@@ -60,29 +60,6 @@ async function save() {
     saving.value = false
   }
 }
-
-// --- Visual editing: the site's preview URL ---
-const previewUrl = ref('')
-const previewMsg = ref('')
-const previewSaving = ref(false)
-const { data: preview, refresh: refreshPreview } = await useAsyncData('preview-settings', () =>
-  getPreviewSettings().catch(() => null),
-)
-watch(preview, (p) => { previewUrl.value = p?.previewUrl ?? '' }, { immediate: true })
-
-async function savePreview() {
-  previewSaving.value = true
-  previewMsg.value = ''
-  try {
-    await putPreviewSettings(previewUrl.value.trim())
-    await refreshPreview()
-    previewMsg.value = t('Saved')
-  } catch (e) {
-    previewMsg.value = errorText(t, e)
-  } finally {
-    previewSaving.value = false
-  }
-}
 </script>
 
 <template>
@@ -114,29 +91,6 @@ async function savePreview() {
     <ProjectSiteSettings />
 
     <ProjectReviewSettings />
-
-    <h2 style="margin: 32px 0 6px; font-size: 18px">{{ t('Visual editing') }}</h2>
-    <p class="rz-field__hint" style="margin: 0 0 12px">
-      {{ t('The preview URL of the site. Studio shows it in the editor and updates it live as you type.') }}
-      {{ t('Placeholders:') }} <code>{type}</code> <code>{slug}</code> <code>{locale}</code> {{ t('and') }}
-      <code>{token}</code> {{ t('(required). https only; http only for localhost.') }}
-    </p>
-    <input
-      v-model="previewUrl"
-      class="rz-input"
-      placeholder="https://www.example.com/preview/{type}/{slug}?token={token}"
-      spellcheck="false"
-    />
-    <p v-if="preview?.previewOrigin" class="rz-field__hint" style="margin: 6px 0 0">
-      {{ t('Studio only talks to') }} <code>{{ preview.previewOrigin }}</code>.
-      <span v-if="!preview.previewReady" style="color: var(--rz-danger)">
-        {{ t('The server has no preview key (RESONANS_PREVIEW_SECRET), so the preview cannot open.') }}
-      </span>
-    </p>
-    <div style="display: flex; gap: 10px; align-items: center; margin-top: 10px">
-      <button class="rz-btn rz-btn--primary" :disabled="previewSaving" @click="savePreview">{{ t('Save preview URL') }}</button>
-      <span class="rz-field__hint">{{ previewMsg }}</span>
-    </div>
 
     <h2 style="margin: 32px 0 6px; font-size: 18px">{{ t('Webhooks') }}</h2>
     <p class="rz-field__hint" style="margin: 0 0 12px">

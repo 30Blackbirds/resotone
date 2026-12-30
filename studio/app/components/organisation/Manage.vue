@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // What can be done to the organisation itself, by role: rename it, leave it,
 // delete it. The server checks each again.
-import { GTButton, GTConfirmDialog, GTIcon, useToast } from '@grundtone/vue'
+import { GTButton, GTIcon, useToast } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { changeRefusal } from '~/utils/organisations'
 import type { WorkspaceOrg } from '~/utils/workspace'
 
@@ -51,7 +52,8 @@ async function leave() {
 
     <OrganisationEditDialog v-model:open="editing" :org-id="org.id" :owner="owner" />
     <OrganisationDeleteDialog v-if="owner" v-model:open="deleting" :org-id="org.id" />
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="leave_organisation"
       :open="dialog === 'leave'"
       :title="t('Leave {name}?', { name: org.name })"
       :message="t('You lose access to the organisation and all its projects, and open invitations to you are withdrawn. What you made stays, and API keys and webhooks you set up keep working. Only an admin can let you in again.')"

@@ -41,7 +41,7 @@ function setOpen(ids: TreeId[] | Set<TreeId>) {
 
 <template>
   <section class="lp" :aria-label="t('Layers')">
-    <h2 class="lp__title">{{ t('Layers') }}</h2>
+    <h2 class="lp__title rz-panel-title">{{ t('Layers') }}</h2>
     <GTTreeView
       :items="items"
       :label="t('Layers')"
@@ -55,9 +55,5 @@ function setOpen(ids: TreeId[] | Set<TreeId>) {
 </template>
 
 <style scoped>
-.lp__title {
-  margin: 0 0 12px;
-  font-size: 18px;
-  font-weight: 600;
-}
+.lp__title { margin-bottom: 12px; }
 </style>

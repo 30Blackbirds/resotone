@@ -210,7 +210,7 @@ describe('useDraftEditor', () => {
     expect(ed.current.value.title).toBe('Home')
     await ed.restore(2)
     expect(ed.current.value.title).toBe('Old')
-    expect(ed.notice.value?.text).toBe('Version 2 restored as a draft')
+    expect(ed.notice.value?.text).toBe('Restored as a new draft')
     expect(ed.canUndo.value).toBe(true)
     ed.undo()
     expect(ed.current.value.title).toBe('Home')
@@ -223,6 +223,34 @@ describe('useDraftEditor', () => {
     await ed.cancelSchedule()
     expect(api.cancelSchedule).toHaveBeenCalled()
     expect(ed.notice.value?.text).toBe('Schedule cancelled')
+  })
+
+  it('takes back what is only typed on a published page itself, without the API (US-R135 AC-2)', async () => {
+    const api = fakeApi()
+    const ed = useDraftEditor(t, api, () => 'd1')
+    await ed.load()
+    ed.setMeta('title', album(0).title)
+    await ed.discard()
+    expect(ed.current.value.title).toBe(base.title)
+    expect(ed.dirty.value).toBe(false)
+    expect(ed.notice.value).toMatchObject({ kind: 'success', text: 'Changes discarded', did: 'discarded' })
+    expect(api.discard).not.toHaveBeenCalled()
+    // One step brings it back.
+    ed.undo()
+    expect(ed.current.value.title).toBe(album(0).title)
+  })
+
+  it.each(['unpublish', 'discard', 'restore'] as const)('%s names the version it is based on, and asks when somebody else saved a newer one (US-R141 AC-4)', async (action) => {
+    const refuses = vi.fn(async () => { throw conflictErr })
+    const changed = { ...base, status: 'changed' as const }
+    const api = fakeApi({ draft: vi.fn(async () => structuredClone(changed)), [action]: refuses })
+    const ed = useDraftEditor(t, api, () => 'd1')
+    await ed.load()
+    ed.setMeta('title', album(0).title)
+    await (action === 'restore' ? ed.restore(2) : ed[action]())
+    expect(refuses.mock.lastCall).toEqual(action === 'restore' ? ['d1', 2, 3] : ['d1', 3])
+    expect(ed.conflict.value).toMatchObject({ version: 7, editor: 'u2' })
+    expect(ed.current.value.title).toBe(album(0).title)
   })
 
   it('takes a new title in from the page\'s menu and keeps what is not saved, as one undo step (US-R126 AC-5)', async () => {

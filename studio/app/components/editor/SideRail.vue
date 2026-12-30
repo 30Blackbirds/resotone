@@ -14,13 +14,12 @@ const panels = computed(() => [
 
 <template>
   <div class="sr">
-    <div class="sr__rail" role="group" :aria-label="t('Side panel')">
+    <div class="sr__rail rz-rail" role="group" :aria-label="t('Side panel')">
       <GTIconButton
         v-for="p in panels"
         :key="p.id"
         variant="unstyled"
         size="lg"
-        class="sr__tab"
         :icon="p.icon"
         :label="p.label"
         tooltip-position="right"
@@ -37,34 +36,35 @@ const panels = computed(() => [
 <style scoped>
 .sr {
   display: flex;
-  flex: none;
+  min-height: 0;
 }
 .sr__rail {
-  width: 48px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  border-right: 1px solid var(--rz-border);
-}
-.sr__rail :deep(.sr__tab) {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--rz-radius-sm);
-}
-.sr__rail :deep(.sr__tab:hover) {
-  background: var(--rz-surface-2);
-}
-.sr__rail :deep(.sr__tab[aria-pressed='true']) {
-  background: var(--rz-selection-soft);
+  border-right: 1px solid var(--rz-ink);
 }
 .sr__panel {
-  width: 240px;
-  padding: 0 12px;
-  border-right: 1px solid var(--rz-border);
+  width: 256px;
+  box-sizing: border-box;
+  padding: 16px 12px;
+  border-right: 1px solid var(--rz-ink);
+  background: var(--rz-surface);
   overflow-y: auto;
+}
+/* On a phone the panel is under its rail, not beside it. */
+@media (max-width: 640px) {
+  .sr {
+    flex-direction: column;
+    border-bottom: 1px solid var(--rz-ink);
+  }
+  .sr__rail {
+    flex-direction: row;
+    width: auto;
+    padding: 4px 8px;
+    border-right: 0;
+  }
+  .sr__panel {
+    width: auto;
+    height: 60vh;
+    border-right: 0;
+  }
 }
 </style>

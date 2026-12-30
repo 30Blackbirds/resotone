@@ -24,7 +24,7 @@ func (l *eventLog) take() []string {
 
 // runEventCases walks one document through its life on any store and checks
 // what the store reports at each step. The rule under test: an event is a
-// change to what delivery serves, so nothing a draft does is one.
+// change to what delivery serves, or a draft that was saved (US-R130 AC-4).
 func runEventCases(t *testing.T, s Store, log *eventLog) {
 	t.Helper()
 	tenant := uuid.New()
@@ -50,7 +50,11 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 	if _, err := s.Update(ctx, tenant, d.ID, UpdateInput{Title: &title}); err != nil {
 		t.Fatal(err)
 	}
-	expect("update of a draft")
+	expect("update of a draft", EventDraftSaved)
+	if _, err := s.Update(ctx, tenant, d.ID, UpdateInput{Tags: &[]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	expect("new tags on a draft")
 	if _, err := s.SoftDelete(ctx, tenant, d.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +87,8 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 		t.Fatalf("edit of a published document reported %+v, want one event at version %d", log.events, edited.Version)
 	}
 	expect("edit of a published document", EventPublished)
+
+	runDraftEventCases(ctx, t, s, edited, log)
 
 	// A refused write reports nothing.
 	stale := 1
@@ -157,6 +163,48 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 	}
 	if len(log.events) != 1 || log.events[0].Editor != "" || log.events[0].Locales == nil || len(log.events[0].Locales) != 0 {
 		t.Fatalf("publish without a Change reported %+v", log.events)
+	}
+}
+
+// runDraftEventCases saves, restores and discards the draft of a published
+// document. Only what saves a draft is reported, with the draft's address.
+func runDraftEventCases(ctx context.Context, t *testing.T, s Store, live Document, log *eventLog) {
+	t.Helper()
+	ed := s.(Editorial)
+	body, slug, base := json.RawMessage(`{"n":2}`), "a-new-address", live.Version
+	saved, err := ed.SaveDraft(ctx, live.TenantID, live.ID, DraftInput{Slug: &slug, Body: &body, BaseVersion: &base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(log.events) != 1 {
+		t.Fatalf("a saved draft reported %d events, want 1", len(log.events))
+	}
+	if ev := log.events[0]; ev.Type != EventDraftSaved || ev.DocumentID != live.ID || ev.Slug != slug || ev.PreviousSlug != "" ||
+		ev.Version != saved.Version || ev.Editor != "user-1" || strings.Join(ev.Locales, ",") != "da,en" {
+		t.Fatalf("event of a saved draft = %+v", ev)
+	}
+	log.take()
+	if _, err := ed.SaveDraft(ctx, live.TenantID, live.ID, DraftInput{Body: &body, BaseVersion: &base}); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("control: a save over a newer version = %v", err)
+	}
+	if got := log.take(); len(got) != 0 {
+		t.Fatalf("a refused save reported %v", got)
+	}
+	// US-R135 AC-6: nothing public changed, and no draft was saved.
+	if _, err := ed.Discard(ctx, live.TenantID, live.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := log.take(); len(got) != 0 {
+		t.Fatalf("discarded changes reported %v", got)
+	}
+	if _, err := ed.RestoreVersion(ctx, live.TenantID, live.ID, saved.Version, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := log.take(); len(got) != 1 || got[0] != EventDraftSaved {
+		t.Fatalf("a restored version reported %v", got)
+	}
+	if _, err := ed.Discard(ctx, live.TenantID, live.ID, nil); err != nil {
+		t.Fatal(err)
 	}
 }
 

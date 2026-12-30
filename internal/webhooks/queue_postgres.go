@@ -36,6 +36,16 @@ var (
 // The tenant GUC is already set by the store, so the policies apply; the tenant
 // is named in the statement as well.
 func (q *PostgresQueue) Record(ctx context.Context, tx pgx.Tx, ev content.Event) error {
+	if ev.Type == EventPublished {
+		if _, err := tx.Exec(ctx, `
+			delete from resonans_app.webhook_events e
+			where tenant_id = $1 and document_id = $2 and event_type = 'draft_saved'
+			  and not exists (select 1 from resonans_app.webhook_deliveries d
+			                  where d.tenant_id = $1 and d.event_id = e.id and d.attempts > 0)`,
+			ev.TenantID, ev.DocumentID); err != nil {
+			return fmt.Errorf("webhooks: drop saved drafts: %w", err)
+		}
+	}
 	return record(ctx, tx, eventFrom(ev), uuid.Nil)
 }
 
@@ -65,9 +75,9 @@ func record(ctx context.Context, tx pgx.Tx, ev Event, only uuid.UUID) error {
 		  where exists (select 1 from wanted)
 		  returning id
 		)
-		insert into resonans_app.webhook_deliveries (tenant_id, event_id, target_id)
-		select $1, ev.id, wanted.id from ev, wanted`,
-		ev.TenantID, ev.ID, ev.Type, ev.DocType, document, ev.Slug, locales, ev.Version, ev.Editor, nullUUID(only), ev.PreviousSlug)
+		insert into resonans_app.webhook_deliveries (tenant_id, event_id, target_id, next_attempt_at)
+		select $1, ev.id, wanted.id, now() + make_interval(secs => $12) from ev, wanted`,
+		ev.TenantID, ev.ID, ev.Type, ev.DocType, document, ev.Slug, locales, ev.Version, ev.Editor, nullUUID(only), ev.PreviousSlug, hold(ev.Type).Seconds())
 	if err != nil {
 		return fmt.Errorf("webhooks: record event: %w", err)
 	}

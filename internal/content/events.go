@@ -2,22 +2,26 @@ package content
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
-// The changes a store reports. Each one is a change to what the delivery API
-// serves, never an edit of a draft:
+// The changes a store reports. All but the last are a change to what the
+// delivery API serves:
 //
 //   - published: a document was published, or a published document was edited
 //     (an edit of a published document is live at once).
 //   - unpublished: a published document went back to a draft (rollback).
 //   - deleted: a published document was put in the bin.
+//   - draft_saved: a draft was saved (US-R130), also by a restored version.
+//     Nothing visitors see changed.
 const (
 	EventPublished   = "published"
 	EventUnpublished = "unpublished"
 	EventDeleted     = "deleted"
+	EventDraftSaved  = "draft_saved"
 )
 
 // Event is one such change. It names the document and holds none of its
@@ -61,6 +65,12 @@ func WithChange(ctx context.Context, c Change) context.Context {
 func changeFrom(ctx context.Context) Change {
 	c, _ := ctx.Value(changeKey{}).(Change)
 	return c
+}
+
+// draftSaved is d as its draft now is: what a draft_saved event tells of.
+func draftSaved(d Document, title, slug string, body json.RawMessage) Document {
+	d.Title, d.Slug, d.Body = title, slug, body
+	return d
 }
 
 // newEvent builds the event for d after a change of the given type. before is

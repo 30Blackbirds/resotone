@@ -13,7 +13,6 @@ import {
   GTBulkActionBar,
   GTButton,
   GTCheckbox,
-  GTConfirmDialog,
   GTDropZone,
   GTFileUpload,
   GTMediaGrid,
@@ -26,6 +25,7 @@ import {
   type MediaId,
   type MediaItem,
 } from '@grundtone/vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { uploadTexts } from '~/utils/grundtoneTexts'
 import {
   appendPage,
@@ -597,7 +597,8 @@ function changed(a: MediaAsset) {
       <MediaDetails ref="details" :asset="open" :folders="folders" :can-edit="canEdit" :can-purge="canPurge" @changed="changed" @removed="removed" @close="closeDetails" />
     </div>
 
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_media_folder"
       :open="!!folderToDelete"
       :title="t('Delete the folder {name}?', { name: folderToDelete?.name ?? '' })"
       :message="t('Only an empty folder can be deleted. Files in the bin move to All media.')"
@@ -607,7 +608,8 @@ function changed(a: MediaAsset) {
       @update:open="(v: boolean) => !v && (folderToDelete = null)"
       @confirm="deleteFolder"
     />
-    <GTConfirmDialog
+    <ConfirmDialog
+      action="delete_files"
       v-model:open="confirmingBulk"
       :title="t('Delete {n} files?', { n: several.length })"
       :message="t('They move to the bin, where they can be restored. A file in use is not deleted.')"

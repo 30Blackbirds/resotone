@@ -54,6 +54,15 @@ export const STUDIO_ICONS = {
   music: iconRegistry.music,
   calendar: iconRegistry.calendar,
   pencil: iconRegistry.pencil,
+  undo: iconRegistry.undo,
+  redo: iconRegistry.redo,
+  history: iconRegistry.history,
+  monitor: iconRegistry.monitor,
+  tablet: iconRegistry.tablet,
+  smartphone: iconRegistry.smartphone,
+  refresh: iconRegistry.refresh,
+  maximize: iconRegistry.maximize,
+  minimize: iconRegistry.minimize,
 } satisfies IconRegistry
 
 /** The names Studio may pass to GTIcon. */
