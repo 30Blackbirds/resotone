@@ -154,7 +154,7 @@ const nothing = computed(() => {
 </template>
 
 <style scoped>
-.cw { display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; border: 1px solid var(--rz-border); border-radius: 12px; background: var(--rz-bg-subtle); }
+.cw { display: flex; flex-direction: column; gap: 12px; padding: 16px 24px 24px; overflow-y: auto; background: var(--rz-bg-subtle); }
 .cw__top { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .cw__with { width: 320px; max-width: 100%; }
 .cw__count, .cw__kind, .cw__hint { color: var(--rz-text-muted); }

@@ -15,6 +15,7 @@ export default defineNuxtConfig({
     '@fontsource/space-grotesk/500.css',
     '@fontsource/space-grotesk/600.css',
     '~/assets/grundtone.css',
+    '~/assets/editor.css',
     '~/assets/theme.css',
   ],
   // The Studio frames tenant frontends (visual editing), but must never be

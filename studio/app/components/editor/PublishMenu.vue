@@ -2,7 +2,7 @@
 // The publish menu (US-R131–R135, US-R139, US-R140): Publish, and under the
 // arrow Publish later, Cancel schedule, Unpublish and Discard changes. The ones
 // that cannot be undone by a click ask first, naming the page.
-import { GTButton, GTDateInput, GTInput, GTModal, GTOverflowMenu, GTAlert } from '@grundtone/vue'
+import { GTButton, GTDateInput, GTIcon, GTInput, GTModal, GTOverflowMenu, GTAlert } from '@grundtone/vue'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import type { OverflowMenuGroup, OverflowMenuItem } from '@grundtone/vue'
 import ZoneNote from '~/components/editor/ZoneNote.vue'
@@ -108,16 +108,24 @@ const dialog = computed(() => {
     <p v-if="doc.schedule" class="pm__when">
       {{ doc.schedule.failedAt ? t('Scheduled publish failed: {reason}', { reason: apiText(t, doc.schedule.lastError || '') ?? t('Something went wrong. Try again.') }) : publishes }}
     </p>
-    <GTButton
-      v-if="canPublish"
-      variant="primary"
-      :loading="busy === 'publish'"
-      :disabled="!!busy || doc.approvalMissing"
-      @click="emit('publish')"
-    >
-      {{ t('Publish') }}
-    </GTButton>
-    <GTOverflowMenu v-if="groups.length" :groups="groups" align="right" :aria-label="t('More publishing actions')" @select="pick" />
+    <div class="pm__split" :class="{ 'pm__split--joined': canPublish }">
+      <GTButton
+        v-if="canPublish"
+        variant="primary"
+        size="sm"
+        :loading="busy === 'publish'"
+        :disabled="!!busy || doc.approvalMissing"
+        @click="emit('publish')"
+      >
+        {{ t('Publish') }}
+      </GTButton>
+      <GTOverflowMenu v-if="groups.length" :groups="groups" align="right" :aria-label="t('More publishing actions')" @select="pick">
+        <template v-if="canPublish" #trigger>
+          <GTIcon name="chevron-down" size="sm" aria-hidden="true" />
+          <span class="rz-visually-hidden">{{ t('More publishing actions') }}</span>
+        </template>
+      </GTOverflowMenu>
+    </div>
 
     <ConfirmDialog
       :action="dialog.action"
@@ -149,6 +157,23 @@ const dialog = computed(() => {
 
 <style scoped>
 .pm { display: flex; align-items: center; gap: 8px; }
+/* One button in two parts, the arrow joined to Publish. */
+.pm__split { display: flex; }
+.pm__split--joined > :deep(.gt-btn) { height: 28px; min-height: 0; border-radius: 6px 0 0 6px; }
+.pm__split--joined :deep(.gt-overflow-menu__trigger) {
+  display: grid;
+  place-items: center;
+  width: auto;
+  height: 28px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 1px solid var(--rz-primary);
+  border-left-color: color-mix(in srgb, var(--rz-selection) 60%, transparent);
+  border-radius: 0 6px 6px 0;
+  background: var(--rz-primary);
+  color: var(--rz-primary-contrast);
+}
+.pm__split--joined :deep(.gt-overflow-menu__trigger:hover) { background: var(--rz-primary-dark); }
 .pm__when { margin: 0; color: var(--rz-text-muted); font-size: 13px; }
 .pm__what { margin: 0 0 16px; color: var(--rz-text-muted); }
 .pm__time { margin-top: 12px; }

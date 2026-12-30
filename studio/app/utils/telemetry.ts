@@ -41,6 +41,8 @@ export type EventName =
   | 'document.restored'
   | 'document.purged'
   | 'document.tags_changed'
+  | 'document.json_viewed'
+  | 'document.json_downloaded'
   | 'folder.created'
   | 'folder.renamed'
   | 'folder.deleted'

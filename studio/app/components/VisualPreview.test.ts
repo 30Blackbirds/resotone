@@ -71,6 +71,13 @@ describe('the address of the site', () => {
     await open({ site })
     expect(w.get('iframe').attributes('title')).toContain('/home, draft')
   })
+
+  it.each([['the site', true, 'site.example/home'], ['no site', false, '/home']])('is over %s with "draft", and without the token (US-R136 AC-3)', async (_, site, address) => {
+    await open({ site })
+    expect(w.get('h3').text()).toBe(address)
+    expect(w.get('.gt-card__titlebar').text()).toContain('draft')
+    expect(w.text()).not.toMatch(/token|short lived/)
+  })
 })
 
 describe('"Edit text on the page"', () => {
@@ -139,7 +146,7 @@ describe('a click on the page', () => {
 })
 
 describe('the screen size (US-R121)', () => {
-  const size = (name: string) => w.findAll('button').find((b) => b.text() === name)!
+  const size = (name: string) => w.get<HTMLButtonElement>(`button[aria-label="${name}"]`)
   const chosen = () => ['Desktop', 'Tablet', 'Mobile'].filter((n) => size(n).attributes('aria-pressed') === 'true')
   const site = () => w.get('iframe').element.style
 
@@ -181,11 +188,11 @@ describe('the screen size (US-R121)', () => {
   it('draws the site smaller where there is less room, and keeps the width it lays out in (AC-5)', async () => {
     await open()
     await size('Tablet').trigger('click')
-    roomIs(384)
+    roomIs(386) // the window's own lines take two
     await flushPromises()
     expect(site().width).toBe('768px')
     expect(site().transform).toBe('scale(0.5)')
     expect(site().height).toBe('200%')
-    expect(w.get<HTMLElement>('.pv__fit').element.style.width).toBe('384px')
+    expect(w.get<HTMLElement>('.pv__window').element.style.width).toBe('384px')
   })
 })

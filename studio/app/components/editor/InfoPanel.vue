@@ -67,7 +67,7 @@ async function copyId() {
     <TagsField :tags="doc.tags" :can-edit="canEdit" :needs-publisher="doc.status !== 'draft' && !canPublish" :busy="busy" @change="(v: string[]) => emit('tags', v)" />
     <GTSummaryList variant="borderless">
       <GTSummaryItem :label="t('Status')"><EditorStatusLamp :status="doc.status" :schedule="doc.schedule" /></GTSummaryItem>
-      <GTSummaryItem :label="t('Type')">{{ doc.type }}</GTSummaryItem>
+      <GTSummaryItem :label="t('Type')"><NuxtLink class="ip__type" :to="`/${doc.type}`">{{ doc.type }}</NuxtLink></GTSummaryItem>
       <GTSummaryItem :label="t('ID')">
         <code>{{ doc.id }}</code>
         <GTButton variant="link" size="sm" @click="copyId">{{ copied ? t('Copied') : t('Copy') }}</GTButton>
@@ -78,4 +78,5 @@ async function copyId() {
 
 <style scoped>
 .ip { display: flex; flex-direction: column; gap: 12px; }
+.ip__type { text-decoration: underline; }
 </style>

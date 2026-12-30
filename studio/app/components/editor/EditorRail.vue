@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// The right side (design: Edit, Info, Comments, History, JSON). What the page
+// The right side (design: Edit, Info, Comments, History, JSON): a rail of icons
+// at the edge, and the open panel beside it, with its heading. What the page
 // edits with is in the slot `edit`.
 import { GTTabPanel, GTTabs } from '@grundtone/vue'
 import type { CommentRights, EditorDocument, Member } from '~/utils/editor/types'
@@ -30,17 +31,23 @@ const emit = defineEmits<{ 'update:title': [v: string]; 'update:slug': [v: strin
 const { t } = useT()
 const tab = defineModel<string>('tab', { default: 'edit' })
 const tabs = computed(() => [
-  { id: 'edit', label: props.reviewer ? t('Content') : t('Edit') },
-  { id: 'info', label: t('Info') },
-  { id: 'comments', label: t('Comments') },
-  { id: 'history', label: t('History') },
-  ...(props.reviewer ? [] : [{ id: 'json', label: t('JSON') }]),
+  { id: 'edit', label: props.reviewer ? t('Content') : t('Edit'), icon: 'pencil' },
+  { id: 'info', label: t('Info'), icon: 'info-circle' },
+  { id: 'comments', label: t('Comments'), icon: 'message-square' },
+  { id: 'history', label: t('History'), icon: 'history' },
+  ...(props.reviewer ? [] : [{ id: 'json', label: t('JSON'), icon: 'braces' }]),
 ])
+/** JSON has its heading beside its buttons, and a chosen component is its own. */
+const heading = computed(() => {
+  if (tab.value === 'json' || (tab.value === 'edit' && props.componentName(props.componentKey))) return ''
+  return tabs.value.find((x) => x.id === tab.value)?.label ?? ''
+})
 </script>
 
 <template>
   <aside class="er" :aria-label="t('Page details')">
-    <GTTabs v-model="tab" :tabs="tabs" :aria-label="t('Page details')">
+    <GTTabs v-model="tab" class="er__tabs rz-rail-tabs" orientation="vertical" :tabs="tabs" :aria-label="t('Page details')">
+      <h2 v-if="heading" class="er__title rz-panel-title">{{ heading }}</h2>
       <GTTabPanel id="edit"><slot name="edit" /></GTTabPanel>
       <GTTabPanel id="info">
         <EditorInfoPanel
@@ -62,5 +69,7 @@ const tabs = computed(() => [
 </template>
 
 <style scoped>
-.er { width: 376px; flex: none; border-left: 1px solid var(--rz-border); padding: 0 12px; overflow-y: auto; }
+.er { display: flex; width: 400px; min-height: 0; box-sizing: border-box; border-left: 1px solid var(--rz-ink); background: var(--rz-surface); }
+.er__tabs { flex: 1; }
+.er__title { margin-bottom: 8px; }
 </style>

@@ -1,0 +1,102 @@
+/*
+ * The controls of the editor's frame, as the prototype draws them: quiet until
+ * the pointer is on them, and an ink line on a pale ground for the one that is
+ * chosen. Two rails of icons at the edges, and small ones in the bars.
+ */
+.rz-quiet,
+.rz-rail button,
+.rz-rail-tabs > .gt-tabs__list > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rz-text-muted);
+}
+.rz-quiet:hover:not(:disabled),
+.rz-rail button:hover,
+.rz-rail-tabs > .gt-tabs__list > button:hover {
+  background: var(--rz-surface-2);
+  color: var(--rz-text);
+}
+.rz-quiet:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.rz-quiet[aria-pressed='true'],
+.rz-rail button[aria-pressed='true'],
+.rz-rail-tabs > .gt-tabs__list > button[aria-selected='true'] {
+  border-color: var(--rz-ink);
+  background: var(--rz-selection-soft);
+  color: var(--rz-text);
+}
+
+.rz-rail,
+.rz-rail-tabs > .gt-tabs__list {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 48px;
+  padding: 8px 0;
+  background: var(--rz-surface);
+}
+.rz-rail button,
+.rz-rail-tabs > .gt-tabs__list > button {
+  width: 36px;
+  height: 36px;
+}
+
+/* GTTabs as a rail at the right edge: the panel is beside it, and a tab's name
+   is shown at the pointer or the focus, as GTIconButton does it. */
+.gt-tabs.rz-rail-tabs {
+  grid-template-columns: minmax(0, 1fr) 48px;
+  column-gap: 0;
+}
+.rz-rail-tabs > .gt-tabs__list {
+  grid-area: 1 / 2;
+  overflow: visible;
+  border: 0;
+  border-left: 1px solid var(--rz-ink);
+}
+.rz-rail-tabs > .gt-tabs__list > button {
+  position: relative;
+}
+.rz-rail-tabs > .gt-tabs__list > button::after {
+  content: none;
+}
+.rz-rail-tabs > .gt-tabs__list .gt-tabs__label {
+  position: absolute;
+  z-index: var(--z-tooltip, 1);
+  right: calc(100% + 8px);
+  padding: 4px 8px;
+  border-radius: var(--rz-radius-md);
+  background: var(--rz-text);
+  color: var(--rz-bg);
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.rz-rail-tabs > .gt-tabs__list > button:is(:hover, :focus-visible) .gt-tabs__label {
+  opacity: 1;
+}
+.rz-rail-tabs > .gt-tabs__panels {
+  grid-area: 1 / 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+/* The heading of a side's open panel. */
+.rz-panel-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 28px;
+}

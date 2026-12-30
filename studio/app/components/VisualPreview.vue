@@ -12,7 +12,7 @@
 // integrates the bridge.
 import type { BlockType, Field, PreviewSettings } from '~/composables/useResonans'
 import { buildSrcdoc, renderBody } from '~/utils/fallbackPreview'
-import { GTAlert, GTCheckbox, GTIcon } from '@grundtone/vue'
+import { GTAlert, GTCard, GTCheckbox, GTIcon, GTIconButton } from '@grundtone/vue'
 import { BRIDGE_VERSION, FROM_STUDIO, fillPreviewUrl, parseBridgeMessage } from '~/utils/visualEditing'
 import { errorText } from '~/utils/errorText'
 import { track } from '~/utils/telemetry'
@@ -54,8 +54,6 @@ const connected = ref(false)
 // What the site's bridge announced: its protocol version and what it can do.
 const bridgeVersion = ref(BRIDGE_VERSION)
 const capabilities = ref<string[]>([])
-/** What the frame is called (US-R136): the page's address, and that it is the draft. */
-const address = computed(() => t('/{slug}, draft', { slug: props.slug }))
 const canInline = computed(() => capabilities.value.includes('inline'))
 // The site is there, so what its bridge has not announced it does not have.
 const loaded = ref(false)
@@ -76,9 +74,9 @@ function resetBridge() {
   heartbeat.stop()
 }
 const viewports = computed(() => [
-  { id: 'desktop', label: t('Desktop'), width: 0 },
-  { id: 'tablet', label: t('Tablet'), width: 768 },
-  { id: 'mobile', label: t('Mobile'), width: 390 },
+  { id: 'desktop', label: t('Desktop'), icon: 'monitor', width: 0 },
+  { id: 'tablet', label: t('Tablet'), icon: 'tablet', width: 768 },
+  { id: 'mobile', label: t('Mobile'), icon: 'smartphone', width: 390 },
 ] as const)
 // The choice stays while the person goes from page to page in the project.
 const viewport = useState<'desktop' | 'tablet' | 'mobile'>(`preview-size-${useWorkspace().project.value?.id ?? ''}`, () => 'desktop')
@@ -91,11 +89,10 @@ function chooseViewport(id: typeof viewport.value) {
 // is drawn smaller, not narrower.
 const room = ref(0)
 const stage = useTemplateRef<HTMLElement>('stage')
-const watchRoom = new ResizeObserver(([entry]) => (room.value = entry!.contentRect.width))
-watch(stage, (el) => {
-  watchRoom.disconnect()
-  if (el) watchRoom.observe(el)
-})
+/** The window's lines at its sides take none of the site's width. */
+const LINES = 2
+const watchRoom = new ResizeObserver(([entry]) => (room.value = entry!.contentRect.width - LINES))
+onMounted(() => watchRoom.observe(stage.value!))
 const frameWidth = computed(() => viewports.value.find((v) => v.id === viewport.value)!.width)
 const scale = computed(() => (frameWidth.value && room.value ? Math.min(1, room.value / frameWidth.value) : 1))
 const frameStyle = computed(() =>
@@ -110,6 +107,10 @@ const sameOrigin = computed(
 )
 const fallback = computed(() => !props.settings.previewReady || sameOrigin.value)
 const srcdoc = ref('')
+/** The page's address, over the site (US-R136). Only what the project knows as
+ *  its site, never the preview's own address: that one has a token. */
+const address = computed(() => `${fallback.value ? '' : new URL(props.settings.previewOrigin).host}/${props.slug}`)
+const frameName = computed(() => t('{address}, draft', { address: address.value }))
 // An opaque-origin document reports its origin as "null" and can only be
 // addressed with targetOrigin '*'; both directions are pinned to the frame's
 // window instead (parseBridgeMessage checks e.source).
@@ -250,231 +251,187 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="pv">
-    <div class="pv__top">
-      <span v-if="fallback" class="pv__badge pv__gbadge"><GTIcon name="alert-triangle" size="sm" /> {{ t('Generic preview') }}</span>
-      <span v-else class="pv__badge">{{ t('Draft preview') }}</span>
-      <span class="pv__status" :class="{ 'pv__status--on': connected }" :title="settings.previewOrigin">
-        {{ connected ? t('Connected') : t('Waiting for preview…') }}
-      </span>
-      <span class="pv__sp" />
+  <section class="pv" :class="{ 'pv--full': fullscreen }">
+    <h2 class="rz-visually-hidden">{{ t('Preview') }}</h2>
+    <div class="pv__bar">
       <!--
         Not in fallback: the generic cards only stack narrower — they have no
         responsive layout to show, so the selector would promise a simulation the
         fallback cannot deliver. The real site keeps it.
       -->
-      <fieldset v-if="!fallback" class="pv__seg" :aria-label="t('Viewport width')">
-        <button
+      <fieldset v-if="!fallback" class="pv__sizes" :aria-label="t('Viewport width')">
+        <GTIconButton
           v-for="v in viewports"
           :key="v.id"
-          type="button"
-          :class="{ on: viewport === v.id }"
+          variant="unstyled"
+          class="rz-quiet"
+          :icon="v.icon"
+          :label="v.label"
           :aria-pressed="viewport === v.id"
           @click="chooseViewport(v.id)"
-        >
-          {{ v.label }}
-        </button>
+        />
       </fieldset>
-      <button
-        type="button"
-        class="pv__reload"
-        :title="fullscreen ? t('Back to split view (Esc)') : t('Fullscreen')"
-        :aria-pressed="fullscreen"
+      <span class="pv__status" :title="settings.previewOrigin">{{ connected ? t('Connected') : t('Waiting for preview…') }}</span>
+      <span class="pv__sp" />
+      <GTIconButton variant="unstyled" class="rz-quiet" icon="refresh" :label="t('Reload')" @click="load" />
+      <GTIconButton
+        variant="unstyled"
+        class="rz-quiet"
+        :icon="fullscreen ? 'minimize' : 'maximize'"
+        :label="fullscreen ? t('Split view') : t('Fullscreen')"
         @click="emit('update:fullscreen', !fullscreen)"
-      >
-        {{ fullscreen ? t('Split view') : t('Fullscreen') }}
-      </button>
-      <button type="button" class="pv__reload" :title="t('Reload preview')" @click="load">{{ t('Reload') }}</button>
-    </div>
-    <p v-if="error" class="pv__error">{{ error }}</p>
-    <div class="pv__inline">
+      />
       <GTCheckbox
         v-model="inline"
+        class="pv__inline"
         :label="t('Edit text on the page')"
         :disabled="!canInline || !canEdit || stalled"
         :help-text="noInline ? t('This site does not support editing on the page') : undefined"
       />
     </div>
+    <p v-if="error" class="pv__note pv__note--error">{{ error }}</p>
     <GTAlert v-if="stalled" variant="warning">{{ t('The site stopped answering. You can keep editing in the panel.') }}</GTAlert>
-    <div class="pv__render" :class="{ 'pv__render--generic': fallback }">
-      <!-- Outside the iframe: the sandboxed document may not navigate, the link must. -->
-      <div v-if="fallback" class="pv__gbanner">
-        <GTIcon name="alert-triangle" size="sm" />
-        {{ t('Generic preview: you are seeing the structure, not your real site.') }}
-        <NuxtLink to="/settings">{{ t('Add a preview bridge') }}</NuxtLink>
-      </div>
-      <!--
-        sandbox: scripts and same-origin (the frontend needs both to render and
-        to read its own cookies) — but NO allow-top-navigation, so the preview
-        can never navigate the Studio away.
-      -->
-      <!--
-        Fallback: sandbox="allow-scripts" only — opaque origin, no forms, no
-        popups, no navigation of the Studio. Its CSP allows only its own
-        nonce'd script, so markup that slipped past DOMPurify cannot run.
-      -->
-      <iframe
-        v-if="fallback && srcdoc"
-        ref="frame"
-        :srcdoc="srcdoc"
-        class="pv__frame pv__frame--generic"
-        :title="t('Generic preview of {address}', { address })"
-        sandbox="allow-scripts"
-      />
-      <div v-else-if="src" ref="stage" class="pv__stage">
-        <div class="pv__fit" :style="{ width: frameWidth ? `${frameWidth * scale}px` : '100%' }">
-          <iframe
-            ref="frame"
-            :src="src"
-            :style="frameStyle"
-            class="pv__frame"
-            :title="t('Preview of {address}', { address })"
-            referrerpolicy="no-referrer"
-            @load="loaded = true"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-          />
-        </div>
-      </div>
+    <!-- Outside the iframe: the sandboxed document may not navigate, the link must. -->
+    <div v-if="fallback" class="pv__note">
+      <GTIcon name="alert-triangle" size="sm" />
+      {{ t('Generic preview: you are seeing the structure, not your real site.') }}
+      <NuxtLink to="/settings">{{ t('Add a preview bridge') }}</NuxtLink>
     </div>
-  </div>
+    <div ref="stage" class="pv__stage">
+      <GTCard variant="window" fill :title="address" class="pv__window" :style="frameWidth ? { width: `${frameWidth * scale}px` } : undefined">
+        <template #titlebar><span class="pv__draft">{{ t('draft') }}</span></template>
+        <!--
+          Fallback: sandbox="allow-scripts" only — opaque origin, no forms, no
+          popups, no navigation of the Studio. Its CSP allows only its own
+          nonce'd script, so markup that slipped past DOMPurify cannot run.
+        -->
+        <iframe
+          v-if="fallback && srcdoc"
+          ref="frame"
+          :srcdoc="srcdoc"
+          class="pv__frame"
+          :title="t('Generic preview of {address}', { address: frameName })"
+          sandbox="allow-scripts"
+        />
+        <!--
+          sandbox: scripts and same-origin (the frontend needs both to render and
+          to read its own cookies) — but NO allow-top-navigation, so the preview
+          can never navigate the Studio away.
+        -->
+        <iframe
+          v-else-if="src"
+          ref="frame"
+          :src="src"
+          :style="frameStyle"
+          class="pv__frame"
+          :title="t('Preview of {address}', { address: frameName })"
+          referrerpolicy="no-referrer"
+          @load="loaded = true"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+        />
+      </GTCard>
+    </div>
+  </section>
 </template>
 
 <style scoped>
-/* Measurements from the prototype (#4); colors are the Studio theme tokens. */
 .pv {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  background: var(--rz-bg);
-}
-/* Fallback (prototype #4, "Fallback" section): generic badge + banner. */
-.pv__gbadge {
-  display: inline-flex;
   align-items: center;
+  gap: 12px;
+  padding: 16px 24px 24px;
+}
+.pv > :not(.rz-visually-hidden) {
+  width: 100%;
+  max-width: 1100px;
+}
+.pv--full > :not(.rz-visually-hidden) {
+  max-width: none;
+}
+.pv__bar {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
   gap: 4px;
-  background: color-mix(in srgb, #ffc107 30%, transparent);
-  color: var(--rz-warning-text);
-}
-.pv__render--generic {
-  flex-direction: column;
-  align-items: center;
-}
-.pv__gbanner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  align-self: stretch;
-  padding: 9px 12px;
-  border-radius: 8px;
-  background: color-mix(in srgb, #ffc107 16%, transparent);
-  border: 1px solid color-mix(in srgb, #ffc107 40%, transparent);
   font-size: 13px;
-  color: var(--rz-warning-text);
-  margin-bottom: 12px;
-}
-.pv__gbanner a {
-  color: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  margin-left: auto;
-  white-space: nowrap;
-}
-.pv__inline {
-  margin: 4px 0;
-}
-.pv__top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 0 8px;
-  font-size: 13px;
-}
-.pv__badge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  background: color-mix(in srgb, #ffc107 22%, transparent);
-  color: var(--rz-warning-text);
-}
-.pv__status {
-  font-size: 11px;
+  line-height: 28px;
   color: var(--rz-text-muted);
 }
-.pv__status--on {
-  color: var(--rz-success-text);
+.pv__sizes {
+  display: flex;
+  gap: 4px;
+  margin: 0 4px 0 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.pv__status {
+  font-size: 12px;
 }
 .pv__sp {
   flex: 1;
 }
-.pv__seg {
-  display: inline-flex;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  border: 1px solid var(--rz-border);
-  border-radius: 7px;
-  overflow: hidden;
+.pv__inline {
+  margin: 4px 0 0 8px;
 }
-.pv__seg button {
-  padding: 4px 10px;
-  border: none;
-  background: var(--rz-bg);
-  color: var(--rz-text-muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
+.pv__inline :deep(.gt-choice__label) {
+  font-size: 13px;
+  color: inherit;
 }
-.pv__seg button.on {
-  background: var(--rz-primary);
-  color: var(--rz-primary-contrast);
-}
-.pv__reload {
-  border: 1px solid var(--rz-border);
-  border-radius: 7px;
-  background: var(--rz-bg);
-  color: var(--rz-text-muted);
+.pv__inline :deep(.gt-choice__hint) {
   font-size: 12px;
-  padding: 2px 8px;
-  cursor: pointer;
 }
-.pv__error {
+.pv__note {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   padding: 8px 12px;
-  font-size: 12px;
+  border: 1px solid var(--rz-border);
+  border-radius: 6px;
+  background: var(--rz-surface);
+  font-size: 13px;
+}
+.pv__note--error {
   color: var(--rz-danger);
 }
-.pv__render {
-  flex: 1;
-  min-height: 0;
-  padding: 8px 0 24px;
-  display: flex;
-  justify-content: center;
-  overflow: auto;
+.pv__note a {
+  margin-left: auto;
+  text-decoration: underline;
+  white-space: nowrap;
 }
 .pv__stage {
   flex: 1;
-  min-width: 0;
+  min-height: 0;
 }
-.pv__fit {
-  height: 100%;
+/* The site has the width that was chosen, inside the lines. */
+.pv__window {
+  box-sizing: content-box;
+  max-width: calc(100% - 2px);
+  height: calc(100% - 2px);
   margin-inline: auto;
 }
-/* The outline is no border: that would take its width from the site's. */
+/* The title and "draft" are one text on the bar. */
+.pv__window :deep(.gt-card__titlebar) {
+  gap: 0;
+}
+.pv__draft {
+  padding-right: 8px;
+  background: var(--rz-surface);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--rz-text-muted);
+}
 .pv__frame {
-  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   border: 0;
-  border-radius: 16px;
-  outline: 1px solid var(--rz-border);
   background: var(--rz-bg);
   transform-origin: top left;
-}
-.pv__frame--generic {
-  flex: 1;
-  min-height: 0;
 }
 </style>

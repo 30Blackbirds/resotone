@@ -141,7 +141,7 @@ const takeTag = (name: string) => (seen.value.tags = seen.value.tags.filter((x) 
 <template>
   <nav class="pt" :aria-label="t('Pages')">
     <div class="pt__head">
-      <h2 class="pt__heading">{{ t('Pages') }}</h2>
+      <h2 class="rz-panel-title">{{ t('Pages') }}</h2>
       <div v-if="canEdit">
         <GTIconButton icon="folder-plus" size="sm" :label="t('New folder')" @click="folderQuestion = { ask: 'new', folder: null }" />
         <GTIconButton icon="plus" size="sm" :label="t('New document')" @click="newDocument" />
@@ -195,7 +195,6 @@ const takeTag = (name: string) => (seen.value.tags = seen.value.tags.filter((x) 
 <style scoped>
 .pt { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
 .pt__head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
-.pt__heading { margin: 0; font-size: 16px; font-weight: 600; }
 /* Only the rows scroll: the filters, the Bin and the legend stay. The room at
    the side is for the focus ring. Positioned, so that what is hidden for the eye
    in a row (position: absolute) is cut off here too, and the page behind does
@@ -211,7 +210,7 @@ const takeTag = (name: string) => (seen.value.tags = seen.value.tags.filter((x) 
 .pt__row :deep(.gt-btn__content) { flex: 1; min-width: 0; gap: 8px; }
 .pt__bin { flex: none; }
 .pt__bin:hover { background: var(--rz-surface-2); }
-.pt__legend { flex: none; display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--rz-border); }
+.pt__legend { flex: none; display: grid; gap: 4px; padding-top: 8px; }
 .pt__empty { padding: 8px 4px; color: var(--rz-text-muted); }
 .pt__hint { margin: 8px 4px; font-size: 13px; color: var(--rz-text-muted); }
 .pt__empty p { margin: 0 0 8px; }

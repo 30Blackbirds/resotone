@@ -1,7 +1,7 @@
 // The JSON of a page (US-R138), in the language being edited (US-R120 AC-3).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { plugins, resetNuxt, stubNuxt, track } from '~/test/nuxt'
 import { band, tour } from '../../../test/fake'
 
 const { toast, download } = vi.hoisted(() => ({ toast: { success: vi.fn(), error: vi.fn() }, download: vi.fn() }))
@@ -88,4 +88,15 @@ describe('Copy (AC-4)', () => {
     await press('Copy')
     expect(toast.error).toHaveBeenCalledWith('Could not copy')
   })
+})
+
+it('counts that it was seen and downloaded, by the state only', async () => {
+  await open()
+  await press('Published')
+  await press('Download')
+  expect(track.mock.calls).toEqual([
+    ['document.json_viewed', { state: 'draft' }],
+    ['document.json_viewed', { state: 'published' }],
+    ['document.json_downloaded', { state: 'published' }],
+  ])
 })

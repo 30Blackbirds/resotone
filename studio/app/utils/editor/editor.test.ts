@@ -32,7 +32,7 @@ describe('status lamp', () => {
     expect(lampFor(t, 'published', '2027-01-01T00:00:00Z').state).toBe('scheduled')
     expect(lampFor(t, 'draft', { failedAt: 'x' })).toEqual({ state: 'failed', label: 'Schedule failed' })
     expect(lampFor(t, 'draft', null).label).toBe('Draft')
-    expect(legend(t).map((l) => l.state)).toEqual(['draft', 'published', 'changed', 'scheduled', 'failed'])
+    expect(legend(t).map((l) => l.state)).toEqual(['published', 'draft', 'changed', 'scheduled', 'failed'])
   })
 })
 

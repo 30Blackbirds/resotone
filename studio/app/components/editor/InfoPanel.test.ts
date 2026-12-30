@@ -40,6 +40,7 @@ it('shows the slug, the type, the status and the id (AC-1)', () => {
   const w = open({}, { status: 'changed' })
   expect(slug(w).element.value).toBe('home')
   expect(row(w, 'Type')).toBe('page')
+  expect(w.get('.ip__type').attributes('to')).toBe('/page')
   expect(row(w, 'Status')).toContain('Changed')
   expect(row(w, 'ID')).toContain('d1')
   // Publish later is in the publish menu (AC-7).

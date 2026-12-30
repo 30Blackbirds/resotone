@@ -32,6 +32,7 @@ async function load() {
   }
 }
 watch(() => [props.documentId, props.locale, props.version, state.value], load, { immediate: true })
+watch(state, (now) => track('document.json_viewed', { state: now }), { immediate: true })
 
 async function copy() {
   try {
@@ -44,6 +45,7 @@ async function copy() {
 function save() {
   const file = fileName(address.value, props.locale, state.value)
   download(file, value.value)
+  track('document.json_downloaded', { state: state.value })
   toast.success(t('Downloaded {file}', { file }))
 }
 
@@ -56,7 +58,7 @@ const tabs = computed(() => [
 <template>
   <section class="jp" :aria-label="t('JSON')">
     <header class="jp__head">
-      <h2 class="jp__title">{{ t('JSON') }}</h2>
+      <h2 class="rz-panel-title">{{ t('JSON') }}</h2>
       <GTButton variant="outlined" size="sm" :disabled="!value" @click="copy"><GTIcon name="copy" size="sm" aria-hidden="true" />{{ t('Copy') }}</GTButton>
       <GTButton variant="outlined" size="sm" :disabled="!value" @click="save"><GTIcon name="download" size="sm" aria-hidden="true" />{{ t('Download') }}</GTButton>
     </header>
@@ -79,9 +81,9 @@ const tabs = computed(() => [
 <style scoped>
 .jp { display: flex; flex-direction: column; gap: 8px; }
 .jp__head { display: flex; align-items: center; gap: 8px; }
-.jp__title { flex: 1; margin: 0; font-size: 16px; }
+.jp__head h2 { flex: 1; }
 .jp__empty { margin: 0; color: var(--rz-text-muted); }
 .jp__note { display: flex; gap: 8px; margin: 12px 0 0; font-size: 13px; color: var(--rz-text-muted); }
 /* Long JSON scrolls in its own box, so Copy, Download and the note stay near. */
-.jp :deep(.gt-code-block__pre) { max-height: 60vh; overflow: auto; }
+.jp :deep(.gt-code-block__pre) { max-height: calc(100vh - 260px); overflow: auto; }
 </style>

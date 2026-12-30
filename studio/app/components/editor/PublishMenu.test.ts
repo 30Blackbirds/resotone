@@ -23,7 +23,7 @@ afterEach(() => w.unmount())
 async function open(doc: Partial<EditorDocument> = {}, props: Record<string, unknown> = {}) {
   const page: EditorDocument = { id: 'd1', type: 'page', title: TITLE, slug: 's', body: {}, status: 'published', publishedAt: LIVE, version: 4, createdAt: '', updatedAt: '', tags: [], ...doc }
   w = mount(PublishMenu, { props: { doc: page, title: TITLE, dirty: false, busy: '', canPublish: true, canEdit: true, ...props }, global: { plugins: [plugins] }, attachTo: document.body })
-  w.find('[aria-label="More publishing actions"]').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  w.find('.gt-overflow-menu__trigger').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await flushPromises()
 }
 const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
@@ -39,6 +39,7 @@ const button = (name: string) => [...dialog()!.querySelectorAll('button')].find(
 describe('what is in the menu', () => {
   it('follows the prototype: Publish later, Unpublish, a line, Discard changes', async () => {
     await open({ status: 'changed' })
+    expect(w.get('.gt-overflow-menu__trigger').text()).toBe('More publishing actions')
     expect(items().map((x) => x.textContent?.trim())).toEqual(['Publish later…', 'Send for review…', 'Unpublish', 'Discard changes'])
     const [first, second] = [item('Unpublish')!, item('Discard changes')!]
     const line = document.body.querySelector('[role="menu"] [role="separator"], [role="menu"] hr')!

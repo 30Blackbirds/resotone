@@ -12,6 +12,8 @@ const ws = useWorkspace()
 const { enter } = useArrival()
 const step = useSecondStep()
 const bare = computed(() => route.meta.bare === true)
+/** The page has parts of its own that fill the window under the menu bar. */
+const fill = computed(() => route.meta.fill === true && !step.inPlaceOfPage.value)
 
 // The page's language and a title for every screen (WCAG 3.1.1, 2.4.2): a
 // screen reader picks its voice from the first and announces the second.
@@ -40,7 +42,7 @@ useShellKeys(computed(() => !bare.value))
   <NuxtPage v-if="bare" />
   <div v-else class="rz-app">
     <ShellMenuBar />
-    <main class="rz-main" :class="{ 'rz-main--project': ws.projectOpen.value }">
+    <main class="rz-main" :class="{ 'rz-main--project': ws.projectOpen.value && !fill, 'rz-main--fill': fill }">
       <ShellSecondStepScreen v-if="step.inPlaceOfPage.value" />
       <NuxtPage v-else />
     </main>
@@ -79,5 +81,8 @@ useShellKeys(computed(() => !bare.value))
 .rz-main--project {
   background: var(--rz-bg);
   padding: 32px 40px 56px;
+}
+.rz-main--fill {
+  padding: 0;
 }
 </style>

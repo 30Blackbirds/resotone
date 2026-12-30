@@ -163,7 +163,7 @@ function onFocus(e: FocusEvent) {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }

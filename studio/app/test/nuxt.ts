@@ -66,6 +66,7 @@ export function stubNuxt() {
   vi.stubGlobal('useRouter', () => router)
   vi.stubGlobal('navigateTo', navigateTo)
   vi.stubGlobal('track', track)
+  vi.stubGlobal('definePageMeta', vi.fn())
   // An installation in English and no project open; a test that needs more
   // stubs its own.
   vi.stubGlobal('useInstallation', () => ({ info: vue.ref({ defaultLocale: 'en' }) }))

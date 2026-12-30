@@ -159,7 +159,7 @@ it('goes by the key when the path of a click is no longer that of the component'
 
 const title = () => w.get<HTMLInputElement>('[data-field-path="body.1.items.0.title"] input')
 async function language(tag: string) {
-  await w.get('.ve-head select').setValue(tag)
+  await w.get('.ed__bar select').setValue(tag)
   await flushPromises()
 }
 

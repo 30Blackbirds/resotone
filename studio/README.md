@@ -125,6 +125,13 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
 - `app/components/editor/TagsField.vue` — the tags of a page, in Info. They have no draft: a change
   is live at once.
 
+The editor's frame goes from edge to edge (page meta `fill`, read in `app.vue`):
+
+- `app/pages/[type]/[id].vue` — the document bar over three parts: Pages and Layers (`SideRail.vue`),
+  the site, and Edit, Info, Comments, History and JSON (`EditorRail.vue`).
+- `app/components/VisualPreview.vue` — the site in a window, with the sizes over it.
+- `app/assets/editor.css` — the icon rails and the quiet buttons, shared by the parts.
+
 **Changes** compares the page on screen with the published page or a version:
 
 - `app/utils/editor/compare.ts` — what was changed, added, removed or moved. Components are matched

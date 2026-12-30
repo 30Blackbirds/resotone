@@ -59,7 +59,7 @@ async function choose() {
   gap: 8px;
 }
 .ap__file {
-  flex: 1 1 200px;
+  flex: 1 1 140px;
 }
 .ap__file--empty {
   color: var(--rz-text-muted);
