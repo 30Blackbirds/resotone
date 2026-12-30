@@ -1,3 +1,32 @@
+# [5.16.0](https://github.com/30blackbirds/resotone/compare/v5.15.0...v5.16.0) (2026-12-30)
+
+
+### Bug Fixes
+
+* **studio:** count an emoji as one character before a text is sent ([e499930](https://github.com/30blackbirds/resotone/commit/e499930d0a57fa1ea06591bbe592bf9676942e37))
+
+
+### Features
+
+* **settings:** let a project have several named preview addresses ([7dfdaaf](https://github.com/30blackbirds/resotone/commit/7dfdaaf08cf7f29c159722cbcead3f0b1bd910f0))
+* **studio:** finish publishing, history and the JSON view ([6dcb203](https://github.com/30blackbirds/resotone/commit/6dcb203f336b761a96145128a62ff8a9020ccb9e))
+* **studio:** give the editor the frame of the prototype ([a0e7b8d](https://github.com/30blackbirds/resotone/commit/a0e7b8d26db72fb8e9d8ee4ca4ea117b4309b5e7))
+* **studio:** pick the preview address, and say when a site is silent ([89c7b31](https://github.com/30blackbirds/resotone/commit/89c7b31dec9bfd6def17ffd4979df4d6e6b902f2))
+* **webhooks:** tell a webhook that a draft was saved ([4cf0559](https://github.com/30blackbirds/resotone/commit/4cf055916636546c495d1120357e1a2662f9f3b4))
+
+
+### Tests
+
+* **e2e:** run a real site beside the editor ([4030e56](https://github.com/30blackbirds/resotone/commit/4030e56c51cb4f8741fda1c6260c5f0d2a17c0ed))
+
+
+### ACTION REQUIRED
+
+* **e2e:** a site made from examples/visual-editing needs
+RESONANS_DELIVERY_KEY, a key with access "Drafts and published".
+* **settings:** run `resotone migrate` (0056) before or with this version.
+* **webhooks:** run `resotone migrate` before the new API starts (0057).
+
 # [5.15.0](https://github.com/30blackbirds/resotone/compare/v5.14.0...v5.15.0) (2026-12-30)
 
 
