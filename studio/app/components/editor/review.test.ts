@@ -202,6 +202,19 @@ describe('a message over the limit is not cut, and not sent', () => {
   })
 })
 
+it.each([
+  ['Send for review', SendForReviewDialog, { title: album(0).title }],
+  ['Send back', SendBackDialog, { to: EDITOR }],
+] as const)('%s counts an emoji as one character, as the API does', async (action, dialog, more) => {
+  const send = vi.fn(async () => true)
+  w = mount(dialog as typeof SendBackDialog, { props: { open: true, busy: false, send, ...more } as never, global: { plugins: [plugins] }, attachTo: document.body })
+  await flushPromises()
+  await fill('🎸'.repeat(MAX_COMMENT))
+  expect(document.body.textContent).toContain('Characters left: 0')
+  await press(action)
+  expect(send).toHaveBeenCalledOnce()
+})
+
 describe('Publish later (US-R133)', () => {
   it('is on the clock of the project, and says whose that is', async () => {
     useTimeZone().setting.value = 'Asia/Tokyo'

@@ -6,15 +6,15 @@
 // The parent names the box by `id` in its aria-describedby: that reads the
 // limit once. The count itself is read when typing pauses, not at every key.
 //
-// Of our own because GTInput and GTTextarea count UTF-16 units (an emoji is
-// two) and read the count aloud at every key.
+// Of our own because the fields of a page are native boxes: the count of GTInput
+// and GTTextarea comes with their own box.
 import { debounce } from '@grundtone/utils'
+import { characters } from '~/utils/characters'
 
 const props = defineProps<{ id: string; value: string; max: number }>()
 const { t } = useT()
 
-/** Code points, as the API counts them (internal/schema/rules.go). */
-const count = computed(() => [...props.value].length)
+const count = computed(() => characters(props.value))
 const over = computed(() => Math.max(0, count.value - props.max))
 const line = computed(() =>
   over.value ? t('{n} of {max} characters, {over} too many', { n: count.value, max: props.max, over: over.value }) : t('{n} of {max} characters', { n: count.value, max: props.max }),

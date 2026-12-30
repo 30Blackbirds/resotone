@@ -2,6 +2,7 @@
 // Sends a page back with what should change (US-R165). The message is a comment
 // on the page too, so it is never empty.
 import { GTButton, GTModal, GTTextarea } from '@grundtone/vue'
+import { characters } from '~/utils/characters'
 import { MAX_COMMENT } from '~/utils/editor/comments'
 import { counterTexts } from '~/utils/grundtoneTexts'
 
@@ -13,7 +14,7 @@ const error = ref('')
 watch(message, () => (error.value = ''))
 
 async function submit() {
-  if (props.busy || message.value.length > MAX_COMMENT) return
+  if (props.busy || characters(message.value) > MAX_COMMENT) return
   if (!message.value.trim()) {
     error.value = t('Write what should change first')
     return
