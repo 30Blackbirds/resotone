@@ -305,7 +305,7 @@ body:has(.rz-mbar__error) .gt-modal:has(.rz-overlay) {
 .gt-autocomplete__option--active {
   background: var(--rz-selection);
   color: var(--rz-on-selection);
-  box-shadow: none;
+  --gt-autocomplete-bar: 0px;
 }
 .gt-autocomplete__option--active .gt-avatar {
   color: inherit;

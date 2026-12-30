@@ -80,8 +80,8 @@ One picker chooses what a link field, a link in a text and a reference point to:
 - `components/editor/TargetPicker.vue` — a tab for each kind that is allowed. An address is stored
   while it is written, and Cancel puts back what was there; a page or a file is stored when it is
   chosen. `LinkField` and `ReferenceField` show what is chosen with `TargetRow`.
-- `components/editor/TargetSearch.vue` — the search box and its results. It stands in for
-  `GTAutocomplete`, which cannot show a lamp for each suggestion.
+- `components/editor/TargetSearch.vue` — the search box and its results. `GTAutocomplete`
+  can show the same suggestions, but not a search that failed or what to do when nothing is found.
 - `composables/useTargets.ts` — the documents behind the ids. `ComponentPanel` asks for all of a
   document's when it opens, in one call, so a field says at once that its target is deleted or not
   published. While that is not known, nothing is claimed.
