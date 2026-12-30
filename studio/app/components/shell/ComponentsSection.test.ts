@@ -324,6 +324,41 @@ describe('the order of the fields (US-R215)', () => {
 })
 
 describe('the settings of a field (US-R216)', () => {
+  it('US-R205 AC-1: the kind of a component is text, and nothing changes it', async () => {
+    await open('hero')
+    expect(document.querySelector('.cs__title')!.nextElementSibling!.outerHTML).toMatch(/^<span[^>]*>Nestable<\/span>$/)
+    await press('Rename')
+    expect(all('[role="dialog"] :is(input, select, textarea)')).toHaveLength(1)
+  })
+
+  it('US-R218: says what a technical name is for, and asks before a new one is saved', async () => {
+    await open('hero')
+    expect(input('field-name')!.closest('.fs__mono')!.textContent).toContain('Used in the API. Changing it renames stored values')
+    await type_('field-name', 'headline')
+    await press('Save')
+    expect(api.save).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="alertdialog"], [role="dialog"]')!.textContent!.replace(/\s+/g, ' ')).toContain(
+      'Stored values follow the new names: heading to headline. A site that reads the old names stops finding them.',
+    )
+  })
+
+  it('US-R226: the default of a Yes or no is neither until one is chosen, and can be neither again', async () => {
+    store[2]!.fields = [{ name: 'dark', type: 'boolean', required: true }]
+    await open('quote')
+    await tab('Rules')
+    const box = input('field-default')!
+    expect([...box.querySelectorAll('option')].map((o) => o.textContent!.trim())).toEqual(['None', 'Yes', 'No'])
+    expect(box.value).toBe('')
+    for (const [value, stored] of [['false', { default: false }], ['true', { default: true }]] as const) {
+      await type_('field-default', value)
+      await press('Save')
+      expect(sent()[0]).toMatchObject(stored)
+    }
+    await type_('field-default', '')
+    await press('Save')
+    expect(sent()[0]).not.toHaveProperty('default')
+  })
+
   it('are three tabs beside the list, with the name, the type, Duplicate and Delete field over them', async () => {
     await open('hero')
     expect(all('.fs [role="tab"]').map((x) => x.textContent!.trim())).toEqual(['General', 'Rules', 'Display'])
@@ -722,6 +757,49 @@ describe('one file or several (US-R228 AC-7)', () => {
     expect(asked()).toContain('cover_image to covers')
     await press('Save', ask)
     expect(sent().find((f: any) => f.name === 'covers')).toMatchObject({ renamedFrom: 'cover_image', multiple: true })
+  })
+
+  it('fewest and most are asked for only while it takes several, and go with it', async () => {
+    store[1]!.fields[1] = { name: 'cover_image', type: 'asset' }
+    await open('hero')
+    await pick('cover_image')
+    await tab('Rules')
+    expect(input('min-items')).toBeNull()
+    await tick('multiple')
+    await type_('min-items', '2')
+    await type_('max-items', '5')
+    await press('Save')
+    expect(sentField()).toMatchObject({ multiple: true, minItems: 2, maxItems: 5 })
+    await type_('max-items', '')
+    await press('Save')
+    expect(sentField()).toMatchObject({ multiple: true, minItems: 2 })
+    expect(sentField()).not.toHaveProperty('maxItems')
+    await tick('multiple')
+    expect(input('min-items')).toBeNull()
+    await press('Save')
+    expect(sentField()).not.toHaveProperty('minItems')
+    expect(sentField()).not.toHaveProperty('multiple')
+  })
+
+  it('a number stored on a field for one file is sent back as it is with another change', async () => {
+    store[1]!.fields[1] = { name: 'cover_image', type: 'asset', minItems: 3, maxItems: 1 }
+    await open('hero')
+    await pick('cover_image')
+    await type_('field-help', 'typed')
+    await tab('Rules')
+    expect(input('min-items')).toBeNull()
+    await press('Save')
+    expect(sentField()).toMatchObject({ minItems: 3, maxItems: 1 })
+  })
+
+  it('says at Fewest what is wrong with the numbers', async () => {
+    await switched(true)
+    await type_('min-items', '4')
+    await type_('max-items', '1')
+    api.save.mockRejectedValueOnce(refused(422, { error: 'x', problems: [{ field: 'cover_image', setting: 'minItems', message: 'fewest is more than most' }] }))
+    await press('Save')
+    const box = input('min-items')!
+    expect(box.closest('.fs__pair')!.textContent).toContain('fewest is more than most')
   })
 
   it('keeps the change when the values cannot be looked up', async () => {

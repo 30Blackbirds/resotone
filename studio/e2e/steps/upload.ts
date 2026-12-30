@@ -5,6 +5,7 @@ import { band, person, text, venue } from '../../test/fake'
 import { seed, slug } from '../support/seed'
 import { Given, Then, When, type World } from '../support/fixtures'
 import { escape } from './common'
+import { delivered, subjects } from './content'
 import { project } from './globals'
 import { png } from './media'
 
@@ -373,13 +374,28 @@ Given('the project has two images and a page with a gallery of images', async ({
   await seed.component(inst, s, p, 'gig', 'content_type', [{ name: 'pictures', type: 'asset', label: GALLERY, multiple: true, assetKinds: ['images'] }])
   const { id } = await seed.page(inst, s, p, 'gig', venue(1).name, slug(venue(1).name, world.tag), false)
   galleries.set(world, id)
+  subjects.set(world, { id, title: venue(1).name })
 })
 
 /** The files in the gallery, in order. */
 const inGallery = (page: Page) => page.getByRole('main').getByRole('list', { name: GALLERY }).getByRole('listitem')
 
+const openGallery = (page: Page, world: World) => page.goto(`/gig/${galleries.get(world)}`)
+When('I open the page with the gallery', async ({ page, world }) => {
+  await openGallery(page, world)
+})
+
+When('I set the fewest files of the gallery to {int} and the most to {int}', async ({ page }, fewest: number, most: number) => {
+  await page.goto('/content?overlay=components&tab=gig')
+  await page.getByRole('tab', { name: 'Rules' }).click()
+  await page.getByRole('spinbutton', { name: 'Fewest' }).fill(String(fewest))
+  await page.getByRole('spinbutton', { name: 'Most' }).fill(String(most))
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible()
+})
+
 When('I add files to the gallery', async ({ page, world }) => {
-  await page.goto(`/gig/${galleries.get(world)}`)
+  await openGallery(page, world)
   await page.getByRole('main').getByRole('button', { name: 'Add files' }).click()
   await expect(media(page)).toBeVisible()
 })
@@ -389,10 +405,19 @@ Then('Media says that the field takes images only', async ({ page }) => {
   await expect(media(page).getByRole('button', { name: 'Documents' })).toHaveCount(0)
 })
 
-When('I choose both images', async ({ page, world }) => {
+async function chooseBoth(page: Page, world: World) {
   for (const file of [first(world), second(world)]) await inLibrary(page, file).click()
   await media(page).getByRole('button', { name: 'Choose', exact: true }).click()
   await expect(media(page)).toHaveCount(0)
+}
+When('I choose both images', async ({ page, world }) => chooseBoth(page, world))
+When('I add both images to the gallery', async ({ page, world }) => {
+  await page.getByRole('main').getByRole('button', { name: 'Add files' }).click()
+  await chooseBoth(page, world)
+})
+
+Then('the site gets both images of the gallery', async ({ world }) => {
+  await expect.poll(async () => (await delivered(world, 'gig'))?.pictures).toHaveLength(2)
 })
 
 When('I move the second image up', async ({ page, world }) => {

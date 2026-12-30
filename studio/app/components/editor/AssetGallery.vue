@@ -1,17 +1,19 @@
 <script setup lang="ts">
 // An asset field that takes several files (US-R228, US-R290): the files in
 // order, dragged by the grip or moved from the row's menu, and Add files, which
-// picks several in one visit to the library.
+// picks several in one visit to the library. A field with a fewest or a most says
+// how many there are. Files can be added and taken away past either: it can be
+// saved, and blocks publishing.
 import { GTButton, GTOverflowMenu, GTSortableList, type OverflowMenuItem } from '@grundtone/vue'
 import AltPrompt from '~/components/editor/AltPrompt.vue'
 import AssetCard from '~/components/editor/AssetCard.vue'
-import { assetIdOf } from '~/utils/editor/assetValue'
+import { assetIdOf, countOf } from '~/utils/editor/assetValue'
 import { rowsOf } from '~/utils/editor/rowKeys'
 import { movedText, moveItems } from '~/utils/grundtoneTexts'
 import type { FileKind, MediaAsset } from '~/utils/media'
 import { track } from '~/utils/telemetry'
 
-const props = defineProps<{ modelValue: unknown; name: string; requireAlt?: boolean; kinds?: FileKind[] }>()
+const props = defineProps<{ modelValue: unknown; name: string; requireAlt?: boolean; kinds?: FileKind[]; fewest?: number; most?: number }>()
 const emit = defineEmits<{ 'update:modelValue': [unknown[]] }>()
 
 const { t } = useT()
@@ -21,6 +23,15 @@ const list = useTemplateRef<{ move: (from: number, to: number) => void }>('list'
 
 const values = computed<unknown[]>(() => (Array.isArray(props.modelValue) ? props.modelValue : []))
 const rows = computed(() => rowsOf(values.value, assetIdOf))
+const count = computed(() => countOf(values.value, props.fewest, props.most))
+const countId = useId()
+const countSays = computed(() => {
+  if (!count.value) return ''
+  const { n, fewest, most, missing, over } = count.value
+  const limit = most === undefined ? t('at least {n}', { n: fewest }) : !fewest ? t('at most {n}', { n: most }) : fewest === most ? t('exactly {n}', { n: most }) : t('{min} to {max}', { min: fewest, max: most })
+  if (missing) return t('Files: {n} ({limit}), {missing} missing', { n, limit, missing })
+  return over ? t('Files: {n} ({limit}), {over} too many', { n, limit, over }) : t('Files: {n} ({limit})', { n, limit })
+})
 const known = reactive(new Map<string, MediaAsset>())
 const nameOf = (id: string) => known.get(id)?.filename ?? id
 
@@ -66,7 +77,8 @@ function onMenu(i: number, item: OverflowMenuItem) {
       </template>
     </GTSortableList>
     <span v-else class="ag__empty">{{ t('No file chosen') }}</span>
-    <GTButton size="sm" variant="secondary" @click="add">{{ t('Add files') }}</GTButton>
+    <p v-if="countSays" :id="countId" class="rz-field__hint ag__count" :class="{ 'ag__count--over': count?.over }" role="status">{{ countSays }}</p>
+    <GTButton size="sm" variant="secondary" :aria-describedby="countSays ? countId : undefined" @click="add">{{ t('Add files') }}</GTButton>
     <AltPrompt ref="prompt" />
   </div>
 </template>
@@ -80,6 +92,14 @@ function onMenu(i: number, item: OverflowMenuItem) {
 }
 .ag > :first-child:not(.ag__empty) {
   width: 100%;
+}
+.ag__count {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ag__count--over {
+  color: var(--rz-danger);
+  font-weight: 600;
 }
 .ag__empty {
   color: var(--rz-text-muted);

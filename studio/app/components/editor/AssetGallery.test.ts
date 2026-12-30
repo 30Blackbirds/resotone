@@ -73,6 +73,24 @@ describe('a gallery', () => {
     w.unmount()
   })
 
+  it.each([
+    [['a0'], { fewest: 3 }, 'Files: 1 (at least 3), 2 missing'],
+    [['a0', 'a1'], { most: 2 }, 'Files: 2 (at most 2)'],
+    [['a0', 'a1', { asset: 'a2' }], { fewest: 1, most: 2 }, 'Files: 3 (1 to 2), 1 too many'],
+    [[], { fewest: 2, most: 2 }, 'Files: 0 (exactly 2), 2 missing'],
+    [['a0'], {}, null],
+    [['a0'], { fewest: 0 }, null],
+    [['a0'], { fewest: 3, most: 1 }, null],
+  ])('says how many files there are when the number is limited (US-R228): %#', async (value, limits, says) => {
+    const w = await show(value, limits)
+    const line = w.find('.ag__count')
+    expect(line.exists() ? line.text() : null).toBe(says)
+    const add = w.findAll('button').find((b) => b.text() === 'Add files')!
+    expect(add.attributes('aria-describedby')).toBe(says ? line.attributes('id') : undefined)
+    expect(add.attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
   it('takes one out, also when the same file is there twice', async () => {
     const w = await show(['a0', 'a1', 'a0'])
     w.findAllComponents(GTOverflowMenu)[2]!.vm.$emit('select', { label: '', value: 'remove' })

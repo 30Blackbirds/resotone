@@ -152,6 +152,8 @@ function asDefault(v: string, f: Pick<Field, 'type' | 'i18n' | 'multiple'>): unk
 const setDefault = (v: string) => change({ default: asDefault(v, f.value) })
 // A default has the shape of the field, so it follows Translated and Several.
 const setShape = (c: Partial<Field>) => change({ ...c, default: asDefault(defaultText.value, { ...f.value, ...c }) })
+/** One file has no fewest and no most, so they go with Several files. */
+const setSeveral = (on: boolean) => change({ multiple: on, ...(!on && { minItems: undefined, maxItems: undefined }) })
 const defaultOptions = computed(() => [
   { value: '', label: t('None') },
   ...(f.value.type === 'boolean'
@@ -362,7 +364,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
                 :help-text="projectAlt ? t('Required by the project') : undefined"
                 @update:model-value="change({ requireAlt: $event })"
               />
-              <GTCheckbox :model-value="!!f.multiple" name="multiple" :disabled="!canEdit" :label="t('Several files')" :help-text="t('Turns the field into a gallery')" @update:model-value="change({ multiple: $event })" />
+              <GTCheckbox :model-value="!!f.multiple" name="multiple" :disabled="!canEdit" :label="t('Several files')" :help-text="t('Turns the field into a gallery')" @update:model-value="setSeveral" />
             </template>
 
             <template v-else-if="f.type === 'enum'">
@@ -379,17 +381,16 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
 
             <GTCheckboxGroup v-else-if="f.type === 'reference'" :model-value="f.refs ?? (f.ref ? [f.ref] : [])" name="refs" :options="contentTypes" :disabled="!canEdit" :label="t('Content types')" :error-text="errors.refs" @update:model-value="change({ refs: $event, ref: undefined })" />
 
-            <template v-else-if="f.type === 'blocks'">
-              <GTCheckboxGroup :model-value="f.allow ?? []" name="allow" :options="nestable" :disabled="!canEdit" :label="t('Allowed components')" :help-text="allowHelp" :error-text="errors.allow" @update:model-value="change({ allow: $event })" />
-              <div class="fs__pair">
-                <GTInput :model-value="text(f.minItems)" name="min-items" type="number" block placeholder="0" :disabled="!canEdit" :label="t('Fewest')" :error-text="errors.minItems" @update:model-value="number('minItems', $event)" />
-                <GTInput :model-value="text(f.maxItems)" name="max-items" type="number" block :placeholder="t('No limit')" :disabled="!canEdit" :label="t('Most')" :error-text="errors.maxItems" @update:model-value="number('maxItems', $event)" />
-              </div>
-            </template>
+            <GTCheckboxGroup v-else-if="f.type === 'blocks'" :model-value="f.allow ?? []" name="allow" :options="nestable" :disabled="!canEdit" :label="t('Allowed components')" :help-text="allowHelp" :error-text="errors.allow" @update:model-value="change({ allow: $event })" />
 
             <GTSelect :placeholder="t('Choose a component')" v-else-if="f.type === 'component'" :model-value="f.component ?? ''" :options="nestable" name="component" :disabled="!canEdit" :label="t('Component')" :help-text="t('Always exactly one, filled in on every document')" :error-text="errors.component" @update:model-value="change({ component: $event })" />
 
             <GTInput v-else-if="f.type === 'mediaEmbed'" :model-value="(f.sites ?? []).join(', ')" class="fs__mono" name="sites" block :placeholder="t('Any')" :disabled="!canEdit" :label="t('Allowed sites')" :help-text="t('Comma-separated')" :error-text="errors.sites" @change="change({ sites: ($event.target as HTMLInputElement).value.split(',').map((x) => x.trim()).filter(Boolean) })" />
+
+            <div v-if="f.type === 'blocks' || (f.type === 'asset' && f.multiple)" class="fs__pair">
+              <GTInput :model-value="text(f.minItems)" name="min-items" type="number" block placeholder="0" :disabled="!canEdit" :label="t('Fewest')" :error-text="errors.minItems" @update:model-value="number('minItems', $event)" />
+              <GTInput :model-value="text(f.maxItems)" name="max-items" type="number" block :placeholder="t('No limit')" :disabled="!canEdit" :label="t('Most')" :error-text="errors.maxItems" @update:model-value="number('maxItems', $event)" />
+            </div>
 
             <p v-if="!FURTHER.includes(f.type)" class="fs__muted fs__none">{{ t('This type has no further rules') }}</p>
           </GTStack>

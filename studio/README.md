@@ -96,7 +96,8 @@ One selection is shared by the page, **Layers** and the panel, for a page and fo
 - `app/utils/editor/componentTree.ts` — where the components of a body are, and adding, moving,
   copying and removing one. Pure functions; a component is known by its `_key`, never by its place.
 - `app/composables/useComponentEditor.ts` — the selection, the limits of a field (**Fewest** and
-  **Most**) and what a change says. Every change is one step of `useDraftEditor`'s undo.
+  **Most**) and what a change says. Every change is one step of `useDraftEditor`'s undo. A gallery
+  of files has the same two limits; `components/editor/AssetGallery.vue` says how many there are.
 - `app/utils/editor/undo.ts` — the steps back, for the page and for one field of it. They reach back
   to when the page was opened, past a save too. `useEditorHistory.ts` decides what ⌘Z is about: the
   field with the cursor first, then the page. A box whose text is not in the document has

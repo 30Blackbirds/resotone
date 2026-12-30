@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GTIconButton } from '@grundtone/vue'
+import { GTIconButton, GTRadioGroup } from '@grundtone/vue'
 import AssetGallery from '~/components/editor/AssetGallery.vue'
 import AssetPicker from '~/components/editor/AssetPicker.vue'
 import ComponentList from '~/components/editor/ComponentList.vue'
@@ -149,6 +149,11 @@ function commitJson() {
 }
 
 const scalar = computed(() => String(props.modelValue ?? ''))
+
+// A Yes or no field that has to be answered is two choices, and neither is made
+// before somebody makes it (US-R226). A box that is not ticked would say No.
+const answers = computed(() => [{ value: 'true', label: t('Yes') }, { value: 'false', label: t('No') }])
+const answer = computed(() => (typeof props.modelValue === 'boolean' ? String(props.modelValue) : undefined))
 
 // The arrows of a number stay within its rules. What is typed is taken as it is:
 // the rules are the API's, and never stop a draft. Whole numbers are counted
@@ -326,6 +331,7 @@ const urlInvalid = computed(() => {
     </template>
     <OptionField v-else-if="field.type === 'enum'" :field="field" :labelled-by="labelId" :model-value="modelValue" @update:model-value="set" />
     <LinkField v-else-if="field.type === 'link'" :field="field" :name="fieldName" :model-value="modelValue" :readonly="locked" @update:model-value="set" />
+    <GTRadioGroup v-else-if="field.type === 'boolean' && field.required" :aria-labelledby="labelId" :options="answers" required :model-value="answer" @update:model-value="set($event === 'true')" />
     <label v-else-if="field.type === 'boolean'" style="display: flex; gap: 8px; align-items: center">
       <input
         type="checkbox"
@@ -340,6 +346,8 @@ const urlInvalid = computed(() => {
       :model-value="modelValue"
       :require-alt="field.requireAlt"
       :kinds="fieldKinds(field.assetKinds)"
+      :fewest="field.minItems"
+      :most="field.maxItems"
       @update:model-value="set"
     />
     <AssetPicker v-else-if="field.type === 'asset'" :model-value="modelValue" :require-alt="field.requireAlt" :kinds="fieldKinds(field.assetKinds)" @update:model-value="set" />
