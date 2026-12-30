@@ -4,7 +4,6 @@
 // are made of them with letters and digits only, as a component name must be.
 import { expect, type Locator, type Page } from '@playwright/test'
 import { album, band, text, venue } from '../../test/fake'
-import { tabLabel } from '../../app/utils/names'
 import { SUBJECTS } from '../support/mail'
 import { seed, slug } from '../support/seed'
 import { field } from '../support/fields'
@@ -104,6 +103,11 @@ Given('the project has a navigation with three items', async ({ world }) => {
   })
 })
 
+Given('the navigation is published', async ({ world }) => {
+  const { s, p, inst } = project(world)
+  await seed.publishGlobal(inst, s, p, NAV)
+})
+
 Given('the project has pages', async ({ world }) => {
   await makePages(world)
 })
@@ -176,7 +180,7 @@ Then('Global settings is open on the tab {string}', async ({ page }, name: strin
 })
 
 Then('the tabs are {string}', async ({ page }, list: string) => {
-  const names = list.split(/,\s*|\s+and\s+/).map((n) => (n === 'the navigation' ? tabLabel(NAV) : n))
+  const names = list.split(/,\s*|\s+and\s+/).map((n) => (n === 'the navigation' ? NAV : n))
   const tabs = page.getByRole('tab')
   await expect(tabs).toHaveCount(names.length)
   for (let i = 0; i < names.length; i++) await expect(tabs.nth(i)).toContainText(names[i]!)
@@ -188,11 +192,11 @@ Then('there is no tab {string}', async ({ page }, name: string) => {
 })
 
 When('I open the tab {string}', async ({ page }, name: string) => {
-  await tab(page, name === 'of the navigation' ? tabLabel(NAV) : name).click()
+  await tab(page, name === 'of the navigation' ? NAV : name).click()
 })
 
 When('I open the tab of the navigation', async ({ page }) => {
-  await tab(page, tabLabel(NAV)).click()
+  await tab(page, NAV).click()
 })
 
 // --- Fields ---------------------------------------------------------------------------
@@ -300,7 +304,7 @@ Then('the tab {string} shows the lamp {string}', async ({ page }, name: string, 
 })
 
 Then('the tab of the navigation shows the lamp {string}', async ({ page }, state: string) => {
-  await expect(tab(page, tabLabel(NAV))).toContainText(state)
+  await expect(tab(page, NAV)).toContainText(state)
 })
 
 When('I open the history', async ({ page }) => {
@@ -390,7 +394,7 @@ Then('the items are in the order {string}', async ({ page }, order: string) => {
 
 When('I reopen Global settings on the navigation', async ({ page }) => {
   await page.reload()
-  await tab(page, tabLabel(NAV)).click()
+  await tab(page, NAV).click()
 })
 
 /** The dialog, once it has the focus. It takes it a frame after it opens, and
@@ -406,7 +410,9 @@ When('I add an item linking to a page', async ({ page, world }) => {
   await pressable(page, 'Add item').click()
   const dialog = await openDialog(page, 'Add item')
   await field(dialog, 'Label').fill(band(5).name)
-  await field(dialog, 'Page').selectOption({ label: `${pg.title} · /${pg.slug}` })
+  await dialog.getByRole('button', { name: 'Links to: Choose a link' }).click()
+  await dialog.getByRole('combobox', { name: 'Search pages' }).fill(pg.title)
+  await dialog.getByRole('listbox', { name: 'Search pages' }).getByRole('option').filter({ hasText: `/${pg.slug}` }).click()
   await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 })
 
@@ -414,8 +420,9 @@ When('I add an item linking to an address', async ({ page }) => {
   await pressable(page, 'Add item').click()
   const dialog = await openDialog(page, 'Add item')
   await field(dialog, 'Label').fill(album(3).title)
-  await dialog.getByLabel('A web address').check()
-  await field(dialog, 'Web address').fill('https://example.com/shop')
+  await dialog.getByRole('button', { name: 'Links to: Choose a link' }).click()
+  await dialog.getByRole('tab', { name: 'Web address' }).click()
+  await dialog.getByRole('textbox', { name: 'Web address' }).fill('https://example.com/shop')
   await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 })
 
@@ -461,15 +468,39 @@ Then('the dialog {string} is closed', async ({ page }, title: string) => {
 })
 
 Then('a tab for the new navigation is open', async ({ page }) => {
-  await expect(tab(page, tabLabel(NEW_NAV))).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, NEW_NAV)).toHaveAttribute('aria-selected', 'true')
 })
 
 Then('there is no tab for the new navigation', async ({ page }) => {
-  await expect(tab(page, tabLabel(NEW_NAV))).toHaveCount(0)
+  await expect(tab(page, NEW_NAV)).toHaveCount(0)
 })
 
 Then('the rename dialog holds the current name', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Rename navigation' }).getByLabel('Name')).toHaveValue(NAV)
+})
+
+/** What the site is answered when it asks for the navigation by name. */
+async function askedFor(world: World): Promise<number> {
+  const { s, p, inst } = project(world)
+  world.deliveryKey ||= await seed.deliveryKey(inst, s, p, 'Site', 'published')
+  return (await fetch(`${inst.api}/delivery/v1/singleton/${NAV}`, { headers: { authorization: `Bearer ${world.deliveryKey}` } })).status
+}
+
+Then('the site gets the navigation', async ({ world }) => {
+  expect(await askedFor(world)).toBe(200)
+})
+
+Then('the site gets nothing for the navigation', async ({ world }) => {
+  expect(await askedFor(world)).toBe(404)
+})
+
+Then('I am asked whether to remove the navigation, by its name', async ({ page }) => {
+  await expect(page.getByRole('dialog', { name: `Remove the navigation ${NAV}?` })).toContainText(`A site that still asks for ${NAV} gets nothing.`)
+})
+
+Then('there is no tab for the navigation', async ({ page }) => {
+  await expect(tab(page, 'General')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, NAV)).toHaveCount(0)
 })
 
 When('I type a new name for the navigation', async ({ page }) => {
@@ -478,10 +509,10 @@ When('I type a new name for the navigation', async ({ page }) => {
 })
 
 Then('the navigation has its new name', async ({ page }) => {
-  await expect(tab(page, tabLabel(RENAMED_NAV))).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, RENAMED_NAV)).toHaveAttribute('aria-selected', 'true')
   await expect(panel(page).getByRole('heading', { name: RENAMED_NAV })).toBeVisible()
 })
 
 Then('the navigation still has its old name', async ({ page }) => {
-  await expect(tab(page, tabLabel(NAV))).toBeVisible()
+  await expect(tab(page, NAV)).toBeVisible()
 })

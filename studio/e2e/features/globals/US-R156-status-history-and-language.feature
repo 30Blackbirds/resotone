@@ -49,7 +49,7 @@ Feature: Status, history and language in Global settings
     And I open the project
     When I open Global settings
     Then the site name is the changed one
-    When I open the history
-    And I press "Discard changes"
+    When I open the publishing menu
+    And I choose "Discard changes" in the publishing menu
     And I press "Discard changes" in the dialog
     Then the site name is the published one
