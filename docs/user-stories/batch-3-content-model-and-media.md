@@ -167,8 +167,8 @@ Scenario: Delete a component in use is refused
 
 ### US-R205 - Change a component's kind
 As a developer, I want to change a component from one kind to another, so that I can fix a wrong choice without rebuilding it.
-- `[CLARIFY: the use case states there is no way to change a component's kind. Is it wanted? If yes, which changes are allowed (nestable to universal is harmless; content type to nestable orphans documents) and what is shown first?]`
-- Until decided: kind is shown but not editable after create; the API refuses a kind change with 422 (API).
+- The kind never changes; a new component is made instead, because a change could leave pages without a content type (Unit). Decided.
+- The kind is shown as text next to the name, and the API refuses a change with 422 (Unit, API).
 
 ```gherkin
 Scenario: Kind is fixed after create
@@ -275,7 +275,7 @@ As a developer, I want documents that break a new rule flagged and not broken, s
 - Documents that are published stay published and are served as they were (API).
 - A flagged document cannot be published until it is valid again (E2E, API).
 - The editor shows which field is wrong, using the same wording as the required-field block (E2E).
-- The Components screen shows how many documents are affected before **Save** `[CLARIFY: is this preview wanted, or only a flag afterwards?]`.
+- **Save** does not say first how many documents a new rule affects; they are flagged in the page tree right after. Decided.
 
 ```gherkin
 Scenario: New required field
@@ -296,10 +296,10 @@ Scenario: New required field
 
 ### US-R210 - Valid technical names
 As a developer, I want clear rules for technical names, so that names work in the API and in code.
-- Each kind of name has one rule, checked by the API and shown in Studio, which refuses a name that is empty, already used in its scope, or not valid, and says which (Unit, API). A component and a field: letters, digits and `_`, a letter first, at most 64 (`navItem`, `nav_item`). A list: the same in lower case, at most 63 (`genres`). A tag: lower case letters, digits, `-` and `_`, a letter or a digit first, at most 63 (`post-punk`, `2026`). A value in a list is free text.
+- Each kind of name has one rule, checked by the API and shown in Studio, which refuses a name that is empty, already used in its scope, or not valid, and says which (Unit, API). A component and a field: letters, digits and `_`, a letter first, at most 64 (`navItem`, `nav_item`); the name of a Global component may also have `-` (`main-menu`). A list: the same in lower case, at most 63 (`genres`). A tag: lower case letters, digits, `-` and `_`, a letter or a digit first, at most 63 (`post-punk`, `2026`). A value in a list is free text.
 - Uniqueness scope: component names are unique in the project; field names in the component; list names in the project; values in the list; tags in the project (Integration).
-- `[CLARIFY: reserved words are not stated.]`
-- Names are case-sensitive or not `[CLARIFY]`.
+- A component cannot be called `schema`, `preview`, `singleton` or `documents`: the delivery API has those addresses. A field can (Unit). Decided.
+- Component names ignore case: `Hero` is taken when `hero` exists (Unit, Integration). Field names do not: `title` and `Title` are two fields. List names are lower case only (Unit). Decided.
 
 ```gherkin
 Scenario Outline: Names are checked
@@ -405,8 +405,8 @@ Scenario: One component as a field type
 ### US-R214 - A table field
 As a developer, I want a table field type, so that editors can enter rows and columns such as a price list.
 - The redesign asks for **table**; neither the Add field list nor the settings have it, and the importer turns tables into a Components field of rows (gap).
-- `[CLARIFY: is a native Table field type wanted in the first version, or is "Components field of rows" the answer? If native: columns fixed in settings, or free? Header row? Rules?]`
-- Until decided: no Table type; the importer's mapping stands (Integration).
+- There is no Table type: a table is a Components field of rows. Decided.
+- The importer maps a table to that (US-R353).
 
 ```gherkin
 Scenario: No table type yet
@@ -498,9 +498,9 @@ Scenario: Default label
 
 ### US-R218 - Rename a field's technical name
 As a developer, I want to rename a field's technical name and have stored values follow, so that I do not lose content.
-- **Technical name** says "Used in the API. Changing it renames stored values" (E2E).
-- After a rename, stored values of every document of the component sit under the new name, drafts, published versions and history alike `[CLARIFY: history versions: rewritten, or kept with the old name and mapped on restore?]` (Integration).
-- Studio warns before saving that the site's code reading the old name breaks (E2E). Assumed.
+- **Technical name** says "Used in the API. Changing it renames stored values" (Unit).
+- After a rename, stored values of every document of the component sit under the new name, drafts, published versions and history alike (Unit, Integration). Decided: the versions in History are rewritten too.
+- Studio warns before saving that a site that reads the old name stops finding the values (Unit). Decided.
 - A name already used in the component is refused (409) (API).
 - Rename plus other changes in one save is one atomic change (Integration).
 
@@ -515,10 +515,10 @@ Scenario: Rename moves stored values
 **Operations**
 - Role: Admin.
 - API: part of `PUT .../components/{name}` with the old and new name (200; 409; 422).
-- User feedback: warning dialog with count of documents; spinner during save.
+- User feedback: warning dialog with the old and the new name; spinner during save.
 - Activity: `field.renamed`.
 - Telemetry and errors: `field.renamed`.
-- Background work: `[CLARIFY: in the request, or a job for large projects?]`
+- Background work: no, the values are renamed in the request. Decided.
 - PR: resotone 3, resotone 8.
 
 ### US-R219 - Change a field's type
@@ -651,9 +651,9 @@ Scenario: Pattern is checked
 As a developer, I want to choose which formatting rich text allows, so that editors keep to the design.
 - **Allowed formatting**: Headings, Bold and italic, Links, Lists (on by default), Quotes, Images, Components inside text (off by default) (E2E).
 - The editor toolbar offers only the allowed formatting (E2E).
-- Removing a formatting that documents already use: existing text keeps it until edited (Integration). Assumed, not stated. `[CLARIFY: confirm. And is it flagged on publish?]`
+- Removing a formatting that documents already use: existing text keeps it, and the next publish says that it is not allowed; a button in the field removes it (Unit). Decided.
 - Pasted text that carries a disallowed formatting is stripped of it (E2E). Assumed.
-- Turning on **Components inside text** shows a list of which components may go inside text `[CLARIFY: not designed; Storyblok has allowed blocks in richtext]`.
+- Later, not in M3: which components may go inside text is settled before the import from Storyblok (M13). Until then **Components inside text** is offered only to a field that already has it (Unit). Decided.
 
 ```gherkin
 Scenario: Toolbar follows the rules
@@ -697,9 +697,10 @@ Scenario: Number within range
 ### US-R226 - Yes or no
 As a developer, I want a Yes or no field, so that editors can switch an option on or off.
 - Only Required and Default value apply; the tab says "This type has no further rules" (E2E).
-- The editor shows a toggle; empty ("not answered") and "No" are different states when Required is off `[CLARIFY: is Yes or no tri-state, or does it always hold Yes or No?]`.
-- Required on a Yes or no field means "must be answered", not "must be Yes" (Unit). `[CLARIFY: confirm.]`
-- The delivery API returns `true` or `false` (API).
+- With Required off, the editor shows one box to tick. With Required on, it shows **Yes** and **No** with neither chosen until somebody chooses, wherever the field is shown (Unit). Turning Required on or off changes no stored value (Unit). Decided.
+- Required on a Yes or no field means "must be answered", not "must be Yes": No can be published, no answer cannot (Unit, E2E). Decided.
+- The delivery API returns `true` or `false`, and leaves the field out while nobody has answered (API). Decided.
+- The default value is None, Yes or No; None leaves the field unanswered (Unit). Decided.
 
 ```gherkin
 Scenario: No further rules
@@ -750,7 +751,7 @@ As a developer, I want to say which files an asset field takes, so that editors 
 - **Require alt text** is on by default (E2E). Precedence with the project rule: US-R229.
 - **Several files** "Turns the field into a gallery" (E2E). The delivered value is then a list (API).
 - The media picker (US-R290) shows only allowed kinds (E2E).
-- A maximum number of files is not offered. `[CLARIFY: is a Fewest/Most for galleries wanted, like Components?]`
+- **Fewest** and **Most** limit the number of files, only while **Several files** is on; empty is no limit (Unit). A fewest above the most, a negative number and a limit on a field for one file are refused with 422 (Unit, API). A draft is saved whatever the number. Publishing, a planned publish and a change to a live page wait until it fits, and say how many files are missing or too many (Unit, API, E2E). What is published stays up. Decided.
 - Changing the allowed kinds does not change files already chosen; those are flagged on publish if they no longer match (Integration). Assumed.
 - Switching a single-file field to Several files keeps the existing file as the first item; the reverse keeps the first and shows what is dropped (Unit, Integration, API, E2E). Nothing is dropped before it is confirmed, also through the API. It covers published content, drafts, planned publishes and the bin; History keeps what a version had, and restoring one converts it. The files stay in Media.
 
@@ -2135,29 +2136,29 @@ Components
 1. US-R201: may roles below Admin open Components at all?
 2. US-R203: rename allowed once a component is used; blocking confirmation; in the request or as a job?
 3. US-R204: is delete wanted; what happens to documents using a deleted component (until decided: refuse while used).
-4. US-R205: change of kind wanted; which changes are allowed?
+4. US-R205: change of kind wanted; which changes are allowed? Decided, see the story.
 5. US-R206: freshness of the "used" counts.
 6. US-R207: filter for unused; definition of "unused" for content types and Global components. Decided, see the story.
 7. US-R208: save per component or every change at once; live update of open editors.
-8. US-R209: what the delivery API returns for a published document that no longer fits; preview of affected documents before Save; flags computed on read or by a job.
-9. US-R210: allowed characters, length, reserved words and case rules for technical names.
+8. US-R209: what the delivery API returns for a published document that no longer fits; preview of affected documents before Save; flags computed on read or by a job. Decided, see the story.
+9. US-R210: allowed characters, length, reserved words and case rules for technical names. Decided, see the story.
 10. US-R211: is anything beyond a Components field needed for "a list of X"? Decided, see the story.
 
 Fields
 11. US-R213: drop "Options" from Add field; one Translated default rule. The Translated rule is decided, see the story.
-12. US-R214: a native Table type, or Components field of rows.
+12. US-R214: a native Table type, or Components field of rows. Decided, see the story.
 13. US-R217: labels and help text single-language or per language. Decided, see the story.
-14. US-R218: history versions on a field rename; job or request.
+14. US-R218: history versions on a field rename; job or request. Decided, see the story.
 15. US-R219: conversion table between types. Decided, see the story.
 16. US-R220: what happens to values when Translated is switched. Decided, see the story.
 17. US-R221: required per language or default language only.
 18. US-R222: default per language or copied. Decided, see the story.
 19. US-R223: save or publish blocked; regex dialect. Decided, see the story.
-20. US-R224: confirm existing text keeps removed formatting; allowed components inside text.
+20. US-R224: confirm existing text keeps removed formatting; allowed components inside text. Decided, see the story.
 21. US-R225: Number rules (smallest, largest, step, whole numbers, decimal or float). Decided, see the story.
-22. US-R226: Yes or no tri-state; meaning of Required.
+22. US-R226: Yes or no tri-state; meaning of Required. Decided, see the story.
 23. US-R227: storage of date with time and time zone. Decided, see the story.
-24. US-R228: maximum number of files in a gallery; kind changes. Switching between one file and several is decided, see the story.
+24. US-R228: maximum number of files in a gallery; kind changes. Decided, see the story.
 25. US-R229: confirm the alt text floor rule; behaviour for existing images without alt text when the project rule is switched on. Decided, see the story.
 26. US-R230: valid combinations of Show as and several choices.
 27. US-R231: keep Documents of a type and Reference both, or merge. Decided, see the story.

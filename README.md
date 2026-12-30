@@ -1378,7 +1378,9 @@ asset · link · reference · blocks · array`.
   element is a string (`{ name: tags, type: array, items: string }`). Add `options: [a, b]` to limit
   the items to those values with no repeats; Studio then shows a multi-select. Arrays nest: an
   object array may contain string arrays (`timeline[].tech[]`). For several files use an `asset`
-  field with `multiple`; each is delivered with the alt text written on the file.
+  field with `multiple`; each is delivered with the alt text written on the file. `minItems` and
+  `maxItems` on such a field say how many files it takes: a draft is saved whatever the number,
+  and publishing waits until it fits.
   Errors name the element, e.g. `project.timeline[0].tech[1]`.
 
 - **`_key` on array items.** Every object item of an object array, at any depth (also inside block
@@ -1668,6 +1670,12 @@ project. It serves published content; a preview key also gets a draft with `?dra
 | `GET` | `/delivery/v1/preview/{type}/{slug}` |
 
 A slug may have `/` in it, for a page in a [folder](#folders-and-addresses). Write it plainly or as `%2F`.
+
+A document says in `status` and `updatedAt` what the answer holds and when that was last changed:
+`published` for published content, and for a preview key that asks for a draft also `changed` (a
+published page with a newer draft) or `draft`. The schema lists the project's components, its
+`languages` and the `defaultLocale`; its `version` changes with the components, not with the
+languages.
 
 The list takes `filter`, `sort`, `offset` and `total` next to `limit` and `cursor`, for example
 `/delivery/v1/post?filter=category.slug == "news"&sort=-publishedAt&limit=20&total=true`

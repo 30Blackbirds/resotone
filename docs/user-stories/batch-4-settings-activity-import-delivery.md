@@ -1462,24 +1462,24 @@ Scenario: See broken links
 
 ### US-R365 - The site fetches a published page
 As a website, I want to fetch a published page by slug and language, so that I can render it for visitors.
-- `GET /delivery/v1/documents/<slug>?locale=<code>` with `Authorization: Bearer <key>` returns the page as JSON (API).
-- The JSON is the same as the editor's JSON view: id, type, slug, locale, status, updatedAt, and the fields with nested components carrying `_type` and `_key` (API).
+- `GET /delivery/v1/<type>/<slug>?locale=<code>` with `Authorization: Bearer <key>` returns the page as JSON (API).
+- The JSON is the same as the editor's JSON view: `id`, `type`, `slug`, `locale`, `status`, `updatedAt`, `version` and `publishedAt`, with the fields in `data` and the components in `components`, nested ones carrying `_type` and `_key` (API). `status` and `updatedAt` are about the version in the answer: to a published key always `published` and when that was last changed. Decided.
 - Only the published version is returned, never a draft, with a key of access **Published** (API).
-- With no `locale` the default language is used (API). [CLARIFY: not stated.]
+- With no `locale` the default language is used (API). Decided. An unknown language is not an error: the answer falls back to the default one.
 - A missing translation returns the default language's value when fall back is on (API, US-R313).
-- Unknown slug or a document that is not published returns 404 with the same body for both, so the API does not tell whether a draft exists (API). [CLARIFY: assumed in the use case.]
+- Unknown slug or a document that is not published returns 404 with the same body for both, so the API does not tell whether a draft exists (API). Decided.
 - A slug with slashes (`releases/midnat-havn`) works (API).
 - Resolved links and references in the JSON use the current slug of the page they point to; one that is not published is left out (Integration, API). Decided.
-- A response carries cache headers so that a CDN can cache it and an ETag so that unchanged pages return 304 (API). [CLARIFY: caching rules are not stated.]
+- A response carries cache headers so that a CDN can cache it and an ETag so that unchanged pages return 304 (API). Decided.
 - Asset values carry a URL, dimensions and alt text for the requested language (API).
-- Filtering by tag is not part of this story (API). [CLARIFY: "promised on the Tags screen but not specified".]
+- A list of pages can be filtered by tag (API). Decided.
 - The response never contains comments, history, internal notes or author data (Unit, API).
 
 ```gherkin
 Scenario: Fetch a published page
   Given the page "releases/midnat-havn" is published in "da"
-  When the site calls GET /delivery/v1/documents/releases/midnat-havn?locale=da with a valid published key
-  Then it gets 200 and JSON with type, slug, locale, status "published" and the fields
+  When the site calls GET /delivery/v1/page/releases/midnat-havn?locale=da with a valid published key
+  Then it gets 200 and JSON with type, slug, locale, status "published" and the fields in data
 
 Scenario: Draft is hidden
   Given the page "releases/next" is only a draft
@@ -1494,7 +1494,7 @@ Scenario: Missing translation
 
 **Operations** (rules in `platform-standards.md`)
 - Role: not a person; an API key with access Published or Drafts and published.
-- API: `GET /delivery/v1/documents/{slug}`. 200, 304, 401 (missing, wrong or revoked key), 404 (unknown or not published), 422 (bad locale), 429 (rate limit).
+- API: `GET /delivery/v1/{type}/{slug}`. 200, 304, 401 (missing, wrong or revoked key), 404 (unknown or not published), 429 (rate limit).
 - User feedback: n/a (machine). Error bodies follow the platform error format and tell a developer what to fix.
 - Activity: none (reads are counted as usage, US-R347).
 - Telemetry and errors: `delivery.document.read` (status class, no slug, no key). Sentry only for 5xx.
@@ -1503,7 +1503,7 @@ Scenario: Missing translation
 
 ### US-R366 - Delivery errors, keys and which project a call is for
 As a developer, I want every call to be clear about which project it reads and why it fails, so that I can debug my site.
-- A call names its project through the key, because a key belongs to one project; an `X-Scope-OrgID` header that names another project is refused with 403 (API). [CLARIFY: the getting-started `.env` has `RESOTONE_PROJECT`; what is it used for?]
+- A call names its project through the key, because a key belongs to one project; an `X-Scope-OrgID` header that names another project is refused with 403 (API). Decided. `RESOTONE_PROJECT` in the getting-started `.env` belongs to US-R301; the API does not read it.
 - A missing, malformed, unknown, revoked or expired key returns 401 with a body that says which (API). The delivery API accepts nothing but a project's own keys.
 - A key with access **Published** that asks for a draft gets the published version only, not an error (API).
 - A key can read only its own project; a different project's slug returns 404 (API, Integration).
@@ -1511,7 +1511,7 @@ As a developer, I want every call to be clear about which project it reads and w
 - Error bodies never echo the key (Unit).
 - Wrong keys are rate limited per source address: 100 in 15 minutes in each API process, set with `RESONANS_LIMIT_DELIVERY_SOURCE` (API). Malformed, unknown, revoked and expired keys count; a missing key does not. Over the limit a wrong key gets 429 with `Retry-After`; a right key from the same address still gets in.
 - Delivery calls never need a cookie and are not affected by Studio sessions (API).
-- CORS is allowed for sites that read from the browser with a published key and refused for preview keys (API). [CLARIFY: how origins are set; not stated.]
+- Servers only: a site's server reads the delivery API, never a visitor's browser, so no answer allows another origin (CORS). Decided. It is taken up when a site needs it.
 
 ```gherkin
 Scenario: Revoked key
@@ -1578,11 +1578,11 @@ Scenario: No preview address
 ### US-R368 - A developer or coding agent reads the schema
 As a developer or coding agent, I want to read the project's components and fields, so that the site's code matches them.
 - `GET /delivery/v1/schema` returns the project's components with their kind (content type, nestable, global, universal), their fields and the field types and settings that matter for rendering (API).
-- It also returns the languages and the default language (API). [CLARIFY: exact shape.]
-- The schema reflects saved component changes at once, with no cache delay beyond a short limit (API, Integration). [CLARIFY: assumed in the use case.]
+- It also returns the project's languages in `languages` and the default one in `defaultLocale` (API). Decided. A change of languages does not change `version`.
+- The schema reflects saved component changes at once, with no cache delay beyond a short limit (API, Integration). Decided: at most two seconds.
 - The schema is only for components of the key's project (API).
-- A key of either access can read it (API). [CLARIFY]
-- The schema has a version or hash so that a build can tell it changed (API). [CLARIFY]
+- A key of either access can read it (API). Decided.
+- The schema has a version or hash so that a build can tell it changed (API). Decided: `version`, and an ETag.
 - The schema is returned for a project with no components as an empty list, not an error (API).
 - The built-in compiled types (course, lesson, module, quiz, post) are gone from the schema; only the project's own components appear (API, Integration).
 
@@ -1682,6 +1682,7 @@ As an editor, I want to type text directly on the site, so that I edit in contex
 - A field the person may not edit (role Viewer, or a locked field) is not editable on the page (E2E).
 - Pasted text is cleaned of styles (Unit).
 - Typing and the panel stay the same: the panel shows the new text, undo works (E2E, see editor batch).
+- Preview and bridge code is not in the published site (E2E). From US-R374, together with US-R370.
 
 ```gherkin
 Scenario: Edit a headline on the page
@@ -1717,6 +1718,7 @@ As a build service, I want a plain call when content changes, so that a static s
 - A disabled or deleted hook sends nothing (Integration).
 - Scheduled publish (US-R133) triggers the call at publish time (Integration).
 - Several hooks with the same event each get their own call (Integration).
+- A static site shows the old content until its build finishes (E2E). From US-R374. [CLARIFY: does Studio say that a build is pending?]
 
 ```gherkin
 Scenario: Three publishes in one minute
@@ -1779,10 +1781,10 @@ As a visitor, I want to see the published version in my language, so that I neve
 - A visitor sees the published version of a page, in their language or the default language (E2E, API).
 - A page scheduled for later is not visible before its time (API, see publishing batch).
 - An unpublished page gives the site's 404 (E2E, API).
-- A static site shows the old content until the build finishes (E2E). [CLARIFY: whether Studio tells the editor that a build is pending; the use case notes it but designs nothing.]
-- Preview and bridge code is not in the published site (E2E).
+- Moved to M10 (US-R372): a static site shows the old content until the build finishes, and whether Studio says that a build is pending. Decided.
+- Moved to M12 (US-R370, US-R371): preview and bridge code is not in the published site. Decided.
 - A draft saved after publishing is not shown to visitors until it is published (API).
-- No key of access "Drafts and published" is ever used for visitor-facing calls (Unit, API). [CLARIFY: this relies on the site's own code; Resotone can only document it.]
+- No key of access "Drafts and published" is ever used for visitor-facing calls. Decided: that is up to the site's own code, and the README says to keep keys on the server.
 
 ```gherkin
 Scenario: Draft change is invisible
@@ -2138,15 +2140,15 @@ Import
 45. Report format and how long it is kept. (US-R359)
 
 Delivery
-46. Use of `RESOTONE_PROJECT`; CORS. (US-R366)
-47. Default locale, caching headers, tag filtering. (US-R365)
+46. Use of `RESOTONE_PROJECT`; CORS. (US-R366) Decided, see the story.
+47. Default locale, caching headers, tag filtering. (US-R365) Decided, see the story.
 48. How a call asks for a draft; how the draft reaches the site. (US-R367)
 49. Preview token design. (US-R375)
-50. Schema shape, version and visibility by key access. (US-R368)
+50. Schema shape, version and visibility by key access. (US-R368) Decided, see the story.
 51. Endpoint for a navigation by name; handling of unpublished links; draft globals in preview. (US-R369)
 52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371)
 53. When the build-hook call is sent (after the window or at the first event); body content. (US-R372)
-54. Does Studio say that a build is pending? (US-R374)
+54. Does Studio say that a build is pending? (US-R374) Moved to US-R372.
 
 Installation
 55. Answered 2026-12-27: no Studio screen; the README lists every setting; a change needs a restart. (US-R387)
