@@ -75,7 +75,7 @@ func TestNewWebhookService(t *testing.T) {
 			t.Fatal(err)
 		}
 		tenant := uuid.New()
-		target, err := svc.Create(ctx, tenant, webhooks.Input{Name: "n", URL: "https://hooks.example.org/x", Events: []string{webhooks.EventPublished}})
+		target, err := svc.Create(ctx, tenant, webhooks.Input{Name: "n", URL: "https://hooks.example.org/x", Events: []string{webhooks.EventPublished}, BodyMode: webhooks.BodyEmpty})
 		if err != nil {
 			t.Fatal(err)
 		}

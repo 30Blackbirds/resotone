@@ -339,10 +339,13 @@ func resolveUser(w http.ResponseWriter, r *http.Request, opts Options, actor Act
 	if tenant == uuid.Nil {
 		return actor, true
 	}
-	if rec.Role == RoleNone && opts.Invitations != nil && (opts.AnswersInvitations == nil || !opts.AnswersInvitations(r)) {
+	if rec.Role == RoleNone && !rec.Copying && opts.Invitations != nil && (opts.AnswersInvitations == nil || !opts.AnswersInvitations(r)) {
 		rec.Role = redeemInvitation(r.Context(), opts, actor, tenant, rec.ID, token)
 	}
 	switch {
+	case rec.Copying:
+		actor.ProjectCopying = true
+		return actor, true
 	case rec.NoProject:
 		// A claim grants nothing in a project that does not exist.
 		actor.Role = rec.Role

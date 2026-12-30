@@ -54,19 +54,19 @@ func (e Envelope) Err() error { return e.err }
 // locale. Unknown doc-types (not in the registry) yield a passthrough data map.
 // It is for a preview: a renamed global component has the name it will be
 // published under.
-func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, res Resolver) Envelope {
-	env := buildEnvelopes(ctx, tenantID, []content.Document{doc}, reg, locale, defaultLocale, res, nil)[0]
+func BuildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, lang Language, res Resolver) Envelope {
+	env := buildEnvelopes(ctx, tenantID, []content.Document{doc}, reg, lang, res, nil)[0]
 	env.Type, env.Slug = doc.Type, doc.Slug
 	return env
 }
 
 // buildEnvelopes builds the envelope of each document. The pages they all link
 // to are read first, in one query.
-func buildEnvelopes(ctx context.Context, tenantID uuid.UUID, docs []content.Document, reg *schema.Registry, locale, defaultLocale string, res Resolver, sel *projection) []Envelope {
+func buildEnvelopes(ctx context.Context, tenantID uuid.UUID, docs []content.Document, reg *schema.Registry, lang Language, res Resolver, sel *projection) []Envelope {
 	build := func(res Resolver) []Envelope {
 		out := make([]Envelope, len(docs))
 		for i, d := range docs {
-			out[i] = buildEnvelope(ctx, tenantID, d, reg, locale, defaultLocale, res, sel)
+			out[i] = buildEnvelope(ctx, tenantID, d, reg, lang, res, sel)
 		}
 		return out
 	}
@@ -83,10 +83,10 @@ func buildEnvelopes(ctx context.Context, tenantID uuid.UUID, docs []content.Docu
 // buildEnvelope is BuildEnvelope limited to the fields sel selects (nil: all).
 // A field that is not selected is not resolved either, so a narrow selection
 // does not pay for the assets of the fields it left out.
-func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, locale, defaultLocale string, res Resolver, sel *projection) Envelope {
+func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document, reg *schema.Registry, lang Language, res Resolver, sel *projection) Envelope {
 	env := Envelope{
 		ID: doc.ID.String(), Type: doc.Type, Slug: doc.Slug,
-		Locale: locale, Version: doc.Version, PublishedAt: doc.PublishedAt,
+		Locale: lang.Want, Version: doc.Version, PublishedAt: doc.PublishedAt,
 		Status: doc.EditorStatus(), Tags: doc.Tags, Data: map[string]any{},
 	}
 	if !doc.UpdatedAt.IsZero() {
@@ -106,7 +106,7 @@ func buildEnvelope(ctx context.Context, tenantID uuid.UUID, doc content.Document
 		return env
 	}
 	env.Type, env.Slug = deliveredAs(reg, doc)
-	rc := &resolveCtx{ctx: ctx, tenantID: tenantID, reg: reg, locale: locale, def: defaultLocale, assets: res.Assets, pages: res.Pages}
+	rc := &resolveCtx{ctx: ctx, tenantID: tenantID, reg: reg, lang: lang, assets: res.Assets, pages: res.Pages}
 	for _, f := range dt.Fields {
 		v, ok := body[f.Name]
 		if !ok || v == nil || !sel.keeps(f.Name) {
@@ -188,8 +188,7 @@ type resolveCtx struct {
 	ctx      context.Context
 	tenantID uuid.UUID
 	reg      *schema.Registry
-	locale   string
-	def      string
+	lang     Language
 	assets   AssetResolver
 	pages    PageLookup
 	fellBack bool
@@ -262,7 +261,7 @@ func (rc *resolveCtx) resolveAsset(v any) any {
 	if !isID || rc.assets == nil {
 		return v
 	}
-	a, ok := rc.assets.ResolveAsset(rc.ctx, rc.tenantID, id, rc.locale)
+	a, ok := rc.assets.ResolveAsset(rc.ctx, rc.tenantID, id, rc.lang.file())
 	if !ok {
 		return v
 	}
@@ -284,34 +283,16 @@ func (rc *resolveCtx) resolveAsset(v any) any {
 	return out
 }
 
-// resolveI18n picks the requested locale, falling back to the default (and
-// flagging it) then to the alphabetically first locale the value has.
+// resolveI18n is a translated value in the request's language, flagging one that
+// is in another.
 func (rc *resolveCtx) resolveI18n(v any) any {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return v
 	}
-	if val, ok := m[rc.locale]; ok {
-		return val
-	}
-	if val, ok := m[rc.def]; ok {
-		rc.fellBack = true
-		return val
-	}
-	rc.fellBack = true
-	// Not "any value": Go's map order is random, so that answered one request
-	// in German and the next in French, under one ETag. The first locale in
-	// alphabetical order is the same on every request.
-	first, found := "", false
-	for k := range m {
-		if !found || k < first {
-			first, found = k, true
-		}
-	}
-	if !found {
-		return nil
-	}
-	return m[first]
+	val, fellBack := rc.lang.pick(m)
+	rc.fellBack = rc.fellBack || fellBack
+	return val
 }
 
 func (rc *resolveCtx) resolveArray(f schema.Field, v any) any {

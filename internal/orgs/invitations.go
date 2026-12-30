@@ -74,7 +74,7 @@ type Acceptance struct {
 	OrgID   uuid.UUID `json:"orgId"`
 	OrgRole string    `json:"orgRole"`
 	Granted []Grant   `json:"granted"`
-	// Skipped are grants on projects that were deleted or moved to another
+	// Skipped are grants on projects that were deleted, or moved to another
 	// organisation after the invitation was sent.
 	Skipped []Grant `json:"skipped"`
 }
@@ -359,7 +359,7 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 	}
 	for _, g := range in.Grants {
 		var live bool
-		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.projects where id = $1 and org_id = $2 and deleted_at is null)`,
+		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.projects where id = $1 and org_id = $2 and deleted_at is null and copying_from is null)`,
 			g.ProjectID, org).Scan(&live); err != nil {
 			return acc, fmt.Errorf("orgs: read project: %w", err)
 		}

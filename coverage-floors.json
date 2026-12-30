@@ -79,6 +79,18 @@
       "scripts/e2e-stack.sh in every E2E run, which fails at once when it does not start.",
       "The fakes themselves are internal/e2efake, measured there. UNMEASURED here."
     ],
+    "github.com/30blackbirds/resotone/internal/export": [
+      "The archive is read from Postgres in one snapshot, so only a database can reach it:",
+      "coverage-floors-integration.json holds the real floor."
+    ],
+    "github.com/30blackbirds/resotone/internal/duplicate": [
+      "The rules for what points where in the copy are tested here; the copy itself is read from and written to Postgres:",
+      "coverage-floors-integration.json holds the real floor."
+    ],
+    "github.com/30blackbirds/resotone/internal/jobs": [
+      "The queue is Postgres rows and their leases, so only a database can reach it:",
+      "coverage-floors-integration.json holds the real floor."
+    ],
     "github.com/30blackbirds/resotone/internal/e2efake": [
       "Not a zero: 82% is the mailbox, the SMTP sink, the OIDC provider and the control",
       "handler. The Postgres ager is reached only with a database:",
@@ -92,7 +104,7 @@
     "github.com/30blackbirds/resotone/internal/accounts": 73,
     "github.com/30blackbirds/resotone/internal/apidocs": 0,
     "github.com/30blackbirds/resotone/internal/apiref": 91,
-    "github.com/30blackbirds/resotone/internal/app": 77,
+    "github.com/30blackbirds/resotone/internal/app": 80,
     "github.com/30blackbirds/resotone/internal/auth": 97,
     "github.com/30blackbirds/resotone/internal/backfill": 52,
     "github.com/30blackbirds/resotone/internal/bridge": 100,
@@ -102,10 +114,13 @@
     "github.com/30blackbirds/resotone/internal/content": 50,
     "github.com/30blackbirds/resotone/internal/delivery": 96,
     "github.com/30blackbirds/resotone/internal/deploycheck": 0,
+    "github.com/30blackbirds/resotone/internal/duplicate": 38,
     "github.com/30blackbirds/resotone/internal/e2efake": 82,
+    "github.com/30blackbirds/resotone/internal/export": 21,
     "github.com/30blackbirds/resotone/internal/httpapi": 95,
     "github.com/30blackbirds/resotone/internal/imagevariant": 96,
     "github.com/30blackbirds/resotone/internal/installation": 98,
+    "github.com/30blackbirds/resotone/internal/jobs": 11,
     "github.com/30blackbirds/resotone/internal/lists": 68,
     "github.com/30blackbirds/resotone/internal/mail": 52,
     "github.com/30blackbirds/resotone/internal/mcpserver": 86,
@@ -124,6 +139,7 @@
     "github.com/30blackbirds/resotone/internal/secret": 90,
     "github.com/30blackbirds/resotone/internal/seed": 98,
     "github.com/30blackbirds/resotone/internal/settings": 44,
+    "github.com/30blackbirds/resotone/internal/spool": 100,
     "github.com/30blackbirds/resotone/internal/tags": 63,
     "github.com/30blackbirds/resotone/internal/testfake": 90,
     "github.com/30blackbirds/resotone/internal/users": 56,

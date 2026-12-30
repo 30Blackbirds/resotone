@@ -28,6 +28,8 @@ type Service struct {
 	backend StorageBackend
 	url     *URLBuilder
 	rules   RulesSource
+	// maxBytes is the installation's largest file.
+	maxBytes int64
 	// stored is told about every file whose bytes changed (upload, replace),
 	// so image versions can be made at once. Nil does nothing.
 	stored func(Asset)
@@ -52,8 +54,13 @@ type ServiceOption func(*Service)
 // every file counts as unused and a delete is never refused for use.
 func WithUsage(u UsageFinder) ServiceOption { return func(s *Service) { s.usage = u } }
 
-// WithRules sets the project rules. Without one, DefaultRules(DefaultMaxBytes).
+// WithRules sets where the project rules come from. Without one no project has
+// chosen any.
 func WithRules(r RulesSource) ServiceOption { return func(s *Service) { s.rules = r } }
+
+// WithMaxBytes sets the installation's largest file. Without it,
+// DefaultMaxBytes.
+func WithMaxBytes(n int64) ServiceOption { return func(s *Service) { s.maxBytes = n } }
 
 // WithStoredHook is told about each asset whose bytes were stored.
 func WithStoredHook(f func(Asset)) ServiceOption { return func(s *Service) { s.stored = f } }
@@ -68,15 +75,15 @@ func WithPreview(f func(http.ResponseWriter, *http.Request, Asset)) ServiceOptio
 	return func(s *Service) { s.preview = f }
 }
 
-// DefaultMaxBytes is the installation's largest file (25 MiB): what the upload
-// route reads at most.
-const DefaultMaxBytes = 25 << 20
+// DefaultMaxBytes is the installation's largest file, unless the operator says
+// otherwise: the most a project can choose, and the upload route reads.
+const DefaultMaxBytes = 50 << 20
 
 // NewService wires the asset service. The store keeps folders too when it
 // implements FolderStore (both shipped stores do).
 func NewService(store Store, backend StorageBackend, url *URLBuilder, opts ...ServiceOption) *Service {
 	s := &Service{
-		store: store, backend: backend, url: url, rules: DefaultRules(DefaultMaxBytes),
+		store: store, backend: backend, url: url, rules: StaticRules{}, maxBytes: DefaultMaxBytes,
 		log: slog.New(slog.DiscardHandler), now: time.Now,
 	}
 	if fs, ok := store.(FolderStore); ok {
@@ -198,7 +205,7 @@ func (s *Service) inspect(ctx context.Context, tenantID uuid.UUID, filename stri
 	if err != nil {
 		return Content{}, err
 	}
-	rules, err := s.rules.Rules(ctx, tenantID)
+	rules, err := s.Rules(ctx, tenantID)
 	if err != nil {
 		return Content{}, err
 	}
@@ -263,7 +270,13 @@ func (s *Service) notifyStored(a Asset) {
 
 // Rules returns the project's rules for files.
 func (s *Service) Rules(ctx context.Context, tenantID uuid.UUID) (Rules, error) {
-	return s.rules.Rules(ctx, tenantID)
+	r, err := s.rules.Rules(ctx, tenantID)
+	return r.within(s.Limit()), err
+}
+
+// Limit is the most the installation lets a project's rules allow.
+func (s *Service) Limit() Rules {
+	return Rules{MaxBytes: s.maxBytes, AllowedTypes: AllowedTypes()}
 }
 
 // Get returns an asset by id, tenant-scoped.
@@ -447,6 +460,28 @@ func storageKey(tenantID uuid.UUID, filename, ext string) string {
 		base = base[:120-len(ext)]
 	}
 	return tenantID.String() + "/" + uuid.NewString() + "-" + base + ext
+}
+
+// CopyKey is the key of a copy of the file at key, in another project. id tells
+// it apart where uuid.New does in storageKey.
+func CopyKey(key string, to, id uuid.UUID) string {
+	_, name, _ := strings.Cut(key, "/")
+	if KeyID(key) != uuid.Nil {
+		name = name[36:]
+	} else {
+		name = "-" + strings.ReplaceAll(name, "/", "_")
+	}
+	return to.String() + "/" + id.String() + name
+}
+
+// KeyID is the id in a key of storageKey's, or uuid.Nil.
+func KeyID(key string) uuid.UUID {
+	_, name, _ := strings.Cut(key, "/")
+	if len(name) < 36 {
+		return uuid.Nil
+	}
+	id, _ := uuid.Parse(name[:36])
+	return id
 }
 
 // keyTenant is the project a storage key belongs to. A key that Postgres

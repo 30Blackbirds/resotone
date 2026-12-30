@@ -360,9 +360,10 @@ func (t *pgTx) RenameType(from, to string) error {
 	if _, err := t.tx.Exec(t.ctx,
 		`update resonans_app.tenant_settings
 		    set enabled_types = (select coalesce(jsonb_agg(case when e = to_jsonb($1::text) then to_jsonb($2::text) else e end), '[]'::jsonb)
-		                           from jsonb_array_elements(enabled_types) e)
-		  where enabled_types @> jsonb_build_array($1::text)`, from, to); err != nil {
-		return fmt.Errorf("components: rename enabled type: %w", err)
+		                           from jsonb_array_elements(enabled_types) e),
+		        default_type = case when default_type = $1 then $2 else default_type end
+		  where enabled_types @> jsonb_build_array($1::text) or default_type = $1`, from, to); err != nil {
+		return fmt.Errorf("components: rename type in settings: %w", err)
 	}
 	return nil
 }

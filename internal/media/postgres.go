@@ -282,7 +282,7 @@ func (s *PostgresStore) SetContent(ctx context.Context, tenantID, id uuid.UUID, 
 		if old == c.StorageKey {
 			return nil
 		}
-		return queueDeletion(ctx, tx, tenantID, old)
+		return QueueDeletion(ctx, tx, tenantID, old)
 	})
 	return out, err
 }
@@ -379,7 +379,7 @@ func (s *PostgresStore) Purge(ctx context.Context, tenantID, id uuid.UUID) (Asse
 		if err != nil {
 			return err
 		}
-		return queueDeletion(ctx, tx, tenantID, out.StorageKey)
+		return QueueDeletion(ctx, tx, tenantID, out.StorageKey)
 	})
 	return out, err
 }
@@ -407,9 +407,9 @@ func (s *PostgresStore) PurgeBin(ctx context.Context, tenantID uuid.UUID, before
 	return n, err
 }
 
-// queueDeletion adds a stored file to the deletion queue, in the caller's
+// QueueDeletion adds a stored file to the deletion queue, in the caller's
 // transaction under the project's scope.
-func queueDeletion(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, key string) error {
+func QueueDeletion(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, key string) error {
 	if _, err := tx.Exec(ctx, `insert into resonans_app.storage_deletions (storage_key, tenant_id) values ($1, $2)
 		on conflict (storage_key) do nothing`, key, tenantID); err != nil {
 		return fmt.Errorf("media: queue file deletion: %w", err)

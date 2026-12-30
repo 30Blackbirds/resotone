@@ -61,6 +61,9 @@ type Payload struct {
 	// PreviousSlug is there only when the change gave the document another
 	// address: a site refreshes the page at both.
 	PreviousSlug string `json:"previousSlug,omitempty"`
+	// Status is what the document is after the change: published, draft,
+	// changed (published, with a newer draft) or deleted.
+	Status string `json:"status,omitempty"`
 }
 
 // PayloadFor is the body for ev.
@@ -68,7 +71,7 @@ func PayloadFor(ev Event) Payload {
 	p := Payload{
 		ID: ev.ID, Type: ev.Type, Tenant: ev.TenantID, ContentType: ev.DocType, Slug: ev.Slug,
 		Locales: ev.Locales, Version: ev.Version, Editor: ev.Editor, OccurredAt: ev.OccurredAt.UTC(),
-		PreviousSlug: ev.PreviousSlug,
+		PreviousSlug: ev.PreviousSlug, Status: ev.Status,
 	}
 	if p.Locales == nil {
 		p.Locales = []string{}
@@ -83,8 +86,8 @@ func PayloadFor(ev Event) Payload {
 // GitHubDispatch is the body for GitHub's repository_dispatch endpoint. The
 // event type is prefixed, so a workflow can listen for Resotone's events only;
 // the payload has ten keys, which is the most client_payload may hold at its
-// top level. That leaves no room for previousSlug: a workflow builds the site
-// again, and does not refresh one address.
+// top level. That leaves no room for previousSlug and status: a workflow builds
+// the site again, and does not refresh one address.
 type GitHubDispatch struct {
 	EventType     string  `json:"event_type"`
 	ClientPayload Payload `json:"client_payload"`
@@ -101,7 +104,7 @@ func bodyFor(job Job) ([]byte, error) {
 		return nil, nil
 	case BodyGitHubDispatch:
 		p := PayloadFor(job.Event)
-		p.PreviousSlug = ""
+		p.PreviousSlug, p.Status = "", ""
 		v = GitHubDispatch{EventType: GitHubEventPrefix + job.Event.Type, ClientPayload: p}
 	default:
 		v = PayloadFor(job.Event)

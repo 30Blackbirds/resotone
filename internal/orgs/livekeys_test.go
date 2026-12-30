@@ -35,7 +35,7 @@ type fakeDeleted struct {
 	err     error
 }
 
-func (f fakeDeleted) Deleted(context.Context, uuid.UUID) (bool, error) { return f.deleted, f.err }
+func (f fakeDeleted) Closed(context.Context, uuid.UUID) (bool, error) { return f.deleted, f.err }
 
 func (f fakeDeleted) MemberNames(context.Context, uuid.UUID, []uuid.UUID) (map[uuid.UUID]string, bool, error) {
 	return f.names, f.names != nil, f.err

@@ -37,6 +37,9 @@ type Event struct {
 	// PreviousSlug is the address visitors had until this change, "" when it is
 	// the same one.
 	PreviousSlug string
+	// Status is what the document is after the change: published, draft, changed
+	// (published, with a newer draft) or deleted.
+	Status string
 	// Version is the document's version after the change.
 	Version int
 	// Locales are the languages the document has text in after the change.
@@ -80,7 +83,7 @@ func newEvent(ctx context.Context, typ string, before, d Document) Event {
 	c := changeFrom(ctx)
 	ev := Event{
 		ID: uuid.New(), TenantID: d.TenantID, Type: typ, DocType: d.Type,
-		DocumentID: d.ID, Slug: d.Slug, Version: d.Version, Editor: c.Editor, Locales: []string{},
+		DocumentID: d.ID, Slug: d.Slug, Status: statusAfter(typ, d), Version: d.Version, Editor: c.Editor, Locales: []string{},
 	}
 	if before.Status == StatusPublished && before.Slug != d.Slug {
 		ev.PreviousSlug = before.Slug
@@ -91,6 +94,18 @@ func newEvent(ctx context.Context, typ string, before, d Document) Event {
 		}
 	}
 	return ev
+}
+
+// statusDeleted is the status an event gives a document that was put in the bin.
+// It is never stored with the document, which keeps the one it had.
+const statusDeleted = "deleted"
+
+// statusAfter is what d is once the change is made.
+func statusAfter(typ string, d Document) string {
+	if typ == EventDeleted {
+		return statusDeleted
+	}
+	return editorStatus(d.Status, typ == EventDraftSaved)
 }
 
 // Outbox receives the events of a PostgresStore INSIDE the transaction that

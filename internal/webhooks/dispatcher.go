@@ -197,8 +197,10 @@ func (d *Dispatcher) deliver(ctx context.Context, tenant uuid.UUID, job Job) {
 		} else {
 			res.Error = fmt.Sprintf("http %d", status)
 		}
-		// Out of attempts, or a failure no later attempt can change.
-		if job.Attempt >= d.policy.MaxAttempts || errors.Is(err, errTargetDisabled) {
+		res.NotSent = errors.Is(err, errTargetDisabled)
+		// Out of attempts, a failure no later attempt can change, or a build
+		// somebody started and is watching: they start it again themselves.
+		if job.Attempt >= d.policy.MaxAttempts || res.NotSent || job.Event.Type == EventRun {
 			res.State = StateFailed
 		} else {
 			res.State = StatePending

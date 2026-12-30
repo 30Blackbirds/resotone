@@ -178,12 +178,20 @@ func TestPostgresRenameRewritesEveryDocumentAtOnce(t *testing.T) {
 		t.Fatalf("page after rename = %+v, %v", page, err)
 	}
 
-	// Renaming a content type renames its documents' type.
+	// Renaming a content type renames its documents' type, and the project's
+	// settings that name it.
+	if _, err := p.pool.Exec(ctx, `insert into resonans_app.tenant_settings (tenant_id, default_type) values ($1, 'page')`, project); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.svc.Rename(ctx, project, page.ID, "landing", page.Version); err != nil {
 		t.Fatalf("Rename page: %v", err)
 	}
 	if got, err := p.docs.Get(ctx, project, d.ID); err != nil || got.Type != "landing" {
 		t.Fatalf("document type = %q, %v; want landing", got.Type, err)
+	}
+	var typ string
+	if err := p.pool.QueryRow(ctx, `select default_type from resonans_app.tenant_settings where tenant_id = $1`, project).Scan(&typ); err != nil || typ != "landing" {
+		t.Fatalf("the project's default type = %q, %v; want landing", typ, err)
 	}
 }
 

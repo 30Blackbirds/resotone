@@ -308,7 +308,7 @@ func (h *Handlers) importList(w http.ResponseWriter, r *http.Request) {
 		h.internalErr(w, "lists_error", err)
 		return
 	}
-	file, ok := h.listFile(w, r, languages)
+	file, ok := h.listFile(w, r, languages.All)
 	if !ok {
 		return
 	}
@@ -364,12 +364,12 @@ func (h *Handlers) listFile(w http.ResponseWriter, r *http.Request, languages []
 	return f, true
 }
 
-// projectLanguages are the project's languages, its main one first.
-func (h *Handlers) projectLanguages(ctx context.Context, tenant uuid.UUID) ([]string, error) {
+// projectLanguages are the project's languages.
+func (h *Handlers) projectLanguages(ctx context.Context, tenant uuid.UUID) (settings.Languages, error) {
 	if h.settings == nil {
-		return []string{h.defaultLocale}, nil
+		return settings.Only(h.defaultLocale), nil
 	}
-	return settings.Languages(ctx, h.settings, tenant, h.defaultLocale)
+	return settings.ProjectLanguages(ctx, h.settings, tenant, h.defaultLocale)
 }
 
 func isTooLarge(err error) bool {
@@ -386,11 +386,12 @@ func (h *Handlers) exportList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("list")
-	locales, err := h.projectLanguages(r.Context(), tid)
+	languages, err := h.projectLanguages(r.Context(), tid)
 	if err != nil {
 		h.internalErr(w, "lists_error", err)
 		return
 	}
+	locales := languages.All
 	for _, loc := range strings.Split(r.URL.Query().Get("languages"), ",") {
 		loc = strings.TrimSpace(loc)
 		if loc == "" {

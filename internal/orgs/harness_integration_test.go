@@ -26,6 +26,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/httpapi"
+	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -87,6 +88,7 @@ type env struct {
 	creation   string
 	userInfo   auth.EmailLookup
 	links      orgs.InvitationLinks
+	exports    *httpapi.Exports
 }
 
 func newEnv(t *testing.T, opts ...func(*env)) *env {
@@ -108,6 +110,7 @@ func newEnv(t *testing.T, opts ...func(*env)) *env {
 
 func (e *env) rebuild() {
 	e.store = orgs.NewStore(e.app)
+	e.store.Jobs, e.store.CopyContent = jobs.NewStore(e.app), true
 	e.api = &orgs.API{Store: e.store, Creation: e.creation, UserInfo: e.userInfo, Links: e.links, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	reg, err := fixture.Registry()
 	if err != nil {
@@ -127,6 +130,7 @@ func (e *env) rebuild() {
 		FixedProject:       e.fixedProject,
 		SecondStepRequired: e.secondStep,
 		UserInfo:           e.userInfo,
+		Exports:            e.exports,
 		Settings:           settings.NewPostgresStore(e.app),
 	})
 }

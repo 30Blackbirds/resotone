@@ -21,7 +21,7 @@ type fakeGate struct {
 	err     error
 }
 
-func (f fakeGate) Deleted(_ context.Context, id uuid.UUID) (bool, error) {
+func (f fakeGate) Closed(_ context.Context, id uuid.UUID) (bool, error) {
 	return f.deleted[id], f.err
 }
 

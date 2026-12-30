@@ -184,7 +184,7 @@ func importCSV(t *testing.T, h http.Handler, list, csv string, multi bool, query
 
 func TestListImportExport(t *testing.T) {
 	h, d := taxonomyDeps(t, auth.RoleAdmin)
-	if err := d.Settings.SetLocales(context.Background(), uuid.MustParse(tenantA), []string{"da", "en", "pt-BR"}); err != nil {
+	if err := d.Settings.SetLanguageChoice(context.Background(), uuid.MustParse(tenantA), settings.LanguageChoice{Locales: []string{"da", "en", "pt-BR"}, Fallback: true}); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]string{"name": "venues"}), 201, "venues")
@@ -237,7 +237,7 @@ func TestListImportExport(t *testing.T) {
 // thing.
 func TestListImportCheck(t *testing.T) {
 	h, d := taxonomyDeps(t, auth.RoleAdmin)
-	if err := d.Settings.SetLocales(context.Background(), uuid.MustParse(tenantA), []string{"da", "pt-BR"}); err != nil {
+	if err := d.Settings.SetLanguageChoice(context.Background(), uuid.MustParse(tenantA), settings.LanguageChoice{Locales: []string{"da", "pt-BR"}, Fallback: true}); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, call(t, h, "POST", "/api/v1/lists", map[string]string{"name": "venues"}), 201, "venues")
@@ -268,7 +268,7 @@ func TestListImportCheck(t *testing.T) {
 
 	// Names in a language the project no longer has are kept, and left out of
 	// the export.
-	if err := d.Settings.SetLocales(context.Background(), uuid.MustParse(tenantA), []string{"da"}); err != nil {
+	if err := d.Settings.SetLanguageChoice(context.Background(), uuid.MustParse(tenantA), settings.LanguageChoice{Locales: []string{"da"}, Fallback: true}); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, call(t, h, "GET", "/api/v1/lists/venues/export", nil), 200, "\uFEFFvalue,da\n"+vegaValue+","+vegaName+"\n")

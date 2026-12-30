@@ -41,13 +41,10 @@ import (
 	"github.com/30blackbirds/resotone/internal/observability"
 )
 
-// maxUploadBytes caps the file in an asset upload (25 MiB). The request body
-// may be uploadFormSlack larger, so a file of exactly the cap fits with its
-// multipart headers and boundaries around it.
-const (
-	maxUploadBytes  = 25 << 20
-	uploadFormSlack = 64 << 10
-)
+// uploadFormSlack is how much larger than the largest file an upload's request
+// body may be, so that a file of exactly that size fits with its multipart
+// headers and boundaries around it.
+const uploadFormSlack = 64 << 10
 
 // Deps are the collaborators the API needs.
 type Deps struct {
@@ -100,6 +97,8 @@ type Deps struct {
 	// Webhooks backs the admin-only webhook target routes; nil answers them 501.
 	Webhooks *webhooks.Service
 	Settings settings.Store // per-tenant content profile
+	// Exports backs the export of a project; nil answers its routes 501.
+	Exports *Exports
 	// Lists and Tags back the project's lists and tags; nil answers their
 	// routes 501 (and a document's tags are then checked by the store alone).
 	Lists         *lists.Service
@@ -128,6 +127,7 @@ type Handlers struct {
 	keys          users.KeyAdmin
 	invitations   users.InvitationAdmin
 	webhooks      *webhooks.Service
+	exports       *Exports
 	lists         *lists.Service
 	tags          *tags.Service
 	orgs          *orgs.API
@@ -215,6 +215,13 @@ func (h *Handlers) Routes() []Route {
 		{"DELETE /api/v1/webhooks/{id}", developer, h.deleteWebhook},
 		{"GET /api/v1/webhooks/{id}/deliveries", developer, h.listWebhookDeliveries},
 		{"POST /api/v1/webhooks/{id}/test", developer, h.testWebhook},
+		{"POST /api/v1/webhooks/{id}/run", publisher, h.runWebhook},
+		{"POST /api/v1/webhooks/{id}/retry", developer, h.retryWebhook},
+		{"POST /api/v1/webhooks/{id}/secret", developer, h.renewWebhookSecret},
+		// Whether a publish starts a build of the site, for whoever publishes.
+		// A Publisher may start a build, and sees no address.
+		{"GET /api/v1/webhook-status", publisher, h.webhookStatus},
+		{"GET /api/v1/site-builds", viewer, h.siteBuilds},
 		// Documents — tenant-scoped authoring.
 		{"GET /api/v1/documents", viewer, h.listDocuments},
 		{"GET /api/v1/documents/{id}", viewer, h.getDocument},
@@ -272,7 +279,7 @@ func (h *Handlers) Routes() []Route {
 		// The envelope is what a Viewer reads of a draft already, at
 		// /documents/{id}/json, for a body the caller sends.
 		{"POST /api/v1/preview/envelope", viewer, h.previewEnvelope},
-	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes(), h.reviewRoutes())
+	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes(), h.reviewRoutes(), h.exportRoutes())
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -321,6 +328,8 @@ func (h *Handlers) PersonRoutes() []Route {
 		{"DELETE /api/v1/projects/{projectId}", none, o.DeleteProject},
 		{"POST /api/v1/projects/{projectId}/restore", none, o.RestoreProject},
 		{"POST /api/v1/projects/{projectId}/move", none, o.MoveProject},
+		{"GET /api/v1/projects/{projectId}/duplicates", none, o.ProjectDuplicates},
+		{"POST /api/v1/projects/{projectId}/duplicates", none, o.DuplicateProject},
 		{"GET /api/v1/projects/{projectId}/members", none, o.ListProjectMembers},
 		{"PUT /api/v1/projects/{projectId}/members/{personId}", none, o.SetProjectMember},
 		{"DELETE /api/v1/projects/{projectId}/members/{personId}", none, o.RemoveProjectMember},
@@ -368,7 +377,7 @@ func (h *Handlers) PublicRoutes() []Route {
 // role, inside the JWT-auth middleware (which resolves the actor onto the
 // request context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, lists: d.Lists, tags: d.Tags, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
+	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, exports: d.Exports, lists: d.Lists, tags: d.Tags, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.editorial, _ = d.Store.(content.Editorial)
 	h.comments = d.Comments
 	h.defaultLocale = d.DefaultLocale
@@ -506,12 +515,13 @@ func (h *Handlers) previewEnvelope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body = clean
-	locale := in.Locale
-	if locale == "" {
-		locale = h.defaultLocale
+	languages, err := h.projectLanguages(r.Context(), tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
 	}
 	doc := content.Document{TenantID: tid, Type: in.Type, Slug: in.Slug, Title: in.Title, Body: body, Status: content.StatusDraft}
-	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), locale, h.defaultLocale, delivery.NewResolver(h.store, h.assets))
+	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), delivery.In(in.Locale, languages), delivery.NewResolver(h.store, h.assets))
 	if err := env.Err(); err != nil {
 		h.writeErr(w, err)
 		return
@@ -778,6 +788,14 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	if in.Type == "" {
+		d, err := h.documentSettings(r, tid)
+		if err != nil {
+			h.writeErr(w, err)
+			return
+		}
+		in.Type = d.DefaultType
+	}
 	// Content profile: creating a disabled doc-type is rejected (existing docs
 	// of a later-disabled type stay readable/editable — no data loss).
 	enabled, err := h.enabledTypes(r, tid)
@@ -807,6 +825,9 @@ func (h *Handlers) createDocument(w http.ResponseWriter, r *http.Request) {
 		if in.Title == "" {
 			in.Title = in.Type
 		}
+	}
+	if !singleton && h.slugRefused(w, r, tid, in.Slug, "") {
+		return
 	}
 	body := in.Body
 	if len(body) == 0 {
@@ -981,6 +1002,9 @@ func (h *Handlers) restoreDocument(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("singleton type "+d.Type+" has the fixed slug "+dt.Slug))
 		return
 	}
+	if h.slugRefused(w, r, tid, in.Slug, d.Slug) {
+		return
+	}
 	d, err = h.store.Restore(r.Context(), tid, id, in.Slug)
 	if err != nil {
 		h.writeEditorErr(w, err)
@@ -1017,7 +1041,7 @@ func (h *Handlers) writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, content.ErrInvalidTag):
 		writeJSON(w, http.StatusUnprocessableEntity, errBody("invalid tag: lowercase a-z, 0-9, '-' and '_' (1-63 chars)"))
 	case errors.Is(err, content.ErrInvalidSlug):
-		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "invalid_slug", "error": "A slug can only have lowercase letters a-z, digits and single hyphens, and folders with a slash after each, at most 200 characters"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "invalid_slug", "error": "A slug can only have lowercase letters, digits, underscores and single hyphens, and folders with a slash after each, at most 200 characters"})
 	case errors.Is(err, content.ErrInvalid):
 		writeJSON(w, http.StatusBadRequest, errBody("invalid input"))
 	default:
@@ -1053,3 +1077,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func errBody(msg string) map[string]string { return map[string]string{"error": msg} }
+
+// codedErr is an error a client tells from others by its code.
+func codedErr(code, msg string) map[string]string {
+	return map[string]string{"code": code, "error": msg}
+}

@@ -196,6 +196,11 @@ type Config struct {
 	// default 1024). 0 turns the cache off.
 	VariantCacheMB int
 
+	// MaxUploadMB is the largest file a project may choose to allow
+	// (RESONANS_MAX_UPLOAD_MB, default 50). An upload is held in memory while
+	// it is stored.
+	MaxUploadMB int
+
 	// BinRetentionDays is how long a document, file, project or organisation
 	// stays in the bin before the server removes it for good
 	// (RESONANS_BIN_RETENTION_DAYS, default 30). 0 keeps everything until it
@@ -239,6 +244,13 @@ func (c *Config) StorageConfigured() bool {
 // defaultVariantCacheMB bounds the variant cache when nothing else is set.
 // At 10-60 KB per web-sized variant it holds tens of thousands of them.
 const defaultVariantCacheMB = 1024
+
+// defaultMaxUploadMB is the largest file when nothing else is set; no setting
+// takes it past mostUploadMB, more than a server should hold in memory at once.
+const (
+	defaultMaxUploadMB = 50
+	mostUploadMB       = 1024
+)
 
 // defaultBinRetentionDays is how long the bin keeps what was deleted.
 const defaultBinRetentionDays = 30
@@ -362,6 +374,14 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("RESONANS_VARIANT_CACHE_MB: must be a whole number of megabytes, 0 or more, got %q", v)
 		}
 		cfg.VariantCacheMB = n
+	}
+	cfg.MaxUploadMB = defaultMaxUploadMB
+	if v := getenvOptional("RESONANS_MAX_UPLOAD_MB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > mostUploadMB {
+			return nil, fmt.Errorf("RESONANS_MAX_UPLOAD_MB: must be a whole number of megabytes from 1 to %d, got %q", mostUploadMB, v)
+		}
+		cfg.MaxUploadMB = n
 	}
 	// Strict too: a typo that fell back to the default would remove content
 	// sooner, or later, than the operator meant.

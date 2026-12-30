@@ -172,7 +172,7 @@ func (rc *resolveCtx) resolveLink(link map[string]any) bool {
 		if rc.assets == nil {
 			return true
 		}
-		a, ok := rc.assets.ResolveAsset(rc.ctx, rc.tenantID, target, rc.locale)
+		a, ok := rc.assets.ResolveAsset(rc.ctx, rc.tenantID, target, rc.lang.file())
 		if !ok {
 			return false
 		}

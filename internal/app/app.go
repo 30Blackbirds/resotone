@@ -26,8 +26,10 @@ import (
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
+	"github.com/30blackbirds/resotone/internal/duplicate"
 	"github.com/30blackbirds/resotone/internal/httpapi"
 	"github.com/30blackbirds/resotone/internal/installation"
+	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/orgs"
@@ -265,18 +267,6 @@ func Run(ctx context.Context) error {
 		}
 		assetServer = media.NewAssetServer(server, mediaStore, []media.AssetOption{media.WithVariantCache(cache)}, media.WithWarmLogger(logger), media.WithWarmFailed(flagFailedVariants(mediaStore, logger)))
 	}
-	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend), mediaOptions(mediaStore, store, assetServer, logger)...)
-
-	var videoProvider media.VideoProvider
-	if cfg.VideoProvider != "" {
-		vp, ok := media.ProviderByName(cfg.VideoProvider)
-		if !ok {
-			return fmt.Errorf("unknown video provider %q", cfg.VideoProvider)
-		}
-		videoProvider = vp
-		logger.Info("video_plugin_enabled", "provider", vp.Name())
-	}
-
 	// --- Per-tenant settings (content profile) ---
 	var settingsStore settings.Store
 	if pool != nil {
@@ -291,13 +281,28 @@ func Run(ctx context.Context) error {
 		}
 	}
 
+	mediaSvc := media.NewService(mediaStore, backend, newURLBuilder(cfg.CDNBase, backend), mediaOptions(mediaStore, store, settingsStore, cfg, assetServer, logger)...)
+
+	var videoProvider media.VideoProvider
+	if cfg.VideoProvider != "" {
+		vp, ok := media.ProviderByName(cfg.VideoProvider)
+		if !ok {
+			return fmt.Errorf("unknown video provider %q", cfg.VideoProvider)
+		}
+		videoProvider = vp
+		logger.Info("video_plugin_enabled", "provider", vp.Name())
+	}
+
 	componentSvc.Zone = func(ctx context.Context, project uuid.UUID) (*time.Location, error) {
 		return settings.OwnZone(ctx, settingsStore, project)
 	}
-	languages := func(ctx context.Context, project uuid.UUID) ([]string, error) {
-		return settings.Languages(ctx, settingsStore, project, cfg.DefaultLocale)
+	languages := func(ctx context.Context, project uuid.UUID) (settings.Languages, error) {
+		return settings.ProjectLanguages(ctx, settingsStore, project, cfg.DefaultLocale)
 	}
-	componentSvc.Languages = languages
+	componentSvc.Languages = func(ctx context.Context, project uuid.UUID) ([]string, error) {
+		l, err := languages(ctx, project)
+		return l.All, err
+	}
 
 	// --- Users: Resotone's own record of who may do what ---
 	var userStore auth.UserStore
@@ -445,6 +450,22 @@ func Run(ctx context.Context) error {
 		}()
 	}
 
+	// Exports and copies of projects are made in this process too; the store
+	// lets one work on each. At shutdown the one in hand is given back.
+	exports, jobRunner := newJobs(pool, orgStore, duplicate.Model{Components: componentStore, Lists: listSvc.Store}, backend, errorCapture.CaptureError, logger)
+	if jobRunner != nil {
+		jobCtx, stopJobs := context.WithCancel(ctx)
+		jobsDone := make(chan struct{})
+		go func() {
+			defer close(jobsDone)
+			jobRunner.Run(jobCtx, jobs.Interval)
+		}()
+		defer func() {
+			stopJobs()
+			<-jobsDone
+		}()
+	}
+
 	// --- Editor REST router (tenant-scoped, JWT-gated) ---
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
 		DefaultLocale:      cfg.DefaultLocale,
@@ -467,6 +488,7 @@ func Run(ctx context.Context) error {
 		DevProject:         devProjects(orgStore, orgStore != nil && cfg.DevProjects()),
 		FixedProject:       cfg.TenantID != "",
 		Webhooks:           webhookSvc,
+		Exports:            exports,
 		ClaimGrants:        cfg.RoleClaimGrants,
 		SecondStepRequired: cfg.SecondStepRequired,
 		Settings:           settingsStore,
@@ -749,11 +771,14 @@ func flagFailedVariants(store media.Store, logger *slog.Logger) func(context.Con
 	}
 }
 
-// mediaOptions wires where files are used and the image warmer. Postgres finds
+// mediaOptions wires the projects' rules for files, where files are used and the
+// image warmer. Postgres finds
 // the documents that may use a file with a query; the in-memory store reads
 // every document of the in-memory content store.
-func mediaOptions(store media.Store, docs content.Store, warm *media.AssetServer, logger *slog.Logger) []media.ServiceOption {
-	opts := []media.ServiceOption{media.WithLogger(logger)}
+func mediaOptions(store media.Store, docs content.Store, conf settings.Store, cfg *config.Config, warm *media.AssetServer, logger *slog.Logger) []media.ServiceOption {
+	opts := []media.ServiceOption{
+		media.WithLogger(logger), media.WithRules(media.ChosenRules{Store: conf}), media.WithMaxBytes(int64(cfg.MaxUploadMB) << 20),
+	}
 	src, ok := store.(media.DocumentSource)
 	if !ok {
 		src = documentLister(docs)

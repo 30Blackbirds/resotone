@@ -12,7 +12,10 @@ import (
 type tenantSettings struct {
 	enabledTypes []string
 	previews     []PreviewAddress
-	locales      []string
+	languages    LanguageChoice
+	noFallback   bool // the zero row falls back
+	documents    Documents
+	media        MediaRules
 	homePage     uuid.UUID
 	approval     bool
 	timeZone     string
@@ -62,12 +65,37 @@ func (m *MemoryStore) SetPreviewAddresses(_ context.Context, tenantID uuid.UUID,
 	return m.change(tenantID, func(r *tenantSettings) { r.previews = slices.Clone(all) })
 }
 
-func (m *MemoryStore) Locales(_ context.Context, tenantID uuid.UUID) ([]string, error) {
-	return slices.Clone(m.read(tenantID).locales), nil
+func (m *MemoryStore) LanguageChoice(_ context.Context, tenantID uuid.UUID) (LanguageChoice, error) {
+	row := m.read(tenantID)
+	out := row.languages
+	out.Locales, out.Fallback = slices.Clone(out.Locales), !row.noFallback
+	return out, nil
 }
 
-func (m *MemoryStore) SetLocales(_ context.Context, tenantID uuid.UUID, locales []string) error {
-	return m.change(tenantID, func(r *tenantSettings) { r.locales = slices.Clone(locales) })
+func (m *MemoryStore) SetLanguageChoice(_ context.Context, tenantID uuid.UUID, c LanguageChoice) error {
+	return m.change(tenantID, func(r *tenantSettings) {
+		c.Locales = slices.Clone(c.Locales)
+		r.languages, r.noFallback = c, !c.Fallback
+	})
+}
+
+func (m *MemoryStore) Documents(_ context.Context, tenantID uuid.UUID) (Documents, error) {
+	return m.read(tenantID).documents, nil
+}
+
+func (m *MemoryStore) SetDocuments(_ context.Context, tenantID uuid.UUID, d Documents) error {
+	return m.change(tenantID, func(r *tenantSettings) { r.documents = d })
+}
+
+func (m *MemoryStore) MediaRules(_ context.Context, tenantID uuid.UUID) (MediaRules, error) {
+	out := m.read(tenantID).media
+	out.AllowedTypes = slices.Clone(out.AllowedTypes)
+	return out, nil
+}
+
+func (m *MemoryStore) SetMediaRules(_ context.Context, tenantID uuid.UUID, rules MediaRules) error {
+	rules.AllowedTypes = slices.Clone(rules.AllowedTypes)
+	return m.change(tenantID, func(r *tenantSettings) { r.media = rules })
 }
 
 func (m *MemoryStore) HomePage(_ context.Context, tenantID uuid.UUID) (uuid.UUID, error) {

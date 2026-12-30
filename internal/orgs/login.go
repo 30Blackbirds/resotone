@@ -64,7 +64,8 @@ func (t *txn) personAt(id auth.Identity, login bool) (uuid.UUID, error) {
 // role in the identity's project (id.Tenant): the higher of their project
 // membership and what their organisation role implies. A disabled membership
 // in the project or its organisation is Disabled. A project that does not
-// exist, or was deleted, is NoProject with no role.
+// exist, or was deleted, is NoProject with no role, and one that is still being
+// copied is Copying with none.
 func (s *Store) Login(ctx context.Context, id auth.Identity) (auth.UserRecord, error) {
 	var rec auth.UserRecord
 	err := s.inTx(ctx, func(t *txn) error {
@@ -87,6 +88,9 @@ func (s *Store) Login(ctx context.Context, id auth.Identity) (auth.UserRecord, e
 			return nil
 		case err != nil:
 			return err
+		case a.copying:
+			rec.Copying = true
+			return nil
 		}
 		rec.Role = a.role
 		return nil
@@ -107,9 +111,9 @@ func (t *txn) projectState(project uuid.UUID) (ProjectState, error) {
 		return ProjectMissing, err
 	}
 	var org uuid.UUID
-	var deleted bool
-	err := t.QueryRow(t.ctx, `select org_id, deleted_at is not null from resonans_app.projects where id = $1`,
-		project).Scan(&org, &deleted)
+	var deleted, copying bool
+	err := t.QueryRow(t.ctx, `select org_id, deleted_at is not null, copying_from is not null from resonans_app.projects where id = $1`,
+		project).Scan(&org, &deleted, &copying)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ProjectMissing, nil
 	}
@@ -125,14 +129,18 @@ func (t *txn) projectState(project uuid.UUID) (ProjectState, error) {
 	if deleted, err = t.orgDeleted(org); err != nil {
 		return ProjectMissing, err
 	}
-	if deleted {
+	switch {
+	case deleted:
 		return ProjectDeleted, nil
+	case copying:
+		return ProjectIsCopying, nil
 	}
 	return ProjectLive, nil
 }
 
 // ProjectState is whether a project may be served: it exists and is live, it
-// exists and was deleted (or its organisation was), or there is no row for it.
+// exists and was deleted (or its organisation was), it is still being copied
+// from another one, or there is no row for it.
 type ProjectState int
 
 // The states of ProjectState.
@@ -140,10 +148,11 @@ const (
 	ProjectMissing ProjectState = iota
 	ProjectLive
 	ProjectDeleted
+	ProjectIsCopying
 )
 
 // State reports a project's state. API key verification and delivery refuse a
-// deleted project; a project without a row (content written before this
+// project that is deleted or being copied; a project without a row (content written before this
 // release, or under the dev header) is served as before.
 func (s *Store) State(ctx context.Context, project uuid.UUID) (ProjectState, error) {
 	var state ProjectState
@@ -181,7 +190,7 @@ func (s *Store) Redeem(ctx context.Context, project, person uuid.UUID, email str
 		if err != nil || len(acc) == 0 {
 			return err
 		}
-		if a, err := t.standingIn(project, person, false); err == nil {
+		if a, err := t.standingIn(project, person, false); err == nil && !a.copying {
 			role = a.role
 		}
 		return nil
