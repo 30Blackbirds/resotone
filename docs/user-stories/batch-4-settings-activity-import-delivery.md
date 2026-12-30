@@ -1610,13 +1610,13 @@ Scenario: Empty project
 ### US-R369 - The site reads global settings and navigation
 As a website, I want to read the site-wide settings and the navigations, so that headers, footers and defaults render.
 - The general settings and the SEO defaults are readable with the singleton call `GET /delivery/v1/singleton/{type}` (API).
-- A navigation is readable by name, for example Header or Footer (API). [CLARIFY: the endpoint for a navigation by name is not stated; the singleton endpoint or a new one.]
+- A navigation is readable by name, for example Header or Footer (API). Decided: the singleton call, with the exact name of the navigation as `{type}`.
 - Menu items that link to a page carry the page's current slug, not the slug at the time of saving (API).
 - An item that links to a web address carries it unchanged (API).
 - Only published global settings are returned; unpublished changes are not (API).
 - An unknown navigation name returns 404 (API).
-- An item that links to a page that is not published or is deleted is left out or marked, and the call still succeeds (API). [CLARIFY: left out or marked.]
-- Draft mode with a preview key returns the draft of global settings (API). [CLARIFY: use case does not say.]
+- An item that links to a page that is not published or is deleted is left out, and the call still succeeds (API). Decided.
+- Draft mode with a preview key returns the draft of global settings (API). Decided.
 
 ```gherkin
 Scenario: Header navigation
@@ -2145,7 +2145,7 @@ Delivery
 48. How a call asks for a draft; how the draft reaches the site. (US-R367) Decided, see the story.
 49. Preview token design. (US-R375) Decided, see the story.
 50. Schema shape, version and visibility by key access. (US-R368) Decided, see the story.
-51. Endpoint for a navigation by name; handling of unpublished links; draft globals in preview. (US-R369)
+51. Endpoint for a navigation by name; handling of unpublished links; draft globals in preview. (US-R369) Decided, see the story.
 52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371)
 53. When the build-hook call is sent (after the window or at the first event); body content. (US-R372)
 54. Does Studio say that a build is pending? (US-R374) Moved to US-R372.

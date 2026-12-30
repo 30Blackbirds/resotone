@@ -1353,6 +1353,31 @@ as `/delivery/v1/{type}/{slug}`) and `GET /api/v1/singleton/{type}` (editor, dra
 Both are 404 for a type that is not a singleton. `singleton` is a reserved type name. Studio opens
 the document directly instead of a list.
 
+**Global components.** A component of the kind Global has one document per project, edited in
+Studio under *Global settings*: the general settings, the SEO defaults and the navigations. A site
+reads each by its exact name with the same singleton call. A navigation called `Header`:
+
+```bash
+curl -H "Authorization: Bearer $DELIVERY_KEY" "$RESOTONE_URL/delivery/v1/singleton/Header"
+```
+
+```json
+{
+  "type": "Header",
+  "data": {
+    "items": [
+      { "label": "Releases", "kind": "page", "page": { "id": "0b0e…", "type": "page", "slug": "releases" } },
+      { "label": "Shop", "kind": "url", "url": "https://example.com/shop", "newTab": true }
+    ]
+  }
+}
+```
+
+The envelope is shortened here. A page has the slug it has now, not the one from when the menu was
+saved. An item whose page is not published, or is in the bin, is left out, and comes back with the
+page. `newTab` is there only when it is true. An unknown name is a 404, and so is a navigation that
+was never published or is removed; a renamed one answers to its new name from the next publish.
+
 Field types: `string · text · richtext · number · boolean · date · datetime · url · enum ·
 asset · link · reference · blocks · array`.
 
