@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deliveryResult, emptyForm, formFrom, toInput, type WebhookDelivery, type WebhookTarget } from './webhooks'
+import { deliveryResult, emptyForm, eventLabel, formFrom, hostOf, needsHeaderAgain, toInput, type WebhookDelivery, type WebhookTarget } from './webhooks'
 
 const stored: WebhookTarget = {
   id: 'a',
@@ -13,30 +13,19 @@ const stored: WebhookTarget = {
   secretHint: '…wxyz',
   headerName: 'Authorization',
   headerHint: '…9876',
+  lastCall: null,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
 }
 
 describe('toInput', () => {
-  it('leaves a blank secret and header value out, so the stored ones are kept', () => {
-    const body = toInput(formFrom(stored))
-    expect('secret' in body).toBe(false)
-    expect('headerValue' in body).toBe(false)
-    expect(body).toMatchObject({ name: 'Rebuild', enabled: false, bodyMode: 'empty', headerName: 'Authorization' })
-  })
-
-  it('sends a typed secret and header value', () => {
+  it('leaves a blank header value out, so the stored one is kept, and sends a typed one', () => {
     const f = formFrom(stored)
-    f.secret = 'a-new-secret-0123456789'
+    expect('headerValue' in toInput(f)).toBe(false)
+    expect(toInput(f)).toMatchObject({ name: 'Rebuild', enabled: false, bodyMode: 'empty', headerName: 'Authorization' })
+    expect('secret' in toInput(f)).toBe(false)
     f.headerValue = 'Bearer new'
-    expect(toInput(f)).toMatchObject({ secret: 'a-new-secret-0123456789', headerValue: 'Bearer new' })
-  })
-
-  it('removes the secret only when asked, and that wins over a typed one', () => {
-    const f = formFrom(stored)
-    f.secret = 'typed-but-then-removed'
-    f.removeSecret = true
-    expect(toInput(f).secret).toBe('')
+    expect(toInput(f)).toMatchObject({ headerValue: 'Bearer new' })
   })
 
   it('sends no header value without a header name', () => {
@@ -59,16 +48,32 @@ describe('toInput', () => {
 describe('formFrom', () => {
   it('never carries a secret, and does not share the stored lists', () => {
     const f = formFrom(stored)
-    expect(f.secret).toBe('')
     expect(f.headerValue).toBe('')
     f.events.push('deleted')
     expect(stored.events).toEqual(['published'])
   })
 
-  it('starts a new target enabled, with every change of the site and no saved drafts (US-R130 AC-4)', () => {
-    expect(emptyForm()).toMatchObject({ id: '', enabled: true, events: ['published', 'unpublished', 'deleted'] })
-    expect(emptyForm().events).not.toContain('draft_saved')
+  it('starts as a build hook that is on, for what is published and unpublished (US-R330)', () => {
+    expect(emptyForm()).toMatchObject({ id: '', enabled: true, bodyMode: 'empty', events: ['published', 'unpublished'] })
   })
+})
+
+it('wants the header value again for another host or name, and only then', () => {
+  const ask = (more: object, of: WebhookTarget | undefined = stored) => needsHeaderAgain({ ...formFrom(stored), ...more }, of)
+  expect(ask({})).toBe(false)
+  expect(ask({ url: 'https://hooks.example.org/other' })).toBe(false)
+  expect(ask({ url: 'https://hooks.example.org:8443/build' })).toBe(true)
+  expect(ask({ url: 'https://other.example.org/build' })).toBe(true)
+  expect(ask({ headerName: 'X-Token' })).toBe(true)
+  expect(ask({ url: 'https://other.example.org/build', headerValue: 'typed' })).toBe(false)
+  expect(ask({ url: 'https://other.example.org/build', headerName: '' })).toBe(false)
+  expect(ask({ url: 'https://other.example.org/build' }, { ...stored, headerName: '' })).toBe(false)
+})
+
+it('names an event, also one it does not know', () => {
+  expect(eventLabel((k) => k, 'draft_saved')).toBe('Draft saved')
+  expect(eventLabel((k) => k, 'later')).toBe('later')
+  expect(hostOf('not an address')).toBe('')
 })
 
 describe('deliveryResult', () => {

@@ -237,7 +237,7 @@ describe('upload', () => {
 
   it.each([
     [{ code: 'too_large', error: 'the file is larger than 1 MB', maxBytes: 1024 * 1024 }, 'Larger than 1.0 MB, the limit for this project.'],
-    [{ code: 'type_not_allowed', error: 'this type of file is not allowed', allowed: ['image/png'] }, 'This type of file is not allowed in this project.'],
+    [{ code: 'type_not_allowed', error: 'this type of file is not allowed', allowed: ['image/png'] }, 'png is not an allowed file type'],
   ])('says it in its own words when the rules could not be read and the server refuses', async (data, say) => {
     api.listAssets.mockRejectedValueOnce(new Error('down'))
     const w = make()

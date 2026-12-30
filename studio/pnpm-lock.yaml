@@ -24,14 +24,14 @@ importers:
         specifier: 5.3.0
         version: 5.3.0
       '@grundtone/icons':
-        specifier: 3.12.0
-        version: 3.12.0
+        specifier: 3.38.0
+        version: 3.38.0
       '@grundtone/utils':
-        specifier: 3.32.0
-        version: 3.32.0
+        specifier: 3.38.0
+        version: 3.38.0
       '@grundtone/vue':
-        specifier: 3.37.0
-        version: 3.37.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))
+        specifier: 3.38.0
+        version: 3.38.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -605,17 +605,17 @@ packages:
     peerDependencies:
       vue: ^3.5.13
 
-  '@grundtone/design-system@3.36.0':
-    resolution: {integrity: sha512-C/bmFUAtmgF7dZKNYFzZJ9luRpVBfujtpuHntWETD0FyCdgcVNlLaf/7wiSG3c6I76SjUgYbHxLTlI+ZmPSyuQ==}
+  '@grundtone/design-system@3.38.0':
+    resolution: {integrity: sha512-nHNeEWDkdBT9qB/GVGZX1UHKfLUsuakfRmW9VqZTzDUJIy0UNiD7LkX2fguaNIqSGwXXhX1+WfqoYoYwnbzKYg==}
 
-  '@grundtone/icons@3.12.0':
-    resolution: {integrity: sha512-pt+UDFP+D3l3FzQkO5K69qlq6ugkuXD/RQzW3+mxSnClvYBgSNThdtRGBDpD6morulKPUIlynDJHCOSzzwUslQ==}
+  '@grundtone/icons@3.38.0':
+    resolution: {integrity: sha512-zsKVd29sL8wYcB7xTyiQd2LCFCizzA3HsyYiL8NyoZyHkQXhKQKGlKs5NLTn2i/fWrLb6sSf0E8vWVX7lzyRcQ==}
 
-  '@grundtone/utils@3.32.0':
-    resolution: {integrity: sha512-CZ13UrUtWiX+1BQUpcecIhvwXblDwPdZOPwZziJK2ifUsDkwvYBIza1qJGWfzCZQcmtu9ypBzsdy2jNwPYPIpw==}
+  '@grundtone/utils@3.38.0':
+    resolution: {integrity: sha512-OOydLDdoSsfkk7Vyu97Y23bhMiZWjf8Z2M2GQcIcJ62lGRZieDp8Z0Gllc7IbvC+s1idY72CztZlYHsgTejo5Q==}
 
-  '@grundtone/vue@3.37.0':
-    resolution: {integrity: sha512-a6+LbSoIAwjDlxqv222VR3hx5aqW6y+RRMe6IZbp2+oACFiCwGBmcnhTTdtXgugpG3cSOWvBDcHEP3HOpZ4P2w==}
+  '@grundtone/vue@3.38.0':
+    resolution: {integrity: sha512-d5NJwsuFGotnccm6eYORrj2yKYBJPyTbw0oVg4pmevIivMAjA9O98XFbfm8w/JR+o/spoFHqVxtdAEbSFfZCZw==}
     peerDependencies:
       vue: ^3.5.13
 
@@ -4963,22 +4963,22 @@ snapshots:
     dependencies:
       vue: 3.5.47(typescript@5.9.3)
 
-  '@grundtone/design-system@3.36.0(vue@3.5.47(typescript@5.9.3))':
+  '@grundtone/design-system@3.38.0(vue@3.5.47(typescript@5.9.3))':
     dependencies:
       '@grundtone/core': 3.26.0(vue@3.5.47(typescript@5.9.3))
     transitivePeerDependencies:
       - vue
 
-  '@grundtone/icons@3.12.0': {}
+  '@grundtone/icons@3.38.0': {}
 
-  '@grundtone/utils@3.32.0': {}
+  '@grundtone/utils@3.38.0': {}
 
-  '@grundtone/vue@3.37.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))':
+  '@grundtone/vue@3.38.0(@floating-ui/dom@1.8.1)(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))(happy-dom@21.0.4)(vue@3.5.47(typescript@5.9.3))':
     dependencies:
       '@grundtone/core': 3.26.0(vue@3.5.47(typescript@5.9.3))
-      '@grundtone/design-system': 3.36.0(vue@3.5.47(typescript@5.9.3))
-      '@grundtone/icons': 3.12.0
-      '@grundtone/utils': 3.32.0
+      '@grundtone/design-system': 3.38.0(vue@3.5.47(typescript@5.9.3))
+      '@grundtone/icons': 3.38.0
+      '@grundtone/utils': 3.38.0
       '@tiptap/extension-link': 3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
       '@tiptap/extension-placeholder': 3.35.3(@tiptap/extensions@3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3))
       '@tiptap/html': 3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)(happy-dom@21.0.4)

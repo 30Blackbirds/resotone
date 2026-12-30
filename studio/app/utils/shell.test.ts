@@ -56,8 +56,8 @@ describe('the sections (US-R100, US-R101)', () => {
     expect(ids(bar.tools)).toEqual(['activity', 'settings'])
   })
 
-  it.each(['viewer', 'editor', 'publisher', 'developer'] as const)('leaves Project settings out for a %s', (role) => {
-    expect(ids(menuBarSections(t, role).tools)).toEqual(['activity'])
+  it.each(['viewer', 'reviewer', 'editor', 'publisher', 'developer', 'admin'] as const)('has Project settings for a %s (US-R321)', (role) => {
+    expect(ids(menuBarSections(t, role).tools)).toEqual(['activity', 'settings'])
   })
 
   it('shows no section for no role at all', () => {
@@ -140,8 +140,8 @@ describe('the palette (US-R103, US-R104)', () => {
 
   it('lists the sections only inside a project, as the role allows', () => {
     expect(paletteSections(t, { role: 'admin', projectOpen: false, canCreateOrg: true, canCreateProject: true })).toEqual([])
-    expect(paletteSections(t, { role: 'editor', projectOpen: true, canCreateOrg: true, canCreateProject: true }).map((s) => s.key)).not.toContain('goto:settings')
-    expect(paletteSections(t, { role: 'admin', projectOpen: true, canCreateOrg: true, canCreateProject: true }).map((s) => s.key)).toContain('goto:settings')
+    expect(paletteSections(t, { role: null, projectOpen: true, canCreateOrg: true, canCreateProject: true }).map((s) => s.key)).not.toContain('goto:settings')
+    expect(paletteSections(t, { role: 'viewer', projectOpen: true, canCreateOrg: true, canCreateProject: true }).map((s) => s.key)).toContain('goto:settings')
   })
 
   it('offers each action only where it can run', () => {

@@ -53,3 +53,9 @@ export function fieldRefusal(t: Translate, e: unknown): { field: 'siteUrl' | 'lo
   }
   return null
 }
+
+/** What is said of a copy whose source had media files the storage lacked. */
+export const missingFilesNote = (t: Translate, n: number) =>
+  n === 1
+    ? t('1 media file was missing in the storage and is not in the copy.')
+    : t('{n} media files were missing in the storage and are not in the copy.', { n })

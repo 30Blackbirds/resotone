@@ -9,10 +9,13 @@ import WaitingList from '~/components/activity/WaitingList.vue'
 import type { Document } from '~/composables/useResonans'
 import { lampFor } from '~/utils/editor/status'
 import { documentTitle } from '~/utils/fieldLayout'
+import { SETTINGS_MIN_ROLE } from '~/utils/settingsPages'
+import { atLeast } from '~/utils/workspace'
 
 const { t, dateTime } = useT()
 const { active } = useSpaces()
 const auth = useAuth()
+const ws = useWorkspace()
 const { schema, listDocuments, getSettings } = useResonans()
 
 const { data, pending } = await useAsyncData('dashboard', async () => {
@@ -87,7 +90,7 @@ function fmt(iso?: string | null) {
       <div class="db__plan">
         <div class="db__planitem"><span>{{ t('Content profile') }}</span><strong>{{ t('{enabled} / {all} types', { enabled: data?.enabledCount ?? 0, all: data?.allCount ?? 0 }) }}</strong></div>
         <div v-if="!auth.enabled.value" class="db__planitem"><span>{{ t('Tenant') }}</span><strong style="font-family: var(--rz-font-mono); font-size: 12px">{{ (active?.id || '').slice(0, 8) }}…</strong></div>
-        <NuxtLink to="/settings" class="db__upgrade">{{ t('Settings') }}</NuxtLink>
+        <NuxtLink v-if="atLeast(ws.role.value, SETTINGS_MIN_ROLE)" :to="{ query: { overlay: 'settings' } }" class="db__upgrade">{{ t('Settings') }}</NuxtLink>
       </div>
 
       <p v-if="pending" class="rz-field__hint">{{ t('Fetching overview…') }}</p>

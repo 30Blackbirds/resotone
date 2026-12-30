@@ -197,7 +197,7 @@ function ask(m: OrgMember) {
       <OrganisationManage v-if="auth.enabled.value && ws.org.value && !ws.org.value.disabled" :org="ws.org.value" />
     </GTCard>
     <OrganisationRemoveDialog v-if="removing && ws.org.value" v-model:open="asking" :name="nameOf(removing)" :org="ws.org.value.name" :busy="!!changing" @confirm="remove" />
-    <InvitationsInviteDialog v-if="admin && ws.org.value" v-model:open="inviting" :org="ws.org.value" @sent="invitations.sent" />
+    <InvitationsInviteDialog v-if="admin && ws.org.value" v-model:open="inviting" :org="ws.org.value" :waiting="invitations.open.value" @sent="invitations.sent" @renew="invitations.renew" />
   </div>
 </template>
 

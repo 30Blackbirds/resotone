@@ -4,7 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, Suspense } from 'vue'
 import { model, pageBody, pageDocument } from '~/test/componentPage'
-import { plugins, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
+import { plugins, readLanguages, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
 import type { EditorDocument, HistoryEntry } from '~/utils/editor/types'
 import { band, person, text, tour } from '../../../test/fake'
 
@@ -20,7 +20,7 @@ vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ defaultLocale: 'da' }) }))
 vi.stubGlobal('useAssetPictures', () => () => undefined)
 vi.stubGlobal('useResonans', () => ({
-  timeZone: async () => '', locales: async () => [],
+  timeZone: async () => '', languages: async () => readLanguages(),
   bodyProblems: async () => [],
   request: vi.fn(),
   schema: async () => ({ docTypes: [{ type: 'page', fields: model.fields }], blocks: model.components }),

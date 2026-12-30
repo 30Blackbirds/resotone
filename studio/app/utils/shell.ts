@@ -6,6 +6,7 @@
 // the dictionary check (i18n.test.ts) sees every key.
 import { matchesKeys } from '@grundtone/utils'
 import type { CommandPaletteGroup } from '@grundtone/vue'
+import { SETTINGS_MIN_ROLE } from '~/utils/settingsPages'
 import { atLeast, type ProjectRole, type WorkspaceOrg, type WorkspaceProject } from '~/utils/workspace'
 
 /** What fills a text's {placeholders}. */
@@ -37,7 +38,7 @@ export function sections(t: Translate): Section[] {
     { id: 'lists', label: t('Lists'), icon: 'list', minRole: 'viewer' },
     { id: 'tags', label: t('Tags'), icon: 'tag', minRole: 'viewer' },
     { id: 'activity', label: t('Activity'), icon: 'activity', minRole: 'viewer' },
-    { id: 'settings', label: t('Project settings'), icon: 'sliders-horizontal', minRole: 'admin' },
+    { id: 'settings', label: t('Project settings'), icon: 'sliders-horizontal', minRole: SETTINGS_MIN_ROLE },
   ]
 }
 

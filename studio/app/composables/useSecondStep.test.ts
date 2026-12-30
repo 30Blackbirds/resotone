@@ -54,7 +54,6 @@ describe('where it is needed', () => {
   it("leaves the person's own pages open", () => {
     org.value = { needsSecondStep: true }
     expect(at('/account')).toEqual([false, false])
-    expect(at('/profile')).toEqual([false, false])
   })
   it('asks nothing of a project whose role does not need it', () => {
     org.value = { needsSecondStep: true }

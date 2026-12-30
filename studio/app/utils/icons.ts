@@ -11,6 +11,7 @@ export const STUDIO_ICONS = {
   close: iconRegistry.close,
   upload: iconRegistry.upload,
   file: iconRegistry.file,
+  files: iconRegistry.files,
   folder: iconRegistry.folder,
   'folder-plus': iconRegistry['folder-plus'],
   list: iconRegistry.list,

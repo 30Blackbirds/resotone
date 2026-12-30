@@ -1,9 +1,9 @@
-// Moving (US-R047) and deleting (US-R045) a project, for the owners of its
-// organisation.
+// The danger zone of a project (US-R320): moving (US-R047) and deleting
+// (US-R045) it, for the owners of its organisation.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
-import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { computed, ref } from 'vue'
+import { plugins, resetNuxt, stubNuxt, stubShell } from '~/test/nuxt'
 import { answer, button, clearRequests, dialogText, field, manageComponents, press, refuse, request, stubManage, submit, type, writes } from '~/test/manage'
 import type { WorkspaceOrg } from '~/utils/workspace'
 import { band, organisation, person } from '../../../test/fake'
@@ -20,11 +20,17 @@ const endAccess = vi.fn(async (act: () => Promise<unknown>) => {
   return true
 })
 const moved = vi.fn()
-vi.stubGlobal('useWorkspace', () => ({ orgs, project: ref(project), endAccess, moved }))
+const canCreateProject = ref(false)
+vi.stubGlobal('useWorkspace', () => ({ orgs, org: computed(() => orgs.value[0]), project: ref(project), role: ref('admin'), canCreateProject, endAccess, moved }))
 vi.stubGlobal('useInstallation', () => ({ info: ref({ binRetentionDays: 0 }) }))
+vi.stubGlobal('useAuth', () => ({ enabled: ref(true) }))
+await stubShell()
+// The rows Export and Duplicate have their own tests (settings/).
+vi.mock('~/components/settings/ExportRow.vue', () => ({ default: { render: () => null } }))
+vi.mock('~/components/settings/DuplicateRow.vue', () => ({ default: { render: () => 'duplicate' } }))
 await stubManage()
 const components = await manageComponents()
-const Danger = (await import('./Danger.vue')).default
+const Danger = (await import('~/components/settings/DangerPage.vue')).default
 
 let w: VueWrapper
 async function open() {
@@ -37,6 +43,7 @@ beforeEach(() => {
   resetNuxt()
   vi.clearAllMocks()
   clearRequests()
+  canCreateProject.value = false
   orgs.value = [org('o1', HERE, 'owner'), org('o2', THERE, 'owner')]
   version(7)
 })
@@ -47,10 +54,21 @@ const version = (n: number) =>
   })
 
 describe('who is offered what', () => {
-  it('gives an admin of the project who does not own the organisation nothing', async () => {
-    orgs.value = [org('o1', HERE, 'admin'), org('o2', THERE, 'owner')]
+  it('offers to duplicate it to who may also create projects (US-R319)', async () => {
     await open()
-    expect(w.text()).toBe('')
+    expect(w.text()).not.toContain('duplicate')
+    canCreateProject.value = true
+    await flushPromises()
+    expect(w.text()).toContain('duplicate')
+  })
+
+  it('gives an admin of the project who does not own the organisation the names of those who do', async () => {
+    orgs.value = [org('o1', HERE, 'admin'), org('o2', THERE, 'owner')]
+    answer('GET /api/v1/organisations/o1/contacts', { contacts: [{ personId: '0', displayName: person(0).name, role: 'owner' }] })
+    await open()
+    expect(w.findAll('button')).toHaveLength(0)
+    expect(w.text()).toContain('Only an owner of the organisation can move or delete the project.')
+    expect(w.text()).toContain(person(0).name)
   })
 
   it('offers no move without another organisation to move to', async () => {
@@ -86,6 +104,15 @@ describe('Delete project', () => {
     expect(button('Delete project')!.disabled).toBe(true)
     await submit()
     expect(writes()).toEqual([])
+  })
+
+  it('says why a project that is being exported stays', async () => {
+    refuse(DELETE, 409, 'project_exporting')
+    await open()
+    await press('Delete project')
+    await type('Type band to confirm', 'band')
+    await submit()
+    expect(dialogText()).toContain('The project is being exported. Delete it when the export is done.')
   })
 
   it('deletes nothing for a version that is no longer the newest, until it is reloaded', async () => {

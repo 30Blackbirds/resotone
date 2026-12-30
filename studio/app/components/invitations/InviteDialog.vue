@@ -3,8 +3,9 @@
 // and one in each project they should reach. From a project: a role in it.
 // Nobody is offered a role above their own; the server checks it again.
 import { GTAlert, GTButton, GTInput, GTModal, GTRadioGroup, GTSelect } from '@grundtone/vue'
-import type { SentInvitation } from '~/composables/useResonans'
+import type { OrgInvitation, SentInvitation } from '~/composables/useResonans'
 import { DEFAULT_INVITE_DAYS, INVITE_DAYS, inviteRefusal } from '~/utils/invitations'
+import { errorCode } from '~/utils/shell'
 import {
   GIVEN_ROLES,
   ORG_ROLES,
@@ -16,9 +17,9 @@ import {
   type WorkspaceProject,
 } from '~/utils/workspace'
 
-const props = defineProps<{ org: WorkspaceOrg; project?: WorkspaceProject | null }>()
+const props = defineProps<{ org: WorkspaceOrg; project?: WorkspaceProject | null; /** Those that wait, to send one again. */ waiting?: OrgInvitation[] }>()
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ sent: [invitation: SentInvitation] }>()
+const emit = defineEmits<{ sent: [invitation: SentInvitation]; renew: [invitation: OrgInvitation] }>()
 const { t } = useT()
 
 const email = ref('')
@@ -28,6 +29,8 @@ const roles = ref<Record<string, string>>({})
 const days = ref('')
 const busy = ref(false)
 const error = ref('')
+/** The open invitation to the address that was refused for having one. */
+const again = ref<OrgInvitation>()
 watch(
   open,
   (o) => {
@@ -37,11 +40,12 @@ watch(
     roles.value = props.project ? { [props.project.id]: 'editor' } : {}
     days.value = String(DEFAULT_INVITE_DAYS)
     error.value = ''
+    again.value = undefined
   },
   { immediate: true },
 )
 
-const projects = computed(() => (props.project ? [props.project] : props.org.projects))
+const projects = computed(() => (props.project ? [props.project] : props.org.projects.filter((p) => !p.copying)))
 const orgRoles = computed(() =>
   ORG_ROLES.slice(0, ORG_ROLES.indexOf(props.org.role) + 1).map((r) => ({ value: r, label: orgRoleLabel(t, r) })),
 )
@@ -56,6 +60,7 @@ async function send() {
   if (!to || busy.value) return
   busy.value = true
   error.value = ''
+  again.value = undefined
   try {
     const invitation = await useResonans().createInvitation(props.org.id, {
       email: to,
@@ -69,10 +74,15 @@ async function send() {
     open.value = false
     emit('sent', invitation)
   } catch (e) {
-    error.value = inviteRefusal(t, e)
+    error.value = inviteRefusal(t, e, to)
+    if (errorCode(e) === 'already_invited') again.value = props.waiting?.find((i) => i.status === 'pending' && i.email.toLowerCase() === to.toLowerCase())
   } finally {
     busy.value = false
   }
+}
+function sendAgain() {
+  open.value = false
+  emit('renew', again.value!)
 }
 </script>
 
@@ -102,7 +112,10 @@ async function send() {
       </template>
       <p v-else class="inv__lead">{{ t('Owners and admins can open every project.') }}</p>
       <GTSelect v-model="days" placeholder="" name="invite-days" :label="t('Valid for')" :options="lifetimes" />
-      <GTAlert v-if="error" variant="error" role="alert">{{ error }}</GTAlert>
+      <GTAlert v-if="error" variant="error" role="alert">
+        {{ error }}
+        <GTButton v-if="again" type="button" variant="link" size="sm" @click="sendAgain">{{ t('Send it again') }}</GTButton>
+      </GTAlert>
     </form>
     <template #footer>
       <GTButton variant="secondary" size="sm" @click="open = false">{{ t('Cancel') }}</GTButton>

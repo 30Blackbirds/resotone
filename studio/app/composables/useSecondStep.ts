@@ -9,7 +9,7 @@ import { mayLeavePage } from '~/composables/useLeaveGuard'
 import { errorStatus } from '~/utils/shell'
 
 /** The pages about the person themselves, which use no role. */
-const PERSONAL = ['/account', '/profile']
+const PERSONAL = ['/account']
 
 export function isSecondStepRefusal(e: unknown): boolean {
   return errorStatus(e) === 403 && (e as { data?: { code?: unknown } | null }).data?.code === 'second_step_required'

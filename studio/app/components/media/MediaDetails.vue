@@ -104,7 +104,7 @@ const { info, load: loadInfo } = useInstallation()
 const projectLocales = ref<string[]>([])
 onMounted(() => {
   void loadInfo()
-  api.locales().then((l) => (projectLocales.value = l), () => {}) // the main language is there without them
+  api.languages().then((l) => (projectLocales.value = l.locales), () => {}) // the main language is there without them
 })
 const altFields = computed(() => {
   const main = info.value?.defaultLocale ?? ''

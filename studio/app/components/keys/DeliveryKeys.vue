@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A project's read-only keys for the delivery API (US-R336, US-R337): the keys
 // that work, masked, and the ways to make and revoke one.
-import { GTButton, GTCluster, GTEmptyState, GTStack, GTTable, useToast } from '@grundtone/vue'
+import { GTButton, GTEmptyState, GTIcon, GTStack, GTTable, useToast } from '@grundtone/vue'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import NewDeliveryKeyDialog from '~/components/keys/NewDeliveryKeyDialog.vue'
 import type { ApiKey } from '~/composables/useResonans'
@@ -18,7 +18,7 @@ const columns = computed(() => [
   { key: 'masked', label: t('Key') },
   { key: 'used', label: t('Last used') },
   { key: 'expires', label: t('Expires') },
-  { key: 'actions', label: t('Actions') },
+  { key: 'actions', label: t('Actions'), labelHidden: true },
 ])
 function expires(k: ApiKey) {
   if (!k.expiresAt) return t('Never')
@@ -59,21 +59,21 @@ async function revoke() {
 
 <template>
   <GTStack as="section" aria-labelledby="delivery-keys">
-    <GTCluster as="header" align="start" justify="between">
-      <div>
-        <h2 id="delivery-keys" class="dk__title">{{ t('Read-only keys for the delivery API') }}</h2>
-        <p class="dk__lede">{{ t('A site reads this project\'s content with one, and can change nothing.') }}</p>
-      </div>
-      <GTButton variant="primary" @click="creating = true">{{ t('New key') }}</GTButton>
-    </GTCluster>
+    <div>
+      <h3 id="delivery-keys" class="dk__title">{{ t('Read-only keys for the delivery API') }}</h3>
+      <p class="dk__lede">{{ t('A site reads this project\'s content with one, and can change nothing.') }}</p>
+    </div>
 
-    <GTEmptyState v-if="!rows.length" :heading-level="3" :title="t('No keys yet')" :text="t('Create one so your site can read content')" />
-    <GTTable v-else :columns="columns" :rows="rows" :caption="t('Read-only keys for the delivery API')" density="compact" responsive>
-      <template #cell-masked="{ value }"><code>{{ value }}</code></template>
-      <template #cell-actions="{ row }">
-        <GTButton variant="outlined" size="sm" :aria-label="t('Revoke {name}', { name: String(row.name) })" @click="ask(row)">{{ t('Revoke') }}</GTButton>
-      </template>
-    </GTTable>
+    <div class="rz-tablebox">
+      <GTEmptyState v-if="!rows.length" :heading-level="4" :title="t('No keys yet')" :text="t('Create one so your site can read content')" />
+      <GTTable v-else :columns="columns" :rows="rows" :caption="t('Read-only keys for the delivery API')" variant="borderless" density="compact" responsive>
+        <template #cell-masked="{ value }"><code>{{ value }}</code></template>
+        <template #cell-actions="{ row }">
+          <GTButton variant="outlined" size="sm" :aria-label="t('Revoke {name}', { name: String(row.name) })" @click="ask(row)">{{ t('Revoke') }}</GTButton>
+        </template>
+      </GTTable>
+      <button type="button" class="rz-addrow" @click="creating = true"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('New key') }}</button>
+    </div>
 
     <NewDeliveryKeyDialog v-model:open="creating" @created="emit('changed')" />
     <ConfirmDialog

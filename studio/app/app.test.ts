@@ -5,11 +5,13 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { ref } from 'vue'
 import { plugins, resetNuxt, route, stubNuxt } from '~/test/nuxt'
+import { band } from '../test/fake'
 
 stubNuxt()
 const enter = vi.fn(async () => {})
 vi.stubGlobal('useAuth', () => ({ user: ref(null) }))
-vi.stubGlobal('useWorkspace', () => ({ projectOpen: ref(false) }))
+const project = ref<{ id: string; name: string; copying?: object } | null>(null)
+vi.stubGlobal('useWorkspace', () => ({ projectOpen: ref(false), project }))
 const inPlaceOfPage = ref(false)
 vi.stubGlobal('useSecondStep', () => ({ inPlaceOfPage }))
 vi.stubGlobal('useArrival', () => ({ enter }))
@@ -17,11 +19,12 @@ vi.stubGlobal('useHead', vi.fn())
 vi.stubGlobal('useShellKeys', vi.fn())
 const App = (await import('./app.vue')).default
 const make = () =>
-  mount(App, { global: { plugins: [plugins], config: { warnHandler: () => {} }, stubs: { NuxtPage: { template: '<p>the page</p>' }, ShellMenuBar: { template: '<header />' }, ShellOverlay: { template: '<aside />' }, ShellSecondStepScreen: { template: '<p>the step</p>' } } } })
+  mount(App, { global: { plugins: [plugins], config: { warnHandler: () => {} }, stubs: { NuxtPage: { template: '<p>the page</p>' }, ShellMenuBar: { template: '<header />' }, ShellOverlay: { template: '<aside />' }, ShellSecondStepScreen: { template: '<p>the step</p>' }, ShellCopyingScreen: { props: ['project'], template: '<p>copying {{ project.name }}</p>' } } } })
 
 beforeEach(() => {
   resetNuxt()
   inPlaceOfPage.value = false
+  project.value = null
   enter.mockClear()
 })
 
@@ -53,4 +56,19 @@ it('US-R015: the second sign-in step stands in place of the page and the window 
   expect(w.text()).not.toContain('the page')
   expect(w.find('aside').exists()).toBe(false)
   expect(w.find('header').exists()).toBe(true)
+})
+
+it('US-R319: a project that is being copied shows that in place of its pages, and nowhere else', () => {
+  const { name } = band(0)
+  project.value = { id: 'p1', name, copying: { from: 'p0', percent: 1 } }
+  route.path = '/content'
+  const w = make()
+  expect(w.text()).toContain(`copying ${name}`)
+  expect(w.text()).not.toContain('the page')
+  expect(w.find('aside').exists()).toBe(false)
+  route.path = '/'
+  expect(make().text()).toContain('the page')
+  route.path = '/content'
+  project.value = { id: 'p1', name }
+  expect(make().text()).toContain('the page')
 })
