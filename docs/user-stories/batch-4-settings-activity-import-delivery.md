@@ -6,14 +6,14 @@ Conventions
 - Test layer per criterion: Unit, Integration, API, E2E. Scenarios use visible text and roles, not selectors.
 - UI labels are written in English, as in the prototype.
 - Resotone is open source: no customer-specific behaviour. Musikskolen Gasolin', Kobber Natbus and the like appear in Gherkin as example data only.
-- Endpoint paths in the Operations blocks are proposals that show the shape of the call, not a decided API. Management calls are written `/api/v1/projects/{project}/...`; delivery calls are `/delivery/v1/...` as in the use cases.
+- Endpoint paths in the Operations blocks are proposals that show the shape of the call, not a decided API. Those of Epics 15 and 16 are as built. Management calls are written `/api/v1/projects/{project}/...`; delivery calls are `/delivery/v1/...` as in the use cases.
 - Common rules (error format, rate limits, audit table, telemetry naming, Sentry policy, job runner) live in `platform-standards.md`. Operations blocks only say what differs.
 - `[CLARIFY: ...]` marks something the use cases leave open. All of them are collected at the end.
 - Stories in this batch do not depend on each other's numbers except where written.
 
 Decisions applied
-- Project settings is one overlay with one **Save** per page; its actor is the project Admin.
-- Webhooks come in two kinds: **Build hook** (plain POST) and **Signed JSON**. Publishes within one minute are bundled into one build-hook call.
+- Project settings is one overlay with a menu and one **Save** per page; its actors are the project's Developers and Admins.
+- Webhooks come in three kinds: **Build hook** (plain POST), **Signed JSON** and **GitHub workflow**. Publishes within one minute are bundled into one build-hook call.
 - API keys are read-only and have two accesses: **Published**, or **Drafts and published** (preview).
 - Activity is project-wide, has two tabs (**What happened**, **Usage**) and is fed by an audit table written by every change; it is kept for 90 days on the installation.
 - Import from Storyblok is generic, in four steps, and changes nothing in Storyblok. The access token is used once and never stored.
@@ -239,14 +239,15 @@ Scenario: Dismiss and return
 
 ### US-R310 - Change the project's basics
 As a project Admin, I want to change the project's name and its content defaults, so that the project behaves as I want.
-- Project settings > **Project** shows **Project name**, **Project id** (read-only, with **Copy**), **Default content type** and **Allow special characters in slugs** (E2E).
-- **Copy** on the id says "Copied" (E2E).
-- **Default content type** is used when someone creates a document without choosing a type (Integration, see editor stories).
+- Project settings > **Project** shows **Project name**, **Project id** (read-only, with **Copy**), **Default content type** and **Allow special characters in slugs** (Unit, E2E).
+- **Copy** on the id says "Copied" (Unit).
+- **Default content type** is chosen already in **New document**, and is the type of a document that the API is asked for without one (Unit, API). It can be **None**, and a type that can no longer be made counts as none.
 - With **Allow special characters in slugs** off, new slugs accept only a-z, 0-9, dash and underscore; the editor rejects others with an explanation (Unit, API).
-- Turning the option off while slugs already use special characters keeps the existing slugs and only restricts new and changed ones (Integration). [CLARIFY: not stated in the use case; this is the least destructive reading.]
-- An empty or whitespace-only name is refused with "Name is required" and nothing is saved (Unit, API, E2E).
-- A name already used by another project in the same organisation is refused (API, E2E). [CLARIFY: assumed unique per organisation, as for creating a project.]
+- Turning the option off while slugs already use special characters keeps the existing slugs and only restricts new and changed ones (Integration). Decided.
+- An empty or whitespace-only name is refused with "Name is required" and nothing is saved (Unit, API).
+- Two projects may have the same name; their addresses are unique, and a rename keeps the address (API). Decided.
 - **Save** says "Saved"; the new name shows in the menu bar and the project list at once (E2E).
+- The page also has what the project had before: the content types in use, the home page (US-R041), the time zone and **Require approval** (US-R166) (Unit). Decided.
 
 ```gherkin
 Scenario: Rename the project
@@ -262,11 +263,11 @@ Scenario: Empty name
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: `PATCH /api/v1/projects/{project}`. 401, 403 (not Admin), 404, 409 (name in use), 422 (invalid value).
+- Role: project Developer or Admin. The name and **Require approval** are for Admins only.
+- API: `PATCH /api/v1/projects/{id}` with `If-Match` for the name; `GET` and `PUT /api/v1/settings/documents` for the default type and the slugs. 400, 401, 403, 404, 412 (changed by someone else), 422 (`invalid_default_type`).
 - User feedback: Save button shows a spinner; "Saved" on success; field errors inline; a conflict from another person's save says "Someone else changed the settings, reload".
-- Activity: `project.updated`.
-- Telemetry and errors: `project.settings.saved` (section name only). Sentry only for unexpected errors.
+- Activity: `project.updated`. Waits for M11.
+- Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10.
 
@@ -301,7 +302,7 @@ Scenario: Missing placeholder
 - Activity: the change is in the audit log as `project.preview_addresses_set`; the row in Activity comes with M11.
 - Telemetry and errors: `project.preview_addresses_saved` (row count only). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 6. The menu of Project settings that the prototype has at the left comes with M10; until then **Preview** is a tab.
+- PR: resotone 6.
 
 ### US-R312 - Pick a preview address in the editor
 As an editor, I want to pick which preview address the editor shows, so that I can switch between the production site and a local one.
@@ -334,13 +335,14 @@ Scenario: Site does not answer
 
 ### US-R313 - Set the languages
 As a project Admin, I want to say which languages the project has, so that the editor, lists and delivery API follow.
-- Project settings > **Languages** has **Languages** (a text box such as "da, en"), **Default language** and **Fall back to the default language when a translation is missing** (on by default) (E2E).
+- Project settings > **Languages** has **Languages**, **Default language** and **Fall back to the default language when a translation is missing** (on by default) (Unit).
 - The default language must be one of the listed languages (Unit, API).
-- An unknown language code is refused with a message naming the code (Unit, API). [CLARIFY: which list of codes is valid, for example BCP 47 tags.]
-- Removing a language that has content shows a warning "Values in <language> will be hidden" before saving, and the values are kept in the database but not shown or delivered (E2E, Integration). [CLARIFY: hidden or deleted; the use case leaves it open, the non-destructive reading is used here.]
-- Adding a language shows it in the editor's language menu, the Lists name columns and the delivery API (E2E, API).
+- An unknown language code is refused with a message naming the code (Unit, API). Decided: a code is a BCP 47 tag whose parts are registered.
+- Removing a language shows the warning "Values in <language> will be hidden" before saving. Its values are kept, but neither shown nor delivered, and are back when the language is added again (E2E, API). Decided.
+- Adding a language shows it in the editor's language menu, the Lists name columns and the delivery API (Unit, API).
 - With fall back on, a missing translation returns the default language's value from the delivery API; with it off, the field is empty (API).
 - At least one language is required (Unit, API).
+- A project that never chose its languages keeps the ones it was served in (API). Decided.
 
 ```gherkin
 Scenario: Add English
@@ -360,22 +362,23 @@ Scenario: Remove a language with content
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: `PUT /api/v1/projects/{project}/languages`. 401, 403, 404, 422 (unknown code, default not listed, none listed).
-- User feedback: Save spinner and "Saved"; inline errors; confirmation dialog when a language with content is removed.
-- Activity: `project.languages_changed`.
-- Telemetry and errors: `project.languages.saved` (counts only). Sentry only for unexpected errors.
+- Role: project Developer or Admin. Everyone with a role in the project can read them.
+- API: `GET` and `PUT /api/v1/settings/languages`. 401, 403, 404, 422 (`unknown_locale` with the `locale`, `invalid_default_locale`, `no_locale`, `invalid_locales`). `GET` and `PUT /api/v1/settings/locales` still read and change the list alone.
+- User feedback: Save spinner and "Saved"; inline errors; confirmation dialog when a language is removed.
+- Activity: `project.languages_changed`. Waits for M11.
+- Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no (hiding is a query rule, not a job).
 - PR: resotone 10.
 
 ### US-R314 - Set media rules
 As a project Admin, I want to limit what can be uploaded, so that Media stays within what the site can use.
-- Project settings > **Media** has **Largest file** (for example 50 MB), **Allowed file types** (for example `jpg, png, webp, avif, svg, pdf, mp3`) and **Require alt text on images** (on) (E2E).
+- Project settings > **Media** has **Largest file** (for example 50 MB), **Allowed file types** (for example `jpg, png, webp, avif, pdf, mp3`) and **Require alt text on images** (Unit). Decided: svg is never taken, since it can hold a script.
 - Uploads over the largest size or of another type are refused by the API and in Studio with a message naming the rule (API, E2E).
-- With the alt text rule on, an image without alt text cannot be saved as finished; the media stories define how (Integration). [CLARIFY: the asset field also has **Require alt text**. Which wins, or do both apply?]
+- With the alt text rule on, publishing warns about an image without alt text and does not stop. A field of a component with **Require alt text** stops it (Integration). Decided: both apply, and the field is the stricter.
 - A value that is not a size or a list of known types is refused inline (Unit, API).
-- Changing the rules does not touch files already in Media; they are flagged where they break the new rules (Integration). [CLARIFY: not stated; flagging is assumed.]
-- The installation may set a hard upper bound that the project value cannot exceed (API). [CLARIFY: not stated; see US-R386.]
+- Changing the rules does not touch files already in Media; they are flagged where they break the new rules (Unit). Decided.
+- The installation has an upper bound that the project value cannot exceed, `RESONANS_MAX_UPLOAD_MB`, 50 MB by default (Unit, API). Decided.
+- A new project takes files up to 50 MB and requires alt text. One from before keeps 25 MB and does not (Integration). Decided.
 
 ```gherkin
 Scenario: File type not allowed
@@ -390,25 +393,25 @@ Scenario: Change the largest file
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: `PUT /api/v1/projects/{project}/media-rules`. 401, 403, 404, 422. Upload refusals are 413 (size) and 415 (type).
+- Role: project Developer or Admin.
+- API: `GET` and `PUT /api/v1/settings/media`. 401, 403, 404, 422 (`invalid_media_rules`). Upload refusals are 413 (size) and 415 (type).
 - User feedback: Save spinner and "Saved"; inline errors.
-- Activity: `project.media_rules_changed`.
-- Telemetry and errors: `project.media_rules.saved`. Sentry only for unexpected errors.
+- Activity: `project.media_rules_changed`. Waits for M11.
+- Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10 (rules), resotone 9 (enforcement in Media).
 
 ### US-R315 - Set project members' roles
 As a project Admin, I want to give each member a project role, so that people can do what they should and no more.
-- Project settings > **Members and roles** has a table with **Name** and **Role** (E2E).
-- The organisation owner shows as "Admin, owner of <organisation>" and cannot be changed here (E2E, API).
-- For other members the role is picked from **Viewer**, **Reviewer**, **Editor**, **Publisher**, **Admin** and applied with **Save** (E2E).
-- The note explains each role: a Viewer reads and comments. A Reviewer also approves pages or sends them back. An Editor writes pages and sends them for review. A Publisher also publishes and approves. An Admin also runs the project (E2E).
-- Demoting or removing the last Admin is refused (API). [CLARIFY: the use case says "removing the last Admin: Assumed refused"; as the owner is always Admin, when can this occur?]
+- Project settings > **Members and roles** has a table with **Name** and **Role** (Unit).
+- The organisation owner shows as "Admin, owner of <organisation>" and cannot be changed here (Unit, API). An organisation admin shows as "Admin, through the organisation".
+- For other members the role is picked from **Viewer**, **Reviewer**, **Editor**, **Publisher**, **Admin** and applied with **Save** (E2E). Someone who is a Developer keeps that role until another is picked.
+- The page explains each role (Unit).
+- The last person with the role Admin in the project can be given another (API). Decided: the owners of the organisation are always its Admins, so none is without one.
 - A role change takes effect on the person's next request, not at next sign-in (API, Integration).
-- An Admin may lower their own role only if another Admin or the owner remains (API). [CLARIFY: self-demotion rule.]
-- The change is written to Activity as "changed the role of <person> to <role>" (Integration).
-- A person that only exists as an organisation member without a project role is listed with the role "No access" and can be given one (E2E). [CLARIFY: do organisation members get a default project role?]
+- Admins may lower their own role, for the same reason (API). Decided.
+- The change is written to Activity as "changed the role of <person> to <role>" (Integration). Waits for M11.
+- A member of the organisation without a role in the project is listed with "No access" and can be given one (Unit, API). Decided: there is no default role.
 
 ```gherkin
 Scenario: Make a member Editor
@@ -424,21 +427,21 @@ Scenario: The owner cannot be changed
 
 **Operations** (rules in `platform-standards.md`)
 - Role: project Admin.
-- API: `PUT /api/v1/projects/{project}/members/{user}` with the role. 401, 403, 404, 409 (would leave no Admin), 422 (unknown role).
+- API: `PUT /api/v1/projects/{id}/members/{person}` with the role. 400 (unknown role), 401, 403, 404. `GET /api/v1/projects/{id}/members?everyone=1` lists the organisation's members too, by name and without their addresses.
 - User feedback: Save spinner and "Saved"; a refused change names the reason.
-- Activity: `member.role_changed`.
-- Telemetry and errors: `member.role.changed` (role names only, no person). Sentry only for unexpected errors.
+- Activity: `member.role_changed`. Waits for M11.
+- Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10 (screen), resotone 1 (membership tables).
 
 ### US-R316 - Remove a member from the project
 As a project Admin, I want to remove someone from the project, so that a person who left loses access to it.
-- Each row except the owner has **Remove from project** (E2E). [CLARIFY: not designed in the prototype; assumed here.]
-- A confirmation says what the person loses and that their drafts and comments stay in the project (E2E). [CLARIFY: what happens to the person's drafts, comments and assigned items.]
+- Each row has **Remove from project**, except the owner's, an organisation admin's and the person's own (Unit).
+- A confirmation says what the person loses and that their drafts and comments stay in the project (E2E). Decided.
 - The person stays a member of the organisation and keeps their other projects (API).
 - The owner cannot be removed (API).
 - A removed person's open session loses access to this project at once (API).
-- The removal is written to Activity (Integration).
+- The removal is written to Activity (Integration). Waits for M11.
 
 ```gherkin
 Scenario: Remove a member
@@ -450,23 +453,23 @@ Scenario: Remove a member
 
 **Operations** (rules in `platform-standards.md`)
 - Role: project Admin.
-- API: `DELETE /api/v1/projects/{project}/members/{user}`. 401, 403, 404, 409 (owner or last Admin).
+- API: `DELETE /api/v1/projects/{id}/members/{person}`. 401, 403, 404, 409 (their access comes from the organisation).
 - User feedback: confirmation dialog; "Member removed" toast; a failure keeps the row and says why.
-- Activity: `member.removed`.
-- Telemetry and errors: `member.removed`. Sentry only for unexpected errors.
+- Activity: `member.removed`. Waits for M11.
+- Telemetry and errors: the answer to the confirmation only. Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10.
 
 ### US-R317 - Invite someone to the project
 As a project Admin, I want to invite a person to the project with a role, so that they can start working without a second step.
-- **Invite to project** opens a dialog asking for an email address and a role (E2E). [CLARIFY: the dialog is not designed; the prototype only shows a toast.]
-- The person receives an invitation mail (email sending, US-R380, must be on); the dialog shows "Invitation sent" (E2E, Integration).
-- Accepting the invitation also makes the person a member of the organisation (Integration).
-- An address that already belongs to a member is refused with "<address> is already a member" (API, E2E).
-- An address with a pending invitation says so and offers to send it again (API, E2E).
-- Without email sending on this installation, the button explains "This installation cannot send email" and is disabled; the Admin can copy an invitation link instead (E2E). [CLARIFY: is a copyable link wanted when no SMTP is set? Not in the use cases.]
+- **Invite to project** opens a dialog asking for an email address and a role (Unit). Decided: it is the dialog of the organisation (US-R035) with this project chosen.
+- The person receives an invitation mail; the page lists the invitation with its role (Unit, API).
+- Accepting the invitation also makes the person a member of the organisation (API).
+- An address that already belongs to a member is refused with "<address> is already a member" (Unit, API).
+- An address with a pending invitation says so and offers to send it again (Unit, API).
+- Without email sending on this installation the invitation is made all the same, and the Admin gets its link to send, shown once (Unit, API). Decided in US-R014.
 - The invitation is accepted or declined as in the accounts stories.
-- There is one invite function per level: this dialog for the project and the organisation page for the organisation (E2E). [CLARIFY: the redesign wants "one place per function", but the prototype has two buttons. Keep both, or remove one?]
+- There is one invite function per level: this dialog for the project and the organisation page for the organisation (Unit). Decided: both stay, and are the same dialog.
 
 ```gherkin
 Scenario: Invite an editor
@@ -483,23 +486,25 @@ Scenario: Already a member
 
 **Operations** (rules in `platform-standards.md`)
 - Role: project Admin.
-- API: `POST /api/v1/projects/{project}/invitations`. 401, 403, 404, 409 (already member), 422 (bad address or role), 503 (no email sending).
+- API: `POST /api/v1/organisations/{id}/invitations` with the project and the role in `grants`. 400 (bad address), 401, 403 (a role they may not give), 404, 409 (`already_member`, `already_invited`).
 - User feedback: Send spinner; "Invitation sent"; mail failure says "We could not send the mail, try again" and keeps the invitation as pending.
-- Activity: `member.invited`.
+- Activity: `member.invited`. Waits for M11.
 - Telemetry and errors: `invitation.sent`. No address in telemetry. Sentry for mail relay failures.
 - Background work: yes, the mail goes through the mail queue so a relay outage does not lose it.
 - PR: resotone 10, with resotone 2 (invitations, SMTP).
 
 ### US-R318 - Export the project
 As a project Admin, I want to export everything in the project, so that I have my own copy.
-- Project settings > Import, export and danger zone > **Export** says "All documents, components, lists and media as one archive" (E2E).
-- Pressing **Export** says "Export started"; the work runs in the background (E2E, Integration).
-- When ready, the Admin gets a download of the archive, in Studio and in Activity (E2E). [CLARIFY: not designed; assumed. Also whether a mail is sent when it is ready.]
-- The archive holds documents with their versions, components, lists, tags, global settings and media files (Integration). [CLARIFY: archive format, whether versions are included, and whether it can be imported back (use case says not stated).]
-- The archive contains no API keys, no webhook secrets and no password data (Unit, Integration).
-- A second export while one runs is refused with "An export is already running" (API).
-- A failed export says so and offers to start again (E2E).
-- The archive link is private to the person who asked and expires (API). [CLARIFY: how long.]
+- Project settings > Danger zone > **Export** says "All documents, components, lists and media as one archive" (Unit). Decided: seen and used by the Admins of the project only.
+- Pressing **Export** says "Export started"; the work runs in the background, and a progress line shows it, also to the person who comes back later (Unit, Integration, E2E).
+- When ready, the Admin gets a download of the archive in Studio, with its size and the day it is deleted (Unit, E2E). Decided: no mail is sent. The download in Activity waits for M11.
+- The archive holds documents with their draft and all versions, components, lists, tags, folders, global settings, navigations, languages and media with their details and files (Integration). Decided: one zip of JSON files in a documented form with a version (`docs/project-export.md`). It cannot be imported yet; import is M13.
+- The archive contains no API keys, webhooks, preview addresses, secrets or password data, and no comments, names, email addresses or ids of people (Unit, Integration). Decided: every field in it is chosen by name.
+- A media file that the storage does not have is listed in the archive and does not stop the export (Integration). Decided.
+- A second export while one runs is refused with "An export is already running" (API, Unit).
+- A failed export says so and offers **Try again** (Unit). An export whose server died is taken up again, and fails after three attempts (Integration).
+- The archive is private to the person who asked, is checked against their role at every download, and has no public address (API, E2E). Decided: it is deleted after seven days, and earlier when that person makes a new one or the project is purged.
+- On a storage where every file is public (Bunny) there is no export, and the page says so (Unit, API). Decided.
 
 ```gherkin
 Scenario: Export
@@ -516,57 +521,69 @@ Scenario: Export already running
 
 **Operations** (rules in `platform-standards.md`)
 - Role: project Admin.
-- API: `POST /api/v1/projects/{project}/exports` (202), `GET /api/v1/projects/{project}/exports/{id}` for status and the download. 401, 403, 404, 409 (already running), 410 (expired).
+- API: `POST /api/v1/exports` (202), `GET /api/v1/exports` for the status, `GET /api/v1/exports/{id}/download`, in the project of the `X-Resotone-Project` header as every other call. 401, 403, 404, 409 (already running), 410 (deleted), 501 (the storage is public). An API key gets 403.
 - User feedback: "Export started"; a progress line while it runs; success shows a download button; error shows "Export failed" with **Try again**.
-- Activity: `project.exported`.
+- Activity: `project.exported`. Waits for M11.
 - Telemetry and errors: `project.export.started`, `project.export.finished`, `project.export.failed` (size bucket, no content). Sentry for failed jobs.
 - Background work: yes, a job.
 - PR: resotone 10.
 
 ### US-R319 - Duplicate the project
 As a project Admin, I want to copy a project, so that I can start a new one from a good setup.
-- **Duplicate** opens a dialog with a name and the choice to copy content too; the text says "Copies components and lists, optionally the content" (E2E). [CLARIFY: not designed; the prototype button does nothing.]
+- Project settings > Danger zone > **Duplicate** says "Copies components and lists, optionally the content" and opens a dialog with a name, an address and the choice **Copy the content too**, off from the start (Unit, E2E). Decided.
+- It takes both the role Admin in the project and the right to create projects in its organisation; others do not see it, and an API key cannot do it (Unit, API). Decided.
 - The new project is in the same organisation and the person who duplicates becomes its Admin (Integration).
-- Components, lists, global settings, tags, languages and media rules are copied; members, API keys, webhooks and activity are not (Integration). [CLARIFY: the use case names components and lists only. Are tags, global settings, languages, preview addresses and media rules copied?]
-- With content copied, documents become drafts or keep their status (Integration). [CLARIFY]
-- The name must be unique in the organisation (API).
-- A large copy runs in the background and the new project shows "Copying" until ready (E2E, Integration).
-- The copy fails cleanly: no half-built project is left behind (Integration).
-- Overlaps with "Components from another project" in the New project dialog (E2E). [CLARIFY: keep both?]
+- Components, lists, tags, global settings, languages and media rules are always copied (Integration, E2E). Decided: also the settings that shape content: the content types in use, the default type, the time zone, the rule for addresses and Require approval. Without the content, a global setting that points at a page or a file has that value emptied.
+- With the content, pages and media are copied too, with their folders and the navigations, and every page arrives as a draft, so nothing goes live (Integration, E2E). Decided: a page is copied as the editor shows it now. Earlier versions, comments, approvals, planned publishing, the bin, redirects and Activity are not copied.
+- Members, API keys, webhooks, preview addresses and every secret are never copied (Integration). Decided.
+- Every link, reference and use of a file in the copy points at the copy, never at the first project (Unit, Integration). Decided.
+- The name need not be unique; the address must be (API, Unit). Decided, as in US-R310.
+- The copy runs in the background. The new project shows "Copying" with how far it is, and nothing in it can be opened, changed, published or fetched by a site until it is ready (Unit, API, E2E).
+- A copy that fails leaves no project and no files. The danger zone of the first project says why, with **Try again** (Unit, Integration). One whose server died is taken up again, and fails after three attempts (Integration).
+- A media file that the storage does not have is counted, said, and does not stop the copy (Unit, Integration). Decided.
+- A project cannot be deleted while it is copied from or to, and one copy of a project runs at a time (API, Unit). Decided.
+- No webhook, mail or notification is sent because of a copy (Integration). Decided.
+- On a storage that cannot read its files back (Bunny) a project is duplicated without its content only, and the dialog says why (Unit, API). Decided.
+- "Components from another project" in the New project dialog stays (E2E in US-R043). Decided: it copies components and the lists they use, from any project the person can open.
 
 ```gherkin
 Scenario: Duplicate without content
-  Given I am Admin of "Kobber Natbus"
-  When I press "Duplicate", enter "Kobber Natbus Staging" and leave "Copy the content" off
+  Given I am Admin of "Kobber Natbus" and may create projects in its organisation
+  When I press "Duplicate", enter "Kobber Natbus Staging" and leave "Copy the content too" off
   Then a project "Kobber Natbus Staging" exists in the organisation with the same components and lists and no documents
+
+Scenario: Duplicate with content
+  Given "Kobber Natbus" has a published page
+  When I press "Duplicate", enter "Kobber Natbus Staging" and choose "Copy the content too"
+  Then "Kobber Natbus Staging" has the page as a draft
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin of the source; the right to create projects in the organisation (see organisation stories) [CLARIFY: who may create projects].
-- API: `POST /api/v1/projects/{project}/duplicates`. 401, 403, 404, 409 (name), 202 when queued.
-- User feedback: dialog spinner; the new project shows "Copying" with a progress line; error says what failed.
-- Activity: `project.duplicated` (in the source) and `project.created` (in the new project).
-- Telemetry and errors: `project.duplicate.started`, `.finished`, `.failed`. Sentry for failed jobs.
-- Background work: yes, a job when content is copied.
+- Role: Admin of the project, and owner or admin of its organisation.
+- API: `POST /api/v1/projects/{projectId}/duplicates` (202 with the new project), `GET` the same for the person's last copy. 400, 401, 403, 404, 409 (`address_taken`, `project_duplicating`), 501 (`content_unavailable`). A project that is being copied answers 409 `project_copying`, and 404 to a site.
+- User feedback: the dialog closes and the new project opens on "Copying"; a message says when it is ready.
+- Activity: `project.duplicated` (in the source) and `project.created` (in the new project). Waits for M11.
+- Telemetry and errors: `project.copy.started`, `project.copy.finished`, `project.copy.failed` (no content or names), `project.copy.file_missing`. Sentry for failed jobs.
+- Background work: yes, a job, also without the content.
 - PR: resotone 10.
 
 ### US-R320 - Delete the project
-As a project Admin, I want to delete a project safely, so that I do not remove one by mistake.
-- Project settings > danger zone has **Delete** in red, under a line, with the text "Removes everything in <project>. Cannot be undone" (E2E).
-- Pressing **Delete** opens a confirmation that asks the person to type the project name; the confirm button is disabled until it matches (Unit, E2E).
-- On confirm, the project, its documents, components, lists, tags, media, API keys, webhooks and activity are removed, and Studio shows the projects overview (E2E, Integration).
+As an owner of the organisation, I want to delete a project safely, so that I do not remove one by mistake.
+- Project settings > **Danger zone** has **Delete project** in red, with what it does (E2E).
+- Pressing it opens a confirmation that asks the person to type the project's address; the confirm button is disabled until it matches (Unit, E2E). Decided in US-R045: the address, since two projects may have the same name.
+- On confirm, the project and all it holds are hidden and Studio shows the projects overview (Unit, API). Decided in US-R045: nothing is removed until the installation's operator does it, or its days in the bin have passed.
 - Keys of the deleted project stop working at once (401) and its webhooks stop firing (API, Integration).
-- **Cancel** closes the dialog and changes nothing (E2E).
-- The use case says the actor is the project Admin, or only the organisation owner (API). [CLARIFY: which role may delete.]
-- Media files are removed from storage as well, in the background (Integration). [CLARIFY: or kept for a grace period; the use case says "cannot be undone".]
-- A project that is in the middle of an import or export cannot be deleted until it ends (API). [CLARIFY]
-- The deletion is recorded where the organisation owner can see it, since the project's own Activity is gone (Integration). [CLARIFY: where.]
+- **Cancel** closes the dialog and changes nothing (Unit).
+- Only an owner of the organisation may delete or move the project (API). Decided. Its other Admins see who the owners are.
+- Media files go from storage when the project is removed for good (Integration). Decided in US-R045.
+- A project in the middle of an export cannot be deleted until it ends, and the answer says so (Unit, API). An export whose server died does not hold it back. The same for an import waits for M13.
+- The deletion is recorded in the log of the server and, with M11, where the owners of the organisation see it (Integration).
 
 ```gherkin
 Scenario: Delete needs the name
-  Given I am Admin of "Kobber Natbus" and I pressed "Delete"
+  Given I own the organisation of "Kobber Natbus" and I pressed "Delete project"
   Then the button "Delete project" is disabled
-  When I type "Kobber Natbus"
+  When I type "kobber-natbus"
   Then the button is enabled
   And after I press it I see the projects overview without "Kobber Natbus"
 
@@ -577,42 +594,43 @@ Scenario: Cancel
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin (as written in the use case; see clarification).
-- API: `DELETE /api/v1/projects/{project}` with the name as confirmation in the body. 401, 403, 404, 409 (job running), 422 (name does not match).
+- Role: owner of the organisation (US-R045).
+- API: `DELETE /api/v1/projects/{id}?confirm=<address>` with `If-Match`. 400 (the address does not match), 401, 403, 404, 412.
 - User feedback: confirm button spinner; success lands on the projects overview with "Project deleted"; failure keeps the dialog.
-- Activity: `project.deleted` (in the organisation's log, since the project's log goes with it).
+- Activity: `project.deleted` (in the organisation's log). Waits for M11.
 - Telemetry and errors: `project.deleted`. Sentry for storage clean-up failures.
 - Background work: yes, removal of media files and of rows beyond the first transaction.
 - PR: resotone 10.
 
-### US-R321 - Project settings are for Admins and saved page by page
+### US-R321 - Project settings are read by everybody, changed by Developers and Admins, and saved page by page
 As a project member, I want Project settings to show what I may change and nothing I may not, so that I do not try things that fail.
-- The Project settings icon and the user-menu item are shown to everyone; a member who is not Admin sees the pages read-only, without **Save** (E2E). [CLARIFY: the use case assumes that other roles see nothing or read-only. Which? API keys and webhook URLs are sensitive, so Viewer and Editor may see nothing.]
-- Calls to change settings by a non-Admin get 403 even when the UI is bypassed (API).
-- One **Save** at the top applies to all unsaved changes on the open page (E2E).
-- Leaving a page with unsaved changes asks "Discard changes?" (E2E).
-- A failed save keeps what the person typed and shows the error (E2E).
-- Pages with their own action buttons (Webhooks, API keys, danger zone) save at once and do not use Save (E2E).
-- ⌘K and the menu bar open the overlay on the last used page (E2E).
+- Each page has a lowest role that sees it and one that may change it. Everybody in the project sees **Project**, **Preview**, **Languages** and **Media**, a Publisher also **Webhooks** as in US-R333, a Developer also **API keys**, and an Admin also **Members and roles** and **Danger zone**. The menu has only the pages the person sees (Unit). Someone who sees a page and may not change it sees its values in place of the fields, no **Save**, and one line that says who can change it (Unit, E2E). Decided.
+- Calls to change settings by a role that may not get 403 even when the UI is bypassed, and what everybody can read holds no secret (API).
+- One **Save** at the top applies to all unsaved changes on the open page (Unit, E2E).
+- Leaving a page with unsaved changes asks "Discard unsaved changes?" (Unit, E2E).
+- A failed save keeps what the person typed and shows the error (Unit).
+- Pages with their own action buttons (Webhooks, API keys, Danger zone) save at once and do not use Save (Unit).
+- ⌘K and the menu bar open the overlay on the last used page (Unit). Each page has an address of its own, and the addresses from before lead to the right one. Decided.
 
 ```gherkin
 Scenario: Editor opens settings
   Given I am an Editor
   When I open Project settings
-  Then I cannot change anything and I see no Save button
+  Then I see how the project is set up, and nothing I can change
+  And the menu has no "API keys", "Members and roles" or "Danger zone"
 
 Scenario: Unsaved changes
   Given I changed "Project name" and did not save
   When I click "Languages"
-  Then I am asked "Discard changes?"
+  Then I am asked "Discard unsaved changes?"
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Admin to change; read access for others is open (see clarification).
-- API: all `/api/v1/projects/{project}/...` settings calls return 403 for non-Admins.
-- User feedback: read-only state explained with "Only an Admin can change these settings".
+- Role: everybody in the project reads four pages; Developer or Admin to change them; Admin for the members and the danger zone.
+- API: every call that changes a setting answers 403 to a role that may not.
+- User feedback: a page that is only read says who can change it.
 - Activity: none.
-- Telemetry and errors: `project.settings.opened` (section). Sentry only for unexpected errors.
+- Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10.
 
@@ -622,17 +640,18 @@ Scenario: Unsaved changes
 
 ### US-R330 - Add a webhook
 As a project Admin or developer, I want to add a webhook, so that Resotone calls my build service or another system when content changes.
-- Project settings > **Webhooks** explains "Resotone calls these addresses when content changes. Use a build hook to rebuild a static site" and lists webhooks with kind, events and **Last call** (E2E).
+- Project settings > **Webhooks** explains "Resotone calls these addresses when content changes. Use a build hook to rebuild a static site" and lists webhooks with kind, events and **Last call** (Unit, E2E). Of the address only the host is shown, since the rest can be a secret.
 - **Add webhook** opens a dialog with **Name** (for example "Vercel build"), **Kind**, **URL** and **When** (E2E).
-- **Kind** is "Build hook: a plain POST, for Vercel, Netlify, Cloudflare Pages or Coolify" or "Signed JSON: the change as JSON, signed with a secret" (E2E).
-- The URL field shows the hint "In Vercel: Project settings, Git, Deploy Hooks" for build hooks (E2E).
-- **When** has the events Published, Unpublished, Deleted, Draft saved; the defaults are Published and Unpublished on, Deleted and Draft saved off (E2E). [CLARIFY: the use case says "Published, Unpublished (on), Deleted, Draft saved (off)". Is Published on by default?]
+- **Kind** is "Build hook: a plain POST, for Vercel, Netlify, Cloudflare Pages or Coolify", "Signed JSON: the change as JSON, signed with a secret" or "GitHub workflow: starts one with repository_dispatch" (Unit). Decided: GitHub was there before and stays.
+- The URL field shows the hint "In Vercel: Project settings, Git, Deploy Hooks" for build hooks (Unit).
+- **When** has the events Published, Unpublished, Deleted, Draft saved; the defaults are Published and Unpublished on, Deleted and Draft saved off (Unit). Decided.
 - At least one event must be chosen (Unit, API).
-- The URL must be https; http is refused except for localhost (Unit, API). [CLARIFY: the use case says "Not an https URL: Assumed: Studio warns". Warn or refuse?]
-- A URL that points to an address inside the server's own network (loopback, private ranges, link-local) is refused so that webhooks cannot be used to reach internal services (Unit, API). [CLARIFY: not stated; needed unless an installation allows it by configuration.]
+- The URL must be https; http is refused (Unit, API). Decided. An installation for development can allow it.
+- A URL that points to an address inside the server's own network (loopback, private ranges, link-local) is refused so that webhooks cannot be used to reach internal services (Unit, API). Decided.
 - A name is required (Unit, API).
 - **Add webhook** says "Webhook added" and the new row appears (E2E).
-- **Cancel** closes without saving (E2E).
+- **Cancel** closes without saving (Unit).
+- Behind **Advanced** are the content types it hears about and one extra header. The header's value is not shown again, and must be typed again when the address moves to another server (Unit, API). Decided.
 
 ```gherkin
 Scenario: Add a build hook
@@ -654,24 +673,24 @@ Scenario: Not a web address
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: `POST /api/v1/projects/{project}/webhooks`. 401, 403, 404, 422 (URL, events, name).
+- Role: project Developer or Admin.
+- API: `GET` and `POST /api/v1/webhooks`. 400 (URL, events, name), 401, 403, 404, 409 (20 webhooks, or no key for secrets on the server).
 - User feedback: button spinner; "Webhook added"; inline field errors; empty state "No webhooks yet. Add one to rebuild a static site when content changes".
-- Activity: `webhook.created` ("added the webhook").
+- Activity: `webhook.created` ("added the webhook"). Waits for M11.
 - Telemetry and errors: `webhook.created` (kind only; no URL, since a URL can hold a secret). Sentry only for unexpected errors.
 - Background work: no for adding; calls are US-R372 and US-R373.
 - PR: resotone 10.
 
 ### US-R331 - Make and show the secret of a Signed JSON webhook
 As a developer, I want the secret of a Signed JSON webhook to be made for me and shown once, so that my receiver can check the signature.
-- For kind **Signed JSON** the dialog has no secret field; Resotone makes a random secret when the webhook is added (Unit, API). [CLARIFY: assumed in the use case; or can the person set their own?]
-- After adding, the dialog shows the secret once with **Copy** and the text "You cannot see this again" (E2E).
-- The secret is stored so that it cannot be shown again (hashed is not enough for signing; stored encrypted) (Integration). [CLARIFY: how secrets are stored at rest.]
-- The list never shows the secret; the row says "Secret set" (E2E).
-- A person can make a new secret for a webhook with **New secret**, which shows it once and stops the old one at once (E2E). [CLARIFY: rotation is not in the use case; without it, a lost secret means deleting the webhook.]
-- The signature scheme is described in the API reference, with the header name and the algorithm (Integration). [CLARIFY: JSON shape, header name, algorithm and timestamp for replay protection are not stated in the use cases (gap).]
-- Secrets never appear in Activity, logs, telemetry or error reports (Unit, Integration).
-- Build hooks have no secret (E2E).
+- For kind **Signed JSON** the dialog has no secret field; Resotone makes a random secret when the webhook is added (Unit, API). Decided. The API also takes one of the caller's own.
+- After adding, a dialog shows the secret once with **Copy** and the text "You cannot see this again" (E2E).
+- The secret is stored so that it cannot be shown again: encrypted with `RESONANS_WEBHOOK_KEY`, since signing needs it (Integration). Decided. Without that key only build hooks can be added.
+- The list never shows the secret; the row says "Secret set" (E2E). One from before without a secret says "Not signed".
+- A person can make a new secret for a webhook with **New secret**, which shows it once and stops the old one at once (Unit, API). Decided.
+- The signature scheme is described in `docs/webhooks.md`, with the header name and the algorithm (Integration). Decided: HMAC-SHA256 over the timestamp and the body.
+- Secrets never appear in logs, telemetry or error reports (Unit, Integration). Waits for M11: the same for Activity.
+- Build hooks have no secret (Unit).
 
 ```gherkin
 Scenario: Secret shown once
@@ -682,23 +701,23 @@ Scenario: Secret shown once
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: secret is returned only in the response of `POST /webhooks` and `POST /webhooks/{id}/secret`. 401, 403, 404.
+- Role: project Developer or Admin.
+- API: secret is returned only in the response of `POST /api/v1/webhooks` and `POST /api/v1/webhooks/{id}/secret`. 401, 403, 404, 409 (`not_signed`: another kind).
 - User feedback: the secret dialog is modal and the Admin must press **Done**; copy failure says "Select and copy the text".
-- Activity: `webhook.created`, `webhook.secret_renewed`.
-- Telemetry and errors: `webhook.secret.shown`, `webhook.secret.renewed`. Never the secret.
+- Activity: `webhook.created`, `webhook.secret_renewed`. Waits for M11.
+- Telemetry and errors: `webhook.secret_renewed`. Never the secret.
 - Background work: no.
 - PR: resotone 10.
 
 ### US-R332 - Edit and delete a webhook
 As a project Admin, I want to change or delete a webhook, so that I can fix an address or stop calls.
-- Each row has a **More** menu with **Edit**, **Disable** or **Enable**, and **Delete** (E2E). [CLARIFY: the prototype has **More** with no actions; the menu items are assumed.]
-- **Edit** opens the Add dialog filled in; the kind cannot be changed after the webhook is created (E2E). [CLARIFY]
-- **Disable** keeps the webhook but sends no calls; the row shows "Off" (API, E2E). [CLARIFY: is a disable switch wanted?]
-- **Delete** asks for confirmation naming the webhook and says that calls stop at once; it removes the webhook (E2E, API).
+- Each row has a **More** menu with **Edit**, **Disable** or **Enable**, and **Delete**, and where it applies **Retry**, **Send a test**, **Show calls** and **New secret** (Unit). Decided.
+- **Edit** opens the Add dialog filled in; the kind cannot be changed after the webhook is created (Unit). Decided.
+- **Disable** keeps the webhook but sends no calls; the row shows "Off" (Unit, API). Decided.
+- **Delete** asks for confirmation naming the webhook and says that calls stop at once; it removes the webhook (Unit, API).
 - Calls already queued for a deleted or disabled webhook are dropped (Integration).
 - The Last call of a deleted webhook is gone with it (Integration).
-- Editing the URL of a webhook clears its failed state until the next call (Integration).
+- Editing the URL of a webhook clears its last call until the next one (Integration).
 
 ```gherkin
 Scenario: Delete a webhook
@@ -714,27 +733,27 @@ Scenario: Fix the address
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin.
-- API: `PATCH /api/v1/projects/{project}/webhooks/{id}`, `DELETE /api/v1/projects/{project}/webhooks/{id}`. 401, 403, 404, 422.
+- Role: project Developer or Admin.
+- API: `PUT` and `DELETE /api/v1/webhooks/{id}`. 400, 401, 403, 404.
 - User feedback: "Webhook saved", "Webhook deleted"; failure keeps the dialog.
-- Activity: `webhook.updated`, `webhook.deleted`.
+- Activity: `webhook.updated`, `webhook.deleted`. Waits for M11.
 - Telemetry and errors: `webhook.updated`, `webhook.deleted`. Sentry only for unexpected errors.
 - Background work: no (queued calls are dropped when the job runs and finds no webhook).
 - PR: resotone 10.
 
 ### US-R333 - Run a build now and see the last call
-As an Admin, developer or publisher, I want to start a build by hand and see how the last call went, so that I know the site is rebuilt.
-- Each webhook row shows **Last call**: a lamp, the HTTP status and when (for example "200 · 2 hours ago") (E2E).
-- A row never called shows "No calls yet" (E2E).
-- A successful call (2xx) has a green lamp; a failed call has a coral lamp (E2E).
-- Build hook rows have **Run now**; Signed JSON rows do not (E2E).
+As an Admin, a developer or a publisher, I want to start a build by hand and see how the last call went, so that I know the site is rebuilt.
+- Each webhook row shows **Last call**: a lamp, the HTTP status and when (for example "200 · 2 hours ago") (Unit, E2E).
+- A row never called shows "No calls yet" (Unit, E2E).
+- A successful call (2xx) has a green lamp; a failed call has a coral lamp (Unit).
+- Build hook rows have **Run now**; Signed JSON rows do not (Unit, API). They have **Send a test**.
 - **Run now** sends the plain POST at once and says "Build started" (E2E, Integration).
-- **Run now** is allowed for Admin, and for Publisher as assumed (API). [CLARIFY: Publisher may run? Use case says Assumed.]
+- **Run now** is allowed for Publisher, Developer and Admin. A Publisher sees of each webhook its name, when it was last called and whether that worked, and nothing else of it: no address, header, secret, error or call (Unit, API, E2E). An API key cannot run a build (API). Decided.
 - **Run now** is not bundled with the one-minute window (Integration).
-- Pressing **Run now** twice within a few seconds sends one call (Integration). [CLARIFY: not stated; avoids double builds.]
-- A failed **Run now** shows "Build hook answered 502" and the lamp turns coral (E2E).
-- The call log is only the last call; no history of calls is kept in the UI (E2E). [CLARIFY: use case says a call log beyond the last call is not designed.]
-- The request timeout for a call is limited, and a timeout counts as a failed call (Unit, Integration). [CLARIFY: the timeout.]
+- Pressing **Run now** twice within ten seconds sends one call, also when two people press it (Integration). Decided.
+- A failed **Run now** says "<name> answered 502" and the lamp turns coral (Unit, Integration).
+- **Show calls** under **More** lists the last 50 calls, kept for 30 days (Unit). Decided: it was there before and stays.
+- A call that is not answered in 10 seconds counts as failed (Unit, Integration). Decided.
 
 ```gherkin
 Scenario: Run now
@@ -750,24 +769,24 @@ Scenario: Service is down
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin (Publisher assumed).
-- API: `POST /api/v1/projects/{project}/webhooks/{id}/run` (202). 401, 403, 404, 409 (webhook is Signed JSON or disabled).
+- Role: project Publisher, Developer or Admin.
+- API: `GET /api/v1/webhook-status` for a Publisher, `POST /api/v1/webhooks/{id}/run` (202). 401, 403, 404, 409 (`not_build_hook`, `disabled`), 429 (`too_soon`: another call by hand was sent a moment ago).
 - User feedback: button spinner; "Build started"; failure text with the status.
-- Activity: `webhook.run` ("started a build").
-- Telemetry and errors: `webhook.run.started`, `webhook.call.ok`, `webhook.call.failed` (status class only). Sentry only for unexpected errors, not for a failing receiver.
-- Background work: yes, calls are sent by the job runner.
+- Activity: `webhook.run` ("started a build"). Waits for M11.
+- Telemetry and errors: `webhook.run`. Sentry only for unexpected errors, not for a failing receiver.
+- Background work: yes, calls are sent from the queue in the database.
 - PR: resotone 10.
 
 ### US-R334 - Handle a failed webhook
 As an Admin or developer, I want to see a failed call and retry it, so that the site does not stay out of date unnoticed.
-- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration).
-- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (E2E).
-- **Retry** sends the call again and says "Build hook sent again" (E2E).
-- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration).
-- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration).
-- The Last call lamp is coral until a call succeeds (E2E).
-- Nobody is sent an email about a failure (E2E). [CLARIFY: notification is not designed; wanted?]
-- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration).
+- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration). Waits for M11.
+- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (E2E). Waits for M11. Until then **Retry** is under **More** on the webhook.
+- **Retry** sends the last call again, with the same id, and says "Build hook sent again" (Unit, API).
+- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). The item waits for M11.
+- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration). Waits for M11.
+- The Last call lamp is coral until a call succeeds (Unit).
+- Nobody is sent an email about a failure (Integration). Decided.
+- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration). Waits for M11.
 
 ```gherkin
 Scenario: Retry a failed build hook
@@ -780,21 +799,21 @@ Scenario: Retry a failed build hook
 
 **Operations** (rules in `platform-standards.md`)
 - Role: project Admin or Publisher sees Waiting; Retry as US-R333.
-- API: `POST /api/v1/projects/{project}/webhooks/{id}/retry` (202). Errors as US-R333.
+- API: `POST /api/v1/webhooks/{id}/retry` (202). 409 (`nothing_failed`, `disabled`), 429 (`too_soon`), and else as US-R333.
 - User feedback: Retry spinner; "Build hook sent again"; the failure stays visible with its status.
-- Activity: `webhook.failed`, `webhook.retried`.
-- Telemetry and errors: `webhook.call.failed`, `webhook.retried`. Sentry only if Resotone's own sender fails, never because the receiver answers an error.
+- Activity: `webhook.failed`, `webhook.retried`. Waits for M11.
+- Telemetry and errors: `webhook.retried`. Sentry only if Resotone's own sender fails, never because the receiver answers an error.
 - Background work: yes.
 - PR: resotone 10, with resotone 11 for Activity.
 
 ### US-R335 - Resotone retries a failed call by itself
 As an Admin, I want failed calls to be tried again automatically within limits, so that a short outage at the build service does not need me.
-- A failed call is tried again a limited number of times with growing waits, then marked failed (Integration). [CLARIFY: the retry policy is not stated. How many tries, what waits, which statuses retry (5xx and timeouts, not 4xx), and whether Retry-After is honoured?]
-- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration).
+- A failed call is tried again a limited number of times with growing waits, then marked failed (Integration). Decided: 8 tries over about half an hour, whatever the status; Retry-After is not read.
+- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration). Waits for M11.
 - Several calls bundled into one are retried as one call (Integration).
-- A manual **Run now** is not retried automatically (Integration). [CLARIFY]
-- The retry limits are the same for all webhooks and are not set by the project (Unit). [CLARIFY: or installation configuration.]
-- The Last call shows the final result of the last attempt and how many tries were made (E2E). [CLARIFY]
+- A manual **Run now** is not retried automatically (Integration). Decided.
+- The retry limits are the same for all webhooks and are not set by the project (Unit). Decided.
+- The Last call shows the result of the last attempt, how many tries were made, and "trying again" while more are to come (Unit, Integration). Decided.
 
 ```gherkin
 Scenario: Short outage
@@ -807,10 +826,10 @@ Scenario: Short outage
 **Operations** (rules in `platform-standards.md`)
 - Role: not user-triggered.
 - API: none; the webhook list reports `attempts` in the last call.
-- User feedback: none until the final result.
-- Activity: `webhook.failed` on the final failure only.
-- Telemetry and errors: `webhook.call.retry` (attempt number, status class). Sentry only for unexpected errors.
-- Background work: yes, retries live in the job runner.
+- User feedback: the Last call.
+- Activity: `webhook.failed` on the final failure only. Waits for M11.
+- Telemetry and errors: the server's log, with the attempt and the status. Sentry only for unexpected errors.
+- Background work: yes, retries live in the queue in the database.
 - PR: resotone 10.
 
 ### US-R336 - Create an API key
@@ -1708,17 +1727,17 @@ Scenario: Old bridge
 ### US-R372 - A build hook rebuilds the site
 As a build service, I want a plain call when content changes, so that a static site is rebuilt.
 - When an event in the hook's list happens (publish, unpublish, delete, draft saved), Resotone sends a plain POST to the deploy-hook URL (Integration).
-- Events within one minute are bundled into one call (Unit, Integration).
-- The call is sent after the window closes, so the first publish waits up to a minute (Integration). [CLARIFY: assumed in the use case. Or sent at once and following events bundled.]
+- Events within one minute are bundled into one call (Integration).
+- The call is sent when the minute ends, so the first publish waits up to a minute (Integration). Decided.
 - A hook that does not list the event gets no call (Integration).
-- The call has an empty body and no secret headers; a note says the URL is itself the secret (API). [CLARIFY: the use case says "a plain POST"; body content is not stated.]
+- The call has an empty body, and its headers name the last of the changes; the URL is itself the secret (Integration). Decided.
 - The result updates **Last call** with the status and time (Integration).
 - A failure follows US-R334 and US-R335.
-- Draft-saved events can be frequent; they are bundled the same way and never send more than one call a minute per hook (Unit).
+- Draft-saved events can be frequent; they are bundled the same way and never send more than one call a minute per hook (Integration).
 - A disabled or deleted hook sends nothing (Integration).
 - Scheduled publish (US-R133) triggers the call at publish time (Integration).
 - Several hooks with the same event each get their own call (Integration).
-- A static site shows the old content until its build finishes (E2E). From US-R374. [CLARIFY: does Studio say that a build is pending?]
+- A static site shows the old content until its build finishes. When a publish starts a build, Studio says so: "The site is built again now, so it can take some minutes before the change is there." (Unit, API). Decided: it does not follow the build, which only the build service knows.
 
 ```gherkin
 Scenario: Three publishes in one minute
@@ -1737,20 +1756,20 @@ Scenario: Event not listed
 - Role: not user-triggered.
 - API: outgoing HTTP POST. Failure statuses follow US-R334.
 - User feedback: the Last call column and Activity.
-- Activity: `webhook.failed` on failure only; successful calls are shown in Last call, not in the feed.
-- Telemetry and errors: `webhook.call.sent`, `webhook.call.bundled` (count). Sentry only for unexpected errors.
-- Background work: yes, a delayed job per hook with a one-minute window.
+- Activity (waits for M11): `webhook.failed` on failure only; successful calls are shown in Last call, not in the feed.
+- Telemetry and errors: the server's log. Sentry only for unexpected errors.
+- Background work: yes, a delayed row per hook in the queue; Postgres holds the minute, also with several servers.
 - PR: resotone 10.
 
 ### US-R373 - A signed JSON webhook informs another system
 As a receiving system, I want a signed JSON message about what changed, so that I can trust it and act on it.
 - On a chosen event Resotone sends a POST with a JSON body describing the change, signed with the webhook's secret (Integration).
-- The body holds the event name, the project id, the time, and what changed (document id, type, slug, locale and status) and no field values (Unit). [CLARIFY: the JSON shape, header name, algorithm (for example HMAC-SHA256), and a timestamp against replays are not stated (gap).]
-- The signature is made over the exact body bytes and a timestamp (Unit, API). [CLARIFY]
+- The body holds the event name, the project id, the time, and what changed (document id, type, slug, locales and status) and no field values (Unit). Decided: the shape is in `docs/webhooks.md`.
+- The signature is made over the exact body bytes and a timestamp (Unit). Decided: HMAC-SHA256.
 - A receiver that checks the signature with the shared secret gets a match (Integration, example in the docs).
-- A wrong signature is the receiver's to ignore; Resotone does nothing about it (API).
-- Each event is sent with its own call, not bundled, so the receiver can revalidate one page (Integration). [CLARIFY: bundling of signed calls is not stated; the use case says only build hooks bundle.]
-- Each call has a unique id so the receiver can ignore repeats (Unit). [CLARIFY]
+- A wrong signature is the receiver's to ignore; Resotone does nothing about it.
+- Each event is sent with its own call, not bundled, so the receiver can revalidate one page (Integration). Decided.
+- Each call has a unique id so the receiver can ignore repeats (Unit). Decided: `Idempotency-Key`.
 - Failures and retries follow US-R334 and US-R335 and keep the same id and body (Integration).
 - A secret that is renewed signs the next calls only (Integration, US-R331).
 
@@ -1771,9 +1790,9 @@ Scenario: Event not chosen
 - Role: not user-triggered.
 - API: outgoing HTTP POST with a signature header.
 - User feedback: Last call column.
-- Activity: `webhook.failed` on failure only.
-- Telemetry and errors: `webhook.call.sent` (kind signed). Never the secret or the body. Sentry only for unexpected errors.
-- Background work: yes, the job runner, with retries.
+- Activity: `webhook.failed` on failure only. Waits for M11.
+- Telemetry and errors: the server's log. Never the secret or the body. Sentry only for unexpected errors.
+- Background work: yes, the queue in the database, with retries.
 - PR: resotone 10.
 
 ### US-R374 - A visitor sees only the published site
@@ -2095,27 +2114,27 @@ Getting started
 8. Is the framework choice kept, and per person or per project? (US-R302)
 
 Project settings
-9. Slugs with special characters when the option is turned off: keep existing ones? (US-R310)
-10. Is a project name unique per organisation? (US-R310)
+9. Slugs with special characters when the option is turned off: keep existing ones? (US-R310) Decided, see the story.
+10. Is a project name unique per organisation? (US-R310) Decided, see the story.
 11. Preview URL without `{path}`: warn or refuse? Editing and removing rows. (US-R311) Decided, see the story.
 12. Where is the preview address picker in the editor, what is the default, and is the choice kept per person? One address: show or hide? (US-R312) Decided, see the story.
-13. Language codes allowed; removing a language with content: hide or delete? (US-R313)
-14. Which wins when both the project and the asset field require alt text? Do media rules have an installation upper bound? (US-R314, US-R386)
-15. Last-Admin rule and self-demotion; default project role of organisation members. (US-R315)
-16. Removing a member: what happens to their drafts and comments? (US-R316)
-17. Invitation without email: copyable link? One invite place or two? (US-R317)
-18. Export: archive format, whether it contains versions, whether it can be imported back, how long the link lives, notification by mail. (US-R318)
-19. Duplicate: what is copied (tags, global settings, languages, preview addresses, media rules) and in which status; who may create projects; keep "Components from another project" too? (US-R319)
-20. Delete: who may delete (Admin or owner), media removal timing, blocking while jobs run, where the deletion is recorded. (US-R320)
-21. What do non-Admin roles see in Project settings: nothing or read-only? (US-R321)
+13. Language codes allowed; removing a language with content: hide or delete? (US-R313) Decided, see the story.
+14. Which wins when both the project and the asset field require alt text? Do media rules have an installation upper bound? (US-R314, US-R386) Decided, see the story.
+15. Last-Admin rule and self-demotion; default project role of organisation members. (US-R315) Decided, see the story.
+16. Removing a member: what happens to their drafts and comments? (US-R316) Decided, see the story.
+17. Invitation without email: copyable link? One invite place or two? (US-R317) Decided, see the story.
+18. Export: archive format, whether it contains versions, whether it can be imported back, how long the link lives, notification by mail. (US-R318) Decided, see the story.
+19. Duplicate: decided in US-R319.
+20. Delete: blocking while jobs run. (US-R320) Decided, see the story; import comes with M13.
+21. What do other roles than Developer and Admin see in Project settings? (US-R321) Decided, see the story.
 
 Webhooks and keys
-22. Which events are on by default; https only or warn; may a webhook point at a private network address? (US-R330)
-23. Signed JSON: own secret or made by Resotone; storage; renewal; JSON shape, header name, algorithm, timestamp, call id. (US-R331, US-R373)
-24. Webhook More menu: Edit, Disable, Delete; can the kind be changed? (US-R332)
-25. Who may Run now (Publisher?); duplicate presses; call timeout; call history beyond the last call. (US-R333)
-26. Failure notification by email? (US-R334)
-27. Retry policy: tries, waits, statuses, Retry-After, scope of the limits. (US-R335)
+22. Which events are on by default; https only or warn; may a webhook point at a private network address? (US-R330) Decided, see the story.
+23. Signed JSON: own secret or made by Resotone; storage; renewal; JSON shape, header name, algorithm, timestamp, call id. (US-R331, US-R373) Decided, see the story.
+24. Webhook More menu: Edit, Disable, Delete; can the kind be changed? (US-R332) Decided, see the story.
+25. May a Publisher run a build? (US-R333) Decided, see the story.
+26. Failure notification by email? (US-R334) Decided, see the story.
+27. Retry policy: tries, waits, statuses, Retry-After, scope of the limits. (US-R335) Decided, see the story.
 28. Answered in US-R336 and US-R337: the dialog asks for a name, an access and an optional end date; the row of a revoked key goes; keys that write are the `rsk_` keys.
 
 Activity and usage
@@ -2147,8 +2166,8 @@ Delivery
 50. Schema shape, version and visibility by key access. (US-R368) Decided, see the story.
 51. Endpoint for a navigation by name; handling of unpublished links; draft globals in preview. (US-R369) Decided, see the story.
 52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371)
-53. When the build-hook call is sent (after the window or at the first event); body content. (US-R372)
-54. Does Studio say that a build is pending? (US-R374) Moved to US-R372.
+53. When the build-hook call is sent (after the window or at the first event); body content. (US-R372) Decided, see the story.
+54. Does Studio say that a build is pending? (US-R372) Decided, see the story.
 
 Installation
 55. Answered 2026-12-27: no Studio screen; the README lists every setting; a change needs a restart. (US-R387)

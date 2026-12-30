@@ -209,6 +209,6 @@ Names and argument schemas are stable; a test fails if they change by accident.
   429 each come back as a message that says what to do. A 429 is retried once after the
   server's `Retry-After` (at most 10 s).
 - **Limits.** A patch holds at most 50 changes; a result is cut at 200 KiB with a notice;
-  an upload is at most 25 MiB; requests are answered one at a time, in order.
+  an upload is at most what the project allows (Project settings > Media); requests are answered one at a time, in order.
 - **Transport.** stdio only. An HTTP transport, for an agent that cannot start a local
   process, is not part of this version.
