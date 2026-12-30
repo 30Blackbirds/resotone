@@ -1962,10 +1962,9 @@ Please do not open a public issue for a vulnerability. Use GitHub's
 
 ## Copyright and license
 
-Copyright (C) 2026 The Resonans Authors. Published by **30blackbirds**, the trading name of
-Asp Productions ApS (CVR 36708077, Denmark). Licensed under the
-[GNU AGPL-3.0](LICENSE) — [NOTICE](NOTICE) says why the holder is the authors and not the
-company.
+Copyright (C) 2026 The Resonans Authors. Published by **30blackbirds**; the company behind it
+is to be incorporated. Licensed under the [GNU AGPL-3.0](LICENSE) — [NOTICE](NOTICE) says why
+the holder is the authors.
 
 If you modify Resotone and offer it to users over a network, §13 says those users are
 entitled to your source. Set `RESONANS_SOURCE_URL` to your repository and `/healthz` will
