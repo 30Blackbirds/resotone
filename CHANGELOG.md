@@ -1,3 +1,18 @@
+# [5.18.0](https://github.com/30blackbirds/resotone/compare/v5.17.0...v5.18.0) (2026-12-30)
+
+
+### Features
+
+* add project settings, project export and duplication ([748c2ac](https://github.com/30blackbirds/resotone/commit/748c2ac56dbfa863da21e7b111fe730519441b7f))
+* **studio:** give each page of project settings its own address and Save ([e2a19fe](https://github.com/30blackbirds/resotone/commit/e2a19fe41d71b178ca71476ee43d639cac0d806a))
+
+
+### ACTION REQUIRED
+
+* run resotone migrate (0058, 0059 and 0060).
+* set RESONANS_WEBHOOK_KEY; without it no new signed webhook can be added.
+* with several servers, duplicate no project until all run this version.
+
 # [5.17.0](https://github.com/30blackbirds/resotone/compare/v5.16.0...v5.17.0) (2026-12-30)
 
 
