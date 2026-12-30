@@ -1,3 +1,23 @@
+# [5.15.0](https://github.com/30blackbirds/resotone/compare/v5.14.0...v5.15.0) (2026-12-30)
+
+
+### Bug Fixes
+
+* **studio:** take the stray line off the link picker's active tab ([31bbbbf](https://github.com/30blackbirds/resotone/commit/31bbbbf55c3bd1caaf149d12e22156ca53476237))
+
+
+### Features
+
+* **lists:** delete a used value, rename a used list and preview a CSV import ([48c758f](https://github.com/30blackbirds/resotone/commit/48c758fc8acb94e2fda63cbb51f37a35f6638492))
+* **studio:** lists and tags as designed, and a page tree filter by several tags ([592f9e5](https://github.com/30blackbirds/resotone/commit/592f9e50b874c62cffd94dd5c56d3541e9c3f25a))
+
+
+### ACTION REQUIRED
+
+* **lists:** only if a script uses the lists API: the 409 for a used value
+has its counts in "use", an empty CSV cell keeps the name, and a used list can
+be renamed.
+
 # [5.14.0](https://github.com/30blackbirds/resotone/compare/v5.13.0...v5.14.0) (2026-12-30)
 
 
