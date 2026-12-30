@@ -27,7 +27,7 @@ export const subject = (world: World): Subject => {
 
 export const NEW_TITLE = album(3).title
 const TYPED = text(0)
-const SUMMARY = text(5)
+export const SUMMARY = text(5)
 const TYPED_LATER = text(1)
 
 // --- Arranging the project ------------------------------------------------------

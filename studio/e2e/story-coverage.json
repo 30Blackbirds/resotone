@@ -18,6 +18,10 @@
       "US-R113 @AC-4", "US-R118 @AC-1", "US-R118 @AC-2", "US-R118 @AC-5", "US-R118 @AC-6", "US-R118 @AC-7", "US-R120 @AC-2", "US-R120 @AC-4", "US-R120 @AC-5", "US-R120 @AC-6", "US-R121 @AC-6", "US-R122 @AC-1", "US-R122 @AC-6", "US-R235 @AC-1", "US-R235 @AC-5", "US-R235 @AC-6"
     ],
     "Finding pages by tag": ["US-R127 @AC-2", "US-R127 @AC-3", "US-R262 @AC-1", "US-R262 @AC-2", "US-R262 @AC-3", "US-R262 @AC-4"],
+    "Seeing the draft on the site": [
+      "US-R311 @AC-2", "US-R311 @AC-6", "US-R311 @AC-7", "US-R312 @AC-1", "US-R312 @AC-2", "US-R312 @AC-4",
+      "US-R367 @AC-1", "US-R367 @AC-4", "US-R367 @AC-7", "US-R367 @AC-8", "US-R375 @AC-5"
+    ],
     "Comments": ["US-R128 @AC-1", "US-R128 @AC-3", "US-R128 @AC-5", "US-R128 @AC-6", "US-R128 @AC-13"],
     "Review and approval": ["US-R165 @AC-2", "US-R165 @AC-3", "US-R165 @AC-4", "US-R166 @AC-4", "US-R168 @AC-3", "US-R168 @AC-5"],
     "Folders and addresses": ["US-R110 @AC-3", "US-R110 @AC-12", "US-R110 @AC-13", "US-R123 @AC-10", "US-R126 @AC-2", "US-R126 @AC-3"],

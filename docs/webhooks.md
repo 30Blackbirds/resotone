@@ -402,8 +402,8 @@ mechanism that already exists, and a site opts into it by itself:
    `no-store`.
 3. A wrong document or a changed token is refused.
 
-The Studio does this for you when a preview URL is set under Settings: it opens the site's
-preview page with `{token}` filled in. The server needs `RESONANS_PREVIEW_SECRET`. A preview
+The Studio does this for you when a preview address is set under **Project settings > Preview**:
+it opens the site's preview page with `{token}` filled in. The server needs `RESONANS_PREVIEW_SECRET`. A preview
 token is for a person looking at a draft; do not use it in a build.
 
 The **JSON** tab of the editor shows what the delivery API returns. For **Draft** that is what a

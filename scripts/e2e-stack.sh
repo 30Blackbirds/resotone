@@ -165,7 +165,8 @@ up() {
     RESONANS_ALLOW_INSECURE_JWKS=1)
   local mail_api=(RESONANS_SMTP_HOST=127.0.0.1 RESONANS_SMTP_PORT="$E2E_FAKE_SMTP_PORT" RESONANS_SMTP_SECURITY=none
     RESONANS_MAIL_FROM=studio@e2e.test RESONANS_MAIL_POLL=200ms)
-  api api "$E2E_API_PORT" resotone_e2e "$E2E_STUDIO_PORT" "${mail_api[@]}" "${sso_api[@]}"
+  api api "$E2E_API_PORT" resotone_e2e "$E2E_STUDIO_PORT" "${mail_api[@]}" "${sso_api[@]}" \
+    RESONANS_PREVIEW_SECRET="$(secret)"
   api api-bare "$E2E_API_BARE_PORT" resotone_e2e_bare "$E2E_STUDIO_BARE_PORT"
   api api-strict "$E2E_API_STRICT_PORT" resotone_e2e_strict "$E2E_STUDIO_STRICT_PORT" "${mail_api[@]}" "${sso_api[@]}" \
     RESONANS_SECOND_STEP_REQUIRED=1 RESONANS_SECOND_STEP_METHOD_CLAIM=amr RESONANS_SECOND_STEP_METHODS=otp
