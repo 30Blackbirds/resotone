@@ -51,7 +51,8 @@ const who = (id?: string) => props.members.find((m) => m.id === id)?.name || t('
 <template>
   <section class="hp" :aria-label="t('History')">
     <p v-if="failed" class="hp__empty">{{ t('Could not load the history') }}</p>
-    <ol class="hp__list">
+    <p v-else-if="!loading && !entries.length" class="hp__empty">{{ t('No history yet') }}</p>
+    <ol v-if="entries.length" class="hp__list">
       <li v-for="e in entries" :key="e.version" class="hp__row" :class="{ 'hp__row--on': e.version === compared }" :aria-current="e.version === compared || undefined">
         <div class="hp__entry">
           <p class="hp__what"><strong>{{ actionLabel(t, e.action) }}</strong> · {{ who(e.editor) }}</p>

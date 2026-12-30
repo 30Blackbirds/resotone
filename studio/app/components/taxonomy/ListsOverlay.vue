@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // The Lists overlay (US-R250 to US-R258), self-contained so the shell can host
-// it wherever it opens overlays. Every decision lives in useLists.ts, which is
-// tested; this file only wires grundtone controls to it.
+// it wherever it opens overlays: the lists, and the values of the open one. Each
+// change has a dialog of its own beside this file.
 //
-// The API refuses rather than loses data: a list used by a field, or a value
-// held by documents, cannot be deleted or renamed, and the refusal is shown
-// as it comes (taxonomyRefusal).
+// The API refuses rather than loses data: a list that a field uses cannot be
+// deleted, and a value that documents use only after a question.
 import { downloadBlob } from '@grundtone/utils'
 import {
   GTAlert,
@@ -13,10 +12,7 @@ import {
   GTCluster,
   GTConfirmDialog,
   GTEmptyState,
-  GTFileUpload,
   GTIcon,
-  GTInput,
-  GTModal,
   GTOverflowMenu,
   GTPagination,
   GTSearchField,
@@ -25,18 +21,17 @@ import {
   GTTable,
   useToast,
 } from '@grundtone/vue'
-import type { OverflowMenuItem } from '@grundtone/vue'
-import {
-  entryLanguages,
-  entryName,
-  PAGE_SIZE,
-  taxonomyRefusal,
-  useLists,
-  validListName,
-} from '~/composables/useLists'
-import type { FieldRef, List, ListEntry } from '~/composables/useLists'
-import { uploadTexts } from '~/utils/grundtoneTexts'
-import { listName } from '~/utils/names'
+import type { OverflowMenuGroup, OverflowMenuItem } from '@grundtone/vue'
+import DeleteValueDialog from '~/components/taxonomy/DeleteValueDialog.vue'
+import FieldLink from '~/components/taxonomy/FieldLink.vue'
+import ImportDialog from '~/components/taxonomy/ImportDialog.vue'
+import ListDialog from '~/components/taxonomy/ListDialog.vue'
+import ValueDialog from '~/components/taxonomy/ValueDialog.vue'
+import { useContentLanguages } from '~/composables/useContentLanguages'
+import { entryName, PAGE_SIZE, refName, taxonomyRefusal, useLists } from '~/composables/useLists'
+import type { EntryUse, FieldRef, List, ListEntry } from '~/composables/useLists'
+import { defaultLabel } from '~/utils/components'
+import { tabLabel } from '~/utils/names'
 
 const props = withDefaults(
   // heading: false when the host's frame already titles it (the shell's overlay).
@@ -47,6 +42,7 @@ const props = withDefaults(
 const { t } = useT()
 const toast = useToast()
 const api = useLists()
+const { languages, main, load: loadLanguages } = useContentLanguages()
 const refusal = (e: unknown) => taxonomyRefusal(t, e)
 
 const lists = ref<List[]>([])
@@ -115,11 +111,6 @@ const page = computed({
   },
 })
 
-const languages = computed(() => {
-  const own = current.value?.languages?.length ? current.value.languages : entryLanguages(entries.value)
-  return [...own].sort()
-})
-
 const entryColumns = computed(() => [
   { key: 'value', label: t('Value') },
   ...languages.value.map((l) => ({ key: `name_${l}`, label: t('Name ({lang})', { lang: l }) })),
@@ -133,233 +124,46 @@ const entryRows = computed(() =>
   })),
 )
 
-// --- New and renamed lists ---------------------------------------------------
+// --- The list ------------------------------------------------------------------
 
-const form = reactive({ open: false, editing: null as List | null, label: '', name: '', nameTouched: false, error: '', busy: false })
+const listDialog = reactive({ open: false, list: null as List | null })
+const askList = (list: List | null) => Object.assign(listDialog, { open: true, list })
 
-function startCreate() {
-  Object.assign(form, { open: true, editing: null, label: '', name: '', nameTouched: false, error: '' })
+async function listSaved(saved: List) {
+  const renamed = saved.id === current.value?.id
+  if (renamed) current.value = saved
+  await loadLists()
+  if (!renamed) await open(saved)
 }
 
-function startRename(list: List) {
-  Object.assign(form, { open: true, editing: list, label: list.label, name: list.name, nameTouched: true, error: '' })
-}
-
-watch(
-  () => form.label,
-  (label) => {
-    if (!form.nameTouched) form.name = listName(label)
-  },
-)
-
-const nameError = computed(() =>
-  form.name && !validListName(form.name)
-    ? t('Lower-case letters, digits and _; starts with a letter.')
-    : '',
-)
-
-async function saveList() {
-  if (!form.label.trim() || !validListName(form.name)) {
-    form.error = t('Give the list a label and a technical name.')
-    return
-  }
-  form.busy = true
-  form.error = ''
+const deleting = reactive({ open: false, list: null as List | null, busy: false })
+async function deleteList() {
+  const list = deleting.list!
+  deleting.busy = true
   try {
-    if (form.editing) {
-      const change: { name?: string; label?: string } = { label: form.label }
-      if (form.name !== form.editing.name) change.name = form.name
-      const saved = await api.rename(form.editing.name, change)
-      if (current.value?.id === saved.id) current.value = saved
-      toast.success(t('List saved'))
-    } else {
-      const created = await api.create(form.name, form.label)
-      toast.success(t('List created'))
-      await loadLists()
-      form.open = false
-      return open(created)
-    }
-    form.open = false
+    await api.remove(list.name)
+    if (current.value?.id === list.id) current.value = null
+    toast.success(t('List deleted'))
     await loadLists()
   } catch (e) {
-    form.error = refusal(e)
-  } finally {
-    form.busy = false
-  }
-}
-
-// --- Deleting ----------------------------------------------------------------
-
-const confirm = reactive({ open: false, title: '', message: '', busy: false, run: async () => {} })
-
-function ask(title: string, message: string, run: () => Promise<void>) {
-  Object.assign(confirm, { open: true, title, message, busy: false, run })
-}
-
-async function confirmed() {
-  confirm.busy = true
-  try {
-    await confirm.run()
-    confirm.open = false
-  } catch (e) {
-    confirm.open = false
     toast.error(refusal(e))
   } finally {
-    confirm.busy = false
+    Object.assign(deleting, { open: false, busy: false })
   }
-}
-
-function askDeleteList(list: List) {
-  ask(
-    t('Delete the list {label}?', { label: list.label }),
-    t('Its {n} values go with it. A list that a field uses cannot be deleted.', { n: list.entries }),
-    async () => {
-      await api.remove(list.name)
-      if (current.value?.id === list.id) current.value = null
-      toast.success(t('List deleted'))
-      await loadLists()
-    },
-  )
-}
-
-function askDeleteEntry(e: ListEntry) {
-  ask(
-    t('Delete the value {value}?', { value: e.value }),
-    t('A value that documents use cannot be deleted.'),
-    async () => {
-      await api.removeEntry(current.value!.name, e.value)
-      toast.success(t('Value deleted'))
-      await afterEntryChange()
-    },
-  )
-}
-
-async function afterEntryChange() {
-  await Promise.all([loadEntries(), loadLists()])
-  current.value = lists.value.find((l) => l.id === current.value?.id) ?? current.value
-}
-
-// --- Entries -----------------------------------------------------------------
-
-const entry = reactive({
-  open: false,
-  editing: null as ListEntry | null,
-  value: '',
-  names: {} as Record<string, string>,
-  newLang: '',
-  error: '',
-  busy: false,
-})
-
-function startEntry(e?: ListEntry) {
-  Object.assign(entry, {
-    open: true,
-    editing: e ?? null,
-    value: e?.value ?? '',
-    names: Object.fromEntries(languages.value.map((l) => [l, e?.names[l] ?? ''])),
-    newLang: '',
-    error: '',
-  })
-}
-
-function addLanguage() {
-  const l = entry.newLang.trim().toLowerCase()
-  if (l && !(l in entry.names)) entry.names[l] = ''
-  entry.newLang = ''
-}
-
-async function saveEntry() {
-  const value = entry.value.trim()
-  if (!value) {
-    entry.error = t('A value is required.')
-    return
-  }
-  const names = Object.fromEntries(Object.entries(entry.names).filter(([, v]) => v.trim()))
-  entry.busy = true
-  entry.error = ''
-  try {
-    const list = current.value!.name
-    if (entry.editing) {
-      const change: { value?: string; names?: Record<string, string> } = { names }
-      if (value !== entry.editing.value) change.value = value
-      await api.updateEntry(list, entry.editing.value, change)
-    } else {
-      await api.addEntries(list, [{ value, names }])
-    }
-    entry.open = false
-    toast.success(t('Value saved'))
-    await afterEntryChange()
-  } catch (e) {
-    entry.error = refusal(e)
-  } finally {
-    entry.busy = false
-  }
-}
-
-async function move(e: ListEntry, by: number) {
-  try {
-    await api.moveEntry(current.value!.name, e.value, Math.max(1, e.position + by))
-    await loadEntries()
-  } catch (err) {
-    toast.error(refusal(err))
-  }
-}
-
-function entryMenu(e: ListEntry): OverflowMenuItem[] {
-  return [
-    { label: t('Edit'), value: 'edit' },
-    { label: t('Move up'), value: 'up', disabled: e.position <= 1 },
-    { label: t('Move down'), value: 'down', disabled: e.position >= (current.value?.entries ?? 0) },
-    { label: t('Delete'), value: 'delete', danger: true },
-  ]
-}
-
-function onEntryMenu(e: ListEntry, item: OverflowMenuItem) {
-  if (item.value === 'edit') startEntry(e)
-  else if (item.value === 'up') move(e, -1)
-  else if (item.value === 'down') move(e, 1)
-  else if (item.value === 'delete') askDeleteEntry(e)
 }
 
 // Rename and Delete are not in the prototype's header; they sit in its menu.
-function listMenu(): OverflowMenuItem[] {
-  return [
-    { label: t('Rename'), value: 'rename' },
-    { label: t('Delete'), value: 'delete', danger: true },
-  ]
-}
+const listMenu = (): OverflowMenuItem[] => [
+  { label: t('Rename'), value: 'rename' },
+  { label: t('Delete'), value: 'delete', danger: true },
+]
 
 function onListMenu(list: List, item: OverflowMenuItem) {
-  if (item.value === 'rename') startRename(list)
-  else if (item.value === 'delete') askDeleteList(list)
+  if (item.value === 'rename') askList(list)
+  else if (item.value === 'delete') Object.assign(deleting, { open: true, list })
 }
 
-// --- CSV ---------------------------------------------------------------------
-
-const csv = reactive({ open: false, file: null as File | null, error: '', busy: false })
-
-function startImport() {
-  Object.assign(csv, { open: true, file: null, error: '' })
-}
-
-async function runImport() {
-  if (!csv.file) {
-    csv.error = t('Choose a CSV file.')
-    return
-  }
-  csv.busy = true
-  csv.error = ''
-  try {
-    const res = await api.importCSV(current.value!.name, csv.file)
-    csv.open = false
-    toast.success(t('{added} added, {updated} updated', { added: res.added, updated: res.updated }))
-    await afterEntryChange()
-  } catch (e) {
-    csv.error = refusal(e)
-  } finally {
-    csv.busy = false
-  }
-}
+const importing = ref(false)
 
 async function runExport() {
   try {
@@ -370,10 +174,66 @@ async function runExport() {
   }
 }
 
-const asEntry = (row: Record<string, unknown>) => row as unknown as ListEntry
-const fieldRefs = computed(() => usage.value.map((f) => `${f.component}.${f.field}`).join(', '))
+// --- Its values ----------------------------------------------------------------
 
-onMounted(loadLists)
+async function afterEntryChange() {
+  await Promise.all([loadEntries(), loadLists()])
+  current.value = lists.value.find((l) => l.id === current.value?.id) ?? current.value
+}
+
+/** The value a dialog is about, and who uses it. */
+const about = reactive({ editing: false, deleting: false, entry: null as ListEntry | null, use: null as EntryUse | null })
+const addValue = () => Object.assign(about, { editing: true, entry: null, use: null })
+/** What can be done to a value depends on who uses it, so that is read first. */
+async function ask(what: 'editing' | 'deleting', entry: ListEntry) {
+  try {
+    Object.assign(about, { entry, use: await api.entryUse(current.value!.name, entry.value), [what]: true })
+  } catch (e) {
+    toast.error(refusal(e))
+  }
+}
+
+/** The place of the last value; the API counts from 0. */
+const last = computed(() => (current.value?.entries ?? 0) - 1)
+
+async function move(e: ListEntry, to: number) {
+  try {
+    await api.moveEntry(current.value!.name, e.value, to)
+    await loadEntries()
+  } catch (err) {
+    toast.error(refusal(err))
+  }
+}
+
+function entryMenu(e: ListEntry): OverflowMenuGroup[] {
+  const first = e.position <= 0 && { disabled: true, hint: t('Already first') }
+  const end = e.position >= last.value && { disabled: true, hint: t('Already last') }
+  return [
+    {
+      items: [
+        { label: t('Edit'), value: 'edit' },
+        { label: t('Move to top'), value: 'top', ...first },
+        { label: t('Move up'), value: 'up', ...first },
+        { label: t('Move down'), value: 'down', ...end },
+        { label: t('Move to end'), value: 'end', ...end },
+      ],
+    },
+    { items: [{ label: t('Delete'), value: 'delete', danger: true }] },
+  ]
+}
+
+function onEntryMenu(e: ListEntry, item: OverflowMenuItem) {
+  const to: Record<string, number> = { top: 0, up: e.position - 1, down: e.position + 1, end: last.value }
+  if (item.value === 'edit') void ask('editing', e)
+  else if (item.value === 'delete') void ask('deleting', e)
+  else if (item.value && item.value in to) void move(e, to[item.value]!)
+}
+
+const asEntry = (row: Record<string, unknown>) => row as unknown as ListEntry
+/** What editors know a field by: "Release, Genre". */
+const says = (f: FieldRef) => `${tabLabel(f.component)}, ${f.label || defaultLabel(f.field.split('.').at(-1)!)}`
+
+onMounted(() => Promise.all([loadLists(), loadLanguages()]))
 </script>
 
 <template>
@@ -383,7 +243,7 @@ onMounted(loadLists)
         <h2 v-if="props.heading" class="lo__title">{{ t('Lists') }}</h2>
         <p class="lo__lede">{{ t('Shared values, such as genres or venues, that option fields choose from.') }}</p>
       </div>
-      <GTButton v-if="props.canEdit" variant="primary" @click="startCreate">{{ t('New list') }}</GTButton>
+      <GTButton v-if="props.canEdit && lists.length" variant="primary" @click="askList(null)">{{ t('New list') }}</GTButton>
     </GTCluster>
 
     <GTAlert v-if="loadError" variant="error" role="alert">{{ loadError }}</GTAlert>
@@ -393,7 +253,9 @@ onMounted(loadLists)
       :heading-level="3"
       :title="t('No lists yet')"
       :text="t('Create a list, then let an option field take its choices from it.')"
-    />
+    >
+      <GTButton v-if="props.canEdit" variant="primary" @click="askList(null)">{{ t('New list') }}</GTButton>
+    </GTEmptyState>
 
     <div v-else class="lo__two">
       <nav class="lo__side" :aria-label="t('Lists')">
@@ -417,7 +279,7 @@ onMounted(loadLists)
           <h3 class="lo__title">{{ current.label }}</h3>
           <code class="lo__muted">{{ current.name }}</code>
           <span class="lo__sp" />
-          <GTButton v-if="props.canEdit" variant="outlined" size="sm" @click="startImport">{{ t('Import CSV') }}</GTButton>
+          <GTButton v-if="props.canEdit" variant="outlined" size="sm" @click="importing = true">{{ t('Import CSV') }}</GTButton>
           <GTButton variant="outlined" size="sm" @click="runExport">{{ t('Export CSV') }}</GTButton>
           <GTOverflowMenu v-if="props.canEdit" :items="listMenu()" align="right" :aria-label="t('Actions for {name}', { name: current.label })" @select="onListMenu(current, $event)" />
         </GTCluster>
@@ -441,12 +303,15 @@ onMounted(loadLists)
         />
         <GTTable v-else :columns="entryColumns" :rows="entryRows" :caption="current.label" density="compact">
           <template #cell-value="{ row }">
-            <span :title="entryName(asEntry(row), props.locale)"><code>{{ row.value }}</code></span>
+            <span :title="entryName(asEntry(row), props.locale, main)"><code>{{ row.value }}</code></span>
+          </template>
+          <template v-for="l in languages" :key="l" #[`cell-name_${l}`]="{ value }">
+            <template v-if="value">{{ value }}</template><span v-else class="lo__muted">{{ t('No name') }}</span>
           </template>
           <template #cell-actions="{ row }">
             <GTOverflowMenu
               v-if="props.canEdit"
-              :items="entryMenu(asEntry(row))"
+              :groups="entryMenu(asEntry(row))"
               align="right"
               :aria-label="t('Actions for {name}', { name: String(row.value) })"
               @select="onEntryMenu(asEntry(row), $event)"
@@ -466,95 +331,32 @@ onMounted(loadLists)
         >
           {{ t('{from}–{to} of {total}', range) }}
         </GTPagination>
-        <button v-if="props.canEdit" type="button" class="rz-addrow" @click="startEntry()"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add value') }}</button>
-        <p class="lo__used">
-          <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ usage.length ? t('Used by {fields}', { fields: fieldRefs }) : t('No field uses this list yet.') }}
-        </p>
+        <button v-if="props.canEdit" type="button" class="rz-addrow" @click="addValue"><GTIcon name="plus" size="sm" aria-hidden="true" />{{ t('Add value') }}</button>
+        <section class="lo__used" :aria-label="t('Used by')">
+          <h4 v-if="usage.length" class="lo__by">{{ t('Used by') }}</h4>
+          <ul v-if="usage.length">
+            <li v-for="f in usage" :key="refName(f)"><FieldLink :field="f" /> <span class="lo__muted">{{ says(f) }}</span></li>
+          </ul>
+          <p v-else class="lo__muted">{{ t('No field uses this list yet.') }}</p>
+        </section>
       </GTStack>
     </div>
 
-    <GTModal v-model:open="form.open" :title="form.editing ? t('Rename list') : t('New list')">
-      <GTStack as="form" @submit.prevent="saveList">
-        <GTAlert v-if="form.error" variant="error" role="alert">{{ form.error }}</GTAlert>
-        <GTInput v-model="form.label" :label="t('Label')" name="label" block required />
-        <GTInput
-          v-model="form.name"
-          :label="t('Technical name')"
-          name="name"
-          block
-          required
-          :help-text="t('Fields refer to the list by this name.')"
-          :error-text="nameError"
-          @input="form.nameTouched = true"
-        />
-      </GTStack>
-      <template #footer>
-        <GTButton variant="outlined" @click="form.open = false">{{ t('Cancel') }}</GTButton>
-        <GTButton variant="primary" :loading="form.busy" @click="saveList">{{ t('Save') }}</GTButton>
-      </template>
-    </GTModal>
-
-    <GTModal v-model:open="entry.open" :title="entry.editing ? t('Edit value') : t('Add value')">
-      <GTStack as="form" @submit.prevent="saveEntry">
-        <GTAlert v-if="entry.error" variant="error" role="alert">{{ entry.error }}</GTAlert>
-        <GTInput
-          v-model="entry.value"
-          :label="t('Value')"
-          name="value"
-          block
-          required
-          :help-text="t('What documents store. Changing it is refused while documents use it.')"
-        />
-        <GTInput
-          v-for="(_, lang) in entry.names"
-          :key="lang"
-          v-model="entry.names[lang]"
-          :label="t('Name ({lang})', { lang })"
-          :name="`name-${lang}`"
-          block
-        />
-        <GTCluster gap="sm" align="end">
-          <GTInput v-model="entry.newLang" :label="t('Add a language')" name="new-lang" placeholder="da" />
-          <GTButton variant="outlined" size="sm" @click="addLanguage">{{ t('Add') }}</GTButton>
-        </GTCluster>
-      </GTStack>
-      <template #footer>
-        <GTButton variant="outlined" @click="entry.open = false">{{ t('Cancel') }}</GTButton>
-        <GTButton variant="primary" :loading="entry.busy" @click="saveEntry">{{ t('Save') }}</GTButton>
-      </template>
-    </GTModal>
-
-    <GTModal v-model:open="csv.open" :title="t('Import CSV')">
-      <GTStack>
-        <GTAlert v-if="csv.error" variant="error" role="alert">{{ csv.error }}</GTAlert>
-        <p class="lo__lede">
-          {{ t('The first column is the value; the others are names, one language per column (da, en …). New values are added, known values get the names from the file. Nothing is deleted.') }}
-        </p>
-        <GTFileUpload
-          :label="t('CSV file')"
-          :help-text="t('At most 5,000 rows and 1 MB. Comma or semicolon.')"
-          v-bind="uploadTexts(t, locale)"
-          accept=".csv,text/csv"
-          :max-size="1048576"
-          @change="csv.file = $event[0] ?? null"
-          @error="csv.error = $event"
-        />
-      </GTStack>
-      <template #footer>
-        <GTButton variant="outlined" @click="csv.open = false">{{ t('Cancel') }}</GTButton>
-        <GTButton variant="primary" :loading="csv.busy" @click="runImport">{{ t('Import') }}</GTButton>
-      </template>
-    </GTModal>
-
+    <ListDialog v-model:open="listDialog.open" :list="listDialog.list" :fields="listDialog.list ? usage : []" @saved="listSaved" />
+    <template v-if="current">
+      <ValueDialog v-model:open="about.editing" :list="current.name" :entry="about.entry" :use="about.use" :languages="languages" @saved="afterEntryChange" />
+      <DeleteValueDialog v-if="about.entry && about.use" v-model:open="about.deleting" :list="current.name" :entry="about.entry" :use="about.use" :fields="usage" @deleted="afterEntryChange" />
+      <ImportDialog v-model:open="importing" :list="current" @imported="afterEntryChange" />
+    </template>
     <GTConfirmDialog
-      v-model:open="confirm.open"
-      :title="confirm.title"
-      :message="confirm.message"
+      v-model:open="deleting.open"
+      :title="t('Delete the list {label}?', { label: deleting.list?.label ?? '' })"
+      :message="t('Its {n} values go with it. A list that a field uses cannot be deleted.', { n: deleting.list?.entries ?? 0 })"
       :confirm-label="t('Delete')"
       :cancel-label="t('Cancel')"
-      :loading="confirm.busy"
+      :loading="deleting.busy"
       destructive
-      @confirm="confirmed"
+      @confirm="deleteList"
     />
   </GTStack>
 </template>
@@ -632,13 +434,20 @@ onMounted(loadLists)
   outline: 2px solid var(--rz-focus);
   outline-offset: 1px;
 }
-.lo__used {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.lo__used ul,
+.lo__used p {
+  display: grid;
+  gap: 4px;
   margin: 0;
-  color: var(--rz-text-muted);
-  font-size: 0.92em;
+  padding: 0;
+  list-style: none;
+}
+.lo__used li {
+  overflow-wrap: anywhere;
+}
+.lo__by {
+  margin: 0 0 4px;
+  font-size: 13px;
 }
 @media (max-width: 720px) {
   .lo__two {

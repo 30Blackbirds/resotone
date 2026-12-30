@@ -153,7 +153,7 @@ describe('US-R168: what is listed', () => {
 describe('US-R168 AC-9: compared with', () => {
   it('has the published page and the versions, without the one that is saved now', async () => {
     await open(side(card('c1')))
-    expect([...select().element.options].map((o) => o.text).filter((o) => o !== 'Compared with')).toEqual([expect.stringMatching(/^Published, 26 Dec 2026/), expect.stringMatching(/^Version 11, saved 26 Dec 2026/), expect.stringMatching(/^Version 10, saved/)])
+    expect([...select().element.options].map((o) => o.text).filter((o) => o !== 'Compared with')).toEqual([expect.stringMatching(/^Published, 26 Dec 2026/), expect.stringMatching(/^Version 11, edited 26 Dec 2026/), expect.stringMatching(/^Version 10, edited/)])
     expect(select().element.value).toBe('published')
     await select().setValue('11')
     expect(w.emitted('update:version')).toEqual([[11]])
@@ -224,6 +224,15 @@ describe('US-R168 AC-10: when there is nothing to list', () => {
     expect(w.find('[role="alert"]').exists()).toBe(false)
     expect(count()).toBe('No changes')
   })
+})
+
+it('US-R137 AC-7: History says when there is none yet', async () => {
+  const HistoryPanel = (await import('./HistoryPanel.vue')).default
+  api.editor.history.mockResolvedValue([])
+  w = mount(HistoryPanel, { props: { documentId: 'd1', version: 1, members: [], canEdit: true }, global: { plugins: [plugins] } })
+  expect(w.text()).not.toContain('No history yet')
+  await flushPromises()
+  expect(w.text()).toBe('No history yet')
 })
 
 describe('US-R168 AC-9: Compare in History', async () => {

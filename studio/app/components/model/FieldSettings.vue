@@ -10,6 +10,7 @@ import { conditionChoices, groupChoices, titleState, type DraftField } from '~/u
 import { useContentLanguages } from '~/composables/useContentLanguages'
 import { useTimeZone } from '~/composables/useTimeZone'
 import ZoneNote from '~/components/editor/ZoneNote.vue'
+import ChoiceSearch from '~/components/ChoiceSearch.vue'
 import ChoiceRows from '~/components/model/ChoiceRows.vue'
 import { defaultLabel, fieldLabel, type FieldTypeInfo, type ModelComponent } from '~/utils/components'
 import { groupLabel, groupOf } from '~/utils/fieldLayout'
@@ -127,7 +128,6 @@ const displays = computed(() => [
   { value: 'dropdown', label: t('Dropdown') },
   f.value.multiple ? { value: 'checkboxes', label: t('Checkboxes') } : { value: 'radio', label: t('Radio buttons') },
 ])
-const { choices } = useChoices(() => f.value, locale)
 
 const FURTHER: FieldType[] = ['string', 'text', 'richtext', 'number', 'date', 'asset', 'enum', 'link', 'reference', 'blocks', 'component', 'mediaEmbed']
 
@@ -141,6 +141,7 @@ const defaultText = computed(() => {
   if (d && typeof d === 'object' && !Array.isArray(d)) return text(Object.values(d)[0])
   return text(Array.isArray(d) ? d[0] : d)
 })
+const { choices, many, isGone, nameOf, find } = useChoices(() => f.value, locale, () => (f.value.list && defaultText.value ? [defaultText.value] : []))
 /** What was typed as the field stores it; nothing typed is no default. */
 function asDefault(v: string, f: Pick<Field, 'type' | 'i18n' | 'multiple'>): unknown {
   if (v.trim() === '') return undefined
@@ -154,6 +155,9 @@ const setDefault = (v: string) => change({ default: asDefault(v, f.value) })
 const setShape = (c: Partial<Field>) => change({ ...c, default: asDefault(defaultText.value, { ...f.value, ...c }) })
 /** One file has no fewest and no most, so they go with Several files. */
 const setSeveral = (on: boolean) => change({ multiple: on, ...(!on && { minItems: undefined, maxItems: undefined }) })
+/** The default when it was deleted from the list. */
+const goneDefault = computed(() => (f.value.type === 'enum' && f.value.list && defaultText.value && isGone(defaultText.value) ? defaultText.value : ''))
+const goneSays = computed(() => (goneDefault.value ? t('{value} is no longer in the list, so new documents get no default. Choose another.', { value: goneDefault.value }) : ''))
 const defaultOptions = computed(() => [
   { value: '', label: t('None') },
   ...(f.value.type === 'boolean'
@@ -162,6 +166,7 @@ const defaultOptions = computed(() => [
         { value: 'false', label: t('No') },
       ]
     : choices.value),
+  ...(goneDefault.value ? [{ value: goneDefault.value, label: t('{value} (no longer a choice)', { value: goneDefault.value }) }] : []),
 ])
 
 // --- display ------------------------------------------------------------------
@@ -286,15 +291,20 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
               @update:model-value="change({ required: $event })"
             />
             <template v-if="WITH_DEFAULT.includes(f.type)">
+              <div v-if="f.type === 'enum' && many" class="fs__native">
+                <span :id="`${uid}-default-label`">{{ t('Default value') }}</span>
+                <ChoiceSearch :picked="defaultText ? [defaultText] : []" :labelled-by="`${uid}-default-label`" :name-of="nameOf" :is-gone="isGone" :find="find" :disabled="!canEdit" @change="setDefault($event[0] ?? '')" />
+                <p class="rz-field__hint" :class="{ fs__error: errors.default || goneSays }">{{ errors.default || goneSays || t('Filled in on new documents') }}</p>
+              </div>
               <GTSelect placeholder=""
-                v-if="f.type === 'boolean' || f.type === 'enum'"
+                v-else-if="f.type === 'boolean' || f.type === 'enum'"
                 :model-value="defaultText"
                 :options="defaultOptions"
                 name="field-default"
                 :disabled="!canEdit"
                 :label="t('Default value')"
                 :help-text="t('Filled in on new documents')"
-                :error-text="errors.default"
+                :error-text="errors.default || goneSays"
                 @update:model-value="setDefault"
               />
               <div v-else-if="f.type === 'date'" class="fs__native">
@@ -463,6 +473,7 @@ const lede = computed(() => (info.value ? (labels.value[f.value.type] ?? info.va
 .fs__mono :deep(input) {
   font-family: var(--rz-font-mono);
 }
+.fs__native > span,
 .fs__native label {
   display: block;
   margin-bottom: 5px;

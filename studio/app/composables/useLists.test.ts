@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.stubGlobal('useRuntimeConfig', () => ({ public: {} }))
 const { translate } = await import('./useT')
-const { entryLanguages, entryName, listsClient, taxonomyRefusal, validListName } = await import(
+const { entryName, joined, listsClient, refNames, taxonomyRefusal, validListName } = await import(
   './useLists'
 )
 const { filterTags, tagsClient, validTagName } = await import('./useTags')
@@ -53,9 +53,12 @@ describe('entries', () => {
     expect(entryName({ value: 'x', names: {} }, 'da', 'en')).toBe('x')
   })
 
-  it('lists the languages the entries are named in', () => {
-    expect(entryLanguages([e, { value: 'pop', names: { sv: 'Pop' }, position: 2 }])).toEqual(['da', 'en', 'sv'])
-    expect(entryLanguages([])).toEqual([])
+  it('names fields in a sentence', () => {
+    const fields = ['genre', 'mood', 'tracks.mood'].map((field) => ({ component: 'release', field }))
+    expect(refNames(en, fields)).toBe('release.genre, release.mood and release.tracks.mood')
+    expect(refNames(en, fields.slice(1))).toBe('release.mood and release.tracks.mood')
+    expect(refNames(en, fields.slice(2))).toBe('release.tracks.mood')
+    expect(joined(en, [])).toBe('')
   })
 })
 
@@ -63,13 +66,13 @@ describe('taxonomyRefusal', () => {
   const refuse = (status: number, data?: Record<string, unknown>) => taxonomyRefusal(en, { statusCode: status, data })
 
   it('names the fields that use a list', () => {
-    expect(refuse(409, { fields: [{ component: 'concert', field: 'genre' }], documents: 0 })).toBe(
-      'Used by 1 fields: concert.genre. Remove the list from them first.',
-    )
+    expect(refuse(409, { code: 'list_in_use', fields: [{ component: 'concert', field: 'genre' }] })).toBe('The list is used by concert.genre. Take it off there first.')
   })
 
-  it('counts the documents that hold a value', () => {
-    expect(refuse(409, { fields: [], documents: 3 })).toBe('3 documents use this value. Change them first.')
+  it('US-R253 AC-7: says that a used value is locked, and never to change its documents first', () => {
+    expect(refuse(409, { code: 'value_in_use', use: { documents: 1200, defaults: [] } })).toBe('1,200 documents use this value, so it cannot be changed. The names can.')
+    expect(refuse(409, { code: 'value_in_use', use: { documents: 1, defaults: [] } })).toBe('1 document uses this value, so it cannot be changed. The names can.')
+    expect(refuse(409, { code: 'value_in_use', use: { documents: 0, defaults: [{ component: 'release', field: 'genre' }] } })).toBe('It is the default value of release.genre, so it cannot be changed. The names can.')
   })
 
   it('tells a taken name from a value in use', () => {
@@ -77,9 +80,9 @@ describe('taxonomyRefusal', () => {
   })
 
   it('points at the line of a CSV file that is wrong', () => {
-    expect(refuse(422, { error: 'the value "rock" is also on line 2', line: 4 })).toBe(
-      'Line 4 of the file: the value "rock" is also on line 2',
-    )
+    expect(refuse(422, { error: 'the column "x y" is there twice', line: 1 })).toBe('Line 1 of the file: the column "x y" is there twice')
+    expect(refuse(422, { error: 'odd', line: 4 })).toBe('Line 4 of the file: Something in the form is not right. Check it and try again.')
+    expect(refuse(422, { error: 'the file is empty' })).toBe('The file cannot be used: the file is empty')
   })
 
   it('names unknown tags', () => {
@@ -148,33 +151,33 @@ describe('listsClient', () => {
     expect(await c.addEntries('genres', [{ value: 'r/b', names: {} }])).toEqual([{ value: 'r/b' }])
     await c.updateEntry('genres', 'r/b', { names: { da: 'R&B' } })
     await c.moveEntry('genres', 'r/b', 1)
+    await c.entryUse('genres', 'r/b')
     await c.removeEntry('genres', 'r/b')
+    await c.removeEntry('genres', 'r/b', 'a+b')
     expect(f.calls.map((x) => [x.opts.method, x.path, x.opts.body])).toEqual([
       ['POST', '/api/v1/lists/genres/entries', { entries: [{ value: 'r/b', names: {} }] }],
       ['PATCH', '/api/v1/lists/genres/entries/r%2Fb', { names: { da: 'R&B' } }],
       ['POST', '/api/v1/lists/genres/entries/r%2Fb/move', { position: 1 }],
+      [undefined, '/api/v1/lists/genres/entries/r%2Fb/usage', undefined],
       ['DELETE', '/api/v1/lists/genres/entries/r%2Fb', undefined],
+      ['DELETE', '/api/v1/lists/genres/entries/r%2Fb?confirm=a%2Bb', undefined],
     ])
   })
 
-  it('sends a CSV file as the multipart field the API reads', async () => {
-    const f = fakeRequest({ added: 2, updated: 1 })
-    const res = await listsClient(f.request).importCSV('genres', new Blob([`value\n${metal.name}\n`]))
-    expect(res).toEqual({ added: 2, updated: 1 })
-    const body = f.calls[0]!.opts.body as FormData
-    expect(f.calls[0]!.path).toBe('/api/v1/lists/genres/import')
-    expect(body.get('file')).toBeInstanceOf(Blob)
-  })
-
-  it('exports as a file, with the languages asked for', async () => {
-    const f = fakeRequest(new Blob())
+  it('US-R256 AC-1: checks a CSV file and imports it, each time as the multipart field the API reads', async () => {
+    const f = fakeRequest({ added: 2, updated: 1, unchanged: 0 })
+    const file = new Blob([`value\n${metal.name}\n`])
     const c = listsClient(f.request)
-    await c.exportCSV('genres')
-    await c.exportCSV('genres', ['da', 'en'])
-    expect(f.calls.map((x) => [x.path, x.opts.responseType])).toEqual([
-      ['/api/v1/lists/genres/export', 'blob'],
-      ['/api/v1/lists/genres/export?languages=da%2Cen', 'blob'],
-    ])
+    await c.checkCSV('genres', file)
+    expect(await c.importCSV('genres', file, 'a+b')).toEqual({ added: 2, updated: 1, unchanged: 0 })
+    expect(f.calls.map((x) => x.path)).toEqual(['/api/v1/lists/genres/import?check=1', '/api/v1/lists/genres/import?confirm=a%2Bb'])
+    for (const { opts } of f.calls) expect((opts.body as FormData).get('file')).toBeInstanceOf(Blob)
+  })
+
+  it('exports as a file', async () => {
+    const f = fakeRequest(new Blob())
+    await listsClient(f.request).exportCSV('genres')
+    expect(f.calls.map((x) => [x.path, x.opts.responseType])).toEqual([['/api/v1/lists/genres/export', 'blob']])
   })
 })
 

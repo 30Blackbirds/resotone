@@ -283,7 +283,8 @@ export interface TreeQuery {
   q?: string
   type?: string | string[]
   ids?: string[]
-  tag?: string
+  /** Tags a document must have, all of them. */
+  tags?: string[]
   limit?: number
   /** With the documents of global components, which a reference can point to. */
   globals?: boolean
@@ -423,7 +424,7 @@ export function useResonans() {
     if (f.q) q.set('q', f.q)
     for (const type of [f.type ?? []].flat()) if (type) q.append('type', type)
     for (const id of f.ids ?? []) q.append('id', id)
-    if (f.tag) q.set('tag', f.tag)
+    for (const tag of f.tags ?? []) q.append('tag', tag)
     if (f.limit) q.set('limit', String(f.limit))
     if (f.globals) q.set('globals', 'true')
     if (f.problems) q.set('problems', 'true')

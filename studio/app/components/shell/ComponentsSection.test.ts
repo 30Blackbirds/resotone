@@ -172,6 +172,25 @@ describe('the list', () => {
     expect(document.querySelector('.fs__name')!.textContent).toBe('body')
   })
 
+  it('opens at a field that is in the address, as Lists links to it (US-R258 AC-2)', async () => {
+    route.query = { tab: 'hero', field: 'cover_image' }
+    await open()
+    expect(document.querySelector('.fs__name')!.textContent).toBe('cover_image')
+    await press('page.body')
+    expect(route.query).toMatchObject({ tab: 'page' })
+    expect(route.query.field).toBeUndefined()
+  })
+
+  it('US-R255: says that a default is no longer in the list, and offers the values that are', async () => {
+    store[2]!.fields = [{ name: 'genre', type: 'enum', list: 'genres', default: 'jazz' }]
+    await open('quote')
+    await tab('Rules')
+    expect(page()).toContain('jazz is no longer in the list, so new documents get no default. Choose another.')
+    expect([...input('field-default')!.options].map((o) => o.text)).toEqual(['None', 'rock', 'jazz (no longer a choice)'])
+    await type_('field-default', 'rock')
+    expect(page()).not.toContain('no longer in the list')
+  })
+
   it('US-R200 AC-4: says that the order is what editors see, and where a global component is edited', async () => {
     const order = 'Drag to change the order editors see. A change takes effect at once, with no new release'
     const global = 'A global component is edited in Global settings, not as a page'
