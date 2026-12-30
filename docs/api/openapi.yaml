@@ -5146,6 +5146,26 @@ paths:
           description: The project has no global component of that name
         '501':
           description: Not wired on this server
+    delete:
+      summary: "Remove a navigation for good"
+      description: "Admin. Removes the navigation with its document, also when that is in the bin, and with its draft, history and planned publish. It cannot be restored; the name is free again. A site that still asks for it gets 404. Webhooks get deleted when it was published. Navigations only: any other global component is deleted in Components."
+      security:
+      - editorJWT: []
+      responses:
+        '204':
+          description: Removed
+        '409':
+          description: A field of a component names it; usage says which
+        '422':
+          description: Not a navigation (not_a_navigation)
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '404':
+          description: The project has no global component of that name
+        '501':
+          description: Not wired on this server
     parameters:
     - name: component
       in: path
@@ -5156,7 +5176,7 @@ paths:
   /api/v1/globals/{component}/draft:
     put:
       summary: "Save the draft of a global component"
-      description: "Editor and up. The first save makes the component's document. Empty required fields do not stop a save. A navigation item with a bad address or a link to a page that does not exist is refused (422 with problems), and so is an image without the alt text its field requires (422 alt_required). baseVersion as for documents."
+      description: "Editor and up. The first save makes the component's document and is reported to webhooks as draft_saved. An item that already linked to a page stays when the page goes to the bin; the site leaves it out. Empty required fields do not stop a save. A navigation item with a bad address or a new link to a page that does not exist is refused (422 with problems that name the item), and so is an image without the alt text its field requires (422 alt_required). baseVersion as for documents."
       security:
       - editorJWT: []
       requestBody:
@@ -5179,7 +5199,7 @@ paths:
         '409':
           description: Someone saved a newer version
         '422':
-          description: A value has the wrong shape, or a navigation item links to a bad address or a missing page
+          description: A value has the wrong shape, or a navigation item links to a bad address, or newly to a missing page
         '401':
           description: No or invalid credentials
         '403':

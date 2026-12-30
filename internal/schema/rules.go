@@ -115,6 +115,9 @@ type ruleCheck struct {
 	// a component that contains itself is not implied ever deeper, which no
 	// document could satisfy.
 	within map[string]int
+	// item is the navigation item being checked: a problem is then said of it
+	// and not of the field.
+	item string
 }
 
 // maxRuleDepth stops a component that contains itself from recursing forever
@@ -122,7 +125,11 @@ type ruleCheck struct {
 const maxRuleDepth = 32
 
 func (c *ruleCheck) add(path, field, rule, format string, args ...any) {
-	c.problems = append(c.problems, Problem{Path: path, Field: field, Rule: rule, Message: field + " " + fmt.Sprintf(format, args...)})
+	who := field
+	if c.item != "" {
+		who = c.item
+	}
+	c.problems = append(c.problems, Problem{Path: path, Field: field, Rule: rule, Message: who + " " + fmt.Sprintf(format, args...)})
 }
 
 func join(prefix, name string) string {
@@ -467,7 +474,9 @@ func (c *ruleCheck) link(f Field, v any, path string) {
 			c.add(path, f.Name, "linkTarget", "must be an email address")
 		}
 	case LinkPage:
-		if c.opt.Lookups != nil {
+		// The site leaves an item of a navigation out while its page is gone
+		// (US-R152), so that is no problem of the navigation.
+		if c.opt.Lookups != nil && c.item == "" {
 			if _, ok := c.opt.Lookups.Document(target); !ok {
 				c.add(path, f.Name, "linkTarget", "links to a page that no longer exists")
 			}

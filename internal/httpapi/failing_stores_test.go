@@ -521,8 +521,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 133 {
-		t.Fatalf("checked %d store routes, want 133 (139 routes, 6 not walked here)", checked)
+	if checked != 134 {
+		t.Fatalf("checked %d store routes, want 134 (140 routes, 6 not walked here)", checked)
 	}
 }
 

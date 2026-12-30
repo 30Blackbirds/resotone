@@ -40,6 +40,7 @@ func (h *Handlers) globalRoutes() []Route {
 		{"POST /api/v1/globals", developer, h.createNavigation},
 		{"GET /api/v1/globals/{component}", viewer, h.getGlobal},
 		{"PATCH /api/v1/globals/{component}", admin, h.renameGlobal},
+		{"DELETE /api/v1/globals/{component}", admin, h.removeNavigation},
 		{"PUT /api/v1/globals/{component}/draft", editor, h.saveGlobalDraft},
 		{"POST /api/v1/globals/{component}/publish", publisher, h.publishGlobal},
 		{"POST /api/v1/globals/{component}/discard", editor, h.discardGlobal},
@@ -225,13 +226,33 @@ func (h *Handlers) renameGlobal(w http.ResponseWriter, r *http.Request) {
 		h.componentError(w, r, err)
 		return
 	}
-	h.globalEvent(r, "global.navigation_renamed", renamed)
+	event := "global.renamed"
+	if renamed.IsNavigation() {
+		event = "global.navigation_renamed"
+	}
+	h.globalEvent(r, event, renamed)
 	g, err := h.global(r.Context(), tid, renamed)
 	if err != nil {
 		h.writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, g)
+}
+
+// removeNavigation removes a navigation for good (US-R153): the component, its
+// document, draft and history and what is planned for it. A site that still
+// asks for it gets nothing.
+func (h *Handlers) removeNavigation(w http.ResponseWriter, r *http.Request) {
+	tid, c, ok := h.globalTarget(w, r)
+	if !ok {
+		return
+	}
+	if err := h.components.RemoveNavigation(r.Context(), tid, c.ID); err != nil {
+		h.componentError(w, r, err)
+		return
+	}
+	h.globalEvent(r, "global.navigation_removed", c)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type globalDraftBody struct {
@@ -242,8 +263,8 @@ type globalDraftBody struct {
 // saveGlobalDraft stores the draft of a global component (US-R150, US-R155),
 // making its document on the first save. Like a document's draft, an empty
 // required field does not stop it; a value of the wrong shape does, and so
-// does a navigation item with a bad address or a link to a page that does not
-// exist (US-R152).
+// does a navigation item with a bad address or a new link to a page that does
+// not exist (US-R152).
 func (h *Handlers) saveGlobalDraft(w http.ResponseWriter, r *http.Request) {
 	tid, c, ok := h.globalTarget(w, r)
 	if !ok {
@@ -265,17 +286,6 @@ func (h *Handlers) saveGlobalDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if c.IsNavigation() {
-		problems, err := h.problems(r.Context(), tid, c.Name, clean)
-		if err != nil {
-			h.writeErr(w, err)
-			return
-		}
-		if bad := schema.NavigationProblems(c, problems); len(bad) > 0 {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": bad[0].Message, "problems": bad})
-			return
-		}
-	}
 	cur, found, err := h.globalDocument(r.Context(), tid, c)
 	if err != nil {
 		h.writeEditorErr(w, err)
@@ -284,6 +294,17 @@ func (h *Handlers) saveGlobalDraft(w http.ResponseWriter, r *http.Request) {
 	before := json.RawMessage(`{}`)
 	if found {
 		before = cur.Body
+	}
+	if c.IsNavigation() {
+		bad, err := h.navigationProblems(r.Context(), tid, c, before, clean)
+		if err != nil {
+			h.writeErr(w, err)
+			return
+		}
+		if len(bad) > 0 {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "invalid_value", "error": bad[0].Message, "problems": bad})
+			return
+		}
 	}
 	if h.altRefused(w, r, tid, c.Name, before, clean) {
 		return
@@ -302,6 +323,20 @@ func (h *Handlers) saveGlobalDraft(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
+// navigationProblems are what stops a save of a navigation's items.
+func (h *Handlers) navigationProblems(ctx context.Context, tid uuid.UUID, c schema.Component, saved, next json.RawMessage) ([]schema.Problem, error) {
+	problems, err := h.problems(ctx, tid, c.Name, next)
+	if err != nil {
+		return nil, err
+	}
+	pages := &lookups{h: h, ctx: ctx, tenant: tid}
+	missing, err := schema.NewMissingPages(c, saved, next, func(id string) bool {
+		_, ok := pages.Document(id)
+		return ok
+	})
+	return append(schema.NavigationProblems(c, problems), missing...), err
+}
+
 // createGlobalDocument makes a global component's one document. A save that
 // names a version saw a document someone else has made since, or that is
 // being made at the same moment: both are a version conflict (US-R141).
@@ -309,7 +344,7 @@ func (h *Handlers) createGlobalDocument(ctx context.Context, tid uuid.UUID, c sc
 	if baseVersion != nil && *baseVersion != 0 {
 		return content.EditorDocument{}, h.globalConflict(ctx, tid, c)
 	}
-	created, err := h.store.Create(ctx, tid, content.CreateInput{Type: c.Name, Slug: schema.SingletonSlug(c.Name), Title: c.Name, Body: body})
+	created, err := h.store.Create(ctx, tid, content.CreateInput{Type: c.Name, Slug: schema.SingletonSlug(c.Name), Title: c.Name, Body: body, SavedDraft: true})
 	if errors.Is(err, content.ErrSlugConflict) {
 		return content.EditorDocument{}, h.globalConflict(ctx, tid, c)
 	}

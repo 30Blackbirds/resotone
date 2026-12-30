@@ -17,7 +17,7 @@ var errFault = errors.New("fault")
 // faultStore wraps a MemoryStore and fails the named step of a transaction.
 type faultStore struct {
 	*MemoryStore
-	fail string // "list", "lock", "components", "insert", "update", "bodies", "renameType"
+	fail string // "list", "lock", "components", "insert", "update", "bodies", "renameType", "purge"
 	// extra bodies a visitor sees after the store's own (to feed it bodies
 	// the content store would refuse, such as one that is not JSON).
 	extra []content.Body
@@ -100,6 +100,13 @@ func (t *faultTx) Held() (map[string]Held, error) {
 	return t.Tx.Held()
 }
 
+func (t *faultTx) PurgeType(docType string) error {
+	if t.s.fail == "purge" {
+		return errFault
+	}
+	return t.Tx.PurgeType(docType)
+}
+
 func (t *faultTx) RenameType(from, to string) error {
 	if t.s.fail == "renameType" {
 		return errFault
@@ -134,6 +141,9 @@ func TestServiceFaults(t *testing.T) {
 			return err
 		},
 		"Delete": func(f *fixture, ids map[string]uuid.UUID) error { return f.svc.Delete(f.ctx, f.project, ids["lonely"]) },
+		"RemoveNavigation": func(f *fixture, ids map[string]uuid.UUID) error {
+			return f.svc.RemoveNavigation(f.ctx, f.project, ids["menu"])
+		},
 		"SaveRename": func(f *fixture, ids map[string]uuid.UUID) error {
 			_, err := f.svc.Save(f.ctx, f.project, ids["post"], SaveInput{Version: 1, Fields: []FieldInput{{Field: str("heading"), RenamedFrom: "title"}}})
 			return err
@@ -161,19 +171,20 @@ func TestServiceFaults(t *testing.T) {
 	}
 	// Which failures each operation reaches.
 	reach := map[string][]string{
-		"List":         {"list"},
-		"Get":          {"list"},
-		"Create":       {"components", "insert"},
-		"RenameDoc":    {"components", "update", "renameType"},
-		"RenameNested": {"components", "update", "bodies"},
-		"Usage":        {"components", "bodies"},
-		"Delete":       {"components", "bodies"},
-		"SaveRename":   {"components", "bodies", "update"},
-		"SaveType":     {"components", "bodies", "update"},
-		"PreviewType":  {"components", "bodies"},
-		"RemoveField":  {"components", "bodies", "update"},
-		"AddField":     {"list"},
-		"Ensure":       {"components", "insert"},
+		"List":             {"list"},
+		"Get":              {"list"},
+		"Create":           {"components", "insert"},
+		"RenameDoc":        {"components", "update", "renameType"},
+		"RenameNested":     {"components", "update", "bodies"},
+		"Usage":            {"components", "bodies"},
+		"Delete":           {"components", "bodies"},
+		"RemoveNavigation": {"components", "purge"},
+		"SaveRename":       {"components", "bodies", "update"},
+		"SaveType":         {"components", "bodies", "update"},
+		"PreviewType":      {"components", "bodies"},
+		"RemoveField":      {"components", "bodies", "update"},
+		"AddField":         {"list"},
+		"Ensure":           {"components", "insert"},
 	}
 	for name, fails := range reach {
 		for _, fail := range fails {
@@ -183,6 +194,7 @@ func TestServiceFaults(t *testing.T) {
 					"post":   f.put("post", schema.KindContentType, str("title")).ID,
 					"hero":   f.put("hero", schema.KindNestable).ID,
 					"lonely": f.put("lonely", schema.KindNestable).ID,
+					"menu":   f.put("menu", schema.KindGlobal, schema.NewNavigation("menu").Fields...).ID,
 				}
 				f.put("page", schema.KindContentType,
 					schema.Field{Name: "blocks", Type: schema.TypeBlocks, Allow: []string{"hero"}},

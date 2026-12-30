@@ -280,6 +280,10 @@ type CreateInput struct {
 	// Tags are the tags the document starts with, for a copy of one that has
 	// them. They are the caller's, never input.
 	Tags []string `json:"-"`
+	// SavedDraft makes the document by the first save of its draft, as a
+	// global's is (US-R155): that is a saved draft, and is reported as one. It
+	// is the caller's, never input.
+	SavedDraft bool `json:"-"`
 }
 
 // Validate checks required fields and normalises the body to non-nil JSON.

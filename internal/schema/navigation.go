@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -82,37 +84,56 @@ func validateNavigationShape(v any, path string) error {
 	return nil
 }
 
-// navigation checks each item: a label, and a link to a page that exists or
-// to a web address (US-R152).
+// navigationItemName is what a problem calls the item at i: its place and its
+// label, so a person finds it in the table.
+func navigationItemName(i int, label string) string {
+	if label = strings.TrimSpace(label); label == "" {
+		return fmt.Sprintf("Item %d", i+1)
+	}
+	return fmt.Sprintf("Item %d (%s)", i+1, label)
+}
+
+// navigation checks each item: a label, and a link to a page or to a web
+// address (US-R152). A page that is gone is no problem here: the item stays,
+// Studio flags it and the site leaves it out.
 func (c *ruleCheck) navigation(f Field, v any, path string) {
 	items, ok := v.([]any)
 	if !ok {
 		return
 	}
-	link := Field{Name: f.Name, Type: TypeLink, LinkKinds: NavigationLinkKinds, Required: true}
+	defer func() { c.item = "" }()
+	link := Field{Name: f.Name, Type: TypeLink, LinkKinds: NavigationLinkKinds, Required: true, NewTab: true}
 	for i, el := range items {
 		obj, ok := el.(map[string]any)
 		if !ok {
 			continue
 		}
 		at := fmt.Sprintf("%s[%d]", path, i)
-		if label, _ := obj["label"].(string); strings.TrimSpace(label) == "" {
-			c.add(at+".label", f.Name, "required", "needs a label on item %d", i+1)
+		label, _ := obj["label"].(string)
+		c.item = navigationItemName(i, label)
+		if strings.TrimSpace(label) == "" {
+			c.add(at+".label", f.Name, "required", "needs a label")
 		}
 		c.link(link, obj["link"], at+".link")
 	}
 }
 
-// NavigationProblems keeps the problems a draft of a navigation may not be
-// saved with (US-R152): a bad address or a link to a page that does not
-// exist. An empty label only blocks publishing, like any required field.
-func NavigationProblems(c Component, problems []Problem) []Problem {
+// navigationFields are the names of c's navigation fields.
+func navigationFields(c Component) map[string]bool {
 	nav := map[string]bool{}
 	for _, f := range c.ActiveFields() {
 		if f.Type == TypeNavigation {
 			nav[f.Name] = true
 		}
 	}
+	return nav
+}
+
+// NavigationProblems keeps the problems a draft of a navigation may not be
+// saved with (US-R152): a bad address, or a link to something an item cannot
+// link to. An empty label only blocks publishing, like any required field.
+func NavigationProblems(c Component, problems []Problem) []Problem {
+	nav := navigationFields(c)
 	var out []Problem
 	for _, p := range problems {
 		if nav[p.Field] && (p.Rule == "linkTarget" || p.Rule == "linkKind") {
@@ -120,4 +141,58 @@ func NavigationProblems(c Component, problems []Problem) []Problem {
 		}
 	}
 	return out
+}
+
+// navigationValue is a stored navigation as NewMissingPages reads it.
+type navigationValue []struct {
+	Key   string `json:"_key"`
+	Label string `json:"label"`
+	Link  struct {
+		Kind   string `json:"kind"`
+		Target string `json:"target"`
+	} `json:"link"`
+}
+
+// NewMissingPages are the items of next that link to a page that does not
+// exist and did not link to it in saved (US-R152). A link that was there when
+// its page went to the bin stays; a new one is a mistake. Both bodies have the
+// right shape (ValidateDocument).
+func NewMissingPages(c Component, saved, next json.RawMessage, exists func(id string) bool) ([]Problem, error) {
+	var was, is map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal(saved, &was), json.Unmarshal(next, &is)); err != nil {
+		return nil, fmt.Errorf("schema: decode navigation: %w", err)
+	}
+	var out []Problem
+	for name := range navigationFields(c) {
+		var before, now navigationValue
+		if err := errors.Join(decodeItems(was[name], &before), decodeItems(is[name], &now)); err != nil {
+			return nil, err
+		}
+		had := make(map[[2]string]bool, len(before))
+		for _, it := range before {
+			if it.Link.Kind == LinkPage {
+				had[[2]string{it.Key, it.Link.Target}] = true
+			}
+		}
+		for i, it := range now {
+			if it.Link.Kind != LinkPage || it.Link.Target == "" || had[[2]string{it.Key, it.Link.Target}] || exists(it.Link.Target) {
+				continue
+			}
+			out = append(out, Problem{
+				Path: fmt.Sprintf("%s[%d].link", name, i), Field: name, Rule: "linkTarget",
+				Message: navigationItemName(i, it.Label) + " links to a page that no longer exists",
+			})
+		}
+	}
+	return out, nil
+}
+
+func decodeItems(raw json.RawMessage, into *navigationValue) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		return fmt.Errorf("schema: decode navigation: %w", err)
+	}
+	return nil
 }

@@ -13,6 +13,7 @@ import (
 var (
 	navLabel = testfake.Venue(0).Name
 	navPage  = "00000000-0000-0000-0000-0000000000aa"
+	navGone  = "00000000-0000-0000-0000-0000000000bb"
 	navURL   = "https://" + testfake.Organisation(0).Hostname + "/"
 )
 
@@ -130,13 +131,20 @@ func TestNavigationRules(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
+	if p := check(navItem("a", navLabel, LinkPage, navGone)); len(p) != 0 {
+		t.Errorf("a page that is gone is a problem of the menu: %+v", p)
+	}
+	newTab := navItem("a", navLabel, LinkURL, navURL)
+	newTab["link"].(map[string]any)["newTab"] = true
+	if p := check(newTab); len(p) != 0 {
+		t.Errorf("an item that opens in a new tab: %+v", p)
+	}
 	cases := map[string]struct {
 		item any
 		want string
 	}{
 		"empty label":   {navItem("a", " ", LinkURL, navURL), "items[0].label:required"},
 		"bad address":   {navItem("a", navLabel, LinkURL, "not an address"), "items[0].link:linkTarget"},
-		"missing page":  {navItem("a", navLabel, LinkPage, "00000000-0000-0000-0000-0000000000bb"), "items[0].link:linkTarget"},
 		"email link":    {navItem("a", navLabel, LinkEmail, "x@example.test"), "items[0].link:linkKind"},
 		"empty address": {navItem("a", navLabel, LinkURL, ""), "items[0].link:required"},
 	}
@@ -146,14 +154,60 @@ func TestNavigationRules(t *testing.T) {
 		}
 	}
 
-	// At save, only a bad address or a missing page is refused (US-R152); an
-	// empty label blocks publishing only.
+	// At save, a bad address is refused (US-R152); an empty label blocks
+	// publishing only. A problem names its item.
 	c := NewNavigation("Header")
-	all := check(cases["empty label"].item, cases["bad address"].item, cases["missing page"].item, cases["email link"].item)
-	if got := rules(NavigationProblems(c, all)); got != "items[1].link:linkTarget,items[2].link:linkTarget,items[3].link:linkKind" {
+	all := check(cases["empty label"].item, cases["bad address"].item, cases["email link"].item)
+	if all[0].Message != "Item 1 needs a label" || !strings.HasPrefix(all[1].Message, "Item 2 ("+navLabel+") must be a web address") {
+		t.Errorf("messages = %q, %q", all[0].Message, all[1].Message)
+	}
+	if got := rules(NavigationProblems(c, all)); got != "items[1].link:linkTarget,items[2].link:linkKind" {
 		t.Errorf("save problems = %q", got)
 	}
 	if got := NavigationProblems(Component{Kind: KindGlobal}, all); len(got) != 0 {
 		t.Errorf("a component with no navigation field has save problems: %+v", got)
+	}
+}
+
+// US-R152 (C40): a link that was saved before its page went to the bin stays;
+// a new link to a page that is not there is refused.
+func TestNewMissingPages(t *testing.T) {
+	c := NewNavigation("Header")
+	exists := func(id string) bool { return id == navPage }
+	gone := navItem("a", navLabel, LinkPage, navGone)
+	for what, tc := range map[string]struct {
+		saved, next []any
+		want        string
+	}{
+		"kept":                {[]any{gone}, []any{gone}, ""},
+		"moved and renamed":   {[]any{gone, navItem("b", navLabel, LinkURL, navURL)}, []any{navItem("b", navLabel, LinkURL, navURL), navItem("a", "x", LinkPage, navGone)}, ""},
+		"new item":            {nil, []any{navItem("b", navLabel, LinkPage, navPage), gone}, "items[1].link"},
+		"changed to it":       {[]any{navItem("a", navLabel, LinkPage, navPage)}, []any{gone}, "items[0].link"},
+		"another item has it": {[]any{gone}, []any{gone, navItem("b", navLabel, LinkPage, navGone)}, "items[1].link"},
+		"no page chosen":      {nil, []any{navItem("a", navLabel, LinkPage, "")}, ""},
+	} {
+		got, err := NewMissingPages(c, navBody(t, tc.saved...), navBody(t, tc.next...), exists)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		path := ""
+		if len(got) == 1 {
+			path = got[0].Path
+			if want := "(" + navLabel + ") links to a page that no longer exists"; !strings.HasSuffix(got[0].Message, want) {
+				t.Errorf("%s: message %q does not name the item", what, got[0].Message)
+			}
+		}
+		if len(got) > 1 || path != tc.want {
+			t.Errorf("%s: problems %+v, want at %q", what, got, tc.want)
+		}
+	}
+	// Nothing saved yet, and bodies that cannot be read.
+	if got, err := NewMissingPages(c, json.RawMessage(`{}`), json.RawMessage(`{}`), exists); err != nil || len(got) != 0 {
+		t.Errorf("empty: %+v, %v", got, err)
+	}
+	for _, bad := range []string{`x`, `{"items":"x"}`} {
+		if _, err := NewMissingPages(c, json.RawMessage(`{}`), json.RawMessage(bad), exists); err == nil {
+			t.Errorf("%s: no error", bad)
+		}
 	}
 }

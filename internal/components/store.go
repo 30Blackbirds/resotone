@@ -34,6 +34,9 @@ var (
 	// ErrCondition: a field another field's "Show only when" names cannot
 	// be deleted before that is changed (US-R243). See ConditionError.
 	ErrCondition = errors.New("components: another field is shown only when this one is filled in")
+	// ErrNotNavigation: only a navigation is removed with what it holds; any
+	// other component is deleted when nothing uses it (US-R153, US-R204).
+	ErrNotNavigation = errors.New("components: the component is not a navigation")
 	// ErrFieldDropped: a save left out an existing field. Fields are deleted
 	// one at a time with Delete field, which keeps their values.
 	ErrFieldDropped = errors.New("components: a save cannot leave out a field; delete it with Delete field")
@@ -63,6 +66,9 @@ type Tx interface {
 	Update(c schema.Component, ifVersion int) (schema.Component, error)
 	// Delete removes a component.
 	Delete(id uuid.UUID) error
+	// PurgeType removes every document of a type for good, in the bin or not,
+	// with its draft, history and planned publish (content.PurgeType).
+	PurgeType(docType string) error
 	// Lock keeps documents from being written until the transaction ends, so
 	// what is read of them here is what is changed (content.LockModel). A
 	// change of the model takes it first.

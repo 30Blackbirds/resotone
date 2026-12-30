@@ -296,7 +296,10 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 		if scanErr != nil {
 			return scanErr
 		}
-		return recordHistory(ctx, tx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status)
+		if err := recordHistory(ctx, tx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status); err != nil || !in.SavedDraft {
+			return err
+		}
+		return s.emit(ctx, tx, EventDraftSaved, d, d)
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
