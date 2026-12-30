@@ -1181,12 +1181,12 @@ Scenario: Draft is saved, publish is blocked
 
 ### US-R250 - Browse the project's lists
 As a developer, I want to see all the project's lists and their entries, so that I know what editors can pick.
-- Menu bar › **Lists** opens an overlay; it is also reachable from ⌘K and Activity › This project (E2E).
-- The left side shows each list's label with its number of entries (E2E).
-- Selecting one shows its label and technical name, **Import CSV** and **Export**, and a table with **Value** and **Name, <language>** for each project language (E2E).
-- Under the table: **Add entry** and "Used by <component.field>" (US-R258) (E2E).
-- A project with no lists shows an empty state with **New list** (E2E). Assumed.
-- A list with many entries loads in pages, with search `[CLARIFY: size limits and search are not stated]`.
+- Menu bar › **Lists** opens an overlay; it is also reachable from ⌘K (Unit). From Activity it comes with Activity (M11).
+- The left side shows each list's label with its number of values (Unit).
+- Selecting one shows its label and technical name, **Import CSV** and **Export CSV**, and a table with **Value** and **Name (<language>)** for each language of the project (Unit). A missing name says "No name". Names in a language the project no longer has are kept and not shown. Decided.
+- Under the table: **Add value** and "Used by" with a line for each field (US-R258) (Unit).
+- A project with no lists shows "No lists yet" with **New list** in the middle, and only there (Unit). Decided.
+- A list holds at most 5,000 values. They are read 100 at a time, and a search looks in values and names (Unit, API). Decided.
 
 ```gherkin
 Scenario: Browse a list
@@ -1202,8 +1202,8 @@ Scenario: No lists yet
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Admin may edit; Editor read `[CLARIFY: US-R264]`.
-- API: `GET /api/v1/projects/{project}/lists` and `.../lists/{list}/entries` (200; 404).
+- Role: Admin changes; every member reads (US-R264).
+- API: `GET /api/v1/lists`, `GET /api/v1/lists/{list}/entries?search=&limit=&offset=` (200; 404).
 - User feedback: skeleton; error with **Try again**; empty state text.
 - Activity: none.
 - Telemetry and errors: `lists.viewed`.
@@ -1212,32 +1212,32 @@ Scenario: No lists yet
 
 ### US-R251 - Create a list
 As a developer, I want to create a list with a label and a technical name, so that option fields can share its choices.
-- **New list** opens a dialog for label and technical name (E2E). The dialog is Assumed; the prototype only shows the toast "New list".
-- **Create** opens the new list, empty (E2E); **Cancel** creates nothing.
-- A name already used or not valid is refused with a message (API 409/422). Rules in US-R210.
-- The label may be empty and defaults to the name `[CLARIFY: not stated]`.
+- **New list** opens a dialog for label and technical name (Unit).
+- **Save** opens the new list, empty (Unit); **Cancel** creates nothing (Unit).
+- A name already used or not valid is refused with a message on the field (API 409/422, Unit). Rules in US-R210.
+- The label may be empty; the list is then called by its technical name (Unit). Decided.
 
 ```gherkin
 Scenario: Create a list
   Given I am an Admin and Lists is open
-  When I press "New list", enter label "Venues" and name "venues" and press "Create"
+  When I press "New list", enter label "Venues" and name "venues" and press "Save"
   Then "Venues" is listed with 0 entries
 ```
 
 **Operations**
 - Role: Admin.
-- API: `POST .../lists` (201; 409; 422; 403).
+- API: `POST /api/v1/lists` (201; 409; 422; 403).
 - User feedback: spinner; the new list is selected.
-- Activity: `list.created`.
+- Activity: later, with Activity (M11).
 - Telemetry and errors: `list.created`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
 
 ### US-R252 - Rename or delete a list
 As a developer, I want to rename or delete a list, so that lists can be kept tidy.
-- The use case says rename and delete are not designed (gap). `[CLARIFY: wanted? Proposal: rename of the label always; rename of the technical name updates the fields that use it; delete is refused (409) while a field uses the list, with the fields named.]`
-- A list used by no field can be deleted after confirmation; its entries go with it (E2E).
-- Deleting a list never changes stored option values in documents; documents keep the values and are flagged if the field is later pointed elsewhere (Integration). `[CLARIFY]`
+- The label can always be changed. A list that gets another technical name is followed by every field that uses it, also fields inside other components, in a "List of objects" and deleted fields that can be restored; no page changes (Integration, Unit). The dialog names the fields, and says that a site that reads the name in the schema has to know the new one (Unit). Decided.
+- A list used by no field can be deleted after confirmation; its values go with it. A list that a field uses cannot (409); a deleted field does not count, and Studio names the fields (Integration, Unit). Decided.
+- Deleting a list never changes stored values in documents (Integration). A deleted field whose list is gone cannot be restored; the message names the list (Unit, API). Decided.
 
 ```gherkin
 Scenario: A list in use cannot be deleted
@@ -1248,46 +1248,47 @@ Scenario: A list in use cannot be deleted
 
 **Operations**
 - Role: Admin.
-- API: `PATCH`/`DELETE .../lists/{list}` (200/204; 409 in use).
+- API: `PATCH`/`DELETE /api/v1/lists/{list}` (200/204; 409 `list_in_use` with the fields).
 - User feedback: confirm dialog.
-- Activity: `list.renamed`, `list.deleted`.
+- Activity: later, with Activity (M11).
 - Telemetry and errors: same names.
 - Background work: no.
 - PR: resotone 4, resotone 8.
 
 ### US-R253 - Add and edit list entries
 As a developer, I want to add entries with a value and a name per language, so that editors see names in their language.
-- **Add entry** adds a row; the person types the **Value** and a name per language (E2E).
-- A value already in the list is refused (API 409, E2E). Assumed.
-- A missing name in a language falls back to the default language's name, or the value if that is empty (Unit). `[CLARIFY: confirm the fallback and whether a name is required for the default language.]`
-- Entries are listed in a set order and can be reordered `[CLARIFY: sorted by value, by name, or manual? "move" is mentioned under More]`.
-- Changed entries are available to option fields at once (Integration).
-- Adding several entries in one go logs one entry in Activity ("added 2 entries to the list venues") (Integration).
-- A rename of a value used in documents `[CLARIFY: renaming a value: changes stored option values (like a field rename) or is refused?]`.
+- **Add value** opens a dialog for the **Value** and a name per language of the project; editors choose the new value by its name (E2E).
+- A value already in the list is refused (API 409, Unit).
+- A missing name in a language falls back to the main language's name, else the value (Unit). No name is required. Decided.
+- Values are in the order the person gives them, and can be moved (Unit). Decided.
+- Changed values are available to option fields at once (Integration).
+- Adding several values in one go logs one entry in Activity ("added 2 entries to the list venues") (Integration). Comes with Activity (M11).
+- A value that documents use, or that is a field's default, cannot be changed, only its names; one that nothing uses can. The dialog says why, and what to do instead: add the right one, choose it in the documents, delete the old one (API 409, Unit). Decided.
+- In a field whose list has more than 500 values, the editor searches for the value by its name (Unit). Decided.
 
 ```gherkin
 Scenario: Add an entry
   Given the list "venues" is open and the project has "da" and "en"
-  When I press "Add entry" and enter value "rav-klub", name da "Rav Klub", name en "Rav Klub"
+  When I press "Add value" and enter value "rav-klub", name da "Rav Klub", name en "Rav Klub"
   Then a row "rav-klub" appears
   And the field "concert.venue" offers "Rav Klub"
 ```
 
 **Operations**
-- Role: Admin `[CLARIFY: US-R264]`.
-- API: `POST .../lists/{list}/entries` (201; 409; 422), `PATCH .../entries/{value}`.
-- User feedback: row saves on leaving the cell, with a small "Saved"; errors on the row.
-- Activity: `list.entries_added`, `list.entry_updated` (grouped within one minute for the same person, see platform standards).
+- Role: Admin.
+- API: `POST /api/v1/lists/{list}/entries` (201; 409; 422), `PATCH /api/v1/lists/{list}/entries/{value}` (409 `value_in_use`).
+- User feedback: the dialog closes and the row is there; errors in the dialog.
+- Activity: later, with Activity (M11).
 - Telemetry and errors: `list.entries_added` (count only).
 - Background work: no.
 - PR: resotone 4, resotone 8.
 
 ### US-R254 - Row actions: move and delete entries
 As a developer, I want a menu on each row, so that I can edit, move and delete entries.
-- **More** (…) on a row offers edit, move and delete (E2E). Assumed; no action exists in the prototype.
-- Move changes the order of entries (E2E). `[CLARIFY: see US-R253 on ordering.]`
-- Delete asks for confirmation; deleting a value that documents use is US-R255.
-- The row menu is reachable with the keyboard (E2E). Accessibility.
+- **More** (…) on a row offers edit, move and delete (Unit).
+- **Move up**, **Move down**, **Move to top** and **Move to end** change the order; a move that is not possible is greyed out and says why (Unit). Decided.
+- Delete asks for confirmation; deleting a value that documents use is US-R255 (Unit).
+- The row menu is reachable with the keyboard (Unit). Accessibility.
 
 ```gherkin
 Scenario: Delete an unused entry
@@ -1298,45 +1299,47 @@ Scenario: Delete an unused entry
 
 **Operations**
 - Role: Admin.
-- API: `DELETE .../entries/{value}` (204; 409 if refused by rule).
+- API: `POST /api/v1/lists/{list}/entries/{value}/move` {position} (200), `DELETE /api/v1/lists/{list}/entries/{value}` (204; 409 `value_in_use`).
 - User feedback: confirm dialog; row removed.
-- Activity: `list.entry_deleted`.
+- Activity: later, with Activity (M11).
 - Telemetry and errors: `list.entry_deleted`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
 
 ### US-R255 - Delete a value that documents use
 As a developer, I want a warning with the count before I delete a value in use, so that I do not silently break content.
-- Studio warns with the number of documents (and fields) that hold the value (E2E, API). Assumed.
-- `[CLARIFY: after confirming, what do documents show: the raw value, an empty field, or is the delete refused while used?]`
-- Until decided: the delete is refused with 409 and the count; the person must clear the value in the documents first.
-- The warning names the fields so the person can find them (E2E).
+- Studio asks first, with the number of documents that hold the value, how many of them are live, and the fields (E2E, API). Drafts, published content and the Bin are counted. Decided.
+- After a yes the value is deleted. The documents keep it and stay up; their field says "no longer a choice", and they cannot be published again until another value is chosen (E2E, Integration). Decided.
+- The fields are named, and the one that has the value as its default has a link. A default that is gone gives new documents no value, and the field's settings say so (Unit). Decided.
+- The answer is held against what was asked: when more or other documents use the value by then, nothing is deleted and Studio asks again. A document that is saved meanwhile waits (API, Integration). Decided.
 
 ```gherkin
 Scenario: Value in use
   Given the entry "rock" in "genres" is held by 12 documents
   When I try to delete "rock"
-  Then I am told 12 documents use it
+  Then I am asked first, and told that 12 documents use it
+  When I confirm
+  Then "rock" is gone from "genres", and the 12 documents still have it
 ```
 
 **Operations**
 - Role: Admin.
-- API: `DELETE .../entries/{value}` returns 409 with `{ documents: 12 }`.
-- User feedback: dialog with count.
-- Activity: none when refused.
-- Telemetry and errors: `list.entry_delete_refused`.
+- API: `GET /api/v1/lists/{list}/entries/{value}/usage` (200 with `documents`, `live`, `fields`, `defaults` and `confirm`); `DELETE /api/v1/lists/{list}/entries/{value}?confirm=` (204; 409 `value_in_use` with the same report).
+- User feedback: dialog with the counts and what happens; "Delete the value".
+- Activity: later, with Activity (M11).
+- Telemetry and errors: `list.entry_deleted`, `list.entry_delete_refused` (counts only).
 - Background work: no.
 - PR: resotone 4.
 
 ### US-R256 - Import a list from CSV
 As a developer, I want to import a list from a CSV file, so that I do not type hundreds of entries.
-- **Import CSV** reads a file with a value column and a column per project language (E2E). Assumed.
-- Before changing anything Studio shows a preview with the number of rows to add, and any problems (E2E).
-- A file with wrong columns, an unreadable encoding, or a duplicate value in the file: Studio says what is wrong and imports nothing (API 422, E2E). Assumed.
-- `[CLARIFY: does import add to the list, replace it, or update by value? Open in the use case. Proposal: add new values and update the names of existing values; never delete.]`
-- A size limit applies `[CLARIFY: maximum rows and bytes]`; a larger file is refused with 413 (API).
-- The file is UTF-8, comma or semicolon separated `[CLARIFY: delimiter; Danish Excel uses semicolons]` (Unit).
-- The import is all or nothing (Integration).
+- **Import CSV** reads a file with a `value` column and a column per language (E2E). A name in a language the project does not have is refused.
+- Choosing the file shows what it does, before anything is stored: the rows that change a name first, then the new ones, and how many are the same (E2E, API). Decided.
+- One row that is refused stops the whole file. Every refused row is listed with its line and what is wrong; so is a file with a wrong column, another encoding than UTF-8 or a value twice (API 422, E2E). Decided.
+- The import adds new values and updates the names of those that are there; it never deletes one. An empty cell keeps the name the value has, and the preview says so. Names in languages the file has no column for are kept (Unit, Integration). Decided.
+- A file has at most 5,000 rows and 1 MB; a larger one is refused with 413 (API). A list takes no more than 5,000 values in all. Decided.
+- The file is UTF-8, with or without a byte order mark, separated by commas or semicolons (Unit). A language with a region keeps its case, as `pt-BR` (Unit). Decided.
+- The import is all or nothing, and is what the preview showed: when the list changed meanwhile, Studio shows the preview again and asks again (Integration, API). Decided.
 
 ```gherkin
 Scenario: CSV with wrong columns
@@ -1348,43 +1351,43 @@ Scenario: CSV with wrong columns
 
 **Operations**
 - Role: Admin.
-- API: `POST .../lists/{list}/import` multipart (200 with counts; 413; 415; 422).
-- User feedback: progress, then "12 entries added, 3 updated"; errors list line numbers.
-- Activity: `list.imported` ("imported 15 entries into venues").
-- Telemetry and errors: `list.imported` (counts only).
-- Background work: no for normal sizes; `[CLARIFY: a job for very large files?]`
+- API: `POST /api/v1/lists/{list}/import?check=1` (200 with the preview; stores nothing), `POST /api/v1/lists/{list}/import?confirm=` (200 with counts; 409 `list_changed`; 413; 415; 422).
+- User feedback: the preview, then "12 added, 3 updated"; errors list line numbers.
+- Activity: later, with Activity (M11).
+- Telemetry and errors: `list.import_checked`, `list.imported` (counts only).
+- Background work: no, also for the largest file. Decided.
 - PR: resotone 4, resotone 8.
 
 ### US-R257 - Export a list as CSV
 As a developer, I want to download a list as CSV, so that I can edit it in a spreadsheet or keep a copy.
-- **Export** downloads the list with a value column and a name column per project language (E2E).
-- The file name is `<list>.csv` and it is UTF-8 (API).
-- A cell that starts with `=`, `+`, `-` or `@` is escaped so a spreadsheet does not run it as a formula (Unit). Security.
-- Export then Import gives the same list back (Integration).
+- **Export CSV** downloads the list with a value column and a name column per language of the project (Unit, API). Names in other languages are left out. Decided.
+- The file name is `<list>.csv` and it is UTF-8 with a byte order mark, so that a spreadsheet reads letters such as those of Danish (API). Decided.
+- A cell that starts with `=`, `+`, `-` or `@` is escaped so a spreadsheet does not run it as a formula, and is read back as it was (Unit). Security.
+- Export then Import gives the same list back (Unit, Integration).
 - An empty list exports only the header row (API).
 
 ```gherkin
 Scenario: Export
   Given the list "genres" has 2 entries
-  When I press "Export"
+  When I press "Export CSV"
   Then I get "genres.csv" with a header and 2 rows
 ```
 
 **Operations**
-- Role: Admin `[CLARIFY: US-R264]`.
-- API: `GET .../lists/{list}/export` (200 `text/csv`; 404).
+- Role: every member of the project, as they can read the list.
+- API: `GET /api/v1/lists/{list}/export` (200 `text/csv`; 404).
 - User feedback: the browser's download; failure toast.
-- Activity: `list.exported`.
+- Activity: later, with Activity (M11).
 - Telemetry and errors: `list.exported`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
 
 ### US-R258 - See where a list is used
 As a developer, I want to see which fields use a list, so that I know what a change affects.
-- Under the table: "Used by `release.genre`", one line per field (E2E).
-- A field name links to it in Components (E2E). Assumed.
-- A list used by no field says "Not used" (E2E). Assumed.
-- The list updates when a field starts or stops using the list (Integration).
+- Under the table: "Used by", with one line per field: its component and its name (Unit, API).
+- A line links to the field in Components (Unit). A field inside a "List of objects" opens the field it is in. Decided.
+- A list used by no field says "No field uses this list yet." (Unit). Decided.
+- The list updates when a field starts or stops using the list (Integration). A deleted field does not count. Decided.
 
 ```gherkin
 Scenario: Used by a field
@@ -1392,15 +1395,15 @@ Scenario: Used by a field
   When I select "genres" in Lists
   Then I see "Used by release.genre"
 
-Scenario: Not used
+Scenario: No field uses the list
   Given no field uses "venues"
   When I select "venues"
-  Then I see "Not used"
+  Then I see "No field uses this list yet."
 ```
 
 **Operations**
-- Role: Admin.
-- API: `GET .../lists/{list}/usage` (200).
+- Role: every member of the project reads.
+- API: `GET /api/v1/lists/{list}/usage` (200).
 - User feedback: none.
 - Activity: none.
 - Telemetry and errors: none.
@@ -1409,33 +1412,33 @@ Scenario: Not used
 
 ### US-R259 - Browse and create tags
 As a developer, I want to see the project's tags and create new ones, so that documents can be labelled.
-- Menu bar › **Tags** opens an overlay; also reachable from ⌘K (E2E).
-- The table shows each **Tag** (technical), **Name** and the number of **Documents** with it (E2E).
-- **New tag** opens a dialog asking for the tag and its name (E2E). Assumed; the prototype has no action.
-- A tag already used or not valid is refused (409/422). Rules in US-R210.
-- The names of tags may be translated `[CLARIFY: the use case says translated tag names are not designed. One name per language, or one name?]`.
-- A project with no tags shows an empty state with **New tag** (E2E). Assumed.
+- Menu bar › **Tags** opens an overlay; also reachable from ⌘K (Unit).
+- The table shows each **Tag** (technical), **Name** and the number of **Documents** and files with it (Unit, Integration). The Bin is not in the number. Decided.
+- **New tag** opens a dialog asking for the tag and its name (Unit).
+- A tag already used or not valid is refused (409/422, Unit). Rules in US-R210.
+- A tag has one name, not one per language: only people in Studio see it (Unit). Decided.
+- A project with no tags shows an empty state with **New tag**, and only there (Unit). Decided.
 
 ```gherkin
 Scenario: Create a tag
   Given the Tags overlay is open
-  When I press "New tag", enter tag "press" and name "Press" and press "Create"
+  When I press "New tag", enter tag "press" and name "Press" and press "Save"
   Then "press" is listed with 0 documents
 ```
 
 **Operations**
-- Role: Admin `[CLARIFY: US-R264]`.
-- API: `GET`/`POST /api/v1/projects/{project}/tags` (200/201; 409; 422).
+- Role: Admin (US-R264); every member reads.
+- API: `GET`/`POST /api/v1/tags` (200/201; 409; 422).
 - User feedback: spinner; empty state text; errors inline.
-- Activity: `tag.created`.
+- Activity: later, with Activity (M11).
 - Telemetry and errors: `tag.created`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
 
 ### US-R260 - Rename or delete a tag
 As a developer, I want to rename or delete a tag, so that the tag set stays tidy.
-- The use case states rename and delete are not designed (gap). `[CLARIFY: wanted? Proposal: renaming the name is free; renaming the technical tag updates documents; deleting a tag removes it from all documents after a confirmation showing the document count.]`
-- The delivery API and any site filter by the technical tag, so a rename of it is warned like US-R218 (E2E).
+- The name can always be changed. A new technical tag renames it on every document and file at once, and a deleted tag is taken off them; Studio asks first, with the numbers (Unit, Integration). Decided.
+- The dialog says that a site that asks for the old tag finds nothing from then on, that Resotone does not tell the site, and that it has to be rebuilt (Unit). No webhook is sent. Decided.
 - Deleting a tag removes it from documents; it does not delete documents (Integration).
 
 ```gherkin
@@ -1447,20 +1450,20 @@ Scenario: Delete a tag with a count
 
 **Operations**
 - Role: Admin.
-- API: `PATCH`/`DELETE .../tags/{tag}` (200/204; 404).
+- API: `PATCH`/`DELETE /api/v1/tags/{tag}` (200; 404).
 - User feedback: confirm dialog with count.
-- Activity: `tag.renamed`, `tag.deleted`.
+- Activity: later, with Activity (M11).
 - Telemetry and errors: same.
 - Background work: no (one transaction).
 - PR: resotone 4, resotone 8.
 
 ### US-R261 - Tag a document
 As an editor, I want to add tags to a document, so that I can group documents.
-- In the editor's right panel, under Info, the editor adds and removes tags (E2E). Assumed; the place is not designed (gap).
-- Tags come from the project's tags; the editor cannot invent a new one `[CLARIFY: or may an Editor create a tag on the fly?]`.
-- A tag change is part of the draft and goes live with the next publish `[CLARIFY: or are tags metadata that apply at once, like a slug?]`.
-- Tags appear on the document in the JSON view (E2E).
-- Undo and redo include tag changes (E2E).
+- In the editor's right panel, under Info, the editor adds and removes tags (E2E).
+- Tags come from the project's tags; the editor cannot invent a new one (Unit). Decided.
+- Tags count at once, also on a published page, where a Publisher sets them; Info says so (Unit, API). They do not wait for a publish. Decided.
+- Tags appear on the document in the JSON view, draft and published (Unit).
+- A tag is not part of Undo and Redo, because it is stored at once; it is taken off where it was put on (Unit). Decided.
 
 ```gherkin
 Scenario: Tag a page
@@ -1470,20 +1473,20 @@ Scenario: Tag a page
 ```
 
 **Operations**
-- Role: Editor.
-- API: `PUT /api/v1/projects/{project}/documents/{id}` with tags (200; 422 unknown tag).
+- Role: Editor for drafts; Publisher for a published document.
+- API: `PATCH /api/v1/documents/{id}` {tags} (200; 422 unknown tag).
 - User feedback: tag chips; error if the tag was deleted meanwhile.
-- Activity: `document.tags_changed`.
+- Activity: later, with Activity (M11).
 - Telemetry and errors: `document.tagged`.
 - Background work: no.
 - PR: resotone 6 (editor), resotone 4 (data).
 
 ### US-R262 - Filter the page tree by tag
 As an editor, I want to filter the page tree by tag, so that I find a group of documents.
-- The page tree can filter by tag besides type (E2E). Assumed; today it filters by type only.
-- Several tags combine `[CLARIFY: all of them or any of them?]`.
-- The filter shows the number of matches; no match shows an empty-state line (E2E).
-- The filter is cleared by one action and is remembered per person per project `[CLARIFY: remembered or reset on reload?]`.
+- The page tree can filter by tag besides type (E2E).
+- Several tags can be chosen; a page must have all of them (E2E). Decided.
+- The filter shows the number of pages; no match shows an empty-state line (E2E).
+- **Clear the filters** is beside the number while a filter is on. Type, tags and review are remembered for the project in that browser; what was searched for is not (E2E, Unit). Decided.
 
 ```gherkin
 Scenario: Filter by tag
@@ -1493,20 +1496,20 @@ Scenario: Filter by tag
 ```
 
 **Operations**
-- Role: Editor.
-- API: `GET .../documents?tag=press` (200).
+- Role: every member of the project.
+- API: `GET /api/v1/documents/tree?tag=press&tag=tour` (200).
 - User feedback: result count; empty line.
 - Activity: none.
-- Telemetry and errors: `documents.filtered_by_tag`.
+- Telemetry and errors: `editor.tree_filtered` (which filters, never what was chosen).
 - Background work: no.
 - PR: resotone 6.
 
 ### US-R263 - Tags in the delivery API
 As a developer of a site, I want tags in the delivered documents and a filter by tag, so that the site can show "all press pages".
 - The delivery API returns a document's tags (API). Storyblok's `tag_list` is the model.
-- The list call can filter by tag, for example `GET /delivery/v1/documents?tag=press` (API). The use case describes the delivery call; the exact parameter is `[CLARIFY: name and combination rules]`.
-- Published mode returns the tags of the published version; draft mode the draft's (API).
-- An unknown tag returns an empty list, not an error (API).
+- The list of a type can be filtered by tag: `GET /delivery/v1/{type}?tag=press`. More tags, `tag=press&tag=tour` or `tag=press,tour`, find the documents that have all of them (API). Decided.
+- Tags count at once: published and preview answers have the same tags, those the document has now (API). Decided.
+- An unknown tag returns an empty list, not an error; one that cannot be a tag name is a 400 (API). Decided.
 
 ```gherkin
 Scenario: Filter published documents by tag
@@ -1517,7 +1520,7 @@ Scenario: Filter published documents by tag
 
 **Operations**
 - Role: API key (published or preview).
-- API: `GET /delivery/v1/documents?tag=press` (200; 401 bad key).
+- API: `GET /delivery/v1/{type}?tag=press` (200; 400 not a tag name; 401 bad key).
 - User feedback: none (machine call).
 - Activity: none.
 - Telemetry and errors: `delivery.request` with `tag_filter=true`.
@@ -1526,9 +1529,9 @@ Scenario: Filter published documents by tag
 
 ### US-R264 - Who may change lists and tags
 As an organisation, I want to know which roles may change lists and tags, so that choices are not edited by accident.
-- The redesign says Admin changes components, lists, tags and settings. The use cases assume Editors may also edit list entries and tags; not stated.
-- Until decided: Admin creates, renames and deletes lists and tags; the entries of a list are edited by Admin only (API 403 for others).
-- `[CLARIFY: may Editors add list entries and tags? Proposal: Editors may add entries and tags (adding is safe), only Admin renames or deletes.]`
+- Admin creates, changes and deletes lists, their values and tags; nobody else does (API 403, Unit). Decided.
+- Editors and Publishers cannot add values or tags either (API). Decided.
+- The controls are hidden, not disabled, for who may not use them (Unit). Decided.
 - Viewers and Editors can always read lists and tags in the editor's option fields (API).
 
 ```gherkin
@@ -1540,7 +1543,7 @@ Scenario: Editor cannot rename a list
 ```
 
 **Operations**
-- Role: Admin until decided.
+- Role: Admin.
 - API: writes return 403 for other roles.
 - User feedback: controls hidden, not disabled.
 - Activity: none.
@@ -2175,18 +2178,18 @@ Fields
 38. US-R244: confirm that rules never block drafts. Decided, see the story.
 
 Lists and tags
-39. US-R250: list size limits and search.
-40. US-R251: default label.
-41. US-R252: rename, delete and technical-name rename of lists.
-42. US-R253: name fallback; entry order; renaming a value that is in use.
-43. US-R255: result of deleting a value in use.
-44. US-R256: import mode (add, replace, update), size limit, delimiter, job for large files.
-45. US-R259: translated tag names.
-46. US-R260: rename and delete of tags.
-47. US-R261: Editors creating tags; tags in draft or immediate.
-48. US-R262: several tags (all or any); remembering the filter.
-49. US-R263: delivery filter parameter.
-50. US-R264: which roles change lists and tags.
+39. US-R250: list size limits and search. Decided, see the story.
+40. US-R251: default label. Decided, see the story.
+41. US-R252: rename, delete and technical-name rename of lists. Decided, see the story.
+42. US-R253: name fallback; entry order; renaming a value that is in use. Decided, see the story.
+43. US-R255: result of deleting a value in use. Decided, see the story.
+44. US-R256: import mode (add, replace, update), size limit, delimiter, job for large files. Decided, see the story.
+45. US-R259: translated tag names. Decided, see the story.
+46. US-R260: rename and delete of tags. Decided, see the story.
+47. US-R261: Editors creating tags; tags in draft or immediate. Decided, see the story.
+48. US-R262: several tags (all or any); remembering the filter. Decided, see the story.
+49. US-R263: delivery filter parameter. Decided, see the story.
+50. US-R264: which roles change lists and tags. Decided, see the story.
 
 Media
 51. US-R270: paging of large libraries.

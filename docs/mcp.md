@@ -201,6 +201,9 @@ Names and argument schemas are stable; a test fails if they change by accident.
   take several values instead of one, or have it translated or not; stored values are converted.
   A write made for the model before that is refused (HTTP 409, code `model_changed`): call `schema_get` again. The
   tools here cannot change the model.
+- **A choice can go away.** An administrator can delete a value from a list that documents use.
+  They keep it and stay published, but a write that publishes is refused until the field has
+  another value.
 - **Errors are tool errors, not crashes.** 401 (key wrong, revoked or expired), 403 (role
   too low, or the type is disabled for the tenant), 409 (conflict, binned, slug taken) and
   429 each come back as a message that says what to do. A 429 is retried once after the

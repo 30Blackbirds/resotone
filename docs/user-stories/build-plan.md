@@ -28,7 +28,7 @@ Depends on: 1. Per-project components and field rules, delivery schema endpoint;
 Stories (37): US-R200, US-R201, US-R202, US-R203, US-R204, US-R205, US-R206, US-R208, US-R209, US-R210, US-R212, US-R213, US-R214, US-R218, US-R219, US-R220, US-R221, US-R222, US-R223, US-R224, US-R225, US-R226, US-R227, US-R228, US-R230, US-R231, US-R232, US-R233, US-R234, US-R236, US-R237, US-R243, US-R244, US-R365, US-R366, US-R368, US-R374.
 
 ## M4 — resotone 4: Lists and tags
-Depends on: 3. Lists replace datasources; tags on documents and files.
+Depends on: 3. Lists replace datasources; tags on documents and files. The entries in Activity for lists and tags (part of US-R250 and US-R253) come with M11.
 Stories (14): US-R127, US-R250, US-R251, US-R252, US-R253, US-R254, US-R255, US-R256, US-R257, US-R258, US-R259, US-R260, US-R263, US-R264.
 
 ## M5 — resotone 5: Studio shell

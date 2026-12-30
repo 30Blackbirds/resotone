@@ -1,12 +1,13 @@
 # Querying the delivery list
 
-`GET /delivery/v1/{type}` lists the published documents of a type. Four optional query
+`GET /delivery/v1/{type}` lists the published documents of a type. Five optional query
 parameters select, order and count them. Without any of them the response is what it always
 was.
 
 | Parameter | Value | Effect |
 | --- | --- | --- |
 | `filter` | an expression, below | keep the documents that satisfy it |
+| `tag` | `press`, repeated or with commas | keep the documents that have every one of the tags; see "Tags" |
 | `sort` | `field,-field:nullsfirst,…` | order the list; replaces the default order |
 | `offset` | `0`–`100000` | skip this many documents of the filtered, sorted list |
 | `total` | `true` | add `total`: how many documents the filter selects |
@@ -99,6 +100,17 @@ default locale (the same fallback a document's body gets). `headline == "First"`
 
 A filter is at most 2048 bytes, 25 conditions and 6 levels of parentheses, a list holds at most
 50 values and a path crosses at most 3 arrays or references.
+
+## Tags
+
+`tag=press` keeps the documents with the tag `press`. With several tags, `tag=press&tag=tour` or
+`tag=press,tour`, a document must have all of them. It can be combined with everything else here.
+
+* A tag is given by its technical name, not by the name people see in Studio.
+* A tag no document has gives an empty list. Something that cannot be a tag name is a `400`.
+* Tags are not part of a draft: one that is put on a published document is served at once. When
+  a tag is renamed or deleted in Studio the old name finds nothing from then on, and
+  [no webhook is sent](../webhooks.md#events).
 
 ## `sort`
 
