@@ -10,7 +10,7 @@ Feature: Revoke an API key
     And I am signed in in this browser
     And I open the project
     When I press "Project settings"
-    And I open the tab "API keys"
+    And I go to "API keys" in the settings
     Then the delivery API answers the key with 200
     When I press "Revoke Production"
     Then the dialog says "Revoke Production?"

@@ -51,7 +51,7 @@ vi.stubGlobal('useWorkspace', () => ({
   canCreateProject: ref(true),
   org,
   orgs: ref([
-    { id: 'o1', name: ORG, projects: [bandSite] },
+    { id: 'o1', name: ORG, projects: [bandSite, { ...bandSite, id: 'p8', name: band(5).name, copying: { from: 'p1', percent: 1 } }] },
     { id: 'o2', name: ORG2, projects: [{ id: 'p3', name: P3, orgId: 'o2', role: 'editor' }] },
   ]),
   loadMe,

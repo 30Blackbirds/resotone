@@ -3,7 +3,6 @@ package settings
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,33 +14,6 @@ import (
 )
 
 var host = testfake.Organisation(0).Hostname
-
-func TestCheckLocales(t *testing.T) {
-	for _, c := range []struct {
-		in, want []string
-		ok       bool
-	}{
-		{nil, []string{}, true},
-		{[]string{" da ", "en-GB", "da"}, []string{"da", "en-GB"}, true},
-		{[]string{"da", ""}, nil, false},
-		{[]string{"Danish"}, nil, false},
-	} {
-		got, err := CheckLocales(c.in)
-		if (err == nil) != c.ok || !reflect.DeepEqual(got, c.want) {
-			t.Errorf("CheckLocales(%q) = %q, %v; want %q", c.in, got, err, c.want)
-		}
-	}
-	many := make([]string, MaxLocales+1)
-	for i := range many {
-		many[i] = fmt.Sprintf("en-%02d", i)
-	}
-	if _, err := CheckLocales(many); !errors.Is(err, ErrInvalidLocales) {
-		t.Errorf("%d languages = %v, want refused", len(many), err)
-	}
-	if got, err := CheckLocales(many[1:]); err != nil || len(got) != MaxLocales {
-		t.Errorf("%d languages = %d, %v", MaxLocales, len(got), err)
-	}
-}
 
 // US-R043: the site URL a person types becomes the preview URL, and the card
 // shows its host (US-R040).
@@ -96,9 +68,9 @@ func checkProjectSettings(t *testing.T, s Store) {
 		if got, err := s.HomePage(ctx, tenant); err != nil || got != home {
 			t.Errorf("%s: home page = %s, %v; want %s", when, got, err, home)
 		}
-		got, err := s.Locales(ctx, tenant)
-		if err != nil || strings.Join(got, ",") != strings.Join(locales, ",") {
-			t.Errorf("%s: locales = %q, %v; want %q", when, got, err, locales)
+		got, err := s.LanguageChoice(ctx, tenant)
+		if err != nil || strings.Join(got.Locales, ",") != strings.Join(locales, ",") || got.Default != "" || !got.Fallback {
+			t.Errorf("%s: locales = %+v, %v; want %q", when, got, err, locales)
 		}
 	}
 	must := func(err error) {
@@ -111,16 +83,45 @@ func checkProjectSettings(t *testing.T, s Store) {
 	must(s.SetHomePage(ctx, a, page))
 	want("home set", a, page)
 	in := []string{"da", "en"}
-	must(s.SetLocales(ctx, a, in))
+	must(s.SetLanguageChoice(ctx, a, LanguageChoice{Locales: in, Fallback: true}))
 	in[0] = "de"
 	want("both set", a, page, "da", "en")
 	want("another project", b, uuid.Nil)
-	must(s.SetLocales(ctx, b, []string{"sv"}))
+	must(s.SetLanguageChoice(ctx, b, LanguageChoice{Locales: []string{"sv"}, Fallback: true}))
 	want("after the other wrote", a, page, "da", "en")
 	must(s.SetHomePage(ctx, a, uuid.Nil))
-	must(s.SetLocales(ctx, a, nil))
+	must(s.SetLanguageChoice(ctx, a, LanguageChoice{Locales: nil, Fallback: true}))
 	want("cleared", a, uuid.Nil)
 	want("the other", b, uuid.Nil, "sv")
+
+	choice := LanguageChoice{Locales: []string{"da", "en"}, Default: "en"}
+	must(s.SetLanguageChoice(ctx, a, choice))
+	if got, err := s.LanguageChoice(ctx, a); err != nil || !reflect.DeepEqual(got, choice) {
+		t.Errorf("languages = %+v, %v; want %+v", got, err, choice)
+	}
+	must(s.SetLanguageChoice(ctx, a, LanguageChoice{Fallback: true}))
+
+	made := Documents{DefaultType: "page", SpecialSlugs: true}
+	must(s.SetDocuments(ctx, a, made))
+	files := MediaRules{MaxBytes: 7 << 20, AllowedTypes: []string{"image/png", "image/webp"}, RequireAlt: true}
+	must(s.SetMediaRules(ctx, a, files))
+	for tenant, want := range map[uuid.UUID]struct {
+		Documents
+		MediaRules
+	}{a: {made, files}, b: {}, uuid.New(): {}} {
+		d, err := s.Documents(ctx, tenant)
+		if err != nil || d != want.Documents {
+			t.Errorf("documents = %+v, %v; want %+v", d, err, want.Documents)
+		}
+		m, err := s.MediaRules(ctx, tenant)
+		if len(m.AllowedTypes) == 0 {
+			m.AllowedTypes = nil
+		}
+		if err != nil || !reflect.DeepEqual(m, want.MediaRules) {
+			t.Errorf("media rules = %+v, %v; want %+v", m, err, want.MediaRules)
+		}
+	}
+	want("documents and files change nothing else", b, uuid.Nil, "sv")
 
 	zone := func(when string, tenant uuid.UUID, want string) {
 		t.Helper()

@@ -261,10 +261,10 @@ describe('inside a project', () => {
     w.unmount()
   })
 
-  it('gives a viewer no Project settings and no project items under New', async () => {
+  it('gives a viewer Project settings to read, and no project items under New', async () => {
     open(orgs.value[0]!.projects[1]!)
     const w = make()
-    expect(w.find('[aria-label="Project settings"]').exists()).toBe(false)
+    expect(w.find('[aria-label="Project settings"]').exists()).toBe(true)
     expect(await openMenu(w, 'New')).toEqual(['Project', 'Organisation'])
     w.unmount()
   })

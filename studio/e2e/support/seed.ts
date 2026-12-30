@@ -124,6 +124,9 @@ export const seed = {
   deliveryKey: async (inst: Installation, s: Session, p: Project, name: string, access: 'published' | 'preview') =>
     (await call<{ key: string }>(inst, 'POST', 'api-keys', { name, access }, s, p)).key,
 
+  buildHook: (inst: Installation, s: Session, p: Project, name: string, url: string) =>
+    call(inst, 'POST', 'webhooks', { name, url, enabled: true, events: ['published'], contentTypes: [], bodyMode: 'empty' }, s, p),
+
   /** The addresses the editor can show the site from. */
   previewAddresses: (inst: Installation, s: Session, p: Project, addresses: { name: string; url: string }[]) =>
     call(inst, 'PUT', 'settings/preview-addresses', { addresses }, s, p),
@@ -134,6 +137,21 @@ export const seed = {
     const c = await call<{ id: string }>(inst, 'POST', 'components', { name, kind }, s, p)
     for (const f of fields) await call(inst, 'POST', `components/${c.id}/fields`, f, s, p)
     return c
+  },
+
+  /** The organisation's projects the person can open. */
+  projects: async (inst: Installation, s: Session, org: Org) =>
+    (await call<{ projects: Project[] }>(inst, 'GET', `organisations/${org.id}/projects`, undefined, s)).projects,
+
+  /** What a project holds: the names of its components, its pages and its files. */
+  async contents(inst: Installation, s: Session, p: Project) {
+    const read = <T>(path: string) => call<T>(inst, 'GET', path, undefined, s, p)
+    const [{ components }, { documents }, { assets }] = await Promise.all([
+      read<{ components: { name: string }[] }>('components'),
+      read<{ documents: { id: string; type: string; title: string; status: string }[] }>('documents'),
+      read<{ assets: Asset[] }>('assets'),
+    ])
+    return { components: components.map((c) => c.name).sort(), documents, assets }
   },
 
   /** The saved fields of a component. */
@@ -215,6 +233,13 @@ export const seed = {
     return (await res.json()) as Asset
   },
 
+  /** An image with alt text, which a new project wants before a page uses it. */
+  async usableFile(inst: Installation, s: Session, project: Project, filename: string, bytes: Uint8Array<ArrayBuffer>): Promise<Asset> {
+    const asset = await seed.file(inst, s, project, filename, bytes)
+    await call(inst, 'PATCH', `assets/${asset.id}`, { alt: filename }, s, project)
+    return asset
+  },
+
   /** Uploads an image to a project and moves it to the bin. */
   async fileInBin(inst: Installation, s: Session, project: Project, filename: string, bytes: Uint8Array<ArrayBuffer>): Promise<Asset> {
     const asset = await seed.file(inst, s, project, filename, bytes)
@@ -227,7 +252,7 @@ export const seed = {
 
   /** Chooses the languages of the project's content. */
   languages: (inst: Installation, s: Session, p: Project, locales: string[]) =>
-    call(inst, 'PUT', 'settings/locales', { locales }, s, p),
+    call(inst, 'PUT', 'settings/languages', { locales, defaultLocale: locales[0], fallback: true }, s, p),
 
   /** Chooses the page the project opens on. */
   homePage: (inst: Installation, s: Session, p: Project, documentId: string) =>

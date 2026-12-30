@@ -6,8 +6,10 @@
 // Nitro's auto-imports do not exist under vitest, so each one is a global here,
 // backed by a small fake event. The modules under test are the real ones.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Readable } from 'node:stream'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { person } from '../test/fake'
@@ -1036,6 +1038,50 @@ describe('/proxy', () => {
     const body = await proxy(event)
     expect(event.response.status).toBe(409)
     expect(new TextDecoder().decode(body)).toBe('nope')
+  })
+
+  it('takes the project of a link from its address, and of a call from its header only', async () => {
+    await call({ path: 'api/v1/exports/1/download?project=p1' })
+    expect(upstream.mock.calls[0][1].headers['x-resotone-project']).toBe('p1')
+    await call({ path: 'api/v1/exports/1/download?project=p1', headers: { 'x-resotone-project': 'p2' } })
+    expect(upstream.mock.calls[1][1].headers['x-resotone-project']).toBe('p2')
+    await call({ path: 'api/v1/exports?project=p1', method: 'POST', headers: { origin: 'https://cms.example' } })
+    expect(upstream.mock.calls[2][1].headers).not.toHaveProperty('x-resotone-project')
+  })
+
+  it('passes a file to save on as it comes, and stops when the browser does', async () => {
+    let sent = 0
+    let stopped = false
+    const endless = new ReadableStream({
+      pull(c) {
+        sent++
+        c.enqueue(new Uint8Array(1024))
+      },
+      cancel() {
+        stopped = true
+      },
+    })
+    upstream.mockResolvedValue(new Response(endless, { headers: { 'content-disposition': 'attachment; filename=a.zip', 'content-length': '9' } }))
+    const res = new EventEmitter()
+    const event = Object.assign(fakeEvent({ path: 'api/v1/exports/1/download', sessions: loggedIn }), { node: { res } })
+    const file = (await proxy(event)) as unknown as Readable
+    expect(event.response.headers['content-length']).toBe(9)
+    for await (const chunk of file.iterator({ destroyOnReturn: false })) {
+      expect(chunk.length).toBeGreaterThan(0)
+      break
+    }
+    expect(sent).toBeLessThan(200)
+    res.emit('close')
+    await vi.waitFor(() => expect(stopped).toBe(true))
+  })
+
+  it('ends a file that breaks off as broken', async () => {
+    const broken = new ReadableStream({ pull: (c) => c.error(new Error('gone')) })
+    upstream.mockResolvedValue(new Response(broken, { headers: { 'content-disposition': 'attachment' } }))
+    const res = Object.assign(new EventEmitter(), { destroy: vi.fn() })
+    const file = (await proxy(Object.assign(fakeEvent({ path: 'api/v1/exports/1/download', sessions: loggedIn }), { node: { res } }))) as unknown as Readable
+    file.resume()
+    await vi.waitFor(() => expect(res.destroy).toHaveBeenCalled())
   })
 
   it('does not follow an upstream redirect with the token', async () => {

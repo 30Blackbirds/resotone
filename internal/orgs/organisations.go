@@ -399,7 +399,7 @@ func (t *txn) myProjects(caller uuid.UUID) ([]Project, error) {
 	if err := t.scope("app.person_id", caller.String()); err != nil {
 		return nil, err
 	}
-	rows, err := t.Query(t.ctx, `select p.id, p.org_id, p.name, p.slug, p.version, p.created_at, p.deleted_at,
+	rows, err := t.Query(t.ctx, `select `+projectCols+`,
 		       pm.role, pm.status, om.role, om.status
 		from resonans_app.projects p
 		join resonans_app.org_members om on om.org_id = p.org_id and om.person_id = $1
@@ -412,11 +412,10 @@ func (t *txn) myProjects(caller uuid.UUID) ([]Project, error) {
 	}
 	out := []Project{}
 	for rows.Next() {
-		var p Project
 		var pmRole, pmStatus *string
 		var omRole, omStatus string
-		if err := rows.Scan(&p.ID, &p.OrgID, &p.Name, &p.Slug, &p.Version, &p.CreatedAt, &p.DeletedAt,
-			&pmRole, &pmStatus, &omRole, &omStatus); err != nil {
+		p, err := scanProjectAnd(rows, &pmRole, &pmStatus, &omRole, &omStatus)
+		if err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("orgs: scan project: %w", err)
 		}
@@ -434,6 +433,11 @@ func (t *txn) myProjects(caller uuid.UUID) ([]Project, error) {
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("orgs: my projects: %w", err)
+	}
+	for i := range out {
+		if err := t.copyingProgress(&out[i]); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

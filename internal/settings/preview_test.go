@@ -93,7 +93,7 @@ func checkPreviewAddresses(t *testing.T, s Store) {
 		}
 	}
 	want("no row", a)
-	if err := s.SetLocales(ctx, a, []string{"da"}); err != nil {
+	if err := s.SetLanguageChoice(ctx, a, LanguageChoice{Locales: []string{"da"}}); err != nil {
 		t.Fatal(err)
 	}
 	want("a row without any", a)
@@ -106,7 +106,7 @@ func checkPreviewAddresses(t *testing.T, s Store) {
 	want("after the other project wrote", a, previewAt("Production"), previewAt("Staging"), previewAt("Local"))
 	set(a, previewAt("Local"), previewAt("Staging"))
 	want("one taken away and the order changed", a, previewAt("Local"), previewAt("Staging"))
-	if got, err := s.Locales(ctx, a); err != nil || len(got) != 1 {
+	if got, err := s.LanguageChoice(ctx, a); err != nil || len(got.Locales) != 1 {
 		t.Errorf("languages after the addresses changed = %v, %v", got, err)
 	}
 	set(a)

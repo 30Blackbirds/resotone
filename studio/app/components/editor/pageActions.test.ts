@@ -27,6 +27,7 @@ const release = { type: 'release', fields: [] }
 const page = { type: 'page', fields: [{ name: 'headline', type: 'string', useAsTitle: true }] }
 const api = {
   schema: vi.fn(),
+  documentSettings: vi.fn(async () => ({ defaultType: '', specialSlugs: false })),
   createDocument: vi.fn(),
   deleteDocument: vi.fn(),
   restoreDocument: vi.fn(),
@@ -507,6 +508,27 @@ describe('New document (US-R111)', () => {
     api.schema.mockResolvedValue({ docTypes: [release], blocks: [] })
     await openNew()
     expect(select().value).toBe('release')
+  })
+
+  it("US-R310: has the project's default type chosen, which can be changed", async () => {
+    api.documentSettings.mockResolvedValueOnce({ defaultType: 'release', specialSlugs: false })
+    await openNew()
+    expect(select().value).toBe('release')
+    await type(TITLE)
+    await pick('page')
+    await press('Create')
+    expect(api.createDocument).toHaveBeenCalledWith(expect.objectContaining({ type: 'page' }))
+  })
+
+  it('US-R310: chooses none when the default is no longer a type, or cannot be read', async () => {
+    api.documentSettings.mockResolvedValueOnce({ defaultType: 'gone', specialSlugs: false })
+    await openNew()
+    expect(select().value).toBe('')
+    await press('Cancel')
+    api.documentSettings.mockRejectedValueOnce(new Error('down'))
+    await openNew()
+    expect(select().value).toBe('')
+    await press('Cancel')
   })
 
   it('AC-5: Cancel closes it and makes nothing', async () => {

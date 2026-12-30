@@ -25,8 +25,8 @@ const image = (world: World, index: number): Sample => ({
 })
 export const first = (world: World) => image(world, 0)
 export const second = (world: World) => image(world, 1)
-/** One byte over the installation's largest file, 25 MiB. */
-const tooLarge = (world: World): Sample => ({ name: `${slug(band(2).name, world.tag)}.png`, mimeType: 'image/png', buffer: Buffer.alloc(25 * 1024 * 1024 + 1) })
+/** One byte over the largest file of a new project, 50 MiB. */
+const tooLarge = (world: World): Sample => ({ name: `${slug(band(2).name, world.tag)}.png`, mimeType: 'image/png', buffer: Buffer.alloc(50 * 1024 * 1024 + 1) })
 const wrongType = (world: World): Sample => ({ name: `${slug(band(3).name, world.tag)}.exe`, mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') })
 
 // --- Media, its files and folders --------------------------------------------------
@@ -56,7 +56,7 @@ Given('the project has an image', async ({ world }) => {
 Given('the project has a page that uses the image', async ({ world }) => {
   const { s, p, inst } = project(world)
   const file = first(world)
-  const asset = await seed.file(inst, s, p, file.name, new Uint8Array(file.buffer))
+  const asset = await seed.usableFile(inst, s, p, file.name, new Uint8Array(file.buffer))
   await seed.component(inst, s, p, 'gig', 'content_type', [{ name: 'poster', type: 'asset', label: 'Poster' }])
   await seed.page(inst, s, p, 'gig', venue(1).name, slug(venue(1).name, world.tag), false, { poster: asset.id })
 })
@@ -329,7 +329,7 @@ Given('the project has an image, and another that a page uses', async ({ world }
   const { s, p, inst } = project(world)
   const [unused, used] = [first(world), second(world)]
   await seed.file(inst, s, p, unused.name, new Uint8Array(unused.buffer))
-  const asset = await seed.file(inst, s, p, used.name, new Uint8Array(used.buffer))
+  const asset = await seed.usableFile(inst, s, p, used.name, new Uint8Array(used.buffer))
   await seed.component(inst, s, p, 'gig', 'content_type', [{ name: 'poster', type: 'asset', label: 'Poster' }])
   await seed.page(inst, s, p, 'gig', venue(1).name, slug(venue(1).name, world.tag), false, { poster: asset.id })
 })
@@ -370,7 +370,7 @@ const galleries = new WeakMap<World, string>()
 
 Given('the project has two images and a page with a gallery of images', async ({ world }) => {
   const { s, p, inst } = project(world)
-  for (const file of [first(world), second(world)]) await seed.file(inst, s, p, file.name, new Uint8Array(file.buffer))
+  for (const file of [first(world), second(world)]) await seed.usableFile(inst, s, p, file.name, new Uint8Array(file.buffer))
   await seed.component(inst, s, p, 'gig', 'content_type', [{ name: 'pictures', type: 'asset', label: GALLERY, multiple: true, assetKinds: ['images'] }])
   const { id } = await seed.page(inst, s, p, 'gig', venue(1).name, slug(venue(1).name, world.tag), false)
   galleries.set(world, id)

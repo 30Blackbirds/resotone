@@ -24,7 +24,7 @@ const within = computed(() => {
 })
 const slugHelp = computed(() => {
   if (props.doc.liveSlug) return t('Visitors use {slug} until you publish', { slug: props.doc.liveSlug })
-  return within.value ? t('In the folder {path}', { path: within.value }) : t('Lowercase letters, digits and hyphens')
+  return within.value ? t('In the folder {path}', { path: within.value }) : t('Lowercase letters, digits, underscores and hyphens')
 })
 async function moveTo(folder: string | null) {
   moving.value = true

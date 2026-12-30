@@ -52,6 +52,9 @@ type Actor struct {
 	// "unknown project", the same for each reason, so the header cannot be used
 	// to learn which projects exist.
 	ProjectUnknown bool
+	// ProjectCopying is set while the request's project is being copied from
+	// another one. Every project route answers 409 then.
+	ProjectCopying bool
 	// SecondStep is whether this sign-in used a second step, and
 	// SecondStepRequired that the installation requires one of a person with a
 	// powerful role (secondstep.go). The middleware sets the second for people

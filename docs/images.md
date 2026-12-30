@@ -311,9 +311,14 @@ The number of pages of a PDF is read when it is uploaded or replaced, and left o
 cannot be. When the WebP and AVIF versions of an image cannot be made, the file is marked
 (`variantsFailed`) and Studio says so; the original is served as before.
 
-The file may be up to 25 MiB. A larger one is answered with `413` and
+The project decides how large a file may be, which of these types it takes and whether an image
+needs alt text before it is used (Project settings > Media, `GET` and `PUT /api/v1/settings/media`).
+A new project takes files up to 50 MB and asks for alt text; a project from before there was a
+choice takes 25 MB and does not ask. No project goes above the installation's own limit,
+`RESONANS_MAX_UPLOAD_MB` (50 by default). A larger file is answered with `413` and, for example,
 `{"error": "the file is larger than 25 MiB"}`. Any other type is answered with `415` and
-the list of accepted types.
+the list of accepted types. The rules are for what is uploaded from then on: a file that is there
+already stays and is served.
 
 ### SVG is refused
 

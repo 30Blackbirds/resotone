@@ -91,11 +91,11 @@ describe('renewal', () => {
 })
 
 describe('inviteRefusal', () => {
-  const refused = (status: number, code?: string) => inviteRefusal(t, { status, data: { error: 'worded any way', code } })
+  const refused = (status: number, code?: string) => inviteRefusal(t, { status, data: { error: 'worded any way', code } }, 'a@example.test')
   it('says what to do about each refusal (US-R035)', () => {
     expect(refused(409, 'already_invited')).toBe('This address already has an open invitation.')
     expect(refused(409, 'already_member')).toBe(
-      'A member already has this address. Change their role instead.',
+      'a@example.test is already a member. Change their role instead.',
     )
     expect(refused(409, 'too_many_invitations')).toBe(
       'The organisation has too many open invitations. Withdraw some first.',

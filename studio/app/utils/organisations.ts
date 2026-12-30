@@ -32,6 +32,12 @@ export function changeRefusal(t: Translate, e: unknown): string {
       return t('The organisation has just been deleted.')
     case 'members_missing':
       return t('The members of the project have changed. Check who must be added, and try again.')
+    case 'project_exporting':
+      return t('The project is being exported. Delete it when the export is done.')
+    case 'project_duplicating':
+      return t('The project is being duplicated. Try again when the copy is done.')
+    case 'project_copying':
+      return t('The project is being copied. Try again when it is ready.')
     case 'project_moved':
       return t('The project has just been moved to another organisation.')
   }

@@ -12,8 +12,13 @@ const ws = useWorkspace()
 const { enter } = useArrival()
 const step = useSecondStep()
 const bare = computed(() => route.meta.bare === true)
+/** The open project, while it is being copied: no page of it works yet. The
+ *  overview and My account belong to no project. */
+const copying = computed(() => (['/', '/organization', '/account'].includes(route.path) ? null : (ws.project.value?.copying && ws.project.value) || null))
+/** Something else is shown than the page of the address. */
+const inPlaceOfPage = computed(() => step.inPlaceOfPage.value || !!copying.value)
 /** The page has parts of its own that fill the window under the menu bar. */
-const fill = computed(() => route.meta.fill === true && !step.inPlaceOfPage.value)
+const fill = computed(() => route.meta.fill === true && !inPlaceOfPage.value)
 
 // The page's language and a title for every screen (WCAG 3.1.1, 2.4.2): a
 // screen reader picks its voice from the first and announces the second.
@@ -44,9 +49,10 @@ useShellKeys(computed(() => !bare.value))
     <ShellMenuBar />
     <main class="rz-main" :class="{ 'rz-main--project': ws.projectOpen.value && !fill, 'rz-main--fill': fill }">
       <ShellSecondStepScreen v-if="step.inPlaceOfPage.value" />
+      <ShellCopyingScreen v-else-if="copying" :key="copying.id" :project="copying" />
       <NuxtPage v-else />
     </main>
-    <ShellOverlay v-if="!step.inPlaceOfPage.value" />
+    <ShellOverlay v-if="!inPlaceOfPage" />
     <ShellCommandPalette />
     <ShellShortcutsDialog />
     <ShellApiReferenceDialog />

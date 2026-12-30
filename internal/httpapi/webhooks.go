@@ -12,6 +12,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/ratelimit"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
@@ -56,6 +57,17 @@ func (h *Handlers) webhookError(w http.ResponseWriter, r *http.Request, err erro
 		writeJSON(w, http.StatusConflict, errBody("this tenant has the maximum number of webhooks"))
 	case errors.Is(err, webhooks.ErrTestPending):
 		writeJSON(w, http.StatusConflict, errBody("a test event for this webhook is still waiting to be sent; see its delivery log"))
+	case errors.Is(err, webhooks.ErrNotBuildHook):
+		writeJSON(w, http.StatusConflict, codedErr("not_build_hook", "only a build hook can be run"))
+	case errors.Is(err, webhooks.ErrNotSigned):
+		writeJSON(w, http.StatusConflict, codedErr("not_signed", "a build hook has no secret"))
+	case errors.Is(err, webhooks.ErrDisabled):
+		writeJSON(w, http.StatusConflict, codedErr("disabled", "This webhook is off"))
+	case errors.Is(err, webhooks.ErrNothingFailed):
+		writeJSON(w, http.StatusConflict, codedErr("nothing_failed", "The last call did not fail, or is being tried again"))
+	case errors.Is(err, webhooks.ErrTooSoon):
+		w.Header().Set("Retry-After", ratelimit.RetryAfter(webhooks.ManualEvery))
+		writeJSON(w, http.StatusTooManyRequests, codedErr("too_soon", "A call was sent a moment ago. Wait a little"))
 	case errors.Is(err, webhooks.ErrNoKey):
 		writeJSON(w, http.StatusConflict, errBody("the server has no RESONANS_WEBHOOK_KEY, so it cannot store a secret or a header value"))
 	default:
@@ -184,22 +196,120 @@ func (h *Handlers) listWebhookDeliveries(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"deliveries": list})
 }
 
-// testWebhook queues a test event for one target. 202: it is sent by the
-// dispatcher like any other event, and the answer is its row of the delivery
-// log, where the outcome appears.
+// testWebhook queues a test event for one target.
 func (h *Handlers) testWebhook(w http.ResponseWriter, r *http.Request) {
-	tenant, id, ok := h.webhookTarget(w, r)
-	if !ok {
+	h.callWebhook(w, r, "webhook_test_sent", func(tenant, id uuid.UUID) (webhooks.Delivery, error) {
+		return h.webhooks.SendTest(r.Context(), tenant, id, editorOf(r))
+	})
+}
+
+// webhookStatus is the list for somebody who may start a build: no address,
+// nothing of a secret and no error text.
+func (h *Handlers) webhookStatus(w http.ResponseWriter, r *http.Request) {
+	tenant, ok := h.webhookTenant(w, r)
+	if !ok || !h.buildStarter(w, r) {
 		return
 	}
-	d, err := h.webhooks.SendTest(r.Context(), tenant, id, editorOf(r))
+	list, err := h.webhooks.List(r.Context(), tenant)
 	if err != nil {
 		h.webhookError(w, r, err)
 		return
 	}
-	h.auditWebhook(r, "webhook_test_sent", id)
+	out := make([]webhooks.Status, 0, len(list))
+	for i := range list {
+		out = append(out, list[i].Status())
+	}
 	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"webhooks": out})
+}
+
+// managesWebhooks reports whether the caller sees all there is of a webhook.
+func managesWebhooks(r *http.Request) bool {
+	actor, _ := auth.ActorFromContext(r.Context())
+	return actor.Role >= auth.RoleDeveloper
+}
+
+// buildStarter refuses an API key: it can have the role of a Publisher, and
+// starting a build is for people. It writes the refusal itself.
+func (h *Handlers) buildStarter(w http.ResponseWriter, r *http.Request) bool {
+	actor, _ := auth.ActorFromContext(r.Context())
+	if actor.UserID == uuid.Nil && !managesWebhooks(r) {
+		writeJSON(w, http.StatusForbidden, errBody("requires a signed-in person"))
+		return false
+	}
+	return true
+}
+
+// runWebhook starts a build by hand. The log row it answers with holds what a
+// receiver said, so a Publisher gets only that it was taken.
+func (h *Handlers) runWebhook(w http.ResponseWriter, r *http.Request) {
+	if !h.buildStarter(w, r) {
+		return
+	}
+	h.callWebhook(w, r, "webhook_run", func(tenant, id uuid.UUID) (webhooks.Delivery, error) {
+		return h.webhooks.Run(r.Context(), tenant, id, editorOf(r))
+	})
+}
+
+// retryWebhook sends the last call again when it failed.
+func (h *Handlers) retryWebhook(w http.ResponseWriter, r *http.Request) {
+	h.callWebhook(w, r, "webhook_retried", func(tenant, id uuid.UUID) (webhooks.Delivery, error) {
+		return h.webhooks.Retry(r.Context(), tenant, id)
+	})
+}
+
+// callWebhook answers a call somebody asked for by hand. 202: it is sent by the
+// dispatcher like any other, and the answer is its row of the delivery log,
+// where the outcome appears.
+func (h *Handlers) callWebhook(w http.ResponseWriter, r *http.Request, event string, call func(tenant, id uuid.UUID) (webhooks.Delivery, error)) {
+	tenant, id, ok := h.webhookTarget(w, r)
+	if !ok {
+		return
+	}
+	d, err := call(tenant, id)
+	if err != nil {
+		h.webhookError(w, r, err)
+		return
+	}
+	h.auditWebhook(r, event, id)
+	w.Header().Set("Cache-Control", "no-store")
+	if !managesWebhooks(r) {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
 	writeJSON(w, http.StatusAccepted, d)
+}
+
+// renewWebhookSecret makes a new signing secret; this answer is the only one
+// that holds it.
+func (h *Handlers) renewWebhookSecret(w http.ResponseWriter, r *http.Request) {
+	tenant, id, ok := h.webhookTarget(w, r)
+	if !ok {
+		return
+	}
+	t, err := h.webhooks.RenewSecret(r.Context(), tenant, id)
+	if err != nil {
+		h.webhookError(w, r, err)
+		return
+	}
+	h.auditWebhook(r, "webhook_secret_renewed", id)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, t)
+}
+
+// siteBuilds lists which changes start a build of the site. Everybody in the
+// project may know that; the hooks themselves are for those who manage them.
+func (h *Handlers) siteBuilds(w http.ResponseWriter, r *http.Request) {
+	tenant, ok := h.webhookTenant(w, r)
+	if !ok {
+		return
+	}
+	builds, err := h.webhooks.Builds(r.Context(), tenant)
+	if err != nil {
+		h.webhookError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"builds": builds})
 }
 
 // editorOf is who makes the request, as an event names them: Resotone's user

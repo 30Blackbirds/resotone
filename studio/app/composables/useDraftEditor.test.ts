@@ -430,7 +430,7 @@ describe('useDraftEditor', () => {
   describe('a refused slug (US-R123)', () => {
     it.each([
       ['used by another document (AC-4)', { statusCode: 409, data: { code: 'slug_taken', error: `That slug is used by ${album(2).title}`, title: album(2).title } }, `That slug is used by ${album(2).title}`],
-      ['with other characters (AC-3)', { statusCode: 400, data: { code: 'invalid_slug', error: 'A slug can only have lowercase letters a-z, digits and single hyphens, and folders with a slash after each, at most 200 characters' } }, 'A slug can only have lowercase letters a-z, digits and single hyphens, and folders with a slash after each, at most 200 characters'],
+      ['with other characters (AC-3)', { statusCode: 400, data: { code: 'invalid_slug', error: 'A slug can only have lowercase letters, digits, underscores and single hyphens, and folders with a slash after each, at most 200 characters' } }, 'A slug can only have lowercase letters, digits, underscores and single hyphens, and folders with a slash after each, at most 200 characters'],
     ])('%s says why until the slug is another', async (_what, refusal, why) => {
       const ed = useDraftEditor(t, fakeApi({ saveDraft: vi.fn(async () => { throw refusal }) }), () => 'd1')
       await ed.load()

@@ -6,13 +6,14 @@ import { seed } from '../support/seed'
 import { Given, Then, When } from '../support/fixtures'
 import { CAMPAIGN, delivered, makePage, subject, subjects } from './content'
 import { project } from './globals'
+import { saveSettings } from './settings'
 
 // --- The time zone of the site --------------------------------------------------
 
 const zone = (page: Page) => page.getByRole('combobox', { name: 'Time zone' })
 const cities = (page: Page) => page.getByRole('listbox', { name: 'Time zone' }).getByRole('option')
 async function lookFor(page: Page, text: string) {
-  await page.goto('/settings')
+  await page.goto('/content?overlay=settings&tab=project')
   // Letter by letter, as a person types.
   await zone(page).click()
   await zone(page).pressSequentially(text)
@@ -23,9 +24,7 @@ async function choose(page: Page, city: string) {
   await expect(zone(page)).toHaveValue(city)
 }
 async function save(page: Page) {
-  const form = page.getByRole('region', { name: 'The site' })
-  await form.getByRole('button', { name: 'Save' }).click()
-  await expect(form.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+  await saveSettings(page)
 }
 
 When('I look for the time zone {string} in the settings of the site', async ({ page }, text: string) => lookFor(page, text))

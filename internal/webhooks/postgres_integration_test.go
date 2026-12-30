@@ -143,7 +143,7 @@ func TestPostgresStoreIsScopedToTheTenant(t *testing.T) {
 	if _, err := s.Update(ctx, b, mine.ID, validInput()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other tenant Update = %v", err)
 	}
-	stolen := mine
+	stolen := mine.Target
 	stolen.TenantID, stolen.Name = b, "stolen"
 	if _, err := s.store.Replace(ctx, stolen); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other tenant Replace = %v", err)

@@ -5,6 +5,8 @@
 import * as vue from 'vue'
 import { vi } from 'vitest'
 import { GT_ICON_REGISTRY_KEY } from '@grundtone/vue'
+import { useCopyReady } from '~/composables/useCopyReady'
+import { useFollow } from '~/composables/useFollow'
 import { formatAgo, formatDate } from '~/composables/useT'
 import { STUDIO_ICONS } from '~/utils/icons'
 
@@ -62,6 +64,8 @@ export const t = (key: string, params?: Record<string, string | number>) =>
 
 export function stubNuxt() {
   for (const name of VUE) vi.stubGlobal(name, vue[name])
+  vi.stubGlobal('useFollow', useFollow)
+  vi.stubGlobal('useCopyReady', useCopyReady)
   vi.stubGlobal('useRoute', () => route)
   vi.stubGlobal('useRouter', () => router)
   vi.stubGlobal('navigateTo', navigateTo)
@@ -77,6 +81,14 @@ export function stubNuxt() {
     return states.get(key) as vue.Ref<T>
   })
 }
+
+/** What the API answers for a project's languages; none is one that never chose. */
+export const readLanguages = (locales: string[] = []) => ({
+  locales: locales.length ? locales : ['en'],
+  defaultLocale: locales.length && !locales.includes('en') ? locales[0]! : 'en',
+  fallback: true,
+  chosen: locales.length > 0,
+})
 
 /** A fresh address and fresh state for each test. */
 export function resetNuxt() {

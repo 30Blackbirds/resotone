@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/rls"
 )
 
@@ -42,6 +43,9 @@ type Project struct {
 	Counts    *ProjectCounts `json:"counts,omitempty"`
 	// Summary is what a list of projects shows, when asked for.
 	Summary *ProjectSummary `json:"summary,omitempty"`
+	// Copying is set while the project is being copied from another one. Until
+	// then nothing but this is told of it.
+	Copying *ProjectCopying `json:"copying,omitempty"`
 	// NeedsSecondStep is MeOrg's for a project. Set in GET /api/v1/me only.
 	NeedsSecondStep bool `json:"needsSecondStep,omitempty"`
 }
@@ -84,6 +88,11 @@ type Store struct {
 	// of another one instead. The caller's right to read that one is checked
 	// before.
 	CopyModel func(ctx context.Context, from, to uuid.UUID) error
+	// Jobs takes the copies of projects; nil when none can be made.
+	Jobs *jobs.Store
+	// CopyContent says that the storage can read its files back, so a project
+	// can be copied with its content.
+	CopyContent bool
 }
 
 // started runs Starter for a project created a moment ago.
@@ -193,6 +202,7 @@ type projectAccess struct {
 	slug     string
 	name     string
 	deleted  bool
+	copying  bool
 	version  int
 	orgRole  OrgRole
 	role     auth.Role // effective role
@@ -200,9 +210,19 @@ type projectAccess struct {
 	disabled bool
 }
 
-// requireProject is standingIn for a request made with the caller's role
-// there: a role that needs a second sign-in step is refused without it.
+// requireProject is seeProject for a request about what is in the project: one
+// that is still being copied is refused.
 func (t *txn) requireProject(project, person uuid.UUID, allowDeleted bool) (projectAccess, error) {
+	a, err := t.seeProject(project, person, allowDeleted)
+	if err == nil && a.copying {
+		err = errCopying
+	}
+	return a, err
+}
+
+// seeProject is standingIn for a request made with the caller's role there: a
+// role that needs a second sign-in step is refused without it.
+func (t *txn) seeProject(project, person uuid.UUID, allowDeleted bool) (projectAccess, error) {
 	a, err := t.standingIn(project, person, allowDeleted)
 	if err != nil {
 		return a, err
@@ -219,8 +239,8 @@ func (t *txn) standingIn(project, person uuid.UUID, allowDeleted bool) (projectA
 		return a, err
 	}
 	var deletedAt *time.Time
-	err := t.QueryRow(t.ctx, `select org_id, slug, name, deleted_at, version from resonans_app.projects where id = $1`,
-		project).Scan(&a.org, &a.slug, &a.name, &deletedAt, &a.version)
+	err := t.QueryRow(t.ctx, `select org_id, slug, name, deleted_at, copying_from is not null, version from resonans_app.projects where id = $1`,
+		project).Scan(&a.org, &a.slug, &a.name, &deletedAt, &a.copying, &a.version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrNotFound
 	}

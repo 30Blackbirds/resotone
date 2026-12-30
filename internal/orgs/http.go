@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/secret"
 )
@@ -53,11 +54,13 @@ type Management interface {
 	ListOrgProjects(ctx context.Context, caller, org uuid.UUID, l ProjectList) ([]Project, error)
 	GetProject(ctx context.Context, caller, project uuid.UUID, counts bool) (Project, error)
 	CreateProject(ctx context.Context, caller, org uuid.UUID, in NewProject) (Project, error)
+	DuplicateProject(ctx context.Context, caller, source uuid.UUID, in jobs.CopyInput) (Project, error)
+	ProjectDuplicates(ctx context.Context, caller, source uuid.UUID) (Duplicates, error)
 	UpdateProject(ctx context.Context, caller, project uuid.UUID, p ProjectPatch) (Project, error)
 	DeleteProject(ctx context.Context, caller, project uuid.UUID, confirm string, version *int) error
 	RestoreProject(ctx context.Context, caller, project uuid.UUID) (Project, error)
 	MoveProject(ctx context.Context, caller, project, to uuid.UUID, o MoveOptions) (Move, error)
-	ListProjectMembers(ctx context.Context, caller, project uuid.UUID) ([]ProjectMember, error)
+	ListProjectMembers(ctx context.Context, caller, project uuid.UUID, everyone bool) ([]ProjectMember, error)
 	SetProjectMember(ctx context.Context, caller, project, person uuid.UUID, role string) (ProjectMember, error)
 	RemoveProjectMember(ctx context.Context, caller, project, person uuid.UUID) error
 
@@ -130,6 +133,8 @@ func Status(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, ErrPrecondition):
 		return http.StatusPreconditionFailed
+	case errors.Is(err, ErrNotConfigured):
+		return http.StatusNotImplemented
 	}
 	return 0
 }
@@ -824,6 +829,41 @@ func (a *API) CreateProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, p)
 }
 
+// DuplicateProject answers POST /api/v1/projects/{projectId}/duplicates with
+// the new project, which is being copied from then on (US-R319).
+func (a *API) DuplicateProject(w http.ResponseWriter, r *http.Request) {
+	caller, source, ok := a.withID(w, r, "projectId")
+	if !ok {
+		return
+	}
+	var in jobs.CopyInput
+	if !decode(w, r, &in) {
+		return
+	}
+	p, err := a.Store.DuplicateProject(r.Context(), caller, source, in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.audit(r, "project_duplicated", "org", p.OrgID.String(), "project", source.String(), "copy", p.ID.String(), "content", in.Content)
+	writeJSON(w, http.StatusAccepted, p)
+}
+
+// ProjectDuplicates answers GET /api/v1/projects/{projectId}/duplicates.
+func (a *API) ProjectDuplicates(w http.ResponseWriter, r *http.Request) {
+	caller, source, ok := a.withID(w, r, "projectId")
+	if !ok {
+		return
+	}
+	out, err := a.Store.ProjectDuplicates(r.Context(), caller, source)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	noStore(w)
+	writeJSON(w, http.StatusOK, out)
+}
+
 // ListProjects answers GET /api/v1/projects.
 func (a *API) ListProjects(w http.ResponseWriter, r *http.Request) {
 	caller, ok := a.begin(w, r)
@@ -952,7 +992,7 @@ func (a *API) ListProjectMembers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := a.Store.ListProjectMembers(r.Context(), caller, project)
+	out, err := a.Store.ListProjectMembers(r.Context(), caller, project, r.URL.Query().Get("everyone") == "1")
 	if err != nil {
 		a.fail(w, r, err)
 		return

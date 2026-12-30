@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"slices"
 	"sort"
@@ -97,13 +96,19 @@ func pathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	return id, true
 }
 
-// readUpload reads the multipart field "file", up to the installation's cap.
+// readUpload reads the multipart field "file", up to the project's largest file.
 // It answers 400 or 413 itself and returns false then.
-func readUpload(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+uploadFormSlack)
+func (h *Handlers) readUpload(w http.ResponseWriter, r *http.Request, tid uuid.UUID) (string, []byte, bool) {
+	rules, err := h.media.Rules(r.Context(), tid)
+	if err != nil {
+		h.writeUploadErr(w, r, err)
+		return "", nil, false
+	}
+	largest := rules.MaxBytes // a file that is larger is not read at all
+	r.Body = http.MaxBytesReader(w, r.Body, largest+uploadFormSlack)
 	file, header, err := r.FormFile("file")
 	if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
-		writeTooLarge(w, maxUploadBytes)
+		h.writeUploadErr(w, r, &media.TooLargeError{Max: largest})
 		return "", nil, false
 	}
 	if err != nil {
@@ -112,13 +117,13 @@ func readUpload(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {
 	}
 	defer func() { _ = file.Close() }()
 	// One byte past the cap is enough to know the file is too large.
-	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, largest+1))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody("could not read upload"))
 		return "", nil, false
 	}
-	if len(data) > maxUploadBytes {
-		writeTooLarge(w, maxUploadBytes)
+	if int64(len(data)) > largest {
+		h.writeUploadErr(w, r, &media.TooLargeError{Max: largest})
 		return "", nil, false
 	}
 	return header.Filename, data, true
@@ -145,7 +150,7 @@ func (h *Handlers) uploadAsset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name, data, ok := readUpload(w, r)
+	name, data, ok := h.readUpload(w, r, tid)
 	if !ok {
 		return
 	}
@@ -403,7 +408,7 @@ func (h *Handlers) replaceAsset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name, data, ok := readUpload(w, r)
+	name, data, ok := h.readUpload(w, r, tid)
 	if !ok {
 		return
 	}
@@ -456,12 +461,7 @@ func (h *Handlers) downloadAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	hd := w.Header()
-	hd.Set("Content-Type", a.Mime)
-	hd.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": a.Filename}))
-	hd.Set("X-Content-Type-Options", "nosniff")
-	hd.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	hd.Set("Cache-Control", "private, no-store")
+	attachment(w, a.Mime, a.Filename)
 	http.ServeContent(w, r, "", a.UpdatedAt, f)
 }
 

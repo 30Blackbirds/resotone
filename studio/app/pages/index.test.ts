@@ -14,18 +14,21 @@ const meError = ref(false)
 const orgs = ref<WorkspaceOrg[]>([])
 const enter = vi.fn()
 const openProject = vi.fn()
+const loadMe = vi.fn(async () => {})
 const canCreateProject = ref(false)
 vi.stubGlobal('useArrival', () => ({ enter }))
 vi.stubGlobal('useWorkspace', () => ({
-  me, canCreateOrg, orgs, org: computed(() => orgs.value[0] ?? null), openProject, projectOpen: ref(false), meError, canCreateProject,
+  me, loadMe, canCreateOrg, orgs, org: computed(() => orgs.value[0] ?? null), openProject, projectOpen: ref(false), meError, canCreateProject,
 }))
 const { useShell } = await stubShell()
 await stubManage()
 const components = { ...(await manageComponents()), ShellSecondStepNotice: { template: '<p>the step</p>' } }
 const Page = (await import('./index.vue')).default
-const open = () => mount(Page, { global: { plugins: [plugins], components } })
+let shown: VueWrapper | undefined
+const open = () => (shown = mount(Page, { global: { plugins: [plugins], components } }))
 
 beforeEach(() => {
+  shown?.unmount()
   resetNuxt()
   canCreateOrg.value = true
   me.value = { orgs: [] }
@@ -163,4 +166,21 @@ it('asks an owner for the second sign-in step here, and for nothing the API woul
   expect(w.text()).toContain('the step')
   expect(w.text()).not.toContain(band(0).name)
   expect(w.find('button').exists()).toBe(false)
+})
+
+it('says how far a project is that is being copied, until it is ready (US-R319)', async () => {
+  vi.useFakeTimers()
+  const at = (percent?: number) => {
+    orgs.value = [org({ projects: [{ id: 'p1', name: band(0).name, orgId: 'o1', role: 'admin', ...(percent !== undefined && { copying: { from: 'p0', percent } }) }] })]
+  }
+  at(12)
+  const w = open()
+  expect(w.get('.ov__line').text()).toBe('Copying, 12 %')
+  loadMe.mockImplementationOnce(async () => at(80)).mockImplementationOnce(async () => at())
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(w.get('.ov__line').text()).toBe('Copying, 80 %')
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(w.find('.ov__line').exists()).toBe(false)
+  expect(loadMe).toHaveBeenCalledTimes(2)
+  vi.useRealTimers()
 })

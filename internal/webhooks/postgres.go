@@ -22,12 +22,19 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore
 var _ Store = (*PostgresStore)(nil)
 
 const columns = `id, tenant_id, name, url, enabled, events, content_types, body_mode,
-	secret_sealed, secret_hint, header_name, header_sealed, header_hint, created_at, updated_at`
+	secret_sealed, secret_hint, header_name, header_sealed, header_hint, last_call, created_at, updated_at`
+
+// fields are where the values of columns go.
+func (t *Target) fields() []any {
+	return []any{
+		&t.ID, &t.TenantID, &t.Name, &t.URL, &t.Enabled, &t.Events, &t.ContentTypes, &t.BodyMode,
+		&t.SecretSealed, &t.SecretHint, &t.HeaderName, &t.HeaderSealed, &t.HeaderHint, &t.LastCall, &t.CreatedAt, &t.UpdatedAt,
+	}
+}
 
 func scan(row pgx.Row) (Target, error) {
 	var t Target
-	err := row.Scan(&t.ID, &t.TenantID, &t.Name, &t.URL, &t.Enabled, &t.Events, &t.ContentTypes, &t.BodyMode,
-		&t.SecretSealed, &t.SecretHint, &t.HeaderName, &t.HeaderSealed, &t.HeaderHint, &t.CreatedAt, &t.UpdatedAt)
+	err := row.Scan(t.fields()...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Target{}, ErrNotFound
 	}
@@ -128,7 +135,7 @@ func (s *PostgresStore) Replace(ctx context.Context, t Target) (Target, error) {
 		out, err = scan(tx.QueryRow(ctx, `update resonans_app.webhook_targets set
 			name = $3, url = $4, enabled = $5, events = $6, content_types = $7, body_mode = $8,
 			secret_sealed = $9, secret_hint = $10, header_name = $11, header_sealed = $12,
-			header_hint = $13, updated_at = now()
+			header_hint = $13, last_call = case when url = $4 then last_call end, updated_at = now()
 			where tenant_id = $1 and id = $2
 			returning `+columns,
 			t.TenantID, t.ID, t.Name, t.URL, t.Enabled, t.Events, t.ContentTypes, t.BodyMode,

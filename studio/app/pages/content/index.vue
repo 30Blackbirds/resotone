@@ -30,6 +30,9 @@ const { data, pending, refresh } = await useAsyncData('content-all', async () =>
 })
 // Something came out of the Bin, or went into it.
 watch(usePagesChanged(), () => refresh())
+// Another project was opened from this page, and it opens here too. After the
+// render: this page is gone by then when something else is shown in its place.
+watch(activeId, () => refresh(), { flush: 'post' })
 
 // One dialog makes documents and one window is the Bin, for all of Studio
 // (US-R111, US-R125). The address /content/new, which was a page, opens the first.

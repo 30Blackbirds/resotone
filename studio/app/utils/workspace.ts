@@ -2,7 +2,7 @@
 // Studio's modes: signed in, they come from GET /api/v1/me (US-R013); in dev
 // mode, the local spaces are one development organisation. The shell's
 // switchers, overview and palette read only this shape.
-import type { Me } from '~/composables/useResonans'
+import type { Me, ProjectCopying } from '~/composables/useResonans'
 import type { Translate } from '~/utils/shell'
 
 /** A project role, lowest first (platform-standards §5). */
@@ -30,12 +30,13 @@ export function projectRoleLabel(t: Translate, role: string): string {
 }
 
 /** What a role can do, in one line, for whoever gives it. */
-export function projectRoleNote(t: Translate, role: (typeof GIVEN_ROLES)[number]): string {
+export function projectRoleNote(t: Translate, role: ProjectRole): string {
   return {
     viewer: t('Reads and comments'),
     reviewer: t('Reads, comments, and approves pages or sends them back'),
     editor: t('Writes pages and sends them for review'),
     publisher: t('Also publishes and approves'),
+    developer: t('Also changes components and settings'),
     admin: t('Also runs the project'),
   }[role]
 }
@@ -72,6 +73,8 @@ export interface WorkspaceProject {
   /** The role asks for a second sign-in step this sign-in did not use: the API
    *  refuses everything in it until then (US-R015). */
   needsSecondStep?: boolean
+  /** It is a copy that is not ready: the API refuses everything in it. */
+  copying?: ProjectCopying
 }
 
 export interface WorkspaceOrg {
@@ -108,6 +111,7 @@ export function workspaceFromMe(me: Me | null | undefined): WorkspaceOrg[] {
       role: PROJECT_ROLES.includes(p.role as ProjectRole) ? (p.role as ProjectRole) : null,
       via: p.via,
       needsSecondStep: p.needsSecondStep === true,
+      ...(p.copying && { copying: p.copying }),
     })),
   }))
 }

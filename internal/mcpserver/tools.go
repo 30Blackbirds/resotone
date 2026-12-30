@@ -141,7 +141,9 @@ func withDesc(p props, desc string) props {
 
 var (
 	typeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
-	slugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$`)
+	// slugRe is the form of a slug; which letters a project allows is the
+	// server's to say.
+	slugRe = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{M}\p{Nd}_]+([-/][\p{Ll}\p{Lo}\p{M}\p{Nd}_]+)*$`)
 )
 
 func decode(raw json.RawMessage, dst any) error {
@@ -459,7 +461,7 @@ func getTool(c *Client) Tool {
 				return json.RawMessage(b), err
 			}
 			if !slugRe.MatchString(a.Slug) {
-				return nil, usagef("slug %q is not a slug (lowercase a-z, 0-9, single hyphens, and folders with a slash after each)", a.Slug)
+				return nil, usagef("slug %q is not a slug (lowercase letters, digits, underscores, single hyphens, and folders with a slash after each)", a.Slug)
 			}
 			return getBySlug(ctx, c, a.Type, a.Slug)
 		},
@@ -526,7 +528,7 @@ func createTool(c *Client) Tool {
 				return nil, usagef("title is required")
 			}
 			if a.Slug != "" && !slugRe.MatchString(a.Slug) {
-				return nil, usagef("slug %q is not a slug (lowercase a-z, 0-9, single hyphens, and folders with a slash after each)", a.Slug)
+				return nil, usagef("slug %q is not a slug (lowercase letters, digits, underscores, single hyphens, and folders with a slash after each)", a.Slug)
 			}
 			body := map[string]any{"type": a.Type, "title": a.Title}
 			if a.Slug != "" {
@@ -792,9 +794,10 @@ func deleteTool(c *Client) Tool {
 		http.MethodDelete, "", true)
 }
 
-// maxUpload mirrors the API's 25 MiB cap, so a too-large file is refused before
-// it is read.
-const maxUpload = 25 << 20
+// maxUpload is the most any installation can be set to take, so a file no
+// server accepts is refused before it is read. The project's own limit is the
+// server's answer.
+const maxUpload = 1 << 30
 
 func uploadAssetTool(c *Client) Tool {
 	type in struct {
@@ -869,7 +872,7 @@ func readUpload(dir, path string) ([]byte, string, error) {
 		return nil, "", usagef("path is not a regular file")
 	}
 	if st.Size() > maxUpload {
-		return nil, "", usagef("the file is larger than 25 MiB")
+		return nil, "", usagef("the file is larger than 1 GiB")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxUpload+1))
 	if err != nil {

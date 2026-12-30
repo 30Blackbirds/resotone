@@ -26,7 +26,7 @@ var projectTables = []string{"org_invitation_grants", "project_members", "projec
 
 // OperatorPurgeProject removes a deleted project for good, in one transaction:
 // every row of every table that holds the project's id, and the project. The
-// stored files of its assets are queued for deletion in the same transaction,
+// stored files of its assets and exports are queued for deletion in the same transaction,
 // so no row is left pointing at a deleted file and no file is forgotten. A
 // live project is a conflict: delete it first.
 func (s *Store) OperatorPurgeProject(ctx context.Context, project uuid.UUID) (Purged, error) {
@@ -145,8 +145,29 @@ func (t *txn) orgProjects(org uuid.UUID) ([]orgProject, error) {
 
 // purgeProject deletes one project and every row that holds its id, queueing
 // its stored files, in the caller's transaction. The caller has checked that
-// the project is deleted.
+// the project is deleted, or was never ready.
 func (t *txn) purgeProject(org, project uuid.UUID) (Purged, error) {
+	out, err := t.emptyProject(org, project)
+	if err != nil {
+		return out, err
+	}
+	for _, table := range append(projectTables, "projects") {
+		col := "project_id"
+		if table == "projects" {
+			col = "id"
+		}
+		n, err := t.deleteWhere(table, col, project)
+		if err != nil {
+			return out, err
+		}
+		out.Rows += n
+	}
+	return out, nil
+}
+
+// emptyProject deletes everything in a project, and leaves the project, its
+// members and its address.
+func (t *txn) emptyProject(org, project uuid.UUID) (Purged, error) {
 	out := Purged{ProjectID: project}
 	if err := t.scope("app.tenant_id", project.String(), "app.org_id", org.String()); err != nil {
 		return out, err
@@ -163,6 +184,7 @@ func (t *txn) purgeProject(org, project uuid.UUID) (Purged, error) {
 	}
 	tag, err := t.Exec(t.ctx, `insert into resonans_app.storage_deletions (storage_key, tenant_id)
 		select storage_key, tenant_id from resonans_app.assets where tenant_id = $1
+		union all select storage_key, tenant_id from resonans_app.project_jobs where tenant_id = $1 and storage_key is not null
 		on conflict (storage_key) do nothing`, project)
 	if err != nil {
 		return out, fmt.Errorf("orgs: queue files: %w", err)
@@ -174,17 +196,6 @@ func (t *txn) purgeProject(org, project uuid.UUID) (Purged, error) {
 	}
 	for _, table := range tables {
 		n, err := t.deleteWhere(table, "tenant_id", project)
-		if err != nil {
-			return out, err
-		}
-		out.Rows += n
-	}
-	for _, table := range append(projectTables, "projects") {
-		col := "project_id"
-		if table == "projects" {
-			col = "id"
-		}
-		n, err := t.deleteWhere(table, col, project)
 		if err != nil {
 			return out, err
 		}

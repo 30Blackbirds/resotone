@@ -34,7 +34,11 @@ func newEventRig(t *testing.T, actor auth.Actor) *eventRig {
 	t.Helper()
 	targets := webhooks.NewMemoryStore()
 	queue := webhooks.NewMemoryQueue(targets)
-	svc := webhooks.NewService(targets, nil)
+	sealer, err := webhooks.NewSealer(webhookTestKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := webhooks.NewService(targets, sealer)
 	svc.SetQueue(queue)
 	rig := &eventRig{svc: svc, queue: queue}
 	docs := content.NewMemoryStore()
@@ -89,28 +93,32 @@ func TestEditorActionsBecomeEvents(t *testing.T) {
 	steps := []struct {
 		name, method, path, body string
 		want                     string // "" = no event
+		status                   string // the document's, after the change
 	}{
-		{"edit of a draft", "PUT", path, `{"title":"Hello 2"}`, "draft_saved"},
-		{"publish", "POST", path + "/publish", "", "published"},
-		{"save a draft while published", "PUT", path + "/draft", `{"title":"Hello 2b"}`, "draft_saved"},
-		{"discard it", "POST", path + "/discard", "", ""}, // US-R135 AC-6
-		{"edit while published", "PUT", path, `{"title":"Hello 3"}`, "published"},
-		{"patch while published", "PATCH", path, `{"title":"Hello 4"}`, "published"},
-		{"a read", "GET", path, "", ""},
-		{"delete", "DELETE", path, "", "deleted"},
-		{"restore", "POST", path + "/restore", "", ""},
-		{"publish after restore", "POST", path + "/publish", "", "published"},
-		{"restore a version", "POST", path + "/versions/3/restore", "", "draft_saved"},
-		{"unpublish", "POST", path + "/unpublish", "", "unpublished"},
+		{"edit of a draft", "PUT", path, `{"title":"Hello 2"}`, "draft_saved", "draft"},
+		{"publish", "POST", path + "/publish", "", "published", "published"},
+		{"save a draft while published", "PUT", path + "/draft", `{"title":"Hello 2b"}`, "draft_saved", "changed"},
+		{"discard it", "POST", path + "/discard", "", "", ""}, // US-R135 AC-6
+		{"edit while published", "PUT", path, `{"title":"Hello 3"}`, "published", "published"},
+		{"patch while published", "PATCH", path, `{"title":"Hello 4"}`, "published", "published"},
+		{"a read", "GET", path, "", "", ""},
+		{"delete", "DELETE", path, "", "deleted", "deleted"},
+		{"restore", "POST", path + "/restore", "", "", ""},
+		{"publish after restore", "POST", path + "/publish", "", "published", "published"},
+		{"restore a version", "POST", path + "/versions/3/restore", "", "draft_saved", "changed"},
+		{"unpublish", "POST", path + "/unpublish", "", "unpublished", "draft"},
 	}
 	for _, s := range steps {
 		before := len(rig.events)
 		if w := rig.call(t, s.method, s.path, s.body); w.Code >= 300 {
 			t.Fatalf("%s = %d %s", s.name, w.Code, w.Body.String())
 		}
-		got := ""
+		got, status := "", ""
 		if len(rig.events) > before {
-			got = rig.events[len(rig.events)-1].Type
+			got, status = rig.events[len(rig.events)-1].Type, rig.events[len(rig.events)-1].Status
+		}
+		if status != s.status {
+			t.Errorf("%s says the document is %q, want %q", s.name, status, s.status)
 		}
 		if got != s.want || len(rig.events)-before > 1 {
 			t.Fatalf("%s reported %q (%d events), want %q", s.name, got, len(rig.events)-before, s.want)
@@ -304,6 +312,61 @@ func TestWebhookTestRoute(t *testing.T) {
 	rows, _ := rig.svc.Log(context.Background(), uuid.MustParse(tenantA), target.ID, 0)
 	if len(rows) != 1 {
 		t.Fatalf("after the refused requests the log has %d rows, want the 1", len(rows))
+	}
+}
+
+// Running a build, trying again and a new secret (US-R331, US-R333, US-R334):
+// the answer of each, its refusals, and that only a Developer gets in.
+func TestWebhookCallRoutes(t *testing.T) {
+	rig := newEventRig(t, auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleDeveloper})
+	hook := createWebhookVia(t, rig, `{"name":"Site","url":"https://hooks.example.org/build","events":["published"],"bodyMode":"empty"}`)
+	signed := createWebhookVia(t, rig, webhookBody)
+	on := func(id uuid.UUID, action string) string { return "/api/v1/webhooks/" + id.String() + "/" + action }
+	for _, c := range []struct {
+		name, path string
+		code       int
+		body       string
+	}{
+		{"nothing failed", on(hook.ID, "retry"), 409, "nothing_failed"},
+		{"run", on(hook.ID, "run"), 202, `"type":"run"`},
+		{"run again", on(hook.ID, "run"), 202, `"type":"run"`},
+		{"retry right after", on(hook.ID, "retry"), 429, "too_soon"},
+		{"run signed JSON", on(signed.ID, "run"), 409, "not_build_hook"},
+		{"new secret", on(signed.ID, "secret"), 200, `"secret":"rws_`},
+		{"secret of a build hook", on(hook.ID, "secret"), 409, "not_signed"},
+		{"unknown", on(uuid.New(), "run"), 404, "no such webhook"},
+		{"unknown secret", on(uuid.New(), "secret"), 404, "no such webhook"},
+		{"bad id", "/api/v1/webhooks/nope/retry", 400, "invalid webhook id"},
+		{"bad id of a secret", "/api/v1/webhooks/nope/secret", 400, "invalid webhook id"},
+	} {
+		w := rig.call(t, "POST", c.path, "")
+		if w.Code != c.code || !strings.Contains(w.Body.String(), c.body) || strings.Contains(w.Body.String(), "webhooks: ") {
+			t.Errorf("%s = %d %s; want %d %q", c.name, w.Code, w.Body.String(), c.code, c.body)
+		}
+		if c.code == 429 && w.Header().Get("Retry-After") != "10" {
+			t.Errorf("%s: Retry-After %q", c.name, w.Header().Get("Retry-After"))
+		}
+		if c.code < 300 && w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s may be cached", c.name)
+		}
+	}
+	if rows, _ := rig.svc.Log(context.Background(), uuid.MustParse(tenantA), hook.ID, 0); len(rows) != 1 {
+		t.Fatalf("two presses made %d calls, want 1", len(rows))
+	}
+	off := createWebhookVia(t, rig, `{"name":"Off","url":"https://hooks.example.org/off","events":["published"],"bodyMode":"empty","enabled":false}`)
+	if w := rig.call(t, "POST", on(off.ID, "run"), ""); w.Code != 409 || !strings.Contains(w.Body.String(), `"disabled"`) {
+		t.Errorf("run of one that is off = %d %s", w.Code, w.Body.String())
+	}
+	for _, action := range []string{"retry", "secret", "test"} {
+		w := webhookRequest(t, rig.svc, tenantA, auth.RolePublisher, "POST", on(hook.ID, action), "")
+		if w.Code != http.StatusForbidden {
+			t.Errorf("a publisher's %s = %d", action, w.Code)
+		}
+	}
+	// What starts a build is for everybody, and says nothing else of the hook.
+	w := webhookRequest(t, rig.svc, tenantA, auth.RoleViewer, "GET", "/api/v1/site-builds", "")
+	if got := strings.TrimSpace(w.Body.String()); w.Code != 200 || got != `{"builds":[{"events":["published"],"contentTypes":[]}]}` {
+		t.Errorf("site builds = %d %s", w.Code, got)
 	}
 }
 

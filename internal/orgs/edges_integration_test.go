@@ -17,6 +17,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/httpapi"
+	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/orgs"
 	"github.com/30blackbirds/resotone/internal/secret"
 )
@@ -72,7 +73,9 @@ func TestPersonRoutesWithTheStoreDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	dead.Close()
-	e.api.Store = orgs.NewStore(dead)
+	store := orgs.NewStore(dead)
+	store.Jobs = jobs.NewStore(dead)
+	e.api.Store = store
 	var logs bytes.Buffer
 	e.api.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	id := uuid.NewString()

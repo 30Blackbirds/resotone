@@ -17,8 +17,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/30blackbirds/resotone/internal/query"
 )
@@ -38,7 +40,7 @@ var (
 	ErrSlugConflict = errors.New("content: slug already exists for (tenant, dataset, type)")
 	ErrInvalid      = errors.New("content: invalid input")
 	// ErrInvalidSlug wraps ErrInvalid (still a 400) with the reason.
-	ErrInvalidSlug = fmt.Errorf("%w: slug must be lowercase a-z, 0-9 and single hyphens, in parts joined by single slashes (1-200 chars)", ErrInvalid)
+	ErrInvalidSlug = fmt.Errorf("%w: slug must be lowercase letters, digits, underscores and single hyphens, in parts joined by single slashes (1-200 chars)", ErrInvalid)
 	// ErrDeleted is returned when an operation is attempted on a document that
 	// is in the bin. It is NOT ErrNotFound: the editor must be able to tell
 	// "this is gone" from "this is deleted, restore it first", or they will
@@ -95,14 +97,30 @@ func (d Document) HasTags(names []string) bool {
 // maxSlug is the most characters a slug has, its folders included.
 const maxSlug = 200
 
-// slugPattern is the only slug shape stored: one or more parts of what the
-// Studio's slugify produces, joined by single slashes. Frontends build links as
-// "/" + slug, so a slug never starts with "/" or "\\": that made "//host", a
-// link to another site.
-var slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$`)
+// slugPattern is the only slug shape stored: one or more parts, joined by
+// single slashes, of letters, digits and underscores with single hyphens
+// between. Frontends build links as "/" + slug, so a slug never starts with "/"
+// or "\\": that made "//host", a link to another site. A letter may be any
+// script's; what a project itself allows is asked where a slug is chosen
+// (PlainSlug, US-R310).
+var (
+	slugPattern  = regexp.MustCompile(`^` + slugPart(`[\p{L}\p{Nd}_][\p{L}\p{M}\p{Nd}_]*`) + `$`)
+	plainPattern = regexp.MustCompile(`^` + slugPart(`[a-z0-9_]+`) + `$`)
+)
 
-// ValidSlug reports whether s is a storable slug.
-func ValidSlug(s string) bool { return len(s) <= maxSlug && slugPattern.MatchString(s) }
+func slugPart(word string) string {
+	part := word + `(-` + word + `)*`
+	return part + `(/` + part + `)*`
+}
+
+// ValidSlug reports whether s is a storable slug: lower case, and composed
+// (NFC), so that what looks like one address is one.
+func ValidSlug(s string) bool {
+	return utf8.RuneCountInString(s) <= maxSlug && slugPattern.MatchString(s) && strings.ToLower(s) == s && norm.NFC.IsNormalString(s)
+}
+
+// PlainSlug reports whether s holds only a-z, 0-9, hyphens and underscores.
+func PlainSlug(s string) bool { return plainPattern.MatchString(s) }
 
 // maxSlugTries bounds the numbers tried to make a slug unique.
 const maxSlugTries = 50
@@ -112,7 +130,7 @@ const maxSlugTries = 50
 // it: only its last part is cut to make room.
 func SlugCandidates(base string) []string {
 	folder, last := SplitSlug(base)
-	room := maxSlug - len(joinSlug(folder, ""))
+	room := maxSlug - utf8.RuneCountInString(joinSlug(folder, ""))
 	out := []string{joinSlug(folder, TrimSlug(last, room))}
 	for i := 2; i <= maxSlugTries; i++ {
 		out = append(out, joinSlug(folder, fmt.Sprintf("%s-%d", TrimSlug(last, room-5), i)))
@@ -122,10 +140,10 @@ func SlugCandidates(base string) []string {
 
 // TrimSlug is s cut to at most n characters, without a dash at the end.
 func TrimSlug(s string, n int) string {
-	if len(s) <= n {
+	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	return strings.TrimRight(s[:n], "-")
+	return strings.TrimRight(string([]rune(s)[:n]), "-")
 }
 
 // Document is a single piece of content, scoped to a tenant + dataset. Its

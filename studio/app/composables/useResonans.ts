@@ -4,7 +4,7 @@
 
 import type { DeliveryAccess } from '~/utils/apiKeys'
 import type { Problem } from '~/utils/components'
-import type { WebhookDelivery, WebhookList, WebhookTarget } from '~/utils/webhooks'
+import type { SiteBuild, WebhookDelivery, WebhookList, WebhookStatus, WebhookTarget, WebhookWithSecret } from '~/utils/webhooks'
 import type {
   Comment, DocumentVersion, DraftInput, EditorDocument, HistoryEntry, Member, Mention, PageFolder, Schedule, TreeItem, Waiting,
 } from '~/utils/editor/types'
@@ -13,7 +13,26 @@ import { listQuery } from '~/utils/media'
 import { ownZone } from '~/utils/zonedTime'
 import { isSecondStepRefusal, useSecondStep } from '~/composables/useSecondStep'
 import { traceHeaders } from '~/utils/traceContext'
-import type { AssetPatch, ListQuery, MediaAsset, MediaFolder, MediaPage, MediaUse } from '~/utils/media'
+import type { AssetPatch, ListQuery, MediaAsset, MediaFolder, MediaPage, MediaRules, MediaUse } from '~/utils/media'
+
+/** One export, as the Admin who asked for it sees it. */
+export interface ExportState {
+  id: string
+  state: 'queued' | 'running' | 'done' | 'failed' | 'expired'
+  percent: number
+  createdAt: string
+  finishedAt?: string
+  sizeBytes?: number
+  expiresAt?: string
+  errorCode?: string
+}
+export interface ProjectExport {
+  /** False where the storage cannot keep an archive private. */
+  available: boolean
+  /** One runs in the project, this person's or another Admin's. */
+  running: boolean
+  export: ExportState | null
+}
 
 export type FieldType =
   | 'string'
@@ -94,6 +113,11 @@ export interface Field {
 
 // GET /api/v1/me: who is signed in, their organisations and the projects they
 // can open in each.
+/** A project that is being copied from another: nothing in it can be used yet. */
+export interface ProjectCopying {
+  from: string
+  percent: number
+}
 export interface MeProject {
   id: string
   name: string
@@ -101,6 +125,7 @@ export interface MeProject {
   role: string
   via: 'direct' | 'organisation'
   needsSecondStep?: boolean
+  copying?: ProjectCopying
 }
 export interface MeOrganisation {
   id: string
@@ -342,6 +367,23 @@ export interface NewProject {
 
 /** The page a project opens on: the chosen one, else the page with the slug
  *  home. `documentId` is the choice, also while that page is in the bin. */
+export interface ProjectLanguages {
+  locales: string[]
+  /** One of them: what a required field is filled in in. */
+  defaultLocale: string
+  /** Whether a missing translation gives the default language's text. */
+  fallback: boolean
+}
+/** `chosen` is false while they are only what the installation gives. */
+export type ReadLanguages = ProjectLanguages & { chosen: boolean }
+
+export interface DocumentSettings {
+  /** The type of a document made without choosing one; '' for none. */
+  defaultType: string
+  /** Whether a new slug may hold letters outside a-z. */
+  specialSlugs: boolean
+}
+
 export interface HomePage {
   documentId: string | null
   source: 'setting' | 'slug' | 'none'
@@ -676,9 +718,17 @@ export function useResonans() {
      *  then it must not keep the person waiting. */
     homePage: (project?: string) => req<HomePage>('/api/v1/settings/home', project ? { project, timeout: 5000 } : {}),
     setHomePage: (documentId: string | null) => req<HomePage>('/api/v1/settings/home', { method: 'PUT', body: { documentId }, headers: json }),
-    locales: () => req<{ locales: string[] }>('/api/v1/settings/locales').then((r) => r.locales),
-    setLocales: (locales: string[]) =>
-      req<{ locales: string[] }>('/api/v1/settings/locales', { method: 'PUT', body: { locales }, headers: json }).then((r) => r.locales),
+    languages: () => req<ReadLanguages>('/api/v1/settings/languages'),
+    setLanguages: (languages: ProjectLanguages) =>
+      req<ReadLanguages>('/api/v1/settings/languages', { method: 'PUT', body: languages, headers: json }),
+    /** How the project's documents are made (US-R310). */
+    documentSettings: () => req<DocumentSettings>('/api/v1/settings/documents'),
+    setDocumentSettings: (settings: DocumentSettings) =>
+      req<DocumentSettings>('/api/v1/settings/documents', { method: 'PUT', body: settings, headers: json }),
+    /** The project's rules for files, and the most the installation allows. */
+    mediaRules: () => req<MediaRules & { limit: MediaRules }>('/api/v1/settings/media'),
+    setMediaRules: (rules: MediaRules) =>
+      req<MediaRules & { limit: MediaRules }>('/api/v1/settings/media', { method: 'PUT', body: rules, headers: json }),
     /** The project's time zone, an IANA name; '' for none. */
     timeZone: () => req<{ timeZone: string }>('/api/v1/settings/time-zone').then((r) => r.timeZone),
     setTimeZone: (timeZone: string) =>
@@ -703,10 +753,10 @@ export function useResonans() {
         body: input,
         headers: { 'Content-Type': 'application/json' },
       }),
-    // Webhook targets (admin only).
+    // Webhook targets (developer and up).
     listWebhooks: () => req<WebhookList>('/api/v1/webhooks'),
     createWebhook: (input: Record<string, unknown>) =>
-      req<WebhookTarget>('/api/v1/webhooks', {
+      req<WebhookWithSecret>('/api/v1/webhooks', {
         method: 'POST',
         body: input,
         headers: { 'Content-Type': 'application/json' },
@@ -718,7 +768,21 @@ export function useResonans() {
         headers: { 'Content-Type': 'application/json' },
       }),
     deleteWebhook: (id: string) => req(`/api/v1/webhooks/${id}`, { method: 'DELETE' }),
+    // --- export of the project (US-R318): the caller's own, and whether one runs ---
+    getExport: () => req<ProjectExport>('/api/v1/exports'),
+    startExport: () => req<ExportState>('/api/v1/exports', { method: 'POST' }),
+    // The browser follows this itself, so the project is in the address: the
+    // proxy makes it the header, and the server checks the person each time.
+    exportDownloadUrl: (id: string) => `/proxy/api/v1/exports/${id}/download?project=${projectId.value}`,
     testWebhook: (id: string) => req<WebhookDelivery>(`/api/v1/webhooks/${id}/test`, { method: 'POST' }),
+    runWebhook: (id: string) => req<unknown>(`/api/v1/webhooks/${id}/run`, { method: 'POST' }),
+    retryWebhook: (id: string) => req<WebhookDelivery>(`/api/v1/webhooks/${id}/retry`, { method: 'POST' }),
+    /** What a Publisher is told of the webhooks. */
+    webhookStatus: () => req<{ webhooks: WebhookStatus[] }>('/api/v1/webhook-status').then((r) => r.webhooks),
+    /** A new signing secret; the old one signs nothing more. */
+    renewWebhookSecret: (id: string) => req<WebhookWithSecret>(`/api/v1/webhooks/${id}/secret`, { method: 'POST' }),
+    /** Which changes start a build of the site, for whoever publishes. */
+    siteBuilds: () => req<{ builds: SiteBuild[] }>('/api/v1/site-builds').then((r) => r.builds),
     listWebhookDeliveries: (id: string) =>
       req<{ deliveries: WebhookDelivery[] }>(`/api/v1/webhooks/${id}/deliveries?limit=50`).then((r) => r.deliveries),
     // API keys (developer and up): with an access for the delivery API, with a

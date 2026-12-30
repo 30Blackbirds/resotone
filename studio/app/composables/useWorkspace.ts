@@ -39,7 +39,8 @@ export function useWorkspace() {
   )
   const project = computed<WorkspaceProject | null>(() => findProject(orgs.value, openId.value))
   const org = computed<WorkspaceOrg | null>(() => pickOrg(orgs.value, openId.value, rememberedOrg.value))
-  const role = computed(() => project.value?.role ?? null)
+  /** None in a copy that is not ready: nobody may do anything in it yet. */
+  const role = computed(() => (project.value?.copying ? null : (project.value?.role ?? null)))
   const projectOpen = computed(() => project.value !== null)
   /** Dev mode has one made-up organisation; signed in, the installation says
    *  whether anyone may make one or only its operator (US-R022). */
@@ -109,8 +110,9 @@ export function useWorkspace() {
    *  another one (US-R042, US-R103). */
   async function openProject(p: WorkspaceProject) {
     if (!(await mayLeavePage())) return
-    // Its home page is not told before the second step is used (US-R015).
-    const to = p.needsSecondStep ? '/content' : await homeOf(p.id)
+    // Its home page is not told before the second step is used (US-R015), and
+    // a copy that is not ready has none.
+    const to = p.needsSecondStep || p.copying ? '/content' : await homeOf(p.id)
     if (auth.enabled.value) spacesApi.pickProject({ id: p.id, name: p.name })
     else spacesApi.enter(p.id)
     remember(p.orgId === DEV_ORG_ID ? null : p.orgId)
@@ -138,6 +140,26 @@ export function useWorkspace() {
     } finally {
       checking = false
     }
+  }
+
+  /** Asks how far the open project is, which is being copied (US-R319). A copy
+   *  that failed is gone: then this goes to where it was started, which says
+   *  why. */
+  async function followCopy() {
+    const copy = project.value
+    if (!copy?.copying) return
+    const fresh = await useResonans().me()
+    if (openId.value !== copy.id) return
+    const now = workspaceFromMe(fresh)
+    const source = findProject(now, copy.copying.from)
+    if (findProject(now, copy.id)) {
+      me.value = fresh
+      return
+    }
+    // The project is left before it is known to be gone, so no page of it opens.
+    spacesApi.pickProject(source && { id: source.id, name: source.name })
+    me.value = fresh
+    await navigateTo(source ? { path: '/content', query: { overlay: 'settings', tab: 'danger' } } : '/')
   }
 
   /** Does what ends the person's access to the open project or organisation,
@@ -173,5 +195,5 @@ export function useWorkspace() {
     await navigateTo('/')
   }
 
-  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, chooseLanguage, switchOrg, openOrg, openProject, allProjects, leaveProject, leaveIfGone, endAccess, moved }
+  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, chooseLanguage, switchOrg, openOrg, openProject, allProjects, leaveProject, leaveIfGone, followCopy, endAccess, moved }
 }

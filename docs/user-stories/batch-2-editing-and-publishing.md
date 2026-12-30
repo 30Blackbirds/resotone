@@ -962,7 +962,7 @@ As a Publisher, I want to publish a document, so that visitors see it.
 - **Publish**, ⌘⇧P and ⌘K › **Publish this page** save and publish in one step and say "Published" (E2E, API).
 - The lamp turns green (E2E).
 - The delivery API returns the new version straight away (API).
-- Webhooks with the event "Published" are called; publishes within one minute are bundled into one call (Integration). The bundling comes with M10 (US-R372).
+- Webhooks with the event "Published" are called; publishes within one minute are bundled into one call for a build hook (US-R372) (Integration).
 - No confirmation step (E2E).
 - An Editor does not get **Publish**, but **Send for review** (US-R164) (E2E, API 403)
 - A required field is empty: US-R132 (E2E).

@@ -3,7 +3,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { navigateTo, plugins, resetNuxt, stubNuxt, stubShell } from '~/test/nuxt'
 import type { Account } from '~/composables/useResonans'
 import { person } from '../../test/fake'
 
@@ -13,7 +13,11 @@ const account = (more: Partial<Account> = {}): Account => ({ provider: 'resotone
 const myAccount = vi.fn()
 vi.stubGlobal('useResonans', () => ({ myAccount, changeAccount: vi.fn() }))
 vi.stubGlobal('useAccounts', () => ({ config: ref({ email: true }), loadConfig: vi.fn() }))
-vi.stubGlobal('useAuth', () => ({ user: ref(null) }))
+const enabled = ref(true)
+const signOut = vi.fn(async () => false)
+vi.stubGlobal('useAuth', () => ({ enabled, user: ref(null), kind: ref('account'), signOut }))
+vi.stubGlobal('useWorkspace', () => ({ projectOpen: ref(true) }))
+const { useShell } = await stubShell()
 vi.stubGlobal('useReread', (await import('~/composables/useReread')).useReread)
 const Page = (await import('./account.vue')).default
 
@@ -27,7 +31,9 @@ const FAILED = `The link to ${NEW} could not be delivered.`
 beforeEach(() => {
   vi.useFakeTimers()
   resetNuxt()
-  myAccount.mockReset()
+  myAccount.mockReset().mockResolvedValue(account())
+  signOut.mockReset().mockResolvedValue(false)
+  enabled.value = true
 })
 afterEach(() => {
   w.unmount()
@@ -67,4 +73,41 @@ it('asks nothing again when no mail is on its way', async () => {
   await open()
   await vi.advanceTimersByTimeAsync(60_000)
   expect(myAccount).toHaveBeenCalledTimes(1)
+})
+
+// Log out is the shell's own: it asks about unsaved changes before the session
+// ends (US-R010), and the menu bar says when it failed.
+const logOut = async () => {
+  await w.findAll('button').find((b) => b.text() === 'Log out')!.trigger('click')
+  await flushPromises()
+}
+
+it('logs out', async () => {
+  await open()
+  await logOut()
+  expect(navigateTo).toHaveBeenCalledWith('/login')
+})
+
+it('keeps the session until the person has answered for unsaved changes', async () => {
+  await open()
+  useShell().overlayDirty.value = true
+  await logOut()
+  expect(signOut).not.toHaveBeenCalled()
+})
+
+it('leaves it to the menu bar to say that logging out failed, and can be pressed again', async () => {
+  await open()
+  signOut.mockRejectedValue(new Error('down'))
+  await logOut()
+  expect(useShell().logoutFailed.value).toBe(true)
+  expect(w.text()).not.toContain('Logout failed')
+  expect(w.findAll('button').find((b) => b.text() === 'Log out')!.attributes('disabled')).toBeUndefined()
+})
+
+it('has no account to show in development mode', async () => {
+  enabled.value = false
+  await open()
+  expect(w.text()).toContain('Development mode: nobody is signed in.')
+  expect(myAccount).not.toHaveBeenCalled()
+  expect(w.find('button').exists()).toBe(false)
 })

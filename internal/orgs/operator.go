@@ -240,10 +240,12 @@ type projectRow struct {
 	org     uuid.UUID
 	slug    string
 	deleted bool
+	copying bool
 }
 
 // readProject reads a project and locks it, with its organisation and the
-// ones in also, unless it is only looked at. It leaves the project's and its
+// ones in also, unless it is only looked at. One that is still being copied is
+// not there to be locked: only the job that makes it changes it. It leaves the project's and its
 // organisation's scope set.
 func (t *txn) readProject(project uuid.UUID, lock bool, also ...uuid.UUID) (projectRow, error) {
 	var p projectRow
@@ -251,8 +253,8 @@ func (t *txn) readProject(project uuid.UUID, lock bool, also ...uuid.UUID) (proj
 		if err := t.scope("app.tenant_id", project.String()); err != nil {
 			return err
 		}
-		err := t.QueryRow(t.ctx, `select org_id, slug, deleted_at is not null from resonans_app.projects where id = $1`, project).
-			Scan(&p.org, &p.slug, &p.deleted)
+		err := t.QueryRow(t.ctx, `select org_id, slug, deleted_at is not null, copying_from is not null from resonans_app.projects where id = $1`, project).
+			Scan(&p.org, &p.slug, &p.deleted, &p.copying)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -265,6 +267,9 @@ func (t *txn) readProject(project uuid.UUID, lock bool, also ...uuid.UUID) (proj
 		return p, err
 	}
 	if lock {
+		if p.copying {
+			return p, errCopying
+		}
 		if err := t.lockProject(project, p.org, also...); err != nil {
 			return p, err
 		}
@@ -299,7 +304,8 @@ func (s *Store) OperatorDeletedProjects(ctx context.Context, org uuid.UUID) ([]D
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (DeletedProject, error) {
 			var p DeletedProject
-			return p, r.Scan(&p.ID, &p.OrgID, &p.Name, &p.Slug, &p.Version, &p.CreatedAt, &p.DeletedAt, &p.Org)
+			p.Project, err = scanProjectAnd(r, &p.Org)
+			return p, err
 		})
 		return err
 	})
@@ -369,7 +375,7 @@ func (s *Store) OperatorCreateProject(ctx context.Context, org uuid.UUID, id uui
 			return err
 		}
 		created = true
-		return nil
+		return t.insertSettings(id, siteSettings{})
 	})
 	if err == nil && created {
 		err = s.started(ctx, id)
@@ -611,8 +617,8 @@ type LiveKeys struct {
 
 // KeyProjects is what LiveKeys asks about a key's project; *Store answers it.
 type KeyProjects interface {
-	// Deleted reports whether the project was deleted.
-	Deleted(ctx context.Context, project uuid.UUID) (bool, error)
+	// Closed reports whether the project was deleted, or is still being copied.
+	Closed(ctx context.Context, project uuid.UUID) (bool, error)
 	// MemberNames are the names of the people among ids who belong to the
 	// project's organisation; ok is false for a project without one.
 	MemberNames(ctx context.Context, project uuid.UUID, ids []uuid.UUID) (names map[uuid.UUID]string, ok bool, err error)
@@ -669,21 +675,21 @@ func (k LiveKeys) live(ctx context.Context, key string, verify func(context.Cont
 	if err != nil {
 		return auth.Actor{}, auth.ErrInvalidKey
 	}
-	deleted, err := k.Projects.Deleted(ctx, project)
+	closed, err := k.Projects.Closed(ctx, project)
 	if err != nil {
 		return auth.Actor{}, err
 	}
-	if deleted {
+	if closed {
 		return auth.Actor{}, auth.ErrInvalidKey
 	}
 	return actor, nil
 }
 
-// Deleted reports whether a project was deleted (it or its organisation). A
-// project without a row is not deleted. For delivery and the dispatcher.
-func (s *Store) Deleted(ctx context.Context, project uuid.UUID) (bool, error) {
+// Closed reports whether a project was deleted (it or its organisation), or is
+// still being copied. A project without a row is not closed. For delivery and the dispatcher.
+func (s *Store) Closed(ctx context.Context, project uuid.UUID) (bool, error) {
 	st, err := s.State(ctx, project)
-	return st == ProjectDeleted, err
+	return st == ProjectDeleted || st == ProjectIsCopying, err
 }
 
 // MemberNames implements KeyProjects.

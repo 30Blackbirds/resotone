@@ -21,7 +21,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 140 {
+	if len(routes) != 154 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -40,10 +40,15 @@ func TestEveryRouteHasARole(t *testing.T) {
 		// must not be listed or made by a key (at most publisher), so those
 		// need developer, who shapes the site but manages no people.
 		isRead := strings.HasPrefix(rt.Pattern, "GET ")
-		isAdminOnly := strings.Contains(rt.Pattern, " /api/v1/users") || strings.Contains(rt.Pattern, " /api/v1/invitations")
-		isDeveloper := strings.Contains(rt.Pattern, " /api/v1/webhooks") || strings.Contains(rt.Pattern, " /api/v1/api-keys") ||
-			rt.Pattern == "PUT /api/v1/settings" || rt.Pattern == "PUT /api/v1/settings/preview" || rt.Pattern == "PUT /api/v1/settings/preview-addresses" ||
-			rt.Pattern == "PUT /api/v1/settings/home" || rt.Pattern == "PUT /api/v1/settings/locales" || rt.Pattern == "PUT /api/v1/settings/time-zone"
+		isAdminOnly := strings.Contains(rt.Pattern, " /api/v1/users") || strings.Contains(rt.Pattern, " /api/v1/invitations") ||
+			strings.Contains(rt.Pattern, " /api/v1/exports") // an archive holds the whole project
+		// A Publisher may start a build, from a list that has no address.
+		isBuildStart := rt.Pattern == "POST /api/v1/webhooks/{id}/run" || rt.Pattern == "GET /api/v1/webhook-status"
+		if isBuildStart && rt.MinRole != auth.RolePublisher {
+			t.Errorf("%s must be publisher, got %v", rt.Pattern, rt.MinRole)
+		}
+		isDeveloper := (strings.Contains(rt.Pattern, " /api/v1/webhooks") && !isBuildStart) || strings.Contains(rt.Pattern, " /api/v1/api-keys") ||
+			(strings.HasPrefix(rt.Pattern, "PUT /api/v1/settings") && rt.Pattern != "PUT /api/v1/settings/approval")
 		// Turning the approval rule on or off decides who can publish.
 		isAdminOnly = isAdminOnly || rt.Pattern == "PUT /api/v1/settings/approval"
 		if isAdminOnly && rt.MinRole != auth.RoleAdmin {
@@ -53,7 +58,7 @@ func TestEveryRouteHasARole(t *testing.T) {
 			t.Errorf("%s must be developer, got %v", rt.Pattern, rt.MinRole)
 		}
 		isAdminOnly = isAdminOnly || isDeveloper
-		if isRead && !isAdminOnly && rt.MinRole != auth.RoleViewer {
+		if isRead && !isAdminOnly && !isBuildStart && rt.MinRole != auth.RoleViewer {
 			t.Errorf("%s is a read but needs %v", rt.Pattern, rt.MinRole)
 		}
 		// A Viewer may comment and reply (US-R124, C23); resolving checks for an
@@ -73,7 +78,7 @@ func TestEveryRouteHasARole(t *testing.T) {
 // would let a project role stand in for an organisation one.
 func TestPersonRoutesNeedNoProjectRole(t *testing.T) {
 	routes := (&Handlers{}).PersonRoutes()
-	if len(routes) != 41 {
+	if len(routes) != 43 {
 		t.Fatalf("person route table has %d routes; update this count when you add one", len(routes))
 	}
 	project := map[string]bool{}
@@ -275,10 +280,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 140 routes (TestEveryRouteHasARole); 4 are
+		// The route table has 154 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 136 {
-			t.Fatalf("%s: checked %d routes, want 136", tc.name, checked)
+		if checked != 150 {
+			t.Fatalf("%s: checked %d routes, want 150", tc.name, checked)
 		}
 	}
 }

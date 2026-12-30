@@ -114,7 +114,8 @@ export const API_TEXTS: readonly string[] = [
   'the document is not published',
   'the image needs alt text before it can be used here',
   'document is deleted; restore it first',
-  'A slug can only have lowercase letters a-z, digits and single hyphens, and folders with a slash after each, at most 200 characters',
+  'A slug can only have lowercase letters, digits, underscores and single hyphens, and folders with a slash after each, at most 200 characters',
+  'A slug of this project can only have a-z, 0-9, underscores and hyphens',
   'A folder needs a name of at most 80 characters',
   'Folders go at most 3 levels deep',
   'That address is used by the folder {name}',
@@ -140,6 +141,7 @@ export const API_TEXTS: readonly string[] = [
   'secret must be {min} to {max} characters',
   'headerValue needs a headerName',
   'headerValue is required when the header is new or renamed',
+  'headerValue is required again when the host of the url changes',
   'headerName is at most {n} characters',
   'headerName may hold letters, digits, - and _ only',
   'headerName {name} is set by the sender and cannot be replaced',
@@ -148,6 +150,9 @@ export const API_TEXTS: readonly string[] = [
   'headerValue must not start or end with a space',
   'this tenant has the maximum number of webhooks',
   'a test event for this webhook is still waiting to be sent; see its delivery log',
+  'A call was sent a moment ago. Wait a little',
+  'The last call did not fail, or is being tried again',
+  'This webhook is off',
   'the server has no RESONANS_WEBHOOK_KEY, so it cannot store a secret or a header value',
 
   // Media (internal/media, internal/httpapi/media.go).

@@ -75,6 +75,24 @@ func (b *MemoryBackend) Open(key string) (io.ReadSeekCloser, int64, error) {
 	return nopSeekCloser{bytes.NewReader(v)}, int64(len(v)), nil
 }
 
+// memoryFile is a file being written; Close stores it.
+type memoryFile struct {
+	bytes.Buffer
+	b   *MemoryBackend
+	key string
+}
+
+func (f *memoryFile) Close() error { return f.b.Put(context.Background(), f.key, "", f.Bytes()) }
+
+// Create implements PrivateStore. Like everything in this backend, the file is
+// in memory.
+func (b *MemoryBackend) Create(key string) (io.WriteCloser, error) {
+	if _, ok := b.Get(key); ok {
+		return nil, fs.ErrExist
+	}
+	return &memoryFile{b: b, key: key}, nil
+}
+
 // Get returns stored bytes (test introspection).
 func (b *MemoryBackend) Get(key string) ([]byte, bool) {
 	b.mu.RLock()
@@ -189,6 +207,19 @@ type ByteServer interface {
 	Open(key string) (io.ReadSeekCloser, int64, error)
 }
 
+// PrivateStore is a ByteServer that also keeps a file no address leads to: the
+// only way out of it is Open, since the asset route serves the files of the
+// library and nothing else (LiveKeys). BunnyBackend is none:
+// everything in its zone is public on the CDN.
+type PrivateStore interface {
+	ByteServer
+	// Create starts a new file that is written as it is made, so its size is
+	// not bound by memory. The file is whole once Close has returned nil; the
+	// caller deletes one it gives up. A key that holds a file is refused with
+	// fs.ErrExist.
+	Create(key string) (io.WriteCloser, error)
+}
+
 // DiskBackend stores asset bytes on the local filesystem under a root
 // directory. It is what makes Resotone self-hostable without a CDN account: a
 // mounted volume is the only dependency, and the bytes survive a restart —
@@ -226,19 +257,41 @@ func (b *DiskBackend) Name() string { return "disk" }
 // Close releases the root directory handle.
 func (b *DiskBackend) Close() error { return b.root.Close() }
 
+// place is the path of a key to write to, with its directory made.
+func (b *DiskBackend) place(key string) (string, error) {
+	name, err := safeKey(key)
+	if err != nil {
+		return "", err
+	}
+	if dir := path.Dir(name); dir != "." {
+		if err := b.root.MkdirAll(dir, 0o700); err != nil {
+			return "", fmt.Errorf("media: disk put: %w", err)
+		}
+	}
+	return name, nil
+}
+
+// Create implements PrivateStore.
+func (b *DiskBackend) Create(key string) (io.WriteCloser, error) {
+	name, err := b.place(key)
+	if err != nil {
+		return nil, err
+	}
+	f, err := b.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("media: disk create: %w", err)
+	}
+	return f, nil
+}
+
 // Put writes data under key. The write is atomic — a uniquely named temp file
 // in the target directory, then a rename — so a reader never observes a
 // half-written asset and a failed upload leaves no truncated file behind under
 // the real name.
 func (b *DiskBackend) Put(_ context.Context, key, _ string, data []byte) error {
-	name, err := safeKey(key)
+	name, err := b.place(key)
 	if err != nil {
 		return err
-	}
-	if dir := path.Dir(name); dir != "." {
-		if err := b.root.MkdirAll(dir, 0o700); err != nil {
-			return fmt.Errorf("media: disk put: %w", err)
-		}
 	}
 	tmp := path.Join(path.Dir(name), ".upload-"+uuid.NewString())
 	// O_EXCL makes the create fail rather than clobber, so two uploads racing on

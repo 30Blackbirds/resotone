@@ -349,9 +349,6 @@ func TestRulesRefuseBeforeStoring(t *testing.T) {
 	if again, _ := svc.Rules(ctx, tenantA); again.AllowedTypes[0] != "image/png" {
 		t.Error("a caller could change the shared rules")
 	}
-	if def, _ := DefaultRules(5).Rules(ctx, tenantA); def.MaxBytes != 5 || len(def.AllowedTypes) != len(AllowedTypes()) {
-		t.Errorf("DefaultRules = %+v", def)
-	}
 	if err := (Rules{AllowedTypes: []string{"image/png"}}).Check(1<<40, "image/png"); err != nil {
 		t.Errorf("no MaxBytes means no size limit: %v", err)
 	}

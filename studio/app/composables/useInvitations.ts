@@ -66,7 +66,7 @@ export function useInvitations(orgId: () => string | undefined, projectId: () =>
         toast.warning(t('The new invitation gives no access to {project}: it is no longer there.', { project: g.projectName || t('a project') }))
       }
     } catch (e) {
-      toast.error(inviteRefusal(t, e))
+      toast.error(inviteRefusal(t, e, i.email))
       await load() // what it was refused for may be new here
     } finally {
       renewing.value = false

@@ -5,7 +5,7 @@
 // provider is changed there, and this page says so.
 //
 // Not in the design prototype; built from grundtone's form components.
-import { GTAlert, GTButton, GTCheckbox, GTInput, GTPasswordInput, GTSummaryItem, GTSummaryList, useToast } from '@grundtone/vue'
+import { GTAlert, GTButton, GTCheckbox, GTCluster, GTInput, GTPasswordInput, GTSummaryItem, GTSummaryList, useToast } from '@grundtone/vue'
 import type { Account } from '~/composables/useResonans'
 
 const { t } = useT()
@@ -13,6 +13,7 @@ const { myAccount, changeAccount } = useResonans()
 const { config, loadConfig } = useAccounts()
 const auth = useAuth()
 const toast = useToast()
+const shell = useShell()
 
 const account = ref<Account | null>(null)
 const loadError = ref('')
@@ -52,7 +53,15 @@ useReread(
   () => reload().catch(() => {}),
 )
 
+const loggingOut = ref(false)
+async function logOut() {
+  loggingOut.value = true
+  await shell.logOut()
+  loggingOut.value = false
+}
+
 onMounted(async () => {
+  if (!auth.enabled.value) return // nobody to read
   await loadConfig()
   try {
     fill(await myAccount())
@@ -101,9 +110,13 @@ const fieldError = (f: string) => (field.value === f ? error.value : '')
 
 <template>
   <div class="acc">
-    <h1 class="acc__title">{{ t('My account') }}</h1>
+    <GTCluster justify="between" align="center" class="acc__head">
+      <h1 class="acc__title">{{ t('My account') }}</h1>
+      <GTButton v-if="auth.enabled.value" variant="outlined" :loading="loggingOut" @click="logOut">{{ t('Log out') }}</GTButton>
+    </GTCluster>
     <section>
-      <GTAlert v-if="loadError" variant="error" role="alert">{{ loadError }}</GTAlert>
+      <p v-if="!auth.enabled.value">{{ t('Development mode: nobody is signed in.') }}</p>
+      <GTAlert v-else-if="loadError" variant="error" role="alert">{{ loadError }}</GTAlert>
 
       <template v-else-if="account">
         <GTSummaryList variant="card" :title="t('Your account')" title-tag="h3">
@@ -174,8 +187,11 @@ const fieldError = (f: string) => (field.value === f ? error.value : '')
 .acc {
   max-width: 680px;
 }
+.acc__head {
+  margin-bottom: 24px;
+}
 .acc__title {
-  margin: 0 0 24px;
+  margin: 0;
   font-family: var(--rz-font-display);
   font-size: 28px;
   font-weight: 600;

@@ -46,12 +46,15 @@ func (q *PostgresQueue) Record(ctx context.Context, tx pgx.Tx, ev content.Event)
 			return fmt.Errorf("webhooks: drop saved drafts: %w", err)
 		}
 	}
-	return record(ctx, tx, eventFrom(ev), uuid.Nil)
+	_, err := record(ctx, tx, eventFrom(ev), uuid.Nil)
+	return err
 }
 
 // record stores ev for the targets that want it, or, with only set, for that
-// one target whatever it subscribes to (a test event).
-func record(ctx context.Context, tx pgx.Tx, ev Event, only uuid.UUID) error {
+// one target whatever it subscribes to (a call by hand). A change waits for a
+// build hook's minute, unlike a call by hand. It returns the last delivery it
+// stored, which with only is the one there is.
+func record(ctx context.Context, tx pgx.Tx, ev Event, only uuid.UUID) (uuid.UUID, error) {
 	var document any
 	if ev.DocumentID != uuid.Nil {
 		document = ev.DocumentID
@@ -60,9 +63,9 @@ func record(ctx context.Context, tx pgx.Tx, ev Event, only uuid.UUID) error {
 	if locales == nil {
 		locales = []string{}
 	}
-	_, err := tx.Exec(ctx, `
+	rows, err := tx.Query(ctx, `
 		with wanted as (
-		  select id from resonans_app.webhook_targets
+		  select id, $10::uuid is null and body_mode = 'empty' as bundled from resonans_app.webhook_targets
 		  where tenant_id = $1
 		    and case when $10::uuid is null
 		          then enabled and $3 = any(events)
@@ -70,18 +73,28 @@ func record(ctx context.Context, tx pgx.Tx, ev Event, only uuid.UUID) error {
 		          else id = $10 end
 		), ev as (
 		  insert into resonans_app.webhook_events
-		    (id, tenant_id, event_type, content_type, document_id, slug, locales, version, editor, previous_slug)
-		  select $2, $1, $3, $4, $5, $6, $7, $8, $9, $11
+		    (id, tenant_id, event_type, content_type, document_id, slug, locales, version, editor, previous_slug, status)
+		  select $2, $1, $3, $4, $5, $6, $7, $8, $9, $11, $14
 		  where exists (select 1 from wanted)
 		  returning id
 		)
-		insert into resonans_app.webhook_deliveries (tenant_id, event_id, target_id, next_attempt_at)
-		select $1, ev.id, wanted.id, now() + make_interval(secs => $12) from ev, wanted`,
-		ev.TenantID, ev.ID, ev.Type, ev.DocType, document, ev.Slug, locales, ev.Version, ev.Editor, nullUUID(only), ev.PreviousSlug, hold(ev.Type).Seconds())
+		insert into resonans_app.webhook_deliveries (tenant_id, event_id, target_id, bundled, next_attempt_at)
+		select $1, ev.id, wanted.id, bundled,
+		       now() + make_interval(secs => case when bundled then $13::float8 else $12::float8 end)
+		from ev, wanted
+		returning id`,
+		ev.TenantID, ev.ID, ev.Type, ev.DocType, document, ev.Slug, locales, ev.Version, ev.Editor, nullUUID(only), ev.PreviousSlug, hold(ev.Type).Seconds(), bundleWindow.Seconds(), ev.Status)
 	if err != nil {
-		return fmt.Errorf("webhooks: record event: %w", err)
+		return uuid.Nil, fmt.Errorf("webhooks: record event: %w", err)
 	}
-	return nil
+	stored, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("webhooks: record event: %w", err)
+	}
+	if len(stored) == 0 {
+		return uuid.Nil, nil
+	}
+	return stored[len(stored)-1], nil
 }
 
 func nullUUID(id uuid.UUID) any {
@@ -144,19 +157,81 @@ func (q *PostgresQueue) DueTenants(ctx context.Context, limit int) ([]uuid.UUID,
 	return out, err
 }
 
+// bundle gathers what waits for each build hook whose minute has ended into one
+// delivery, and returns those. The minute is a column of the target, taken with
+// the target's row locked, so two processes cannot both send: the second finds
+// the row locked, or the minute begun again. The changes are read after that,
+// in a statement of their own, so none committed before it is left out.
+func bundle(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, limit int) ([]uuid.UUID, error) {
+	hooks, err := tenantIDs(ctx, tx, `
+		update resonans_app.webhook_targets set bundled_at = now()
+		where tenant_id = $1 and id in (
+		  select t.id from resonans_app.webhook_targets t
+		  where t.tenant_id = $1 and t.body_mode = 'empty'
+		    and (t.bundled_at is null or t.bundled_at <= now() - make_interval(secs => $2))
+		    and exists (select 1 from resonans_app.webhook_deliveries d
+		                where d.tenant_id = $1 and d.target_id = t.id and d.bundled
+		                  and d.state = 'pending' and d.attempts = 0 and d.next_attempt_at <= now())
+		  limit $3
+		  for no key update skip locked
+		)
+		returning id`, tenant, bundleWindow.Seconds(), limit)
+	if err != nil || len(hooks) == 0 {
+		return nil, err
+	}
+	calls, err := tenantIDs(ctx, tx, `
+		with waiting as (
+		  select id, row_number() over (partition by target_id order by created_at desc, id) as nth,
+		         sum(changes) over (partition by target_id) as changes
+		  from resonans_app.webhook_deliveries
+		  where tenant_id = $1 and target_id = any($2) and bundled and state = 'pending' and attempts = 0
+		), told as (
+		  delete from resonans_app.webhook_deliveries d using waiting w where d.id = w.id and w.nth > 1
+		)
+		update resonans_app.webhook_deliveries d
+		set changes = w.changes, next_attempt_at = now()
+		from waiting w where d.id = w.id and w.nth = 1
+		returning d.id`, tenant, hooks)
+	if err != nil {
+		return nil, err
+	}
+	// An older call that is due to be tried again says what the new one says.
+	if _, err := tx.Exec(ctx, `
+		update resonans_app.webhook_deliveries
+		set state = 'failed', last_error = $3, completed_at = now(), updated_at = now()
+		where tenant_id = $1 and target_id = any($2) and bundled
+		  and state = 'pending' and attempts > 0 and next_attempt_at <= now()`,
+		tenant, hooks, replacedByNewer); err != nil {
+		return nil, fmt.Errorf("webhooks: replace retries: %w", err)
+	}
+	return calls, nil
+}
+
+// replacedByNewer is what the log says of a call to a build hook that was still
+// being tried when the next one was due.
+const replacedByNewer = "replaced by a newer call"
+
 // Claim implements Queue.
 func (q *PostgresQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, lease time.Duration) ([]Job, error) {
 	var jobs []Job
 	err := q.inTx(ctx, tenant, false, func(tx pgx.Tx) error {
+		calls, err := bundle(ctx, tx, tenant, limit)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `
 			with due as (
-			  select id from resonans_app.webhook_deliveries
+			  select id from resonans_app.webhook_deliveries d
 			  where tenant_id = $1 and state = 'pending' and next_attempt_at <= now()
 			    -- A deleted project sends nothing more. Deleting fails its
 			    -- pending deliveries; this covers one queued in the same moment.
 			    and not exists (select 1 from resonans_app.projects p
 			                    where p.id = $1 and p.deleted_at is not null)
-			  order by next_attempt_at
+			    -- What waits for a build hook goes out as the call bundle made.
+			    and (not bundled or attempts > 0 or id = any($4)
+			         or not exists (select 1 from resonans_app.webhook_targets t
+			                        where t.tenant_id = $1 and t.id = d.target_id and t.body_mode = 'empty'))
+			  order by id = any($4) desc, next_attempt_at
 			  limit $2
 			  for update skip locked
 			), claimed as (
@@ -168,12 +243,12 @@ func (q *PostgresQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, 
 			  returning d.id, d.attempts, d.event_id, d.target_id
 			)
 			select c.id, c.attempts,
-			       e.id, e.event_type, e.content_type, e.document_id, e.slug, e.previous_slug, e.locales, e.version, e.editor, e.occurred_at,
+			       e.id, e.event_type, e.content_type, e.document_id, e.slug, e.previous_slug, e.locales, e.version, e.editor, e.status, e.occurred_at,
 			       `+prefixed("t", columns)+`
 			from claimed c
 			join resonans_app.webhook_events e on e.tenant_id = $1 and e.id = c.event_id
 			join resonans_app.webhook_targets t on t.tenant_id = $1 and t.id = c.target_id`,
-			tenant, limit, lease.Seconds())
+			tenant, limit, lease.Seconds(), calls)
 		if err != nil {
 			return fmt.Errorf("webhooks: claim: %w", err)
 		}
@@ -182,21 +257,19 @@ func (q *PostgresQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, 
 			var (
 				j        Job
 				document *uuid.UUID
-				t        = &j.Target
 			)
 			j.Event.TenantID = tenant
-			if err := rows.Scan(&j.DeliveryID, &j.Attempt,
+			if err := rows.Scan(append([]any{
+				&j.DeliveryID, &j.Attempt,
 				&j.Event.ID, &j.Event.Type, &j.Event.DocType, &document, &j.Event.Slug, &j.Event.PreviousSlug, &j.Event.Locales,
-				&j.Event.Version, &j.Event.Editor, &j.Event.OccurredAt,
-				&t.ID, &t.TenantID, &t.Name, &t.URL, &t.Enabled, &t.Events, &t.ContentTypes, &t.BodyMode,
-				&t.SecretSealed, &t.SecretHint, &t.HeaderName, &t.HeaderSealed, &t.HeaderHint, &t.CreatedAt, &t.UpdatedAt,
-			); err != nil {
+				&j.Event.Version, &j.Event.Editor, &j.Event.Status, &j.Event.OccurredAt,
+			}, j.Target.fields()...)...); err != nil {
 				return fmt.Errorf("webhooks: claim scan: %w", err)
 			}
 			if document != nil {
 				j.Event.DocumentID = *document
 			}
-			t.HasSecret = len(t.SecretSealed) > 0
+			j.Target.HasSecret = len(j.Target.SecretSealed) > 0
 			jobs = append(jobs, j)
 		}
 		return rows.Err()
@@ -211,6 +284,18 @@ func (q *PostgresQueue) Finish(ctx context.Context, tenant, delivery uuid.UUID, 
 		next = r.NextAttempt
 	}
 	return q.inTx(ctx, tenant, false, func(tx pgx.Tx) error {
+		// The target before the delivery, in the order bundle takes them.
+		if !r.NotSent {
+			if _, err := tx.Exec(ctx, `
+				update resonans_app.webhook_targets t
+				set last_call = jsonb_build_object('at', now(), 'state', $3::text, 'status', $4::integer,
+				                                   'error', $5::text, 'attempts', d.attempts)
+				from resonans_app.webhook_deliveries d
+				where d.tenant_id = $1 and d.id = $2 and t.tenant_id = $1 and t.id = d.target_id`,
+				tenant, delivery, r.State, r.Status, r.Error); err != nil {
+				return fmt.Errorf("webhooks: last call: %w", err)
+			}
+		}
 		tag, err := tx.Exec(ctx, `
 			update resonans_app.webhook_deliveries set
 			  state = $3,
@@ -238,7 +323,7 @@ func (q *PostgresQueue) Log(ctx context.Context, tenant, target uuid.UUID, limit
 	err := q.inTx(ctx, tenant, false, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select d.id, d.target_id, d.state, d.attempts, d.next_attempt_at, d.last_status, d.last_error,
-			       d.last_duration_ms, d.created_at, d.updated_at, d.completed_at,
+			       d.last_duration_ms, d.created_at, d.updated_at, d.completed_at, d.changes,
 			       e.id, e.event_type, e.content_type, e.document_id, e.slug, e.previous_slug, e.version, e.occurred_at
 			from resonans_app.webhook_deliveries d
 			join resonans_app.webhook_events e on e.tenant_id = d.tenant_id and e.id = d.event_id
@@ -255,7 +340,7 @@ func (q *PostgresQueue) Log(ctx context.Context, tenant, target uuid.UUID, limit
 				next time.Time
 			)
 			if err := rows.Scan(&d.ID, &d.TargetID, &d.State, &d.Attempts, &next, &d.LastStatus, &d.LastError,
-				&d.LastDuration, &d.CreatedAt, &d.UpdatedAt, &d.CompletedAt,
+				&d.LastDuration, &d.CreatedAt, &d.UpdatedAt, &d.CompletedAt, &d.Changes,
 				&d.Event.ID, &d.Event.Type, &d.Event.ContentType, &d.Event.DocumentID, &d.Event.Slug, &d.Event.PreviousSlug,
 				&d.Event.Version, &d.Event.OccurredAt); err != nil {
 				return fmt.Errorf("webhooks: log scan: %w", err)
@@ -305,8 +390,84 @@ func (q *PostgresQueue) Purge(ctx context.Context, before time.Time) (int, error
 	return total, errors.Join(errs...)
 }
 
-// EnqueueTest stores a test event for one target, whatever it subscribes to
-// and whether or not it is enabled.
+// EnqueueTest implements Queue.
 func (q *PostgresQueue) EnqueueTest(ctx context.Context, ev Event, target uuid.UUID) error {
-	return q.inTx(ctx, ev.TenantID, false, func(tx pgx.Tx) error { return record(ctx, tx, ev, target) })
+	return q.inTx(ctx, ev.TenantID, false, func(tx pgx.Tx) error {
+		_, err := record(ctx, tx, ev, target)
+		return err
+	})
+}
+
+// takeTurn reports whether a person may ask for a call to the target now, and
+// if so counts ManualEvery from here. One statement on one row, so of two
+// presses at once, in two processes, one gets it.
+func takeTurn(ctx context.Context, tx pgx.Tx, tenant, target uuid.UUID) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		update resonans_app.webhook_targets set manual_at = now()
+		where tenant_id = $1 and id = $2
+		  and (manual_at is null or manual_at <= now() - make_interval(secs => $3))`,
+		tenant, target, ManualEvery.Seconds())
+	if err != nil {
+		return false, fmt.Errorf("webhooks: take turn: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// EnqueueRun implements Queue.
+func (q *PostgresQueue) EnqueueRun(ctx context.Context, ev Event, target uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := q.inTx(ctx, ev.TenantID, false, func(tx pgx.Tx) error {
+		free, err := takeTurn(ctx, tx, ev.TenantID, target)
+		if err != nil {
+			return err
+		}
+		if free {
+			id, err = record(ctx, tx, ev, target)
+			return err
+		}
+		err = tx.QueryRow(ctx, `
+			select d.id from resonans_app.webhook_deliveries d
+			join resonans_app.webhook_events e on e.tenant_id = d.tenant_id and e.id = d.event_id
+			where d.tenant_id = $1 and d.target_id = $2 and e.event_type = 'run'
+			  and d.created_at > now() - make_interval(secs => $3)
+			order by d.created_at desc limit 1`, ev.TenantID, target, ManualEvery.Seconds()).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTooSoon
+		}
+		if err != nil {
+			return fmt.Errorf("webhooks: last run: %w", err)
+		}
+		return nil
+	})
+	return id, err
+}
+
+// Requeue implements Queue.
+func (q *PostgresQueue) Requeue(ctx context.Context, tenant, target uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := q.inTx(ctx, tenant, false, func(tx pgx.Tx) error {
+		free, err := takeTurn(ctx, tx, tenant, target)
+		if err != nil {
+			return err
+		}
+		if !free {
+			return ErrTooSoon
+		}
+		err = tx.QueryRow(ctx, `
+			update resonans_app.webhook_deliveries
+			set state = 'pending', next_attempt_at = now(), completed_at = null, updated_at = now()
+			where tenant_id = $1 and state = 'failed' and id = (
+			  select id from resonans_app.webhook_deliveries
+			  where tenant_id = $1 and target_id = $2 and completed_at is not null
+			  order by completed_at desc limit 1)
+			returning id`, tenant, target).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNothingFailed // rolled back, so the turn is not used
+		}
+		if err != nil {
+			return fmt.Errorf("webhooks: retry: %w", err)
+		}
+		return nil
+	})
+	return id, err
 }

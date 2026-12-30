@@ -55,10 +55,6 @@ export async function mayLeavePage({ askOnce = false } = {}): Promise<boolean> {
   return leave
 }
 
-/** Whether a part of the window over the page may be left for another part of
- *  it, such as a tab of Project settings. */
-export const mayLeaveSection = () => mayLeave('overlay')
-
 /** The page was not left after all: its changes are asked about again. */
 export function stayOnPage() {
   released = false
@@ -81,7 +77,11 @@ export function useLeaveGuard(dirty: Readonly<Ref<boolean>>) {
 /** What a change of address leaves, or null when everything stays. */
 function leftBy(to: RouteLocationNormalized, from: RouteLocationNormalized): Leaving | null {
   if (to.path !== from.path) return 'page'
-  return from.query.overlay && to.query.overlay !== from.query.overlay ? 'overlay' : null
+  const { overlay, tab } = from.query
+  // Each page of Project settings has its own Save. The other windows keep, or
+  // ask about, what is typed in their parts themselves.
+  const page = overlay === 'settings' && to.query.tab !== tab
+  return overlay && (page || to.query.overlay !== overlay) ? 'overlay' : null
 }
 
 /** The question itself, for the one dialog that shows it. While that is

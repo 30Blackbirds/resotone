@@ -38,8 +38,8 @@ func TestCreateStoresDefaultsAndNormalizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Enabled || got.BodyMode != BodyJSON || got.HasSecret || got.HeaderName != "" {
-		t.Errorf("defaults = %+v; want enabled, json, no secret, no header", got)
+	if !got.Enabled || got.BodyMode != BodyJSON || !got.HasSecret || got.HeaderName != "" {
+		t.Errorf("defaults = %+v; want enabled, json, signed, no header", got)
 	}
 	if strings.Join(got.Events, ",") != "published,deleted" {
 		t.Errorf("events = %v; want one order, no duplicates", got.Events)
@@ -180,10 +180,10 @@ func TestSecretsAreSealedHintedAndNeverSerialized(t *testing.T) {
 	if strings.Contains(string(got.SecretSealed), secret) || strings.Contains(string(got.HeaderSealed), token) {
 		t.Fatal("stored value is readable")
 	}
-	if v, err := s.Secret(got); err != nil || v != secret {
+	if v, err := s.Secret(got.Target); err != nil || v != secret {
 		t.Errorf("Secret = %q, %v", v, err)
 	}
-	if v, err := s.HeaderValue(got); err != nil || v != token {
+	if v, err := s.HeaderValue(got.Target); err != nil || v != token {
 		t.Errorf("HeaderValue = %q, %v", v, err)
 	}
 }
@@ -282,7 +282,13 @@ func TestWithoutAKeyASecretIsRefusedButATargetWithoutOneWorks(t *testing.T) {
 	if list, _ := s.List(ctx, tenant); len(list) != 0 {
 		t.Fatalf("a refused create stored %d targets", len(list))
 	}
-	if _, err := s.Create(ctx, tenant, validInput()); err != nil {
+	// JSON is always signed, so it needs the key too.
+	if _, err := s.Create(ctx, tenant, validInput()); !errors.Is(err, ErrNoKey) {
+		t.Fatalf("signed JSON without a key = %v; want ErrNoKey", err)
+	}
+	in = validInput()
+	in.BodyMode = BodyEmpty
+	if _, err := s.Create(ctx, tenant, in); err != nil {
 		t.Fatalf("target without secrets: %v", err)
 	}
 	// A row sealed earlier cannot be opened once the key is gone.
@@ -440,5 +446,18 @@ func TestWants(t *testing.T) {
 		if got := c.t.Wants(c.event, c.typ); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
+	}
+}
+
+func TestStatusSaysWhetherTheLastCallWorked(t *testing.T) {
+	code := 502
+	for state, worked := range map[string]bool{StateSucceeded: true, StateFailed: false, StatePending: false} {
+		target := Target{Name: "Site", BodyMode: BodyEmpty, Enabled: true, LastCall: &LastCall{State: state, Status: &code, Error: "the receiver's words"}}
+		if got := target.Status(); got.LastCall == nil || got.LastCall.Succeeded != worked || !got.CanRun {
+			t.Errorf("%s = %+v", state, got)
+		}
+	}
+	if got := (&Target{}).Status(); got.LastCall != nil {
+		t.Errorf("never called = %+v", got)
 	}
 }

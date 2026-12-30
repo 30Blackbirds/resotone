@@ -249,11 +249,29 @@ func (failingSettings) SetPreviewAddresses(context.Context, uuid.UUID, []setting
 	return errStoreDown
 }
 
-func (failingSettings) Locales(context.Context, uuid.UUID) ([]string, error) {
-	return nil, errStoreDown
+func (failingSettings) LanguageChoice(context.Context, uuid.UUID) (settings.LanguageChoice, error) {
+	return settings.LanguageChoice{}, errStoreDown
 }
 
-func (failingSettings) SetLocales(context.Context, uuid.UUID, []string) error { return errStoreDown }
+func (failingSettings) SetLanguageChoice(context.Context, uuid.UUID, settings.LanguageChoice) error {
+	return errStoreDown
+}
+
+func (failingSettings) Documents(context.Context, uuid.UUID) (settings.Documents, error) {
+	return settings.Documents{}, errStoreDown
+}
+
+func (failingSettings) SetDocuments(context.Context, uuid.UUID, settings.Documents) error {
+	return errStoreDown
+}
+
+func (failingSettings) MediaRules(context.Context, uuid.UUID) (settings.MediaRules, error) {
+	return settings.MediaRules{}, errStoreDown
+}
+
+func (failingSettings) SetMediaRules(context.Context, uuid.UUID, settings.MediaRules) error {
+	return errStoreDown
+}
 
 func (failingSettings) HomePage(context.Context, uuid.UUID) (uuid.UUID, error) {
 	return uuid.Nil, errStoreDown
@@ -423,7 +441,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 	h := NewRouter(Deps{
 		Store:         failingContent{},
 		Schemas:       schema.Static{R: mustRegistry(t)},
-		Media:         media.NewService(failingMedia{}, media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test")),
+		Media:         media.NewService(failingMedia{}, media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"), media.WithRules(media.ChosenRules{Store: failingSettings{}})),
 		Video:         fakeVideo{},
 		Settings:      failingSettings{},
 		UserAdmin:     failingUsers{},
@@ -431,6 +449,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Keys:          failingKeys{},
 		Invitations:   failingInvitations{},
 		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
+		Exports:       &Exports{Jobs: failingExports{}, Files: media.NewMemoryBackend()},
 		Lists:         &lists.Service{Store: failingLists{}},
 		Tags:          &tags.Service{Store: failingTags{}},
 		Components:    &components.Service{Store: failingComponents{}},
@@ -446,6 +465,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/settings/preview-addresses":         `{"addresses":[]}`,
 		"PUT /api/v1/settings/home":                      `{"documentId":null}`,
 		"PUT /api/v1/settings/locales":                   `{"locales":["en"]}`,
+		"PUT /api/v1/settings/languages":                 `{"locales":["en"],"defaultLocale":"en"}`,
+		"PUT /api/v1/settings/media":                     `{"maxBytes":1,"allowedTypes":["image/png"]}`,
 		"PUT /api/v1/settings/time-zone":                 `{"timeZone":"Europe/Copenhagen"}`,
 		"PUT /api/v1/settings/approval":                  `{"required":true}`,
 		"POST /api/v1/documents":                         `{"type":"post","slug":"x","title":"x","body":{}}`,
@@ -455,7 +476,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"POST /api/v1/invitations":                       `{"email":"` + aPerson.Email + `","role":"viewer"}`,
 		"POST /api/v1/preview/envelope":                  `{"type":"post","body":{}}`,
 		"POST /api/v1/problems":                          `{"type":"post","body":{}}`,
-		"POST /api/v1/webhooks":                          `{"name":"x","url":"https://hooks.example.org/x","events":["published"]}`,
+		"POST /api/v1/webhooks":                          `{"name":"x","url":"https://hooks.example.org/x","events":["published"],"bodyMode":"empty"}`,
 		"POST /api/v1/lists":                             `{"name":"genres"}`,
 		"PATCH /api/v1/lists/{list}":                     `{"label":"Genres"}`,
 		"POST /api/v1/lists/{list}/entries":              `{"entries":[{"value":"` + rockValue + `"}]}`,
@@ -521,8 +542,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 134 {
-		t.Fatalf("checked %d store routes, want 134 (140 routes, 6 not walked here)", checked)
+	if checked != 148 {
+		t.Fatalf("checked %d store routes, want 148 (154 routes, 6 not walked here)", checked)
 	}
 }
 

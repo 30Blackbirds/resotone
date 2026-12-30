@@ -3,7 +3,7 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { plugins, readLanguages, resetNuxt, stubNuxt } from '~/test/nuxt'
 
 const { track } = vi.hoisted(() => ({ track: vi.fn() }))
 vi.mock('~/utils/telemetry', () => ({ track }))
@@ -11,7 +11,7 @@ stubNuxt()
 const project = ref({ id: 'p1' })
 let stored: string[] | null
 vi.stubGlobal('useWorkspace', () => ({ project }))
-vi.stubGlobal('useResonans', () => ({ locales: async () => stored ?? Promise.reject(new Error('offline')) }))
+vi.stubGlobal('useResonans', () => ({ languages: async () => (stored ? readLanguages(stored) : Promise.reject(new Error('offline'))) }))
 const { useContentLanguages } = await import('./useContentLanguages')
 const LanguageSelect = (await import('~/components/editor/LanguageSelect.vue')).default
 

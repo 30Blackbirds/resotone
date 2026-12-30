@@ -481,6 +481,19 @@ func TestWebhookAllowPrivateIsADevelopmentOptIn(t *testing.T) {
 	})
 }
 
+func TestLargestUpload(t *testing.T) {
+	for v, want := range map[string]int{"": 50, "1": 1, " 200 ": 200, "0": 0, "-5": 0, "50MB": 0, "1025": 0} {
+		t.Setenv("RESONANS_MAX_UPLOAD_MB", v)
+		cfg, err := Load()
+		switch {
+		case want == 0 && err == nil:
+			t.Errorf("Load accepted %q", v)
+		case want > 0 && (err != nil || cfg.MaxUploadMB != want):
+			t.Errorf("%q: err %v, want %d", v, err, want)
+		}
+	}
+}
+
 func TestVariantCacheSize(t *testing.T) {
 	t.Run("unset is a gigabyte", func(t *testing.T) {
 		t.Setenv("RESONANS_VARIANT_CACHE_MB", "")

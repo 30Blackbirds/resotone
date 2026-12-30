@@ -13,14 +13,14 @@ is the only place that decides what is published.
 - [Where a webhook may be sent](#where-a-webhook-may-be-sent)
 - [Example: a Vercel deploy hook](#example-a-vercel-deploy-hook)
 - [Example: GitHub repository_dispatch](#example-github-repository_dispatch)
-- [Sending a test event](#sending-a-test-event)
+- [Sending a call by hand](#sending-a-call-by-hand)
 - [Preview from a site](#preview-from-a-site)
 - [What is not there](#what-is-not-there)
 
 ## Set one up
 
-A webhook target belongs to one tenant and is managed by its administrators, in the Studio
-under **Settings → Webhooks** or through the editor API (`/api/v1/webhooks`, described in the
+A webhook target belongs to one project and is managed by its Developers and Admins, in the Studio
+under **Project settings > Webhooks** or through the editor API (`/api/v1/webhooks`, described in the
 [API reference](api/openapi.yaml)).
 
 ```json
@@ -42,16 +42,25 @@ under **Settings → Webhooks** or through the editor API (`/api/v1/webhooks`, d
 | `url` | Where the request goes. `https`, a host, no credentials, no fragment. See [Where a webhook may be sent](#where-a-webhook-may-be-sent). |
 | `events` | At least one of `published`, `unpublished`, `deleted`, `draft_saved`. |
 | `contentTypes` | Only events for these types. Empty or left out: every type. |
-| `bodyMode` | `json` (default), `empty`, or `github_dispatch`. See [The request](#the-request). |
-| `secret` | Optional. Signs every request. Write-only. |
+| `bodyMode` | What the target is. `empty`: a build hook, a plain POST. `json` (default): the change as signed JSON. `github_dispatch`: the same JSON as GitHub wants it. See [The request](#the-request). |
+| `secret` | Signs every request. Write-only. A new `json` target always has one: leave it out and Resotone makes it. Optional for the others. |
 | `headerName`, `headerValue` | Optional. One extra request header, for a hook that wants a token. The value is write-only. |
 
 The `secret` and the `headerValue` are encrypted before they are stored and are never
 returned: a target shows `hasSecret` and a hint of the last four characters. Storing either
-needs `RESONANS_WEBHOOK_KEY` on the server. A deploy hook's `url` often carries its token, so
-targets are readable by administrators only, and the URL is never written to the log.
+needs `RESONANS_WEBHOOK_KEY` on the server, so without it no `json` target can be added. A deploy
+hook's `url` often carries its token, so targets are readable by Developers and Admins only, and the
+URL is never written to the log.
 
-A tenant can have 20 targets.
+A **secret that Resotone makes** is in the answer to the request that made it, as `secret`, and in no
+other. `POST /api/v1/webhooks/{id}/secret` makes a new one; the old one signs nothing from then on. A
+`json` target from before secrets were made may have none. It keeps working and Studio shows it as
+"Not signed".
+
+The `headerValue` belongs to the server it was given for. When the scheme, host or port of the `url`
+changes, it has to be sent again; another path keeps it.
+
+A project can have 20 targets.
 
 ## Events
 
@@ -65,7 +74,7 @@ event: no target gets it by itself, and it is not ticked in a new one.
 | `unpublished` | A published document goes back to a draft (rollback). |
 | `deleted` | A published document is put in the bin. Deleting it there for good sends nothing more. A published [navigation](../README.md#content-model) that is removed in Global settings sends it too: it does not go through the bin. |
 | `draft_saved` | A draft is saved in the editor, renamed, moved or restored from History, or a document that is not published is edited (`PUT` or `PATCH`). The first save of a global component sends it too, though it makes the document. See [Saved drafts](#saved-drafts). |
-| `test` | An administrator [sent a test](#sending-a-test-event). A target cannot subscribe to it. |
+| `test`, `run` | Somebody sent [a call by hand](#sending-a-call-by-hand). A target cannot subscribe to them. |
 
 An event names the document that changed and no other. The delivery API also gives other answers
 then: a page that [links or refers](api/links-and-references.md) to the document has its new address, or no longer has the
@@ -93,7 +102,8 @@ rebuild a public site on it.
 - It waits 10 seconds before it is sent. When the document is published in that time, the event is
   dropped: a save that publishes sends `published` and nothing else.
 - When the publish is refused, the draft was saved all the same, and the event is sent.
-- Each save is an event of its own.
+- Each save is an event of its own. A build hook gets them [combined](#build-hooks-get-one-call-a-minute),
+  as it does all others.
 
 The event is stored in the same database transaction as the change. A change that happened
 has its event, and an event exists only for a change that happened.
@@ -130,7 +140,8 @@ plus the target's own extra header, if it has one. It can never replace one of t
   "locales": ["da", "en"],
   "version": 7,
   "editor": "5f0e2c9a-7b1d-4c3e-9f10-6a2b8c4d1e77",
-  "occurredAt": "2026-01-02T03:04:05Z"
+  "occurredAt": "2026-01-02T03:04:05Z",
+  "status": "published"
 }
 ```
 
@@ -145,26 +156,27 @@ plus the target's own extra header, if it has one. It can never replace one of t
 | `version` | The document's version after the change. |
 | `editor` | Who made the change: the user's id in Resotone, or the token's subject where there is no user record. Never a name or an email. |
 | `occurredAt` | When the change happened. |
+| `status` | What the document is after the change: `published`, `draft`, `changed` (published, with a newer draft) or `deleted`. Left out for a call by hand. |
 
-These eleven fields are the whole payload, and `previousSlug` is left out when the address is the same. There is no title, no body and no field value in it.
+These twelve fields are the whole payload, and `previousSlug` is left out when the address is the same. There is no title, no body and no field value in it.
 Treat it as a hint about where to look, and read the document through the delivery API
 (`GET /delivery/v1/by-id/{type}/{id}`, or by slug). For `unpublished` and `deleted` that read
 answers 404, which is the fact you are being told.
 
 ### Body: `empty`
 
-No body at all, for deploy hooks that ignore it or refuse one. The headers are the same, and
-a request with a secret is still signed.
+A build hook: no body at all, since a deploy hook ignores it or refuses one. The headers are the
+same, and a request with a secret is still signed.
 
 ### Body: `github_dispatch`
 
 The same payload, wrapped the way GitHub's `repository_dispatch` endpoint requires. It has no
-`previousSlug`, because GitHub takes at most ten fields:
+`previousSlug` and no `status`, because GitHub takes at most ten fields:
 
 ```json
 {
   "event_type": "resotone_published",
-  "client_payload": { "id": "4b8f6c1e-...", "type": "published", "...": "the ten fields above" }
+  "client_payload": { "id": "4b8f6c1e-...", "type": "published", "...": "the other eight" }
 }
 ```
 
@@ -242,17 +254,30 @@ the delivery API answers.
 | Concurrency | At most 4 requests in flight for the whole server. |
 | Order | None. Two events for one document can arrive in either order; compare `version`. |
 | Response | Read up to 64 KiB and discarded. Nothing a target answers is stored or acted on. |
-| Latency | The queue is read once a second, so a delivery normally leaves within about a second of the change. A [saved draft](#saved-drafts) waits 10 seconds more. |
+| Latency | The queue is read once a second, so a delivery normally leaves within about a second of the change. A [saved draft](#saved-drafts) waits 10 seconds more, and a [build hook](#build-hooks-get-one-call-a-minute) a minute. |
+
+### Build hooks get one call a minute
+
+A build reads the whole site again, so a target with `bodyMode: "empty"` gets **one call for all that
+happened within a minute**. The minute begins with the first change and the call is sent when it ends;
+the next one is sent a minute later at the earliest. However many servers run on the database, the
+hook gets one call. In the log it is one row, with the last of the changes and how many there were
+(`changes`).
+
+A call that fails is tried again as above, as one call. When the next call is due before it went
+through, that one takes its place. The other kinds are never combined: a receiver that refreshes
+single pages has to hear of each.
 
 A target that is disabled after an event was recorded is not sent that event. Deleting a
 target removes its pending deliveries and its log. Deleting a project fails its pending
 deliveries with `project deleted`, and restoring it sends none of them; one that was on its
 way at that moment may still arrive once.
 
-The **delivery log** of a target (`GET /api/v1/webhooks/{id}/deliveries`, or the Log button in
+The **delivery log** of a target (`GET /api/v1/webhooks/{id}/deliveries`, or More > Show calls in
 the Studio) has one row per event for that target: state (`pending`, `succeeded`, `failed`),
-attempts, the last status code, the last error, and timestamps. It holds no request or
-response body and never the target's URL. Rows are kept for 30 days.
+attempts, the last status code, the last error, how many changes it tells of, and timestamps. It holds no request or
+response body and never the target's URL. Rows are kept for 30 days. Each target also has its `lastCall`: when, the state, the status code, the
+error and how many attempts it took. It is not cleared with the log, only when the `url` changes.
 
 The server that changes the content also sends the webhooks. When it is down nothing is
 sent, and nothing is lost: pending deliveries are in the database and are sent when it is
@@ -260,7 +285,7 @@ back. A request that was in flight when the server stopped is sent again.
 
 ## Where a webhook may be sent
 
-A target is written by a tenant's administrator, who is not the operator of the network the
+A target is written by a project's Developer or Admin, who is not the operator of the network the
 server runs in. So the server sends a webhook to a public address over https, and to nothing
 else: not to itself, its database, a neighbour on a private network, or a cloud metadata
 endpoint.
@@ -302,12 +327,12 @@ Vercel project (Settings → Git → Deploy Hooks) and use it as the target:
 ```
 
 - The URL **is** the credential. No secret and no header are needed, and whoever can read
-  the target can start a build, which is why only administrators can.
+  the target can start a build, which is why only Developers and Admins see the
+  address. A Publisher can [start one by hand](#sending-a-call-by-hand) without seeing it.
 - `bodyMode: "empty"`: the hook does not read a body.
 - The build reads the content through the delivery API, so it publishes what is published
   when it runs, whatever the event said.
-- Several changes in a short time start several builds. Resotone does not combine them; a
-  deploy hook normally cancels or queues the earlier ones on its side.
+- Several changes within a minute start [one build](#build-hooks-get-one-call-a-minute).
 
 ## Example: GitHub repository_dispatch
 
@@ -371,22 +396,27 @@ Two things to know about this route:
 If you need the signature checked, put a small receiver of your own in front: it verifies
 the request as [above](#verifying-a-request) and then calls GitHub.
 
-## Sending a test event
+## Sending a call by hand
 
-**Send test** in the Studio, or
+All three are in the Studio and are answered with `202` and the call's row of the delivery log; read
+the log or `lastCall` a moment later for the outcome. The calls have the same headers, signing and
+address rules as any other.
 
-```
-POST /api/v1/webhooks/{id}/test
-```
+| Studio | Request | What it does |
+| --- | --- | --- |
+| **Run now** | `POST /api/v1/webhooks/{id}/run` | Sends a build hook its call at once, beside the changes that wait for their minute, as an event of type `run`. It is not tried again by itself. For a build hook that is on; otherwise `409`. |
+| **Retry** | `POST /api/v1/webhooks/{id}/retry` | Sends the last call again when it failed for good: the same event under the same delivery id. `409` when it did not fail or is being tried again. |
+| **Send a test** | `POST /api/v1/webhooks/{id}/test` | Queues an event of type `test`, whether the target is enabled or not and whatever it subscribes to, with the usual retries. While one is waiting the next is refused with `409`. |
 
-queues an event of type `test` for that one target, whether it is enabled or not and
-whatever it subscribes to. It is sent like any other event: same headers, same signing, same
-address rules, same retries. The answer (`202`) is its row of the delivery log; read the log
-a moment later for the outcome. One test at a time per target: while one is still waiting to
-be delivered the next is refused with `409`.
+**Run now** is also for Publishers. They see a webhook by its name, when it was last called and whether
+that worked (`GET /api/v1/webhook-status`), and never its address, its header or what the receiver
+answered; their **Run now** is answered with an empty `202`. An API key cannot start a build.
 
-A test has `"type": "test"`, `"documentId": null` and an empty `slug`. With
-`github_dispatch` its `event_type` is `resotone_test`: list it in the workflow's `types` if
+**Run now** and **Retry** are taken once every ten seconds for a target. A second **Run now** within
+them starts nothing and is answered with the first one; anything else gets `429` with `Retry-After`.
+
+A call by hand has its own `type`, `"documentId": null`, an empty `slug` and no `status`. With
+`github_dispatch` a test's `event_type` is `resotone_test`: list it in the workflow's `types` if
 a test should start it, and leave it out if not.
 
 ## Preview from a site
@@ -412,8 +442,9 @@ with access **Published** gets the published page only.
 
 ## What is not there
 
-- No ordering, and no combining of several changes into one request.
-- No per-target retry settings, and no manual "send again" for a failed delivery.
+- No ordering, and no combining of changes except for a build hook.
+- No per-target retry settings, and no "send again" for an older delivery than the last.
 - No event for assets, users or settings, and none for a draft that is created, deleted or discarded.
 - No signature a GitHub workflow can check (see above).
-- No rate limit per target beyond the 4 requests in flight for the whole server.
+- No rate limit per target beyond a build hook's minute and the 4 requests in flight for the whole
+  server.

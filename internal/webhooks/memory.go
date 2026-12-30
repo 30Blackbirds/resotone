@@ -94,8 +94,22 @@ func (m *MemoryStore) Replace(_ context.Context, t Target) (Target, error) {
 	t = clone(t)
 	t.CreatedAt = old.CreatedAt
 	t.UpdatedAt = m.now().UTC()
+	t.LastCall = nil
+	if t.URL == old.URL {
+		t.LastCall = old.LastCall
+	}
 	m.targets[t.ID] = t
 	return clone(t), nil
+}
+
+// called records the target's last call.
+func (m *MemoryStore) called(id uuid.UUID, c LastCall) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t, ok := m.targets[id]; ok {
+		t.LastCall = &c
+		m.targets[id] = t
+	}
 }
 
 // Delete implements Store.

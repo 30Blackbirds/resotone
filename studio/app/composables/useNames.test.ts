@@ -4,13 +4,13 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { formatDate } from '~/composables/useT'
-import { resetNuxt, stubNuxt } from '~/test/nuxt'
+import { readLanguages, resetNuxt, stubNuxt } from '~/test/nuxt'
 
 stubNuxt()
 const locale = ref('en')
 vi.stubGlobal('useT', () => ({ locale, t: (s: string) => s, dateTime: (iso: string, zone?: string) => formatDate('en', iso, true, zone) }))
 vi.stubGlobal('useWorkspace', () => ({ project: ref({ id: 'p1' }) }))
-vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: {}, timeZone: async () => 'Asia/Tokyo', locales: async () => ['da', 'en'] }))
+vi.stubGlobal('useResonans', () => ({ request: vi.fn(), editor: {}, timeZone: async () => 'Asia/Tokyo', languages: async () => readLanguages(['da', 'en']) }))
 vi.stubGlobal('useAssetPictures', () => ({}))
 const { useNames } = await import('./useNames')
 /** As a component on screen has it. */
