@@ -11,15 +11,25 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/rls"
 	"github.com/30blackbirds/resotone/internal/settings"
 )
 
-const projectCols = `p.id, p.org_id, p.name, p.slug, p.version, p.created_at, p.deleted_at`
+const projectCols = `p.id, p.org_id, p.name, p.slug, p.version, p.created_at, p.deleted_at, p.copying_from`
 
 func scanProject(r pgx.Row) (Project, error) {
+	return scanProjectAnd(r)
+}
+
+// scanProjectAnd reads projectCols, and what comes after them into more.
+func scanProjectAnd(r pgx.Row, more ...any) (Project, error) {
 	var p Project
-	err := r.Scan(&p.ID, &p.OrgID, &p.Name, &p.Slug, &p.Version, &p.CreatedAt, &p.DeletedAt)
+	var from *uuid.UUID
+	err := r.Scan(append([]any{&p.ID, &p.OrgID, &p.Name, &p.Slug, &p.Version, &p.CreatedAt, &p.DeletedAt, &from}, more...)...)
+	if from != nil {
+		p.Copying = &ProjectCopying{From: *from}
+	}
 	return p, err
 }
 
@@ -81,12 +91,12 @@ func (s *Store) ListOrgProjects(ctx context.Context, caller, org uuid.UUID, l Pr
 
 // summarize fills in the summaries of ps, each read under its own project's
 // scope, all in one round trip. One whose role lacks its second sign-in step
-// gets none. It leaves the last one's scope set.
+// gets none, and neither does one that is still being copied. It leaves the last one's scope set.
 func (t *txn) summarize(ps []Project) error {
 	b := &pgx.Batch{}
 	for i := range ps {
 		// What a project holds is read with the role in it.
-		if role, _ := auth.ParseRole(ps[i].Role); secondStep(t.ctx, role) != nil {
+		if role, _ := auth.ParseRole(ps[i].Role); secondStep(t.ctx, role) != nil || ps[i].Copying != nil {
 			continue
 		}
 		values, err := rls.Values([]string{"app.tenant_id", ps[i].ID.String()})
@@ -118,10 +128,11 @@ func (t *txn) summarize(ps []Project) error {
 }
 
 // GetProject reads one project the caller can open, with the counts when asked.
+// It also tells of one that is still being copied, how far it is.
 func (s *Store) GetProject(ctx context.Context, caller, project uuid.UUID, counts bool) (Project, error) {
 	var out Project
 	err := s.inTx(ctx, func(t *txn) error {
-		a, err := t.requireProject(project, caller, false)
+		a, err := t.seeProject(project, caller, false)
 		if err != nil {
 			return err
 		}
@@ -137,7 +148,7 @@ func (s *Store) GetProject(ctx context.Context, caller, project uuid.UUID, count
 			}
 			out.Counts = &c
 		}
-		return nil
+		return t.copyingProgress(&out)
 	})
 	return out, err
 }
@@ -220,6 +231,26 @@ func projectSlugInput(name, slug string) (string, bool, error) {
 	return slug, true, nil
 }
 
+// createProject makes caller's new project in org, with an explicit admin role
+// for them. It is copied from another one when from is set. It leaves the
+// scope of the organisation set.
+func (t *txn) createProject(org uuid.UUID, name, slug string, derived bool, caller uuid.UUID, from *uuid.UUID) (Project, error) {
+	id := uuid.New()
+	if err := t.insertProject(id, org, name, slug, derived, &caller); err != nil {
+		return Project{}, err
+	}
+	if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
+		values ($1, $2, $3, 'admin', 'creator', $3, $3)`, id, org, caller); err != nil {
+		return Project{}, fmt.Errorf("orgs: insert creator: %w", err)
+	}
+	out, err := scanProject(t.QueryRow(t.ctx, `update resonans_app.projects p set copying_from = $2 where p.id = $1 returning `+projectCols, id, from))
+	if err != nil {
+		return Project{}, fmt.Errorf("orgs: read project: %w", err)
+	}
+	out.Role, out.Via = auth.RoleAdmin.String(), ViaDirect
+	return out, nil
+}
+
 // insertProject stores a new project in org and gives it a free slug. by is
 // nil for the operator.
 func (t *txn) insertProject(id, org uuid.UUID, name, slug string, derived bool, by *uuid.UUID) error {
@@ -269,16 +300,19 @@ func (in NewProject) siteSettings() (siteSettings, error) {
 	return siteSettings{previewURL: preview, locales: locales}, nil
 }
 
-// insertSettings stores what a new project starts with, under its own scope.
+// insertSettings stores what a new project starts with, under its own scope. A
+// row that is there already is an earlier project's, and stays.
 func (t *txn) insertSettings(project uuid.UUID, s siteSettings) error {
-	if s.previewURL == "" && len(s.locales) == 0 {
-		return nil
-	}
 	if err := t.scope("app.tenant_id", project.String()); err != nil {
 		return err
 	}
-	if _, err := t.Exec(t.ctx, `insert into resonans_app.tenant_settings (tenant_id, preview_url, locales) values ($1, $2, $3)`,
-		project, s.previewURL, s.locales); err != nil {
+	locales, media := s.locales, settings.NewProjectMediaRules()
+	if locales == nil {
+		locales = []string{}
+	}
+	if _, err := t.Exec(t.ctx, `insert into resonans_app.tenant_settings (tenant_id, preview_url, locales, max_upload_bytes, require_alt)
+		values ($1, $2, $3, $4, $5) on conflict (tenant_id) do nothing`,
+		project, s.previewURL, locales, media.MaxBytes, media.RequireAlt); err != nil {
 		return fmt.Errorf("orgs: insert settings: %w", err)
 	}
 	return nil
@@ -328,20 +362,10 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 		if err := t.projectCap(org); err != nil {
 			return err
 		}
-		id := uuid.New()
-		if err := t.insertProject(id, org, name, slug, derived, &caller); err != nil {
+		if out, err = t.createProject(org, name, slug, derived, caller, nil); err != nil {
 			return err
 		}
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
-			values ($1, $2, $3, 'admin', 'creator', $3, $3)`, id, org, caller); err != nil {
-			return fmt.Errorf("orgs: insert creator: %w", err)
-		}
-		out, err = scanProject(t.QueryRow(t.ctx, `select `+projectCols+` from resonans_app.projects p where p.id = $1`, id))
-		if err != nil {
-			return fmt.Errorf("orgs: read project: %w", err)
-		}
-		out.Role, out.Via = auth.RoleAdmin.String(), ViaDirect
-		return t.insertSettings(id, site)
+		return t.insertSettings(out.ID, site)
 	})
 	if err != nil {
 		return Project{}, err
@@ -405,6 +429,9 @@ func (s *Store) UpdateProject(ctx context.Context, caller, project uuid.UUID, p 
 	return out, err
 }
 
+// errProjectExporting refuses to delete a project while it is being exported.
+var errProjectExporting = coded("project_exporting", conflict("the project is being exported; delete it when the export is done"))
+
 // DeleteProject soft-deletes a project: it disappears from every list, its API
 // keys stop verifying, delivery answers 404 for it and its pending webhook
 // deliveries are failed. Organisation owners, with the slug typed back. version,
@@ -424,12 +451,38 @@ func (s *Store) DeleteProject(ctx context.Context, caller, project uuid.UUID, co
 		if confirm != a.slug {
 			return invalid("confirm must be the project's slug")
 		}
+		if err := t.endJobs(project, a.org); err != nil {
+			return err
+		}
 		if _, err := t.Exec(t.ctx, `update resonans_app.projects set deleted_at = now(), updated_at = now(), updated_by = $2,
 			version = version + 1 where id = $1`, project, caller); err != nil {
 			return fmt.Errorf("orgs: delete project: %w", err)
 		}
 		return t.failDeliveries(project)
 	})
+}
+
+// endJobs ends the work on a project that is to be deleted, or refuses while
+// some is being done. It needs the project's scope and leaves it set.
+func (t *txn) endJobs(project, org uuid.UUID) error {
+	left, err := jobs.End(t.ctx, t, project)
+	if errors.Is(err, jobs.ErrActive) {
+		if left[0].Kind == jobs.KindCopy {
+			return errDuplicating
+		}
+		return errProjectExporting
+	}
+	if err != nil {
+		return fmt.Errorf("orgs: delete project: %w", err)
+	}
+	for _, j := range left {
+		if j.Kind == jobs.KindCopy {
+			if err := t.undoCopy(j, true); err != nil {
+				return err
+			}
+		}
+	}
+	return t.scope("app.tenant_id", project.String(), "app.org_id", org.String())
 }
 
 // failDeliveries fails the webhook deliveries of a deleted project that wait,
@@ -777,13 +830,14 @@ type ProjectMember struct {
 	Status      string     `json:"status"`
 	Source      string     `json:"source"`
 	Via         string     `json:"via"`
+	OrgRole     string     `json:"orgRole"`
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
 }
 
 // projectMember reads one member of a project after a change, or is
 // ErrNotFound.
 func (t *txn) projectMember(org, project, person uuid.UUID) (ProjectMember, error) {
-	ms, err := t.projectMembers(org, project, person)
+	ms, err := t.projectMembers(org, project, person, false)
 	if err != nil {
 		return ProjectMember{}, err
 	}
@@ -796,7 +850,9 @@ func (t *txn) projectMember(org, project, person uuid.UUID) (ProjectMember, erro
 // ListProjectMembers lists who holds a role in a project: the explicit
 // members, and the organisation's owners and admins through their role there.
 // Project admins: the list holds personal data.
-func (s *Store) ListProjectMembers(ctx context.Context, caller, project uuid.UUID) ([]ProjectMember, error) {
+// With everyone the organisation's other members are there too, with the role
+// "none" and by name only, so that an admin can give one of them a role.
+func (s *Store) ListProjectMembers(ctx context.Context, caller, project uuid.UUID, everyone bool) ([]ProjectMember, error) {
 	var out []ProjectMember
 	err := s.inTx(ctx, func(t *txn) error {
 		a, err := t.requireProject(project, caller, false)
@@ -806,22 +862,22 @@ func (s *Store) ListProjectMembers(ctx context.Context, caller, project uuid.UUI
 		if !a.role.AtLeast(auth.RoleAdmin) {
 			return forbidden("requires role admin")
 		}
-		out, err = t.projectMembers(a.org, project, uuid.Nil)
+		out, err = t.projectMembers(a.org, project, uuid.Nil, everyone)
 		return err
 	})
 	return out, err
 }
 
-func (t *txn) projectMembers(org, project, person uuid.UUID) ([]ProjectMember, error) {
+func (t *txn) projectMembers(org, project, person uuid.UUID, everyone bool) ([]ProjectMember, error) {
 	rows, err := t.Query(t.ctx, `
 		select om.person_id, p.display_name, coalesce(p.email, ''), pm.role, coalesce(pm.status, om.status),
 		       coalesce(pm.source, om.source), om.role, om.status, p.last_login_at
 		from resonans_app.org_members om
 		join resonans_app.people p on p.id = om.person_id
 		left join resonans_app.project_members pm on pm.project_id = $2 and pm.person_id = om.person_id
-		where om.org_id = $1 and (pm.person_id is not null or om.role in ('owner', 'admin'))
+		where om.org_id = $1 and ($4 or pm.person_id is not null or om.role in ('owner', 'admin'))
 		  and ($3 = '00000000-0000-0000-0000-000000000000'::uuid or om.person_id = $3)
-		order by p.display_name, om.person_id`, org, project, person)
+		order by p.display_name, om.person_id`, org, project, person, everyone)
 	if err != nil {
 		return nil, fmt.Errorf("orgs: project members: %w", err)
 	}
@@ -839,7 +895,11 @@ func (t *txn) projectMembers(org, project, person uuid.UUID) ([]ProjectMember, e
 		}
 		org, _ := ParseOrgRole(omRole)
 		eff, via := Standing(parseRoleOrNone(pmRole), org)
-		m.Role, m.Via = eff.String(), via
+		m.Role, m.Via, m.OrgRole = eff.String(), via, omRole
+		if eff == auth.RoleNone {
+			// No member of the project: a name to choose, as for whom to ask.
+			m.Email, m.LastLoginAt = "", nil
+		}
 		out = append(out, m)
 	}
 	rows.Close()

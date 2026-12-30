@@ -138,11 +138,10 @@ func (h *Handlers) restoring(w http.ResponseWriter, r *http.Request, tid uuid.UU
 		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
 		return nil, false
 	}
-	conv := schema.Conversion{Languages: []string{h.defaultLocale}}
-	if h.settings != nil {
-		if conv.Languages, err = settings.Languages(r.Context(), h.settings, tid, h.defaultLocale); err == nil {
-			conv.Zone, err = settings.OwnZone(r.Context(), h.settings, tid)
-		}
+	languages, err := h.projectLanguages(r.Context(), tid)
+	conv := schema.Conversion{Languages: languages.All}
+	if err == nil && h.settings != nil {
+		conv.Zone, err = settings.OwnZone(r.Context(), h.settings, tid)
 	}
 	if err == nil && conv.Zone == nil {
 		conv.Zone, err = time.LoadLocation(person) // "" is UTC
@@ -322,6 +321,9 @@ func (h *Handlers) storeDraft(w http.ResponseWriter, r *http.Request, tid, id uu
 	}
 	if dt, _ := schema.FromContext(r.Context()).DocType(cur.Type); dt.Singleton && (in.FolderID.to != nil || (in.Slug != nil && *in.Slug != cur.Slug)) {
 		writeNotInFolder(w)
+		return
+	}
+	if in.Slug != nil && h.slugRefused(w, r, tid, *in.Slug, cur.Slug) {
 		return
 	}
 	if in.Body != nil {
@@ -622,9 +624,10 @@ func (h *Handlers) documentJSON(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	locale := r.URL.Query().Get("locale")
-	if locale == "" {
-		locale = h.defaultLocale
+	languages, err := h.projectLanguages(r.Context(), tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
 	}
 	var doc content.Document
 	switch r.URL.Query().Get("state") {
@@ -654,7 +657,7 @@ func (h *Handlers) documentJSON(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody("state must be draft or published"))
 		return
 	}
-	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), locale, h.defaultLocale, delivery.NewResolver(h.store, h.assets))
+	env := delivery.BuildEnvelope(r.Context(), tid, doc, schema.FromContext(r.Context()), delivery.In(r.URL.Query().Get("locale"), languages), delivery.NewResolver(h.store, h.assets))
 	if err := env.Err(); err != nil {
 		h.writeErr(w, err)
 		return

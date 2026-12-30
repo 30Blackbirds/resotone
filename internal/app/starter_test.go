@@ -10,10 +10,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/config"
-	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/orgs"
-	"github.com/30blackbirds/resotone/internal/schema"
-	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 // A new project gets the starter model, without the demo types, and running
@@ -40,48 +37,6 @@ func TestStarterComponents(t *testing.T) {
 	}
 	if _, ok := reg.DocType("band"); ok {
 		t.Error("a new project has the demo type band")
-	}
-}
-
-// A project made from another gets its components and the lists their fields
-// use, and nothing else of it (US-R043).
-func TestCopyModel(t *testing.T) {
-	ctx := context.Background()
-	st, ls := components.NewMemoryStore(nil), lists.NewMemoryStore()
-	from, to := uuid.New(), uuid.New()
-	genre := lists.Entry{Value: "genre", Names: map[string]string{"en": testfake.Tag(0)}}
-	for _, name := range []string{"genres", "moods", "unused"} {
-		if _, err := ls.Create(ctx, from, lists.NewList{Name: name, Label: name}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := ls.AddEntries(ctx, from, "genres", []lists.Entry{genre}); err != nil {
-		t.Fatal(err)
-	}
-	svc := &components.Service{Store: st}
-	if _, err := svc.Create(ctx, from, "album", schema.KindContentType,
-		schema.Field{Name: "genre", Type: schema.TypeEnum, List: "genres"},
-		schema.Field{Name: "tracks", Type: schema.TypeArray, Of: []schema.Field{
-			{Name: "mood", Type: schema.TypeEnum, List: "moods"}, {Name: "gone", Type: schema.TypeEnum, List: "nowhere"},
-		}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := copyModel(st, ls)(ctx, from, to); err != nil {
-		t.Fatal(err)
-	}
-	cs, err := st.List(ctx, to)
-	if err != nil || len(cs) != 1 || cs[0].Name != "album" || len(cs[0].Fields) != 2 {
-		t.Fatalf("copied components = %+v, %v", cs, err)
-	}
-	got, err := ls.Lists(ctx, to)
-	if err != nil || len(got) != 2 {
-		t.Fatalf("copied lists = %+v, %v; want genres and moods", got, err)
-	}
-	if es, err := ls.AllEntries(ctx, to, "genres"); err != nil || len(es) != 1 || es[0].Names["en"] != testfake.Tag(0) {
-		t.Errorf("copied entries = %+v, %v", es, err)
-	}
-	if was, _ := st.List(ctx, from); len(was) != 1 || was[0].ID == cs[0].ID {
-		t.Errorf("the copy is not its own component: %+v, %+v", was, cs)
 	}
 }
 

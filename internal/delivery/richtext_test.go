@@ -12,6 +12,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
@@ -20,7 +21,7 @@ var errPages = errors.New("the pages cannot be read")
 // textCtx is the context of one text: page-1 and asset-1 are there, page-x
 // cannot be read and everything else is gone.
 func textCtx(withPages, withAssets bool) *resolveCtx {
-	rc := &resolveCtx{ctx: context.Background(), tenantID: uuid.New(), locale: "en", def: "en"}
+	rc := &resolveCtx{ctx: context.Background(), tenantID: uuid.New(), lang: In("en", settings.Only("en"))}
 	if withAssets {
 		rc.assets = fakeAssets{}
 	}

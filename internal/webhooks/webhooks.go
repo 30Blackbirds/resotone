@@ -12,6 +12,8 @@ package webhooks
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -45,6 +47,14 @@ func hold(event string) time.Duration {
 	}
 	return 0
 }
+
+// bundleWindow is how long a build hook waits after a change: all that happens
+// until then is one call, since a build reads the whole site again. It is also
+// the least time between two such calls.
+const bundleWindow = time.Minute
+
+// ManualEvery is the least time between two calls a person asks for.
+const ManualEvery = 10 * time.Second
 
 // Events is every event, in the order they are listed to a caller.
 var Events = []string{EventPublished, EventUnpublished, EventDeleted, EventDraftSaved}
@@ -89,6 +99,16 @@ var (
 	// ErrNoKey is a secret or header value given to a server that has no key to
 	// seal it with. Storing it readable instead is not an option.
 	ErrNoKey = errors.New("webhooks: the server has no key to store secrets with")
+	// ErrNotBuildHook is a build asked of a target that starts none.
+	ErrNotBuildHook = errors.New("webhooks: only a build hook can be run")
+	// ErrNotSigned is a new secret for a build hook, which has none.
+	ErrNotSigned = errors.New("webhooks: a build hook is not signed")
+	ErrDisabled  = errors.New("webhooks: the target is disabled")
+	// ErrNothingFailed is a retry when the last call did not fail, or is being
+	// tried again already.
+	ErrNothingFailed = errors.New("webhooks: the last call did not fail")
+	// ErrTooSoon is a second call by hand within ManualEvery.
+	ErrTooSoon = errors.New("webhooks: the last call by hand was a moment ago")
 )
 
 func invalid(format string, args ...any) error {
@@ -111,10 +131,12 @@ type Target struct {
 	SecretHint string `json:"secretHint"`
 	// HeaderName is the extra request header, "" for none. Its value is stored
 	// like the secret; HeaderHint is the end of it.
-	HeaderName string    `json:"headerName"`
-	HeaderHint string    `json:"headerHint"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	HeaderName string `json:"headerName"`
+	HeaderHint string `json:"headerHint"`
+	// LastCall is nil before the first call, and after the url was changed.
+	LastCall  *LastCall `json:"lastCall"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 
 	// Sealed values. Never serialized.
 	SecretSealed []byte `json:"-"`
@@ -135,7 +157,7 @@ type Input struct {
 	// HeaderName "" means no extra header and removes a stored value.
 	HeaderName string `json:"headerName"`
 	// HeaderValue: nil keeps the stored value, which is only possible when the
-	// header name is unchanged.
+	// header name and the host of the url are unchanged.
 	HeaderValue *string `json:"headerValue"`
 }
 
@@ -146,7 +168,8 @@ type Store interface {
 	// Insert stores t (t.ID and t.TenantID set by the caller) unless the tenant
 	// already has MaxTargets, which is ErrTooMany.
 	Insert(ctx context.Context, t Target) (Target, error)
-	// Replace overwrites every changeable column of the target with t's.
+	// Replace overwrites every changeable column of the target with t's. The
+	// last call is not among them: it goes when the url changes.
 	Replace(ctx context.Context, t Target) (Target, error)
 	Delete(ctx context.Context, tenant, id uuid.UUID) error
 }
@@ -191,26 +214,19 @@ func (s *Service) Log(ctx context.Context, tenant, target uuid.UUID, limit int) 
 	return s.queue.Log(ctx, tenant, target, limit)
 }
 
-// TestEnqueuer is a queue that can take a test event for one target.
-type TestEnqueuer interface {
-	EnqueueTest(ctx context.Context, ev Event, target uuid.UUID) error
-}
-
 // ErrTestPending is a test asked for while the target's previous test is still
 // waiting to be sent. One at a time: a test that cannot be delivered is retried
 // for half an hour, and a button pressed again must not stack requests.
 var ErrTestPending = errors.New("webhooks: a test event for this target is still waiting")
 
+var errNoQueue = errors.New("webhooks: this server has no queue to send through")
+
 // SendTest queues a test event for one target, enabled or not and whatever it
 // subscribes to. It goes through the same queue, signing and address rules as
 // a real event; the outcome is in the delivery log. editor is who asked.
 func (s *Service) SendTest(ctx context.Context, tenant, target uuid.UUID, editor string) (Delivery, error) {
-	if _, err := s.store.Get(ctx, tenant, target); err != nil {
+	if _, err := s.sendable(ctx, tenant, target); err != nil {
 		return Delivery{}, err
-	}
-	enq, ok := s.queue.(TestEnqueuer)
-	if !ok {
-		return Delivery{}, errors.New("webhooks: this server has no queue to send a test through")
 	}
 	recent, err := s.queue.Log(ctx, tenant, target, MaxLog)
 	if err != nil {
@@ -222,19 +238,128 @@ func (s *Service) SendTest(ctx context.Context, tenant, target uuid.UUID, editor
 		}
 	}
 	ev := Event{ID: uuid.New(), TenantID: tenant, Type: EventTest, Editor: editor}
-	if err := enq.EnqueueTest(ctx, ev, target); err != nil {
+	if err := s.queue.EnqueueTest(ctx, ev, target); err != nil {
 		return Delivery{}, err
 	}
-	after, err := s.queue.Log(ctx, tenant, target, MaxLog)
+	return s.logged(ctx, tenant, target, func(d Delivery) bool { return d.Event.ID == ev.ID })
+}
+
+// Run starts a build by hand: a call that is sent at once, beside the ones that
+// wait for their minute, and not tried again by itself. A second press within
+// ManualEvery is the same build. The answer is the delivery's log row; editor
+// is who asked.
+func (s *Service) Run(ctx context.Context, tenant, target uuid.UUID, editor string) (Delivery, error) {
+	t, err := s.sendable(ctx, tenant, target)
+	if err == nil {
+		err = t.runnable()
+	}
 	if err != nil {
 		return Delivery{}, err
 	}
-	for _, d := range after {
-		if d.Event.ID == ev.ID {
-			return d, nil
+	id, err := s.queue.EnqueueRun(ctx, Event{ID: uuid.New(), TenantID: tenant, Type: EventRun, Editor: editor}, target)
+	if err != nil {
+		return Delivery{}, err
+	}
+	return s.logged(ctx, tenant, target, func(d Delivery) bool { return d.ID == id })
+}
+
+// Retry sends the target's last call again when it failed: the same event under
+// the same delivery id, so a receiver knows it. The answer is its log row.
+func (s *Service) Retry(ctx context.Context, tenant, target uuid.UUID) (Delivery, error) {
+	t, err := s.sendable(ctx, tenant, target)
+	if err != nil {
+		return Delivery{}, err
+	}
+	if !t.Enabled {
+		return Delivery{}, ErrDisabled
+	}
+	id, err := s.queue.Requeue(ctx, tenant, target)
+	if err != nil {
+		return Delivery{}, err
+	}
+	return s.logged(ctx, tenant, target, func(d Delivery) bool { return d.ID == id })
+}
+
+// sendable is the target a person wants to send something to by hand.
+func (s *Service) sendable(ctx context.Context, tenant, target uuid.UUID) (Target, error) {
+	t, err := s.store.Get(ctx, tenant, target)
+	if err == nil && s.queue == nil {
+		err = errNoQueue
+	}
+	return t, err
+}
+
+// logged is the newest log row that is meant.
+func (s *Service) logged(ctx context.Context, tenant, target uuid.UUID, meant func(Delivery) bool) (Delivery, error) {
+	rows, err := s.queue.Log(ctx, tenant, target, MaxLog)
+	if err != nil {
+		return Delivery{}, err
+	}
+	if i := slices.IndexFunc(rows, meant); i >= 0 {
+		return rows[i], nil
+	}
+	return Delivery{}, errors.New("webhooks: the call was queued but is not in the log")
+}
+
+// Build is what starts a build of the site: these events, of these content
+// types (empty = every type).
+type Build struct {
+	Events       []string `json:"events"`
+	ContentTypes []string `json:"contentTypes"`
+}
+
+// Builds lists what the tenant's enabled build hooks listen for, so a person
+// who publishes can be told that the site follows. It says nothing else of the
+// hooks: not everybody who publishes may see them.
+func (s *Service) Builds(ctx context.Context, tenant uuid.UUID) ([]Build, error) {
+	list, err := s.store.List(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	out := []Build{}
+	for _, t := range list {
+		if t.Enabled && t.BodyMode == BodyEmpty {
+			out = append(out, Build{Events: t.Events, ContentTypes: t.ContentTypes})
 		}
 	}
-	return Delivery{}, errors.New("webhooks: the test event was queued but is not in the log")
+	return out, nil
+}
+
+// Status is what somebody who may start a build, and not see where it is sent,
+// is told of a webhook. Every field is named here, so that a new one of Target
+// is not in it by accident.
+type Status struct {
+	ID       uuid.UUID   `json:"id"`
+	Name     string      `json:"name"`
+	CanRun   bool        `json:"canRun"`
+	LastCall *CallStatus `json:"lastCall"`
+}
+
+// CallStatus is when a call was made and whether it worked.
+type CallStatus struct {
+	At        time.Time `json:"at"`
+	Succeeded bool      `json:"succeeded"`
+}
+
+// Status is the target without what must stay with the Developers.
+func (t *Target) Status() Status {
+	out := Status{ID: t.ID, Name: t.Name, CanRun: t.runnable() == nil}
+	if t.LastCall != nil {
+		out.LastCall = &CallStatus{At: t.LastCall.At, Succeeded: t.LastCall.State == StateSucceeded}
+	}
+	return out
+}
+
+// runnable says why a person cannot send the target a call now, nil when they
+// can.
+func (t *Target) runnable() error {
+	switch {
+	case t.BodyMode != BodyEmpty:
+		return ErrNotBuildHook
+	case !t.Enabled:
+		return ErrDisabled
+	}
+	return nil
 }
 
 // CanStoreSecrets reports whether the server has a key.
@@ -255,13 +380,59 @@ func (s *Service) Delete(ctx context.Context, tenant, id uuid.UUID) error {
 	return s.store.Delete(ctx, tenant, id)
 }
 
-// Create validates in and stores a new target.
-func (s *Service) Create(ctx context.Context, tenant uuid.UUID, in Input) (Target, error) {
+// WithSecret is a target together with the secret that was made for it, which
+// is shown this once and cannot be read again.
+type WithSecret struct {
+	Target
+	Secret string `json:"secret,omitempty"`
+}
+
+// secretPrefix starts every secret made here, so one that turns up where it
+// should not be can be recognized.
+const secretPrefix = "rws_"
+
+func newSecret() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // never fails
+	return secretPrefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+// Create validates in and stores a new target. A target that gets JSON is
+// always signed: without a secret in in, one is made and returned.
+func (s *Service) Create(ctx context.Context, tenant uuid.UUID, in Input) (WithSecret, error) {
+	made := ""
+	if (in.BodyMode == "" || in.BodyMode == BodyJSON) && (in.Secret == nil || *in.Secret == "") {
+		made = newSecret()
+		in.Secret = &made
+	}
 	t := Target{ID: uuid.New(), TenantID: tenant, Enabled: true}
 	if err := s.apply(ctx, tenant, &t, in); err != nil {
-		return Target{}, err
+		return WithSecret{}, err
 	}
-	return s.store.Insert(ctx, t)
+	t, err := s.store.Insert(ctx, t)
+	if err != nil {
+		return WithSecret{}, err
+	}
+	return WithSecret{t, made}, nil
+}
+
+// RenewSecret makes a new signing secret. The old one signs nothing more.
+func (s *Service) RenewSecret(ctx context.Context, tenant, id uuid.UUID) (WithSecret, error) {
+	t, err := s.store.Get(ctx, tenant, id)
+	if err != nil {
+		return WithSecret{}, err
+	}
+	if t.BodyMode == BodyEmpty {
+		return WithSecret{}, ErrNotSigned
+	}
+	made := newSecret()
+	if err := s.applySecret(&t, &made); err != nil {
+		return WithSecret{}, err
+	}
+	if t, err = s.store.Replace(ctx, t); err != nil {
+		return WithSecret{}, err
+	}
+	return WithSecret{t, made}, nil
 }
 
 // Update validates in and replaces the target's fields. A secret or header
@@ -304,7 +475,7 @@ func (s *Service) apply(ctx context.Context, tenant uuid.UUID, t *Target, in Inp
 	if err := s.applySecret(t, in.Secret); err != nil {
 		return err
 	}
-	if err := s.applyHeader(t, in.HeaderName, in.HeaderValue); err != nil {
+	if err := s.applyHeader(t, in.HeaderName, in.HeaderValue, origin(t.URL) == origin(in.URL)); err != nil {
 		return err
 	}
 	t.Name, t.URL, t.Events, t.ContentTypes, t.BodyMode = name, in.URL, events, types, mode
@@ -333,7 +504,20 @@ func (s *Service) applySecret(t *Target, secret *string) error {
 	return nil
 }
 
-func (s *Service) applyHeader(t *Target, name string, value *string) error {
+// origin is the server a URL is sent to: scheme, host and port.
+func origin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"https": "443", "http": "80"}[u.Scheme]
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port
+}
+
+func (s *Service) applyHeader(t *Target, name string, value *string, sameServer bool) error {
 	if name == "" {
 		if value != nil && *value != "" {
 			return invalid("headerValue needs a headerName")
@@ -349,6 +533,10 @@ func (s *Service) applyHeader(t *Target, name string, value *string) error {
 		// header its writer never chose.
 		if !strings.EqualFold(name, t.HeaderName) || len(t.HeaderSealed) == 0 {
 			return invalid("headerValue is required when the header is new or renamed")
+		}
+		// The value was given for one server and is not handed to another.
+		if !sameServer {
+			return invalid("headerValue is required again when the host of the url changes")
 		}
 		t.HeaderName = name
 		return nil

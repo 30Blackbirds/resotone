@@ -33,7 +33,7 @@ func TestARemovedNavigationReachesTheWebhooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	project := uuid.New()
-	target, err := hooks.Create(ctx, project, webhooks.Input{Name: "n", URL: "https://hooks.example.org/x", Events: []string{webhooks.EventDeleted}})
+	target, err := hooks.Create(ctx, project, webhooks.Input{Name: "n", URL: "https://hooks.example.org/x", Events: []string{webhooks.EventDeleted}, BodyMode: webhooks.BodyEmpty})
 	if err != nil {
 		t.Fatal(err)
 	}

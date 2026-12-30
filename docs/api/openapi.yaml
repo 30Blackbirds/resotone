@@ -8,7 +8,8 @@ info:
     projects (viewer, reviewer, editor, publisher, developer, admin). Organisation owners and admins are admins of
     every project in it. The project of a request is, in order: an API key''s own project; the configured
     project in single-tenant mode; the X-Resotone-Project header; the verified tenant claim of the JWT.
-    A header that is not a uuid is 400; a project that does not exist, was deleted, or in which the person
+    A header that is not a uuid is 400; a project that is still being copied from another one is 409
+    `project_copying` until it is ready; a project that does not exist, was deleted, or in which the person
     holds no role is 404 `unknown project`, the same answer for each. Every project route needs a role;
     too low a role is 403 with `requires role <name>`, a disabled membership is 403, and the provider''s
     role claim counts only if the operator opted in, and only for the token''s own project. The routes
@@ -307,6 +308,40 @@ components:
       schema:
         type: integer
   schemas:
+    ProjectDuplicate:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        state: {type: string, enum: [queued, running, done, failed]}
+        percent: {type: integer}
+        projectId: {type: string, format: uuid, description: 'The new project; after a failure it is no more'}
+        name: {type: string}
+        slug: {type: string}
+        content: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time}
+        missingFiles: {type: integer, description: 'Media files the storage did not have. Their entries are copied without a file.'}
+        errorCode:
+          type: string
+          description: '`storage_full`, `content_unavailable`, `interrupted`, `timeout` or `internal`'
+    ProjectExport:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        state:
+          type: string
+          enum: [queued, running, done, failed, expired]
+        percent: {type: integer, minimum: 0, maximum: 100}
+        createdAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time}
+        sizeBytes: {type: integer, format: int64}
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the archive is deleted
+        errorCode:
+          type: string
+          description: "Of a failed one: `storage_full`, `interrupted` or `internal`"
     DocumentVersion:
       type: object
       description: A document as it was in one version.
@@ -516,6 +551,70 @@ components:
           type: string
           description: On save only. Option fields that lose a choice documents use. The `confirm`
             of the report that says how many use it.
+    LanguageSettings:
+      type: object
+      required: [locales, defaultLocale]
+      additionalProperties: false
+      properties:
+        locales:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Language tags like da or en-GB
+          items:
+            type: string
+        defaultLocale:
+          type: string
+          description: One of locales. A translated field that must be filled in must be so in this language.
+        fallback:
+          type: boolean
+          default: true
+          description: Whether a missing translation gives the text of the default language. Without it the field is null.
+        chosen:
+          type: boolean
+          readOnly: true
+          description: Whether the project named its languages. While false they are the installation's, and text in any language is delivered.
+    DocumentSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        defaultType:
+          type: string
+          description: The type of a document made without one; empty for none
+        specialSlugs:
+          type: boolean
+          description: Whether a slug may have letters such as æ and é
+    MediaRules:
+      type: object
+      required: [maxBytes, allowedTypes]
+      additionalProperties: false
+      properties:
+        maxBytes:
+          type: integer
+          minimum: 1
+          description: The largest file
+        allowedTypes:
+          type: array
+          minItems: 1
+          description: MIME types
+          items:
+            type: string
+        requireAlt:
+          type: boolean
+          description: Whether an image needs alt text before it can be used
+    MediaRulesAnswer:
+      type: object
+      properties:
+        maxBytes:
+          type: integer
+        allowedTypes:
+          type: array
+          items:
+            type: string
+        requireAlt:
+          type: boolean
+        limit:
+          $ref: '#/components/schemas/MediaRules'
     TimeZoneSetting:
       type: object
       required: [timeZone]
@@ -819,8 +918,25 @@ components:
         secretHint: {type: string, description: 'The last four characters of the secret, or empty for one shorter than 16.'}
         headerName: {type: string, description: Empty means no extra header.}
         headerHint: {type: string, description: 'The last four characters of the header value, or empty for one shorter than 16.'}
+        lastCall:
+          type: object
+          nullable: true
+          description: How the last call went. Null before the first one and after the url was changed.
+          properties:
+            at: {type: string, format: date-time}
+            state: {type: string, enum: [pending, succeeded, failed], description: 'pending: it failed and is tried again.'}
+            status: {type: integer, nullable: true, description: HTTP status. Null when no response arrived.}
+            error: {type: string, description: Why it failed. Empty on success.}
+            attempts: {type: integer}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+    WebhookWithSecret:
+      description: A webhook target together with the signing secret that was made for it. No other answer holds the secret.
+      allOf:
+      - $ref: '#/components/schemas/WebhookTarget'
+      - type: object
+        properties:
+          secret: {type: string, description: 'Only when Resotone made one: for a new target with bodyMode json and no secret of its own, and for a renewed one.'}
     WebhookDelivery:
       type: object
       description: One event for one target.
@@ -836,11 +952,12 @@ components:
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
         completedAt: {type: string, format: date-time}
+        changes: {type: integer, description: 'How many changes the call tells of. A build hook gets one call for all within a minute; event is the last of them.'}
         event:
           type: object
           properties:
             id: {type: string, format: uuid}
-            type: {type: string, enum: [published, unpublished, deleted, draft_saved, test]}
+            type: {type: string, enum: [published, unpublished, deleted, draft_saved, test, run]}
             contentType: {type: string}
             documentId: {type: string, format: uuid}
             slug: {type: string}
@@ -867,13 +984,13 @@ components:
           maxItems: 50
           description: Content type names. Empty or left out means every type.
           items: {type: string}
-        bodyMode: {type: string, enum: [json, empty, github_dispatch], default: json, description: 'json: the payload. empty: no body. github_dispatch: the payload wrapped as GitHub repository_dispatch requires.'}
+        bodyMode: {type: string, enum: [json, empty, github_dispatch], default: json, description: 'json: the payload. empty: a build hook, no body and one call a minute at most. github_dispatch: the payload wrapped as GitHub repository_dispatch requires.'}
         secret:
           type: string
           writeOnly: true
           minLength: 16
           maxLength: 256
-          description: 'Signing secret. Left out: keep the stored one. Empty string: remove it.'
+          description: 'Signing secret. Left out: keep the stored one. Empty string: remove it. A new target with bodyMode json that has none gets one, returned in the answer.'
         headerName:
           type: string
           maxLength: 64
@@ -882,7 +999,7 @@ components:
           type: string
           writeOnly: true
           maxLength: 4096
-          description: 'Value of the extra header, printable ASCII. Left out: keep the stored value, which requires an unchanged headerName.'
+          description: 'Value of the extra header, printable ASCII. Left out: keep the stored value, which requires an unchanged headerName and an unchanged scheme, host and port in url.'
     Error:
       type: object
       required: [error]
@@ -1126,8 +1243,8 @@ components:
           type: array
           minItems: 1
           items: {type: string}
-          description: The project's languages, for `locale`, its main one first. That is `defaultLocale` when
-            the project has it.
+          description: The project's languages, for `locale`, its default one first, which is the one the
+            project chose, or else `defaultLocale` when the project has it.
         components:
           type: array
           items:
@@ -2819,7 +2936,7 @@ paths:
   /api/v1/projects/{projectId}:
     get:
       summary: 'One project'
-      description: 'Anyone with a role in it. `counts=1` adds the numbers of documents, assets, members, API keys and webhooks. Carries an ETag for If-Match.'
+      description: 'Anyone with a role in it. `counts=1` adds the numbers of documents, assets, members, API keys and webhooks. Carries an ETag for If-Match. A project that is still being copied from another one has `copying` with `from`, that project, and `percent`; every other route about it answers 409 `project_copying` until it is ready.'
       security:
       - editorJWT: []
       parameters:
@@ -2905,7 +3022,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both); also for a project already deleted'
         '409':
-          description: 'The project was moved meanwhile (`code` is `project_moved`)'
+          description: 'The project was moved meanwhile (`code` is `project_moved`), an export of it is running (`project_exporting`), it is being duplicated (`project_duplicating`), or it is itself still being copied (`project_copying`)'
         '412':
           description: 'The project changed since the ETag you sent'
         '501':
@@ -3004,12 +3121,96 @@ paths:
       schema:
         type: string
         format: uuid
+  /api/v1/projects/{projectId}/duplicates:
+    get:
+      summary: "Your latest copy of a project"
+      description: "An Admin of the project who may create projects in its organisation, signed in as a person. `duplicate` is the caller's own latest, or null. `running` also tells of another Admin's, and says nothing else of it. `contentAvailable` is false when the server's storage cannot read its files back, so a project can only be duplicated without its content."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  contentAvailable: {type: boolean}
+                  running: {type: boolean}
+                  duplicate:
+                    nullable: true
+                    allOf:
+                    - $ref: '#/components/schemas/ProjectDuplicate'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: 'Not an admin of the project, not allowed to create projects in the organisation, or an API key'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The project is itself still being copied (`project_copying`)'
+        '501':
+          description: 'Organisations are not configured (no database)'
+    post:
+      summary: "Duplicate a project"
+      description: "An Admin of the project who may create projects in its organisation, signed in as a person; they become Admin of the new one, in the same organisation. The answer is the new project, with `copying`. The copy is made in the background; ask `GET /api/v1/projects/{projectId}` of the new project how far it is, and this path of the copied one how it ended. Until it is ready nobody opens, changes, deletes or fetches it. If it fails, the new project is taken away again. One copy of a project runs at a time. It sends no webhook and no mail. What is copied: docs/project-duplicate.md."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  description: 'Need not be unique'
+                slug:
+                  type: string
+                  description: 'The address, unique in the organisation; made from the name when absent'
+                content:
+                  type: boolean
+                  default: false
+                  description: 'Copy the pages, as drafts, and the media too. The files are then stored twice.'
+      responses:
+        '202':
+          description: 'Accepted'
+        '400':
+          description: 'The name or slug cannot be used'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: 'Not an admin of the project, not allowed to create projects in the organisation, or an API key'
+        '404':
+          description: 'Not found, or not visible to you (the same answer for both)'
+        '409':
+          description: 'The slug is taken (`address_taken`), the organisation holds the most projects it can (`too_many_projects`), the project is being duplicated already (`project_duplicating`) or is itself still being copied (`project_copying`), or the installation runs one project (single-tenant mode)'
+        '501':
+          description: "The storage cannot read its files back, so the content cannot be copied (`content_unavailable`), or organisations are not configured (no database)"
+    parameters:
+    - name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   /api/v1/projects/{projectId}/members:
     get:
       summary: 'Who holds a role in a project'
-      description: 'Project admins. Explicit members and the organisation''s owners and admins (`via: organisation`). Never cached.'
+      description: 'Project admins. Explicit members and the organisation''s owners and admins (`via: organisation`); `orgRole` is each one''s role in the organisation. Never cached.'
       security:
       - editorJWT: []
+      parameters:
+      - name: everyone
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: ['1']
+        description: 'Also the organisation''s members without access to the project, with the role `none` and by name only, to give one of them a role.'
       responses:
         '200':
           description: 'OK'
@@ -3198,7 +3399,7 @@ paths:
         '409':
           description: With `duplicate=refuse`, the library has this file already (`code` duplicate; `asset` is that file)
         '413':
-          description: Larger than the project's largest file, or than 25 MiB (`code` too_large, with `maxBytes`).
+          description: Larger than the project's largest file (`code` too_large, with `maxBytes`).
         '415':
           description: 'Not an allowed type, judged from the bytes (`code` type_not_allowed). The body lists
             the allowed types: at most PNG, JPEG, GIF, WebP, still AVIF, PDF, ZIP and MP3. SVG is refused
@@ -3601,7 +3802,9 @@ paths:
         components inside it too; what is sent is kept, also an empty value. `title`, `slug` and `status` are columns, not body fields. For a singleton
         type the slug is fixed (omit it or send the fixed one) and a second document is a 409. A slug
         with `/` puts the page in the folder with that address, which must exist (`code` no_folder). With
-        `folderId`, `slug` is only the last part of the address.'
+        `folderId`, `slug` is only the last part of the address. It holds small letters a to z, digits,
+        single hyphens and underscores, and other letters when the project allows them (`code`
+        invalid_slug). Without `type` the document gets the project''s default content type.'
       security:
       - editorJWT: []
       responses:
@@ -4063,7 +4266,7 @@ paths:
           description: "Not found for this tenant"
     put:
       summary: "Save the draft"
-      description: "Nothing goes live. A published document becomes \"changed\". A slug with `/` puts the page in the folder with that address, which must exist (422, code no_folder). folderId moves the page: a folder's id, or null for the top level; slug is then only the last part of the address. The move shows in the page tree at once, the new address is live when the page is published. Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken; one with other characters than a-z, 0-9 and single hyphens between slashes is a 400 with code invalid_slug. An empty required field or a broken field rule does not stop a draft, only publishing; a value of the wrong type is a 422 with code invalid_value, and so is a rich text that is not Portable Text (RichText). An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
+      description: "Nothing goes live. A published document becomes \"changed\". A slug with `/` puts the page in the folder with that address, which must exist (422, code no_folder). folderId moves the page: a folder's id, or null for the top level; slug is then only the last part of the address. The move shows in the page tree at once, the new address is live when the page is published. Optional baseVersion: an older one is a 409 with code version_conflict and who saved. A slug used by another document is a 409 with code slug_taken; one with other characters than a-z, 0-9, underscores and single hyphens between slashes is a 400 with code invalid_slug, unless the project allows other letters (`/api/v1/settings/documents`). An empty required field or a broken field rule does not stop a draft, only publishing; a value of the wrong type is a 422 with code invalid_value, and so is a rich text that is not Portable Text (RichText). An image without alt text, newly placed in a field that requires it, is a 422 with code alt_required and problems."
       security:
       - editorJWT: []
       responses:
@@ -5859,7 +6062,7 @@ paths:
           description: Webhooks are not wired on this server
     post:
       summary: "Create a webhook target"
-      description: "Developer and up. The secret and the header value are stored encrypted and are not returned, here or later."
+      description: "Developer and up. The secret and the header value are stored encrypted and are not returned. A target with bodyMode json is always signed: without a secret in the body one is made, and this answer is the only one that holds it."
       security:
       - editorJWT: []
       requestBody:
@@ -5874,7 +6077,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebhookTarget'
+                $ref: '#/components/schemas/WebhookWithSecret'
         '400':
           description: Bad id or body; the message names the field
         '401':
@@ -5991,6 +6194,238 @@ paths:
           description: Webhooks are not wired on this server
     parameters:
     - $ref: '#/components/parameters/WebhookID'
+  /api/v1/webhooks/{id}/run:
+    post:
+      summary: "Start a build by hand"
+      description: "Developer and up. Sends a build hook its call at once, beside the changes that wait for their minute. It is not tried again by itself. A second request within ten seconds starts nothing and gets the first one back. The answer is its row of the delivery log; read lastCall or the log for the outcome."
+      security:
+      - editorJWT: []
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '400':
+          description: Bad id
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not a developer
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: Not a build hook (`not_build_hook`) or switched off (`disabled`)
+        '429':
+          description: 'The last call by hand to this webhook was less than ten seconds ago (`too_soon`), with Retry-After'
+        '501':
+          description: Webhooks are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/WebhookID'
+  /api/v1/webhooks/{id}/retry:
+    post:
+      summary: "Send the last call again"
+      description: "Developer and up. When the last call failed for good, the same event is sent again under the same delivery id. The answer is its row of the delivery log."
+      security:
+      - editorJWT: []
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '400':
+          description: Bad id
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not a developer
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: The last call did not fail or is being tried again (`nothing_failed`), or the webhook is switched off (`disabled`)
+        '429':
+          description: 'The last call by hand to this webhook was less than ten seconds ago (`too_soon`), with Retry-After'
+        '501':
+          description: Webhooks are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/WebhookID'
+  /api/v1/webhooks/{id}/secret:
+    post:
+      summary: "Make a new signing secret"
+      description: "Developer and up. The old secret signs nothing more. The new one is in this answer and in no other."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookWithSecret'
+        '400':
+          description: Bad id
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not a developer
+        '404':
+          description: No such webhook in this tenant
+        '409':
+          description: A build hook, which is not signed (`not_signed`), or the server has no RESONANS_WEBHOOK_KEY
+        '501':
+          description: Webhooks are not wired on this server
+    parameters:
+    - $ref: '#/components/parameters/WebhookID'
+  /api/v1/exports:
+    get:
+      summary: "Your latest export of the project"
+      description: "Admin, signed in as a person. `export` is the caller's own latest, or null. `running` also tells of another Admin's, and says nothing else of it. `available` is false when the server's storage cannot keep a file from being public."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: {type: boolean}
+                  running: {type: boolean}
+                  export:
+                    nullable: true
+                    allOf:
+                    - $ref: '#/components/schemas/ProjectExport'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin of the project, or an API key
+        '501':
+          description: Exports are not wired on this server (no database)
+    post:
+      summary: "Start an export of the project"
+      description: "Admin, signed in as a person. The archive is made in the background; ask `GET /api/v1/exports` how far it is. One runs at a time in a project. What is in it: docs/project-export.md."
+      security:
+      - editorJWT: []
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectExport'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin of the project, or an API key
+        '404':
+          description: The project was deleted meanwhile
+        '409':
+          description: An export is already running (`export_running`)
+        '501':
+          description: The storage cannot keep an archive private (`export_unavailable`), or exports are not wired on this server
+  /api/v1/exports/{id}/download:
+    get:
+      summary: "Download the archive"
+      description: "Only the Admin who asked for it, and only while they are an Admin of the project. The archive has no other address."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: The archive, as an attachment
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not an admin of the project, or an API key
+        '404':
+          description: No such export, or another person's (the same answer for both)
+        '409':
+          description: Not ready (`export_not_ready`)
+        '410':
+          description: Deleted, as every archive is after seven days (`export_expired`)
+        '501':
+          description: Exports are not available on this server
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /api/v1/webhook-status:
+    get:
+      summary: "The webhooks, for a person who may start a build"
+      description: "Publisher and up, signed in as a person. The name of each, whether it can be run by hand, and when it was last called and whether that worked. Nothing else of a webhook is in it."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  webhooks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+                        canRun: {type: boolean}
+                        lastCall:
+                          type: object
+                          nullable: true
+                          properties:
+                            at: {type: string, format: date-time}
+                            succeeded: {type: boolean}
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Not a publisher, or an API key
+        '501':
+          description: Webhooks are not wired on this server
+  /api/v1/site-builds:
+    get:
+      summary: "Which changes start a build of the site"
+      description: "Viewer and up. One entry for each build hook that is on, with what it listens for and nothing else of it, so that a person who publishes can be told that the site follows."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  builds:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        events:
+                          type: array
+                          items: {type: string, enum: [published, unpublished, deleted, draft_saved]}
+                        contentTypes:
+                          type: array
+                          description: Empty means every content type.
+                          items: {type: string}
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: No role in this project
+        '501':
+          description: Webhooks are not wired on this server
   /api/v1/webhooks/{id}/deliveries:
     get:
       summary: "The delivery log of one webhook target"
@@ -6352,8 +6787,8 @@ paths:
         '501':
           description: Not wired on this server
     put:
-      summary: Set the languages of the project
-      description: Developer and up. Repeats are left out. It changes no document.
+      summary: Set the languages of the project alone
+      description: Developer and up. Repeats are left out. An empty list goes back to not having chosen. A default language that is no longer in the list is no longer the default. `/api/v1/settings/languages` sets the default and the fallback too.
       security:
       - editorJWT: []
       requestBody:
@@ -6375,11 +6810,146 @@ paths:
         '200':
           description: OK
         '400':
-          description: Not language tags, or too many (`invalid_locales`)
+          description: Not language tags, or too many (`invalid_locales`), or a code no language has (`unknown_locale`, with `locale`)
         '401':
           description: No or invalid credentials
         '403':
           description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+  /api/v1/settings/languages:
+    get:
+      summary: The languages of the project, with the default
+      description: "Viewer and up. The default language is the first. A project that never chose has the language of the installation."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LanguageSettings'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+    put:
+      summary: Set the languages of the project
+      description: "Developer and up. Repeats are left out. Texts in a language that is taken away are kept, and neither shown nor delivered until the language is back. It changes no document."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LanguageSettings'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LanguageSettings'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '422':
+          description: No language (`no_locale`), a code no language has (`unknown_locale`, with `locale`), a default that is not in the list (`invalid_default_locale`), or not language tags (`invalid_locales`)
+        '501':
+          description: Not wired on this server
+  /api/v1/settings/documents:
+    get:
+      summary: How the documents of the project are made
+      description: "Viewer and up."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentSettings'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+    put:
+      summary: Set how the documents of the project are made
+      description: "Developer and up. A slug that is there keeps its letters when they are no longer allowed."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentSettings'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentSettings'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '422':
+          description: Not a content type that documents can be made of (`invalid_default_type`)
+        '501':
+          description: Not wired on this server
+  /api/v1/settings/media:
+    get:
+      summary: The rules for files of the project
+      description: "Viewer and up. `limit` is the most this installation lets a project choose (RESONANS_MAX_UPLOAD_MB)."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaRulesAnswer'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+    put:
+      summary: Set the rules for files of the project
+      description: "Developer and up. The rules hold from the next upload on; files that are there stay."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaRules'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaRulesAnswer'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '422':
+          description: Past `limit`, or no type at all (`invalid_media_rules`)
         '501':
           description: Not wired on this server
   /api/v1/settings/time-zone:
@@ -6758,7 +7328,7 @@ paths:
           description: OK
           headers:
             ETag:
-              description: Weak. A hash of the body sent, the locale, the server's default locale
+              description: Weak. A hash of the body sent, the locale, the project's default language and whether others fall back to it
                 and the page parameters, so it changes with anything the page shows, including an
                 asset put in or taken out of the bin.
               schema:

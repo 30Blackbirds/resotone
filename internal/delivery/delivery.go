@@ -11,6 +11,7 @@ package delivery
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -25,12 +26,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/preview"
-	"github.com/30blackbirds/resotone/internal/query"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 
 	"github.com/30blackbirds/resotone/internal/observability"
 )
@@ -60,22 +62,22 @@ type Deps struct {
 	TrustHeaderWithoutToken bool
 	PreviewSecret           string // verifies preview tokens; empty disables preview
 	DefaultLocale           string // "" means DefaultLocale
-	// Languages are a project's languages, its main one first. nil: every
-	// project has DefaultLocale alone.
-	Languages func(ctx context.Context, project uuid.UUID) ([]string, error)
+	// Languages are a project's languages. nil: every project has DefaultLocale
+	// alone.
+	Languages func(ctx context.Context, project uuid.UUID) (settings.Languages, error)
 	// Projects answers whether a project was deleted; a deleted project's
 	// content is 404 everywhere. nil serves every project (no database).
 	Projects ProjectGate
 	Logger   *slog.Logger
 }
 
-// ProjectGate reports whether a project was deleted. A project without a
-// record is not deleted.
+// ProjectGate reports whether a project was deleted, or is still being copied
+// from another one. A project without a record is not closed.
 type ProjectGate interface {
-	Deleted(ctx context.Context, project uuid.UUID) (bool, error)
+	Closed(ctx context.Context, project uuid.UUID) (bool, error)
 }
 
-// gate answers 404 for a request about a deleted project, before any handler.
+// gate answers 404 for a request about a closed project, before any handler.
 // A preview link names its project itself, so previewDraft asks serves again.
 func (h *Handlers) gate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +96,7 @@ func (h *Handlers) serves(w http.ResponseWriter, r *http.Request, project uuid.U
 	if h.projects == nil {
 		return true
 	}
-	deleted, err := h.projects.Deleted(r.Context(), project)
+	closed, err := h.projects.Closed(r.Context(), project)
 	if err != nil {
 		if h.log != nil {
 			h.log.Error("delivery_project_lookup_failed", "err", err)
@@ -102,10 +104,10 @@ func (h *Handlers) serves(w http.ResponseWriter, r *http.Request, project uuid.U
 		writeJSON(w, http.StatusServiceUnavailable, errBody("project lookup unavailable"))
 		return false
 	}
-	if deleted {
+	if closed {
 		writeJSON(w, http.StatusNotFound, errBody("not found"))
 	}
-	return !deleted
+	return !closed
 }
 
 // Handlers holds the wired dependencies.
@@ -115,8 +117,7 @@ type Handlers struct {
 	assets        AssetResolver
 	projects      ProjectGate
 	previewSecret []byte
-	defaultLocale string
-	languages     func(ctx context.Context, project uuid.UUID) ([]string, error)
+	languages     func(ctx context.Context, project uuid.UUID) (settings.Languages, error)
 	log           *slog.Logger
 }
 
@@ -124,12 +125,9 @@ type Handlers struct {
 // the service-auth middleware (which resolves the tenant onto the context).
 func NewRouter(d Deps) http.Handler {
 	h := &Handlers{store: d.Store, schemas: d.Schemas, assets: d.Assets, projects: d.Projects, previewSecret: []byte(d.PreviewSecret), languages: d.Languages, log: d.Logger}
-	h.defaultLocale = d.DefaultLocale
-	if h.defaultLocale == "" {
-		h.defaultLocale = DefaultLocale
-	}
 	if h.languages == nil {
-		h.languages = func(context.Context, uuid.UUID) ([]string, error) { return []string{h.defaultLocale}, nil }
+		only := settings.Only(cmp.Or(d.DefaultLocale, DefaultLocale))
+		h.languages = func(context.Context, uuid.UUID) (settings.Languages, error) { return only, nil }
 	}
 
 	mux := http.NewServeMux()
@@ -248,8 +246,8 @@ func (h *Handlers) deliverySchema(w http.ResponseWriter, r *http.Request) {
 	}
 	h.writeRevalidated(w, r, map[string]any{
 		"version":       base64.RawURLEncoding.EncodeToString(sum[:12]),
-		"defaultLocale": h.defaultLocale,
-		"languages":     languages,
+		"defaultLocale": languages.Default(),
+		"languages":     languages.All,
 		"components":    comps,
 		"docTypes":      docTypes,
 		"blocks":        blocks,
@@ -318,7 +316,11 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	locale := h.locale(r)
+	lang, err := h.language(r, tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
 	f := content.ListFilter{
 		Type:   typ,
 		Status: content.StatusPublished,
@@ -329,7 +331,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		Sort:   lq.sort,
 		Offset: lq.offset,
 		Tags:   lq.tags,
-		Locale: query.Locale{Want: locale, Default: h.defaultLocale},
+		Locale: lang.query(),
 	}
 	docs, err := h.store.List(r.Context(), tid, f)
 	if err != nil {
@@ -364,7 +366,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		// With ?fields an item is the document's envelope cut to those fields,
 		// so a list can carry bodies; without it, the summary it always was.
 		items := make([]Envelope, 0, len(docs))
-		x := h.newExpander(r.Context(), tid, locale)
+		x := h.newExpander(r.Context(), tid, lang)
 		for _, env := range x.envelopes(docs, sel) {
 			if env.err != nil {
 				h.writeErr(w, env.err)
@@ -381,7 +383,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		resp["items"] = items
 	} else {
 		items := make([]map[string]any, 0, len(docs))
-		for i, env := range h.newExpander(r.Context(), tid, locale).envelopes(docs, summaryFields) {
+		for i, env := range h.newExpander(r.Context(), tid, lang).envelopes(docs, summaryFields) {
 			if env.err != nil {
 				h.writeErr(w, env.err)
 				return
@@ -390,7 +392,7 @@ func (h *Handlers) listPublished(w http.ResponseWriter, r *http.Request) {
 		}
 		resp["items"] = items
 	}
-	key := []string{locale, h.defaultLocale, q.Get("limit"), q.Get("cursor")}
+	key := []string{lang.Want, lang.Of.Default(), q.Get("limit"), q.Get("cursor")}
 	if q.Has("filter") || q.Has("sort") || q.Has("offset") || q.Has("total") || q.Has("fields") || q.Has("expand") {
 		// Only a request that uses the newer parameters carries them in its
 		// ETag, so a consumer that does not keeps the tag it always had.
@@ -523,12 +525,16 @@ func (h *Handlers) asked(w http.ResponseWriter, r *http.Request) (tid uuid.UUID,
 	return tid, draft, ok
 }
 
+// askedSlug is the slug of the address in the form it is stored in: a letter
+// such as å can be written as one character or as two.
+func askedSlug(r *http.Request) string { return norm.NFC.String(r.PathValue("slug")) }
+
 func (h *Handlers) getPublished(w http.ResponseWriter, r *http.Request) {
 	tid, draft, ok := h.asked(w, r)
 	if !ok {
 		return
 	}
-	name, slug := r.PathValue("type"), r.PathValue("slug")
+	name, slug := r.PathValue("type"), askedSlug(r)
 	typ := schema.FromContext(r.Context()).AskedType(name, draft)
 	if typ != name && slug == schema.SingletonSlug(name) {
 		slug = schema.SingletonSlug(typ) // a renamed global component's slug follows its name
@@ -623,9 +629,13 @@ func (h *Handlers) getPublishedByID(w http.ResponseWriter, r *http.Request) {
 // already holds its ETag. Both single-document routes end here, so a document
 // has one ETag and one body whichever key fetched it.
 func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uuid.UUID, d content.Document, draft bool) {
-	locale := h.locale(r)
+	lang, err := h.language(r, tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
 	q := r.URL.Query()
-	key := []string{locale, h.defaultLocale}
+	key := []string{lang.Want, lang.Of.Default()}
 	// ?expand=modules on a course is the older course tree (module and lesson
 	// metadata in one call). It keeps that meaning; any other expand names
 	// reference fields to resolve.
@@ -649,7 +659,7 @@ func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uui
 		}
 		key = append(key, "fields:"+q.Get("fields"))
 	}
-	x := h.newExpander(r.Context(), tid, locale)
+	x := h.newExpander(r.Context(), tid, lang)
 	env := x.envelopes([]content.Document{d}, sel)[0]
 	if err := h.withNavigation(r.Context(), tid, env, schema.FromContext(r.Context())); err != nil {
 		h.writeErr(w, err)
@@ -659,7 +669,7 @@ func (h *Handlers) writeDocument(w http.ResponseWriter, r *http.Request, tid uui
 		env.Type, env.Slug = d.Type, d.Slug // see BuildEnvelope
 	}
 	if courseTree {
-		h.expandCourseTree(r.Context(), tid, env, locale)
+		h.expandCourseTree(r.Context(), tid, env, lang)
 	}
 	if tree != nil {
 		x.expandEnvelope(env, tree, sel)
@@ -689,7 +699,7 @@ func (h *Handlers) expandFailed(w http.ResponseWriter, x *expander) bool {
 // expandCourseTree replaces course.data.modules (an array of module refs) with
 // resolved nodes {id,slug,title,order,lessons:[{id,slug,title,order,durationEstimate}]}.
 // Unpublished / missing refs are skipped. Mutates env.Data in place.
-func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Envelope, locale string) {
+func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Envelope, lang Language) {
 	rawModules, ok := env.Data["modules"].([]any)
 	if !ok {
 		return
@@ -700,7 +710,7 @@ func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Enve
 		if err != nil {
 			continue
 		}
-		modEnv := BuildEnvelope(ctx, tid, modDoc, schema.FromContext(ctx), locale, h.defaultLocale, Resolver{Assets: h.assets})
+		modEnv := BuildEnvelope(ctx, tid, modDoc, schema.FromContext(ctx), lang, Resolver{Assets: h.assets})
 		node := map[string]any{"id": modEnv.ID, "slug": modEnv.Slug, "title": modEnv.Data["title"], "order": i}
 
 		rawLessons, _ := modEnv.Data["lessons"].([]any)
@@ -710,7 +720,7 @@ func (h *Handlers) expandCourseTree(ctx context.Context, tid uuid.UUID, env Enve
 			if err != nil {
 				continue
 			}
-			lesEnv := BuildEnvelope(ctx, tid, lesDoc, schema.FromContext(ctx), locale, h.defaultLocale, Resolver{Assets: h.assets})
+			lesEnv := BuildEnvelope(ctx, tid, lesDoc, schema.FromContext(ctx), lang, Resolver{Assets: h.assets})
 			lesson := map[string]any{"id": lesEnv.ID, "slug": lesEnv.Slug, "title": lesEnv.Data["title"], "order": j}
 			if dur, ok := lesEnv.Data["estimatedMinutes"]; ok {
 				lesson["durationEstimate"] = dur
@@ -830,7 +840,7 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, errBody("invalid or expired preview token"))
 		return
 	}
-	typ, slug := r.PathValue("type"), r.PathValue("slug")
+	typ, slug := r.PathValue("type"), askedSlug(r)
 	if claims.Type != typ || claims.Slug != slug {
 		writeJSON(w, http.StatusForbidden, errBody("token scope mismatch"))
 		return
@@ -859,7 +869,12 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	env := BuildEnvelope(r.Context(), tid, d, reg, h.locale(r), h.defaultLocale, NewResolver(h.store, h.assets))
+	lang, err := h.language(r, tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	env := BuildEnvelope(r.Context(), tid, d, reg, lang, NewResolver(h.store, h.assets))
 	if err := h.withNavigation(r.Context(), tid, env, reg); err != nil {
 		h.writeErr(w, err)
 		return
@@ -867,12 +882,10 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, env)
 }
 
-// locale returns the requested locale, defaulting when absent.
-func (h *Handlers) locale(r *http.Request) string {
-	if l := r.URL.Query().Get("locale"); l != "" {
-		return l
-	}
-	return h.defaultLocale
+// language is the language a request asks for, among the project's.
+func (h *Handlers) language(r *http.Request, project uuid.UUID) (Language, error) {
+	of, err := h.languages(r.Context(), project)
+	return In(r.URL.Query().Get("locale"), of), err
 }
 
 func (h *Handlers) writeErr(w http.ResponseWriter, err error) {

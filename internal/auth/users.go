@@ -23,6 +23,9 @@ type UserRecord struct {
 	// its organisation was deleted. Role is then RoleNone and a role claim
 	// grants nothing.
 	NoProject bool
+	// Copying is set while the project is being copied from another one. Role
+	// is then RoleNone, and a role claim grants nothing.
+	Copying bool
 	// Role is the locally assigned role; RoleNone when none was assigned.
 	Role Role
 }

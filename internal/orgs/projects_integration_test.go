@@ -51,6 +51,17 @@ func TestCreateAProjectWithItsSite(t *testing.T) {
 	if preview.PreviewURL != "" {
 		t.Errorf("the other project's preview URL = %q", preview.PreviewURL)
 	}
+	// US-R314: every new project starts with 50 MB and alt text required, also
+	// one the operator makes.
+	op := uuid.New()
+	if _, _, err := e.store.OperatorCreateProject(e.ctx, org, op, "Operator's", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{p.ID, q.ID, op} {
+		if n := e.count(`tenant_settings where tenant_id = $1 and max_upload_bytes = 52428800 and require_alt`, id); n != 1 {
+			t.Errorf("project %s does not have a new project's rules for files", id)
+		}
+	}
 
 	before := e.count(`projects where org_id = $1`, org)
 	for _, c := range []struct {

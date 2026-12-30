@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -83,6 +84,22 @@ func TestAClaimGrantsNothingInAProjectThatDoesNotExist(t *testing.T) {
 	_, a, ok := header(t, store, Options{ClaimGrants: true}, "admin", "")
 	if !ok || a.Role != RoleNone {
 		t.Errorf("role %v for a project that does not exist", a.Role)
+	}
+}
+
+// US-R319: a project that is being copied is closed to everyone, and a role
+// claim does not open it.
+func TestAProjectThatIsBeingCopiedIsClosed(t *testing.T) {
+	store := &fakeUsers{rec: UserRecord{ID: uuid.New(), Copying: true}}
+	_, a, ok := header(t, store, Options{ClaimGrants: true}, "admin", "")
+	if !ok || !a.ProjectCopying || a.Role != RoleNone {
+		t.Fatalf("actor = %+v", a)
+	}
+	rec := httptest.NewRecorder()
+	RequireRole(RoleNone, func(http.ResponseWriter, *http.Request) { t.Error("the route was reached") })(rec,
+		httptest.NewRequest(http.MethodGet, "/x", nil).WithContext(WithActor(context.Background(), a)))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"project_copying"`) {
+		t.Errorf("RequireRole = %d %s, want 409 project_copying", rec.Code, rec.Body)
 	}
 }
 

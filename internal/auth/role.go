@@ -125,6 +125,10 @@ func RequireRole(minRole Role, h http.HandlerFunc) http.HandlerFunc {
 			writeJSONError(w, http.StatusNotFound, "unknown project")
 			return
 		}
+		if ok && actor.ProjectCopying {
+			writeJSONRefusal(w, http.StatusConflict, "the project is being copied; wait until it is ready", "project_copying")
+			return
+		}
 		if actor.LacksSecondStep() && actor.Role.NeedsSecondStep() {
 			LogSecondStepRefused(refusalLogger(r.Context()), r, actor)
 			writeJSONRefusal(w, http.StatusForbidden, SecondStepRefusal, SecondStepCode)

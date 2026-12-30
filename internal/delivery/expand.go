@@ -136,22 +136,22 @@ func (t *expandTree) add(reg *schema.Registry, from level, segs []string, path s
 // expander resolves the references of one request. Documents are read once and
 // counted once, however many places refer to them.
 type expander struct {
-	h      *Handlers
-	ctx    context.Context
-	tid    uuid.UUID
-	locale string
-	docs   map[string]*content.Document // id -> document, nil when it is not deliverable
-	err    error
-	res    Resolver
+	h    *Handlers
+	ctx  context.Context
+	tid  uuid.UUID
+	lang Language
+	docs map[string]*content.Document // id -> document, nil when it is not deliverable
+	err  error
+	res  Resolver
 }
 
-func (h *Handlers) newExpander(ctx context.Context, tid uuid.UUID, locale string) *expander {
-	return &expander{h: h, ctx: ctx, tid: tid, locale: locale, docs: map[string]*content.Document{}, res: NewResolver(h.store, h.assets)}
+func (h *Handlers) newExpander(ctx context.Context, tid uuid.UUID, lang Language) *expander {
+	return &expander{h: h, ctx: ctx, tid: tid, lang: lang, docs: map[string]*content.Document{}, res: NewResolver(h.store, h.assets)}
 }
 
 // envelopes builds the envelope of each document with the request's resolver.
 func (x *expander) envelopes(docs []content.Document, sel *projection) []Envelope {
-	return buildEnvelopes(x.ctx, x.tid, docs, schema.FromContext(x.ctx), x.locale, x.h.defaultLocale, x.res, sel)
+	return buildEnvelopes(x.ctx, x.tid, docs, schema.FromContext(x.ctx), x.lang, x.res, sel)
 }
 
 // load returns the published document id of one of the types, or nil. Only a

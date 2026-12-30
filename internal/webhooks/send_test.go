@@ -231,6 +231,23 @@ func TestThePreviousSlugInTheBody(t *testing.T) {
 	}
 }
 
+// US-R373: what the document is after the change is in the plain body, and left
+// out of GitHub's for the same reason.
+func TestTheStatusInTheBody(t *testing.T) {
+	job := testJob()
+	job.Event.Status = "published"
+	for mode, want := range map[string]bool{BodyJSON: true, BodyGitHubDispatch: false} {
+		job.Target.BodyMode = mode
+		body, err := bodyFor(job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(body), `"status":"published"`); got != want {
+			t.Errorf("%s: status = %v, want %v: %s", mode, got, want, body)
+		}
+	}
+}
+
 func TestPayloadForATestEvent(t *testing.T) {
 	p := PayloadFor(Event{ID: uuid.New(), Type: EventTest})
 	raw, _ := json.Marshal(p)

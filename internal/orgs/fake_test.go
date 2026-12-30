@@ -16,7 +16,7 @@ import (
 // Fake is Management in memory, for tests of the handlers that need no
 // database (US-R056). It keeps organisations, their members, projects and
 // project members; TestManagementContract holds it to what Store does. What it
-// does not have (invitations, moves, a project's counts and summary) panics,
+// does not have (invitations, moves, duplicates, a project's counts and summary) panics,
 // and is tested on Postgres only.
 type Fake struct {
 	Management // nil: the methods Fake does not have
@@ -565,7 +565,7 @@ func (f *Fake) RestoreProject(ctx context.Context, caller, project uuid.UUID) (P
 }
 
 // ListProjectMembers implements Management.
-func (f *Fake) ListProjectMembers(ctx context.Context, caller, project uuid.UUID) ([]ProjectMember, error) {
+func (f *Fake) ListProjectMembers(ctx context.Context, caller, project uuid.UUID, everyone bool) ([]ProjectMember, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	o, p, role, err := f.project(ctx, project, caller, false)
@@ -577,7 +577,7 @@ func (f *Fake) ListProjectMembers(ctx context.Context, caller, project uuid.UUID
 	}
 	out := []ProjectMember{}
 	for id := range o.members {
-		if m := f.projectMember(o, p, id); m.Role != auth.RoleNone.String() {
+		if m := f.projectMember(o, p, id); everyone || m.Role != auth.RoleNone.String() {
 			out = append(out, m)
 		}
 	}
@@ -586,7 +586,7 @@ func (f *Fake) ListProjectMembers(ctx context.Context, caller, project uuid.UUID
 
 func (f *Fake) projectMember(o *fakeOrg, p *fakeProject, person uuid.UUID) ProjectMember {
 	role, via := Standing(p.members[person], o.members[person].role)
-	return ProjectMember{PersonID: person, DisplayName: f.people[person].DisplayName, Role: role.String(), Via: via, Status: memberStatus(o.members[person].disabled)}
+	return ProjectMember{PersonID: person, DisplayName: f.people[person].DisplayName, Role: role.String(), Via: via, OrgRole: o.members[person].role.String(), Status: memberStatus(o.members[person].disabled)}
 }
 
 // SetProjectMember implements Management.

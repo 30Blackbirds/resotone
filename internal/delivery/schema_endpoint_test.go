@@ -17,6 +17,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/preview"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
 // modelEnv is a delivery router over components kept per project, changed
@@ -300,7 +301,7 @@ func TestEnvelopeResolvesComponentsAndLists(t *testing.T) {
 		"notAList": "asset-1"
 	}`
 	doc := content.Document{ID: uuid.New(), Type: "article", Slug: "a", Body: json.RawMessage(body)}
-	env := BuildEnvelope(context.Background(), tenantA, doc, reg, "en", "da", Resolver{Assets: fakeAssets{}})
+	env := BuildEnvelope(context.Background(), tenantA, doc, reg, In("en", settings.Only("da")), Resolver{Assets: fakeAssets{}})
 	enc, err := json.Marshal(env.Data)
 	if err != nil {
 		t.Fatal(err)
@@ -394,7 +395,9 @@ func TestDeliverySchemaTellsTheLanguages(t *testing.T) {
 	var failed error
 	h := NewRouter(Deps{
 		Store: content.NewMemoryStore(), Schemas: schema.Static{R: reg(t)}, TrustHeaderWithoutToken: true, DefaultLocale: "en",
-		Languages: func(_ context.Context, project uuid.UUID) ([]string, error) { return languages[project], failed },
+		Languages: func(_ context.Context, project uuid.UUID) (settings.Languages, error) {
+			return settings.Languages{All: languages[project], Fallback: true, Chosen: true}, failed
+		},
 	})
 	before, etag := schemaOf(t, h, tenantA)
 	languages[tenantA] = []string{"en", "da"}

@@ -56,6 +56,19 @@ func pgQueue(t *testing.T) (queueUnderTest, *pgxpool.Pool, *pgxpool.Pool) {
 				t.Fatal(err)
 			}
 		},
+		later: func(t *testing.T, tenant uuid.UUID, d time.Duration) {
+			t.Helper()
+			for _, sql := range []string{
+				`update resonans_app.webhook_deliveries set next_attempt_at = next_attempt_at - make_interval(secs => $2),
+				   created_at = created_at - make_interval(secs => $2) where tenant_id = $1`,
+				`update resonans_app.webhook_targets set bundled_at = bundled_at - make_interval(secs => $2),
+				   manual_at = manual_at - make_interval(secs => $2) where tenant_id = $1`,
+			} {
+				if _, err := admin.Exec(context.Background(), sql, tenant, d.Seconds()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
 		due: func(t *testing.T, tenant uuid.UUID) {
 			t.Helper()
 			if _, err := admin.Exec(context.Background(),
@@ -69,6 +82,7 @@ func pgQueue(t *testing.T) (queueUnderTest, *pgxpool.Pool, *pgxpool.Pool) {
 func TestPostgresQueue(t *testing.T) {
 	q, _, _ := pgQueue(t)
 	runQueueCases(t, q)
+	runCallCases(t, q)
 }
 
 // An event nobody asked for stores nothing at all.
@@ -152,6 +166,51 @@ func publishIsDelivered(t *testing.T, in content.CreateInput) {
 	}
 	if attempted, _ := d.RunOnce(ctx); attempted != 0 {
 		t.Fatal("a second pass sent it again")
+	}
+}
+
+// A build hook's minute holds across processes (US-R372): however many claim at
+// the moment it ends, the hook gets one call and no change is lost, those that
+// are stored in the same moment included.
+func TestPostgresBundlesOnceAcrossProcesses(t *testing.T) {
+	ctx := context.Background()
+	q, _, _ := pgQueue(t)
+	tenant := uuid.New()
+	hook := mustTarget(t, q.svc, tenant, buildHook)
+	for range 10 {
+		q.record(t, changeEvent(tenant, EventPublished, "post"))
+	}
+	q.later(t, tenant, time.Minute)
+	claims := make(chan int, 8)
+	for range 8 {
+		go func() {
+			jobs, err := q.Claim(ctx, tenant, 10, time.Minute)
+			if err != nil {
+				t.Error(err)
+			}
+			claims <- len(jobs)
+		}()
+	}
+	for range 5 {
+		q.record(t, changeEvent(tenant, EventPublished, "post"))
+	}
+	calls := 0
+	for range 8 {
+		calls += <-claims
+	}
+	if calls != 1 {
+		t.Fatalf("8 processes sent the hook %d calls, want 1", calls)
+	}
+	rows, err := q.svc.Log(ctx, tenant, hook.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := 0
+	for _, row := range rows {
+		told += row.Changes
+	}
+	if told != 15 {
+		t.Fatalf("the log tells of %d changes, want 15", told)
 	}
 }
 

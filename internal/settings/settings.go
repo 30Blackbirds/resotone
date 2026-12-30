@@ -7,10 +7,6 @@ package settings
 
 import (
 	"context"
-	"fmt"
-	"regexp"
-	"slices"
-	"strings"
 
 	"github.com/google/uuid"
 )
@@ -29,11 +25,20 @@ type Store interface {
 	// SetPreviewAddresses replaces them. Callers check them first
 	// (CheckPreviewAddresses).
 	SetPreviewAddresses(ctx context.Context, tenantID uuid.UUID, all []PreviewAddress) error
-	// Locales returns the languages the project is written in (empty = not
-	// said), in its order.
-	Locales(ctx context.Context, tenantID uuid.UUID) ([]string, error)
-	// SetLocales replaces them. Callers check them first (CheckLocales).
-	SetLocales(ctx context.Context, tenantID uuid.UUID, locales []string) error
+	// LanguageChoice returns the languages the project chose (none chosen = the
+	// zero value with Fallback on).
+	LanguageChoice(ctx context.Context, tenantID uuid.UUID) (LanguageChoice, error)
+	// SetLanguageChoice replaces it. Callers check it first (Check).
+	SetLanguageChoice(ctx context.Context, tenantID uuid.UUID, c LanguageChoice) error
+	// Documents returns how the project's documents are made.
+	Documents(ctx context.Context, tenantID uuid.UUID) (Documents, error)
+	// SetDocuments replaces it. Callers check the type first.
+	SetDocuments(ctx context.Context, tenantID uuid.UUID, d Documents) error
+	// MediaRules returns the rules for files the project chose; what it did not
+	// choose is zero.
+	MediaRules(ctx context.Context, tenantID uuid.UUID) (MediaRules, error)
+	// SetMediaRules replaces them. Callers check them first.
+	SetMediaRules(ctx context.Context, tenantID uuid.UUID, r MediaRules) error
 	// HomePage returns the id of the document chosen as the project's home
 	// page (uuid.Nil = none). The document may be in the bin, or gone.
 	HomePage(ctx context.Context, tenantID uuid.UUID) (uuid.UUID, error)
@@ -51,51 +56,28 @@ type Store interface {
 	SetTimeZone(ctx context.Context, tenantID uuid.UUID, name string) error
 }
 
-// languageTag is the form of a language tag (BCP 47), like "da" or "pt-BR".
-var languageTag = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$`)
-
-// ValidLocale reports whether s is a language tag.
-func ValidLocale(s string) bool { return languageTag.MatchString(s) }
-
-// MaxLocales is more languages than a site is written in.
-const MaxLocales = 50
-
-// ErrInvalidLocales is returned by CheckLocales.
-var ErrInvalidLocales = fmt.Errorf("locales must be at most %d language tags like da or en-GB", MaxLocales)
-
-// CheckLocales trims a project's languages and leaves out repeats.
-func CheckLocales(in []string) ([]string, error) {
-	out := []string{}
-	for _, l := range in {
-		l = strings.TrimSpace(l)
-		if !ValidLocale(l) {
-			return nil, ErrInvalidLocales
-		}
-		if !slices.Contains(out, l) {
-			out = append(out, l)
-		}
-	}
-	if len(out) > MaxLocales {
-		return nil, ErrInvalidLocales
-	}
-	return out, nil
+// Documents is how a project's documents are made (US-R310).
+type Documents struct {
+	// DefaultType is the type of a document made without one, "" for none. It
+	// may be a type the project no longer has.
+	DefaultType string `json:"defaultType"`
+	// SpecialSlugs lets a slug hold letters such as æ and é.
+	SpecialSlugs bool `json:"specialSlugs"`
 }
 
-// Languages are a project's languages, its main one first: the installation's,
-// unless the project has languages of its own without it.
-func Languages(ctx context.Context, s Store, project uuid.UUID, installation string) ([]string, error) {
-	own, err := s.Locales(ctx, project)
-	if err != nil {
-		return nil, err
-	}
-	if i := slices.Index(own, installation); i > 0 {
-		own = slices.Insert(slices.Delete(slices.Clone(own), i, i+1), 0, installation)
-	}
-	if len(own) == 0 {
-		return []string{installation}, nil
-	}
-	return own, nil
+// MediaRules are the rules for files a project chose (US-R314); what it did not
+// choose is zero. Package media says what they come to.
+type MediaRules struct {
+	MaxBytes int64 `json:"maxBytes"` // the largest file
+	// AllowedTypes are MIME types, a subset of what the server accepts at all.
+	AllowedTypes []string `json:"allowedTypes"`
+	// RequireAlt says that an image needs alt text before it is used.
+	RequireAlt bool `json:"requireAlt"`
 }
+
+// NewProjectMediaRules are the rules for files a new project starts with
+// (US-R314).
+func NewProjectMediaRules() MediaRules { return MediaRules{MaxBytes: 50 << 20, RequireAlt: true} }
 
 // Enabled reports whether typ is enabled given an enabled-set (empty = all).
 func Enabled(enabledTypes []string, typ string) bool {

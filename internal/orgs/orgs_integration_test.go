@@ -3,6 +3,7 @@
 package orgs_test
 
 import (
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -299,6 +300,27 @@ func TestProjectMembershipRules(t *testing.T) {
 	}
 	e.must(http.StatusNoContent, "cy", "DELETE", base+"me", "", nil)
 	e.must(http.StatusNotFound, "cy", "GET", "/api/v1/projects/"+a.ID.String(), "", nil)
+	// Who is only in the organisation is there on request, by name alone.
+	roles := func(query string) map[string]string {
+		ms.Members = nil
+		e.must(http.StatusOK, "ada", "GET", strings.TrimSuffix(base, "/")+query, "", nil).json(t, &ms)
+		out := map[string]string{}
+		for _, m := range ms.Members {
+			out[m.DisplayName] = m.Role + " " + m.OrgRole
+			if (m.Email == "") != (m.Role == "none") {
+				t.Errorf("%s with the role %s has the address %q", m.DisplayName, m.Role, m.Email)
+			}
+		}
+		return out
+	}
+	want := map[string]string{adaPerson.Name: "admin owner", boPerson.Name: "admin admin"}
+	if got := roles(""); !maps.Equal(got, want) {
+		t.Errorf("members = %v, want %v", got, want)
+	}
+	want[cyPerson.Name] = "none member"
+	if got := roles("?everyone=1"); !maps.Equal(got, want) {
+		t.Errorf("everyone = %v, want %v", got, want)
+	}
 	e.must(http.StatusNotFound, "ada", "DELETE", base+cy.String(), "", nil)
 	e.must(http.StatusBadRequest, "ada", "PUT", base+cy.String(), "", map[string]string{"role": "owner"})
 }

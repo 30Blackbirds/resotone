@@ -76,6 +76,7 @@ func TestSecondStepGuardsEveryPersonRoute(t *testing.T) {
 		"POST /api/v1/organisations/{orgId}/projects":          map[string]any{"name": studio.Name},
 		"PATCH /api/v1/projects/{projectId}":                   map[string]any{"name": studio.Name},
 		"POST /api/v1/projects/{projectId}/move":               map[string]any{"orgId": other},
+		"POST /api/v1/projects/{projectId}/duplicates":         map[string]any{"name": studio.Name},
 		"PUT /api/v1/projects/{projectId}/members/{personId}":  map[string]any{"role": "viewer"},
 		"PATCH /api/v1/me":                                     map[string]any{"language": "da"},
 	}

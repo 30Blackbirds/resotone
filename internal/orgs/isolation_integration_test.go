@@ -201,10 +201,10 @@ func TestSingleProjectInstallation(t *testing.T) {
 	e.store.Single = single
 	org := e.org("ada", "X")
 	e.must(http.StatusConflict, "ada", "POST", "/api/v1/organisations/"+org.String()+"/projects", "", map[string]string{"name": "Second"})
-	if deleted, err := e.store.Deleted(e.ctx, single); err != nil || deleted {
+	if deleted, err := e.store.Closed(e.ctx, single); err != nil || deleted {
 		t.Errorf("Deleted(live) = %v %v", deleted, err)
 	}
-	if deleted, err := e.store.Deleted(e.ctx, uuid.New()); err != nil || deleted {
+	if deleted, err := e.store.Closed(e.ctx, uuid.New()); err != nil || deleted {
 		t.Errorf("Deleted(unknown) = %v %v", deleted, err)
 	}
 }

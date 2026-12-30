@@ -22,6 +22,9 @@ type queueUnderTest struct {
 	test   func(ctx context.Context, ev Event, target uuid.UUID) error
 	// age moves every event of the tenant d into the past.
 	age func(t *testing.T, tenant uuid.UUID, d time.Duration)
+	// later lets d pass for the tenant's deliveries and for what its targets
+	// remember of their last calls.
+	later func(t *testing.T, tenant uuid.UUID, d time.Duration)
 	// due ends the wait of every pending delivery of the tenant.
 	due func(t *testing.T, tenant uuid.UUID)
 }
@@ -47,6 +50,20 @@ func memoryQueue(t *testing.T) queueUnderTest {
 				if ev.TenantID == tenant {
 					ev.OccurredAt = ev.OccurredAt.Add(-d)
 					q.events[id] = ev
+				}
+			}
+		},
+		later: func(_ *testing.T, tenant uuid.UUID, d time.Duration) {
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			for _, row := range q.deliveries {
+				if row.tenant == tenant {
+					row.next, row.CreatedAt = row.next.Add(-d), row.CreatedAt.Add(-d)
+				}
+			}
+			for _, clock := range []map[uuid.UUID]time.Time{q.bundled, q.manual} {
+				for id, at := range clock {
+					clock[id] = at.Add(-d)
 				}
 			}
 		},
@@ -80,7 +97,7 @@ func mustTarget(t *testing.T, svc *Service, tenant uuid.UUID, change func(*Input
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return got.Target
 }
 
 func runQueueCases(t *testing.T, q queueUnderTest) {
@@ -404,7 +421,10 @@ func runQueueCases(t *testing.T, q queueUnderTest) {
 	})
 }
 
-func TestMemoryQueue(t *testing.T) { runQueueCases(t, memoryQueue(t)) }
+func TestMemoryQueue(t *testing.T) {
+	runQueueCases(t, memoryQueue(t))
+	runCallCases(t, memoryQueue(t))
+}
 
 func TestLogOfAServiceWithoutAQueueIsEmpty(t *testing.T) {
 	svc := newService(t)

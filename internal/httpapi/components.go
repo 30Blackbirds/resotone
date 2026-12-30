@@ -554,15 +554,14 @@ func (h *Handlers) projectRules(ctx context.Context, tenant uuid.UUID, opt *sche
 }
 
 // mainLocale is the language a translated required field must be filled in in:
-// the installation's default, or the project's first language when the project
-// has languages of its own without it. The editor shows only the project's
+// the project's default language. The editor shows only the project's
 // languages, so nobody could fill in another.
 func (h *Handlers) mainLocale(ctx context.Context, tenant uuid.UUID) (string, error) {
 	langs, err := h.projectLanguages(ctx, tenant)
 	if err != nil {
 		return h.defaultLocale, err
 	}
-	return langs[0], nil
+	return langs.Default(), nil
 }
 
 // flagBroken counts, for every item, the rules that keep it from being

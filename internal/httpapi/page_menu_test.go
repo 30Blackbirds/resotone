@@ -15,6 +15,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/tags"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
@@ -233,7 +234,7 @@ func TestRenameWritesTheTitleField(t *testing.T) {
 		e := titled(t, textField("heading", "i18n", true))
 		// A project without the installation's default language names its
 		// pages in its own first one.
-		if err := e.conf.SetLocales(context.Background(), uuid.MustParse(tenantA), []string{"de", "sv"}); err != nil {
+		if err := e.conf.SetLanguageChoice(context.Background(), uuid.MustParse(tenantA), settings.LanguageChoice{Locales: []string{"de", "sv"}, Fallback: true}); err != nil {
 			t.Fatal(err)
 		}
 		d := e.createDoc(t, "page", "home", map[string]any{"heading": map[string]any{"sv": first}})

@@ -16,24 +16,28 @@ import (
 // everything on restart.
 type MemoryQueue struct {
 	mu         sync.Mutex
-	targets    Store
+	targets    *MemoryStore
 	events     map[uuid.UUID]Event
 	deliveries map[uuid.UUID]*memDelivery
+	bundled    map[uuid.UUID]time.Time // by target: when its changes were last gathered
+	manual     map[uuid.UUID]time.Time // by target: the last call by hand
 	now        func() time.Time
 }
 
 type memDelivery struct {
 	Delivery
-	tenant uuid.UUID
-	event  uuid.UUID
-	next   time.Time
+	bundled bool // waits for the build hook's minute to end
+	tenant  uuid.UUID
+	event   uuid.UUID
+	next    time.Time
 }
 
 // NewMemoryQueue returns an empty queue that fans events out to the targets in
 // store.
-func NewMemoryQueue(store Store) *MemoryQueue {
+func NewMemoryQueue(store *MemoryStore) *MemoryQueue {
 	return &MemoryQueue{
-		targets: store, events: map[uuid.UUID]Event{}, deliveries: map[uuid.UUID]*memDelivery{}, now: time.Now,
+		targets: store, events: map[uuid.UUID]Event{}, deliveries: map[uuid.UUID]*memDelivery{},
+		bundled: map[uuid.UUID]time.Time{}, manual: map[uuid.UUID]time.Time{}, now: time.Now,
 	}
 }
 
@@ -51,10 +55,10 @@ func (q *MemoryQueue) Record(ctx context.Context, ev content.Event) {
 	if err != nil {
 		return
 	}
-	var wanted []uuid.UUID
+	var wanted []Target
 	for _, t := range targets {
 		if t.Wants(ev.Type, ev.DocType) {
-			wanted = append(wanted, t.ID)
+			wanted = append(wanted, t)
 		}
 	}
 	q.add(eventFrom(ev), wanted)
@@ -78,30 +82,92 @@ func (q *MemoryQueue) dropSavedDrafts(published content.Event) {
 	maps.DeleteFunc(q.deliveries, func(_ uuid.UUID, d *memDelivery) bool { return drop[d.event] })
 }
 
-// EnqueueTest stores a test event for one target.
+// EnqueueTest implements Queue.
 func (q *MemoryQueue) EnqueueTest(ctx context.Context, ev Event, target uuid.UUID) error {
-	if _, err := q.targets.Get(ctx, ev.TenantID, target); err != nil {
+	t, err := q.targets.Get(ctx, ev.TenantID, target)
+	if err != nil {
 		return err
 	}
-	q.add(ev, []uuid.UUID{target})
+	q.add(ev, []Target{t})
 	return nil
 }
 
-func (q *MemoryQueue) add(ev Event, targets []uuid.UUID) {
-	if len(targets) == 0 {
-		return
+// takeTurn is PostgresQueue's. The caller holds the lock.
+func (q *MemoryQueue) takeTurn(target uuid.UUID) bool {
+	if last, ok := q.manual[target]; ok && q.now().Sub(last) < ManualEvery {
+		return false
+	}
+	q.manual[target] = q.now()
+	return true
+}
+
+// EnqueueRun implements Queue.
+func (q *MemoryQueue) EnqueueRun(ctx context.Context, ev Event, target uuid.UUID) (uuid.UUID, error) {
+	t, err := q.targets.Get(ctx, ev.TenantID, target)
+	if err != nil {
+		return uuid.Nil, err
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.takeTurn(target) {
+		return q.addLocked(ev, []Target{t}), nil
+	}
+	for _, d := range q.deliveries {
+		if d.TargetID == target && q.events[d.event].Type == EventRun && q.now().Sub(d.CreatedAt) < ManualEvery {
+			return d.ID, nil
+		}
+	}
+	return uuid.Nil, ErrTooSoon
+}
+
+// Requeue implements Queue.
+func (q *MemoryQueue) Requeue(_ context.Context, tenant, target uuid.UUID) (uuid.UUID, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var last *memDelivery
+	for _, d := range q.deliveries {
+		if d.tenant == tenant && d.TargetID == target && d.CompletedAt != nil &&
+			(last == nil || d.CompletedAt.After(*last.CompletedAt)) {
+			last = d
+		}
+	}
+	turn := q.manual[target]
+	if !q.takeTurn(target) {
+		return uuid.Nil, ErrTooSoon
+	}
+	if last == nil || last.State != StateFailed {
+		q.manual[target] = turn
+		return uuid.Nil, ErrNothingFailed
+	}
+	last.State, last.next, last.CompletedAt = StatePending, q.now(), nil
+	return last.ID, nil
+}
+
+func (q *MemoryQueue) add(ev Event, targets []Target) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.addLocked(ev, targets)
+}
+
+// addLocked returns the last delivery it stored.
+func (q *MemoryQueue) addLocked(ev Event, targets []Target) (id uuid.UUID) {
+	if len(targets) == 0 {
+		return uuid.Nil
+	}
 	now := q.now().UTC()
 	ev.OccurredAt = now
 	ev.Locales = slices.Clone(ev.Locales)
 	q.events[ev.ID] = ev
 	for _, target := range targets {
 		d := &memDelivery{tenant: ev.TenantID, event: ev.ID, next: now.Add(hold(ev.Type))}
-		d.ID, d.TargetID, d.State, d.CreatedAt, d.UpdatedAt = uuid.New(), target, StatePending, now, now
-		q.deliveries[d.ID] = d
+		if target.BodyMode == BodyEmpty && !byHand(ev.Type) {
+			d.bundled, d.next = true, now.Add(bundleWindow)
+		}
+		id = uuid.New()
+		d.ID, d.TargetID, d.State, d.CreatedAt, d.UpdatedAt, d.Changes = id, target.ID, StatePending, now, now, 1
+		q.deliveries[id] = d
 	}
+	return id
 }
 
 // DueTenants implements Queue.
@@ -121,13 +187,63 @@ func (q *MemoryQueue) DueTenants(_ context.Context, limit int) ([]uuid.UUID, err
 	return out, nil
 }
 
+// waiting reports whether d waits for its build hook's minute to end.
+func (d *memDelivery) waiting() bool { return d.bundled && d.State == StatePending && d.Attempts == 0 }
+
+// bundle is PostgresQueue's. The caller holds the lock. hooks are the tenant's
+// build hooks.
+func (q *MemoryQueue) bundle(hooks map[uuid.UUID]bool, now time.Time) map[uuid.UUID]bool {
+	calls := map[uuid.UUID]bool{}
+	for hook := range hooks {
+		var all []*memDelivery
+		due := false
+		for _, d := range q.deliveries {
+			if d.TargetID == hook && d.waiting() {
+				all = append(all, d)
+				due = due || !d.next.After(now)
+			}
+		}
+		if last, ok := q.bundled[hook]; !due || (ok && now.Sub(last) < bundleWindow) {
+			continue
+		}
+		q.bundled[hook] = now
+		call := slices.MaxFunc(all, func(a, b *memDelivery) int { return a.CreatedAt.Compare(b.CreatedAt) })
+		for _, d := range q.deliveries {
+			switch {
+			case d == call || d.TargetID != hook || !d.bundled || d.State != StatePending:
+			case d.waiting():
+				call.Changes += d.Changes
+				delete(q.deliveries, d.ID)
+			case !d.next.After(now):
+				at := now.UTC()
+				d.State, d.LastError, d.CompletedAt, d.UpdatedAt = StateFailed, replacedByNewer, &at, at
+			}
+		}
+		call.next = now
+		calls[call.ID] = true
+	}
+	return calls
+}
+
 // Claim implements Queue.
 func (q *MemoryQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, lease time.Duration) ([]Job, error) {
+	targets, err := q.targets.List(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	hooks := map[uuid.UUID]bool{}
+	for _, t := range targets {
+		if t.BodyMode == BodyEmpty {
+			hooks[t.ID] = true
+		}
+	}
 	q.mu.Lock()
 	now := q.now()
+	calls := q.bundle(hooks, now)
 	var due []*memDelivery
 	for _, d := range q.deliveries {
-		if d.tenant == tenant && d.State == StatePending && !d.next.After(now) {
+		if d.tenant == tenant && d.State == StatePending && !d.next.After(now) &&
+			(!d.waiting() || calls[d.ID] || !hooks[d.TargetID]) {
 			due = append(due, d)
 		}
 	}
@@ -179,6 +295,9 @@ func (q *MemoryQueue) Finish(_ context.Context, tenant, delivery uuid.UUID, r Re
 		d.next, d.CompletedAt = r.NextAttempt, nil
 	} else {
 		d.CompletedAt = &now
+	}
+	if !r.NotSent {
+		q.targets.called(d.TargetID, LastCall{At: now, State: r.State, Status: r.Status, Error: r.Error, Attempts: d.Attempts})
 	}
 	return nil
 }

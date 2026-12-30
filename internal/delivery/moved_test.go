@@ -89,6 +89,25 @@ func TestDeliveryTakesASlugWithFolders(t *testing.T) {
 	}
 }
 
+// US-R310: a slug may hold letters such as å, and an address that writes it as
+// a and a ring finds the page too.
+func TestASlugWithSpecialLettersIsFoundHoweverItIsWritten(t *testing.T) {
+	m := newMovedSite(t)
+	const slug = "bl\u00e5b\u00e6r"
+	doc, err := m.s.Create(t.Context(), tenantA, content.CreateInput{Type: "post", Slug: slug, Title: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.s.Publish(t.Context(), tenantA, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, asked := range []string{slug, "bla\u030ab\u00e6r"} {
+		if rec := m.get("/post/" + encoded(asked)); rec.Code != http.StatusOK {
+			t.Errorf("%q = %d %s", asked, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestAnOldAddressRedirects(t *testing.T) {
 	m := newMovedSite(t)
 	first := m.page.Slug
