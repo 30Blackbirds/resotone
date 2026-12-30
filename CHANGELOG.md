@@ -1,3 +1,11 @@
+# [5.17.0](https://github.com/30blackbirds/resotone/compare/v5.16.0...v5.17.0) (2026-12-30)
+
+
+### Features
+
+* **globals:** remove a navigation for good, and keep items whose page is in the bin ([4cdb92b](https://github.com/30blackbirds/resotone/commit/4cdb92b50e34da3d6347f7709e7990b3f7bfac57))
+* **studio:** bring Global settings in line with the design ([aa5933f](https://github.com/30blackbirds/resotone/commit/aa5933f54e8ca343d4aac391cb62f1d2820c643b))
+
 # [5.16.0](https://github.com/30blackbirds/resotone/compare/v5.15.0...v5.16.0) (2026-12-30)
 
 
