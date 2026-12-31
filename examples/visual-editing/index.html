@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="da">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -10,9 +10,11 @@
     h1 { font-size: 40px; line-height: 1.15; margin: 0 0 8px; }
     .seo { color: #6b6b78; font-size: 14px; margin: 0 0 32px; }
     .block { margin: 0 0 28px; }
-    .hero { padding: 40px 28px; border-radius: 14px; background: #1a1a2e; color: #fff; }
-    .hero h2 { font-size: 30px; margin: 0 0 8px; }
+    .hero, .banner { padding: 40px 28px; border-radius: 14px; background: #1a1a2e; color: #fff; }
+    .hero h2, .banner h2 { font-size: 30px; margin: 0 0 8px; }
     .callout, .quote { padding: 16px 20px; border-left: 4px solid #e94560; background: #fff; border-radius: 8px; }
+    .grid > .components { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+    .card { margin: 0; padding: 16px 20px; border-radius: 8px; background: #fff; }
     .cta a { display: inline-block; padding: 10px 18px; border-radius: 8px; background: #e94560; color: #fff; text-decoration: none; }
     .unknown { color: #6b6b78; font-size: 13px; font-family: ui-monospace, monospace; }
     .err { color: #b00020; }
@@ -20,19 +22,27 @@
 </head>
 <body>
   <main id="app"></main>
-  __BRIDGE__
   <script>
     // Rendering ONLY via textContent / attributes — never innerHTML with draft
     // strings, so a draft cannot inject markup into the preview.
     var initial = __ENVELOPE__
     var app = document.getElementById('app')
 
-    function el(tag, cls, path, text) {
+    // Says what an element shows: { key, component, path, text }. Nothing for a
+    // visitor; the preview fills it in (preview.html).
+    var mark = function () {}
+
+    function el(tag, cls, marks, text) {
       var n = document.createElement(tag)
       if (cls) n.className = cls
-      if (path && window.ResonansBridge) n.setAttribute('data-resotone-path', path)
+      if (marks) mark(n, marks)
       if (text != null) n.textContent = String(text)
       return n
+    }
+
+    /** A plain text. In a preview it can be typed in on the page. */
+    function plain(tag, path, value, cls) {
+      return el(tag, cls, { path: path, text: true }, str(value))
     }
 
     function str(v) {
@@ -45,7 +55,7 @@
     var STYLES = { blockquote: 'blockquote', code: 'pre' }
 
     function richText(path, blocks) {
-      var root = el('div', 'rich', path)
+      var root = el('div', 'rich', { path: path })
       ;(Array.isArray(blocks) ? blocks : []).forEach(function (b) {
         if (b._type === 'image' && b.asset && b.asset.url) {
           var img = root.appendChild(el('img'))
@@ -76,58 +86,58 @@
       return root
     }
 
-    function renderBlock(b, i) {
-      var p = 'components.' + i
-      var wrap = el('section', 'block ' + (b._type || ''), p)
-      switch (b._type) {
-        case 'hero':
-          wrap.appendChild(el('h2', null, p + '.heading', str(b.heading)))
-          wrap.appendChild(el('p', null, p + '.subheading', str(b.subheading)))
-          break
-        case 'rich_text':
-          wrap.appendChild(richText(p + '.value', b.value))
-          break
-        case 'callout':
-          wrap.className += ' callout'
-          wrap.appendChild(richText(p + '.value', b.value))
-          break
-        case 'quote':
-          wrap.className += ' quote'
-          wrap.appendChild(el('p', null, p + '.quote', str(b.quote)))
-          wrap.appendChild(el('small', null, p + '.author', str(b.author)))
-          break
-        case 'cta':
-          wrap.className += ' cta'
-          wrap.appendChild(el('h3', null, p + '.heading', str(b.heading)))
-          var a = el('a', null, p + '.label', str(b.label) || 'Knap')
-          a.href = '#'
-          wrap.appendChild(a)
-          break
-        default:
-          wrap.appendChild(el('div', 'unknown', null, 'blok: ' + b._type))
-      }
-      return wrap
+    // What each component shows, field by field: the tag of a plain text, or how
+    // to draw the rest. A real site has a component of its own for each.
+    var COMPONENTS = {
+      hero: { heading: 'h2', subheading: 'p' },
+      banner: { headline: 'h2' },
+      rich_text: { value: richText },
+      prose: { words: richText },
+      callout: { value: richText },
+      quote: { quote: 'p', author: 'small' },
+      cta: { heading: 'h3', label: 'a' },
+      grid: { items: components },
+      card: { title: 'h3', text: 'p' },
+    }
+
+    function component(path, c) {
+      var part = el('section', 'block ' + c._type, { key: c._key, component: c._type })
+      var fields = COMPONENTS[c._type]
+      if (!fields) part.appendChild(el('div', 'unknown', null, 'No drawing for ' + c._type))
+      Object.keys(fields || {}).forEach(function (name) {
+        var draw = fields[name]
+        var at = path + '.' + name
+        if (typeof draw === 'function') part.appendChild(draw(at, c[name]))
+        else if (c[name]) part.appendChild(plain(draw, at, c[name]))
+      })
+      return part
+    }
+
+    /** A list of components, also the ones inside another. */
+    function components(path, list) {
+      var root = el('div', 'components')
+      ;(Array.isArray(list) ? list : []).forEach(function (c, i) {
+        root.appendChild(component(path + '.' + i, c))
+      })
+      return root
     }
 
     function render(env) {
       app.textContent = ''
       if (!env || env.error) {
-        app.appendChild(el('p', 'err', null, (env && env.error) || 'intet indhold'))
+        app.appendChild(el('p', 'err', null, (env && env.error) || 'No content'))
         return
       }
       var data = env.data || {}
-      app.appendChild(el('h1', null, 'data.title', str(data.title)))
-      app.appendChild(el('p', 'seo', 'data.seoTitle', str(data.seoTitle) || '(ingen SEO-titel)'))
-      if (data.summary) app.appendChild(el('p', null, 'data.summary', str(data.summary)))
-      ;(env.components || []).forEach(function (b, i) {
-        app.appendChild(renderBlock(b, i))
-      })
+      // The title belongs to the page and is no field of it, so it is changed in Studio.
+      app.appendChild(el('h1', null, { path: 'data.title' }, str(data.title)))
+      if (data.seoTitle) app.appendChild(plain('p', 'data.seoTitle', data.seoTitle, 'seo'))
+      if (data.summary) app.appendChild(plain('p', 'data.summary', data.summary))
+      app.appendChild(components('components', env.components))
     }
 
     render(initial)
-    if (window.ResonansBridge) {
-      window.ResonansBridge.init({ studioOrigin: __STUDIO_ORIGIN__, onUpdate: render })
-    }
   </script>
+  __PREVIEW__
 </body>
 </html>

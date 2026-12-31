@@ -15,7 +15,7 @@
 // A real site does the same three things:
 //   1. render the DRAFT server-side from GET /delivery/v1/preview/{type}/{slug}?token=…
 //   2. load the bridge script on the preview route only, with its own studioOrigin
-//   3. mark rendered values with data-resotone-path and re-render on onUpdate
+//   3. mark components and values (ResotoneBridge.attrs) and draw again on onUpdate
 // and shows anyone without a valid token what every visitor sees: the published
 // page, with no bridge. The key reads drafts, but the site shows one only with a
 // token, which Studio makes for one page and 15 minutes.
@@ -28,7 +28,8 @@ const DELIVERY_KEY = process.env.RESONANS_DELIVERY_KEY || ''
 const PORT = Number(process.env.PORT || 4100)
 const STARTED = Date.now()
 
-const page = await readFile(new URL('./index.html', import.meta.url), 'utf8')
+const file = (name) => readFile(new URL(name, import.meta.url), 'utf8')
+const [page, previewPart] = await Promise.all([file('./index.html'), file('./preview.html')])
 
 /** The envelope of a page, or null when Resotone does not give it. */
 async function envelopeOf(path) {
@@ -45,12 +46,11 @@ async function envelopeOf(path) {
 function render(envelope, preview) {
   // `?started=` busts the browser cache when Resotone is restarted with a new
   // bridge during local development; a real site can load the plain URL.
-  const bridge = preview ? `<script src="${RESONANS_URL}/bridge/v1/resotone-bridge.js?started=${STARTED}"></script>` : ''
+  const bridge = `${RESONANS_URL}/bridge/v2/resotone-bridge.js?started=${STARTED}`
   // Functions, since "$&" in a text means something to replace(). "<" is
   // escaped so a draft string cannot close the script tag.
   return page
-    .replace('__BRIDGE__', () => bridge)
-    .replace('__STUDIO_ORIGIN__', () => JSON.stringify(STUDIO_ORIGIN))
+    .replace('__PREVIEW__', () => (preview ? previewPart.replace('__BRIDGE__', () => bridge).replace('__STUDIO_ORIGIN__', () => JSON.stringify(STUDIO_ORIGIN)) : ''))
     .replace('__ENVELOPE__', () => JSON.stringify(envelope).replace(/</g, '\\u003c'))
 }
 
