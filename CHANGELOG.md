@@ -1,3 +1,23 @@
+# [5.19.0](https://github.com/30blackbirds/resotone/compare/v5.18.0...v5.19.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **studio:** make the site code in Getting started build and run ([35daea9](https://github.com/30blackbirds/resotone/commit/35daea93cf10ecc65469942dbb9b72d3c5f30e61))
+* **studio:** move to Grundtone 3.40.0 and lift glob, minimatch and js-yaml ([2fa80aa](https://github.com/30blackbirds/resotone/commit/2fa80aa63b25b9cdbc9a6a705b4ff1746d93243a))
+
+
+### Features
+
+* **api:** keep how far a project is with Getting started ([e9b2a3f](https://github.com/30blackbirds/resotone/commit/e9b2a3fd71a5f9ddfb5fe0bc6478a1af5afac45c))
+* **studio:** add Getting started, and finish the shell ([3a5b477](https://github.com/30blackbirds/resotone/commit/3a5b47765d814e7c2952662f8de12ad7c355d713))
+
+
+### ACTION REQUIRED
+
+* **studio:** set `PUBLIC_URL` if you have not; Getting started shows it.
+* **api:** run `resotone migrate` (0061) before the new version starts.
+
 # [5.18.0](https://github.com/30blackbirds/resotone/compare/v5.17.0...v5.18.0) (2026-12-30)
 
 
