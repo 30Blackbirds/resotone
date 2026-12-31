@@ -86,3 +86,32 @@ Then('the only row says that I created the project', async ({ page, world }) => 
 Then('the page has no tabs', async ({ page }) => {
   await expect(page.getByRole('tab')).toHaveCount(0)
 })
+
+// --- Usage (US-R347) ---
+
+const figure = (page: Page, name: string) => activity(page).getByRole('button', { name })
+
+Then('Usage is of this month so far, with {string}', async ({ page }, chart: string) => {
+  await expect(activity(page).getByText(/^\w+ \d{4} so far$/)).toBeVisible()
+  await expect(page).toHaveURL(/tab=usage/)
+  await expect(activity(page).getByRole('heading', { name: chart, exact: true })).toBeVisible()
+})
+
+When('I choose the figure {string}, which says {string}', async ({ page }, name: string, said: string) => {
+  await expect(figure(page, name)).toContainText(said)
+  await figure(page, name).click()
+  await expect(figure(page, name)).toHaveAttribute('aria-pressed', 'true')
+})
+
+When('I choose the period {string}', async ({ page }, name: string) => {
+  await activity(page).getByRole('combobox', { name: 'Period', exact: true }).selectOption({ label: name })
+})
+
+Then('the chart of Usage is {string}', async ({ page }, name: string) => {
+  await expect(activity(page).getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(activity(page).getByRole('table', { name })).toBeAttached()
+})
+
+Then('the figure {string} says {string}', async ({ page }, name: string, said: string) => {
+  await expect(figure(page, name)).toContainText(said)
+})

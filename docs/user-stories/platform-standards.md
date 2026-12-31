@@ -74,7 +74,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 
 **Gaps.**
 - Most log lines are snake_case (`user_role_set`), not `domain.action`. The stories use `domain.action`. Either rename in code as each story is built, or keep the log line names and map them. `[CLARIFY: one naming rule]`.
-- "Usage" in Activity (API requests, delivery traffic, media storage) needs counters that do not exist (M11).
+- "Usage" in Activity (API requests, delivery traffic, media storage) is counted in memory and kept by day in `resonans_app.usage_daily` (`migrations/0063_usage.sql`, `internal/activity/usage.go`).
 
 ---
 
@@ -251,7 +251,7 @@ The delivery API is read-only and serves published documents. A preview key also
 **Gaps and conflicts with this rule (measured).**
 - The default locale is `da`, not a neutral choice.
 - Example code lives under `examples/` and names no real site. The demo content of `resotone seed` and the help text name no company or real person; unit tests check both (`internal/seed`, `cmd/resotone`).
-- Installation settings that the redesign needs and the code lacks: a map from a provider's claim to organisations, and usage limits. `[CLARIFY]` per story where it matters. Default for usage limits: none unless the administrator sets them.
+- Installation settings that the redesign needs and the code lacks: a map from a provider's claim to organisations. `[CLARIFY]` per story where it matters. Usage limits are not built (US-R386, decided).
 - Single-tenant mode (`RESONANS_TENANT_MODE=single`) is one project in one organisation: the server creates the project at boot when it is missing, and ignores the project header.
 
 ---
@@ -340,7 +340,7 @@ For the reader of this file. Each one is a decision or a piece of work, not a fi
 6. **Import.** No importer exists (M13).
 7. **Error shape.** Only the newer routes have a stable `code`, and no route has a request id. The stories ask for error codes and references.
 8. **Naming of events.** Most log events are snake_case; stories use `domain.action`.
-9. **Telemetry.** No custom metrics, so "Usage" (API requests, delivery traffic, storage) has no source yet.
+9. **Telemetry.** No custom metrics. "Usage" (API requests, delivery traffic, storage) has its own counters (US-R347).
 10. **Project settings.** As the redesign has them since M10 (`migrations/0058_project_settings.sql`). A project that never chose its languages uses those of the installation.
 11. **Localisation.** Studio interface is English-key with a Danish dictionary. The default content locale is `da`. The redesign says nothing on defaults; `da` as a product default is open. `[CLARIFY]`.
 12. **Studio structure.** The menu bar, overlays, command palette (M5) and the editor (M6) are built. Global settings (M7), Getting started (M5) and Activity (M11) are built too.

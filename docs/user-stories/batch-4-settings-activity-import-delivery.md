@@ -1131,18 +1131,21 @@ Scenario: Export respects the filter
 - PR: resotone 11.
 
 ### US-R347 - See the project's usage
-As a project member, I want to see what the project uses on this installation, so that I know whether it grows.
-- Activity > **Usage** shows "<month> so far" and a period menu: **This month**, **Last month**, **Last 12 months** (E2E).
-- Three tiles: **API requests**, **Delivery traffic**, **Media storage**, each with the figure and the change against the period before (for example "+12% vs November") (E2E).
-- A click on a tile shows its figure per day (per month for 12 months) in the chart, today in gold; hovering a bar shows its value (E2E).
-- The period menu changes the figures and the chart (E2E). [CLARIFY: the prototype's menu has no effect; the behaviour is assumed.]
-- **Export** downloads `usage.csv` for the chosen period (E2E).
-- Text on the page: "Counted by this installation." It says nothing about limits, because there is no such setting (E2E, see US-R386).
-- API requests count delivery calls per project, grouped per day, and count 4xx calls separately or not at all (Integration). [CLARIFY: whether failed calls and preview calls count.]
-- Traffic is the bytes of responses; storage is the bytes in Media at the end of the day (Unit). [CLARIFY: how traffic from the media files is counted, since files may be served by a CDN or storage.]
-- Counters are written without slowing delivery calls (Integration).
-- Usage is read by Admin only (API). [CLARIFY: the use case says "Assumed: Admin".]
-- With no data yet, tiles show 0 and the chart is empty (E2E).
+As a project Admin, I want to see what the project uses on this installation, so that I know whether it grows.
+- Activity has the tabs **What happened** and **Usage** for an Admin of the project. Everybody else sees no tabs, and the API refuses them and every API key (decided 2026-12-31) (API, Unit).
+- **Usage** shows "<month> so far" and a period menu: **This month**, **Last month**, **Last 12 months** (E2E).
+- Three tiles: **API requests**, **Delivery traffic**, **Media storage**, each with the figure (E2E), and the change against the period before, for example "+12% vs November" (Unit). A month that has begun is compared with the same number of days of the month before. With nothing before it there is no percentage (decided 2026-12-31) (Unit).
+- A click on a tile shows its figure per day (per month for 12 months) in the chart, storage too (E2E), today in gold. A bar shows its value on hover and on focus (Unit).
+- The period menu changes the figures and the chart (decided 2026-12-31) (E2E).
+- **Export** downloads `usage.csv` for the chosen period (Unit, API).
+- Text on the page: "Counted by this installation.", and what traffic does not cover. It says nothing about limits, because there is no such setting (Unit, see US-R386).
+- API requests are the delivery calls that were answered, with content or with "nothing new" (304). A call that is refused or fails is not counted, and neither is a call with a preview key (decided 2026-12-31) (Unit).
+- Traffic is the bytes Resotone itself sends for those calls and for the media files it serves itself, Studio's own pictures included. Files that a CDN or the storage serves are not in it, and the page says so (decided 2026-12-31) (Unit).
+- Storage is the bytes in Media at the end of the day, without the bin. Today's is as of now, and a day without a call has it too (decided 2026-12-31) (Unit, Integration).
+- A day is the project's own day, UTC without a time zone (decided 2026-12-31) (Unit, Integration).
+- Counters are written without slowing delivery calls: a call adds to numbers in memory, and asks nothing of the database (Unit). They are written every 30 seconds and when the server stops, several server processes add up, and a write that fails is kept and tried again (Unit, Integration).
+- With no data yet, tiles show 0 and the chart is empty (Unit). A day before the counting began is not shown as 0: the page says from which day it was counted (Unit).
+- Usage is kept for 25 months. It goes with the project, and is not in an export or a copy of it (decided 2026-12-31) (Integration).
 
 ```gherkin
 Scenario: Pick a tile
@@ -1157,12 +1160,12 @@ Scenario: Change period
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Admin (Assumed).
-- API: `GET /api/v1/projects/{project}/usage?period=` and `.csv`. 401, 403, 404, 422 (unknown period).
-- User feedback: tiles and chart skeletons; empty zero state; failure shows "Could not load usage".
+- Role: Admin.
+- API: `GET /api/v1/usage?period=` and `GET /api/v1/usage.csv?period=`, for the project of the request. 400 (unknown period), 401, 403.
+- User feedback: tiles and chart skeletons; empty zero state; failure shows "Could not load usage" with "Try again".
 - Activity: none.
 - Telemetry and errors: `usage.viewed`, `usage.exported`. Sentry only for unexpected errors.
-- Background work: yes, counters are collected in memory or a queue and rolled up per day by a job (no counting inside a delivery request).
+- Background work: yes. Each server process counts in memory and adds what it counted to the day's row every 30 seconds; a crash loses at most those. Once an hour the server writes what each project stores and removes days older than 25 months.
 - PR: resotone 11.
 
 ### US-R348 - See what happened in the organisation
@@ -2107,7 +2110,7 @@ Scenario: Limit shown
 
 **Operations** (rules in `platform-standards.md`)
 - Role: installation administrator.
-- API: part of `GET /api/v1/projects/{project}/usage` (US-R347).
+- API: part of `GET /api/v1/usage` (US-R347).
 - User feedback: limit shown in Usage; refusal texts are defined when the behaviour is decided.
 - Activity: `usage.limit_reached` (if built).
 - Telemetry and errors: `usage.limit.reached` (kind). Sentry only for unexpected errors.
@@ -2191,7 +2194,7 @@ Activity and usage
 33. Where Review and Open go with several items, and who sees which Waiting items. (US-R344) Decided, see the story.
 34. Members count target, the time zone of daily buckets and the permission filtering of counts. (US-R345) Decided, see the story.
 35. Decided, see the story. (US-R346)
-36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347)
+36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347) Decided, see the story.
 
 Import
 37. A "+ New" entry point. (US-R350)

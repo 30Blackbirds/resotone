@@ -1931,6 +1931,29 @@ After the upgrade a project also has the publishes of the last 90 days.
 - An entry is never changed: the table has no policy for update. It is not in a
   [project export](docs/project-export.md), nor in a [copy of a project](docs/project-duplicate.md).
 
+### Usage
+
+What each project uses is in `resonans_app.usage_daily`: a row for each project and day, in the
+project's own time zone. An Admin of the project reads it in Studio, under **Activity > Usage**, at
+`GET /api/v1/usage`, and as a file at `GET /api/v1/usage.csv`. There is no setting for it and no limit.
+
+- **Requests:** delivery calls that were answered, with content or with `304`. Calls that are refused
+  or fail are not counted, nor are calls with a preview key.
+- **Traffic:** the bytes Resotone sent for those calls, and for the files it serves itself at
+  `/_assets/`, also to Studio. What a CDN, a proxy with a cache or Bunny serves is not in it.
+- **Storage:** the bytes of the files in Media, without the bin and without the smaller versions of
+  pictures. The server writes it once an hour and when it starts.
+- **How it is counted:** in memory, so a delivery call does not wait for the database. Each server
+  process adds what it counted to the day's row every 30 seconds and when it is stopped, so several
+  processes add up. A write that fails is kept and tried again; the log has `usage_write_failed`.
+  **A crash, or a stop without `SIGTERM`, loses at most the last 30 seconds**, or what waited if the
+  database was away; when the last write fails, the log has `usage_lost`.
+- **From when:** counting begins with the upgrade. A day before that was not counted, which the page
+  says, and the API answers `null` for it and not `0`.
+- **How long:** 25 months, so that twelve months can be compared with the twelve before.
+- It holds nothing about a person. It goes when the project is purged, and is not in a
+  [project export](docs/project-export.md) or a [copy of a project](docs/project-duplicate.md).
+
 ### Asset storage
 
 | Backend | Selected by | Bytes served by | Survives a restart |

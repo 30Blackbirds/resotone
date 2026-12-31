@@ -61,8 +61,8 @@ removed person has none. The API gives the names of those who are members now as
 
 ## Activity
 
-`components/shell/ActivitySection.vue` is the project's Activity: what happened, what waits, and the
-project's numbers.
+`components/shell/ActivitySection.vue` is the project's Activity: what happened, what waits and the
+project's numbers (`components/activity/ProjectHappened.vue`), and what the project uses.
 
 - `components/activity/ActivityFeed.vue` is the list of rows with its days, menus and **Load older**.
   It knows nothing of a project: it is told how to `load`, which `kinds` and `members` to filter by,
@@ -76,6 +76,9 @@ project's numbers.
   English and Danish.
 - `utils/activity/project.ts` has the places and the kinds of a project's rows, by role.
 - `?overlay=activity&tab=<kind>` opens a project's Activity at one kind, such as `people`.
+- `components/activity/ProjectUsage.vue` is the tab **Usage** (`?overlay=activity&tab=usage`), which
+  only an Admin has. How its figures are said, and the bars, are in `utils/activity/usage.ts`. A
+  figure the server did not count is `null` and never shown as 0.
 - Two more addresses belong to a page, and are taken out again: `?history=<time>` opens History at
   the version the page had then, and `?pages=changed` or `?pages=scheduled` shows only those pages in
   the page tree.

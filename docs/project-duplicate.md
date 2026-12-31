@@ -11,7 +11,7 @@ made it is its Admin. An API key cannot duplicate a project.
 | --- | --- |
 | Always | Components, content types and their fields, lists, tags, global settings, languages, media rules, and the other settings that shape content: the content types in use, the default type, the time zone, the rule for addresses, and Require approval |
 | With **Copy the content too** | Pages, navigations, folders, and the media with their folders and files |
-| Never | Members, API keys, webhooks, preview addresses, every secret, earlier versions, comments and approvals, planned publishing, what is in the bin, redirects, the entries of Activity, the marks in Getting started: the copy starts its own guide |
+| Never | Members, API keys, webhooks, preview addresses, every secret, earlier versions, comments and approvals, planned publishing, what is in the bin, redirects, the entries of Activity, usage, the marks in Getting started: the copy starts its own guide |
 
 - A page is copied as the editor shows it: its draft when it has one, else what is published.
 - Every page arrives as a draft. Nothing in the new project is live until somebody publishes it.

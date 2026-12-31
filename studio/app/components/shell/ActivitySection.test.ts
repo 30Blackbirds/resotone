@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { activity } from '~/test/activity'
-import { plugins, resetNuxt, route, stubNuxt, track } from '~/test/nuxt'
+import { plugins, resetNuxt, route, router, stubNuxt, track } from '~/test/nuxt'
 import { band, person } from '../../../test/fake'
 
 stubNuxt()
@@ -22,6 +22,7 @@ vi.stubGlobal('useResonans', () => ({
   editor: {
     activity: load,
     exportActivity,
+    usage: async () => Promise.reject(new Error('not here')),
     members: async () => [{ id: 'u1', name: person(0).name }],
     mentions: async () => [],
     waiting: async () => Promise.reject(new Error('not here')),
@@ -70,7 +71,7 @@ it('has no Open site without a preview address (US-R340 AC-6)', async () => {
 
 it('has Everyone, Mine and Mentions, and keeps the kind from one to the next (US-R342 AC-1)', async () => {
   const w = await show()
-  expect(w.findAll('[role="tab"]').map((x) => x.text())).toEqual(['Everyone', 'Mine', 'Mentions'])
+  expect(w.findAll('[role="tab"]').map((x) => x.text())).toEqual(['What happened', 'Usage', 'Everyone', 'Mine', 'Mentions'])
   expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ scope: 'everyone' }))
   expect(labels(w)).toEqual(['Member', 'Kind'])
   await w.get('select[aria-label="Member"]').setValue('u1')
@@ -120,4 +121,26 @@ it('opens at the kind the address asks for, when the role has it (US-R340)', asy
   route.query = { tab: 'nothing' }
   await show()
   expect(load.mock.lastCall![0]).not.toMatchObject({ kind: 'nothing' })
+})
+
+it('has the tab Usage for an Admin, with an address of its own (US-R347 AC-1)', async () => {
+  route.query = { overlay: 'activity', tab: 'people' }
+  const w = await show()
+  await tab(w, 'Usage')
+  expect(router.push).toHaveBeenLastCalledWith({ query: { overlay: 'activity', tab: 'usage' } })
+  expect(w.text()).toContain('Could not load usage')
+  expect(w.find('.af').exists()).toBe(false)
+  await tab(w, 'What happened')
+  expect(router.push).toHaveBeenLastCalledWith({ query: { overlay: 'activity', tab: undefined } })
+  expect(w.find('.af').exists()).toBe(true)
+})
+
+it('has no tabs for anybody else, also at the address of Usage (US-R347 AC-1)', async () => {
+  for (const other of ['viewer', 'reviewer', 'editor', 'publisher', 'developer']) {
+    route.query = { overlay: 'activity', tab: 'usage' }
+    role.value = other
+    const w = await show()
+    expect(w.findAll('[role="tab"]').map((x) => x.text()), other).toEqual(['Everyone', 'Mine', 'Mentions'])
+    expect(w.text(), other).not.toContain('Usage')
+  }
 })

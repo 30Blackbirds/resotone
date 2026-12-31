@@ -41,6 +41,7 @@ export type EventName =
   | 'activity.filtered'
   | 'activity.row_opened'
   | 'activity.summary.viewed'
+  | 'usage.viewed'
   | 'activity.waiting.action'
   | 'document.created'
   | 'document.renamed'
