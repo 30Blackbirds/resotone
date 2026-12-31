@@ -39,6 +39,11 @@ describe('what a row says', () => {
     ['project.approval_required_set', { details: { required: false } }, '{who} turned off approval before publishing'],
     ['project.moved', { details: { direction: 'out' } }, '{who} moved the project {thing} to another organisation'],
     ['member.role_changed', { details: { role: 'editor' } }, '{who} changed the role of {thing} to Editor'],
+    ['organisation.member_role_changed', { details: { role: 'admin' } }, '{who} changed the role of {thing} to Admin'],
+    ['organisation.member_role_changed', { details: { role: 'admin', from: 'member' } }, '{who} changed the role of {thing} from Member to Admin'],
+    ['member.added', { target: { id: 'u1' }, details: { role: 'editor' } }, '{who} joined as Editor'],
+    ['organisation.member_added', { target: { id: 'u1' }, details: { role: 'member' } }, '{who} joined as Member'],
+    ['organisation.member_added', { target: { id: 'u2' }, details: { role: 'member' } }, '{who} added {thing} as Member'],
     ['something.new', {}, '{who} changed {thing}'],
   ])('%s with %j: %s', (action, over, text) => {
     expect(said(t, activity(action, over)).text).toBe(text)
@@ -53,6 +58,16 @@ describe('what a row says', () => {
     expect(failed({ status: 500 }, [], 'json')).toBe('Webhook {thing} failed with 500')
     expect(failed({ status: 0 }, [], 'json')).toBe('Webhook {thing} failed with no answer')
     expect(failed({}, [], 'json')).toBe('Webhook {thing} failed')
+  })
+
+  it.each([
+    ['invitation.created', { details: { role: 'admin' } }, '{who} invited {thing}', 'someone as Admin'],
+    ['member.invited', { details: { role: 'editor' } }, '{who} invited {thing}', 'someone as Editor'],
+    ['invitation.accepted', { inviter: 'I' }, '{who} accepted an invitation from {thing}', 'I'],
+    ['invitation.declined', { inviter: 'I' }, '{who} declined an invitation from {thing}', 'I'],
+    ['invitation.declined', {}, '{who} declined an invitation', ''],
+  ])('%s with %j: says the role an invitation gives, and who it is from (US-R348)', (action, { details = {}, ...target }: { details?: object; inviter?: string }, text, thing) => {
+    expect(said(t, activity(action, { details, target: { type: 'invitation', title: '', ...target } }))).toMatchObject({ text, thing })
   })
 
   it('names who did it, also when it was no person, and what has no title', () => {

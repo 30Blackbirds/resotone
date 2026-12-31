@@ -245,6 +245,10 @@ button {
   border-radius: var(--rz-radius-md);
   background: var(--rz-surface);
 }
+/* With short labels beside the values on a narrow screen: Name, Role, URL. */
+.rz-tablebox--short {
+  --gt-table-label-width: 3rem;
+}
 .rz-tablebox > .rz-addrow {
   width: calc(100% - 32px);
   margin: 8px 16px 16px;

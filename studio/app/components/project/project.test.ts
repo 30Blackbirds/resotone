@@ -95,6 +95,15 @@ describe('Delete project', () => {
     expect(endAccess).toHaveBeenCalledOnce()
   })
 
+  it('US-R320 AC-5: Cancel closes it and deletes nothing', async () => {
+    await open()
+    await press('Delete project')
+    await type('Type band to confirm', 'band')
+    await press('Cancel')
+    expect(writes()).toEqual([])
+    expect(endAccess).not.toHaveBeenCalled()
+  })
+
   it('has the focus in the field from the start, before the address is known', async () => {
     answer('GET /api/v1/projects/p1?counts=1', () => new Promise(() => {}))
     await open()

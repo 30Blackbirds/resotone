@@ -32,8 +32,11 @@ function choose(id: string) {
   track('activity.filtered', { by: id })
 }
 
-// Kept from tab to tab, and gone when the overlay is closed.
-const filter = ref({ member: '', kind: '' })
+// Kept from tab to tab, and gone when the overlay is closed. An address can
+// ask for one kind (?tab=).
+const kinds = computed(() => activityKinds(t, ws.role.value))
+const { tab } = useRoute().query
+const filter = ref({ member: '', kind: kinds.value.some((k) => k.value === tab) ? String(tab) : '' })
 const members = ref<Member[]>([])
 onMounted(async () => {
   track('activity.opened')
@@ -41,7 +44,7 @@ onMounted(async () => {
   members.value = await editor.members().catch(() => [])
 })
 const feed = computed(() => ({
-  kinds: activityKinds(t, ws.role.value),
+  kinds: kinds.value,
   zone: zone.value,
   placeOf: (e: ActivityEntry) => placeOf(e, ws.role.value),
   note: t('Each page keeps its full history in the editor'),
@@ -58,7 +61,7 @@ const feed = computed(() => ({
       <GTButton v-if="site" as="a" variant="outlined" raised :href="site.href" target="_blank" rel="noopener noreferrer"><GTIcon name="external-link" size="sm" /> {{ t('Open site') }}</GTButton>
     </GTCluster>
     <WaitingList class="ac__waiting" />
-    <GTTabs :model-value="scope" class="ac__tabs" :tabs="scopes" variant="segment" :aria-label="t('What happened')" @update:model-value="choose">
+    <GTTabs :model-value="scope" class="ac__tabs rz-feedtabs" :tabs="scopes" variant="segment" :aria-label="t('What happened')" @update:model-value="choose">
       <GTTabPanel id="everyone"><ActivityFeed v-model:filter="filter" v-bind="feed" :members="members" :load="(q: ActivityQuery) => editor.activity({ ...q, scope: 'everyone' })" /></GTTabPanel>
       <GTTabPanel id="mine"><ActivityFeed v-model:filter="filter" v-bind="feed" :members="[]" :load="(q: ActivityQuery) => editor.activity({ ...q, scope: 'mine' })" /></GTTabPanel>
       <GTTabPanel id="mentions"><MentionList /></GTTabPanel>
@@ -75,15 +78,6 @@ const feed = computed(() => ({
 /* The heading and the box of each part. */
 .ac :deep(.ac-title) { margin: 0 0 8px; font-size: 15px; font-weight: 600; line-height: 24px; }
 .ac :deep(.ac-box) { border: 1px solid var(--rz-border-strong); border-radius: 6px; background: var(--rz-surface); overflow: hidden; }
-.ac__tabs {
-  --gt-tabs-background: none;
-  --gt-tabs-border: 0;
-  --gt-tabs-active-background: var(--rz-selection-soft);
-  --gt-tabs-active-shadow: 0 0 0 1px var(--rz-ink);
-  font-size: inherit;
-}
-.ac__tabs > :deep(.gt-tabs__list) { width: fit-content; padding: 1px; }
-.ac__tabs > :deep(.gt-tabs__list .gt-tabs__tab) { flex: none; min-height: 28px; padding: 0 12px; }
 /* What waits is first, and beside the rest where there is room for it. */
 @media (min-width: 60rem) {
   .ac { grid-template: 'head head' auto 'feed waiting' auto 'feed pulse' 1fr / minmax(0, 1fr) 320px; }
@@ -91,10 +85,5 @@ const feed = computed(() => ({
   .ac__waiting { grid-area: waiting; }
   .ac__tabs { grid-area: feed; }
   .ac__pulse { grid-area: pulse; align-self: start; }
-}
-/* The menus are beside the tabs, not under them. */
-@media (min-width: 40rem) {
-  .ac__tabs { position: relative; }
-  .ac__tabs :deep(.af__filters) { position: absolute; top: 3px; right: 0; margin: 0; }
 }
 </style>

@@ -31,6 +31,7 @@ vi.stubGlobal('useInvitations', (await import('~/composables/useInvitations')).u
 const components = {
   InvitationsInviteDialog: (await import('~/components/invitations/InviteDialog.vue')).default,
   InvitationsActions: (await import('~/components/invitations/Actions.vue')).default,
+  NuxtLink: { name: 'NuxtLink', props: ['to'], template: '<a><slot /></a>' },
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
 }
 const Page = (await import('./MembersPage.vue')).default
@@ -206,4 +207,11 @@ it('explains the roles to give, and one Studio does not offer only when somebody
   members({ role: 'developer' })
   await open()
   expect(explained()).toEqual(['Viewer', 'Reviewer', 'Editor', 'Publisher', 'Developer', 'Admin'])
+})
+
+it('US-R340: tells who may change members that Activity shows who did what, and leads there', async () => {
+  await open()
+  const link = w.findAllComponents({ name: 'NuxtLink' }).find((l) => l.text() === 'Activity')
+  expect(w.text()).toContain('Activity shows who changed members and roles')
+  expect(link!.props('to')).toEqual({ query: { overlay: 'activity', tab: 'people' } })
 })

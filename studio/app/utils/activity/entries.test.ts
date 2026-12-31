@@ -11,9 +11,11 @@ const days = (ats: string[], zone = ZONE, locale = 'en') =>
 
 it('puts the rows under their days, which begin at midnight in the zone', () => {
   const ats = ['2026-12-24T10:00:00Z', '2026-12-23T23:30:00Z', '2026-12-23T22:30:00Z', '2026-12-21T09:00:00Z', '2026-12-18T09:00:00Z', '2026-12-17T09:00:00Z']
-  expect(days(ats)).toEqual([['Today', 2], ['Yesterday', 1], ['Monday', 1], ['Friday', 1], [expect.stringMatching(/^Thursday,? 17 December 2026$/), 1]])
+  expect(days(ats)).toEqual([['Today', 2], ['Yesterday', 1], [expect.stringMatching(/^Monday,? 21 December$/), 1], [expect.stringMatching(/^Friday,? 18 December$/), 1], [expect.stringMatching(/^Thursday,? 17 December$/), 1]])
   expect(days(ats, 'UTC').slice(0, 2)).toEqual([['Today', 1], ['Yesterday', 2]])
-  expect(days(['2026-12-21T09:00:00Z', '2026-12-01T09:00:00Z'], ZONE, 'da')).toEqual([['Mandag', 1], ['Tirsdag den 1. december 2026', 1]])
+  expect(days(['2026-12-21T09:00:00Z', '2026-12-01T09:00:00Z'], ZONE, 'da')).toEqual([['Mandag 21. december', 1], ['Tirsdag 1. december', 1]])
+  // The year is said when it is another.
+  expect(days(['2025-12-01T09:00:00Z'], ZONE, 'da')).toEqual([['Mandag den 1. december 2025', 1]])
   expect(days([])).toEqual([])
 })
 

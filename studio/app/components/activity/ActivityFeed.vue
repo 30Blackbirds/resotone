@@ -2,7 +2,8 @@
 // Who changed what, newest first and by day (US-R340, US-R342, US-R346). It is
 // told where the rows come from, what they can be filtered by and where each
 // leads, and knows nothing of a project or an organisation. A row leads
-// nowhere, and is text, when `placeOf` has no place for it.
+// nowhere, and is text, when `placeOf` has no place for it; a place without an
+// address is a function that goes there.
 import { GTAlert, GTAvatar, GTButton, GTIcon, GTSelect, GTSkeleton } from '@grundtone/vue'
 import type { RouteLocationRaw } from 'vue-router'
 import ActivitySentence from '~/components/activity/ActivitySentence.vue'
@@ -18,9 +19,11 @@ const props = defineProps<{
   members: Member[]
   /** The time zone the days and the times are in. */
   zone: string
-  placeOf: (e: ActivityEntry) => RouteLocationRaw | undefined
+  placeOf: (e: ActivityEntry) => RouteLocationRaw | (() => void) | undefined
   /** What else to know, after how long the rows are kept. */
   note: string
+  /** The level of the days' headings: one under the heading over the feed. */
+  headingLevel?: 2 | 3
 }>()
 /** What is chosen, for whoever shows the feed in more than one place. */
 const filter = defineModel<{ member: string; kind: string }>('filter', { default: () => ({ member: '', kind: '' }) })
@@ -67,7 +70,11 @@ const kindOptions = computed(() => [{ value: '', label: t('All kinds') }, ...pro
 const days = computed(() =>
   daysOf(t, locale.value, page.value?.entries ?? [], props.zone).map((d) => ({
     ...d,
-    rows: d.entries.map((e) => ({ e, to: props.placeOf(e), time: timeOf(locale.value, e.at, props.zone) })),
+    rows: d.entries.map((e) => {
+      const place = props.placeOf(e)
+      const time = timeOf(locale.value, e.at, props.zone)
+      return typeof place === 'function' ? { e, time, go: place } : { e, time, to: place }
+    }),
   })),
 )
 const kept = computed(() => {
@@ -95,12 +102,13 @@ const opened = (e: ActivityEntry) => track('activity.row_opened', { type: e.targ
         </template>
         <p v-else-if="page && !days.length" class="af__none" role="status">{{ t('Nothing here') }}</p>
         <section v-for="d in busy === 'first' ? [] : days" :key="d.date" :aria-labelledby="`activity-${d.date}`">
-          <h3 :id="`activity-${d.date}`" class="af__day">{{ d.label }}</h3>
+          <component :is="`h${headingLevel ?? 3}`" :id="`activity-${d.date}`" class="af__day">{{ d.label }}</component>
           <ul class="af__rows">
-            <li v-for="{ e, to, time } in d.rows" :key="e.id" class="af__row" :class="{ 'af__row--link': to }">
+            <li v-for="{ e, to, go, time } in d.rows" :key="e.id" class="af__row" :class="{ 'af__row--link': to || go }">
               <span v-if="e.action === 'webhook.failed'" class="af__alert"><GTIcon name="alert-triangle" size="sm" /></span>
-              <GTAvatar v-else class="rz-initials" :initials="initials(e.actor.person?.name ?? '')" size="xs" decorative />
+              <GTAvatar v-else class="rz-initials" :class="{ 'rz-initials--unknown': !e.actor.person && e.actor.type !== 'system' }" :initials="initials(e.actor.person?.name ?? '')" size="xs" decorative />
               <NuxtLink v-if="to" :to="to" class="af__said" @click="opened(e)"><ActivitySentence :entry="e" /></NuxtLink>
+              <button v-else-if="go" type="button" class="af__said" @click="opened(e), go()"><ActivitySentence :entry="e" /></button>
               <span v-else class="af__said"><ActivitySentence :entry="e" /></span>
               <EditorStatusLamp v-if="e.kind === 'pages' && e.target.status" class="af__status" :status="e.target.status" size="md" :schedule="e.target.scheduledAt" />
               <time class="af__time" :datetime="e.at">{{ time }}</time>
@@ -125,14 +133,15 @@ const opened = (e: ActivityEntry) => track('activity.row_opened', { type: e.targ
 .af__box { border: 1px solid var(--rz-border-strong); border-radius: 6px; background: var(--rz-surface); overflow: hidden; }
 .af__day { margin: 0; padding: 0 16px; background: var(--rz-bg-subtle); border-bottom: 1px solid var(--rz-border); font: 400 12px/32px var(--rz-font); color: var(--rz-text-muted); }
 .af__rows { list-style: none; margin: 0; padding: 0; }
-.af__row { position: relative; margin: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; gap: 0 16px; min-height: 40px; padding: 7px 16px; box-sizing: border-box; border-bottom: 1px solid var(--rz-border); }
+.af__row { position: relative; margin: 0; display: grid; grid-template-columns: var(--activity-lead, 40px) minmax(0, 1fr) auto auto; align-items: center; gap: 0 16px; min-height: 40px; padding: 7px 16px; box-sizing: border-box; border-bottom: 1px solid var(--rz-border); }
 .af__box > :last-child .af__row:last-child, .af__box > .af__row:last-child { border-bottom: 0; }
 .af__row--link:hover { background: var(--rz-bg-subtle); }
-.af__said { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.af__said { padding: 0; border: 0; background: none; font: inherit; text-align: start; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+button.af__said { cursor: pointer; }
 /* All of the row is the link. */
-a.af__said::after { content: ''; position: absolute; inset: 0; }
-a.af__said:focus-visible { outline: 0; }
-a.af__said:focus-visible::after { outline: 2px solid var(--rz-focus); outline-offset: -2px; }
+.af__row--link .af__said::after { content: ''; position: absolute; inset: 0; }
+.af__said:focus-visible { outline: 0; }
+.af__said:focus-visible::after { outline: 2px solid var(--rz-focus); outline-offset: -2px; }
 .af__alert { display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border: 1px solid var(--rz-danger); border-radius: 50%; color: var(--rz-danger); }
 .af__status { min-width: 104px; }
 .af__time { grid-column: 4; color: var(--rz-text-muted); font-variant-numeric: tabular-nums; }

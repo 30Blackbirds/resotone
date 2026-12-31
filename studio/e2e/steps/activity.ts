@@ -1,8 +1,11 @@
-// Steps about Activity: what happened, and what waits (US-R340 to US-R344).
+// Steps about Activity: what happened in the project and in the organisation,
+// and what waits (US-R340 to US-R344, US-R348).
 import { expect, type Page } from '@playwright/test'
 import { Given, Then, When } from '../support/fixtures'
+import { SUBJECTS } from '../support/mail'
 import { seed } from '../support/seed'
 import { inTree, subject } from './content'
+import { LINKS } from './accounts'
 import { project } from './globals'
 
 export const activity = (page: Page) => page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Activity' }) })
@@ -46,4 +49,31 @@ Then('no build is waiting', async ({ page }) => {
 Then('the changed page is open in the editor', async ({ page, world }) => {
   await expect(activity(page)).toHaveCount(0)
   await expect(inTree(page, subject(world).title)).toHaveAttribute('aria-current', 'page')
+})
+
+Given('somebody declined my invitation to the organisation', async ({ world }) => {
+  const { org, project: p } = world.workspace('I')
+  const { email } = world.cast.get('someone else')
+  await seed.invite(world.installation, world.session('I'), org, email, p, 'editor')
+  await seed.decline(world.installation, await seed.linkToken(email, SUBJECTS.invitation, LINKS.invitation!.path))
+})
+
+Then('the first row of today says that someone declined my invitation, with no address', async ({ page, world }) => {
+  const today = page.getByRole('region', { name: 'Today', exact: true })
+  await expect(today.getByRole('listitem').first()).toContainText(`Someone declined an invitation from ${world.cast.get('I').name}`)
+  await expect(today).not.toContainText('@')
+})
+
+When('I choose the kind {string} on the organisation\'s page', async ({ page }, kind: string) => {
+  await page.getByRole('combobox', { name: 'Kind', exact: true }).selectOption({ label: kind })
+})
+
+Then('the only row says that I created the project', async ({ page, world }) => {
+  const row = page.getByRole('region', { name: 'Today', exact: true }).getByRole('listitem')
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText(`${world.cast.get('I').name} created the project ${world.workspace('I').project.name}`)
+})
+
+Then('the page has no tabs', async ({ page }) => {
+  await expect(page.getByRole('tab')).toHaveCount(0)
 })

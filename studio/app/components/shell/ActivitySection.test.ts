@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { activity } from '~/test/activity'
-import { plugins, resetNuxt, stubNuxt, track } from '~/test/nuxt'
+import { plugins, resetNuxt, route, stubNuxt, track } from '~/test/nuxt'
 import { band, person } from '../../../test/fake'
 
 stubNuxt()
@@ -89,4 +89,13 @@ it("has the times in the project's time zone, or in one's own when it has none (
   zone = ''
   const own = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(activity().at))
   expect((await show()).get('.af__time').text()).toBe(own)
+})
+
+it('opens at the kind the address asks for, when the role has it (US-R340)', async () => {
+  route.query = { tab: 'people' }
+  await show()
+  expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'people' }))
+  route.query = { tab: 'nothing' }
+  await show()
+  expect(load.mock.lastCall![0]).not.toMatchObject({ kind: 'nothing' })
 })

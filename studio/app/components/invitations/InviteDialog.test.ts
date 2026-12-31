@@ -2,7 +2,7 @@
 // role in each project, never above the inviter's own.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { accounts, plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
 import type { WorkspaceOrg } from '~/utils/workspace'
 import { band, organisation, person } from '../../../test/fake'
 
@@ -137,4 +137,23 @@ it('starts empty each time it opens', async () => {
   await w.setProps({ open: true })
   await flushPromises()
   expect(field<HTMLInputElement>('Email')!.value).toBe('')
+})
+
+describe('on an installation that cannot send email (US-R381 AC-5)', () => {
+  const buttons = () => [...document.body.querySelectorAll('button')].map((b) => b.textContent?.trim())
+  it.each([['the organisation', undefined], ['a project', 'p1']])('says so before anything is made, from %s, and offers no sending', async (_, project) => {
+    accounts.value = { email: false }
+    await open('owner', project)
+    expect(document.body.textContent).toContain('This installation cannot send email. You get a link to send to them yourself.')
+    expect(buttons()).toContain('Create invitation')
+    expect(buttons()).not.toContain('Send invitation')
+    expect(api.createInvitation).not.toHaveBeenCalled()
+  })
+
+  it.each([[{ email: true }], [null]])('says nothing of it when it can, or when that is not known: %j', async (config) => {
+    accounts.value = config
+    await open()
+    expect(document.body.textContent).not.toContain('cannot send email')
+    expect(buttons()).toContain('Send invitation')
+  })
 })

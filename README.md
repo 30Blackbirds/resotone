@@ -1887,7 +1887,8 @@ After the upgrade a project also has the publishes of the last 90 days.
   in a row are one row with a number, and so are files uploaded within ten minutes of each other.
   A person is named by the list of members when it is read, so somebody who left has no name.
 - **In Studio:** **Activity** in the menu bar has the rows, what waits and the project's numbers. A
-  row opens what it is about. It is text when that is gone or the role may not open it.
+  row opens what it is about. It is text when that is gone or the role may not open it. An
+  organisation's own list is the tab **What happened** on its members page.
 - **Next to it:** `GET /api/v1/activity/waiting` has what needs the caller now, such as a build hook
   that failed, and `GET /api/v1/activity/summary` the publishes per day and the size of the project.
   The [API's own description](docs/api/openapi.yaml) has every field.

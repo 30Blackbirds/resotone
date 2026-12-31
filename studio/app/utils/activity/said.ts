@@ -39,6 +39,10 @@ function failed(t: Translate, e: ActivityEntry): string {
   return `${text} ${n > 0 ? t('after publishing {page} and {n} more', { n }) : t('after publishing {page}')}`
 }
 
+/** Whoever accepted an invitation was added by themselves. */
+const added = (t: Translate, { actor, target }: ActivityEntry, role: string) =>
+  actor.person && actor.person.id === target.id ? t('{who} joined as {role}', { role }) : t('{who} added {thing} as {role}', { role })
+
 export const SENTENCES: Readonly<Record<string, Say>> = {
   'document.created': (t) => t('{who} created {thing}'),
   'document.draft_saved': saved,
@@ -132,8 +136,8 @@ export const SENTENCES: Readonly<Record<string, Say>> = {
   'webhook.run': (t) => t('{who} started a build with {thing}'),
   'webhook.failed': failed,
 
-  'member.invited': (t, e) => t('{who} invited someone as {role}', { role: projectRoleLabel(t, e.details.role ?? '') }),
-  'member.added': (t, e) => t('{who} added {thing} as {role}', { role: projectRoleLabel(t, e.details.role ?? '') }),
+  'member.invited': (t) => t('{who} invited {thing}'),
+  'member.added': (t, e) => added(t, e, projectRoleLabel(t, e.details.role ?? '')),
   'member.role_changed': (t, e) => t('{who} changed the role of {thing} to {role}', { role: projectRoleLabel(t, e.details.role ?? '') }),
   'member.disabled': (t) => t('{who} disabled {thing}'),
   'member.enabled': (t) => t('{who} enabled {thing}'),
@@ -145,23 +149,35 @@ export const SENTENCES: Readonly<Record<string, Say>> = {
   'organisation.slug_changed': (t) => t('{who} changed the address of the organisation'),
   'organisation.deleted': (t) => t('{who} deleted the organisation'),
   'organisation.restored': (t) => t('{who} restored the organisation'),
-  'organisation.member_added': (t, e) => t('{who} added {thing} as {role}', { role: orgRoleLabel(t, e.details.role ?? '') }),
-  'organisation.member_role_changed': (t, e) => t('{who} changed the role of {thing} to {role}', { role: orgRoleLabel(t, e.details.role ?? '') }),
+  'organisation.member_added': (t, e) => added(t, e, orgRoleLabel(t, e.details.role ?? '')),
+  'organisation.member_role_changed': (t, e) => {
+    const role = orgRoleLabel(t, e.details.role ?? '')
+    return e.details.from ? t('{who} changed the role of {thing} from {from} to {role}', { from: orgRoleLabel(t, e.details.from), role }) : t('{who} changed the role of {thing} to {role}', { role })
+  },
   'organisation.member_disabled': (t) => t('{who} disabled {thing}'),
   'organisation.member_enabled': (t) => t('{who} enabled {thing}'),
   'organisation.member_removed': (t) => t('{who} removed {thing} from the organisation'),
   'organisation.member_left': (t) => t('{who} left the organisation'),
-  'invitation.created': (t, e) => t('{who} invited someone as {role}', { role: orgRoleLabel(t, e.details.role ?? '') }),
+  'invitation.created': (t) => t('{who} invited {thing}'),
   'invitation.renewed': (t) => t('{who} sent an invitation again'),
   'invitation.revoked': (t) => t('{who} withdrew an invitation'),
-  'invitation.accepted': (t) => t('{who} accepted an invitation'),
-  'invitation.declined': (t) => t('{who} declined an invitation'),
+  'invitation.accepted': (t, e) => (e.target.inviter ? t('{who} accepted an invitation from {thing}') : t('{who} accepted an invitation')),
+  'invitation.declined': (t, e) => (e.target.inviter ? t('{who} declined an invitation from {thing}') : t('{who} declined an invitation')),
   'project.created': (t) => t('{who} created the project {thing}'),
   'project.renamed': (t) => t('{who} renamed the project {thing}'),
   'project.deleted': (t) => t('{who} deleted the project {thing}'),
   'project.restored': (t) => t('{who} restored the project {thing}'),
   'project.purged': (t) => t('{who} deleted the project {thing} permanently'),
   'project.moved': (t, e) => (e.details.direction === 'in' ? t('{who} moved the project {thing} to this organisation') : t('{who} moved the project {thing} to another organisation')),
+}
+
+/** What a row is about. An invitation is about the role it gives when it is
+ *  made, and about who made it when it is answered: the address is not kept. */
+function thingOf(t: Translate, { action, target, details }: ActivityEntry): string {
+  if (target.type === 'person') return target.title || t('someone')
+  if (target.type !== 'invitation') return target.title || t('Untitled')
+  if (!details.role) return target.inviter ?? ''
+  return t('someone as {role}', { role: (action === 'member.invited' ? projectRoleLabel : orgRoleLabel)(t, details.role) })
 }
 
 /** The sentence of a row. A server newer than this Studio can send an action
@@ -172,7 +188,7 @@ export function said(t: Translate, e: ActivityEntry): Said {
   return {
     text: how ? `${text} ${how}` : text,
     who: e.actor.person?.name || (e.actor.type === 'system' ? t('The server') : t('Someone')),
-    thing: e.target.title || (e.target.type === 'person' ? t('someone') : t('Untitled')),
+    thing: thingOf(t, e),
     page: e.pages?.[0]?.title || t('Untitled'),
   }
 }

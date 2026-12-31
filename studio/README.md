@@ -67,10 +67,13 @@ project's numbers.
 - `components/activity/ActivityFeed.vue` is the list of rows with its days, menus and **Load older**.
   It knows nothing of a project: it is told how to `load`, which `kinds` and `members` to filter by,
   the time `zone`, and with `placeOf` where a row leads. A row without a place is text.
+- `components/organisation/WhatHappened.vue` is the same list for an organisation, a tab of its members
+  page (`/organization?tab=activity`). Its days are on the reader's own clock.
 - `utils/activity/said.ts` has one sentence for each action of the server
   (`internal/activity/actions.go`). Its test reads that file, so a new action needs a sentence, in
   English and Danish.
 - `utils/activity/project.ts` has the places and the kinds of a project's rows, by role.
+- `?overlay=activity&tab=<kind>` opens a project's Activity at one kind, such as `people`.
 - Two more addresses belong to a page, and are taken out again: `?history=<time>` opens History at
   the version the page had then, and `?pages=changed` or `?pages=scheduled` shows only those pages in
   the page tree.

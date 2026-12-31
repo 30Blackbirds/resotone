@@ -25,6 +25,8 @@ export interface ActivityEntry {
     subtype?: string
     status?: EditorStatus
     scheduledAt?: string
+    /** Who made an invitation, in an organisation, while they are a member. */
+    inviter?: string
   }
   details: { count?: number; role?: string; comment?: string; field?: string; from?: string; to?: string; type?: string; required?: boolean; status?: number; direction?: string }
   /** The pages a failed webhook told of that still exist. */
@@ -80,13 +82,14 @@ export function nearTime(t: Translate, locale: string, at: string, zone: string,
   return `${written(locale, at, zone, { dateStyle: 'medium' })} ${time}`
 }
 
-/** The rows under their days in the zone: today, yesterday, the
- *  weekday for a week, and then the date. They come newest first. */
+/** The rows under their days in the zone: today, yesterday, and then the
+ *  date, with the year when it is another. They come newest first. */
 export function daysOf(t: Translate, locale: string, entries: ActivityEntry[], zone: string, now = new Date()): Day[] {
   const label = (at: string, date: string) => {
     if (date === dateIn(now, zone)) return t('Today')
     if (date === dateIn(now, zone, -1)) return t('Yesterday')
-    const day = written(locale, at, zone, date > dateIn(now, zone, -7) ? { weekday: 'long' } : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    const year = date.slice(0, 4) === dateIn(now, zone).slice(0, 4) ? undefined : 'numeric'
+    const day = written(locale, at, zone, { weekday: 'long', day: 'numeric', month: 'long', year })
     return day.charAt(0).toLocaleUpperCase(locale) + day.slice(1)
   }
   const out: Day[] = []

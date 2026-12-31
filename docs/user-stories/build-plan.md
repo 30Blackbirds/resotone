@@ -28,7 +28,7 @@ Depends on: 1. Per-project components and field rules, delivery schema endpoint;
 Stories (37): US-R200, US-R201, US-R202, US-R203, US-R204, US-R205, US-R206, US-R208, US-R209, US-R210, US-R212, US-R213, US-R214, US-R218, US-R219, US-R220, US-R221, US-R222, US-R223, US-R224, US-R225, US-R226, US-R227, US-R228, US-R230, US-R231, US-R232, US-R233, US-R234, US-R236, US-R237, US-R243, US-R244, US-R365, US-R366, US-R368, US-R374.
 
 ## M4 — resotone 4: Lists and tags
-Depends on: 3. Lists replace datasources; tags on documents and files. Opening a list from Activity (part of US-R250) comes with M11.
+Depends on: 3. Lists replace datasources; tags on documents and files.
 Stories (14): US-R127, US-R250, US-R251, US-R252, US-R253, US-R254, US-R255, US-R256, US-R257, US-R258, US-R259, US-R260, US-R263, US-R264.
 
 ## M5 — resotone 5: Studio shell
@@ -54,12 +54,12 @@ Stories (22): US-R270, US-R271, US-R272, US-R273, US-R274, US-R275, US-R277, US-
 ## M10 — resotone 10: Project settings
 Depends on: 1, 5. The menu at the left, languages, webhooks with bundled build hooks, API keys, members, import/export, danger zone.
 Stories (20): US-R310, US-R313, US-R314, US-R315, US-R316, US-R317, US-R318, US-R319, US-R320, US-R321, US-R330, US-R331, US-R332, US-R333, US-R334, US-R335, US-R336, US-R337, US-R372, US-R373. US-R372 also takes US-R374's criterion about a site that is still building.
-Built, except what shows in Activity (M11). The stories say which.
+Built.
 
 ## M11 — resotone 11: Activity and usage
 Depends on: 1, 10. Audit table written by every change, usage counters, 90-day clean-up.
 Stories (9): US-R340, US-R341, US-R342, US-R343, US-R344, US-R345, US-R346, US-R347, US-R348. US-R386 is not built: usage is shown without limits.
-Built so far: US-R341, the entries and their clean-up; and the API of US-R340, US-R342 to US-R345, US-R348 and of Load older in US-R346.
+Built, except the CSV export of US-R346 and usage (US-R347).
 
 ## M12 — resotone 12: Getting started and client packages
 Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge. Getting started itself is in M5, with plain `fetch`; here its code uses the packages.

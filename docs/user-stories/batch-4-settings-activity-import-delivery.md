@@ -786,11 +786,11 @@ As an Admin or developer, I want to see a failed call and retry it, so that the 
 - A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (Unit, Integration). The row has the status for Developers and Admins, and the pages the call told of, at most 20, with how many there were.
 - Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (Unit, Integration, and E2E with US-R344). **Retry** is also under **More** on the webhook.
 - **Retry** sends the last call again, with the same id, and says "Build hook sent again" (Unit, API).
-- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). Built in the API. **Run now**, disabling, deleting and a new address clear it too.
-- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration). Built in the API.
+- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). **Run now**, disabling, deleting and a new address clear it too.
+- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration).
 - The Last call lamp is coral until a call succeeds (Unit).
 - Nobody is sent an email about a failure (Integration). Decided.
-- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration). Built in the API. A failed test does not wait.
+- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration). A failed test does not wait.
 
 ```gherkin
 Scenario: Retry a failed build hook
@@ -917,7 +917,7 @@ As a project member, I want a feed of what changed and who did it, so that I kno
 - A row has what is needed to open it: whether the thing still exists, a page's title and status today, and the technical name of a component, a list or a tag (API). Somebody who is no longer a member has no name (API).
 - An API key cannot read the feed or the summary (API). Decided: they name people.
 - Rows are kept 90 days (Integration, US-R341).
-- Members and roles in Project settings tells admins that Activity shows who did what, with a link (E2E).
+- Members and roles in Project settings tells admins that Activity shows who did what, with a link to its rows about people (Unit).
 
 ```gherkin
 Scenario: See a publish
@@ -1167,14 +1167,13 @@ Scenario: Change period
 
 ### US-R348 - See what happened in the organisation
 As an owner or admin of an organisation, I want to see what happened to its projects and its people, so that I can follow what others did.
-- The API is built; the tab is not yet.
 - The organisation's members page has a tab **What happened** next to **Members**; the menu bar stays as it is (E2E).
 - Owners and admins of the organisation see the tab. A member has no tab, and the API refuses them (API, E2E).
-- Rows are grouped by day, newest first. A row has the person's initials, a sentence with the thing it is about in bold, and the time (E2E). The days follow the clock of the person who reads, because an organisation has no time zone (Unit).
+- Rows are grouped by day, newest first. A row has the person's initials, a sentence with the thing it is about in bold, and the time (E2E). The days follow the clock of the person who reads, because an organisation has no time zone (Unit). A project's row opens the project when it is there and the reader can open it (Unit).
 - The list can be filtered by member, and by kind: **Projects**, **People and invitations**, **Organisation** (E2E, API).
-- **Load older** adds a week (E2E).
+- **Load older** adds a week (Unit, API).
 - Under the list: "Kept for 90 days on this installation. What happens inside a project is in its own Activity" (E2E). The number is the installation's own (US-R341).
-- Somebody who was invited is "someone", never an email address (Integration, API). Somebody who declined is "Someone" with "?" in a dashed circle, also when they were signed in (Integration, E2E).
+- Somebody who was invited is "someone", never an email address (Integration, API). An invitation's row has the role it gives, and its answer has who made it, while they are a member; a changed role has the one before (Unit, Integration). Somebody who declined is "Someone" with "?" in a dashed circle, also when they were signed in (Integration, E2E).
 - A project that was deleted, removed for good or moved away is still in the list, with the name it had (Integration).
 - The rows, days and filters are the same parts as in the project's feed (US-R340, US-R342).
 
@@ -1942,7 +1941,7 @@ As a person using an installation without email, I want Studio to say what is no
 - Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
 - With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line (US-R014) (decided 2026-12-25) (E2E).
 - A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator helps from the command line (US-R014).
-- The invitation dialog explains the missing mail and offers no sending (E2E, US-R317).
+- The invitation dialog explains the missing mail before anything is made, in the organisation and in a project, and offers no sending (Unit).
 - The state is read from the server's configuration, not guessed from a failed send (Integration).
 
 ```gherkin

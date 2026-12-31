@@ -172,3 +172,20 @@ it('leaves out a slow answer to an older question', async () => {
   await flushPromises()
   expect(rows(w)).toHaveLength(1)
 })
+
+it('has "?" in a dashed circle for somebody who is not known, and for nobody else (US-R348 AC-7)', async () => {
+  load.mockResolvedValue(answer([activity('invitation.declined', { actor: { type: 'person', person: null }, target: { type: 'invitation', title: '' } }), activity()]))
+  const [unknown, known] = (await show()).findAll('.gt-avatar')
+  expect(unknown!.text()).toBe('?')
+  expect(unknown!.classes()).toContain('rz-initials--unknown')
+  expect(known!.classes()).not.toContain('rz-initials--unknown')
+})
+
+it('goes to a place that has no address with a button', async () => {
+  const go = vi.fn()
+  const w = await show({ placeOf: () => go, headingLevel: 2 })
+  await w.get('button.af__said').trigger('click')
+  expect(go).toHaveBeenCalledOnce()
+  expect(track).toHaveBeenCalledWith('activity.row_opened', expect.anything())
+  expect(w.get('section').attributes('aria-labelledby')).toBe(w.get('h2').attributes('id'))
+})

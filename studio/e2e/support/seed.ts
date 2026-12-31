@@ -106,6 +106,9 @@ export const seed = {
   accept: (inst: Installation, s: Session, token: string) =>
     call(inst, 'POST', `invitation-links/${encodeURIComponent(token)}/accept`, {}, s),
 
+  /** Declines it from its mailed token, signed in or not. */
+  decline: (inst: Installation, token: string) => call(inst, 'POST', `invitation-links/${encodeURIComponent(token)}/decline`),
+
   /** An account with a role in the project, invited and accepted. */
   async member(inst: Installation, s: Session, org: Org, p: Project, a: Actor, role: string): Promise<Session> {
     const member = await seed.account(inst, a)

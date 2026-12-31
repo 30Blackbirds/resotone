@@ -5,7 +5,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { clearRequests, dialogText, manageComponents, refuse, request, stubManage, writes, answer } from '~/test/manage'
-import { plugins, resetNuxt, stubNuxt } from '~/test/nuxt'
+import { activity } from '~/test/activity'
+import { plugins, resetNuxt, route, router, stubNuxt } from '~/test/nuxt'
 import type { OrgInvitation, OrgMember, OrgMemberList } from '~/composables/useResonans'
 import type { WorkspaceOrg } from '~/utils/workspace'
 import { band, organisation, person } from '../../test/fake'
@@ -19,7 +20,8 @@ const P2 = band(1).name
 const [OWNER, ADMIN, MEMBER, INVITED] = [person(0), person(1), person(2), person(3)]
 
 const org = ref<WorkspaceOrg>()
-vi.stubGlobal('useWorkspace', () => ({ org, me: ref({ person: { id: OWNER.email } }), endAccess: vi.fn(), loadMe: vi.fn() }))
+const openProject = vi.fn()
+vi.stubGlobal('useWorkspace', () => ({ org, openProject, me: ref({ person: { id: OWNER.email } }), endAccess: vi.fn(), loadMe: vi.fn() }))
 vi.stubGlobal('useInstallation', () => ({ info: ref(null) }))
 const enabled = ref(true)
 vi.stubGlobal('useAuth', () => ({ enabled }))
@@ -58,6 +60,7 @@ const components = {
   InvitationsInviteDialog: (await import('~/components/invitations/InviteDialog.vue')).default,
   InvitationsActions: (await import('~/components/invitations/Actions.vue')).default,
   InvitationsPassOn: (await import('~/components/invitations/PassOn.vue')).default,
+  OrganisationWhatHappened: (await import('~/components/organisation/WhatHappened.vue')).default,
 }
 const Page = (await import('./organization.vue')).default
 
@@ -357,5 +360,62 @@ describe('disabling and removing', () => {
     expect(page.text()).toContain(`Your account is disabled in ${ORG}.`)
     expect(page.findAll('button')).toEqual([])
     expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('What happened (US-R348)', () => {
+  const FEED = 'GET /api/v1/organisations/o1/activity'
+  const project = (id: string, exists: boolean) => activity('project.renamed', { id, kind: 'projects', target: { type: 'project', id, title: id, exists } })
+  const tabs = () => page.findAll('[role="tab"]').map((x) => x.text())
+  const show = async (role: WorkspaceOrg['role'] = 'owner', more: Partial<WorkspaceOrg> = {}) => {
+    route.query = { tab: 'activity' }
+    await open(role, more)
+  }
+  const asked = () => request.mock.calls.filter(([path]) => path.endsWith('/activity')).map(([, o]) => (o as { query: object }).query)
+  beforeEach(() => answer(FEED, { entries: [project('p1', true), project('p9', true), project('p2', false)], nextCursor: null, timeZone: 'UTC', daysKept: 90 }))
+
+  it.each(['owner', 'admin'] as const)('is a tab beside Members for an %s, and is in the address', async (role) => {
+    await open(role)
+    expect(tabs()).toEqual(['Members', 'What happened'])
+    expect(asked()).toEqual([])
+    await page.findAll('[role="tab"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(router.push).toHaveBeenCalledWith({ query: { tab: 'activity' } })
+    expect(page.get('h1').text()).toBe('What happened')
+    expect(button('Invite member')).toBeUndefined()
+    await page.findAll('[role="tab"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(route.query.tab).toBeUndefined()
+    expect(page.get('h1').text()).toBe('Members')
+  })
+
+  it('is no tab for a member, also at its address, nor when the organisation is disabled', async () => {
+    members({ memberCount: 3 })
+    await show('member')
+    expect([tabs(), page.get('h1').text(), asked()]).toEqual([[], 'Members', []])
+    page.unmount()
+    await show('owner', { disabled: true })
+    expect([tabs(), page.get('h1').text(), asked()]).toEqual([[], 'Members', []])
+  })
+
+  it('asks for days on the reader\'s own clock, and by member and kind', async () => {
+    await show()
+    const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone
+    expect(asked()).toEqual([expect.objectContaining({ timeZone })])
+    const [who, kind] = page.findAll('select')
+    expect(who!.findAll('option').map((o) => o.text())).toEqual(['All members', OWNER.name, ADMIN.name, MEMBER.name])
+    expect(kind!.findAll('option').map((o) => o.text())).toEqual(['All kinds', 'Projects', 'People and invitations', 'Organisation'])
+    await kind!.setValue('people')
+    await flushPromises()
+    expect(asked().at(-1)).toMatchObject({ timeZone, kind: 'people' })
+    expect(page.text()).toContain('Kept for 90 days on this installation. What happens inside a project is in its own Activity')
+  })
+
+  it('leads to a project that is there and that the reader can open', async () => {
+    await show()
+    const links = page.findAll('button.af__said')
+    expect(links).toHaveLength(1)
+    await links[0]!.trigger('click')
+    expect(openProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }))
   })
 })
