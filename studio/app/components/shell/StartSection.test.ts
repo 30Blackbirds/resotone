@@ -84,7 +84,7 @@ describe('step by step (US-R300)', () => {
     expect(w.get('h2').text()).toBe(`Connect a site to ${NAME}`)
     expect(progress(w)).toBe('2 of 8 done')
     expect(w.findAll('.st__steps > li')).toHaveLength(8)
-    expect(w.findAll('.st__lamp').map((l) => l.text())).toEqual(['Done', 'Done', ...Array(6).fill('Not done')])
+    expect(w.findAll('.gt-stepper__dot').map((l) => l.text())).toEqual(['Done', 'Done', ...Array(6).fill('Not done')])
     expect(box(w, 'Create the project').element.disabled).toBe(true)
     expect(track).toHaveBeenCalledWith('getting_started.opened')
   })
@@ -149,6 +149,7 @@ describe('step by step (US-R300)', () => {
     const w = await open()
     await press(w, 'Copy .env')
     expect(w.text()).toContain('Could not copy, select the text')
+    expect(track).not.toHaveBeenCalledWith('getting_started.code_copied', expect.anything())
   })
 
   it('uses the first content type and "home" when nothing is published', async () => {

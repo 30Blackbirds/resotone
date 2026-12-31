@@ -116,8 +116,8 @@ function detail(i: OrgInvitation) {
     <p v-if="!project" class="mp__text">{{ t('Development mode has no sign-in, so there are no members. Every space is open to you.') }}</p>
     <template v-else>
       <InvitationsPassOn v-if="invitations.passOn.value" :invitation="invitations.passOn.value" />
-      <div class="rz-tablebox rz-tablebox--short">
-        <GTTable :columns="columns" :rows="rows" :caption="t('Members and roles')" variant="borderless" density="compact" responsive>
+      <div class="rz-tablebox">
+        <GTTable :columns="columns" :rows="rows" :caption="t('Members and roles')" variant="borderless" density="compact" responsive fit-labels>
           <template #cell-name="{ row }">
             <div class="mp__who">
               <span class="rz-row__tile" aria-hidden="true">{{ (member(row).displayName || member(row).email || '?').slice(0, 1) }}</span>

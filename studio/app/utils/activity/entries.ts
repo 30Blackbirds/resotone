@@ -43,6 +43,12 @@ export interface ActivityPage {
   daysKept: number
 }
 
+/** What the rows are narrowed by; '' is all of them. */
+export interface ActivityFilter {
+  member: string
+  kind: string
+}
+
 /** What narrows the rows, and where the next page of them begins. */
 export interface ActivityQuery {
   member?: string

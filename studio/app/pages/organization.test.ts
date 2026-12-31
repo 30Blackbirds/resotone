@@ -426,6 +426,17 @@ describe('What happened (US-R348)', () => {
     expect(page.text()).toContain('Kept for 90 days on this installation. What happens inside a project is in its own Activity')
   })
 
+  it('narrows nothing in the next organisation', async () => {
+    await show()
+    const kind = () => page.get<HTMLSelectElement>('select[aria-label="Kind"]')
+    await kind().setValue('people')
+    answer('GET /api/v1/organisations/o2/activity', { entries: [], nextCursor: null, timeZone: 'UTC', daysKept: 90 })
+    org.value = { ...org.value!, id: 'o2' }
+    await flushPromises()
+    expect(asked().at(-1)).toMatchObject({ kind: undefined })
+    expect(kind().element.value).toBe('')
+  })
+
   it('has no Export (US-R346)', async () => {
     await show()
     expect(page.find('.af__foot').exists()).toBe(true)
