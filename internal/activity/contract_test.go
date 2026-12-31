@@ -302,6 +302,46 @@ func feedContract(t *testing.T, open func(t *testing.T) rig) {
 		}
 	})
 
+	t.Run("a file has every entry once, whatever is written meanwhile", func(t *testing.T) {
+		f := start(t)
+		page := uuid.New()
+		save := activity.DocumentDraftSaved.In(f.project, page, title, activity.None{})
+		write(t, f, mine, 40*day, save, save)
+		entries := make([]activity.Entry, 1100)
+		for i := range entries {
+			entries[i] = save
+		}
+		write(t, f, mine, day, entries...)
+		write(t, f, theirs, 0, save, tag(f))
+		all := f.rows(f.project)
+		slices.Reverse(all)
+		q := activity.Query{Place: admin(f), Each: true}
+		var got []uuid.UUID
+		var sizes []int
+		for {
+			p := read(t, f, q)
+			sizes = append(sizes, len(p.Rows))
+			for _, g := range p.Rows {
+				if g.Count != 1 {
+					t.Fatalf("%s stands for %d entries", g.Action, g.Count)
+				}
+				got = append(got, g.ID)
+			}
+			if q.Before = p.Next; q.Before == nil {
+				break
+			}
+			if err := f.record(mine, f.project, save, tag(f)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(sizes, []int{500, 500, 104}) {
+			t.Errorf("pages of %v", sizes)
+		}
+		if len(got) != len(all) || !slices.EqualFunc(got, all, func(id uuid.UUID, r activity.Row) bool { return id == r.ID }) {
+			t.Errorf("%d entries are not the %d there were, newest first", len(got), len(all))
+		}
+	})
+
 	t.Run("filters combine", func(t *testing.T) {
 		f := start(t)
 		write(t, f, mine, time.Minute, tag(f))

@@ -118,6 +118,7 @@
     "github.com/30blackbirds/resotone/internal/components": 89,
     "github.com/30blackbirds/resotone/internal/config": 98,
     "github.com/30blackbirds/resotone/internal/content": 50,
+    "github.com/30blackbirds/resotone/internal/csvfile": 100,
     "github.com/30blackbirds/resotone/internal/delivery": 96,
     "github.com/30blackbirds/resotone/internal/deploycheck": 0,
     "github.com/30blackbirds/resotone/internal/duplicate": 38,

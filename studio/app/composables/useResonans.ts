@@ -4,6 +4,7 @@
 
 import type { ActivityPage, ActivityQuery } from '~/utils/activity/entries'
 import type { ActivitySummary, PagesShown } from '~/utils/activity/project'
+import type { Usage, UsagePeriod } from '~/utils/activity/usage'
 import type { DeliveryAccess } from '~/utils/apiKeys'
 import type { ExamplePage, GettingStarted, StepId } from '~/utils/gettingStarted'
 import type { Problem } from '~/utils/components'
@@ -548,6 +549,10 @@ export function useResonans() {
     mentions: () => req<{ comments: Mention[] }>('/api/v1/comments/mentions').then((r) => r.comments),
     waiting: () => req<Waiting>('/api/v1/activity/waiting'),
     activity: (query: ActivityQuery & { scope: 'everyone' | 'mine' }) => req<ActivityPage>('/api/v1/activity', { query }),
+    /** Every row the filters keep, as a file. */
+    exportActivity: (query: ActivityQuery & { scope: 'everyone' | 'mine' }) => req<Blob>('/api/v1/activity.csv', { query, responseType: 'blob' }),
+    usage: (period: UsagePeriod) => req<Usage>('/api/v1/usage', { query: { period } }),
+    exportUsage: (period: UsagePeriod) => req<Blob>('/api/v1/usage.csv', { query: { period }, responseType: 'blob' }),
     activitySummary: () => req<ActivitySummary>('/api/v1/activity/summary'),
     members: () => req<{ members: Member[] }>('/api/v1/members').then((r) => r.members),
   }

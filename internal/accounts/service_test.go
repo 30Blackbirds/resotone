@@ -1123,3 +1123,102 @@ func TestOperatorCheckMail(t *testing.T) {
 		t.Errorf("%d sent, %d queued", len(got), f.mail.count())
 	}
 }
+
+// US-R073 AC-9: the operator's link is the one "Forgot password" mails, and no
+// mail is sent, with a mail server or without. A person with an app still gives
+// a code.
+func TestOperatorPasswordLink(t *testing.T) {
+	ctx := context.Background()
+	const fresh = "a brand new password"
+	for name, opt := range map[string]func(*Deps){
+		"with mail":    func(*Deps) {},
+		"without mail": func(d *Deps) { d.Mail = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, opt)
+			now := f.clock.Now()
+			id := uuid.New()
+			if err := f.store.CreateAccount(ctx, Account{ID: id, Name: mPerson.Name, Email: mPerson.Email, PasswordHash: HashPassword(goodPassword), ConfirmedAt: &now}, now); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.s.SignIn(ctx, "s", mPerson.Email, goodPassword); err != nil {
+				t.Fatal(err)
+			}
+			link := func() string {
+				t.Helper()
+				l, err := f.s.OperatorPasswordLink(ctx, strings.ToUpper(mPerson.Email))
+				token, ok := strings.CutPrefix(l.URL, "https://studio.example.test/reset-password#")
+				if err != nil || !ok || l.Person != id || !l.Expires.Equal(f.clock.Now().Add(time.Hour)) {
+					t.Fatalf("link = %+v, %v", l, err)
+				}
+				return token
+			}
+			first, second := link(), link()
+			wantStatus(t, f.s.ResetPassword(ctx, first, fresh), http.StatusGone)
+			if f.store.live(id) != 1 {
+				t.Error("making a link ended the session")
+			}
+			if err := f.s.ResetPassword(ctx, second, fresh); err != nil {
+				t.Fatal(err)
+			}
+			wantStatus(t, f.s.ResetPassword(ctx, second, fresh), http.StatusGone)
+			if a, _ := f.store.AccountByID(ctx, id); f.store.live(id) != 0 || a.RecoveredAt == nil {
+				t.Errorf("after the reset: %d live sessions, recovered at %v", f.store.live(id), a.RecoveredAt)
+			}
+			if _, err := f.s.SignIn(ctx, "s", mPerson.Email, fresh); err != nil {
+				t.Errorf("the new password = %v", err)
+			}
+			late := link()
+			f.clock.advance(time.Hour)
+			wantStatus(t, f.s.ResetPassword(ctx, late, goodPassword), http.StatusGone)
+			if f.mail.count() != 0 {
+				t.Errorf("%d mails queued", f.mail.count())
+			}
+		})
+	}
+
+	f := newAppFixture(t)
+	l, err := f.s.OperatorPasswordLink(ctx, majaPerson.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.ResetPassword(ctx, l.URL[strings.Index(l.URL, "#")+1:], fresh); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := f.s.SignIn(ctx, "s", majaPerson.Email, fresh); err != nil || e.SignedIn != nil || e.SecondStep == nil {
+		t.Errorf("signing in with an app after the reset = %+v, %v", e, err)
+	}
+}
+
+// US-R073 AC-9: nobody who could not sign in afterwards gets a link.
+func TestOperatorPasswordLinkRefusals(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	link := func(email string) error { _, err := f.s.OperatorPasswordLink(ctx, email); return err }
+	wantStatus(t, link("no address"), http.StatusBadRequest)
+	if err := link(nobodyPerson.Email); !errors.Is(err, errNoAccount) {
+		t.Errorf("nobody = %v", err)
+	}
+	if _, err := f.s.CreateAccount(ctx, "s", NewAccount{Name: uPerson.Name, Email: uPerson.Email, Password: goodPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if err := link(uPerson.Email); !errors.Is(err, ErrUnconfirmed) {
+		t.Errorf("unconfirmed = %v", err)
+	}
+	signed := f.signUp(t, erasedPerson.Email)
+	_ = f.store.update(signed.Person.ID, func(a *Account) error { a.Erased = true; return nil })
+	if err := link(erasedPerson.Email); !errors.Is(err, errNoAccount) {
+		t.Errorf("erased = %v", err)
+	}
+	f.signUp(t, mPerson.Email)
+	boom := errors.New("database down")
+	for _, op := range []string{"AccountByEmail", "IssueLink"} {
+		f.store.failOn = map[string]error{op: boom}
+		if err := link(mPerson.Email); !errors.Is(err, boom) {
+			t.Errorf("%s down = %v", op, err)
+		}
+	}
+	if _, err := New(Deps{}).OperatorPasswordLink(ctx, mPerson.Email); !errors.Is(err, ErrNoDatabase) {
+		t.Errorf("without a database = %v", err)
+	}
+}

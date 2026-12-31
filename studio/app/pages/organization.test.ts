@@ -426,6 +426,12 @@ describe('What happened (US-R348)', () => {
     expect(page.text()).toContain('Kept for 90 days on this installation. What happens inside a project is in its own Activity')
   })
 
+  it('has no Export (US-R346)', async () => {
+    await show()
+    expect(page.find('.af__foot').exists()).toBe(true)
+    expect(button('Export')).toBeUndefined()
+  })
+
   it('leads to a project that is there and that the reader can open', async () => {
     await show()
     const links = page.findAll('button.af__said')

@@ -362,6 +362,7 @@ func (p *project) settings() {
 		p.make(true, c.route, nil, c.body, c.want)
 		p.same(c.route, nil, c.body)
 	}
+	p.make(true, "GET /api/v1/activity.csv", nil, nil, p.named("activity.exported", ""))
 }
 
 func (p *project) keys() {

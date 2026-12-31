@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/30blackbirds/resotone/internal/csvfile"
 )
 
 // MaxCSVBytes is the largest file Import reads (US-R256).
@@ -67,12 +69,6 @@ type File struct {
 	Rows      []Row
 }
 
-// formulaStart are the first characters a spreadsheet reads as a formula.
-const formulaStart = "=+-@\t\r"
-
-// byteOrderMark starts a UTF-8 file. Excel reads letters such as those of Danish wrong without it.
-const byteOrderMark = "\uFEFF"
-
 // ParseCSV reads an import file: UTF-8, comma or semicolon separated (whichever
 // the header uses; Danish Excel writes semicolons), a header with "value" and
 // one column per language. A column is one of the known languages whatever its
@@ -87,7 +83,7 @@ func ParseCSV(r io.Reader, known []string) (File, error) {
 	if len(data) > MaxCSVBytes {
 		return File{}, ErrTooLarge
 	}
-	data = bytes.TrimPrefix(data, []byte(byteOrderMark))
+	data = bytes.TrimPrefix(data, []byte(csvfile.ByteOrderMark))
 	if !utf8.Valid(data) {
 		return File{}, &CSVError{Msg: "the file is not UTF-8; save it as CSV UTF-8"}
 	}
@@ -130,7 +126,7 @@ func ParseCSV(r io.Reader, known []string) (File, error) {
 
 // readRow reads one row and says what is wrong with it by itself.
 func readRow(rec, languages []string) Row {
-	row := Row{Value: unescape(rec[0]), Names: map[string]string{}}
+	row := Row{Value: csvfile.Unescape(rec[0]), Names: map[string]string{}}
 	if len(rec) != len(languages)+1 {
 		row.Problem = &Problem{Code: "cells", Message: fmt.Sprintf("the row has %d cells and the header has %d", len(rec), len(languages)+1)}
 		return row
@@ -144,7 +140,7 @@ func readRow(rec, languages []string) Row {
 		row.Problem = &Problem{Code: "value", Message: fmt.Sprintf("the value is over %d characters or holds control characters", maxValue)}
 	}
 	for i, loc := range languages {
-		n := unescape(rec[i+1])
+		n := csvfile.Unescape(rec[i+1])
 		if n == "" {
 			continue
 		}
@@ -207,49 +203,21 @@ func language(column string, known []string) string {
 }
 
 // WriteCSV writes entries with a value column and a name column per language,
-// in order. A cell a spreadsheet would run as a formula is escaped with a
-// leading apostrophe (US-R257).
+// in order (US-R257).
 func WriteCSV(w io.Writer, entries []Entry, locales []string) error {
-	if _, err := io.WriteString(w, byteOrderMark); err != nil {
-		return err
-	}
-	cw := csv.NewWriter(w)
-	if err := cw.Write(append([]string{ValueColumn}, locales...)); err != nil {
+	out, err := csvfile.NewWriter(w, append([]string{ValueColumn}, locales...)...)
+	if err != nil {
 		return err
 	}
 	row := make([]string, len(locales)+1)
 	for _, e := range entries {
-		row[0] = escape(e.Value)
+		row[0] = e.Value
 		for i, loc := range locales {
-			row[i+1] = escape(e.Names[loc])
+			row[i+1] = e.Names[loc]
 		}
-		if err := cw.Write(row); err != nil {
+		if err := out.Write(row...); err != nil {
 			return err
 		}
 	}
-	cw.Flush()
-	return cw.Error()
-}
-
-// isFormula reports whether s starts as a formula does, behind the apostrophes
-// it may have: those are escaped too, so that one of them can be taken away.
-func isFormula(s string) bool {
-	s = strings.TrimLeft(s, "'")
-	return s != "" && strings.ContainsRune(formulaStart, rune(s[0]))
-}
-
-func escape(s string) string {
-	if isFormula(s) {
-		return "'" + s
-	}
-	return s
-}
-
-// unescape undoes escape, so Export then Import gives the same list.
-func unescape(s string) string {
-	s = strings.TrimSpace(s)
-	if strings.HasPrefix(s, "'") && isFormula(s) {
-		return s[1:]
-	}
-	return s
+	return out.Flush()
 }

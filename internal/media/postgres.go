@@ -193,6 +193,18 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
+// Stored implements Store.
+func (s *PostgresStore) Stored(ctx context.Context, tenantID uuid.UUID) (files int, bytes int64, err error) {
+	err = s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `select count(*), coalesce(sum(size_bytes), 0)::bigint from resonans_app.assets
+			where tenant_id = $1 and deleted_at is null`, tenantID).Scan(&files, &bytes); err != nil {
+			return fmt.Errorf("media: read what is stored: %w", err)
+		}
+		return nil
+	})
+	return files, bytes, err
+}
+
 func (s *PostgresStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (Page, error) {
 	page := Page{Assets: make([]Asset, 0)}
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {

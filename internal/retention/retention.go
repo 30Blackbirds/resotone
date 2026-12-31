@@ -13,7 +13,8 @@
 // The age of each counts from its own deleted_at. Documents and files of a
 // deleted project are not swept one by one: they go with the project.
 //
-// The entries of Activity have a retention period of their own (Activity).
+// The entries of Activity have a retention period of their own (Activity), and
+// so have the days of usage (Usage).
 package retention
 
 import (

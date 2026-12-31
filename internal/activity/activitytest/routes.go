@@ -119,6 +119,7 @@ var Routes = map[string]Writes{
 	"PUT /api/v1/settings/preview":                                actions(activity.ProjectPreviewAddressesSet),
 	"PUT /api/v1/settings/preview-addresses":                      actions(activity.ProjectPreviewAddressesSet),
 	"PUT /api/v1/settings/approval":                               actions(activity.ProjectApprovalRequiredSet),
+	"GET /api/v1/activity.csv":                                    actions(activity.ActivityExported),
 	"POST /api/v1/exports":                                        onPostgres(activity.ProjectExported),
 	"POST /api/v1/api-keys":                                       actions(activity.APIKeyCreated),
 	"DELETE /api/v1/api-keys/{id}":                                actions(activity.APIKeyRevoked),

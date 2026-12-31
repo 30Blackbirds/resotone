@@ -56,6 +56,8 @@ const settingsOf = (e: ActivityEntry): SettingsPageId | undefined => {
     case 'invitation':
       return 'members'
     case 'project':
+      // A file of these rows: there is nowhere else to see it.
+      if (e.action === 'activity.exported') return undefined
       return SETTINGS_OF[e.action] ?? 'project'
   }
 }

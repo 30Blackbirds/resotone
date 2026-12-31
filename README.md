@@ -240,7 +240,7 @@ whether the server starts at all:
 | `DATABASE_URL` | yes | Postgres DSN. Unset in production the server exits: the in-memory store loses content *and* does not enforce tenant isolation. |
 | `EDITOR_URL` → `RESONANS_EDITOR_URL`, `NUXT_EDITOR_URL` | yes, **https** with mail | Where the editor is, as browsers reach it. Mailed links point there, so with mail on the server exits in production unless it is `https`. |
 | `EDITOR_SESSION_SECRET` → `NUXT_EDITOR_SESSION_SECRET` | yes | Seals the editor's session cookie. At least 32 characters, or the editor refuses every sign-in. |
-| `RESONANS_SMTP_HOST` + `RESONANS_MAIL_FROM` | for mail | Without a mail server Resotone sends none: people sign in with a password only, nobody can create an account or reset a password, and an invitation's link is shown to its sender. Once a host is set, every mail setting must be right or the server exits. See [Accounts and mail](#accounts-and-mail). |
+| `RESONANS_SMTP_HOST` + `RESONANS_MAIL_FROM` | for mail | Without a mail server Resotone sends none: people sign in with a password only, nobody can create an account or reset a password by themselves, and an invitation's link is shown to its sender. The operator makes [the first owner](#the-first-owner-without-mail) and helps after a forgotten password from the command line. Once a host is set, every mail setting must be right or the server exits. See [Accounts and mail](#accounts-and-mail). |
 | `RESONANS_JWT_ISSUER` + `RESONANS_JWKS_URL` | only for single sign-on; both, and **https** | Optional single sign-on. Either one missing and the server exits rather than exposing the editor API to an unauthenticated header. In production both must be `https`, because the JWKS is the trust anchor — over plain http anyone on the path can substitute the signing keys. `RESONANS_ALLOW_INSECURE_JWKS=1` waives it deliberately, and every boot then logs the URL. |
 | `RESONANS_JWT_AUDIENCE` | yes, with the two above | The `aud` your provider puts in Resotone's access tokens. Without it the server exits: it would otherwise accept a token minted for any other service at the same provider. |
 | `RESONANS_TENANT_MODE` + `RESONANS_TENANT_ID` | for one organisation | `single` with a UUID serves one tenant and never reads a tenant claim. Default `multi` reads the tenant from `RESONANS_TENANT_CLAIM` (`org`). |
@@ -621,7 +621,16 @@ it stores users and assigns roles itself. The decisions are in
   they offer to send it again. An answer there is also given before Resotone looks for the
   account, so its time says nothing either.
 - **Without a mail server** a person who forgot their password is asked to contact the
-  administrator, with the support address when there is one.
+  administrator, with the support address when there is one. The operator then makes a link
+  to choose a new one and sends it to them:
+
+  ```bash
+  docker compose run --rm api admin password-link --email <address>
+  ```
+
+  It is the link that **Forgot password** mails: it works once, for an hour, and using it
+  ends every session. Somebody with an app still gives a code. The account must be a
+  confirmed Resotone account; a password of a single sign-on provider is changed there.
 - **Studio's Help menu and colours.** Documentation, What's new and Report a problem
   point at the pages of `RESONANS_SOURCE_URL` when it is a GitHub repository; set
   `RESONANS_DOCS_URL`, `RESONANS_CHANGELOG_URL` or `RESONANS_ISSUES_URL` to move one,
@@ -1015,6 +1024,27 @@ docker compose run --rm api admin org-create --name "Agency" --slug agency --sub
 docker compose run --rm api admin project-create --org agency --name "Site" [--id <tenant-uuid>]
 ```
 
+#### The first owner without mail
+
+With neither mail nor single sign-on nobody can sign up, so the operator invites the first
+owner:
+
+1. Set `EDITOR_URL` to where Studio is, as browsers reach it. The link points there.
+2. Create the organisation: `docker compose run --rm api admin org-create --name "Agency" --slug agency`
+3. Make the link: `docker compose run --rm api admin invite --org agency --email <address> --role owner`
+4. Send it to the person. They open it, choose a name and a password, and are signed in as
+   the owner. From there they create projects and invite others in Studio, which shows them
+   each invitation's link to pass on.
+
+The link works once, for 14 days. If it is lost, run `invite` again with `--replace`: it
+makes a new link, and the earlier one stops working. `--role` also takes `admin` and
+`member`, and the command works the same with a mail server, but never sends a mail.
+
+`invite` and `password-link` print their link in the terminal and nowhere else. Whoever
+holds it can use it, so send it privately. Where Docker sends the output of containers to a
+log service, use `docker compose exec api /app/resotone admin ...` in place of
+`docker compose run --rm api admin ...`: that output stays in your terminal.
+
 **How much can be created.** So that a loop or a hostile caller cannot fill the database, the
 server stops at a number, answers `409` and names the limit. Set your own with these; lowering
 one takes nothing away, it only refuses the next:
@@ -1029,6 +1059,7 @@ one takes nothing away, it only refuses the next:
 `project-create --id` adopts an existing tenant id, which is how content written before
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
+`invite` and `password-link` (see [the first owner without mail](#the-first-owner-without-mail)),
 `access-compare` (see [Upgrading](#upgrading)), `org-rename`, `org-owner`, `org-deleted` (the
 deleted organisations and when they were deleted), `org-restore`, `org-purge`,
 `org-remove-member`, `project-move`
@@ -1886,6 +1917,11 @@ After the upgrade a project also has the publishes of the last 90 days.
   has none, so the request names one. Weeks with nothing are skipped. One person's saves of a page
   in a row are one row with a number, and so are files uploaded within ten minutes of each other.
   A person is named by the list of members when it is read, so somebody who left has no name.
+- **As a file:** `GET /api/v1/activity.csv`, for Admins of the project, takes the filters of the feed
+  and has every entry that is kept, one to a line: `time`, `person`, `action`, `type`, `name` and
+  `status`. It holds no more than the feed shows an Admin. It is read and sent 500 entries at a time,
+  so it has no limit and needs no memory for its size. An export that fails on the way is broken off,
+  never a file that looks whole. It writes the entry `activity.exported`.
 - **In Studio:** **Activity** in the menu bar has the rows, what waits and the project's numbers. A
   row opens what it is about. It is text when that is gone or the role may not open it. An
   organisation's own list is the tab **What happened** on its members page.
@@ -1894,6 +1930,29 @@ After the upgrade a project also has the publishes of the last 90 days.
   The [API's own description](docs/api/openapi.yaml) has every field.
 - An entry is never changed: the table has no policy for update. It is not in a
   [project export](docs/project-export.md), nor in a [copy of a project](docs/project-duplicate.md).
+
+### Usage
+
+What each project uses is in `resonans_app.usage_daily`: a row for each project and day, in the
+project's own time zone. An Admin of the project reads it in Studio, under **Activity > Usage**, at
+`GET /api/v1/usage`, and as a file at `GET /api/v1/usage.csv`. There is no setting for it and no limit.
+
+- **Requests:** delivery calls that were answered, with content or with `304`. Calls that are refused
+  or fail are not counted, nor are calls with a preview key.
+- **Traffic:** the bytes Resotone sent for those calls, and for the files it serves itself at
+  `/_assets/`, also to Studio. What a CDN, a proxy with a cache or Bunny serves is not in it.
+- **Storage:** the bytes of the files in Media, without the bin and without the smaller versions of
+  pictures. The server writes it once an hour and when it starts.
+- **How it is counted:** in memory, so a delivery call does not wait for the database. Each server
+  process adds what it counted to the day's row every 30 seconds and when it is stopped, so several
+  processes add up. A write that fails is kept and tried again; the log has `usage_write_failed`.
+  **A crash, or a stop without `SIGTERM`, loses at most the last 30 seconds**, or what waited if the
+  database was away; when the last write fails, the log has `usage_lost`.
+- **From when:** counting begins with the upgrade. A day before that was not counted, which the page
+  says, and the API answers `null` for it and not `0`.
+- **How long:** 25 months, so that twelve months can be compared with the twelve before.
+- It holds nothing about a person. It goes when the project is purged, and is not in a
+  [project export](docs/project-export.md) or a [copy of a project](docs/project-duplicate.md).
 
 ### Asset storage
 

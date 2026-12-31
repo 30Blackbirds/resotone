@@ -109,8 +109,8 @@ func (m *memStore) PendingEmail(_ context.Context, person uuid.UUID, now time.Ti
 func (m *memStore) IssueLink(_ context.Context, l Link, _ time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.fail != nil {
-		return m.fail
+	if err := m.err("IssueLink"); err != nil {
+		return err
 	}
 	for _, o := range m.links {
 		if o.Person == l.Person && o.Purpose == l.Purpose {

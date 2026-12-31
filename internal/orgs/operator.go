@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -186,6 +187,43 @@ func (t *txn) makeOwner(org uuid.UUID, id auth.Identity) error {
 // when the last owner left).
 func (s *Store) OperatorSetOwner(ctx context.Context, org uuid.UUID, id auth.Identity) error {
 	return s.inTx(ctx, func(t *txn) error { return t.makeOwner(org, id) })
+}
+
+// OperatorInvite invites an address to a live organisation, under the rules of
+// CreateInvitation but with nobody as the inviter, so the operator can give an
+// organisation its first owner before anybody has an account. With replace it
+// takes the place of the open invitation to the address, if there is one, and
+// keeps its project roles.
+func (s *Store) OperatorInvite(ctx context.Context, org uuid.UUID, email, orgRole string, replace bool) (Invitation, error) {
+	email, role, err := invitee(email, orgRole)
+	if err != nil {
+		return Invitation{}, err
+	}
+	var out Invitation
+	err = s.inTx(ctx, func(t *txn) error {
+		if err := t.lockLiveOrg(org); err != nil {
+			return err
+		}
+		var grants []Grant
+		var replaced *Invitation
+		if replace {
+			old, err := t.lockInvitation(`i.org_id = $1 and i.email = $2 and `+openInvitation, org, email)
+			if err == nil {
+				old, err = t.revoke(old)
+				grants = slices.DeleteFunc(slices.Clone(old.Grants), func(g Grant) bool { return g.Gone })
+				replaced = &old
+			}
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+		}
+		out, err = t.newInvitation(org, email, role, nil, DefaultInvitationDays, grants, replaced)
+		if errors.Is(err, errAlreadyInvited) {
+			return fmt.Errorf("%w; --replace makes a new link and ends the earlier one", err)
+		}
+		return err
+	})
+	return out, err
 }
 
 // OperatorRenameOrg renames an organisation and, optionally, changes its

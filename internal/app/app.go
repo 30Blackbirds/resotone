@@ -466,6 +466,11 @@ func Run(ctx context.Context) error {
 		}()
 	}
 
+	// What each project uses is counted in memory and written now and then. The
+	// last write is after the server has answered every call.
+	usage := newUsage(pool, orgStore, settingsStore, mediaSvc, logger)
+	defer usage.run(ctx)()
+
 	// Scheduled publishes (US-R133) run in this process like the dispatcher;
 	// the store makes each one run once across processes.
 	if ed, ok := store.(content.Editorial); ok {
@@ -507,6 +512,7 @@ func Run(ctx context.Context) error {
 		Comments:           commentStore,
 		Activity:           entries,
 		ActivityDays:       cfg.ActivityRetentionDays,
+		Usage:              usage.store,
 		GettingStarted:     guideStore,
 		Schemas:            registries,
 		Components:         componentSvc,
@@ -549,6 +555,7 @@ func Run(ctx context.Context) error {
 		DefaultLocale:           cfg.DefaultLocale,
 		Languages:               languages,
 		Projects:                projectGate(orgStore),
+		Used:                    usage.delivered,
 		Logger:                  logger,
 	})
 
@@ -557,7 +564,7 @@ func Run(ctx context.Context) error {
 	mux.Handle("/delivery/", deliveryRouter)
 
 	if assetServer != nil {
-		mux.Handle("GET "+media.AssetPath+"{key...}", assetServer)
+		mux.Handle("GET "+media.AssetPath+"{key...}", usage.files(assetServer))
 		logger.Info("asset_route_mounted", "path", media.AssetPath)
 	}
 	// Visual-editing bridge script (public, no tenant data).

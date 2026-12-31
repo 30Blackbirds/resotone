@@ -68,7 +68,10 @@ type Deps struct {
 	// Projects answers whether a project was deleted; a deleted project's
 	// content is 404 everywhere. nil serves every project (no database).
 	Projects ProjectGate
-	Logger   *slog.Logger
+	// Used is told of each call that was answered (US-R347), and of the bytes
+	// sent for it. nil: nobody counts.
+	Used   func(project uuid.UUID, sent int64)
+	Logger *slog.Logger
 }
 
 // ProjectGate reports whether a project was deleted, or is still being copied
@@ -118,13 +121,14 @@ type Handlers struct {
 	projects      ProjectGate
 	previewSecret []byte
 	languages     func(ctx context.Context, project uuid.UUID) (settings.Languages, error)
+	used          func(project uuid.UUID, sent int64)
 	log           *slog.Logger
 }
 
 // NewRouter builds the delivery handler: published-only read routes wrapped in
 // the service-auth middleware (which resolves the tenant onto the context).
 func NewRouter(d Deps) http.Handler {
-	h := &Handlers{store: d.Store, schemas: d.Schemas, assets: d.Assets, projects: d.Projects, previewSecret: []byte(d.PreviewSecret), languages: d.Languages, log: d.Logger}
+	h := &Handlers{store: d.Store, schemas: d.Schemas, assets: d.Assets, projects: d.Projects, previewSecret: []byte(d.PreviewSecret), languages: d.Languages, used: d.Used, log: d.Logger}
 	if h.languages == nil {
 		only := settings.Only(cmp.Or(d.DefaultLocale, DefaultLocale))
 		h.languages = func(context.Context, uuid.UUID) (settings.Languages, error) { return only, nil }
@@ -154,7 +158,7 @@ func NewRouter(d Deps) http.Handler {
 	authenticate := auth.ServiceMiddleware(auth.ServiceOptions{
 		Keys: d.Keys, WrongKeys: d.WrongKeys, TrustHeaderWithoutToken: d.TrustHeaderWithoutToken, Logger: d.Logger,
 	})
-	return counted(uncached(authenticate(h.gate(h.withRegistry(observability.Routes(mux))))))
+	return counted(uncached(authenticate(h.gate(h.withRegistry(h.measured(observability.Routes(mux)))))))
 }
 
 // uncached keeps every answer, refusals included, out of caches, and says which
@@ -173,6 +177,26 @@ func counted(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		observability.DeliveryRequest(r.Context())
 		next.ServeHTTP(w, r)
+	})
+}
+
+// measured tells h.used of the calls that count as use of the project: those
+// that were answered with content, or with 304. What is refused or fails does
+// not count, and neither does a preview, which only a preview key is given.
+func (h *Handlers) measured(next http.Handler) http.Handler {
+	if h.used == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		status, sent := observability.Sent(next, w, r)
+		if (status/100 != 2 && status != http.StatusNotModified) || mayPreview(r) {
+			return
+		}
+		if actor, ok := auth.ActorFromContext(r.Context()); ok {
+			if project, err := uuid.Parse(actor.Tenant); err == nil {
+				h.used(project, sent)
+			}
+		}
 	})
 }
 

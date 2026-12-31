@@ -297,7 +297,7 @@ var leftOut = map[string][]string{
 // archive at all.
 var notExported = []string{
 	"activity", "api_keys", "document_comments", "document_reviews", "getting_started", "getting_started_dismissed", "invitations", "person_legacy_users", "project_jobs", "storage_deletions",
-	"user_roles", "users", "webhook_deliveries", "webhook_events", "webhook_targets",
+	"usage_daily", "user_roles", "users", "webhook_deliveries", "webhook_events", "webhook_targets",
 }
 
 func TestEveryColumnIsExportedOrLeftOutOnPurpose(t *testing.T) {

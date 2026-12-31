@@ -7,6 +7,10 @@ import { plugins, resetNuxt, stubNuxt, track } from '~/test/nuxt'
 import type { ActivityEntry, ActivityPage, ActivityQuery } from '~/utils/activity/entries'
 import { album, band, person } from '../../../test/fake'
 
+const toast = vi.hoisted(() => ({ error: vi.fn() }))
+vi.mock('@grundtone/vue', async (real) => ({ ...(await real<object>()), useToast: () => toast }))
+const downloadBlob = vi.hoisted(() => vi.fn())
+vi.mock('@grundtone/utils', async (real) => ({ ...(await real<object>()), downloadBlob }))
 stubNuxt()
 const ActivityFeed = (await import('./ActivityFeed.vue')).default
 const EditorStatusLamp = (await import('../editor/StatusLamp.vue')).default
@@ -40,6 +44,7 @@ const press = async (w: Shown, name: string) => {
 }
 beforeEach(() => {
   resetNuxt()
+  vi.clearAllMocks()
   document.body.innerHTML = ''
   load.mockReset().mockResolvedValue(answer([activity()]))
 })
@@ -147,6 +152,38 @@ it('says so when the installation keeps every row (US-R346 AC-2)', async () => {
   const foot = (await show()).get('.af__foot').text()
   expect(foot).toContain('This installation keeps every row')
   expect(foot).toContain('That is everything')
+})
+
+it('exports what is chosen as activity.csv, with a spinner while it is made (US-R346 AC-3, AC-4)', async () => {
+  let done = (_: Blob) => {}
+  const exportFile = vi.fn((_: ActivityQuery) => new Promise<Blob>((r) => (done = r)))
+  const w = await show({ exportFile, filter: { member: 'u1', kind: 'media' } })
+  await press(w, 'Export')
+  const button = w.findAll('.af__foot button').at(-1)!
+  expect(button.attributes('aria-busy')).toBe('true')
+  expect(exportFile.mock.calls).toEqual([[{ member: 'u1', kind: 'media' }]])
+  const file = new Blob(['time'])
+  done(file)
+  await flushPromises()
+  expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(file, 'activity.csv')
+  expect(button.attributes('aria-busy')).not.toBe('true')
+})
+
+it('says so when the export fails, and can be asked again (US-R346)', async () => {
+  const exportFile = vi.fn<() => Promise<Blob>>().mockRejectedValue(new Error('broken off'))
+  const w = await show({ exportFile })
+  await press(w, 'Export')
+  expect(toast.error).toHaveBeenCalledWith('Export failed. We could not reach Resotone. Try again in a moment.')
+  expect(downloadBlob).not.toHaveBeenCalled()
+  expect(rows(w)).toHaveLength(1)
+  await press(w, 'Export')
+  expect(exportFile).toHaveBeenCalledTimes(2)
+})
+
+it('has no Export where there is none, or nothing to export (US-R346 AC-5)', async () => {
+  expect((await show()).get('.af__foot').text()).not.toContain('Export')
+  load.mockResolvedValue(answer([]))
+  expect((await show({ exportFile: vi.fn() })).get('.af__foot').text()).not.toContain('Export')
 })
 
 it('shows rows in outline while it loads, says when it could not, and tries again', async () => {

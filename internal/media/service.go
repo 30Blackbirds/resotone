@@ -291,6 +291,11 @@ func (s *Service) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (P
 	return s.store.List(ctx, tenantID, f)
 }
 
+// Stored is how many files the project has outside the bin, and their bytes.
+func (s *Service) Stored(ctx context.Context, tenantID uuid.UUID) (files int, bytes int64, err error) {
+	return s.store.Stored(ctx, tenantID)
+}
+
 // Update changes a file's details. Moving it to a folder that does not exist
 // is ErrFolderNotFound.
 func (s *Service) Update(ctx context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error) {
@@ -472,6 +477,13 @@ func CopyKey(key string, to, id uuid.UUID) string {
 		name = "-" + strings.ReplaceAll(name, "/", "_")
 	}
 	return to.String() + "/" + id.String() + name
+}
+
+// KeyProject is the project whose file is at key, or uuid.Nil.
+func KeyProject(key string) uuid.UUID {
+	project, _, _ := strings.Cut(key, "/")
+	id, _ := uuid.Parse(project)
+	return id
 }
 
 // KeyID is the id in a key of storageKey's, or uuid.Nil.

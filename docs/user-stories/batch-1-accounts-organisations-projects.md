@@ -439,9 +439,10 @@ Scenario: Two organisations, two roles
 As an installation operator, I want Studio to behave sensibly when the installation cannot send mail, so that people are not left waiting for a mail that never comes.
 - Sign-in links, confirmation, reset and invitations depend on mail (Integration).
 - When mail is not configured the sign-in link button is hidden and the screens that need mail explain that the administrator must set up email (assumed) (E2E).
-- The operator can still create an organisation owner and projects through the command line without mail (US-R073) (Integration).
+- The operator can still create an organisation owner and projects through the command line without mail: an organisation, then an invitation link as its owner to pass on (US-R073) (Integration).
 - Without mail nobody can create an account by themselves, and an inviter gets the invitation link to pass on (decided 2026-12-25).
 - Studio shows an invitation's link once, to copy, when no mail was sent (US-R035) (assumed).
+- A person who forgot their password gets back in with a link the operator makes on the command line and passes on (US-R073) (Integration).
 
 ```gherkin
 Scenario: No mail configured
@@ -1022,7 +1023,7 @@ Scenario: Withdraw
 - Role: org `admin`.
 - API: `GET /api/v1/organisations/{id}/invitations`, `DELETE /api/v1/organisations/{id}/invitations/{invitationId}`; `409` accepted. Sending again: `POST /api/v1/organisations/{id}/invitations` with `replaces`; `409` `invitation_closed`, `403` `other_projects`.
 - User feedback: status chip changes at once.
-- Activity: `invitation.revoked`, `invitation.renewed`.
+- Activity: `invitation.revoked`, `invitation.renewed` (with the role before and now, when it is another one).
 - Telemetry and errors: same names.
 - Background work: no.
 - PR: resotone 1.
@@ -1958,6 +1959,9 @@ As an operator, I want commands for organisations, owners and projects, so that 
 - Removing the last owner needs an explicit recovery flag (US-R033) (Integration).
 - Unknown project or organisation exits non-zero and changes nothing; failures roll back (Integration).
 - The operator cannot, through the API, read content or act as a member without being one; database access itself is outside this model (API).
+- `invite` prints the link of an invitation to an organisation for an address and a role, owner included, and sends no mail. The invitation is the one Studio makes, with the same limits and refusals, and lasts 14 days. An address with an open invitation is refused, unless the operator asks to replace it: the new link keeps its project roles and the earlier one stops working (Integration).
+- `password-link` prints the link that "Forgot password" mails, for a confirmed Resotone account, and sends no mail. It works once, for an hour, and has the same effect on sessions and on the second sign-in step. An unknown, erased or unconfirmed account is refused (Unit, Integration).
+- A link goes to the operator's terminal only, with how long it lasts and that whoever holds it can use it. The database keeps its hash, and the log says what was done without the link or the address. Neither command runs when nobody has set where Studio is (Unit, Integration).
 
 ```gherkin
 Scenario: Idempotent organisation
@@ -1970,7 +1974,7 @@ Scenario: Idempotent organisation
 - Role: operator.
 - API: none (command line).
 - User feedback: printed result and exit status.
-- Activity: the same entries as the same change in Studio (`organisation.created`, `project.moved`, `project.restored` and so on), made by the server and with no person.
+- Activity: the same entries as the same change in Studio (`organisation.created`, `project.moved`, `project.restored` and so on), made by the server and with no person. A link to choose a new password writes none, as a mailed one.
 - Telemetry and errors: none beyond logs.
 - Background work: no.
 - PR: resotone 1.

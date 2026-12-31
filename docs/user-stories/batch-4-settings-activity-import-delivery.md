@@ -1103,11 +1103,11 @@ As a project member, I want to read further back and keep a file, so that I can 
 - **Load older** adds the week before the oldest week shown (Unit). In the API a week with nothing is skipped, and a week with more than 500 entries goes on in the next page with nothing lost or shown twice (Unit, Integration).
 - With nothing older the button is gone and the feed says "That is all we keep", or "That is everything" on an installation that keeps every row. Under the feed stands for how many days rows are kept (Unit).
 - **Export** downloads `activity.csv` (E2E).
-- The export follows the active filters and covers the 90 days, not only the loaded rows (API). [CLARIFY: assumed in the use case.]
-- Export is allowed for Admin only (API). [CLARIFY: use case says "Assumed: Admin for export".]
-- CSV columns: time, actor, action, target type, target label, and status where relevant (Unit). [CLARIFY: columns.]
-- Cells that start with =, +, - or @ are escaped so a spreadsheet does not run them (Unit).
-- A big export is created as a download without freezing the page (Integration). [CLARIFY: limit and whether it needs a job.]
+- The export follows the member, the kind and the tab, **Everyone** or **Mine**, and has every row that is kept, not only the loaded ones (decided 2026-12-31) (API). **Mentions** is a list of comments and has no Export (Unit).
+- Export is for an Admin of the project only, and an API key is refused (decided 2026-12-31) (API). Studio shows the button to nobody else, and the organisation's **What happened** has none (Unit).
+- The columns are `time`, `person`, `action`, `type`, `name` and `status`. The time is ISO 8601 with the offset of the project's time zone. The person is called as in the feed, "Someone" after they left, with "(with an API key)" or "(by schedule)" when it was not by hand; there is no email address. The action is its name in the list, such as `document.published`. The status is a page's today, and what a failed webhook was answered. Rows that the feed shows as one, such as saves in a row, are a line each. The file is in English in every language, and holds nothing the feed does not show an Admin (decided 2026-12-31) (Unit).
+- Cells that start with =, +, - or @, a tab or a carriage return are escaped so a spreadsheet does not run them (Unit).
+- A big export is sent as it is read, without a job and without a limit: every row once, also when rows are written meanwhile, and one that fails on the way is a failed download and never half a file (decided 2026-12-31) (Integration, API).
 
 ```gherkin
 Scenario: Load older
@@ -1123,26 +1123,29 @@ Scenario: Export respects the filter
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer to load older; Admin to export.
-- API: cursor paging on `GET /api/v1/activity`, whose answer has the number of days kept; `GET /api/v1/activity.csv` (not built). 401, 403.
-- User feedback: button spinner; "Export ready" or the browser download; nothing older shows the limit text.
-- Activity: `activity.exported`.
+- API: cursor paging on `GET /api/v1/activity`, whose answer has the number of days kept; `GET /api/v1/activity.csv` with the same `scope`, `kind` and `member`. 401, 403.
+- User feedback: button spinner; the browser's download; "Export failed" with the reason; nothing older shows the limit text.
+- Activity: `activity.exported`, for Admins, written before the file is sent.
 - Telemetry and errors: `activity.exported` (row count bucket). Sentry only for unexpected errors.
-- Background work: no (stream), unless the limit needs a job.
+- Background work: no (stream).
 - PR: resotone 11.
 
 ### US-R347 - See the project's usage
-As a project member, I want to see what the project uses on this installation, so that I know whether it grows.
-- Activity > **Usage** shows "<month> so far" and a period menu: **This month**, **Last month**, **Last 12 months** (E2E).
-- Three tiles: **API requests**, **Delivery traffic**, **Media storage**, each with the figure and the change against the period before (for example "+12% vs November") (E2E).
-- A click on a tile shows its figure per day (per month for 12 months) in the chart, today in gold; hovering a bar shows its value (E2E).
-- The period menu changes the figures and the chart (E2E). [CLARIFY: the prototype's menu has no effect; the behaviour is assumed.]
-- **Export** downloads `usage.csv` for the chosen period (E2E).
-- Text on the page: "Counted by this installation." It says nothing about limits, because there is no such setting (E2E, see US-R386).
-- API requests count delivery calls per project, grouped per day, and count 4xx calls separately or not at all (Integration). [CLARIFY: whether failed calls and preview calls count.]
-- Traffic is the bytes of responses; storage is the bytes in Media at the end of the day (Unit). [CLARIFY: how traffic from the media files is counted, since files may be served by a CDN or storage.]
-- Counters are written without slowing delivery calls (Integration).
-- Usage is read by Admin only (API). [CLARIFY: the use case says "Assumed: Admin".]
-- With no data yet, tiles show 0 and the chart is empty (E2E).
+As a project Admin, I want to see what the project uses on this installation, so that I know whether it grows.
+- Activity has the tabs **What happened** and **Usage** for an Admin of the project. Everybody else sees no tabs, and the API refuses them and every API key (decided 2026-12-31) (API, Unit).
+- **Usage** shows "<month> so far" and a period menu: **This month**, **Last month**, **Last 12 months** (E2E).
+- Three tiles: **API requests**, **Delivery traffic**, **Media storage**, each with the figure (E2E), and the change against the period before, for example "+12% vs November" (Unit). A month that has begun is compared with the same number of days of the month before. With nothing before it there is no percentage (decided 2026-12-31) (Unit).
+- A click on a tile shows its figure per day (per month for 12 months) in the chart, storage too (E2E), today in gold. A bar shows its value on hover and on focus (Unit).
+- The period menu changes the figures and the chart (decided 2026-12-31) (E2E).
+- **Export** downloads `usage.csv` for the chosen period (Unit, API).
+- Text on the page: "Counted by this installation.", and what traffic does not cover. It says nothing about limits, because there is no such setting (Unit, see US-R386).
+- API requests are the delivery calls that were answered, with content or with "nothing new" (304). A call that is refused or fails is not counted, and neither is a call with a preview key (decided 2026-12-31) (Unit).
+- Traffic is the bytes Resotone itself sends for those calls and for the media files it serves itself, Studio's own pictures included. Files that a CDN or the storage serves are not in it, and the page says so (decided 2026-12-31) (Unit).
+- Storage is the bytes in Media at the end of the day, without the bin. Today's is as of now, and a day without a call has it too (decided 2026-12-31) (Unit, Integration).
+- A day is the project's own day, UTC without a time zone (decided 2026-12-31) (Unit, Integration).
+- Counters are written without slowing delivery calls: a call adds to numbers in memory, and asks nothing of the database (Unit). They are written every 30 seconds and when the server stops, several server processes add up, and a write that fails is kept and tried again (Unit, Integration).
+- With no data yet, tiles show 0 and the chart is empty (Unit). A day before the counting began is not shown as 0: the page says from which day it was counted (Unit).
+- Usage is kept for 25 months. It goes with the project, and is not in an export or a copy of it (decided 2026-12-31) (Integration).
 
 ```gherkin
 Scenario: Pick a tile
@@ -1157,12 +1160,12 @@ Scenario: Change period
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Admin (Assumed).
-- API: `GET /api/v1/projects/{project}/usage?period=` and `.csv`. 401, 403, 404, 422 (unknown period).
-- User feedback: tiles and chart skeletons; empty zero state; failure shows "Could not load usage".
+- Role: Admin.
+- API: `GET /api/v1/usage?period=` and `GET /api/v1/usage.csv?period=`, for the project of the request. 400 (unknown period), 401, 403.
+- User feedback: tiles and chart skeletons; empty zero state; failure shows "Could not load usage" with "Try again".
 - Activity: none.
 - Telemetry and errors: `usage.viewed`, `usage.exported`. Sentry only for unexpected errors.
-- Background work: yes, counters are collected in memory or a queue and rolled up per day by a job (no counting inside a delivery request).
+- Background work: yes. Each server process counts in memory and adds what it counted to the day's row every 30 seconds; a crash loses at most those. Once an hour the server writes what each project stores and removes days older than 25 months.
 - PR: resotone 11.
 
 ### US-R348 - See what happened in the organisation
@@ -1937,10 +1940,10 @@ Scenario: Bad sender
 
 ### US-R381 - Studio behaves without email
 As a person using an installation without email, I want Studio to say what is not possible, so that I do not wait for a mail that never comes.
-- Password sign-in works with no SMTP (E2E, API).
+- Password sign-in works with no SMTP (Integration).
 - Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
-- With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line (US-R014) (decided 2026-12-25) (E2E).
-- A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator helps from the command line (US-R014).
+- With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line, with an invitation link to pass on (US-R014, US-R073) (decided 2026-12-25) (E2E, Integration).
+- A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator makes a link to choose a new one on the command line (US-R073) (Integration).
 - The invitation dialog explains the missing mail before anything is made, in the organisation and in a project, and offers no sending. An open invitation in the members tables has **Make a new link** instead of "Send again", and shows the link to pass on (Unit).
 - The state is read from the server's configuration, not guessed from a failed send (Integration).
 
@@ -2107,7 +2110,7 @@ Scenario: Limit shown
 
 **Operations** (rules in `platform-standards.md`)
 - Role: installation administrator.
-- API: part of `GET /api/v1/projects/{project}/usage` (US-R347).
+- API: part of `GET /api/v1/usage` (US-R347).
 - User feedback: limit shown in Usage; refusal texts are defined when the behaviour is decided.
 - Activity: `usage.limit_reached` (if built).
 - Telemetry and errors: `usage.limit.reached` (kind). Sentry only for unexpected errors.
@@ -2190,8 +2193,8 @@ Activity and usage
 32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343) Decided, see the story.
 33. Where Review and Open go with several items, and who sees which Waiting items. (US-R344) Decided, see the story.
 34. Members count target, the time zone of daily buckets and the permission filtering of counts. (US-R345) Decided, see the story.
-35. Export: Admin only, columns, size limit and job. (US-R346)
-36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347)
+35. Decided, see the story. (US-R346)
+36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347) Decided, see the story.
 
 Import
 37. A "+ New" entry point. (US-R350)

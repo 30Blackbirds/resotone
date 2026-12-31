@@ -74,7 +74,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 
 **Gaps.**
 - Most log lines are snake_case (`user_role_set`), not `domain.action`. The stories use `domain.action`. Either rename in code as each story is built, or keep the log line names and map them. `[CLARIFY: one naming rule]`.
-- "Usage" in Activity (API requests, delivery traffic, media storage) needs counters that do not exist (M11).
+- "Usage" in Activity (API requests, delivery traffic, media storage) is counted in memory and kept by day in `resonans_app.usage_daily` (`migrations/0063_usage.sql`, `internal/activity/usage.go`).
 
 ---
 
@@ -84,7 +84,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 - Every change a person can see in Activity writes one audit entry, in the same database transaction as the change. Entry name `domain.action` (for example `document.published`, `apikey.revoked`, `member.role_changed`). All names are in one list, `internal/activity/actions.go`, with who may see each and which details it may have.
 - An entry holds: project or organisation id, actor (Resotone user id, never email or name, and whether it was a person, an API key, a schedule or the system), name, target kind and id, the title at that moment, time, and a small set of safe details (for example the new role). No document content, no field values, no secrets, no file bytes. A failed webhook is an entry with a status.
 - Entries are product data owned by the project, separate from telemetry and logs. Retention for the feed is 90 days, or `RESONANS_ACTIVITY_RETENTION_DAYS`. Export to CSV is for project admins.
-- Reads are not audited, except exporting a person's data and exporting the project.
+- Reads are not audited, except exporting a person's data, the project and its activity.
 - Actions by a person with an organisation role are written under the project they acted in. What happens to an organisation, its members, its invitations, and to a project as a whole (created, renamed, deleted, restored, purged, moved) is an entry of the organisation, for its owners and admins, and is never in a project's feed.
 
 **Measured.**
@@ -251,7 +251,7 @@ The delivery API is read-only and serves published documents. A preview key also
 **Gaps and conflicts with this rule (measured).**
 - The default locale is `da`, not a neutral choice.
 - Example code lives under `examples/` and names no real site. The demo content of `resotone seed` and the help text name no company or real person; unit tests check both (`internal/seed`, `cmd/resotone`).
-- Installation settings that the redesign needs and the code lacks: a map from a provider's claim to organisations, and usage limits. `[CLARIFY]` per story where it matters. Default for usage limits: none unless the administrator sets them.
+- Installation settings that the redesign needs and the code lacks: a map from a provider's claim to organisations. `[CLARIFY]` per story where it matters. Usage limits are not built (US-R386, decided).
 - Single-tenant mode (`RESONANS_TENANT_MODE=single`) is one project in one organisation: the server creates the project at boot when it is missing, and ignores the project header.
 
 ---
@@ -335,12 +335,12 @@ For the reader of this file. Each one is a decision or a piece of work, not a fi
 1. **Naming of projects.** Organisations, projects and memberships are built (M1). Columns, settings and headers from before still say `tenant` or `org` (`tenant_id`, `RESONANS_TENANT_MODE`, `X-Scope-OrgID`), and "org" in `X-Scope-OrgID` means the project.
 2. **Sign-in with a provider.** Resotone's own accounts, mail and sign-in limits are built (M2), beside single sign-on. A map from a provider's groups to organisations is not.
 3. **Components.** Components are stored per project in the database (M3) and lists are built (M4). The delivered JSON still uses `_type`, the field type is still `blocks`, and Studio still has a `blocks` page; the Components screen is M8.
-4. **Activity.** Every change writes its entry, kept for 90 days. The API has the feed and Studio shows it; the CSV export is not built yet.
+4. **Activity.** Every change writes its entry, kept for 90 days. The API has the feed and Studio shows it; an Admin exports it as CSV.
 5. **Webhooks.** As the redesign has them since M10: build hooks bundled within one minute, Run now, and kinds. A failed call writes an entry, which Activity shows.
 6. **Import.** No importer exists (M13).
 7. **Error shape.** Only the newer routes have a stable `code`, and no route has a request id. The stories ask for error codes and references.
 8. **Naming of events.** Most log events are snake_case; stories use `domain.action`.
-9. **Telemetry.** No custom metrics, so "Usage" (API requests, delivery traffic, storage) has no source yet.
+9. **Telemetry.** No custom metrics. "Usage" (API requests, delivery traffic, storage) has its own counters (US-R347).
 10. **Project settings.** As the redesign has them since M10 (`migrations/0058_project_settings.sql`). A project that never chose its languages uses those of the installation.
 11. **Localisation.** Studio interface is English-key with a Danish dictionary. The default content locale is `da`. The redesign says nothing on defaults; `da` as a product default is open. `[CLARIFY]`.
 12. **Studio structure.** The menu bar, overlays, command palette (M5) and the editor (M6) are built. Global settings (M7), Getting started (M5) and Activity (M11) are built too.

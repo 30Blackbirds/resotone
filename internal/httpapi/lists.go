@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/csvfile"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/settings"
 )
@@ -410,7 +411,7 @@ func (h *Handlers) exportList(w http.ResponseWriter, r *http.Request) {
 		h.listErr(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Type", csvfile.ContentType)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name + ".csv"}))
 	w.WriteHeader(http.StatusOK)
 	if err := lists.WriteCSV(w, entries, locales); err != nil && h.log != nil {

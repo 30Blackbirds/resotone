@@ -624,3 +624,44 @@ func TestNoFolderStore(t *testing.T) {
 
 // onlyStore hides the memory store's folder methods.
 type onlyStore struct{ Store }
+
+// storedContract is what both stores answer about the bytes in Media: those of
+// the project, without the bin.
+func storedContract(t *testing.T, s Store) {
+	t.Helper()
+	ctx, tenant := context.Background(), uuid.New()
+	want := func(wantFiles int, wantBytes int64) {
+		t.Helper()
+		if files, bytes, err := s.Stored(ctx, tenant); err != nil || files != wantFiles || bytes != wantBytes {
+			t.Errorf("stored = %d files, %d bytes, %v; want %d and %d", files, bytes, err, wantFiles, wantBytes)
+		}
+	}
+	add := func(project uuid.UUID, size int64) uuid.UUID {
+		t.Helper()
+		a, err := s.Create(ctx, project, Asset{Kind: KindFile, StorageKey: project.String() + "/" + uuid.NewString(), Filename: "rider.pdf", Mime: "application/pdf", SizeBytes: size})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	want(0, 0)
+	first := add(tenant, 3<<30)
+	add(tenant, 5)
+	add(uuid.New(), 100)
+	want(2, 3<<30+5)
+	if _, err := s.SoftDelete(ctx, tenant, first); err != nil {
+		t.Fatal(err)
+	}
+	want(1, 5)
+}
+
+func TestStoredInMemory(t *testing.T) { storedContract(t, NewMemoryStore()) }
+
+func TestKeyProject(t *testing.T) {
+	project := uuid.New()
+	for key, want := range map[string]uuid.UUID{project.String() + "/x.png": project, "t/x.png": uuid.Nil, "": uuid.Nil} {
+		if got := KeyProject(key); got != want {
+			t.Errorf("KeyProject(%q) = %v", key, got)
+		}
+	}
+}

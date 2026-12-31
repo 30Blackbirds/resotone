@@ -206,6 +206,10 @@ func (failingMedia) List(context.Context, uuid.UUID, media.ListFilter) (media.Pa
 	return media.Page{}, errStoreDown
 }
 
+func (failingMedia) Stored(context.Context, uuid.UUID) (int, int64, error) {
+	return 0, 0, errStoreDown
+}
+
 func (failingMedia) Update(context.Context, uuid.UUID, uuid.UUID, media.Patch) (media.Asset, error) {
 	return media.Asset{}, errStoreDown
 }
@@ -462,6 +466,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		UserAdmin:      failingUsers{},
 		Comments:       failingComments{},
 		Activity:       failingActivity{},
+		Usage:          failingUsage{},
 		GettingStarted: failingGuide{},
 		Keys:           failingKeys{},
 		Invitations:    failingInvitations{},
@@ -560,8 +565,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 154 {
-		t.Fatalf("checked %d store routes, want 154 (160 routes, 6 not walked here)", checked)
+	if checked != 157 {
+		t.Fatalf("checked %d store routes, want 157 (163 routes, 6 not walked here)", checked)
 	}
 }
 

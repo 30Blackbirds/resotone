@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/accounts"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/mail"
@@ -30,6 +31,7 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 	t.Setenv("RESONANS_TENANT_ID", "")
 	t.Setenv("RESONANS_TENANT_MODE", "")
 	t.Setenv("RESONANS_SMTP_HOST", "")
+	t.Setenv("RESONANS_EDITOR_URL", "https://studio.example.test")
 	ctx := context.Background()
 	p := uuid.NewString()
 	const iss = "https://idp.example"
@@ -49,6 +51,12 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"org-owner", AdminOptions{Org: "a", Issuer: iss}, "--sub is required"},
 		{"org-owner", AdminOptions{}, "--org is required"},
 		{"org-remove-member", AdminOptions{Org: "a", Issuer: iss, Sub: "s"}, "connect db"},
+		{"invite", AdminOptions{}, "--org is required"},
+		{"invite", AdminOptions{Org: "a"}, "--email is required"},
+		{"invite", AdminOptions{Org: "a", Email: "no address"}, "--email is required"},
+		{"invite", AdminOptions{Org: "a", Email: testfake.Person(0).Email}, "--role is required"},
+		{"invite", AdminOptions{Org: "a", Email: testfake.Person(0).Email, Role: "editor"}, "--role is required"},
+		{"invite", AdminOptions{Org: "a", Email: testfake.Person(0).Email, Role: "owner"}, "connect db"},
 		{"org-deleted", AdminOptions{}, "connect db"},
 		{"org-restore", AdminOptions{}, "--org is required"},
 		{"org-restore", AdminOptions{Org: "a"}, "connect db"},
@@ -69,6 +77,8 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"project-purge", AdminOptions{Project: p}, "connect db"},
 		{"person-erase", AdminOptions{Issuer: iss}, "--sub is required"},
 		{"person-erase", AdminOptions{Issuer: iss, Sub: "s"}, "connect db"},
+		{"password-link", AdminOptions{}, "--email is required"},
+		{"password-link", AdminOptions{Email: testfake.Person(0).Email}, "connect db"},
 		{"person-remove-app", AdminOptions{Email: " "}, "--email is required"},
 		{"person-remove-app", AdminOptions{Email: testfake.Person(0).Email}, "connect db"},
 		{"mail-check", AdminOptions{}, "--to is required"},
@@ -77,6 +87,17 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 	} {
 		if err := Admin(ctx, c.cmd, c.o); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s %+v = %v, want %q", c.cmd, c.o, err, c.want)
+		}
+	}
+}
+
+// US-R073 AC-10: no link is made when nobody has set where Studio is.
+func TestAdminLinksNeedStudiosAddress(t *testing.T) {
+	cfg := &config.Config{Accounts: config.Accounts{EditorURL: "http://localhost:3000", EditorURLDefaulted: true}}
+	for _, cmd := range []string{"invite", "password-link"} {
+		o := AdminOptions{Org: "a", Email: testfake.Person(0).Email, Role: "owner"}
+		if err := checkAdmin(cmd, &o, cfg); err == nil || !strings.Contains(err.Error(), "RESONANS_EDITOR_URL") {
+			t.Errorf("%s = %v", cmd, err)
 		}
 	}
 }
@@ -104,6 +125,9 @@ func TestProjectGateKeepsANilStoreNil(t *testing.T) {
 	}
 }
 
+// linkEnds is when the links of fakeOperator end.
+var linkEnds = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
 // fakeOperator records the calls and fails the ones named in fail.
 type fakeOperator struct {
 	calls     []string
@@ -116,6 +140,8 @@ type fakeOperator struct {
 	email     string
 	moved     orgs.Move
 	compared  orgs.AccessComparison
+	role      string
+	replace   bool
 }
 
 func (f *fakeOperator) do(name string) error {
@@ -148,6 +174,20 @@ func (f *fakeOperator) OperatorRenameOrg(context.Context, uuid.UUID, string, str
 
 func (f *fakeOperator) OperatorSetOwner(context.Context, uuid.UUID, auth.Identity) error {
 	return f.do("SetOwner")
+}
+
+func (f *fakeOperator) OperatorInvite(_ context.Context, _ uuid.UUID, email, role string, replace bool) (orgs.Invitation, error) {
+	f.email, f.role, f.replace = email, role, replace
+	return orgs.Invitation{ID: uuid.New(), OrgRole: role, Link: "tok", ExpiresAt: linkEnds}, f.do("Invite")
+}
+
+func (f *fakeOperator) InvitationURL(token string) string {
+	return "https://studio.example.test/invite#" + token
+}
+
+func (f *fakeOperator) OperatorPasswordLink(_ context.Context, email string) (accounts.OperatorLink, error) {
+	f.email = email
+	return accounts.OperatorLink{Person: uuid.New(), URL: "https://studio.example.test/reset-password#tok", Expires: linkEnds}, f.do("PasswordLink")
 }
 
 func (f *fakeOperator) OperatorDeletedOrganisations(context.Context) ([]orgs.Organisation, error) {
@@ -229,6 +269,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"org-create", []string{"CreateOrg"}},
 		{"org-rename", []string{"OrgRef", "RenameOrg"}},
 		{"org-owner", []string{"OrgRef", "SetOwner"}},
+		{"invite", []string{"OrgRef", "Invite"}},
 		{"org-deleted", []string{"DeletedOrganisations"}},
 		{"org-restore", []string{"OrgRef", "RestoreOrg"}},
 		{"org-purge", []string{"OrgRef", "PurgeOrg"}},
@@ -240,6 +281,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"project-restore", []string{"RestoreProject"}},
 		{"project-purge", []string{"PurgeProject"}},
 		{"person-erase", []string{"ErasePerson"}},
+		{"password-link", []string{"PasswordLink"}},
 		{"person-remove-app", []string{"RemoveApp"}},
 		{"mail-check", []string{"CheckMail"}},
 	} {
@@ -361,6 +403,32 @@ func TestAdminListsDeletedOrganisations(t *testing.T) {
 	}
 	if strings.Contains(log, o.Name) {
 		t.Errorf("the log has the name: %s", log)
+	}
+}
+
+// US-R073 AC-10: a link is printed for the operator with how long it
+// lasts, and neither it nor the address is in the log.
+func TestAdminPrintsLinksAndDoesNotLogThem(t *testing.T) {
+	who := testfake.Person(0).Email
+	for cmd, want := range map[string][]string{
+		"invite":        {"https://studio.example.test/invite#tok", "for 14 days: until 2026-01-02T03:04:05Z"},
+		"password-link": {"https://studio.example.test/reset-password#tok", "for 1 hour: until 2026-01-02T03:04:05Z"},
+	} {
+		f := &fakeOperator{}
+		out, log, err := printed(f, cmd, AdminOptions{Org: "acme", Email: who, Role: "owner", Replace: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, rest, _ := strings.Cut(out, "\n")
+		if first != want[0] || !strings.Contains(rest, want[1]) || !strings.Contains(rest, "Whoever holds the link can use it") {
+			t.Errorf("%s printed %q", cmd, out)
+		}
+		if !strings.Contains(log, "created_by_operator") || strings.Contains(log, "tok") || strings.Contains(log, who) {
+			t.Errorf("%s logged %s", cmd, log)
+		}
+		if f.email != who || (cmd == "invite" && (f.role != "owner" || !f.replace)) {
+			t.Errorf("%s got %q, %q, %t", cmd, f.email, f.role, f.replace)
+		}
 	}
 }
 

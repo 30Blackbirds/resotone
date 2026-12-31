@@ -53,6 +53,10 @@ describe('a row leads to', () => {
     expect(to('apikey.created', target('api_key'), null)).toBeDefined() // development mode
   })
 
+  it('nowhere for an export of Activity itself', () => {
+    expect(to('activity.exported', target('project'))).toBeUndefined()
+  })
+
   it('nowhere for a folder of pages, which has no page of its own', () => {
     expect(to('folder.created', target('folder'))).toBeUndefined()
   })

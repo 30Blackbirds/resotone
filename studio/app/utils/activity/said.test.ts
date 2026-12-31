@@ -61,6 +61,8 @@ describe('what a row says', () => {
   })
 
   it.each([
+    ['invitation.renewed', {}, '{who} sent an invitation again', ''],
+    ['invitation.renewed', { details: { role: 'owner', from: 'member' } }, '{who} sent an invitation again, now as Owner', 'someone as Owner'],
     ['invitation.created', { details: { role: 'admin' } }, '{who} invited {thing}', 'someone as Admin'],
     ['member.invited', { details: { role: 'editor' } }, '{who} invited {thing}', 'someone as Editor'],
     ['invitation.accepted', { inviter: 'I' }, '{who} accepted an invitation from {thing}', 'I'],

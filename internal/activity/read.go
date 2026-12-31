@@ -65,6 +65,9 @@ type Query struct {
 	Before *Cursor
 	// Zone is where a day begins and ends; nil is UTC.
 	Zone *time.Location
+	// Each keeps every entry a row of its own, and a page as long as it can be
+	// whatever days it covers: for a file, which nobody reads a week at a time.
+	Each bool
 }
 
 // Page is one page of entries.
@@ -125,7 +128,8 @@ func (q *Query) actions() []string {
 }
 
 // page makes the page out of the newest entries that q asks for, at most
-// maxPage and one more. It ends at the first entry before the page's days.
+// maxPage and one more. It ends at the first entry before the page's days,
+// unless q wants each.
 func (q *Query) page(rows []Row) Page {
 	var p Page
 	if len(rows) == 0 {
@@ -133,10 +137,10 @@ func (q *Query) page(rows []Row) Page {
 	}
 	first := q.midnight(rows[0].At, 1-pageDays)
 	n := 0
-	for n < len(rows) && n < maxPage && !rows[n].At.Before(first) {
+	for n < len(rows) && n < maxPage && (q.Each || !rows[n].At.Before(first)) {
 		r := rows[n]
 		r.Details = q.visible(r.Action, r.Details)
-		if last := len(p.Rows) - 1; last >= 0 && q.together(rows[n-1], r) {
+		if last := len(p.Rows) - 1; last >= 0 && !q.Each && q.together(rows[n-1], r) {
 			g := &p.Rows[last]
 			g.Count++
 			if !bytes.Equal(g.Details, r.Details) {
@@ -298,6 +302,20 @@ func (s *PostgresStore) Publishes(ctx context.Context, project uuid.UUID, days [
 	return counts, nil
 }
 
+// Exported implements Store.
+func (s *PostgresStore) Exported(ctx context.Context, project uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := rls.Set(ctx, tx, "app.tenant_id", project.String()); err != nil {
+			return err
+		}
+		var name string
+		if err := tx.QueryRow(ctx, `select name from resonans_app.projects where id = $1`, project).Scan(&name); err != nil {
+			return fmt.Errorf("activity: read the project: %w", err)
+		}
+		return Record(ctx, tx, ActivityExported.In(project, project, name, None{}))
+	})
+}
+
 func (s *PostgresStore) inProject(ctx context.Context, project uuid.UUID, fn func(pgx.Tx) error) error {
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		if err := rls.Set(ctx, tx, "app.tenant_id", project.String()); err != nil {
@@ -332,4 +350,10 @@ func (m *MemoryStore) Publishes(_ context.Context, project uuid.UUID, days []tim
 		}
 	}
 	return counts, nil
+}
+
+// Exported implements Store. The names of projects are not kept in memory.
+func (m *MemoryStore) Exported(ctx context.Context, project uuid.UUID) error {
+	m.Record(ctx, ActivityExported.In(project, project, "", None{}))
+	return nil
 }

@@ -26,3 +26,6 @@ func (m *MemoryStore) Put(rows ...Row) {
 	defer m.mu.Unlock()
 	m.rows = append(m.rows, rows...)
 }
+
+// NextUsageWrite is how long Run waits, for its test.
+var NextUsageWrite = nextUsageWrite

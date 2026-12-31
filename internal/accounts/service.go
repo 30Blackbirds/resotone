@@ -989,11 +989,14 @@ func (s *Service) checkPassword(ctx context.Context, email, hash, pw string) (bo
 	return true, s.limiter.Give(ctx, key, rule, s.clock.Now())
 }
 
+// InvitationURL is the link of the invitation with token.
+func (s *Service) InvitationURL(token string) string { return s.link(pathInvite, token) }
+
 // MailInvitation sends an invitation's link (orgs.InvitationLinks). Without
 // mail, or when the address is over its limit of invitations, it sends nothing and
 // returns the link for the inviter to pass on (decision on C-13).
 func (s *Service) MailInvitation(ctx context.Context, in orgs.Invitation, token, inviter string) (string, bool, error) {
-	link := s.link(pathInvite, token)
+	link := s.InvitationURL(token)
 	if !s.mailOn() {
 		return link, false, nil
 	}
@@ -1018,6 +1021,43 @@ func (s *Service) UndeliveredInvitations(ctx context.Context, ids []uuid.UUID) (
 		return nil, nil
 	}
 	return s.queue.Undelivered(ctx, ids...)
+}
+
+// OperatorLink is a link the operator passes on to a person.
+type OperatorLink struct {
+	Person  uuid.UUID
+	URL     string
+	Expires time.Time
+}
+
+// OperatorPasswordLink makes the link that "Forgot password" mails, for the
+// operator to pass on, and mails nothing: `resotone admin password-link`. An
+// account nobody confirmed gets none, since a new password does not let its
+// owner in.
+func (s *Service) OperatorPasswordLink(ctx context.Context, email string) (OperatorLink, error) {
+	if err := s.ready(); err != nil {
+		return OperatorLink{}, err
+	}
+	email, err := cleanEmail(email)
+	if err != nil {
+		return OperatorLink{}, err
+	}
+	a, err := s.store.AccountByEmail(ctx, email)
+	if err == nil && a.Erased {
+		err = errNoAccount
+	}
+	if err != nil {
+		return OperatorLink{}, err
+	}
+	if a.ConfirmedAt == nil {
+		return OperatorLink{}, ErrUnconfirmed
+	}
+	expires := s.clock.Now().Add(PurposeReset.Lifetime())
+	token, err := s.issue(ctx, a.ID, PurposeReset, a.Email)
+	if err != nil {
+		return OperatorLink{}, err
+	}
+	return OperatorLink{Person: a.ID, URL: s.link(pathReset, token), Expires: expires}, nil
 }
 
 // OperatorCheckMail sends one test mail to an address now, past the queue, so

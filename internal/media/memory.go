@@ -122,6 +122,19 @@ func (s *MemoryStore) Get(_ context.Context, tenantID, id uuid.UUID) (Asset, err
 	return clone(a), nil
 }
 
+// Stored implements Store.
+func (s *MemoryStore) Stored(_ context.Context, tenantID uuid.UUID) (files int, bytes int64, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, a := range s.byID {
+		if a.TenantID == tenantID && !a.IsDeleted() {
+			files++
+			bytes += a.SizeBytes
+		}
+	}
+	return files, bytes, nil
+}
+
 func (s *MemoryStore) List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (Page, error) {
 	s.mu.RLock()
 	all := make([]Asset, 0)
