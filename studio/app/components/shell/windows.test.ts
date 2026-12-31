@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { answer, clearRequests, dialogText, field, manageComponents, press, refuse, stubManage, type, writes } from '~/test/manage'
 import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
+import type { TreeItem } from '~/utils/editor/types'
 import type { ExamplePage } from '~/utils/gettingStarted'
 import type { WorkspaceProject } from '~/utils/workspace'
 import { album, band, organisation, person } from '../../../test/fake'
@@ -23,7 +24,7 @@ vi.mock('~/components/shell/MediaSection.vue', () => ({ __esModule: true, defaul
 vi.mock('~/components/shell/ComponentsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'blocks') }) }))
 vi.mock('~/components/shell/ListsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'lists') }) }))
 vi.mock('~/components/shell/TagsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'tags') }) }))
-vi.mock('~/pages/dashboard.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'activity') }) }))
+vi.mock('~/components/shell/ActivitySection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'activity') }) }))
 vi.mock('~/components/shell/GlobalSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'global') }) }))
 vi.mock('~/components/shell/SettingsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'settings') }) }))
 
@@ -63,11 +64,9 @@ vi.stubGlobal('useWorkspace', () => ({
 }))
 vi.stubGlobal('useAuth', () => ({ enabled: ref(true), kind: ref('sso'), stepAsked: ref(false) }))
 vi.stubGlobal('useSecondStep', (await import('~/composables/useSecondStep')).useSecondStep)
+const treePage: TreeItem = { id: 'd1', type: 'page', slug: 'home', title: DOC, status: 'published', updatedAt: '' }
 const api = {
-  schema: vi.fn(async () => ({ docTypes: [{ type: 'page' }, { type: 'post' }] })),
-  listDocuments: vi.fn(async (type: string) =>
-    type === 'page' ? [{ id: 'd1', type: 'page', slug: 'home', title: DOC, status: 'published' }] : [],
-  ),
+  editor: { tree: vi.fn(async (): Promise<TreeItem[]> => [treePage]) },
   createProject: vi.fn(async () => ({ id: 'new', name: P4, orgId: 'o1' })),
   createOrganisation: vi.fn(async () => ({ id: 'o9', name: ORG3 })),
   createInvitation: vi.fn(),
@@ -110,8 +109,7 @@ beforeEach(() => {
   project.value = bandSite
   org.value = { id: 'o1', name: ORG, projects: [bandSite] }
   me.value = null
-  api.schema.mockClear()
-  api.listDocuments.mockClear()
+  api.editor.tree.mockClear()
   api.createProject.mockReset().mockResolvedValue({ id: 'new', name: P4, orgId: 'o1' })
   clearRequests()
   answer('GET /api/v1/organisations/o1/contacts', { contacts: [] })
@@ -157,6 +155,15 @@ describe('⌘K', () => {
     expect(rows()[0]).toBe(`${DOC} home Published`)
     expect(rows()).toContain(`${P3} ${ORG2}`)
     expect(rows()).not.toContain(`${P1} ${ORG}`)
+    w.unmount()
+  })
+
+  it('US-R136 AC-1: shows the lamp of the page tree', async () => {
+    api.editor.tree.mockResolvedValueOnce([
+      { ...treePage, status: 'draft' }, { ...treePage, id: 'd2', status: 'changed' }, { ...treePage, id: 'd3', scheduledAt: '2027-01-15T08:00:00Z' },
+    ])
+    const w = await openPalette()
+    expect(rows().slice(0, 3)).toEqual([`${DOC} home Draft`, `${DOC} home Changed`, `${DOC} home Scheduled`])
     w.unmount()
   })
 
@@ -210,7 +217,7 @@ describe('⌘K', () => {
   })
 
   it('still offers the rest when the pages cannot be listed', async () => {
-    api.schema.mockRejectedValueOnce(new Error('down'))
+    api.editor.tree.mockRejectedValueOnce(new Error('down'))
     const w = await openPalette()
     expect($('.gt-command-palette__status')?.textContent?.trim()).toBe('Search is not available, try again')
     expect(rows()).toContain('Media')
@@ -219,7 +226,7 @@ describe('⌘K', () => {
 
   it('says that it searches while the pages are read, with the rest usable (US-R103 AC-12)', async () => {
     let answerIt = () => {}
-    api.schema.mockImplementationOnce(() => new Promise((r) => (answerIt = () => r({ docTypes: [{ type: 'page' }] }))))
+    api.editor.tree.mockImplementationOnce(() => new Promise((r) => (answerIt = () => r([treePage]))))
     const w = await openPalette()
     expect($('.gt-command-palette__status')?.textContent?.trim()).toBe('Searching…')
     expect(rows()).toContain('Media')
@@ -232,7 +239,7 @@ describe('⌘K', () => {
   it('lists no pages or sections outside a project', async () => {
     projectOpen.value = false
     const w = await openPalette()
-    expect(api.schema).not.toHaveBeenCalled()
+    expect(api.editor.tree).not.toHaveBeenCalled()
     expect($$('.gt-command-palette__group-label').map((l) => l.textContent)).toEqual(['Projects', 'Actions'])
     w.unmount()
   })

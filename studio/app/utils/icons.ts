@@ -55,6 +55,7 @@ export const STUDIO_ICONS = {
   'grip-vertical': iconRegistry['grip-vertical'],
   music: iconRegistry.music,
   calendar: iconRegistry.calendar,
+  clock: iconRegistry.clock,
   pencil: iconRegistry.pencil,
   undo: iconRegistry.undo,
   redo: iconRegistry.redo,

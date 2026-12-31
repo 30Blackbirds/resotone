@@ -106,6 +106,8 @@
     "github.com/30blackbirds/resotone/cmd/resotone-e2efake": 0,
     "github.com/30blackbirds/resotone/docs/api": 0,
     "github.com/30blackbirds/resotone/internal/accounts": 73,
+    "github.com/30blackbirds/resotone/internal/activity": 76,
+    "github.com/30blackbirds/resotone/internal/activity/activitytest": 0,
     "github.com/30blackbirds/resotone/internal/apidocs": 0,
     "github.com/30blackbirds/resotone/internal/apiref": 91,
     "github.com/30blackbirds/resotone/internal/app": 80,

@@ -3,13 +3,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
-import { plugins, resetNuxt, stubNuxt, stubShell, track } from '~/test/nuxt'
+import { plugins, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
 
 const pickFiles = vi.fn()
 vi.mock('~/components/media/MediaLibrary.vue', () => ({
   __esModule: true,
   default: defineComponent({
-    props: ['mode', 'kind', 'multiple', 'startUpload', 'canEdit', 'folder'],
+    props: ['mode', 'kind', 'multiple', 'startUpload', 'canEdit', 'folder', 'file'],
     emits: ['choose', 'cancel', 'update:folder'],
     setup(props, { expose }) {
       expose({ pickFiles })
@@ -52,6 +52,11 @@ describe('the Media overlay body', () => {
     first.getComponent(Library).vm.$emit('update:folder', 'f1')
     first.unmount()
     expect(make().getComponent(Library).props('folder')).toBe('f1')
+  })
+
+  it('opens the folder and the file the address names (US-R343 AC-2)', () => {
+    route.query = { overlay: 'media', tab: 'f2', field: 'a1' }
+    expect(make().getComponent(Library).props()).toMatchObject({ folder: 'f2', file: 'a1' })
   })
 
   it('takes an upload asked while it is open', async () => {

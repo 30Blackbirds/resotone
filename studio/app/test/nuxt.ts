@@ -56,6 +56,8 @@ async function go(address: Address) {
 export const router = { push: vi.fn(go), replace: vi.fn(go), beforeEach: listen(before), afterEach: listen(after) }
 export const navigateTo = vi.fn((to: string | (Address & { path: string })) => go(typeof to === 'string' ? { path: to } : to))
 export const track = vi.fn()
+/** What the server says about signing in and mail; null until it is read. */
+export const accounts = vue.ref<{ email: boolean } | null>(null)
 const states = new Map<string, vue.Ref<unknown>>()
 
 /** English text with {params} filled in, as useT gives it with no Danish. */
@@ -74,6 +76,7 @@ export function stubNuxt() {
   // An installation in English and no project open; a test that needs more
   // stubs its own.
   vi.stubGlobal('useInstallation', () => ({ info: vue.ref({ defaultLocale: 'en' }) }))
+  vi.stubGlobal('useAccounts', () => ({ config: accounts }))
   vi.stubGlobal('useWorkspace', () => ({ project: vue.ref(null), role: vue.ref(null) }))
   vi.stubGlobal('useT', () => ({ locale: vue.ref('en'), t, date: (iso?: string) => formatDate('en', iso), ago: (iso: string) => formatAgo('en', iso), dateTime: (iso?: string, zone?: string) => formatDate('en', iso, true, zone) }))
   vi.stubGlobal('useState', <T>(key: string, init: () => T) => {
@@ -93,6 +96,7 @@ export const readLanguages = (locales: string[] = []) => ({
 /** A fresh address and fresh state for each test. */
 export function resetNuxt() {
   states.clear()
+  accounts.value = null
   route.path = '/content'
   route.query = {}
   route.meta = {}

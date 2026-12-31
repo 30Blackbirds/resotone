@@ -20,7 +20,7 @@ import (
 var Settings = []string{
 	"app.tenant_id", "app.org_id", "app.person_id", "app.identity_issuer",
 	"app.identity_sub", "app.person_email", "app.invitation_probe", "app.operator",
-	"app.auth", "app.invitation_link", "app.storage_sweep",
+	"app.auth", "app.invitation_link", "app.storage_sweep", "app.activity_sweep",
 	// Not a scope: who makes the change, for the count of a page's changes.
 	"app.actor",
 }

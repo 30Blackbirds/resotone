@@ -14,10 +14,10 @@ const ShellStatusLamp = (await import('../shell/StatusLamp.vue')).default
 
 const entry = (version: number, action: HistoryEntry['action']): HistoryEntry => ({ version, action, title: album(0).title, editor: 'u1', createdAt: '2026-12-01T10:00:00Z' })
 let w: VueWrapper
-async function open(canEdit = true) {
+async function open(canEdit = true, shown?: { at: string }) {
   w = mount(HistoryPanel, {
     attachTo: document.body,
-    props: { documentId: 'd1', version: 3, status: 'changed', canEdit, members: [{ id: 'u1', name: person(0).name }] },
+    props: { documentId: 'd1', version: 3, status: 'changed', canEdit, members: [{ id: 'u1', name: person(0).name }], shown },
     global: { plugins: [plugins], components: { ShellStatusLamp } },
   })
   await flushPromises()
@@ -37,6 +37,18 @@ it('lists what happened, who did it and when, newest first; the newest has its s
   expect(rows().map((r) => r.findAll('button').map((b) => b.text()))).toEqual([[], ['Restore'], ['Restore']])
   expect(rows()[0]!.text()).toContain('Changed')
   expect(rows()[1]!.text()).not.toContain('Changed')
+})
+
+it('says that it reads the versions, and only then that there are none (US-R137 AC-7)', async () => {
+  let answered!: (entries: HistoryEntry[]) => void
+  history.mockReturnValue(new Promise((r) => (answered = r)))
+  await open()
+  expect(w.get('[role="status"]').text()).toBe('Loading…')
+  expect(w.text()).not.toContain('No history yet')
+  answered([])
+  await flushPromises()
+  expect(w.find('[role="status"]').exists()).toBe(false)
+  expect(w.text()).toContain('No history yet')
 })
 
 it('asks before it restores, and says that nothing goes live (AC-3)', async () => {
@@ -65,4 +77,21 @@ it('loads a long history in pages (AC-9)', async () => {
   expect(history).toHaveBeenLastCalledWith('d1', 11, 30)
   expect(rows()).toHaveLength(31)
   expect(w.text()).not.toContain('Show older')
+})
+
+it('marks the version that was the newest at a time, however far back it is (US-R343 AC-1)', async () => {
+  Element.prototype.scrollIntoView = vi.fn() // jsdom has none
+  // A version an hour: 60 of them, the newest first.
+  const at = (version: number, minutes = 0) => new Date(Date.UTC(2026, 11, 1, version, minutes)).toISOString()
+  history.mockImplementation(async (_id, before = 61, limit) => Array.from({ length: limit }, (_, i) => ({ ...entry(before - 1 - i, 'saved'), createdAt: at(before - 1 - i) })).filter((e) => e.version > 0))
+  await open(true, { at: at(12, 30) })
+  const on = () => w.findAll('[aria-current="true"]').map((x) => x.attributes('data-version'))
+  expect(history).toHaveBeenCalledTimes(2)
+  expect(on()).toEqual(['12'])
+  expect(document.activeElement).toBe(w.get('[data-version="12"]').element)
+  await w.setProps({ shown: { at: at(40) } })
+  await flushPromises()
+  expect(on()).toEqual(['40'])
+  await w.setProps({ compared: 7 })
+  expect(on()).toEqual(['7'])
 })

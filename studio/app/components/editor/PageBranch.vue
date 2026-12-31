@@ -7,6 +7,7 @@ import ReviewTag from '~/components/editor/ReviewTag.vue'
 import PageMenu from '~/components/editor/PageMenu.vue'
 import { typeIcon } from '~/utils/editor/contentType'
 import type { Level } from '~/utils/editor/folders'
+import { rowSchedule } from '~/utils/editor/status'
 import type { PageFolder, TreeItem } from '~/utils/editor/types'
 import { tabLabel } from '~/utils/names'
 
@@ -45,7 +46,7 @@ const { t } = useT()
           <span class="rz-visually-hidden">{{ t('Needs fixing before it can be published') }}</span>
         </span>
         <ReviewTag v-if="it.review" :state="it.review" />
-        <EditorStatusLamp :status="it.status" :schedule="it.scheduledAt" dot-only />
+        <EditorStatusLamp :status="it.status" :schedule="rowSchedule(it)" dot-only />
         <span class="rz-visually-hidden">{{ tabLabel(it.type) }}</span>
       </GTButton>
       <PageMenu class="pt__menu" :page="it" />

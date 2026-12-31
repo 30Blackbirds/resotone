@@ -12,6 +12,8 @@
 //
 // The age of each counts from its own deleted_at. Documents and files of a
 // deleted project are not swept one by one: they go with the project.
+//
+// The entries of Activity have a retention period of their own (Activity).
 package retention
 
 import (
@@ -68,11 +70,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (Report, error) {
 	if s.Period <= 0 {
 		return r, nil
 	}
-	now := time.Now
-	if s.Now != nil {
-		now = s.Now
-	}
-	before := now().Add(-s.Period)
+	before := cutoff(s.Now, s.Period)
 	exp, err := s.Catalog.OperatorExpired(ctx, before)
 	if err != nil {
 		return r, err
@@ -85,7 +83,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (Report, error) {
 			continue
 		}
 		r.Orgs++
-		s.log().InfoContext(ctx, "organisation_purged", "org", org, "projects", len(p.Projects), "filesQueued", p.Files(), "reason", "retention")
+		logger(s.Log).InfoContext(ctx, "organisation_purged", "org", org, "projects", len(p.Projects), "filesQueued", p.Files(), "reason", "retention")
 	}
 	for _, project := range exp.Projects {
 		p, err := s.Catalog.OperatorPurgeProject(ctx, project)
@@ -94,7 +92,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (Report, error) {
 			continue
 		}
 		r.Projects++
-		s.log().InfoContext(ctx, "project_purged", "project", project, "rows", p.Rows, "filesQueued", p.Files, "reason", "retention")
+		logger(s.Log).InfoContext(ctx, "project_purged", "project", project, "rows", p.Rows, "filesQueued", p.Files, "reason", "retention")
 	}
 	for _, project := range exp.Live {
 		docs, err := s.Documents.PurgeBin(ctx, project, before)
@@ -110,6 +108,19 @@ func (s *Sweeper) Sweep(ctx context.Context) (Report, error) {
 // Run sweeps every interval until ctx ends. A sweep that fails is logged and
 // tried again at the next tick.
 func (s *Sweeper) Run(ctx context.Context, interval time.Duration) {
+	every(ctx, interval, func() {
+		r, err := s.Sweep(ctx)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			logger(s.Log).ErrorContext(ctx, "bin_purge_failed", "report", r, "err", err)
+		case r != (Report{}):
+			logger(s.Log).InfoContext(ctx, "bin_purged", "orgs", r.Orgs, "projects", r.Projects, "documents", r.Documents, "files", r.Files)
+		}
+	})
+}
+
+// every runs sweep every interval until ctx ends.
+func every(ctx context.Context, interval time.Duration, sweep func()) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	for {
@@ -117,20 +128,22 @@ func (s *Sweeper) Run(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-		}
-		r, err := s.Sweep(ctx)
-		switch {
-		case err != nil && ctx.Err() == nil:
-			s.log().ErrorContext(ctx, "bin_purge_failed", "report", r, "err", err)
-		case r != (Report{}):
-			s.log().InfoContext(ctx, "bin_purged", "orgs", r.Orgs, "projects", r.Projects, "documents", r.Documents, "files", r.Files)
+			sweep()
 		}
 	}
 }
 
-func (s *Sweeper) log() *slog.Logger {
-	if s.Log == nil {
+// cutoff is period before now; now is time.Now when it is nil.
+func cutoff(now func() time.Time, period time.Duration) time.Time {
+	if now == nil {
+		now = time.Now
+	}
+	return now().Add(-period)
+}
+
+func logger(l *slog.Logger) *slog.Logger {
+	if l == nil {
 		return slog.Default()
 	}
-	return s.Log
+	return l
 }

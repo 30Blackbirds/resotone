@@ -134,13 +134,24 @@ type Target struct {
 	HeaderName string `json:"headerName"`
 	HeaderHint string `json:"headerHint"`
 	// LastCall is nil before the first call, and after the url was changed.
-	LastCall  *LastCall `json:"lastCall"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	LastCall *LastCall `json:"lastCall"`
+	// FailedCall is the call that was given up and that nobody has dealt with:
+	// a call that works, a retry, a run, a new address and turning the webhook
+	// off all clear it.
+	FailedCall *FailedCall `json:"-"`
+	CreatedAt  time.Time   `json:"createdAt"`
+	UpdatedAt  time.Time   `json:"updatedAt"`
 
 	// Sealed values. Never serialized.
 	SecretSealed []byte `json:"-"`
 	HeaderSealed []byte `json:"-"`
+}
+
+// FailedCall is when a call was given up, and the status it got, 0 for no
+// answer.
+type FailedCall struct {
+	At     time.Time `json:"at"`
+	Status int       `json:"status"`
 }
 
 // Input is a create or a full update. The three pointer fields are write-only
@@ -368,6 +379,15 @@ func (s *Service) CanStoreSecrets() bool { return s.sealer != nil }
 // List returns the tenant's targets, oldest first.
 func (s *Service) List(ctx context.Context, tenant uuid.UUID) ([]Target, error) {
 	return s.store.List(ctx, tenant)
+}
+
+// FailedBuilds returns the build hooks whose last failure nobody has dealt
+// with, the newest failure first.
+func (s *Service) FailedBuilds(ctx context.Context, tenant uuid.UUID) ([]Target, error) {
+	all, err := s.store.List(ctx, tenant)
+	failed := slices.DeleteFunc(all, func(t Target) bool { return t.FailedCall == nil || t.runnable() != nil })
+	slices.SortStableFunc(failed, func(a, b Target) int { return b.FailedCall.At.Compare(a.FailedCall.At) })
+	return failed, err
 }
 
 // Get returns one target.

@@ -313,7 +313,7 @@ Scenario: Withdrawn invitation
 ### US-R009 - Decline an invitation
 As an invited person, I want to decline an invitation, so that it is closed.
 - "Decline" after "Not you?" closes the invitation and shows "Invitation declined" (E2E).
-- A declined invitation cannot be accepted later and is shown as closed to the inviter in Activity (assumed) (API, E2E).
+- A declined invitation cannot be accepted later and is shown as declined to the owners and admins of the organisation, without a name or an address (US-R348) (API, E2E).
 - Declining uses the same row lock as accepting: if both happen at once, one wins (Integration).
 - A person who is signed in and already has memberships can also decline from the pending list (US-R037) (E2E).
 - Declining does not change anything else about my account (API).
@@ -879,7 +879,7 @@ Scenario: The last owner leaves
 - Role: org `admin` (others), anyone for self.
 - API: `DELETE /api/v1/organisations/{id}/members/{personId}`; `403`, `404`, `409`.
 - User feedback: confirmation with consequences; after removal the row disappears; for self-leave, Studio goes to another organisation.
-- Activity: `organisation.member_removed`.
+- Activity: `organisation.member_removed`, or `organisation.member_left` when it was oneself.
 - Telemetry and errors: same name; no names.
 - Background work: no.
 - PR: resotone 1.
@@ -929,7 +929,7 @@ Scenario: Last owner demotion
 - Role: org `owner` (and the operator).
 - API: `409 last owner` from the routes of US-R030, R031, R032, R034.
 - User feedback: message with the fix.
-- Activity: none (refusals are not entries); the operator recovery writes `organisation.owner_forced`.
+- Activity: none (refusals are not entries); an owner made by the operator is `organisation.member_added` or `organisation.member_role_changed`, by the server.
 - Telemetry and errors: `organisation.last_owner_refused` counter.
 - Background work: no.
 - PR: resotone 1.
@@ -955,7 +955,7 @@ Scenario: Admin erase when the person works elsewhere
 - Role: project `admin` or org `admin` (scoped removal); person or operator (full erasure).
 - API: `DELETE /api/v1/users/{id}` (kept), `DELETE /api/v1/organisations/{id}/members/{personId}?erase=true`, `GET /api/v1/users/{id}/export`; `409 last owner`.
 - User feedback: result says membershipRemoved and personalDataErased separately.
-- Activity: `person.membership_erased`, `person.erased`.
+- Activity: `member.removed` or `organisation.member_removed`. An entry never says that personal data was erased.
 - Telemetry and errors: same names; no personal data.
 - Background work: no.
 - PR: resotone 1.
@@ -993,7 +993,7 @@ Scenario: Already invited
 - Role: org `admin`; project `admin` for a grant on own project.
 - API: `POST /api/v1/organisations/{id}/invitations {email, orgRole?, grants?, expiresInDays?}`; `400`, `403`, `404`, `409`.
 - User feedback: "Invitation sent"; failed mail shows retry and the link to pass on.
-- Activity: `invitation.created`.
+- Activity: `invitation.created` in the organisation, without the address, and `member.invited` in each project it gives a role in.
 - Telemetry and errors: `invitation.created`; no email.
 - Background work: mail job; expiry is checked at read time (no timer needed).
 - PR: resotone 1 (grants), 2 (mail, accept screen).
@@ -1065,7 +1065,7 @@ Scenario: Unverified address
 - Role: none (the invited person).
 - API: `GET /api/v1/me` (matching), `POST /api/v1/me/invitations/{id}/accept`, `POST /api/v1/me/invitations/{id}/decline`; `409 this invitation was withdrawn`, `404`.
 - User feedback: pending list in Studio; accepted shows the new organisation; skipped grants are reported in plain text.
-- Activity: `invitation.accepted`, `invitation.grant_skipped`.
+- Activity: `invitation.accepted`.
 - Telemetry and errors: `invitation.accepted`; Sentry for unexpected provider failures only.
 - Background work: no.
 - PR: resotone 1.
@@ -1198,7 +1198,6 @@ As an organisation admin or owner, I want to create a project, so that a new sit
 - An empty project gets the starter components, which its people can change or delete (Integration). Studio opens the new project with Getting started on top (E2E).
 - "Site URL" creates the first preview address, "Production" (assumed); it is the same data as Preview in project settings (Integration). An address without `{token}` gets the path `/preview/{type}/{slug}?token={token}&locale={locale}` (assumed). Locales are language tags such as `da` and `en-GB`, at most 50 (assumed). C-19 answered: as built.
 - "Components from another project" shows a second list to choose the source project, limited to projects I can reach (assumed) (E2E). It copies the components and the lists their fields use, and no documents or files (assumed) (Integration). C-20 answered: as built.
-- "Moving from Storyblok? Import a space" opens the import window (US-R350) (E2E).
 - A slug is defaulted from the name and unique inside the organisation; a deleted project's slug stays reserved (API). Two creators with one slug: one `201`, one `409` (Integration).
 - Single-tenant installations refuse with `409` and the code `single_project` (API). OQ-25 answered: no. The mode means one project, and a second is `409`.
 - A deleted organisation refuses with `409` (API).
@@ -1228,7 +1227,7 @@ Scenario: Name missing
 - Activity: `project.created`.
 - Telemetry and errors: `project.created`; no names or URLs.
 - Background work: no.
-- PR: resotone 1 (minimal form), 5 (dialog), 13 (import link).
+- PR: resotone 1 (minimal form), 5 (dialog).
 
 ### US-R044 - Rename a project
 As a project admin or organisation admin, I want to rename a project and change its address, so that names stay right.
@@ -1249,7 +1248,7 @@ Scenario: Rename keeps the key working
 - Role: project `admin`, or org `admin` (implicitly).
 - API: `PATCH /api/v1/projects/{id}` with optional `If-Match`.
 - User feedback: saved; `412` asks to reload.
-- Activity: `project.renamed`.
+- Activity: `project.updated` in the project, and `project.renamed` in the organisation when the name changed.
 - Telemetry and errors: same name.
 - Background work: no.
 - PR: resotone 1.
@@ -1354,7 +1353,6 @@ As a project admin, I want to list, add, change and remove the project's members
 - No last-admin guard on a project, because an organisation owner always reaches it (API). OQ-3 answered: implicit, with a visible `via`.
 - OQ-24 answered: no.
 - The Members section of project settings is built on these routes (US-R315) (E2E).
-- The page tells admins where to see who did what (E2E).
 - Each role says what it can do where it is chosen: in the role menu of a member, and in the invitation to the project (Unit).
 
 ```gherkin
@@ -1378,7 +1376,7 @@ Scenario: Implicit access has nothing to remove
 - Role: project `admin` (implicit for org `admin`).
 - API: `GET|PUT|DELETE /api/v1/projects/{id}/members[/{personId}]`; `403`, `404`, `409`.
 - User feedback: member table updates; refusals explain.
-- Activity: `project.member_added`, `project.member_role_changed`, `project.member_removed`.
+- Activity: `member.added`, `member.role_changed`, `member.removed`.
 - Telemetry and errors: same names; no names.
 - Background work: no.
 - PR: resotone 1 (routes); resotone 10 (screen).
@@ -1402,7 +1400,7 @@ Scenario: A viewer leaves
 - Role: any project role.
 - API: `DELETE /api/v1/projects/{id}/members/me`.
 - User feedback: confirmation; return to the picker.
-- Activity: `project.member_left`.
+- Activity: `member.left`.
 - Telemetry and errors: same name.
 - Background work: no.
 - PR: resotone 1.
@@ -1972,7 +1970,7 @@ Scenario: Idempotent organisation
 - Role: operator.
 - API: none (command line).
 - User feedback: printed result and exit status.
-- Activity: `operator.organisation_created`, `operator.project_adopted`, `operator.project_moved`, and so on.
+- Activity: the same entries as the same change in Studio (`organisation.created`, `project.moved`, `project.restored` and so on), made by the server and with no person.
 - Telemetry and errors: none beyond logs.
 - Background work: no.
 - PR: resotone 1.

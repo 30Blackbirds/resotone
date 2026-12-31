@@ -207,6 +207,10 @@ type Config struct {
 	// is removed by hand.
 	BinRetentionDays int
 
+	// ActivityRetentionDays is how long an entry of Activity is kept
+	// (RESONANS_ACTIVITY_RETENTION_DAYS, default 90). 0 keeps every entry.
+	ActivityRetentionDays int
+
 	// SourceURL is where this build's Corresponding Source can be obtained.
 	// AGPL-3.0 §13 obliges whoever OFFERS Resotone to users over a network to
 	// give those users its source — so a self-hoster who modified the code has
@@ -254,6 +258,9 @@ const (
 
 // defaultBinRetentionDays is how long the bin keeps what was deleted.
 const defaultBinRetentionDays = 30
+
+// defaultActivityRetentionDays is how long an entry of Activity is kept.
+const defaultActivityRetentionDays = 90
 
 // defaultDeliveryLimit leaves room for a site that was given a wrong key and
 // keeps asking, and is the same as the limit for sign-in.
@@ -383,15 +390,24 @@ func Load() (*Config, error) {
 		}
 		cfg.MaxUploadMB = n
 	}
-	// Strict too: a typo that fell back to the default would remove content
-	// sooner, or later, than the operator meant.
-	cfg.BinRetentionDays = defaultBinRetentionDays
-	if v := getenvOptional("RESONANS_BIN_RETENTION_DAYS"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			return nil, fmt.Errorf("RESONANS_BIN_RETENTION_DAYS: must be a whole number of days, 0 or more, got %q", v)
+	// Strict too: a typo that fell back to the default would remove content,
+	// or the record of who changed it, sooner or later than the operator meant.
+	for _, r := range []struct {
+		name string
+		days *int
+		def  int
+	}{
+		{"RESONANS_BIN_RETENTION_DAYS", &cfg.BinRetentionDays, defaultBinRetentionDays},
+		{"RESONANS_ACTIVITY_RETENTION_DAYS", &cfg.ActivityRetentionDays, defaultActivityRetentionDays},
+	} {
+		*r.days = r.def
+		if v := getenvOptional(r.name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return nil, fmt.Errorf("%s: must be a whole number of days, 0 or more, got %q", r.name, v)
+			}
+			*r.days = n
 		}
-		cfg.BinRetentionDays = n
 	}
 
 	if !localePattern.MatchString(cfg.DefaultLocale) {

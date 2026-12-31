@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // memFolder is a stored folder; its counts are made when it is read.
@@ -82,7 +84,7 @@ func (s *MemoryStore) Folders(_ context.Context, tenantID uuid.UUID) ([]Folder, 
 }
 
 // CreateFolder implements Folders.
-func (s *MemoryStore) CreateFolder(_ context.Context, tenantID uuid.UUID, name string, parent *uuid.UUID) (Folder, error) {
+func (s *MemoryStore) CreateFolder(ctx context.Context, tenantID uuid.UUID, name string, parent *uuid.UUID) (Folder, error) {
 	name, path, err := cleanFolderName(name)
 	if err != nil {
 		return Folder{}, err
@@ -105,6 +107,7 @@ func (s *MemoryStore) CreateFolder(_ context.Context, tenantID uuid.UUID, name s
 	now := s.now().UTC()
 	f := Folder{ID: s.newUUID(), ParentID: parent, Name: name, Path: path, CreatedAt: now, UpdatedAt: now}
 	s.folders[f.ID] = memFolder{tenant: tenantID, Folder: f}
+	s.log.Record(ctx, folderEntry(activity.FolderCreated, tenantID, f))
 	return f, nil
 }
 
@@ -137,6 +140,7 @@ func (s *MemoryStore) RenameFolder(ctx context.Context, tenantID, id uuid.UUID, 
 			return Folder{}, err
 		}
 	}
+	was := s.folders[id].Name
 	for fid, p := range paths {
 		f := s.folders[fid]
 		if f.Path, f.UpdatedAt = p, s.now().UTC(); fid == id {
@@ -144,7 +148,11 @@ func (s *MemoryStore) RenameFolder(ctx context.Context, tenantID, id uuid.UUID, 
 		}
 		s.folders[fid] = f
 	}
-	return s.mfolder(id), nil
+	out := s.mfolder(id)
+	if out.Name != was {
+		s.log.Record(ctx, folderEntry(activity.FolderRenamed, tenantID, out))
+	}
+	return out, nil
 }
 
 // mfollowFolders is followFolders: every address is checked before one changes.
@@ -198,7 +206,7 @@ func (s *MemoryStore) mfollowFolders(ctx context.Context, paths map[uuid.UUID]st
 }
 
 // DeleteFolder implements Folders.
-func (s *MemoryStore) DeleteFolder(_ context.Context, tenantID, id uuid.UUID) error {
+func (s *MemoryStore) DeleteFolder(ctx context.Context, tenantID, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.mfolders(tenantID).byID(id); err != nil {
@@ -218,6 +226,7 @@ func (s *MemoryStore) DeleteFolder(_ context.Context, tenantID, id uuid.UUID) er
 			s.mmoveTo(did, nil)
 		}
 	}
+	s.log.Record(ctx, folderEntry(activity.FolderDeleted, tenantID, s.folders[id].Folder))
 	delete(s.folders, id)
 	return nil
 }

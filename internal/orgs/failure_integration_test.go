@@ -210,9 +210,9 @@ func TestAChangeThatFailsLeavesNothing(t *testing.T) {
 		{"project role", api("ada", "PUT", projectPath(site)+"/members/"+cy.String(), map[string]string{"role": "editor"}), nil, nil},
 		{"remove from project", api("ada", "DELETE", projectPath(site)+"/members/"+cy.String(), nil), nil, nil},
 		{"add member", api("ada", "POST", orgPath(y)+"/members", map[string]any{"personId": dee, "role": "member"}), nil, nil},
-		{"user role", legacy("PUT", "/api/v1/users/"+bo.String()+"/role", map[string]string{"role": "publisher"}), nil, []string{"project_members"}}, // the answer reads the person again
-		{"disable user", legacy("POST", "/api/v1/users/"+bo.String()+"/disable", nil), nil, []string{"project_members"}},                             // the answer reads the person again
-		{"enable user", legacy("POST", "/api/v1/users/"+bo.String()+"/enable", nil), nil, []string{"project_members"}},                               // the answer reads the person again
+		{"user role", legacy("PUT", "/api/v1/users/"+bo.String()+"/role", map[string]string{"role": "publisher"}), nil, []string{"project_members", "activity"}}, // the answer reads the person again
+		{"disable user", legacy("POST", "/api/v1/users/"+bo.String()+"/disable", nil), nil, []string{"project_members", "activity"}},                             // the answer reads the person again
+		{"enable user", legacy("POST", "/api/v1/users/"+bo.String()+"/enable", nil), nil, []string{"project_members", "activity"}},                               // the answer reads the person again
 		{"invite to project", legacy("POST", "/api/v1/invitations", map[string]string{"email": oldPerson.Email, "role": "viewer"}), nil, nil},
 		{"invite", api("ada", "POST", orgPath(x)+"/invitations", map[string]any{
 			"email": evePerson.Email, "orgRole": "member", "grants": []map[string]any{{"projectId": site.ID, "role": "viewer"}},
@@ -247,7 +247,7 @@ func TestAChangeThatFailsLeavesNothing(t *testing.T) {
 		{"operator: compare access", op(func() error { _, err := e.store.OperatorCompareAccess(e.ctx); return err }), nil, nil},
 		{"operator: remove member", op(func() error { return e.store.OperatorRemoveMember(e.ctx, x, issuer, "dee", false) }), nil, nil},
 		{"operator: erase", op(func() error { _, err := e.store.OperatorErasePerson(e.ctx, issuer, "eve", true); return err }), nil, nil},
-		{"operator: ensure project", op(func() error { _, err := e.store.EnsureProject(e.ctx, uuid.MustParse(tenantOfTheEnsured)); return err }), nil, []string{"organisations", "organisation_slugs"}},
+		{"operator: ensure project", op(func() error { _, err := e.store.EnsureProject(e.ctx, uuid.MustParse(tenantOfTheEnsured)); return err }), nil, []string{"organisations", "organisation_slugs", "activity"}},
 		{"delete the made project", func() (int, error) {
 			return api("ada", "DELETE", "/api/v1/projects/"+made.String()+"?confirm=made", nil)()
 		}, func() {
@@ -293,6 +293,9 @@ func TestAChangeThatFailsLeavesNothing(t *testing.T) {
 				if len(changed) > 0 {
 					slices.Sort(changed)
 					t.Fatalf("statement %d failed and left changes in %v", n+1, changed)
+				}
+				if c.parts != nil && (before[c.parts[0]] == after[c.parts[0]]) != (before["activity"] == after["activity"]) {
+					t.Fatalf("statement %d failed between %s and its entry in Activity", n+1, c.parts[0])
 				}
 			}
 			if c.after != nil {

@@ -81,6 +81,12 @@ describe('who is offered what', () => {
 describe('Delete project', () => {
   const DELETE = 'DELETE /api/v1/projects/p1?confirm=band'
 
+  it('US-R320 AC-1: is a red button beside what it does', async () => {
+    await open()
+    expect(button('Delete project')!.className).toContain('gt-btn--negative')
+    expect(w.text()).toContain('Hides the project and everything in it, and stops its API')
+  })
+
   it('shows how much is hidden, and deletes once the address is typed', async () => {
     answer(DELETE, null)
     await open()
@@ -93,6 +99,15 @@ describe('Delete project', () => {
     await press('Delete project')
     expect(writes()).toEqual([[DELETE, undefined, '"7"']])
     expect(endAccess).toHaveBeenCalledOnce()
+  })
+
+  it('US-R320 AC-5: Cancel closes it and deletes nothing', async () => {
+    await open()
+    await press('Delete project')
+    await type('Type band to confirm', 'band')
+    await press('Cancel')
+    expect(writes()).toEqual([])
+    expect(endAccess).not.toHaveBeenCalled()
   })
 
   it('has the focus in the field from the start, before the address is known', async () => {

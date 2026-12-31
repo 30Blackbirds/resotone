@@ -43,7 +43,7 @@ good meanwhile is listed as missing.
 
 ## What is never in it
 
-Comments and approvals, the marks in Getting started, members and invitations, and the names, email addresses and ids of people.
+Comments and approvals, the entries of Activity, the marks in Getting started, members and invitations, and the names, email addresses and ids of people.
 API keys, webhooks and their calls, preview addresses, and every secret. Text that somebody wrote in
 a document is in the archive as they wrote it.
 

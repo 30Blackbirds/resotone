@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -195,7 +196,10 @@ const (
 // treeFilter reads what a call to the page tree asks for; limit is 0 when it
 // asks for everything.
 func treeFilter(q url.Values) (f content.TreeFilter, limit int, err error) {
-	f = content.TreeFilter{Q: q.Get("q"), Tags: q["tag"], Body: q.Get("problems") == "true"}
+	f = content.TreeFilter{Q: q.Get("q"), Tags: q["tag"], Body: q.Get("problems") == "true", Status: q.Get("status")}
+	if f.Status != "" && f.Status != content.StatusChanged && f.Status != content.StatusScheduled {
+		return f, 0, fmt.Errorf("status must be %s or %s", content.StatusChanged, content.StatusScheduled)
+	}
 	for _, typ := range q["type"] {
 		if typ != "" {
 			f.Types = append(f.Types, typ)
@@ -222,6 +226,26 @@ func treeFilter(q url.Values) (f content.TreeFilter, limit int, err error) {
 	return f, limit, nil
 }
 
+// pageTree is the titled tree as the page tree shows it. Global settings never
+// show in it (US-R110): a singleton type's document is edited in Global
+// settings. A reference can point to one, so whoever asks for the globals gets
+// them, without the address no site uses.
+func (h *Handlers) pageTree(ctx context.Context, tid uuid.UUID, f content.TreeFilter, globals bool) ([]content.TreeItem, error) {
+	items, err := h.titledTree(ctx, tid, f)
+	single := globalTypes(ctx)
+	out := items[:0]
+	for _, it := range items {
+		if slices.Contains(single, it.Type) {
+			if !globals {
+				continue
+			}
+			it.Slug = ""
+		}
+		out = append(out, it)
+	}
+	return out, err
+}
+
 func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 	if h.editorial == nil {
 		writeJSON(w, http.StatusNotImplemented, errBody("the editor is not available with this store"))
@@ -232,30 +256,15 @@ func (h *Handlers) documentTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	reg := schema.FromContext(r.Context())
 	f, limit, err := treeFilter(q)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
 		return
 	}
-	items, err := h.titledTree(r.Context(), tid, f)
+	out, err := h.pageTree(r.Context(), tid, f, q.Get("globals") == "true")
 	if err != nil {
 		h.writeErr(w, err)
 		return
-	}
-	// Global settings never show in the tree (US-R110): a singleton type's
-	// document is edited in Global settings. A reference can point to one, so
-	// whoever asks for them gets them, without the address no site uses.
-	globals := q.Get("globals") == "true"
-	out := items[:0]
-	for _, it := range items {
-		if dt, ok := reg.DocType(it.Type); ok && dt.Singleton {
-			if !globals {
-				continue
-			}
-			it.Slug = ""
-		}
-		out = append(out, it)
 	}
 	answer := map[string]any{}
 	if limit > 0 {
@@ -292,6 +301,8 @@ type draftBody struct {
 	FolderID    folderChoice     `json:"folderId"`
 	Body        *json.RawMessage `json:"body"`
 	BaseVersion *int             `json:"baseVersion"`
+	// rename says that only the title is new (renameDocument).
+	rename bool
 }
 
 // saveDraft stores the editor's draft (US-R130). Empty required fields and
@@ -341,7 +352,7 @@ func (h *Handlers) storeDraft(w http.ResponseWriter, r *http.Request, tid, id uu
 		in.Body = &clean
 	}
 	d, err := h.editorial.SaveDraft(r.Context(), tid, id, content.DraftInput{
-		Title: in.Title, Slug: in.Slug, Folder: in.FolderID.to, Body: in.Body, BaseVersion: in.BaseVersion,
+		Title: in.Title, Slug: in.Slug, Folder: in.FolderID.to, Body: in.Body, BaseVersion: in.BaseVersion, Rename: in.rename,
 	})
 	if err != nil {
 		h.writeEditorErr(w, err)
@@ -750,18 +761,17 @@ func ScheduleCheck(d Deps) content.ScheduleCheck {
 	}
 }
 
-// ScheduleContext is the context the schedule runner publishes with: it reads
-// a document's languages for the webhook event the same way a request does.
-func ScheduleContext(ctx context.Context, src schema.Source) context.Context {
-	return content.WithChange(ctx, content.Change{
-		Locales: func(d content.Document) []string {
-			reg, err := src.Registry(ctx, d.TenantID)
-			if err != nil {
-				return []string{}
-			}
-			return documentLocales(reg, d)
-		},
-	})
+// ServerContext is the context the server changes documents with when no request
+// asked for it: it reads a document's languages for the webhook event, and its
+// title for Activity, the same way a request does.
+func ServerContext(ctx context.Context, src schema.Source, defaultLocale string) context.Context {
+	return content.WithChange(ctx, changeUnder(func(project uuid.UUID) *schema.Registry {
+		reg, err := src.Registry(ctx, project)
+		if err != nil {
+			return nil
+		}
+		return reg
+	}, cmp.Or(defaultLocale, delivery.DefaultLocale)))
 }
 
 // titleField is the content field that names documents of a type, and the
@@ -808,7 +818,7 @@ func (h *Handlers) renameDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The other fields are the ones just read, so nobody's save is undone.
-	draft := draftBody{Title: &in.Title, BaseVersion: &cur.Version}
+	draft := draftBody{Title: &in.Title, BaseVersion: &cur.Version, rename: true}
 	if in.BaseVersion != nil {
 		draft.BaseVersion = in.BaseVersion
 	}
@@ -874,7 +884,7 @@ func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// The slug is the whole address, so the copy is in the same folder.
-	d, err := h.createUnique(r, tid, content.CreateInput{Type: src.Type, Title: in.Title, Body: body, Tags: src.Tags}, src.Slug+"-copy")
+	d, err := h.createUnique(r, tid, content.CreateInput{Type: src.Type, Title: in.Title, Body: body, Tags: src.Tags, Copy: true}, src.Slug+"-copy")
 	if err != nil {
 		h.writeEditorErr(w, err)
 		return

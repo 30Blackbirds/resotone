@@ -35,6 +35,15 @@ func CheckTimeZone(name string) (string, error) {
 	return name, nil
 }
 
+// LoadZone is the time zone called name, or UTC for "".
+func LoadZone(name string) (*time.Location, error) {
+	name, err := CheckTimeZone(name)
+	if err != nil {
+		return nil, err
+	}
+	return time.LoadLocation(name)
+}
+
 // Zone is the time zone a project's days are counted in: its own, or UTC when
 // it has none.
 func Zone(ctx context.Context, s Store, project uuid.UUID) (*time.Location, error) {

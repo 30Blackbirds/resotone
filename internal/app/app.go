@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/apiref"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/backfill"
@@ -164,6 +165,10 @@ func Run(ctx context.Context) error {
 		commentStore comments.Store
 		guideStore   gettingstarted.Store
 		pool         *pgxpool.Pool
+		// The entries of Activity, and the log the memory stores write them to,
+		// which is nil with a database.
+		entries   activity.Store
+		memoryLog *activity.MemoryStore
 	)
 	switch {
 	case cfg.DatabaseURL != "":
@@ -193,6 +198,7 @@ func Run(ctx context.Context) error {
 				logger.Info("migrations_applied", "migrations", applied)
 			}
 		}
+		entries = activity.NewPostgresStore(pool)
 		store = content.NewPostgresStore(pool)
 		commentStore = comments.NewPostgresStore(pool)
 		guideStore = gettingstarted.NewPostgresStore(pool)
@@ -204,9 +210,14 @@ func Run(ctx context.Context) error {
 		)
 	default:
 		logger.Warn("DATABASE_URL not set — using in-memory content store (dev/test only)")
+		memoryLog = activity.NewMemoryStore()
+		entries = memoryLog
 		memory := content.NewMemoryStore()
+		memory.SetActivity(memoryLog)
 		store = memory
-		commentStore = comments.NewMemoryStore(memory.Binned)
+		memoryComments := comments.NewMemoryStore(memory.Binned)
+		memoryComments.SetActivity(memoryLog, memory.Title)
+		commentStore = memoryComments
 		guideStore = gettingstarted.NewMemoryStore()
 	}
 
@@ -237,7 +248,9 @@ func Run(ctx context.Context) error {
 	if pool != nil {
 		mediaStore = media.NewPostgresStore(pool)
 	} else {
-		mediaStore = media.NewMemoryStore()
+		memoryMedia := media.NewMemoryStore()
+		memoryMedia.SetActivity(memoryLog)
+		mediaStore = memoryMedia
 	}
 	backendName, err := cfg.StorageBackendName()
 	if err != nil {
@@ -276,7 +289,9 @@ func Run(ctx context.Context) error {
 	if pool != nil {
 		settingsStore = settings.NewPostgresStore(pool)
 	} else {
-		settingsStore = settings.NewMemoryStore()
+		memorySettings := settings.NewMemoryStore()
+		memorySettings.SetActivity(memoryLog)
+		settingsStore = memorySettings
 		if mem, ok := store.(*content.MemoryStore); ok {
 			mem.SetApprovalRequired(func(ctx context.Context, tenant uuid.UUID) bool {
 				on, _ := settingsStore.ApprovalRequired(ctx, tenant)
@@ -338,6 +353,7 @@ func Run(ctx context.Context) error {
 		userStore, userAdmin, keyAdmin, invitations = orgStore, legacy, keys, legacy
 	} else {
 		mem := users.NewMemoryStore()
+		mem.SetActivity(memoryLog)
 		mem.MaxKeys = cfg.MaxKeysPerProject
 		userStore, keyAdmin = mem, mem
 	}
@@ -364,7 +380,7 @@ func Run(ctx context.Context) error {
 
 	var orgAPI *orgs.API // nil without a database: the routes answer 501
 	if orgStore != nil {
-		orgAPI = &orgs.API{Store: orgStore, Creation: cfg.OrgCreation, UserInfo: userInfo, Logger: logger}
+		orgAPI = &orgs.API{Store: orgStore, Creation: cfg.OrgCreation, UserInfo: userInfo, ActivityDays: cfg.ActivityRetentionDays, Logger: logger}
 	}
 
 	// --- Resotone's own accounts and mail (redesign PR 2) ---
@@ -378,10 +394,10 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Webhook targets ---
-	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
+	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, memoryLog, logger)
 	registries.Lists = listSvc.Store
 
-	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, componentStore, registries, logger)
+	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, componentStore, registries, memoryLog, logger)
 	if err != nil {
 		return err
 	}
@@ -424,7 +440,7 @@ func Run(ctx context.Context) error {
 	// What has been in the bin longer than the retention period is removed
 	// for good here; its stored files go through the deletion queue above.
 	if sweeper := binSweeper(cfg, orgStore, store, mediaStore, logger); sweeper != nil {
-		binCtx, stopBin := context.WithCancel(ctx)
+		binCtx, stopBin := context.WithCancel(httpapi.ServerContext(ctx, registries, cfg.DefaultLocale))
 		binDone := make(chan struct{})
 		go func() {
 			defer close(binDone)
@@ -436,13 +452,27 @@ func Run(ctx context.Context) error {
 		}()
 	}
 
+	// Old entries of Activity are removed here, whatever the bin keeps.
+	if cleaner := activityCleaner(cfg, entries, logger); cleaner != nil {
+		activityCtx, stopActivity := context.WithCancel(ctx)
+		activityDone := make(chan struct{})
+		go func() {
+			defer close(activityDone)
+			cleaner.Run(activityCtx, retention.Interval)
+		}()
+		defer func() {
+			stopActivity()
+			<-activityDone
+		}()
+	}
+
 	// Scheduled publishes (US-R133) run in this process like the dispatcher;
 	// the store makes each one run once across processes.
 	if ed, ok := store.(content.Editorial); ok {
 		// Read anew for each publish: one that fails a rule is not tried again,
 		// so the rule must not come from a model another process just changed.
 		fresh := &components.Registries{Store: componentStore, Lists: listSvc.Store, TTL: -1}
-		scheduleCtx, stopSchedules := context.WithCancel(httpapi.ScheduleContext(ctx, registries))
+		scheduleCtx, stopSchedules := context.WithCancel(httpapi.ServerContext(ctx, registries, cfg.DefaultLocale))
 		schedulesDone := make(chan struct{})
 		go func() {
 			defer close(schedulesDone)
@@ -475,6 +505,8 @@ func Run(ctx context.Context) error {
 		DefaultLocale:      cfg.DefaultLocale,
 		Store:              store,
 		Comments:           commentStore,
+		Activity:           entries,
+		ActivityDays:       cfg.ActivityRetentionDays,
 		GettingStarted:     guideStore,
 		Schemas:            registries,
 		Components:         componentSvc,
@@ -812,6 +844,17 @@ func binSweeper(cfg *config.Config, catalog *orgs.Store, docs content.Store, fil
 	return &retention.Sweeper{Catalog: catalog, Documents: docBin, Files: fileBin, Period: retention.Days(cfg.BinRetentionDays), Log: logger}
 }
 
+// activityCleaner removes the entries of Activity after
+// cfg.ActivityRetentionDays, or returns nil when they are kept.
+func activityCleaner(cfg *config.Config, entries activity.Store, logger *slog.Logger) *retention.Activity {
+	if cfg.ActivityRetentionDays == 0 {
+		logger.Info("activity_retention", "mode", "off")
+		return nil
+	}
+	logger.Info("activity_retention", "days", cfg.ActivityRetentionDays)
+	return &retention.Activity{Entries: entries, Period: retention.Days(cfg.ActivityRetentionDays), Log: logger}
+}
+
 // documentLister reads every document of a project, the bin and unpublished
 // changes included, for the in-memory usage finder.
 func documentLister(docs content.Store) media.DocumentLister {
@@ -915,7 +958,7 @@ func Revision() string { return revision }
 //
 // The content store is told to record its changes in the queue, which is
 // returned for the dispatcher. Nothing is sent from here.
-func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, comps components.Store, schemas schema.Source, logger *slog.Logger) (*webhooks.Service, webhooks.Queue, error) {
+func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, comps components.Store, schemas schema.Source, log *activity.MemoryStore, logger *slog.Logger) (*webhooks.Service, webhooks.Queue, error) {
 	var sealer *webhooks.Sealer
 	if key == "" {
 		logger.Info("webhook_secrets_unavailable",
@@ -940,6 +983,7 @@ func newWebhookService(key string, pool *pgxpool.Pool, docs content.Store, comps
 		}
 	} else {
 		memStore := webhooks.NewMemoryStore()
+		memStore.SetActivity(log)
 		memQueue := webhooks.NewMemoryQueue(memStore)
 		store, queue = memStore, memQueue
 		if mem, ok := docs.(*content.MemoryStore); ok {

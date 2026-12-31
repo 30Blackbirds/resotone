@@ -55,6 +55,8 @@ const props = withDefaults(
     canEdit?: boolean
     /** True for an Admin: a file in the bin can be deleted permanently. */
     canPurge?: boolean
+    /** The id of a file to open, in its folder. */
+    file?: string
   }>(),
   { mode: 'browse', kinds: () => [], multiple: false, startUpload: false, canEdit: true, canPurge: false },
 )
@@ -132,7 +134,17 @@ let rulesKnown: Promise<void> | undefined
 onMounted(() => {
   loadFolders()
   rulesKnown = load()
+  if (props.file) void openFile(props.file)
 })
+async function openFile(id: string) {
+  try {
+    const asset = await api.getAsset(id)
+    folder.value = asset.folderId ?? null
+    open.value = asset
+  } catch (e) {
+    problem.value = problemOf(t, e)
+  }
+}
 watch([folder, kindFilter, unused, bin], () => {
   dropSelection()
   void load()

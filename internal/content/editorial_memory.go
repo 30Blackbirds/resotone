@@ -11,12 +11,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 var _ Editorial = (*MemoryStore)(nil)
 
 type memSchedule struct {
 	tenant uuid.UUID
+	// planner is the person who planned it, or made the key that did.
+	planner string
 	Schedule
 }
 
@@ -164,6 +168,7 @@ func (s *MemoryStore) mpublish(ctx context.Context, st editState, action string,
 		was = st.doc.Slug
 	}
 	s.mkeepAddress(was, d)
+	s.mrecord(ctx, d, activity.DocumentPublished)
 	s.emit(ctx, EventPublished, st.doc, d)
 	return readDoc(ctx, d), nil
 }
@@ -172,6 +177,7 @@ func (s *MemoryStore) munpublish(ctx context.Context, st editState) (Document, e
 	_, slug, _ := st.current()
 	d, err := s.mtoDraft(ctx, st, slug, ActionUnpublished)
 	if err == nil && st.doc.Status == StatusPublished {
+		s.mrecord(ctx, d, activity.DocumentUnpublished)
 		s.emit(ctx, EventUnpublished, st.doc, d)
 	}
 	return d, err
@@ -262,6 +268,9 @@ func (s *MemoryStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, in 
 			return err
 		}
 		s.mmoveTo(id, folder)
+		now := draftSaved(st.doc, title, slug, body)
+		now.FolderID = folder
+		s.mrecord(ctx, now, saved(in.saves(), st.edited(), now)...)
 		return nil
 	})
 }
@@ -312,6 +321,7 @@ func (s *MemoryStore) Discard(ctx context.Context, tenantID, id uuid.UUID, base 
 		d.Version++
 		s.byID[id] = d
 		s.mhistory(ctx, d, ActionDiscarded, st.draft.Title, st.draft.Slug, st.draft.Body, StatusChanged)
+		s.mrecord(ctx, st.doc, activity.DocumentChangesDiscarded)
 		return nil
 	})
 }
@@ -328,7 +338,12 @@ func (s *MemoryStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UUID
 			return err
 		}
 		_, slug, _ := st.current()
-		return s.mwriteDraft(ctx, st, v.Title, slug, body, ActionRestored)
+		if err := s.mwriteDraft(ctx, st, v.Title, slug, body, ActionRestored); err != nil {
+			return err
+		}
+		now := draftSaved(st.doc, v.Title, slug, body)
+		s.mrecord(ctx, now, saved(activity.DocumentVersionRestored, st.edited(), now)...)
+		return nil
 	})
 }
 
@@ -450,9 +465,12 @@ func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter
 		if q != "" && !strings.Contains(strings.ToLower(it.Title), q) && !strings.Contains(strings.ToLower(it.Slug), q) && !leafContains(it.TitleValue, q) {
 			continue
 		}
-		if sc, ok := s.schedules[d.ID]; ok {
-			at := sc.PublishAt
-			it.ScheduledAt = &at
+		sc, planned := s.schedules[d.ID]
+		if planned {
+			it.ScheduledAt, it.ScheduleFailed = &sc.PublishAt, sc.FailedAt != nil
+		}
+		if (f.Status == StatusChanged && it.Status != StatusChanged) || (f.Status == StatusScheduled && (!planned || sc.FailedAt != nil)) {
+			continue
 		}
 		if p := s.mpageState(ctx, d); p.review != nil && (p.review.State != ReviewApproved || p.approved()) {
 			it.Review, it.SentAt = p.review.State, &p.review.SentAt
@@ -483,7 +501,8 @@ func (s *MemoryStore) SetSchedule(ctx context.Context, tenantID, id uuid.UUID, a
 		return Schedule{}, err
 	}
 	sc := Schedule{PublishAt: at.UTC(), Editor: changeFrom(ctx).Editor, CreatedAt: s.now().UTC()}
-	s.schedules[id] = memSchedule{tenant: tenantID, Schedule: sc}
+	s.schedules[id] = memSchedule{tenant: tenantID, planner: Actor(ctx), Schedule: sc}
+	s.mrecord(ctx, st.edited(), activity.DocumentScheduled)
 	return sc, nil
 }
 
@@ -506,7 +525,12 @@ func (s *MemoryStore) CancelSchedule(ctx context.Context, tenantID, id uuid.UUID
 	if !ok || sc.tenant != tenantID {
 		return ErrNoSchedule
 	}
+	st, err := s.mread(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
 	delete(s.schedules, id)
+	s.mrecord(ctx, st.edited(), activity.DocumentScheduleCancelled)
 	return nil
 }
 
@@ -520,7 +544,11 @@ func (s *MemoryStore) RunDueSchedules(ctx context.Context, now time.Time, check 
 		if sc.FailedAt != nil || sc.PublishAt.After(now) {
 			continue
 		}
-		ctx := WithChange(ctx, Change{Editor: sc.Editor, Locales: changeFrom(ctx).Locales})
+		var planner *uuid.UUID
+		if person, err := uuid.Parse(sc.planner); err == nil {
+			planner = &person
+		}
+		ctx := scheduled(ctx, sc.Editor, planner)
 		st, err := s.mstate(ctx, sc.tenant, id)
 		if err != nil {
 			delete(s.schedules, id)

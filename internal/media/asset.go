@@ -132,6 +132,8 @@ const (
 // kind, folder and "unused" combine.
 type ListFilter struct {
 	Deleted DeletedFilter
+	// IDs, when set, keeps only these files.
+	IDs []uuid.UUID
 	// Folder narrows to one folder; nil lists every folder (All media).
 	Folder *uuid.UUID
 	// Query matches the file name, alt text and tags, ignoring case and

@@ -3,9 +3,10 @@
 // and in its projects, and who is invited (US-R036). An organisation admin sees
 // everyone, invites more (US-R035), and disables and removes people (US-R031,
 // US-R032); a member sees how many there are and whom to ask (US-R028). A normal
-// page, not an overlay. In dev mode there is no sign-in, so there are
-// no members to show.
-import { GTAlert, GTAvatar, GTButton, GTCard, GTIcon, GTTable, useToast } from '@grundtone/vue'
+// page, not an overlay. What happened in the organisation is in a tab beside
+// them, for those who run it (US-R348). In dev mode there is no sign-in, so
+// there are no members to show.
+import { GTAlert, GTAvatar, GTButton, GTCard, GTIcon, GTTable, GTTabPanel, GTTabs, useToast } from '@grundtone/vue'
 import type { OrgInvitation, OrgMember, OrgMemberList } from '~/composables/useResonans'
 import { grantList, notDelivered } from '~/utils/invitations'
 import { changeRefusal } from '~/utils/organisations'
@@ -21,6 +22,24 @@ const toast = useToast()
 const admin = computed(() => auth.enabled.value && !!ws.org.value && !ws.org.value.disabled && ws.org.value.role !== 'member')
 const invitations = useInvitations(() => (admin.value ? ws.org.value?.id : undefined))
 const inviting = ref(false)
+
+// --- The tabs, which are in the address (?tab=) ---
+
+const route = useRoute()
+const router = useRouter()
+const happened = computed(() => admin.value && route.query.tab === 'activity')
+const tabs = computed(() => ({
+  modelValue: happened.value ? 'activity' : 'members',
+  tabs: [
+    { id: 'members', label: t('Members') },
+    { id: 'activity', label: t('What happened') },
+  ],
+  variant: 'segment' as const,
+  ariaLabel: ws.org.value?.name,
+  class: 'rz-feedtabs mem__tabs mem__gap',
+  'onUpdate:modelValue': (id: string) => router.push({ query: { ...route.query, tab: id === 'members' ? undefined : id } }),
+}))
+const people = computed(() => (list.value?.members ?? []).map((m) => ({ id: m.personId, name: nameOf(m) })))
 
 const list = ref<OrgMemberList | null>(null)
 const failed = ref(false)
@@ -90,7 +109,7 @@ const columns = computed(() => [
   { key: 'email', label: t('Email') },
   { key: 'role', label: t('Role in organisation') },
   { key: 'projects', label: t('Projects') },
-  ...(rows.value.some((r) => r.invitation || r.member) ? [{ key: 'action', label: t('Actions'), width: '200px' }] : []),
+  ...(rows.value.some((r) => r.invitation || r.member) ? [{ key: 'action', label: t('Actions'), labelHidden: true, width: '200px' }] : []),
 ])
 /** What someone reaches: an owner or admin every project. */
 const reach = (role: string, grants: Parameters<typeof grantList>[1]) =>
@@ -132,69 +151,77 @@ function ask(m: OrgMember) {
 
 <template>
   <div class="rz-desk__page">
-    <GTCard variant="window" :title="t('{org} members', { org: ws.org.value?.name || '' })" class="rz-win">
+    <GTCard variant="window" :title="happened ? ws.org.value!.name : t('{org} members', { org: ws.org.value?.name || '' })" class="rz-win">
       <div class="mem__head">
         <div>
-          <h1 class="mem__h">{{ t('Members') }}</h1>
-          <p class="mem__sub">{{ t('Everyone in {org}, and what they may do', { org: ws.org.value?.name || '' }) }}</p>
+          <h1 class="mem__h">{{ happened ? t('What happened') : t('Members') }}</h1>
+          <p class="mem__sub">{{ happened ? t('Projects and people in {org}', { org: ws.org.value?.name || '' }) : t('Everyone in {org}, and what they may do', { org: ws.org.value?.name || '' }) }}</p>
         </div>
-        <GTButton v-if="admin" variant="primary" size="sm" @click="inviting = true">
+        <GTButton v-if="admin && !happened" variant="primary" size="sm" @click="inviting = true">
           <GTIcon name="plus" size="sm" />
           {{ t('Invite member') }}
         </GTButton>
       </div>
 
-      <InvitationsPassOn v-if="invitations.passOn.value" :invitation="invitations.passOn.value" class="mem__gap" />
+      <!-- Whoever has only the members has no tabs. -->
+      <component :is="admin ? GTTabs : 'div'" v-bind="admin ? tabs : {}">
+        <component :is="admin ? GTTabPanel : 'div'" id="members">
+          <InvitationsPassOn v-if="invitations.passOn.value" :invitation="invitations.passOn.value" class="mem__gap" />
 
-      <GTAlert v-if="!auth.enabled.value" variant="info" class="mem__gap">
-        {{ t('Development mode has no sign-in, so there are no members. Every space is open to you.') }}
-      </GTAlert>
-      <GTAlert v-else-if="ws.org.value?.disabled" variant="warning" class="mem__gap">{{ disabledNote(t, ws.org.value.name) }}</GTAlert>
-      <GTAlert v-else-if="failed" variant="error" class="mem__gap">{{ t('Could not load the members. Try again.') }}</GTAlert>
-      <template v-else-if="list">
-        <GTTable v-if="list.members?.length" class="mem__gap" :columns="columns" :rows="rows" :caption="t('Members')">
-          <template #cell-name="{ row }">
-            <span class="mem__who" :class="{ 'mem__who--invited': invited(row) }">
-              <GTAvatar v-bind="invited(row) ? { initials: '?' } : { name: (row as Row).name }" size="xs" decorative />
-              {{ (row as Row).name }}
-              <span v-if="(row as Row).disabled" class="mem__off">{{ t('Disabled') }}</span>
-            </span>
+          <GTAlert v-if="!auth.enabled.value" variant="info" class="mem__gap">
+            {{ t('Development mode has no sign-in, so there are no members. Every space is open to you.') }}
+          </GTAlert>
+          <GTAlert v-else-if="ws.org.value?.disabled" variant="warning" class="mem__gap">{{ disabledNote(t, ws.org.value.name) }}</GTAlert>
+          <GTAlert v-else-if="failed" variant="error" class="mem__gap">{{ t('Could not load the members. Try again.') }}</GTAlert>
+          <template v-else-if="list">
+            <GTTable v-if="list.members?.length" class="mem__gap mem__table" :columns="columns" :rows="rows" :caption="t('Members')" responsive>
+              <template #cell-name="{ row }">
+                <span class="mem__who" :class="{ 'mem__who--invited': invited(row) }">
+                  <GTAvatar class="rz-initials" :class="{ 'rz-initials--unknown': invited(row) }" v-bind="invited(row) ? { initials: '?' } : { name: (row as Row).name }" size="xs" decorative />
+                  {{ (row as Row).name }}
+                  <span v-if="(row as Row).disabled" class="mem__off">{{ t('Disabled') }}</span>
+                </span>
+              </template>
+              <template #cell-email="{ value, row }">
+                <span class="mem__mail">{{ value }}</span>
+                <span v-if="invited(row) && notDelivered(invited(row)!)" class="mem__bad">{{ t('The email could not be delivered. Check the address.') }}</span>
+              </template>
+              <template #cell-action="{ row }">
+                <template v-for="i in [invited(row)]" :key="i?.id">
+                  <InvitationsActions v-if="i" :invitation="i" :busy="invitations.renewing.value" @renew="invitations.renew(i)" @withdraw="invitations.withdraw(i)" />
+                </template>
+                <span v-for="m in memberOf(row)" :key="m.personId" class="mem__acts">
+                  <GTButton
+                    variant="outlined"
+                    size="sm"
+                    :disabled="!!changing"
+                    :aria-label="m.status === 'disabled' ? t('Enable {name}', { name: nameOf(m) }) : t('Disable {name}', { name: nameOf(m) })"
+                    @click="setDisabled(m, m.status !== 'disabled')"
+                  >
+                    {{ m.status === 'disabled' ? t('Enable') : t('Disable') }}
+                  </GTButton>
+                  <GTButton variant="outlined" size="sm" :disabled="!!changing" @click="ask(m)">{{ t('Remove') }}</GTButton>
+                </span>
+              </template>
+            </GTTable>
+            <p v-else class="mem__gap mem__sub">
+              {{ list.memberCount === 1 ? t('{n} member', { n: list.memberCount }) : t('{n} members', { n: list.memberCount }) }}.
+              {{ t('Only an organisation admin sees who they are.') }}
+              <OrganisationContacts v-if="ws.org.value" work :org-id="ws.org.value.id" />
+            </p>
+            <GTAlert v-if="invitations.failed.value" variant="error" class="mem__gap">
+              {{ t('Could not load the invitations. Try again.') }}
+            </GTAlert>
+            <p v-if="list.members" class="mem__note">
+              <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ t('A member\'s role per project is set in the project\'s settings') }}
+            </p>
           </template>
-          <template #cell-email="{ value, row }">
-            <span class="mem__mail">{{ value }}</span>
-            <span v-if="invited(row) && notDelivered(invited(row)!)" class="mem__bad">{{ t('The email could not be delivered. Check the address.') }}</span>
-          </template>
-          <template #cell-action="{ row }">
-            <template v-for="i in [invited(row)]" :key="i?.id">
-              <InvitationsActions v-if="i" :invitation="i" :busy="invitations.renewing.value" @renew="invitations.renew(i)" @withdraw="invitations.withdraw(i)" />
-            </template>
-            <span v-for="m in memberOf(row)" :key="m.personId" class="mem__acts">
-              <GTButton
-                variant="outlined"
-                size="sm"
-                :disabled="!!changing"
-                :aria-label="m.status === 'disabled' ? t('Enable {name}', { name: nameOf(m) }) : t('Disable {name}', { name: nameOf(m) })"
-                @click="setDisabled(m, m.status !== 'disabled')"
-              >
-                {{ m.status === 'disabled' ? t('Enable') : t('Disable') }}
-              </GTButton>
-              <GTButton variant="outlined" size="sm" :disabled="!!changing" @click="ask(m)">{{ t('Remove') }}</GTButton>
-            </span>
-          </template>
-        </GTTable>
-        <p v-else class="mem__gap mem__sub">
-          {{ list.memberCount === 1 ? t('{n} member', { n: list.memberCount }) : t('{n} members', { n: list.memberCount }) }}.
-          {{ t('Only an organisation admin sees who they are.') }}
-          <OrganisationContacts v-if="ws.org.value" work :org-id="ws.org.value.id" />
-        </p>
-        <GTAlert v-if="invitations.failed.value" variant="error" class="mem__gap">
-          {{ t('Could not load the invitations. Try again.') }}
-        </GTAlert>
-        <p v-if="list.members" class="mem__note">
-          <GTIcon name="info-circle" size="sm" aria-hidden="true" />{{ t('A member\'s role per project is set in the project\'s settings') }}
-        </p>
-      </template>
-      <OrganisationManage v-if="auth.enabled.value && ws.org.value && !ws.org.value.disabled" :org="ws.org.value" />
+          <OrganisationManage v-if="auth.enabled.value && ws.org.value && !ws.org.value.disabled" :org="ws.org.value" />
+        </component>
+        <GTTabPanel v-if="admin && ws.org.value" id="activity">
+          <OrganisationWhatHappened :key="ws.org.value.id" :org="ws.org.value" :members="people" />
+        </GTTabPanel>
+      </component>
     </GTCard>
     <OrganisationRemoveDialog v-if="removing && ws.org.value" v-model:open="asking" :name="nameOf(removing)" :org="ws.org.value.name" :busy="!!changing" @confirm="remove" />
     <InvitationsInviteDialog v-if="admin && ws.org.value" v-model:open="inviting" :org="ws.org.value" :waiting="invitations.open.value" @sent="invitations.sent" @renew="invitations.renew" />
@@ -222,22 +249,23 @@ function ask(m: OrgMember) {
 .mem__gap {
   margin-top: 24px;
 }
+.mem__tabs :deep(.gt-tabs__panel) {
+  padding-top: 12px;
+}
+.mem__tabs .mem__gap:first-child {
+  margin-top: 0;
+}
+/* Beside the values on a narrow screen: the longest word is "organisationen". */
+.mem__table {
+  --gt-table-label-width: 8rem;
+}
 .mem__who {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-/* The design's outlined circle; dashed while someone is only invited. */
-.mem__who :deep(.gt-avatar) {
-  background: var(--rz-surface);
-  border: 1px solid var(--rz-ink);
-  font: 600 10px var(--rz-font-mono);
-}
 .mem__who--invited {
   color: var(--rz-text-muted);
-}
-.mem__who--invited :deep(.gt-avatar) {
-  border-style: dashed;
 }
 .mem__off {
   font-size: 13px;
@@ -249,6 +277,7 @@ function ask(m: OrgMember) {
 }
 .mem__mail {
   font: 13px var(--rz-font-mono);
+  overflow-wrap: anywhere;
 }
 .mem__bad {
   display: block;

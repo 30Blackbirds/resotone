@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/rls"
 )
 
@@ -85,8 +86,10 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, a Asset)
 			a.FolderID, a.Alt, a.Copyright, focusJSON(a.Focus), a.Tags, SearchText(a),
 			mergeTexts(a.AltTexts, nil), a.Decorative, a.ContentHash, a.Pages)
 		var scanErr error
-		out, scanErr = scanAsset(row)
-		return folderErr(scanErr)
+		if out, scanErr = scanAsset(row); scanErr != nil {
+			return folderErr(scanErr)
+		}
+		return activity.Record(ctx, tx, activity.MediaUploaded.In(tenantID, out.ID, typeOf(out)))
 	})
 	return out, err
 }
@@ -156,6 +159,9 @@ func where(f ListFilter) (string, []any) {
 	case DeletedOnly:
 		conds = append(conds, "a.deleted_at is not null")
 	case DeletedInclude:
+	}
+	if len(f.IDs) > 0 {
+		conds = append(conds, "a.id = any("+arg(f.IDs)+")")
 	}
 	if f.Folder != nil {
 		conds = append(conds, "a.folder_id = "+arg(*f.Folder))
@@ -252,8 +258,10 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, p Pa
 			returning `+assetColumns,
 			id, a.Filename, a.Alt, a.Copyright, a.Tags, a.FolderID, focusJSON(a.Focus), SearchText(a),
 			a.AltTexts, a.Decorative)
-		out, err = scanAsset(row)
-		return folderErr(err)
+		if out, err = scanAsset(row); err != nil {
+			return folderErr(err)
+		}
+		return activity.Record(ctx, tx, updated(cur, out)...)
 	})
 	return out, err
 }
@@ -281,6 +289,9 @@ func (s *PostgresStore) SetContent(ctx context.Context, tenantID, id uuid.UUID, 
 		}
 		if old == c.StorageKey {
 			return nil
+		}
+		if err := activity.Record(ctx, tx, activity.MediaReplaced.In(tenantID, id, typeOf(out))); err != nil {
+			return err
 		}
 		return QueueDeletion(ctx, tx, tenantID, old)
 	})
@@ -352,7 +363,10 @@ func (s *PostgresStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) 
 		if errors.Is(scanErr, ErrNotFound) {
 			return classifyAssetMiss(ctx, tx, id)
 		}
-		return scanErr
+		if scanErr != nil {
+			return scanErr
+		}
+		return activity.Record(ctx, tx, fileEntry(activity.MediaDeleted, tenantID, id))
 	})
 	return out, err
 }
@@ -379,7 +393,10 @@ func (s *PostgresStore) Purge(ctx context.Context, tenantID, id uuid.UUID) (Asse
 		if err != nil {
 			return err
 		}
-		return QueueDeletion(ctx, tx, tenantID, out.StorageKey)
+		if err := QueueDeletion(ctx, tx, tenantID, out.StorageKey); err != nil {
+			return err
+		}
+		return activity.Record(ctx, tx, fileEntry(activity.MediaPurged, tenantID, id))
 	})
 	return out, err
 }
@@ -390,19 +407,28 @@ func (s *PostgresStore) Purge(ctx context.Context, tenantID, id uuid.UUID) (Asse
 func (s *PostgresStore) PurgeBin(ctx context.Context, tenantID uuid.UUID, before time.Time) (int, error) {
 	var n int
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `
+		rows, err := tx.Query(ctx, `
 			with gone as (
-				delete from resonans_app.assets where deleted_at < $1 returning storage_key, tenant_id
+				delete from resonans_app.assets where deleted_at < $1 returning id, storage_key, tenant_id
 			), queued as (
 				insert into resonans_app.storage_deletions (storage_key, tenant_id)
 				select storage_key, tenant_id from gone
 				on conflict (storage_key) do nothing
 			)
-			select count(*) from gone`, before).Scan(&n)
+			select id from gone`, before)
 		if err != nil {
 			return fmt.Errorf("media: purge bin: %w", err)
 		}
-		return nil
+		gone, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (activity.Entry, error) {
+			var id uuid.UUID
+			err := row.Scan(&id)
+			return fileEntry(activity.MediaPurged, tenantID, id), err
+		})
+		if err != nil {
+			return fmt.Errorf("media: purge bin: %w", err)
+		}
+		n = len(gone)
+		return activity.Record(ctx, tx, gone...)
 	})
 	return n, err
 }
@@ -500,7 +526,10 @@ func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (As
 			}
 			return ErrNotDeleted
 		}
-		return scanErr
+		if scanErr != nil {
+			return scanErr
+		}
+		return activity.Record(ctx, tx, fileEntry(activity.MediaRestored, tenantID, id))
 	})
 	return out, err
 }
@@ -538,8 +567,10 @@ func (s *PostgresStore) CreateFolder(ctx context.Context, tenantID uuid.UUID, na
 		row := tx.QueryRow(ctx, `insert into resonans_app.asset_folders as f (tenant_id, name) values ($1, $2)
 			returning `+folderColumns, tenantID, name)
 		var err error
-		out, err = scanFolder(row)
-		return nameErr(err)
+		if out, err = scanFolder(row); err != nil {
+			return nameErr(err)
+		}
+		return activity.Record(ctx, tx, folderEntry(activity.MediaFolderCreated, out))
 	})
 	return out, err
 }
@@ -547,11 +578,20 @@ func (s *PostgresStore) CreateFolder(ctx context.Context, tenantID uuid.UUID, na
 func (s *PostgresStore) RenameFolder(ctx context.Context, tenantID, id uuid.UUID, name string) (Folder, error) {
 	var out Folder
 	err := s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var was string
+		err := tx.QueryRow(ctx, `select name from resonans_app.asset_folders where id = $1 for update`, id).Scan(&was)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrFolderNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("media: lock folder: %w", err)
+		}
 		row := tx.QueryRow(ctx, `update resonans_app.asset_folders as f set name = $2, updated_at = now()
 			where id = $1 returning `+folderColumns, id, name)
-		var err error
-		out, err = scanFolder(row)
-		return nameErr(err)
+		if out, err = scanFolder(row); err != nil || out.Name == was {
+			return nameErr(err)
+		}
+		return activity.Record(ctx, tx, folderEntry(activity.MediaFolderRenamed, out))
 	})
 	return out, err
 }
@@ -560,9 +600,10 @@ func (s *PostgresStore) DeleteFolder(ctx context.Context, tenantID, id uuid.UUID
 	return s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
 		// The lock keeps a file from moving in between the count and the delete.
 		var n int
-		err := tx.QueryRow(ctx, `select (select count(*) from resonans_app.assets a
+		f := Folder{ID: id, TenantID: tenantID}
+		err := tx.QueryRow(ctx, `select f.name, (select count(*) from resonans_app.assets a
 				where a.folder_id = f.id and a.deleted_at is null)
-			from resonans_app.asset_folders f where f.id = $1 for update`, id).Scan(&n)
+			from resonans_app.asset_folders f where f.id = $1 for update`, id).Scan(&f.Name, &n)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrFolderNotFound
 		}
@@ -578,7 +619,7 @@ func (s *PostgresStore) DeleteFolder(ctx context.Context, tenantID, id uuid.UUID
 		if _, err := tx.Exec(ctx, "delete from resonans_app.asset_folders where id = $1", id); err != nil {
 			return folderErr(err)
 		}
-		return nil
+		return activity.Record(ctx, tx, folderEntry(activity.MediaFolderDeleted, f))
 	})
 }
 

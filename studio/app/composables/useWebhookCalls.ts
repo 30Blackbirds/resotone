@@ -1,5 +1,6 @@
 // Calls to a webhook that a person asks for (US-R333), and what came of them.
-// For the Developer's list and for the Publisher's, which holds less.
+// For the Developer's list, for the Publisher's, which holds less, and for
+// Waiting in Activity, which has only those that failed.
 import { useToast } from '@grundtone/vue'
 import { errorText } from '~/utils/errorText'
 
@@ -54,5 +55,12 @@ export function useWebhookCalls<T extends Called>(list: () => T[], refresh: () =
     track('webhook.run')
     await outcome(w)
   }
-  return { busy, act, outcome, run }
+  /** `sent` says that it was. */
+  async function retry(w: T, sent: string) {
+    if (!(await act(w, () => api.retryWebhook(w.id)))) return
+    toast.success(sent)
+    track('webhook.retried')
+    await outcome(w)
+  }
+  return { busy, act, outcome, run, retry }
 }

@@ -2,6 +2,7 @@
 // R026, R028, R031, R032, R045, R047-R050). A change of what the person was
 // shown carries the version it had, so a stale one is refused.
 import type { OrgMemberList, ProjectCopying } from '~/composables/useResonans'
+import type { ActivityPage, ActivityQuery } from '~/utils/activity/entries'
 import type { ProjectSummary } from '~/utils/projects'
 
 export interface OrganisationDetail {
@@ -110,6 +111,8 @@ export function useOrganisations() {
       request<unknown>(org(o.id, confirmed(typed)), { method: 'DELETE', headers: at(o.version) }),
     contacts: (orgId: string) => request<{ contacts: Contact[] }>(org(orgId, '/contacts')).then((r) => r.contacts),
     members: (orgId: string) => request<OrgMemberList>(org(orgId, '/members')),
+    /** Its days are those of `timeZone`: an organisation has none of its own. */
+    activity: (orgId: string, query: ActivityQuery & { timeZone: string }) => request<ActivityPage>(org(orgId, '/activity'), { query }),
     removeMember: (orgId: string, personId: string) => request<unknown>(org(orgId, person(personId)), { method: 'DELETE' }),
     setMemberDisabled: (orgId: string, personId: string, disabled: boolean) =>
       request<unknown>(org(orgId, `${person(personId)}/${disabled ? 'disable' : 'enable'}`), { method: 'POST' }),

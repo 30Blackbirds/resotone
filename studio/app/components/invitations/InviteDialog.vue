@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // Invites a person by email (US-R035). From the organisation: a role there,
 // and one in each project they should reach. From a project: a role in it.
-// Nobody is offered a role above their own; the server checks it again.
+// Nobody is offered a role above their own; the server checks it again. An
+// installation without email says so first: it makes a link to pass on
+// (US-R381).
 import { GTAlert, GTButton, GTInput, GTModal, GTRadioGroup, GTSelect } from '@grundtone/vue'
 import type { OrgInvitation, SentInvitation } from '~/composables/useResonans'
 import { DEFAULT_INVITE_DAYS, INVITE_DAYS, inviteRefusal } from '~/utils/invitations'
@@ -21,6 +23,9 @@ const props = defineProps<{ org: WorkspaceOrg; project?: WorkspaceProject | null
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ sent: [invitation: SentInvitation]; renew: [invitation: OrgInvitation] }>()
 const { t } = useT()
+const { config } = useAccounts()
+/** Known from the server's settings; while they are not read, nothing is said. */
+const noMail = computed(() => config.value?.email === false)
 
 const email = ref('')
 const orgRole = ref<OrgRole>('member')
@@ -92,6 +97,7 @@ function sendAgain() {
       <p class="inv__lead">
         {{ project ? t('They join {org} and get access to {project}', { org: org.name, project: project.name }) : t('In {org}', { org: org.name }) }}
       </p>
+      <GTAlert v-if="noMail" variant="info">{{ t('This installation cannot send email.') }} {{ t('You get a link to send to them yourself.') }}</GTAlert>
       <GTInput v-model="email" type="email" name="invite-email" :label="t('Email')" required block autocomplete="off" />
       <GTSelect v-if="!project" v-model="orgRole" placeholder="" name="invite-org-role" :label="t('Role in organisation')" :options="orgRoles" />
       <template v-if="orgRole === 'member'">
@@ -114,13 +120,13 @@ function sendAgain() {
       <GTSelect v-model="days" placeholder="" name="invite-days" :label="t('Valid for')" :options="lifetimes" />
       <GTAlert v-if="error" variant="error" role="alert">
         {{ error }}
-        <GTButton v-if="again" type="button" variant="link" size="sm" @click="sendAgain">{{ t('Send it again') }}</GTButton>
+        <GTButton v-if="again" type="button" variant="link" size="sm" @click="sendAgain">{{ noMail ? t('Make a new link') : t('Send it again') }}</GTButton>
       </GTAlert>
     </form>
     <template #footer>
       <GTButton variant="secondary" size="sm" @click="open = false">{{ t('Cancel') }}</GTButton>
       <GTButton variant="primary" size="sm" type="submit" form="invite" :loading="busy" :disabled="!email.trim()">
-        {{ t('Send invitation') }}
+        {{ noMail ? t('Create invitation') : t('Send invitation') }}
       </GTButton>
     </template>
   </GTModal>

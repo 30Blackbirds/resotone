@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 )
 
@@ -223,7 +224,7 @@ func (k storedKey) useIsStale(now time.Time) bool {
 
 // actor is who the key stands for: its tenant, and its role or its access.
 func (k storedKey) actor(p presentedKey) auth.Actor {
-	a := auth.Actor{Sub: "apikey:" + p.id.String(), Tenant: p.tenant.String(), Role: parseRole(k.role), Delivery: k.access}
+	a := auth.Actor{Sub: auth.APIKeySub(p.id), Tenant: p.tenant.String(), Role: parseRole(k.role), Delivery: k.access}
 	if k.owner != nil {
 		a.KeyOwner = *k.owner
 	}
@@ -322,7 +323,7 @@ func (s *PostgresStore) CreateKey(ctx context.Context, tenant uuid.UUID, in NewA
 		if err != nil {
 			return fmt.Errorf("users: create key: %w", err)
 		}
-		return nil
+		return activity.Record(ctx, tx, keyEntry(activity.APIKeyCreated, tenant, k))
 	})
 	if err != nil {
 		return APIKey{}, "", err
@@ -357,10 +358,17 @@ func (s *PostgresStore) RevokeKey(ctx context.Context, tenant, id uuid.UUID) (AP
 	err := s.inTenantTx(ctx, tenant, func(tx pgx.Tx) error {
 		var err error
 		k, err = scanKey(tx.QueryRow(ctx, `
-			update resonans_app.api_keys set revoked_at = coalesce(revoked_at, now())
-			where id = $1 and tenant_id = $2 returning `+keyColumns, id, tenant))
+			update resonans_app.api_keys set revoked_at = now()
+			where id = $1 and tenant_id = $2 and revoked_at is null returning `+keyColumns, id, tenant))
+		if err == nil {
+			return activity.Record(ctx, tx, keyEntry(activity.APIKeyRevoked, tenant, k))
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrKeyNotFound
+			// Revoked before, which stays as it is, or not there.
+			k, err = scanKey(tx.QueryRow(ctx, `select `+keyColumns+` from resonans_app.api_keys where id = $1 and tenant_id = $2`, id, tenant))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrKeyNotFound
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("users: revoke key: %w", err)
@@ -369,6 +377,15 @@ func (s *PostgresStore) RevokeKey(ctx context.Context, tenant, id uuid.UUID) (AP
 	})
 	return k, err
 }
+
+// keyEntry is about a key by the name it was given, with nothing of the key.
+func keyEntry(a activity.Named[activity.None], tenant uuid.UUID, k APIKey) activity.Entry {
+	return a.In(tenant, k.ID, k.Name, activity.None{})
+}
+
+// SetActivity makes the in-memory store write its keys' entries to log. Call it
+// before the store is used; nil writes none.
+func (m *MemoryStore) SetActivity(log *activity.MemoryStore) { m.log = log }
 
 // memKeys is the MemoryStore's keys. It lives beside the store's users, under
 // its own lock, so the two never wait on each other.
@@ -430,7 +447,7 @@ func (m *MemoryStore) verifyKey(key string, delivery bool) (auth.Actor, error) {
 }
 
 // CreateKey implements KeyAdmin.
-func (m *MemoryStore) CreateKey(_ context.Context, tenant uuid.UUID, in NewAPIKey) (APIKey, string, error) {
+func (m *MemoryStore) CreateKey(ctx context.Context, tenant uuid.UUID, in NewAPIKey) (APIKey, string, error) {
 	st := m.keyState()
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -466,6 +483,7 @@ func (m *MemoryStore) CreateKey(_ context.Context, tenant uuid.UUID, in NewAPIKe
 		k.CreatedBy = &in.CreatedBy
 	}
 	st.keys[k.ID] = k
+	m.log.Record(ctx, keyEntry(activity.APIKeyCreated, tenant, k.APIKey))
 	return k.APIKey, formatKey(in.Access, tenant, k.ID, secret), nil
 }
 
@@ -490,7 +508,7 @@ func (m *MemoryStore) ListKeys(_ context.Context, tenant uuid.UUID) ([]APIKey, e
 }
 
 // RevokeKey implements KeyAdmin.
-func (m *MemoryStore) RevokeKey(_ context.Context, tenant, id uuid.UUID) (APIKey, error) {
+func (m *MemoryStore) RevokeKey(ctx context.Context, tenant, id uuid.UUID) (APIKey, error) {
 	st := m.keyState()
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -501,6 +519,7 @@ func (m *MemoryStore) RevokeKey(_ context.Context, tenant, id uuid.UUID) (APIKey
 	if k.RevokedAt == nil {
 		now := st.now()
 		k.RevokedAt = &now
+		m.log.Record(ctx, keyEntry(activity.APIKeyRevoked, tenant, k.APIKey))
 	}
 	return k.APIKey, nil
 }

@@ -175,6 +175,7 @@ func (r *rig) source() source {
 	r.exec(`insert into resonans_app.document_addresses (tenant_id, document_id, slug) values ($1, $2, 'canary-address')`, p, s.home)
 	r.exec(`insert into resonans_app.document_comments (tenant_id, id, document_id, body, author) values ($1, gen_random_uuid(), $2, 'canary-comment', $3)`, p, s.home, r.ada.String())
 	r.exec(`insert into resonans_app.document_reviews (tenant_id, document_id, state, sent_by, message) values ($1, $2, 'in_review', $3, 'canary-review')`, p, s.home, r.ada.String())
+	r.exec(`insert into resonans_app.activity (tenant_id, person_id, actor, action, kind, target_type, target_id, title) values ($1, $2, 'person', 'tag.created', 'components', 'tag', gen_random_uuid(), 'canary-activity')`, p, r.ada)
 	r.exec(`insert into resonans_app.getting_started (tenant_id, done, source, framework) values ($1, '{page}', 'new', 'nuxt')`, p)
 	r.exec(`insert into resonans_app.getting_started_dismissed (tenant_id, person_id) values ($1, $2)`, p, r.ada)
 	r.exec(`insert into resonans_app.api_keys (tenant_id, name, role, secret_hash, access, key_hint) values ($1, 'canary-key', 'none', decode(repeat('ca', 32), 'hex'), 'published', 'cnry')`, p)
@@ -309,14 +310,24 @@ func TestWithoutTheContent(t *testing.T) {
 	if n := r.count(`list_entries e join resonans_app.lists l on l.id = e.list_id where l.tenant_id = $1 and l.name = 'genres' and e.value = 'rock'`, to); n != 1 {
 		t.Error("the list has no entry")
 	}
-	r.unchanged(s.id, before)
+	r.unchanged(s.id, before, 1)
 }
 
-func (r *rig) unchanged(p uuid.UUID, before map[string]string) {
+// unchanged compares the source with what it was. Only its jobs differ, and its
+// Activity, which has an entry for each copy that was finished.
+func (r *rig) unchanged(p uuid.UUID, before map[string]string, copies int) {
 	r.t.Helper()
+	if n := r.count(`activity where tenant_id = $1 and action = 'project.duplicated'`, p); n != copies {
+		r.t.Errorf("the source has %d entries about a copy, want %d", n, copies)
+	}
+	if n := r.count(`activity where tenant_id = $1 and action <> 'project.duplicated'`, p); n != 1 {
+		r.t.Errorf("the source has %d other entries, want the one it had", n)
+	}
 	after := r.dump(p)
-	delete(after, "project_jobs")
-	delete(before, "project_jobs")
+	for _, table := range []string{"project_jobs", "activity"} {
+		delete(after, table)
+		delete(before, table)
+	}
 	if !maps.Equal(after, before) {
 		r.t.Errorf("the source was changed:\n%v\nwas\n%v", after, before)
 	}
@@ -330,7 +341,7 @@ func TestWithTheContent(t *testing.T) {
 	before := r.dump(s.id)
 	to := r.copy(s.id, true)
 	r.noTrace(s.id, to)
-	r.unchanged(s.id, before)
+	r.unchanged(s.id, before, 1)
 
 	if n := r.count(`documents where tenant_id = $1 and status = 'draft' and published_at is null and deleted_at is null and version = 1 and changed_by = $2`, to, r.ada.String()); n != 4 {
 		t.Errorf("%d documents are drafts of the person who asked, want 4", n)
@@ -338,7 +349,7 @@ func TestWithTheContent(t *testing.T) {
 	for table, want := range map[string]int{
 		"documents": 4, "document_versions": 4, "document_folders": 2, "asset_folders": 1, "assets": 2, "document_drafts": 0, "document_addresses": 0,
 		"document_schedules": 0, "document_comments": 0, "document_reviews": 0, "webhook_events": 0, "webhook_targets": 0, "api_keys": 0,
-		"getting_started": 0, "getting_started_dismissed": 0, // the copy starts its own guide
+		"activity": 0, "getting_started": 0, "getting_started_dismissed": 0, // the copy starts its own guide and its own feed
 	} {
 		if n := r.count(table+` where tenant_id = $1`, to); n != want {
 			t.Errorf("%d rows in %s, want %d", n, table, want)
@@ -454,7 +465,7 @@ func TestAFailureLeavesNothing(t *testing.T) {
 		t.Fatal("no file was begun")
 	}
 	r.nothingLeft(to, r.files, keys)
-	r.unchanged(s.id, before)
+	r.unchanged(s.id, before, 0)
 	r.copier.Files = r.files
 	r.noTrace(s.id, r.copy(s.id, true))
 
@@ -577,7 +588,7 @@ func TestEveryColumnIsCopiedOrLeftOutOnPurpose(t *testing.T) {
 	}
 	// And every table of a project is copied, or not on purpose.
 	never := []string{
-		"api_keys", "components", "document_addresses", "document_comments", "document_drafts", "document_reviews", "document_schedules", "document_versions",
+		"activity", "api_keys", "components", "document_addresses", "document_comments", "document_drafts", "document_reviews", "document_schedules", "document_versions",
 		"getting_started", "getting_started_dismissed", "invitations", "list_entries", "lists", "person_legacy_users", "project_jobs", "storage_deletions", "user_roles", "users",
 		"webhook_deliveries", "webhook_events", "webhook_targets",
 	}

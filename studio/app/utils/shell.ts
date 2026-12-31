@@ -6,6 +6,8 @@
 // the dictionary check (i18n.test.ts) sees every key.
 import { matchesKeys } from '@grundtone/utils'
 import type { CommandPaletteGroup } from '@grundtone/vue'
+import { lampFor, rowSchedule, type Lamp } from '~/utils/editor/status'
+import type { TreeItem } from '~/utils/editor/types'
 import type { ExamplePage } from '~/utils/gettingStarted'
 import { SETTINGS_MIN_ROLE } from '~/utils/settingsPages'
 import { slugPath } from '~/utils/siteSnippets'
@@ -114,7 +116,7 @@ export interface PaletteItem {
   /** Grey text after the title: a slug or an organisation. */
   detail?: string
   icon: string
-  lamp?: LampState
+  lamp?: Lamp
 }
 
 export function paletteGroupLabel(t: Translate, g: PaletteGroup): string {
@@ -167,26 +169,17 @@ export function paletteProjects(orgs: WorkspaceOrg[], openId: string | null): Pa
   )
 }
 
-/** A document the palette can open: what the list call returns. */
-export interface PaletteDocument {
-  id: string
-  type: string
-  slug: string
-  title: string
-  status: 'draft' | 'published'
-}
-
 /** "Pages": the open project's documents, by title with the slug as detail
- *  and the status lamp. Only what the server listed for this person is here,
- *  so nobody finds a page they cannot read (US-R103). */
-export function palettePages(docs: PaletteDocument[]): PaletteItem[] {
+ *  and the status lamp of the page tree. Only what the server listed for this
+ *  person is here, so nobody finds a page they cannot read (US-R103). */
+export function palettePages(t: Translate, docs: TreeItem[]): PaletteItem[] {
   return docs.map((d) => ({
     key: `page:${d.type}/${d.id}`,
     group: 'pages' as const,
     title: d.title || d.slug,
     detail: d.slug,
     icon: 'file-text',
-    lamp: d.status === 'published' ? 'published' : 'draft',
+    lamp: lampFor(t, d.status, rowSchedule(d)),
   }))
 }
 

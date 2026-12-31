@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 )
 
@@ -290,6 +291,20 @@ func (f *Fake) ListMembers(ctx context.Context, caller, org uuid.UUID) (MemberLi
 		}
 	}
 	return out, nil
+}
+
+// Activity implements Management. Fake writes no entries.
+func (f *Fake) Activity(ctx context.Context, caller, org uuid.UUID, q activity.Query) (activity.Answer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	o, _, err := f.org(ctx, org, caller, OrgAdmin, false)
+	if err != nil {
+		return activity.Answer{}, err
+	}
+	if q.Person != uuid.Nil && o.members[q.Person] == nil {
+		return activity.Answer{}, activity.ErrUnknownMember
+	}
+	return activity.Page{}.Answer(nil, nil, q.Zone), nil
 }
 
 // AddMember implements Management.

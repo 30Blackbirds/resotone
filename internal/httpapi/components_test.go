@@ -1126,7 +1126,7 @@ func TestFewestAndMostFiles(t *testing.T) {
 
 	// The number is checked again when the time comes.
 	wantStatus(t, send(http.MethodPut, "/draft", covers(1)), http.StatusOK, "take a file away")
-	run, err := e.docs.RunDueSchedules(ScheduleContext(ctx, e.regs), time.Now().Add(2*time.Hour), ScheduleCheck(Deps{Store: e.docs, Schemas: e.regs, Media: e.media}))
+	run, err := e.docs.RunDueSchedules(ServerContext(ctx, e.regs, ""), time.Now().Add(2*time.Hour), ScheduleCheck(Deps{Store: e.docs, Schemas: e.regs, Media: e.media}))
 	if err != nil || run.Published != 0 {
 		t.Fatalf("run = %+v, %v; want nothing published", run, err)
 	}

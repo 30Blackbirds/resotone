@@ -33,6 +33,8 @@ type keyFixture struct {
 // not an API key fails verification, as a bad JWT would.
 const adminToken = "person-admin-token"
 
+var adminID = uuid.New()
+
 var errBadToken = errors.New("bad token")
 
 type tokenVerifier struct{ actors map[string]auth.Actor }
@@ -49,7 +51,7 @@ func newKeyFixture(t *testing.T) keyFixture {
 	t.Helper()
 	var logs bytes.Buffer
 	v := tokenVerifier{actors: map[string]auth.Actor{
-		adminToken:      {Sub: "ada", Tenant: tenantA, Role: auth.RoleAdmin, UserID: uuid.New()},
+		adminToken:      {Sub: "ada", Tenant: tenantA, Role: auth.RoleAdmin, UserID: adminID},
 		"person-editor": {Sub: "eve", Tenant: tenantA, Role: auth.RoleEditor},
 		"person-dev":    {Sub: "dee", Tenant: tenantA, Role: auth.RoleDeveloper, UserID: uuid.New()},
 		"person-pub":    {Sub: "pia", Tenant: tenantA, Role: auth.RolePublisher},
@@ -142,6 +144,9 @@ func TestAPIKeyLifecycle(t *testing.T) {
 	// Revoked, it stops at once, and stays in the list as revoked.
 	if w := fx.call("DELETE", "/api/v1/api-keys/"+k.ID, adminToken, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "revokedAt") {
 		t.Fatalf("revoke = %d %s", w.Code, w.Body.String())
+	}
+	if want := "msg=api_key_revoked tenant=" + tenantA + " by=" + adminID.String() + " key=" + k.ID; !strings.Contains(fx.logs.String(), want) {
+		t.Errorf("log = %q, want %q", fx.logs, want)
 	}
 	if w := fx.call("GET", "/api/v1/documents", k.Key, ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("a revoked key = %d, want 401", w.Code)

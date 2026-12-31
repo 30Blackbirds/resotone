@@ -55,15 +55,9 @@ async function saved(w: WebhookWithSecret) {
 }
 
 // --- calls by hand ------------------------------------------------------------------
-const { busy, act, outcome, run } = useWebhookCalls<WebhookTarget>(() => targets.value, refresh, ({ name, lastCall }) =>
+const { busy, act, outcome, run, retry } = useWebhookCalls<WebhookTarget>(() => targets.value, refresh, ({ name, lastCall }) =>
   lastCall!.state === 'succeeded' ? '' : lastCall!.status ? t('{name} answered {status}', { name, status: lastCall!.status }) : t('{name} did not answer', { name }),
 )
-async function retry(w: WebhookTarget) {
-  if (!(await act(w, () => api.retryWebhook(w.id)))) return
-  toast.success(w.bodyMode === 'empty' ? t('Build hook sent again') : t('Webhook sent again'))
-  track('webhook.retried')
-  await outcome(w)
-}
 async function test(w: WebhookTarget) {
   if (!(await act(w, () => api.testWebhook(w.id)))) return
   toast.success(t('Test sent'))
@@ -85,7 +79,7 @@ const menu = (w: WebhookTarget) => [
 function onMenu(w: WebhookTarget, id: string) {
   const actions: Record<string, () => unknown> = {
     edit: () => Object.assign(dialog, { open: true, id: w.id }),
-    retry: () => retry(w),
+    retry: () => retry(w, w.bodyMode === 'empty' ? t('Build hook sent again') : t('Webhook sent again')),
     test: () => test(w),
     log: () => (log.value = w),
     toggle: () => toggle(w),

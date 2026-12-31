@@ -136,6 +136,7 @@ func TestTreeRefusesABadQuestion(t *testing.T) {
 		"limit=0":                    "limit",
 		"limit=201":                  "limit",
 		"limit=ten":                  "limit",
+		"status=live":                "status",
 		"id=":                        "id",
 		"id=midnat-havn":             "id",
 		many("id", uuid.NewString()): "id",

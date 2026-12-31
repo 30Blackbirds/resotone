@@ -189,8 +189,10 @@ func (d Document) IsDeleted() bool { return d.DeletedAt != nil }
 
 // ListFilter narrows a List query within a tenant. Empty fields are ignored.
 type ListFilter struct {
-	Type   string
-	Status string
+	Type string
+	// NotTypes leaves out the documents of these types.
+	NotTypes []string
+	Status   string
 	// Slug keeps only the documents whose slug is exactly this.
 	Slug string
 	// IDs, when set, keeps only the documents with one of these ids.
@@ -302,6 +304,9 @@ type CreateInput struct {
 	// global's is (US-R155): that is a saved draft, and is reported as one. It
 	// is the caller's, never input.
 	SavedDraft bool `json:"-"`
+	// Copy says the document is a copy of another. It is the caller's, never
+	// input.
+	Copy bool `json:"-"`
 }
 
 // Validate checks required fields and normalises the body to non-nil JSON.

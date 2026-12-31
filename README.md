@@ -273,6 +273,7 @@ a wrong optional one is logged as a warning, and its default is used.
 | `RESONANS_DEFAULT_LOCALE` | `da` | no | The content language when a request names none. |
 | `RESONANS_SOURCE_URL` | this repository | no | Where the source of the running version is. Change it if you changed the code. |
 | `RESONANS_BIN_RETENTION_DAYS` | `30` | no | Days before what is in the bin is removed for good; `0` keeps it. |
+| `RESONANS_ACTIVITY_RETENTION_DAYS` | `90` | no | Days an entry of Activity, who changed what, is kept; `0` keeps every entry. |
 | `RESONANS_DEV_AUTH` | off | no | `1` opens the development paths without sign-in. Refused in production. |
 | `RESONANS_SEED_TENANT` | none | no | The project `resotone seed` fills with examples. |
 | `HEALTHCHECK_HOST` | `localhost` | no | The host `resotone healthcheck` asks. |
@@ -1343,9 +1344,10 @@ removes the person's role in that project.
 **Export.** `GET /api/v1/users/{id}/export` returns everything Resotone holds about one
 user (the record above and their role) as a JSON file.
 
-**Retention.** Resotone deletes nothing on a schedule. A user record stays until an admin
-erases it, and last-login times are kept while the record is. Set your own policy and use
-erase to carry it out.
+**Retention.** A user record stays until an admin erases it, and last-login times are kept while
+the record is. Set your own policy and use erase to carry it out. An entry of
+[Activity](#activity) holds the id of the person who made the change, never a name or an email,
+and is removed after `RESONANS_ACTIVITY_RETENTION_DAYS`.
 
 ### Content model
 
@@ -1858,6 +1860,40 @@ item's age counts from its own deletion:
 
 Documents and files of a deleted project are not counted one by one: they go with the
 project. Each removal is logged (`bin_purged`, `project_purged`, `organisation_purged`).
+
+### Activity
+
+A change writes an entry in `resonans_app.activity`, in the same transaction: who made it, when,
+the action (`tag.created`), and what it was made to, with its title at that moment. A change that
+is rolled back leaves no entry, and neither does one that is refused or that changes nothing. What
+the server does by itself, such as a planned publish, and the operator's commands write entries too.
+After the upgrade a project also has the publishes of the last 90 days.
+
+- **Not in an entry:** the value of a field, the text of a comment, the name of a file, a secret, a
+  webhook's address, and a person's name or email.
+- **Who:** the person; with an API key, the person who made the key; for a planned change, the
+  person who planned it; or the server itself.
+- **Whose:** an entry belongs to a project or to an organisation. A project's entries go when the
+  project is purged. What the organisation has about a project, such as its deletion, stays.
+- **How long:** entries older than `RESONANS_ACTIVITY_RETENTION_DAYS` (default 90; `0` turns it
+  off) are removed by the server, which looks once an hour. This does not depend on what the bin
+  keeps. The log has `activity_expired` with the number.
+- **Who reads it:** everyone in the project, at `GET /api/v1/activity`, with the rows and details
+  their role may see: API keys and webhooks are for Developers and Admins, and members, roles,
+  exports and copies are for Admins. An organisation's own list is for its owners and admins, at
+  `GET /api/v1/organisations/{orgId}/activity`. An API key reads neither.
+- **How it is read:** newest first and a week at a time, in the project's time zone; an organisation
+  has none, so the request names one. Weeks with nothing are skipped. One person's saves of a page
+  in a row are one row with a number, and so are files uploaded within ten minutes of each other.
+  A person is named by the list of members when it is read, so somebody who left has no name.
+- **In Studio:** **Activity** in the menu bar has the rows, what waits and the project's numbers. A
+  row opens what it is about. It is text when that is gone or the role may not open it. An
+  organisation's own list is the tab **What happened** on its members page.
+- **Next to it:** `GET /api/v1/activity/waiting` has what needs the caller now, such as a build hook
+  that failed, and `GET /api/v1/activity/summary` the publishes per day and the size of the project.
+  The [API's own description](docs/api/openapi.yaml) has every field.
+- An entry is never changed: the table has no policy for update. It is not in a
+  [project export](docs/project-export.md), nor in a [copy of a project](docs/project-duplicate.md).
 
 ### Asset storage
 

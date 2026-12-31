@@ -10,6 +10,7 @@ import { album, band, person, richText, text } from '../../../test/fake'
 
 stubNuxt()
 const role = ref('editor')
+const history = vi.fn(async () => [] as unknown[])
 const comments = vi.fn(async () => [] as unknown[])
 let problems: Problem[] = []
 const saveDraft = vi.fn()
@@ -26,7 +27,7 @@ vi.stubGlobal('useResonans', () => ({
   previewAddresses: async () => null, homePage: async () => null,
   previewEnvelope: async () => ({}),
   documentProblems: async () => problems,
-  editor: { members: async () => [], comments, draft: async () => pageDocument(), saveDraft, publish, tree: async () => [] },
+  editor: { members: async () => [], comments, history, draft: async () => pageDocument(), saveDraft, publish, tree: async () => [] },
 }))
 vi.stubGlobal('useAsyncData', async (_key: unknown, load: () => Promise<unknown>) => ({ data: ref(await load()) }))
 vi.stubGlobal('useDraftEditor', (await import('~/composables/useDraftEditor')).useDraftEditor)
@@ -35,6 +36,7 @@ await stubShell()
 const Editor = (await import('./[id].vue')).default
 const EditorRail = (await import('~/components/editor/EditorRail.vue')).default
 const CommentsPanel = (await import('~/components/editor/CommentsPanel.vue')).default
+const HistoryPanel = (await import('~/components/editor/HistoryPanel.vue')).default
 const EditorPublishMenu = (await import('~/components/editor/PublishMenu.vue')).default
 const none = defineComponent({ render: () => null })
 const Preview = defineComponent({
@@ -61,7 +63,7 @@ async function open() {
       stubs: { NuxtLink: true, transition: true, AssetPicker: true },
       components: {
         EditorRail, VisualPreview: Preview, EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu, EditorConflictDialog: none,
-        EditorInfoPanel: none, EditorCommentsPanel: CommentsPanel, EditorHistoryPanel: none, EditorJsonPanel: none, MediaLibraryHost: none, OrganisationContacts: none,
+        EditorInfoPanel: none, EditorCommentsPanel: CommentsPanel, EditorHistoryPanel: HistoryPanel, EditorJsonPanel: none, MediaLibraryHost: none, OrganisationContacts: none,
       },
     },
   })
@@ -303,5 +305,18 @@ describe('opened for a comment, from Activity (US-R128 AC-3, US-R344)', () => {
     await open()
     expect(rail()).toBe('Comments')
     expect(preview().props('selectedKey') || '').toBe('')
+  })
+})
+
+describe('opened as it was after a change, from Activity (US-R343 AC-1)', () => {
+  it('has History open at that version, and the address is the page\'s own again', async () => {
+    Element.prototype.scrollIntoView = vi.fn() // jsdom has none
+    const at = (h: number) => new Date(Date.UTC(2026, 11, 1, h)).toISOString()
+    history.mockResolvedValue([3, 2, 1].map((version) => ({ version, action: 'saved', title: '', editor: 'u2', createdAt: at(version) })))
+    route.query = { history: at(2) }
+    await open()
+    expect(rail()).toBe('History')
+    expect(document.activeElement!.getAttribute('data-version')).toBe('2')
+    expect(route.query).toEqual({})
   })
 })

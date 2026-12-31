@@ -5,7 +5,7 @@ import { ref } from 'vue'
 import type { Tag } from '~/composables/useTags'
 import type { PageFolder, TreeItem } from '~/utils/editor/types'
 import { album, band, tag } from '../../../test/fake'
-import { navigateTo, plugins, resetNuxt, stubNuxt, stubShell, track } from '~/test/nuxt'
+import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
 
 stubNuxt()
 const role = ref('editor')
@@ -56,6 +56,12 @@ it('US-R110 AC-1: shows each document with an icon for its type and its lamp', a
   expect(rows[0]!.attributes('aria-current')).toBe('page')
   await rows[1]!.trigger('click')
   expect(w.emitted('open')).toEqual([[item(1, { type: 'release', status: 'changed' })]])
+})
+
+it('US-R136 AC-5, US-R139 AC-4: the lamp of a row says Scheduled, or that the planned publish failed', async () => {
+  const scheduledAt = '2027-01-15T08:00:00Z'
+  tree.mockResolvedValue([item(0, { scheduledAt }), item(1, { status: 'changed', scheduledAt, scheduleFailed: true })])
+  expect((await make()).findAll('.pt__item .rz-lamp').map((x) => x.text())).toEqual(['Scheduled', 'Schedule failed'])
 })
 
 it('US-R110 AC-2: narrows by what is typed and by one type, and offers all types', async () => {
@@ -237,7 +243,7 @@ describe('the filters (US-R127 AC-3, US-R262)', () => {
     project.value = { id: 'p2' }
     await make()
     expect(tree).toHaveBeenLastCalledWith(asked())
-    expect(JSON.parse(localStorage.getItem('resotone.pageFilter.p1')!)).toEqual({ type: 'release', tags: ['tag-0'], waiting: false })
+    expect(JSON.parse(localStorage.getItem('resotone.pageFilter.p1')!)).toEqual({ type: 'release', tags: ['tag-0'], show: '' })
   })
 
   it('US-R262 AC-4: a Reviewer who turned the review filter off finds it off', async () => {
@@ -432,5 +438,40 @@ describe('folders (US-R110 AC-3, AC-12)', () => {
     expect(titles(viewer)).toContain(first)
     expect(button(viewer, 'New folder')).toBeUndefined()
     expect(button(viewer, `Actions for the folder ${first}`)).toBeUndefined()
+  })
+})
+
+describe('the pages that wait in Activity (US-R344 AC-3)', () => {
+  const review = (w: Tree) => w.get<HTMLSelectElement>('select[aria-label="Review"]')
+
+  it('are the only ones when the address asks for them, and the address is the page\'s own again', async () => {
+    localStorage.setItem('resotone.pageFilter.p1', JSON.stringify({ type: 'release', tags: [], show: '' }))
+    useState('editor-side', () => '').value = ''
+    route.query = { view: 'form', pages: 'changed' }
+    tree.mockResolvedValue([item(0, { status: 'changed' }), item(1, { status: 'changed' })])
+    const w = await make({ currentId: 'd0' })
+    expect(tree).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'changed', type: '', tags: [] }))
+    expect(review(w).element.value).toBe('changed')
+    expect(w.get('.pt__count').text()).toContain('2 pages')
+    expect(useState('editor-side', () => '').value).toBe('pages')
+    expect(route.query.pages).toBeUndefined()
+    expect(route.query.view).toBe('form')
+    // Again, on a page that is open already.
+    route.query = { pages: 'scheduled' }
+    await flushPromises()
+    expect(tree).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'scheduled' }))
+    await press(w, 'Clear the filters')
+    expect(tree).toHaveBeenLastCalledWith(expect.objectContaining({ status: undefined }))
+  })
+
+  it('can be chosen in the tree, which says when there are none', async () => {
+    const w = await make()
+    await review(w).setValue('changed')
+    await flushPromises()
+    expect(w.text()).toContain('No pages have unpublished changes')
+    expect(track).toHaveBeenCalledWith('editor.tree_filtered', { by: 'changed' })
+    await review(w).setValue('scheduled')
+    await flushPromises()
+    expect(w.text()).toContain('No pages are scheduled')
   })
 })

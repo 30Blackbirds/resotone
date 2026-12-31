@@ -5,6 +5,7 @@
 // through the organisation, which sends the mail (US-R035).
 import { GTButton, GTIcon, GTSelect, GTTable, useToast } from '@grundtone/vue'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import SaidText from '~/components/SaidText.vue'
 import SettingsPage from '~/components/settings/SettingsPage.vue'
 import type { ProjectMember } from '~/composables/useOrganisations'
 import type { OrgInvitation } from '~/composables/useResonans'
@@ -115,7 +116,7 @@ function detail(i: OrgInvitation) {
     <p v-if="!project" class="mp__text">{{ t('Development mode has no sign-in, so there are no members. Every space is open to you.') }}</p>
     <template v-else>
       <InvitationsPassOn v-if="invitations.passOn.value" :invitation="invitations.passOn.value" />
-      <div class="rz-tablebox">
+      <div class="rz-tablebox rz-tablebox--short">
         <GTTable :columns="columns" :rows="rows" :caption="t('Members and roles')" variant="borderless" density="compact" responsive>
           <template #cell-name="{ row }">
             <div class="mp__who">
@@ -170,6 +171,12 @@ function detail(i: OrgInvitation) {
         </dl>
       </div>
 
+      <p v-if="canChange" class="mp__text">
+        <SaidText :text="t('{activity} shows who changed members and roles')">
+          <template #activity><NuxtLink :to="{ query: { overlay: 'activity', tab: 'people' } }">{{ t('Activity') }}</NuxtLink></template>
+        </SaidText>
+      </p>
+
       <InvitationsInviteDialog v-if="ws.org.value" v-model:open="inviting" :org="ws.org.value" :project="project" :waiting="invitations.open.value" @sent="invitations.sent" @renew="invitations.renew" />
       <ConfirmDialog
         v-model:open="removing.open"
@@ -189,6 +196,10 @@ function detail(i: OrgInvitation) {
 <style scoped>
 .mp__text {
   margin: 0;
+}
+.mp__text a {
+  color: inherit;
+  text-decoration: underline;
 }
 .mp__text--error {
   color: var(--rz-danger);

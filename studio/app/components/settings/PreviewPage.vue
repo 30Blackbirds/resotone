@@ -95,7 +95,7 @@ async function save() {
   >
     <div v-if="data" ref="root" class="pa">
       <GTAlert v-if="canEdit && !data.tokensReady" variant="warning">{{ t('The server has no preview key (RESONANS_PREVIEW_SECRET), so the preview cannot open.') }}</GTAlert>
-      <div class="rz-tablebox">
+      <div class="rz-tablebox rz-tablebox--short">
         <GTEmptyState v-if="!rows.length" :heading-level="3" :title="t('No preview address yet')" :text="canEdit ? t('Add one so editors can see drafts on the site.') : t('An Admin or a Developer can set one.')" />
         <GTTable v-else :columns="columns" :rows="rows as unknown as Record<string, unknown>[]" :caption="t('Preview addresses')" variant="borderless" density="compact" responsive>
           <template v-for="f in (['name', 'url'] as const)" :key="f" #[`cell-${f}`]="{ row: r }">

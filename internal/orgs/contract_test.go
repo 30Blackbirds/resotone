@@ -66,6 +66,15 @@ var contractSteps = []contractStep{
 	{as: "ada", method: "POST", path: "/organisations/{north}/members/{ada}/disable", want: 409, code: "last_owner"},
 	{as: "cy", method: "GET", path: "/organisations/{north}/members", want: 200, has: map[string]any{"memberCount": 3.0, "members": nil}},
 
+	// What happened, for owners and admins (US-R348).
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity", want: 200, has: map[string]any{"timeZone": "UTC", "daysKept": 0.0}},
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity?kind=projects&member={cy}&timeZone=Europe/Copenhagen", want: 200, has: map[string]any{"timeZone": "Europe/Copenhagen", "nextCursor": nil}},
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity?kind=pages", want: 400},
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity?timeZone=Local", want: 400},
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity?member={zed}", want: 422, code: "unknown_member"},
+	{as: "cy", method: "GET", path: "/organisations/{north}/activity", want: 403},
+	{as: "zed", method: "GET", path: "/organisations/{north}/activity", want: 404},
+
 	// Projects: admins create; a name gives an address, unique in the
 	// organisation; a client chooses no id (US-R043).
 	{as: "ada", method: "POST", path: "/organisations/{north}/projects", body: `{"name":""}`, want: 400},
@@ -91,6 +100,24 @@ var contractSteps = []contractStep{
 	{as: "cy", method: "PATCH", path: "/projects/{site}", body: `{"name":"Mine"}`, want: 403},
 	{as: "cy", method: "GET", path: "/organisations/{north}/projects", want: 200, list: "projects: Site"},
 	{as: "ada", method: "DELETE", path: "/projects/{site}/members/{bo}", want: 409},
+	// Nobody changes what the owner may do, nor takes them off (US-R315,
+	// US-R316): their access comes from the organisation.
+	{as: "bo", method: "PUT", path: "/projects/{site}/members/{ada}", body: `{"role":"viewer"}`, want: 200, has: map[string]any{"role": "admin", "via": "organisation"}},
+	{as: "bo", method: "DELETE", path: "/projects/{site}/members/{ada}", want: 204},
+	{as: "bo", method: "DELETE", path: "/projects/{site}/members/{ada}", want: 409},
+	{as: "ada", method: "GET", path: "/projects/{site}", want: 200, has: map[string]any{"role": "admin", "via": "organisation"}},
+	// An admin may lower their own role, also as the last one with it.
+	{as: "ada", method: "PUT", path: "/projects/{site}/members/{cy}", body: `{"role":"admin"}`, want: 200},
+	{as: "cy", method: "PUT", path: "/projects/{site}/members/{cy}", body: `{"role":"editor"}`, want: 200, has: map[string]any{"role": "editor", "via": "direct"}},
+	{as: "cy", method: "PUT", path: "/projects/{site}/members/{cy}", body: `{"role":"admin"}`, want: 403},
+	// Who is taken off one project keeps the others and the organisation.
+	{as: "ada", method: "PUT", path: "/projects/{second}/members/{cy}", body: `{"role":"viewer"}`, want: 200},
+	{as: "ada", method: "DELETE", path: "/projects/{site}/members/{cy}", want: 204},
+	{as: "cy", method: "GET", path: "/projects/{site}", want: 404},
+	{as: "cy", method: "GET", path: "/projects/{second}", want: 200, has: map[string]any{"role": "viewer"}},
+	{as: "cy", method: "GET", path: "/organisations/{north}", want: 200, has: map[string]any{"role": "member"}},
+	{as: "ada", method: "DELETE", path: "/projects/{second}/members/{cy}", want: 204},
+	{as: "ada", method: "PUT", path: "/projects/{site}/members/{cy}", body: `{"role":"developer"}`, want: 200},
 	{as: "ada", method: "PATCH", path: "/projects/{site}", body: `{"name":"Front","slug":"front"}`, want: 200, has: map[string]any{"name": "Front", "slug": "front"}},
 	{as: "ada", method: "PATCH", path: "/projects/{second}", body: `{"slug":"site"}`, want: 409, code: "address_taken"},
 

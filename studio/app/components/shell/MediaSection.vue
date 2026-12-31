@@ -19,6 +19,10 @@ const canPurge = computed(() => !ws.role.value || canPurgeMedia(ws.role.value))
 // there (US-R276).
 const folder = useState<string | null>(`media-folder:${ws.project.value?.id ?? ''}`, () => null)
 
+// Activity leads to a folder or a file: the address names it.
+const { tab, field } = useRoute().query
+if (typeof tab === 'string') folder.value = tab
+
 // One upload entry (US-R276): the request waits until the library is there.
 watch(
   [() => shell.uploadRequest.value, library],
@@ -42,6 +46,7 @@ watch(
     :start-upload="media.state.options.startUpload"
     :can-edit="canEdit"
     :can-purge="canPurge"
+    :file="typeof field === 'string' ? field : undefined"
     @choose="media.choose"
     @cancel="media.cancel"
   />

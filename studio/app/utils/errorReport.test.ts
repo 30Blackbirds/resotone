@@ -42,7 +42,7 @@ describe('prepareReport', () => {
 
 describe('scrub', () => {
   // US-R336 AC-10
-  it.each(['rsk_', 'rk_pub_', 'rk_prv_'])('masks a key that starts with %s, whole or cut short', (prefix) => {
+  it.each(['rsk_', 'rk_pub_', 'rk_prv_', 'rws_'])('masks a key that starts with %s, whole or cut short', (prefix) => {
     const secret = 'ab12'.repeat(8)
     for (const key of [prefix + secret, `${prefix}${secret}_${secret}_${'Zz-_'.repeat(10)}`]) {
       const out = JSON.stringify(scrub({ message: `Could not use ${key}`, breadcrumbs: [{ data: { value: key } }] }))

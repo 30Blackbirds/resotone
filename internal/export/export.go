@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/rls"
@@ -50,10 +51,22 @@ func (e *Exporter) Handler() jobs.Handler {
 	return jobs.Handler{
 		// Not under the project's own media: an address of the library never
 		// has this form.
-		Key:  func(j jobs.Job) string { return "exports/" + j.TenantID.String() + "/" + uuid.NewString() + ".zip" },
-		Run:  e.run,
-		Keep: Keep,
+		Key:    func(j jobs.Job) string { return "exports/" + j.TenantID.String() + "/" + uuid.NewString() + ".zip" },
+		Run:    e.run,
+		Keep:   Keep,
+		Finish: finish,
 	}
+}
+
+// finish tells in Activity that the project was exported, by whoever asked for
+// it. An export that fails gives nobody anything, and is not told of.
+func finish(ctx context.Context, tx pgx.Tx, j jobs.Job) error {
+	var name string
+	if err := tx.QueryRow(ctx, `select name from resonans_app.projects where id = $1`, j.TenantID).Scan(&name); err != nil {
+		return fmt.Errorf("export: read the project: %w", err)
+	}
+	return activity.Record(activity.WithActor(ctx, activity.Actor{Kind: activity.ByPerson, Person: j.RequestedBy}), tx,
+		activity.ProjectExported.In(j.TenantID, j.TenantID, name, activity.None{}))
 }
 
 func (e *Exporter) run(ctx context.Context, j jobs.Job, progress func(done, total int64)) (int64, error) {

@@ -24,8 +24,9 @@ var (
 	tokenParam = regexp.MustCompile(`(?i)\b([a-z_]*token|code|key|secret|password)=[^&\s"']+`)
 	// A bearer credential written out in a message.
 	bearerPattern = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9\-._~+/]+=*`)
-	// An API key of Resotone's own, whole or cut short, wherever it stands.
-	apiKeyPattern = regexp.MustCompile(`(rsk|rk_pub|rk_prv)_[A-Za-z0-9_\-]{8,}`)
+	// An API key or a webhook secret of Resotone's own, whole or cut short,
+	// wherever it stands.
+	apiKeyPattern = regexp.MustCompile(`(rsk|rk_pub|rk_prv|rws)_[A-Za-z0-9_\-]{8,}`)
 )
 
 // sensitiveKeys are attribute and log keys whose last segment names a secret or
@@ -79,7 +80,7 @@ func MaskString(s string) string {
 	if strings.Contains(strings.ToLower(s), "bearer") {
 		s = bearerPattern.ReplaceAllString(s, "Bearer "+redacted)
 	}
-	if strings.Contains(s, "rsk_") || strings.Contains(s, "rk_p") {
+	if strings.Contains(s, "rsk_") || strings.Contains(s, "rk_p") || strings.Contains(s, "rws_") {
 		s = apiKeyPattern.ReplaceAllString(s, redacted)
 	}
 	return s

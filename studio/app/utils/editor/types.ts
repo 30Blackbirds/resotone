@@ -119,6 +119,8 @@ export interface TreeItem {
   status: EditorStatus
   updatedAt: string
   scheduledAt?: string
+  /** The planned publish could not run. */
+  scheduleFailed?: boolean
   /** How many rules the draft breaks: it cannot be published until they are met. */
   problems?: number
   review?: ReviewState
@@ -163,12 +165,33 @@ export interface WaitingPages {
   first?: { document: Mention['document']; sentAt: string }
 }
 
-/** What waits for the signed-in person: comments, pages they can approve, and
- *  their own pages that were sent back. */
+/** A build hook whose call failed, and what the person may do about it. */
+export interface FailedBuild {
+  id: string
+  name: string
+  at: string
+  /** For Developers and Admins; 0 is no answer. */
+  status?: number
+  action: 'retry' | 'run'
+}
+
+/** Pages that are not live as they are: how many, and which when it is one. */
+export interface WaitingEdits {
+  count: number
+  document?: Mention['document']
+  /** When the first of the planned ones is published. */
+  next?: string
+}
+
+/** What waits for the signed-in person: comments, pages they can approve, their
+ *  own pages that were sent back, and what their role can act on. */
 export interface Waiting {
   comments: { count: number; first?: Mention }
   reviews: WaitingPages
   sentBack: WaitingPages
+  builds: FailedBuild[]
+  changed: WaitingEdits
+  scheduled: WaitingEdits
 }
 
 export interface Member {

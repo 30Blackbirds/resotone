@@ -308,6 +308,103 @@ components:
       schema:
         type: integer
   schemas:
+    ActivityPage:
+      type: object
+      description: "A week of what happened, in a project or an organisation."
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActivityEntry'
+        nextCursor:
+          type: [string, 'null']
+          description: "Continues with what is older; null when there is nothing."
+        timeZone:
+          type: string
+          description: "Where the days begin and end."
+        daysKept:
+          type: integer
+          description: "How many days this installation keeps an entry; 0 keeps every one."
+    ActivityEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+        action:
+          type: string
+          description: "What was done, such as `document.published`."
+        kind:
+          type: string
+          enum: [pages, comments, media, components, webhooks, people, settings, projects, organisation]
+        count:
+          type: integer
+          description: "How many entries the row stands for: one person's saves of a page in a row, or uploads within 10 minutes of each other. `at` is the newest one's."
+        actor:
+          type: object
+          properties:
+            type:
+              type: string
+              enum: [person, api_key, schedule, system]
+            person:
+              type: [object, 'null']
+              description: "Who did it, made the key or planned it. Null for the server, and for somebody who is no longer a member."
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+        target:
+          type: object
+          properties:
+            type:
+              type: string
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+              description: "A page's or a person's today; for anything else, and for a page that is gone, the one it had then. Empty for a file and for somebody who is no longer a member."
+            exists:
+              type: boolean
+              description: "False for what is gone or in the bin."
+            name:
+              type: string
+              description: "The technical name of a component, a list or a tag."
+            subtype:
+              type: string
+              description: "A page's content type, and the `bodyMode` of a webhook: `empty` is a build hook."
+            status:
+              type: string
+              description: "A page's, as in the page tree."
+            scheduledAt:
+              type: string
+              format: date-time
+            scheduleFailed:
+              type: boolean
+              description: "The planned publish at `scheduledAt` could not run."
+            inviter:
+              type: string
+              description: "Who made an invitation, in the organisation's list, while they are a member."
+        details:
+          type: object
+          description: "What else is known, by action."
+          additionalProperties: true
+        pages:
+          type: array
+          description: "For `webhook.failed`: the pages the call told of that still exist, at most 20. `details.count` is how many there were."
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              title:
+                type: string
     ProjectDuplicate:
       type: object
       properties:
@@ -2521,6 +2618,61 @@ paths:
       schema:
         type: string
         format: uuid
+  /api/v1/organisations/{orgId}/activity:
+    get:
+      summary: "What happened in the organisation"
+      description: "For owners and admins: what happened to its projects, its people and itself, newest first and a week at a time as in GET /api/v1/activity. What happens inside a project is in the project's own. A project that was deleted, purged or moved away keeps the name it had. Somebody who was invited is not named. Never cached."
+      security:
+      - editorJWT: []
+      parameters:
+      - name: timeZone
+        in: query
+        description: "Where a day begins, as an IANA name such as Europe/Copenhagen. UTC without it."
+        schema:
+          type: string
+      - name: kind
+        in: query
+        description: "Only this kind. One the caller's role may not see gives an empty list."
+        schema:
+          type: string
+          enum: [projects, people, organisation]
+      - name: member
+        in: query
+        description: "Only what this person did, by id. What was made with their API key and what they planned count."
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        description: "The `nextCursor` of the page before, passed back unchanged."
+        schema:
+          type: string
+      responses:
+        '200':
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityPage'
+        '400':
+          description: "`timeZone`, `kind`, `member` or `cursor` is not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "Not allowed: an API key or the dev header (`requires a signed-in person`), a disabled membership, or not an owner or admin"
+        '404':
+          description: "Not found, deleted, or not visible to you (the same answer for all)"
+        '422':
+          description: "`member` is not a member of the organisation (`unknown_member`)"
+        '501':
+          description: "Organisations are not configured (no database)"
+    parameters:
+    - name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   /api/v1/organisations/{orgId}/members:
     get:
       summary: 'Members of an organisation'
@@ -4220,7 +4372,7 @@ paths:
   /api/v1/documents/tree:
     get:
       summary: "The page tree"
-      description: "Every document with its status (draft, published, changed) and any scheduled publish. They come in the order of their addresses. `folderId` is the folder a page is in (GET /api/v1/document-folders has the folders). A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out unless `globals` asks for them. With `limit` the answer has `total`, how many there are in all."
+      description: "Every document with its status (draft, published, changed) and any scheduled publish: `scheduledAt`, with `scheduleFailed` when it could not run. They come in the order of their addresses. `folderId` is the folder a page is in (GET /api/v1/document-folders has the folders). A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out unless `globals` asks for them. With `limit` the answer has `total`, how many there are in all."
       security:
       - editorJWT: []
       parameters:
@@ -4241,6 +4393,13 @@ paths:
           maxItems: 100
           items:
             type: string
+      - name: status
+        in: query
+        required: false
+        description: "`changed` keeps the documents with unpublished changes, `scheduled` those that will be published at a set time. A schedule that failed is not kept."
+        schema:
+          type: string
+          enum: [changed, scheduled]
       - name: id
         in: query
         required: false
@@ -4283,7 +4442,7 @@ paths:
         '200':
           description: "OK"
         '400':
-          description: "`limit` is not 1 to 200, an `id` is not a document's id, or there are more than 100 of `type` or `id`"
+          description: "`limit` is not 1 to 200, `status` is not one of its values, an `id` is not a document's id, or there are more than 100 of `type` or `id`"
         '401':
           description: "No or invalid credentials"
   /api/v1/documents/{id}/draft:
@@ -4670,10 +4829,110 @@ paths:
           description: "OK"
         '401':
           description: "No or invalid credentials"
+  /api/v1/activity:
+    get:
+      summary: "What happened in the project"
+      description: "Newest first, a week at a time: the day of the newest entry that matches and the 6 days before it, in the project's time zone. Weeks with nothing are skipped, so a `nextCursor` always leads to something. A page reads at most 500 entries; a busier week goes on in the next page. Everyone in the project may read it, and gets the rows their role may see: API keys and webhooks are for Developers and Admins, except that a Publisher sees that a webhook was run or failed; members, roles, exports and copies are for Admins. A detail the role may not see is left out."
+      security:
+      - editorJWT: []
+      parameters:
+      - name: scope
+        in: query
+        description: "`mine` keeps what the caller did."
+        schema:
+          type: string
+          enum: [everyone, mine]
+          default: everyone
+      - name: kind
+        in: query
+        description: "Only this kind. One the caller's role may not see gives an empty list."
+        schema:
+          type: string
+          enum: [pages, comments, media, components, webhooks, people, settings]
+      - name: member
+        in: query
+        description: "Only what this person did, by id. What was made with their API key and what they planned count."
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        description: "The `nextCursor` of the page before, passed back unchanged."
+        schema:
+          type: string
+      responses:
+        '200':
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityPage'
+        '400':
+          description: "`scope`, `kind`, `member` or `cursor` is not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "The caller is an API key"
+        '422':
+          description: "`member` is not a member of the project (`unknown_member`)"
+        '501':
+          description: "Activity is not available"
+  /api/v1/activity/summary:
+    get:
+      summary: "Publishes per day, and how much the project has"
+      description: "`publishes.days` has the last 28 days in the project's time zone, today last, and `total` their sum. `before` is the number of the 28 days before those; it is null when the installation keeps entries for fewer than 56 days, so there is nothing to compare with. `counts` are what the page tree, Media, Components, Lists and the list of members show."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timeZone:
+                    type: string
+                  publishes:
+                    type: object
+                    properties:
+                      days:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            date:
+                              type: string
+                              format: date
+                            count:
+                              type: integer
+                      total:
+                        type: integer
+                      before:
+                        type: [integer, 'null']
+                  counts:
+                    type: object
+                    properties:
+                      documents:
+                        type: integer
+                      media:
+                        type: integer
+                      components:
+                        type: integer
+                      lists:
+                        type: integer
+                      members:
+                        type: integer
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "The caller is an API key"
+        '501':
+          description: "Activity is not available"
   /api/v1/activity/waiting:
     get:
       summary: "What waits for me"
-      description: "comments {count, first}: the comments of others that mention me in a thread that is not resolved and that I have not replied in since, and the one that has waited longest, with its document {id, type, title}. Comments on a document in the bin are left out. reviews {count, first}: the pages in review that the caller may answer and did not send, and the one that has waited longest ({document, sentAt}). sentBack {count, first}: the pages the caller sent for review that were sent back."
+      description: "comments {count, first}: the comments of others that mention me in a thread that is not resolved and that I have not replied in since, and the one that has waited longest, with its document {id, type, title}. Comments on a document in the bin are left out. reviews {count, first}: the pages in review that the caller may answer and did not send, and the one that has waited longest ({document, sentAt}). sentBack {count, first}: the pages the caller sent for review that were sent back. builds: the build hooks whose last call failed and that nobody has retried, run, disabled or deleted since, each {id, name, at, status, action}, for Publishers and up. action is what the caller may do: `retry` (POST /api/v1/webhooks/{id}/retry) for a Developer or an Admin, `run` (POST /api/v1/webhooks/{id}/run) for a Publisher. status is for Developers and up, and 0 when there was no answer. changed {count, document} and scheduled {count, document, next}: the pages with unpublished changes and the planned ones, as `status` in GET /api/v1/documents/tree finds them, for Editors and up; document {id, type, title} is there when there is one page, and next is the earliest time. What the caller cannot act on counts 0. Nothing waits for an API key."
       security:
       - editorJWT: []
       responses:

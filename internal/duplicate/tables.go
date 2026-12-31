@@ -22,8 +22,8 @@ const settingsColumns = `tenant_id, home_document_id, enabled_types, locales, ap
 // tables are the copied tables, each after the ones it points at. The
 // components and lists are copied by Model, and the documents are in
 // documents. Left out for good: members, invitations, API keys, webhooks,
-// preview addresses, comments, reviews, schedules, earlier addresses, versions
-// and jobs.
+// preview addresses, activity, comments, reviews, schedules, earlier
+// addresses, versions and jobs.
 var tables = []table{
 	{
 		name:    "tenant_settings",

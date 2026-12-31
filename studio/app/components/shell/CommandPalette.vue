@@ -5,7 +5,7 @@
 // click, and closes on Esc, the close box or a click outside; ⌘K again
 // closes it too (useShellKeys).
 import { GTCommandPalette, type CommandPaletteItem } from '@grundtone/vue'
-import type { Document } from '~/composables/useResonans'
+import type { TreeItem } from '~/utils/editor/types'
 import { keyNames } from '~/utils/grundtoneTexts'
 import { paletteActions, paletteGroups, palettePages, paletteProjects, paletteSections, type PaletteItem } from '~/utils/shell'
 
@@ -14,10 +14,10 @@ const shell = useShell()
 const ws = useWorkspace()
 const editor = useEditorCommands()
 
-// The project's pages: listed when the palette opens, as the list call
-// returns them for this person. Failing, the other groups still work and the
+// The project's pages: listed when the palette opens, as the page tree has
+// them for this person. Failing, the other groups still work and the
 // palette says search is not available.
-const docs = ref<Document[]>([])
+const docs = ref<TreeItem[]>([])
 const searching = ref(false)
 const searchFailed = ref(false)
 async function loadPages() {
@@ -26,10 +26,7 @@ async function loadPages() {
   if (!ws.projectOpen.value) return
   searching.value = true
   try {
-    const api = useResonans()
-    const sch = await api.schema()
-    const lists = await Promise.all(sch.docTypes.map((d) => api.listDocuments(d.type)))
-    docs.value = lists.flat()
+    docs.value = await useResonans().editor.tree()
   } catch {
     searchFailed.value = true
   } finally {
@@ -54,7 +51,7 @@ const ctx = computed(() => ({
 }))
 
 const all = computed<PaletteItem[]>(() => [
-  ...palettePages(docs.value),
+  ...palettePages(t, docs.value),
   ...paletteSections(t, ctx.value),
   ...paletteProjects(ws.orgs.value, ws.project.value?.id ?? null),
   ...paletteActions(t, ctx.value),
@@ -92,8 +89,7 @@ function open(item: CommandPaletteItem) {
     <template #item-trailing="{ item }">
       <ShellStatusLamp
         v-if="byKey.get(item.id)?.lamp"
-        :state="byKey.get(item.id)!.lamp!"
-        :label="byKey.get(item.id)!.lamp === 'published' ? t('Published') : t('Draft')"
+        v-bind="byKey.get(item.id)!.lamp!"
       />
     </template>
   </GTCommandPalette>

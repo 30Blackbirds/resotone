@@ -1,4 +1,5 @@
-// The system a webhook calls: it keeps what it is sent and answers 200.
+// The system a webhook calls: it keeps what it is sent, and answers 200
+// until a scenario says otherwise.
 import { createHmac } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
@@ -11,6 +12,7 @@ export interface Call {
 
 export class Receiver {
   calls: Call[] = []
+  status = 200
   private server?: Server
 
   async start() {
@@ -18,7 +20,7 @@ export class Receiver {
       const parts: Buffer[] = []
       for await (const part of req) parts.push(part as Buffer)
       this.calls.push({ headers: req.headers, body: Buffer.concat(parts).toString() })
-      res.end()
+      res.writeHead(this.status).end()
     }).listen(0, '127.0.0.1')
     await once(this.server, 'listening')
   }

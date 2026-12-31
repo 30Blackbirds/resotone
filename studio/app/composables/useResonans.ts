@@ -2,6 +2,8 @@
 // is schema-driven: it fetches the registry and renders nav + forms from it, so
 // there are no hardcoded content types here.
 
+import type { ActivityPage, ActivityQuery } from '~/utils/activity/entries'
+import type { ActivitySummary, PagesShown } from '~/utils/activity/project'
 import type { DeliveryAccess } from '~/utils/apiKeys'
 import type { ExamplePage, GettingStarted, StepId } from '~/utils/gettingStarted'
 import type { Problem } from '~/utils/components'
@@ -312,6 +314,8 @@ export interface TreeQuery {
   ids?: string[]
   /** Tags a document must have, all of them. */
   tags?: string[]
+  /** Only pages with unpublished changes, or with a planned publish. */
+  status?: PagesShown
   limit?: number
   /** With the documents of global components, which a reference can point to. */
   globals?: boolean
@@ -469,6 +473,7 @@ export function useResonans() {
     for (const type of [f.type ?? []].flat()) if (type) q.append('type', type)
     for (const id of f.ids ?? []) q.append('id', id)
     for (const tag of f.tags ?? []) q.append('tag', tag)
+    if (f.status) q.set('status', f.status)
     if (f.limit) q.set('limit', String(f.limit))
     if (f.globals) q.set('globals', 'true')
     if (f.problems) q.set('problems', 'true')
@@ -542,6 +547,8 @@ export function useResonans() {
     deleteComment: (commentId: string) => req(`/api/v1/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' }),
     mentions: () => req<{ comments: Mention[] }>('/api/v1/comments/mentions').then((r) => r.comments),
     waiting: () => req<Waiting>('/api/v1/activity/waiting'),
+    activity: (query: ActivityQuery & { scope: 'everyone' | 'mine' }) => req<ActivityPage>('/api/v1/activity', { query }),
+    activitySummary: () => req<ActivitySummary>('/api/v1/activity/summary'),
     members: () => req<{ members: Member[] }>('/api/v1/members').then((r) => r.members),
   }
 

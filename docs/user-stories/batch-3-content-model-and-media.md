@@ -181,7 +181,7 @@ Scenario: Kind is fixed after create
 - Role: Admin.
 - API: `PATCH ...components/{name}` with `kind` returns 422 until decided.
 - User feedback: none.
-- Activity: none until decided (would be `component.kind_changed`).
+- Activity: none, since the kind cannot be changed.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 3.
@@ -264,7 +264,7 @@ Scenario: Unsaved changes are warned about
 - Role: Admin.
 - API: `PUT /api/v1/projects/{project}/components/{name}` (200; 409 stale version; 422 invalid; 403); schema read `GET /delivery/v1/schema` (200).
 - User feedback: spinner on **Save**; "Saved"; errors list the invalid field and rule.
-- Activity: `component.updated` per field change ("added the field genre to release"), see US-R212, US-R243.
+- Activity: one entry for each field that is added, renamed, given another type or removed ("added the field genre to release"), and one `component.updated` for all the other changes of a save, see US-R212, US-R243.
 - Telemetry and errors: `component.saved`; Sentry only if the save fails unexpectedly.
 - Background work: no. Schema caches for the delivery API are invalidated at once (Integration).
 - PR: resotone 3 (API), resotone 8 (screen).
@@ -444,7 +444,7 @@ Scenario: Reorder
 - Role: Admin.
 - API: order is part of `PUT .../components/{name}` (position list) (200; 422 unknown field).
 - User feedback: the row follows the pointer and the others make room for it; "Saved".
-- Activity: `field.reordered`.
+- Activity: `component.updated`.
 - Telemetry and errors: `field.reordered`.
 - Background work: no.
 - PR: resotone 8 (the prototype does not build dragging).
@@ -491,7 +491,7 @@ Scenario: Default label
 - Role: Admin.
 - API: part of `PUT .../components/{name}`.
 - User feedback: live preview of the label under the field.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: `field.updated` with the changed property names only.
 - Background work: no.
 - PR: resotone 8.
@@ -566,7 +566,7 @@ Scenario: One value for all languages
 - Role: Admin.
 - API: part of `PUT`; a preview call like US-R219 if values exist.
 - User feedback: dialog as US-R219.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: `field.translated_changed`.
 - Background work: as US-R219.
 - PR: resotone 3, resotone 8.
@@ -591,7 +591,7 @@ Scenario: Required blocks publishing only
 - Role: Admin.
 - API: publish call returns 422 with the field list when a required field is empty.
 - User feedback: required marker (asterisk) on the field in the editor.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: `publish.blocked_required` (OTel event, expected).
 - Background work: no.
 - PR: resotone 3, resotone 6.
@@ -615,7 +615,7 @@ Scenario: Default on a new document
 - Role: Admin.
 - API: part of `PUT`.
 - User feedback: inline error if the default breaks a rule.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none extra.
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -642,7 +642,7 @@ Scenario: Pattern is checked
 - Role: Admin.
 - API: publish returns 422 with field and rule; component save returns 422 for a bad pattern.
 - User feedback: inline under the field in the editor and in settings.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: `field.rule_violated` (counts by rule kind, no values). Pattern evaluation is time-limited to avoid runaway expressions (Unit).
 - Background work: no.
 - PR: resotone 3, resotone 6.
@@ -666,7 +666,7 @@ Scenario: Toolbar follows the rules
 - Role: Admin.
 - API: part of `PUT`; document validation rejects disallowed node kinds on publish (422).
 - User feedback: toolbar changes on next load.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: `field.updated`.
 - Background work: no.
 - PR: resotone 3, resotone 8, resotone 6 (toolbar).
@@ -689,7 +689,7 @@ Scenario: Number within range
 - Role: Admin.
 - API: rules in `PUT`; publish returns 422.
 - User feedback: inline errors.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: `field.rule_violated` (kind only).
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -713,7 +713,7 @@ Scenario: No further rules
 - Role: Admin.
 - API: as US-R212.
 - User feedback: none.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -740,7 +740,7 @@ Scenario: Range is enforced
 - Role: Admin.
 - API: rules in `PUT`; 422 on a bad range.
 - User feedback: inline error.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none extra.
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -766,7 +766,7 @@ Scenario: Only images offered
 - Role: Admin.
 - API: rules in `PUT`; setting an asset of a wrong kind returns 422.
 - User feedback: picker shows a note "Only images are allowed here".
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none extra.
 - Background work: no.
 - PR: resotone 3, resotone 8, resotone 9.
@@ -818,7 +818,7 @@ Scenario: Choices come from a list
 - Role: Admin.
 - API: rules in `PUT`; 422 if the chosen list does not exist.
 - User feedback: list name links to Lists.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none extra.
 - Background work: no.
 - PR: resotone 3, resotone 4, resotone 8.
@@ -845,7 +845,7 @@ Scenario: Typed choices
 - Role: Admin.
 - API: rules in `PUT` (422 duplicate value, or a name for no choice); 409 for a removed choice that documents use.
 - User feedback: inline.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none extra.
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -875,7 +875,7 @@ Scenario: At least one component
 - Role: Admin.
 - API: rules in `PUT` (422 none allowed, bad range).
 - User feedback: inline.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none extra.
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -899,7 +899,7 @@ Scenario: One seo component in every page
 - Role: Admin.
 - API: rules in `PUT`; 409 `confirm_filled` when documents get a component; 422 for an unknown component.
 - User feedback: none.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: none. Decided: existing documents are filled in by the save.
 - PR: resotone 3, resotone 8.
@@ -926,7 +926,7 @@ Scenario: Link to a page follows a rename
 - Role: Admin.
 - API: rules in `PUT`; document validation 422 for a wrong kind.
 - User feedback: editor shows the allowed kinds as tabs in the link picker (US-R235).
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -979,7 +979,7 @@ Scenario: Reference limited to one type
 - Role: Admin.
 - API: rules in `PUT`; 422 for a document of a wrong type.
 - User feedback: search with lamp.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -1003,7 +1003,7 @@ Scenario: Other site is refused
 - Role: Admin.
 - API: rules in `PUT`; 422 on a disallowed URL in a document.
 - User feedback: inline.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 3, resotone 8.
@@ -1026,7 +1026,7 @@ Scenario: Group becomes a tab
 - Role: Admin.
 - API: part of `PUT`.
 - User feedback: none.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 8, resotone 6.
@@ -1048,7 +1048,7 @@ Scenario: Two half-width fields
 - Role: Admin.
 - API: part of `PUT`.
 - User feedback: none.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 8.
@@ -1072,7 +1072,7 @@ Scenario: Title field names the item
 - Role: Admin.
 - API: part of `PUT` (422 two title fields).
 - User feedback: note "Replaces heading as the title".
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 8, resotone 6.
@@ -1095,7 +1095,7 @@ Scenario: Conditional field
 - Role: Admin.
 - API: part of `PUT`.
 - User feedback: none.
-- Activity: `field.updated`.
+- Activity: `component.updated`.
 - Telemetry and errors: none.
 - Background work: no.
 - PR: resotone 8, resotone 6.
@@ -1181,7 +1181,7 @@ Scenario: Draft is saved, publish is blocked
 
 ### US-R250 - Browse the project's lists
 As a developer, I want to see all the project's lists and their entries, so that I know what editors can pick.
-- Menu bar › **Lists** opens an overlay; it is also reachable from ⌘K (Unit). From Activity it comes with Activity (M11).
+- Menu bar › **Lists** opens an overlay; it is also reachable from ⌘K and from Activity › This project (Unit).
 - The left side shows each list's label with its number of values (Unit).
 - Selecting one shows its label and technical name, **Import CSV** and **Export CSV**, and a table with **Value** and **Name (<language>)** for each language of the project (Unit). A missing name says "No name". Names in a language the project no longer has are kept and not shown. Decided.
 - Under the table: **Add value** and "Used by" with a line for each field (US-R258) (Unit).
@@ -1228,7 +1228,7 @@ Scenario: Create a list
 - Role: Admin.
 - API: `POST /api/v1/lists` (201; 409; 422; 403).
 - User feedback: spinner; the new list is selected.
-- Activity: later, with Activity (M11).
+- Activity: `list.created`.
 - Telemetry and errors: `list.created`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
@@ -1250,7 +1250,7 @@ Scenario: A list in use cannot be deleted
 - Role: Admin.
 - API: `PATCH`/`DELETE /api/v1/lists/{list}` (200/204; 409 `list_in_use` with the fields).
 - User feedback: confirm dialog.
-- Activity: later, with Activity (M11).
+- Activity: `list.renamed`, `list.deleted`. A save that changes nothing writes none.
 - Telemetry and errors: same names.
 - Background work: no.
 - PR: resotone 4, resotone 8.
@@ -1262,7 +1262,7 @@ As a developer, I want to add entries with a value and a name per language, so t
 - A missing name in a language falls back to the main language's name, else the value (Unit). No name is required. Decided.
 - Values are in the order the person gives them, and can be moved (Unit). Decided.
 - Changed values are available to option fields at once (Integration).
-- Adding several values in one go logs one entry in Activity ("added 2 entries to the list venues") (Integration). Comes with Activity (M11).
+- Adding several values in one go logs one entry in Activity ("added 2 entries to the list venues") (Integration).
 - A value that documents use, or that is a field's default, cannot be changed, only its names; one that nothing uses can. The dialog says why, and what to do instead: add the right one, choose it in the documents, delete the old one (API 409, Unit). Decided.
 - In a field whose list has more than 500 values, the editor searches for the value by its name (Unit). Decided.
 
@@ -1278,7 +1278,7 @@ Scenario: Add an entry
 - Role: Admin.
 - API: `POST /api/v1/lists/{list}/entries` (201; 409; 422), `PATCH /api/v1/lists/{list}/entries/{value}` (409 `value_in_use`).
 - User feedback: the dialog closes and the row is there; errors in the dialog.
-- Activity: later, with Activity (M11).
+- Activity: `list.entries_added` with the number, `list.entry_updated`.
 - Telemetry and errors: `list.entries_added` (count only).
 - Background work: no.
 - PR: resotone 4, resotone 8.
@@ -1301,7 +1301,7 @@ Scenario: Delete an unused entry
 - Role: Admin.
 - API: `POST /api/v1/lists/{list}/entries/{value}/move` {position} (200), `DELETE /api/v1/lists/{list}/entries/{value}` (204; 409 `value_in_use`).
 - User feedback: confirm dialog; row removed.
-- Activity: later, with Activity (M11).
+- Activity: `list.entry_moved`, `list.entry_deleted`. A move to the same place writes none.
 - Telemetry and errors: `list.entry_deleted`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
@@ -1326,7 +1326,7 @@ Scenario: Value in use
 - Role: Admin.
 - API: `GET /api/v1/lists/{list}/entries/{value}/usage` (200 with `documents`, `live`, `fields`, `defaults` and `confirm`); `DELETE /api/v1/lists/{list}/entries/{value}?confirm=` (204; 409 `value_in_use` with the same report).
 - User feedback: dialog with the counts and what happens; "Delete the value".
-- Activity: later, with Activity (M11).
+- Activity: `list.entry_deleted`.
 - Telemetry and errors: `list.entry_deleted`, `list.entry_delete_refused` (counts only).
 - Background work: no.
 - PR: resotone 4.
@@ -1353,7 +1353,7 @@ Scenario: CSV with wrong columns
 - Role: Admin.
 - API: `POST /api/v1/lists/{list}/import?check=1` (200 with the preview; stores nothing), `POST /api/v1/lists/{list}/import?confirm=` (200 with counts; 409 `list_changed`; 413; 415; 422).
 - User feedback: the preview, then "12 added, 3 updated"; errors list line numbers.
-- Activity: later, with Activity (M11).
+- Activity: `list.imported` with the number of entries. An import that changes nothing writes none.
 - Telemetry and errors: `list.import_checked`, `list.imported` (counts only).
 - Background work: no, also for the largest file. Decided.
 - PR: resotone 4, resotone 8.
@@ -1377,7 +1377,7 @@ Scenario: Export
 - Role: every member of the project, as they can read the list.
 - API: `GET /api/v1/lists/{list}/export` (200 `text/csv`; 404).
 - User feedback: the browser's download; failure toast.
-- Activity: later, with Activity (M11).
+- Activity: none.
 - Telemetry and errors: `list.exported`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
@@ -1430,7 +1430,7 @@ Scenario: Create a tag
 - Role: Admin (US-R264); every member reads.
 - API: `GET`/`POST /api/v1/tags` (200/201; 409; 422).
 - User feedback: spinner; empty state text; errors inline.
-- Activity: later, with Activity (M11).
+- Activity: `tag.created`.
 - Telemetry and errors: `tag.created`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
@@ -1452,7 +1452,7 @@ Scenario: Delete a tag with a count
 - Role: Admin.
 - API: `PATCH`/`DELETE /api/v1/tags/{tag}` (200; 404).
 - User feedback: confirm dialog with count.
-- Activity: later, with Activity (M11).
+- Activity: `tag.renamed`, `tag.deleted` with the number of pages and files that had it. A save that changes nothing writes none.
 - Telemetry and errors: same.
 - Background work: no (one transaction).
 - PR: resotone 4, resotone 8.
@@ -1476,7 +1476,7 @@ Scenario: Tag a page
 - Role: Editor for drafts; Publisher for a published document.
 - API: `PATCH /api/v1/documents/{id}` {tags} (200; 422 unknown tag).
 - User feedback: tag chips; error if the tag was deleted meanwhile.
-- Activity: later, with Activity (M11).
+- Activity: `document.tags_changed`.
 - Telemetry and errors: `document.tagged`.
 - Background work: no.
 - PR: resotone 6 (editor), resotone 4 (data).
@@ -1660,7 +1660,7 @@ Scenario: Drop two files
 - Role: Editor.
 - API: `POST .../media` multipart or presigned upload (201; 413 too large; 415 type not allowed; 422).
 - User feedback: progress bar per file; success tile; error text per file.
-- Activity: `media.uploaded` ("uploaded 4 images to Press"; one entry per upload batch).
+- Activity: `media.uploaded` (one entry per file, with its kind and without its name).
 - Telemetry and errors: `media.uploaded` (count, bytes, kind; no names). Sentry for unexpected storage failures.
 - Background work: yes, image processing (US-R277).
 - PR: resotone 9.
@@ -1849,7 +1849,7 @@ Scenario: Alt text written once
 - Role: Editor.
 - API: `PATCH .../media/{id}` (200; 404; 422).
 - User feedback: "Saved" under the field; error line.
-- Activity: `media.updated` (one per burst of edits).
+- Activity: `media.updated` (one per save that changes something).
 - Telemetry and errors: `media.updated` (property names only).
 - Background work: no.
 - PR: resotone 9.

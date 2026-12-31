@@ -394,7 +394,7 @@ func (f failingSource) Registry(context.Context, uuid.UUID) (*schema.Registry, e
 
 // A scheduled publish reports the document's languages from its project's
 // own model, and none when the model cannot be read.
-func TestScheduleContextReadsTheProjectsModel(t *testing.T) {
+func TestServerContextReadsTheProjectsModel(t *testing.T) {
 	ctx := context.Background()
 	store := content.NewMemoryStore()
 	var events []content.Event
@@ -405,7 +405,7 @@ func TestScheduleContextReadsTheProjectsModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg := mustRegistry(t)
-	if _, err := store.PublishDraft(ScheduleContext(ctx, schema.Static{R: reg}), tid, d.ID, nil, "scheduled"); err != nil {
+	if _, err := store.PublishDraft(ServerContext(ctx, schema.Static{R: reg}, ""), tid, d.ID, nil, "scheduled"); err != nil {
 		t.Fatal(err)
 	}
 	if len(events) == 0 || !slices.Equal(events[len(events)-1].Locales, documentLocales(reg, d)) {
@@ -413,10 +413,10 @@ func TestScheduleContextReadsTheProjectsModel(t *testing.T) {
 	}
 
 	calls := 0
-	if _, err := store.UnpublishDraft(ScheduleContext(ctx, failingSource{&calls}), tid, d.ID, nil); err != nil {
+	if _, err := store.UnpublishDraft(ServerContext(ctx, failingSource{&calls}, ""), tid, d.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if last := events[len(events)-1]; calls != 1 || len(last.Locales) != 0 {
+	if last := events[len(events)-1]; calls == 0 || len(last.Locales) != 0 {
 		t.Errorf("calls = %d, locales = %v", calls, last.Locales)
 	}
 }

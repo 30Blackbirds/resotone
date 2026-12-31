@@ -97,7 +97,7 @@ func (e *env) deleteOrg(sub string, org uuid.UUID) {
 // orgRows counts the rows that hold an organisation's id.
 func (e *env) orgRows(org uuid.UUID) int {
 	n := e.count(`organisations where id = $1`, org)
-	for _, table := range []string{"organisation_slugs", "org_members", "org_invitations", "org_invitation_grants", "project_members", "project_slugs", "projects"} {
+	for _, table := range []string{"organisation_slugs", "org_members", "org_invitations", "org_invitation_grants", "project_members", "project_slugs", "projects", "activity"} {
 		n += e.count(table+` where org_id = $1`, org)
 	}
 	return n

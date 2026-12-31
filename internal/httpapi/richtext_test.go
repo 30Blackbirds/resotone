@@ -232,7 +232,7 @@ func TestOlderPlannedVersionIsPublished(t *testing.T) {
 		return d.ID
 	}
 	plan("planned", oldText)
-	run, err := e.docs.RunDueSchedules(ScheduleContext(ctx, e.regs), time.Now().Add(time.Hour), ScheduleCheck(Deps{Store: e.docs, Schemas: e.regs, Media: e.media}))
+	run, err := e.docs.RunDueSchedules(ServerContext(ctx, e.regs, ""), time.Now().Add(time.Hour), ScheduleCheck(Deps{Store: e.docs, Schemas: e.regs, Media: e.media}))
 	if err != nil || run.Published != 1 {
 		t.Fatalf("run = %+v, %v", run, err)
 	}

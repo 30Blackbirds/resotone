@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/rls"
@@ -115,6 +116,10 @@ type txn struct {
 	pgx.Tx
 	ctx  context.Context
 	caps Caps
+	// entries are what the change writes in Activity (activity.go), and by is
+	// who made it when that is not the sender of the request.
+	entries []activity.Entry
+	by      *activity.Actor
 }
 
 // scope sets the given settings (name, value pairs) and clears the rest; see
@@ -127,7 +132,11 @@ func (s *Store) inTx(ctx context.Context, fn func(t *txn) error) error {
 		return fmt.Errorf("orgs: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := fn(&txn{Tx: tx, ctx: ctx, caps: s.Caps}); err != nil {
+	t := &txn{Tx: tx, ctx: ctx, caps: s.Caps}
+	if err := fn(t); err != nil {
+		return err
+	}
+	if err := t.record(); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -150,6 +159,7 @@ func isFK(err error) bool {
 type orgMembership struct {
 	role     OrgRole
 	disabled bool
+	orgName  string
 	orgSlug  string
 	deleted  bool
 	version  int
@@ -168,10 +178,10 @@ func (t *txn) requireOrg(org, person uuid.UUID, min OrgRole, allowDeleted bool) 
 	var role, status string
 	var deletedAt *time.Time
 	err := t.QueryRow(t.ctx, `
-		select m.role, m.status, o.slug, o.deleted_at, o.version
+		select m.role, m.status, o.name, o.slug, o.deleted_at, o.version
 		from resonans_app.org_members m
 		join resonans_app.organisations o on o.id = m.org_id
-		where m.org_id = $1 and m.person_id = $2`, org, person).Scan(&role, &status, &m.orgSlug, &deletedAt, &m.version)
+		where m.org_id = $1 and m.person_id = $2`, org, person).Scan(&role, &status, &m.orgName, &m.orgSlug, &deletedAt, &m.version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}

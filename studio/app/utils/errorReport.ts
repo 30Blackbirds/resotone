@@ -7,8 +7,8 @@
 // begin with; this is the net under that.
 
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g
-/** An API key of Resotone's own, whole or cut short. */
-const API_KEY = /(rsk|rk_pub|rk_prv)_[\w-]{8,}/g
+/** An API key or a webhook secret of Resotone's own, whole or cut short. */
+const API_KEY = /(rsk|rk_pub|rk_prv|rws)_[\w-]{8,}/g
 const DROPPED_HEADERS = new Set(['authorization', 'cookie', 'set-cookie'])
 const DROPPED_KEYS = /^(email|password|token|cookie|authorization)$|\.email$/i
 // Keys whose value is an address: a query string or fragment may hold search

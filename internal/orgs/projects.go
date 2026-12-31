@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/rls"
@@ -365,6 +366,7 @@ func (s *Store) CreateProject(ctx context.Context, caller, org uuid.UUID, in New
 		if out, err = t.createProject(org, name, slug, derived, caller, nil); err != nil {
 			return err
 		}
+		t.noteProject(activity.ProjectCreated, org, out.ID, name)
 		return t.insertSettings(out.ID, site)
 	})
 	if err != nil {
@@ -423,8 +425,12 @@ func (s *Store) UpdateProject(ctx context.Context, caller, project uuid.UUID, p 
 		}
 		out, err = scanProject(t.QueryRow(t.ctx, `update resonans_app.projects p set version = version + 1, updated_at = now(), updated_by = $2
 			where p.id = $1 returning `+projectCols, project, caller))
+		if err != nil {
+			return fmt.Errorf("orgs: update project: %w", err)
+		}
 		out.Role = a.role.String()
-		return err
+		t.noteProjectChange(a, out)
+		return nil
 	})
 	return out, err
 }
@@ -458,6 +464,7 @@ func (s *Store) DeleteProject(ctx context.Context, caller, project uuid.UUID, co
 			version = version + 1 where id = $1`, project, caller); err != nil {
 			return fmt.Errorf("orgs: delete project: %w", err)
 		}
+		t.noteProject(activity.ProjectDeleted, a.org, project, a.name)
 		return t.failDeliveries(project)
 	})
 }
@@ -519,6 +526,7 @@ func (t *txn) restoreProject(org, project uuid.UUID, deleted bool, by *uuid.UUID
 	if err != nil {
 		return p, fmt.Errorf("orgs: restore project: %w", err)
 	}
+	t.noteProject(activity.ProjectRestored, org, project, p.Name)
 	return p, nil
 }
 
@@ -789,10 +797,13 @@ func (t *txn) relocate(mv *Move, r relocation) error {
 	if err := t.scope("app.tenant_id", mv.ProjectID.String(), "app.org_id", mv.To.String()); err != nil {
 		return err
 	}
-	if _, err := t.Exec(t.ctx, `update resonans_app.projects set org_id = $2, slug = $3, updated_at = now(), updated_by = $4,
-		version = version + 1 where id = $1`, mv.ProjectID, mv.To, mv.Slug, r.by); err != nil {
+	var name string
+	if err := t.QueryRow(t.ctx, `update resonans_app.projects set org_id = $2, slug = $3, updated_at = now(), updated_by = $4,
+		version = version + 1 where id = $1 returning name`, mv.ProjectID, mv.To, mv.Slug, r.by).Scan(&name); err != nil {
 		return fmt.Errorf("orgs: move: %w", err)
 	}
+	t.note(activity.ProjectMoved.In(mv.From, mv.ProjectID, name, activity.Moved{Direction: activity.MovedOut}),
+		activity.ProjectMoved.In(mv.To, mv.ProjectID, name, activity.Moved{Direction: activity.MovedIn}))
 	return nil
 }
 
@@ -954,6 +965,7 @@ func (s *Store) SetProjectMember(ctx context.Context, caller, project, person uu
 			where project_members.role <> excluded.role`, project, a.org, person, r.String(), caller); err != nil {
 			return fmt.Errorf("orgs: set project role: %w", err)
 		}
+		t.noteProjectRole(project, person, pmRole, r.String())
 		out, err = t.projectMember(a.org, project, person)
 		return err
 	})
@@ -993,7 +1005,10 @@ func (s *Store) RemoveProjectMember(ctx context.Context, caller, project, person
 			}
 			return ErrNotFound
 		}
-		_, err = t.Exec(t.ctx, `delete from resonans_app.project_members where project_id = $1 and person_id = $2`, project, person)
-		return err
+		if _, err := t.Exec(t.ctx, `delete from resonans_app.project_members where project_id = $1 and person_id = $2`, project, person); err != nil {
+			return fmt.Errorf("orgs: remove project role: %w", err)
+		}
+		t.noteProjectLeft(project, person, person == caller)
+		return nil
 	})
 }

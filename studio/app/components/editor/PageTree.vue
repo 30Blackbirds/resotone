@@ -14,8 +14,9 @@ import { useNewPageFolder, usePagesChanged } from '~/composables/usePageActions'
 import { usePageFolders } from '~/composables/usePageFolders'
 import { useProjectTags } from '~/composables/useProjectTags'
 import { levelsOf, trailOf } from '~/utils/editor/folders'
+import { isPagesShown, type PagesShown } from '~/utils/activity/project'
 import { legend } from '~/utils/editor/status'
-import { keepFilter, keptFilter } from '~/utils/editor/treeFilter'
+import { keepFilter, keptFilter, type TreeShow } from '~/utils/editor/treeFilter'
 import type { PageFolder, TreeItem } from '~/utils/editor/types'
 import { tabLabel } from '~/utils/names'
 
@@ -30,11 +31,25 @@ const project = ws.project.value?.id ?? ''
 // Another page is another component: what was searched for, and the list with
 // its place, wait here for it. They are the project's.
 interface Filters { q: string; type: string; tags: string[] }
-interface Seen extends Filters { project: string; items: TreeItem[] | null; /** What `items` answers. */ asked: Filters; scroll: number; /** The folders that are open. */ open: string[]; /** Only what waits for a review, the oldest first. */ waiting: boolean }
+interface Seen extends Filters { project: string; items: TreeItem[] | null; /** What `items` answers. */ asked: Filters & { status?: PagesShown }; scroll: number; /** The folders that are open. */ open: string[]; /** Only some of the pages: those that wait for a review have the oldest first. */ show: TreeShow }
 const noFilters = (): Filters => ({ q: '', type: '', tags: [] })
-const fresh = (): Seen => ({ project, ...noFilters(), items: null, asked: noFilters(), scroll: 0, open: [], waiting: ws.role.value === 'reviewer', ...keptFilter(project) })
+const fresh = (): Seen => ({ project, ...noFilters(), items: null, asked: noFilters(), scroll: 0, open: [], show: ws.role.value === 'reviewer' ? 'waiting' : '', ...keptFilter(project) })
 const seen = useState<Seen>('page-tree', fresh)
 if (seen.value.project !== project) seen.value = fresh()
+
+// Waiting in Activity has several pages with changes, or planned ones: the
+// address says which to show, and is the page's own again.
+const route = useRoute()
+const router = useRouter()
+const side = useState('editor-side', () => 'pages')
+watch(() => route.query.pages, (pages) => {
+  if (!isPagesShown(pages)) return
+  Object.assign(seen.value, noFilters(), { show: pages })
+  side.value = 'pages'
+  void router.replace({ query: { ...route.query, pages: undefined } })
+}, { immediate: true })
+/** Which of them the server picks out. */
+const status = computed(() => (isPagesShown(seen.value.show) ? seen.value.show : undefined))
 
 const { folders, load: loadFolders } = usePageFolders()
 const { question: folderQuestion } = useFolderActions()
@@ -47,12 +62,13 @@ async function load() {
   const mine = ++latest
   const { type, tags: all } = seen.value
   const q = seen.value.q.trim()
+  const only = status.value
   try {
-    const [items] = await Promise.all([editor.tree({ q, type, tags: all, problems: true }), loadFolders()])
+    const [items] = await Promise.all([editor.tree({ q, type, tags: all, status: only, problems: true }), loadFolders()])
     if (mine !== latest) return // a slow answer to an older question
     const { asked } = seen.value
-    if (asked.q !== q || asked.type !== type || asked.tags.join() !== all.join()) closed.value = []
-    Object.assign(seen.value, { items, asked: { q, type, tags: all } })
+    if (asked.q !== q || asked.type !== type || asked.status !== only || asked.tags.join() !== all.join()) closed.value = []
+    Object.assign(seen.value, { items, asked: { q, type, tags: all, status: only } })
     failed.value = false
   } catch {
     if (mine === latest) failed.value = true
@@ -62,7 +78,8 @@ watch(() => [seen.value.q, seen.value.type, seen.value.tags], () => {
   track('editor.tree_filtered', { by: (['q', 'type', 'tags'] as const).filter((k) => seen.value[k].length).join(',') })
   void load()
 })
-watch(() => [seen.value.type, seen.value.tags, seen.value.waiting], () => keepFilter(seen.value, project))
+watch(() => [seen.value.type, seen.value.tags, seen.value.show], () => keepFilter(seen.value, project))
+watch(status, load)
 watch(usePagesChanged(), load)
 onMounted(load)
 
@@ -72,13 +89,14 @@ watch(tags, (all) => {
   if (left.length < seen.value.tags.length) seen.value.tags = left
 })
 const nothing = computed(() => {
-  if (seen.value.waiting) return t('No pages are waiting for review')
-  const { q, type, tags: all } = seen.value.asked
-  if (q || type) return t('No pages match')
+  if (seen.value.show === 'waiting') return t('No pages are waiting for review')
+  const { q, type, tags: all, status: only } = seen.value.asked
+  if (q || type || (only && all.length)) return t('No pages match')
+  if (only) return only === 'changed' ? t('No pages have unpublished changes') : t('No pages are scheduled')
   if (all.length > 1) return t('No page has all of these tags. Take one away to see more.')
   return all.length ? t('No pages with this tag') : t('No pages yet')
 })
-const filtered = computed(() => seen.value.waiting || Object.values(seen.value.asked).some((x) => x.length > 0))
+const filtered = computed(() => seen.value.show === 'waiting' || Object.values(seen.value.asked).some((x) => x?.length))
 
 // A search opens every folder it finds a page in; what is closed then is closed
 // until the next one. Else a folder is closed until someone opens it, or a page
@@ -86,7 +104,7 @@ const filtered = computed(() => seen.value.waiting || Object.values(seen.value.a
 const closed = ref<string[]>([])
 const inReview = computed(() => (seen.value.items ?? []).filter((it) => it.review === 'in_review').sort((a, b) => (a.sentAt ?? '').localeCompare(b.sentAt ?? '')))
 // In turn, so not in their folders.
-const level = computed(() => seen.value.waiting ? { folders: [], pages: inReview.value } : levelsOf(folders.value, seen.value.items ?? [], { holding: filtered.value, language: locale.value }))
+const level = computed(() => seen.value.show === 'waiting' ? { folders: [], pages: inReview.value } : levelsOf(folders.value, seen.value.items ?? [], { holding: filtered.value, language: locale.value }))
 const isOpen = (f: PageFolder) => (filtered.value ? !closed.value.includes(f.id) : seen.value.open.includes(f.id))
 const without = (ids: string[], id: string) => ids.filter((x) => x !== id)
 /** Opens the folders down to a place when it is another place than before. The
@@ -114,18 +132,18 @@ keepOpenTo(() => chosen.value)
 
 /** How many pages the filters leave. */
 const count = computed(() => {
-  const n = (seen.value.waiting ? inReview.value : (seen.value.items ?? [])).length
+  const n = (seen.value.show === 'waiting' ? inReview.value : (seen.value.items ?? [])).length
   return n === 1 ? t('{n} page', { n }) : t('{n} pages', { n })
 })
-const clear = () => Object.assign(seen.value, noFilters(), { waiting: false })
+const clear = () => Object.assign(seen.value, noFilters(), { show: '' })
 const review = computed({
-  get: () => (seen.value.waiting ? 'waiting' : ''),
-  set: (v) => {
-    seen.value.waiting = v === 'waiting'
-    if (v) track('editor.tree_filtered', { by: 'review' })
+  get: () => seen.value.show,
+  set: (v: TreeShow) => {
+    seen.value.show = v
+    if (v) track('editor.tree_filtered', { by: v === 'waiting' ? 'review' : v })
   },
 })
-const reviewOptions = computed(() => [{ value: '', label: t('All pages') }, { value: 'waiting', label: t('Waiting for review ({n})', { n: inReview.value.length }) }])
+const reviewOptions = computed(() => [{ value: '', label: t('All pages') }, { value: 'waiting', label: t('Waiting for review ({n})', { n: inReview.value.length }) }, { value: 'changed', label: t('Unpublished changes') }, { value: 'scheduled', label: t('Scheduled') }])
 
 const list = useTemplateRef<HTMLElement>('list')
 onMounted(() => { if (list.value) list.value.scrollTop = seen.value.scroll })
@@ -180,7 +198,7 @@ const takeTag = (name: string) => (seen.value.tags = seen.value.tags.filter((x) 
         <GTButton v-if="!filtered && canEdit" variant="outlined" size="sm" @click="newDocument">{{ t('New document') }}</GTButton>
       </div>
       <PageBranch v-else :level="level" :current-id="currentId" :can-edit="canEdit" :is-open="isOpen" :chosen="chosen" @open="(it: TreeItem) => emit('open', it)" @toggle="toggle" />
-      <p v-if="seen.waiting && inReview.length" class="pt__hint">{{ ws.role.value === 'reviewer' ? t('The oldest is first. A Reviewer starts with this filter on.') : t('The oldest is first.') }}</p>
+      <p v-if="seen.show === 'waiting' && inReview.length" class="pt__hint">{{ ws.role.value === 'reviewer' ? t('The oldest is first. A Reviewer starts with this filter on.') : t('The oldest is first.') }}</p>
     </div>
 
     <GTButton v-if="canEdit" variant="unstyled" class="pt__row pt__bin" @click="shell.openDialog('bin')">

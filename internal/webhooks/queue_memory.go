@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/content"
 )
 
@@ -30,6 +31,7 @@ type memDelivery struct {
 	tenant  uuid.UUID
 	event   uuid.UUID
 	next    time.Time
+	pages   []uuid.UUID // whose publish it tells of, the newest first
 }
 
 // NewMemoryQueue returns an empty queue that fans events out to the targets in
@@ -98,6 +100,7 @@ func (q *MemoryQueue) takeTurn(target uuid.UUID) bool {
 		return false
 	}
 	q.manual[target] = q.now()
+	q.targets.called(target, func(t *Target) { t.FailedCall = nil })
 	return true
 }
 
@@ -110,6 +113,7 @@ func (q *MemoryQueue) EnqueueRun(ctx context.Context, ev Event, target uuid.UUID
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.takeTurn(target) {
+		q.targets.log.Record(ctx, t.entry(activity.WebhookRun))
 		return q.addLocked(ev, []Target{t}), nil
 	}
 	for _, d := range q.deliveries {
@@ -121,7 +125,7 @@ func (q *MemoryQueue) EnqueueRun(ctx context.Context, ev Event, target uuid.UUID
 }
 
 // Requeue implements Queue.
-func (q *MemoryQueue) Requeue(_ context.Context, tenant, target uuid.UUID) (uuid.UUID, error) {
+func (q *MemoryQueue) Requeue(ctx context.Context, tenant, target uuid.UUID) (uuid.UUID, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	var last *memDelivery
@@ -131,15 +135,17 @@ func (q *MemoryQueue) Requeue(_ context.Context, tenant, target uuid.UUID) (uuid
 			last = d
 		}
 	}
-	turn := q.manual[target]
+	failed := last != nil && last.State == StateFailed
+	if turn, ok := q.manual[target]; !failed && (!ok || q.now().Sub(turn) >= ManualEvery) {
+		return uuid.Nil, ErrNothingFailed
+	}
 	if !q.takeTurn(target) {
 		return uuid.Nil, ErrTooSoon
 	}
-	if last == nil || last.State != StateFailed {
-		q.manual[target] = turn
-		return uuid.Nil, ErrNothingFailed
-	}
 	last.State, last.next, last.CompletedAt = StatePending, q.now(), nil
+	if t, err := q.targets.Get(ctx, tenant, target); err == nil {
+		q.targets.log.Record(ctx, t.entry(activity.WebhookRetried))
+	}
 	return last.ID, nil
 }
 
@@ -159,7 +165,7 @@ func (q *MemoryQueue) addLocked(ev Event, targets []Target) (id uuid.UUID) {
 	ev.Locales = slices.Clone(ev.Locales)
 	q.events[ev.ID] = ev
 	for _, target := range targets {
-		d := &memDelivery{tenant: ev.TenantID, event: ev.ID, next: now.Add(hold(ev.Type))}
+		d := &memDelivery{tenant: ev.TenantID, event: ev.ID, next: now.Add(hold(ev.Type)), pages: ev.published()}
 		if target.BodyMode == BodyEmpty && !byHand(ev.Type) {
 			d.bundled, d.next = true, now.Add(bundleWindow)
 		}
@@ -207,7 +213,15 @@ func (q *MemoryQueue) bundle(hooks map[uuid.UUID]bool, now time.Time) map[uuid.U
 			continue
 		}
 		q.bundled[hook] = now
-		call := slices.MaxFunc(all, func(a, b *memDelivery) int { return a.CreatedAt.Compare(b.CreatedAt) })
+		slices.SortFunc(all, func(a, b *memDelivery) int { return b.CreatedAt.Compare(a.CreatedAt) })
+		call := all[0]
+		for _, d := range all[1:] {
+			for _, page := range d.pages {
+				if !slices.Contains(call.pages, page) {
+					call.pages = append(call.pages, page)
+				}
+			}
+		}
 		for _, d := range q.deliveries {
 			switch {
 			case d == call || d.TargetID != hook || !d.bundled || d.State != StatePending:
@@ -281,7 +295,7 @@ func (q *MemoryQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, le
 }
 
 // Finish implements Queue.
-func (q *MemoryQueue) Finish(_ context.Context, tenant, delivery uuid.UUID, r Result) error {
+func (q *MemoryQueue) Finish(ctx context.Context, tenant, delivery uuid.UUID, r Result) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	d, ok := q.deliveries[delivery]
@@ -289,6 +303,10 @@ func (q *MemoryQueue) Finish(_ context.Context, tenant, delivery uuid.UUID, r Re
 		return ErrNotFound
 	}
 	now := q.now().UTC()
+	if t, err := q.targets.Get(ctx, tenant, d.TargetID); err == nil && d.State == StatePending && r.tellsOfFailure(q.events[d.event].Type) {
+		q.targets.log.Record(ctx, t.failed(r.Status, d.pages))
+		q.targets.called(t.ID, func(t *Target) { t.FailedCall = &FailedCall{At: now, Status: orZero(r.Status)} })
+	}
 	ms := int(r.Duration.Milliseconds())
 	d.State, d.LastStatus, d.LastError, d.LastDuration, d.UpdatedAt = r.State, r.Status, r.Error, &ms, now
 	if r.State == StatePending {
@@ -297,7 +315,12 @@ func (q *MemoryQueue) Finish(_ context.Context, tenant, delivery uuid.UUID, r Re
 		d.CompletedAt = &now
 	}
 	if !r.NotSent {
-		q.targets.called(d.TargetID, LastCall{At: now, State: r.State, Status: r.Status, Error: r.Error, Attempts: d.Attempts})
+		q.targets.called(d.TargetID, func(t *Target) {
+			t.LastCall = &LastCall{At: now, State: r.State, Status: r.Status, Error: r.Error, Attempts: d.Attempts}
+			if r.State == StateSucceeded {
+				t.FailedCall = nil
+			}
+		})
 	}
 	return nil
 }

@@ -17,7 +17,7 @@ Status: draft, 2026-12-18. The stories in this folder, grouped into milestones i
 
 ## M1 — resotone 1: Organisations and projects
 Depends on: —. Data model, memberships, generic migration, isolation tests. Rehearse the upgrade on a restored dump before release.
-Stories (54): US-R012, US-R013, US-R020, US-R021, US-R022, US-R024, US-R025, US-R026, US-R027, US-R028, US-R029, US-R030, US-R031, US-R032, US-R033, US-R034, US-R035, US-R036, US-R037, US-R038, US-R040, US-R041, US-R043, US-R044, US-R045, US-R046, US-R047, US-R048, US-R049, US-R050, US-R051, US-R052, US-R053, US-R054, US-R055, US-R056, US-R058, US-R060, US-R061, US-R062, US-R063, US-R064, US-R065, US-R066, US-R067, US-R068, US-R069, US-R070, US-R071, US-R072, US-R073, US-R074, US-R075, US-R080.
+Stories (54): US-R012, US-R013, US-R020, US-R021, US-R022, US-R024, US-R025, US-R026, US-R027, US-R028, US-R029, US-R030, US-R031, US-R032, US-R033, US-R034, US-R035, US-R036, US-R037, US-R038, US-R040, US-R041, US-R043, US-R044, US-R045, US-R046, US-R047, US-R048, US-R049, US-R050, US-R051, US-R052, US-R053, US-R054, US-R055, US-R056, US-R058, US-R060, US-R061, US-R062, US-R063, US-R064, US-R065, US-R066, US-R067, US-R068, US-R069, US-R070, US-R071, US-R072, US-R073, US-R074, US-R075, US-R080. The link to the import in the New project dialog comes with M13 (US-R350), and the pointer to Activity on the members page with M11 (US-R340).
 
 ## M2 — resotone 2: Accounts and sign-in
 Depends on: 1. Brings `@grundtone/vue` into Studio for the sign-in and account screens (decided 2026-12-19: Grundtone components and the design system in every new screen). Password, email link, invitations accepted with an account, SMTP setting, sign-in rate limits, optional single sign-on.
@@ -28,7 +28,7 @@ Depends on: 1. Per-project components and field rules, delivery schema endpoint;
 Stories (37): US-R200, US-R201, US-R202, US-R203, US-R204, US-R205, US-R206, US-R208, US-R209, US-R210, US-R212, US-R213, US-R214, US-R218, US-R219, US-R220, US-R221, US-R222, US-R223, US-R224, US-R225, US-R226, US-R227, US-R228, US-R230, US-R231, US-R232, US-R233, US-R234, US-R236, US-R237, US-R243, US-R244, US-R365, US-R366, US-R368, US-R374.
 
 ## M4 — resotone 4: Lists and tags
-Depends on: 3. Lists replace datasources; tags on documents and files. The entries in Activity for lists and tags (part of US-R250 and US-R253) come with M11.
+Depends on: 3. Lists replace datasources; tags on documents and files.
 Stories (14): US-R127, US-R250, US-R251, US-R252, US-R253, US-R254, US-R255, US-R256, US-R257, US-R258, US-R259, US-R260, US-R263, US-R264.
 
 ## M5 — resotone 5: Studio shell
@@ -54,11 +54,12 @@ Stories (22): US-R270, US-R271, US-R272, US-R273, US-R274, US-R275, US-R277, US-
 ## M10 — resotone 10: Project settings
 Depends on: 1, 5. The menu at the left, languages, webhooks with bundled build hooks, API keys, members, import/export, danger zone.
 Stories (20): US-R310, US-R313, US-R314, US-R315, US-R316, US-R317, US-R318, US-R319, US-R320, US-R321, US-R330, US-R331, US-R332, US-R333, US-R334, US-R335, US-R336, US-R337, US-R372, US-R373. US-R372 also takes US-R374's criterion about a site that is still building.
-Built, except what waits for Activity (M11). The stories say which.
+Built.
 
 ## M11 — resotone 11: Activity and usage
 Depends on: 1, 10. Audit table written by every change, usage counters, 90-day clean-up.
-Stories (9): US-R340, US-R341, US-R342, US-R343, US-R344, US-R345, US-R346, US-R347, US-R386.
+Stories (9): US-R340, US-R341, US-R342, US-R343, US-R344, US-R345, US-R346, US-R347, US-R348. US-R386 is not built: usage is shown without limits.
+Built, except the CSV export of US-R346 and usage (US-R347).
 
 ## M12 — resotone 12: Getting started and client packages
 Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge. Getting started itself is in M5, with plain `fetch`; here its code uses the packages.

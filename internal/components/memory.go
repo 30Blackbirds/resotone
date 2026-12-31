@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -20,6 +21,7 @@ type MemoryStore struct {
 	rows  map[uuid.UUID][]schema.Component // project -> components, oldest first
 	docs  *content.MemoryStore             // nil: no documents
 	lists lists.Store                      // nil: no lists
+	log   *activity.MemoryStore            // nil: changes write no entry
 }
 
 // NewMemoryStore keeps components beside docs (which may be nil).
@@ -30,6 +32,10 @@ func NewMemoryStore(docs *content.MemoryStore) *MemoryStore {
 // SetLists gives the store the project's lists. What a change does to them is
 // done at once, also when the change fails after it.
 func (m *MemoryStore) SetLists(l lists.Store) { m.lists = l }
+
+// SetActivity makes the store write its entries to log. Call it before the
+// store is used; nil writes none.
+func (m *MemoryStore) SetActivity(log *activity.MemoryStore) { m.log = log }
 
 var _ Store = (*MemoryStore)(nil)
 
@@ -50,6 +56,7 @@ func (m *MemoryStore) Change(ctx context.Context, project uuid.UUID, fn func(Tx)
 		return err
 	}
 	m.rows[project] = tx.rows
+	m.log.Record(ctx, tx.entries...)
 	return nil
 }
 
@@ -96,6 +103,13 @@ type memTx struct {
 	rows    []schema.Component
 	docs    *content.MemoryStore
 	lists   lists.Store
+	entries []activity.Entry
+}
+
+// Record implements Tx.
+func (t *memTx) Record(entries ...activity.Entry) error {
+	t.entries = append(t.entries, entries...)
+	return nil
 }
 
 func (t *memTx) Lists() lists.Store { return t.lists }

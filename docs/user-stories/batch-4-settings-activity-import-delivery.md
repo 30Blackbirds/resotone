@@ -270,7 +270,7 @@ Scenario: Empty name
 - Role: project Developer or Admin. The name and **Require approval** are for Admins only.
 - API: `PATCH /api/v1/projects/{id}` with `If-Match` for the name; `GET` and `PUT /api/v1/settings/documents` for the default type and the slugs. 400, 401, 403, 404, 412 (changed by someone else), 422 (`invalid_default_type`).
 - User feedback: Save button shows a spinner; "Saved" on success; field errors inline; a conflict from another person's save says "Someone else changed the settings, reload".
-- Activity: `project.updated`. Waits for M11.
+- Activity: `project.updated`.
 - Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10.
@@ -303,7 +303,7 @@ Scenario: Missing placeholder
 - Role: project Developer or Admin (US-R051). Everyone with a role in the project can read the addresses.
 - API: `GET` and `PUT /api/v1/settings/preview-addresses`. 400 (`name_required`, `name_too_long`, `name_taken`, `invalid_url` with the `index` of the address, or `too_many_addresses`), 401, 403, 404. The address a project had before is the first one, "Production". `GET` and `PUT /api/v1/settings/preview` read and change the first address only, for clients made before there could be several.
 - User feedback: Save spinner and "Saved"; inline errors per row; empty state "No preview address yet. Add one so editors can see drafts on the site".
-- Activity: the change is in the audit log as `project.preview_addresses_set`; the row in Activity comes with M11.
+- Activity: `project.preview_addresses_set`, with the number of addresses and none of them.
 - Telemetry and errors: `project.preview_addresses_saved` (row count only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 6.
@@ -369,7 +369,7 @@ Scenario: Remove a language with content
 - Role: project Developer or Admin. Everyone with a role in the project can read them.
 - API: `GET` and `PUT /api/v1/settings/languages`. 401, 403, 404, 422 (`unknown_locale` with the `locale`, `invalid_default_locale`, `no_locale`, `invalid_locales`). `GET` and `PUT /api/v1/settings/locales` still read and change the list alone.
 - User feedback: Save spinner and "Saved"; inline errors; confirmation dialog when a language is removed.
-- Activity: `project.languages_changed`. Waits for M11.
+- Activity: `project.languages_changed`.
 - Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no (hiding is a query rule, not a job).
 - PR: resotone 10.
@@ -400,7 +400,7 @@ Scenario: Change the largest file
 - Role: project Developer or Admin.
 - API: `GET` and `PUT /api/v1/settings/media`. 401, 403, 404, 422 (`invalid_media_rules`). Upload refusals are 413 (size) and 415 (type).
 - User feedback: Save spinner and "Saved"; inline errors.
-- Activity: `project.media_rules_changed`. Waits for M11.
+- Activity: `project.media_rules_changed`.
 - Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10 (rules), resotone 9 (enforcement in Media).
@@ -414,7 +414,7 @@ As a project Admin, I want to give each member a project role, so that people ca
 - The last person with the role Admin in the project can be given another (API). Decided: the owners of the organisation are always its Admins, so none is without one.
 - A role change takes effect on the person's next request, not at next sign-in (API, Integration).
 - Admins may lower their own role, for the same reason (API). Decided.
-- The change is written to Activity as "changed the role of <person> to <role>" (Integration). Waits for M11.
+- The change is written to Activity as "changed the role of <person> to <role>" (Integration).
 - A member of the organisation without a role in the project is listed with "No access" and can be given one (Unit, API). Decided: there is no default role.
 
 ```gherkin
@@ -433,7 +433,7 @@ Scenario: The owner cannot be changed
 - Role: project Admin.
 - API: `PUT /api/v1/projects/{id}/members/{person}` with the role. 400 (unknown role), 401, 403, 404. `GET /api/v1/projects/{id}/members?everyone=1` lists the organisation's members too, by name and without their addresses.
 - User feedback: Save spinner and "Saved"; a refused change names the reason.
-- Activity: `member.role_changed`. Waits for M11.
+- Activity: `member.role_changed`.
 - Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10 (screen), resotone 1 (membership tables).
@@ -441,11 +441,11 @@ Scenario: The owner cannot be changed
 ### US-R316 - Remove a member from the project
 As a project Admin, I want to remove someone from the project, so that a person who left loses access to it.
 - Each row has **Remove from project**, except the owner's, an organisation admin's and the person's own (Unit).
-- A confirmation says what the person loses and that their drafts and comments stay in the project (E2E). Decided.
+- A confirmation says what the person loses and that their drafts and comments stay in the project (Unit, E2E). Decided.
 - The person stays a member of the organisation and keeps their other projects (API).
 - The owner cannot be removed (API).
 - A removed person's open session loses access to this project at once (API).
-- The removal is written to Activity (Integration). Waits for M11.
+- The removal is written to Activity (Integration).
 
 ```gherkin
 Scenario: Remove a member
@@ -459,7 +459,7 @@ Scenario: Remove a member
 - Role: project Admin.
 - API: `DELETE /api/v1/projects/{id}/members/{person}`. 401, 403, 404, 409 (their access comes from the organisation).
 - User feedback: confirmation dialog; "Member removed" toast; a failure keeps the row and says why.
-- Activity: `member.removed`. Waits for M11.
+- Activity: `member.removed`.
 - Telemetry and errors: the answer to the confirmation only. Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10.
@@ -492,7 +492,7 @@ Scenario: Already a member
 - Role: project Admin.
 - API: `POST /api/v1/organisations/{id}/invitations` with the project and the role in `grants`. 400 (bad address), 401, 403 (a role they may not give), 404, 409 (`already_member`, `already_invited`).
 - User feedback: Send spinner; "Invitation sent"; mail failure says "We could not send the mail, try again" and keeps the invitation as pending.
-- Activity: `member.invited`. Waits for M11.
+- Activity: `member.invited`.
 - Telemetry and errors: `invitation.sent`. No address in telemetry. Sentry for mail relay failures.
 - Background work: yes, the mail goes through the mail queue so a relay outage does not lose it.
 - PR: resotone 10, with resotone 2 (invitations, SMTP).
@@ -501,13 +501,13 @@ Scenario: Already a member
 As a project Admin, I want to export everything in the project, so that I have my own copy.
 - Project settings > Danger zone > **Export** says "All documents, components, lists and media as one archive" (Unit). Decided: seen and used by the Admins of the project only.
 - Pressing **Export** says "Export started"; the work runs in the background, and a progress line shows it, also to the person who comes back later (Unit, Integration, E2E).
-- When ready, the Admin gets a download of the archive in Studio, with its size and the day it is deleted (Unit, E2E). Decided: no mail is sent. The download in Activity waits for M11.
+- When ready, the Admin gets a download of the archive in Studio, with its size and the day it is deleted (Unit, E2E). Decided: no mail is sent. The row in Activity opens this page, where the download is.
 - The archive holds documents with their draft and all versions, components, lists, tags, folders, global settings, navigations, languages and media with their details and files (Integration). Decided: one zip of JSON files in a documented form with a version (`docs/project-export.md`). It cannot be imported yet; import is M13.
 - The archive contains no API keys, webhooks, preview addresses, secrets or password data, and no comments, names, email addresses or ids of people (Unit, Integration). Decided: every field in it is chosen by name.
 - A media file that the storage does not have is listed in the archive and does not stop the export (Integration). Decided.
 - A second export while one runs is refused with "An export is already running" (API, Unit).
 - A failed export says so and offers **Try again** (Unit). An export whose server died is taken up again, and fails after three attempts (Integration).
-- The archive is private to the person who asked, is checked against their role at every download, and has no public address (API, E2E). Decided: it is deleted after seven days, and earlier when that person makes a new one or the project is purged.
+- The archive is private to the person who asked, is checked against their role at every download, and has no public address (API, Integration, E2E). Decided: it is deleted after seven days, and earlier when that person makes a new one or the project is purged.
 - On a storage where every file is public (Bunny) there is no export, and the page says so (Unit, API). Decided.
 
 ```gherkin
@@ -527,7 +527,7 @@ Scenario: Export already running
 - Role: project Admin.
 - API: `POST /api/v1/exports` (202), `GET /api/v1/exports` for the status, `GET /api/v1/exports/{id}/download`, in the project of the `X-Resotone-Project` header as every other call. 401, 403, 404, 409 (already running), 410 (deleted), 501 (the storage is public). An API key gets 403.
 - User feedback: "Export started"; a progress line while it runs; success shows a download button; error shows "Export failed" with **Try again**.
-- Activity: `project.exported`. Waits for M11.
+- Activity: `project.exported`.
 - Telemetry and errors: `project.export.started`, `project.export.finished`, `project.export.failed` (size bucket, no content). Sentry for failed jobs.
 - Background work: yes, a job.
 - PR: resotone 10.
@@ -566,14 +566,14 @@ Scenario: Duplicate with content
 - Role: Admin of the project, and owner or admin of its organisation.
 - API: `POST /api/v1/projects/{projectId}/duplicates` (202 with the new project), `GET` the same for the person's last copy. 400, 401, 403, 404, 409 (`address_taken`, `project_duplicating`), 501 (`content_unavailable`). A project that is being copied answers 409 `project_copying`, and 404 to a site.
 - User feedback: the dialog closes and the new project opens on "Copying"; a message says when it is ready.
-- Activity: `project.duplicated` (in the source) and `project.created` (in the new project). Waits for M11.
+- Activity: `project.duplicated` (in the source) and `project.created` (in the organisation).
 - Telemetry and errors: `project.copy.started`, `project.copy.finished`, `project.copy.failed` (no content or names), `project.copy.file_missing`. Sentry for failed jobs.
 - Background work: yes, a job, also without the content.
 - PR: resotone 10.
 
 ### US-R320 - Delete the project
 As an owner of the organisation, I want to delete a project safely, so that I do not remove one by mistake.
-- Project settings > **Danger zone** has **Delete project** in red, with what it does (E2E).
+- Project settings > **Danger zone** has **Delete project** in red, with what it does (Unit).
 - Pressing it opens a confirmation that asks the person to type the project's address; the confirm button is disabled until it matches (Unit, E2E). Decided in US-R045: the address, since two projects may have the same name.
 - On confirm, the project and all it holds are hidden and Studio shows the projects overview (Unit, API). Decided in US-R045: nothing is removed until the installation's operator does it, or its days in the bin have passed.
 - Keys of the deleted project stop working at once (401) and its webhooks stop firing (API, Integration).
@@ -581,7 +581,7 @@ As an owner of the organisation, I want to delete a project safely, so that I do
 - Only an owner of the organisation may delete or move the project (API). Decided. Its other Admins see who the owners are.
 - Media files go from storage when the project is removed for good (Integration). Decided in US-R045.
 - A project in the middle of an export cannot be deleted until it ends, and the answer says so (Unit, API). An export whose server died does not hold it back. The same for an import waits for M13.
-- The deletion is recorded in the log of the server and, with M11, where the owners of the organisation see it (Integration).
+- The deletion is recorded in the log of the server, and as an entry of the organisation, which its owners and admins see (US-R348) (Integration).
 
 ```gherkin
 Scenario: Delete needs the name
@@ -601,7 +601,7 @@ Scenario: Cancel
 - Role: owner of the organisation (US-R045).
 - API: `DELETE /api/v1/projects/{id}?confirm=<address>` with `If-Match`. 400 (the address does not match), 401, 403, 404, 412.
 - User feedback: confirm button spinner; success lands on the projects overview with "Project deleted"; failure keeps the dialog.
-- Activity: `project.deleted` (in the organisation's log). Waits for M11.
+- Activity: `project.deleted` (in the organisation's log).
 - Telemetry and errors: `project.deleted`. Sentry for storage clean-up failures.
 - Background work: yes, removal of media files and of rows beyond the first transaction.
 - PR: resotone 10.
@@ -680,7 +680,7 @@ Scenario: Not a web address
 - Role: project Developer or Admin.
 - API: `GET` and `POST /api/v1/webhooks`. 400 (URL, events, name), 401, 403, 404, 409 (20 webhooks, or no key for secrets on the server).
 - User feedback: button spinner; "Webhook added"; inline field errors; empty state "No webhooks yet. Add one to rebuild a static site when content changes".
-- Activity: `webhook.created` ("added the webhook"). Waits for M11.
+- Activity: `webhook.created` ("added the webhook").
 - Telemetry and errors: `webhook.created` (kind only; no URL, since a URL can hold a secret). Sentry only for unexpected errors.
 - Background work: no for adding; calls are US-R372 and US-R373.
 - PR: resotone 10.
@@ -693,7 +693,7 @@ As a developer, I want the secret of a Signed JSON webhook to be made for me and
 - The list never shows the secret; the row says "Secret set" (E2E). One from before without a secret says "Not signed".
 - A person can make a new secret for a webhook with **New secret**, which shows it once and stops the old one at once (Unit, API). Decided.
 - The signature scheme is described in `docs/webhooks.md`, with the header name and the algorithm (Integration). Decided: HMAC-SHA256 over the timestamp and the body.
-- Secrets never appear in logs, telemetry or error reports (Unit, Integration). Waits for M11: the same for Activity.
+- Secrets never appear in logs, telemetry or error reports, nor in Activity (Unit, Integration).
 - Build hooks have no secret (Unit).
 
 ```gherkin
@@ -708,7 +708,7 @@ Scenario: Secret shown once
 - Role: project Developer or Admin.
 - API: secret is returned only in the response of `POST /api/v1/webhooks` and `POST /api/v1/webhooks/{id}/secret`. 401, 403, 404, 409 (`not_signed`: another kind).
 - User feedback: the secret dialog is modal and the Admin must press **Done**; copy failure says "Select and copy the text".
-- Activity: `webhook.created`, `webhook.secret_renewed`. Waits for M11.
+- Activity: `webhook.created`, `webhook.secret_renewed`.
 - Telemetry and errors: `webhook.secret_renewed`. Never the secret.
 - Background work: no.
 - PR: resotone 10.
@@ -740,7 +740,7 @@ Scenario: Fix the address
 - Role: project Developer or Admin.
 - API: `PUT` and `DELETE /api/v1/webhooks/{id}`. 400, 401, 403, 404.
 - User feedback: "Webhook saved", "Webhook deleted"; failure keeps the dialog.
-- Activity: `webhook.updated`, `webhook.deleted`. Waits for M11.
+- Activity: `webhook.updated`, `webhook.deleted`.
 - Telemetry and errors: `webhook.updated`, `webhook.deleted`. Sentry only for unexpected errors.
 - Background work: no (queued calls are dropped when the job runs and finds no webhook).
 - PR: resotone 10.
@@ -776,21 +776,21 @@ Scenario: Service is down
 - Role: project Publisher, Developer or Admin.
 - API: `GET /api/v1/webhook-status` for a Publisher, `POST /api/v1/webhooks/{id}/run` (202). 401, 403, 404, 409 (`not_build_hook`, `disabled`), 429 (`too_soon`: another call by hand was sent a moment ago).
 - User feedback: button spinner; "Build started"; failure text with the status.
-- Activity: `webhook.run` ("started a build"). Waits for M11.
+- Activity: `webhook.run` ("started a build").
 - Telemetry and errors: `webhook.run`. Sentry only for unexpected errors, not for a failing receiver.
 - Background work: yes, calls are sent from the queue in the database.
 - PR: resotone 10.
 
 ### US-R334 - Handle a failed webhook
 As an Admin or developer, I want to see a failed call and retry it, so that the site does not stay out of date unnoticed.
-- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration). Waits for M11.
-- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (E2E). Waits for M11. Until then **Retry** is under **More** on the webhook.
+- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (Unit, Integration). The row has the status for Developers and Admins, and the pages the call told of, at most 20, with how many there were.
+- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (Unit, Integration, and E2E with US-R344). **Retry** is also under **More** on the webhook.
 - **Retry** sends the last call again, with the same id, and says "Build hook sent again" (Unit, API).
-- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). The item waits for M11.
-- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration). Waits for M11.
+- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). **Run now**, disabling, deleting and a new address clear it too.
+- A retry that fails again adds a new row to the feed, and the item, which is away while the call is tried, is back in Waiting (Integration).
 - The Last call lamp is coral until a call succeeds (Unit).
 - Nobody is sent an email about a failure (Integration). Decided.
-- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration). Waits for M11.
+- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration). A failed test does not wait.
 
 ```gherkin
 Scenario: Retry a failed build hook
@@ -802,10 +802,10 @@ Scenario: Retry a failed build hook
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin or Publisher sees Waiting; Retry as US-R333.
+- Role: Publisher and up see the item. Developer and Admin have **Retry**; a Publisher has **Run now** instead (US-R333).
 - API: `POST /api/v1/webhooks/{id}/retry` (202). 409 (`nothing_failed`, `disabled`), 429 (`too_soon`), and else as US-R333.
 - User feedback: Retry spinner; "Build hook sent again"; the failure stays visible with its status.
-- Activity: `webhook.failed`, `webhook.retried`. Waits for M11.
+- Activity: `webhook.failed`, `webhook.retried`.
 - Telemetry and errors: `webhook.retried`. Sentry only if Resotone's own sender fails, never because the receiver answers an error.
 - Background work: yes.
 - PR: resotone 10, with resotone 11 for Activity.
@@ -813,10 +813,10 @@ Scenario: Retry a failed build hook
 ### US-R335 - Resotone retries a failed call by itself
 As an Admin, I want failed calls to be tried again automatically within limits, so that a short outage at the build service does not need me.
 - A failed call is tried again a limited number of times with growing waits, then marked failed (Integration). Decided: 8 tries over about half an hour, whatever the status; Retry-After is not read.
-- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration). Waits for M11.
+- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration). The entry is written on the last try only, and so is what Waiting shows.
 - Several calls bundled into one are retried as one call (Integration).
 - A manual **Run now** is not retried automatically (Integration). Decided.
-- The retry limits are the same for all webhooks and are not set by the project (Unit). Decided.
+- The retry limits are the same for all webhooks and are not set by the project (Unit, API, Integration). Decided.
 - The Last call shows the result of the last attempt, how many tries were made, and "trying again" while more are to come (Unit, Integration). Decided.
 
 ```gherkin
@@ -831,7 +831,7 @@ Scenario: Short outage
 - Role: not user-triggered.
 - API: none; the webhook list reports `attempts` in the last call.
 - User feedback: the Last call.
-- Activity: `webhook.failed` on the final failure only. Waits for M11.
+- Activity: `webhook.failed` on the final failure only.
 - Telemetry and errors: the server's log, with the attempt and the status. Sentry only for unexpected errors.
 - Background work: yes, retries live in the queue in the database.
 - PR: resotone 10.
@@ -847,7 +847,7 @@ As a project Admin or developer, I want to create a read-only key with a name an
 - A key is read-only: it cannot create, change or delete anything (API).
 - A key is bound to one project and cannot read another's content (API).
 - Keys have no expiry unless the person sets one; a key with an end date works to the end of that day (Unit, Integration).
-- The key never appears in logs, traces, error reports or telemetry (Unit, Integration). Waits for M11: the same for Activity, which does not exist yet.
+- The key never appears in logs, traces, error reports or telemetry, nor in Activity (Unit, Integration).
 - The answer to a preview key is never stored by a cache, and every delivery answer varies on the credential and the project (Unit).
 
 ```gherkin
@@ -868,7 +868,7 @@ Scenario: Name already used
 - Role: project Developer and Admin. Others do not see the keys.
 - API: `GET` and `POST /api/v1/api-keys` with the project in `X-Resotone-Project`, `access` in the body; the full key is only in the answer to `POST`. 400, 401, 403, 409 (`name_taken`, or as many keys as a project can hold).
 - User feedback: spinner; the key dialog is modal; copy failure says "Select and copy the text"; empty state "No keys yet. Create one so your site can read content".
-- Activity: `apikey.created` ("created the API key"). Waits for M11.
+- Activity: `apikey.created` ("created the API key").
 - Telemetry and errors: `apikey.created` (access only). Never the key.
 - Background work: no.
 - PR: resotone 10 (screen), resotone 1 (keys move to the project).
@@ -879,7 +879,7 @@ As a project Admin or developer, I want to revoke a key, so that a leaked or unu
 - After confirming, the key stops working at once; the next delivery call with it gets 401 (API, E2E).
 - The row disappears (E2E).
 - A revoked key cannot be brought back; a new key is created instead (API).
-- Revoking is written to Activity (Integration). Waits for M11: Activity does not exist yet. The server's log names who revoked which key.
+- Revoking is written to Activity (Integration). The server's log names who revoked which key (API).
 - Only a Developer or Admin of the project may revoke (API).
 
 ```gherkin
@@ -894,7 +894,7 @@ Scenario: Revoke
 - Role: project Developer and Admin.
 - API: `DELETE /api/v1/api-keys/{id}` with the project in `X-Resotone-Project`. 400, 401, 403, 404. Delivery calls with the key then get 401.
 - User feedback: confirmation dialog; "Key revoked"; failure says why.
-- Activity: `apikey.revoked`. Waits for M11.
+- Activity: `apikey.revoked`.
 - Telemetry and errors: `apikey.revoked` (access only). Sentry only for unexpected errors.
 - Background work: no (no key is cached; see US-R366).
 - PR: resotone 10.
@@ -906,20 +906,24 @@ Scenario: Revoke
 ### US-R340 - Read what happened in the project
 As a project member, I want a feed of what changed and who did it, so that I know the state of the project.
 - Menu bar > **Activity** (and ⌘K > Activity) opens the overlay on **What happened** (E2E).
-- The header shows "Activity", the project name and domain, and **Open site** (E2E). [CLARIFY: target of **Open site**; assumed the production site address. Where is it stored (project settings has no site address; New project has Site URL)?]
-- Events are grouped by day, newest first. Each shows who (initials), what, the thing, the page's status lamp where there is one, and the time (E2E).
-- Event texts: "published", "changed the hero on", "commented on", "uploaded 4 images to", "added the field genre to", "added 2 entries to the list", "invited", "created the API key", "added the webhook", "changed the role of ... to" (E2E).
-- A failed webhook shows with a coral alert instead of initials (E2E).
-- Nothing matching shows "Nothing here" (E2E).
-- Every role in the project can read Activity (API). [CLARIFY: assumed; Activity names people and settings changes.]
+- The header shows "Activity", the project's name, the domain of its first preview address, and **Open site**, which opens the front page of that address in a new tab. Without a preview address there is neither (Unit). Decided.
+- Events are grouped by day, newest first. Each shows who (initials), what, the thing in bold, the page's status lamp when the row is about the page, and the time on the clock of the project's time zone, or of one's own when the project has none (E2E, Unit).
+- Event texts: "published", "changed the hero on", "commented on", "uploaded 4 images to", "added the field genre to", "added 2 entries to the list", "invited", "created the API key", "added the webhook", "changed the role of ... to". Every action the server writes has a sentence in English and in Danish (Unit).
+- A failed webhook shows with a coral alert instead of initials (Unit).
+- Nothing matching shows "Nothing here" (Unit).
+- Every role in the project can read Activity, and a row follows its page: whoever may not open the page a row is about does not get the row, in the feed, the filters and the counts (API). Decided: pages, comments, media, components, lists, tags and the settings everyone may read are for every role; API keys and webhooks are for Developers and Admins; members, roles, export and duplicate are for Admins. A Publisher sees that a webhook was run or failed, and not its status number.
 - The feed shows events of this project only (API, RLS).
+- One person's saves of a page in a row are one row with a number, and so are files uploaded within ten minutes of each other (Unit, Integration, API). Two such rows can meet where one page of the feed ends.
+- A row has what is needed to open it: whether the thing still exists, a page's title and status today, and the technical name of a component, a list or a tag (API). Somebody who is no longer a member has no name (API).
+- An API key cannot read the feed or the summary (API). Decided: they name people.
 - Rows are kept 90 days (Integration, US-R341).
+- Members and roles in Project settings tells admins that Activity shows who did what, with a link to its rows about people (Unit).
 
 ```gherkin
 Scenario: See a publish
   Given Agnes Hedegaard published "Midnat Havn" a minute ago
   When I open Activity
-  Then the top row under "Today" reads "Agnes Hedegaard published Midnat Havn" with a green lamp and "1 min ago"
+  Then the top row under "Today" reads "Agnes Hedegaard published Midnat Havn" with a green lamp and the time, such as "14:12"
 
 Scenario: Failed webhook
   Given the build hook "Vercel build" failed with 502
@@ -928,7 +932,7 @@ Scenario: Failed webhook
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer.
-- API: `GET /api/v1/projects/{project}/activity?cursor=&member=&kind=&scope=`. 401, 403, 404, 422 (bad filter).
+- API: `GET /api/v1/activity?cursor=&member=&kind=&scope=`, for the project of the request. 400 (bad filter or cursor), 401, 403 (an API key), 422 (`unknown_member`).
 - User feedback: skeleton rows while loading; "Nothing here" empty state; failure says "Could not load activity" with **Try again**.
 - Activity: none (reading is not audited).
 - Telemetry and errors: `activity.opened`. Sentry only for unexpected errors.
@@ -937,20 +941,22 @@ Scenario: Failed webhook
 
 ### US-R341 - Every change writes an audit entry; entries expire after 90 days
 As a project Admin, I want every change to be recorded once and only once, so that Activity can be trusted.
-- Each change in the product writes one audit entry in the same transaction as the change, with project, actor, action, target (type, id and a label), and time (Integration).
-- Covered actions are pages (save, publish, unpublish, schedule, delete, restore), comments, media, components, lists, tags, global settings, webhooks, API keys, members and roles, invitations, project settings, export, duplicate, import (Integration). The other batches name their own `domain.action` entries and this batch writes the ones listed in its Operations blocks.
-- An entry holds no field values, no secrets and no personal data beyond the actor's id and a label; labels are text at that moment (Unit, Integration). [CLARIFY: whether labels are kept when a person is removed or erased.]
+- Each change in the product writes one audit entry in the same transaction as the change, with project, actor, action, target (type, id and a label), and time (Integration). An entry belongs to the project, or to the organisation. What the organisation has about a project, such as its deletion, stays when the project is purged, for the same 90 days.
+- Covered actions are pages (save, publish, unpublish, schedule, delete, restore), comments, media, components, lists, tags, global settings, webhooks, API keys, members and roles, invitations, project settings, export, duplicate, import (Integration). The other batches name their own `domain.action` entries and this batch writes the ones listed in its Operations blocks. Built for all of them but the import, which comes with M13. A test has every writing route with its actions, or the reason why it has none, and fails for a route it does not know. Another one makes each change, as a person and with an API key where one may be used, and demands exactly the entries of that change, and none when it is refused. What the server and the operator do by themselves is covered in the same way.
+- An entry holds no field values, no secrets and no personal data beyond the actor's id and a label; labels are text at that moment (Unit, Integration). Decided: a person is only an id, and is named when the feed is read, so nothing about them stays when they are erased. A file has no label, because its name can say too much. The label of anything else is kept until the entry goes.
 - A rolled-back change writes no entry (Integration).
-- An action done by a system (scheduled publish, import, retry) names the system as actor, and for scheduled publish the person who scheduled it (Integration). [CLARIFY: how the feed shows system actors.]
-- Entries older than 90 days are deleted by a daily job; the period is an installation setting (Integration). [CLARIFY: the use case says "Kept for 90 days on the installation"; is it configurable?]
+- An action done by a system (scheduled publish, import, retry) names the system as actor, and for scheduled publish the person who scheduled it (Integration). Decided: a planned publish shows the person who planned it and "by schedule", a change made with an API key shows the person who made the key and "with an API key", and a webhook that failed shows no person.
+- Entries older than 90 days are deleted by the server, which looks once an hour; the period is an installation setting, `RESONANS_ACTIVITY_RETENTION_DAYS`, and `0` keeps every entry (Unit, Integration). It does not depend on what the bin keeps.
 - Entries cannot be changed or deleted through the API (API).
 - Failed attempts (403, 422) are not written (Integration).
+- After the upgrade the feed has the publishes of the last 90 days (Integration).
+- A project export and a copy of a project hold no entries; purging a project or an organisation removes its entries (Integration).
 
 ```gherkin
 Scenario: Entry in the same transaction
-  Given I rename the project
+  Given I rename a tag
   When the rename is saved
-  Then exactly one "project.updated" entry exists with me as actor
+  Then exactly one "tag.renamed" entry exists with me as actor
 
 Scenario: Old entries expire
   Given an entry is 91 days old
@@ -963,19 +969,20 @@ Scenario: Old entries expire
 - API: none to write; read through US-R340.
 - User feedback: none.
 - Activity: this story is the audit table itself.
-- Telemetry and errors: `audit.written` (action name only), `audit.expired` (count). Sentry for a failed write, which should fail the whole change.
-- Background work: yes, a daily clean-up job.
+- Telemetry and errors: `activity_expired` (count) and `activity_expire_failed`. A change has its own log line already. An entry that cannot be written fails the whole change.
+- Background work: yes, an hourly clean-up, in small batches, by one server at a time.
 - PR: resotone 11.
 
 ### US-R342 - Filter the activity
 As a project member, I want to filter the feed, so that I only see what I care about.
 - Tabs **Everyone**, **Mine**, **Mentions** (E2E).
-- A member menu with **All members** or one member (E2E).
-- A kind menu: All kinds, Pages, Comments, Media, Components and lists, Webhooks, People and roles, Settings and keys (E2E).
-- Filters combine; the result is fetched by the server so older pages respect them (API).
-- **Mentions** shows only comments that mention me (E2E). Built with US-R128, next to a list of the pages that changed last; the other tabs and the menus are not built.
+- A member menu with **All members** or one member, in **Everyone** only (Unit).
+- A kind menu: All kinds, Pages, Comments, Media, Components and lists, Webhooks, People and roles, Settings and keys. It has only the kinds the role may see (E2E, Unit).
+- Filters combine; the result is fetched by the server so older pages respect them (API). A kind the role may not see gives an empty list, not an error.
+- The member menu has the members everyone in the project can mention, by name only (API).
+- **Mentions** shows only comments that mention me, and has no menus (E2E, with US-R128).
 - No match shows "Nothing here" (E2E).
-- The choice is kept while the overlay is open and reset when it is closed (E2E). [CLARIFY]
+- The choice is kept while the overlay is open, also from one tab to another, and reset when it is closed (Unit). Decided.
 
 ```gherkin
 Scenario: Only webhooks
@@ -991,7 +998,7 @@ Scenario: Mine
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer.
-- API: the query parameters of US-R340. 422 for an unknown kind or member.
+- API: the query parameters of US-R340, and `GET /api/v1/members` for the menu. 400 for an unknown kind, 422 for somebody who is not a member.
 - User feedback: the feed shows a spinner while filtering; "Nothing here" when empty.
 - Activity: none.
 - Telemetry and errors: `activity.filtered` (filter kind, no member). Sentry only for unexpected errors.
@@ -1000,32 +1007,29 @@ Scenario: Mine
 
 ### US-R343 - Open what an activity row is about
 As a project member, I want a click on a row to take me to the thing, so that I can look at it.
-- A page event opens the page in the editor with **History** in the right panel (E2E).
-- A comment event opens the page with **Comments** (E2E).
-- A media event opens Media; a component change opens Components on that component; a list change opens Lists on that list (E2E). [CLARIFY: the prototype's list row opens Lists without picking the list; the list should be picked.]
-- A webhook or API key event opens Project settings on that section; a role change opens Members and roles (E2E).
-- An invitation opens the organisation members page (E2E).
-- A scheduled-publish row opens the page with History (E2E). [CLARIFY: the prototype opens it without History.]
-- A row whose thing no longer exists shows "This no longer exists" and stays in the feed (E2E, API). [CLARIFY: assumed in the use case.]
-- A row for something the person may not open (role too low) says "You do not have access" (E2E, API).
-- The row does not open the page at that version (E2E). [CLARIFY: the use case wants "at that version"; the prototype does not.]
+- A page event, a planned publish too, opens the page in the editor with **History** in the right panel, at the version the page had after that change: it is marked and in view, however far back it is (E2E, Unit). Decided.
+- A comment event opens the page with **Comments** at that comment (Unit). When the comment is deleted it opens the page as for a page event.
+- A media event opens Media on the file or the folder; a change of a component or one of its fields opens Components there; a list change opens Lists on that list (Unit).
+- A webhook, API key or settings event opens Project settings on that section; a member, a role or an invitation to the project opens Members and roles (Unit).
+- A row whose thing no longer exists is text and no link, and stays in the feed (Unit, API). Decided.
+- A row for something the role may not open is text and no link (Unit, API). Decided.
+- A folder of pages has no place of its own, so its row is text (Unit).
 
 ```gherkin
 Scenario: Open a publish
   Given the feed shows "Agnes Hedegaard published Midnat Havn"
   When I click the row
-  Then the editor opens "Midnat Havn" with History showing
+  Then the editor opens "Midnat Havn" with History showing, at the version that was published
 
 Scenario: Deleted page
   Given the page "Old news" was deleted for good
-  When I click its row
-  Then I see "This no longer exists"
+  Then its row is text, and there is nothing to click
 ```
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer (the target enforces its own role).
-- API: the row carries target type and id; the target's own GET returns 404 or 403.
-- User feedback: navigation is immediate; the "no longer exists" message appears in place.
+- API: the row carries the target's type and id and whether it `exists`; the target's own GET returns 404 or 403.
+- User feedback: navigation is immediate; Back returns to Activity.
 - Activity: none.
 - Telemetry and errors: `activity.row_opened` (target type). Sentry only for unexpected errors.
 - Background work: no.
@@ -1033,12 +1037,12 @@ Scenario: Deleted page
 
 ### US-R344 - Act on what is waiting
 As a project member, I want a list of what needs someone now, so that open work gets done.
-- The right column **Waiting** lists: "Build hook failed" (coral, with service, status, time) with **Retry**; "<n> page(s) have unpublished changes" with **Review**; "<n> page(s) scheduled" with **Open**; "<n> comment(s) for you" with **Reply**; "<n> page(s) to review" and "<n> page(s) sent back to you", which open the page (US-R167) (E2E).
+- The right column **Waiting** lists: "Build hook failed" (coral, with service, status, time) with **Retry**, or **Run now** for a Publisher, who sees no status; "<n> page(s) have unpublished changes" with **Review changes**; "<n> page(s) scheduled" with **Open**; "<n> comment(s) for you" with **Reply**; "<n> page(s) to review" and "<n> page(s) sent back to you", which open the page (US-R167) (E2E).
 - **Retry** works as in US-R334 (E2E).
-- With one page, **Review** opens it; with several, **Review** opens a list of those pages (E2E). [CLARIFY: where **Review** and **Open** go with several items; not stated.]
-- **Reply** opens the page with Comments at the comment that has waited longest (E2E). A comment is "for you" when it mentions you, until you have replied or it is resolved (US-R128). The lines for comments and reviews are built; the others are not.
-- Items only show for people who may act on them: Retry for Admin and Publisher, Review for Editor and above (API). [CLARIFY: not stated.]
-- Nothing waiting shows "Nothing waiting" (E2E).
+- With one page, **Review changes** and **Open** open it. With several they open the first of them, and the page tree shows only those pages: its menu **Review** has **Unpublished changes** and **Scheduled** (E2E, Unit). Decided.
+- **Reply** opens the page with Comments at the comment that has waited longest (E2E). A comment is "for you" when it mentions you, until you have replied or it is resolved (US-R128).
+- Items only show for people who may act on them (API). Decided: **Retry** for Developer and Admin, **Run now** for Publisher, pages with unpublished changes and scheduled pages for Editor and above. A page that is both changed and scheduled is in both.
+- Nothing waiting shows "Nothing waiting" (Unit).
 - The numbers update when the overlay is opened and when an item is dealt with (E2E).
 
 ```gherkin
@@ -1049,13 +1053,13 @@ Scenario: Nothing waiting
 
 Scenario: Review a changed page
   Given one page has unpublished changes
-  When I press "Review" in Waiting
+  When I press "Review changes" in Waiting
   Then that page opens in the editor
 ```
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer sees; actions need their own role.
-- API: `GET /api/v1/activity/waiting`, for the project of the request; it has `comments`, `reviews` and `sentBack` so far. 401, 403.
+- API: `GET /api/v1/activity/waiting`, for the project of the request; with `comments`, `reviews`, `sentBack`, `builds`, `changed` and `scheduled`. The page tree has the same pages with `status=changed` and `status=scheduled`. 401, 403.
 - User feedback: skeleton while loading; "Nothing waiting" empty state; failure shows a short error in the column only.
 - Activity: none.
 - Telemetry and errors: `activity.waiting.action` (kind). Sentry only for unexpected errors.
@@ -1064,15 +1068,15 @@ Scenario: Review a changed page
 
 ### US-R345 - See publishing over time and the project's counts
 As a project member, I want a short picture of how active the project is, so that I can see its pulse.
-- **Published** shows the number of publishes in 4 weeks, the change against the 4 weeks before, and a bar chart per day with today in gold (E2E).
-- Hovering a bar shows the day and its number (E2E).
-- **This project** shows Documents, Media, Components, Lists and Members with their counts (E2E).
-- A click on a count opens that place: Documents opens the editor, Media opens Media, Components opens Components, Lists opens Lists, Members opens Project settings on Members and roles (E2E). [CLARIFY: the prototype opens Project settings on its first section for Members; Members and roles is assumed.]
-- With no publishes the chart is empty and says "No publishes yet" (E2E).
-- A change with no earlier period shows no percentage (Unit).
-- Counts only include things the person may see (API). [CLARIFY]
+- **Published** shows the number of publishes in 4 weeks, the change against the 4 weeks before, and a bar chart per day with today in gold (Unit).
+- Hovering a bar shows the day and its number (Unit).
+- **This project** shows Documents, Media, Components, Lists and Members with their counts (Unit).
+- A click on a count opens that place: Documents opens Content, Media opens Media, Components opens Components, Lists opens Lists, Members opens Project settings on Members and roles. Members is text for whoever may not open that page (Unit). Decided.
+- With no publishes it says "No publishes yet" in place of the chart (Unit).
+- The comparison is a number, such as "6 more than the 4 weeks before". Without an earlier period there is none (Unit). The API answers no number for the 4 weeks before when the installation keeps entries for fewer than 8 weeks (Unit).
+- Counts only include things the person may see (API). Decided: each is what its own place shows, which is the same for every role; global settings are not documents.
 - The numbers come from the same data as the audit table and the project, not from a separate counter that can drift (Integration).
-- A day is the day in the project's time zone or the person's (Unit). [CLARIFY: time zone for daily buckets.]
+- A day is the day in the project's time zone, and in UTC when it has none (Unit, Integration). Decided.
 
 ```gherkin
 Scenario: Counts open their place
@@ -1087,7 +1091,7 @@ Scenario: New project
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer.
-- API: `GET /api/v1/projects/{project}/activity/summary`. 401, 403, 404.
+- API: `GET /api/v1/activity/summary`, for the project of the request. 401, 403 (an API key).
 - User feedback: skeleton for the chart and tiles; failure shows the card with "Could not load".
 - Activity: none.
 - Telemetry and errors: `activity.summary.viewed`. Sentry only for unexpected errors.
@@ -1096,8 +1100,8 @@ Scenario: New project
 
 ### US-R346 - Load older activity and export it
 As a project member, I want to read further back and keep a file, so that I can check what happened earlier.
-- **Load older** adds the week before the oldest week shown (E2E).
-- At the 90-day limit the button is gone and the feed says "That is all we keep" (E2E). [CLARIFY: wording.]
+- **Load older** adds the week before the oldest week shown (Unit). In the API a week with nothing is skipped, and a week with more than 500 entries goes on in the next page with nothing lost or shown twice (Unit, Integration).
+- With nothing older the button is gone and the feed says "That is all we keep", or "That is everything" on an installation that keeps every row. Under the feed stands for how many days rows are kept (Unit).
 - **Export** downloads `activity.csv` (E2E).
 - The export follows the active filters and covers the 90 days, not only the loaded rows (API). [CLARIFY: assumed in the use case.]
 - Export is allowed for Admin only (API). [CLARIFY: use case says "Assumed: Admin for export".]
@@ -1119,7 +1123,7 @@ Scenario: Export respects the filter
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer to load older; Admin to export.
-- API: cursor paging on `GET /activity`; `GET /api/v1/projects/{project}/activity.csv`. 401, 403.
+- API: cursor paging on `GET /api/v1/activity`, whose answer has the number of days kept; `GET /api/v1/activity.csv` (not built). 401, 403.
 - User feedback: button spinner; "Export ready" or the browser download; nothing older shows the limit text.
 - Activity: `activity.exported`.
 - Telemetry and errors: `activity.exported` (row count bucket). Sentry only for unexpected errors.
@@ -1133,7 +1137,7 @@ As a project member, I want to see what the project uses on this installation, s
 - A click on a tile shows its figure per day (per month for 12 months) in the chart, today in gold; hovering a bar shows its value (E2E).
 - The period menu changes the figures and the chart (E2E). [CLARIFY: the prototype's menu has no effect; the behaviour is assumed.]
 - **Export** downloads `usage.csv` for the chosen period (E2E).
-- Text on the page: "Counted by this installation. There are no limits unless your administrator sets them."; if limits are set, the tile shows the limit (E2E, see US-R386).
+- Text on the page: "Counted by this installation." It says nothing about limits, because there is no such setting (E2E, see US-R386).
 - API requests count delivery calls per project, grouped per day, and count 4xx calls separately or not at all (Integration). [CLARIFY: whether failed calls and preview calls count.]
 - Traffic is the bytes of responses; storage is the bytes in Media at the end of the day (Unit). [CLARIFY: how traffic from the media files is counted, since files may be served by a CDN or storage.]
 - Counters are written without slowing delivery calls (Integration).
@@ -1159,6 +1163,44 @@ Scenario: Change period
 - Activity: none.
 - Telemetry and errors: `usage.viewed`, `usage.exported`. Sentry only for unexpected errors.
 - Background work: yes, counters are collected in memory or a queue and rolled up per day by a job (no counting inside a delivery request).
+- PR: resotone 11.
+
+### US-R348 - See what happened in the organisation
+As an owner or admin of an organisation, I want to see what happened to its projects and its people, so that I can follow what others did.
+- The organisation's members page has a tab **What happened** next to **Members**; the menu bar stays as it is (E2E).
+- Owners and admins of the organisation see the tab. A member has no tab, and the API refuses them (API, E2E).
+- Rows are grouped by day, newest first. A row has the person's initials, a sentence with the thing it is about in bold, and the time (E2E). The days follow the clock of the person who reads, because an organisation has no time zone (Unit). A project's row opens the project when it is there and the reader can open it (Unit).
+- The list can be filtered by member, and by kind: **Projects**, **People and invitations**, **Organisation** (E2E, API).
+- **Load older** adds a week (Unit, API).
+- Under the list: "Kept for 90 days on this installation. What happens inside a project is in its own Activity" (E2E). The number is the installation's own (US-R341).
+- Somebody who was invited is "someone", never an email address (Integration, API). An invitation's row has the role it gives, and its answer has who made it, while they are a member; a changed role has the one before (Unit, Integration). Somebody who declined is "Someone" with "?" in a dashed circle, also when they were signed in (Integration, E2E).
+- A project that was deleted, removed for good or moved away is still in the list, with the name it had (Integration).
+- The rows, days and filters are the same parts as in the project's feed (US-R340, US-R342).
+
+```gherkin
+Scenario: See who deleted a project
+  Given I own "Musikskolen Gasolin'" and an admin deleted the project "Kobber Natbus" today
+  When I open the organisation's members page and choose "What happened"
+  Then the first row under today says that the admin deleted "Kobber Natbus"
+
+Scenario: Somebody declined
+  Given somebody declined an invitation to "Musikskolen Gasolin'"
+  When I open "What happened"
+  Then a row says "Someone declined an invitation" and shows no email address
+
+Scenario: A member has no tab
+  Given I am a member of "Musikskolen Gasolin'" and neither owner nor admin
+  When I open the organisation's members page
+  Then there is no tab "What happened"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: owner or admin of the organisation.
+- API: `GET /api/v1/organisations/{orgId}/activity` with the filters, a cursor and the reader's `timeZone`. 400 (unknown kind or time zone, bad cursor), 401, 403, 404, 422 (`unknown_member`).
+- User feedback: skeleton rows; empty state; failure shows "Could not load activity" with **Try again**.
+- Activity: none (reading is not audited).
+- Telemetry and errors: Sentry only for unexpected errors.
+- Background work: no; the clean-up is US-R341's.
 - PR: resotone 11.
 
 ---
@@ -1760,7 +1802,7 @@ Scenario: Event not listed
 - Role: not user-triggered.
 - API: outgoing HTTP POST. Failure statuses follow US-R334.
 - User feedback: the Last call column and Activity.
-- Activity (waits for M11): `webhook.failed` on failure only; successful calls are shown in Last call, not in the feed.
+- Activity: `webhook.failed` on failure only; successful calls are shown in Last call, not in the feed.
 - Telemetry and errors: the server's log. Sentry only for unexpected errors.
 - Background work: yes, a delayed row per hook in the queue; Postgres holds the minute, also with several servers.
 - PR: resotone 10.
@@ -1794,7 +1836,7 @@ Scenario: Event not chosen
 - Role: not user-triggered.
 - API: outgoing HTTP POST with a signature header.
 - User feedback: Last call column.
-- Activity: `webhook.failed` on failure only. Waits for M11.
+- Activity: `webhook.failed` on failure only.
 - Telemetry and errors: the server's log. Never the secret or the body. Sentry only for unexpected errors.
 - Background work: yes, the queue in the database, with retries.
 - PR: resotone 10.
@@ -1899,7 +1941,7 @@ As a person using an installation without email, I want Studio to say what is no
 - Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
 - With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line (US-R014) (decided 2026-12-25) (E2E).
 - A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator helps from the command line (US-R014).
-- The invitation dialog explains the missing mail and offers no sending (E2E, US-R317).
+- The invitation dialog explains the missing mail before anything is made, in the organisation and in a project, and offers no sending. An open invitation in the members tables has **Make a new link** instead of "Send again", and shows the link to pass on (Unit).
 - The state is read from the server's configuration, not guessed from a failed send (Integration).
 
 ```gherkin
@@ -1982,7 +2024,7 @@ Scenario: Mapping off
 - Role: installation administrator.
 - API: part of the OIDC callback.
 - User feedback: the person sees their organisations at sign-in; none shows the "no organisation" screen from the accounts stories.
-- Activity: `member.joined_by_claim` in the organisation log (assumed).
+- Activity: `organisation.member_added` in the organisation, and `member.added` in each project, as for anybody who joins.
 - Telemetry and errors: `auth.sso.claim_mapped` (counts). No claim values. Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 2.
@@ -2049,7 +2091,7 @@ Scenario: Not set
 
 ### US-R386 - Set usage limits
 As an installation administrator, I want to set limits on use, so that one project does not use more than agreed.
-- [CLARIFY: the use cases say "not designed" and the redesign dropped plans, quotas and limit warnings as vendor business. This story is a placeholder and stays minimal; confirm whether it is built at all.]
+- Decided: not now. Usage (US-R347) is shown without limits. The lines below are what a later decision has to settle.
 - If built: settings per installation, per organisation or per project for API requests, traffic and storage (Unit). [CLARIFY: which limits and at which level.]
 - Usage (US-R347) shows the limit next to the figure when one is set, and "no limit" otherwise (E2E).
 - What happens at a limit is decided and written down: nothing (only shown), a warning, or refusing writes or reads (API). [CLARIFY: not designed. The least harmful choice is to show the limit and to refuse only media uploads at the storage limit.]
@@ -2142,12 +2184,12 @@ Webhooks and keys
 28. Answered in US-R336 and US-R337: the dialog asks for a name, an access and an optional end date; the row of a revoked key goes; keys that write are the `rsk_` keys.
 
 Activity and usage
-29. Target of **Open site** and where the site address is stored. (US-R340)
-30. System actors in the feed; labels after a person is removed; is the 90 days configurable. (US-R341)
-31. Are filters kept. (US-R342)
-32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343)
-33. Where Review and Open go with several items; who sees which Waiting items. (US-R344)
-34. Members count target; time zone of daily buckets; permission filtering of counts. (US-R345)
+29. Target of **Open site** and where the site address is stored. (US-R340) Decided, see the story.
+30. System actors in the feed; labels after a person is removed; is the 90 days configurable. (US-R341) Decided, see the story.
+31. Are filters kept. (US-R342) Decided, see the story.
+32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343) Decided, see the story.
+33. Where Review and Open go with several items, and who sees which Waiting items. (US-R344) Decided, see the story.
+34. Members count target, the time zone of daily buckets and the permission filtering of counts. (US-R345) Decided, see the story.
 35. Export: Admin only, columns, size limit and job. (US-R346)
 36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347)
 
@@ -2178,4 +2220,4 @@ Installation
 56. Answered 2026-12-27: without email a person is told to ask the administrator, with the support address when there is one. (US-R381)
 57. For US-R382 as built: the scopes and the provider's name on the button are settings, and an existing account is never linked by its address. Later, with US-R383: role mapping, removal on loss of a group, unknown organisations.
 58. How theme tokens are supplied; contrast warnings. (US-R384)
-59. Is a usage limit built at all, and what happens at a limit? (US-R386)
+59. Is a usage limit built at all, and what happens at a limit? (US-R386) Decided: not now.

@@ -432,11 +432,6 @@ func TestTheApprovalSettingIsLogged(t *testing.T) {
 	}
 }
 
-type waitingAnswer struct {
-	Reviews  waitingPages
-	SentBack waitingPages
-}
-
 func (a reviewAPI) waiting(who string) waitingAnswer {
 	a.Helper()
 	return decodeAs[waitingAnswer](a.T, a.ok(who, http.MethodGet, "/api/v1/activity/waiting", nil))

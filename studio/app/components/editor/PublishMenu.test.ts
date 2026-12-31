@@ -69,6 +69,11 @@ describe('what is in the menu', () => {
     await press(button('Cancel schedule'))
     expect(w.emitted('cancelSchedule')).toHaveLength(1)
   })
+
+  it('US-R133 AC-7: says that a planned publish failed, instead of when it goes live', async () => {
+    await open({ schedule: { publishAt: '2027-01-15T08:00:00Z', failedAt: '2027-01-15T08:00:01Z' } as EditorDocument['schedule'] })
+    expect(w.get('.pm__when').text()).toMatch(/^Scheduled publish failed: ./)
+  })
 })
 
 describe('Discard changes (US-R135)', () => {
@@ -157,9 +162,17 @@ describe('Publish later (US-R133)', () => {
     expect((w.emitted('schedule')![0] as [Date])[0].getFullYear()).toBe(next)
   })
 
-  it('closes without a plan on Cancel (AC-2)', async () => {
+  it.each([
+    ['Cancel', () => press(button('Cancel'))],
+    ['Esc', async () => {
+      day().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+    }],
+  ])('closes without a plan on %s (AC-2)', async (_, close) => {
     await later()
-    await press(button('Cancel'))
+    expect(dialog()).not.toBeNull()
+    await close()
+    expect(dialog()).toBeNull()
     expect(w.emitted('schedule')).toBeUndefined()
   })
 })

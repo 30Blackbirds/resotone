@@ -192,7 +192,7 @@ Scenario: Wrap around
 
 ### US-R104 - Run an action from ⌘K
 As a signed-in person, I want to run common actions from the search box, so that I do not need the menus.
-- Actions: **New document**, **Publish this page**, **Upload media**, **New project**, **New organisation**, **Import from Storyblok**, **Keyboard shortcuts**, **Log out** (E2E).
+- Actions: **New document**, **Publish this page**, **Upload media**, **New project**, **New organisation**, **Keyboard shortcuts**, **Log out** (E2E).
 - The first three need an open project and a role that allows them; otherwise they are not listed (E2E).
 - Typing part of an action's name filters to it; Enter runs it (E2E).
 - **Publish this page** follows the same rules as the Publish button, including a block by a required field (US-R132) (E2E, API).
@@ -756,7 +756,7 @@ As a project member, I want to leave a comment on a component, so that the team 
 - The box "Comment on <selected component>" and the **Comment** button add a comment on the selected component (E2E, API).
 - An empty comment cannot be sent; the button is disabled (E2E).
 - A new comment appears at once for the author and for others when they reload (E2E).
-- Comments are stored on the component (E2E). They appear in the Activity feed when it is built (US-R340); mentions do already (US-R128).
+- Comments are stored on the component (E2E). They appear in the Activity feed (US-R340).
 - Viewers may comment (API).
 - A comment is plain text; links are not clickable and HTML is shown as text (Unit).
 - Mentions, replies and resolving: see US-R128.
@@ -1032,11 +1032,11 @@ Scenario: Draft is allowed
 ### US-R133 - Publish later
 As a Publisher, I want to schedule a publish, so that a page goes live at a chosen time.
 - The arrow next to **Publish** › **Publish later…** opens the dialog "Publish later" with "<title> goes live at the chosen time" and the date and the time (E2E). The cursor starts in the day.
-- **Schedule** schedules it and says "Scheduled"; **Cancel** and Esc close without scheduling (E2E, API).
+- **Schedule** schedules it and says "Scheduled"; **Cancel** and Esc close without scheduling (Unit, API).
 - A time in the past is refused with "Pick a time in the future" (Unit, API).
 - At the time the document is published as in US-R131, with the draft as it is then, and webhooks are called (Integration).
 - The time is on the clock of the project's time zone, or of the person's own when the project has none; the dialog says which. It is stored in UTC, and a planned page keeps its moment when the project's time zone changes (Unit, E2E). Decided.
-- Until then it shows in Activity › Waiting as "1 page is scheduled" and in the feed as "scheduled" (E2E). Comes with Activity (M11).
+- Until then it shows in Activity › Waiting as "1 page is scheduled" and in the feed as "scheduled" (Unit, API).
 - A required field empty at the time of scheduling is blocked as in US-R132; one that becomes empty before the time makes the publish fail and the person is told in the document bar and by the lamp. It is not tried again by itself (Integration). Decided.
 - Scheduling again replaces the earlier schedule (API). Decided. See US-R139 for seeing and cancelling.
 - Only a Publisher or Admin sees the item (E2E).
@@ -1124,13 +1124,13 @@ Scenario: Never published
 
 ### US-R136 - Read a document's status
 As a project member, I want to see at a glance what visitors see, so that I know what is live.
-- The status lamp shows green Published, empty Draft, coral Changed in the page tree, the document bar, ⌘K, Activity rows and Info (E2E). Activity rows come with M11.
-- The status word is shown next to the lamp wherever there is room, so that colour is not the only cue (E2E).
+- The status lamp shows green Published, empty Draft, coral Changed in the page tree, the document bar, ⌘K, Activity rows and Info (Unit).
+- The status word is shown next to the lamp wherever there is room, so that colour is not the only cue (Unit).
 - The site window's title shows the page's address and "draft": the site's domain when the project has a site, and always the slug. It never shows the preview's own URL, which has a token (Unit).
-- The legend under the tree explains them (E2E).
-- The lamp has states of its own for Scheduled and for a scheduled publish that failed; the document bar says when (US-R139) (E2E). Decided.
+- The legend under the tree explains them (Unit).
+- The lamp has states of its own for Scheduled and for a scheduled publish that failed; the document bar says when (US-R139) (Unit, Integration). Decided.
 - The lamp updates when the status changes without reloading, in the same browser (E2E).
-- All project roles see it (E2E).
+- All project roles see it (Unit).
 
 ```gherkin
 Scenario: Lamp after a change
@@ -1154,7 +1154,7 @@ As an editor, I want to see a document's versions and bring one back, so that I 
 - The newest shows its status; the others have **Restore** (E2E).
 - **Restore** makes the old content the new draft, says "Restored as a new draft", and publishes nothing (E2E, API).
 - The restore is itself a new entry in History (E2E).
-- History is also reached from an Activity row about the page (activity stories) and opens the right rail (E2E). Comes with Activity (M11). [CLARIFY: the row should highlight the version it was about; not built in the prototype. C48]
+- History is also reached from an Activity row about the page (activity stories) and opens the right rail, with the version the row is about marked (E2E, with US-R343).
 - **Compare** on an older version shows what changed since it (US-R168) (Unit).
 - History opens with a loading state and an empty state ("No history yet") (Unit).
 - A Viewer sees History but has no **Restore** (E2E, API 403).
@@ -1214,12 +1214,12 @@ Scenario: Not published
 
 ### US-R139 - See and cancel a schedule
 As a Publisher, I want to see when a page is scheduled and cancel it, so that I am not surprised.
-- The document bar shows "Publishes <date and time>" for a scheduled document, and its lamp says Scheduled (E2E). Decided.
+- The document bar shows "Publishes <date and time>" for a scheduled document, and its lamp says Scheduled (Unit). Decided.
 - The publish menu has **Cancel schedule** while one exists (E2E, API).
 - A schedule can be changed by scheduling again (US-R133) (API).
-- The lamp in the page tree says Scheduled too (E2E). Decided.
+- The lamp in the page tree says Scheduled too (Unit). Decided.
 - A schedule disappears when it has run or when it is cancelled (Integration).
-- Waiting in Activity shows the same schedules (E2E). Comes with Activity (M11).
+- Waiting in Activity shows the same schedules (Unit, API).
 
 ```gherkin
 Scenario: Cancel a schedule
@@ -1797,7 +1797,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C45 Answered in US-R133 and US-R134: scheduling again replaces the schedule, and Unpublish keeps it.
 - C46 Answered in US-R135: they stay in History, and no webhook is called.
 - C47 Answered in US-R136 and US-R139: the lamp says Scheduled, and the document bar says when.
-- C48 History opened from Activity highlights the version (US-R137).
+- C48 Answered in US-R137: it does.
 - C49 Answered in US-R168: a version is compared with the page as it is on screen. Two old versions are not compared with each other.
 - C50 Answered in US-R137: the document keeps the slug it has now.
 - C51 Answered in US-R138: "Not published yet".

@@ -15,6 +15,10 @@ import (
 // when it is published and has a pending draft.
 const StatusChanged = "changed"
 
+// StatusScheduled is a document with a planned publish that is still to come.
+// It is never stored either, and only TreeFilter asks for it.
+const StatusScheduled = "scheduled"
+
 // History actions, in the words the editor's History list uses (US-R137).
 const (
 	ActionCreated     = "created"
@@ -92,6 +96,9 @@ type DraftInput struct {
 	// BaseVersion is the version the editor opened; a save over a newer one is
 	// ErrVersionConflict and writes nothing (US-R141).
 	BaseVersion *int
+	// Rename says the save only gives the document another title, also where a
+	// field of the body is its title. It is the caller's, never input.
+	Rename bool
 }
 
 // Validate checks the shape of what is saved.
@@ -162,6 +169,8 @@ type TreeItem struct {
 	Status      string     `json:"status"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+	// ScheduleFailed is a planned publish that could not run: it is not to come.
+	ScheduleFailed bool `json:"scheduleFailed,omitempty"`
 	// Review is the state of the page's review, "" when it has none or its
 	// approval is for what it was before; SentAt is when it was sent.
 	Review string     `json:"review,omitempty"`
@@ -191,6 +200,10 @@ type TreeFilter struct {
 	Tags []string
 	// IDs keeps only these documents; nil keeps all.
 	IDs []uuid.UUID
+	// Status keeps the published documents with unpublished changes
+	// (StatusChanged), or those that will be published at a planned time
+	// (StatusScheduled), which a schedule that failed is not; "" keeps all.
+	Status string
 }
 
 // Editorial is the editor's side of the store: drafts that do not go live,
