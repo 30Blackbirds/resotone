@@ -69,6 +69,7 @@ As a developer, I want each step to show the exact action or code I need, so tha
 - Step 8 "Invite your team" has **Invite people** for an Admin, which opens Project settings > Members and roles (Unit). Decided. The other roles read that an Admin invites.
 - Every code block has a **Copy** button that copies exactly the shown text and says "Copied" (E2E).
 - The `.env` block explains that the preview in step 6 needs a key with access **Drafts and published**, and that a **Published** key is for the live site; both stay on the server (Unit). Decided: two keys.
+- Step 4 says, for every kind of site, to check that `.env` is in `.gitignore` before the keys go in, and that the server of the live site needs the same settings (Unit).
 - Step 6 also shows the preview URL to enter, with its placeholders, to copy (Unit).
 - The step actions open the right overlay without losing the Getting started state (E2E).
 

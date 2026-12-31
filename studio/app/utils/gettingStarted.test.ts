@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { AGENT_STEPS, agentButton, agentPrompt, developerSteps, editorSteps, isDone, mayMark, resources, type PromptInput, type StepInput } from './gettingStarted'
 import type { InstallationInfo } from './shell'
+import { FRAMEWORKS, SOURCES } from './siteSnippets'
 import { t } from '~/test/nuxt'
 import { band } from '../../test/fake'
 
@@ -40,6 +41,12 @@ describe('the eight steps (US-R300, US-R301)', () => {
     expect(step('app', { framework: 'other' }).title).toBe('Create the site')
     expect(step('app', { framework: 'other', source: 'existing' }).title).toBe('Connect your site')
     expect(step('preview', { framework: 'sveltekit' }).code!.at(-1)!.code).toContain('http://localhost:5173/preview/')
+  })
+
+  it.each(FRAMEWORKS.flatMap((framework) => SOURCES.map((source) => ({ framework, source }))))('say where the keys may be: $framework, $source', (site) => {
+    const { text } = step('app', site)
+    expect(text).toContain('Check that .env is in .gitignore before you put the keys in')
+    expect(text).toContain('The server of the live site needs the same settings')
   })
 
   it('offer nobody a place their role does not see', () => {

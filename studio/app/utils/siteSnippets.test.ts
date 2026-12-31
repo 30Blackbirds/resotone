@@ -104,6 +104,44 @@ describe('steps 5 and 6, a page and its preview', () => {
     expect(code).toContain('data-resotone-key')
   })
 
+  it('draws a page that has no components: the delivery API leaves them out', () => {
+    const code = everything.map((s) => s.code).join('\n')
+    expect(code).toContain('page.components?.map(')
+    expect(code).toContain('(page.components ?? []).map(')
+    expect(code).not.toContain('page.components.map(')
+  })
+
+  it('does not let the title be typed on the page: it is not a field of the content', () => {
+    expect(everything.map((s) => s.code).join('\n')).not.toContain('data-resotone-text')
+  })
+
+  it('says which setting is missing, and not the address with the token', () => {
+    for (const f of own) expect(contentSnippets(f, site)[0]!.code, f).toContain("if (!RESOTONE_URL) throw new Error('RESOTONE_URL is not set on this server')")
+  })
+
+  it('keeps no copy of a draft the Nuxt page reads as data', () => {
+    const { code } = previewSnippets('nuxt', site).find((s) => s.title.startsWith('server/api/preview'))!
+    expect(code.indexOf("setResponseHeader(event, 'Cache-Control', 'no-store')")).toBeGreaterThan(0)
+    expect(code.indexOf('no-store')).toBeLessThan(code.indexOf('getDraft('))
+  })
+
+  it('builds with Next.js without cacheComponents, which refuses "instant"', () => {
+    expect(KITS.next.create).toContain('--no-cache-components')
+    const pages = [...contentSnippets('next', site), ...previewSnippets('next', site)].filter((s) => s.title.endsWith('/page.js'))
+    expect(pages).toHaveLength(2)
+    for (const { title, code } of pages) {
+      expect(code, title).toContain('// export const instant = false')
+      expect(code, title).not.toMatch(/^export const instant/m)
+    }
+  })
+
+  it('finds its own file in SvelteKit without an alias, as $lib is gone', () => {
+    const code = [...contentSnippets('sveltekit', site), ...previewSnippets('sveltekit', site)].map((s) => s.code).join('\n')
+    expect(code).not.toContain('$lib')
+    expect(code).toContain("from '../../lib/server/resotone'")
+    expect(code).toContain("from '../../../../lib/server/resotone'")
+  })
+
   it('shows any other site the requests, the headers and a script tag', () => {
     expect(contentSnippets('other', site)).toEqual([
       { title: 'Terminal', language: 'bash', code: 'curl "$RESOTONE_URL/delivery/v1/release/tours/first?locale=da" \\\n  -H "Authorization: Bearer $RESOTONE_TOKEN"' },

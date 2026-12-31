@@ -76,7 +76,7 @@ export function developerSteps(t: Translate, s: StepInput): Step[] {
     {
       id: 'app',
       title: app.title,
-      text: `${app.text}. ${t('Make the two keys in Project settings > API keys: a Published key for the live site, and a Drafts and published key for the preview. Keep both on the server')}`,
+      text: `${app.text}. ${t('Make the two keys in Project settings > API keys: a Published key for the live site, and a Drafts and published key for the preview. Keep both on the server')}. ${t('Check that .env is in .gitignore before you put the keys in')}. ${t('The server of the live site needs the same settings, as it may not read .env')}`,
       code: appSnippets(s.framework, s.source, s.site),
     },
     { id: 'content', title: t('Show content on the site'), text: t('Fetch a page from the delivery API and render its components'), code: contentSnippets(s.framework, s.site) },

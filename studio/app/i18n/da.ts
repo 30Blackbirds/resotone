@@ -2033,6 +2033,8 @@ export const da: Record<string, string> = {
   'Pick it in the page tree and fill it in. It stays a draft until you publish': 'Vælg den i sidetræet og udfyld den. Den er en kladde, indtil du udgiver',
   'Open the editor': 'Åbn editoren',
   'Make the two keys in Project settings > API keys: a Published key for the live site, and a Drafts and published key for the preview. Keep both on the server': 'Lav de to nøgler i Projektindstillinger > API-nøgler: en med adgang til det udgivne til det rigtige site, og en med adgang til kladder og udgivet til forhåndsvisningen. Behold begge på serveren',
+  'Check that .env is in .gitignore before you put the keys in': 'Tjek, at .env står i .gitignore, før du sætter nøglerne ind',
+  'The server of the live site needs the same settings, as it may not read .env': 'Serveren til det rigtige site skal have de samme indstillinger, for den læser måske ikke .env',
   'Show content on the site': 'Vis indhold på sitet',
   'Fetch a page from the delivery API and render its components': 'Hent en side fra leverings-API\'et og vis dens komponenter',
   'Turn on the live preview': 'Slå den levende forhåndsvisning til',

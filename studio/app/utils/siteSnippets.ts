@@ -51,7 +51,7 @@ interface Kit {
 
 export const KITS: Readonly<Record<Framework, Kit>> = {
   nuxt: { name: 'Nuxt', guide: 'https://nuxt.com/docs', origin: 'http://localhost:3000', create: 'npm create nuxt@latest web' },
-  next: { name: 'Next.js', guide: 'https://nextjs.org/docs', origin: 'http://localhost:3000', create: 'npx create-next-app@latest web --yes' },
+  next: { name: 'Next.js', guide: 'https://nextjs.org/docs', origin: 'http://localhost:3000', create: 'npx create-next-app@latest web --yes --no-cache-components' },
   astro: { name: 'Astro', guide: 'https://docs.astro.build', origin: 'http://localhost:4321', create: 'npm create astro@latest web -- --template minimal', prepare: 'npx astro add node' },
   sveltekit: { name: 'SvelteKit', guide: 'https://svelte.dev/docs/kit', origin: 'http://localhost:5173', create: 'npx sv create web' },
   other: { name: '', origin: 'https://www.example.com' },
@@ -111,6 +111,7 @@ const readPage = (settings: string, c: SiteContext) => `// Runs on the server on
 ${settings}
 
 async function read(path, query, key) {
+  if (!RESOTONE_URL) throw new Error('RESOTONE_URL is not set on this server')
   // Letters, digits, "_", "-" and "/" are all an address of a page can have.
   if (!/^[\\p{L}\\p{M}\\p{Nd}_/-]+$/u.test(path)) return null
   const answer = await fetch(\`\${RESOTONE_URL}/delivery/v1/\${path}?\${new URLSearchParams(query)}\`, {
@@ -155,7 +156,7 @@ const render = `function render(page) {
     const title = document.createElement('h1')
     title.textContent = page.data.title ?? ''
     title.dataset.resotonePath = 'data.title'
-    const parts = page.components.map((component) => {
+    const parts = (page.components ?? []).map((component) => {
       const part = document.createElement('section')
       part.dataset.resotoneKey = component._key
       part.dataset.resotoneComponent = component._type
@@ -182,7 +183,7 @@ type Pages = { content: (c: SiteContext) => Snippet[]; preview: (c: SiteContext)
 
 const VUE_PAGE = (preview: boolean) => `<template>
   <main>
-    <h1${preview ? ' data-resotone-path="data.title" data-resotone-text' : ''}>{{ page.data.title }}</h1>
+    <h1${preview ? ' data-resotone-path="data.title"' : ''}>{{ page.data.title }}</h1>
     <!-- Your own component for each _type goes here. -->
     <section v-for="component in page.components" :key="component._key"${preview ? ' :data-resotone-key="component._key" :data-resotone-component="component._type"' : ''}>
       <pre>{{ component }}</pre>
@@ -191,19 +192,24 @@ const VUE_PAGE = (preview: boolean) => `<template>
 </template>`
 
 const JSX_PAGE = (preview: boolean) => `<main>
-      <h1${preview ? ' data-resotone-path="data.title" data-resotone-text=""' : ''}>{page.data.title}</h1>
+      <h1${preview ? ' data-resotone-path="data.title"' : ''}>{page.data.title}</h1>
       {/* Your own component for each _type goes here. */}
-      {page.components.map((component) => (
+      {page.components?.map((component) => (
         <section key={component._key}${preview ? ' data-resotone-key={component._key} data-resotone-component={component._type}' : ''}>
           <pre>{JSON.stringify(component, null, 2)}</pre>
         </section>
       ))}
     </main>`
 
+/** Next.js refuses this line without cacheComponents, and with it refuses to
+ *  build a page that reads for each visit without the line. */
+const NEXT_CACHE = `// Only when next.config has cacheComponents. A missing page then has the status 200:
+// export const instant = false`
+
 const ASTRO_PAGE = (preview: boolean) => `<main>
   <h1${preview ? ' data-resotone-path="data.title"' : ''}>{page.data.title}</h1>
   <!-- Your own component for each _type goes here. -->
-  {page.components.map((component) => (
+  {page.components?.map((component) => (
     <section${preview ? ' data-resotone-key={component._key} data-resotone-component={component._type}' : ''}>
       <pre>{JSON.stringify(component, null, 2)}</pre>
     </section>
@@ -211,7 +217,7 @@ const ASTRO_PAGE = (preview: boolean) => `<main>
 </main>`
 
 const SVELTE_PAGE = (preview: boolean) => `<main>
-  <h1${preview ? ' data-resotone-path="data.title" data-resotone-text' : ''}>{page.data.title}</h1>
+  <h1${preview ? ' data-resotone-path="data.title"' : ''}>{page.data.title}</h1>
   <!-- Your own component for each _type goes here. -->
   {#each page.components as component (component._key)}
     <section${preview ? ' data-resotone-key={component._key} data-resotone-component={component._type}' : ''}>
@@ -252,6 +258,7 @@ ${VUE_PAGE(false)}`,
       js(
         `export default defineEventHandler(async (event) => {
   const { token, locale } = getQuery(event)
+  setResponseHeader(event, 'Cache-Control', 'no-store')
   const page = await getDraft(getRouterParam(event, 'type'), getRouterParam(event, 'slug', { decode: true }), token, locale)
   if (!page) throw createError({ statusCode: 404, statusMessage: 'Page not found' })
   return { page, bridge }
@@ -285,7 +292,7 @@ ${VUE_PAGE(true)}`,
 import { notFound } from 'next/navigation'
 import { getPage } from '@/lib/resotone'
 
-export const instant = false // read for each visit
+${NEXT_CACHE}
 
 export default async function Page({ params }) {
   const { slug = [${quoted(c.slug)}] } = await params
@@ -304,7 +311,7 @@ export default async function Page({ params }) {
 import { bridge, getDraft } from '@/lib/resotone'
 import Preview from './preview'
 
-export const instant = false
+${NEXT_CACHE}
 
 export default async function Page({ params, searchParams }) {
   const { type, slug } = await params
@@ -404,7 +411,7 @@ ${SETTINGS.map((s) => `  ${s}: {},`).join('\n')}
       js(
         `// Delete src/routes/+page.svelte: this page answers for "/" too.
 import { error } from '@sveltejs/kit'
-import { getPage } from '$lib/server/resotone'
+import { getPage } from '../../lib/server/resotone'
 
 export async function load({ params }) {
   const page = await getPage(params.slug || ${quoted(c.slug)})
@@ -426,7 +433,7 @@ ${SVELTE_PAGE(false)}`,
     preview: () => [
       js(
         `import { error } from '@sveltejs/kit'
-import { bridge, getDraft } from '$lib/server/resotone'
+import { bridge, getDraft } from '../../../../lib/server/resotone'
 
 export async function load({ params, url, setHeaders }) {
   const query = url.searchParams
