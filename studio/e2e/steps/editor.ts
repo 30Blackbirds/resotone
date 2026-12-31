@@ -8,13 +8,14 @@ import { CAMPAIGN, makePage, subject, subjects } from './content'
 import { escape } from './common'
 import { project } from './globals'
 
-const HEADLINE = band(0).name
-const CARDS: Record<string, string> = { first: band(1).name, second: tour(0).name }
-const PROSE = text(2)
+export const HEADLINE = band(0).name
+export const CARDS: Record<string, string> = { first: band(1).name, second: tour(0).name }
+export const PROSE = text(2)
 
 interface Stored {
   _type: string
   _key?: string
+  headline?: string
   items?: Stored[]
 }
 
@@ -37,7 +38,7 @@ Given('the project has another page', async ({ world }) => {
 
 // --- The parts of the editor --------------------------------------------------------
 
-const panel = (page: Page) => page.getByRole('tabpanel', { name: 'Edit', exact: true })
+export const panel = (page: Page) => page.getByRole('tabpanel', { name: 'Edit', exact: true })
 /** A list of components in the panel, by the name of its field. */
 const list = (page: Page, field: RegExp) => panel(page).getByRole('list', { name: field })
 const bodyList = (page: Page, world: World) => list(page, new RegExp(`^Body of ${escape(subject(world).title)}`))
@@ -45,7 +46,7 @@ const row = (within: Locator, name: string) => within.getByRole('button', { name
 const path = (page: Page) => panel(page).getByRole('navigation', { name: 'Path' })
 /** The buttons of the selected component, apart from those of the page. */
 const actions = (page: Page) => panel(page).getByRole('group').filter({ has: page.getByRole('button', { name: 'Move up' }) })
-const layer = (page: Page, name: string) => page.getByRole('tree', { name: 'Layers' }).getByRole('treeitem', { name, exact: true })
+export const layer = (page: Page, name: string) => page.getByRole('tree', { name: 'Layers' }).getByRole('treeitem', { name, exact: true })
 /** A component as the generic preview draws it, since the project has no site. */
 const onPage = (page: Page, words: string) => page.frameLocator('iframe').locator('[data-resotone-path]').filter({ hasText: words }).last()
 
@@ -135,7 +136,7 @@ Then('the page is as it was, with {string} selected', async ({ page, world }, na
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
 })
 
-const storedBody = async (world: World) => {
+export const storedBody = async (world: World) => {
   const { s, p, inst } = project(world)
   return (await seed.draft(inst, s, p, subject(world).id)).body.body as Stored[]
 }
