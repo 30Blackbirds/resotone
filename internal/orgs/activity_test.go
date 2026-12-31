@@ -17,6 +17,8 @@ func TestWhatAChangeNotes(t *testing.T) {
 	org, project, other, person := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	viewer, was := "viewer", projectAccess{org: org, name: "Site", slug: "site"}
 	invitation := Invitation{ID: uuid.New(), OrgID: org, OrgRole: "member", Grants: []Grant{{ProjectID: project, Role: "viewer"}}}
+	higher := invitation
+	higher.OrgRole = "owner"
 	wider := invitation
 	wider.Grants = []Grant{{ProjectID: project, Role: "viewer"}, {ProjectID: other, Role: "editor"}}
 	for name, c := range map[string]struct {
@@ -39,6 +41,7 @@ func TestWhatAChangeNotes(t *testing.T) {
 		}, nil, []string{"member.enabled"}, nil},
 		"an invitation":  {func(t *txn) { t.noteInvited(invitation, nil) }, []string{`invitation.created {"role":"member"}`}, []string{`member.invited {"role":"viewer"}`}, nil},
 		"the same again": {func(t *txn) { t.noteInvited(invitation, &invitation) }, []string{"invitation.renewed"}, nil, nil},
+		"a higher role":  {func(t *txn) { t.noteInvited(higher, &invitation) }, []string{`invitation.renewed {"from":"member","role":"owner"}`}, nil, nil},
 		"a wider one":    {func(t *txn) { t.noteInvited(wider, &invitation) }, []string{"invitation.renewed"}, nil, []string{`member.invited {"role":"editor"}`}},
 		"a new name and address": {
 			func(t *txn) { t.noteProjectChange(was, Project{ID: project, Name: "New", Slug: "new"}) },

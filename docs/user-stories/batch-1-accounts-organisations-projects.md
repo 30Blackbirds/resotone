@@ -1023,7 +1023,7 @@ Scenario: Withdraw
 - Role: org `admin`.
 - API: `GET /api/v1/organisations/{id}/invitations`, `DELETE /api/v1/organisations/{id}/invitations/{invitationId}`; `409` accepted. Sending again: `POST /api/v1/organisations/{id}/invitations` with `replaces`; `409` `invitation_closed`, `403` `other_projects`.
 - User feedback: status chip changes at once.
-- Activity: `invitation.revoked`, `invitation.renewed`.
+- Activity: `invitation.revoked`, `invitation.renewed` (with the role before and now, when it is another one).
 - Telemetry and errors: same names.
 - Background work: no.
 - PR: resotone 1.

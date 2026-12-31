@@ -2242,6 +2242,7 @@ export const da: Record<string, string> = {
   '{who} removed {thing} from the organisation': '{who} fjernede {thing} fra organisationen',
   '{who} left the organisation': '{who} forlod organisationen',
   '{who} sent an invitation again': '{who} sendte en invitation igen',
+  '{who} sent an invitation again, now as {role}': '{who} sendte en invitation igen, nu som {role}',
   '{who} withdrew an invitation': '{who} trak en invitation tilbage',
   '{who} accepted an invitation': '{who} tog imod en invitation',
   '{who} declined an invitation': '{who} afslog en invitation',

@@ -149,13 +149,18 @@ func (t *txn) noteStatus(disabled, enabled activity.Nameless[activity.None], pla
 
 // noteInvited notes a new invitation, in the organisation and in each project it
 // gives a role in. One that takes the place of old is the same invitation sent
-// again: a project hears only of a role that old did not give.
+// again: the organisation hears of the role only when it is another one, and a
+// project only of a role that old did not give.
 func (t *txn) noteInvited(in Invitation, old *Invitation) {
 	had := map[uuid.UUID]string{}
 	if old == nil {
 		t.note(activity.InvitationCreated.In(in.OrgID, in.ID, roleNow(in.OrgRole)))
 	} else {
-		t.note(activity.InvitationRenewed.In(in.OrgID, in.ID, activity.None{}))
+		var role activity.Role
+		if in.OrgRole != old.OrgRole {
+			role = activity.Role{Role: in.OrgRole, From: old.OrgRole}
+		}
+		t.note(activity.InvitationRenewed.In(in.OrgID, in.ID, role))
 		for _, g := range old.Grants {
 			had[g.ProjectID] = g.Role
 		}

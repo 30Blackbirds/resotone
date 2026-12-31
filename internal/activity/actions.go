@@ -20,7 +20,7 @@ type (
 	// Role is the role somebody has now, and the one before where that is told.
 	Role struct {
 		From string `json:"from,omitempty"`
-		Role string `json:"role"`
+		Role string `json:"role,omitempty"`
 	}
 	// Comment is which comment on the page it is about.
 	Comment struct {
@@ -254,7 +254,7 @@ var (
 	OrgMemberLeft        = nameless[None](orgMember("organisation.member_left"))
 
 	InvitationCreated  = nameless[Role](invitation("invitation.created"))
-	InvitationRenewed  = nameless[None](invitation("invitation.renewed"))
+	InvitationRenewed  = nameless[Role](invitation("invitation.renewed"))
 	InvitationRevoked  = nameless[None](invitation("invitation.revoked"))
 	InvitationAccepted = nameless[None](invitation("invitation.accepted"))
 	InvitationDeclined = nameless[None](invitation("invitation.declined"))

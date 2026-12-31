@@ -100,28 +100,28 @@ func TestTheOperatorReplacesAnInvitation(t *testing.T) {
 		e.must(http.StatusOK, "", "GET", "/api/v1/invitation-links/"+link, "", nil).json(t, &v)
 		return v.Status
 	}
-	replace := func() orgs.Invitation {
+	replace := func(entry string) orgs.Invitation {
 		t.Helper()
 		in, err := e.store.OperatorInvite(e.ctx, org, boPerson.Email, "admin", true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.Expect("replace", activity.Actor{Kind: activity.BySystem}, entries{org: {"invitation.renewed"}})
+		f.Expect("replace", activity.Actor{Kind: activity.BySystem}, entries{org: {entry}})
 		has := func(g orgs.Grant) bool { return g.ProjectID == site.ID && g.Role == "editor" }
 		if in.OrgRole != "admin" || len(in.Grants) != 1 || !slices.ContainsFunc(in.Grants, has) {
 			t.Errorf("replaced by %+v", in)
 		}
 		return in
 	}
-	first := replace()
-	second := replace()
+	first := replace(`invitation.renewed {"from":"member","role":"admin"}`)
+	second := replace("invitation.renewed") // with the same role
 	if a, b := status(first.Link), status(second.Link); a != "revoked" || b != "pending" {
 		t.Errorf("the links are %s and %s", a, b)
 	}
 	// One that ran out is renewed the same way.
 	e.exec(`update resonans_app.org_invitations set expires_at = now() - interval '1 minute' where id = $1`, second.ID)
 	f.Settle()
-	if third := replace(); status(third.Link) != "pending" {
+	if third := replace("invitation.renewed"); status(third.Link) != "pending" {
 		t.Error("an expired invitation was not renewed")
 	}
 	// Nothing to replace is an invitation like any other.
