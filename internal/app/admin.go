@@ -179,6 +179,20 @@ func needName(o *AdminOptions) error {
 	return nil
 }
 
+// listDeletedOrganisations prints the deleted organisations, for the
+// operator's terminal and not for the log.
+func listDeletedOrganisations(ctx context.Context, r adminRun) error {
+	os, err := r.s.OperatorDeletedOrganisations(ctx)
+	if err != nil {
+		return err
+	}
+	rows := make([][]string, len(os))
+	for i, o := range os {
+		rows[i] = []string{o.ID.String(), o.Slug, strconv.Quote(o.Name), o.DeletedAt.UTC().Format(time.RFC3339)}
+	}
+	return table(r.out, "ORGANISATION\tSLUG\tNAME\tDELETED", rows)
+}
+
 // listDeletedProjects prints the deleted projects, of --org or of every
 // organisation: names are for the operator's terminal, not for the log.
 func listDeletedProjects(ctx context.Context, r adminRun) error {
@@ -301,6 +315,7 @@ var adminCommands = []adminCommand{
 		r.log.Info("organisation_owner_set", "org", org)
 		return nil
 	})},
+	{"org-deleted", all(), listDeletedOrganisations},
 	{"org-restore", all(needOrg), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
 		changed, err := r.s.OperatorRestoreOrg(ctx, org)
 		if err != nil {
@@ -510,6 +525,7 @@ type operator interface {
 	OperatorCreateOrg(ctx context.Context, name, slug string, owner *auth.Identity) (uuid.UUID, bool, error)
 	OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) (bool, error)
 	OperatorSetOwner(ctx context.Context, org uuid.UUID, id auth.Identity) error
+	OperatorDeletedOrganisations(ctx context.Context) ([]orgs.Organisation, error)
 	OperatorRestoreOrg(ctx context.Context, org uuid.UUID) (bool, error)
 	OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string, lastOwner bool) error
 	OperatorCreateProject(ctx context.Context, org, id uuid.UUID, name, slug string) (uuid.UUID, bool, error)

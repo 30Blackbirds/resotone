@@ -22,14 +22,28 @@ export function addressRefusal(t: Translate, e: unknown): string {
     : ''
 }
 
+/** Why an organisation takes no more projects, or '' when the refusal is about
+ *  something else. */
+export function noRoomRefusal(t: Translate, e: unknown): string {
+  switch (errorCode(e)) {
+    case 'organisation_deleted':
+      return t('The organisation has just been deleted.')
+    case 'too_many_projects':
+      return t('The organisation has as many projects as it can have. The administrator of this installation can raise the limit.')
+    case 'single_project':
+      return t('This installation runs one project.')
+  }
+  return ''
+}
+
 /** Why a change to an organisation, a project or their people was refused,
  *  with what to do about it. */
 export function changeRefusal(t: Translate, e: unknown): string {
+  const noRoom = noRoomRefusal(t, e)
+  if (noRoom) return noRoom
   switch (errorCode(e)) {
     case 'last_owner':
       return t('An organisation always has an owner. Promote another owner first, or delete the organisation.')
-    case 'organisation_deleted':
-      return t('The organisation has just been deleted.')
     case 'members_missing':
       return t('The members of the project have changed. Check who must be added, and try again.')
     case 'project_exporting':

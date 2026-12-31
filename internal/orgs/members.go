@@ -144,13 +144,15 @@ func (s *Store) Contacts(ctx context.Context, caller, org uuid.UUID) ([]Contact,
 	return out, err
 }
 
-// sharesOrg reports whether caller and person belong to one organisation: the
-// only people a caller may add by id are people they already work with.
+// sharesOrg reports whether caller and person belong to one organisation that
+// is not deleted, and where the caller is an active owner or admin: the only
+// people a caller may add by id are people whose address they see already.
 func (t *txn) sharesOrg(caller, person uuid.UUID) (bool, error) {
 	if err := t.scope("app.person_id", caller.String()); err != nil {
 		return false, err
 	}
-	rows, err := t.Query(t.ctx, `select org_id from resonans_app.org_members where person_id = $1`, caller)
+	rows, err := t.Query(t.ctx, `select org_id from resonans_app.org_members
+		where person_id = $1 and status = 'active' and role in ('owner', 'admin')`, caller)
 	if err != nil {
 		return false, fmt.Errorf("orgs: caller organisations: %w", err)
 	}
@@ -163,7 +165,9 @@ func (t *txn) sharesOrg(caller, person uuid.UUID) (bool, error) {
 			return false, err
 		}
 		var ok bool
-		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members where org_id = $1 and person_id = $2)`,
+		if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members m
+			join resonans_app.organisations o on o.id = m.org_id
+			where m.org_id = $1 and m.person_id = $2 and o.deleted_at is null)`,
 			o, person).Scan(&ok); err != nil {
 			return false, err
 		}

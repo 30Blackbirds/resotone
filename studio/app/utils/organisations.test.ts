@@ -23,6 +23,8 @@ describe('an address (US-R021)', () => {
 it.each([
   [refused(409, 'last_owner'), /Promote another owner first, or delete the organisation/],
   [refused(409, 'organisation_deleted'), /just been deleted/],
+  [refused(409, 'too_many_projects'), /as many projects as it can have/],
+  [refused(409, 'single_project'), /runs one project/],
   [refused(409, 'project_moved'), /just been moved/],
   [refused(409, 'project_duplicating'), /being duplicated/],
   [refused(409, 'project_copying'), /being copied/],

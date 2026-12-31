@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,7 @@ func TestAdminCommandsRefuseBadFlagsBeforeConnecting(t *testing.T) {
 		{"org-owner", AdminOptions{Org: "a", Issuer: iss}, "--sub is required"},
 		{"org-owner", AdminOptions{}, "--org is required"},
 		{"org-remove-member", AdminOptions{Org: "a", Issuer: iss, Sub: "s"}, "connect db"},
+		{"org-deleted", AdminOptions{}, "connect db"},
 		{"org-restore", AdminOptions{}, "--org is required"},
 		{"org-restore", AdminOptions{Org: "a"}, "connect db"},
 		{"org-purge", AdminOptions{}, "--org is required"},
@@ -109,6 +111,7 @@ type fakeOperator struct {
 	lastOwner bool
 	move      orgs.MoveOptions
 	deleted   []orgs.DeletedProject
+	gone      []orgs.Organisation
 	org       uuid.UUID
 	email     string
 	moved     orgs.Move
@@ -145,6 +148,10 @@ func (f *fakeOperator) OperatorRenameOrg(context.Context, uuid.UUID, string, str
 
 func (f *fakeOperator) OperatorSetOwner(context.Context, uuid.UUID, auth.Identity) error {
 	return f.do("SetOwner")
+}
+
+func (f *fakeOperator) OperatorDeletedOrganisations(context.Context) ([]orgs.Organisation, error) {
+	return f.gone, f.do("DeletedOrganisations")
 }
 
 func (f *fakeOperator) OperatorRestoreOrg(context.Context, uuid.UUID) (bool, error) {
@@ -222,6 +229,7 @@ func TestAdminCommandDispatch(t *testing.T) {
 		{"org-create", []string{"CreateOrg"}},
 		{"org-rename", []string{"OrgRef", "RenameOrg"}},
 		{"org-owner", []string{"OrgRef", "SetOwner"}},
+		{"org-deleted", []string{"DeletedOrganisations"}},
 		{"org-restore", []string{"OrgRef", "RestoreOrg"}},
 		{"org-purge", []string{"OrgRef", "PurgeOrg"}},
 		{"org-remove-member", []string{"OrgRef", "RemoveMember"}},
@@ -335,6 +343,25 @@ func lines(out string) []string {
 		got = append(got, strings.Join(strings.Fields(l), " "))
 	}
 	return got
+}
+
+// US-R024 AC-3: the operator sees the deleted organisations, with what
+// org-restore needs; the names are in the terminal and not in the log.
+func TestAdminListsDeletedOrganisations(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	named := testfake.Organisation(0)
+	o := orgs.Organisation{ID: uuid.New(), Name: named.Name, Slug: named.Slug, DeletedAt: &at}
+	out, log, err := printed(&fakeOperator{gone: []orgs.Organisation{o}}, "org-deleted", AdminOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"ORGANISATION SLUG NAME DELETED", o.ID.String() + " " + o.Slug + " " + strconv.Quote(o.Name) + " 2026-01-02T03:04:05Z"}
+	if got := lines(out); !slices.Equal(got, want) {
+		t.Errorf("printed %q, want %q", got, want)
+	}
+	if strings.Contains(log, o.Name) {
+		t.Errorf("the log has the name: %s", log)
+	}
 }
 
 // US-R074 AC-3: a move prints who gains access, who loses it and who the

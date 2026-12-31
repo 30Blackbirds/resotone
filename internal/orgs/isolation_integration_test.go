@@ -200,7 +200,10 @@ func TestSingleProjectInstallation(t *testing.T) {
 	}
 	e.store.Single = single
 	org := e.org("ada", "X")
-	e.must(http.StatusConflict, "ada", "POST", "/api/v1/organisations/"+org.String()+"/projects", "", map[string]string{"name": "Second"})
+	r := e.must(http.StatusConflict, "ada", "POST", "/api/v1/organisations/"+org.String()+"/projects", "", map[string]string{"name": testfake.Band(1).Name})
+	if r.refusal() != "single_project" {
+		t.Errorf("a second project = %s", r.body)
+	}
 	if deleted, err := e.store.Closed(e.ctx, single); err != nil || deleted {
 		t.Errorf("Deleted(live) = %v %v", deleted, err)
 	}

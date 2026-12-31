@@ -318,7 +318,7 @@ func (t *txn) insertSettings(project uuid.UUID, s siteSettings) error {
 	return nil
 }
 
-var errSingle = conflict("this installation runs one project (single-tenant mode)")
+var errSingle = coded("single_project", conflict("this installation runs one project (single-tenant mode)"))
 
 // errNoSource answers a componentsFrom that does not exist, is deleted or is
 // out of the caller's reach alike.
@@ -837,7 +837,7 @@ type ProjectMember struct {
 // projectMember reads one member of a project after a change, or is
 // ErrNotFound.
 func (t *txn) projectMember(org, project, person uuid.UUID) (ProjectMember, error) {
-	ms, err := t.projectMembers(org, project, person, false)
+	ms, err := t.projectMembers(org, project, person, projectMemberList{addresses: true})
 	if err != nil {
 		return ProjectMember{}, err
 	}
@@ -851,7 +851,9 @@ func (t *txn) projectMember(org, project, person uuid.UUID) (ProjectMember, erro
 // members, and the organisation's owners and admins through their role there.
 // Project admins: the list holds personal data.
 // With everyone the organisation's other members are there too, with the role
-// "none" and by name only, so that an admin can give one of them a role.
+// "none" and by name only, so that an admin can give one of them a role. The
+// address of an owner or admin without a role of their own in the project is
+// there for the organisation's owners and admins only.
 func (s *Store) ListProjectMembers(ctx context.Context, caller, project uuid.UUID, everyone bool) ([]ProjectMember, error) {
 	var out []ProjectMember
 	err := s.inTx(ctx, func(t *txn) error {
@@ -862,13 +864,20 @@ func (s *Store) ListProjectMembers(ctx context.Context, caller, project uuid.UUI
 		if !a.role.AtLeast(auth.RoleAdmin) {
 			return forbidden("requires role admin")
 		}
-		out, err = t.projectMembers(a.org, project, uuid.Nil, everyone)
+		out, err = t.projectMembers(a.org, project, uuid.Nil, projectMemberList{everyone: everyone, addresses: a.orgRole.AtLeast(OrgAdmin)})
 		return err
 	})
 	return out, err
 }
 
-func (t *txn) projectMembers(org, project, person uuid.UUID, everyone bool) ([]ProjectMember, error) {
+// projectMemberList is what a list of project members holds beyond the people
+// with a role of their own there.
+type projectMemberList struct {
+	everyone  bool // the organisation's other members, by name
+	addresses bool // the address of who has access through the organisation alone
+}
+
+func (t *txn) projectMembers(org, project, person uuid.UUID, list projectMemberList) ([]ProjectMember, error) {
 	rows, err := t.Query(t.ctx, `
 		select om.person_id, p.display_name, coalesce(p.email, ''), pm.role, coalesce(pm.status, om.status),
 		       coalesce(pm.source, om.source), om.role, om.status, p.last_login_at
@@ -877,7 +886,7 @@ func (t *txn) projectMembers(org, project, person uuid.UUID, everyone bool) ([]P
 		left join resonans_app.project_members pm on pm.project_id = $2 and pm.person_id = om.person_id
 		where om.org_id = $1 and ($4 or pm.person_id is not null or om.role in ('owner', 'admin'))
 		  and ($3 = '00000000-0000-0000-0000-000000000000'::uuid or om.person_id = $3)
-		order by p.display_name, om.person_id`, org, project, person, everyone)
+		order by p.display_name, om.person_id`, org, project, person, list.everyone)
 	if err != nil {
 		return nil, fmt.Errorf("orgs: project members: %w", err)
 	}
@@ -899,6 +908,9 @@ func (t *txn) projectMembers(org, project, person uuid.UUID, everyone bool) ([]P
 		if eff == auth.RoleNone {
 			// No member of the project: a name to choose, as for whom to ask.
 			m.Email, m.LastLoginAt = "", nil
+		}
+		if pmRole == nil && !list.addresses {
+			m.Email = ""
 		}
 		out = append(out, m)
 	}
@@ -974,6 +986,9 @@ func (s *Store) RemoveProjectMember(ctx context.Context, caller, project, person
 		}
 		if pmRole == nil {
 			if omRole != nil && (*omRole == "owner" || *omRole == "admin") {
+				if person != caller {
+					return conflict("access comes from the organisation role; change that instead")
+				}
 				return conflict("access comes from the organisation role")
 			}
 			return ErrNotFound

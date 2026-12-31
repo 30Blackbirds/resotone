@@ -36,7 +36,7 @@ const components = {
 const Page = (await import('./MembersPage.vue')).default
 
 const MEMBERS = '/api/v1/projects/p1/members'
-type Member = { role: string; orgRole?: string; status?: string; email?: string; personId?: string }
+type Member = { role: string; displayName?: string; orgRole?: string; status?: string; email?: string; personId?: string }
 /** The members the server has, each the fake person of that number. */
 const members = (...list: Member[]) =>
   answer(`GET ${MEMBERS}?everyone=1`, {
@@ -129,6 +129,14 @@ it('US-R315: says who has the role from the organisation, where it cannot be cha
   expect(row(1).text()).toContain('Admin, through the organisation')
   expect(row(2).text()).toContain(`Admin, owner of ${org.name}`)
   for (const i of [1, 2]) expect(row(i).find('select, button').exists()).toBe(false)
+})
+
+it('US-R069: shows an owner whose address is left out by name, and says so when there is no name', async () => {
+  members({ role: 'admin', orgRole: 'owner', email: '' }, { role: 'admin', orgRole: 'owner', displayName: '', email: '' })
+  await open()
+  expect(row(0).get('.mp__who').text()).toBe(`${person(0).name.slice(0, 1)}${person(0).name}`)
+  expect(row(1).get('.mp__who').text()).toBe('?No name')
+  expect(w.find('.mp__detail').exists()).toBe(false)
 })
 
 it('US-R315: changes roles with one Save, and shows what the server then has', async () => {

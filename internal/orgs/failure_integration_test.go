@@ -253,6 +253,7 @@ func TestAChangeThatFailsLeavesNothing(t *testing.T) {
 		}, func() {
 			e.exec(`update resonans_app.projects set deleted_at = now() - interval '90 days' where id = $1`, made)
 		}, nil},
+		{"operator: list deleted organisations", op(func() error { _, err := e.store.OperatorDeletedOrganisations(e.ctx); return err }), nil, nil},
 		{"operator: list deleted", op(func() error { _, err := e.store.OperatorDeletedProjects(e.ctx, uuid.Nil); return err }), nil, nil},
 		{"operator: restore project", op(func() error { _, err := e.store.OperatorRestoreProject(e.ctx, made); return err }), func() {
 			e.exec(`update resonans_app.projects set deleted_at = now() where org_id = $1`, x)

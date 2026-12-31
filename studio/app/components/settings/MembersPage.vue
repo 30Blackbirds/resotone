@@ -38,7 +38,7 @@ async function load() {
 const chosen = ref<Record<string, string>>({})
 const roleOf = (m: ProjectMember) => chosen.value[m.personId] ?? m.role
 const changes = computed(() => members.value.filter((m) => roleOf(m) !== m.role))
-const nameOf = (m: ProjectMember) => m.displayName || m.email || ''
+const nameOf = (m: ProjectMember) => m.displayName || m.email || t('No name')
 const rows = computed(() => members.value.map((m) => ({ id: m.personId, member: m })))
 const member = (row: Record<string, unknown>) => row.member as ProjectMember
 const columns = computed(() => [
@@ -119,7 +119,7 @@ function detail(i: OrgInvitation) {
         <GTTable :columns="columns" :rows="rows" :caption="t('Members and roles')" variant="borderless" density="compact" responsive>
           <template #cell-name="{ row }">
             <div class="mp__who">
-              <span class="rz-row__tile" aria-hidden="true">{{ (nameOf(member(row)) || '?').slice(0, 1) }}</span>
+              <span class="rz-row__tile" aria-hidden="true">{{ (member(row).displayName || member(row).email || '?').slice(0, 1) }}</span>
               <div class="mp__name">
                 {{ nameOf(member(row)) }}
                 <span v-if="member(row).email || member(row).status === 'disabled'" class="mp__detail">{{ [member(row).email, member(row).status === 'disabled' && t('Disabled')].filter(Boolean).join(' · ') }}</span>

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
 // UC: create an organisation, become its owner, see it in /me.
@@ -287,7 +288,12 @@ func TestProjectMembershipRules(t *testing.T) {
 		t.Errorf("message = %q", r.errMsg())
 	}
 	bo := e.join("ada", org, "bo", "admin")
+	// Somebody else is told what to change; who leaves is not (US-R048, US-R049).
 	r = e.must(http.StatusConflict, "ada", "DELETE", base+bo.String(), "", nil)
+	if r.errMsg() != "access comes from the organisation role; change that instead" {
+		t.Errorf("message = %q", r.errMsg())
+	}
+	r = e.must(http.StatusConflict, "bo", "DELETE", base+"me", "", nil)
 	if r.errMsg() != "access comes from the organisation role" {
 		t.Errorf("message = %q", r.errMsg())
 	}
@@ -323,6 +329,58 @@ func TestProjectMembershipRules(t *testing.T) {
 	}
 	e.must(http.StatusNotFound, "ada", "DELETE", base+cy.String(), "", nil)
 	e.must(http.StatusBadRequest, "ada", "PUT", base+cy.String(), "", map[string]string{"role": "owner"})
+}
+
+// US-R069 AC-3: a project admin who is an ordinary member of the organisation
+// sees its owners and admins by name, and the address of those with a role of
+// their own in the project. The organisation's owners and admins see them all.
+func TestWhoseAddressAProjectAdminSees(t *testing.T) {
+	e := newEnv(t)
+	org := e.org("ada", acme.Name)
+	site := e.project("ada", org, testfake.Band(0).Name)
+	e.join("ada", org, "bo", "admin")
+	cy, dee := e.join("ada", org, "cy", "member"), e.join("ada", org, "dee", "admin")
+	e.grant("ada", site.ID, cy, "admin")
+	e.grant("ada", site.ID, dee, "viewer")
+	e.must(http.StatusNoContent, "ada", "DELETE", projectPath(site)+"/members/me", "", nil)
+	all := map[string]string{
+		adaPerson.Name: adaPerson.Email, boPerson.Name: boPerson.Email,
+		cyPerson.Name: cyPerson.Email, handles["dee"].Name: handles["dee"].Email,
+	}
+	own := maps.Clone(all)
+	own[adaPerson.Name], own[boPerson.Name] = "", ""
+	for sub, want := range map[string]map[string]string{"ada": all, "bo": all, "cy": own} {
+		for _, query := range []string{"", "?everyone=1"} {
+			var ms struct{ Members []orgs.ProjectMember }
+			e.must(http.StatusOK, sub, "GET", projectPath(site)+"/members"+query, "", nil).json(t, &ms)
+			got := map[string]string{}
+			for _, m := range ms.Members {
+				got[m.DisplayName] = m.Email
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("%s%s sees %v, want %v", sub, query, got, want)
+			}
+		}
+	}
+}
+
+// US-R058 AC-5: a role that comes from the token's claim opens the claim's
+// project and is no membership, so GET /me names no project for it. That is how
+// Studio knows whom to offer the provider's choice of project.
+func TestMeNamesNoProjectForAClaim(t *testing.T) {
+	e := newEnv(t, func(e *env) { e.claims = true })
+	site := e.project("ada", e.org("ada", acme.Name), testfake.Band(0).Name)
+	e.ver.set("cy", identity{tenant: site.ID.String(), role: "editor"})
+	e.must(http.StatusOK, "cy", "GET", "/api/v1/documents", "", nil)
+	if me := e.me("cy"); len(me.Orgs) != 0 {
+		t.Errorf("with the claim alone = %+v", me.Orgs)
+	}
+	// Control: the same person with a role of their own.
+	cy := e.join("ada", site.OrgID, "cy", "member")
+	e.grant("ada", site.ID, cy, "viewer")
+	if me := e.me("cy"); len(me.Orgs) != 1 || len(me.Orgs[0].Projects) != 1 {
+		t.Errorf("with a role = %+v", me.Orgs)
+	}
 }
 
 // I-15: a membership blocked in one organisation blocks nothing elsewhere.
