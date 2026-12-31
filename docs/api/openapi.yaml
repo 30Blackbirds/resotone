@@ -375,6 +375,9 @@ components:
             name:
               type: string
               description: "The technical name of a component, a list or a tag."
+            subtype:
+              type: string
+              description: "A page's content type, and the `bodyMode` of a webhook: `empty` is a build hook."
             status:
               type: string
               description: "A page's, as in the page tree."

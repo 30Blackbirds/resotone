@@ -129,7 +129,12 @@ func TestActivityKnowsWhatStillExists(t *testing.T) {
 	_, err = e.deps.Keys.RevokeKey(ctx, e.tid, revoked.ID)
 	ok(err)
 	page := e.page("page", "home")
+	hooks := webhooks.NewMemoryStore()
+	e.deps.Webhooks = webhooks.NewService(hooks, nil)
+	hook, err := hooks.Insert(ctx, webhooks.Target{ID: uuid.New(), TenantID: e.tid, Name: "site", URL: "https://hooks.example.com/build", BodyMode: webhooks.BodyEmpty})
+	ok(err)
 
+	subtypes := map[uuid.UUID]string{page.ID: "page", hook.ID: webhooks.BodyEmpty}
 	names := map[uuid.UUID]string{component.ID: "page", list.ID: "genres", tag.ID: pressTag}
 	none := activity.None{}
 	at := func(id uuid.UUID) []activity.Entry {
@@ -144,12 +149,12 @@ func TestActivityKnowsWhatStillExists(t *testing.T) {
 	}
 	for id, types := range map[uuid.UUID]string{
 		page.ID: "document", folder.ID: "folder", asset.ID: "asset", mediaFolder.ID: "media_folder", component.ID: "component global",
-		list.ID: "list", tag.ID: "tag", key.ID: "api_key", revoked.ID: "", admin: "person", uuid.New(): "",
+		list.ID: "list", tag.ID: "tag", key.ID: "api_key", revoked.ID: "", hook.ID: "webhook", admin: "person", uuid.New(): "",
 	} {
 		e.log.Record(ctx, at(id)...)
 		for _, row := range e.feed("").Entries[:12] {
 			want := strings.Contains(" "+types+" ", " "+row.Target.Type+" ")
-			if row.Target.ID != id || row.Target.Exists != want || (want && row.Target.Name != names[id]) {
+			if row.Target.ID != id || row.Target.Exists != want || (want && (row.Target.Name != names[id] || row.Target.Subtype != subtypes[id])) {
 				t.Errorf("%s: %+v, want it to exist: %t", row.Action, row.Target, want)
 			}
 		}

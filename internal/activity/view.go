@@ -106,6 +106,8 @@ type TargetView struct {
 type Thing struct {
 	// Name is the technical name that addresses a component, a list or a tag.
 	Name string `json:"name,omitempty"`
+	// Subtype is a page's content type, and what a webhook sends.
+	Subtype string `json:"subtype,omitempty"`
 	// Status and ScheduledAt are a page's, as in the page tree.
 	Status      string     `json:"status,omitempty"`
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`

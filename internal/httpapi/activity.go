@@ -114,7 +114,7 @@ func (h *Handlers) things(ctx context.Context, tid uuid.UUID, targets map[string
 		"document": func(ids []uuid.UUID) (map[uuid.UUID]activity.Thing, error) {
 			found, err := h.titledTree(ctx, tid, content.TreeFilter{IDs: ids})
 			return byID(found, err, func(it content.TreeItem) (uuid.UUID, activity.Thing) {
-				return it.ID, activity.Thing{Now: it.Title, Status: it.Status, ScheduledAt: it.ScheduledAt}
+				return it.ID, activity.Thing{Now: it.Title, Subtype: it.Type, Status: it.Status, ScheduledAt: it.ScheduledAt}
 			})
 		},
 		"folder": func([]uuid.UUID) (map[uuid.UUID]activity.Thing, error) {
@@ -157,7 +157,7 @@ func (h *Handlers) things(ctx context.Context, tid uuid.UUID, targets map[string
 	if h.webhooks != nil {
 		look["webhook"] = func([]uuid.UUID) (map[uuid.UUID]activity.Thing, error) {
 			found, err := h.webhooks.List(ctx, tid)
-			return byID(found, err, func(t webhooks.Target) (uuid.UUID, activity.Thing) { return t.ID, activity.Thing{} })
+			return byID(found, err, func(t webhooks.Target) (uuid.UUID, activity.Thing) { return t.ID, activity.Thing{Subtype: t.BodyMode} })
 		}
 	}
 	if h.keys != nil {
