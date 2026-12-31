@@ -30,58 +30,8 @@ import (
 // schema and requires the SAME role on the SAME database to be refused, which
 // is the positive control on the role being least-privilege at all.
 func TestMigrateAsLeastPrivilegeMigrator(t *testing.T) {
-	admin := testPool(t) // t.Fatalf, not t.Skip, when the DSN is unwired
 	ctx := context.Background()
-
-	scope := testScope(t)
-	role := "resonans_lp_probe_" + scope
-	db := "resonans_lp_probe_db_" + scope
-	const pw = "probe-not-a-secret"
-
-	// A dropped role/database from an earlier aborted run must not make this
-	// pass or fail for the wrong reason.
-	_, _ = admin.Exec(ctx, "drop database if exists "+db)
-	_, _ = admin.Exec(ctx, "drop role if exists "+role)
-	if _, err := admin.Exec(ctx, fmt.Sprintf(
-		"create role %s login password '%s' nosuperuser nocreatedb nocreaterole", role, pw)); err != nil {
-		t.Fatalf("create probe role: %v", err)
-	}
-	// Owned by the CONNECTING superuser, deliberately not by the probe role:
-	// that ownership is the whole difference between a guide that works and one
-	// that does not.
-	if _, err := admin.Exec(ctx, "create database "+db); err != nil {
-		t.Fatalf("create probe database: %v", err)
-	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec(ctx, "drop database if exists "+db)
-		_, _ = admin.Exec(ctx, "drop role if exists "+role)
-	})
-
-	adminOnProbe := connectAs(t, probeDSN(t, "", ""), db)
-	defer func() {
-		if err := adminOnProbe.Close(ctx); err != nil {
-			t.Logf("close the superuser connection to the probe database: %v", err)
-		}
-	}()
-	if _, err := adminOnProbe.Exec(ctx,
-		"create schema resonans_app authorization "+role); err != nil {
-		t.Fatalf("pre-create schema as superuser: %v", err)
-	}
-	for _, g := range []string{
-		"grant usage on schema resonans_app to " + role,
-		fmt.Sprintf("alter default privileges for role %s in schema resonans_app "+
-			"grant select, insert, update, delete on tables to %s", role, role),
-	} {
-		if _, err := adminOnProbe.Exec(ctx, g); err != nil {
-			t.Fatalf("grant %q: %v", g, err)
-		}
-	}
-
-	probe, err := pgxpool.New(ctx, probeDSN(t, role, pw)+"/"+db)
-	if err != nil {
-		t.Fatalf("probe pool: %v", err)
-	}
-	defer probe.Close()
+	adminOnProbe, probe, role := leastPrivilege(t)
 
 	// Arm 1 — the shape a deploy guide produces: schema present, no database
 	// CREATE. This must run.
@@ -125,6 +75,66 @@ func TestMigrateAsLeastPrivilegeMigrator(t *testing.T) {
 			t.Errorf("the refusal a self-hoster reads does not mention %q: %v", want, err)
 		}
 	}
+}
+
+// leastPrivilege is a new database with resonans_app in it, a superuser's
+// connection to it, and a pool of a migrator that owns the schema and is
+// neither a superuser nor allowed to bypass row level security.
+func leastPrivilege(t *testing.T) (adminOnProbe *pgx.Conn, probe *pgxpool.Pool, role string) {
+	t.Helper()
+	admin := testPool(t) // t.Fatalf, not t.Skip, when the DSN is unwired
+	ctx := context.Background()
+
+	scope := testScope(t)
+	role = "resonans_lp_probe_" + scope
+	db := "resonans_lp_probe_db_" + scope
+	const pw = "probe-not-a-secret"
+
+	// A dropped role/database from an earlier aborted run must not make this
+	// pass or fail for the wrong reason.
+	_, _ = admin.Exec(ctx, "drop database if exists "+db)
+	_, _ = admin.Exec(ctx, "drop role if exists "+role)
+	if _, err := admin.Exec(ctx, fmt.Sprintf(
+		"create role %s login password '%s' nosuperuser nocreatedb nocreaterole", role, pw)); err != nil {
+		t.Fatalf("create probe role: %v", err)
+	}
+	// Owned by the CONNECTING superuser, deliberately not by the probe role:
+	// that ownership is the whole difference between a guide that works and one
+	// that does not.
+	if _, err := admin.Exec(ctx, "create database "+db); err != nil {
+		t.Fatalf("create probe database: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(ctx, "drop database if exists "+db)
+		_, _ = admin.Exec(ctx, "drop role if exists "+role)
+	})
+
+	adminOnProbe = connectAs(t, probeDSN(t, "", ""), db)
+	t.Cleanup(func() {
+		if err := adminOnProbe.Close(ctx); err != nil {
+			t.Logf("close the superuser connection to the probe database: %v", err)
+		}
+	})
+	if _, err := adminOnProbe.Exec(ctx,
+		"create schema resonans_app authorization "+role); err != nil {
+		t.Fatalf("pre-create schema as superuser: %v", err)
+	}
+	for _, g := range []string{
+		"grant usage on schema resonans_app to " + role,
+		fmt.Sprintf("alter default privileges for role %s in schema resonans_app "+
+			"grant select, insert, update, delete on tables to %s", role, role),
+	} {
+		if _, err := adminOnProbe.Exec(ctx, g); err != nil {
+			t.Fatalf("grant %q: %v", g, err)
+		}
+	}
+
+	probe, err := pgxpool.New(ctx, probeDSN(t, role, pw)+"/"+db)
+	if err != nil {
+		t.Fatalf("probe pool: %v", err)
+	}
+	t.Cleanup(probe.Close)
+	return adminOnProbe, probe, role
 }
 
 // probeDSN rebuilds the test DSN with a different user (empty = keep the

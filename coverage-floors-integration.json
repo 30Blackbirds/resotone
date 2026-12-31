@@ -13,6 +13,7 @@
   ],
   "floors": {
     "github.com/30blackbirds/resotone/internal/accounts": 91,
+    "github.com/30blackbirds/resotone/internal/activity": 95,
     "github.com/30blackbirds/resotone/internal/app": 93,
     "github.com/30blackbirds/resotone/internal/backfill": 92,
     "github.com/30blackbirds/resotone/internal/comments": 93,

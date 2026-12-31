@@ -175,6 +175,7 @@ func (r *rig) source() source {
 	r.exec(`insert into resonans_app.document_addresses (tenant_id, document_id, slug) values ($1, $2, 'canary-address')`, p, s.home)
 	r.exec(`insert into resonans_app.document_comments (tenant_id, id, document_id, body, author) values ($1, gen_random_uuid(), $2, 'canary-comment', $3)`, p, s.home, r.ada.String())
 	r.exec(`insert into resonans_app.document_reviews (tenant_id, document_id, state, sent_by, message) values ($1, $2, 'in_review', $3, 'canary-review')`, p, s.home, r.ada.String())
+	r.exec(`insert into resonans_app.activity (tenant_id, person_id, actor, action, kind, target_type, target_id, title) values ($1, $2, 'person', 'tag.created', 'components', 'tag', gen_random_uuid(), 'canary-activity')`, p, r.ada)
 	r.exec(`insert into resonans_app.getting_started (tenant_id, done, source, framework) values ($1, '{page}', 'new', 'nuxt')`, p)
 	r.exec(`insert into resonans_app.getting_started_dismissed (tenant_id, person_id) values ($1, $2)`, p, r.ada)
 	r.exec(`insert into resonans_app.api_keys (tenant_id, name, role, secret_hash, access, key_hint) values ($1, 'canary-key', 'none', decode(repeat('ca', 32), 'hex'), 'published', 'cnry')`, p)
@@ -338,7 +339,7 @@ func TestWithTheContent(t *testing.T) {
 	for table, want := range map[string]int{
 		"documents": 4, "document_versions": 4, "document_folders": 2, "asset_folders": 1, "assets": 2, "document_drafts": 0, "document_addresses": 0,
 		"document_schedules": 0, "document_comments": 0, "document_reviews": 0, "webhook_events": 0, "webhook_targets": 0, "api_keys": 0,
-		"getting_started": 0, "getting_started_dismissed": 0, // the copy starts its own guide
+		"activity": 0, "getting_started": 0, "getting_started_dismissed": 0, // the copy starts its own guide and its own feed
 	} {
 		if n := r.count(table+` where tenant_id = $1`, to); n != want {
 			t.Errorf("%d rows in %s, want %d", n, table, want)
@@ -577,7 +578,7 @@ func TestEveryColumnIsCopiedOrLeftOutOnPurpose(t *testing.T) {
 	}
 	// And every table of a project is copied, or not on purpose.
 	never := []string{
-		"api_keys", "components", "document_addresses", "document_comments", "document_drafts", "document_reviews", "document_schedules", "document_versions",
+		"activity", "api_keys", "components", "document_addresses", "document_comments", "document_drafts", "document_reviews", "document_schedules", "document_versions",
 		"getting_started", "getting_started_dismissed", "invitations", "list_entries", "lists", "person_legacy_users", "project_jobs", "storage_deletions", "user_roles", "users",
 		"webhook_deliveries", "webhook_events", "webhook_targets",
 	}

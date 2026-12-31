@@ -8,6 +8,7 @@ package auth
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -65,6 +66,15 @@ type Actor struct {
 
 // HasTenant reports whether a non-empty tenant was present on the JWT.
 func (a Actor) HasTenant() bool { return a.Tenant != "" }
+
+// apiKeySub starts the Sub of an actor that is an API key; the key's id follows.
+const apiKeySub = "apikey:"
+
+// APIKeySub is the Sub of the API key with the given id.
+func APIKeySub(id uuid.UUID) string { return apiKeySub + id.String() }
+
+// IsAPIKey reports whether the request came with an API key.
+func (a Actor) IsAPIKey() bool { return strings.HasPrefix(a.Sub, apiKeySub) }
 
 type actorContextKey struct{}
 

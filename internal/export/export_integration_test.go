@@ -182,6 +182,7 @@ func (r *rig) fill(p uuid.UUID) (doc uuid.UUID, never []string) {
 
 	r.exec(`insert into resonans_app.document_comments (tenant_id, id, document_id, body, author, mentions) values ($1, gen_random_uuid(), $2, 'canary-comment', $3, array[$4::uuid])`, p, doc, person.String(), other)
 	r.exec(`insert into resonans_app.document_reviews (tenant_id, document_id, state, sent_by, asked, message) values ($1, $2, 'in_review', $3, $4, 'canary-review')`, p, doc, person.String(), other)
+	r.exec(`insert into resonans_app.activity (tenant_id, person_id, actor, action, kind, target_type, target_id, title) values ($1, $2, 'person', 'tag.created', 'components', 'tag', gen_random_uuid(), 'canary-activity')`, p, person)
 	r.exec(`insert into resonans_app.getting_started (tenant_id, done, source, framework) values ($1, '{canary-step}', 'canary-source', 'canary-framework')`, p)
 	r.exec(`insert into resonans_app.getting_started_dismissed (tenant_id, person_id) values ($1, $2)`, p, person)
 	r.exec(`insert into resonans_app.api_keys (tenant_id, name, role, secret_hash, access, key_hint, created_by) values ($1, 'canary-key', 'none', decode(repeat('ca', 32), 'hex'), 'published', 'cnry', $2)`, p, person)
@@ -292,7 +293,7 @@ var leftOut = map[string][]string{
 // notExported are the tables that hold a project's rows and are not in the
 // archive at all.
 var notExported = []string{
-	"api_keys", "document_comments", "document_reviews", "getting_started", "getting_started_dismissed", "invitations", "person_legacy_users", "project_jobs", "storage_deletions",
+	"activity", "api_keys", "document_comments", "document_reviews", "getting_started", "getting_started_dismissed", "invitations", "person_legacy_users", "project_jobs", "storage_deletions",
 	"user_roles", "users", "webhook_deliveries", "webhook_events", "webhook_targets",
 }
 

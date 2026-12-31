@@ -14,6 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
+	"github.com/30blackbirds/resotone/internal/activity/activitytest"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/persistence"
@@ -23,12 +25,19 @@ import (
 
 func pgSetup(t *testing.T) (*Service, *content.PostgresStore, *pgxpool.Pool) {
 	t.Helper()
+	s, docs, app, _ := pgSetupAdmin(t)
+	return s, docs, app
+}
+
+// pgSetupAdmin is pgSetup with the migrator's pool, which sees every row.
+func pgSetupAdmin(t *testing.T) (*Service, *content.PostgresStore, *pgxpool.Pool, *pgxpool.Pool) {
+	t.Helper()
 	pool, dsn := testpg.PoolDSN(t)
 	if _, err := persistence.Migrate(context.Background(), pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	app := testpg.AppPool(t, pool, dsn, "tags_it_app")
-	return &Service{Store: NewPostgresStore(app)}, content.NewPostgresStore(app), app
+	return &Service{Store: NewPostgresStore(app)}, content.NewPostgresStore(app), app, pool
 }
 
 func pgDoc(t *testing.T, docs *content.PostgresStore, tenant uuid.UUID, slug string, tags ...string) uuid.UUID {
@@ -314,5 +323,61 @@ func TestPostgresFileTagsBecomeProjectTags(t *testing.T) {
 	keep := []string{"summer-2027"}
 	if _, err := files.Update(ctx, tenant, list.Assets[0].ID, media.Patch{Tags: &keep}); err != nil {
 		t.Fatalf("removing the old tag: %v", err)
+	}
+}
+
+func TestPostgresTagsWriteActivity(t *testing.T) {
+	s, docs, _, admin := pgSetupAdmin(t)
+	activityContract(t, s, docs, func(project uuid.UUID) []activity.Row { return activitytest.Rows(t, admin, project) })
+}
+
+// The change and its entry are one transaction, both ways: a change that is
+// rolled back leaves no entry, and a change whose entry cannot be written does
+// not happen.
+func TestPostgresTagAndEntryAreOneTransaction(t *testing.T) {
+	ctx := context.Background()
+	s, _, _, admin := pgSetupAdmin(t)
+	project := uuid.New()
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := admin.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Create(ctx, project, NewTag{Name: pressTag, Label: pressLabel}); err != nil {
+		t.Fatal(err)
+	}
+	name := liveTag
+	changes := map[string]func() error{
+		"create": func() error { _, err := s.Create(ctx, project, NewTag{Name: newsTag}); return err },
+		"rename": func() error { _, err := s.Update(ctx, project, pressTag, Patch{Name: &name}); return err },
+		"delete": func() error { _, err := s.Delete(ctx, project, pressTag); return err },
+	}
+	// A deferred trigger fails at the commit, after everything was written.
+	exec(`create function resonans_app.fail_now() returns trigger language plpgsql as $$ begin raise exception 'stopped by the test'; end $$`)
+	for on, timing := range map[string]string{"tags": "insert or update or delete", "activity": "insert"} {
+		exec(`create constraint trigger stop after ` + timing + ` on resonans_app.` + on + ` deferrable initially deferred for each row execute function resonans_app.fail_now()`)
+		for what, change := range changes {
+			if err := change(); err == nil || !strings.Contains(err.Error(), "stopped by the test") {
+				t.Errorf("%s with %s failing = %v", what, on, err)
+			}
+			if got := activitytest.Rows(t, admin, project); len(got) != 1 {
+				t.Errorf("%s with %s failing left entries: %+v", what, on, got)
+			}
+			if list, err := s.List(ctx, project); err != nil || len(list) != 1 || list[0].Name != pressTag {
+				t.Errorf("%s with %s failing left the tags %+v, %v", what, on, list, err)
+			}
+		}
+		exec(`drop trigger stop on resonans_app.` + on)
+	}
+	// And at once, before the change is complete.
+	exec(`create trigger stop before insert on resonans_app.activity for each row execute function resonans_app.fail_now()`)
+	for what, change := range changes {
+		if err := change(); err == nil {
+			t.Errorf("%s happened without its entry", what)
+		}
+	}
+	if list, err := s.List(ctx, project); err != nil || len(list) != 1 || list[0].Name != pressTag {
+		t.Errorf("tags = %+v, %v", list, err)
 	}
 }

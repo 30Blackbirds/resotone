@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // Documents is what the memory store needs from the document store to keep
@@ -24,7 +26,16 @@ type MemoryStore struct {
 	docs Documents
 	// files are the memory files' tags, kept in step like docs (SetFiles).
 	files Documents
+	log   *activity.MemoryStore
 	now   func() time.Time
+}
+
+// SetActivity makes the store write an entry for every change, as the Postgres
+// store does.
+func (m *MemoryStore) SetActivity(log *activity.MemoryStore) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.log = log
 }
 
 // SetFiles keeps the files' tags in step too: renamed and removed with the
@@ -87,7 +98,7 @@ func (m *MemoryStore) List(_ context.Context, tenant uuid.UUID) ([]Tag, error) {
 	return out, nil
 }
 
-func (m *MemoryStore) Create(_ context.Context, tenant uuid.UUID, in NewTag) (Tag, error) {
+func (m *MemoryStore) Create(ctx context.Context, tenant uuid.UUID, in NewTag) (Tag, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.index(tenant, in.Name) >= 0 {
@@ -96,14 +107,15 @@ func (m *MemoryStore) Create(_ context.Context, tenant uuid.UUID, in NewTag) (Ta
 	now := m.now().UTC()
 	t := Tag{ID: uuid.New(), Name: in.Name, Label: in.Label, CreatedAt: now, UpdatedAt: now}
 	m.tags[tenant] = append(m.tags[tenant], t)
+	m.log.Record(ctx, activity.TagCreated.In(tenant, t.ID, t.Label, activity.None{}))
 	return t, nil
 }
 
 // Update and Delete change the tag under the store's lock and the documents
 // after it is released: content.MemoryStore asks Has under its own lock, so
 // holding both here would deadlock against a concurrent document save.
-func (m *MemoryStore) Update(_ context.Context, tenant uuid.UUID, name string, p Patch) (Tag, error) {
-	t, err := m.update(tenant, name, p)
+func (m *MemoryStore) Update(ctx context.Context, tenant uuid.UUID, name string, p Patch) (Tag, error) {
+	t, err := m.update(ctx, tenant, name, p)
 	if err != nil {
 		return t, err
 	}
@@ -118,7 +130,7 @@ func (m *MemoryStore) Update(_ context.Context, tenant uuid.UUID, name string, p
 	return t, nil
 }
 
-func (m *MemoryStore) update(tenant uuid.UUID, name string, p Patch) (Tag, error) {
+func (m *MemoryStore) update(ctx context.Context, tenant uuid.UUID, name string, p Patch) (Tag, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := m.index(tenant, name)
@@ -135,20 +147,25 @@ func (m *MemoryStore) update(tenant uuid.UUID, name string, p Patch) (Tag, error
 	if p.Label != nil {
 		t.Label = *p.Label
 	}
+	changed := t.Name != name || t.Label != m.tags[tenant][i].Label
 	t.UpdatedAt = m.now().UTC()
 	m.tags[tenant][i] = t
+	if changed {
+		m.log.Record(ctx, activity.TagRenamed.In(tenant, t.ID, t.Label, activity.None{}))
+	}
 	return t, nil
 }
 
-func (m *MemoryStore) Delete(_ context.Context, tenant uuid.UUID, name string) (int, error) {
+func (m *MemoryStore) Delete(ctx context.Context, tenant uuid.UUID, name string) (int, error) {
 	m.mu.Lock()
 	i := m.index(tenant, name)
 	if i < 0 {
 		m.mu.Unlock()
 		return 0, ErrNotFound
 	}
+	gone := m.tags[tenant][i]
 	m.tags[tenant] = slices.Delete(m.tags[tenant], i, i+1)
-	docs, files := m.docs, m.files
+	docs, files, log := m.docs, m.files, m.log
 	m.mu.Unlock()
 	n := 0
 	for _, h := range []Documents{docs, files} {
@@ -156,6 +173,7 @@ func (m *MemoryStore) Delete(_ context.Context, tenant uuid.UUID, name string) (
 			n += h.RetagAll(tenant, name, "")
 		}
 	}
+	log.Record(ctx, activity.TagDeleted.In(tenant, gone.ID, gone.Label, activity.Count{Count: n}))
 	return n, nil
 }
 

@@ -9,11 +9,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/schema"
+	"github.com/30blackbirds/resotone/internal/tags"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
@@ -23,7 +25,7 @@ func TestTaxonomyGivesTheComponentsTheLists(t *testing.T) {
 	ctx, project := context.Background(), uuid.New()
 	docs := content.NewMemoryStore()
 	comps := &components.Service{Store: components.NewMemoryStore(docs)}
-	listSvc, _ := taxonomy(nil, docs, media.NewMemoryStore(), comps, slog.New(slog.DiscardHandler))
+	listSvc, _ := taxonomy(nil, docs, media.NewMemoryStore(), comps, nil, slog.New(slog.DiscardHandler))
 	if _, err := listSvc.Create(ctx, project, lists.NewList{Name: "genres", Label: "Genres"}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,5 +41,19 @@ func TestTaxonomyGivesTheComponentsTheLists(t *testing.T) {
 	}
 	if _, err := comps.Create(ctx, project, "album", schema.KindContentType, field); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// In memory, the tags write their entries to the log they are given.
+func TestTaxonomyGivesTheTagsTheLog(t *testing.T) {
+	ctx, project := context.Background(), uuid.New()
+	docs, log := content.NewMemoryStore(), activity.NewMemoryStore()
+	comps := &components.Service{Store: components.NewMemoryStore(docs)}
+	_, tagSvc := taxonomy(nil, docs, media.NewMemoryStore(), comps, log, slog.New(slog.DiscardHandler))
+	if _, err := tagSvc.Create(ctx, project, tags.NewTag{Name: "genre", Label: testfake.Tag(4)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := log.Rows(project); len(got) != 1 || got[0].Action != activity.TagCreated.Name() {
+		t.Errorf("entries = %+v", got)
 	}
 }

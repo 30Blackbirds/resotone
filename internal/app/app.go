@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/apiref"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/backfill"
@@ -378,7 +379,8 @@ func Run(ctx context.Context) error {
 	}
 
 	// --- Webhook targets ---
-	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, logger)
+	entries, memoryLog := activityLog(pool)
+	listSvc, tagSvc := taxonomy(pool, store, mediaStore, componentSvc, memoryLog, logger)
 	registries.Lists = listSvc.Store
 
 	webhookSvc, webhookQueue, err := newWebhookService(cfg.WebhookKey, pool, store, componentStore, registries, logger)
@@ -433,6 +435,20 @@ func Run(ctx context.Context) error {
 		defer func() {
 			stopBin()
 			<-binDone
+		}()
+	}
+
+	// Old entries of Activity are removed here, whatever the bin keeps.
+	if cleaner := activityCleaner(cfg, entries, logger); cleaner != nil {
+		activityCtx, stopActivity := context.WithCancel(ctx)
+		activityDone := make(chan struct{})
+		go func() {
+			defer close(activityDone)
+			cleaner.Run(activityCtx, retention.Interval)
+		}()
+		defer func() {
+			stopActivity()
+			<-activityDone
 		}()
 	}
 
@@ -810,6 +826,27 @@ func binSweeper(cfg *config.Config, catalog *orgs.Store, docs content.Store, fil
 	}
 	logger.Info("bin_retention", "days", cfg.BinRetentionDays)
 	return &retention.Sweeper{Catalog: catalog, Documents: docBin, Files: fileBin, Period: retention.Days(cfg.BinRetentionDays), Log: logger}
+}
+
+// activityLog is the entries of Activity in the store the content runs on, and
+// the memory log the memory stores write to, which is nil with a pool.
+func activityLog(pool *pgxpool.Pool) (activity.Store, *activity.MemoryStore) {
+	if pool != nil {
+		return activity.NewPostgresStore(pool), nil
+	}
+	log := activity.NewMemoryStore()
+	return log, log
+}
+
+// activityCleaner removes the entries of Activity after
+// cfg.ActivityRetentionDays, or returns nil when they are kept.
+func activityCleaner(cfg *config.Config, entries activity.Store, logger *slog.Logger) *retention.Activity {
+	if cfg.ActivityRetentionDays == 0 {
+		logger.Info("activity_retention", "mode", "off")
+		return nil
+	}
+	logger.Info("activity_retention", "days", cfg.ActivityRetentionDays)
+	return &retention.Activity{Entries: entries, Period: retention.Days(cfg.ActivityRetentionDays), Log: logger}
 }
 
 // documentLister reads every document of a project, the bin and unpublished

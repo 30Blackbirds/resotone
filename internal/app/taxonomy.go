@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
@@ -17,8 +18,11 @@ import (
 // store keeps the memory documents' and files' tags in step, and both stores
 // check tags against it, as the Postgres trigger does.
 //
+// log is where the memory stores write what changed; a Postgres store writes it
+// in its own transaction.
+//
 // Lists ask the components what uses them (components.ListUsage).
-func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *components.Service, logger *slog.Logger) (*lists.Service, *tags.Service) {
+func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *components.Service, log *activity.MemoryStore, logger *slog.Logger) (*lists.Service, *tags.Service) {
 	if pool != nil {
 		listStore := lists.NewPostgresStore(pool)
 		return &lists.Service{Store: listStore, Usage: components.ListUsage{Service: comps}, Logger: logger},
@@ -35,6 +39,7 @@ func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *
 		tagStore.SetFiles(mem)
 		mem.SetTagCheck(tagStore.Has)
 	}
+	tagStore.SetActivity(log)
 	listStore := lists.NewMemoryStore()
 	if mem, ok := comps.Store.(*components.MemoryStore); ok {
 		mem.SetLists(listStore)

@@ -223,7 +223,7 @@ func (k storedKey) useIsStale(now time.Time) bool {
 
 // actor is who the key stands for: its tenant, and its role or its access.
 func (k storedKey) actor(p presentedKey) auth.Actor {
-	a := auth.Actor{Sub: "apikey:" + p.id.String(), Tenant: p.tenant.String(), Role: parseRole(k.role), Delivery: k.access}
+	a := auth.Actor{Sub: auth.APIKeySub(p.id), Tenant: p.tenant.String(), Role: parseRole(k.role), Delivery: k.access}
 	if k.owner != nil {
 		a.KeyOwner = *k.owner
 	}

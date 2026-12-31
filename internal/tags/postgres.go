@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/rls"
 )
 
@@ -83,7 +84,10 @@ func (s *PostgresStore) Create(ctx context.Context, tenant uuid.UUID, in NewTag)
 		t, err = scanTag(tx.QueryRow(ctx, `
 			insert into resonans_app.tags as t (tenant_id, name, label) values ($1, $2, $3)
 			returning `+tagColumns, tenant, in.Name, in.Label))
-		return err
+		if err != nil {
+			return err
+		}
+		return activity.Record(ctx, tx, activity.TagCreated.In(tenant, t.ID, t.Label, activity.None{}))
 	})
 	return t, conflict(err)
 }
@@ -103,19 +107,41 @@ var renameOn = []string{`
 	    group by x) as d)
 	where tenant_id = $3 and tags @> array[$1]`}
 
+// lock locks a tag and returns its id and label: a document save that adds the
+// tag waits, and then meets the trigger.
+func lock(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, name string) (id uuid.UUID, label string, err error) {
+	err = tx.QueryRow(ctx, `select id, label from resonans_app.tags where tenant_id = $2 and name = $1 for update`, name, tenant).Scan(&id, &label)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return id, label, ErrNotFound
+	}
+	if err != nil {
+		return id, label, fmt.Errorf("tags: lock: %w", err)
+	}
+	return id, label, nil
+}
+
 func (s *PostgresStore) Update(ctx context.Context, tenant uuid.UUID, name string, p Patch) (Tag, error) {
 	var t Tag
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		// The tag first: its row lock makes a document save that adds the old
-		// name wait, and then fail on the trigger.
-		var err error
+		_, label, err := lock(ctx, tx, tenant, name)
+		if err != nil {
+			return err
+		}
 		t, err = scanTag(tx.QueryRow(ctx, `
 			update resonans_app.tags as t set
 			  name = coalesce($2, name), label = coalesce($3, label), updated_at = now()
 			where t.tenant_id = $4 and t.name = $1
 			returning `+tagColumns, name, p.Name, p.Label, tenant))
-		if err != nil || t.Name == name {
+		if err != nil {
 			return err
+		}
+		if t.Name != name || t.Label != label {
+			if err := activity.Record(ctx, tx, activity.TagRenamed.In(tenant, t.ID, t.Label, activity.None{})); err != nil {
+				return err
+			}
+		}
+		if t.Name == name {
+			return nil
 		}
 		for _, stmt := range renameOn {
 			if _, err := tx.Exec(ctx, stmt, name, t.Name, tenant); err != nil {
@@ -136,13 +162,9 @@ func (s *PostgresStore) Update(ctx context.Context, tenant uuid.UUID, name strin
 func (s *PostgresStore) Delete(ctx context.Context, tenant uuid.UUID, name string) (int, error) {
 	var n int
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		var id uuid.UUID
-		err := tx.QueryRow(ctx, `select id from resonans_app.tags where tenant_id = $2 and name = $1 for update`, name, tenant).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+		id, label, err := lock(ctx, tx, tenant, name)
 		if err != nil {
-			return fmt.Errorf("tags: lock: %w", err)
+			return err
 		}
 		for _, table := range holders {
 			tag, err := tx.Exec(ctx, `update resonans_app.`+table+` set tags = array_remove(tags, $1)
@@ -152,8 +174,10 @@ func (s *PostgresStore) Delete(ctx context.Context, tenant uuid.UUID, name strin
 			}
 			n += int(tag.RowsAffected())
 		}
-		_, err = tx.Exec(ctx, `delete from resonans_app.tags where id = $1`, id)
-		return err
+		if _, err := tx.Exec(ctx, `delete from resonans_app.tags where id = $1`, id); err != nil {
+			return fmt.Errorf("tags: delete: %w", err)
+		}
+		return activity.Record(ctx, tx, activity.TagDeleted.In(tenant, id, label, activity.Count{Count: n}))
 	})
 	return n, err
 }

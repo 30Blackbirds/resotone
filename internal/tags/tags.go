@@ -58,7 +58,8 @@ type Patch struct {
 }
 
 // Store keeps the tags. Every method is scoped to the tenant it is given and
-// trusts its input: Service validates.
+// trusts its input: Service validates. A change writes its entry of Activity in
+// the same transaction.
 type Store interface {
 	List(ctx context.Context, tenant uuid.UUID) ([]Tag, error)
 	Create(ctx context.Context, tenant uuid.UUID, in NewTag) (Tag, error)

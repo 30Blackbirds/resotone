@@ -47,6 +47,7 @@ func TestPurgeProjectRemovesEveryRowAndItsFiles(t *testing.T) {
 	}
 	for _, q := range []string{
 		`insert into resonans_app.documents (tenant_id, type, slug, title) values ($1, 'page', 'home', 'Home')`,
+		`insert into resonans_app.activity (tenant_id, actor, action, kind, target_type, target_id) values ($1, 'person', 'tag.created', 'components', 'tag', gen_random_uuid())`,
 		`insert into resonans_app.getting_started (tenant_id, done) values ($1, '{page}')`,
 		`insert into resonans_app.getting_started_dismissed (tenant_id, person_id) values ($1, gen_random_uuid())`,
 	} {

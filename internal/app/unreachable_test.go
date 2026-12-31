@@ -5,15 +5,18 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/mail"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/orgs"
+	"github.com/30blackbirds/resotone/internal/retention"
 )
 
 // A command whose database does not answer fails, and says that it was the
@@ -76,5 +79,22 @@ func TestWithoutADatabaseThereAreNoProjectsToAskAbout(t *testing.T) {
 	s := binSweeper(&config.Config{BinRetentionDays: 30}, nil, content.NewMemoryStore(), media.NewMemoryStore(), slog.New(slog.DiscardHandler))
 	if s != nil {
 		t.Error("the bin is swept without a database")
+	}
+}
+
+// Entries of Activity have their own period: they go when the bin keeps
+// everything, and stay when only their own setting is 0.
+func TestActivityIsCleanedWhateverTheBinKeeps(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	entries, memory := activityLog(nil)
+	if memory == nil || entries != activity.Store(memory) {
+		t.Fatal("without a database the memory stores and the clean-up have different entries")
+	}
+	c := activityCleaner(&config.Config{BinRetentionDays: 0, ActivityRetentionDays: 90}, entries, log)
+	if c == nil || c.Period != 90*24*time.Hour || c.Entries != retention.Entries(memory) {
+		t.Errorf("cleaner = %+v", c)
+	}
+	if c := activityCleaner(&config.Config{BinRetentionDays: 30, ActivityRetentionDays: 0}, entries, log); c != nil {
+		t.Errorf("0 days = %+v, want no cleaner", c)
 	}
 }
