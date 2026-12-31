@@ -208,7 +208,7 @@ Scenario: Start the import from Getting started
 - Activity: none here; the import writes its own entries (US-R356).
 - Telemetry and errors: `getting_started.import_opened`. Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12, importer in resotone 13.
+- PR: resotone 13.
 
 ### US-R306 - Dismiss Getting started and bring it back
 As a project member, I want to dismiss Getting started and still find it, so that the menu bar is quiet but the guide is not lost.
@@ -1708,16 +1708,16 @@ Scenario: Unknown navigation
 
 ### US-R370 - Click to select between editor and site
 As an editor, I want to click a component on the site to select it in the editor, and the other way round, so that the two stay in step.
-- With the bridge started in draft mode, a click on a component in the site selects it in the editor (E2E).
+- With the bridge on the site's preview, a click on a component in the site selects it in the editor (E2E).
 - Selecting a component in Layers or the panel marks it on the site (E2E).
 - A change in the panel shows on the site at once (E2E).
-- The bridge is started with `bridge.start()` or `<script src="$RESOTONE_URL/bridge.js">`, in draft mode only (Unit, E2E).
-- The bridge is not loaded for visitors; in normal mode it does nothing (Unit, E2E).
+- The site loads `<script src="$RESOTONE_URL/bridge/v2/resotone-bridge.js">` and calls `ResotoneBridge.init()`, on its preview only (Unit, E2E). Decided: the address keeps the version, so a site gets a new bridge when it asks for it. v1 stays for the sites that use it.
+- A published page loads no preview or bridge code (E2E). Outside a frame the bridge does nothing (Unit).
 - Messages between editor and site go over postMessage and are accepted only from the preview address's origin and the Studio origin (Unit, Integration).
-- Without the bridge, the site shows but clicks do not select; the editor says "The site has no bridge, click selection is off" (E2E).
-- The bridge identifies components by `_key`, so the same page can have two components of the same type (Unit, E2E). [CLARIFY: the use case says Storyblok uses `_editable` comments; how Resotone marks components in the site's HTML is not stated.]
+- Without the bridge, the site shows but clicks do not select; the editor says "The site has no bridge, click selection is off" (E2E). Decided: it is said when the page is shown, the site answers and the bridge has been silent for 10 seconds. It is taken back if the bridge answers later. The generic preview and a site that does not answer have texts of their own.
+- The bridge identifies components by `_key`, so the same page can have two components of the same type (Unit, E2E). Decided: the site marks the element of a component with `data-resotone-key` and `data-resotone-component`, and a value with `data-resotone-path`. `ResotoneBridge.attrs()` spells them.
 - The bridge works for nested components and for several instances (E2E).
-- The bridge package is built in the same pull request as the snippets (Integration).
+- (M12, the packages) The bridge package is built in the same pull request as the snippets (Integration).
 
 ```gherkin
 Scenario: Click selects
@@ -1738,19 +1738,19 @@ Scenario: No bridge
 - Activity: none.
 - Telemetry and errors: `bridge.connected`, `bridge.missing`. No page content. Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12 (bridge), resotone 6 (editor side).
+- PR: resotone 6 (editor side), resotone 12.
 
 ### US-R371 - Type text on the page through bridge v2
 As an editor, I want to type text directly on the site, so that I edit in context.
 - With **Edit text on the page** on and bridge v2 in the site, headlines and texts become editable on the page (E2E).
-- Typed text is sent to Studio and stored in the draft, as if typed in the panel (E2E, Integration).
-- Without bridge v2, text can be edited in the panel only and the toggle explains why it is off (E2E).
-- The bridge knows which element maps to which field through markers the site's render components set (Unit, E2E). [CLARIFY: use case says how the bridge knows is not stated.]
-- Rich text is edited with the same limits as in the panel; formatting the bridge cannot express is refused (E2E). [CLARIFY]
-- A field the person may not edit (role Viewer, or a locked field) is not editable on the page (E2E).
+- Typed text is sent to Studio and stored in the draft, as if typed in the panel (E2E, Unit). Decided: only a field for plain text takes it, of one line or several. In a field of one line a line break becomes a space. Anything else is refused, and the page goes back to what the draft says.
+- Without bridge v2, text can be edited in the panel only and the toggle explains why it is off (E2E). A site with v1 hears that it needs the newer bridge.
+- The bridge knows which element maps to which field through markers the site's render components set (Unit, E2E). Decided: `data-resotone-path` says which field, and `data-resotone-text` that it is plain text and can be typed in.
+- Rich text is edited in the panel only; on the page it can be selected and not typed in, whatever the site marks (E2E, Unit). Decided.
+- A field the person may not edit (role Viewer) is not editable on the page (E2E).
 - Pasted text is cleaned of styles (Unit).
-- Typing and the panel stay the same: the panel shows the new text, undo works (E2E, see editor batch).
-- Preview and bridge code is not in the published site (E2E). From US-R374, together with US-R370.
+- Typing and the panel stay the same: the panel shows the new text, undo works (E2E, see editor batch). Decided: while the cursor is in a text the page is not drawn again. The newest change is kept and drawn when the text is left, so what Undo took back leaves the page too.
+- A published page loads no preview or bridge code (E2E, the same test as US-R370). From US-R374.
 
 ```gherkin
 Scenario: Edit a headline on the page
@@ -1771,7 +1771,7 @@ Scenario: Old bridge
 - Activity: `document.draft_saved` (as the panel; defined in the editor batch).
 - Telemetry and errors: `bridge.text_edited` (no text). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12 (bridge v2), resotone 6 (editor).
+- PR: resotone 6 (editor), resotone 12.
 
 ### US-R372 - A build hook rebuilds the site
 As a build service, I want a plain call when content changes, so that a static site is rebuilt.
@@ -1850,7 +1850,7 @@ As a visitor, I want to see the published version in my language, so that I neve
 - A page scheduled for later is not visible before its time (API, see publishing batch).
 - An unpublished page gives the site's 404 (E2E, API).
 - Moved to M10 (US-R372): a static site shows the old content until the build finishes, and whether Studio says that a build is pending. Decided.
-- Moved to M12 (US-R370, US-R371): preview and bridge code is not in the published site. Decided.
+- Moved to M12 (US-R370, US-R371): a published page loads no preview or bridge code. Decided.
 - A draft saved after publishing is not shown to visitors until it is published (API).
 - No key of access "Drafts and published" is ever used for visitor-facing calls. Decided: that is up to the site's own code, and the README says to keep keys on the server.
 
@@ -2214,7 +2214,7 @@ Delivery
 49. Preview token design. (US-R375) Decided, see the story.
 50. Schema shape, version and visibility by key access. (US-R368) Decided, see the story.
 51. Endpoint for a navigation by name; handling of unpublished links; draft globals in preview. (US-R369) Decided, see the story.
-52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371)
+52. How components are marked in the site's HTML for the bridge; how the bridge maps text to fields; rich text limits. (US-R370, US-R371) Decided: four attributes, and rich text in the panel only.
 53. When the build-hook call is sent (after the window or at the first event); body content. (US-R372) Decided, see the story.
 54. Does Studio say that a build is pending? (US-R372) Decided, see the story.
 

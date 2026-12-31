@@ -1798,7 +1798,9 @@ every route above. The delivery API's responses carry schemas, and a test checks
 handlers' responses against them; the editor API's response bodies are not described yet.
 
 **Unauthenticated** — `/healthz`, `/readyz`, the API reference under `/docs/v1/`, the
-visual-editing script at `/bridge/v1/resotone-bridge.js`, and `/_assets/{key}` when
+visual-editing script at `/bridge/v2/resotone-bridge.js` (how a site uses it:
+[examples/visual-editing](examples/visual-editing/README.md); v1 is still served to sites
+that use it), and `/_assets/{key}` when
 Resotone serves asset bytes itself.
 
 ### Folders and addresses

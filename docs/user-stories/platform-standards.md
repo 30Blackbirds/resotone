@@ -126,7 +126,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 |---|---|---|---|---|
 | Management (the editor API) | `/api/v1/...` | Studio, scripts, MCP | A Resotone account's session or an OIDC JWT (and API keys `rsk_...`); role from Resotone's own memberships | The `X-Resotone-Project` header, checked against the person's memberships; without it the token's claim. An API key belongs to one project |
 | Delivery | `/delivery/v1/...` | Sites, server to server | A read-only delivery key of the project (`rk_pub_...`, `rk_prv_...`) | The key itself |
-| Other | `/healthz`, `/readyz`, `/docs/v1/`, `/bridge/v1/resotone-bridge.js`, `/_assets/{key}` | Probes, readers, sites | none | n/a |
+| Other | `/healthz`, `/readyz`, `/docs/v1/`, `/bridge/v1/resotone-bridge.js`, `/bridge/v2/resotone-bridge.js`, `/_assets/{key}` | Probes, readers, sites | none | n/a |
 
 The delivery API is read-only and serves published documents. A preview key also gets a document as it was last saved, with `?draft=true`; and `/delivery/v1/preview/{type}/{slug}` serves a draft to a signed preview token. Delivery must never be called from a browser (`openapi.yaml` description).
 
@@ -153,7 +153,7 @@ The delivery API is read-only and serves published documents. A preview key also
 **Rule: rate limits.** The sign-in routes, the management API and the delivery API are rate limited. A request over a limit answers 429 with `Retry-After`. The operator sets the limits. On the delivery API only wrong keys count, per source address and API process; a right key always gets in. An account is never locked for good.
 
 **Rule: versioning.**
-- The URL carries the major version: `/api/v1`, `/delivery/v1`, `/docs/v1`, `/bridge/v1`. A breaking change gets a new major path; additive changes (new fields, new optional parameters, new error `code`) stay in v1. The OpenAPI document's `info.version` is `'1'`.
+- The URL carries the major version: `/api/v1`, `/delivery/v1`, `/docs/v1`, `/bridge/v2`. The bridge's v1 is served as long as sites use it. A breaking change gets a new major path; additive changes (new fields, new optional parameters, new error `code`) stay in v1. The OpenAPI document's `info.version` is `'1'`.
 - The software is versioned by semantic-release from conventional commits (`release.config.*`, `CHANGELOG.md`). A breaking change needs a `BREAKING CHANGES` footer; an operator action needs an `ACTION REQUIRED:` footer (`CONTRIBUTING.md`, `scripts/release_notes_guard.mjs`).
 - Content routes keep their v1 paths; the project comes from the `X-Resotone-Project` header (management) or from the delivery key (delivery). Routes about one organisation or project name it in the path (`/api/v1/organisations/{orgId}`, `/api/v1/projects/{projectId}`).
 
