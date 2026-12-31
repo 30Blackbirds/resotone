@@ -348,7 +348,6 @@ onBeforeUnmount(() => {
         @update:model-value="pick"
       />
       <span class="pv__status" :title="origin">{{ status }}</span>
-      <span class="pv__sp" />
       <GTIconButton variant="unstyled" class="rz-quiet" icon="refresh" :label="t('Reload')" @click="load" />
       <GTIconButton
         variant="unstyled"
@@ -467,11 +466,12 @@ onBeforeUnmount(() => {
   min-width: 0;
   border: 0;
 }
+/* Takes what is left and breaks its text, so the icons after it stay at the right. */
 .pv__status {
+  flex: 1 1 8rem;
+  padding: 6px 0;
   font-size: 12px;
-}
-.pv__sp {
-  flex: 1;
+  line-height: 16px;
 }
 .pv__inline {
   margin: 4px 0 0 8px;
