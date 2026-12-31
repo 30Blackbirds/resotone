@@ -192,7 +192,7 @@ Scenario: Wrap around
 
 ### US-R104 - Run an action from ⌘K
 As a signed-in person, I want to run common actions from the search box, so that I do not need the menus.
-- Actions: **New document**, **Publish this page**, **Upload media**, **New project**, **New organisation**, **Import from Storyblok**, **Keyboard shortcuts**, **Log out** (E2E).
+- Actions: **New document**, **Publish this page**, **Upload media**, **New project**, **New organisation**, **Keyboard shortcuts**, **Log out** (E2E).
 - The first three need an open project and a role that allows them; otherwise they are not listed (E2E).
 - Typing part of an action's name filters to it; Enter runs it (E2E).
 - **Publish this page** follows the same rules as the Publish button, including a block by a required field (US-R132) (E2E, API).

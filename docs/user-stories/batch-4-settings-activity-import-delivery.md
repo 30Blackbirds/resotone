@@ -914,6 +914,7 @@ As a project member, I want a feed of what changed and who did it, so that I kno
 - Every role in the project can read Activity (API). [CLARIFY: assumed; Activity names people and settings changes.]
 - The feed shows events of this project only (API, RLS).
 - Rows are kept 90 days (Integration, US-R341).
+- Members and roles in Project settings tells admins that Activity shows who did what, with a link (E2E).
 
 ```gherkin
 Scenario: See a publish

@@ -17,7 +17,7 @@ Status: draft, 2026-12-18. The stories in this folder, grouped into milestones i
 
 ## M1 — resotone 1: Organisations and projects
 Depends on: —. Data model, memberships, generic migration, isolation tests. Rehearse the upgrade on a restored dump before release.
-Stories (54): US-R012, US-R013, US-R020, US-R021, US-R022, US-R024, US-R025, US-R026, US-R027, US-R028, US-R029, US-R030, US-R031, US-R032, US-R033, US-R034, US-R035, US-R036, US-R037, US-R038, US-R040, US-R041, US-R043, US-R044, US-R045, US-R046, US-R047, US-R048, US-R049, US-R050, US-R051, US-R052, US-R053, US-R054, US-R055, US-R056, US-R058, US-R060, US-R061, US-R062, US-R063, US-R064, US-R065, US-R066, US-R067, US-R068, US-R069, US-R070, US-R071, US-R072, US-R073, US-R074, US-R075, US-R080.
+Stories (54): US-R012, US-R013, US-R020, US-R021, US-R022, US-R024, US-R025, US-R026, US-R027, US-R028, US-R029, US-R030, US-R031, US-R032, US-R033, US-R034, US-R035, US-R036, US-R037, US-R038, US-R040, US-R041, US-R043, US-R044, US-R045, US-R046, US-R047, US-R048, US-R049, US-R050, US-R051, US-R052, US-R053, US-R054, US-R055, US-R056, US-R058, US-R060, US-R061, US-R062, US-R063, US-R064, US-R065, US-R066, US-R067, US-R068, US-R069, US-R070, US-R071, US-R072, US-R073, US-R074, US-R075, US-R080. The link to the import in the New project dialog comes with M13 (US-R350), and the pointer to Activity on the members page with M11 (US-R340).
 
 ## M2 — resotone 2: Accounts and sign-in
 Depends on: 1. Brings `@grundtone/vue` into Studio for the sign-in and account screens (decided 2026-12-19: Grundtone components and the design system in every new screen). Password, email link, invitations accepted with an account, SMTP setting, sign-in rate limits, optional single sign-on.

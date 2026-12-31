@@ -1198,7 +1198,6 @@ As an organisation admin or owner, I want to create a project, so that a new sit
 - An empty project gets the starter components, which its people can change or delete (Integration). Studio opens the new project with Getting started on top (E2E).
 - "Site URL" creates the first preview address, "Production" (assumed); it is the same data as Preview in project settings (Integration). An address without `{token}` gets the path `/preview/{type}/{slug}?token={token}&locale={locale}` (assumed). Locales are language tags such as `da` and `en-GB`, at most 50 (assumed). C-19 answered: as built.
 - "Components from another project" shows a second list to choose the source project, limited to projects I can reach (assumed) (E2E). It copies the components and the lists their fields use, and no documents or files (assumed) (Integration). C-20 answered: as built.
-- "Moving from Storyblok? Import a space" opens the import window (US-R350) (E2E).
 - A slug is defaulted from the name and unique inside the organisation; a deleted project's slug stays reserved (API). Two creators with one slug: one `201`, one `409` (Integration).
 - Single-tenant installations refuse with `409` and the code `single_project` (API). OQ-25 answered: no. The mode means one project, and a second is `409`.
 - A deleted organisation refuses with `409` (API).
@@ -1228,7 +1227,7 @@ Scenario: Name missing
 - Activity: `project.created`.
 - Telemetry and errors: `project.created`; no names or URLs.
 - Background work: no.
-- PR: resotone 1 (minimal form), 5 (dialog), 13 (import link).
+- PR: resotone 1 (minimal form), 5 (dialog).
 
 ### US-R044 - Rename a project
 As a project admin or organisation admin, I want to rename a project and change its address, so that names stay right.
@@ -1354,7 +1353,6 @@ As a project admin, I want to list, add, change and remove the project's members
 - No last-admin guard on a project, because an organisation owner always reaches it (API). OQ-3 answered: implicit, with a visible `via`.
 - OQ-24 answered: no.
 - The Members section of project settings is built on these routes (US-R315) (E2E).
-- The page tells admins where to see who did what (E2E).
 - Each role says what it can do where it is chosen: in the role menu of a member, and in the invitation to the project (Unit).
 
 ```gherkin
