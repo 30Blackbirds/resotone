@@ -240,7 +240,7 @@ whether the server starts at all:
 | `DATABASE_URL` | yes | Postgres DSN. Unset in production the server exits: the in-memory store loses content *and* does not enforce tenant isolation. |
 | `EDITOR_URL` → `RESONANS_EDITOR_URL`, `NUXT_EDITOR_URL` | yes, **https** with mail | Where the editor is, as browsers reach it. Mailed links point there, so with mail on the server exits in production unless it is `https`. |
 | `EDITOR_SESSION_SECRET` → `NUXT_EDITOR_SESSION_SECRET` | yes | Seals the editor's session cookie. At least 32 characters, or the editor refuses every sign-in. |
-| `RESONANS_SMTP_HOST` + `RESONANS_MAIL_FROM` | for mail | Without a mail server Resotone sends none: people sign in with a password only, nobody can create an account or reset a password, and an invitation's link is shown to its sender. Once a host is set, every mail setting must be right or the server exits. See [Accounts and mail](#accounts-and-mail). |
+| `RESONANS_SMTP_HOST` + `RESONANS_MAIL_FROM` | for mail | Without a mail server Resotone sends none: people sign in with a password only, nobody can create an account or reset a password by themselves, and an invitation's link is shown to its sender. The operator makes [the first owner](#the-first-owner-without-mail) and helps after a forgotten password from the command line. Once a host is set, every mail setting must be right or the server exits. See [Accounts and mail](#accounts-and-mail). |
 | `RESONANS_JWT_ISSUER` + `RESONANS_JWKS_URL` | only for single sign-on; both, and **https** | Optional single sign-on. Either one missing and the server exits rather than exposing the editor API to an unauthenticated header. In production both must be `https`, because the JWKS is the trust anchor — over plain http anyone on the path can substitute the signing keys. `RESONANS_ALLOW_INSECURE_JWKS=1` waives it deliberately, and every boot then logs the URL. |
 | `RESONANS_JWT_AUDIENCE` | yes, with the two above | The `aud` your provider puts in Resotone's access tokens. Without it the server exits: it would otherwise accept a token minted for any other service at the same provider. |
 | `RESONANS_TENANT_MODE` + `RESONANS_TENANT_ID` | for one organisation | `single` with a UUID serves one tenant and never reads a tenant claim. Default `multi` reads the tenant from `RESONANS_TENANT_CLAIM` (`org`). |
@@ -621,7 +621,16 @@ it stores users and assigns roles itself. The decisions are in
   they offer to send it again. An answer there is also given before Resotone looks for the
   account, so its time says nothing either.
 - **Without a mail server** a person who forgot their password is asked to contact the
-  administrator, with the support address when there is one.
+  administrator, with the support address when there is one. The operator then makes a link
+  to choose a new one and sends it to them:
+
+  ```bash
+  docker compose run --rm api admin password-link --email <address>
+  ```
+
+  It is the link that **Forgot password** mails: it works once, for an hour, and using it
+  ends every session. Somebody with an app still gives a code. The account must be a
+  confirmed Resotone account; a password of a single sign-on provider is changed there.
 - **Studio's Help menu and colours.** Documentation, What's new and Report a problem
   point at the pages of `RESONANS_SOURCE_URL` when it is a GitHub repository; set
   `RESONANS_DOCS_URL`, `RESONANS_CHANGELOG_URL` or `RESONANS_ISSUES_URL` to move one,
@@ -1015,6 +1024,27 @@ docker compose run --rm api admin org-create --name "Agency" --slug agency --sub
 docker compose run --rm api admin project-create --org agency --name "Site" [--id <tenant-uuid>]
 ```
 
+#### The first owner without mail
+
+With neither mail nor single sign-on nobody can sign up, so the operator invites the first
+owner:
+
+1. Set `EDITOR_URL` to where Studio is, as browsers reach it. The link points there.
+2. Create the organisation: `docker compose run --rm api admin org-create --name "Agency" --slug agency`
+3. Make the link: `docker compose run --rm api admin invite --org agency --email <address> --role owner`
+4. Send it to the person. They open it, choose a name and a password, and are signed in as
+   the owner. From there they create projects and invite others in Studio, which shows them
+   each invitation's link to pass on.
+
+The link works once, for 14 days. If it is lost, run `invite` again with `--replace`: it
+makes a new link, and the earlier one stops working. `--role` also takes `admin` and
+`member`, and the command works the same with a mail server, but never sends a mail.
+
+`invite` and `password-link` print their link in the terminal and nowhere else. Whoever
+holds it can use it, so send it privately. Where Docker sends the output of containers to a
+log service, use `docker compose exec api /app/resotone admin ...` in place of
+`docker compose run --rm api admin ...`: that output stays in your terminal.
+
 **How much can be created.** So that a loop or a hostile caller cannot fill the database, the
 server stops at a number, answers `409` and names the limit. Set your own with these; lowering
 one takes nothing away, it only refuses the next:
@@ -1029,6 +1059,7 @@ one takes nothing away, it only refuses the next:
 `project-create --id` adopts an existing tenant id, which is how content written before
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
+`invite` and `password-link` (see [the first owner without mail](#the-first-owner-without-mail)),
 `access-compare` (see [Upgrading](#upgrading)), `org-rename`, `org-owner`, `org-deleted` (the
 deleted organisations and when they were deleted), `org-restore`, `org-purge`,
 `org-remove-member`, `project-move`

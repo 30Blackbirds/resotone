@@ -26,6 +26,9 @@ type Accounts struct {
 	// EditorURL is Studio's address, where mailed links point
 	// (RESONANS_EDITOR_URL, default PUBLIC_URL).
 	EditorURL string
+	// EditorURLDefaulted is that neither is set, so EditorURL is only right for
+	// a server and a Studio on this machine.
+	EditorURLDefaulted bool
 	// SupportAddress is shown to people who need help (RESONANS_SUPPORT_EMAIL).
 	SupportAddress string
 	// SelfRegistration lets anyone create an account
@@ -112,6 +115,8 @@ func (c *Config) loadAccounts() problems {
 		EditorURL:    getenv("RESONANS_EDITOR_URL", c.PublicURL),
 		SSOName:      getenv("RESONANS_SSO_NAME", "single sign-on"),
 		Limits:       accounts.DefaultLimits,
+
+		EditorURLDefaulted: getenvOptional("RESONANS_EDITOR_URL") == "" && getenvOptional("PUBLIC_URL") == "",
 	}
 	if strings.ContainsAny(a.Installation, "\r\n") || len(a.Installation) > 100 {
 		p.warn("RESONANS_INSTALLATION_NAME", "must be one line of at most 100 characters; using Resotone")

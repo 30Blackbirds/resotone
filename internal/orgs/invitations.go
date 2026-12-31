@@ -111,6 +111,19 @@ func invitationDays(days int) (int, error) {
 	return days, nil
 }
 
+// invitee checks who an invitation is for and as what.
+func invitee(email, orgRole string) (string, OrgRole, error) {
+	email, ok := normalizeEmail(email)
+	if !ok {
+		return "", OrgNone, coded("invalid_email", invalid("email must be one email address"))
+	}
+	role, ok := ParseOrgRole(orgRole)
+	if !ok {
+		return "", OrgNone, invalid("orgRole must be member, admin or owner")
+	}
+	return email, role, nil
+}
+
 // newInvitation stores an invitation to email in org with grants, under the
 // scope the caller set. It refuses an address a member of org already has and
 // an invitation past the organisation's cap, and closes the address's expired
@@ -519,16 +532,12 @@ func (t *txn) myInvitations(email string) ([]Invitation, error) {
 // and only with grants on projects they administer. With in.Replaces it also
 // withdraws that invitation, in the same transaction.
 func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in NewInvitation) (Invitation, error) {
-	email, ok := normalizeEmail(in.Email)
-	if !ok {
-		return Invitation{}, coded("invalid_email", invalid("email must be one email address"))
-	}
 	if in.OrgRole == "" {
 		in.OrgRole = "member"
 	}
-	orgRole, ok := ParseOrgRole(in.OrgRole)
-	if !ok {
-		return Invitation{}, invalid("orgRole must be member, admin or owner")
+	email, orgRole, err := invitee(in.Email, in.OrgRole)
+	if err != nil {
+		return Invitation{}, err
 	}
 	days, err := invitationDays(in.Days)
 	if err != nil {

@@ -1939,8 +1939,8 @@ Scenario: Bad sender
 As a person using an installation without email, I want Studio to say what is not possible, so that I do not wait for a mail that never comes.
 - Password sign-in works with no SMTP (Integration).
 - Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
-- With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line (US-R014) (decided 2026-12-25) (E2E).
-- A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator helps from the command line (US-R014).
+- With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line, with an invitation link to pass on (US-R014, US-R073) (decided 2026-12-25) (E2E, Integration).
+- A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator makes a link to choose a new one on the command line (US-R073) (Integration).
 - The invitation dialog explains the missing mail before anything is made, in the organisation and in a project, and offers no sending. An open invitation in the members tables has **Make a new link** instead of "Send again", and shows the link to pass on (Unit).
 - The state is read from the server's configuration, not guessed from a failed send (Integration).
 

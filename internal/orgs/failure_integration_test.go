@@ -235,6 +235,14 @@ func TestAChangeThatFailsLeavesNothing(t *testing.T) {
 		}), nil, nil},
 		{"operator: rename", op(func() error { _, err := e.store.OperatorRenameOrg(e.ctx, x, "Third", "third"); return err }), nil, nil},
 		{"operator: name an owner", op(func() error { return e.store.OperatorSetOwner(e.ctx, x, id("bo")) }), nil, nil},
+		{"operator: invite", op(func() error {
+			_, err := e.store.OperatorInvite(e.ctx, x, newcomerPerson.Email, "owner", false)
+			return err
+		}), nil, nil},
+		{"operator: invite again", op(func() error {
+			_, err := e.store.OperatorInvite(e.ctx, x, newcomerPerson.Email, "admin", true)
+			return err
+		}), nil, nil},
 		{"operator: create project", op(func() (err error) {
 			made, _, err = e.store.OperatorCreateProject(e.ctx, x, uuid.Nil, testfake.Band(4).Name, "made")
 			return err

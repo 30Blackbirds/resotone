@@ -44,6 +44,29 @@ func TestAccountsDefaults(t *testing.T) {
 	}
 }
 
+// The operator's links are only made when somebody said where Studio is.
+func TestStudiosAddressIsKnownFromEitherSetting(t *testing.T) {
+	for _, c := range []struct {
+		editor, public string
+		defaulted      bool
+	}{
+		{"", "", true},
+		{"", "https://cms.example.test", false},
+		{"https://studio.example.test", "", false},
+	} {
+		accountsEnv(t)
+		t.Setenv("RESONANS_EDITOR_URL", c.editor)
+		t.Setenv("PUBLIC_URL", c.public)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Accounts.EditorURLDefaulted != c.defaulted {
+			t.Errorf("editor %q, public %q: defaulted = %t", c.editor, c.public, cfg.Accounts.EditorURLDefaulted)
+		}
+	}
+}
+
 func TestAccountsSettings(t *testing.T) {
 	accountsEnv(t)
 	dir := t.TempDir()

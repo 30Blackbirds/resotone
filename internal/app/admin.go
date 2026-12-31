@@ -32,7 +32,9 @@ type AdminOptions struct {
 	Org                string // an organisation, by id or slug
 	To                 string // project-move: the target organisation; mail-check: the address
 	Name, Slug, ID     string
-	Email              string // person-remove-app: whose
+	Email              string // invite, password-link, person-remove-app: whose
+	Role               string // invite: in the organisation
+	Replace            bool   // invite: also when the address has an open invitation
 	DryRun, AddMissing bool
 	LastOwner          bool // org-remove-member, person-erase: also the last owner
 }
@@ -158,6 +160,63 @@ func needOrg(o *AdminOptions) error {
 func needProject(o *AdminOptions) error {
 	_, err := adminRun{o: *o}.project()
 	return err
+}
+
+func needEmail(o *AdminOptions) error {
+	if _, ok := users.NormalizeEmail(o.Email); !ok {
+		return errors.New("--email is required: the one address the person signs in with")
+	}
+	return nil
+}
+
+func needOrgRole(o *AdminOptions) error {
+	if _, ok := orgs.ParseOrgRole(o.Role); !ok {
+		return errors.New("--role is required: owner, admin or member")
+	}
+	return nil
+}
+
+// linking is all for a command that prints a link into Studio, which needs to
+// know where Studio is.
+func linking(checks ...func(o *AdminOptions) error) func(*AdminOptions, *config.Config) error {
+	return func(o *AdminOptions, cfg *config.Config) error {
+		if err := all(checks...)(o, cfg); err != nil {
+			return err
+		}
+		if cfg.Accounts.EditorURLDefaulted {
+			return errors.New("RESONANS_EDITOR_URL is not set: the link needs Studio's address, as browsers reach it")
+		}
+		return nil
+	}
+}
+
+// printLink prints a link for the operator to pass on. It goes to the terminal
+// only: whoever reads a log must not be able to use it.
+func printLink(out io.Writer, link, lasts string, expires time.Time) error {
+	_, err := fmt.Fprintf(out, "%s\nIt works once, for %s: until %s. Whoever holds the link can use it, so give it only to the person it is for.\n",
+		link, lasts, expires.UTC().Format(time.RFC3339))
+	return err
+}
+
+// invite prints the link of a new invitation, which makes its holder an
+// account and a member of the organisation.
+func invite(ctx context.Context, r adminRun, org uuid.UUID) error {
+	in, err := r.s.OperatorInvite(ctx, org, r.o.Email, r.o.Role, r.o.Replace)
+	if err != nil {
+		return err
+	}
+	r.log.Info("invitation_created_by_operator", "org", org, "invitation", in.ID, "role", in.OrgRole)
+	return printLink(r.out, r.s.InvitationURL(in.Link), fmt.Sprintf("%d days", orgs.DefaultInvitationDays), in.ExpiresAt)
+}
+
+// passwordLink prints a link to choose a new password.
+func passwordLink(ctx context.Context, r adminRun) error {
+	l, err := r.s.OperatorPasswordLink(ctx, r.o.Email)
+	if err != nil {
+		return err
+	}
+	r.log.Info("password_link_created_by_operator", "person", l.Person)
+	return printLink(r.out, l.URL, "1 hour", l.Expires)
 }
 
 // all runs checks in order and stops at the first that fails.
@@ -315,6 +374,7 @@ var adminCommands = []adminCommand{
 		r.log.Info("organisation_owner_set", "org", org)
 		return nil
 	})},
+	{"invite", linking(needOrg, needEmail, needOrgRole), inOrg(invite)},
 	{"org-deleted", all(), listDeletedOrganisations},
 	{"org-restore", all(needOrg), inOrg(func(ctx context.Context, r adminRun, org uuid.UUID) error {
 		changed, err := r.s.OperatorRestoreOrg(ctx, org)
@@ -424,12 +484,8 @@ var adminCommands = []adminCommand{
 		}
 		return nil
 	}},
-	{"person-remove-app", all(func(o *AdminOptions) error {
-		if strings.TrimSpace(o.Email) == "" {
-			return errors.New("--email is required: the address the person signs in with")
-		}
-		return nil
-	}), func(ctx context.Context, r adminRun) error {
+	{"password-link", linking(needEmail), passwordLink},
+	{"person-remove-app", all(needEmail), func(ctx context.Context, r adminRun) error {
 		person, err := r.s.OperatorRemoveApp(ctx, r.o.Email)
 		if err != nil {
 			return err
@@ -525,6 +581,8 @@ type operator interface {
 	OperatorCreateOrg(ctx context.Context, name, slug string, owner *auth.Identity) (uuid.UUID, bool, error)
 	OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug string) (bool, error)
 	OperatorSetOwner(ctx context.Context, org uuid.UUID, id auth.Identity) error
+	OperatorInvite(ctx context.Context, org uuid.UUID, email, role string, replace bool) (orgs.Invitation, error)
+	InvitationURL(token string) string
 	OperatorDeletedOrganisations(ctx context.Context) ([]orgs.Organisation, error)
 	OperatorRestoreOrg(ctx context.Context, org uuid.UUID) (bool, error)
 	OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer, sub string, lastOwner bool) error
@@ -536,6 +594,7 @@ type operator interface {
 	OperatorPurgeOrganisation(ctx context.Context, org uuid.UUID) (orgs.OrgPurged, error)
 	OperatorCompareAccess(ctx context.Context) (orgs.AccessComparison, error)
 	OperatorErasePerson(ctx context.Context, issuer, sub string, lastOwner bool) (orgs.Erasure, error)
+	OperatorPasswordLink(ctx context.Context, email string) (accounts.OperatorLink, error)
 	OperatorRemoveApp(ctx context.Context, email string) (uuid.UUID, error)
 	OperatorCheckMail(ctx context.Context, via mail.Sender, to string) error
 }

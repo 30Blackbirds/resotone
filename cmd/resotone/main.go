@@ -151,7 +151,9 @@ func runAdmin(args []string) int {
 	fs.StringVar(&o.Name, "name", "", "display name")
 	fs.StringVar(&o.Slug, "slug", "", "address (slug)")
 	fs.StringVar(&o.ID, "id", "", "project-create: adopt this id (an existing tenant id)")
-	fs.StringVar(&o.Email, "email", "", "person-remove-app: the address the person signs in with")
+	fs.StringVar(&o.Email, "email", "", "invite, password-link, person-remove-app: the address the person signs in with")
+	fs.StringVar(&o.Role, "role", "", "invite: owner, admin or member")
+	fs.BoolVar(&o.Replace, "replace", false, "invite: take the place of an open invitation to the address")
 	fs.BoolVar(&o.DryRun, "dry-run", false, "project-move: describe the move only")
 	fs.BoolVar(&o.AddMissing, "add-missing-members", false, "project-move: make project members who are not in the target organisation members there")
 	fs.BoolVar(&o.LastOwner, "last-owner", false, "org-remove-member, person-erase: remove the person even if they are the last owner")
@@ -219,6 +221,11 @@ Usage:
   resotone admin org-rename --org ID|SLUG [--name NAME] [--slug SLUG]
   resotone admin org-owner --org ID|SLUG --sub SUB [--issuer URL]
                         make a person an owner (an organisation without one)
+  resotone admin invite --org ID|SLUG --email ADDRESS --role owner|admin|member [--replace]
+                        print a link, for you to send, that makes the person an
+                        account and a member: the first owner where there is no
+                        mail. Sends no mail. --replace makes a new link when the
+                        address has an open invitation, and ends the earlier one
   resotone admin org-deleted
                         list the deleted organisations
   resotone admin org-restore --org ID|SLUG
@@ -249,6 +256,10 @@ Usage:
                         remove a person everywhere and erase their personal
                         data; refused while they are the last owner of an
                         organisation, unless --last-owner is given
+  resotone admin password-link --email ADDRESS
+                        print a link, for you to send, to choose a new password
+                        for a Resotone account; works once, for an hour. Sends
+                        no mail
   resotone admin person-remove-app --email ADDRESS
                         remove the app and the recovery codes of a person who
                         signs in with Resotone's own account and lost both;

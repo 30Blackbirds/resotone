@@ -55,6 +55,9 @@ var (
 	ErrEmailTaken = refusal(http.StatusConflict, "email_taken", "this address cannot be used")
 	// ErrCurrentPassword is a password change with the wrong current password.
 	ErrCurrentPassword = refusal(http.StatusForbidden, "current_password", "the current password is wrong")
+	// ErrUnconfirmed is a password link for an account that could not sign in
+	// with the new password either. Only the operator is told.
+	ErrUnconfirmed = refusal(http.StatusConflict, "unconfirmed", "the address of this account was never confirmed, so a new password would not let its owner sign in")
 	// ErrNotAccount is an account route for a person who signs in elsewhere.
 	ErrNotAccount = refusal(http.StatusConflict, "provider_account", "this account is managed by your sign-in provider")
 )

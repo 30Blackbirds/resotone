@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +127,196 @@ func TestRunWithAccountsWithoutMail(t *testing.T) {
 	}
 	if code, body := fetch(t, http.MethodGet, base+"/api/v1/me", map[string]string{"Authorization": "Bearer " + token}); code != http.StatusOK || !strings.Contains(body, majaPerson.Name) {
 		t.Errorf("signed in, me = %d %s", code, body)
+	}
+}
+
+// adminOutput runs an operator command and returns the link it printed, or "",
+// and its log, which is on the same stdout, one JSON object a line.
+func adminOutput(t *testing.T, cmd string, o AdminOptions) (link, log string, err error) {
+	t.Helper()
+	r, w, perr := os.Pipe()
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	err = Admin(t.Context(), cmd, o)
+	os.Stdout = stdout
+	_ = w.Close()
+	out, perr := io.ReadAll(r)
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		switch {
+		case strings.HasPrefix(line, "{"):
+			log += line + "\n"
+		case strings.HasPrefix(line, "https://"):
+			link = line
+		}
+	}
+	return link, log, err
+}
+
+// US-R014 AC-3 and AC-6, US-R073 AC-8 to AC-10, US-R381 AC-3 and AC-4: on an
+// installation with neither mail nor single sign-on the operator makes the
+// first owner, and helps somebody back in who forgot their password, with
+// links from the command line.
+func TestTheOperatorsLinksWithoutMail(t *testing.T) {
+	ctx := context.Background()
+	base, _ := devEnv(t)
+	pool, scopedDSN := testpg.PoolDSN(t)
+	for k, v := range map[string]string{
+		"DATABASE_URL": scopedDSN, "RESONANS_DEV_AUTH": "", "RESONANS_SMTP_HOST": "", "PUBLIC_URL": base, "LOG_LEVEL": "info",
+		"RESONANS_EDITOR_URL": "https://studio.example.test", "RESONANS_ORG_CREATION": "operator",
+	} {
+		t.Setenv(k, v)
+	}
+	stop := start(t, ctx, base)
+	defer func() { _ = stop() }()
+
+	post := func(path string, body map[string]string, token string) (int, string) {
+		t.Helper()
+		payload, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest(http.MethodPost, base+path, bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	signIn := func(password string) (int, string) {
+		t.Helper()
+		code, body := post("/api/v1/auth/sign-in", map[string]string{"email": majaPerson.Email, "password": password}, "")
+		var out struct{ Token string }
+		_ = json.Unmarshal([]byte(body), &out)
+		return code, out.Token
+	}
+	me := func(token string) (int, string) {
+		t.Helper()
+		return fetch(t, http.MethodGet, base+"/api/v1/me", map[string]string{"Authorization": "Bearer " + token})
+	}
+	// rows is what the database holds of the two kinds of link, as text.
+	rows := func() string {
+		t.Helper()
+		var all string
+		if err := pool.QueryRow(ctx, `select coalesce((select string_agg(i::text, ' ') from resonans_app.org_invitations i), '') ||
+			coalesce((select string_agg(l::text, ' ') from resonans_app.auth_links l), '')`).Scan(&all); err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+	// secretOf is the token of a link that was printed, after checking that it
+	// is in no log line and not in the database.
+	secretOf := func(link, page, log string) string {
+		t.Helper()
+		token, ok := strings.CutPrefix(link, "https://studio.example.test/"+page+"#")
+		if !ok || token == "" {
+			t.Fatalf("no link to /%s was printed", page)
+		}
+		if strings.Contains(log, token) || strings.Contains(log, majaPerson.Email) || !strings.Contains(log, "created_by_operator") {
+			t.Error("the log has the link or the address, or lacks the action")
+		}
+		if strings.Contains(rows(), token) {
+			t.Error("the database holds the link itself")
+		}
+		return token
+	}
+	invite := AdminOptions{Org: agency.Slug, Email: majaPerson.Email, Role: "owner"}
+
+	// Nothing is made for an organisation or an account that is not there.
+	for cmd, o := range map[string]AdminOptions{"invite": invite, "password-link": {Email: majaPerson.Email}} {
+		if link, _, err := adminOutput(t, cmd, o); err == nil || link != "" || rows() != "" {
+			t.Errorf("%s with nothing there = %v", cmd, err)
+		}
+	}
+
+	// The first owner.
+	if _, _, err := adminOutput(t, "org-create", AdminOptions{Name: agency.Name, Slug: agency.Slug}); err != nil {
+		t.Fatal(err)
+	}
+	link, log, err := adminOutput(t, "invite", invite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invitation := secretOf(link, "invite", log)
+	const first, second = "correct horse battery", "a brand new password"
+	account := map[string]string{"name": majaPerson.Name, "password": first, "invitation": invitation}
+	code, body := post("/api/v1/auth/accounts", account, "")
+	var created struct {
+		SignedIn   struct{ Token string }
+		Acceptance struct{ OrgID, OrgRole string }
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil || code != http.StatusCreated || created.Acceptance.OrgRole != "owner" || created.SignedIn.Token == "" {
+		t.Fatalf("an account by the link = %d, %v, role %q", code, err, created.Acceptance.OrgRole)
+	}
+	if code, _ := post("/api/v1/auth/accounts", account, ""); code != http.StatusConflict {
+		t.Errorf("the link a second time = %d, want 409", code)
+	}
+	if code, body := post("/api/v1/organisations/"+created.Acceptance.OrgID+"/projects", map[string]string{"name": "Site"}, created.SignedIn.Token); code != http.StatusCreated {
+		t.Errorf("the first owner makes a project = %d %s", code, body)
+	}
+	if code, _ := signIn(first); code != http.StatusOK {
+		t.Errorf("the first owner signs in = %d", code)
+	}
+
+	// The forgotten password.
+	if link, log, err = adminOutput(t, "password-link", AdminOptions{Email: majaPerson.Email}); err != nil {
+		t.Fatal(err)
+	}
+	reset := map[string]string{"token": secretOf(link, "reset-password", log), "password": second}
+	if code, body := post("/api/v1/auth/password/reset", reset, ""); code >= 300 {
+		t.Fatalf("reset = %d %s", code, body)
+	}
+	if code, _ := post("/api/v1/auth/password/reset", reset, ""); code != http.StatusGone {
+		t.Errorf("the link a second time = %d, want 410", code)
+	}
+	if code, _ := me(created.SignedIn.Token); code != http.StatusUnauthorized {
+		t.Errorf("the session from before = %d, want 401", code)
+	}
+	if code, _ := signIn(first); code != http.StatusUnauthorized {
+		t.Errorf("the old password = %d, want 401", code)
+	}
+	code, session := signIn(second)
+	if code != http.StatusOK {
+		t.Fatalf("the new password = %d", code)
+	}
+	if code, body := me(session); code != http.StatusOK || !strings.Contains(body, agency.Name) {
+		t.Errorf("back in = %d %s", code, body)
+	}
+
+	// With a mail server the commands work the same and send nothing. A link
+	// does not let in somebody who is disabled, as a mailed one does not.
+	t.Setenv("RESONANS_SMTP_HOST", "127.0.0.1")
+	t.Setenv("RESONANS_MAIL_FROM", studioPerson.Email)
+	if _, _, err := adminOutput(t, "invite", AdminOptions{Org: agency.Slug, Email: studioPerson.Email, Role: "admin"}); err != nil {
+		t.Errorf("invite with mail = %v", err)
+	}
+	if _, err := pool.Exec(ctx, `update resonans_app.org_members set status = 'disabled'`); err != nil {
+		t.Fatal(err)
+	}
+	if link, log, err = adminOutput(t, "password-link", AdminOptions{Email: majaPerson.Email}); err != nil {
+		t.Fatalf("password-link with mail = %v", err)
+	}
+	reset["token"] = secretOf(link, "reset-password", log)
+	if code, body := post("/api/v1/auth/password/reset", reset, ""); code >= 300 {
+		t.Errorf("reset while disabled = %d %s", code, body)
+	}
+	if code, _ := signIn(second); code != http.StatusForbidden {
+		t.Errorf("disabled, signing in = %d, want 403", code)
+	}
+	var queued int
+	if err := pool.QueryRow(ctx, `select count(*) from resonans_app.mail_outbox`).Scan(&queued); err != nil || queued != 0 {
+		t.Errorf("%d mails queued, %v", queued, err)
 	}
 }
 
