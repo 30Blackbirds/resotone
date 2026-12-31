@@ -102,7 +102,7 @@ func TestEveryActionHasAnAudience(t *testing.T) {
 		Publishers: `webhook.run webhook.failed`,
 		Developers: `apikey.created apikey.revoked webhook.created webhook.updated webhook.deleted
 			webhook.secret_renewed webhook.retried`,
-		Admins: `project.exported project.duplicated member.invited member.added member.role_changed
+		Admins: `project.exported activity.exported project.duplicated member.invited member.added member.role_changed
 			member.disabled member.enabled member.removed member.left`,
 		OrgAdmins: `organisation.created organisation.renamed organisation.slug_changed organisation.deleted
 			organisation.restored organisation.member_added organisation.member_role_changed

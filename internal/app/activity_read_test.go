@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/csv"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/activity/activitytest"
+	"github.com/30blackbirds/resotone/internal/csvfile"
 	"github.com/30blackbirds/resotone/internal/testfake"
 )
 
@@ -197,6 +199,62 @@ func readActivity(t *testing.T, open func(senders) (*activitytest.Feed, func()),
 			"member=" + uuid.NewString(): 422,
 		} {
 			call("admin", http.MethodGet, "activity?"+query, nil, want)
+		}
+	})
+
+	t.Run("a file of what the filters keep, for an Admin", func(t *testing.T) {
+		file := func(query string) [][]string {
+			t.Helper()
+			text, marked := strings.CutPrefix(string(call("admin", http.MethodGet, "activity.csv?"+query, nil, http.StatusOK).Body), csvfile.ByteOrderMark)
+			rows, err := csv.NewReader(strings.NewReader(text)).ReadAll()
+			if err != nil || !marked || len(rows) == 0 || !slices.Equal(rows[0], activity.CSVHeader) {
+				t.Fatalf("%q = %q, %v", query, text, err)
+			}
+			for _, row := range rows[1:] {
+				if at, err := time.Parse(time.RFC3339, row[0]); err != nil || time.Since(at) > time.Hour || !strings.HasSuffix(row[0], "+00:00") {
+					t.Errorf("%q: the time %q, %v", query, row[0], err)
+				}
+			}
+			return rows[1:]
+		}
+		lines := func(rows [][]string) string {
+			var out []string
+			for _, row := range rows {
+				out = append(out, strings.Join(row[1:], "|"))
+			}
+			return strings.Join(out, "\n")
+		}
+		// The two saves that are one row in the feed are two here.
+		saved := "editor|document.draft_saved|document|" + renamed + "|changed"
+		tours := "|document|" + second + "|scheduled"
+		mine := saved + "\n" + saved + "\neditor|document.created" + tours + "\neditor|document.created|document|" + renamed + "|changed"
+		if got := lines(file("kind=webhooks&cursor=" + (activity.Cursor{At: time.Now().AddDate(0, 0, -1), ID: home}).String())); got != "developer|webhook.updated|webhook|Build|\nThe server|webhook.failed|webhook|Build|500\ndeveloper|webhook.created|webhook|Build|" {
+			t.Errorf("webhooks =\n%s", got)
+		}
+		if got := lines(file("member=" + who["editor"].UserID.String())); got != mine {
+			t.Errorf("the editor's =\n%s\nwant\n%s", got, mine)
+		}
+		if got := lines(file("scope=mine")); !strings.HasPrefix(got, "admin|activity.exported|project|") || strings.Contains(got, "editor|") || !strings.HasSuffix(got, "\nadmin|component.created|component|page|") {
+			t.Errorf("the admin's own =\n%s", got)
+		}
+		if got := file("kind=media"); len(got) != 0 {
+			t.Errorf("nothing of a kind = %v", got)
+		}
+		everything := file("")
+		if len(everything) < 12 {
+			t.Errorf("no filter = %v", everything)
+		}
+		for query, want := range map[string]int{
+			"scope=mentions": 400, "kind=songs": 400, "member=me": 400, "member=" + uuid.NewString(): 422,
+		} {
+			call("admin", http.MethodGet, "activity.csv?"+query, nil, want)
+		}
+		for _, as := range []string{"viewer", "reviewer", "editor", "publisher", "developer", "key"} {
+			call(as, http.MethodGet, "activity.csv", nil, http.StatusForbidden)
+		}
+		// Each file is an entry, and a refusal is none.
+		if n := len(file("kind=settings")); n != len(everything)-11+1 {
+			t.Errorf("%d entries of settings after %d in all", n, len(everything))
 		}
 	})
 

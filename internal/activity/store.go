@@ -27,6 +27,9 @@ type Store interface {
 	// Publishes counts the publishes of a project between each of days and the
 	// next one, so it answers one number fewer than there are days.
 	Publishes(ctx context.Context, project uuid.UUID, days []time.Time) ([]int, error)
+	// Exported writes the entry that somebody took a copy of the entries of a
+	// project. Reading changes nothing, so this entry has no change to be with.
+	Exported(ctx context.Context, project uuid.UUID) error
 }
 
 // PostgresStore is the Store production runs.

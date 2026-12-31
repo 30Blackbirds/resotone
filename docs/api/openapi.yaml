@@ -4877,6 +4877,45 @@ paths:
           description: "`member` is not a member of the project (`unknown_member`)"
         '501':
           description: "Activity is not available"
+  /api/v1/activity.csv:
+    get:
+      summary: "Download what happened in the project as CSV"
+      description: "Admins of the project only. Every entry that is kept and that the filters keep, newest first, as activity.csv: UTF-8 with a byte order mark so that Excel reads it right, and the columns time, person, action, type, name and status. time is ISO 8601 with the offset of the project's time zone. person is the name of the member, `Someone` for a person who is no longer one, or `The server`; `(with an API key)` or `(by schedule)` is added when it was not by hand. name is what the change was made to, by its title today, and empty for a file. status is a page's today (draft, published, changed, scheduled or schedule failed), or what a failed webhook was answered (`no answer` when it was not). Entries that the feed shows as one row are a line each. A cell starting with = + - @, a tab or a carriage return is escaped with an apostrophe. The file is sent as it is read and has no Content-Length; one that fails on the way is broken off, so an incomplete response is not a file. Writes `activity.exported` in Activity."
+      security:
+      - editorJWT: []
+      parameters:
+      - name: scope
+        in: query
+        description: "`mine` keeps what the caller did."
+        schema:
+          type: string
+          enum: [everyone, mine]
+          default: everyone
+      - name: kind
+        in: query
+        description: "Only this kind."
+        schema:
+          type: string
+          enum: [pages, comments, media, components, webhooks, people, settings]
+      - name: member
+        in: query
+        description: "Only what this person did, by id. What was made with their API key and what they planned count."
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: "text/csv"
+        '400':
+          description: "`scope`, `kind` or `member` is not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "The caller is not an Admin of the project, or is an API key"
+        '422':
+          description: "`member` is not a member of the project (`unknown_member`)"
+        '501':
+          description: "Activity is not available"
   /api/v1/activity/summary:
     get:
       summary: "Publishes per day, and how much the project has"

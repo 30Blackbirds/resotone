@@ -188,6 +188,7 @@ var (
 	ProjectPreviewAddressesSet = named[Count](setting("project.preview_addresses_set", Everyone))
 	ProjectApprovalRequiredSet = named[Required](setting("project.approval_required_set", Everyone))
 	ProjectExported            = named[None](setting("project.exported", Admins))
+	ActivityExported           = named[None](setting("activity.exported", Admins))
 	// ProjectDuplicated is an entry of the project that was copied.
 	ProjectDuplicated = named[None](setting("project.duplicated", Admins))
 

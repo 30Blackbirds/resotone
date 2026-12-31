@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -261,26 +263,30 @@ func TestActivityWhenAStoreFails(t *testing.T) {
 		}},
 		"lists":      {" /summary", func(d *Deps) { d.Lists = &lists.Service{Store: failingLists{}} }},
 		"components": {" /summary", func(d *Deps) { d.Components = &components.Service{Store: failingComponents{}} }},
-		"keys":       {"", func(d *Deps) { d.Keys = failingKeys{} }},
-		"webhooks":   {"", func(d *Deps) { d.Webhooks = webhooks.NewService(failingWebhooks{}, nil) }},
-		"activity":   {" /summary", func(d *Deps) { d.Activity = failingActivity{} }},
-		"settings":   {" /summary", func(d *Deps) { d.Settings = failingSettings{} }},
-		"people":     {" /summary", func(d *Deps) { d.UserAdmin = failingUsers{} }},
+		"keys":       {" .csv", func(d *Deps) { d.Keys = failingKeys{} }},
+		"webhooks":   {" .csv", func(d *Deps) { d.Webhooks = webhooks.NewService(failingWebhooks{}, nil) }},
+		"activity":   {" /summary .csv", func(d *Deps) { d.Activity = failingActivity{} }},
+		"settings":   {" /summary .csv", func(d *Deps) { d.Settings = failingSettings{} }},
+		"people":     {" /summary .csv", func(d *Deps) { d.UserAdmin = failingUsers{} }},
 	} {
 		e := newActivityEnv(t)
 		if entry, ok := entries[name]; ok {
 			e.log.Record(context.Background(), entry)
 		}
 		c.fail(&e.deps)
+		n := len(e.log.Rows(e.tid))
 		for _, path := range strings.Split(c.paths, " ") {
 			if w := e.get(anAdmin, path); w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), errStoreDown.Error()) {
 				t.Errorf("%s fails: %q = %d %s", name, path, w.Code, w.Body)
 			}
 		}
+		if len(e.log.Rows(e.tid)) != n {
+			t.Errorf("%s fails: an export that gave nothing is told of", name)
+		}
 	}
 	e := newActivityEnv(t)
 	e.deps.Activity = nil
-	for _, path := range []string{"", "/summary"} {
+	for _, path := range []string{"", "/summary", ".csv"} {
 		if w := e.get(anAdmin, path); w.Code != http.StatusNotImplemented {
 			t.Errorf("without a store, %q = %d", path, w.Code)
 		}
@@ -295,4 +301,117 @@ func (failingActivity) ReadProject(context.Context, activity.Query) (activity.Pa
 
 func (failingActivity) Publishes(context.Context, uuid.UUID, []time.Time) ([]int, error) {
 	return nil, errStoreDown
+}
+
+func (failingActivity) Exported(context.Context, uuid.UUID) error { return errStoreDown }
+
+// secondPage is a store whose second page of entries does something else.
+type secondPage struct {
+	activity.Store
+	reads int
+	then  func(context.Context) error
+}
+
+func (s *secondPage) ReadProject(ctx context.Context, q activity.Query) (activity.Page, error) {
+	if s.reads++; s.reads > 1 {
+		if err := s.then(ctx); err != nil {
+			return activity.Page{}, err
+		}
+	}
+	return s.Store.ReadProject(ctx, q)
+}
+
+// csvServer is the API on a real connection, with more entries than one page.
+func csvServer(t *testing.T, then func(context.Context) error) (e *activityEnv, store *secondPage, logged *bytes.Buffer, srv *httptest.Server) {
+	e, logged = newActivityEnv(t), &bytes.Buffer{}
+	for range 1100 {
+		e.log.Record(context.Background(), activity.TagCreated.In(e.tid, uuid.New(), testfake.Album(0).Title, activity.None{}))
+	}
+	store = &secondPage{Store: e.log, then: then}
+	d := e.deps
+	d.Activity, d.Verifier, d.Logger = store, fixedVerifier{anAdmin}, slog.New(slog.NewTextHandler(logged, nil))
+	srv = httptest.NewServer(NewRouter(d))
+	t.Cleanup(srv.Close)
+	return e, store, logged, srv
+}
+
+// getCSV downloads the file; err is why it ended before its end.
+func getCSV(ctx context.Context, t *testing.T, srv *httptest.Server) (status int, header http.Header, file string, err error) {
+	t.Helper()
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/activity.csv", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer x")
+	res, err := srv.Client().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	return res.StatusCode, res.Header, string(body), err
+}
+
+// US-R346: the file has every entry there was, is saved and not shown, and is
+// told of in Activity and, without names, in the log.
+func TestActivityCSVIsTheWholeFeed(t *testing.T) {
+	var e *activityEnv
+	e, _, logged, srv := csvServer(t, func(context.Context) error {
+		e.log.Record(context.Background(), activity.TagDeleted.In(e.tid, uuid.New(), "meanwhile", activity.Count{}))
+		return nil
+	})
+	status, headers, file, err := getCSV(context.Background(), t, srv)
+	if err != nil || status != http.StatusOK || strings.Count(file, "\n") != 1101 || strings.Contains(file, "meanwhile") {
+		t.Errorf("file = %d, %d lines, %v", status, strings.Count(file, "\n"), err)
+	}
+	for header, want := range map[string]string{
+		"Content-Type": "text/csv; charset=utf-8", "Content-Disposition": "attachment; filename=activity.csv", "Cache-Control": "private, no-store",
+	} {
+		if got := headers.Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+	if n := len(e.feed("kind=settings").Entries); n != 1 {
+		t.Errorf("%d entries of the export, want 1", n)
+	}
+	if text := logged.String(); !strings.Contains(text, "msg=activity.exported") || !strings.Contains(text, "rows=1001-10000") || strings.Contains(text, adminPerson.Name) || strings.Contains(text, testfake.Album(0).Title) {
+		t.Errorf("log = %s", text)
+	}
+}
+
+// Half a file must not look whole: the connection is broken off.
+func TestActivityCSVThatFailsHalfwayIsNoFile(t *testing.T) {
+	_, _, logged, srv := csvServer(t, func(context.Context) error { return errStoreDown })
+	if _, _, file, err := getCSV(context.Background(), t, srv); err == nil {
+		t.Errorf("a file of %d bytes ended as if it were whole", len(file))
+	}
+	if text := logged.String(); !strings.Contains(text, "activity_export_failed") || strings.Contains(text, "msg=activity.exported") {
+		t.Errorf("log = %s", text)
+	}
+}
+
+// Nothing more is read for somebody who has left, and it is no error.
+func TestActivityCSVStopsWhenTheReaderLeaves(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	_, store, logged, srv := csvServer(t, func(serving context.Context) error {
+		leave()
+		<-serving.Done()
+		return serving.Err()
+	})
+	if _, _, _, err := getCSV(ctx, t, srv); !errors.Is(err, context.Canceled) {
+		t.Errorf("reading = %v", err)
+	}
+	srv.Close() // waits for the request to end
+	if store.reads != 2 || logged.Len() != 0 {
+		t.Errorf("%d reads, log = %s", store.reads, logged)
+	}
+}
+
+func TestRowBucket(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 1: "1-100", 100: "1-100", 101: "101-1000", 1000: "101-1000", 1001: "1001-10000", 10_000: "1001-10000", 10_001: "over 10000"} {
+		if got := rowBucket(n); got != want {
+			t.Errorf("%d = %q, want %q", n, got, want)
+		}
+	}
 }

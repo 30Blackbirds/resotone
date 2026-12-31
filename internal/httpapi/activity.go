@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/csvfile"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -27,6 +29,7 @@ func (h *Handlers) activityRoutes() []Route {
 	const viewer = auth.RoleViewer
 	return []Route{
 		{"GET /api/v1/activity", viewer, h.activityFeed},
+		{"GET /api/v1/activity.csv", auth.RoleAdmin, h.activityCSV},
 		{"GET /api/v1/activity/summary", viewer, h.activitySummary},
 		{"GET /api/v1/activity/waiting", viewer, h.waiting},
 	}
@@ -61,20 +64,37 @@ func (h *Handlers) activityFeed(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v := r.URL.Query()
-	q, err := activity.ParseQuery(v, activity.OfProject(tid, actor.Role))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+	q, names, ok := h.activityQuery(w, r, tid, actor)
+	if !ok {
 		return
 	}
-	names, err := h.members(r, tid)
+	page, things, err := h.activityPage(r.Context(), q, tid)
 	if err != nil {
 		h.writeErr(w, err)
 		return
 	}
+	answer := page.Answer(names, things, q.Zone)
+	answer.DaysKept = h.activityDays
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// activityQuery is what a request for the feed asks for, with the members by
+// name. It answers one that asks for what there is not.
+func (h *Handlers) activityQuery(w http.ResponseWriter, r *http.Request, tid uuid.UUID, actor auth.Actor) (q activity.Query, names map[uuid.UUID]string, ok bool) {
+	v := r.URL.Query()
+	q, err := activity.ParseQuery(v, activity.OfProject(tid, actor.Role))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return q, nil, false
+	}
+	names, err = h.members(r, tid)
+	if err != nil {
+		h.writeErr(w, err)
+		return q, nil, false
+	}
 	if _, member := names[q.Person]; q.Person != uuid.Nil && !member {
 		writeJSON(w, http.StatusUnprocessableEntity, codedErr("unknown_member", activity.ErrUnknownMember.Error()))
-		return
+		return q, nil, false
 	}
 	switch v.Get("scope") {
 	case "", "everyone":
@@ -85,25 +105,91 @@ func (h *Handlers) activityFeed(w http.ResponseWriter, r *http.Request) {
 		q.Person = actor.UserID
 	default:
 		writeJSON(w, http.StatusBadRequest, errBody("scope must be everyone or mine"))
-		return
+		return q, nil, false
 	}
 	if q.Zone, err = settings.Zone(r.Context(), h.settings, tid); err != nil {
 		h.writeErr(w, err)
+		return q, nil, false
+	}
+	return q, names, true
+}
+
+// activityPage is a page of entries, with what is known today of their targets.
+func (h *Handlers) activityPage(ctx context.Context, q activity.Query, tid uuid.UUID) (activity.Page, activity.Things, error) {
+	page, err := h.activity.ReadProject(ctx, q)
+	if err != nil {
+		return page, nil, err
+	}
+	things, err := h.things(ctx, tid, page.Targets())
+	return page, things, err
+}
+
+// activityCSV is every entry the filters of the feed keep, newest first, as a
+// file (US-R346).
+//
+// It is read and sent a page at a time, so its size costs time and not memory,
+// and a slow reader holds no connection to the database. The cursor keeps each
+// entry in it once, whatever is written meanwhile. A store that fails before
+// the first row is an ordinary error; after it, the connection is broken off,
+// as a file that ends early would look whole.
+func (h *Handlers) activityCSV(w http.ResponseWriter, r *http.Request) {
+	tid, actor, ok := h.activityReader(w, r)
+	if !ok {
 		return
 	}
-	page, err := h.activity.ReadProject(r.Context(), q)
+	q, names, ok := h.activityQuery(w, r, tid, actor)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	q.Each, q.Before = true, nil
+	page, things, err := h.activityPage(ctx, q, tid)
+	if err == nil {
+		err = h.activity.Exported(ctx, tid)
+	}
 	if err != nil {
 		h.writeErr(w, err)
 		return
 	}
-	things, err := h.things(r.Context(), tid, page.Targets())
+	attachment(w, csvfile.ContentType, "activity.csv")
+	out, err := csvfile.NewWriter(w, activity.CSVHeader...)
 	if err != nil {
-		h.writeErr(w, err)
-		return
+		return // whoever asked has left
 	}
-	answer := page.Answer(names, things, q.Zone)
-	answer.DaysKept = h.activityDays
-	writeJSON(w, http.StatusOK, answer)
+	for rows := 0; ; {
+		if errors.Join(page.WriteCSV(out, names, things, q.Zone), out.Flush()) != nil {
+			return
+		}
+		rows += len(page.Rows)
+		if q.Before = page.Next; q.Before == nil {
+			h.auditEvent(r, "activity.exported", tid, "rows", rowBucket(rows))
+			return
+		}
+		if page, things, err = h.activityPage(ctx, q, tid); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			if h.log != nil {
+				h.log.Error("activity_export_failed", "err", err)
+			}
+			panic(http.ErrAbortHandler)
+		}
+	}
+}
+
+// rowBucket is about how many rows a file has.
+func rowBucket(n int) string {
+	switch {
+	case n == 0:
+		return "0"
+	case n <= 100:
+		return "1-100"
+	case n <= 1000:
+		return "101-1000"
+	case n <= 10_000:
+		return "1001-10000"
+	}
+	return "over 10000"
 }
 
 // things looks up the targets of a page of the feed, with at most one read for
