@@ -155,8 +155,8 @@ func TestScrubLogs(t *testing.T) {
 
 // US-R336 AC-10: an API key is masked wherever text leaves the process: a log
 // line, a span and an error report.
-func TestAPIKeysAreMaskedEverywhere(t *testing.T) {
-	for _, prefix := range []string{"rsk_", "rk_pub_", "rk_prv_"} {
+func TestKeysAndWebhookSecretsAreMaskedEverywhere(t *testing.T) {
+	for _, prefix := range []string{"rsk_", "rk_pub_", "rk_prv_", "rws_"} {
 		body := strings.Repeat("ab12", 8)
 		for _, key := range []string{prefix + body, prefix + body + "_" + body + "_" + strings.Repeat("Zz-_", 10)} {
 			text := "call with " + key + " failed"
