@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { clearRequests, dialogText, manageComponents, refuse, request, stubManage, writes, answer } from '~/test/manage'
 import { activity } from '~/test/activity'
-import { plugins, resetNuxt, route, router, stubNuxt } from '~/test/nuxt'
+import { accounts, plugins, resetNuxt, route, router, stubNuxt } from '~/test/nuxt'
 import type { OrgInvitation, OrgMember, OrgMemberList } from '~/composables/useResonans'
 import type { WorkspaceOrg } from '~/utils/workspace'
 import { band, organisation, person } from '../../test/fake'
@@ -220,6 +220,21 @@ describe('the invited', () => {
     expect(page.get('.gt-copy-box__value').text()).toBe(link)
     expect(button('Send again')!.disabled).toBe(false)
     expect(button('Withdraw')).toBeDefined()
+  })
+
+  it('are given a new link to pass on where no email can be sent, and one that ran out is renewed (US-R381 AC-5)', async () => {
+    accounts.value = { email: false }
+    const link = 'https://cms.example.com/invite#token'
+    api.listInvitations.mockResolvedValue([invitation('pending'), invitation('expired', { id: 'i0', email: person(4).email })])
+    await open()
+    expect(button('Send again')).toBeUndefined()
+    expect(button('Renew')).toBeDefined()
+    api.createInvitation.mockResolvedValue({ ...invitation('pending', { id: 'i2' }), mailed: false, link })
+    await press('Make a new link')
+    expect(api.createInvitation).toHaveBeenCalledWith('o1', expect.objectContaining({ email: INVITED.email, replaces: 'i1' }))
+    expect(page.text()).toContain(`No email was sent. Send this link to ${INVITED.email}:`)
+    expect(page.get('.gt-copy-box__value').text()).toBe(link)
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it.each([
