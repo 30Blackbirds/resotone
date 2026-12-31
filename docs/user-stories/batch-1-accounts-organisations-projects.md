@@ -582,7 +582,7 @@ As a signed-in person, I want to create an organisation, so that I can hold proj
 - A bad character or a taken address is shown under the field; two people creating the same address at once: one succeeds, the other gets a "taken" error and may retry (API, Integration).
 - Creating an organisation creates no project and ships no content types (API).
 - It is reachable from the organisation menu, "New" in the menu bar, and the command palette (E2E).
-- [CLARIFY OQ-13: are slugs needed in PR 1? Recommendation: "Yes (Studio URLs in PR 5); project unique per org, organisation per installation, reserved after change/delete."]
+- OQ-13 answered: yes. A project's is unique in its organisation, an organisation's on the installation, and both stay reserved after a change or a deletion.
 - While the dialog saves it cannot be closed, so the invitation links it gets are always shown (Unit).
 
 ```gherkin
@@ -615,7 +615,7 @@ As an installation operator, I want to decide whether any signed-in person or on
 - A setting (`RESONANS_ORG_CREATION`) is `open` by default; with `operator` only the command line creates organisations (API, Integration).
 - With `operator`, "New organisation" is hidden in the menus and the API answers `403` (E2E, API).
 - The empty state of US-R020 then says to ask the administrator (E2E).
-- [CLARIFY OQ-1: who may create organisations: any signed-in person or only the operator? Recommendation: "Setting `RESONANS_ORG_CREATION`, default `open`."]
+- OQ-1 answered: the setting `RESONANS_ORG_CREATION`, `open` by default.
 
 ```gherkin
 Scenario: Limited installation
@@ -663,7 +663,7 @@ Scenario: Switch
 As an organisation member, I want to read my organisations and one organisation's summary, so that Studio can show them.
 - The list shows my organisations with my role, paginated; an empty list is a normal answer (API).
 - Reading one returns name, slug, my role, project count and member count (API).
-- A person who is not a member, or an organisation that is deleted, gets the same `404` as for one that does not exist; the operator still sees deleted ones (API).
+- A person who is not a member, or an organisation that is deleted, gets the same `404` as for one that does not exist; the operator still sees deleted ones, with `resotone admin org-deleted` (API, Integration).
 - Project count and member count follow what I may see: a `member` gets the count only (US-R027) (API).
 
 ```gherkin
@@ -717,7 +717,7 @@ As an organisation owner, I want to delete an organisation that has no projects,
 - Refused with `409` while the organisation has any project that is not purged, live or soft-deleted: delete or move them first (API, Integration).
 - On success the organisation is soft-deleted: it vanishes from every list, members get `404`, memberships and invitations are kept for the retention period, and open invitations stop redeeming (Integration).
 - A project created or moved in at the same moment fails with "organisation is deleted"; the organisation row lock decides (Integration).
-- Restore: by the operator, or by an owner within the retention period. [CLARIFY OQ-9: retention and who purges. Recommendation: "Soft delete; 30-day retention; purge by operator CLI."]
+- Restore: by the operator, or by an owner within the retention period. OQ-9 answered: soft delete. The server purges after `RESONANS_BIN_RETENTION_DAYS`, and the operator can do it sooner.
 - The deleted address stays reserved (API).
 
 ```gherkin
@@ -744,9 +744,9 @@ Scenario: Delete an empty organisation
 ### US-R027 - See the organisation's members
 As an organisation admin or owner, I want to see who is in the organisation, so that I can manage access.
 - The page "<organisation> members" has a table with Name, Email, "Role in organisation" (Owner, Admin, Member) and Projects (for example "All" or "<project>, editor") (E2E).
-- It also shows status, last sign-in, and `source` of the membership (manual, invitation, claim) (API). [CLARIFY OQ-14: claim to organisation membership mapping. Recommendation: "Later; give membership rows a `source` column now so it fits."]
+- It also shows status, last sign-in, and `source` of the membership (manual, invitation, claim) (API). OQ-14 answered: later. Membership rows have a `source` column for it.
 - Invited people show with a dashed "?" and the word "Invited" (E2E).
-- An ordinary `member` sees only a count, not names or emails (E2E, API). [CLARIFY OQ-10: may an organisation member see the other members? Recommendation: "No, only a count."]
+- An ordinary `member` sees only a count, not names or emails (E2E, API). OQ-10 answered: no, only a count.
 - The response holds personal data: `Cache-Control: no-store`, admins only (API).
 - The page note that "sign-in goes through any OpenID Connect provider" is out of date and is not shown; the page says a member's project role is set in project settings (E2E).
 - The page is shown outside a project, from the menu bar "Members" (E2E).
@@ -778,7 +778,7 @@ Scenario: An admin sees the table
 As an ordinary member of an organisation or project, I want to see the names of its owners and admins, so that I know whom to ask for access.
 - Any organisation member, and any project member through the project, gets the display names of the organisation's active owners and admins, with no email and no role history (API, E2E).
 - Studio shows the names where a "no access" or "role too low" message appears (E2E).
-- [CLARIFY OQ-28: may ordinary members see emails of owners and admins, or names only? Recommendation: "Names only."]
+- OQ-28 answered: names only.
 
 ```gherkin
 Scenario: Viewer needs more access
@@ -798,7 +798,7 @@ Scenario: Viewer needs more access
 
 ### US-R029 - Add an existing person to the organisation
 As an organisation admin or owner, I want to add someone I can already see, so that they join without an invitation.
-- The person must be someone I can already see (they share an organisation or project with me); there is no email search over the installation (API).
+- The person must be someone I can already see (they are in an organisation where I am an active owner or admin, and which is not deleted); there is no email search over the installation (API, Integration).
 - The role is `owner`, `admin` or `member`, never above my own; admins add members and admins, owners add any (API).
 - The target must be active: not erased, and not disabled in this organisation (`409`; enable them instead) (API).
 - Adding someone who is already a member with the same role answers `200` unchanged; with another role `409 already a member; change the role instead` (API).
@@ -856,7 +856,7 @@ As an organisation admin or owner, or as a member myself, I want to remove a per
 - One transaction removes the organisation membership and every project membership the person has in this organisation's projects (API, Integration).
 - Anyone may remove themselves ("leave"), unless they are the last active owner (`409 last owner`) (API).
 - An admin removing an owner gets `403` (API).
-- The response lists what the removal did not do: documents and versions keep their author id, API keys they created keep working and show "former member", webhooks they configured keep running, invitations they created stay valid (API, E2E). [CLARIFY OQ-18: open invitations created by a removed member. Recommendation: "Keep; they record an admin's decision."]
+- The response lists what the removal did not do: documents and versions keep their author id, API keys they created keep working and show "former member", webhooks they configured keep running, invitations they created stay valid (API, E2E). OQ-18 answered: they are kept; they record an admin's decision.
 - A person's current session gets `404` on that organisation's projects at the next request, and Studio returns to the picker (E2E).
 - The organisation's open invitations to the person are withdrawn in the same transaction, also when they leave by themselves or become a member in another way (added directly, by a move or by the operator); those of other organisations are untouched (Integration).
 - The confirmation dialog says what the person loses, that open invitations to them are withdrawn, and what is kept (E2E).
@@ -890,7 +890,7 @@ As an organisation admin or owner, I want to disable and enable a member, so tha
 - A disabled owner does not count as an active owner: disabling the last active owner is `409 last owner` (API).
 - Enabling restores the access they had (API).
 - The disabled person sees that the account is disabled in this organisation, and still sees the others (E2E).
-- [CLARIFY OQ-4: disabled per person, organisation or membership? Recommendation: "Per membership; `people.status` only for erasure."]
+- OQ-4 answered: per membership. `people.status` is only for erasure.
 
 ```gherkin
 Scenario: Disabled in one organisation only
@@ -939,7 +939,7 @@ As an organisation or project admin, I want to remove a person from my scope, an
 - An admin's "erase" in a project or organisation only removes the membership(s) in that scope (API).
 - The personal data is erased (pseudonymised: name and email cleared, disabled, kept row) only if the person then has no membership anywhere; otherwise the answer says the membership was removed and the personal data was not erased (API, Integration).
 - Erasing the last active owner is refused (US-R033) (API).
-- The person's own right to erasure, and an operator erasing across the installation, go through the command line (US-R073) (Integration). [CLARIFY OQ-19: who may erase a person and is the operator the controller? Recommendation: "Scope-limited removal by admins; full erasure only person/operator."]
+- The person's own right to erasure, and an operator erasing across the installation, go through the command line (US-R073) (Integration). OQ-19 answered: an admin removes a person from their own scope. Only the person and the operator erase in full.
 - The data export for a person shows only the profile and role in the caller's scope, not memberships elsewhere (API).
 
 ```gherkin
@@ -972,8 +972,8 @@ As an organisation admin or owner, I want to invite a person by email, with a ro
 - At most 200 open invitations per organisation, else `409` naming the cap (API).
 - The row shows "Invited"; the invitation email is sent when the installation can send mail (US-R014) (E2E, Integration).
 - Compatibility: `POST /api/v1/invitations {email, role}` creates the same thing with one grant (API).
-- [CLARIFY OQ-6: one project grant per invitation or many? Recommendation: "Many (grants table)."]
-- [CLARIFY OQ-22: invitation to an email that already has an account. Recommendation: "Auto for a person with no memberships, explicit otherwise."]
+- OQ-6 answered: many, in a grants table.
+- OQ-22 answered: accepted by itself for a person with no memberships, explicitly by everybody else.
 - An address gets as many invitation mails an hour as the mail limit allows (US-R004), counted apart from the links a person asks for. Over it the invitation is still made, no mail is sent, and the inviter gets the link to pass on (assumed) (API).
 
 ```gherkin
@@ -1029,12 +1029,12 @@ Scenario: Withdraw
 
 ### US-R037 - Redeem an invitation after sign-in
 As an invited person, I want my invitation to join me to the organisation with the right access, once, and never by someone else, so that access is correct and safe.
-- Matching uses only my provider-verified email (access token `email_verified`, else the provider's user-information call); an unverified address never matches (OQ-27) (Integration). [CLARIFY OQ-27: should "my invitations" be reachable by a person the provider has not verified an email for? Recommendation: "No (verified only)."]
+- Matching uses only my provider-verified email (access token `email_verified`, else the provider's user-information call); an unverified address never matches (OQ-27) (Integration). OQ-27 answered: no, verified addresses only.
 - A person with no membership anywhere has all matching open invitations accepted automatically; a person who already has memberships sees them in "pending invitations" and accepts or declines explicitly (API, E2E).
 - Accepting is one transaction: lock person, lock invitation, recheck unexpired, unrevoked, organisation live, address still mine; then add the organisation membership and each grant whose project is still live and in that organisation; mark accepted (Integration).
 - Grants for a project deleted or moved before acceptance are skipped and reported; the organisation membership is still granted (Integration).
 - An organisation deleted before acceptance grants nothing (`404` or `409`) (Integration).
-- Accepting raises a role, never lowers it; a higher existing role is kept (Integration). [CLARIFY OQ-23: raise-only or exact? Recommendation: "Raise-only."]
+- Accepting raises a role, never lowers it; a higher existing role is kept (Integration). OQ-23 answered: raise-only.
 - Expired, withdrawn, already accepted (by another person with the same address) and mismatching-address invitations grant nothing; a typo address stays pending until expiry, silently (API).
 - Two requests accepting at once: one wins, the other finds it used (Integration).
 - A disabled or erased person redeems nothing (API).
@@ -1072,9 +1072,9 @@ Scenario: Unverified address
 
 ### US-R038 - Caps stop runaway creation
 As an installation operator, I want limits on how much can be created, so that a loop or a hostile caller cannot fill the database.
-- Proposed defaults, each a setting of the installation (`RESONANS_MAX_*`): organisations created per person 20, projects per organisation 200, open invitations per organisation 200, active API keys per project 100. Lowering one takes nothing away; members per organisation not capped (API).
+- Defaults, each a setting of the installation (`RESONANS_MAX_*`): organisations a person belongs to 20, projects per organisation 200, open invitations per organisation 200, active API keys per project 100. Lowering one takes nothing away; members per organisation not capped (API).
 - Over a cap the request is `409` and the message names the cap (API).
-- [CLARIFY C-17: the numbers are proposals in the use case; confirm or change them.]
+- C-17 answered: the defaults stay as built, and each is a setting.
 
 ```gherkin
 Scenario: Project cap
@@ -1132,9 +1132,9 @@ Scenario: Search
 As a project member, I want to open a project, so that I can work in its editor.
 - A click on a project card opens the editor on the site's home page; the menu bar then shows organisation, project and the project sections (E2E).
 - Every project request carries the chosen project id in a header (`X-Resotone-Project`); the browser never holds the token (API, E2E).
-- Resolution order: an API key uses its own project and ignores the header; single-tenant mode uses its fixed project and ignores the header; otherwise the header names the project; with no header the token's tenant claim is the fallback (API, Integration). [CLARIFY OQ-17: organisation claims from providers that issue several. Recommendation: "Header wins when the person has a role there; claim only as fallback."]
+- Resolution order: an API key uses its own project and ignores the header; single-tenant mode uses its fixed project and ignores the header; otherwise the header names the project; with no header the token's tenant claim is the fallback (API, Integration). OQ-17 answered: the header wins when the person has a role there; the claim is only the fallback.
 - The effective role is the explicit project role, else the implicit one from the organisation (US-R050), else the claim role only when claim grants are on and the project is the claim's own project (US-R055); never anything the client sent (API).
-- A header that is not a uuid is `400`; an unknown, deleted or no-role project is the same `404 unknown project` (API). [CLARIFY OQ-8: non-member 404 vs 403. Recommendation: "`404` for the header path, existing `403` for the claim path; document the asymmetry."]
+- A header that is not a uuid is `400`; an unknown, deleted or no-role project is the same `404 unknown project` (API). OQ-8 answered: `404` when the header names the project, `403` when only the claim does.
 - A disabled membership is `403 account disabled`, also when the person's membership in the project's organisation is disabled (API).
 - A project with no home page yet shows an empty state that points to "New document" and Getting started; who may not write content sees Getting started alone (Unit).
 - "Home page" in Settings is the document the project opens on, chosen by a Developer or above; without one it is the oldest page with the slug `home`, and without either the empty state (API, Unit).
@@ -1195,12 +1195,12 @@ As an organisation admin or owner, I want to create a project, so that a new sit
 - A new id is minted and that id is the tenant id for row-level security; nothing else needs to exist for isolation (API, Integration).
 - The creator also gets an explicit project `admin` membership so they keep access if later demoted at organisation level (API).
 - A client cannot supply an id; only the operator can adopt one (US-R073) (API).
-- No content types are created: Resotone ships none (API, E2E). Studio opens the new project with Getting started on top (E2E).
-- "Site URL" creates the first preview address, "Production" (assumed); it is the same data as Preview in project settings (Integration). An address without `{token}` gets the path `/preview/{type}/{slug}?token={token}&locale={locale}` (assumed). Locales are language tags such as `da` and `en-GB`, at most 50 (assumed). [CLARIFY C-19: confirm.]
-- "Components from another project" shows a second list to choose the source project, limited to projects I can reach (assumed) (E2E). It copies the components and the lists their fields use, and no documents or files (assumed) (Integration). [CLARIFY C-20: confirm.]
+- An empty project gets the starter components, which its people can change or delete (Integration). Studio opens the new project with Getting started on top (E2E).
+- "Site URL" creates the first preview address, "Production" (assumed); it is the same data as Preview in project settings (Integration). An address without `{token}` gets the path `/preview/{type}/{slug}?token={token}&locale={locale}` (assumed). Locales are language tags such as `da` and `en-GB`, at most 50 (assumed). C-19 answered: as built.
+- "Components from another project" shows a second list to choose the source project, limited to projects I can reach (assumed) (E2E). It copies the components and the lists their fields use, and no documents or files (assumed) (Integration). C-20 answered: as built.
 - "Moving from Storyblok? Import a space" opens the import window (US-R350) (E2E).
 - A slug is defaulted from the name and unique inside the organisation; a deleted project's slug stays reserved (API). Two creators with one slug: one `201`, one `409` (Integration).
-- Single-tenant installations refuse with `409 single-project installation` (API). [CLARIFY OQ-25: single-tenant mode, more than one project? Recommendation: "No (`409`); the mode means one tenant."]
+- Single-tenant installations refuse with `409` and the code `single_project` (API). OQ-25 answered: no. The mode means one project, and a second is `409`.
 - A deleted organisation refuses with `409` (API).
 - `member` and below cannot create; the button is not shown (E2E).
 
@@ -1209,7 +1209,7 @@ Scenario: Create
   Given I am an admin of "Musikskolen Gasolin'"
   When I open "New project", type "Kobber Natbus", locales "da, en" and press "Create project"
   Then the new project opens with Getting started on top
-  And it has no components
+  And it has the starter components
 
 Scenario: Single-project installation
   Given the installation runs in single-tenant mode
@@ -1236,7 +1236,7 @@ As a project admin or organisation admin, I want to rename a project and change 
 - The old address stays reserved; the project id never changes, so keys, webhooks, delivery headers, storage and preview tokens are unaffected (Integration).
 - An entity tag gives `412` for a stale edit; otherwise last write wins (API).
 - Errors: `400`, `403`, `404`, `409` (API).
-- A site that identifies its project by address instead of id would break; no code in Resotone does (not measured for clients). [CLARIFY C-21: confirm that no known client addresses a project by anything but its id.]
+- A site that identifies its project by address instead of id would break; no code in Resotone does (not measured for clients). C-21 answered: none is known.
 
 ```gherkin
 Scenario: Rename keeps the key working
@@ -1316,10 +1316,10 @@ As an owner of two organisations, I want to move a project between them, so that
 - Allowed to an owner of both organisations, or the operator (API).
 - One transaction changes the organisation under the lock of both organisations' rows and the project's; the project id, content, keys, webhooks, storage, preview and delivery URLs are unchanged (Integration).
 - What changes is access: owners and admins of the old organisation lose implicit project admin; those of the new organisation gain it. A dry run (`dryRun=true`) lists "gains" and "loses" before confirming (API, E2E).
-- Explicit project members who are not members of the target organisation make the move `409` with a count unless "add missing members" is chosen, which adds them as `member` only (API). [CLARIFY OQ-20: block, add as `member`, or drop? Recommendation: "Block with count, `addMissingMembers=true` to add as `member`."]
-- The confirmation says that the new organisation's admins get access to the project's settings, webhooks and keys, and that the old organisation's admins lose it (E2E). [CLARIFY OQ-21: are keys and webhooks confirmed again on a move?]
+- Explicit project members who are not members of the target organisation make the move `409` with a count unless "add missing members" is chosen, which adds them as `member` only (API). OQ-20 answered: blocked with a count; `addMissingMembers=true` adds them as `member`.
+- The confirmation says that the new organisation's admins get access to the project's settings, webhooks and keys, and that the old organisation's admins lose it (E2E). OQ-21 answered: no. The confirmation says what follows for them.
 - A key's creator who is not in the new organisation shows as "former member" (API).
-- Errors: `403` not owner of both, `404`, `409` address taken in target (another can be sent as `slug`), target organisation deleted, single-tenant mode (API).
+- Errors: `403` not owner of both, `404`, `409` address taken in target (another can be sent as `slug`), single-tenant mode (`single_project`) (API). A deleted target is `404` like one that does not exist; it is `409` when it is deleted during the move, and for the operator (Integration).
 - Nobody can reach the project differently before the transaction commits; it is never half in either organisation (Integration).
 - A member added by the move is disabled in the target organisation if they were in the old one, and the preview marks who is (Integration, Unit).
 - When the address is taken, or members come to be missing, after the preview, the dialog shows what must be answered now and keeps what was typed (Unit).
@@ -1351,8 +1351,8 @@ As a project admin, I want to list, add, change and remove the project's members
 - The person must already be a member of the project's organisation (`409 not an organisation member`); add them there first (API).
 - Roles are `viewer`, `reviewer`, `editor`, `publisher`, `developer`, `admin`; never above the caller's own; a `developer` cannot grant (API).
 - Removing drops the project membership only; a person who has only implicit access has no row, so the answer is `409 access comes from the organisation role; change that instead` (API).
-- No last-admin guard on a project, because an organisation owner always reaches it (API). [CLARIFY OQ-3: implicit project admin for org owners/admins or only explicit rows? Recommendation: "Implicit with a visible `via`." If decided "explicit only", the last-admin guard of the old model returns.]
-- [CLARIFY OQ-24: guests, a project role for someone who is not an organisation member. Recommendation: "No in PR 1 (one list of who is in); likely wanted later, add `guest` org role then."]
+- No last-admin guard on a project, because an organisation owner always reaches it (API). OQ-3 answered: implicit, with a visible `via`.
+- OQ-24 answered: no.
 - The Members section of project settings is built on these routes (US-R315) (E2E).
 - The page tells admins where to see who did what (E2E).
 - Each role says what it can do where it is chosen: in the role menu of a member, and in the invitation to the project (Unit).
@@ -1439,8 +1439,8 @@ As an organisation, I want every action checked against my role on the server on
 - A person who is not a member of an organisation, project or invitation gets the same `404` (same body and status) as for something that does not exist; a member without the needed role gets `403 requires role X` (API).
 - Nobody can grant a role higher than their own; a project admin grants up to admin; a developer cannot grant (API).
 - The full table of who may do what is the acceptance test of the whole epic (API).
-- [CLARIFY OQ-11: role names; keep viewer and publisher, add `developer`, organisation `member`? Recommendation: "Removing `viewer`/`publisher` would change behaviour for existing installs and keys."]
-- [CLARIFY OQ-15: what records a change of membership? Recommendation: "Structured log lines (ids only) + `created_by`/`updated_by`/timestamps on membership rows."]
+- OQ-11 answered: six project roles: viewer, reviewer, editor, publisher, developer and admin. In the organisation owner, admin and member.
+- OQ-15 answered: log lines with ids only, and `created_by`, `updated_by` and times on the membership rows.
 
 ```gherkin
 Scenario: Editor cannot publish
@@ -1613,7 +1613,7 @@ As a person in several organisations, I want a picker that remembers my choice, 
 - The choice is stored in the browser and sent as the project header (E2E).
 - Studio's proxy forwards the project header as an allowed header; a header not on the list never reaches the API, as with cookies (API).
 - A `404 unknown project` sends me back to the picker (E2E).
-- The provider's "Switch project" account chooser stays only for the legacy claim fallback (E2E).
+- The provider's "Switch project" account chooser stays only for the legacy claim fallback: it is offered to a person for whom `GET /api/v1/me` names no project, since a role from the claim is no membership (Unit, Integration).
 - One minimal form each exists for creating an organisation and a project until the shell (resotone 5) (E2E).
 
 ```gherkin
@@ -1772,7 +1772,7 @@ As an operator, I want a failed upgrade to leave the old schema intact and a re-
 - A failure half-way rolls back that file's transaction; the previous files stay applied; a re-run continues from the failed file and fails loudly (Integration).
 - Every data insert is idempotent so a restored-and-rerun database converges to the same result (Integration).
 - Creating the new tables takes no lock on existing ones (Integration). There are no foreign keys from `tenant_id` (OQ-26). Duration on a large database is not measured.
-- Rolling back the binary after the upgrade means restoring from the backup: the old binary still starts and reads roles from the kept legacy tables, but anything written afterwards is invisible to it; the documentation says so (Integration). [CLARIFY C-22: a mixed-version rolling deploy is not measured.]
+- Rolling back the binary after the upgrade means restoring from the backup: the old binary still starts and reads roles from the kept legacy tables, but anything written afterwards is invisible to it; the documentation says so (Integration). C-22 answered: not supported. Stop every server of the old version first (README, Upgrading).
 - A token whose tenant claim names no project row: production answers `403` like a person with no role; development auto-provisions; the operator may adopt the id (US-R067) (Integration).
 
 ```gherkin
@@ -1862,8 +1862,8 @@ Scenario: Isolation cell
 ### US-R069 - Organisations and people are isolated
 As an organisation, I want other organisations and lower roles to stay out of my data, so that membership means something.
 - A member, admin or owner of organisation X can never list, read, rename, delete or add members to organisation Y, or see its projects, members or invitations (Integration, API).
-- A person never sees another person's name or email unless they share an organisation or project; the members list of an organisation is `404` to a non-member (API).
-- An organisation `member` sees no project where they hold no role (list and by id) and not who else is in the organisation (API).
+- A person never sees another person's name or email unless they share an organisation or project. To add somebody by id one must be an active owner or admin of an organisation the person is in, and that organisation must not be deleted (Integration). The members list of an organisation is `404` to a non-member (API).
+- An organisation `member` sees no project where they hold no role (list and by id) and not who else is in the organisation (API). A project `admin` who is an ordinary member sees the names of the organisation's people, to give them a role (US-R315), and the email of those who have a role of their own in the project; the email of an owner or admin without one is left out, unless the caller is an owner or admin of the organisation (Integration).
 - Implicit access does not survive removal from the organisation; an organisation `admin` cannot grant `owner`, change or remove an owner, delete the organisation or change the address; a project `admin` cannot touch organisation members, create projects, rename the organisation, see sibling projects, delete or move the project (API).
 - A person disabled in X cannot act in X and still can in Y; an admin of X erasing a person never destroys their data or access in Y (Integration).
 
@@ -2010,7 +2010,7 @@ As an operator, I want a provider organisation whose id equals a project id to c
 - The organisation claim only ever names a project, only as the fallback when no project header is sent; it never creates, renames, deletes or grants anything (API).
 - Being in the provider's organisation gives no Resotone role (API).
 - A claim that names no project is harmless: ignored when a header is valid, otherwise the existing `403` (API).
-- Removing the provider organisation later changes no Resotone row; editors with a membership keep working provided the client sends the project header; a script that only sent a token with the claim stops resolving a project, and the upgrade notes say so (API). [CLARIFY C-24: no external client has been measured for header support.]
+- Removing the provider organisation later changes no Resotone row; editors with a membership keep working provided the client sends the project header; a script that only sent a token with the claim stops resolving a project, and the upgrade notes say so (API). C-24 answered: documented in README, Upgrading, step 7.
 - Adopting a project id that equals an organisation id is refused `409`; organisations never take a supplied id, so the two never share a value (Integration).
 - Cleanup in the provider is another system's change; Resotone neither requires nor does it (E2E).
 
@@ -2033,7 +2033,7 @@ Scenario: Claim equals an organisation id
 ### US-R080 - One contract, two stores, and a 90 percent floor
 As a maintainer, I want the authorisation cases run against both the Postgres store and the in-memory fake, so that the fake cannot drift from the truth.
 - One contract test runs the same cases against both (Integration).
-- Authorisation code (role resolution, ceilings, last owner, invitation redemption, migration) is held to the 90 percent coverage floor; new packages get floors in the existing floor files (Unit).
+- Authorisation code (role resolution, ceilings, last owner, invitation redemption) is held to the 90 percent coverage floor: the packages `internal/orgs`, `internal/users`, `internal/accounts` and `internal/auth`. The migration runner, `internal/persistence`, has its own floor of 86, and the data step is tested on a filled database (Integration). New packages get floors in the existing floor files (Unit).
 - The isolation cases of US-R068 to R070 run in the integration suite against a per-build Postgres with the non-bypass role (Integration).
 
 ```gherkin
@@ -2060,34 +2060,34 @@ Each story above is written to the quoted recommendation unless it says otherwis
 
 | # | Question | Recommendation (quoted) | Stories |
 |---|---|---|---|
-| OQ-1 | Who may create organisations: any signed-in person or only the operator? | "Setting `RESONANS_ORG_CREATION`, default `open`." | US-R021, R022 |
+| OQ-1 | Who may create organisations: any signed-in person or only the operator? | Answered: the setting `RESONANS_ORG_CREATION`, `open` by default. | US-R021, R022 |
 | OQ-2 | Who owns the migrated organisation when there were several tenants? | Answered: nobody with several tenants, and the operator runs `org-owner`; with one tenant its active admins. | US-R064 |
-| OQ-3 | Do org owners/admins have implicit project admin everywhere, or only explicit rows? | "Implicit with a visible `via`." | US-R048, R050 |
-| OQ-4 | `disabled` was per tenant before M1. Per person, per organisation, or per membership? | "Per membership; `people.status` only for erasure." | US-R032, R061 |
+| OQ-3 | Do org owners/admins have implicit project admin everywhere, or only explicit rows? | Answered: implicit, with a visible `via`. | US-R048, R050 |
+| OQ-4 | `disabled` was per tenant before M1. Per person, per organisation, or per membership? | Answered: per membership. `people.status` is only for erasure. | US-R032, R061 |
 | OQ-5 | A token whose `org` claim names a tenant with no project row: `403` or auto-create? | Answered: `403` in production; with `RESONANS_DEV_AUTH=1` outside production the project is created; the operator adopts an id with `project-create --id`. | US-R056, R067 |
-| OQ-6 | Invitations: one project grant per invitation or many? | "Many (grants table)." | US-R035 |
+| OQ-6 | Invitations: one project grant per invitation or many? | Answered: many, in a grants table. | US-R035 |
 | OQ-7 | How long are the legacy `users`/`user_roles`/`invitations` kept? | Answered: kept until a later release drops them. Only an erasure writes to them. The tests enforce that, not the database, because a server of the earlier release still writes to them at sign-in while it runs. | US-R060 |
-| OQ-8 | Non-member `404` vs `403`; the legacy claim path keeps `403` today. | "`404` for the header path, existing `403` for the claim path; document the asymmetry." | US-R041 |
-| OQ-9 | Project/organisation deletion: retention and who purges? | "Soft delete; 30-day retention; purge by operator CLI." | US-R026, R046 |
-| OQ-10 | May an organisation `member` see the other members? | "No, only a count." | US-R027 |
-| OQ-11 | Role names: keep `viewer`/`publisher`, add `developer` between `publisher` and `admin`, organisation `member`? | "Removing `viewer`/`publisher` would change behaviour for existing installs and keys." | US-R051 |
+| OQ-8 | Non-member `404` vs `403`; the legacy claim path keeps `403` today. | Answered: `404` when the header names the project, `403` when only the claim does. | US-R041 |
+| OQ-9 | Project/organisation deletion: retention and who purges? | Answered: soft delete. The server purges after `RESONANS_BIN_RETENTION_DAYS`, and the operator can do it sooner. | US-R026, R046 |
+| OQ-10 | May an organisation `member` see the other members? | Answered: no, only a count. | US-R027 |
+| OQ-11 | Role names: keep `viewer`/`publisher`, add `developer` between `publisher` and `admin`, organisation `member`? | Answered: six project roles: viewer, reviewer, editor, publisher, developer and admin. In the organisation owner, admin and member. | US-R051 |
 | OQ-12 | Rename `tenant_id` to `project_id` physically? | Answered: no. `tenant_id` keeps its name, and new tables use `project_id`. | US-R060 |
-| OQ-13 | Are slugs needed in PR 1? | "Yes (Studio URLs in PR 5); project unique per org, organisation per installation, reserved after change/delete." | US-R021 |
-| OQ-14 | Claim to organisation membership mapping? | "Later; give membership rows a `source` column now so it fits." | US-R027 |
-| OQ-15 | What records a change of membership? | "Structured log lines (ids only) + `created_by`/`updated_by`/timestamps on membership rows." | US-R051 |
+| OQ-13 | Are slugs needed in PR 1? | Answered: yes. A project's is unique in its organisation, an organisation's on the installation, and both stay reserved after a change or a deletion. | US-R021 |
+| OQ-14 | Claim to organisation membership mapping? | Answered: later. Membership rows have a `source` column for it. | US-R027 |
+| OQ-15 | What records a change of membership? | Answered: log lines with ids only, and `created_by`, `updated_by` and times on the membership rows. | US-R051 |
 | OQ-16 | Should `people` already have credential columns for PR 2? | "No; PR 2 adds its own tables referencing `people(id)`; accounts use `issuer = 'resotone'`. No automatic linking of two identities." | US-R001 |
-| OQ-17 | `org` claim of providers that issue several organisations: conflict with header? | "Header wins when the person has a role there; claim only as fallback." | US-R041 |
-| OQ-18 | Open invitations created by a member who is removed: keep or revoke? | "Keep; they record an admin's decision." | US-R031, R037 |
-| OQ-19 | Who may erase a person, and is the operator the controller? | "Scope-limited removal by admins; full erasure only person/operator." | US-R034 |
-| OQ-20 | Moving a project whose members are not in the target organisation: block, add as `member`, or drop? | "Block with count, `addMissingMembers=true` to add as `member`." | US-R047, R074 |
-| OQ-21 | Are keys and webhooks confirmed again on a move? | "State the consequence in the confirmation." | US-R047 |
-| OQ-22 | Invitation to an email that already has an account: auto-accept or explicit accept? | "Auto for a person with no memberships, explicit otherwise." | US-R035, R037 |
-| OQ-23 | Accepting an invitation for a role lower than an existing one: raise-only or exact? | "Raise-only." | US-R037 |
-| OQ-24 | Guests: a project role for a person who is not an organisation member? | "No in PR 1 (one list of who is in); likely wanted later, add `guest` org role then." | US-R048 |
-| OQ-25 | Single-tenant mode: allow more than one project? | "No (`409`); the mode means one tenant." | US-R043 |
+| OQ-17 | `org` claim of providers that issue several organisations: conflict with header? | Answered: the header wins when the person has a role there; the claim is only the fallback. | US-R041 |
+| OQ-18 | Open invitations created by a member who is removed: keep or revoke? | Answered: they are kept; they record an admin's decision. | US-R031, R037 |
+| OQ-19 | Who may erase a person, and is the operator the controller? | Answered: an admin removes a person from their own scope. Only the person and the operator erase in full. | US-R034 |
+| OQ-20 | Moving a project whose members are not in the target organisation: block, add as `member`, or drop? | Answered: blocked with a count; `addMissingMembers=true` adds them as `member`. | US-R047, R074 |
+| OQ-21 | Are keys and webhooks confirmed again on a move? | Answered: no. The confirmation says what follows for them. | US-R047 |
+| OQ-22 | Invitation to an email that already has an account: auto-accept or explicit accept? | Answered: accepted by itself for a person with no memberships, explicitly by everybody else. | US-R035, R037 |
+| OQ-23 | Accepting an invitation for a role lower than an existing one: raise-only or exact? | Answered: raise-only. | US-R037 |
+| OQ-24 | Guests: a project role for a person who is not an organisation member? | Answered: no. | US-R048 |
+| OQ-25 | Single-tenant mode: allow more than one project? | Answered: no. The mode means one project, and a second is `409`. | US-R043 |
 | OQ-26 | FKs from `tenant_id` columns to `projects(id)`: now, or `NOT VALID` then validate later? | Answered: not built. The keys would lock every content table and `projects` while they are added, refuse rows that an earlier version and `seed` write before the project exists, and let a purge and a save block each other. Purge removes a project's rows from every table instead. | US-R060, R065 |
-| OQ-27 | Should the list of my invitations be reachable by a person the provider has not verified an email for? | "No (verified only)." | US-R037 |
-| OQ-28 | May ordinary members see emails of the organisation's owners/admins, or names only? | "Names only." | US-R028 |
+| OQ-27 | Should the list of my invitations be reachable by a person the provider has not verified an email for? | Answered: no, verified addresses only. | US-R037 |
+| OQ-28 | May ordinary members see emails of the organisation's owners/admins, or names only? | Answered: names only. | US-R028 |
 
 New clarifications from the accounts, organisations and project use cases (assumptions the use case files themselves flag as open):
 
@@ -2107,11 +2107,11 @@ New clarifications from the accounts, organisations and project use cases (assum
 | C-14 | Answered: the text stays as built. | US-R020 |
 | C-15 | Answered: Owner, Admin and Member. | US-R027 |
 | C-16 | Answered: a new invitation, with a one-click "Send again" on pending ones. | US-R036 |
-| C-17 | The proposed caps (20 organisations per person, 200 projects, 200 open invitations, 100 keys). | US-R038 |
+| C-17 | Answered: the defaults stay as built, and each is a setting. | US-R038 |
 | C-18 | Answered: the page chosen in Settings, else the one with the slug `home`, else the empty state. | US-R041 |
-| C-19 | Built as assumed: "Site URL" becomes the preview URL; locales are language tags. Confirm. | US-R043 |
-| C-20 | Built as assumed: one list of the projects one can open; components and their lists are copied. Confirm. | US-R043 |
-| C-21 | No known client addresses a project by anything but its id (not measured). | US-R044 |
-| C-22 | A mixed-version rolling deploy is not measured. | US-R065 |
+| C-19 | Answered: as built. | US-R043 |
+| C-20 | Answered: as built. | US-R043 |
+| C-21 | Answered: none is known. | US-R044 |
+| C-22 | Answered: not supported. Stop every server of the old version first (README, Upgrading). | US-R065 |
 | C-23 | Answered: the row-level security policies are in `migrations/0016-organisations-projects.sql`. | US-R072 |
-| C-24 | No external client measured for sending the project header. | US-R075 |
+| C-24 | Answered: documented in README, Upgrading, step 7. | US-R075 |

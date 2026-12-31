@@ -1028,8 +1028,9 @@ one takes nothing away, it only refuses the next:
 `project-create --id` adopts an existing tenant id, which is how content written before
 this release, or a tenant id your provider already issues, becomes a project. An
 organisation's id is never accepted as a project id. The other operator commands are
-`access-compare` (see [Upgrading](#upgrading)), `org-rename`, `org-owner`, `org-restore`,
-`org-purge`, `org-remove-member`, `project-move`
+`access-compare` (see [Upgrading](#upgrading)), `org-rename`, `org-owner`, `org-deleted` (the
+deleted organisations and when they were deleted), `org-restore`, `org-purge`,
+`org-remove-member`, `project-move`
 (`--dry-run`, `--add-missing-members`, `--slug`), `project-deleted` (the deleted
 projects and when they were deleted, of one organisation with `--org`), `project-restore`,
 `project-purge`, `person-remove-app` (for somebody who lost their app and their recovery
@@ -1106,9 +1107,11 @@ organizations typically lets the user pick an organization during login.
 
 - **Switch project.** When the provider's discovery document lists `select_account` in
   `prompt_values_supported`, the editor shows **Switch project** under the account
-  button. It starts a new login with the standard `prompt=select_account`, and the
-  provider asks again which account or organization the new token is for. The editor
-  never chooses a tenant itself: the API serves the tenant in the new token.
+  button to a person who has no project of their own in Resotone, because then only the
+  token says which project it is for. Everybody else picks a project in the menu bar.
+  It starts a new login with the standard `prompt=select_account`, and the provider asks
+  again which account or organization the new token is for. The editor never chooses a
+  tenant itself: the API serves the tenant in the new token.
 - **A provider that does not advertise it** gets no switch: a prompt it does not support
   could fail the login. Logging out and in again then has the same effect, if the
   provider lets the user choose at login.
@@ -1156,11 +1159,12 @@ the logout, and editors stay logged in with a message saying so.
      ([the first admin](#the-first-admin)), who then assigns the others; or
    - set `RESONANS_ROLE_CLAIM_GRANTS=1` to keep taking roles from your provider's claim
      as before ([how the two combine](#the-providers-role-claim-is-optional)).
-7. **Upgrading to organisations and projects.** `resotone migrate` turns every existing
-   tenant into a project of one new organisation, `Default organisation` (address
-   `default`), merges each person's per-tenant user records into one person, keeps every
-   role exactly as it was, and folds open invitations to the same address into one. With
-   exactly one tenant its active admins become the organisation's owners. **ACTION
+7. **Upgrading to organisations and projects.** Stop every server of the old version before
+   you migrate; running both versions at once is not supported. `resotone migrate` turns
+   every existing tenant into a project of one new organisation, `Default organisation`
+   (address `default`), merges each person's per-tenant user records into one person, keeps
+   every role exactly as it was, and folds open invitations to the same address into one.
+   With exactly one tenant its active admins become the organisation's owners. **ACTION
    REQUIRED with more than one tenant:** nobody becomes owner, because nobody owned all
    tenants before; name one with
    `docker compose run --rm api admin org-owner --org default --sub <their-sub>`, and move
