@@ -1,3 +1,11 @@
+# [5.20.0](https://github.com/30blackbirds/resotone/compare/v5.19.0...v5.20.0) (2026-12-31)
+
+
+### Features
+
+* **api:** list deleted organisations, and name more refusals ([fe9bf60](https://github.com/30blackbirds/resotone/commit/fe9bf6003585bfcf455e6f04b346e24eac63d332))
+* **studio:** say why a project cannot be created ([d402e4b](https://github.com/30blackbirds/resotone/commit/d402e4b8963fddd9f1be6841ec614450f265b958))
+
 # [5.19.0](https://github.com/30blackbirds/resotone/compare/v5.18.0...v5.19.0) (2026-12-31)
 
 
