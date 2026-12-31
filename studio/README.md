@@ -66,7 +66,9 @@ project's numbers.
 
 - `components/activity/ActivityFeed.vue` is the list of rows with its days, menus and **Load older**.
   It knows nothing of a project: it is told how to `load`, which `kinds` and `members` to filter by,
-  the time `zone`, and with `placeOf` where a row leads. A row without a place is text.
+  the time `zone`, and with `placeOf` where a row leads. A row without a place is text. With
+  `exportFile` it has **Export**, which saves what is chosen as `activity.csv`; a project gives it to
+  an Admin, and an organisation has none.
 - `components/organisation/WhatHappened.vue` is the same list for an organisation, a tab of its members
   page (`/organization?tab=activity`). Its days are on the reader's own clock.
 - `utils/activity/said.ts` has one sentence for each action of the server

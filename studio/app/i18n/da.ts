@@ -2187,6 +2187,7 @@ export const da: Record<string, string> = {
   '{who} turned on approval before publishing': '{who} slog godkendelse før udgivelse til',
   '{who} turned off approval before publishing': '{who} slog godkendelse før udgivelse fra',
   '{who} exported the project': '{who} eksporterede projektet',
+  '{who} exported the activity': '{who} eksporterede aktiviteten',
   '{who} duplicated the project': '{who} duplikerede projektet',
   '{who} created the API key {thing}': '{who} oprettede API-nøglen {thing}',
   '{who} revoked the API key {thing}': '{who} tilbagekaldte API-nøglen {thing}',

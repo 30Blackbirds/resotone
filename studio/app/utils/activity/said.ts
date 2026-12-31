@@ -124,6 +124,7 @@ export const SENTENCES: Readonly<Record<string, Say>> = {
   'project.preview_addresses_set': (t) => t('{who} changed the preview addresses'),
   'project.approval_required_set': (t, e) => (e.details.required ? t('{who} turned on approval before publishing') : t('{who} turned off approval before publishing')),
   'project.exported': (t) => t('{who} exported the project'),
+  'activity.exported': (t) => t('{who} exported the activity'),
   'project.duplicated': (t) => t('{who} duplicated the project'),
   'apikey.created': (t) => t('{who} created the API key {thing}'),
   'apikey.revoked': (t) => t('{who} revoked the API key {thing}'),

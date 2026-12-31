@@ -12,6 +12,7 @@ import type { ActivityEntry, ActivityQuery } from '~/utils/activity/entries'
 import { activityKinds, placeOf } from '~/utils/activity/project'
 import { siteOf } from '~/utils/editor/previewAddress'
 import type { Member } from '~/utils/editor/types'
+import { atLeast } from '~/utils/workspace'
 
 const { t } = useT()
 const ws = useWorkspace()
@@ -43,6 +44,11 @@ onMounted(async () => {
   void loadZone()
   members.value = await editor.members().catch(() => [])
 })
+const canExport = computed(() => !ws.role.value || atLeast(ws.role.value, 'admin'))
+const from = (scope: 'everyone' | 'mine') => ({
+  load: (q: ActivityQuery) => editor.activity({ ...q, scope }),
+  exportFile: canExport.value ? (q: ActivityQuery) => editor.exportActivity({ ...q, scope }) : undefined,
+})
 const feed = computed(() => ({
   kinds: kinds.value,
   zone: zone.value,
@@ -62,8 +68,8 @@ const feed = computed(() => ({
     </GTCluster>
     <WaitingList class="ac__waiting" />
     <GTTabs :model-value="scope" class="ac__tabs rz-feedtabs" :tabs="scopes" variant="segment" :aria-label="t('What happened')" @update:model-value="choose">
-      <GTTabPanel id="everyone"><ActivityFeed v-model:filter="filter" v-bind="feed" :members="members" :load="(q: ActivityQuery) => editor.activity({ ...q, scope: 'everyone' })" /></GTTabPanel>
-      <GTTabPanel id="mine"><ActivityFeed v-model:filter="filter" v-bind="feed" :members="[]" :load="(q: ActivityQuery) => editor.activity({ ...q, scope: 'mine' })" /></GTTabPanel>
+      <GTTabPanel id="everyone"><ActivityFeed v-model:filter="filter" :members="members" v-bind="{ ...feed, ...from('everyone') }" /></GTTabPanel>
+      <GTTabPanel id="mine"><ActivityFeed v-model:filter="filter" :members="[]" v-bind="{ ...feed, ...from('mine') }" /></GTTabPanel>
       <GTTabPanel id="mentions"><MentionList /></GTTabPanel>
     </GTTabs>
     <ProjectPulse class="ac__pulse" />

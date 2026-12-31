@@ -1103,11 +1103,11 @@ As a project member, I want to read further back and keep a file, so that I can 
 - **Load older** adds the week before the oldest week shown (Unit). In the API a week with nothing is skipped, and a week with more than 500 entries goes on in the next page with nothing lost or shown twice (Unit, Integration).
 - With nothing older the button is gone and the feed says "That is all we keep", or "That is everything" on an installation that keeps every row. Under the feed stands for how many days rows are kept (Unit).
 - **Export** downloads `activity.csv` (E2E).
-- The export follows the active filters and covers the 90 days, not only the loaded rows (API). [CLARIFY: assumed in the use case.]
-- Export is allowed for Admin only (API). [CLARIFY: use case says "Assumed: Admin for export".]
-- CSV columns: time, actor, action, target type, target label, and status where relevant (Unit). [CLARIFY: columns.]
-- Cells that start with =, +, - or @ are escaped so a spreadsheet does not run them (Unit).
-- A big export is created as a download without freezing the page (Integration). [CLARIFY: limit and whether it needs a job.]
+- The export follows the member, the kind and the tab, **Everyone** or **Mine**, and has every row that is kept, not only the loaded ones (decided 2026-12-31) (API). **Mentions** is a list of comments and has no Export (Unit).
+- Export is for an Admin of the project only, and an API key is refused (decided 2026-12-31) (API). Studio shows the button to nobody else, and the organisation's **What happened** has none (Unit).
+- The columns are `time`, `person`, `action`, `type`, `name` and `status`. The time is ISO 8601 with the offset of the project's time zone. The person is called as in the feed, "Someone" after they left, with "(with an API key)" or "(by schedule)" when it was not by hand; there is no email address. The action is its name in the list, such as `document.published`. The status is a page's today, and what a failed webhook was answered. Rows that the feed shows as one, such as saves in a row, are a line each. The file is in English in every language, and holds nothing the feed does not show an Admin (decided 2026-12-31) (Unit).
+- Cells that start with =, +, - or @, a tab or a carriage return are escaped so a spreadsheet does not run them (Unit).
+- A big export is sent as it is read, without a job and without a limit: every row once, also when rows are written meanwhile, and one that fails on the way is a failed download and never half a file (decided 2026-12-31) (Integration, API).
 
 ```gherkin
 Scenario: Load older
@@ -1123,11 +1123,11 @@ Scenario: Export respects the filter
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer to load older; Admin to export.
-- API: cursor paging on `GET /api/v1/activity`, whose answer has the number of days kept; `GET /api/v1/activity.csv` (not built). 401, 403.
-- User feedback: button spinner; "Export ready" or the browser download; nothing older shows the limit text.
-- Activity: `activity.exported`.
+- API: cursor paging on `GET /api/v1/activity`, whose answer has the number of days kept; `GET /api/v1/activity.csv` with the same `scope`, `kind` and `member`. 401, 403.
+- User feedback: button spinner; the browser's download; "Export failed" with the reason; nothing older shows the limit text.
+- Activity: `activity.exported`, for Admins, written before the file is sent.
 - Telemetry and errors: `activity.exported` (row count bucket). Sentry only for unexpected errors.
-- Background work: no (stream), unless the limit needs a job.
+- Background work: no (stream).
 - PR: resotone 11.
 
 ### US-R347 - See the project's usage
@@ -1937,7 +1937,7 @@ Scenario: Bad sender
 
 ### US-R381 - Studio behaves without email
 As a person using an installation without email, I want Studio to say what is not possible, so that I do not wait for a mail that never comes.
-- Password sign-in works with no SMTP (E2E, API).
+- Password sign-in works with no SMTP (Integration).
 - Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
 - With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line (US-R014) (decided 2026-12-25) (E2E).
 - A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator helps from the command line (US-R014).
@@ -2190,7 +2190,7 @@ Activity and usage
 32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343) Decided, see the story.
 33. Where Review and Open go with several items, and who sees which Waiting items. (US-R344) Decided, see the story.
 34. Members count target, the time zone of daily buckets and the permission filtering of counts. (US-R345) Decided, see the story.
-35. Export: Admin only, columns, size limit and job. (US-R346)
+35. Decided, see the story. (US-R346)
 36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347)
 
 Import

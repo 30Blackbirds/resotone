@@ -84,7 +84,7 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 - Every change a person can see in Activity writes one audit entry, in the same database transaction as the change. Entry name `domain.action` (for example `document.published`, `apikey.revoked`, `member.role_changed`). All names are in one list, `internal/activity/actions.go`, with who may see each and which details it may have.
 - An entry holds: project or organisation id, actor (Resotone user id, never email or name, and whether it was a person, an API key, a schedule or the system), name, target kind and id, the title at that moment, time, and a small set of safe details (for example the new role). No document content, no field values, no secrets, no file bytes. A failed webhook is an entry with a status.
 - Entries are product data owned by the project, separate from telemetry and logs. Retention for the feed is 90 days, or `RESONANS_ACTIVITY_RETENTION_DAYS`. Export to CSV is for project admins.
-- Reads are not audited, except exporting a person's data and exporting the project.
+- Reads are not audited, except exporting a person's data, the project and its activity.
 - Actions by a person with an organisation role are written under the project they acted in. What happens to an organisation, its members, its invitations, and to a project as a whole (created, renamed, deleted, restored, purged, moved) is an entry of the organisation, for its owners and admins, and is never in a project's feed.
 
 **Measured.**
@@ -335,7 +335,7 @@ For the reader of this file. Each one is a decision or a piece of work, not a fi
 1. **Naming of projects.** Organisations, projects and memberships are built (M1). Columns, settings and headers from before still say `tenant` or `org` (`tenant_id`, `RESONANS_TENANT_MODE`, `X-Scope-OrgID`), and "org" in `X-Scope-OrgID` means the project.
 2. **Sign-in with a provider.** Resotone's own accounts, mail and sign-in limits are built (M2), beside single sign-on. A map from a provider's groups to organisations is not.
 3. **Components.** Components are stored per project in the database (M3) and lists are built (M4). The delivered JSON still uses `_type`, the field type is still `blocks`, and Studio still has a `blocks` page; the Components screen is M8.
-4. **Activity.** Every change writes its entry, kept for 90 days. The API has the feed and Studio shows it; the CSV export is not built yet.
+4. **Activity.** Every change writes its entry, kept for 90 days. The API has the feed and Studio shows it; an Admin exports it as CSV.
 5. **Webhooks.** As the redesign has them since M10: build hooks bundled within one minute, Run now, and kinds. A failed call writes an entry, which Activity shows.
 6. **Import.** No importer exists (M13).
 7. **Error shape.** Only the newer routes have a stable `code`, and no route has a request id. The stories ask for error codes and references.

@@ -1886,6 +1886,11 @@ After the upgrade a project also has the publishes of the last 90 days.
   has none, so the request names one. Weeks with nothing are skipped. One person's saves of a page
   in a row are one row with a number, and so are files uploaded within ten minutes of each other.
   A person is named by the list of members when it is read, so somebody who left has no name.
+- **As a file:** `GET /api/v1/activity.csv`, for Admins of the project, takes the filters of the feed
+  and has every entry that is kept, one to a line: `time`, `person`, `action`, `type`, `name` and
+  `status`. It holds no more than the feed shows an Admin. It is read and sent 500 entries at a time,
+  so it has no limit and needs no memory for its size. An export that fails on the way is broken off,
+  never a file that looks whole. It writes the entry `activity.exported`.
 - **In Studio:** **Activity** in the menu bar has the rows, what waits and the project's numbers. A
   row opens what it is about. It is text when that is gone or the role may not open it. An
   organisation's own list is the tab **What happened** on its members page.

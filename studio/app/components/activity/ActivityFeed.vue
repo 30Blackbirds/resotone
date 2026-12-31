@@ -4,7 +4,8 @@
 // leads, and knows nothing of a project or an organisation. A row leads
 // nowhere, and is text, when `placeOf` has no place for it; a place without an
 // address is a function that goes there.
-import { GTAlert, GTAvatar, GTButton, GTIcon, GTSelect, GTSkeleton } from '@grundtone/vue'
+import { downloadBlob } from '@grundtone/utils'
+import { GTAlert, GTAvatar, GTButton, GTIcon, GTSelect, GTSkeleton, useToast } from '@grundtone/vue'
 import type { RouteLocationRaw } from 'vue-router'
 import ActivitySentence from '~/components/activity/ActivitySentence.vue'
 import EditorStatusLamp from '~/components/editor/StatusLamp.vue'
@@ -12,6 +13,7 @@ import { daysOf, timeOf, type ActivityEntry, type ActivityPage, type ActivityQue
 import { initials } from '~/utils/editor/comments'
 import { rowSchedule } from '~/utils/editor/status'
 import type { Member } from '~/utils/editor/types'
+import { errorText } from '~/utils/errorText'
 
 const props = defineProps<{
   load: (query: ActivityQuery) => Promise<ActivityPage>
@@ -23,6 +25,8 @@ const props = defineProps<{
   placeOf: (e: ActivityEntry) => RouteLocationRaw | (() => void) | undefined
   /** What else to know, after how long the rows are kept. */
   note: string
+  /** Gets every row the filters keep as a file; without it there is no Export. */
+  exportFile?: (query: ActivityQuery) => Promise<Blob>
   /** The level of the days' headings: one under the heading over the feed. */
   headingLevel?: 2 | 3
 }>()
@@ -36,6 +40,8 @@ const failed = ref<'' | 'first' | 'older'>('')
 const announced = ref('')
 const end = useTemplateRef<HTMLElement>('end')
 
+const chosen = (): ActivityQuery => ({ member: (props.members.length && filter.value.member) || undefined, kind: filter.value.kind || undefined })
+
 let latest = 0
 async function read(cursor?: string) {
   const mine = ++latest
@@ -43,7 +49,7 @@ async function read(cursor?: string) {
   busy.value = what
   failed.value = announced.value = ''
   try {
-    const found = await props.load({ member: (props.members.length && filter.value.member) || undefined, kind: filter.value.kind || undefined, cursor })
+    const found = await props.load({ ...chosen(), cursor })
     if (mine !== latest) return // a slow answer to an older question
     page.value = cursor && page.value ? { ...found, entries: [...page.value.entries, ...found.entries] } : found
     if (!cursor) return
@@ -64,6 +70,19 @@ watch(filter, () => read())
 function choose(by: 'member' | 'kind', value: string) {
   filter.value = { ...filter.value, [by]: value }
   track('activity.filtered', { by })
+}
+
+const toast = useToast()
+const exporting = ref(false)
+async function runExport() {
+  exporting.value = true
+  try {
+    downloadBlob(await props.exportFile!(chosen()), 'activity.csv')
+  } catch (e) {
+    toast.error(`${t('Export failed')}. ${errorText(t, e)}`)
+  } finally {
+    exporting.value = false
+  }
 }
 
 const memberOptions = computed(() => [{ value: '', label: t('All members') }, ...props.members.map((m) => ({ value: m.id, label: m.name }))])
@@ -119,8 +138,11 @@ const opened = (e: ActivityEntry) => track('activity.row_opened', { type: e.targ
       </div>
       <div v-if="page" class="af__foot">
         <p>{{ kept }}. {{ note }}</p>
-        <GTButton v-if="page.nextCursor" variant="outlined" size="sm" raised :loading="busy === 'older'" @click="read(page.nextCursor)">{{ t('Load older') }}</GTButton>
-        <p v-else-if="days.length" ref="end" tabindex="-1">{{ page.daysKept ? t('That is all we keep') : t('That is everything') }}</p>
+        <div class="af__more">
+          <GTButton v-if="page.nextCursor" variant="outlined" size="sm" raised :loading="busy === 'older'" @click="read(page.nextCursor)">{{ t('Load older') }}</GTButton>
+          <p v-else-if="days.length" ref="end" tabindex="-1">{{ page.daysKept ? t('That is all we keep') : t('That is everything') }}</p>
+          <GTButton v-if="exportFile && days.length" variant="outlined" size="sm" raised :loading="exporting" @click="runExport"><GTIcon name="download" size="sm" /> {{ t('Export') }}</GTButton>
+        </div>
       </div>
       <GTAlert v-if="failed === 'older'" variant="error" role="alert">{{ t('Could not load activity') }}</GTAlert>
     </template>
@@ -149,6 +171,7 @@ button.af__said { cursor: pointer; }
 .af__none { margin: 0; padding: 24px 16px; color: var(--rz-text-muted); }
 .af__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 12px 0; font-size: 12px; color: var(--rz-text-muted); }
 .af__foot p { margin: 0; }
+.af__more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* No room beside the sentence: the status is under it. */
 @container (max-width: 560px) {
   .af__row { grid-template-columns: 24px minmax(0, 1fr) auto; align-items: start; column-gap: 12px; padding-inline: 12px; }

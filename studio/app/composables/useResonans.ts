@@ -548,6 +548,8 @@ export function useResonans() {
     mentions: () => req<{ comments: Mention[] }>('/api/v1/comments/mentions').then((r) => r.comments),
     waiting: () => req<Waiting>('/api/v1/activity/waiting'),
     activity: (query: ActivityQuery & { scope: 'everyone' | 'mine' }) => req<ActivityPage>('/api/v1/activity', { query }),
+    /** Every row the filters keep, as a file. */
+    exportActivity: (query: ActivityQuery & { scope: 'everyone' | 'mine' }) => req<Blob>('/api/v1/activity.csv', { query, responseType: 'blob' }),
     activitySummary: () => req<ActivitySummary>('/api/v1/activity/summary'),
     members: () => req<{ members: Member[] }>('/api/v1/members').then((r) => r.members),
   }

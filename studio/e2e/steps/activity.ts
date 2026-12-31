@@ -1,5 +1,6 @@
 // Steps about Activity: what happened in the project and in the organisation,
 // and what waits (US-R340 to US-R344, US-R348).
+import { readFile } from 'node:fs/promises'
 import { expect, type Page } from '@playwright/test'
 import { Given, Then, When } from '../support/fixtures'
 import { SUBJECTS } from '../support/mail'
@@ -18,6 +19,14 @@ Then('the first row of today says that I saved the page, which is {string}', asy
 
 When('I choose the kind {string} in Activity', async ({ page }, kind: string) => {
   await activity(page).getByRole('combobox', { name: 'Kind', exact: true }).selectOption({ label: kind })
+})
+
+Then('I get {string} with only my webhook {string} when I press {string}', async ({ page, world }, file: string, name: string, button: string) => {
+  const [download] = await Promise.all([page.waitForEvent('download'), activity(page).getByRole('button', { name: button, exact: true }).click()])
+  expect(download.suggestedFilename()).toBe(file)
+  const [header, ...rows] = (await readFile(await download.path(), 'utf8')).trim().split('\n')
+  expect(header).toBe('time,person,action,type,name,status')
+  expect(rows.map((r) => r.split(',').slice(1).join())).toEqual([`${world.cast.get('I').name},webhook.created,webhook,${name},`])
 })
 
 When('I open the row that says that I published the page', async ({ page, world }) => {

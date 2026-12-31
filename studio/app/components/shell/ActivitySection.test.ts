@@ -12,6 +12,8 @@ const role = ref('admin')
 vi.stubGlobal('useWorkspace', () => ({ role, project: ref({ id: 'p1', name: band(0).name }) }))
 vi.stubGlobal('useAsyncData', async (_: unknown, load: () => Promise<unknown>) => ({ data: ref(await load()) }))
 const load = vi.fn(async (_q: object) => ({ entries: [activity()], nextCursor: null, timeZone: 'UTC', daysKept: 90 }))
+const exportActivity = vi.fn(async (_q: object) => new Blob(['time']))
+vi.mock('@grundtone/utils', async (real) => ({ ...(await real<object>()), downloadBlob: vi.fn() }))
 let zone = 'Asia/Tokyo'
 let addresses = [{ name: 'Production', url: 'https://www.example.test/{path}?token={token}', origin: '' }]
 vi.stubGlobal('useResonans', () => ({
@@ -19,6 +21,7 @@ vi.stubGlobal('useResonans', () => ({
   previewAddresses: async () => ({ addresses, tokensReady: true }),
   editor: {
     activity: load,
+    exportActivity,
     members: async () => [{ id: 'u1', name: person(0).name }],
     mentions: async () => [],
     waiting: async () => Promise.reject(new Error('not here')),
@@ -81,6 +84,25 @@ it('has Everyone, Mine and Mentions, and keeps the kind from one to the next (US
   expect(w.text()).toContain('No one has mentioned you yet')
   await tab(w, 'Everyone')
   expect(load).toHaveBeenLastCalledWith({ scope: 'everyone', member: 'u1', kind: 'media', cursor: undefined })
+})
+
+it('has Export for an Admin, of the tab and the filter that are chosen, and none in Mentions (US-R346 AC-4, AC-5)', async () => {
+  const w = await show()
+  const button = () => w.findAll('button').find((b) => b.text() === 'Export')
+  await w.get('select[aria-label="Member"]').setValue('u1')
+  await w.get('select[aria-label="Kind"]').setValue('media')
+  await flushPromises()
+  await button()!.trigger('click')
+  expect(exportActivity).toHaveBeenLastCalledWith({ scope: 'everyone', member: 'u1', kind: 'media' })
+  await tab(w, 'Mine')
+  await button()!.trigger('click')
+  expect(exportActivity).toHaveBeenLastCalledWith({ scope: 'mine', member: undefined, kind: 'media' })
+  await tab(w, 'Mentions')
+  expect(button()).toBeUndefined()
+  for (const other of ['viewer', 'reviewer', 'editor', 'publisher', 'developer']) {
+    role.value = other
+    expect((await show()).text(), other).not.toContain('Export')
+  }
 })
 
 it("has the times in the project's time zone, or in one's own when it has none (US-R340 AC-3)", async () => {
