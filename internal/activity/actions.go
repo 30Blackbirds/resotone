@@ -17,8 +17,9 @@ type (
 	Changed struct {
 		Fields []string `json:"fields,omitempty"`
 	}
-	// Role is the role somebody has now.
+	// Role is the role somebody has now, and the one before where that is told.
 	Role struct {
+		From string `json:"from,omitempty"`
 		Role string `json:"role"`
 	}
 	// Comment is which comment on the page it is about.

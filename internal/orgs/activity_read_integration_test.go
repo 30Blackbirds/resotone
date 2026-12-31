@@ -108,3 +108,36 @@ func TestReadingAnOrganisationsActivity(t *testing.T) {
 		t.Errorf("a deleted organisation = %d", r.code)
 	}
 }
+
+// Who was invited is not told, and who invited them is, while they are a member
+// (US-R348).
+func TestAnInvitationInAnOrganisationsActivity(t *testing.T) {
+	e := newEnv(t)
+	org := e.org("ada", label.Name)
+	bo := e.join("ada", org, "bo", "admin")
+	e.org("di", agency.Name)
+	path := "/api/v1/organisations/" + org.String()
+	var in orgs.Invitation
+	e.must(http.StatusCreated, "bo", "POST", path+"/invitations", "", body("email", diPerson.Email, "orgRole", "member")).json(t, &in)
+	e.must(http.StatusNoContent, "di", "POST", "/api/v1/me/invitations/"+in.ID.String()+"/decline", "", nil)
+	read := func(want string) {
+		t.Helper()
+		r := e.must(http.StatusOK, "ada", "GET", path+"/activity?kind=people", "", nil)
+		var a activity.Answer
+		r.json(t, &a)
+		if len(a.Entries) < 2 || strings.Contains(string(r.body), "@") || strings.Contains(string(r.body), diPerson.Name) {
+			t.Fatalf("activity = %s", r.body)
+		}
+		for _, v := range a.Entries[len(a.Entries)-2:] {
+			if v.Target.Inviter != want || v.Target.Title != "" {
+				t.Errorf("%s = %+v by %+v, want the inviter %q", v.Action, v.Target, v.Actor.Person, want)
+			}
+		}
+		if declined := a.Entries[len(a.Entries)-2]; declined.Action != activity.InvitationDeclined.Name() || declined.Actor.Person != nil {
+			t.Errorf("declined = %+v", declined)
+		}
+	}
+	read(boPerson.Name)
+	e.must(http.StatusOK, "ada", "DELETE", path+"/members/"+bo.String(), "", nil)
+	read("")
+}

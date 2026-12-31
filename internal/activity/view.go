@@ -111,6 +111,8 @@ type Thing struct {
 	// Status and ScheduledAt are a page's, as in the page tree.
 	Status      string     `json:"status,omitempty"`
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+	// Inviter is who made an invitation, by name, while they are a member.
+	Inviter string `json:"inviter,omitempty"`
 	// Now is the title it has today, "" to show the entry's.
 	Now string `json:"-"`
 }

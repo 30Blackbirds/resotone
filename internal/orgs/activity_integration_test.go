@@ -120,7 +120,7 @@ func TestOperatorCommandsAndActivity(t *testing.T) {
 		{
 			"make a disabled admin the owner", func() error { return e.store.OperatorSetOwner(e.ctx, x, *id("cy")) },
 			func() entries {
-				return entries{x: {`organisation.member_role_changed {"role":"owner"}`, "organisation.member_enabled"}}
+				return entries{x: {`organisation.member_role_changed {"from":"admin","role":"owner"}`, "organisation.member_enabled"}}
 			},
 		},
 		{"create a project", func() error {

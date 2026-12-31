@@ -24,7 +24,7 @@ func TestWhatAChangeNotes(t *testing.T) {
 		inOrg, inProject, inOther []string
 	}{
 		"a new member":    {func(t *txn) { t.noteOrgRole(org, person, OrgNone, OrgMember) }, []string{`organisation.member_added {"role":"member"}`}, nil, nil},
-		"another role":    {func(t *txn) { t.noteOrgRole(org, person, OrgMember, OrgOwner) }, []string{`organisation.member_role_changed {"role":"owner"}`}, nil, nil},
+		"another role":    {func(t *txn) { t.noteOrgRole(org, person, OrgMember, OrgOwner) }, []string{`organisation.member_role_changed {"from":"member","role":"owner"}`}, nil, nil},
 		"the same role":   {func(t *txn) { t.noteOrgRole(org, person, OrgAdmin, OrgAdmin) }, nil, nil, nil},
 		"a new role":      {func(t *txn) { t.noteProjectRole(project, person, nil, "editor") }, nil, []string{`member.added {"role":"editor"}`}, nil},
 		"a changed role":  {func(t *txn) { t.noteProjectRole(project, person, &viewer, "editor") }, nil, []string{`member.role_changed {"role":"editor"}`}, nil},

@@ -156,7 +156,7 @@ func TestOrganisationRoutesAndActivity(t *testing.T) {
 	f.Same("ada", change{Route: "POST /api/v1/organisations/{orgId}/members", Path: []string{orgID}, Body: body("personId", bo.String(), "role", "member")})
 	f.Make("ada", change{
 		Route: "PUT /api/v1/organisations/{orgId}/members/{personId}", Path: members, Body: body("role", "admin"),
-		Want: entries{org.ID: {`organisation.member_role_changed {"role":"admin"}`}},
+		Want: entries{org.ID: {`organisation.member_role_changed {"from":"member","role":"admin"}`}},
 	})
 	f.Same("ada", change{Route: "PUT /api/v1/organisations/{orgId}/members/{personId}", Path: members, Body: body("role", "admin")})
 	f.Make("ada", change{Route: "POST /api/v1/organisations/{orgId}/members/{personId}/disable", Path: members, Want: entries{org.ID: {"organisation.member_disabled"}}})
@@ -255,7 +255,7 @@ func TestOrganisationRoutesAndActivity(t *testing.T) {
 		e.grant("ada", other.ID, who, "publisher")
 		return in
 	}
-	raised := entries{org.ID: {accepted, `organisation.member_role_changed {"role":"admin"}`}, pid: {as(changed, "editor")}}
+	raised := entries{org.ID: {accepted, `organisation.member_role_changed {"from":"member","role":"admin"}`}, pid: {as(changed, "editor")}}
 	in = raise("mal", malPerson.Email)
 	f.Make("mal", change{Route: accept, Path: []string{in.ID.String()}, Refused: nobody, Want: raised})
 	raise("ops", opsPerson.Email)

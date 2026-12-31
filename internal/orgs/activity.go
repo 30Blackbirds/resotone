@@ -55,7 +55,7 @@ func (s *Store) Activity(ctx context.Context, caller, org uuid.UUID, q activity.
 		if err != nil {
 			return err
 		}
-		things, err := t.things(org, page.Targets())
+		things, err := t.things(org, page.Targets(), names)
 		if err != nil {
 			return err
 		}
@@ -66,23 +66,40 @@ func (s *Store) Activity(ctx context.Context, caller, org uuid.UUID, q activity.
 }
 
 // things are the targets of org's entries that still are there: the
-// organisation itself, and the projects it has now.
-func (t *txn) things(org uuid.UUID, targets map[string][]uuid.UUID) (activity.Things, error) {
-	out := activity.Things{"organisation": {org: {}}, "project": {}}
-	if len(targets["project"]) == 0 {
+// organisation itself, the projects it has now, and its invitations with who
+// made each.
+func (t *txn) things(org uuid.UUID, targets map[string][]uuid.UUID, names map[uuid.UUID]string) (activity.Things, error) {
+	projects, err := t.thingsOf(`select id, null::uuid from resonans_app.projects
+		where org_id = $1 and id = any($2) and deleted_at is null`, org, targets["project"], names)
+	if err != nil {
+		return nil, err
+	}
+	invitations, err := t.thingsOf(`select id, created_by from resonans_app.org_invitations
+		where org_id = $1 and id = any($2)`, org, targets["invitation"], names)
+	if err != nil {
+		return nil, err
+	}
+	return activity.Things{"organisation": {org: {}}, "project": projects, "invitation": invitations}, nil
+}
+
+// thingsOf reads those of ids that sql finds in org, each with the person who
+// made it, or null.
+func (t *txn) thingsOf(sql string, org uuid.UUID, ids []uuid.UUID, names map[uuid.UUID]string) (map[uuid.UUID]activity.Thing, error) {
+	out := map[uuid.UUID]activity.Thing{}
+	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := t.Query(t.ctx, `select id from resonans_app.projects
-		where org_id = $1 and id = any($2) and deleted_at is null`, org, targets["project"])
+	rows, err := t.Query(t.ctx, sql, org, ids)
 	if err != nil {
-		return nil, fmt.Errorf("orgs: projects in activity: %w", err)
+		return nil, fmt.Errorf("orgs: targets in activity: %w", err)
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return nil, fmt.Errorf("orgs: projects in activity: %w", err)
-	}
-	for _, id := range ids {
-		out["project"][id] = activity.Thing{}
+	var id uuid.UUID
+	var by uuid.NullUUID
+	if _, err := pgx.ForEachRow(rows, []any{&id, &by}, func() error {
+		out[id] = activity.Thing{Inviter: names[by.UUID]}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("orgs: targets in activity: %w", err)
 	}
 	return out, nil
 }
@@ -96,7 +113,7 @@ func (t *txn) noteOrgRole(org, person uuid.UUID, was, now OrgRole) {
 	case OrgNone:
 		t.note(activity.OrgMemberAdded.In(org, person, roleNow(now.String())))
 	default:
-		t.note(activity.OrgMemberRoleChanged.In(org, person, roleNow(now.String())))
+		t.note(activity.OrgMemberRoleChanged.In(org, person, activity.Role{Role: now.String(), From: was.String()}))
 	}
 }
 

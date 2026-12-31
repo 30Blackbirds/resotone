@@ -384,6 +384,9 @@ components:
             scheduledAt:
               type: string
               format: date-time
+            inviter:
+              type: string
+              description: "Who made an invitation, in the organisation's list, while they are a member."
         details:
           type: object
           description: "What else is known, by action."
