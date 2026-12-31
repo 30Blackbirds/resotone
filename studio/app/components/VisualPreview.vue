@@ -364,6 +364,7 @@ onBeforeUnmount(() => {
       <GTButton v-if="canSet && preview" variant="link" size="sm" class="pv__set" @click="shell.openSection('settings', { tab: 'preview' })">
         {{ addresses.length ? t('See the preview addresses') : t('Set a preview address') }}
       </GTButton>
+      <GTButton v-if="preview && !addresses.length" variant="link" size="sm" class="pv__set" @click="shell.openSection('start')">{{ t('Getting started') }}</GTButton>
     </div>
     <div ref="stage" class="pv__stage">
       <GTCard variant="window" fill :title="address" class="pv__window" :style="frameWidth ? { width: `${frameWidth * scale}px` } : undefined">
@@ -487,9 +488,12 @@ onBeforeUnmount(() => {
   margin-left: auto;
   white-space: nowrap;
 }
+.pv__set + .pv__set {
+  margin-left: 0;
+}
 .pv__address {
   width: auto;
-  margin: -4px 8px 0 0;
+  margin: 2px 8px 0 0;
   max-width: 200px;
 }
 .pv__silent {

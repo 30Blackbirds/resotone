@@ -106,6 +106,11 @@ export function useWorkspace() {
     return home?.document ? `/${home.document.type}/${home.document.id}` : '/content'
   }
 
+  /** Goes to where the open project opens: its home page in the editor. */
+  async function openHome() {
+    if (project.value) await navigateTo(await homeOf(project.value.id))
+  }
+
   /** Opens a project on its home page, switching organisation when it is in
    *  another one (US-R042, US-R103). */
   async function openProject(p: WorkspaceProject) {
@@ -195,5 +200,5 @@ export function useWorkspace() {
     await navigateTo('/')
   }
 
-  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, chooseLanguage, switchOrg, openOrg, openProject, allProjects, leaveProject, leaveIfGone, followCopy, endAccess, moved }
+  return { me, meError, orgs, org, project, role, projectOpen, canCreateOrg, canCreateProject, loadMe, chooseLanguage, switchOrg, openOrg, openHome, openProject, allProjects, leaveProject, leaveIfGone, followCopy, endAccess, moved }
 }

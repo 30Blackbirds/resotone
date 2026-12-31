@@ -21,6 +21,7 @@ const shell = useShell()
 
 // Loaded when first opened, each in the page's own chunk.
 const BODIES: Record<SectionId, Component> = {
+  start: defineAsyncComponent(() => import('~/components/shell/StartSection.vue')),
   media: defineAsyncComponent(() => import('~/components/shell/MediaSection.vue')),
   global: defineAsyncComponent(() => import('~/components/shell/GlobalSection.vue')),
   components: defineAsyncComponent(() => import('~/components/shell/ComponentsSection.vue')),

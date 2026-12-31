@@ -38,6 +38,8 @@ export function useShell() {
   // "Component or content type" was chosen in the New menu: Components opens
   // its dialog, and takes the request back.
   const newComponent = useState<boolean>('shell-new-component', () => false)
+  /** "Add a webhook" was pressed in Getting started, for Webhooks to pick up. */
+  const newWebhook = useState<boolean>('shell-new-webhook', () => false)
   /** The title of the page under an overlay, set by the editor. */
   const pageTitle = useState<string>('shell-page-title', () => '')
 
@@ -98,6 +100,11 @@ export function useShell() {
   /** Opens Media and asks it for the file picker (US-R276). */
   async function requestUpload(entry: UploadEntry) {
     if (await openSection('media')) uploadRequest.value = entry
+  }
+
+  /** Opens Webhooks and asks it for the dialog that adds one (US-R301). */
+  async function requestWebhook() {
+    newWebhook.value = await openSection('settings', { tab: 'webhooks' })
   }
 
   /** What an item of the New menu does (US-R102). A document and
@@ -170,6 +177,7 @@ export function useShell() {
     overlayDirty,
     uploadRequest,
     newComponent,
+    newWebhook,
     pageTitle,
     logoutFailed,
     openSection,
@@ -178,6 +186,7 @@ export function useShell() {
     openPalette,
     togglePalette,
     requestUpload,
+    requestWebhook,
     chooseNew,
     newProject,
     runAction,

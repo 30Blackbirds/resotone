@@ -197,7 +197,6 @@ function detail(i: OrgInvitation) {
   display: flex;
   align-items: center;
   gap: 12px;
-  text-align: left;
 }
 .mp__name {
   min-width: 0;

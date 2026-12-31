@@ -6,12 +6,15 @@ import (
 	"strings"
 )
 
-// Links are the Help menu's addresses (US-R160, US-R162). An empty one hides
-// its item.
+// Links are the addresses of the Help menu and of Getting started (US-R160,
+// US-R162, US-R306). An empty one hides its item.
 type Links struct {
 	Documentation string `json:"documentation,omitempty"`
 	Changelog     string `json:"changelog,omitempty"`
 	ReportProblem string `json:"reportProblem,omitempty"`
+	// SourceCode is where the source of the running version is
+	// (RESONANS_SOURCE_URL), a resource of Getting started.
+	SourceCode string `json:"sourceCode,omitempty"`
 }
 
 // Settings are the operator's settings this package serves.
@@ -58,7 +61,7 @@ const Off = "off"
 // page of sourceURL when that is a GitHub repository, so an installation that
 // points RESONANS_SOURCE_URL at its own fork moves every link with it. "off"
 // hides an item; a value that is not an http(s) address is reported and
-// hides it too.
+// hides it too. The source code itself is always linked.
 func LoadLinks(get func(string) string, sourceURL string) (Links, []string) {
 	var l Links
 	var warnings []string
@@ -74,6 +77,9 @@ func LoadLinks(get func(string) string, sourceURL string) (Links, []string) {
 		default:
 			*s.field(&l) = v
 		}
+	}
+	if httpURL(sourceURL) {
+		l.SourceCode = strings.TrimRight(sourceURL, "/")
 	}
 	return l, warnings
 }

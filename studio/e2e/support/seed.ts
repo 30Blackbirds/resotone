@@ -124,6 +124,10 @@ export const seed = {
   deliveryKey: async (inst: Installation, s: Session, p: Project, name: string, access: 'published' | 'preview') =>
     (await call<{ key: string }>(inst, 'POST', 'api-keys', { name, access }, s, p)).key,
 
+  /** The token Studio puts in a preview address, for one page and a short time. */
+  previewToken: (inst: Installation, s: Session, p: Project, type: string, pageSlug: string) =>
+    call<{ token: string }>(inst, 'POST', 'preview-token', { type, slug: pageSlug }, s, p),
+
   buildHook: (inst: Installation, s: Session, p: Project, name: string, url: string) =>
     call(inst, 'POST', 'webhooks', { name, url, enabled: true, events: ['published'], contentTypes: [], bodyMode: 'empty' }, s, p),
 

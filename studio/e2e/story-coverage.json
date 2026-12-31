@@ -4,6 +4,7 @@
   "keyFlows": {
     "Signing in": ["US-R001..US-R007", "US-R010", "US-R015", "US-R016", "US-R382 @AC-4"],
     "Opening a project": ["US-R041 @AC-1"],
+    "Getting started": ["US-R100 @AC-10", "US-R300 @AC-1", "US-R300 @AC-2", "US-R300 @AC-5", "US-R302 @AC-5", "US-R306 @AC-1", "US-R306 @AC-2", "US-R306 @AC-3"],
     "Creating and publishing a page": [
       "US-R111 @AC-1", "US-R111 @AC-2", "US-R111 @AC-3", "US-R111 @AC-4", "US-R111 @AC-5", "US-R111 @AC-6", "US-R111 @AC-8", "US-R111 @AC-10",
       "US-R130 @AC-1", "US-R130 @AC-2", "US-R130 @AC-3", "US-R130 @AC-5", "US-R130 @AC-6", "US-R130 @AC-8",

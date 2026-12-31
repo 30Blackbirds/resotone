@@ -27,6 +27,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
+	"github.com/30blackbirds/resotone/internal/gettingstarted"
 	"github.com/30blackbirds/resotone/internal/installation"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/media"
@@ -51,6 +52,9 @@ type Deps struct {
 	Store content.Store
 	// Comments stores comments on documents; nil answers the comment routes 501.
 	Comments comments.Store
+	// GettingStarted stores how far a project is with Getting started; nil
+	// answers its routes 501.
+	GettingStarted gettingstarted.Store
 	// Schemas yields each project's content model (its components).
 	Schemas schema.Source
 	// Components backs the component routes; nil answers them 501.
@@ -137,9 +141,10 @@ type Handlers struct {
 	assets        delivery.AssetResolver
 	// editorial is the store's editor side (drafts, history, schedules); nil
 	// when the store has none, and the editor routes answer 501.
-	editorial content.Editorial
-	comments  comments.Store
-	log       *slog.Logger
+	editorial      content.Editorial
+	comments       comments.Store
+	gettingStarted gettingstarted.Store
+	log            *slog.Logger
 }
 
 // authRole is auth.Role, named short for the route tables.
@@ -279,7 +284,7 @@ func (h *Handlers) Routes() []Route {
 		// The envelope is what a Viewer reads of a draft already, at
 		// /documents/{id}/json, for a body the caller sends.
 		{"POST /api/v1/preview/envelope", viewer, h.previewEnvelope},
-	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes(), h.reviewRoutes(), h.exportRoutes())
+	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes(), h.reviewRoutes(), h.exportRoutes(), h.gettingStartedRoutes())
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -380,6 +385,7 @@ func NewRouter(d Deps) http.Handler {
 	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, exports: d.Exports, lists: d.Lists, tags: d.Tags, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.editorial, _ = d.Store.(content.Editorial)
 	h.comments = d.Comments
+	h.gettingStarted = d.GettingStarted
 	h.defaultLocale = d.DefaultLocale
 	h.installation = d.Installation
 	if h.installation == nil {

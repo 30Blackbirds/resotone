@@ -624,7 +624,8 @@ it stores users and assigns roles itself. The decisions are in
 - **Studio's Help menu and colours.** Documentation, What's new and Report a problem
   point at the pages of `RESONANS_SOURCE_URL` when it is a GitHub repository; set
   `RESONANS_DOCS_URL`, `RESONANS_CHANGELOG_URL` or `RESONANS_ISSUES_URL` to move one,
-  or `off` to hide it. Contact support shows only with `RESONANS_SUPPORT_EMAIL`. The
+  or `off` to hide it. Getting started links to the documentation and to
+  `RESONANS_SOURCE_URL`. Contact support shows only with `RESONANS_SUPPORT_EMAIL`. The
   colours are `RESONANS_THEME_INK`, `_SELECTION`, `_SELECTION_SOFT`, `_ACCENT` and
   `_SUCCESS` (see `.env.example`); Studio reads them at start, no rebuild needed.
 
@@ -1325,6 +1326,7 @@ transaction:
 | `org_invitations` | Invitations sent to one of the person's addresses, or accepted by them, keep their row and dates; the address is replaced with `erased-<id>@erased.invalid`, and an open one is revoked. |
 | `users`, `user_roles` | The per-project user rows of earlier releases that became this person, carry their identity or an address of theirs: name, address and last login are cleared, issuer and `sub` replaced, roles deleted. |
 | `invitations` | As `org_invitations`, for the per-project invitations of earlier releases. |
+| `getting_started_dismissed` | Deleted: which guides the person dismissed. |
 | `org_members`, `project_members` | Already deleted by the removal. |
 
 Every organisation and project is visited, deleted ones included. What erase leaves: the
@@ -1526,6 +1528,7 @@ The accepted and rejected forms are the tables in `internal/mediaembed/mediaembe
 | `POST` `GET` | `/api/v1/assets?deleted=` · `GET /api/v1/assets/{id}` |
 | `DELETE` `POST` | `/api/v1/assets/{id}` · `/api/v1/assets/{id}/restore` |
 | `GET` | `/api/v1/video/embed?id=` · `/api/v1/video/resolve?id=` |
+| `GET` `PATCH` | `/api/v1/getting-started` · `PUT /api/v1/getting-started/dismissed` · `GET /api/v1/example-page` |
 | `POST` | `/api/v1/problems` |
 | `POST` | `/api/v1/preview-token` · `/api/v1/preview/envelope` |
 | `GET` `POST` | `/api/v1/webhooks` |

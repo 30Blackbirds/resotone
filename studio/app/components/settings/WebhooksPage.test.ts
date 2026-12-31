@@ -47,6 +47,7 @@ const api = {
   listWebhookDeliveries: vi.fn(async () => [] as object[]),
 }
 vi.stubGlobal('useResonans', () => api)
+const { useShell } = await import('~/composables/useShell')
 const Page = (await import('./WebhooksPage.vue')).default
 const components = { ShellStatusLamp: (await import('~/components/shell/StatusLamp.vue')).default }
 
@@ -306,4 +307,18 @@ it('has no way to add one when the project is full', async () => {
 it('says when the webhooks could not be read', async () => {
   api.listWebhooks.mockRejectedValueOnce(refused(500))
   expect((await open()).get('[role="alert"]').text()).toContain('Could not load the webhooks')
+})
+
+it('opens the dialog when Getting started asked for it, once, and not at the limit (US-R301)', async () => {
+  const shell = useShell()
+  shell.newWebhook.value = true
+  await open()
+  expect(dialogText()).toContain('Add webhook')
+  expect(shell.newWebhook.value).toBe(false)
+  document.body.innerHTML = ''
+  maxWebhooks = 1
+  shell.newWebhook.value = true
+  await open()
+  expect(shell.newWebhook.value).toBe(false)
+  expect(document.querySelector('.gt-modal')).toBeNull()
 })

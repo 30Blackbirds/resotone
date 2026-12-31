@@ -32,8 +32,8 @@ Depends on: 3. Lists replace datasources; tags on documents and files. The entri
 Stories (14): US-R127, US-R250, US-R251, US-R252, US-R253, US-R254, US-R255, US-R256, US-R257, US-R258, US-R259, US-R260, US-R263, US-R264.
 
 ## M5 — resotone 5: Studio shell
-Depends on: 1, 2. Grundtone across the whole shell (introduced in M2) with the prototype palette. Theme tokens, menu bar with organisation and project, overlays, ⌘K, Help, sign-in screens.
-Stories (17): US-R023, US-R042, US-R057, US-R100, US-R101, US-R102, US-R103, US-R104, US-R105, US-R106, US-R160, US-R161, US-R162, US-R163, US-R276, US-R384, US-R385.
+Depends on: 1, 2. Grundtone across the whole shell (introduced in M2) with the prototype palette. Theme tokens, menu bar with organisation and project, overlays, ⌘K, Help, sign-in screens, Getting started.
+Stories (22): US-R023, US-R042, US-R057, US-R100, US-R101, US-R102, US-R103, US-R104, US-R105, US-R106, US-R160, US-R161, US-R162, US-R163, US-R276, US-R300, US-R301, US-R303, US-R304, US-R306, US-R384, US-R385. US-R300, US-R301, US-R303, US-R304 and US-R306 came from M12, with the choice of site and framework from US-R302, since US-R100 needs Getting started. "Import from Storyblok" in US-R104 comes with M13.
 
 ## M6 — resotone 6: Editor
 Depends on: 3, 5. Page tree, layers, right rail, publishing menu and scheduling, inline text through bridge v2.
@@ -61,8 +61,8 @@ Depends on: 1, 10. Audit table written by every change, usage counters, 90-day c
 Stories (9): US-R340, US-R341, US-R342, US-R343, US-R344, US-R345, US-R346, US-R347, US-R386.
 
 ## M12 — resotone 12: Getting started and client packages
-Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge, the agent prompt.
-Stories (9): US-R300, US-R301, US-R302, US-R303, US-R304, US-R305, US-R306, US-R370, US-R371. US-R370 and US-R371 also take US-R374's criterion that the published site has no preview or bridge code.
+Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge. Getting started itself is in M5, with plain `fetch`; here its code uses the packages.
+Stories (4): US-R302, US-R305, US-R370, US-R371. US-R302 is built in M5 but for the packages and **Moving from Storyblok**, which is US-R305 and needs the import of M13. US-R370 and US-R371 also take US-R374's criterion that the published site has no preview or bridge code.
 
 ## M13 — resotone 13: Import from Storyblok
 Depends on: 3, 4, 9. API or pulled files; report and resume. Which components may go inside text (US-R224) is settled before this one.

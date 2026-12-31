@@ -41,6 +41,12 @@ const signed = (w: WebhookTarget) => (w.bodyMode === 'empty' ? '' : w.hasSecret 
 // --- adding and changing ----------------------------------------------------------
 const dialog = reactive({ open: false, id: '' })
 const editing = computed(() => targets.value.find((w) => w.id === dialog.id))
+// "Add a webhook" in Getting started opens the dialog too (US-R301).
+const shell = useShell()
+onMounted(() => {
+  if (shell.newWebhook.value && !atLimit.value) Object.assign(dialog, { open: true, id: '' })
+  shell.newWebhook.value = false
+})
 const secret = reactive({ name: '', value: '' })
 async function saved(w: WebhookWithSecret) {
   toast.success(dialog.id ? t('Webhook saved') : t('Webhook added'))
@@ -120,7 +126,7 @@ async function confirmed() {
     :lede="t('Resotone calls these addresses when content changes. Use a build hook to rebuild a static site, for example on Vercel')"
     :problem="error ? t('Could not load the webhooks: {message}', { message: errorText(t, error) }) : ''"
   >
-    <div v-if="data" class="wh rz-tablebox">
+    <div v-if="data" class="rz-tablebox">
       <GTEmptyState v-if="!targets.length" :title="t('No webhooks yet')" :text="t('Add one to rebuild a static site when content changes')" :heading-level="3" />
       <GTTable v-else :columns="columns" :rows="rows" :caption="t('Webhooks')" variant="borderless" density="compact" responsive>
         <template #cell-name="{ row }">
@@ -172,10 +178,6 @@ async function confirmed() {
 </template>
 
 <style scoped>
-/* A row's menu opens past the edge of the table. */
-.wh :deep(.table-wrapper) {
-  overflow: visible;
-}
 .wh__cell {
   min-width: 0;
   overflow-wrap: anywhere;

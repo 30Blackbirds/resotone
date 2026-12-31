@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { answer, clearRequests, dialogText, field, manageComponents, press, refuse, stubManage, type, writes } from '~/test/manage'
 import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell } from '~/test/nuxt'
+import type { ExamplePage } from '~/utils/gettingStarted'
 import type { WorkspaceProject } from '~/utils/workspace'
 import { album, band, organisation, person } from '../../../test/fake'
 
@@ -70,6 +71,7 @@ const api = {
   createProject: vi.fn(async () => ({ id: 'new', name: P4, orgId: 'o1' })),
   createOrganisation: vi.fn(async () => ({ id: 'o9', name: ORG3 })),
   createInvitation: vi.fn(),
+  examplePage: vi.fn(async (): Promise<ExamplePage> => ({ page: { id: 'd1', type: 'page', title: DOC, slug: 'home' }, locale: 'en' })),
 }
 await stubManage(api)
 const installation = {
@@ -212,6 +214,18 @@ describe('⌘K', () => {
     const w = await openPalette()
     expect($('.gt-command-palette__status')?.textContent?.trim()).toBe('Search is not available, try again')
     expect(rows()).toContain('Media')
+    w.unmount()
+  })
+
+  it('says that it searches while the pages are read, with the rest usable (US-R103 AC-12)', async () => {
+    let answerIt = () => {}
+    api.schema.mockImplementationOnce(() => new Promise((r) => (answerIt = () => r({ docTypes: [{ type: 'page' }] }))))
+    const w = await openPalette()
+    expect($('.gt-command-palette__status')?.textContent?.trim()).toBe('Searching…')
+    expect(rows()).toContain('Media')
+    answerIt()
+    await tick()
+    expect(rows()[0]).toBe(`${DOC} home Published`)
     w.unmount()
   })
 
@@ -531,8 +545,46 @@ describe('the API reference', () => {
     expect(document.body.textContent).toContain(`Delivery API for ${P1}. Read-only, with a key from Project settings.`)
     const code = $$('pre, code').map((c) => c.textContent).join('\n')
     expect(code).toContain('p1')
-    expect(code).toContain('https://cms.example.com/delivery/v1/page/home?locale=da')
+    // The project's default language, not the installation's (US-R161 AC-4).
+    expect(code).toContain('https://cms.example.com/delivery/v1/page/home?locale=en')
+    expect(document.body.textContent).toContain('Example: the home page')
+    expect(document.body.textContent).not.toContain('Nothing is published yet')
     expect($('a[href="https://cms.example.com/docs/v1/"]')).not.toBeNull()
+    w.unmount()
+  })
+
+  it('US-R161 AC-8: shows the page published first when there is no home page', async () => {
+    api.examplePage.mockResolvedValueOnce({ page: { id: 'd2', type: 'post', title: DOC, slug: 'tours/first' }, locale: 'da' })
+    const w = await mountIt('./ApiReferenceDialog.vue')
+    useShell().dialog.value = 'api'
+    await tick()
+    expect($$('pre').map((c) => c.textContent).join()).toContain('/delivery/v1/post/tours/first?locale=da')
+    expect(document.body.textContent).toContain(`Example: ${DOC}`)
+    w.unmount()
+  })
+
+  it('US-R161 AC-8: says that nothing is published', async () => {
+    api.examplePage.mockResolvedValueOnce({ page: null, locale: 'da' })
+    const w = await mountIt('./ApiReferenceDialog.vue')
+    useShell().dialog.value = 'api'
+    await tick()
+    expect($$('pre').map((c) => c.textContent).join()).toContain('/delivery/v1/page/home?locale=da')
+    expect(document.body.textContent).toContain('Nothing is published yet, so this answers 404')
+    w.unmount()
+  })
+
+  it('says when the example could not be read, and asks again the next time', async () => {
+    api.examplePage.mockRejectedValueOnce(new Error('down'))
+    const w = await mountIt('./ApiReferenceDialog.vue')
+    useShell().dialog.value = 'api'
+    await tick()
+    expect(document.body.textContent).toContain('The example is not available right now.')
+    useShell().dialog.value = null
+    await tick()
+    useShell().dialog.value = 'api'
+    await tick()
+    expect(document.body.textContent).not.toContain('The example is not available right now.')
+    expect(document.body.textContent).toContain('Example: the home page')
     w.unmount()
   })
 
@@ -557,6 +609,19 @@ describe('the create dialogs', () => {
     ;($('form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }))
     await tick()
   }
+
+  it('opens Getting started over a new project, and not when the person stayed where they were (US-R300)', async () => {
+    const w = await newProject()
+    await submit()
+    expect(route.query.overlay).toBeUndefined()
+    openProject.mockImplementationOnce(async () => void (project.value = { ...bandSite, id: 'new' }))
+    useShell().dialog.value = 'new-project'
+    await tick()
+    await fill(P4)
+    await submit()
+    expect(route.query.overlay).toBe('start')
+    w.unmount()
+  })
 
   it('creates a project in the open organisation, and opens it', async () => {
     const w = await mountIt('./CreateDialog.vue', { kind: 'project' })

@@ -76,9 +76,14 @@ const SAID = /^(alt|heading|label|lead|message|placeholder|text|title|(.*-)?(lab
 const SAME = new Set(['Resotone', 'esc', 'Esc', 'Authorization', 'da', 'da, en', 'https://', 'https://www.example.com/preview/{type}/{slug}?token={token}'])
 /** Names of services and keys, and the version line of a problem report, which
  *  is written for the project's maintainers. */
-const NAMES = new Set(['Bandcamp', 'Vimeo', 'Tidal', 'Qobuz', 'Escape', 'Enter', 'Tab', 'Resotone version: '])
-/** Named in code, shown through groupLabel(). */
-const STORED = new Set(['app/utils/fieldLayout.ts: Content', 'app/utils/fieldLayout.ts: Settings'])
+const NAMES = new Set(['Bandcamp', 'Vimeo', 'Tidal', 'Qobuz', 'Escape', 'Enter', 'Tab', 'Resotone version: ', 'Terminal', 'Nuxt', 'Astro'])
+/** Named in code, shown through groupLabel(); and the prompt for a coding agent,
+ *  which is in English whatever the interface is in. */
+const STORED = new Set([
+  'app/utils/fieldLayout.ts: Content',
+  'app/utils/fieldLayout.ts: Settings',
+  ...['Set up this ', 'Set up this site to read content from Resotone.', 'Work in the current site', 'Create a '].map((s) => `app/utils/gettingStarted.ts: ${s}`),
+])
 /** Calls that write to a log or a metric, or throw for a developer. */
 const NOT_SHOWN = /^(console\.\w+|track|Error|TypeError|createError|definePageMeta)$/
 

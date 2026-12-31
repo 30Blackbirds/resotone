@@ -32,11 +32,11 @@ As a signed-in person, I want one bar across the top with every function in it, 
 - The bar shows on every Studio screen except sign-in screens (E2E).
 - Left: logo, organisation name, then "/" and the project name when a project is open (E2E).
 - Outside a project the sections are **Projects** and **Members** (E2E).
-- Inside a project the sections are **Getting started** (until dismissed), **Media**, **Global settings**, **Components**, **Lists**, **Tags** (E2E).
+- Inside a project the sections are **Getting started** (until the person dismisses it, US-R306), **Media**, **Global settings**, **Components**, **Lists**, **Tags** (E2E).
 - Right: **Search ⌘K**, **New**, then inside a project the **Activity** icon and the **Project settings** icon, then the **Help** (?) icon and the user menu (E2E).
 - The open section is marked in gold; the mark is not the only cue (the item is also exposed as the current page to assistive tools) (E2E).
 - A section the person's role cannot use is not shown, or is shown disabled with a reason; it is never a dead click (E2E).
-- Each function has exactly one home. [CLARIFY: "Project settings" is both an icon and a user-menu item; which one stays? C1] (E2E)
+- Each function has exactly one home. Project settings is the icon, and not in the user menu (decided, C1) (Unit).
 - Inside the editor the menu bar has no Content or Dashboard item (E2E).
 - The name of a section is never cut off. As the window gets narrower the names of the organisation and the project are shortened, then Search is its icon and key and my name my initials, and then the sections are one menu, **Menu** (E2E).
 
@@ -1544,11 +1544,11 @@ As a developer, I want the project's API address, id and an example call, so tha
 - **?** › **API reference for <project>** shows only inside a project (E2E).
 - The dialog "API reference" says "Delivery API for <project>. Read-only, with a key from Project settings" (E2E).
 - It shows the **Project id** (read-only) with a **Copy** button (E2E). Note: the prototype has no Copy here; project settings has.
-- It shows an example call for the home page: `curl <installation address>/delivery/v1/documents/home?locale=da -H "Authorization: Bearer rk_pub_…"`, with the installation's real address and the project's default language (E2E, Assumed in the use case).
+- It shows an example call for the home page: `curl <installation address>/delivery/v1/page/home?locale=da -H "Authorization: Bearer rk_pub_…"`, with the installation's real address and the project's default language (Unit).
 - **Full reference** opens the full API reference; **Close** and Esc close (E2E).
 - The example key is a placeholder; Studio never prints a real key here (E2E).
 - The key names the project (US-R366), so the example call does not use the project id.
-- If the project has no document `home`, the example uses the slug of the first published document (Unit). [CLARIFY: C67]
+- If the project has no published page `home`, the example uses the type and slug of the page that was published first, and is headed by its title (Unit, API). With nothing published it shows `page/home` and says that it answers 404 until a page is published (Unit).
 
 ```gherkin
 Scenario: Read the example call
@@ -1561,8 +1561,8 @@ Scenario: Read the example call
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Viewer (the dialog contains no secret). [CLARIFY: C67 whether a Viewer should see the project id]
-- API: none of its own (project id and address come from `GET /api/v1/projects/{project}` and `…/installation`).
+- Role: project Viewer. The dialog holds no secret, so a Viewer may see the project id (decided, C67).
+- API: `GET /api/v1/example-page` gives the page and the default language; the address comes from `GET /api/v1/installation`.
 - User feedback: opens at once; "Copied".
 - Activity: none.
 - Telemetry and errors: `help.api_reference_opened`.
@@ -1603,7 +1603,7 @@ Scenario: No support address
 As a signed-in person, I want to see which version is running, so that I can quote it in a report.
 - The bottom of the Help menu shows the version and "self-hosted", for example "Resotone v3.10.0 · self-hosted" (E2E).
 - The version comes from the running server, not from the Studio build (API). Note: the prototype's "v0.14.2" is example text.
-- If the server and Studio versions differ the menu shows both. [CLARIFY: C69 whether to show a mismatch]
+- If the server and Studio versions differ the menu shows both: "Server v3.10.0, Studio v3.9.0 · self-hosted" (Unit). A build without a version of its own, such as `dev`, is not a difference. Decided, C69.
 - The text can be selected and copied (E2E).
 - The version is the same for every signed-in person (API).
 
@@ -1779,7 +1779,7 @@ Scenario: Read only what is new
 
 Where the use cases or the redesign leave something open. Nothing here is decided.
 
-- C1 Project settings is both an icon and a user-menu item (US-R100). Which stays?
+- C1 Project settings is both an icon and a user-menu item (US-R100). Which stays? Decided: the icon.
 - C2 Closing an overlay with unsaved changes: warn? (US-R101)
 - C3 Picker that returns a file to the field (US-R119).
 - C4 Import from Storyblok in the New menu or not (US-R102).
@@ -1816,7 +1816,7 @@ Where the use cases or the redesign leave something open. Nothing here is decide
 - C64 Answered in US-R155: the open tab only.
 - C65 Answered in US-R156: all three.
 - C66 Where the documentation and changelog live (US-R160).
-- C67 Who may see the project id in the API dialog (US-R161).
+- C67 Who may see the project id in the API dialog (US-R161). Decided: every role, a Viewer too.
 - C68 Support address missing; "Report a problem" pointing elsewhere; what the issue is filled with (US-R162).
-- C69 Show a version mismatch between server and Studio (US-R163).
+- C69 Show a version mismatch between server and Studio (US-R163). Decided: yes, both versions.
 

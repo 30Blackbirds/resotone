@@ -3,6 +3,7 @@
 // there are no hardcoded content types here.
 
 import type { DeliveryAccess } from '~/utils/apiKeys'
+import type { ExamplePage, GettingStarted, StepId } from '~/utils/gettingStarted'
 import type { Problem } from '~/utils/components'
 import type { SiteBuild, WebhookDelivery, WebhookList, WebhookStatus, WebhookTarget, WebhookWithSecret } from '~/utils/webhooks'
 import type {
@@ -718,6 +719,14 @@ export function useResonans() {
      *  then it must not keep the person waiting. */
     homePage: (project?: string) => req<HomePage>('/api/v1/settings/home', project ? { project, timeout: 5000 } : {}),
     setHomePage: (documentId: string | null) => req<HomePage>('/api/v1/settings/home', { method: 'PUT', body: { documentId }, headers: json }),
+    /** How far the project is with Getting started, as this person sees it. */
+    gettingStarted: () => req<GettingStarted>('/api/v1/getting-started'),
+    /** Changes what it names and leaves the rest. */
+    updateGettingStarted: (change: { done?: Partial<Record<StepId, boolean>>; source?: string; framework?: string }) =>
+      req<GettingStarted>('/api/v1/getting-started', { method: 'PATCH', body: change, headers: json }),
+    dismissGettingStarted: (dismissed: boolean) => req<void>('/api/v1/getting-started/dismissed', { method: 'PUT', body: { dismissed }, headers: json }),
+    /** The page the examples of the API fetch. */
+    examplePage: () => req<ExamplePage>('/api/v1/example-page'),
     languages: () => req<ReadLanguages>('/api/v1/settings/languages'),
     setLanguages: (languages: ProjectLanguages) =>
       req<ReadLanguages>('/api/v1/settings/languages', { method: 'PUT', body: languages, headers: json }),

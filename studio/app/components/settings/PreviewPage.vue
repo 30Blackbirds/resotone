@@ -166,7 +166,6 @@ async function save() {
   gap: 6px;
   margin: 4px 0 0;
   font-size: 13px;
-  text-align: left;
 }
 .pa__note:empty {
   display: none;

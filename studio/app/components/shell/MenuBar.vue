@@ -16,9 +16,17 @@ const auth = useAuth()
 const shell = useShell()
 const ws = useWorkspace()
 const installation = useInstallation()
+const guide = useGettingStarted()
 // Read again when a project opens: in development mode a request names no
 // tenant until one is open, and the server refuses it until then.
-watch(() => ws.project.value?.id, () => void installation.load(), { immediate: true })
+watch(
+  () => ws.project.value?.id,
+  () => {
+    void installation.load()
+    void guide.load()
+  },
+  { immediate: true },
+)
 
 const ctx = computed(() => ({
   role: ws.role.value,
@@ -26,7 +34,7 @@ const ctx = computed(() => ({
   canCreateOrg: ws.canCreateOrg.value,
   canCreateProject: ws.canCreateProject.value,
 }))
-const bar = computed(() => menuBarSections(t, ws.role.value))
+const bar = computed(() => menuBarSections(t, ws.role.value, guide.state.value?.dismissed === false))
 const pages = computed(() => desktopPages(t))
 // On a narrow screen the sections and the icon tools, or the two pages, are one
 // menu: a word is never cut off (the style sheet below says from what width).
@@ -89,7 +97,7 @@ const invited = computed(() => ws.me.value?.invitations.length ?? 0)
 const newItems = computed(() => newMenuItems(t, ctx.value))
 const help = computed(() => helpItems(t, installation.info.value, ws.project.value))
 const features = computed(() => featureList(t, installation.info.value))
-const version = computed(() => versionLine(t, installation.info.value, installation.failed.value))
+const version = computed(() => versionLine(t, installation.info.value, installation.failed.value, installation.studio.value))
 
 function onNew(e: MenuEntry) {
   void shell.chooseNew(e.id as NewItemId)
@@ -98,7 +106,8 @@ function onNew(e: MenuEntry) {
 const HELP_EVENTS = { documentation: 'help.link_opened', changelog: 'help.link_opened', report: 'help.report_opened', support: 'help.support_opened' } as const
 function onHelp(e: MenuEntry) {
   const id = e.id as HelpItemId
-  if (id === 'api') shell.openDialog('api')
+  if (id === 'start') void shell.openSection('start')
+  else if (id === 'api') shell.openDialog('api')
   else if (id === 'shortcuts') shell.openDialog('shortcuts')
   else track(HELP_EVENTS[id], { link: id })
 }
@@ -158,17 +167,18 @@ function onUser(e: MenuEntry) {
     </ShellMenuButton>
     <nav class="rz-mbar__words" :aria-label="ws.projectOpen.value ? ws.project.value?.name : t('Organisation')">
       <template v-if="ws.projectOpen.value">
-        <button
-          v-for="s in bar.words"
-          :key="s.id"
-          type="button"
-          class="rz-mi"
-          :class="{ on: shell.overlay.value === s.id }"
-          :aria-current="shell.overlay.value === s.id ? 'page' : undefined"
-          @click="shell.openSection(s.id)"
-        >
-          {{ s.label }}
-        </button>
+        <template v-for="s in bar.words" :key="s.id">
+          <button
+            type="button"
+            class="rz-mi"
+            :class="{ on: shell.overlay.value === s.id }"
+            :aria-current="shell.overlay.value === s.id ? 'page' : undefined"
+            @click="shell.openSection(s.id)"
+          >
+            {{ s.label }}
+          </button>
+          <span v-if="s.id === 'start'" class="rz-mbar__vsep" aria-hidden="true" />
+        </template>
       </template>
       <template v-else>
         <NuxtLink
@@ -228,7 +238,7 @@ function onUser(e: MenuEntry) {
         <dl v-if="features.length" class="rz-mbar__features" :aria-label="t('What is set up here')">
           <div v-for="f in features" :key="f.label"><dt>{{ f.label }}</dt><dd>{{ f.value }}</dd></div>
         </dl>
-        {{ version }}
+        <span class="rz-mbar__version">{{ version }}</span>
       </template>
     </ShellMenuButton>
 
@@ -260,6 +270,11 @@ function onUser(e: MenuEntry) {
   border-bottom: 1px solid var(--rz-ink);
   position: relative;
   z-index: var(--z-fixed);
+}
+/* To copy into a report, also where the menu itself is not selectable. */
+.rz-mbar__version {
+  user-select: text;
+  cursor: text;
 }
 .rz-mbar__features {
   margin: 0 0 8px;
@@ -359,8 +374,9 @@ function onUser(e: MenuEntry) {
     clip-path: inset(50%);
   }
 }
-/* Then the sections are one menu. */
-@media (max-width: 1024px) {
+/* Then the sections are one menu: with less room than this, the names of the
+   organisation and the project would be nothing but an ellipsis in Danish. */
+@media (max-width: 1200px) {
   .rz-mbar__words,
   .rz-mbar :deep(.rz-mbar__tool) {
     display: none;

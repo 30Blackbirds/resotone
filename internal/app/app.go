@@ -27,6 +27,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/delivery"
 	"github.com/30blackbirds/resotone/internal/duplicate"
+	"github.com/30blackbirds/resotone/internal/gettingstarted"
 	"github.com/30blackbirds/resotone/internal/httpapi"
 	"github.com/30blackbirds/resotone/internal/installation"
 	"github.com/30blackbirds/resotone/internal/jobs"
@@ -161,6 +162,7 @@ func Run(ctx context.Context) error {
 	var (
 		store        content.Store
 		commentStore comments.Store
+		guideStore   gettingstarted.Store
 		pool         *pgxpool.Pool
 	)
 	switch {
@@ -193,6 +195,7 @@ func Run(ctx context.Context) error {
 		}
 		store = content.NewPostgresStore(pool)
 		commentStore = comments.NewPostgresStore(pool)
+		guideStore = gettingstarted.NewPostgresStore(pool)
 	case cfg.IsProduction():
 		// The in-memory store loses all content on restart AND does not enforce
 		// RLS — refuse to boot rather than degrade tenant isolation silently.
@@ -204,6 +207,7 @@ func Run(ctx context.Context) error {
 		memory := content.NewMemoryStore()
 		store = memory
 		commentStore = comments.NewMemoryStore(memory.Binned)
+		guideStore = gettingstarted.NewMemoryStore()
 	}
 
 	// --- Delivery without a key, in development ---
@@ -471,6 +475,7 @@ func Run(ctx context.Context) error {
 		DefaultLocale:      cfg.DefaultLocale,
 		Store:              store,
 		Comments:           commentStore,
+		GettingStarted:     guideStore,
 		Schemas:            registries,
 		Components:         componentSvc,
 		Media:              mediaSvc,

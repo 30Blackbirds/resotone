@@ -26,13 +26,14 @@ Decisions applied
 
 ### US-R300 - Open Getting started and see progress
 As a developer on a new project, I want Getting started to open by itself and show how far I am, so that I know what is left to connect my site.
-- Getting started is a menu bar item on a new project, and opens as an overlay right after the project is created (E2E).
+- Getting started is a menu bar item on a new project, and opens as an overlay right after the project is created (E2E). A project from before Getting started existed has it too, until each person dismisses it; it opens by itself only when a project is created.
 - The header reads "Connect a site to <project>" and "<n> of 8 done" (E2E).
 - The view **Step by step** lists eight steps, each with a status lamp, a short text, a **Done** box and an action or code on the right (E2E).
 - Step 1, "Create the project", is always done and its text names the project's languages (Unit, E2E).
 - Ticking **Done** turns the lamp green and raises the count; unticking turns the lamp empty and lowers it (E2E).
-- Done marks are stored and survive a reload (Integration). [CLARIFY: stored per person or per project; the prototype resets and starts with steps 2 and 3 done as sample data.]
-- Resotone does not tick steps itself; marks are set by hand (E2E). [CLARIFY: should Resotone detect steps that can be known, such as a content type exists, a page exists, a preview URL is set, a webhook exists?]
+- Done marks belong to the project and are shared by everyone in it; they are stored and survive a reload (Integration, E2E). Decided.
+- Resotone does not tick steps itself; marks are set by hand (Unit). Decided.
+- A copy of a project starts its own guide, and an export leaves it out (Integration).
 
 ```gherkin
 Scenario: A new project opens Getting started
@@ -49,25 +50,27 @@ Scenario: Tick and untick a step
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: Viewer sees it; any project member can tick (Assumed). [CLARIFY: see Done marks above.]
-- API: `GET/PUT /api/v1/projects/{project}/getting-started` (done marks, dismissed flag). 401 not signed in, 403 not a member, 404 unknown project.
+- Role: every role reads it. An Editor or above ticks; a Viewer and a Reviewer see the boxes locked. Decided.
+- API: `GET /api/v1/getting-started` and `PATCH` with `done` (a step and true or false), `source` or `framework`; the project is named by the `X-Resotone-Project` header. 400 for an unknown step, framework or source, 401 not signed in, 403 for a role that may not, 404 unknown project.
 - User feedback: loading skeleton for the steps; a failed save of a tick reverts the box and says "Could not save, try again"; no empty state (the steps are fixed).
 - Activity: none.
 - Telemetry and errors: `getting_started.opened`, `getting_started.step_toggled` (step number only). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12.
+- PR: resotone 5.
 
 ### US-R301 - Follow the eight steps with copyable code
 As a developer, I want each step to show the exact action or code I need, so that I can connect my site without reading anything else.
 - Step 2 "Define your first content type" has **Open Components**; step 3 "Write the first page" has **Open the editor** (E2E).
-- Step 4 is "Create a <framework> app" for a new site and "Connect your <framework> site" for an existing site, with a Terminal block and a `.env` block holding `RESOTONE_URL`, `RESOTONE_PROJECT` and `RESOTONE_TOKEN` (E2E).
-- `RESOTONE_URL` and `RESOTONE_PROJECT` are filled in with the real values of this installation and project; the token is a placeholder that points to Project settings > API keys and is never a real key (Unit, E2E).
+- Step 4 is "Create a <framework> app" for a new site and "Connect your <framework> site" for an existing site, with a Terminal block and a `.env` block holding `RESOTONE_URL`, `RESOTONE_PROJECT`, `RESOTONE_TOKEN`, `RESOTONE_PREVIEW_TOKEN` and `RESOTONE_STUDIO` (Unit, E2E). **Other** has only the `.env` block.
+- `RESOTONE_URL` and `RESOTONE_PROJECT` are filled in with the real values of this installation and project; the two keys are placeholders that point to Project settings > API keys and are never real keys (Unit, E2E).
 - Step 5 "Show content on the site" has a code block that fetches a page from the delivery API (E2E).
 - Step 6 "Turn on the live preview" has a code block that starts the bridge in draft mode and **Set the preview URL**, which opens Project settings > Preview (E2E).
-- Step 7 "Rebuild on publish" is marked optional and has **Add a webhook**, which opens Project settings > Webhooks with the Add webhook dialog (E2E).
-- Step 8 "Invite your team" has **Invite people** (E2E). [CLARIFY: **Invite people** leaves the project for the organisation members page, while project roles are set in Project settings > Members and roles. Which one should the step open? US-R317 assumes the project dialog.]
+- Step 7 "Rebuild on publish" is marked optional and has **Add a webhook**, which opens Project settings > Webhooks with the Add webhook dialog (Unit). A Publisher, who may only look, has **Open Webhooks**; the roles below have no button.
+- Step 8 "Invite your team" has **Invite people** for an Admin, which opens Project settings > Members and roles (Unit). Decided. The other roles read that an Admin invites.
 - Every code block has a **Copy** button that copies exactly the shown text and says "Copied" (E2E).
-- The `.env` block explains that the preview in step 6 needs a key with access **Drafts and published**, and that a **Published** key is for the live site (E2E). [CLARIFY: the prototype's `.env` uses a published-only key (`rk_pub_...`) and so cannot drive the preview. Two keys, or one preview key kept server-side?]
+- The `.env` block explains that the preview in step 6 needs a key with access **Drafts and published**, and that a **Published** key is for the live site; both stay on the server (Unit). Decided: two keys.
+- Step 4 says, for every kind of site, to check that `.env` is in `.gitignore` before the keys go in, and that the server of the live site needs the same settings (Unit).
+- Step 6 also shows the preview URL to enter, with its placeholders, to copy (Unit).
 - The step actions open the right overlay without losing the Getting started state (E2E).
 
 ```gherkin
@@ -90,26 +93,27 @@ Scenario: Jump to the preview setting
 - Activity: none.
 - Telemetry and errors: `getting_started.code_copied` (step number only, never the text). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12.
+- PR: resotone 5.
 
 ### US-R302 - Choose the kind of site and the framework
 As a developer, I want to say whether the site is new, existing or coming from Storyblok, and which framework it uses, so that the steps and code fit my setup.
-- The source menu offers **New site**, **Existing site** and **Moving from Storyblok** (E2E).
+- The source menu offers **New site** and **Existing site** (Unit). **Moving from Storyblok** comes with M13.
 - Framework buttons: **Nuxt**, **Next.js**, **Astro**, **SvelteKit**, **Other** (E2E).
-- New site: step 4 starts with the framework's create command, for example `npx nuxi init web` for Nuxt. Existing site: step 4 only adds the client and the settings (E2E).
-- Nuxt installs `@resotone/nuxt` and uses `useResotonePage(route.path)`; Next.js, Astro and SvelteKit install `@resotone/client` (E2E).
+- New site: step 4 starts with the framework's create command, for example `npm create nuxt@latest web` for Nuxt, as the framework's own documentation has it. Existing site: step 4 only adds the settings (Unit).
+- (M12) Nuxt installs `@resotone/nuxt` and uses `useResotonePage(route.path)`; Next.js, Astro and SvelteKit install `@resotone/client` (E2E). Until the packages exist every framework shows the files a site needs, with plain `fetch` and the bridge script of the installation, and names no package.
+- What each framework is shown gets a published page and, with a token, its draft from this installation (E2E).
 - **Other** needs no package: plain HTTP (`curl` with a bearer token) and a `<script>` tag for the bridge (E2E).
-- The link "<framework> guide" opens that framework's guide (E2E). [CLARIFY: where the guides live and who writes them; the link only shows a toast in the prototype.]
-- **Moving from Storyblok** replaces the steps with the view in US-R305 (E2E).
-- The choice is kept for the next visit and is shared by the views Step by step and With an agent (Integration). [CLARIFY: per person or per project.]
-- The packages `@resotone/client`, `@resotone/nuxt` and the bridge are built in the same pull request, so the snippets are real, not placeholders (Integration).
+- The link "<framework> guide" opens the framework's own documentation (Unit). Guides of our own come with the packages in M12.
+- (M13) **Moving from Storyblok** replaces the steps with the view in US-R305 (E2E).
+- The choice belongs to the project, is kept for the next visit and is shared by the views Step by step and With an agent (Integration, Unit). Decided. A Viewer and a Reviewer can look at another framework, which is not saved.
+- (M12) The packages `@resotone/client` and `@resotone/nuxt` are built in the same pull request as the snippets that use them (Integration).
 
 ```gherkin
 Scenario: Nuxt, new site
   Given Getting started is open
   When I choose "New site" and "Nuxt"
-  Then step 4 shows "npx nuxi init web" and "@resotone/nuxt"
-  And step 5 shows "useResotonePage(route.path)"
+  Then step 4 shows "npm create nuxt@latest web"
+  And step 5 shows the files that get a page and draw it
 
 Scenario: Other framework
   Given Getting started is open
@@ -126,17 +130,17 @@ Scenario: Other framework
 - Activity: none.
 - Telemetry and errors: `getting_started.source_chosen`, `getting_started.framework_chosen` (the choice, no project data). Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12.
+- PR: resotone 5; the criteria marked (M12) and (M13) in those.
 
 ### US-R303 - Set up the site with a coding agent
 As a developer, I want a ready prompt for my coding agent, so that the agent builds the site from my project's real schema.
 - The view **With an agent** shows "Paste this into your coding agent" and a prompt block with **Copy** (E2E).
 - The prompt holds: the framework, the Resotone URL variable, the project name and id, the languages and the default language, the content types and components, and the schema URL `$RESOTONE_URL/delivery/v1/schema` (Unit, Integration).
-- The prompt is built from the project's real data at the time it is opened (Integration).
-- The prompt tells the agent to create or use the app, read the schema, write one render component per Resotone component, render pages by slug with a 404, add the preview bridge in draft mode only, read the token from `RESOTONE_TOKEN`, and never commit the token (Unit).
+- The prompt is built from the project's real data at the time it is opened (Unit), and includes the code of the chosen framework from Step by step.
+- The prompt tells the agent to create or use the app, read the schema, write one render component per Resotone component, render pages by slug with a 404, add the preview bridge in draft mode only, read the keys from `RESOTONE_TOKEN` and `RESOTONE_PREVIEW_TOKEN` on the server only, and never commit them (Unit).
 - The prompt never contains a real key (Unit, API).
-- The button after the prompt is labelled with the steps it really marks, and marks exactly those (E2E). [CLARIFY: the prototype says "Done, mark steps 3 to 5" but marks steps 2 to 6 (content type, first page, app, fetch, preview). Which steps should it mark?]
-- A project without content types shows a notice "Define a content type first" with **Open Components**, and the prompt says so (E2E). [CLARIFY: not designed; assumed in the use case.]
+- The button after the prompt is labelled with the steps it really marks, "Done, mark steps 4 to 6" (the app, the content and the preview), and marks exactly those (Unit). Decided.
+- A project without content types shows a notice "Define a content type first" with **Open Components**, and the prompt says so (Unit). Decided.
 
 ```gherkin
 Scenario: Prompt reflects the project
@@ -158,15 +162,15 @@ Scenario: No content types yet
 - Activity: none.
 - Telemetry and errors: `getting_started.prompt_copied`. No prompt text in telemetry. Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12.
+- PR: resotone 5.
 
 ### US-R304 - Learn the basics as an editor
 As an editor, I want a short guide with only three steps, so that I know how to write, add images and publish.
 - The view **For editors** has no framework or source choices and shows three steps, each with a **Done** box (E2E).
 - Step "Write the first page": pick a page in the tree, click on the site and type; it stays a draft until published; **Open the editor** (E2E).
 - Step "Add images": drop images into Media; write the alt text once and it follows the image everywhere; **Open Media** (E2E).
-- Step "Publish": the text says the site shows the page after publishing and, for static sites, after the build, instead of promising "within a minute" for all sites (E2E). [CLARIFY: final wording; the prototype says "within a minute", which only holds for sites that read the API live or have a fast build hook.]
-- The three steps' marks are kept like the marks in US-R300 (Integration).
+- Step "Publish": the text says the site shows the page after publishing and, for static sites, after the build, instead of promising "within a minute" for all sites: "The site shows it when it next reads it, or after its build" (Unit). Decided.
+- The three steps' marks are kept like the marks in US-R300 (Integration). "Write the first page" is one mark in both views.
 
 ```gherkin
 Scenario: Editor opens Media from the guide
@@ -182,7 +186,7 @@ Scenario: Editor opens Media from the guide
 - Activity: none.
 - Telemetry and errors: `getting_started.step_toggled` with view "editors". Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12.
+- PR: resotone 5.
 
 ### US-R305 - Start from Storyblok in Getting started
 As a developer moving from Storyblok, I want Getting started to explain the import and start it, so that I bring my space over before I connect the site.
@@ -210,9 +214,9 @@ Scenario: Start the import from Getting started
 As a project member, I want to dismiss Getting started and still find it, so that the menu bar is quiet but the guide is not lost.
 - **Dismiss** closes the overlay, returns to the editor, removes **Getting started** from the menu bar, and shows "Getting started is in the Help menu" (E2E).
 - Help > **Getting started** opens the overlay and puts the item back in the menu bar (E2E).
-- The dismissed state is stored and survives a reload and a new sign-in (Integration). [CLARIFY: per person per project (assumed) or per project; the prototype keeps one global flag for all projects.]
+- The dismissed state belongs to the person in the project, is stored, and survives a reload and a new sign-in (Integration, E2E). Decided. Opening the guide in any way brings the item back.
 - A new project shows Getting started again even when another project was dismissed (Integration).
-- The resources at the bottom (Documentation, Delivery API, Source code) open real addresses (E2E). [CLARIFY: targets; they only show toasts in the prototype.]
+- The resources at the bottom open real addresses (Unit). Decided: Documentation and Source code from the installation's settings, hidden without one, and Delivery API the reference of this installation.
 
 ```gherkin
 Scenario: Dismiss and return
@@ -226,12 +230,12 @@ Scenario: Dismiss and return
 
 **Operations** (rules in `platform-standards.md`)
 - Role: any project member.
-- API: `PUT /api/v1/projects/{project}/getting-started` with `dismissed`. Errors as US-R300.
+- API: `PUT /api/v1/getting-started/dismissed` with `{dismissed}`, for every role. Errors as US-R300.
 - User feedback: toast on dismiss; a failed save keeps the overlay open and says "Could not save, try again".
 - Activity: none.
 - Telemetry and errors: `getting_started.dismissed`, `getting_started.reopened`. Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 12.
+- PR: resotone 5.
 
 ---
 
@@ -278,9 +282,9 @@ As a developer, I want to list the addresses the editor can show my site from, s
 - A URL needs the placeholder `{path}` or `{slug}`; without both Studio warns "The address has no {path} or {slug}, so the editor cannot open a page" and still lets the person save (Unit). Decided. `{path}` is the path of the page on the site, such as `/releases/midnat-havn`, and `/` for the front page; `{type}`, `{slug}` and `{locale}` can be used too.
 - A URL must be a valid https address with a fixed host; http is for `localhost` only. `{token}` must be in it, since the site shows the draft only with the token (Unit, API). Decided.
 - A name is required, at most 60 characters, and unique within the project, upper and lower case being the same (Unit, API). A project has at most 20 addresses (API). Decided.
-- Rows are saved with one **Save** for the page (E2E). The same page is reached from Getting started > **Set the preview URL**, which comes with M12.
+- Rows are saved with one **Save** for the page (E2E). The same page is reached from Getting started > **Set the preview URL**.
 - Saved addresses are what the editor offers in US-R312 (E2E).
-- With no preview address the editor says "No preview address is set" with a link to Project settings > Preview for a person who may change it, and says who can to one who may not (Unit). The link to Getting started comes with M12.
+- With no preview address the editor says "No preview address is set" with a link to Project settings > Preview for a person who may change it, and says who can to one who may not, and a link to Getting started for both (Unit).
 
 ```gherkin
 Scenario: Add a local preview address
@@ -1565,7 +1569,7 @@ As an editor, I want to see unpublished changes on the real site inside the edit
 - The site turns on draft mode and fetches the draft with a key of access **Drafts and published** (API, Integration).
 - A key with access Published cannot read drafts; the call returns the published version only (API).
 - The editor shows the draft in the middle pane (E2E).
-- With no preview address set, the editor says "No preview address is set" and links to Project settings > Preview and to Getting started (Unit). The link to Getting started comes with M12.
+- With no preview address set, the editor says "No preview address is set" and links to Project settings > Preview and to Getting started (Unit).
 - If the site does not load, the editor says "The site did not answer" and keeps the field panel working (E2E).
 - A preview request with a non-existing page shows the site's own 404 inside the editor (E2E).
 - The draft shows what the editor typed after at most a short delay, without publishing (E2E, Integration). Decided: the bridge sends the site what is on screen in the editor, in the shape of the delivery API; nothing is saved for it.
@@ -1592,7 +1596,7 @@ Scenario: No preview address
 - Activity: none.
 - Telemetry and errors: `preview.load_failed` (number of addresses only). No URLs. Sentry only for unexpected errors.
 - Background work: no.
-- PR: resotone 6; Getting started and the packages in resotone 12.
+- PR: resotone 6; Getting started in resotone 5, the packages in resotone 12.
 
 ### US-R368 - A developer or coding agent reads the schema
 As a developer or coding agent, I want to read the project's components and fields, so that the site's code matches them.
@@ -1828,7 +1832,7 @@ Scenario: Unpublished page
 
 ### US-R375 - Keep the preview key away from visitors
 As a developer, I want the preview key to stay on the server and out of the browser of visitors, so that nobody reads drafts by guessing.
-- The documentation and Getting started show the preview key only in server-side settings and name the draft-mode route as the place it is used (E2E). Decided: the key is a setting of the site's server, as in `examples/visual-editing`; Studio never has it. Getting started and its browser test come with M12.
+- The documentation and Getting started show the preview key only in server-side settings and name the draft-mode route as the place it is used (E2E). Decided: the key is a setting of the site's server, as in `examples/visual-editing`; Studio never has it.
 - The draft-mode route on the site accepts only requests from the editor that carry a signed, short-lived token that Studio makes for the preview address (API, Integration). Decided: the site gives the token to Resotone, which checks it. The site needs no secret for that.
 - Studio never puts a key into the preview URL (Unit).
 - A preview token is valid for one project and one page (its type and slug) and expires after 15 minutes (Unit). Decided.
@@ -2104,14 +2108,14 @@ Scenario: Defaults
 ## Clarifications
 
 Getting started
-1. Are Done marks and the dismissed flag stored per person or per project? Should Resotone detect steps itself? (US-R300, US-R306)
-2. **Invite people** in step 8: organisation page or the project dialog? (US-R301, US-R317)
-3. The `.env` example needs a preview key for the live preview; two keys, or one preview key kept on the server? (US-R301) Decided for the site: one preview key on its server, see US-R375. The `.env` example is settled in M12.
-4. Which steps does the agent view's "Done" button mark, 3 to 5 or 2 to 6? (US-R303)
-5. What does the agent prompt say when the project has no content types? (US-R303)
-6. Where do the framework guides live, and what do the Documentation, Delivery API and Source code links open? (US-R302, US-R306)
-7. Wording of the "Publish" step for static sites. (US-R304)
-8. Is the framework choice kept, and per person or per project? (US-R302)
+1. Are Done marks and the dismissed flag stored per person or per project? Should Resotone detect steps itself? (US-R300, US-R306) Decided: marks per project, dismissed per person in the project, no detection.
+2. **Invite people** in step 8: organisation page or the project dialog? (US-R301, US-R317) Decided: Members and roles in Project settings.
+3. The `.env` example needs a preview key for the live preview; two keys, or one preview key kept on the server? (US-R301) Decided: two keys, both on the site's server, see US-R375.
+4. Which steps does the agent view's "Done" button mark, 3 to 5 or 2 to 6? (US-R303) Decided: 4 to 6, and it says so.
+5. What does the agent prompt say when the project has no content types? (US-R303) Decided, see the story.
+6. Where do the framework guides live, and what do the Documentation, Delivery API and Source code links open? (US-R302, US-R306) Decided: the framework's own documentation until M12, and the installation's settings.
+7. Wording of the "Publish" step for static sites. (US-R304) Decided, see the story.
+8. Is the framework choice kept, and per person or per project? (US-R302) Decided: kept, per project.
 
 Project settings
 9. Slugs with special characters when the option is turned off: keep existing ones? (US-R310) Decided, see the story.

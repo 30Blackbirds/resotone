@@ -325,6 +325,13 @@ describe('no address (US-R311 AC-8, US-R367 AC-5)', () => {
     expect(w.text()).toContain('An Admin or a Developer can set one.')
     expect(link()).toBeUndefined()
   })
+  it.each(['admin', 'viewer'])('has the way to Getting started for a person who is %s', async (who) => {
+    role = who
+    await open({ site: false })
+    await w.findAll('button').find((b) => b.text() === 'Getting started')!.trigger('click')
+    await flushPromises()
+    expect(route.query).toMatchObject({ overlay: 'start' })
+  })
   it('is not what is said when the server cannot sign tokens, or when the addresses could not be read', async () => {
     await open({ tokensReady: false })
     expect(w.text()).toContain('Generic preview')

@@ -9,7 +9,8 @@ stubNuxt()
 let documents: unknown[] = []
 vi.stubGlobal('definePageMeta', () => {})
 const openDialog = vi.fn()
-vi.stubGlobal('useShell', () => ({ openDialog }))
+const openSection = vi.fn()
+vi.stubGlobal('useShell', () => ({ openDialog, openSection }))
 vi.stubGlobal('useRuntimeConfig', () => ({ public: {} }))
 const activeId = ref('p1')
 vi.stubGlobal('useSpaces', () => ({ activeId }))
@@ -45,6 +46,13 @@ it('points to "New document" when there is no content', async () => {
   expect(openDialog.mock.calls).toEqual([['new-document'], ['new-document']])
 })
 
+it('points to Getting started when there is no content, whatever the role (US-R041 AC-7)', async () => {
+  documents = []
+  role.value = 'viewer'
+  await button(await open(), 'Getting started')[0]!.trigger('click')
+  expect(openSection).toHaveBeenCalledWith('start')
+})
+
 it('says something else when only the filters leave nothing', async () => {
   documents = [{ id: 'd1', type: 'page', title: album(0).title, slug: 'x', status: 'draft' }]
   const w = await open()
@@ -59,7 +67,7 @@ it('leads to the one Bin, and offers a Viewer neither (US-R125, US-R111 AC-11)',
   await button(await open(), 'Bin')[0]!.trigger('click')
   expect(openDialog).toHaveBeenCalledWith('bin')
   role.value = 'viewer'
-  expect((await open()).findAll('button')).toHaveLength(0)
+  expect((await open()).findAll('button').map((b) => b.text())).toEqual(['Getting started'])
 })
 
 it.each([['editor', 1], ['viewer', 0]])('opens the dialog at the old address /content/new, for an %s', async (as, times) => {

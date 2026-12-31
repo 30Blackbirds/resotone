@@ -6,6 +6,7 @@ import {
   errorStatus,
   featureList,
   helpItems,
+  installationUrl,
   isSection,
   matchShortcut,
   menuBarSections,
@@ -56,6 +57,13 @@ describe('the sections (US-R100, US-R101)', () => {
     expect(ids(bar.tools)).toEqual(['activity', 'settings'])
   })
 
+  it('has Getting started first until the person dismissed it, and Go to always has it (US-R100 AC-4, US-R306)', () => {
+    expect(ids(menuBarSections(t, 'viewer', true).words)[0]).toBe('start')
+    expect(ids(menuBarSections(t, 'viewer', false).words)).not.toContain('start')
+    const ctx = { role: 'viewer' as const, projectOpen: true, canCreateOrg: false, canCreateProject: false }
+    expect(paletteSections(t, ctx)[0]).toMatchObject({ key: 'goto:start', title: 'Getting started' })
+  })
+
   it.each(['viewer', 'reviewer', 'editor', 'publisher', 'developer', 'admin'] as const)('has Project settings for a %s (US-R321)', (role) => {
     expect(ids(menuBarSections(t, role).tools)).toEqual(['activity', 'settings'])
   })
@@ -66,6 +74,7 @@ describe('the sections (US-R100, US-R101)', () => {
 
   it('labels every section', () => {
     expect(sections(t).map((s) => s.label)).toEqual([
+      'Getting started',
       'Media',
       'Global settings',
       'Components',
@@ -249,7 +258,7 @@ describe('Help (US-R160-R163)', () => {
   const project = { id: 'p1', name: P1, orgId: 'o1', role: 'admin' as const }
 
   it('lists every item when the installation has every address', () => {
-    expect(ids(helpItems(t, info, project))).toEqual(['documentation', 'api', 'shortcuts', 'changelog', 'report', 'support'])
+    expect(ids(helpItems(t, info, project))).toEqual(['start', 'documentation', 'api', 'shortcuts', 'changelog', 'report', 'support'])
   })
 
   it('leaves out each link the installation has no address for, and the API reference outside a project', () => {
@@ -283,6 +292,16 @@ describe('Help (US-R160-R163)', () => {
     expect(versionLine(t, null, false)).toBe('')
   })
 
+  it('shows both versions when the server and Studio differ (US-R163 AC-3)', () => {
+    expect(versionLine(t, info, false, '1.2.2')).toBe('Server v1.2.3, Studio v1.2.2 · self-hosted')
+    expect(versionLine(t, info, false, '1.2.3')).toBe('Resotone v1.2.3 · self-hosted')
+  })
+
+  it.each(['', 'dev', '0.0.0'])('takes a build without a version ("%s") for no difference', (none) => {
+    expect(versionLine(t, info, false, none)).toBe('Resotone v1.2.3 · self-hosted')
+    expect(versionLine(t, { ...info, version: none || '0.0.0' }, false, '1.2.3')).toMatch(/^Resotone v/)
+  })
+
   it('lists which optional parts are on, and nothing of how they are set up (US-R387 AC-6)', () => {
     const features = { email: true, singleSignOn: false, supportAddress: true }
     expect(featureList(t, { ...info, features })).toEqual([
@@ -296,13 +315,15 @@ describe('Help (US-R160-R163)', () => {
   })
 
   it('writes the example call against the delivery API, never with a real key', () => {
-    expect(apiExample(info)).toBe(
-      [
-        'curl "https://cms.example.com/delivery/v1/page/home?locale=da" \\',
-        '  -H "Authorization: Bearer rk_pub_…"',
-      ].join('\n'),
+    const url = installationUrl(info)
+    const home = { id: 'd1', type: 'page', title: 'Home', slug: 'home' }
+    expect(apiExample(url, { page: home, locale: 'en' })).toBe(
+      ['curl "https://cms.example.com/delivery/v1/page/home?locale=en" \\', '  -H "Authorization: Bearer rk_pub_…"'].join('\n'),
     )
-    expect(apiExample({ publicUrl: 'https://x.test', defaultLocale: '' }, 'a b')).toContain('/page/a%20b?locale=en')
+    // The page that was published first, in its folder (US-R161 AC-8).
+    expect(apiExample(url, { page: { ...home, type: 'release', slug: 'tours/é b' }, locale: 'da' })).toContain('/release/tours/%C3%A9%20b?locale=da')
+    // With nothing published it shows how a page is asked for.
+    expect(apiExample(url, { page: null, locale: 'da' })).toContain('/page/home?locale=da')
   })
 })
 

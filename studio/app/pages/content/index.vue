@@ -102,6 +102,7 @@ function fmt(iso?: string) {
       :text="t('Create the first document. The project then opens on the page whose address is home, or on the one chosen in Settings.')"
     >
       <GTButton v-if="canEdit" variant="primary" @click="shell.openDialog('new-document')">{{ t('New document') }}</GTButton>
+      <GTButton variant="secondary" @click="shell.openSection('start')">{{ t('Getting started') }}</GTButton>
     </GTEmptyState>
     <p v-else-if="!rows.length" class="rz-field__hint" style="padding: 18px 0">{{ t('No content matches the filters.') }}</p>
 

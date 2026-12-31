@@ -99,6 +99,12 @@ describe('where a project opens (US-R041, US-R042)', () => {
     expect(route.path).toBe('/page/d9')
   })
 
+  it('is where the editor of the open project opens, too', async () => {
+    await useWorkspace().openHome()
+    expect(homePage).toHaveBeenCalledWith('p1')
+    expect(route.path).toBe('/content')
+  })
+
   it.each([
     ['has none', () => homePage.mockResolvedValue({ documentId: null, source: 'none', document: null })],
     ['cannot say', () => homePage.mockRejectedValue(new Error('down'))],

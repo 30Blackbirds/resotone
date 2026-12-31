@@ -31,10 +31,9 @@
 .rz-quiet[aria-pressed='true'],
 .rz-rail button[aria-pressed='true'],
 .rz-rail-tabs > .gt-tabs__list .gt-tabs__tab[aria-selected='true'] {
-  /* Over GTIconButton, which fills a pressed button, an unstyled one too. */
-  border-color: var(--rz-ink) !important;
-  background: var(--rz-selection-soft) !important;
-  color: var(--rz-text) !important;
+  border-color: var(--rz-ink);
+  background: var(--rz-selection-soft);
+  color: var(--rz-text);
 }
 
 .rz-rail,

@@ -9,7 +9,6 @@ import type { Choice } from '~/utils/fieldOptions'
 /** How many are shown at a time. */
 const MOST = 20
 
-defineOptions({ inheritAttrs: false })
 const props = defineProps<{
   picked: string[]
   several?: boolean
@@ -48,48 +47,34 @@ const nothing = computed(() => {
   if (!found.value || found.value.some((c) => !props.picked.includes(c.value))) return ''
   return found.value.length ? t('What matches is chosen already') : t('No choice is called “{text}”', { text: asked.value.trim() })
 })
-/** The field shows that nothing was found, but does not read it out. */
-const focused = ref(false)
 </script>
 
 <template>
-  <div class="cp">
-    <GTItemPicker
-      v-bind="$attrs"
-      compact
-      mark-match
-      data-own-undo
-      :model-value="chosen"
-      :multiple="several"
-      :find="search"
-      :label="label"
-      :help-text="helpText"
-      :error-text="errorText"
-      :required="required"
-      :disabled="disabled"
-      :search-label="several ? t('Search and add') : t('Search and choose')"
-      :no-results-text="nothing"
-      :failed-text="t('The search failed.')"
-      :retry-text="t('Try again')"
-      :loading-text="t('One moment…')"
-      :more-text="(n, total) => t('The first {n} of {total}. Write more to find others.', { n, total })"
-      :remove-label="(name) => t('Remove {name}', { name })"
-      :chosen-text="(name) => t('{name} is chosen', { name })"
-      :removed-text="(name) => t('{name} is removed', { name })"
-      @search="ask"
-      @focus="focused = true"
-      @blur="focused = false"
-      @update:model-value="(items) => emit('change', items.map((c) => c.value))"
-    >
-      <template #remove><GTIcon name="close" size="sm" aria-hidden="true" /></template>
-    </GTItemPicker>
-    <p role="status" class="rz-visually-hidden">{{ focused ? nothing : '' }}</p>
-  </div>
+  <GTItemPicker
+    compact
+    mark-match
+    data-own-undo
+    :model-value="chosen"
+    :multiple="several"
+    :find="search"
+    :label="label"
+    :help-text="helpText"
+    :error-text="errorText"
+    :required="required"
+    :disabled="disabled"
+    :search-label="several ? t('Search and add') : t('Search and choose')"
+    :no-results-text="nothing"
+    :failed-text="t('The search failed.')"
+    :retry-text="t('Try again')"
+    :loading-text="t('One moment…')"
+    :more-text="(n, total) => t('The first {n} of {total}. Write more to find others.', { n, total })"
+    :clear-label="t('Clear')"
+    :remove-label="(name) => t('Remove {name}', { name })"
+    :chosen-text="(name) => t('{name} is chosen', { name })"
+    :removed-text="(name) => t('{name} is removed', { name })"
+    @search="ask"
+    @update:model-value="(items) => emit('change', items.map((c) => c.value))"
+  >
+    <template #remove><GTIcon name="close" size="sm" aria-hidden="true" /></template>
+  </GTItemPicker>
 </template>
-
-<style scoped>
-/* Holds the hidden text. */
-.cp {
-  position: relative;
-}
-</style>

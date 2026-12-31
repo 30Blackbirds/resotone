@@ -8,8 +8,17 @@ export function useInstallation() {
   const failed = useState<boolean>('installation-failed', () => false)
   const loading = useState<Promise<void> | null>('installation-loading', () => null)
 
+  /** Studio's own version, from the server it is served by; '' when that does
+   *  not answer. It can be another than the API's (US-R163). */
+  const studio = useState<string>('studio-version', () => '')
+
   function load(): Promise<void> {
     if (info.value) return Promise.resolve()
+    if (!studio.value) {
+      void $fetch<{ version?: string }>('/healthz')
+        .then((h) => (studio.value = h.version ?? ''))
+        .catch(() => {})
+    }
     loading.value ??= useResonans()
       .installation()
       .then((i) => {
@@ -25,5 +34,5 @@ export function useInstallation() {
     return loading.value
   }
 
-  return { info, failed, load }
+  return { info, failed, studio, load }
 }

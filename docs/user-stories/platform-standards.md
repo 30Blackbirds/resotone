@@ -341,4 +341,4 @@ For the reader of this file. Each one is a decision or a piece of work, not a fi
 9. **Telemetry.** No custom metrics, so "Usage" (API requests, delivery traffic, storage) has no source yet.
 10. **Project settings.** As the redesign has them since M10 (`migrations/0058_project_settings.sql`). A project that never chose its languages uses those of the installation.
 11. **Localisation.** Studio interface is English-key with a Danish dictionary. The default content locale is `da`. The redesign says nothing on defaults; `da` as a product default is open. `[CLARIFY]`.
-12. **Studio structure.** The menu bar, overlays, command palette (M5) and the editor (M6) are built. Global settings (M7) says it is not built yet, Activity opens the earlier dashboard until M11, and Getting started (M12) is not built.
+12. **Studio structure.** The menu bar, overlays, command palette (M5) and the editor (M6) are built. Global settings (M7) and Getting started (M5) are built too. Activity opens the earlier dashboard until M11.
