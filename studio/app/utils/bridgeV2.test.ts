@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { previewSnippets, type SiteContext } from './siteSnippets'
+import { richText, text } from '../../test/fake'
 
 const SRC = readFileSync(join(__dirname, '..', '..', '..', 'internal', 'bridge', 'resotone-bridge-v2.js'), 'utf8')
 const STUDIO = 'https://studio.example'
@@ -73,6 +74,15 @@ describe('bridge v2', () => {
     expect(plain.defaultPrevented).toBe(false)
   })
 
+  it('tells two components of one type apart by their keys (US-R370 AC-8)', () => {
+    document.querySelector('section')!.insertAdjacentHTML('beforeend', '<article data-resotone-key="card2" data-resotone-component="card"><p>Tour</p></article>')
+    handle = load().init({ studioOrigin: STUDIO })
+    document.querySelector('p')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(posted.at(-1)!.msg).toMatchObject({ type: 'select', key: 'card2' })
+    document.querySelector('h2')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(posted.at(-1)!.msg).toMatchObject({ type: 'select', key: 'card1' })
+  })
+
   it.each([{ metaKey: true }, { ctrlKey: true }])('US-R103 AC-13: passes on Cmd+K and Ctrl+K, and no other key: %o', (held) => {
     handle = load().init({ studioOrigin: STUDIO })
     const key = (init: KeyboardEventInit) => {
@@ -102,8 +112,7 @@ describe('bridge v2', () => {
   })
 
   it('edits text on the page as plain text, and only when Studio turns it on', () => {
-    const onUpdate = vi.fn()
-    handle = load().init({ studioOrigin: STUDIO, onUpdate })
+    handle = load().init({ studioOrigin: STUDIO })
     const h2 = document.querySelector('h2')!
     expect(h2.getAttribute('contenteditable')).toBeNull()
     fromStudio({ type: 'inline', enabled: true })
@@ -119,14 +128,6 @@ describe('bridge v2', () => {
     h2.dispatchEvent(click)
     expect(click.defaultPrevented).toBe(false)
     expect(posted.at(-1)!.msg).toMatchObject({ type: 'select', key: 'card1', path: 'components.0.items.0.title' })
-
-    // No re-render while the person types in it.
-    h2.focus()
-    fromStudio({ type: 'update', envelope: { a: 1 } })
-    expect(onUpdate).not.toHaveBeenCalled()
-    h2.blur()
-    fromStudio({ type: 'update', envelope: { a: 1 } })
-    expect(onUpdate).toHaveBeenCalledTimes(1)
 
     fromStudio({ type: 'inline', enabled: false })
     expect(h2.getAttribute('contenteditable')).toBeNull()
@@ -160,6 +161,161 @@ describe('bridge v2', () => {
       'data-resotone-key': 'k', 'data-resotone-component': 'hero', 'data-resotone-path': 'data.title', 'data-resotone-text': '',
     })
     expect(b.attrs({})).toEqual({})
+  })
+})
+
+describe('a change made in Studio while somebody types on the page (US-R371 AC-8)', () => {
+  const h2 = () => document.querySelector<HTMLElement>('h2')!
+  const later = () => new Promise((r) => setTimeout(r, 5))
+  const page = (title: unknown) => ({ components: [{ _key: 'grid1', items: [{ _key: 'card1', title }] }] })
+  const onUpdate = vi.fn()
+  /** Ready to type in, with the page as Studio has it. */
+  async function typing() {
+    onUpdate.mockReset()
+    handle = load().init({ studioOrigin: STUDIO, onUpdate })
+    fromStudio({ type: 'update', envelope: page(text(0)) })
+    fromStudio({ type: 'inline', enabled: true })
+    onUpdate.mockClear()
+    h2().focus()
+  }
+  function type(words: string) {
+    h2().textContent = words
+    h2().dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  it('waits until the text is left, and then only the newest is drawn', async () => {
+    await typing()
+    type(text(1))
+    fromStudio({ type: 'update', envelope: page(text(1)) })
+    fromStudio({ type: 'update', envelope: page(text(2)) })
+    await later()
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(h2().textContent).toBe(text(1))
+    h2().blur()
+    await later()
+    expect(onUpdate.mock.calls).toEqual([[page(text(2))]])
+    fromStudio({ type: 'update', envelope: page(text(3)) })
+    expect(onUpdate).toHaveBeenCalledTimes(2)
+  })
+
+  it('never draws an update from before the last letter', async () => {
+    await typing()
+    fromStudio({ type: 'update', envelope: page(text(2)) })
+    type(text(1))
+    h2().blur()
+    await later()
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(h2().textContent).toBe(text(1))
+    fromStudio({ type: 'update', envelope: page(text(1)) })
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the text back also from a site that sees no difference from what it drew last', async () => {
+    await typing()
+    type(text(1))
+    fromStudio({ type: 'update', envelope: page(text(0)) })
+    h2().blur()
+    await later()
+    expect(h2().textContent).toBe(text(0))
+    // A field without a value is an empty text.
+    fromStudio({ type: 'update', envelope: page(undefined) })
+    expect(h2().textContent).toBe('')
+  })
+
+  it('writes a text back as text, never as markup', async () => {
+    await typing()
+    type(text(1))
+    h2().blur()
+    await later()
+    fromStudio({ type: 'update', envelope: page('<b>x</b>') })
+    expect(h2().children).toHaveLength(0)
+    expect(h2().textContent).toBe('<b>x</b>')
+  })
+
+  it('waits for the click that left the text, so that it still hits what was clicked', async () => {
+    await typing()
+    const link = document.getElementById('link')!
+    const mouse = (name: string, buttons: number) => link.dispatchEvent(new MouseEvent(name, { bubbles: true, cancelable: true, buttons }))
+    fromStudio({ type: 'update', envelope: page(text(2)) })
+    mouse('mousedown', 1)
+    h2().blur()
+    await later()
+    expect(onUpdate).not.toHaveBeenCalled()
+    mouse('mouseup', 0)
+    mouse('click', 0)
+    expect(posted.at(-1)!.msg).toMatchObject({ type: 'select', key: 'card1' })
+    await later()
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits while the cursor goes from one text to another', async () => {
+    document.querySelector('article')!.insertAdjacentHTML('beforeend', '<p tabindex="0" data-resotone-path="components.0.items.0.lead" data-resotone-text></p>')
+    await typing()
+    fromStudio({ type: 'update', envelope: page(text(2)) })
+    document.querySelector('p')!.focus()
+    await later()
+    expect(onUpdate).not.toHaveBeenCalled()
+  })
+
+  /** As Chromium does when Studio takes the focus out of the frame. */
+  async function toStudio() {
+    h2().blur()
+    window.dispatchEvent(new Event('blur'))
+    await later()
+  }
+
+  it('draws it when Studio has the focus, and gives the cursor back to the text when the page gets it', async () => {
+    await typing()
+    onUpdate.mockImplementation(() => h2().replaceWith(Object.assign(h2().cloneNode(), { textContent: text(2) })))
+    fromStudio({ type: 'update', envelope: page(text(2)) })
+    await toStudio()
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('focus'))
+    expect(document.activeElement).toBe(h2())
+    expect(window.getSelection()!.anchorOffset).toBeGreaterThan(0)
+  })
+
+  it('gives no cursor back to a text that was left before, nor when the page is clicked', async () => {
+    await typing()
+    h2().blur()
+    await later()
+    window.dispatchEvent(new Event('blur'))
+    window.dispatchEvent(new Event('focus'))
+    expect(document.activeElement).toBe(document.body)
+    h2().focus()
+    await toStudio()
+    document.getElementById('link')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, buttons: 1 }))
+    window.dispatchEvent(new Event('focus'))
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('draws it at once when the whole window is in the background', async () => {
+    await typing()
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    fromStudio({ type: 'update', envelope: page(text(2)) })
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+    focus.mockRestore()
+  })
+
+  it('goes back to the draft for a text that is too long to send', async () => {
+    await typing()
+    const n = posted.length
+    type('x'.repeat(20001))
+    expect(posted).toHaveLength(n)
+    h2().blur()
+    await later()
+    expect(h2().textContent).toBe(text(0))
+  })
+
+  it('leaves a rich text to the panel, whatever the site marks (AC-5)', async () => {
+    onUpdate.mockReset()
+    handle = load().init({ studioOrigin: STUDIO, onUpdate })
+    fromStudio({ type: 'update', envelope: page(richText(text(0))) })
+    fromStudio({ type: 'inline', enabled: true })
+    expect(h2().hasAttribute('contenteditable')).toBe(false)
+    const n = posted.length
+    type(text(1))
+    expect(posted).toHaveLength(n)
   })
 })
 
