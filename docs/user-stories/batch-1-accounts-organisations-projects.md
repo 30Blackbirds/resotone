@@ -879,7 +879,7 @@ Scenario: The last owner leaves
 - Role: org `admin` (others), anyone for self.
 - API: `DELETE /api/v1/organisations/{id}/members/{personId}`; `403`, `404`, `409`.
 - User feedback: confirmation with consequences; after removal the row disappears; for self-leave, Studio goes to another organisation.
-- Activity: `organisation.member_removed`.
+- Activity: `organisation.member_removed`, or `organisation.member_left` when it was oneself.
 - Telemetry and errors: same name; no names.
 - Background work: no.
 - PR: resotone 1.
@@ -955,7 +955,7 @@ Scenario: Admin erase when the person works elsewhere
 - Role: project `admin` or org `admin` (scoped removal); person or operator (full erasure).
 - API: `DELETE /api/v1/users/{id}` (kept), `DELETE /api/v1/organisations/{id}/members/{personId}?erase=true`, `GET /api/v1/users/{id}/export`; `409 last owner`.
 - User feedback: result says membershipRemoved and personalDataErased separately.
-- Activity: `person.membership_erased`, `person.erased`.
+- Activity: `member.removed` or `organisation.member_removed`. An entry never says that personal data was erased.
 - Telemetry and errors: same names; no personal data.
 - Background work: no.
 - PR: resotone 1.
@@ -993,7 +993,7 @@ Scenario: Already invited
 - Role: org `admin`; project `admin` for a grant on own project.
 - API: `POST /api/v1/organisations/{id}/invitations {email, orgRole?, grants?, expiresInDays?}`; `400`, `403`, `404`, `409`.
 - User feedback: "Invitation sent"; failed mail shows retry and the link to pass on.
-- Activity: `invitation.created`.
+- Activity: `invitation.created` in the organisation, without the address, and `member.invited` in each project it gives a role in.
 - Telemetry and errors: `invitation.created`; no email.
 - Background work: mail job; expiry is checked at read time (no timer needed).
 - PR: resotone 1 (grants), 2 (mail, accept screen).
@@ -1065,7 +1065,7 @@ Scenario: Unverified address
 - Role: none (the invited person).
 - API: `GET /api/v1/me` (matching), `POST /api/v1/me/invitations/{id}/accept`, `POST /api/v1/me/invitations/{id}/decline`; `409 this invitation was withdrawn`, `404`.
 - User feedback: pending list in Studio; accepted shows the new organisation; skipped grants are reported in plain text.
-- Activity: `invitation.accepted`, `invitation.grant_skipped`.
+- Activity: `invitation.accepted`.
 - Telemetry and errors: `invitation.accepted`; Sentry for unexpected provider failures only.
 - Background work: no.
 - PR: resotone 1.
@@ -1248,7 +1248,7 @@ Scenario: Rename keeps the key working
 - Role: project `admin`, or org `admin` (implicitly).
 - API: `PATCH /api/v1/projects/{id}` with optional `If-Match`.
 - User feedback: saved; `412` asks to reload.
-- Activity: `project.renamed`.
+- Activity: `project.updated` in the project, and `project.renamed` in the organisation when the name changed.
 - Telemetry and errors: same name.
 - Background work: no.
 - PR: resotone 1.
@@ -1376,7 +1376,7 @@ Scenario: Implicit access has nothing to remove
 - Role: project `admin` (implicit for org `admin`).
 - API: `GET|PUT|DELETE /api/v1/projects/{id}/members[/{personId}]`; `403`, `404`, `409`.
 - User feedback: member table updates; refusals explain.
-- Activity: `project.member_added`, `project.member_role_changed`, `project.member_removed`.
+- Activity: `member.added`, `member.role_changed`, `member.removed`.
 - Telemetry and errors: same names; no names.
 - Background work: no.
 - PR: resotone 1 (routes); resotone 10 (screen).
@@ -1400,7 +1400,7 @@ Scenario: A viewer leaves
 - Role: any project role.
 - API: `DELETE /api/v1/projects/{id}/members/me`.
 - User feedback: confirmation; return to the picker.
-- Activity: `project.member_left`.
+- Activity: `member.left`.
 - Telemetry and errors: same name.
 - Background work: no.
 - PR: resotone 1.

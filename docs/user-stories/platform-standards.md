@@ -81,18 +81,20 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 ## 4. Activity (audit entries)
 
 **Rule.**
-- Every change a person can see in Activity writes one audit entry, in the same database transaction as the change. Entry name `domain.action` (for example `document.published`, `apikey.revoked`, `role.changed`).
-- An entry holds: project id, actor (Resotone user id, never email or name), name, target kind and id, time, and a small set of safe details (for example the new role). No document content, no field values, no secrets, no file bytes. A failed webhook is an entry with a status.
-- Entries are product data owned by the project, separate from telemetry and logs. Retention for the feed is 90 days. Export to CSV is for project admins.
+- Every change a person can see in Activity writes one audit entry, in the same database transaction as the change. Entry name `domain.action` (for example `document.published`, `apikey.revoked`, `member.role_changed`). All names are in one list, `internal/activity/actions.go`, with who may see each and which details it may have.
+- An entry holds: project or organisation id, actor (Resotone user id, never email or name, and whether it was a person, an API key, a schedule or the system), name, target kind and id, the title at that moment, time, and a small set of safe details (for example the new role). No document content, no field values, no secrets, no file bytes. A failed webhook is an entry with a status.
+- Entries are product data owned by the project, separate from telemetry and logs. Retention for the feed is 90 days, or `RESONANS_ACTIVITY_RETENTION_DAYS`. Export to CSV is for project admins.
 - Reads are not audited, except exporting a person's data and exporting the project.
-- Actions by a person with an organisation role are written under the project they acted in.
+- Actions by a person with an organisation role are written under the project they acted in. What happens to an organisation, its members, its invitations, and to a project as a whole (created, renamed, deleted, restored, purged, moved) is an entry of the organisation, for its owners and admins, and is never in a project's feed.
 
 **Measured.**
 - Changes to people, roles, keys, webhooks, invitations, components, organisations and projects write a structured `slog` line at info level, with the ids of the actor and the target and no name or email (`internal/httpapi`, `internal/orgs/http.go`). Examples: `user_role_set`, `api_key_created`, `org_member_added`, `project_moved`.
 - Webhook events and deliveries are stored in tables with 30 days retention (`internal/webhooks/dispatcher.go`, `Retention: 30 * 24 * time.Hour`; purge logged as `webhook_events_purged`). These are the delivery queue, not an activity feed.
 - Document history is stored per document (`migrations/0005-document-versions.sql`, `0030-document-drafts-schedules.sql`).
 
-**Gap.** The Activity feed is built in M11. Webhook event retention (30 days) differs from the 90 day feed; they are different things and must not be confused.
+- Activity entries are in `resonans_app.activity` (`migrations/0062_activity.sql`, `internal/activity`). Tags write them. `internal/httpapi/activity_routes_test.go` has every writing route with its action, and the routes that write no entry yet.
+
+**Gap.** The other changes write no entry yet, and there is no feed to read; both are built in M11. Webhook event retention (30 days) differs from the 90 day feed; they are different things and must not be confused.
 
 ---
 

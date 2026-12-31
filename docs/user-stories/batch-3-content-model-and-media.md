@@ -1430,7 +1430,7 @@ Scenario: Create a tag
 - Role: Admin (US-R264); every member reads.
 - API: `GET`/`POST /api/v1/tags` (200/201; 409; 422).
 - User feedback: spinner; empty state text; errors inline.
-- Activity: later, with Activity (M11).
+- Activity: `tag.created`.
 - Telemetry and errors: `tag.created`.
 - Background work: no.
 - PR: resotone 4, resotone 8.
@@ -1452,7 +1452,7 @@ Scenario: Delete a tag with a count
 - Role: Admin.
 - API: `PATCH`/`DELETE /api/v1/tags/{tag}` (200; 404).
 - User feedback: confirm dialog with count.
-- Activity: later, with Activity (M11).
+- Activity: `tag.renamed`, `tag.deleted` with the number of pages and files that had it. A save that changes nothing writes none.
 - Telemetry and errors: same.
 - Background work: no (one transaction).
 - PR: resotone 4, resotone 8.

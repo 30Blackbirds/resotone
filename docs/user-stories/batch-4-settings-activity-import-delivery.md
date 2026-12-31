@@ -566,7 +566,7 @@ Scenario: Duplicate with content
 - Role: Admin of the project, and owner or admin of its organisation.
 - API: `POST /api/v1/projects/{projectId}/duplicates` (202 with the new project), `GET` the same for the person's last copy. 400, 401, 403, 404, 409 (`address_taken`, `project_duplicating`), 501 (`content_unavailable`). A project that is being copied answers 409 `project_copying`, and 404 to a site.
 - User feedback: the dialog closes and the new project opens on "Copying"; a message says when it is ready.
-- Activity: `project.duplicated` (in the source) and `project.created` (in the new project). Waits for M11.
+- Activity: `project.duplicated` (in the source) and `project.created` (in the organisation). Waits for M11.
 - Telemetry and errors: `project.copy.started`, `project.copy.finished`, `project.copy.failed` (no content or names), `project.copy.file_missing`. Sentry for failed jobs.
 - Background work: yes, a job, also without the content.
 - PR: resotone 10.
@@ -911,7 +911,7 @@ As a project member, I want a feed of what changed and who did it, so that I kno
 - Event texts: "published", "changed the hero on", "commented on", "uploaded 4 images to", "added the field genre to", "added 2 entries to the list", "invited", "created the API key", "added the webhook", "changed the role of ... to" (E2E).
 - A failed webhook shows with a coral alert instead of initials (E2E).
 - Nothing matching shows "Nothing here" (E2E).
-- Every role in the project can read Activity (API). [CLARIFY: assumed; Activity names people and settings changes.]
+- Every role in the project can read Activity, and a row follows its page: whoever may not open the page a row is about does not get the row, in the feed, the filters and the counts (API). Decided: pages, comments, media, components, lists, tags and the settings everyone may read are for every role; API keys and webhooks are for Developers and Admins; members, roles, export and duplicate are for Admins. A Publisher sees that a webhook was run or failed, and not its status number.
 - The feed shows events of this project only (API, RLS).
 - Rows are kept 90 days (Integration, US-R341).
 - Members and roles in Project settings tells admins that Activity shows who did what, with a link (E2E).
@@ -938,20 +938,22 @@ Scenario: Failed webhook
 
 ### US-R341 - Every change writes an audit entry; entries expire after 90 days
 As a project Admin, I want every change to be recorded once and only once, so that Activity can be trusted.
-- Each change in the product writes one audit entry in the same transaction as the change, with project, actor, action, target (type, id and a label), and time (Integration).
-- Covered actions are pages (save, publish, unpublish, schedule, delete, restore), comments, media, components, lists, tags, global settings, webhooks, API keys, members and roles, invitations, project settings, export, duplicate, import (Integration). The other batches name their own `domain.action` entries and this batch writes the ones listed in its Operations blocks.
-- An entry holds no field values, no secrets and no personal data beyond the actor's id and a label; labels are text at that moment (Unit, Integration). [CLARIFY: whether labels are kept when a person is removed or erased.]
+- Each change in the product writes one audit entry in the same transaction as the change, with project, actor, action, target (type, id and a label), and time (Integration). An entry belongs to the project, or to the organisation. What the organisation has about a project, such as its deletion, stays when the project is purged, for the same 90 days.
+- Covered actions are pages (save, publish, unpublish, schedule, delete, restore), comments, media, components, lists, tags, global settings, webhooks, API keys, members and roles, invitations, project settings, export, duplicate, import (Integration). The other batches name their own `domain.action` entries and this batch writes the ones listed in its Operations blocks. Built for tags. A test goes through every writing route and demands its action, or a reason why it has none; it lists the routes whose change writes no entry yet.
+- An entry holds no field values, no secrets and no personal data beyond the actor's id and a label; labels are text at that moment (Unit, Integration). Decided: a person is only an id, and is named when the feed is read, so nothing about them stays when they are erased. A file has no label, because its name can say too much. The label of anything else is kept until the entry goes.
 - A rolled-back change writes no entry (Integration).
-- An action done by a system (scheduled publish, import, retry) names the system as actor, and for scheduled publish the person who scheduled it (Integration). [CLARIFY: how the feed shows system actors.]
-- Entries older than 90 days are deleted by a daily job; the period is an installation setting (Integration). [CLARIFY: the use case says "Kept for 90 days on the installation"; is it configurable?]
+- An action done by a system (scheduled publish, import, retry) names the system as actor, and for scheduled publish the person who scheduled it (Integration). Decided: a planned publish shows the person who planned it and "by schedule", a change made with an API key shows the person who made the key and "with an API key", and a webhook that failed shows no person.
+- Entries older than 90 days are deleted by the server, which looks once an hour; the period is an installation setting, `RESONANS_ACTIVITY_RETENTION_DAYS`, and `0` keeps every entry (Unit, Integration). It does not depend on what the bin keeps.
 - Entries cannot be changed or deleted through the API (API).
 - Failed attempts (403, 422) are not written (Integration).
+- After the upgrade the feed has the publishes of the last 90 days (Integration).
+- A project export and a copy of a project hold no entries; purging a project or an organisation removes its entries (Integration).
 
 ```gherkin
 Scenario: Entry in the same transaction
-  Given I rename the project
+  Given I rename a tag
   When the rename is saved
-  Then exactly one "project.updated" entry exists with me as actor
+  Then exactly one "tag.renamed" entry exists with me as actor
 
 Scenario: Old entries expire
   Given an entry is 91 days old
@@ -964,8 +966,8 @@ Scenario: Old entries expire
 - API: none to write; read through US-R340.
 - User feedback: none.
 - Activity: this story is the audit table itself.
-- Telemetry and errors: `audit.written` (action name only), `audit.expired` (count). Sentry for a failed write, which should fail the whole change.
-- Background work: yes, a daily clean-up job.
+- Telemetry and errors: `activity_expired` (count) and `activity_expire_failed`. A change has its own log line already. An entry that cannot be written fails the whole change.
+- Background work: yes, an hourly clean-up, in small batches, by one server at a time.
 - PR: resotone 11.
 
 ### US-R342 - Filter the activity
@@ -1134,7 +1136,7 @@ As a project member, I want to see what the project uses on this installation, s
 - A click on a tile shows its figure per day (per month for 12 months) in the chart, today in gold; hovering a bar shows its value (E2E).
 - The period menu changes the figures and the chart (E2E). [CLARIFY: the prototype's menu has no effect; the behaviour is assumed.]
 - **Export** downloads `usage.csv` for the chosen period (E2E).
-- Text on the page: "Counted by this installation. There are no limits unless your administrator sets them."; if limits are set, the tile shows the limit (E2E, see US-R386).
+- Text on the page: "Counted by this installation." It says nothing about limits, because there is no such setting (E2E, see US-R386).
 - API requests count delivery calls per project, grouped per day, and count 4xx calls separately or not at all (Integration). [CLARIFY: whether failed calls and preview calls count.]
 - Traffic is the bytes of responses; storage is the bytes in Media at the end of the day (Unit). [CLARIFY: how traffic from the media files is counted, since files may be served by a CDN or storage.]
 - Counters are written without slowing delivery calls (Integration).
@@ -2050,7 +2052,7 @@ Scenario: Not set
 
 ### US-R386 - Set usage limits
 As an installation administrator, I want to set limits on use, so that one project does not use more than agreed.
-- [CLARIFY: the use cases say "not designed" and the redesign dropped plans, quotas and limit warnings as vendor business. This story is a placeholder and stays minimal; confirm whether it is built at all.]
+- Decided: not now. Usage (US-R347) is shown without limits. The lines below are what a later decision has to settle.
 - If built: settings per installation, per organisation or per project for API requests, traffic and storage (Unit). [CLARIFY: which limits and at which level.]
 - Usage (US-R347) shows the limit next to the figure when one is set, and "no limit" otherwise (E2E).
 - What happens at a limit is decided and written down: nothing (only shown), a warning, or refusing writes or reads (API). [CLARIFY: not designed. The least harmful choice is to show the limit and to refuse only media uploads at the storage limit.]
@@ -2144,7 +2146,7 @@ Webhooks and keys
 
 Activity and usage
 29. Target of **Open site** and where the site address is stored. (US-R340)
-30. System actors in the feed; labels after a person is removed; is the 90 days configurable. (US-R341)
+30. System actors in the feed; labels after a person is removed; is the 90 days configurable. (US-R341) Decided, see the story.
 31. Are filters kept. (US-R342)
 32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343)
 33. Where Review and Open go with several items; who sees which Waiting items. (US-R344)
@@ -2179,4 +2181,4 @@ Installation
 56. Answered 2026-12-27: without email a person is told to ask the administrator, with the support address when there is one. (US-R381)
 57. For US-R382 as built: the scopes and the provider's name on the button are settings, and an existing account is never linked by its address. Later, with US-R383: role mapping, removal on loss of a group, unknown organisations.
 58. How theme tokens are supplied; contrast warnings. (US-R384)
-59. Is a usage limit built at all, and what happens at a limit? (US-R386)
+59. Is a usage limit built at all, and what happens at a limit? (US-R386) Decided: not now.
