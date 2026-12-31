@@ -1,3 +1,23 @@
+# [5.21.0](https://github.com/30blackbirds/resotone/compare/v5.20.0...v5.21.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **studio:** offer a new link where no email can be sent ([44b0cf0](https://github.com/30blackbirds/resotone/commit/44b0cf0059aab40fdebc142fd948194d41eb5c67))
+* **studio:** show the same status in the command palette as in the page tree ([156977b](https://github.com/30blackbirds/resotone/commit/156977b165248a45be92cf0f267347f5f631183c))
+
+
+### Features
+
+* **activity:** keep what happened in a project and an organisation ([2ff7a33](https://github.com/30blackbirds/resotone/commit/2ff7a3333bc575138ab83bd010494489b89e6be6))
+* **activity:** read what happened, what waits, and how much is published ([d0e8cf6](https://github.com/30blackbirds/resotone/commit/d0e8cf615158951763c3a91015584e2196144c4c))
+* **activity:** say the old role, and who made an invitation ([8763c8e](https://github.com/30blackbirds/resotone/commit/8763c8ee699daa21fbacb72e0999a647f80e2d6c))
+* **activity:** write an entry for every change ([9f34b8e](https://github.com/30blackbirds/resotone/commit/9f34b8e8f89419547f934f0d3a3bae51e81e59c0))
+* **api:** tell the content type of a page and the kind of a webhook in activity ([60fd615](https://github.com/30blackbirds/resotone/commit/60fd6158631859794a3cf8720e3766b0a1f6a719))
+* **observability:** mask webhook secrets like API keys ([aa3b0a4](https://github.com/30blackbirds/resotone/commit/aa3b0a414c7ca8451a5248f6d0e5b5c235b660d6))
+* **studio:** show owners and admins what happened in the organisation ([eb0c2c1](https://github.com/30blackbirds/resotone/commit/eb0c2c141d7f418c37d9e02c35998dec551478a2))
+* **studio:** show what happened, what waits and how much is published ([4c71eaa](https://github.com/30blackbirds/resotone/commit/4c71eaa8a6847f3092ab8368ef37c734d4bb8bfb))
+
 # [5.20.0](https://github.com/30blackbirds/resotone/compare/v5.19.0...v5.20.0) (2026-12-31)
 
 
