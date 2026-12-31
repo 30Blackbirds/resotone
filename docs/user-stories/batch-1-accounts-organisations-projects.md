@@ -1136,7 +1136,7 @@ As a project member, I want to open a project, so that I can work in its editor.
 - The effective role is the explicit project role, else the implicit one from the organisation (US-R050), else the claim role only when claim grants are on and the project is the claim's own project (US-R055); never anything the client sent (API).
 - A header that is not a uuid is `400`; an unknown, deleted or no-role project is the same `404 unknown project` (API). [CLARIFY OQ-8: non-member 404 vs 403. Recommendation: "`404` for the header path, existing `403` for the claim path; document the asymmetry."]
 - A disabled membership is `403 account disabled`, also when the person's membership in the project's organisation is disabled (API).
-- A project with no home page yet shows an empty state that points to "New document" and Getting started (assumed) (E2E).
+- A project with no home page yet shows an empty state that points to "New document" and Getting started; who may not write content sees Getting started alone (Unit).
 - "Home page" in Settings is the document the project opens on, chosen by a Developer or above; without one it is the oldest page with the slug `home`, and without either the empty state (API, Unit).
 - The command palette (⌘K) lists projects of every organisation the person is in (E2E).
 - The setting holds the document, so a changed slug does not lose it. While that page is in the bin the setting counts as not made, Settings says so, and it counts again when the page is restored (API, Integration, Unit).
