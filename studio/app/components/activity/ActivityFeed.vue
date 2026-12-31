@@ -10,6 +10,7 @@ import ActivitySentence from '~/components/activity/ActivitySentence.vue'
 import EditorStatusLamp from '~/components/editor/StatusLamp.vue'
 import { daysOf, timeOf, type ActivityEntry, type ActivityPage, type ActivityQuery } from '~/utils/activity/entries'
 import { initials } from '~/utils/editor/comments'
+import { rowSchedule } from '~/utils/editor/status'
 import type { Member } from '~/utils/editor/types'
 
 const props = defineProps<{
@@ -110,7 +111,7 @@ const opened = (e: ActivityEntry) => track('activity.row_opened', { type: e.targ
               <NuxtLink v-if="to" :to="to" class="af__said" @click="opened(e)"><ActivitySentence :entry="e" /></NuxtLink>
               <button v-else-if="go" type="button" class="af__said" @click="opened(e), go()"><ActivitySentence :entry="e" /></button>
               <span v-else class="af__said"><ActivitySentence :entry="e" /></span>
-              <EditorStatusLamp v-if="e.kind === 'pages' && e.target.status" class="af__status" :status="e.target.status" size="md" :schedule="e.target.scheduledAt" />
+              <EditorStatusLamp v-if="e.kind === 'pages' && e.target.status" class="af__status" :status="e.target.status" size="md" :schedule="rowSchedule(e.target)" />
               <time class="af__time" :datetime="e.at">{{ time }}</time>
             </li>
           </ul>

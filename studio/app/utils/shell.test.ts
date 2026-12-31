@@ -137,13 +137,13 @@ describe('the palette (US-R103, US-R104)', () => {
   })
 
   it('lists the pages with slug and lamp', () => {
-    const pages = palettePages([
-      { id: 'd1', type: 'page', slug: 'home', title: DOC, status: 'published' },
-      { id: 'd2', type: 'post', slug: 'news', title: '', status: 'draft' },
+    const pages = palettePages(t, [
+      { id: 'd1', type: 'page', slug: 'home', title: DOC, status: 'changed', updatedAt: '' },
+      { id: 'd2', type: 'post', slug: 'news', title: '', status: 'draft', updatedAt: '', scheduledAt: 'x' },
     ])
     expect(pages.map((p) => [p.key, p.title, p.detail, p.lamp])).toEqual([
-      ['page:page/d1', DOC, 'home', 'published'],
-      ['page:post/d2', 'news', 'news', 'draft'],
+      ['page:page/d1', DOC, 'home', { state: 'changed', label: 'Changed' }],
+      ['page:post/d2', 'news', 'news', { state: 'scheduled', label: 'Scheduled' }],
     ])
   })
 

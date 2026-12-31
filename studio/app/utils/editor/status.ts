@@ -9,8 +9,15 @@ export interface Lamp {
   label: string
 }
 
+/** What a lamp needs of a schedule: a time to come, or that it failed. */
+export type LampSchedule = { failedAt?: string } | string | null
+
+/** The schedule of a row in a list, where a failed one has a flag and no time. */
+export const rowSchedule = (row: { scheduledAt?: string; scheduleFailed?: boolean }): LampSchedule | undefined =>
+  row.scheduleFailed ? { failedAt: row.scheduledAt } : row.scheduledAt
+
 /** The lamp of a document; a pending schedule wins, a failed one says so. */
-export function lampFor(t: Translate, status: EditorStatus, schedule?: { failedAt?: string } | string | null): Lamp {
+export function lampFor(t: Translate, status: EditorStatus, schedule?: LampSchedule): Lamp {
   if (schedule && typeof schedule === 'object' && schedule.failedAt) return { state: 'failed', label: t('Schedule failed') }
   if (schedule) return { state: 'scheduled', label: t('Scheduled') }
   switch (status) {

@@ -188,6 +188,7 @@ func TestWebhookErrors(t *testing.T) {
 		{"unknown id delete", "DELETE", missing, "", withKey, 404, "no such webhook"},
 		{"bad json", "POST", "/api/v1/webhooks", `{`, withKey, 400, "invalid JSON body"},
 		{"unknown field", "POST", "/api/v1/webhooks", `{"name":"x","tenantId":"y"}`, withKey, 400, "invalid JSON body"},
+		{"tries of its own (US-R335 AC-5)", "POST", "/api/v1/webhooks", strings.Replace(webhookBody, "{", `{"maxAttempts":2,`, 1), withKey, 400, "invalid JSON body"},
 		{"http url", "POST", "/api/v1/webhooks", `{"name":"x","url":"http://a.example/","events":["published"]}`, withKey, 400, "url must be https"},
 		{"unknown type", "POST", "/api/v1/webhooks", `{"name":"x","url":"https://a.example/","events":["published"],"contentTypes":["nope"]}`, withKey, 400, "unknown content type"},
 		{"bad update", "PUT", "/api/v1/webhooks/" + existing.ID.String(), `{"name":"x","url":"https://a.example/","events":[]}`, withKey, 400, "events must name"},

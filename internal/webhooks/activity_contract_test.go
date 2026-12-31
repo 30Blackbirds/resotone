@@ -3,6 +3,9 @@ package webhooks
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +24,7 @@ func TestMemoryActivity(t *testing.T) {
 	q.svc.store.(*MemoryStore).SetActivity(log)
 	runActivityContract(t, q, log.Rows)
 	runFailedCallContract(t, q, log.Rows)
+	runTriesContract(t, q, log.Rows)
 }
 
 // runActivityContract is what webhooks write in Activity (US-R341), in either
@@ -234,4 +238,106 @@ func runFailedCallContract(t *testing.T, q queueUnderTest, rows func(uuid.UUID) 
 	fail()
 	ok(nil, q.svc.Delete(ctx, project, build.ID))
 	waits("deleted", 0)
+}
+
+// runTriesContract sends real calls to a service that is down, in either store
+// (US-R335): eight tries with the same growing waits whatever it answers and
+// for every webhook, and nothing in Activity or among what waits before the
+// last. A retry is one try more, and its failure is told like the first (US-R334).
+func runTriesContract(t *testing.T, q queueUnderTest, rows func(uuid.UUID) []activity.Row) {
+	t.Helper()
+	answers := []int{503, 429, 404, 400, 500, 302, 410, 502}
+	calls := 0
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "7200") // not read
+		w.WriteHeader(answers[calls%len(answers)])
+		calls++
+	}))
+	defer down.Close()
+	d := NewDispatcher(q, q.svc, NewHTTPSender(nil, time.Second), Policy{}, nil)
+	d.jitter = func() float64 { return 0.5 } // exactly the nominal wait
+
+	ctx := context.Background()
+	for name, mode := range map[string]string{"Build": BodyEmpty, "Signed": BodyJSON} {
+		project := uuid.New()
+		target := mustTarget(t, q.svc, project, func(in *Input) { in.Name, in.BodyMode = name, mode })
+		watch := activitytest.Watch{Rows: rows, By: activity.Actor{Kind: activity.BySystem}}
+		watch.Expect(t, "so far", project, "webhook.created "+name)
+		try := func() (Delivery, time.Duration) {
+			t.Helper()
+			q.due(t, project)
+			jobs, err := q.Claim(ctx, project, 1, time.Minute)
+			if err != nil || len(jobs) != 1 {
+				t.Fatalf("%s: claim = %d, %v", name, len(jobs), err)
+			}
+			jobs[0].Target.URL = down.URL
+			d.deliver(ctx, project, jobs[0])
+			log, err := q.Log(ctx, project, target.ID, 1)
+			if err != nil || len(log) != 1 {
+				t.Fatalf("%s: log = %d, %v", name, len(log), err)
+			}
+			if log[0].NextAttemptAt == nil {
+				return log[0], 0
+			}
+			return log[0], time.Until(*log[0].NextAttemptAt)
+		}
+		// Only a build is something to deal with in Activity.
+		waits := func(what string, want bool) {
+			t.Helper()
+			failed, err := q.svc.FailedBuilds(ctx, project)
+			if want = want && mode == BodyEmpty; err != nil || (len(failed) == 1) != want {
+				t.Errorf("%s, %s: failed builds = %+v, %v; want one: %v", name, what, failed, err, want)
+			}
+		}
+
+		calls = 0
+		page := uuid.New()
+		failure := func(status int) string {
+			return fmt.Sprintf(`webhook.failed %s {"count":1,"pages":["%s"],"status":%d}`, name, page, status)
+		}
+		q.record(t, content.Event{ID: uuid.New(), TenantID: project, Type: EventPublished, DocType: "page", DocumentID: page, Slug: "a"})
+		for i, want := range []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute} {
+			row, wait := try()
+			if row.State != StatePending || *row.LastStatus != answers[i] || (wait-want).Abs() > 5*time.Second {
+				t.Fatalf("%s, try %d: %s after %d, again in %v; want again in %v", name, i+1, row.State, *row.LastStatus, wait, want)
+			}
+			waits("between the tries", false)
+		}
+		watch.Expect(t, "seven tries that failed", project)
+		if row, _ := try(); row.State != StateFailed || row.Attempts != 8 {
+			t.Fatalf("%s: after the last try = %+v", name, row)
+		}
+		watch.Expect(t, "the last try", project, failure(502))
+		waits("the last try failed", true)
+
+		q.later(t, project, time.Minute)
+		if _, err := q.svc.Retry(ctx, project, target.ID); err != nil {
+			t.Fatal(err)
+		}
+		waits("while the retry runs", false)
+		if row, _ := try(); row.State != StateFailed {
+			t.Fatalf("%s: a retry that failed is %s, want no more tries", name, row.State)
+		}
+		watch.Expect(t, "a retry that failed", project, "webhook.retried "+name, failure(503))
+		waits("the retry failed", true)
+	}
+
+	// A failed test is no failure to deal with.
+	project := uuid.New()
+	target := mustTarget(t, q.svc, project, func(in *Input) { in.BodyMode = BodyEmpty })
+	if _, err := q.svc.SendTest(ctx, project, target.ID, "e"); err != nil {
+		t.Fatal(err)
+	}
+	for range 8 {
+		q.due(t, project)
+		jobs, err := q.Claim(ctx, project, 1, time.Minute)
+		if err != nil || len(jobs) != 1 {
+			t.Fatalf("claim = %d, %v", len(jobs), err)
+		}
+		jobs[0].Target.URL = down.URL
+		d.deliver(ctx, project, jobs[0])
+	}
+	if failed, err := q.svc.FailedBuilds(ctx, project); err != nil || len(failed) != 0 || len(rows(project)) != 1 {
+		t.Errorf("after a failed test: %+v waits, %v, %d entries", failed, err, len(rows(project)))
+	}
 }

@@ -471,6 +471,9 @@ func contractTreeByStatus(t *testing.T, s editorialStore) {
 			if status == StatusScheduled && it.ScheduledAt == nil {
 				t.Errorf("%s has no time", it.Slug)
 			}
+			if it.ScheduleFailed != (it.Slug == "failed") {
+				t.Errorf("%s: its schedule failed = %v", it.Slug, it.ScheduleFailed)
+			}
 		}
 		slices.Sort(slugs)
 		if got := strings.Join(slugs, " "); got != want {

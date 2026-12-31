@@ -467,7 +467,7 @@ func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter
 		}
 		sc, planned := s.schedules[d.ID]
 		if planned {
-			it.ScheduledAt = &sc.PublishAt
+			it.ScheduledAt, it.ScheduleFailed = &sc.PublishAt, sc.FailedAt != nil
 		}
 		if (f.Status == StatusChanged && it.Status != StatusChanged) || (f.Status == StatusScheduled && (!planned || sc.FailedAt != nil)) {
 			continue

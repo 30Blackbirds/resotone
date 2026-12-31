@@ -441,7 +441,7 @@ Scenario: The owner cannot be changed
 ### US-R316 - Remove a member from the project
 As a project Admin, I want to remove someone from the project, so that a person who left loses access to it.
 - Each row has **Remove from project**, except the owner's, an organisation admin's and the person's own (Unit).
-- A confirmation says what the person loses and that their drafts and comments stay in the project (E2E). Decided.
+- A confirmation says what the person loses and that their drafts and comments stay in the project (Unit, E2E). Decided.
 - The person stays a member of the organisation and keeps their other projects (API).
 - The owner cannot be removed (API).
 - A removed person's open session loses access to this project at once (API).
@@ -507,7 +507,7 @@ As a project Admin, I want to export everything in the project, so that I have m
 - A media file that the storage does not have is listed in the archive and does not stop the export (Integration). Decided.
 - A second export while one runs is refused with "An export is already running" (API, Unit).
 - A failed export says so and offers **Try again** (Unit). An export whose server died is taken up again, and fails after three attempts (Integration).
-- The archive is private to the person who asked, is checked against their role at every download, and has no public address (API, E2E). Decided: it is deleted after seven days, and earlier when that person makes a new one or the project is purged.
+- The archive is private to the person who asked, is checked against their role at every download, and has no public address (API, Integration, E2E). Decided: it is deleted after seven days, and earlier when that person makes a new one or the project is purged.
 - On a storage where every file is public (Bunny) there is no export, and the page says so (Unit, API). Decided.
 
 ```gherkin
@@ -573,7 +573,7 @@ Scenario: Duplicate with content
 
 ### US-R320 - Delete the project
 As an owner of the organisation, I want to delete a project safely, so that I do not remove one by mistake.
-- Project settings > **Danger zone** has **Delete project** in red, with what it does (E2E).
+- Project settings > **Danger zone** has **Delete project** in red, with what it does (Unit).
 - Pressing it opens a confirmation that asks the person to type the project's address; the confirm button is disabled until it matches (Unit, E2E). Decided in US-R045: the address, since two projects may have the same name.
 - On confirm, the project and all it holds are hidden and Studio shows the projects overview (Unit, API). Decided in US-R045: nothing is removed until the installation's operator does it, or its days in the bin have passed.
 - Keys of the deleted project stop working at once (401) and its webhooks stop firing (API, Integration).
@@ -787,7 +787,7 @@ As an Admin or developer, I want to see a failed call and retry it, so that the 
 - Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (Unit, Integration, and E2E with US-R344). **Retry** is also under **More** on the webhook.
 - **Retry** sends the last call again, with the same id, and says "Build hook sent again" (Unit, API).
 - A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). **Run now**, disabling, deleting and a new address clear it too.
-- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration).
+- A retry that fails again adds a new row to the feed, and the item, which is away while the call is tried, is back in Waiting (Integration).
 - The Last call lamp is coral until a call succeeds (Unit).
 - Nobody is sent an email about a failure (Integration). Decided.
 - The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration). A failed test does not wait.
@@ -816,7 +816,7 @@ As an Admin, I want failed calls to be tried again automatically within limits, 
 - Only the final failure appears in Activity and Waiting; the tries in between do not (Integration). The entry is written on the last try only, and so is what Waiting shows.
 - Several calls bundled into one are retried as one call (Integration).
 - A manual **Run now** is not retried automatically (Integration). Decided.
-- The retry limits are the same for all webhooks and are not set by the project (Unit). Decided.
+- The retry limits are the same for all webhooks and are not set by the project (Unit, API, Integration). Decided.
 - The Last call shows the result of the last attempt, how many tries were made, and "trying again" while more are to come (Unit, Integration). Decided.
 
 ```gherkin
@@ -879,7 +879,7 @@ As a project Admin or developer, I want to revoke a key, so that a leaked or unu
 - After confirming, the key stops working at once; the next delivery call with it gets 401 (API, E2E).
 - The row disappears (E2E).
 - A revoked key cannot be brought back; a new key is created instead (API).
-- Revoking is written to Activity (Integration). The server's log names who revoked which key.
+- Revoking is written to Activity (Integration). The server's log names who revoked which key (API).
 - Only a Developer or Admin of the project may revoke (API).
 
 ```gherkin
@@ -1941,7 +1941,7 @@ As a person using an installation without email, I want Studio to say what is no
 - Email sign-in links, sign-up confirmation, password reset and invitations by mail are hidden or disabled with the text "This installation cannot send email" (E2E).
 - With no SMTP nobody can create an account by themselves, and Studio says so; the operator creates the first owner from the command line (US-R014) (decided 2026-12-25) (E2E).
 - A password cannot be reset without email; the person is told to ask the installation administrator, with the support address when the installation has one, on "Forgot password" and after a refused sign-in (decided 2026-12-27) (Unit). The administrator helps from the command line (US-R014).
-- The invitation dialog explains the missing mail before anything is made, in the organisation and in a project, and offers no sending (Unit).
+- The invitation dialog explains the missing mail before anything is made, in the organisation and in a project, and offers no sending. An open invitation in the members tables has **Make a new link** instead of "Send again", and shows the link to pass on (Unit).
 - The state is read from the server's configuration, not guessed from a failed send (Integration).
 
 ```gherkin

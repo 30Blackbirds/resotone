@@ -35,6 +35,8 @@ await stubShell()
 const Editor = (await import('./[id].vue')).default
 const EditorRail = (await import('~/components/editor/EditorRail.vue')).default
 const EditorPublishMenu = (await import('~/components/editor/PublishMenu.vue')).default
+const EditorStatusLamp = (await import('~/components/editor/StatusLamp.vue')).default
+const ShellStatusLamp = (await import('~/components/shell/StatusLamp.vue')).default
 const none = defineComponent({ render: () => null })
 
 let w: VueWrapper
@@ -46,7 +48,7 @@ async function open(as: string, d: EditorDocument) {
       plugins: [plugins],
       mocks: { navigateTo },
       stubs: { NuxtLink: true },
-      components: { EditorPageTree: none, EditorStatusLamp: none, EditorPublishMenu, EditorRail, EditorInfoPanel: none, EditorConflictDialog: none, VisualPreview: none, OrganisationContacts: none },
+      components: { EditorPageTree: none, EditorStatusLamp, ShellStatusLamp, EditorPublishMenu, EditorRail, EditorInfoPanel: none, EditorConflictDialog: none, VisualPreview: none, OrganisationContacts: none },
     },
   })
   await flushPromises()
@@ -62,6 +64,18 @@ beforeEach(() => {
   route.path = '/page/d1'
   route.query = { view: 'form' }
   Object.assign(route, { params: { type: 'page', id: 'd1' } })
+})
+
+const planned = { publishAt: '2027-01-15T08:00:00Z', editor: 'u1', createdAt: '' }
+it.each([
+  ['Draft', { status: 'draft' }],
+  ['Published', { status: 'published' }],
+  ['Changed', { status: 'changed' }],
+  ['Scheduled', { status: 'draft', schedule: planned }],
+  ['Schedule failed', { status: 'draft', schedule: { ...planned, failedAt: '2027-01-15T08:00:01Z' } }],
+] as const)('US-R136 AC-1, US-R139 AC-1: the document bar says %s beside its lamp', async (word, d) => {
+  await open('viewer', page(d))
+  expect(w.get('.ed__bar .rz-lamp').text()).toBe(word)
 })
 
 it.each([

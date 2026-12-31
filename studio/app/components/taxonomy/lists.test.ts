@@ -139,6 +139,8 @@ describe('browsing (US-R250, US-R258)', () => {
 
   it('US-R250 AC-3: has a column for each language of the project, and says where a name is missing', async () => {
     const w = await show()
+    expect(w.get('h3.lo__title').text()).toBe(list.label)
+    expect(w.get('h3.lo__title + code').text()).toBe(list.name)
     expect(w.findAll('thead th').map((x) => x.text())).toEqual(['Value', 'Name (da)', 'Name (en)', 'Actions'])
     expect(w.findAll('tbody tr')[2]!.findAll('td').slice(1, 3).map((x) => x.text())).toEqual([tag(2), 'No name'])
     // A name in a language the project does not have is not shown.

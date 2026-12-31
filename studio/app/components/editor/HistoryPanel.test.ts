@@ -39,6 +39,18 @@ it('lists what happened, who did it and when, newest first; the newest has its s
   expect(rows()[1]!.text()).not.toContain('Changed')
 })
 
+it('says that it reads the versions, and only then that there are none (US-R137 AC-7)', async () => {
+  let answered!: (entries: HistoryEntry[]) => void
+  history.mockReturnValue(new Promise((r) => (answered = r)))
+  await open()
+  expect(w.get('[role="status"]').text()).toBe('Loading…')
+  expect(w.text()).not.toContain('No history yet')
+  answered([])
+  await flushPromises()
+  expect(w.find('[role="status"]').exists()).toBe(false)
+  expect(w.text()).toContain('No history yet')
+})
+
 it('asks before it restores, and says that nothing goes live (AC-3)', async () => {
   await open()
   await rows()[2]!.get('button').trigger('click')

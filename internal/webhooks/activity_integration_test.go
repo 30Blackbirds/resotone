@@ -18,6 +18,7 @@ func TestPostgresActivity(t *testing.T) {
 	rows := func(place uuid.UUID) []activity.Row { return activitytest.Rows(t, admin, place) }
 	runActivityContract(t, q, rows)
 	runFailedCallContract(t, q, rows)
+	runTriesContract(t, q, rows)
 }
 
 func TestPostgresAChangeAndItsEntryAreOne(t *testing.T) {

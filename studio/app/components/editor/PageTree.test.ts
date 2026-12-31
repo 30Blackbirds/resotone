@@ -58,6 +58,12 @@ it('US-R110 AC-1: shows each document with an icon for its type and its lamp', a
   expect(w.emitted('open')).toEqual([[item(1, { type: 'release', status: 'changed' })]])
 })
 
+it('US-R136 AC-5, US-R139 AC-4: the lamp of a row says Scheduled, or that the planned publish failed', async () => {
+  const scheduledAt = '2027-01-15T08:00:00Z'
+  tree.mockResolvedValue([item(0, { scheduledAt }), item(1, { status: 'changed', scheduledAt, scheduleFailed: true })])
+  expect((await make()).findAll('.pt__item .rz-lamp').map((x) => x.text())).toEqual(['Scheduled', 'Schedule failed'])
+})
+
 it('US-R110 AC-2: narrows by what is typed and by one type, and offers all types', async () => {
   const w = await make()
   expect(w.get('select').findAll('option').map((o) => o.text())).toEqual(['All types', 'Page', 'Release'])

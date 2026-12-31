@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // A document's status lamp and its word, never colour alone (WCAG 1.4.1). The
 // lamp itself is the shell's, so the tree, the header and ⌘K look the same.
-import { lampFor, type Lamp } from '~/utils/editor/status'
+import { lampFor, type Lamp, type LampSchedule } from '~/utils/editor/status'
 import type { EditorStatus } from '~/utils/editor/types'
 
 const props = defineProps<{
   status?: EditorStatus
-  schedule?: { failedAt?: string } | string | null
+  schedule?: LampSchedule
   /** A lamp to show as it is (the legend), instead of a document's. */
   lamp?: Lamp
   size?: 'sm' | 'md'

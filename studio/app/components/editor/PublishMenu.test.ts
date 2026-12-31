@@ -162,9 +162,17 @@ describe('Publish later (US-R133)', () => {
     expect((w.emitted('schedule')![0] as [Date])[0].getFullYear()).toBe(next)
   })
 
-  it('closes without a plan on Cancel (AC-2)', async () => {
+  it.each([
+    ['Cancel', () => press(button('Cancel'))],
+    ['Esc', async () => {
+      day().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+    }],
+  ])('closes without a plan on %s (AC-2)', async (_, close) => {
     await later()
-    await press(button('Cancel'))
+    expect(dialog()).not.toBeNull()
+    await close()
+    expect(dialog()).toBeNull()
     expect(w.emitted('schedule')).toBeUndefined()
   })
 })

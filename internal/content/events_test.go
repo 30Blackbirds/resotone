@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -98,6 +99,7 @@ func runEventCases(t *testing.T, s Store, log *eventLog) {
 	expect("edit of a published document", EventPublished)
 
 	runDraftEventCases(ctx, t, s, edited, log)
+	runScheduleEventCase(ctx, t, s, edited, log)
 
 	// A refused write reports nothing.
 	stale := 1
@@ -215,6 +217,47 @@ func runDraftEventCases(ctx context.Context, t *testing.T, s Store, live Documen
 	if _, err := ed.Discard(ctx, live.TenantID, live.ID, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// runScheduleEventCase plans a publish and changes the draft after: at the time
+// the newest draft goes live, once, reported like any other publish and by who
+// planned it (US-R133 AC-4).
+func runScheduleEventCase(ctx context.Context, t *testing.T, s Store, live Document, log *eventLog) {
+	t.Helper()
+	ed := s.(Editorial)
+	save := func(body string) EditorDocument {
+		t.Helper()
+		raw := json.RawMessage(body)
+		d, err := ed.SaveDraft(ctx, live.TenantID, live.ID, DraftInput{Body: &raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	save(`{"n":3}`)
+	at := time.Now().Add(time.Hour)
+	if _, err := ed.SetSchedule(ctx, live.TenantID, live.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	save(`{"n":4}`)
+	log.take()
+	for range 2 { // the second run finds nothing left to do
+		if _, err := ed.RunDueSchedules(context.Background(), at.Add(time.Second), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err := s.Get(ctx, live.TenantID, live.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.ReplaceAll(string(d.Body), " ", ""); got != `{"n":4}` {
+		t.Errorf("live = %s, want the draft as it was at the time", got)
+	}
+	if len(log.events) != 1 || log.events[0].Type != EventPublished || log.events[0].DocumentID != d.ID ||
+		log.events[0].Version != d.Version || log.events[0].Editor != "user-1" {
+		t.Errorf("the planned publish reported %+v, want one at version %d", log.events, d.Version)
+	}
+	log.take()
 }
 
 // runPurgeType removes a type with its documents on any store (US-R153 AC-7):

@@ -81,6 +81,12 @@ describe('who is offered what', () => {
 describe('Delete project', () => {
   const DELETE = 'DELETE /api/v1/projects/p1?confirm=band'
 
+  it('US-R320 AC-1: is a red button beside what it does', async () => {
+    await open()
+    expect(button('Delete project')!.className).toContain('gt-btn--negative')
+    expect(w.text()).toContain('Hides the project and everything in it, and stops its API')
+  })
+
   it('shows how much is hidden, and deletes once the address is typed', async () => {
     answer(DELETE, null)
     await open()

@@ -384,6 +384,9 @@ components:
             scheduledAt:
               type: string
               format: date-time
+            scheduleFailed:
+              type: boolean
+              description: "The planned publish at `scheduledAt` could not run."
             inviter:
               type: string
               description: "Who made an invitation, in the organisation's list, while they are a member."
@@ -4369,7 +4372,7 @@ paths:
   /api/v1/documents/tree:
     get:
       summary: "The page tree"
-      description: "Every document with its status (draft, published, changed) and any scheduled publish. They come in the order of their addresses. `folderId` is the folder a page is in (GET /api/v1/document-folders has the folders). A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out unless `globals` asks for them. With `limit` the answer has `total`, how many there are in all."
+      description: "Every document with its status (draft, published, changed) and any scheduled publish: `scheduledAt`, with `scheduleFailed` when it could not run. They come in the order of their addresses. `folderId` is the folder a page is in (GET /api/v1/document-folders has the folders). A type's title field (useAsTitle) gives the title when it is filled in. Singleton types are left out unless `globals` asks for them. With `limit` the answer has `total`, how many there are in all."
       security:
       - editorJWT: []
       parameters:

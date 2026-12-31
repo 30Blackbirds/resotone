@@ -651,7 +651,7 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 	}
 	q := `
 		select d.id, d.type, coalesce(dr.title, d.title), coalesce(dr.slug, d.slug), d.folder_id, d.status,
-		       dr.document_id is not null, coalesce(dr.updated_at, d.updated_at), sc.publish_at,
+		       dr.document_id is not null, coalesce(dr.updated_at, d.updated_at), sc.publish_at, sc.failed_at is not null,
 		       case when rv.state <> 'approved' or rv.revision = d.revision then rv.state else '' end, rv.sent_at,
 		       ` + titleValue + `, ` + body + `
 		from resonans_app.documents d
@@ -671,7 +671,7 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 			var it TreeItem
 			var hasDraft bool
 			var review *string
-			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.FolderID, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &review, &it.SentAt, &it.TitleValue, &it.Body); err != nil {
+			if err := rows.Scan(&it.ID, &it.Type, &it.Title, &it.Slug, &it.FolderID, &it.Status, &hasDraft, &it.UpdatedAt, &it.ScheduledAt, &it.ScheduleFailed, &review, &it.SentAt, &it.TitleValue, &it.Body); err != nil {
 				return fmt.Errorf("content: tree scan: %w", err)
 			}
 			it.Status = editorStatus(it.Status, hasDraft)

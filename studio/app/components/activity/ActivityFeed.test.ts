@@ -68,6 +68,12 @@ it('has a row for each change: who, what in bold, the status of a page and the t
   expect(w.get('.af__foot').text()).toContain('Kept for 90 days on this installation. Each page keeps its full history')
 })
 
+it('US-R136 AC-5: says of a planned page that it is, or that its publish failed', async () => {
+  const target = { status: 'draft' as const, scheduledAt: '2027-01-15T08:00:00Z' }
+  load.mockResolvedValue(answer([activity('document.scheduled', { target }), activity('document.schedule_failed', { target: { ...target, scheduleFailed: true } })]))
+  expect((await show()).findAll('.af__status').map((x) => x.text())).toEqual(['Scheduled', 'Schedule failed'])
+})
+
 it('has a failed build in coral, and the page it came after in bold (US-R336)', async () => {
   load.mockResolvedValue(answer([activity('webhook.failed', {
     kind: 'webhooks', actor: { type: 'system', person: null }, details: { status: 502, count: 3 },

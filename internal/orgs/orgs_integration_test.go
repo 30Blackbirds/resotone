@@ -3,6 +3,8 @@
 package orgs_test
 
 import (
+	"bytes"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strings"
@@ -484,6 +486,8 @@ func TestUpdateOrganisationAndProject(t *testing.T) {
 // Delete and restore, organisation and project; I-14 for the editor API.
 func TestDeleteAndRestore(t *testing.T) {
 	e := newEnv(t)
+	var log bytes.Buffer
+	e.api.Logger = slog.New(slog.NewTextHandler(&log, nil))
 	org := e.org("ada", acme.Name)
 	p := e.project("ada", org, "Site")
 	op := "/api/v1/organisations/" + org.String()
@@ -491,6 +495,9 @@ func TestDeleteAndRestore(t *testing.T) {
 	e.must(http.StatusConflict, "ada", "DELETE", op+"?confirm="+acmeSlug, "", nil)
 	e.must(http.StatusBadRequest, "ada", "DELETE", pp+"?confirm=wrong", "", nil)
 	e.must(http.StatusNoContent, "ada", "DELETE", pp+"?confirm="+p.Slug, "", nil)
+	if want := "msg=project_deleted person=" + e.person("ada").String() + " project=" + p.ID.String(); strings.Count(log.String(), want) != 1 {
+		t.Errorf("log = %s, want one %q", &log, want)
+	}
 	e.must(http.StatusNotFound, "ada", "GET", pp, "", nil)
 	e.must(http.StatusNotFound, "ada", "GET", "/api/v1/documents", p.ID.String(), nil)
 	var del struct{ Projects []orgs.Project }

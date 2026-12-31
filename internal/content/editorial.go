@@ -169,6 +169,8 @@ type TreeItem struct {
 	Status      string     `json:"status"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+	// ScheduleFailed is a planned publish that could not run: it is not to come.
+	ScheduleFailed bool `json:"scheduleFailed,omitempty"`
 	// Review is the state of the page's review, "" when it has none or its
 	// approval is for what it was before; SentAt is when it was sent.
 	Review string     `json:"review,omitempty"`

@@ -25,6 +25,7 @@ export interface ActivityEntry {
     subtype?: string
     status?: EditorStatus
     scheduledAt?: string
+    scheduleFailed?: boolean
     /** Who made an invitation, in an organisation, while they are a member. */
     inviter?: string
   }

@@ -5,7 +5,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { OrgInvitation } from '~/composables/useResonans'
 import { answer, button, clearRequests, dialogText, press, refuse, request, stubManage, writes } from '~/test/manage'
-import { stubNuxt } from '~/test/nuxt'
+import { accounts, stubNuxt } from '~/test/nuxt'
 import { loadMe, openPage, org, project, resetSettings, signedIn, stubSettings } from '~/test/settings'
 import { band, person } from '../../../test/fake'
 
@@ -95,6 +95,19 @@ it('sends an invitation again in the organisation (US-R036)', async () => {
   expect(toast.success).toHaveBeenCalledWith('Invitation sent')
 })
 
+it('US-R381 AC-5: makes a new link to pass on where no email can be sent', async () => {
+  accounts.value = { email: false }
+  const link = 'https://cms.example.com/invite#token'
+  api.createInvitation.mockResolvedValue({ ...invitation('i3', EMAIL, 'p1'), mailed: false, link })
+  await open()
+  expect(button('Send again')).toBeUndefined()
+  await press('Make a new link')
+  expect(api.createInvitation).toHaveBeenCalledWith('o1', expect.objectContaining({ email: EMAIL, replaces: 'i1' }))
+  expect(w.text()).toContain(`No email was sent. Send this link to ${EMAIL}:`)
+  expect(w.get('.gt-copy-box__value').text()).toBe(link)
+  expect(toast.success).not.toHaveBeenCalled()
+})
+
 it('withdraws an invitation in the organisation', async () => {
   await open()
   await press('Withdraw')
@@ -127,6 +140,7 @@ it('sends an open invitation again from the dialog, when the address has one', a
 
 it('US-R315: says who has the role from the organisation, where it cannot be changed', async () => {
   await open()
+  expect(w.findAll('thead th').map((x) => x.text()).slice(0, 2)).toEqual(['Name', 'Role'])
   expect(row(1).text()).toContain('Admin, through the organisation')
   expect(row(2).text()).toContain(`Admin, owner of ${org.name}`)
   for (const i of [1, 2]) expect(row(i).find('select, button').exists()).toBe(false)
@@ -144,7 +158,7 @@ it('US-R315: changes roles with one Save, and shows what the server then has', a
   answer(`PUT ${MEMBERS}/m0`, {})
   answer(`PUT ${MEMBERS}/m3`, {})
   await open()
-  expect(row(3).get('select').element.value).toBe('none')
+  expect(row(3).get<HTMLSelectElement>('select').element.selectedOptions[0]!.text).toBe('No access')
   await choose(0, 'publisher')
   await choose(3, 'viewer')
   expect(writes()).toEqual([])
@@ -190,7 +204,7 @@ it('US-R316: takes a person off the project after a question that says what stay
   answer(`DELETE ${MEMBERS}/m0`, {})
   await open()
   await press(`Remove from project: ${person(0).name}`)
-  expect(dialogText()).toContain('Their drafts and comments stay')
+  expect(dialogText()).toContain('They can no longer open the project. Their drafts and comments stay in it, and they keep their other projects.')
   expect(writes()).toEqual([])
   members({ role: 'none', email: '' })
   await press('Remove from project')
