@@ -41,6 +41,12 @@ const signed = (w: WebhookTarget) => (w.bodyMode === 'empty' ? '' : w.hasSecret 
 // --- adding and changing ----------------------------------------------------------
 const dialog = reactive({ open: false, id: '' })
 const editing = computed(() => targets.value.find((w) => w.id === dialog.id))
+// "Add a webhook" in Getting started opens the dialog too (US-R301).
+const shell = useShell()
+onMounted(() => {
+  if (shell.newWebhook.value && !atLimit.value) Object.assign(dialog, { open: true, id: '' })
+  shell.newWebhook.value = false
+})
 const secret = reactive({ name: '', value: '' })
 async function saved(w: WebhookWithSecret) {
   toast.success(dialog.id ? t('Webhook saved') : t('Webhook added'))

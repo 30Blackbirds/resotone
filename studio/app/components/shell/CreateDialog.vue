@@ -86,6 +86,8 @@ async function createProject(n: string) {
   await ws.loadMe()
   shell.dialog.value = null
   await ws.openProject({ id: p.id, name: p.name, orgId, role: 'admin' })
+  // What is left to do before a site shows it (US-R300).
+  if (ws.project.value?.id === p.id) await shell.openSection('start')
 }
 
 async function createOrganisation(n: string) {

@@ -25,3 +25,12 @@ it('defines every theme token the editor uses', () => {
   expect(used.size).toBeGreaterThan(10)
   expect([...used].filter((token) => !defined.has(token))).toEqual([])
 })
+
+it('has the same default colours as the server sends (US-R384 AC-1)', () => {
+  const theme = readFileSync(join(APP, 'assets', 'theme.css'), 'utf8')
+  const server = readFileSync(join(APP, '..', '..', 'internal', 'installation', 'theme.go'), 'utf8')
+  const sent = Object.fromEntries([...server.matchAll(/^\s+(Ink|Selection|SelectionSoft|Accent|Success):\s+"(#\w+)"/gm)].map((m) => [m[1]!.replace(/(?!^)[A-Z]/, '-$&').toLowerCase(), m[2]]))
+  const own = Object.fromEntries([...theme.matchAll(/--rz-theme-([\w-]+):\s*(#\w+)/g)].map((m) => [m[1], m[2]]))
+  expect(Object.keys(sent)).toHaveLength(5)
+  expect(own).toEqual(sent)
+})

@@ -6,7 +6,9 @@
 // the dictionary check (i18n.test.ts) sees every key.
 import { matchesKeys } from '@grundtone/utils'
 import type { CommandPaletteGroup } from '@grundtone/vue'
+import type { ExamplePage } from '~/utils/gettingStarted'
 import { SETTINGS_MIN_ROLE } from '~/utils/settingsPages'
+import { slugPath } from '~/utils/siteSnippets'
 import { atLeast, type ProjectRole, type WorkspaceOrg, type WorkspaceProject } from '~/utils/workspace'
 
 /** What fills a text's {placeholders}. */
@@ -14,7 +16,7 @@ export type TParams = Record<string, string | number>
 export type Translate = (key: string, params?: TParams) => string
 
 /** The sections that open as an overlay over the open page (US-R101). */
-export const OVERLAY_SECTIONS = ['media', 'global', 'components', 'lists', 'tags', 'activity', 'settings'] as const
+export const OVERLAY_SECTIONS = ['start', 'media', 'global', 'components', 'lists', 'tags', 'activity', 'settings'] as const
 export type SectionId = (typeof OVERLAY_SECTIONS)[number]
 
 export function isSection(v: unknown): v is SectionId {
@@ -32,6 +34,7 @@ export interface Section {
 /** Every overlay section, in menu bar order. */
 export function sections(t: Translate): Section[] {
   return [
+    { id: 'start', label: t('Getting started'), icon: 'book-open', minRole: 'viewer' },
     { id: 'media', label: t('Media'), icon: 'image', minRole: 'viewer' },
     { id: 'global', label: t('Global settings'), icon: 'globe', minRole: 'viewer' },
     { id: 'components', label: t('Components'), icon: 'layout-grid', minRole: 'viewer' },
@@ -44,9 +47,10 @@ export function sections(t: Translate): Section[] {
 
 /** What the menu bar shows inside a project: the sections as words, then the
  *  icon tools on the right. A section the role cannot use is left out, never
- *  shown as a dead click (US-R100). */
-export function menuBarSections(t: Translate, role: ProjectRole | null): { words: Section[]; tools: Section[] } {
-  const usable = sections(t).filter((s) => atLeast(role, s.minRole))
+ *  shown as a dead click (US-R100). Getting started is there until the person
+ *  dismisses it (US-R306). */
+export function menuBarSections(t: Translate, role: ProjectRole | null, showStart = false): { words: Section[]; tools: Section[] } {
+  const usable = sections(t).filter((s) => atLeast(role, s.minRole) && (s.id !== 'start' || showStart))
   const TOOLS: SectionId[] = ['activity', 'settings']
   return { words: usable.filter((s) => !TOOLS.includes(s.id)), tools: usable.filter((s) => TOOLS.includes(s.id)) }
 }
@@ -262,10 +266,15 @@ export interface InstallationInfo {
   binRetentionDays: number
   /** Which optional parts are on (US-R387). */
   features?: { email: boolean; singleSignOn: boolean; supportAddress: boolean }
-  links: { documentation?: string; changelog?: string; reportProblem?: string }
+  links: { documentation?: string; changelog?: string; reportProblem?: string; sourceCode?: string }
 }
 
-export type HelpItemId = 'documentation' | 'api' | 'shortcuts' | 'changelog' | 'report' | 'support'
+/** The installation's own address, without a "/" at the end. */
+export const installationUrl = (info: Pick<InstallationInfo, 'publicUrl'> | null) => (info?.publicUrl ?? '').replace(/\/+$/, '')
+/** The full API reference, which the installation itself serves. */
+export const apiReferenceUrl = (info: Pick<InstallationInfo, 'publicUrl'> | null) => `${installationUrl(info)}/docs/v1/`
+
+export type HelpItemId = 'start' | 'documentation' | 'api' | 'shortcuts' | 'changelog' | 'report' | 'support'
 
 export interface HelpItem extends MenuItem<HelpItemId> {
   /** Opened in a new tab (or the mail program); none for a dialog. */
@@ -274,10 +283,11 @@ export interface HelpItem extends MenuItem<HelpItemId> {
 }
 
 /** The Help menu: each link only when the installation has an address for
- *  it, the API reference only inside a project. */
+ *  it, Getting started and the API reference only inside a project. */
 export function helpItems(t: Translate, info: InstallationInfo | null, project: WorkspaceProject | null): HelpItem[] {
   const out: HelpItem[] = []
   const l = info?.links ?? {}
+  if (project) out.push({ id: 'start', label: t('Getting started'), icon: 'check', group: 'learn' })
   if (l.documentation) out.push({ id: 'documentation', label: t('Documentation'), icon: 'book-open', group: 'learn', href: l.documentation })
   if (project) out.push({ id: 'api', label: t('API reference for {project}', { project: project.name }), icon: 'braces', group: 'learn' })
   out.push({ id: 'shortcuts', label: t('Keyboard shortcuts'), icon: 'keyboard', group: 'learn', hint: '?' })
@@ -304,9 +314,15 @@ export function reportProblemUrl(base: string, version: string | undefined): str
   }
 }
 
-/** The Help menu's last line (US-R163). */
-export function versionLine(t: Translate, info: InstallationInfo | null, failed: boolean): string {
+/** What a build says that was not given a version. */
+const UNVERSIONED = ['', 'dev', '0.0.0']
+
+/** The Help menu's last line (US-R163): the version of the server, and
+ *  Studio's too when it is another. */
+export function versionLine(t: Translate, info: InstallationInfo | null, failed: boolean, studio = ''): string {
   if (!info?.version) return failed ? t('Version not available') : ''
+  const known = ![studio, info.version].some((v) => UNVERSIONED.includes(v))
+  if (known && studio !== info.version) return t('Server v{server}, Studio v{studio} · self-hosted', { server: info.version, studio })
   return t('Resotone v{version} · self-hosted', { version: info.version })
 }
 
@@ -319,13 +335,13 @@ export function featureList(t: Translate, info: InstallationInfo | null): { labe
   return [row(t('Email'), f.email), row(t('Single sign-on'), f.singleSignOn), row(t('Support address'), f.supportAddress)]
 }
 
-/** The API reference's example call (US-R161). The key names the project. It is
- *  a placeholder: Studio never prints a real one here. */
-export function apiExample(info: Pick<InstallationInfo, 'publicUrl' | 'defaultLocale'>, slug = 'home'): string {
-  const base = info.publicUrl.replace(/\/+$/, '')
-  const locale = encodeURIComponent(info.defaultLocale || 'en')
+/** The API reference's example call (US-R161): the home page, else the page
+ *  that was published first, in the project's default language. With nothing
+ *  published it asks for a page `home`. The key names the project. It is a
+ *  placeholder: Studio never prints a real one here. */
+export function apiExample(url: string, { page, locale }: ExamplePage): string {
   return [
-    `curl "${base}/delivery/v1/page/${encodeURIComponent(slug)}?locale=${locale}" \\`,
+    `curl "${url}/delivery/v1/${page?.type ?? 'page'}/${slugPath(page?.slug ?? 'home')}?locale=${encodeURIComponent(locale)}" \\`,
     '  -H "Authorization: Bearer rk_pub_…"',
   ].join('\n')
 }

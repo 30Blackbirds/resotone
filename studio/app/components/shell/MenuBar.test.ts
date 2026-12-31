@@ -84,10 +84,13 @@ const installation = {
     links: { documentation: 'https://docs.example.com', reportProblem: 'https://github.com/a/b/issues/new' },
   }),
   failed: ref(false),
+  studio: ref(''),
   load: vi.fn(async () => {}),
 }
 const INFO = installation.info.value
 vi.stubGlobal('useInstallation', () => installation)
+const guide = { state: ref<{ dismissed: boolean } | null>(null), load: vi.fn(async () => {}) }
+vi.stubGlobal('useGettingStarted', () => guide)
 
 const { useShell } = await stubShell()
 const MenuBar = (await import('./MenuBar.vue')).default
@@ -122,6 +125,9 @@ beforeEach(() => {
   ws.canCreateProject = true
   installation.info.value = INFO
   installation.failed.value = false
+  installation.studio.value = ''
+  guide.state.value = null
+  guide.load.mockClear()
   ws.switchOrg.mockClear()
   ws.openProject.mockClear()
   ws.allProjects.mockClear()
@@ -198,6 +204,14 @@ describe('outside a project', () => {
     w.unmount()
   })
 
+  it('shows both versions when Studio is another than the server (US-R163 AC-3)', async () => {
+    installation.studio.value = '0.14.1'
+    const w = make()
+    await openMenu(w, 'Help and resources')
+    expect(w.get('.gt-overflow-menu__footer').text()).toBe('Server v0.14.2, Studio v0.14.1 · self-hosted')
+    w.unmount()
+  })
+
   it('says the version is not available when the installation could not be read', async () => {
     installation.info.value = null
     installation.failed.value = true
@@ -233,6 +247,31 @@ describe('inside a project', () => {
     expect(texts(w)).toEqual(expect.arrayContaining(['Media', 'Global settings', 'Components', 'Lists', 'Tags']))
     expect(w.find('[aria-label="Activity"]').exists()).toBe(true)
     expect(w.find('[aria-label="Project settings"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('US-R100 AC-4: has Getting started first until the person dismissed it, in both menus', async () => {
+    guide.state.value = { dismissed: false }
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    expect(guide.load).toHaveBeenCalled()
+    const word = () => w.findAll('.rz-mbar__words button').map((b) => b.text())
+    expect(word()[0]).toBe('Getting started')
+    await w.get('.rz-mbar__fold button').trigger('click')
+    expect(w.findAll('.rz-mbar__fold [role^="menuitem"]')[0]!.text()).toBe('Getting started')
+    guide.state.value = { dismissed: true }
+    await w.vm.$nextTick()
+    expect(word()[0]).toBe('Media')
+    w.unmount()
+  })
+
+  it('US-R306: opens Getting started from Help, also when it was dismissed', async () => {
+    guide.state.value = { dismissed: true }
+    open(orgs.value[0]!.projects[0]!)
+    const w = make()
+    expect((await openMenu(w, 'Help and resources'))[0]).toBe('Getting started')
+    await w.findAll('[role^="menuitem"]').find((i) => i.text() === 'Getting started')!.trigger('click')
+    expect(route.query.overlay).toBe('start')
     w.unmount()
   })
 

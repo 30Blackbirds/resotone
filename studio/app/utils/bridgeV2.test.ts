@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { previewSnippets, type SiteContext } from './siteSnippets'
 
 const SRC = readFileSync(join(__dirname, '..', '..', '..', 'internal', 'bridge', 'resotone-bridge-v2.js'), 'utf8')
 const STUDIO = 'https://studio.example'
@@ -159,5 +160,23 @@ describe('bridge v2', () => {
       'data-resotone-key': 'k', 'data-resotone-component': 'hero', 'data-resotone-path': 'data.title', 'data-resotone-text': '',
     })
     expect(b.attrs({})).toEqual({})
+  })
+})
+
+describe('the page Getting started shows for a site of its own (US-R301)', () => {
+  const site: SiteContext = { url: 'https://cms.example', studio: STUDIO, projectId: 'p1', locale: 'en', type: 'page', slug: 'home' }
+
+  it('draws a change made in Studio, as text and never as markup', () => {
+    const html = previewSnippets('other', site).at(-1)!.code
+    const script = /<script>\n([\s\S]*?)<\/script>/.exec(html)![1]!
+    document.body.innerHTML = '<main></main>'
+    const ResotoneBridge = load()
+    const init = vi.fn((o: Record<string, unknown>) => (handle = ResotoneBridge.init(o)))
+    new Function('ResotoneBridge', script)({ init })
+    fromStudio({ type: 'update', envelope: { data: { title: '<b>Tour</b>' }, components: [{ _key: 'c1', _type: 'hero', heading: '<i>x</i>' }] } })
+    expect(document.querySelector('main h1')!.textContent).toBe('<b>Tour</b>')
+    expect(document.querySelector('main [data-resotone-key="c1"]')!.getAttribute('data-resotone-component')).toBe('hero')
+    expect(document.querySelectorAll('main b, main i')).toHaveLength(0)
+    expect(init).toHaveBeenCalledWith(expect.objectContaining({ studioOrigin: STUDIO }))
   })
 })

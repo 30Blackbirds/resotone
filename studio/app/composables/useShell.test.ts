@@ -93,6 +93,13 @@ describe('the overlay (US-R101)', () => {
   })
 })
 
+it('opens Webhooks and asks it for the dialog that adds one (US-R301)', async () => {
+  const shell = useShell()
+  await shell.requestWebhook()
+  expect(route.query).toEqual({ overlay: 'settings', tab: 'webhooks' })
+  expect(shell.newWebhook.value).toBe(true)
+})
+
 describe('unsaved changes in an overlay (C2)', () => {
   async function dirtyOverlay() {
     const shell = useShell()
@@ -222,6 +229,17 @@ describe('the palette (US-R103, US-R104)', () => {
     await shell.runAction('upload')
     expect(shell.uploadRequest.value).toBe('palette')
     expect(track).toHaveBeenCalledWith('search.action_run', { action: 'upload' })
+  })
+
+  it('US-R104 AC-7: closes before the action runs, so its error is seen on the page', async () => {
+    const shell = useShell()
+    shell.palette.value = true
+    const seen: boolean[] = []
+    const Editor = defineComponent({ setup: () => (useEditorCommands().register({ publish: () => void seen.push(shell.palette.value) }), () => h('div')) })
+    const w = mount(Editor)
+    await shell.openPaletteItem({ key: 'action:publish', group: 'actions', title: '', icon: '' })
+    expect(seen).toEqual([false])
+    w.unmount()
   })
 
   it('publishes through the open editor', async () => {
