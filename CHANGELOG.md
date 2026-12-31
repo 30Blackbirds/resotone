@@ -1,3 +1,38 @@
+# [5.19.0](https://github.com/30blackbirds/resotone/compare/v5.18.0...v5.19.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **studio:** make the site code in Getting started build and run ([35daea9](https://github.com/30blackbirds/resotone/commit/35daea93cf10ecc65469942dbb9b72d3c5f30e61))
+* **studio:** move to Grundtone 3.40.0 and lift glob, minimatch and js-yaml ([2fa80aa](https://github.com/30blackbirds/resotone/commit/2fa80aa63b25b9cdbc9a6a705b4ff1746d93243a))
+
+
+### Features
+
+* **api:** keep how far a project is with Getting started ([e9b2a3f](https://github.com/30blackbirds/resotone/commit/e9b2a3fd71a5f9ddfb5fe0bc6478a1af5afac45c))
+* **studio:** add Getting started, and finish the shell ([3a5b477](https://github.com/30blackbirds/resotone/commit/3a5b47765d814e7c2952662f8de12ad7c355d713))
+
+
+### ACTION REQUIRED
+
+* **studio:** set `PUBLIC_URL` if you have not; Getting started shows it.
+* **api:** run `resotone migrate` (0061) before the new version starts.
+
+# [5.18.0](https://github.com/30blackbirds/resotone/compare/v5.17.0...v5.18.0) (2026-12-30)
+
+
+### Features
+
+* add project settings, project export and duplication ([748c2ac](https://github.com/30blackbirds/resotone/commit/748c2ac56dbfa863da21e7b111fe730519441b7f))
+* **studio:** give each page of project settings its own address and Save ([e2a19fe](https://github.com/30blackbirds/resotone/commit/e2a19fe41d71b178ca71476ee43d639cac0d806a))
+
+
+### ACTION REQUIRED
+
+* run resotone migrate (0058, 0059 and 0060).
+* set RESONANS_WEBHOOK_KEY; without it no new signed webhook can be added.
+* with several servers, duplicate no project until all run this version.
+
 # [5.17.0](https://github.com/30blackbirds/resotone/compare/v5.16.0...v5.17.0) (2026-12-30)
 
 
