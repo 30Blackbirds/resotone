@@ -833,17 +833,23 @@ describe('the create dialogs', () => {
   })
 
   it.each([
-    [403, 'You may not create this here. Ask an organisation admin.'],
-    [409, 'That name is taken. Try another.'],
-    [500, 'Could not create it. Try again.'],
-  ])('says why when the server answers %s, and stays open', async (status, say) => {
-    api.createProject.mockRejectedValue({ statusCode: status })
+    [403, undefined, 'You may not create this here. Ask an organisation admin.'],
+    [409, 'address_taken', 'That name is taken. Try another.'],
+    [409, 'too_many_projects', 'The organisation has as many projects as it can have. The administrator of this installation can raise the limit.'],
+    [409, 'single_project', 'This installation runs one project.'],
+    [409, undefined, 'Could not create it. Try again.'],
+    [500, undefined, 'Could not create it. Try again.'],
+  ])('says why when the server answers %s with the code %s, and stays open (US-R043, US-R038)', async (status, code, say) => {
+    api.createProject.mockRejectedValue({ statusCode: status, data: { code } })
+    answer('GET /api/v1/organisations/o1/contacts', { contacts: [{ displayName: person(0).name, role: 'owner' }] })
     const w = await mountIt('./CreateDialog.vue', { kind: 'project' })
     useShell().dialog.value = 'new-project'
     await tick()
     await fill('X')
     await submit()
     expect(document.body.textContent).toContain(say)
+    // Whom to ask is for a role that is too low (US-R028).
+    expect(document.body.textContent!.includes(`Owners and admins: ${person(0).name}`)).toBe(status === 403)
     expect(useShell().dialog.value).toBe('new-project')
     w.unmount()
   })

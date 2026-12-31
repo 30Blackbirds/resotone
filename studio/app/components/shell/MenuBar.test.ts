@@ -2,7 +2,7 @@
 // shows outside and inside a project, for each role and each mode.
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { navigateTo, plugins, resetNuxt, route, stubNuxt, stubShell, track } from '~/test/nuxt'
 import type { WorkspaceOrg, WorkspaceProject } from '~/utils/workspace'
 import { band, organisation, person } from '../../../test/fake'
@@ -39,6 +39,7 @@ const orgs = ref<WorkspaceOrg[]>([
   },
   { id: 'o2', name: ORG2, role: 'member', canCreateProject: false, projects: [] },
 ])
+const ORGS = orgs.value
 const me = ref<{ invitations: unknown[]; person?: { language?: string } } | null>(null)
 const project = ref<WorkspaceProject | null>(null)
 const ws = reactive({
@@ -120,6 +121,7 @@ beforeEach(() => {
   auth.enabled.value = true
   auth.canSwitch.value = false
   me.value = null
+  orgs.value = ORGS
   auth.signOut.mockReset().mockResolvedValue(false)
   ws.canCreateOrg = true
   ws.canCreateProject = true
@@ -418,22 +420,48 @@ describe('me', () => {
     w.unmount()
   })
 
-  it('offers the provider\'s Switch project only when it can', async () => {
+  /** The provider can switch, and /me names these organisations. */
+  function switchable(of: WorkspaceOrg[]) {
     auth.canSwitch.value = true
-    const w = make()
-    expect(await openMenu(w, ME)).toEqual(['My account', 'Switch project', 'Log out'])
-    await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
+    me.value = { invitations: [] }
+    orgs.value = of
+    return make()
+  }
+  const without = () => orgs.value.map((o) => ({ ...o, projects: [] }))
+
+  it.each([
+    ['no organisation', () => []],
+    ['an organisation and no project', without],
+  ])('offers the provider\'s Switch project to who has %s (US-R058)', async (_, of) => {
+    const w = switchable(of())
+    expect(await openMenu(w, ME)).toEqual(['My account', 'Language: English', 'Switch project', 'Log out'])
+    await w.findAll('[role^="menuitem"]')[2]!.trigger('click')
     expect(auth.switchProject).toHaveBeenCalled()
     w.unmount()
   })
 
+  it('does not offer Switch project to who has a project, nor before that is known, nor when the provider cannot (US-R058)', async () => {
+    const w = switchable(orgs.value)
+    expect(await openMenu(w, ME)).not.toContain('Switch project')
+    orgs.value = without()
+    me.value = null
+    await nextTick()
+    expect(w.text()).not.toContain('Switch project')
+    me.value = { invitations: [] }
+    await nextTick()
+    expect(w.text()).toContain('Switch project') // control
+    auth.canSwitch.value = false
+    await nextTick()
+    expect(w.text()).not.toContain('Switch project')
+    w.unmount()
+  })
+
   it('asks about unsaved changes before it switches project at the provider', async () => {
-    auth.canSwitch.value = true
     auth.switchProject.mockClear()
     useShell().overlayDirty.value = true
-    const w = make()
+    const w = switchable(without())
     await openMenu(w, ME)
-    await w.findAll('[role^="menuitem"]')[1]!.trigger('click')
+    await w.findAll('[role^="menuitem"]')[2]!.trigger('click')
     await new Promise((r) => setTimeout(r))
     expect(auth.switchProject).not.toHaveBeenCalled()
     w.unmount()

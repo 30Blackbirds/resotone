@@ -113,12 +113,15 @@ function onHelp(e: MenuEntry) {
 }
 
 const userName = computed(() => userLabel(auth.user.value) || t('Not logged in'))
-// "Switch project" logs in again with the provider's account chooser: only
-// for a token that names its project itself (the legacy claim, US-R058).
+// "Switch project" logs in again with the provider's account chooser. It is for
+// a token that names its project itself (the legacy claim, US-R058): that
+// project is not among one's own, so whoever has a project to open has no use
+// for it.
+const maySwitch = computed(() => auth.canSwitch.value && !!ws.me.value && ws.orgs.value.every((o) => !o.projects.length))
 const userItems = computed<MenuEntry[]>(() => [
   { id: 'account', label: t('My account'), icon: 'user', group: 'me' },
   ...(ws.me.value ? [{ id: 'language', label: t('Language: {name}', { name: pickLanguage(locale.value).name }), icon: 'globe', group: 'me' }] : []),
-  ...(auth.canSwitch.value ? [{ id: 'switch', label: t('Switch project'), group: 'me' }] : []),
+  ...(maySwitch.value ? [{ id: 'switch', label: t('Switch project'), group: 'me' }] : []),
   { id: 'log-out', label: t('Log out'), icon: 'log-out', group: 'out' },
 ])
 async function switchProject() {

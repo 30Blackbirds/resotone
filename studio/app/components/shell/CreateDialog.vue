@@ -10,7 +10,7 @@ import type { SentInvitation } from '~/composables/useResonans'
 import { DEFAULT_INVITE_DAYS } from '~/utils/invitations'
 import { errorCode } from '~/utils/shell'
 import { fieldRefusal } from '~/utils/projects'
-import { addressFrom, addressRefusal, emailList } from '~/utils/organisations'
+import { addressFrom, addressRefusal, emailList, noRoomRefusal } from '~/utils/organisations'
 
 const props = defineProps<{ kind: 'project' | 'organisation' }>()
 const { t } = useT()
@@ -44,6 +44,8 @@ const starts = computed(() => [
 ])
 const busy = ref(false)
 const error = ref('')
+/** Whether a role is too low, which somebody can change. */
+const roleTooLow = ref(false)
 const addressError = ref('')
 const inviteError = ref('')
 /** The new organisation's invitations that still need the person. */
@@ -133,6 +135,7 @@ async function create() {
     }
     addressError.value = props.kind === 'organisation' ? addressRefusal(t, e) : ''
     error.value = addressError.value ? '' : refusal(e)
+    roleTooLow.value = errorStatus(e) === 403
   } finally {
     busy.value = false
   }
@@ -140,16 +143,16 @@ async function create() {
 
 function refusal(e: unknown): string {
   const status = errorStatus(e)
-  if (errorCode(e) === 'organisation_deleted') return t('The organisation has just been deleted.')
+  const noRoom = noRoomRefusal(t, e)
+  if (noRoom) return noRoom
   if (status === 403) {
     return props.kind === 'organisation'
       ? t('Only the administrator of this installation can create organisations.')
       : t('You may not create this here. Ask an organisation admin.')
   }
-  if (status !== 409) return t('Could not create it. Try again.')
-  return props.kind === 'organisation'
-    ? t('You are already in as many organisations as one person can be.')
-    : t('That name is taken. Try another.')
+  if (status === 409 && props.kind === 'organisation') return t('You are already in as many organisations as one person can be.')
+  if (errorCode(e) === 'address_taken') return t('That name is taken. Try another.')
+  return t('Could not create it. Try again.')
 }
 </script>
 
@@ -209,7 +212,7 @@ function refusal(e: unknown): string {
       </template>
       <GTAlert v-if="error" variant="error" role="alert">
         {{ error }}
-        <OrganisationContacts v-if="kind === 'project' && ws.org.value" work :org-id="ws.org.value.id" />
+        <OrganisationContacts v-if="roleTooLow && kind === 'project' && ws.org.value" work :org-id="ws.org.value.id" />
       </GTAlert>
     </form>
     <template #footer>

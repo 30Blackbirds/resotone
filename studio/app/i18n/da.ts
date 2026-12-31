@@ -1368,6 +1368,8 @@ export const da: Record<string, string> = {
   'Use 2 to 40 lowercase letters, digits and dashes, with no dash first or last. A few words are reserved.': 'Brug 2 til 40 små bogstaver, cifre og bindestreger, uden bindestreg først eller sidst. Enkelte ord er reserverede.',
   'An organisation always has an owner. Promote another owner first, or delete the organisation.': 'En organisation har altid en ejer. Gør en anden til ejer først, eller slet organisationen.',
   'The organisation has just been deleted.': 'Organisationen er netop blevet slettet.',
+  'The organisation has as many projects as it can have. The administrator of this installation can raise the limit.': 'Organisationen har så mange projekter, som den kan have. Administratoren af denne installation kan hæve grænsen.',
+  'This installation runs one project.': 'Denne installation kører ét projekt.',
   'The members of the project have changed. Check who must be added, and try again.': 'Projektets medlemmer er ændret. Se, hvem der skal tilføjes, og prøv igen.',
   'The project has just been moved to another organisation.': 'Projektet er netop blevet flyttet til en anden organisation.',
   'You may not do this. Ask an owner of the organisation.': 'Det må du ikke. Spørg en ejer af organisationen.',
