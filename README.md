@@ -1865,8 +1865,9 @@ project. Each removal is logged (`bin_purged`, `project_purged`, `organisation_p
 
 A change writes an entry in `resonans_app.activity`, in the same transaction: who made it, when,
 the action (`tag.created`), and what it was made to, with its title at that moment. A change that
-is rolled back leaves no entry, and refused attempts are not entries. So far tags write entries;
-every change will. After the upgrade a project also has the publishes of the last 90 days.
+is rolled back leaves no entry, and neither does one that is refused or that changes nothing. What
+the server does by itself, such as a planned publish, and the operator's commands write entries too.
+After the upgrade a project also has the publishes of the last 90 days.
 
 - **Not in an entry:** the value of a field, the text of a comment, the name of a file, a secret, a
   webhook's address, and a person's name or email.

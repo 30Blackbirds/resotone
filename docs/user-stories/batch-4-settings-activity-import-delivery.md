@@ -270,7 +270,7 @@ Scenario: Empty name
 - Role: project Developer or Admin. The name and **Require approval** are for Admins only.
 - API: `PATCH /api/v1/projects/{id}` with `If-Match` for the name; `GET` and `PUT /api/v1/settings/documents` for the default type and the slugs. 400, 401, 403, 404, 412 (changed by someone else), 422 (`invalid_default_type`).
 - User feedback: Save button shows a spinner; "Saved" on success; field errors inline; a conflict from another person's save says "Someone else changed the settings, reload".
-- Activity: `project.updated`. Waits for M11.
+- Activity: `project.updated`.
 - Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10.
@@ -303,7 +303,7 @@ Scenario: Missing placeholder
 - Role: project Developer or Admin (US-R051). Everyone with a role in the project can read the addresses.
 - API: `GET` and `PUT /api/v1/settings/preview-addresses`. 400 (`name_required`, `name_too_long`, `name_taken`, `invalid_url` with the `index` of the address, or `too_many_addresses`), 401, 403, 404. The address a project had before is the first one, "Production". `GET` and `PUT /api/v1/settings/preview` read and change the first address only, for clients made before there could be several.
 - User feedback: Save spinner and "Saved"; inline errors per row; empty state "No preview address yet. Add one so editors can see drafts on the site".
-- Activity: the change is in the audit log as `project.preview_addresses_set`; the row in Activity comes with M11.
+- Activity: `project.preview_addresses_set`, with the number of addresses and none of them.
 - Telemetry and errors: `project.preview_addresses_saved` (row count only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 6.
@@ -369,7 +369,7 @@ Scenario: Remove a language with content
 - Role: project Developer or Admin. Everyone with a role in the project can read them.
 - API: `GET` and `PUT /api/v1/settings/languages`. 401, 403, 404, 422 (`unknown_locale` with the `locale`, `invalid_default_locale`, `no_locale`, `invalid_locales`). `GET` and `PUT /api/v1/settings/locales` still read and change the list alone.
 - User feedback: Save spinner and "Saved"; inline errors; confirmation dialog when a language is removed.
-- Activity: `project.languages_changed`. Waits for M11.
+- Activity: `project.languages_changed`.
 - Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no (hiding is a query rule, not a job).
 - PR: resotone 10.
@@ -400,7 +400,7 @@ Scenario: Change the largest file
 - Role: project Developer or Admin.
 - API: `GET` and `PUT /api/v1/settings/media`. 401, 403, 404, 422 (`invalid_media_rules`). Upload refusals are 413 (size) and 415 (type).
 - User feedback: Save spinner and "Saved"; inline errors.
-- Activity: `project.media_rules_changed`. Waits for M11.
+- Activity: `project.media_rules_changed`.
 - Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10 (rules), resotone 9 (enforcement in Media).
@@ -414,7 +414,7 @@ As a project Admin, I want to give each member a project role, so that people ca
 - The last person with the role Admin in the project can be given another (API). Decided: the owners of the organisation are always its Admins, so none is without one.
 - A role change takes effect on the person's next request, not at next sign-in (API, Integration).
 - Admins may lower their own role, for the same reason (API). Decided.
-- The change is written to Activity as "changed the role of <person> to <role>" (Integration). Waits for M11.
+- The change is written to Activity as "changed the role of <person> to <role>" (Integration).
 - A member of the organisation without a role in the project is listed with "No access" and can be given one (Unit, API). Decided: there is no default role.
 
 ```gherkin
@@ -433,7 +433,7 @@ Scenario: The owner cannot be changed
 - Role: project Admin.
 - API: `PUT /api/v1/projects/{id}/members/{person}` with the role. 400 (unknown role), 401, 403, 404. `GET /api/v1/projects/{id}/members?everyone=1` lists the organisation's members too, by name and without their addresses.
 - User feedback: Save spinner and "Saved"; a refused change names the reason.
-- Activity: `member.role_changed`. Waits for M11.
+- Activity: `member.role_changed`.
 - Telemetry and errors: `project.settings_saved` (the page only). Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10 (screen), resotone 1 (membership tables).
@@ -445,7 +445,7 @@ As a project Admin, I want to remove someone from the project, so that a person 
 - The person stays a member of the organisation and keeps their other projects (API).
 - The owner cannot be removed (API).
 - A removed person's open session loses access to this project at once (API).
-- The removal is written to Activity (Integration). Waits for M11.
+- The removal is written to Activity (Integration).
 
 ```gherkin
 Scenario: Remove a member
@@ -459,7 +459,7 @@ Scenario: Remove a member
 - Role: project Admin.
 - API: `DELETE /api/v1/projects/{id}/members/{person}`. 401, 403, 404, 409 (their access comes from the organisation).
 - User feedback: confirmation dialog; "Member removed" toast; a failure keeps the row and says why.
-- Activity: `member.removed`. Waits for M11.
+- Activity: `member.removed`.
 - Telemetry and errors: the answer to the confirmation only. Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 10.
@@ -492,7 +492,7 @@ Scenario: Already a member
 - Role: project Admin.
 - API: `POST /api/v1/organisations/{id}/invitations` with the project and the role in `grants`. 400 (bad address), 401, 403 (a role they may not give), 404, 409 (`already_member`, `already_invited`).
 - User feedback: Send spinner; "Invitation sent"; mail failure says "We could not send the mail, try again" and keeps the invitation as pending.
-- Activity: `member.invited`. Waits for M11.
+- Activity: `member.invited`.
 - Telemetry and errors: `invitation.sent`. No address in telemetry. Sentry for mail relay failures.
 - Background work: yes, the mail goes through the mail queue so a relay outage does not lose it.
 - PR: resotone 10, with resotone 2 (invitations, SMTP).
@@ -527,7 +527,7 @@ Scenario: Export already running
 - Role: project Admin.
 - API: `POST /api/v1/exports` (202), `GET /api/v1/exports` for the status, `GET /api/v1/exports/{id}/download`, in the project of the `X-Resotone-Project` header as every other call. 401, 403, 404, 409 (already running), 410 (deleted), 501 (the storage is public). An API key gets 403.
 - User feedback: "Export started"; a progress line while it runs; success shows a download button; error shows "Export failed" with **Try again**.
-- Activity: `project.exported`. Waits for M11.
+- Activity: `project.exported`.
 - Telemetry and errors: `project.export.started`, `project.export.finished`, `project.export.failed` (size bucket, no content). Sentry for failed jobs.
 - Background work: yes, a job.
 - PR: resotone 10.
@@ -566,7 +566,7 @@ Scenario: Duplicate with content
 - Role: Admin of the project, and owner or admin of its organisation.
 - API: `POST /api/v1/projects/{projectId}/duplicates` (202 with the new project), `GET` the same for the person's last copy. 400, 401, 403, 404, 409 (`address_taken`, `project_duplicating`), 501 (`content_unavailable`). A project that is being copied answers 409 `project_copying`, and 404 to a site.
 - User feedback: the dialog closes and the new project opens on "Copying"; a message says when it is ready.
-- Activity: `project.duplicated` (in the source) and `project.created` (in the organisation). Waits for M11.
+- Activity: `project.duplicated` (in the source) and `project.created` (in the organisation).
 - Telemetry and errors: `project.copy.started`, `project.copy.finished`, `project.copy.failed` (no content or names), `project.copy.file_missing`. Sentry for failed jobs.
 - Background work: yes, a job, also without the content.
 - PR: resotone 10.
@@ -581,7 +581,7 @@ As an owner of the organisation, I want to delete a project safely, so that I do
 - Only an owner of the organisation may delete or move the project (API). Decided. Its other Admins see who the owners are.
 - Media files go from storage when the project is removed for good (Integration). Decided in US-R045.
 - A project in the middle of an export cannot be deleted until it ends, and the answer says so (Unit, API). An export whose server died does not hold it back. The same for an import waits for M13.
-- The deletion is recorded in the log of the server and, with M11, where the owners of the organisation see it (Integration).
+- The deletion is recorded in the log of the server, and as an entry of the organisation, which its owners and admins see (US-R348) (Integration).
 
 ```gherkin
 Scenario: Delete needs the name
@@ -601,7 +601,7 @@ Scenario: Cancel
 - Role: owner of the organisation (US-R045).
 - API: `DELETE /api/v1/projects/{id}?confirm=<address>` with `If-Match`. 400 (the address does not match), 401, 403, 404, 412.
 - User feedback: confirm button spinner; success lands on the projects overview with "Project deleted"; failure keeps the dialog.
-- Activity: `project.deleted` (in the organisation's log). Waits for M11.
+- Activity: `project.deleted` (in the organisation's log).
 - Telemetry and errors: `project.deleted`. Sentry for storage clean-up failures.
 - Background work: yes, removal of media files and of rows beyond the first transaction.
 - PR: resotone 10.
@@ -680,7 +680,7 @@ Scenario: Not a web address
 - Role: project Developer or Admin.
 - API: `GET` and `POST /api/v1/webhooks`. 400 (URL, events, name), 401, 403, 404, 409 (20 webhooks, or no key for secrets on the server).
 - User feedback: button spinner; "Webhook added"; inline field errors; empty state "No webhooks yet. Add one to rebuild a static site when content changes".
-- Activity: `webhook.created` ("added the webhook"). Waits for M11.
+- Activity: `webhook.created` ("added the webhook").
 - Telemetry and errors: `webhook.created` (kind only; no URL, since a URL can hold a secret). Sentry only for unexpected errors.
 - Background work: no for adding; calls are US-R372 and US-R373.
 - PR: resotone 10.
@@ -693,7 +693,7 @@ As a developer, I want the secret of a Signed JSON webhook to be made for me and
 - The list never shows the secret; the row says "Secret set" (E2E). One from before without a secret says "Not signed".
 - A person can make a new secret for a webhook with **New secret**, which shows it once and stops the old one at once (Unit, API). Decided.
 - The signature scheme is described in `docs/webhooks.md`, with the header name and the algorithm (Integration). Decided: HMAC-SHA256 over the timestamp and the body.
-- Secrets never appear in logs, telemetry or error reports (Unit, Integration). Waits for M11: the same for Activity.
+- Secrets never appear in logs, telemetry or error reports, nor in Activity (Unit, Integration).
 - Build hooks have no secret (Unit).
 
 ```gherkin
@@ -708,7 +708,7 @@ Scenario: Secret shown once
 - Role: project Developer or Admin.
 - API: secret is returned only in the response of `POST /api/v1/webhooks` and `POST /api/v1/webhooks/{id}/secret`. 401, 403, 404, 409 (`not_signed`: another kind).
 - User feedback: the secret dialog is modal and the Admin must press **Done**; copy failure says "Select and copy the text".
-- Activity: `webhook.created`, `webhook.secret_renewed`. Waits for M11.
+- Activity: `webhook.created`, `webhook.secret_renewed`.
 - Telemetry and errors: `webhook.secret_renewed`. Never the secret.
 - Background work: no.
 - PR: resotone 10.
@@ -740,7 +740,7 @@ Scenario: Fix the address
 - Role: project Developer or Admin.
 - API: `PUT` and `DELETE /api/v1/webhooks/{id}`. 400, 401, 403, 404.
 - User feedback: "Webhook saved", "Webhook deleted"; failure keeps the dialog.
-- Activity: `webhook.updated`, `webhook.deleted`. Waits for M11.
+- Activity: `webhook.updated`, `webhook.deleted`.
 - Telemetry and errors: `webhook.updated`, `webhook.deleted`. Sentry only for unexpected errors.
 - Background work: no (queued calls are dropped when the job runs and finds no webhook).
 - PR: resotone 10.
@@ -776,14 +776,14 @@ Scenario: Service is down
 - Role: project Publisher, Developer or Admin.
 - API: `GET /api/v1/webhook-status` for a Publisher, `POST /api/v1/webhooks/{id}/run` (202). 401, 403, 404, 409 (`not_build_hook`, `disabled`), 429 (`too_soon`: another call by hand was sent a moment ago).
 - User feedback: button spinner; "Build started"; failure text with the status.
-- Activity: `webhook.run` ("started a build"). Waits for M11.
+- Activity: `webhook.run` ("started a build").
 - Telemetry and errors: `webhook.run`. Sentry only for unexpected errors, not for a failing receiver.
 - Background work: yes, calls are sent from the queue in the database.
 - PR: resotone 10.
 
 ### US-R334 - Handle a failed webhook
 As an Admin or developer, I want to see a failed call and retry it, so that the site does not stay out of date unnoticed.
-- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration). Waits for M11.
+- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration). The entry is written; the row in the feed waits for M11.
 - Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (E2E). Waits for M11. Until then **Retry** is under **More** on the webhook.
 - **Retry** sends the last call again, with the same id, and says "Build hook sent again" (Unit, API).
 - A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). The item waits for M11.
@@ -805,7 +805,7 @@ Scenario: Retry a failed build hook
 - Role: project Admin or Publisher sees Waiting; Retry as US-R333.
 - API: `POST /api/v1/webhooks/{id}/retry` (202). 409 (`nothing_failed`, `disabled`), 429 (`too_soon`), and else as US-R333.
 - User feedback: Retry spinner; "Build hook sent again"; the failure stays visible with its status.
-- Activity: `webhook.failed`, `webhook.retried`. Waits for M11.
+- Activity: `webhook.failed`, `webhook.retried`.
 - Telemetry and errors: `webhook.retried`. Sentry only if Resotone's own sender fails, never because the receiver answers an error.
 - Background work: yes.
 - PR: resotone 10, with resotone 11 for Activity.
@@ -813,7 +813,7 @@ Scenario: Retry a failed build hook
 ### US-R335 - Resotone retries a failed call by itself
 As an Admin, I want failed calls to be tried again automatically within limits, so that a short outage at the build service does not need me.
 - A failed call is tried again a limited number of times with growing waits, then marked failed (Integration). Decided: 8 tries over about half an hour, whatever the status; Retry-After is not read.
-- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration). Waits for M11.
+- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration). The entry is written on the last try only; Waiting waits for M11.
 - Several calls bundled into one are retried as one call (Integration).
 - A manual **Run now** is not retried automatically (Integration). Decided.
 - The retry limits are the same for all webhooks and are not set by the project (Unit). Decided.
@@ -831,7 +831,7 @@ Scenario: Short outage
 - Role: not user-triggered.
 - API: none; the webhook list reports `attempts` in the last call.
 - User feedback: the Last call.
-- Activity: `webhook.failed` on the final failure only. Waits for M11.
+- Activity: `webhook.failed` on the final failure only.
 - Telemetry and errors: the server's log, with the attempt and the status. Sentry only for unexpected errors.
 - Background work: yes, retries live in the queue in the database.
 - PR: resotone 10.
@@ -847,7 +847,7 @@ As a project Admin or developer, I want to create a read-only key with a name an
 - A key is read-only: it cannot create, change or delete anything (API).
 - A key is bound to one project and cannot read another's content (API).
 - Keys have no expiry unless the person sets one; a key with an end date works to the end of that day (Unit, Integration).
-- The key never appears in logs, traces, error reports or telemetry (Unit, Integration). Waits for M11: the same for Activity, which does not exist yet.
+- The key never appears in logs, traces, error reports or telemetry, nor in Activity (Unit, Integration).
 - The answer to a preview key is never stored by a cache, and every delivery answer varies on the credential and the project (Unit).
 
 ```gherkin
@@ -868,7 +868,7 @@ Scenario: Name already used
 - Role: project Developer and Admin. Others do not see the keys.
 - API: `GET` and `POST /api/v1/api-keys` with the project in `X-Resotone-Project`, `access` in the body; the full key is only in the answer to `POST`. 400, 401, 403, 409 (`name_taken`, or as many keys as a project can hold).
 - User feedback: spinner; the key dialog is modal; copy failure says "Select and copy the text"; empty state "No keys yet. Create one so your site can read content".
-- Activity: `apikey.created` ("created the API key"). Waits for M11.
+- Activity: `apikey.created` ("created the API key").
 - Telemetry and errors: `apikey.created` (access only). Never the key.
 - Background work: no.
 - PR: resotone 10 (screen), resotone 1 (keys move to the project).
@@ -879,7 +879,7 @@ As a project Admin or developer, I want to revoke a key, so that a leaked or unu
 - After confirming, the key stops working at once; the next delivery call with it gets 401 (API, E2E).
 - The row disappears (E2E).
 - A revoked key cannot be brought back; a new key is created instead (API).
-- Revoking is written to Activity (Integration). Waits for M11: Activity does not exist yet. The server's log names who revoked which key.
+- Revoking is written to Activity (Integration). The server's log names who revoked which key.
 - Only a Developer or Admin of the project may revoke (API).
 
 ```gherkin
@@ -894,7 +894,7 @@ Scenario: Revoke
 - Role: project Developer and Admin.
 - API: `DELETE /api/v1/api-keys/{id}` with the project in `X-Resotone-Project`. 400, 401, 403, 404. Delivery calls with the key then get 401.
 - User feedback: confirmation dialog; "Key revoked"; failure says why.
-- Activity: `apikey.revoked`. Waits for M11.
+- Activity: `apikey.revoked`.
 - Telemetry and errors: `apikey.revoked` (access only). Sentry only for unexpected errors.
 - Background work: no (no key is cached; see US-R366).
 - PR: resotone 10.
@@ -939,7 +939,7 @@ Scenario: Failed webhook
 ### US-R341 - Every change writes an audit entry; entries expire after 90 days
 As a project Admin, I want every change to be recorded once and only once, so that Activity can be trusted.
 - Each change in the product writes one audit entry in the same transaction as the change, with project, actor, action, target (type, id and a label), and time (Integration). An entry belongs to the project, or to the organisation. What the organisation has about a project, such as its deletion, stays when the project is purged, for the same 90 days.
-- Covered actions are pages (save, publish, unpublish, schedule, delete, restore), comments, media, components, lists, tags, global settings, webhooks, API keys, members and roles, invitations, project settings, export, duplicate, import (Integration). The other batches name their own `domain.action` entries and this batch writes the ones listed in its Operations blocks. Built for tags. A test goes through every writing route and demands its action, or a reason why it has none; it lists the routes whose change writes no entry yet.
+- Covered actions are pages (save, publish, unpublish, schedule, delete, restore), comments, media, components, lists, tags, global settings, webhooks, API keys, members and roles, invitations, project settings, export, duplicate, import (Integration). The other batches name their own `domain.action` entries and this batch writes the ones listed in its Operations blocks. Built for all of them but the import, which comes with M13. A test has every writing route with its actions, or the reason why it has none, and fails for a route it does not know. Another one makes each change, as a person and with an API key where one may be used, and demands exactly the entries of that change, and none when it is refused. What the server and the operator do by themselves is covered in the same way.
 - An entry holds no field values, no secrets and no personal data beyond the actor's id and a label; labels are text at that moment (Unit, Integration). Decided: a person is only an id, and is named when the feed is read, so nothing about them stays when they are erased. A file has no label, because its name can say too much. The label of anything else is kept until the entry goes.
 - A rolled-back change writes no entry (Integration).
 - An action done by a system (scheduled publish, import, retry) names the system as actor, and for scheduled publish the person who scheduled it (Integration). Decided: a planned publish shows the person who planned it and "by schedule", a change made with an API key shows the person who made the key and "with an API key", and a webhook that failed shows no person.
@@ -1162,6 +1162,45 @@ Scenario: Change period
 - Activity: none.
 - Telemetry and errors: `usage.viewed`, `usage.exported`. Sentry only for unexpected errors.
 - Background work: yes, counters are collected in memory or a queue and rolled up per day by a job (no counting inside a delivery request).
+- PR: resotone 11.
+
+### US-R348 - See what happened in the organisation
+As an owner or admin of an organisation, I want to see what happened to its projects and its people, so that I can follow what others did.
+- Not built yet: the entries are written (US-R341), and the list comes in M11.
+- The organisation's members page has a tab **What happened** next to **Members**; the menu bar stays as it is (E2E).
+- Owners and admins of the organisation see the tab. A member has no tab, and the API refuses them (API, E2E).
+- Rows are grouped by day, newest first. A row has the person's initials, a sentence with the thing it is about in bold, and the time (E2E). The days follow the clock of the person who reads, because an organisation has no time zone (Unit).
+- The list can be filtered by member, and by kind: **Projects**, **People and invitations**, **Organisation** (E2E, API).
+- **Load older** adds a week (E2E).
+- Under the list: "Kept for 90 days on this installation. What happens inside a project is in its own Activity" (E2E). The number is the installation's own (US-R341).
+- Somebody who was invited is "someone", never an email address (Integration, API). Somebody who declined is "Someone" with "?" in a dashed circle, also when they were signed in (Integration, E2E).
+- A project that was deleted, removed for good or moved away is still in the list, with the name it had (Integration).
+- The rows, days and filters are the same parts as in the project's feed (US-R340, US-R342).
+
+```gherkin
+Scenario: See who deleted a project
+  Given I own "Musikskolen Gasolin'" and an admin deleted the project "Kobber Natbus" today
+  When I open the organisation's members page and choose "What happened"
+  Then the first row under today says that the admin deleted "Kobber Natbus"
+
+Scenario: Somebody declined
+  Given somebody declined an invitation to "Musikskolen Gasolin'"
+  When I open "What happened"
+  Then a row says "Someone declined an invitation" and shows no email address
+
+Scenario: A member has no tab
+  Given I am a member of "Musikskolen Gasolin'" and neither owner nor admin
+  When I open the organisation's members page
+  Then there is no tab "What happened"
+```
+
+**Operations** (rules in `platform-standards.md`)
+- Role: owner or admin of the organisation.
+- API: `GET /api/v1/organisations/{organisation}/activity` with the filters and a cursor. 401, 403, 404, 422 (unknown kind or member).
+- User feedback: skeleton rows; empty state; failure shows "Could not load activity" with **Try again**.
+- Activity: none (reading is not audited).
+- Telemetry and errors: Sentry only for unexpected errors.
+- Background work: no; the clean-up is US-R341's.
 - PR: resotone 11.
 
 ---
@@ -1763,7 +1802,7 @@ Scenario: Event not listed
 - Role: not user-triggered.
 - API: outgoing HTTP POST. Failure statuses follow US-R334.
 - User feedback: the Last call column and Activity.
-- Activity (waits for M11): `webhook.failed` on failure only; successful calls are shown in Last call, not in the feed.
+- Activity: `webhook.failed` on failure only; successful calls are shown in Last call, not in the feed.
 - Telemetry and errors: the server's log. Sentry only for unexpected errors.
 - Background work: yes, a delayed row per hook in the queue; Postgres holds the minute, also with several servers.
 - PR: resotone 10.
@@ -1797,7 +1836,7 @@ Scenario: Event not chosen
 - Role: not user-triggered.
 - API: outgoing HTTP POST with a signature header.
 - User feedback: Last call column.
-- Activity: `webhook.failed` on failure only. Waits for M11.
+- Activity: `webhook.failed` on failure only.
 - Telemetry and errors: the server's log. Never the secret or the body. Sentry only for unexpected errors.
 - Background work: yes, the queue in the database, with retries.
 - PR: resotone 10.
@@ -1985,7 +2024,7 @@ Scenario: Mapping off
 - Role: installation administrator.
 - API: part of the OIDC callback.
 - User feedback: the person sees their organisations at sign-in; none shows the "no organisation" screen from the accounts stories.
-- Activity: `member.joined_by_claim` in the organisation log (assumed).
+- Activity: `organisation.member_added` in the organisation, and `member.added` in each project, as for anybody who joins.
 - Telemetry and errors: `auth.sso.claim_mapped` (counts). No claim values. Sentry only for unexpected errors.
 - Background work: no.
 - PR: resotone 2.

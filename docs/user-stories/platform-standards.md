@@ -92,9 +92,9 @@ Status is never colour alone: the status lamp (Published, Draft, Changed) always
 - Webhook events and deliveries are stored in tables with 30 days retention (`internal/webhooks/dispatcher.go`, `Retention: 30 * 24 * time.Hour`; purge logged as `webhook_events_purged`). These are the delivery queue, not an activity feed.
 - Document history is stored per document (`migrations/0005-document-versions.sql`, `0030-document-drafts-schedules.sql`).
 
-- Activity entries are in `resonans_app.activity` (`migrations/0062_activity.sql`, `internal/activity`). Tags write them. `internal/httpapi/activity_routes_test.go` has every writing route with its action, and the routes that write no entry yet.
+- Activity entries are in `resonans_app.activity` (`migrations/0062_activity.sql`, `internal/activity`). Every change writes them, in its own transaction. `internal/activity/activitytest` has every writing route with its actions or the reason why it has none, and what the server and the operator write by themselves; `internal/httpapi/activity_routes_test.go` fails for a route that is not in it.
 
-**Gap.** The other changes write no entry yet, and there is no feed to read; both are built in M11. Webhook event retention (30 days) differs from the 90 day feed; they are different things and must not be confused.
+**Gap.** There is no feed to read yet; it is built in M11. Webhook event retention (30 days) differs from the 90 day feed; they are different things and must not be confused.
 
 ---
 
@@ -335,8 +335,8 @@ For the reader of this file. Each one is a decision or a piece of work, not a fi
 1. **Naming of projects.** Organisations, projects and memberships are built (M1). Columns, settings and headers from before still say `tenant` or `org` (`tenant_id`, `RESONANS_TENANT_MODE`, `X-Scope-OrgID`), and "org" in `X-Scope-OrgID` means the project.
 2. **Sign-in with a provider.** Resotone's own accounts, mail and sign-in limits are built (M2), beside single sign-on. A map from a provider's groups to organisations is not.
 3. **Components.** Components are stored per project in the database (M3) and lists are built (M4). The delivered JSON still uses `_type`, the field type is still `blocks`, and Studio still has a `blocks` page; the Components screen is M8.
-4. **Activity.** The feed with 90 day retention and CSV export is built in M11.
-5. **Webhooks.** As the redesign has them since M10: build hooks bundled within one minute, Run now, and kinds. Failures in Activity come with M11.
+4. **Activity.** Every change writes its entry, kept for 90 days. The feed and its CSV export are built in M11.
+5. **Webhooks.** As the redesign has them since M10: build hooks bundled within one minute, Run now, and kinds. A failed call writes an entry; the feed that shows it comes with M11.
 6. **Import.** No importer exists (M13).
 7. **Error shape.** Only the newer routes have a stable `code`, and no route has a request id. The stories ask for error codes and references.
 8. **Naming of events.** Most log events are snake_case; stories use `domain.action`.

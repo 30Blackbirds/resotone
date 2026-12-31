@@ -313,7 +313,7 @@ Scenario: Withdrawn invitation
 ### US-R009 - Decline an invitation
 As an invited person, I want to decline an invitation, so that it is closed.
 - "Decline" after "Not you?" closes the invitation and shows "Invitation declined" (E2E).
-- A declined invitation cannot be accepted later and is shown as closed to the inviter in Activity (assumed) (API, E2E).
+- A declined invitation cannot be accepted later and is shown as declined to the owners and admins of the organisation, without a name or an address (US-R348) (API, E2E).
 - Declining uses the same row lock as accepting: if both happen at once, one wins (Integration).
 - A person who is signed in and already has memberships can also decline from the pending list (US-R037) (E2E).
 - Declining does not change anything else about my account (API).
@@ -929,7 +929,7 @@ Scenario: Last owner demotion
 - Role: org `owner` (and the operator).
 - API: `409 last owner` from the routes of US-R030, R031, R032, R034.
 - User feedback: message with the fix.
-- Activity: none (refusals are not entries); the operator recovery writes `organisation.owner_forced`.
+- Activity: none (refusals are not entries); an owner made by the operator is `organisation.member_added` or `organisation.member_role_changed`, by the server.
 - Telemetry and errors: `organisation.last_owner_refused` counter.
 - Background work: no.
 - PR: resotone 1.
@@ -1970,7 +1970,7 @@ Scenario: Idempotent organisation
 - Role: operator.
 - API: none (command line).
 - User feedback: printed result and exit status.
-- Activity: `operator.organisation_created`, `operator.project_adopted`, `operator.project_moved`, and so on.
+- Activity: the same entries as the same change in Studio (`organisation.created`, `project.moved`, `project.restored` and so on), made by the server and with no person.
 - Telemetry and errors: none beyond logs.
 - Background work: no.
 - PR: resotone 1.
