@@ -160,14 +160,6 @@ function onMenu(i: number, item: OverflowMenuItem) {
   border: 1px solid var(--rz-border);
   border-radius: var(--rz-radius-sm);
 }
-/* A row's menu opens past the edge of the table. On a narrow screen the table
-   may be wider than its box, and scrolls in it instead. */
-@media (min-width: 48rem) {
-  .ne,
-  .ne :deep(.table-wrapper) {
-    overflow: visible;
-  }
-}
 .ne :deep(th) {
   background: var(--rz-surface-2);
   color: var(--rz-text-muted);

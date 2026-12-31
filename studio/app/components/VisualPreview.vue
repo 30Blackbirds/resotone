@@ -489,7 +489,7 @@ onBeforeUnmount(() => {
 }
 .pv__address {
   width: auto;
-  margin: -4px 8px 0 0;
+  margin: 2px 8px 0 0;
   max-width: 200px;
 }
 .pv__silent {

@@ -413,6 +413,7 @@ export const da: Record<string, string> = {
   'Alt text': 'Alt-tekst',
   Audio: 'Lyd',
   Choose: 'Vælg',
+  Clear: 'Ryd',
   'Clear list': 'Ryd listen',
   'Close details': 'Luk detaljer',
   Copyright: 'Ophavsret',

@@ -124,7 +124,8 @@ describe('a list with more than 500 values', () => {
     const w = await show(undefined)
     await search(w, 'xyz')
     expect(said(w)).toBe('No choice is called “xyz”')
-    expect(w.get('[role=listbox]').text()).toBe('No choice is called “xyz”')
+    expect(w.get('.gt-autocomplete__empty').text()).toBe('No choice is called “xyz”')
+    expect(w.find('[role=listbox]').exists()).toBe(false)
     entries.mockRejectedValueOnce(new Error('down'))
     await search(w, 'hall')
     expect(w.get('[role=alert]').text()).toContain('The search failed.')
@@ -132,6 +133,15 @@ describe('a list with more than 500 values', () => {
     await flushPromises()
     expect(w.find('[role=alert]').exists()).toBe(false)
     expect(options(w)).toHaveLength(20)
+    w.unmount()
+  })
+
+  it('has a cross that clears what is typed, named in the interface language', async () => {
+    const w = await show(undefined)
+    await search(w, 'xyz')
+    await w.get('button[aria-label="Clear"]').trigger('click')
+    expect(box(w).element.value).toBe('')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
     w.unmount()
   })
 
