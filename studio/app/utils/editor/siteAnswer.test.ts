@@ -17,8 +17,8 @@ it('counts any answer, and a request that fails or takes too long as none', asyn
 it('asks one question at a time, and an answer to a question from before a stop is void', async () => {
   const answers: ((v: boolean) => void)[] = []
   const said: boolean[] = []
-  const back = vi.fn()
-  const s = new SiteAnswer(() => new Promise((r) => answers.push(r)), (x) => said.push(x), back)
+  const answered = vi.fn()
+  const s = new SiteAnswer(() => new Promise((r) => answers.push(r)), (x) => said.push(x), answered)
   s.start()
   await vi.advanceTimersByTimeAsync(30_000)
   expect(answers).toHaveLength(1)
@@ -34,6 +34,12 @@ it('asks one question at a time, and an answer to a question from before a stop 
   answers[2]!(true)
   await vi.advanceTimersByTimeAsync(60_000)
   expect(said).toEqual([true, false])
-  expect(back).toHaveBeenCalledTimes(1)
+  expect(answered.mock.calls).toEqual([[true]]) // back after it was silent
   expect(answers).toHaveLength(3) // it answered: nothing more is asked
+
+  s.start()
+  await vi.advanceTimersByTimeAsync(10_000)
+  answers[3]!(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(answered).toHaveBeenLastCalledWith(false)
 })

@@ -1,4 +1,4 @@
-// Visual editing — the Studio side of the bridge protocol (v1). Pure functions,
+// Visual editing — the Studio side of the bridge protocol. Pure functions,
 // kept apart from the component so the protocol rules can be read in one place.
 //
 // Paths: the preview marks elements with the path of the value in the DELIVERY
@@ -6,8 +6,6 @@
 // the frontend renders. The form addresses the document BODY ("seoTitle",
 // "body.2.heading"). The only difference is the root segment: `data.*` fields
 // sit at the body root, and `components` is the doc-type's blocks field.
-
-import { cloneJson } from '~/utils/cloneJson'
 
 export const BRIDGE_VERSION = 1
 // v2 (internal/bridge/resotone-bridge-v2.js) adds selection by component key,
@@ -87,38 +85,4 @@ export function parseBridgeMessage(
       return typeof d.id === 'number' ? { type: 'pong', id: d.id } : null
   }
   return null
-}
-
-/** A copy of the body with the text typed on the page set at a body path.
- *  A translated field ({da, en}) gets the text in `locale` only; without one
- *  the field has a single text. An emptied text stores no value, as in the
- *  form (SchemaField). Returns null when the path does not lead to a text: the
- *  page cannot create fields. */
-export function setText(body: Record<string, unknown>, path: string, value: string, locale?: string): Record<string, unknown> | null {
-  if (!isValidPath(path)) return null
-  const segs = path.split('.')
-  const out = cloneJson(body)
-  let node: unknown = out
-  for (const s of segs.slice(0, -1)) {
-    if (!node || typeof node !== 'object') return null
-    node = (node as Record<string, unknown>)[s]
-  }
-  if (!node || typeof node !== 'object') return null
-  const last = segs.at(-1)!
-  const parent = node as Record<string, unknown>
-  const cur = parent[last]
-  const put = (o: Record<string, unknown>, key: string) => {
-    if (value || Array.isArray(o)) o[key] = value
-    else delete o[key]
-  }
-  const isText = typeof cur === 'string' || cur === undefined || cur === null
-  if (Array.isArray(cur) || (!isText && (typeof cur !== 'object' || !locale))) return null
-  if (!locale) put(parent, last)
-  else {
-    const texts = isText ? {} : (cur as Record<string, unknown>)
-    put(texts, locale)
-    if (Object.keys(texts).length) parent[last] = texts
-    else delete parent[last]
-  }
-  return out
 }

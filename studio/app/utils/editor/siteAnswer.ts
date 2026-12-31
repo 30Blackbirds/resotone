@@ -1,8 +1,8 @@
 // "The site did not answer" (US-R312). A frame does not say whether what is in
 // it is the site or the browser's own error page, so when the site's bridge has
 // said nothing for a while, Studio asks the site's origin for anything at all.
-// Any answer, an error too, is a site without a bridge, and nothing is said.
-// Until it answers it is asked again. Timers are passed in, as in heartbeat.ts.
+// Any answer, an error too, is a site without a bridge (US-R370). Until it
+// answers it is asked again. Timers are passed in, as in heartbeat.ts.
 import { realTimers, type Timers } from './heartbeat'
 
 /** How long a request to the site may take. */
@@ -30,8 +30,8 @@ export class SiteAnswer {
   constructor(
     private readonly ask: () => Promise<boolean>,
     private readonly onChange: (silent: boolean) => void,
-    /** The site answers after it was silent. */
-    private readonly onBack: () => void,
+    /** The site answers, and its bridge does not; `back` when it was silent before. */
+    private readonly onAnswer: (back: boolean) => void,
     private readonly timers: Timers = realTimers,
     private readonly everyMs = 5000,
     /** The bridge has this many of them to speak before the first question. */
@@ -64,7 +64,7 @@ export class SiteAnswer {
     if (!answered) return this.set(true)
     const back = this.silent
     this.stop()
-    if (back) this.onBack()
+    this.onAnswer(back)
   }
 
   private set(v: boolean): void {

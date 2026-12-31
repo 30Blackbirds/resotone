@@ -6,10 +6,9 @@ import type { InjectionKey } from 'vue'
 import type { useDraftEditor } from '~/composables/useDraftEditor'
 import {
   allowedIn, componentLine, componentsIn, copyComponent, countInside, fieldsOf, holdsComponents, insertAt, movePlace, newComponent, pathTo, placeAt, placesOf,
-  removePlace, setAt, valueAt, whyNotAdd, whyNotRemove, type Component, type Limit, type Model, type Place, type Slot,
+  removePlace, setAt, valueAt, whyNotAdd, whyNotRemove, withText, type Component, type Limit, type Model, type Place, type Slot,
 } from '~/utils/editor/componentTree'
 import type { FieldRef } from '~/utils/editor/fieldRef'
-import { setText } from '~/utils/visualEditing'
 import { track } from '~/utils/telemetry'
 
 interface Options {
@@ -159,8 +158,8 @@ export function useComponentEditor(ed: Pick<ReturnType<typeof useDraftEditor>, '
   function fieldAt(path: string) {
     const place = placeAt(places.value, path)
     const { fields, components } = model()
-    const [name = ''] = (place ? path.slice(place.path.length + 1) : path).split('.')
-    return { key: place?.key ?? '', name, field: (place ? fieldsOf(place.component._type, components) : fields).find((f) => f.name === name) }
+    const [name = '', ...inside] = (place ? path.slice(place.path.length + 1) : path).split('.')
+    return { key: place?.key ?? '', name, inside: inside.length > 0, field: (place ? fieldsOf(place.component._type, components) : fields).find((f) => f.name === name) }
   }
 
   /** The field on a body path, as the undo history knows it. */
@@ -177,13 +176,18 @@ export function useComponentEditor(ed: Pick<ReturnType<typeof useDraftEditor>, '
     ed.setBody(setAt(body.value, path, value), fieldRef(path))
   }
 
-  /** Sets a text typed on the page itself, on its body path (US-R114). A rich
-   *  text is edited in the panel: a line typed on the page has no formatting. */
-  function setTextAt(path: string, value: string) {
-    if (!canEdit() || fieldAt(path).field?.type === 'richtext') return
-    const ref = fieldRef(path)
-    const next = setText(body.value, path, value, 'locale' in ref ? ref.locale : undefined)
-    if (next) ed.setBody(next, ref)
+  let typedAt = ''
+  /** Sets a text typed on the page itself, on its body path (US-R371). The site
+   *  says what can be typed in, so only a plain text field takes it: a rich text
+   *  has formatting, and a choice or a link has rules of its own. */
+  function setTextAt(path: string, typed: string) {
+    const { field, inside } = fieldAt(path)
+    if (!canEdit() || inside || (field?.type !== 'string' && field?.type !== 'text')) return
+    // As in the panel, where the box for one line takes no line break.
+    const value = field.type === 'string' ? typed.replace(/\s*[\r\n]\s*/g, ' ') : typed
+    ed.setBody(setAt(body.value, path, withText(valueAt(body.value, path), value, field.i18n ? locale() : undefined)), fieldRef(path))
+    if (typedAt !== path) track('bridge.text_edited', { type: field.type })
+    typedAt = path
   }
 
   return {

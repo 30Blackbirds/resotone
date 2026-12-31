@@ -249,6 +249,62 @@ describe('a field of the selected component', () => {
   })
 })
 
+describe('a text typed on the page (US-R371)', () => {
+  const hero = { ...model.components[0]!, fields: [...model.components[0]!.fields, { name: 'intro', type: 'text' as const }, { name: 'genre', type: 'enum' as const, options: ['jazz', 'rock'] }] }
+  const content = { ...model, components: [hero, ...model.components.slice(1)] }
+
+  it('is put in the field, and one step takes it back (AC-2, AC-8)', async () => {
+    const p = await openPage()
+    p.editor.setTextAt('body.0.headline', text(1))
+    p.editor.setTextAt('body.0.headline', text(2))
+    p.editor.setTextAt('body.1.items.1.title', text(3))
+    const body = p.editor.body.value as { body: [{ headline: string }, { items: { title: unknown }[] }] }
+    expect(body.body[0].headline).toBe(text(2))
+    expect(body.body[1].items[1]!.title).toEqual({ da: text(3) })
+    p.ed.undo()
+    p.ed.undo()
+    expect(p.editor.body.value).toEqual(pageBody())
+    // Said once for each field, without the text.
+    expect(track.mock.calls).toEqual([['bridge.text_edited', { type: 'string' }], ['bridge.text_edited', { type: 'string' }]])
+  })
+
+  it('is no value when it is emptied, as in the panel', async () => {
+    const p = await openPage()
+    p.editor.setTextAt('lead', '')
+    p.editor.setTextAt('body.1.items.0.title', '')
+    expect(p.editor.body.value).not.toHaveProperty('lead')
+    expect(p.editor.places.value.find((x) => x.key === 'card1')!.component).not.toHaveProperty('title')
+  })
+
+  it('has its line breaks in a field for several lines only', async () => {
+    const p = await openPage({ content })
+    p.editor.setTextAt('body.0.headline', `${text(0)}\n${text(1)}\r\n\n${text(2)}`)
+    p.editor.setTextAt('body.0.intro', `${text(0)}\n${text(1)}`)
+    expect(p.editor.places.value[0]!.component).toMatchObject({ headline: [0, 1, 2].map(text).join(' '), intro: `${text(0)}\n${text(1)}` })
+  })
+
+  it.each([
+    ['a field the document does not have', 'title'],
+    ['a field the component does not have', 'body.0.subheading'],
+    ['a component that is not there', 'body.9.headline'],
+    ['a component that is not there yet', 'footer.title'],
+    ['a component the project no longer has', 'body.3.headline'],
+    ['a rich text', 'body.2.text'],
+    ['a part of a rich text', 'body.2.text.0.children.0.text'],
+    ['a choice', 'body.0.genre'],
+    ['components', 'body.0.buttons'],
+    ['one language of a translated field', 'body.1.items.0.title.en'],
+    ['something inside a text', 'body.0.headline.x'],
+    ['the name of a component', 'body.0._type'],
+  ])('is refused for %s', async (_, path) => {
+    const p = await openPage({ content })
+    p.editor.setTextAt(path, text(1))
+    expect(p.editor.body.value).toEqual(pageBody())
+    expect(p.ed.dirty.value).toBe(false)
+    expect(track).not.toHaveBeenCalled()
+  })
+})
+
 it('changes nothing for a Viewer (US-R113 AC-9)', async () => {
   const p = await openPage({ canEdit: ref(false) })
   p.editor.select('card1')
@@ -257,6 +313,7 @@ it('changes nothing for a Viewer (US-R113 AC-9)', async () => {
   p.editor.duplicate()
   p.editor.remove()
   p.editor.setField('link', text(0))
+  p.editor.setTextAt('body.0.headline', text(1))
   expect(p.editor.body.value).toEqual(pageBody())
   expect(p.ed.dirty.value).toBe(false)
 })

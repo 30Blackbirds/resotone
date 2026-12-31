@@ -334,10 +334,14 @@ function onPreviewSelect(envPath: string, key?: string) {
   else if (path) void select(path)
 }
 
-// Text typed on the page (US-R114): the field in the panel follows it.
+// Text typed on the page (US-R371): the field in the panel follows it. An
+// envelope that is on its way is from before it and would take it off the page
+// again, so it is dropped. A text that was refused is taken off by the new one.
 function onPreviewText(envPath: string, value: string) {
   const path = envelopeToBodyPath(envPath, blocksField.value)
   if (path) components.setTextAt(path, value)
+  seq++
+  scheduleEnvelope()
 }
 </script>
 
