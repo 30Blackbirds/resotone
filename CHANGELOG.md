@@ -1,3 +1,20 @@
+# [5.22.0](https://github.com/30blackbirds/resotone/compare/v5.21.0...v5.22.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **studio:** put the button under the text when Waiting is narrow ([287fdb0](https://github.com/30blackbirds/resotone/commit/287fdb0a4a389f23aa02235b4a7de9b634c0cd65))
+
+
+### Features
+
+* **admin:** make account links on an installation without mail ([d83606f](https://github.com/30blackbirds/resotone/commit/d83606f2dd5a0e667667c03112f1bd70d0ec0227))
+* **api:** count what each project uses ([5d9a9e7](https://github.com/30blackbirds/resotone/commit/5d9a9e70e1d957091a8b08e8d6ba375d0443e0a8))
+* **api:** export Activity as CSV ([3c0e14a](https://github.com/30blackbirds/resotone/commit/3c0e14a96eb67969741701d093590b646573a0dd))
+* say the new role when an invitation is sent again with another one ([78506f9](https://github.com/30blackbirds/resotone/commit/78506f9e0a886adb21b187fe6de7f18c897b4bf1))
+* **studio:** export Activity from under the feed ([114a652](https://github.com/30blackbirds/resotone/commit/114a6520a04d4f279adc57039d7a900f414d6d28))
+* **studio:** show what a project uses ([a52dec8](https://github.com/30blackbirds/resotone/commit/a52dec819ad6642ae89a78c5714fe31b4ff42edf))
+
 # [5.21.0](https://github.com/30blackbirds/resotone/compare/v5.20.0...v5.21.0) (2026-12-31)
 
 
