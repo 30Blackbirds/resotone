@@ -186,3 +186,8 @@ func TestPostgresLiveKeyUsesItsIndex(t *testing.T) {
 		t.Errorf("the lookup does not go straight to the key:\n%s", plan)
 	}
 }
+
+func TestStoredInPostgres(t *testing.T) {
+	app, _ := assetStores(t)
+	storedContract(t, app)
+}

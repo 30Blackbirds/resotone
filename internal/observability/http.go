@@ -53,6 +53,16 @@ func Server(h http.Handler, logger *slog.Logger) http.Handler {
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method }))
 }
 
+// Sent answers r with h and says how: the status, and the bytes of the body
+// that were sent. A HEAD request has no body, whatever its handler writes.
+func Sent(h http.Handler, w http.ResponseWriter, r *http.Request) (status int, bytes int64) {
+	m := httpsnoop.CaptureMetrics(h, w, r)
+	if r.Method == http.MethodHead {
+		return m.Code, 0
+	}
+	return m.Code, m.Written
+}
+
 // Routes records the pattern mux matched for Server, also when the handler
 // panics. Wrap every ServeMux the request passes through: the innermost match
 // wins.

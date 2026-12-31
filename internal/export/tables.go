@@ -17,8 +17,8 @@ type section struct {
 // sections are the archive's JSON files (docs/project-export.md). Left out,
 // because they name people or hold what must stay in the project: comments,
 // reviews, members, invitations, API keys, webhooks and their calls, preview
-// addresses, what happened (activity), how far the project is with Getting
-// started, and who made a change.
+// addresses, what happened (activity), what the project uses, how far it is
+// with Getting started, and who made a change.
 var sections = []section{
 	{
 		path: "project.json",

@@ -208,6 +208,8 @@ type Store interface {
 	GetAny(ctx context.Context, tenantID, id uuid.UUID) (Asset, error)
 	// List returns one page. Without a Limit it is every match.
 	List(ctx context.Context, tenantID uuid.UUID, f ListFilter) (Page, error)
+	// Stored is how many files there are outside the bin, and their bytes.
+	Stored(ctx context.Context, tenantID uuid.UUID) (files int, bytes int64, err error)
 	// Update applies a patch to a live asset.
 	Update(ctx context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error)
 	// SetContent points a live asset at new bytes, keeping its id and details.

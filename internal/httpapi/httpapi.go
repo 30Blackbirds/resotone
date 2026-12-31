@@ -57,6 +57,8 @@ type Deps struct {
 	// ActivityDays is how many days the installation keeps, 0 for all.
 	Activity     activity.Store
 	ActivityDays int
+	// Usage is what each project uses, by day.
+	Usage activity.UsageStore
 	// GettingStarted stores how far a project is with Getting started; nil
 	// answers its routes 501.
 	GettingStarted gettingstarted.Store
@@ -150,6 +152,7 @@ type Handlers struct {
 	comments       comments.Store
 	activity       activity.Store
 	activityDays   int
+	usage          activity.UsageStore
 	gettingStarted gettingstarted.Store
 	log            *slog.Logger
 }
@@ -393,7 +396,7 @@ func NewRouter(d Deps) http.Handler {
 	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, exports: d.Exports, lists: d.Lists, tags: d.Tags, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.editorial, _ = d.Store.(content.Editorial)
 	h.comments = d.Comments
-	h.activity, h.activityDays = d.Activity, d.ActivityDays
+	h.activity, h.activityDays, h.usage = d.Activity, d.ActivityDays, d.Usage
 	h.gettingStarted = d.GettingStarted
 	h.defaultLocale = d.DefaultLocale
 	h.installation = d.Installation

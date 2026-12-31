@@ -17,6 +17,9 @@
 // is an id. Refused attempts are not entries.
 //
 // Who made the change comes from the context (actor.go).
+//
+// What a project uses, the other half of the Activity screen, is counted and
+// read in usage*.go. It has nothing to do with the entries.
 package activity
 
 import (

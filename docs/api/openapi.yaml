@@ -308,6 +308,13 @@ components:
       schema:
         type: integer
   schemas:
+    UsageFigure:
+      type: object
+      properties:
+        total:
+          type: [integer, 'null']
+        before:
+          type: [integer, 'null']
     ActivityPage:
       type: object
       description: "A week of what happened, in a project or an organisation."
@@ -4979,6 +4986,111 @@ paths:
           description: "OK"
         '401':
           description: "No or invalid credentials"
+  /api/v1/usage:
+    get:
+      summary: "What the project uses on this installation"
+      description: "Admins of the project only. `requests` are delivery calls that were answered, with content or with 304; calls that are refused or fail, and calls with a preview key, are not counted. `traffic` is the bytes this server sent for those calls and for the files it serves itself: what a CDN or a store of files serves is not in it. `storage` is the bytes of the files in Media at the end of a day, without the bin; today's is as of now. The rest may be half a minute behind. A figure has the `total` of the period, and `before`: the same number of days of the period before it, which is `compared`. For storage both are the last day's. A value is null when it was not counted, which is not 0: counting began on `countedFrom`. Usage is kept for 25 months. Reading it leaves nothing in Activity."
+      security:
+      - editorJWT: []
+      parameters:
+      - name: period
+        in: query
+        description: "This month and the last twelve months go to today. Days are the project's own (UTC without a time zone)."
+        schema:
+          type: string
+          enum: [this_month, last_month, last_12_months]
+          default: this_month
+      responses:
+        '200':
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period:
+                    type: string
+                  timeZone:
+                    type: string
+                  from:
+                    type: string
+                    format: date
+                  to:
+                    type: string
+                    format: date
+                  compared:
+                    type: object
+                    properties:
+                      from:
+                        type: string
+                        format: date
+                      to:
+                        type: string
+                        format: date
+                  countedFrom:
+                    type: string
+                    format: date
+                  requests:
+                    $ref: '#/components/schemas/UsageFigure'
+                  traffic:
+                    $ref: '#/components/schemas/UsageFigure'
+                  storage:
+                    $ref: '#/components/schemas/UsageFigure'
+                  files:
+                    type: integer
+                    description: "The files in Media now."
+                  unit:
+                    type: string
+                    enum: [day, month]
+                    description: "What each of `values` is for: a month in the last twelve, else a day."
+                  values:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date:
+                          type: string
+                          format: date
+                          description: "The day, or the first of the month."
+                        requests:
+                          type: [integer, 'null']
+                        traffic:
+                          type: [integer, 'null']
+                        storage:
+                          type: [integer, 'null']
+        '400':
+          description: "`period` is not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "The caller is not an Admin of the project, or is an API key"
+        '501':
+          description: "Usage is not available"
+  /api/v1/usage.csv:
+    get:
+      summary: "Download the project's usage as CSV"
+      description: "Admins of the project only. The `values` of GET /api/v1/usage as usage.csv: UTF-8 with a byte order mark so that Excel reads it right, and the columns date (a day, or a month such as 2026-12), requests, traffic_bytes and storage_bytes. A cell is empty when it was not counted."
+      security:
+      - editorJWT: []
+      parameters:
+      - name: period
+        in: query
+        description: "This month and the last twelve months go to today. Days are the project's own (UTC without a time zone)."
+        schema:
+          type: string
+          enum: [this_month, last_month, last_12_months]
+          default: this_month
+      responses:
+        '200':
+          description: "text/csv"
+        '400':
+          description: "`period` is not valid"
+        '401':
+          description: "No or invalid credentials"
+        '403':
+          description: "The caller is not an Admin of the project, or is an API key"
+        '501':
+          description: "Usage is not available"
   /api/v1/members:
     get:
       summary: "Who can be mentioned"

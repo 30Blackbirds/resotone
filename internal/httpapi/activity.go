@@ -23,8 +23,9 @@ import (
 	"github.com/30blackbirds/resotone/internal/webhooks"
 )
 
-// activityRoutes are what the Activity overlay reads (US-R340 to US-R346).
-// Everyone in the project may, and gets what their role may see.
+// activityRoutes are what the Activity overlay reads (US-R340 to US-R347).
+// Everyone in the project may, and gets what their role may see. The files and
+// the usage are for Admins.
 func (h *Handlers) activityRoutes() []Route {
 	const viewer = auth.RoleViewer
 	return []Route{
@@ -32,11 +33,13 @@ func (h *Handlers) activityRoutes() []Route {
 		{"GET /api/v1/activity.csv", auth.RoleAdmin, h.activityCSV},
 		{"GET /api/v1/activity/summary", viewer, h.activitySummary},
 		{"GET /api/v1/activity/waiting", viewer, h.waiting},
+		{"GET /api/v1/usage", auth.RoleAdmin, h.usageReport},
+		{"GET /api/v1/usage.csv", auth.RoleAdmin, h.usageCSV},
 	}
 }
 
-// activityReader is the project and the person of a request for the feed or
-// the summary. They name people and what they did, so they are for people: an
+// activityReader is the project and the person of a request for the feed, the
+// summary or the usage. They name people and what they did, so they are for people: an
 // API key is refused, whatever its role.
 func (h *Handlers) activityReader(w http.ResponseWriter, r *http.Request) (uuid.UUID, auth.Actor, bool) {
 	tid, ok := h.tenant(w, r)
