@@ -380,7 +380,7 @@ func Run(ctx context.Context) error {
 
 	var orgAPI *orgs.API // nil without a database: the routes answer 501
 	if orgStore != nil {
-		orgAPI = &orgs.API{Store: orgStore, Creation: cfg.OrgCreation, UserInfo: userInfo, Logger: logger}
+		orgAPI = &orgs.API{Store: orgStore, Creation: cfg.OrgCreation, UserInfo: userInfo, ActivityDays: cfg.ActivityRetentionDays, Logger: logger}
 	}
 
 	// --- Resotone's own accounts and mail (redesign PR 2) ---
@@ -505,6 +505,8 @@ func Run(ctx context.Context) error {
 		DefaultLocale:      cfg.DefaultLocale,
 		Store:              store,
 		Comments:           commentStore,
+		Activity:           entries,
+		ActivityDays:       cfg.ActivityRetentionDays,
 		GettingStarted:     guideStore,
 		Schemas:            registries,
 		Components:         componentSvc,

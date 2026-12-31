@@ -783,14 +783,14 @@ Scenario: Service is down
 
 ### US-R334 - Handle a failed webhook
 As an Admin or developer, I want to see a failed call and retry it, so that the site does not stay out of date unnoticed.
-- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration). The entry is written; the row in the feed waits for M11.
-- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (E2E). Waits for M11. Until then **Retry** is under **More** on the webhook.
+- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration). Built in the API: the row has the status for Developers and Admins, and the pages the call told of, at most 20, with how many there were. The row in Studio comes with the Activity screen.
+- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (E2E). Built in the API; until the screen has it **Retry** is under **More** on the webhook.
 - **Retry** sends the last call again, with the same id, and says "Build hook sent again" (Unit, API).
-- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). The item waits for M11.
-- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration). Waits for M11.
+- A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). Built in the API. **Run now**, disabling, deleting and a new address clear it too.
+- A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration). Built in the API.
 - The Last call lamp is coral until a call succeeds (Unit).
 - Nobody is sent an email about a failure (Integration). Decided.
-- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration). Waits for M11.
+- The Waiting item shows only the most recent failure per webhook, not one per failed call (Integration). Built in the API. A failed test does not wait.
 
 ```gherkin
 Scenario: Retry a failed build hook
@@ -802,7 +802,7 @@ Scenario: Retry a failed build hook
 ```
 
 **Operations** (rules in `platform-standards.md`)
-- Role: project Admin or Publisher sees Waiting; Retry as US-R333.
+- Role: Publisher and up see the item. Developer and Admin have **Retry**; a Publisher has **Run now** instead (US-R333).
 - API: `POST /api/v1/webhooks/{id}/retry` (202). 409 (`nothing_failed`, `disabled`), 429 (`too_soon`), and else as US-R333.
 - User feedback: Retry spinner; "Build hook sent again"; the failure stays visible with its status.
 - Activity: `webhook.failed`, `webhook.retried`.
@@ -813,7 +813,7 @@ Scenario: Retry a failed build hook
 ### US-R335 - Resotone retries a failed call by itself
 As an Admin, I want failed calls to be tried again automatically within limits, so that a short outage at the build service does not need me.
 - A failed call is tried again a limited number of times with growing waits, then marked failed (Integration). Decided: 8 tries over about half an hour, whatever the status; Retry-After is not read.
-- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration). The entry is written on the last try only; Waiting waits for M11.
+- Only the final failure appears in Activity and Waiting; the tries in between do not (Integration). The entry is written on the last try only, and so is what Waiting shows.
 - Several calls bundled into one are retried as one call (Integration).
 - A manual **Run now** is not retried automatically (Integration). Decided.
 - The retry limits are the same for all webhooks and are not set by the project (Unit). Decided.
@@ -913,6 +913,9 @@ As a project member, I want a feed of what changed and who did it, so that I kno
 - Nothing matching shows "Nothing here" (E2E).
 - Every role in the project can read Activity, and a row follows its page: whoever may not open the page a row is about does not get the row, in the feed, the filters and the counts (API). Decided: pages, comments, media, components, lists, tags and the settings everyone may read are for every role; API keys and webhooks are for Developers and Admins; members, roles, export and duplicate are for Admins. A Publisher sees that a webhook was run or failed, and not its status number.
 - The feed shows events of this project only (API, RLS).
+- One person's saves of a page in a row are one row with a number, and so are files uploaded within ten minutes of each other (Unit, Integration, API). Two such rows can meet where one page of the feed ends.
+- A row has what is needed to open it: whether the thing still exists, a page's title and status today, and the technical name of a component, a list or a tag (API). Somebody who is no longer a member has no name (API).
+- An API key cannot read the feed or the summary (API). Decided: they name people.
 - Rows are kept 90 days (Integration, US-R341).
 - Members and roles in Project settings tells admins that Activity shows who did what, with a link (E2E).
 
@@ -929,7 +932,7 @@ Scenario: Failed webhook
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer.
-- API: `GET /api/v1/projects/{project}/activity?cursor=&member=&kind=&scope=`. 401, 403, 404, 422 (bad filter).
+- API: `GET /api/v1/activity?cursor=&member=&kind=&scope=`, for the project of the request. 400 (bad filter or cursor), 401, 403 (an API key), 422 (`unknown_member`).
 - User feedback: skeleton rows while loading; "Nothing here" empty state; failure says "Could not load activity" with **Try again**.
 - Activity: none (reading is not audited).
 - Telemetry and errors: `activity.opened`. Sentry only for unexpected errors.
@@ -975,10 +978,11 @@ As a project member, I want to filter the feed, so that I only see what I care a
 - Tabs **Everyone**, **Mine**, **Mentions** (E2E).
 - A member menu with **All members** or one member (E2E).
 - A kind menu: All kinds, Pages, Comments, Media, Components and lists, Webhooks, People and roles, Settings and keys (E2E).
-- Filters combine; the result is fetched by the server so older pages respect them (API).
-- **Mentions** shows only comments that mention me (E2E). Built with US-R128, next to a list of the pages that changed last; the other tabs and the menus are not built.
+- Filters combine; the result is fetched by the server so older pages respect them (API). A kind the role may not see gives an empty list, not an error.
+- The member menu has the members everyone in the project can mention, by name only (API).
+- **Mentions** shows only comments that mention me (E2E). Built with US-R128, next to a list of the pages that changed last; the API has the filters, and the other tabs and the menus are not built.
 - No match shows "Nothing here" (E2E).
-- The choice is kept while the overlay is open and reset when it is closed (E2E). [CLARIFY]
+- The choice is kept while the overlay is open and reset when it is closed (E2E). Decided.
 
 ```gherkin
 Scenario: Only webhooks
@@ -994,7 +998,7 @@ Scenario: Mine
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer.
-- API: the query parameters of US-R340. 422 for an unknown kind or member.
+- API: the query parameters of US-R340, and `GET /api/v1/members` for the menu. 400 for an unknown kind, 422 for somebody who is not a member.
 - User feedback: the feed shows a spinner while filtering; "Nothing here" when empty.
 - Activity: none.
 - Telemetry and errors: `activity.filtered` (filter kind, no member). Sentry only for unexpected errors.
@@ -1027,7 +1031,7 @@ Scenario: Deleted page
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer (the target enforces its own role).
-- API: the row carries target type and id; the target's own GET returns 404 or 403.
+- API: the row carries the target's type and id and whether it `exists`; the target's own GET returns 404 or 403.
 - User feedback: navigation is immediate; the "no longer exists" message appears in place.
 - Activity: none.
 - Telemetry and errors: `activity.row_opened` (target type). Sentry only for unexpected errors.
@@ -1040,7 +1044,7 @@ As a project member, I want a list of what needs someone now, so that open work 
 - **Retry** works as in US-R334 (E2E).
 - With one page, **Review** opens it; with several, **Review** opens a list of those pages (E2E). [CLARIFY: where **Review** and **Open** go with several items; not stated.]
 - **Reply** opens the page with Comments at the comment that has waited longest (E2E). A comment is "for you" when it mentions you, until you have replied or it is resolved (US-R128). The lines for comments and reviews are built; the others are not.
-- Items only show for people who may act on them: Retry for Admin and Publisher, Review for Editor and above (API). [CLARIFY: not stated.]
+- Items only show for people who may act on them (API). Decided: **Retry** for Developer and Admin, **Run now** for Publisher, pages with unpublished changes and scheduled pages for Editor and above. A page that is both changed and scheduled is in both.
 - Nothing waiting shows "Nothing waiting" (E2E).
 - The numbers update when the overlay is opened and when an item is dealt with (E2E).
 
@@ -1058,7 +1062,7 @@ Scenario: Review a changed page
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer sees; actions need their own role.
-- API: `GET /api/v1/activity/waiting`, for the project of the request; it has `comments`, `reviews` and `sentBack` so far. 401, 403.
+- API: `GET /api/v1/activity/waiting`, for the project of the request; with `comments`, `reviews`, `sentBack`, `builds`, `changed` and `scheduled`. The page tree has the same pages with `status=changed` and `status=scheduled`. 401, 403.
 - User feedback: skeleton while loading; "Nothing waiting" empty state; failure shows a short error in the column only.
 - Activity: none.
 - Telemetry and errors: `activity.waiting.action` (kind). Sentry only for unexpected errors.
@@ -1072,10 +1076,10 @@ As a project member, I want a short picture of how active the project is, so tha
 - **This project** shows Documents, Media, Components, Lists and Members with their counts (E2E).
 - A click on a count opens that place: Documents opens the editor, Media opens Media, Components opens Components, Lists opens Lists, Members opens Project settings on Members and roles (E2E). [CLARIFY: the prototype opens Project settings on its first section for Members; Members and roles is assumed.]
 - With no publishes the chart is empty and says "No publishes yet" (E2E).
-- A change with no earlier period shows no percentage (Unit).
-- Counts only include things the person may see (API). [CLARIFY]
+- A change with no earlier period shows no percentage (Unit). The API answers no number for the 4 weeks before when the installation keeps entries for fewer than 8 weeks (Unit).
+- Counts only include things the person may see (API). Decided: each is what its own place shows, which is the same for every role; global settings are not documents.
 - The numbers come from the same data as the audit table and the project, not from a separate counter that can drift (Integration).
-- A day is the day in the project's time zone or the person's (Unit). [CLARIFY: time zone for daily buckets.]
+- A day is the day in the project's time zone, and in UTC when it has none (Unit, Integration). Decided.
 
 ```gherkin
 Scenario: Counts open their place
@@ -1090,7 +1094,7 @@ Scenario: New project
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer.
-- API: `GET /api/v1/projects/{project}/activity/summary`. 401, 403, 404.
+- API: `GET /api/v1/activity/summary`, for the project of the request. 401, 403 (an API key).
 - User feedback: skeleton for the chart and tiles; failure shows the card with "Could not load".
 - Activity: none.
 - Telemetry and errors: `activity.summary.viewed`. Sentry only for unexpected errors.
@@ -1099,7 +1103,7 @@ Scenario: New project
 
 ### US-R346 - Load older activity and export it
 As a project member, I want to read further back and keep a file, so that I can check what happened earlier.
-- **Load older** adds the week before the oldest week shown (E2E).
+- **Load older** adds the week before the oldest week shown (E2E). In the API a week with nothing is skipped, and a week with more than 500 entries goes on in the next page with nothing lost or shown twice (Unit, Integration).
 - At the 90-day limit the button is gone and the feed says "That is all we keep" (E2E). [CLARIFY: wording.]
 - **Export** downloads `activity.csv` (E2E).
 - The export follows the active filters and covers the 90 days, not only the loaded rows (API). [CLARIFY: assumed in the use case.]
@@ -1122,7 +1126,7 @@ Scenario: Export respects the filter
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer to load older; Admin to export.
-- API: cursor paging on `GET /activity`; `GET /api/v1/projects/{project}/activity.csv`. 401, 403.
+- API: cursor paging on `GET /api/v1/activity`, whose answer has the number of days kept; `GET /api/v1/activity.csv` (not built). 401, 403.
 - User feedback: button spinner; "Export ready" or the browser download; nothing older shows the limit text.
 - Activity: `activity.exported`.
 - Telemetry and errors: `activity.exported` (row count bucket). Sentry only for unexpected errors.
@@ -1166,7 +1170,7 @@ Scenario: Change period
 
 ### US-R348 - See what happened in the organisation
 As an owner or admin of an organisation, I want to see what happened to its projects and its people, so that I can follow what others did.
-- Not built yet: the entries are written (US-R341), and the list comes in M11.
+- The API is built; the tab is not yet.
 - The organisation's members page has a tab **What happened** next to **Members**; the menu bar stays as it is (E2E).
 - Owners and admins of the organisation see the tab. A member has no tab, and the API refuses them (API, E2E).
 - Rows are grouped by day, newest first. A row has the person's initials, a sentence with the thing it is about in bold, and the time (E2E). The days follow the clock of the person who reads, because an organisation has no time zone (Unit).
@@ -1196,7 +1200,7 @@ Scenario: A member has no tab
 
 **Operations** (rules in `platform-standards.md`)
 - Role: owner or admin of the organisation.
-- API: `GET /api/v1/organisations/{organisation}/activity` with the filters and a cursor. 401, 403, 404, 422 (unknown kind or member).
+- API: `GET /api/v1/organisations/{orgId}/activity` with the filters, a cursor and the reader's `timeZone`. 400 (unknown kind or time zone, bad cursor), 401, 403, 404, 422 (`unknown_member`).
 - User feedback: skeleton rows; empty state; failure shows "Could not load activity" with **Try again**.
 - Activity: none (reading is not audited).
 - Telemetry and errors: Sentry only for unexpected errors.
@@ -2186,10 +2190,10 @@ Webhooks and keys
 Activity and usage
 29. Target of **Open site** and where the site address is stored. (US-R340)
 30. System actors in the feed; labels after a person is removed; is the 90 days configurable. (US-R341) Decided, see the story.
-31. Are filters kept. (US-R342)
+31. Are filters kept. (US-R342) Decided, see the story.
 32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343)
-33. Where Review and Open go with several items; who sees which Waiting items. (US-R344)
-34. Members count target; time zone of daily buckets; permission filtering of counts. (US-R345)
+33. Where Review and Open go with several items. (US-R344) Who sees which Waiting items is decided, see the story.
+34. Members count target. (US-R345) The time zone of daily buckets and the permission filtering of counts are decided, see the story.
 35. Export: Admin only, columns, size limit and job. (US-R346)
 36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347)
 

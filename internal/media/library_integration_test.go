@@ -221,6 +221,11 @@ func TestPostgresFiltersAndPaging(t *testing.T) {
 		t.Errorf("folder + kind = %+v", inFolder)
 	}
 
+	byID, err := app.List(ctx, tenant, ListFilter{IDs: []uuid.UUID{inFolder.Assets[0].ID, uuid.New()}})
+	if err != nil || byID.Total != 1 || byID.Assets[0].ID != inFolder.Assets[0].ID {
+		t.Errorf("by id = %+v, %v", byID, err)
+	}
+
 	// Pages of two walk every file once, newest first, and the last has no next.
 	var seen []string
 	var after *Cursor

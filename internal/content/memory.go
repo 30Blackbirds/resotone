@@ -136,7 +136,7 @@ func (f ListFilter) matches(d Document) bool {
 	if f.Type != "" && d.Type != f.Type {
 		return false
 	}
-	if f.Slug != "" && d.Slug != f.Slug {
+	if slices.Contains(f.NotTypes, d.Type) || (f.Slug != "" && d.Slug != f.Slug) {
 		return false
 	}
 	if f.Status != "" && d.Status != f.Status {

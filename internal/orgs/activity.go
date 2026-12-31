@@ -1,7 +1,11 @@
 package orgs
 
 import (
+	"context"
+	"fmt"
+
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/30blackbirds/resotone/internal/activity"
 )
@@ -26,6 +30,61 @@ func (t *txn) record() error {
 		ctx = activity.WithActor(ctx, *t.by)
 	}
 	return activity.RecordScoped(ctx, t.Tx, t.entries...)
+}
+
+// Activity is a page of what happened in an organisation, for its owners and
+// admins.
+func (s *Store) Activity(ctx context.Context, caller, org uuid.UUID, q activity.Query) (activity.Answer, error) {
+	var out activity.Answer
+	err := s.inTx(ctx, func(t *txn) error {
+		if _, err := t.requireOrg(org, caller, OrgAdmin, false); err != nil {
+			return err
+		}
+		members, err := t.members(org, uuid.Nil)
+		if err != nil {
+			return err
+		}
+		names := make(map[uuid.UUID]string, len(members))
+		for _, m := range members {
+			names[m.PersonID] = m.DisplayName
+		}
+		if _, ok := names[q.Person]; q.Person != uuid.Nil && !ok {
+			return activity.ErrUnknownMember
+		}
+		page, err := activity.Read(t.ctx, t, q)
+		if err != nil {
+			return err
+		}
+		things, err := t.things(org, page.Targets())
+		if err != nil {
+			return err
+		}
+		out = page.Answer(names, things, q.Zone)
+		return nil
+	})
+	return out, err
+}
+
+// things are the targets of org's entries that still are there: the
+// organisation itself, and the projects it has now.
+func (t *txn) things(org uuid.UUID, targets map[string][]uuid.UUID) (activity.Things, error) {
+	out := activity.Things{"organisation": {org: {}}, "project": {}}
+	if len(targets["project"]) == 0 {
+		return out, nil
+	}
+	rows, err := t.Query(t.ctx, `select id from resonans_app.projects
+		where org_id = $1 and id = any($2) and deleted_at is null`, org, targets["project"])
+	if err != nil {
+		return nil, fmt.Errorf("orgs: projects in activity: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("orgs: projects in activity: %w", err)
+	}
+	for _, id := range ids {
+		out["project"][id] = activity.Thing{}
+	}
+	return out, nil
 }
 
 func roleNow(role string) activity.Role { return activity.Role{Role: role} }

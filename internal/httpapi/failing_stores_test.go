@@ -461,6 +461,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		Settings:       failingSettings{},
 		UserAdmin:      failingUsers{},
 		Comments:       failingComments{},
+		Activity:       failingActivity{},
 		GettingStarted: failingGuide{},
 		Keys:           failingKeys{},
 		Invitations:    failingInvitations{},
@@ -559,8 +560,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 152 {
-		t.Fatalf("checked %d store routes, want 152 (158 routes, 6 not walked here)", checked)
+	if checked != 154 {
+		t.Fatalf("checked %d store routes, want 154 (160 routes, 6 not walked here)", checked)
 	}
 }
 

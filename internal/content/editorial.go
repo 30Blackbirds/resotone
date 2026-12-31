@@ -15,6 +15,10 @@ import (
 // when it is published and has a pending draft.
 const StatusChanged = "changed"
 
+// StatusScheduled is a document with a planned publish that is still to come.
+// It is never stored either, and only TreeFilter asks for it.
+const StatusScheduled = "scheduled"
+
 // History actions, in the words the editor's History list uses (US-R137).
 const (
 	ActionCreated     = "created"
@@ -194,6 +198,10 @@ type TreeFilter struct {
 	Tags []string
 	// IDs keeps only these documents; nil keeps all.
 	IDs []uuid.UUID
+	// Status keeps the published documents with unpublished changes
+	// (StatusChanged), or those that will be published at a planned time
+	// (StatusScheduled), which a schedule that failed is not; "" keeps all.
+	Status string
 }
 
 // Editorial is the editor's side of the store: drafts that do not go live,

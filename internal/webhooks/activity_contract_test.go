@@ -3,6 +3,7 @@ package webhooks
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/activity/activitytest"
 	"github.com/30blackbirds/resotone/internal/auth"
+	"github.com/30blackbirds/resotone/internal/content"
 )
 
 func TestMemoryActivity(t *testing.T) {
@@ -18,6 +20,7 @@ func TestMemoryActivity(t *testing.T) {
 	log := activity.NewMemoryStore()
 	q.svc.store.(*MemoryStore).SetActivity(log)
 	runActivityContract(t, q, log.Rows)
+	runFailedCallContract(t, q, log.Rows)
 }
 
 // runActivityContract is what webhooks write in Activity (US-R341), in either
@@ -117,4 +120,118 @@ func runActivityContract(t *testing.T, q queueUnderTest, rows func(uuid.UUID) []
 		t.Fatalf("delete again = %v", err)
 	}
 	expect("delete again")
+}
+
+// runFailedCallContract is what a call that is given up leaves behind, in
+// either store: an entry with the pages it told of, and a build that waits
+// until somebody deals with it (US-R344).
+func runFailedCallContract(t *testing.T, q queueUnderTest, rows func(uuid.UUID) []activity.Row) {
+	t.Helper()
+	ctx, project := context.Background(), uuid.New()
+	ok := func(_ any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := validInput()
+	in.Name, in.BodyMode, in.Events = "Build", BodyEmpty, []string{EventPublished, EventUnpublished}
+	build, err := q.svc.Create(ctx, project, in)
+	ok(build, err)
+
+	change := func(typ string, page uuid.UUID) {
+		t.Helper()
+		q.record(t, content.Event{ID: uuid.New(), TenantID: project, Type: typ, DocType: "page", DocumentID: page, Slug: "a"})
+	}
+	call := func(state string, status int) {
+		t.Helper()
+		q.later(t, project, 2*time.Minute)
+		jobs, err := q.Claim(ctx, project, 5, time.Minute)
+		if err != nil || len(jobs) != 1 {
+			t.Fatalf("claim = %d, %v", len(jobs), err)
+		}
+		ok(nil, q.Finish(ctx, project, jobs[0].DeliveryID, Result{State: state, Status: &status, Error: "x"}))
+	}
+	watch := activitytest.Watch{Rows: rows, By: activity.Actor{Kind: activity.BySystem}}
+	watch.Expect(t, "so far", project, "webhook.created Build")
+	waits := func(what string, status int) {
+		t.Helper()
+		failed, err := q.svc.FailedBuilds(ctx, project)
+		ok(failed, err)
+		switch {
+		case status == 0 && len(failed) != 0:
+			t.Errorf("%s: %+v waits, want nothing", what, failed[0].FailedCall)
+		case status != 0 && (len(failed) != 1 || failed[0].FailedCall.Status != status || time.Since(failed[0].FailedCall.At).Abs() > time.Hour):
+			t.Errorf("%s: failed = %+v, want one with %d", what, failed, status)
+		}
+	}
+
+	pages := make([]uuid.UUID, 25)
+	for i := range pages {
+		pages[i] = uuid.New()
+		change(EventPublished, pages[i])
+	}
+	change(EventPublished, pages[3])
+	change(EventUnpublished, uuid.New())
+	call(StateFailed, 502)
+	newest := []string{pages[3].String()}
+	for i := 24; len(newest) < 20; i-- {
+		newest = append(newest, pages[i].String())
+	}
+	watch.Expect(t, "26 publishes of 25 pages, the newest page first", project,
+		`webhook.failed Build {"count":25,"pages":["`+strings.Join(newest, `","`)+`"],"status":502}`)
+	waits("a call that failed", 502)
+
+	change(EventPublished, pages[0])
+	waits("a call that is not sent yet", 502)
+	call(StateFailed, 503)
+	watch.Expect(t, "one publish", project, `webhook.failed Build {"count":1,"pages":["`+pages[0].String()+`"],"status":503}`)
+	waits("the next one failed too", 503)
+	change(EventUnpublished, pages[0])
+	call(StateSucceeded, 200)
+	waits("a later call worked", 0)
+	if _, err := q.svc.Retry(ctx, project, build.ID); !errors.Is(err, ErrNothingFailed) {
+		t.Fatalf("retry = %v", err)
+	}
+
+	fail := func() {
+		t.Helper()
+		change(EventUnpublished, pages[0])
+		call(StateFailed, 500)
+		watch.Expect(t, "no page was published", project, `webhook.failed Build {"status":500}`)
+		waits("failed again", 500)
+	}
+	for what, deal := range map[string]func() (any, error){
+		"retried": func() (any, error) { return q.svc.Retry(ctx, project, build.ID) },
+		"run":     func() (any, error) { return q.svc.Run(ctx, project, build.ID, "e") },
+	} {
+		fail()
+		ok(deal())
+		waits(what, 0)
+		call(StateSucceeded, 200)
+		watch.Expect(t, what, project, "webhook."+what+" Build")
+	}
+
+	fail()
+	in.Name = "Rebuild"
+	ok(q.svc.Update(ctx, project, build.ID, in))
+	waits("another name", 500)
+	in.Name = "Build"
+	ok(q.svc.Update(ctx, project, build.ID, in))
+	enabled := false
+	in.Enabled = &enabled
+	ok(q.svc.Update(ctx, project, build.ID, in))
+	waits("turned off", 0)
+	enabled = true
+	ok(q.svc.Update(ctx, project, build.ID, in))
+	waits("turned on again", 0)
+	watch.Expect(t, "four changes", project, "webhook.updated Rebuild", "webhook.updated Build", "webhook.updated Build", "webhook.updated Build")
+	fail()
+	in.URL = "https://other.example/hook"
+	ok(q.svc.Update(ctx, project, build.ID, in))
+	waits("another address", 0)
+	watch.Expect(t, "another address", project, "webhook.updated Build")
+	fail()
+	ok(nil, q.svc.Delete(ctx, project, build.ID))
+	waits("deleted", 0)
 }

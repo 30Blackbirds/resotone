@@ -42,9 +42,13 @@ type (
 	Required struct {
 		Required bool `json:"required"`
 	}
-	// CallFailed is the status a webhook's last call got, or 0 for no answer.
+	// CallFailed is the status a webhook's last call got, or 0 for no answer,
+	// and the pages whose publish it told of, the newest first, with how many
+	// they were: Pages is cut short, Count is not.
 	CallFailed struct {
-		Status int `json:"status" see:"developer"`
+		Status int         `json:"status" see:"developer"`
+		Pages  []uuid.UUID `json:"pages,omitempty"`
+		Count  int         `json:"count,omitempty"`
 	}
 	// Moved is which way a project went, seen from the organisation whose entry
 	// it is: in or out. The other organisation is not named.

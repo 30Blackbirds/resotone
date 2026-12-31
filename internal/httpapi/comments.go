@@ -28,7 +28,6 @@ func (h *Handlers) commentRoutes() []Route {
 		{"POST /api/v1/comments/{commentId}/resolve", viewer, h.resolveComment(true)},
 		{"POST /api/v1/comments/{commentId}/reopen", viewer, h.resolveComment(false)},
 		{"GET /api/v1/comments/mentions", viewer, h.myMentions},
-		{"GET /api/v1/activity/waiting", viewer, h.waiting},
 		{"GET /api/v1/members", viewer, h.listMembers},
 	}
 }
@@ -429,45 +428,6 @@ func (h *Handlers) myMentions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"comments": out})
-}
-
-// waitingComments is the comments that wait for the signed-in person: how many,
-// and the one that has waited longest.
-type waitingComments struct {
-	Count int          `json:"count"`
-	First *mentionView `json:"first,omitempty"`
-}
-
-// waiting is what waits for the signed-in person (Activity › Waiting, US-R344).
-func (h *Handlers) waiting(w http.ResponseWriter, r *http.Request) {
-	tid, user, ok := h.me(w, r)
-	if !ok {
-		return
-	}
-	var out waitingComments
-	var toReview, sentBack waitingPages
-	if user != uuid.Nil {
-		found, err := h.comments.Waiting(r.Context(), tid, user)
-		if err != nil {
-			h.writeCommentErr(w, err)
-			return
-		}
-		if found.First != nil {
-			first, err := h.onPages(r, tid, []comments.Comment{*found.First})
-			if err != nil {
-				h.writeCommentErr(w, err)
-				return
-			}
-			if len(first) > 0 {
-				out = waitingComments{Count: found.Count, First: &first[0]}
-			}
-		}
-		if toReview, sentBack, err = h.waitingReviews(r, tid, user); err != nil {
-			h.writeErr(w, err)
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"comments": out, "reviews": toReview, "sentBack": sentBack})
 }
 
 // listMembers is who can be mentioned: the project's active members, by id

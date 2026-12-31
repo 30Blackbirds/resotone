@@ -408,6 +408,11 @@ address rules as any other.
 | **Retry** | `POST /api/v1/webhooks/{id}/retry` | Sends the last call again when it failed for good: the same event under the same delivery id. `409` when it did not fail or is being tried again. |
 | **Send a test** | `POST /api/v1/webhooks/{id}/test` | Queues an event of type `test`, whether the target is enabled or not and whatever it subscribes to, with the usual retries. While one is waiting the next is refused with `409`. |
 
+A call that failed for good is in [Activity](../README.md#activity) as `webhook.failed`, with the
+pages it told of. A build hook then waits in `GET /api/v1/activity/waiting` until a later call
+succeeds or somebody retries it, runs it, disables it, deletes it or gives it another address. A
+failed test does not wait.
+
 **Run now** is also for Publishers. They see a webhook by its name, when it was last called and whether
 that worked (`GET /api/v1/webhook-status`), and never its address, its header or what the receiver
 answered; their **Run now** is answered with an empty `202`. An API key cannot start a build.

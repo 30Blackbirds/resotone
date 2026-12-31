@@ -35,7 +35,7 @@ import (
 	"github.com/30blackbirds/resotone/internal/rls"
 )
 
-// The longest title and text of a detail, in characters, and the most texts in
+// The longest title and text of a detail, in characters, and the most items in
 // a detail that is a list. Longer ones are cut.
 const (
 	maxTitle  = 200
@@ -204,6 +204,8 @@ func trimmed(d any) any {
 				short = append(short, cut(s, maxDetail))
 			}
 			f.Set(reflect.ValueOf(short))
+		case []uuid.UUID:
+			f.Set(reflect.ValueOf(v[:min(len(v), maxList)]))
 		}
 	}
 	return out.Interface()

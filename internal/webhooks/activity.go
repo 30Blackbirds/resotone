@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"slices"
 
+	"github.com/google/uuid"
+
 	"github.com/30blackbirds/resotone/internal/activity"
 )
 
@@ -37,14 +39,27 @@ func (r *Result) tellsOfFailure(event string) bool {
 	return r.State == StateFailed && !r.NotSent && event != EventTest
 }
 
-// failed is the entry of a call that is given up. It holds the status and not
-// the error, which can name the address.
-func (t *Target) failed(status *int) activity.Entry {
-	var d activity.CallFailed
-	if status != nil {
-		d.Status = *status
-	}
+// failed is the entry of a call that is given up, which told of the publish of
+// pages. It holds the status and not the error, which can name the address.
+func (t *Target) failed(status *int, pages []uuid.UUID) activity.Entry {
+	d := activity.CallFailed{Status: orZero(status), Pages: pages, Count: len(pages)}
 	return activity.WebhookFailed.In(t.TenantID, t.ID, t.Name, d)
+}
+
+func orZero(status *int) int {
+	if status == nil {
+		return 0
+	}
+	return *status
+}
+
+// published is the page whose publish ev is, for the entry of a call that
+// fails: "after publishing Home". Of another change there is none.
+func (ev *Event) published() []uuid.UUID {
+	if ev.Type != EventPublished || ev.DocumentID == uuid.Nil {
+		return nil
+	}
+	return []uuid.UUID{ev.DocumentID}
 }
 
 // SetActivity makes the in-memory store, and the queue on it, write their

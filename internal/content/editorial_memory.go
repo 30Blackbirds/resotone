@@ -465,9 +465,12 @@ func (s *MemoryStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilter
 		if q != "" && !strings.Contains(strings.ToLower(it.Title), q) && !strings.Contains(strings.ToLower(it.Slug), q) && !leafContains(it.TitleValue, q) {
 			continue
 		}
-		if sc, ok := s.schedules[d.ID]; ok {
-			at := sc.PublishAt
-			it.ScheduledAt = &at
+		sc, planned := s.schedules[d.ID]
+		if planned {
+			it.ScheduledAt = &sc.PublishAt
+		}
+		if (f.Status == StatusChanged && it.Status != StatusChanged) || (f.Status == StatusScheduled && (!planned || sc.FailedAt != nil)) {
+			continue
 		}
 		if p := s.mpageState(ctx, d); p.review != nil && (p.review.State != ReviewApproved || p.approved()) {
 			it.Review, it.SentAt = p.review.State, &p.review.SentAt

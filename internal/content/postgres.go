@@ -109,6 +109,10 @@ func listConds(f ListFilter) ([]string, *query.Builder) {
 		args = append(args, f.Type)
 		conds = append(conds, fmt.Sprintf("type = $%d", len(args)))
 	}
+	if len(f.NotTypes) > 0 {
+		args = append(args, f.NotTypes)
+		conds = append(conds, fmt.Sprintf("type <> all($%d::text[])", len(args)))
+	}
 	if f.Slug != "" {
 		args = append(args, f.Slug)
 		conds = append(conds, fmt.Sprintf("slug = $%d", len(args)))

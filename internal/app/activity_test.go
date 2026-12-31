@@ -37,6 +37,7 @@ func sendersOf(project uuid.UUID) senders {
 	out := senders{}
 	for name, role := range map[string]auth.Role{
 		activitytest.AnAdmin: auth.RoleAdmin, activitytest.AReviewer: auth.RoleReviewer, activitytest.AViewer: auth.RoleViewer,
+		"editor": auth.RoleEditor, "publisher": auth.RolePublisher, "developer": auth.RoleDeveloper,
 	} {
 		out[name] = auth.Actor{Sub: name, UserID: uuid.New(), Tenant: project.String(), Role: role}
 	}
@@ -66,11 +67,11 @@ const webhookTestKey = "0123456789abcdef0123456789abcdef-not-a-real-key"
 func projectAPI(t *testing.T, pool *pgxpool.Pool, log *activity.MemoryStore, who senders) (f *activitytest.Feed, failCalls func()) {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
-	d := httpapi.Deps{Verifier: who, UserAdmin: people{senders: who}, DefaultLocale: "da", Logger: logger}
+	d := httpapi.Deps{Verifier: who, UserAdmin: people{senders: who}, DefaultLocale: "da", Activity: log, ActivityDays: 90, Logger: logger}
 	var files media.Store
 	var comps components.Store
 	if pool != nil {
-		files, comps = media.NewPostgresStore(pool), components.NewPostgresStore(pool)
+		files, comps, d.Activity = media.NewPostgresStore(pool), components.NewPostgresStore(pool), activity.NewPostgresStore(pool)
 		d.Store, d.Comments, d.Settings, d.Keys = content.NewPostgresStore(pool), comments.NewPostgresStore(pool), settings.NewPostgresStore(pool), users.NewPostgresStore(pool)
 	} else {
 		docs, mem, conf, keys := content.NewMemoryStore(), media.NewMemoryStore(), settings.NewMemoryStore(), users.NewMemoryStore()

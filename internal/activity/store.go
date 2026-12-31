@@ -14,13 +14,19 @@ import (
 	"github.com/30blackbirds/resotone/internal/rls"
 )
 
-// Store is the entries as a whole. Writing one is Record, or
+// Store is the entries, to read and to clean up. Writing one is Record, or
 // MemoryStore.Record, in the change it is about.
 type Store interface {
 	// DeleteBefore removes at most limit entries older than before, the oldest
 	// first, in every project and organisation, and returns how many. It
 	// returns 0 while another process is removing entries.
 	DeleteBefore(ctx context.Context, before time.Time, limit int) (int, error)
+	// ReadProject is a page of a project's entries. An organisation's are read
+	// with Read, in the transaction that checks who asks.
+	ReadProject(ctx context.Context, q Query) (Page, error)
+	// Publishes counts the publishes of a project between each of days and the
+	// next one, so it answers one number fewer than there are days.
+	Publishes(ctx context.Context, project uuid.UUID, days []time.Time) ([]int, error)
 }
 
 // PostgresStore is the Store production runs.
@@ -80,6 +86,10 @@ func (m *MemoryStore) Record(ctx context.Context, entries ...Entry) {
 	for _, e := range entries {
 		if r, ok := e.row(ctx); ok {
 			r.ID, r.At = uuid.New(), m.now().UTC()
+			// Two entries can be made within one tick of the clock.
+			if n := len(m.rows); n > 0 && !r.At.After(m.rows[n-1].At) {
+				r.At = m.rows[n-1].At.Add(time.Microsecond)
+			}
 			m.rows = append(m.rows, r)
 		}
 	}

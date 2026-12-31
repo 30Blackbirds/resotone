@@ -66,6 +66,19 @@ create index activity_org_idx on resonans_app.activity (org_id, at desc, id desc
 -- For the clean-up.
 create index activity_at_idx on resonans_app.activity (at);
 
+-- Publishes per day.
+create index activity_publish_idx on resonans_app.activity (tenant_id, at)
+  where action in ('document.published', 'global.published');
+
+-- A failed call is an entry, and waits until somebody deals with it.
+--
+-- webhook_deliveries.pages       the pages whose publish the call tells of, the
+--                                newest first
+-- webhook_targets.failed_call    the call that was given up ({at, status}),
+--                                null when none was or it has been dealt with
+alter table resonans_app.webhook_deliveries add column pages uuid[] not null default '{}';
+alter table resonans_app.webhook_targets add column failed_call jsonb;
+
 -- The publishes of the last 90 days, from the pages' history, so a feed is not
 -- empty after the upgrade. The person is named only where the history names one
 -- we know. A global setting is its component, as in the entries the server

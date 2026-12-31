@@ -12,10 +12,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/observability"
 	"github.com/30blackbirds/resotone/internal/secret"
+	"github.com/30blackbirds/resotone/internal/settings"
 )
 
 // Org creation modes (RESONANS_ORG_CREATION).
@@ -44,6 +46,7 @@ type Management interface {
 	// members
 	ListMembers(ctx context.Context, caller, org uuid.UUID) (MemberList, error)
 	Contacts(ctx context.Context, caller, org uuid.UUID) ([]Contact, error)
+	Activity(ctx context.Context, caller, org uuid.UUID, q activity.Query) (activity.Answer, error)
 	AddMember(ctx context.Context, caller, org, person uuid.UUID, role string) (Member, bool, error)
 	SetMemberRole(ctx context.Context, caller, org, person uuid.UUID, role string) (Member, error)
 	SetMemberDisabled(ctx context.Context, caller, org, person uuid.UUID, disabled bool) (Member, error)
@@ -90,8 +93,11 @@ type API struct {
 	UserInfo auth.EmailLookup
 	// Links delivers a new invitation's link; nil delivers none and returns
 	// none, as before accounts existed.
-	Links  InvitationLinks
-	Logger *slog.Logger
+	Links InvitationLinks
+	// ActivityDays is how many days of what happened the installation keeps, 0
+	// for all.
+	ActivityDays int
+	Logger       *slog.Logger
 }
 
 // InvitationLinks delivers an invitation's link: by mail when the
@@ -531,6 +537,39 @@ func (a *API) Contacts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"contacts": out})
+}
+
+// ListActivity answers GET /api/v1/organisations/{orgId}/activity: a week of
+// what happened in the organisation itself (US-R348), for its owners and
+// admins. Its filters, pages and rows are the ones of a project's feed. An
+// organisation has no time zone, so the request names the reader's.
+func (a *API) ListActivity(w http.ResponseWriter, r *http.Request) {
+	caller, org, ok := a.withID(w, r, "orgId")
+	if !ok {
+		return
+	}
+	v := r.URL.Query()
+	q, err := activity.ParseQuery(v, activity.OfOrganisation(org))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return
+	}
+	if q.Zone, err = settings.LoadZone(v.Get("timeZone")); err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody("timeZone is not a known time zone"))
+		return
+	}
+	answer, err := a.Store.Activity(r.Context(), caller, org, q)
+	if errors.Is(err, activity.ErrUnknownMember) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"code": "unknown_member", "error": err.Error()})
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	answer.DaysKept = a.ActivityDays
+	noStore(w)
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // AddMember answers POST /api/v1/organisations/{orgId}/members.

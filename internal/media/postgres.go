@@ -160,6 +160,9 @@ func where(f ListFilter) (string, []any) {
 		conds = append(conds, "a.deleted_at is not null")
 	case DeletedInclude:
 	}
+	if len(f.IDs) > 0 {
+		conds = append(conds, "a.id = any("+arg(f.IDs)+")")
+	}
 	if f.Folder != nil {
 		conds = append(conds, "a.folder_id = "+arg(*f.Folder))
 	}

@@ -189,8 +189,10 @@ func (d Document) IsDeleted() bool { return d.DeletedAt != nil }
 
 // ListFilter narrows a List query within a tenant. Empty fields are ignored.
 type ListFilter struct {
-	Type   string
-	Status string
+	Type string
+	// NotTypes leaves out the documents of these types.
+	NotTypes []string
+	Status   string
 	// Slug keeps only the documents whose slug is exactly this.
 	Slug string
 	// IDs, when set, keeps only the documents with one of these ids.

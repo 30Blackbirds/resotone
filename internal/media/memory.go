@@ -181,6 +181,9 @@ func matches(a Asset, f ListFilter) bool {
 		}
 	case DeletedInclude:
 	}
+	if len(f.IDs) > 0 && !slices.Contains(f.IDs, a.ID) {
+		return false
+	}
 	if f.Folder != nil && (a.FolderID == nil || *a.FolderID != *f.Folder) {
 		return false
 	}

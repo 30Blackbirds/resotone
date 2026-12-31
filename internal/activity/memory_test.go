@@ -10,10 +10,10 @@ import (
 )
 
 func TestMemoryStore(t *testing.T) {
-	contract(t, func(*testing.T) rig {
+	open := func(*testing.T) rig {
 		m := activity.NewMemoryStore()
 		return rig{
-			store: m, rows: m.Rows, age: m.Age,
+			store: m, rows: m.Rows, age: m.Age, put: m.Put,
 			record: func(ctx context.Context, _ uuid.UUID, entries ...activity.Entry) error {
 				for _, e := range entries {
 					m.Record(ctx, e)
@@ -21,7 +21,9 @@ func TestMemoryStore(t *testing.T) {
 				return nil
 			},
 		}
-	})
+	}
+	contract(t, open)
+	feedContract(t, open)
 }
 
 // A memory store that was given no log changes things without one.

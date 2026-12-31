@@ -17,6 +17,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/activity/activitytest"
+	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/persistence"
 	"github.com/30blackbirds/resotone/internal/rls"
 	"github.com/30blackbirds/resotone/internal/testfake"
@@ -44,7 +45,7 @@ func in(ctx context.Context, app *pgxpool.Pool, fn func(pgx.Tx) error, scope ...
 
 func TestPostgresStore(t *testing.T) {
 	admin, app := pools(t)
-	contract(t, func(t *testing.T) rig {
+	open := func(t *testing.T) rig {
 		return rig{
 			store: activity.NewPostgresStore(app),
 			record: func(ctx context.Context, place uuid.UUID, entries ...activity.Entry) error {
@@ -58,6 +59,15 @@ func TestPostgresStore(t *testing.T) {
 				}, "app.tenant_id", place.String(), "app.org_id", place.String())
 			},
 			rows: func(place uuid.UUID) []activity.Row { return activitytest.Rows(t, admin, place) },
+			put: func(rows ...activity.Row) {
+				for _, r := range rows {
+					if _, err := admin.Exec(context.Background(), `insert into resonans_app.activity
+						(id, tenant_id, at, actor, action, kind, target_type, target_id, details) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+						r.ID, r.Project, r.At, r.Actor, r.Action, r.Kind, r.TargetType, r.Target, r.Details); err != nil {
+						t.Fatal(err)
+					}
+				}
+			},
 			age: func(place uuid.UUID, d time.Duration) {
 				if _, err := admin.Exec(context.Background(), `update resonans_app.activity set at = at - make_interval(secs => $2)
 					where tenant_id = $1 or org_id = $1`, place, d.Seconds()); err != nil {
@@ -65,7 +75,9 @@ func TestPostgresStore(t *testing.T) {
 				}
 			},
 		}
-	})
+	}
+	contract(t, open)
+	feedContract(t, open)
 }
 
 // Row level security keeps projects apart, organisations apart, and an
@@ -193,49 +205,99 @@ func TestErrorsAreReported(t *testing.T) {
 	if _, err := activity.NewPostgresStore(app).DeleteBefore(ctx, time.Now(), 1); !errors.Is(err, context.Canceled) {
 		t.Errorf("DeleteBefore = %v", err)
 	}
+	if _, err := activity.NewPostgresStore(app).ReadProject(ctx, activity.Query{Place: activity.OfProject(uuid.New(), auth.RoleAdmin)}); !errors.Is(err, context.Canceled) {
+		t.Errorf("ReadProject = %v", err)
+	}
+	if _, err := activity.NewPostgresStore(app).Publishes(ctx, uuid.New(), []time.Time{time.Now(), time.Now()}); !errors.Is(err, context.Canceled) {
+		t.Errorf("Publishes = %v", err)
+	}
 }
 
-// The feed's reads use an index: newest first from a cursor, alone, by kind and
-// by person, and for an organisation.
-func TestFeedReadsUseAnIndex(t *testing.T) {
-	ctx := context.Background()
-	admin, _ := pools(t)
-	if _, err := admin.Exec(ctx, `insert into resonans_app.activity (tenant_id, org_id, person_id, actor, action, kind, target_type, target_id, at)
-		select case when i % 5 > 0 then md5((i % 50)::text)::uuid end, case when i % 5 = 0 then md5((i % 50)::text)::uuid end,
-		       md5((i % 7)::text)::uuid, 'person', 'tag.created', (array['pages', 'media', 'components'])[i % 3 + 1], 'tag', gen_random_uuid(),
-		       now() - make_interval(secs => i)
-		from generate_series(1, 20000) i`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := admin.Exec(ctx, `analyze resonans_app.activity`); err != nil {
-		t.Fatal(err)
-	}
-	// Without a sort, a plan is an index in the feed's order or a detour.
-	tx, err := admin.Begin(ctx)
+// explained is a transaction that answers each query with its plan.
+type explained struct {
+	pgx.Tx
+	plan string
+}
+
+var errExplained = errors.New("explained")
+
+func (e *explained) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	rows, err := e.Tx.Query(ctx, "explain (analyze, costs off) "+sql, args...)
 	if err != nil {
+		return nil, err
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	e.plan = strings.Join(lines, "\n")
+	return nil, errExplained
+}
+
+// Every read finds its rows through an index, in a project with half of
+// 200 000 entries, as the app role.
+func TestReadsUseAnIndex(t *testing.T) {
+	ctx := context.Background()
+	admin, app := pools(t)
+	big, org, busy, rare := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if _, err := admin.Exec(ctx, `insert into resonans_app.activity (tenant_id, org_id, person_id, actor, action, kind, target_type, target_id, at)
+		select case when i % 2 = 0 then $1 when i % 10 > 1 then md5((i % 50)::text)::uuid end, case when i % 10 = 1 then $2::uuid end,
+		       case when i % 5000 = 0 then $4::uuid when i % 3 = 0 then $3::uuid else md5((i % 7)::text)::uuid end, 'person',
+		       case when i % 10 = 1 then 'project.created' when i % 40 = 0 then 'document.published' when i % 1000 = 2 then 'webhook.failed' else 'document.draft_saved' end,
+		       case when i % 10 = 1 then 'projects' when i % 1000 = 2 then 'webhooks' else 'pages' end, 'x', gen_random_uuid(),
+		       now() - i * interval '39 seconds'
+		from generate_series(1, 200000) i`, big, org, busy, rare); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `set local enable_sort = off; set local enable_incremental_sort = off; set local enable_bitmapscan = off`); err != nil {
+	if _, err := admin.Exec(ctx, `vacuum analyze resonans_app.activity`); err != nil {
 		t.Fatal(err)
 	}
-	const cursor = ` and (at, id) < (now() - interval '1 minute', gen_random_uuid()) order by at desc, id desc limit 50`
-	for index, where := range map[string]string{
-		"activity_project_idx": `tenant_id = md5('1')::uuid`,
-		"activity_kind_idx":    `tenant_id = md5('1')::uuid and kind = 'media'`,
-		"activity_person_idx":  `tenant_id = md5('1')::uuid and person_id = md5('3')::uuid`,
-		"activity_org_idx":     `org_id = md5('0')::uuid`,
+	project := activity.OfProject(big, auth.RoleAdmin)
+	month := &activity.Cursor{At: time.Now().AddDate(0, -1, 0), ID: uuid.New()}
+	for name, c := range map[string]struct {
+		q     activity.Query
+		index string
+	}{
+		"feed":                     {activity.Query{Place: project}, "activity_project_idx"},
+		"a month back":             {activity.Query{Place: project, Before: month}, "activity_project_idx"},
+		"a viewer":                 {activity.Query{Place: activity.OfProject(big, auth.RoleViewer), Before: month}, "activity_project_idx"},
+		"a kind with few":          {activity.Query{Place: project, Kind: activity.Webhooks, Before: month}, "activity_kind_idx"},
+		"a person with few":        {activity.Query{Place: project, Person: rare}, "activity_person_idx"},
+		"a person and a kind":      {activity.Query{Place: project, Person: busy, Kind: activity.Webhooks}, "activity_"},
+		"an organisation":          {activity.Query{Place: activity.OfOrganisation(org), Before: month}, "activity_org_idx"},
+		"an organisation's member": {activity.Query{Place: activity.OfOrganisation(org), Person: rare}, "activity_org_idx"},
 	} {
-		rows, err := tx.Query(ctx, `explain select * from resonans_app.activity where `+where+cursor)
-		if err != nil {
+		scope := []string{"app.tenant_id", big.String()}
+		if strings.Contains(name, "organisation") {
+			scope = []string{"app.org_id", org.String()}
+		}
+		if err := in(ctx, app, func(tx pgx.Tx) error {
+			e := &explained{Tx: tx}
+			if _, err := activity.Read(ctx, e, c.q); !errors.Is(err, errExplained) {
+				return err
+			}
+			if !strings.Contains(e.plan, c.index) || strings.Contains(e.plan, "Seq Scan") {
+				t.Errorf("%s: want %s, plan =\n%s", name, c.index, e.plan)
+			}
+			return nil
+		}, scope...); err != nil {
 			t.Fatal(err)
 		}
-		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			t.Fatal(err)
+	}
+	if err := in(ctx, app, func(tx pgx.Tx) error {
+		var days []time.Time
+		for i := -55; i <= 1; i++ {
+			days = append(days, activity.Midnight(time.Now(), nil, i))
 		}
-		if text := strings.Join(plan, "\n"); !strings.Contains(text, index) || strings.Contains(text, "Sort") {
-			t.Errorf("%s: plan =\n%s", index, text)
+		e := &explained{Tx: tx}
+		if _, err := e.Query(ctx, activity.PublishesSQL, big, days, days[0], days[56]); !errors.Is(err, errExplained) {
+			return err
 		}
+		if !strings.Contains(e.plan, "activity_publish_idx") {
+			t.Errorf("publishes: plan =\n%s", e.plan)
+		}
+		return nil
+	}, "app.tenant_id", big.String()); err != nil {
+		t.Fatal(err)
 	}
 }

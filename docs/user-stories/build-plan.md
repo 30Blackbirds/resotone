@@ -59,7 +59,7 @@ Built, except what shows in Activity (M11). The stories say which.
 ## M11 — resotone 11: Activity and usage
 Depends on: 1, 10. Audit table written by every change, usage counters, 90-day clean-up.
 Stories (9): US-R340, US-R341, US-R342, US-R343, US-R344, US-R345, US-R346, US-R347, US-R348. US-R386 is not built: usage is shown without limits.
-Built so far: US-R341, the entries and their clean-up.
+Built so far: US-R341, the entries and their clean-up; and the API of US-R340, US-R342 to US-R345, US-R348 and of Load older in US-R346.
 
 ## M12 — resotone 12: Getting started and client packages
 Depends on: 3, 6, 10. `@resotone/client`, `@resotone/nuxt`, the bridge. Getting started itself is in M5, with plain `fetch`; here its code uses the packages.

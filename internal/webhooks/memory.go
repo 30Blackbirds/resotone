@@ -98,21 +98,24 @@ func (m *MemoryStore) Replace(ctx context.Context, t Target) (Target, error) {
 	t = clone(t)
 	t.CreatedAt = old.CreatedAt
 	t.UpdatedAt = m.now().UTC()
-	t.LastCall = nil
+	t.LastCall, t.FailedCall = nil, nil
 	if t.URL == old.URL {
 		t.LastCall = old.LastCall
+		if t.Enabled {
+			t.FailedCall = old.FailedCall
+		}
 	}
 	m.targets[t.ID] = t
 	m.log.Record(ctx, t.changedFrom(&old)...)
 	return clone(t), nil
 }
 
-// called records the target's last call.
-func (m *MemoryStore) called(id uuid.UUID, c LastCall) {
+// called records what a call changes in the target.
+func (m *MemoryStore) called(id uuid.UUID, change func(*Target)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if t, ok := m.targets[id]; ok {
-		t.LastCall = &c
+		change(&t)
 		m.targets[id] = t
 	}
 }

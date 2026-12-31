@@ -15,7 +15,9 @@ import (
 
 func TestPostgresActivity(t *testing.T) {
 	q, _, admin := pgQueue(t)
-	runActivityContract(t, q, func(place uuid.UUID) []activity.Row { return activitytest.Rows(t, admin, place) })
+	rows := func(place uuid.UUID) []activity.Row { return activitytest.Rows(t, admin, place) }
+	runActivityContract(t, q, rows)
+	runFailedCallContract(t, q, rows)
 }
 
 func TestPostgresAChangeAndItsEntryAreOne(t *testing.T) {

@@ -38,6 +38,7 @@ func runEditorialContract(t *testing.T, newStore func(t *testing.T) editorialSto
 		"restore makes an old version the new draft":     contractRestore,
 		"slug in another document's draft is taken":      contractSlugTakenByDraft,
 		"tree shows draft titles and lamps":              contractTree,
+		"tree by what is not live yet":                   contractTreeByStatus,
 		"history pages newest first":                     contractHistoryPages,
 		"schedule replaces and cancels":                  contractSchedule,
 		"due schedule publishes once":                    contractRunSchedule,
@@ -429,6 +430,57 @@ func contractTree(t *testing.T, s editorialStore) {
 	}
 	if got, _ := s.Tree(ctxEd, tenantE, TreeFilter{}); len(got) != 1 {
 		t.Errorf("binned document in tree: %+v", got)
+	}
+}
+
+// US-R344: the pages with unpublished changes, and those with a publish to
+// come. A schedule that failed is not to come, and a page can be both.
+func contractTreeByStatus(t *testing.T, s editorialStore) {
+	refuse := func(context.Context, uuid.UUID, EditorDocument) error { return errors.New("no") }
+	plan := func(id uuid.UUID, at time.Time) {
+		t.Helper()
+		if _, err := s.SetSchedule(ctxEd, tenantE, id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	soon := time.Now().Add(time.Hour)
+	edPublished(t, s, "live")
+	edCreate(t, s, tenantE, "draft")
+	failed := edCreate(t, s, tenantE, "failed")
+	plan(failed.ID, soon)
+	if run, err := s.RunDueSchedules(context.Background(), soon.Add(time.Second), refuse); err != nil || run.Failed != 1 {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	changed, both, binned := edPublished(t, s, "changed"), edPublished(t, s, "both"), edPublished(t, s, "binned")
+	for _, d := range []Document{changed, both, binned} {
+		edSave(t, s, d.ID, DraftInput{Title: strp("New " + d.Slug)})
+	}
+	plan(both.ID, soon)
+	plan(edCreate(t, s, tenantE, "planned").ID, soon.Add(time.Hour))
+	if _, err := s.SoftDelete(ctxEd, tenantE, binned.ID); err != nil {
+		t.Fatal(err)
+	}
+	for status, want := range map[string]string{StatusChanged: "both changed", StatusScheduled: "both planned", "": "both changed draft failed live planned"} {
+		items, err := s.Tree(ctxEd, tenantE, TreeFilter{Status: status})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var slugs []string
+		for _, it := range items {
+			slugs = append(slugs, it.Slug)
+			if status == StatusScheduled && it.ScheduledAt == nil {
+				t.Errorf("%s has no time", it.Slug)
+			}
+		}
+		slices.Sort(slugs)
+		if got := strings.Join(slugs, " "); got != want {
+			t.Errorf("status %q = %s, want %s", status, got, want)
+		}
+	}
+	for want, types := range map[int][]string{0: {"post", "page"}, 6: {"post"}} {
+		if n, err := s.Count(ctxEd, tenantE, ListFilter{NotTypes: types}); err != nil || n != want {
+			t.Errorf("without %v = %d %v, want %d", types, n, err, want)
+		}
 	}
 }
 

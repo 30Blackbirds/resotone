@@ -639,6 +639,12 @@ func (s *PostgresStore) Tree(ctx context.Context, tenantID uuid.UUID, f TreeFilt
 		args = append(args, f.IDs)
 		conds = append(conds, fmt.Sprintf("d.id = any($%d)", len(args)))
 	}
+	switch f.Status {
+	case StatusChanged:
+		conds = append(conds, "d.status = '"+StatusPublished+"' and dr.document_id is not null")
+	case StatusScheduled:
+		conds = append(conds, "sc.publish_at is not null and sc.failed_at is null")
+	}
 	body := "null::jsonb"
 	if f.Body {
 		body = "coalesce(dr.body, d.body)"

@@ -66,6 +66,15 @@ var contractSteps = []contractStep{
 	{as: "ada", method: "POST", path: "/organisations/{north}/members/{ada}/disable", want: 409, code: "last_owner"},
 	{as: "cy", method: "GET", path: "/organisations/{north}/members", want: 200, has: map[string]any{"memberCount": 3.0, "members": nil}},
 
+	// What happened, for owners and admins (US-R348).
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity", want: 200, has: map[string]any{"timeZone": "UTC", "daysKept": 0.0}},
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity?kind=projects&member={cy}&timeZone=Europe/Copenhagen", want: 200, has: map[string]any{"timeZone": "Europe/Copenhagen", "nextCursor": nil}},
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity?kind=pages", want: 400},
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity?timeZone=Local", want: 400},
+	{as: "bo", method: "GET", path: "/organisations/{north}/activity?member={zed}", want: 422, code: "unknown_member"},
+	{as: "cy", method: "GET", path: "/organisations/{north}/activity", want: 403},
+	{as: "zed", method: "GET", path: "/organisations/{north}/activity", want: 404},
+
 	// Projects: admins create; a name gives an address, unique in the
 	// organisation; a client chooses no id (US-R043).
 	{as: "ada", method: "POST", path: "/organisations/{north}/projects", body: `{"name":""}`, want: 400},

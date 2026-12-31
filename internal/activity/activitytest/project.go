@@ -382,9 +382,10 @@ func (p *project) webhooks() {
 	at = on(p.make(true, "POST /api/v1/webhooks", nil, hook, "webhook.created Build").ID)
 	p.make(true, "PUT /api/v1/settings/approval", nil, object{"required": false}, p.named("project.approval_required_set", `{"required":false}`))
 	news := testfake.Album(4).Title
-	p.make(false, "POST /api/v1/documents/{id}/publish", on(p.page("news", news).ID), object{}, "document.published "+news)
+	page := p.page("news", news).ID
+	p.make(false, "POST /api/v1/documents/{id}/publish", on(page), object{}, "document.published "+news)
 	p.FailCalls()
-	p.Expect("a call that failed for the last time", activity.Actor{Kind: activity.BySystem}, Entries{p.ID: {`webhook.failed Build {"status":500}`}})
+	p.Expect("a call that failed for the last time", activity.Actor{Kind: activity.BySystem}, Entries{p.ID: {`webhook.failed Build {"count":1,"pages":["` + page.String() + `"],"status":500}`}})
 	p.make(true, "POST /api/v1/webhooks/{id}/retry", at, object{}, "webhook.retried Build")
 	p.make(true, "DELETE /api/v1/webhooks/{id}", at, nil, "webhook.deleted Build")
 }

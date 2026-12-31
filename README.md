@@ -1878,6 +1878,17 @@ After the upgrade a project also has the publishes of the last 90 days.
 - **How long:** entries older than `RESONANS_ACTIVITY_RETENTION_DAYS` (default 90; `0` turns it
   off) are removed by the server, which looks once an hour. This does not depend on what the bin
   keeps. The log has `activity_expired` with the number.
+- **Who reads it:** everyone in the project, at `GET /api/v1/activity`, with the rows and details
+  their role may see: API keys and webhooks are for Developers and Admins, and members, roles,
+  exports and copies are for Admins. An organisation's own list is for its owners and admins, at
+  `GET /api/v1/organisations/{orgId}/activity`. An API key reads neither.
+- **How it is read:** newest first and a week at a time, in the project's time zone; an organisation
+  has none, so the request names one. Weeks with nothing are skipped. One person's saves of a page
+  in a row are one row with a number, and so are files uploaded within ten minutes of each other.
+  A person is named by the list of members when it is read, so somebody who left has no name.
+- **Next to it:** `GET /api/v1/activity/waiting` has what needs the caller now, such as a build hook
+  that failed, and `GET /api/v1/activity/summary` the publishes per day and the size of the project.
+  The [API's own description](docs/api/openapi.yaml) has every field.
 - An entry is never changed: the table has no policy for update. It is not in a
   [project export](docs/project-export.md), nor in a [copy of a project](docs/project-duplicate.md).
 

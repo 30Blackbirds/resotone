@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/comments"
 	"github.com/30blackbirds/resotone/internal/components"
@@ -52,6 +53,10 @@ type Deps struct {
 	Store content.Store
 	// Comments stores comments on documents; nil answers the comment routes 501.
 	Comments comments.Store
+	// Activity reads what happened in a project; nil answers its routes 501.
+	// ActivityDays is how many days the installation keeps, 0 for all.
+	Activity     activity.Store
+	ActivityDays int
 	// GettingStarted stores how far a project is with Getting started; nil
 	// answers its routes 501.
 	GettingStarted gettingstarted.Store
@@ -143,6 +148,8 @@ type Handlers struct {
 	// when the store has none, and the editor routes answer 501.
 	editorial      content.Editorial
 	comments       comments.Store
+	activity       activity.Store
+	activityDays   int
 	gettingStarted gettingstarted.Store
 	log            *slog.Logger
 }
@@ -284,7 +291,7 @@ func (h *Handlers) Routes() []Route {
 		// The envelope is what a Viewer reads of a draft already, at
 		// /documents/{id}/json, for a body the caller sends.
 		{"POST /api/v1/preview/envelope", viewer, h.previewEnvelope},
-	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.globalRoutes(), h.projectSettingRoutes(), h.reviewRoutes(), h.exportRoutes(), h.gettingStartedRoutes())
+	}, h.listRoutes(viewer, admin), h.tagRoutes(viewer, admin), h.editorRoutes(), h.commentRoutes(), h.activityRoutes(), h.globalRoutes(), h.projectSettingRoutes(), h.reviewRoutes(), h.exportRoutes(), h.gettingStartedRoutes())
 }
 
 // PersonRoutes are the routes about the signed-in person, organisations,
@@ -316,6 +323,7 @@ func (h *Handlers) PersonRoutes() []Route {
 		{"DELETE /api/v1/organisations/{orgId}", none, o.DeleteOrganisation},
 		{"POST /api/v1/organisations/{orgId}/restore", none, o.RestoreOrganisation},
 		{"GET /api/v1/organisations/{orgId}/members", none, o.ListMembers},
+		{"GET /api/v1/organisations/{orgId}/activity", none, o.ListActivity},
 		{"POST /api/v1/organisations/{orgId}/members", none, o.AddMember},
 		{"PUT /api/v1/organisations/{orgId}/members/{personId}", none, o.SetMemberRole},
 		{"DELETE /api/v1/organisations/{orgId}/members/{personId}", none, o.RemoveMember},
@@ -385,6 +393,7 @@ func NewRouter(d Deps) http.Handler {
 	h := &Handlers{store: d.Store, schemas: d.Schemas, components: d.Components, media: d.Media, video: d.Video, settings: d.Settings, userAdmin: d.UserAdmin, keys: d.Keys, invitations: d.Invitations, webhooks: d.Webhooks, exports: d.Exports, lists: d.Lists, tags: d.Tags, orgs: d.Orgs, accounts: d.Accounts, previewSecret: []byte(d.PreviewSecret), assets: d.Assets, log: d.Logger}
 	h.editorial, _ = d.Store.(content.Editorial)
 	h.comments = d.Comments
+	h.activity, h.activityDays = d.Activity, d.ActivityDays
 	h.gettingStarted = d.GettingStarted
 	h.defaultLocale = d.DefaultLocale
 	h.installation = d.Installation
