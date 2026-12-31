@@ -121,10 +121,12 @@ function act(r: Row) {
       <li v-for="r in rows" :key="r.key" class="aw__row" :class="{ 'aw__row--failed': r.icon === 'alert-triangle' }">
         <GTIcon :name="r.icon" size="sm" class="aw__icon" />
         <div class="aw__what">
-          <p class="aw__text">{{ r.text }}</p>
-          <p v-if="r.about" class="aw__about">{{ r.about }}</p>
+          <div class="aw__words">
+            <p class="aw__text">{{ r.text }}</p>
+            <p v-if="r.about" class="aw__about">{{ r.about }}</p>
+          </div>
+          <GTButton variant="outlined" size="sm" raised :aria-label="r.label" :loading="busy === r.key" @click="act(r)">{{ r.action }}</GTButton>
         </div>
-        <GTButton variant="outlined" size="sm" raised :aria-label="r.label" :loading="busy === r.key" @click="act(r)">{{ r.action }}</GTButton>
       </li>
     </ul>
   </section>
@@ -136,7 +138,9 @@ function act(r: Row) {
 .aw__row:last-child { border-bottom: 0; }
 .aw__icon { flex: none; margin-top: 3px; color: var(--rz-text-muted); }
 .aw__row--failed .aw__icon { color: var(--rz-danger); }
-.aw__what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The button is under the text when there is no room for it beside. */
+.aw__what { flex: 1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; min-width: 0; }
+.aw__words { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
 .aw__text, .aw__about, .aw__none { margin: 0; }
 .aw__text { font-weight: 500; }
 .aw__about { font-size: 12px; color: var(--rz-text-muted); }
