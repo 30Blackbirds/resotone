@@ -280,6 +280,28 @@ func (t *txn) readProject(project uuid.UUID, lock bool, also ...uuid.UUID) (proj
 	return p, t.scope("app.tenant_id", project.String(), "app.org_id", p.org.String())
 }
 
+// OperatorDeletedOrganisations lists the deleted organisations, the latest
+// first, with what org-restore and org-purge need.
+func (s *Store) OperatorDeletedOrganisations(ctx context.Context) ([]Organisation, error) {
+	var out []Organisation
+	err := s.inTx(ctx, func(t *txn) error {
+		if err := t.scope("app.operator", "on"); err != nil {
+			return err
+		}
+		rows, err := t.Query(t.ctx, `select id, name, slug, deleted_at from resonans_app.organisations
+			where deleted_at is not null order by deleted_at desc, id`)
+		if err != nil {
+			return fmt.Errorf("orgs: deleted organisations: %w", err)
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Organisation, error) {
+			var o Organisation
+			return o, r.Scan(&o.ID, &o.Name, &o.Slug, &o.DeletedAt)
+		})
+		return err
+	})
+	return out, err
+}
+
 // DeletedProject is a deleted project as the operator lists it.
 type DeletedProject struct {
 	Project

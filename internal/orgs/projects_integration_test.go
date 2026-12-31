@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -215,6 +216,40 @@ func TestARestoreDoesNotBringPeopleBack(t *testing.T) {
 	// Nor when they join the organisation again.
 	e.join("ada", org, "bo", "member")
 	e.must(http.StatusNotFound, "bo", "GET", "/api/v1/documents", site.ID.String(), nil)
+}
+
+// US-R024 AC-3: the operator's list holds the deleted organisations, the
+// latest first, and not a live one.
+func TestOperatorListsDeletedOrganisations(t *testing.T) {
+	e := newEnv(t)
+	list := func(want ...uuid.UUID) {
+		t.Helper()
+		os, err := e.store.OperatorDeletedOrganisations(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []uuid.UUID
+		for _, o := range os {
+			got = append(got, o.ID)
+			if o.DeletedAt == nil || o.Slug != e.slugOf(o.ID) || o.Name == "" {
+				t.Errorf("deleted organisation = %+v", o)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("deleted = %v, want %v", got, want)
+		}
+	}
+	first, second := e.org("ada", acme.Name), e.org("ada", agency.Name)
+	e.org("ada", testfake.Organisation(2).Name)
+	list()
+	for _, o := range []uuid.UUID{first, second} {
+		e.must(http.StatusNoContent, "ada", "DELETE", orgPath(o)+"?confirm="+e.slugOf(o), "", nil)
+	}
+	list(second, first)
+	if _, err := e.store.OperatorRestoreOrg(e.ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	list(first)
 }
 
 // US-R046: what the operator's list of deleted projects holds.

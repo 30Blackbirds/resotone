@@ -219,6 +219,8 @@ Usage:
   resotone admin org-rename --org ID|SLUG [--name NAME] [--slug SLUG]
   resotone admin org-owner --org ID|SLUG --sub SUB [--issuer URL]
                         make a person an owner (an organisation without one)
+  resotone admin org-deleted
+                        list the deleted organisations
   resotone admin org-restore --org ID|SLUG
   resotone admin org-purge --org ID|SLUG
                         remove a deleted organisation for good, its projects

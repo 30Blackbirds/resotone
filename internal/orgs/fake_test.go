@@ -316,7 +316,10 @@ func (f *Fake) AddMember(ctx context.Context, caller, org, person uuid.UUID, rol
 		}
 		return f.member(o, person), false, nil
 	}
-	known := func(o *fakeOrg) bool { return o.members[caller] != nil && o.members[person] != nil }
+	known := func(o *fakeOrg) bool {
+		me := o.members[caller]
+		return o.DeletedAt == nil && me != nil && !me.disabled && me.role >= OrgAdmin && o.members[person] != nil
+	}
 	if !slices.ContainsFunc(slices.Collect(maps.Values(f.orgs)), known) {
 		return Member{}, false, ErrNotFound
 	}
@@ -624,6 +627,9 @@ func (f *Fake) RemoveProjectMember(ctx context.Context, caller, project, person 
 	}
 	if p.members[person] == auth.RoleNone {
 		if m := o.members[person]; m != nil && m.role >= OrgAdmin {
+			if person != caller {
+				return conflict("access comes from the organisation role; change that instead")
+			}
 			return conflict("access comes from the organisation role")
 		}
 		return ErrNotFound

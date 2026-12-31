@@ -2540,7 +2540,7 @@ paths:
           description: 'Organisations are not configured (no database)'
     post:
       summary: 'Add a person to an organisation'
-      description: 'Admins. The person must already share an organisation with you. An admin gives member or admin; an owner any role. Adding a member with the same role again changes nothing (200). Adding withdraws the organisation''s open invitations to the person.'
+      description: 'Admins. The person must already be in an organisation where you are an active owner or admin, and which is not deleted. An admin gives member or admin; an owner any role. Adding a member with the same role again changes nothing (200). Adding withdraws the organisation''s open invitations to the person.'
       security:
       - editorJWT: []
       requestBody:
@@ -2925,7 +2925,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'The slug is taken in this organisation, the organisation holds the most projects it can (200 unless the installation set another number; `code` is then `too_many_projects`), the organisation is deleted (`organisation_deleted`; only its admins are told), `componentsFrom` is not a project you can open (`source_not_found`), or the installation runs one project (single-tenant mode)'
+          description: 'The slug is taken in this organisation, the organisation holds the most projects it can (200 unless the installation set another number; `code` is then `too_many_projects`), the organisation is deleted (`organisation_deleted`; only its admins are told), `componentsFrom` is not a project you can open (`source_not_found`), or the installation runs one project (single-tenant mode; `single_project`)'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:
@@ -3144,7 +3144,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'Members are missing from the target organisation (`code` is `members_missing`), the slug is taken there (`address_taken`), the target holds the most projects it can or was deleted meanwhile (`organisation_deleted`), the project is already there, or the installation runs one project (single-tenant mode)'
+          description: 'Members are missing from the target organisation (`code` is `members_missing`), the slug is taken there (`address_taken`), the target holds the most projects it can (`too_many_projects`) or was deleted meanwhile (`organisation_deleted`), the project is already there, or the installation runs one project (single-tenant mode; `single_project`)'
         '412':
           description: 'The project changed since the ETag you sent'
         '501':
@@ -3222,7 +3222,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'The slug is taken (`address_taken`), the organisation holds the most projects it can (`too_many_projects`), the project is being duplicated already (`project_duplicating`) or is itself still being copied (`project_copying`), or the installation runs one project (single-tenant mode)'
+          description: 'The slug is taken (`address_taken`), the organisation holds the most projects it can (`too_many_projects`), the project is being duplicated already (`project_duplicating`) or is itself still being copied (`project_copying`), or the installation runs one project (single-tenant mode; `single_project`)'
         '501':
           description: "The storage cannot read its files back, so the content cannot be copied (`content_unavailable`), or organisations are not configured (no database)"
     parameters:
@@ -3235,7 +3235,7 @@ paths:
   /api/v1/projects/{projectId}/members:
     get:
       summary: 'Who holds a role in a project'
-      description: 'Project admins. Explicit members and the organisation''s owners and admins (`via: organisation`); `orgRole` is each one''s role in the organisation. Never cached.'
+      description: 'Project admins. Explicit members and the organisation''s owners and admins (`via: organisation`); `orgRole` is each one''s role in the organisation. The email of an owner or admin without a role of their own in the project is left out unless you are an owner or admin of the organisation. Never cached.'
       security:
       - editorJWT: []
       parameters:
@@ -3312,7 +3312,7 @@ paths:
         '404':
           description: 'Not found, or not visible to you (the same answer for both)'
         '409':
-          description: 'access comes from the organisation role'
+          description: 'access comes from the organisation role; change that instead'
         '501':
           description: 'Organisations are not configured (no database)'
     parameters:

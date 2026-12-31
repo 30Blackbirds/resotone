@@ -39,6 +39,7 @@ var contractSteps = []contractStep{
 	{as: "bo", method: "GET", path: "/me", want: 200, keep: "bo"},
 	{as: "cy", method: "GET", path: "/me", want: 200, keep: "cy"},
 	{as: "zed", method: "GET", path: "/me", want: 200, keep: "zed"},
+	{as: "eve", method: "GET", path: "/me", want: 200, keep: "eve"},
 
 	// Organisations: the creator owns it; addresses are unique and kept.
 	{as: "ada", method: "POST", path: "/organisations", body: `{"name":" "}`, want: 400},
@@ -124,6 +125,26 @@ var contractSteps = []contractStep{
 	{as: "bo", method: "GET", path: "/organisations?deleted=only", want: 200, list: "organisations: North"},
 	{as: "bo", method: "POST", path: "/organisations/{bos}/restore", want: 200},
 	{as: "bo", method: "POST", path: "/organisations/{bos}/restore", want: 409},
+
+	// Whom one may add (US-R029, US-R069): the caller is an active owner or admin
+	// of an organisation that is not deleted, and the person is in it. Zed shares
+	// North alone with Bo, and West alone with Eve.
+	{as: "zed", method: "POST", path: "/organisations", body: `{"name":"East"}`, want: 201, keep: "east"},
+	{as: "setup", path: "zed joins {north} as member"},
+	{as: "zed", method: "POST", path: "/organisations/{east}/members", body: `{"personId":"{bo}","role":"member"}`, want: 404},
+	{as: "ada", method: "PUT", path: "/organisations/{north}/members/{zed}", body: `{"role":"admin"}`, want: 200},
+	{as: "ada", method: "POST", path: "/organisations/{north}/members/{zed}/disable", want: 200},
+	{as: "zed", method: "POST", path: "/organisations/{east}/members", body: `{"personId":"{bo}","role":"member"}`, want: 404},
+	{as: "ada", method: "POST", path: "/organisations/{north}/members/{zed}/enable", want: 200},
+	{as: "zed", method: "POST", path: "/organisations/{east}/members", body: `{"personId":"{bo}","role":"member"}`, want: 201},
+	{as: "ada", method: "POST", path: "/organisations", body: `{"name":"West"}`, want: 201, keep: "west"},
+	{as: "zed", method: "POST", path: "/organisations", body: `{"name":"Late"}`, want: 201, keep: "late"},
+	{as: "setup", path: "zed joins {west} as admin"},
+	{as: "setup", path: "eve joins {west} as member"},
+	{as: "ada", method: "DELETE", path: "/organisations/{west}?confirm=west", want: 204},
+	{as: "zed", method: "POST", path: "/organisations/{late}/members", body: `{"personId":"{eve}","role":"member"}`, want: 404},
+	{as: "ada", method: "POST", path: "/organisations/{west}/restore", want: 200},
+	{as: "zed", method: "POST", path: "/organisations/{late}/members", body: `{"personId":"{eve}","role":"member"}`, want: 201},
 }
 
 // contractBackend is the routes over one of the stores.
