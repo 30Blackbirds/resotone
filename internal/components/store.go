@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -76,6 +77,9 @@ type Tx interface {
 	// Lists are the project's lists in this transaction; nil when the store has
 	// none, and then what a field takes from a list is not checked.
 	Lists() lists.Store
+	// Record writes what the change did in Activity (US-R341). The entries are
+	// there when the change is.
+	Record(entries ...activity.Entry) error
 	// Bodies runs fn over every document body of the project, live, in the
 	// bin, in drafts and, when history is asked for, in history, and stores
 	// the ones it changes.
@@ -118,7 +122,11 @@ func Ensure(ctx context.Context, st Store, project uuid.UUID, cs []schema.Compon
 			if exists {
 				continue
 			}
-			if _, err := tx.Insert(c); err != nil {
+			c, err := tx.Insert(c)
+			if err != nil {
+				return err
+			}
+			if err := tx.Record(created(project, c)); err != nil {
 				return err
 			}
 			added++

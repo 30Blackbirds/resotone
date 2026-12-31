@@ -342,13 +342,50 @@ func (h *Handlers) withChange(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		reg := schema.FromContext(r.Context())
-		ctx := content.WithChange(r.Context(), content.Change{
-			Editor:  editorOf(r),
-			Person:  keyOwner(r),
-			Locales: func(d content.Document) []string { return documentLocales(reg, d) },
-		})
+		c := changeUnder(func(uuid.UUID) *schema.Registry { return reg }, h.defaultLocale)
+		c.Editor, c.Person = editorOf(r), keyOwner(r)
+		ctx := content.WithChange(r.Context(), c)
 		next(w, r.WithContext(ctx))
 	}
+}
+
+// changeUnder is a change of documents whose content model is model's answer
+// for their project; nil is no model.
+func changeUnder(model func(project uuid.UUID) *schema.Registry, defaultLocale string) content.Change {
+	return content.Change{
+		Locales: func(d content.Document) []string { return documentLocales(model(d.TenantID), d) },
+		Subject: func(d content.Document) content.Subject { return subjectOf(model(d.TenantID), d, defaultLocale) },
+	}
+}
+
+// subjectOf is what Activity calls d: a global component's document by the
+// component's name, a page by its title field, and while that is empty by its
+// own title. A translated title is read in the installation's language, else in
+// the first it has: the project's own is in its settings, and reading those here
+// would take a second connection inside the change's transaction. The feed shows
+// a page that exists by the title it has now.
+func subjectOf(reg *schema.Registry, d content.Document, defaultLocale string) content.Subject {
+	s := content.Subject{Title: d.Title}
+	if reg == nil {
+		return s
+	}
+	for _, c := range reg.Components() {
+		if c.Name == d.Type && c.Kind == schema.KindGlobal {
+			return content.Subject{Title: c.Name, Global: c.ID}
+		}
+	}
+	dt, _ := reg.DocType(d.Type)
+	f, ok := schema.MarkedTitle(dt.Fields)
+	if !ok {
+		return s
+	}
+	for _, locale := range append([]string{defaultLocale}, documentLocales(reg, d)...) {
+		if shown := titleOf(f, d.Body, locale); shown != "" {
+			s.Title = shown
+			break
+		}
+	}
+	return s
 }
 
 // documentLocales lists the languages d has text in: the keys of its

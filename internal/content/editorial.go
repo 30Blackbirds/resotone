@@ -92,6 +92,9 @@ type DraftInput struct {
 	// BaseVersion is the version the editor opened; a save over a newer one is
 	// ErrVersionConflict and writes nothing (US-R141).
 	BaseVersion *int
+	// Rename says the save only gives the document another title, also where a
+	// field of the body is its title. It is the caller's, never input.
+	Rename bool
 }
 
 // Validate checks the shape of what is saved.

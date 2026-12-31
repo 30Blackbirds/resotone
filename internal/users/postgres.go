@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 )
 
@@ -63,6 +64,7 @@ type MemoryStore struct {
 	// MaxKeys is how many API keys a tenant can hold; NewMemoryStore sets
 	// DefaultMaxKeys.
 	MaxKeys int
+	log     *activity.MemoryStore // nil = changes write no entry
 }
 
 type key struct {

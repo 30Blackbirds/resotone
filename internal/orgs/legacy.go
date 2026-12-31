@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/users"
 )
@@ -159,34 +160,43 @@ func (l *Legacy) SetRole(ctx context.Context, project, id uuid.UUID, role auth.R
 		if status == "erased" {
 			return users.ErrErased
 		}
-		_, err = t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
+		var was *string
+		err = t.QueryRow(t.ctx, `with old as (select role from resonans_app.project_members where project_id = $1 and person_id = $3)
+			insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
 			values ($1, $2, $3, $4, 'manual', $5, $5)
-			on conflict (project_id, person_id) do update set role = excluded.role, updated_at = now(), updated_by = excluded.updated_by`,
-			project, org, id, role.String(), changedBy(ctx))
+			on conflict (project_id, person_id) do update set role = excluded.role, updated_at = now(), updated_by = excluded.updated_by
+			returning (select role from old)`,
+			project, org, id, role.String(), changedBy(ctx)).Scan(&was)
 		if isFK(err) {
 			return users.ErrNotFound
 		}
-		return err
+		if err != nil {
+			return fmt.Errorf("orgs: set project role: %w", err)
+		}
+		t.noteProjectRole(project, id, was, role.String())
+		return nil
 	})
 }
 
 // SetDisabled blocks or unblocks a member in this project only.
 func (l *Legacy) SetDisabled(ctx context.Context, project, id uuid.UUID, disabled bool) error {
-	status := "active"
-	if disabled {
-		status = "disabled"
-	}
+	status := memberStatus(disabled)
 	return l.s.inTx(ctx, func(t *txn) error {
 		if _, err := t.changeProjectOrg(project); err != nil {
 			return err
 		}
-		tag, err := t.Exec(t.ctx, `update resonans_app.project_members set status = $3, updated_at = now(), updated_by = $4
-			where project_id = $1 and person_id = $2`, project, id, status, changedBy(ctx))
+		var was string
+		err := t.QueryRow(t.ctx, `with old as (select status from resonans_app.project_members where project_id = $1 and person_id = $2)
+			update resonans_app.project_members set status = $3, updated_at = now(), updated_by = $4
+			where project_id = $1 and person_id = $2 returning (select status from old)`, project, id, status, changedBy(ctx)).Scan(&was)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return users.ErrNotFound
+		}
 		if err != nil {
 			return fmt.Errorf("orgs: set status: %w", err)
 		}
-		if tag.RowsAffected() == 0 {
-			return users.ErrNotFound
+		if was != status {
+			t.noteStatus(activity.MemberDisabled, activity.MemberEnabled, project, id, status)
 		}
 		return nil
 	})
@@ -207,6 +217,8 @@ func (l *Legacy) Erase(ctx context.Context, project, id uuid.UUID) error {
 		if tag.RowsAffected() == 0 {
 			return users.ErrNotFound
 		}
+		by := changedBy(ctx)
+		t.noteProjectLeft(project, id, by != nil && *by == id)
 		return nil
 	})
 }
@@ -251,7 +263,7 @@ func (l *Legacy) CreateInvitation(ctx context.Context, project uuid.UUID, in use
 		if err != nil {
 			return err
 		}
-		inv, err := t.newInvitation(org, email, OrgMember, by, days, []Grant{{ProjectID: project, Role: in.Role.String()}})
+		inv, err := t.newInvitation(org, email, OrgMember, by, days, []Grant{{ProjectID: project, Role: in.Role.String()}}, nil)
 		if err != nil {
 			return legacyInvitationError(err)
 		}
@@ -316,7 +328,7 @@ func (l *Legacy) RevokeInvitation(ctx context.Context, project, id uuid.UUID) (u
 		in, err := t.lockInvitation(`i.id = $1 and i.org_id = $2 and exists (select 1 from resonans_app.org_invitation_grants g
 			where g.invitation_id = i.id and g.project_id = $3)`, id, org, project)
 		if err == nil {
-			in, err = t.revoke(in)
+			in, err = t.withdraw(in)
 		}
 		if err != nil {
 			return legacyInvitationError(err)

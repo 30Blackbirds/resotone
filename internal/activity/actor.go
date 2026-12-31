@@ -36,6 +36,12 @@ func WithActor(ctx context.Context, a Actor) context.Context {
 	return context.WithValue(ctx, actorKey{}, a)
 }
 
+type quietKey struct{}
+
+// Quiet is ctx for giving a new project what it begins with: its components and
+// lists are a part of making it, which is one entry in its organisation.
+func Quiet(ctx context.Context) context.Context { return context.WithValue(ctx, quietKey{}, true) }
+
 // actorOf is who makes the changes in ctx: the one WithActor named, else the
 // sender of the request (auth.ActorFromContext, which the same middleware sets
 // for project and organisation routes), else the system.

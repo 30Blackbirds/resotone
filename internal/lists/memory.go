@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // MemoryStore is the dev and test Store. It is not persistent.
@@ -16,6 +18,7 @@ type MemoryStore struct {
 	mu    sync.RWMutex
 	lists map[uuid.UUID][]*memList
 	now   func() time.Time
+	log   *activity.MemoryStore // nil = changes write no entry
 }
 
 type memList struct {
@@ -83,7 +86,7 @@ func (m *MemoryStore) Get(_ context.Context, tenant uuid.UUID, name string) (Lis
 	return out, nil
 }
 
-func (m *MemoryStore) Create(_ context.Context, tenant uuid.UUID, in NewList) (List, error) {
+func (m *MemoryStore) Create(ctx context.Context, tenant uuid.UUID, in NewList) (List, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, err := m.find(tenant, in.Name); err == nil {
@@ -92,16 +95,18 @@ func (m *MemoryStore) Create(_ context.Context, tenant uuid.UUID, in NewList) (L
 	now := m.now().UTC()
 	l := &memList{List: List{ID: uuid.New(), Name: in.Name, Label: in.Label, CreatedAt: now, UpdatedAt: now}}
 	m.lists[tenant] = append(m.lists[tenant], l)
+	m.log.Record(ctx, entry(activity.ListCreated, tenant, l.List))
 	return l.view(), nil
 }
 
-func (m *MemoryStore) Update(_ context.Context, tenant uuid.UUID, name string, p Patch) (List, error) {
+func (m *MemoryStore) Update(ctx context.Context, tenant uuid.UUID, name string, p Patch) (List, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l, err := m.find(tenant, name)
 	if err != nil {
 		return List{}, err
 	}
+	was := l.List
 	if p.Name != nil && *p.Name != name {
 		if _, err := m.find(tenant, *p.Name); err == nil {
 			return List{}, ErrConflict
@@ -112,16 +117,20 @@ func (m *MemoryStore) Update(_ context.Context, tenant uuid.UUID, name string, p
 		l.Label = *p.Label
 	}
 	l.UpdatedAt = m.now().UTC()
+	if l.Name != was.Name || l.Label != was.Label {
+		m.log.Record(ctx, entry(activity.ListRenamed, tenant, l.List))
+	}
 	return l.view(), nil
 }
 
-func (m *MemoryStore) Delete(_ context.Context, tenant uuid.UUID, name string) error {
+func (m *MemoryStore) Delete(ctx context.Context, tenant uuid.UUID, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := slices.IndexFunc(m.lists[tenant], func(l *memList) bool { return l.Name == name })
 	if i < 0 {
 		return ErrNotFound
 	}
+	m.log.Record(ctx, entry(activity.ListDeleted, tenant, m.lists[tenant][i].List))
 	m.lists[tenant] = slices.Delete(m.lists[tenant], i, i+1)
 	return nil
 }
@@ -195,7 +204,7 @@ func (m *MemoryStore) Entry(_ context.Context, tenant uuid.UUID, list, value str
 	return cloneEntry(l.entries[i], i), nil
 }
 
-func (m *MemoryStore) AddEntries(_ context.Context, tenant uuid.UUID, list string, in []Entry) ([]Entry, error) {
+func (m *MemoryStore) AddEntries(ctx context.Context, tenant uuid.UUID, list string, in []Entry) ([]Entry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l, err := m.find(tenant, list)
@@ -213,10 +222,11 @@ func (m *MemoryStore) AddEntries(_ context.Context, tenant uuid.UUID, list strin
 		l.entries = append(l.entries, cloneEntry(e, 0))
 	}
 	l.UpdatedAt = m.now().UTC()
+	m.log.Record(ctx, counted(activity.ListEntriesAdded, tenant, l.List, len(in)))
 	return out, nil
 }
 
-func (m *MemoryStore) UpdateEntry(_ context.Context, tenant uuid.UUID, list, value string, p EntryPatch) (Entry, error) {
+func (m *MemoryStore) UpdateEntry(ctx context.Context, tenant uuid.UUID, list, value string, p EntryPatch) (Entry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l, err := m.find(tenant, list)
@@ -228,6 +238,7 @@ func (m *MemoryStore) UpdateEntry(_ context.Context, tenant uuid.UUID, list, val
 		return Entry{}, ErrNotFound
 	}
 	e := l.entries[i]
+	was := e
 	if p.Value != nil && *p.Value != value {
 		if l.index(*p.Value) >= 0 {
 			return Entry{}, ErrConflict
@@ -239,10 +250,13 @@ func (m *MemoryStore) UpdateEntry(_ context.Context, tenant uuid.UUID, list, val
 	}
 	l.entries[i] = e
 	l.UpdatedAt = m.now().UTC()
+	if e.Value != was.Value || !maps.Equal(e.Names, was.Names) {
+		m.log.Record(ctx, entry(activity.ListEntryUpdated, tenant, l.List))
+	}
 	return cloneEntry(e, i), nil
 }
 
-func (m *MemoryStore) MoveEntry(_ context.Context, tenant uuid.UUID, list, value string, to int) error {
+func (m *MemoryStore) MoveEntry(ctx context.Context, tenant uuid.UUID, list, value string, to int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l, err := m.find(tenant, list)
@@ -254,7 +268,11 @@ func (m *MemoryStore) MoveEntry(_ context.Context, tenant uuid.UUID, list, value
 		return ErrNotFound
 	}
 	l.entries = moved(l.entries, i, to)
+	if l.entries[i].Value == value {
+		return nil
+	}
 	l.UpdatedAt = m.now().UTC()
+	m.log.Record(ctx, entry(activity.ListEntryMoved, tenant, l.List))
 	return nil
 }
 
@@ -266,7 +284,7 @@ func moved[T any](s []T, from, to int) []T {
 	return slices.Insert(s, to, v)
 }
 
-func (m *MemoryStore) DeleteEntry(_ context.Context, tenant uuid.UUID, list, value string) error {
+func (m *MemoryStore) DeleteEntry(ctx context.Context, tenant uuid.UUID, list, value string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l, err := m.find(tenant, list)
@@ -279,10 +297,11 @@ func (m *MemoryStore) DeleteEntry(_ context.Context, tenant uuid.UUID, list, val
 	}
 	l.entries = slices.Delete(l.entries, i, i+1)
 	l.UpdatedAt = m.now().UTC()
+	m.log.Record(ctx, entry(activity.ListEntryDeleted, tenant, l.List))
 	return nil
 }
 
-func (m *MemoryStore) Put(_ context.Context, tenant uuid.UUID, list string, plan func([]Entry) ([]Entry, error)) error {
+func (m *MemoryStore) Put(ctx context.Context, tenant uuid.UUID, list string, plan func([]Entry) ([]Entry, error)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l, err := m.find(tenant, list)
@@ -290,7 +309,7 @@ func (m *MemoryStore) Put(_ context.Context, tenant uuid.UUID, list string, plan
 		return err
 	}
 	put, err := plan(l.all())
-	if err != nil {
+	if err != nil || len(put) == 0 {
 		return err
 	}
 	for _, e := range put {
@@ -301,5 +320,6 @@ func (m *MemoryStore) Put(_ context.Context, tenant uuid.UUID, list string, plan
 		l.entries = append(l.entries, cloneEntry(e, 0))
 	}
 	l.UpdatedAt = m.now().UTC()
+	m.log.Record(ctx, counted(activity.ListImported, tenant, l.List, len(put)))
 	return nil
 }

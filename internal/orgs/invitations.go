@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/secret"
 	"github.com/30blackbirds/resotone/internal/users"
@@ -113,8 +114,9 @@ func invitationDays(days int) (int, error) {
 // newInvitation stores an invitation to email in org with grants, under the
 // scope the caller set. It refuses an address a member of org already has and
 // an invitation past the organisation's cap, and closes the address's expired
-// invitations first so they neither count nor block the new one.
-func (t *txn) newInvitation(org uuid.UUID, email string, role OrgRole, by *uuid.UUID, days int, grants []Grant) (Invitation, error) {
+// invitations first so they neither count nor block the new one. replaced is
+// the invitation it takes the place of, or nil.
+func (t *txn) newInvitation(org uuid.UUID, email string, role OrgRole, by *uuid.UUID, days int, grants []Grant, replaced *Invitation) (Invitation, error) {
 	var member bool
 	if err := t.QueryRow(t.ctx, `select exists (select 1 from resonans_app.org_members m
 		join resonans_app.people p on p.id = m.person_id where m.org_id = $1 and lower(p.email) = $2)`,
@@ -154,7 +156,20 @@ func (t *txn) newInvitation(org uuid.UUID, email string, role OrgRole, by *uuid.
 		}
 	}
 	in.Link = link
-	return in, t.fill(&in)
+	if err := t.fill(&in); err != nil {
+		return Invitation{}, err
+	}
+	t.noteInvited(in, replaced)
+	return in, nil
+}
+
+// withdraw is revoke for an invitation nothing takes the place of.
+func (t *txn) withdraw(in Invitation) (Invitation, error) {
+	out, err := t.revoke(in)
+	if err == nil && out.Status != in.Status {
+		t.note(activity.InvitationRevoked.In(in.OrgID, in.ID, activity.None{}))
+	}
+	return out, err
 }
 
 // lockInvitation locks the one invitation where matches, or is ErrNotFound.
@@ -328,15 +343,14 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 	if orgDeleted {
 		return acc, errOrgDeleted
 	}
-	var mStatus *string
-	if err := t.QueryRow(t.ctx, `select status from resonans_app.org_members where org_id = $1 and person_id = $2`,
-		org, person).Scan(&mStatus); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return acc, fmt.Errorf("orgs: read membership: %w", err)
+	had, mStatus, err := t.target(org, person)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return acc, err
 	}
-	if mStatus != nil && *mStatus == "disabled" {
+	if mStatus == "disabled" {
 		return acc, forbidden("account disabled")
 	}
-	if mStatus == nil {
+	if had == OrgNone {
 		if err := t.orgCap(person); err != nil {
 			return acc, err
 		}
@@ -354,6 +368,11 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 		org, person).Scan(&acc.OrgRole); err != nil {
 		return acc, fmt.Errorf("orgs: read role: %w", err)
 	}
+	// Whoever accepts made the change, also when signing in did it for them.
+	t.by = &activity.Actor{Kind: activity.ByPerson, Person: person}
+	t.note(activity.InvitationAccepted.In(org, id, activity.None{}))
+	has, _ := ParseOrgRole(acc.OrgRole)
+	t.noteOrgRole(org, person, had, has)
 	if err := t.fill(&in); err != nil {
 		return acc, err
 	}
@@ -367,12 +386,19 @@ func (t *txn) accept(id, person uuid.UUID, email string) (Acceptance, error) {
 			acc.Skipped = append(acc.Skipped, g)
 			continue
 		}
-		if _, err := t.Exec(t.ctx, fmt.Sprintf(`
+		var was *string
+		err := t.QueryRow(t.ctx, fmt.Sprintf(`
+			with old as (select role from resonans_app.project_members where project_id = $1 and person_id = $3)
 			insert into resonans_app.project_members (project_id, org_id, person_id, role, source, created_by, updated_by)
 			values ($1, $2, $3, $4, 'invitation', $5, $3)
 			on conflict (project_id, person_id) do update set role = excluded.role, updated_at = now(), updated_by = $3
-			where %s < %s`, fmt.Sprintf(projRank, "project_members.role"), fmt.Sprintf(projRank, "excluded.role")),
-			g.ProjectID, org, person, g.Role, in.CreatedBy); err != nil {
+			where %s < %s
+			returning (select role from old)`, fmt.Sprintf(projRank, "project_members.role"), fmt.Sprintf(projRank, "excluded.role")),
+			g.ProjectID, org, person, g.Role, in.CreatedBy).Scan(&was)
+		switch {
+		case err == nil:
+			t.noteProjectRole(g.ProjectID, person, was, g.Role)
+		case !errors.Is(err, pgx.ErrNoRows): // no row: they have that role or a higher one
 			return acc, fmt.Errorf("orgs: add project member: %w", err)
 		}
 		acc.Granted = append(acc.Granted, g)
@@ -436,9 +462,19 @@ func (s *Store) DeclineInvitation(ctx context.Context, email string, id uuid.UUI
 		if in.Status != "pending" {
 			return conflict("the invitation is %s", in.Status)
 		}
-		_, err = t.Exec(t.ctx, `update resonans_app.org_invitations set declined_at = now() where id = $1`, id)
-		return err
+		return t.decline(in)
 	})
+}
+
+// decline closes a locked, open invitation. Activity does not tell who did it,
+// also when they are signed in: the organisation sees that somebody did.
+func (t *txn) decline(in Invitation) error {
+	if _, err := t.Exec(t.ctx, `update resonans_app.org_invitations set declined_at = now() where id = $1`, in.ID); err != nil {
+		return fmt.Errorf("orgs: decline: %w", err)
+	}
+	t.by = &activity.Actor{Kind: activity.ByPerson}
+	t.note(activity.InvitationDeclined.In(in.OrgID, in.ID, activity.None{}))
+	return nil
 }
 
 // myInvitations lists the open invitations to a verified address, with the
@@ -536,41 +572,42 @@ func (s *Store) CreateInvitation(ctx context.Context, caller, org uuid.UUID, in 
 		if err := t.scope("app.org_id", org.String(), "app.person_id", caller.String()); err != nil {
 			return err
 		}
+		var replaced *Invitation
 		if in.Replaces != nil {
-			if err := t.replace(org, caller, *in.Replaces, m.role, email); err != nil {
+			if replaced, err = t.replace(org, caller, *in.Replaces, m.role, email); err != nil {
 				return err
 			}
 		}
-		out, err = t.newInvitation(org, email, orgRole, &caller, days, in.Grants)
+		out, err = t.newInvitation(org, email, orgRole, &caller, days, in.Grants, replaced)
 		return err
 	})
 	return out, err
 }
 
 // replace withdraws the open invitation to email that a new one takes the
-// place of. A project admin is refused one that also reaches projects they do
+// place of, and returns it. A project admin is refused one that also reaches projects they do
 // not administer: they are not shown those grants, so the new one would lack
 // them without anybody being told.
-func (t *txn) replace(org, caller, id uuid.UUID, role OrgRole, email string) error {
+func (t *txn) replace(org, caller, id uuid.UUID, role OrgRole, email string) (*Invitation, error) {
 	old, projects, err := t.lockRevocable(org, caller, id, role)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if old.Email != email {
-		return invalid("replaces must be an invitation to the same address")
+		return nil, invalid("replaces must be an invitation to the same address")
 	}
 	if old.Status != "pending" && old.Status != "expired" {
-		return coded("invitation_closed", conflict("the invitation is %s", old.Status))
+		return nil, coded("invitation_closed", conflict("the invitation is %s", old.Status))
 	}
 	if old, err = t.revoke(old); err != nil {
-		return err
+		return nil, err
 	}
 	if !role.AtLeast(OrgAdmin) && slices.ContainsFunc(old.Grants, func(g Grant) bool {
 		return !g.Gone && !slices.Contains(projects, g.ProjectID)
 	}) {
-		return coded("other_projects", forbidden("the invitation also has grants on projects you do not administer"))
+		return nil, coded("other_projects", forbidden("the invitation also has grants on projects you do not administer"))
 	}
-	return nil
+	return &old, nil
 }
 
 // administers lists the projects of org that caller, an ordinary member of it,
@@ -677,7 +714,7 @@ func (s *Store) RevokeInvitation(ctx context.Context, caller, org, id uuid.UUID)
 		if err != nil {
 			return err
 		}
-		out, err = t.revoke(in)
+		out, err = t.withdraw(in)
 		if !m.role.AtLeast(OrgAdmin) {
 			onlyGrantsIn(&out, projects)
 		}
@@ -765,7 +802,6 @@ func (s *Store) DeclineLink(ctx context.Context, hash []byte) error {
 		if in.Status != "pending" {
 			return conflict("the invitation is %s", in.Status)
 		}
-		_, err = t.Exec(t.ctx, `update resonans_app.org_invitations set declined_at = now() where id = $1`, in.ID)
-		return err
+		return t.decline(in)
 	})
 }

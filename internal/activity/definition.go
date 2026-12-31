@@ -3,6 +3,7 @@ package activity
 import (
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -119,11 +120,12 @@ func nameless[D any](d Definition) Nameless[D] { return Nameless[D]{register[D](
 func register[D any](d Definition) *Definition {
 	t := reflect.TypeFor[D]()
 	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
 		see := d.See
 		if t.Field(i).Tag.Get("see") == "developer" {
 			see = Developers
 		}
-		d.Details = append(d.Details, Detail{Name: t.Field(i).Tag.Get("json"), See: see})
+		d.Details = append(d.Details, Detail{Name: name, See: see})
 	}
 	registry = append(registry, &d)
 	return &d

@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // PostgresStore is the persistent Store. Tenant isolation is row level
@@ -123,7 +125,10 @@ func (s *PostgresStore) Insert(ctx context.Context, t Target) (Target, error) {
 			returning `+columns,
 			t.ID, t.TenantID, t.Name, t.URL, t.Enabled, t.Events, t.ContentTypes, t.BodyMode,
 			t.SecretSealed, t.SecretHint, t.HeaderName, t.HeaderSealed, t.HeaderHint))
-		return err
+		if err != nil {
+			return err
+		}
+		return activity.Record(ctx, tx, out.entry(activity.WebhookCreated))
 	})
 	return out, err
 }
@@ -132,6 +137,11 @@ func (s *PostgresStore) Insert(ctx context.Context, t Target) (Target, error) {
 func (s *PostgresStore) Replace(ctx context.Context, t Target) (Target, error) {
 	var out Target
 	err := s.inTx(ctx, t.TenantID, func(tx pgx.Tx) (err error) {
+		was, err := scan(tx.QueryRow(ctx, `select `+columns+` from resonans_app.webhook_targets
+			where tenant_id = $1 and id = $2 for update`, t.TenantID, t.ID))
+		if err != nil {
+			return err
+		}
 		out, err = scan(tx.QueryRow(ctx, `update resonans_app.webhook_targets set
 			name = $3, url = $4, enabled = $5, events = $6, content_types = $7, body_mode = $8,
 			secret_sealed = $9, secret_hint = $10, header_name = $11, header_sealed = $12,
@@ -140,7 +150,10 @@ func (s *PostgresStore) Replace(ctx context.Context, t Target) (Target, error) {
 			returning `+columns,
 			t.TenantID, t.ID, t.Name, t.URL, t.Enabled, t.Events, t.ContentTypes, t.BodyMode,
 			t.SecretSealed, t.SecretHint, t.HeaderName, t.HeaderSealed, t.HeaderHint))
-		return err
+		if err != nil {
+			return err
+		}
+		return activity.Record(ctx, tx, out.changedFrom(&was)...)
 	})
 	return out, err
 }
@@ -148,15 +161,12 @@ func (s *PostgresStore) Replace(ctx context.Context, t Target) (Target, error) {
 // Delete implements Store.
 func (s *PostgresStore) Delete(ctx context.Context, tenant, id uuid.UUID) error {
 	return s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `delete from resonans_app.webhook_targets
-			where tenant_id = $1 and id = $2`, tenant, id)
+		t, err := scan(tx.QueryRow(ctx, `delete from resonans_app.webhook_targets
+			where tenant_id = $1 and id = $2 returning `+columns, tenant, id))
 		if err != nil {
-			return fmt.Errorf("webhooks: delete: %w", err)
+			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		return nil
+		return activity.Record(ctx, tx, t.entry(activity.WebhookDeleted))
 	})
 }
 

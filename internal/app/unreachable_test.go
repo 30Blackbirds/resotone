@@ -86,12 +86,9 @@ func TestWithoutADatabaseThereAreNoProjectsToAskAbout(t *testing.T) {
 // everything, and stay when only their own setting is 0.
 func TestActivityIsCleanedWhateverTheBinKeeps(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	entries, memory := activityLog(nil)
-	if memory == nil || entries != activity.Store(memory) {
-		t.Fatal("without a database the memory stores and the clean-up have different entries")
-	}
+	entries := activity.NewMemoryStore()
 	c := activityCleaner(&config.Config{BinRetentionDays: 0, ActivityRetentionDays: 90}, entries, log)
-	if c == nil || c.Period != 90*24*time.Hour || c.Entries != retention.Entries(memory) {
+	if c == nil || c.Period != 90*24*time.Hour || c.Entries != retention.Entries(entries) {
 		t.Errorf("cleaner = %+v", c)
 	}
 	if c := activityCleaner(&config.Config{BinRetentionDays: 30, ActivityRetentionDays: 0}, entries, log); c != nil {

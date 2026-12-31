@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
@@ -52,7 +53,9 @@ func (m Model) copyWhole(ctx context.Context, from, to uuid.UUID, value func(jso
 }
 
 // copy copies the components as prepare leaves them, after the lists it names.
+// They are a part of making the project, which has its own entry in Activity.
 func (m Model) copy(ctx context.Context, from, to uuid.UUID, prepare func([]schema.Component) ([]string, error)) error {
+	ctx = activity.Quiet(ctx)
 	cs, err := m.Components.List(ctx, from)
 	if err != nil {
 		return err

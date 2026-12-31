@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/content"
 )
 
@@ -110,6 +111,7 @@ func (q *MemoryQueue) EnqueueRun(ctx context.Context, ev Event, target uuid.UUID
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.takeTurn(target) {
+		q.targets.log.Record(ctx, t.entry(activity.WebhookRun))
 		return q.addLocked(ev, []Target{t}), nil
 	}
 	for _, d := range q.deliveries {
@@ -121,7 +123,7 @@ func (q *MemoryQueue) EnqueueRun(ctx context.Context, ev Event, target uuid.UUID
 }
 
 // Requeue implements Queue.
-func (q *MemoryQueue) Requeue(_ context.Context, tenant, target uuid.UUID) (uuid.UUID, error) {
+func (q *MemoryQueue) Requeue(ctx context.Context, tenant, target uuid.UUID) (uuid.UUID, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	var last *memDelivery
@@ -140,6 +142,9 @@ func (q *MemoryQueue) Requeue(_ context.Context, tenant, target uuid.UUID) (uuid
 		return uuid.Nil, ErrNothingFailed
 	}
 	last.State, last.next, last.CompletedAt = StatePending, q.now(), nil
+	if t, err := q.targets.Get(ctx, tenant, target); err == nil {
+		q.targets.log.Record(ctx, t.entry(activity.WebhookRetried))
+	}
 	return last.ID, nil
 }
 
@@ -281,12 +286,15 @@ func (q *MemoryQueue) Claim(ctx context.Context, tenant uuid.UUID, limit int, le
 }
 
 // Finish implements Queue.
-func (q *MemoryQueue) Finish(_ context.Context, tenant, delivery uuid.UUID, r Result) error {
+func (q *MemoryQueue) Finish(ctx context.Context, tenant, delivery uuid.UUID, r Result) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	d, ok := q.deliveries[delivery]
 	if !ok || d.tenant != tenant {
 		return ErrNotFound
+	}
+	if t, err := q.targets.Get(ctx, tenant, d.TargetID); err == nil && d.State == StatePending && r.tellsOfFailure(q.events[d.event].Type) {
+		q.targets.log.Record(ctx, t.failed(r.Status))
 	}
 	now := q.now().UTC()
 	ms := int(r.Duration.Milliseconds())

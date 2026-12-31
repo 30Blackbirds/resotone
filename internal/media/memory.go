@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // MemoryStore is an in-memory asset and folder store for dev/test. It filters
@@ -24,6 +26,7 @@ type MemoryStore struct {
 	newUUID  func() uuid.UUID
 	// deletions are the files waiting to be deleted, by key.
 	deletions map[string]queuedDeletion
+	log       *activity.MemoryStore // nil = changes write no entry
 }
 
 // queuedDeletion is one row of the memory store's deletion queue.
@@ -54,7 +57,7 @@ var (
 	_ DeletionQueue = (*MemoryStore)(nil)
 )
 
-func (s *MemoryStore) Create(_ context.Context, tenantID uuid.UUID, a Asset) (Asset, error) {
+func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, a Asset) (Asset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if a.FolderID != nil && !s.hasFolder(tenantID, *a.FolderID) {
@@ -68,6 +71,7 @@ func (s *MemoryStore) Create(_ context.Context, tenantID uuid.UUID, a Asset) (As
 		a.Tags = []string{}
 	}
 	s.byID[a.ID] = a
+	s.log.Record(ctx, activity.MediaUploaded.In(tenantID, a.ID, typeOf(a)))
 	return clone(a), nil
 }
 
@@ -183,7 +187,7 @@ func matches(a Asset, f ListFilter) bool {
 	return (len(f.Kinds) == 0 || slices.Contains(f.Kinds, KindOf(a.Mime))) && MatchesQuery(SearchText(a), f.Query)
 }
 
-func (s *MemoryStore) Update(_ context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error) {
+func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, p Patch) (Asset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, err := s.live(tenantID, id)
@@ -199,23 +203,26 @@ func (s *MemoryStore) Update(_ context.Context, tenantID, id uuid.UUID, p Patch)
 	}
 	next.UpdatedAt = s.now().UTC()
 	s.byID[id] = next
+	s.log.Record(ctx, updated(a, next)...)
 	return clone(next), nil
 }
 
-func (s *MemoryStore) SetContent(_ context.Context, tenantID, id uuid.UUID, c Content) (Asset, error) {
+func (s *MemoryStore) SetContent(ctx context.Context, tenantID, id uuid.UUID, c Content) (Asset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, err := s.live(tenantID, id)
 	if err != nil {
 		return Asset{}, err
 	}
-	if a.StorageKey != c.StorageKey {
-		s.queueLocked(tenantID, a.StorageKey)
-	}
+	old := a.StorageKey
 	a.Kind, a.StorageKey, a.Mime, a.SizeBytes, a.Width, a.Height = c.Kind, c.StorageKey, c.Mime, c.SizeBytes, c.Width, c.Height
 	a.Pages, a.ContentHash, a.VariantsFailed = c.Pages, c.Hash, false
 	a.UpdatedAt = s.now().UTC()
 	s.byID[id] = a
+	if old != a.StorageKey {
+		s.queueLocked(tenantID, old)
+		s.log.Record(ctx, activity.MediaReplaced.In(tenantID, id, typeOf(a)))
+	}
 	return clone(a), nil
 }
 
@@ -259,7 +266,7 @@ func (s *MemoryStore) SetFacts(_ context.Context, a Asset, f Facts) error {
 // SoftDelete moves the asset to the bin. Idempotence is NOT offered: deleting an
 // already-deleted asset reports ErrDeleted rather than succeeding quietly, so a
 // double click cannot overwrite the original deletion timestamp.
-func (s *MemoryStore) SoftDelete(_ context.Context, tenantID, id uuid.UUID) (Asset, error) {
+func (s *MemoryStore) SoftDelete(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, err := s.live(tenantID, id)
@@ -269,11 +276,12 @@ func (s *MemoryStore) SoftDelete(_ context.Context, tenantID, id uuid.UUID) (Ass
 	t := s.now().UTC()
 	a.DeletedAt = &t
 	s.byID[id] = a
+	s.log.Record(ctx, fileEntry(activity.MediaDeleted, tenantID, id))
 	return clone(a), nil
 }
 
 // Restore brings the asset back out of the bin.
-func (s *MemoryStore) Restore(_ context.Context, tenantID, id uuid.UUID) (Asset, error) {
+func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.byID[id]
@@ -285,11 +293,12 @@ func (s *MemoryStore) Restore(_ context.Context, tenantID, id uuid.UUID) (Asset,
 	}
 	a.DeletedAt = nil
 	s.byID[id] = a
+	s.log.Record(ctx, fileEntry(activity.MediaRestored, tenantID, id))
 	return clone(a), nil
 }
 
 // Purge removes an asset in the bin and queues its bytes for deletion.
-func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) (Asset, error) {
+func (s *MemoryStore) Purge(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.byID[id]
@@ -301,6 +310,7 @@ func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) (Asset, e
 	}
 	delete(s.byID, id)
 	s.queueLocked(tenantID, a.StorageKey)
+	s.log.Record(ctx, fileEntry(activity.MediaPurged, tenantID, id))
 	return clone(a), nil
 }
 
@@ -384,7 +394,7 @@ func (s *MemoryStore) nameTaken(tenantID, except uuid.UUID, name string) bool {
 	return false
 }
 
-func (s *MemoryStore) CreateFolder(_ context.Context, tenantID uuid.UUID, name string) (Folder, error) {
+func (s *MemoryStore) CreateFolder(ctx context.Context, tenantID uuid.UUID, name string) (Folder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.nameTaken(tenantID, uuid.Nil, name) {
@@ -393,10 +403,11 @@ func (s *MemoryStore) CreateFolder(_ context.Context, tenantID uuid.UUID, name s
 	now := s.now().UTC()
 	f := Folder{ID: s.newUUID(), TenantID: tenantID, Name: name, CreatedAt: now, UpdatedAt: now}
 	s.folders[f.ID] = f
+	s.log.Record(ctx, folderEntry(activity.MediaFolderCreated, f))
 	return f, nil
 }
 
-func (s *MemoryStore) RenameFolder(_ context.Context, tenantID, id uuid.UUID, name string) (Folder, error) {
+func (s *MemoryStore) RenameFolder(ctx context.Context, tenantID, id uuid.UUID, name string) (Folder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.hasFolder(tenantID, id) {
@@ -406,13 +417,17 @@ func (s *MemoryStore) RenameFolder(_ context.Context, tenantID, id uuid.UUID, na
 		return Folder{}, ErrFolderNameTaken
 	}
 	f := s.folders[id]
+	was := f.Name
 	f.Name, f.UpdatedAt = name, s.now().UTC()
 	s.folders[id] = f
 	f.Count = s.countIn(id)
+	if f.Name != was {
+		s.log.Record(ctx, folderEntry(activity.MediaFolderRenamed, f))
+	}
 	return f, nil
 }
 
-func (s *MemoryStore) DeleteFolder(_ context.Context, tenantID, id uuid.UUID) error {
+func (s *MemoryStore) DeleteFolder(ctx context.Context, tenantID, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.hasFolder(tenantID, id) {
@@ -427,6 +442,7 @@ func (s *MemoryStore) DeleteFolder(_ context.Context, tenantID, id uuid.UUID) er
 			s.byID[aid] = a
 		}
 	}
+	s.log.Record(ctx, folderEntry(activity.MediaFolderDeleted, s.folders[id]))
 	delete(s.folders, id)
 	return nil
 }

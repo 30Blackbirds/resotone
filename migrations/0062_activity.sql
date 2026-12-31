@@ -68,7 +68,8 @@ create index activity_at_idx on resonans_app.activity (at);
 
 -- The publishes of the last 90 days, from the pages' history, so a feed is not
 -- empty after the upgrade. The person is named only where the history names one
--- we know. The tables read here have forced row level security, which holds for
+-- we know. A global setting is its component, as in the entries the server
+-- writes. The tables read here have forced row level security, which holds for
 -- a migrator that is no superuser too: it is lifted while they are read.
 do $backfill$
 declare
@@ -88,14 +89,13 @@ begin
          case when v.action = 'scheduled_publish' then 'schedule'
               when v.editor like 'apikey:%' then 'api_key'
               else 'person' end,
-         case when g.global then 'global.published' else 'document.published' end,
-         case when g.global then 'settings' else 'pages' end,
-         case when g.global then 'global' else 'document' end,
-         v.document_id, left(v.title, 200)
+         case when g.id is not null then 'global.published' else 'document.published' end,
+         case when g.id is not null then 'settings' else 'pages' end,
+         case when g.id is not null then 'global' else 'document' end,
+         coalesce(g.id, v.document_id), left(coalesce(g.name, v.title), 200)
   from resonans_app.document_versions v
   join resonans_app.documents d on d.id = v.document_id and d.tenant_id = v.tenant_id
-  cross join lateral (select exists (select 1 from resonans_app.components c
-    where c.tenant_id = d.tenant_id and c.name = d.type and c.kind = 'global') as global) g
+  left join resonans_app.components g on g.tenant_id = d.tenant_id and g.name = d.type and g.kind = 'global'
   left join resonans_app.people p on p.id::text = v.editor
   left join resonans_app.person_legacy_users l on l.legacy_user_id::text = v.editor and l.tenant_id = v.tenant_id
   left join resonans_app.api_keys k on 'apikey:' || k.id::text = v.editor and k.tenant_id = v.tenant_id

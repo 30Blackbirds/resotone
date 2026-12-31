@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // Purged is what purging a project removed.
@@ -39,8 +41,11 @@ func (s *Store) OperatorPurgeProject(ctx context.Context, project uuid.UUID) (Pu
 		if !p.deleted {
 			return conflict("only a deleted project can be purged")
 		}
-		out, err = t.purgeProject(p.org, project)
-		return err
+		if out, err = t.purgeProject(p.org, project); err != nil {
+			return err
+		}
+		t.noteProject(activity.ProjectPurged, p.org, project, p.name)
+		return nil
 	})
 	return out, err
 }

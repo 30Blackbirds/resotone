@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -292,6 +293,8 @@ type draftBody struct {
 	FolderID    folderChoice     `json:"folderId"`
 	Body        *json.RawMessage `json:"body"`
 	BaseVersion *int             `json:"baseVersion"`
+	// rename says that only the title is new (renameDocument).
+	rename bool
 }
 
 // saveDraft stores the editor's draft (US-R130). Empty required fields and
@@ -341,7 +344,7 @@ func (h *Handlers) storeDraft(w http.ResponseWriter, r *http.Request, tid, id uu
 		in.Body = &clean
 	}
 	d, err := h.editorial.SaveDraft(r.Context(), tid, id, content.DraftInput{
-		Title: in.Title, Slug: in.Slug, Folder: in.FolderID.to, Body: in.Body, BaseVersion: in.BaseVersion,
+		Title: in.Title, Slug: in.Slug, Folder: in.FolderID.to, Body: in.Body, BaseVersion: in.BaseVersion, Rename: in.rename,
 	})
 	if err != nil {
 		h.writeEditorErr(w, err)
@@ -750,18 +753,17 @@ func ScheduleCheck(d Deps) content.ScheduleCheck {
 	}
 }
 
-// ScheduleContext is the context the schedule runner publishes with: it reads
-// a document's languages for the webhook event the same way a request does.
-func ScheduleContext(ctx context.Context, src schema.Source) context.Context {
-	return content.WithChange(ctx, content.Change{
-		Locales: func(d content.Document) []string {
-			reg, err := src.Registry(ctx, d.TenantID)
-			if err != nil {
-				return []string{}
-			}
-			return documentLocales(reg, d)
-		},
-	})
+// ServerContext is the context the server changes documents with when no request
+// asked for it: it reads a document's languages for the webhook event, and its
+// title for Activity, the same way a request does.
+func ServerContext(ctx context.Context, src schema.Source, defaultLocale string) context.Context {
+	return content.WithChange(ctx, changeUnder(func(project uuid.UUID) *schema.Registry {
+		reg, err := src.Registry(ctx, project)
+		if err != nil {
+			return nil
+		}
+		return reg
+	}, cmp.Or(defaultLocale, delivery.DefaultLocale)))
 }
 
 // titleField is the content field that names documents of a type, and the
@@ -808,7 +810,7 @@ func (h *Handlers) renameDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The other fields are the ones just read, so nobody's save is undone.
-	draft := draftBody{Title: &in.Title, BaseVersion: &cur.Version}
+	draft := draftBody{Title: &in.Title, BaseVersion: &cur.Version, rename: true}
 	if in.BaseVersion != nil {
 		draft.BaseVersion = in.BaseVersion
 	}
@@ -874,7 +876,7 @@ func (h *Handlers) duplicateDocument(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// The slug is the whole address, so the copy is in the same folder.
-	d, err := h.createUnique(r, tid, content.CreateInput{Type: src.Type, Title: in.Title, Body: body, Tags: src.Tags}, src.Slug+"-copy")
+	d, err := h.createUnique(r, tid, content.CreateInput{Type: src.Type, Title: in.Title, Body: body, Tags: src.Tags, Copy: true}, src.Slug+"-copy")
 	if err != nil {
 		h.writeEditorErr(w, err)
 		return

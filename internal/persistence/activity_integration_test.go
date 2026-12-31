@@ -60,7 +60,7 @@ func upgradeToActivity(t *testing.T, admin database, migrator *pgxpool.Pool) {
 	guarded := forced()
 
 	project, person, legacy, key := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	page, menu := uuid.New(), uuid.New()
+	page, menu, menuComponent := uuid.New(), uuid.New(), uuid.New()
 	title := testfake.Album(0).Title
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -71,7 +71,7 @@ func upgradeToActivity(t *testing.T, admin database, migrator *pgxpool.Pool) {
 	exec(`insert into resonans_app.people (id, issuer, sub) values ($1, 'https://idp.example.test', 'a')`, person)
 	exec(`insert into resonans_app.person_legacy_users (legacy_user_id, tenant_id, person_id) values ($1, $2, $3)`, legacy, project, person)
 	exec(`insert into resonans_app.api_keys (id, tenant_id, name, role, secret_hash, key_hint, created_by) values ($1, $2, 'site', 'publisher', decode(repeat('ab', 32), 'hex'), 'abcd', $3)`, key, project, person)
-	exec(`insert into resonans_app.components (tenant_id, name, kind) values ($1, 'page', 'content_type'), ($1, 'main_menu', 'global')`, project)
+	exec(`insert into resonans_app.components (id, tenant_id, name, kind) values (gen_random_uuid(), $1, 'page', 'content_type'), ($2, $1, 'main_menu', 'global')`, project, menuComponent)
 	exec(`insert into resonans_app.documents (id, tenant_id, type, slug, title) values ($1, $3, 'page', 'home', $4), ($2, $3, 'main_menu', 'main-menu', $4)`, page, menu, project, title)
 	for i, v := range []struct {
 		doc    uuid.UUID
@@ -89,8 +89,8 @@ func upgradeToActivity(t *testing.T, admin database, migrator *pgxpool.Pool) {
 		{page, "with a key that is gone", "published", "apikey:" + uuid.NewString(), 40},
 		{page, "by somebody unknown", "published", "some-subject", 30},
 		{page, "before editors were kept", "published", "", 20},
-		{page, "planned", "scheduled_publish", person.String(), 10},
-		{menu, strings.Repeat("ø", 300), "published", person.String(), 5},
+		{page, strings.Repeat("ø", 300), "scheduled_publish", person.String(), 10},
+		{menu, "the menu", "published", person.String(), 5},
 		{page, "taken down", "unpublished", person.String(), 1},
 	} {
 		exec(`insert into resonans_app.document_versions (tenant_id, document_id, version, title, body, status, action, editor, created_at)
@@ -126,8 +126,8 @@ func upgradeToActivity(t *testing.T, admin database, migrator *pgxpool.Pool) {
 		line("with a key that is gone", published, "api_key", "", page),
 		line("by somebody unknown", published, "person", "", page),
 		line("before editors were kept", published, "person", "", page),
-		line("planned", published, "schedule", person.String(), page),
-		line(strings.Repeat("ø", 30), "global.published|settings|global", "person", person.String(), menu),
+		line(strings.Repeat("ø", 30), published, "schedule", person.String(), page),
+		line("main_menu", "global.published|settings|global", "person", person.String(), menuComponent),
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("entries =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

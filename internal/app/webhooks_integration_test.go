@@ -28,7 +28,7 @@ func TestARemovedNavigationReachesTheWebhooks(t *testing.T) {
 	}
 	app := testpg.AppPool(t, pool, dsn, "webhooks_it_app")
 	docs, comps := content.NewPostgresStore(app), components.NewPostgresStore(app)
-	hooks, _, err := newWebhookService("", app, docs, comps, &components.Registries{Store: comps}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	hooks, _, err := newWebhookService("", app, docs, comps, &components.Registries{Store: comps}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

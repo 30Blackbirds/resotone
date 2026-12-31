@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 )
 
@@ -97,6 +98,7 @@ func (s *Store) CreateOrganisation(ctx context.Context, caller uuid.UUID, name, 
 			values ($1, $2, 'owner', 'creator', $2, $2)`, id, caller); err != nil {
 			return fmt.Errorf("orgs: insert owner: %w", err)
 		}
+		t.noteOrganisation(activity.OrganisationCreated, id, name)
 		out, err = t.organisation(id, "owner")
 		return err
 	})
@@ -225,8 +227,11 @@ func (s *Store) UpdateOrganisation(ctx context.Context, caller, org uuid.UUID, p
 			where id = $1`, org, caller); err != nil {
 			return fmt.Errorf("orgs: bump version: %w", err)
 		}
-		out, err = t.organisation(org, m.role.String())
-		return err
+		if out, err = t.organisation(org, m.role.String()); err != nil {
+			return err
+		}
+		t.noteOrganisationChange(org, m.orgName, m.orgSlug, out.Name, out.Slug)
+		return nil
 	})
 	return out, err
 }
@@ -254,9 +259,12 @@ func (s *Store) DeleteOrganisation(ctx context.Context, caller, org uuid.UUID, c
 		if n > 0 {
 			return conflict("the organisation still has %d project(s); delete or move them first", n)
 		}
-		_, err = t.Exec(t.ctx, `update resonans_app.organisations set deleted_at = now(), updated_at = now(), updated_by = $2,
-			version = version + 1 where id = $1`, org, caller)
-		return err
+		if _, err := t.Exec(t.ctx, `update resonans_app.organisations set deleted_at = now(), updated_at = now(), updated_by = $2,
+			version = version + 1 where id = $1`, org, caller); err != nil {
+			return fmt.Errorf("orgs: delete organisation: %w", err)
+		}
+		t.noteOrganisation(activity.OrganisationDeleted, org, m.orgName)
+		return nil
 	})
 }
 
@@ -275,6 +283,7 @@ func (s *Store) RestoreOrganisation(ctx context.Context, caller, org uuid.UUID) 
 			version = version + 1 where id = $1`, org, caller); err != nil {
 			return fmt.Errorf("orgs: restore: %w", err)
 		}
+		t.noteOrganisation(activity.OrganisationRestored, org, m.orgName)
 		out, err = t.organisation(org, m.role.String())
 		return err
 	})

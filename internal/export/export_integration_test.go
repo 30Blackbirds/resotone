@@ -21,11 +21,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity/activitytest"
 	"github.com/30blackbirds/resotone/internal/jobs"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/persistence"
+	"github.com/30blackbirds/resotone/internal/rls"
 	"github.com/30blackbirds/resotone/internal/testfake"
 	"github.com/30blackbirds/resotone/internal/testpg"
 )
@@ -428,6 +431,32 @@ func TestAnExportThatCannotGoOnStops(t *testing.T) {
 	t.Setenv("TMPDIR", path.Join(t.TempDir(), "gone"))
 	if err := run(r.ctx); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("no room for the list of files: %v", err)
+	}
+}
+
+// The last step tells who asked for the export; it fails for a project that is
+// gone, so that the job is not done either.
+func TestTheLastStepIsInActivity(t *testing.T) {
+	r := newRig(t)
+	name, person := testfake.Band(0).Name, uuid.New()
+	p := r.project(name, "band")
+	last := func(project uuid.UUID) error {
+		return pgx.BeginFunc(r.ctx, r.exp.Pool, func(tx pgx.Tx) error {
+			if err := rls.Set(r.ctx, tx, "app.tenant_id", project.String()); err != nil {
+				return err
+			}
+			return finish(r.ctx, tx, jobs.Job{TenantID: project, RequestedBy: person})
+		})
+	}
+	if err := last(uuid.New()); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("a project that is gone: %v", err)
+	}
+	if err := last(p); err != nil {
+		t.Fatal(err)
+	}
+	rows := activitytest.AllRows(t, r.admin)
+	if len(rows) != 1 || activitytest.Line(rows[0]) != "project.exported "+name || rows[0].Person != person || rows[0].Project != p {
+		t.Errorf("entries = %+v", rows)
 	}
 }
 

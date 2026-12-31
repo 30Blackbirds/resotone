@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/query"
 )
 
@@ -296,7 +297,10 @@ func (s *PostgresStore) Create(ctx context.Context, tenantID uuid.UUID, in Creat
 		if scanErr != nil {
 			return scanErr
 		}
-		if err := recordHistory(ctx, tx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status); err != nil || !in.SavedDraft {
+		if err := recordHistory(ctx, tx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status); err != nil {
+			return err
+		}
+		if err := record(ctx, tx, d, in.created()); err != nil || !in.SavedDraft {
 			return err
 		}
 		return s.emit(ctx, tx, EventDraftSaved, d, d)
@@ -359,6 +363,9 @@ func (s *PostgresStore) Update(ctx context.Context, tenantID, id uuid.UUID, in U
 			returning `+documentColumns,
 			id, in.Type, in.Title, body, in.Tags))
 		if err != nil {
+			return err
+		}
+		if err := record(ctx, tx, d, in.updated(st.doc, d)...); err != nil {
 			return err
 		}
 		if d.Status != StatusPublished {
@@ -468,10 +475,10 @@ func (s *PostgresStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if d.Status == StatusPublished {
-			return s.emit(ctx, tx, EventDeleted, st.doc, d)
+		if err := record(ctx, tx, st.edited(), activity.DocumentDeleted); err != nil || d.Status != StatusPublished {
+			return err
 		}
-		return nil
+		return s.emit(ctx, tx, EventDeleted, st.doc, d)
 	})
 	if err != nil {
 		return Document{}, err
@@ -517,13 +524,16 @@ func (s *PostgresStore) Restore(ctx context.Context, tenantID, id uuid.UUID, slu
 		}
 		if st.doc.Status == StatusPublished || slug != own {
 			d, err = toDraftTx(ctx, tx, st, slug, ActionRestored)
+		} else {
+			d, err = scanDocRow(ctx, tx.QueryRow(ctx, `
+				update resonans_app.documents set deleted_at = null, updated_at = now()
+				where id = $1
+				returning `+documentColumns, id))
+		}
+		if err != nil {
 			return err
 		}
-		d, err = scanDocRow(ctx, tx.QueryRow(ctx, `
-			update resonans_app.documents set deleted_at = null, updated_at = now()
-			where id = $1
-			returning `+documentColumns, id))
-		return err
+		return record(ctx, tx, d, activity.DocumentRestored)
 	})
 	if err != nil {
 		return Document{}, mapSlugViolation(err)

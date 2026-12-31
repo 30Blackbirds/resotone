@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/content"
 )
 
@@ -296,8 +297,10 @@ func (q *PostgresQueue) Finish(ctx context.Context, tenant, delivery uuid.UUID, 
 				return fmt.Errorf("webhooks: last call: %w", err)
 			}
 		}
-		tag, err := tx.Exec(ctx, `
-			update resonans_app.webhook_deliveries set
+		target := Target{TenantID: tenant}
+		var was, event string
+		err := tx.QueryRow(ctx, `
+			update resonans_app.webhook_deliveries d set
 			  state = $3,
 			  last_status = $4,
 			  last_error = $5,
@@ -305,15 +308,23 @@ func (q *PostgresQueue) Finish(ctx context.Context, tenant, delivery uuid.UUID, 
 			  next_attempt_at = coalesce($7, next_attempt_at),
 			  completed_at = case when $3 = 'pending' then null else now() end,
 			  updated_at = now()
-			where tenant_id = $1 and id = $2`,
-			tenant, delivery, r.State, r.Status, r.Error, r.Duration.Milliseconds(), next)
+			from (select id, state from resonans_app.webhook_deliveries where tenant_id = $1 and id = $2 for update) was,
+			     resonans_app.webhook_events e, resonans_app.webhook_targets t
+			where d.tenant_id = $1 and d.id = was.id and e.tenant_id = $1 and e.id = d.event_id
+			  and t.tenant_id = $1 and t.id = d.target_id
+			returning was.state, e.event_type, t.id, t.name`,
+			tenant, delivery, r.State, r.Status, r.Error, r.Duration.Milliseconds(), next).
+			Scan(&was, &event, &target.ID, &target.Name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
 		if err != nil {
 			return fmt.Errorf("webhooks: finish: %w", err)
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+		if was != StatePending || !r.tellsOfFailure(event) {
+			return nil
 		}
-		return nil
+		return activity.Record(ctx, tx, target.failed(r.Status))
 	})
 }
 
@@ -399,31 +410,39 @@ func (q *PostgresQueue) EnqueueTest(ctx context.Context, ev Event, target uuid.U
 }
 
 // takeTurn reports whether a person may ask for a call to the target now, and
-// if so counts ManualEvery from here. One statement on one row, so of two
-// presses at once, in two processes, one gets it.
-func takeTurn(ctx context.Context, tx pgx.Tx, tenant, target uuid.UUID) (bool, error) {
-	tag, err := tx.Exec(ctx, `
+// if so counts ManualEvery from here and returns the target, by its name. One
+// statement on one row, so of two presses at once, in two processes, one gets
+// it.
+func takeTurn(ctx context.Context, tx pgx.Tx, tenant, target uuid.UUID) (*Target, error) {
+	t := &Target{ID: target, TenantID: tenant}
+	err := tx.QueryRow(ctx, `
 		update resonans_app.webhook_targets set manual_at = now()
 		where tenant_id = $1 and id = $2
-		  and (manual_at is null or manual_at <= now() - make_interval(secs => $3))`,
-		tenant, target, ManualEvery.Seconds())
-	if err != nil {
-		return false, fmt.Errorf("webhooks: take turn: %w", err)
+		  and (manual_at is null or manual_at <= now() - make_interval(secs => $3))
+		returning name`,
+		tenant, target, ManualEvery.Seconds()).Scan(&t.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil //nolint:nilnil // no target: it is not this press's turn
 	}
-	return tag.RowsAffected() == 1, nil
+	if err != nil {
+		return nil, fmt.Errorf("webhooks: take turn: %w", err)
+	}
+	return t, nil
 }
 
 // EnqueueRun implements Queue.
 func (q *PostgresQueue) EnqueueRun(ctx context.Context, ev Event, target uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := q.inTx(ctx, ev.TenantID, false, func(tx pgx.Tx) error {
-		free, err := takeTurn(ctx, tx, ev.TenantID, target)
+		turn, err := takeTurn(ctx, tx, ev.TenantID, target)
 		if err != nil {
 			return err
 		}
-		if free {
-			id, err = record(ctx, tx, ev, target)
-			return err
+		if turn != nil {
+			if id, err = record(ctx, tx, ev, target); err != nil {
+				return err
+			}
+			return activity.Record(ctx, tx, turn.entry(activity.WebhookRun))
 		}
 		err = tx.QueryRow(ctx, `
 			select d.id from resonans_app.webhook_deliveries d
@@ -446,11 +465,11 @@ func (q *PostgresQueue) EnqueueRun(ctx context.Context, ev Event, target uuid.UU
 func (q *PostgresQueue) Requeue(ctx context.Context, tenant, target uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := q.inTx(ctx, tenant, false, func(tx pgx.Tx) error {
-		free, err := takeTurn(ctx, tx, tenant, target)
+		turn, err := takeTurn(ctx, tx, tenant, target)
 		if err != nil {
 			return err
 		}
-		if !free {
+		if turn == nil {
 			return ErrTooSoon
 		}
 		err = tx.QueryRow(ctx, `
@@ -467,7 +486,7 @@ func (q *PostgresQueue) Requeue(ctx context.Context, tenant, target uuid.UUID) (
 		if err != nil {
 			return fmt.Errorf("webhooks: retry: %w", err)
 		}
-		return nil
+		return activity.Record(ctx, tx, turn.entry(activity.WebhookRetried))
 	})
 	return id, err
 }

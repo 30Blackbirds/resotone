@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // PostgresStore is the RLS-backed Store: every call runs in a transaction
@@ -113,8 +115,10 @@ func (s *PostgresStore) Add(ctx context.Context, tenant uuid.UUID, in New) (Comm
 	var c Comment
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
 		var err error
-		c, err = s.AddTx(ctx, tx, tenant, in)
-		return err
+		if c, err = s.AddTx(ctx, tx, tenant, in); err != nil {
+			return err
+		}
+		return record(ctx, tx, tenant, added(c), c.DocumentID, c.ID)
 	})
 	return c, err
 }
@@ -159,11 +163,17 @@ func (s *PostgresStore) SetResolved(ctx context.Context, tenant, id uuid.UUID, r
 	var c Comment
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
 		var err error
+		var was bool
 		c, err = one(scan(tx.QueryRow(ctx, `update resonans_app.document_comments set
 			resolved_at = case when $3 then now() end,
 			resolved_by = case when $3 then $4 end
-			where tenant_id = $1 and id = $2 returning `+cols, tenant, id, resolved, by)))
-		return err
+			from (select id as old, resolved_at is not null as was from resonans_app.document_comments
+				where tenant_id = $1 and id = $2 for update) o
+			where tenant_id = $1 and id = old returning `+cols+`, was`, tenant, id, resolved, by), &was))
+		if err != nil || was == resolved {
+			return err
+		}
+		return record(ctx, tx, tenant, resolves(resolved), c.DocumentID, id)
 	})
 	return c, err
 }
@@ -177,10 +187,16 @@ func (s *PostgresStore) Edit(ctx context.Context, tenant, id uuid.UUID, in Edit)
 	var c Comment
 	err = s.inTx(ctx, tenant, func(tx pgx.Tx) error {
 		var err error
+		var same bool
 		c, err = one(scan(tx.QueryRow(ctx, `update resonans_app.document_comments set
 			edited_at = case when body = $3 then edited_at else now() end, body = $3, mentions = $4
-			where tenant_id = $1 and id = $2 and deleted_at is null returning `+cols, tenant, id, text, mentions)))
-		return err
+			from (select id as old, body = $3 and mentions = $4 as same from resonans_app.document_comments
+				where tenant_id = $1 and id = $2 and deleted_at is null for update) o
+			where tenant_id = $1 and id = old returning `+cols+`, same`, tenant, id, text, mentions), &same))
+		if err != nil || same {
+			return err
+		}
+		return record(ctx, tx, tenant, activity.CommentEdited, c.DocumentID, id)
 	})
 	return c, err
 }
@@ -198,19 +214,20 @@ func (s *PostgresStore) Delete(ctx context.Context, tenant, id uuid.UUID) error 
 		const childless = `not exists (select 1 from resonans_app.document_comments r
 			where r.tenant_id = c.tenant_id and r.parent_id = c.id)`
 		var parent *uuid.UUID
+		var doc uuid.UUID
 		err := tx.QueryRow(ctx, `delete from resonans_app.document_comments c
-			where tenant_id = $1 and id = $2 and deleted_at is null and `+childless+` returning parent_id`, tenant, id).Scan(&parent)
+			where tenant_id = $1 and id = $2 and deleted_at is null and `+childless+` returning parent_id, document_id`, tenant, id).Scan(&parent, &doc)
 		if errors.Is(err, pgx.ErrNoRows) {
-			tag, err := tx.Exec(ctx, `update resonans_app.document_comments set
+			err := tx.QueryRow(ctx, `update resonans_app.document_comments set
 				body = '', author = '', mentions = '{}', resolved_by = null, deleted_at = now()
-				where tenant_id = $1 and id = $2 and deleted_at is null`, tenant, id)
-			if err == nil && tag.RowsAffected() == 0 {
+				where tenant_id = $1 and id = $2 and deleted_at is null returning document_id`, tenant, id).Scan(&doc)
+			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
 			if err != nil {
 				return fmt.Errorf("comments: delete: %w", err)
 			}
-			return nil
+			return record(ctx, tx, tenant, activity.CommentDeleted, doc, id)
 		}
 		if err == nil && parent != nil {
 			_, err = tx.Exec(ctx, `delete from resonans_app.document_comments c
@@ -219,7 +236,7 @@ func (s *PostgresStore) Delete(ctx context.Context, tenant, id uuid.UUID) error 
 		if err != nil {
 			return fmt.Errorf("comments: delete: %w", err)
 		}
-		return nil
+		return record(ctx, tx, tenant, activity.CommentDeleted, doc, id)
 	})
 }
 

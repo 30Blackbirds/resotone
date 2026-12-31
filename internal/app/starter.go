@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/components"
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/duplicate"
@@ -26,7 +27,7 @@ func starterComponents(st components.Store) func(context.Context, uuid.UUID) err
 		if err != nil {
 			return err
 		}
-		_, err = components.Ensure(ctx, st, project, fixture.Components(reg))
+		_, err = components.Ensure(activity.Quiet(ctx), st, project, fixture.Components(reg))
 		return err
 	}
 }

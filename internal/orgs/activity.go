@@ -1,0 +1,126 @@
+package orgs
+
+import (
+	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/activity"
+)
+
+// What a change here writes in Activity (US-R341). An organisation's entry and
+// a project's are written in two scopes, and most changes end in a third, so a
+// change notes its entries and inTx writes them, last in the transaction, each
+// in the scope of its own place.
+//
+// Closing the open invitations to somebody who was added or removed is a part
+// of that change, and so is the first role of whoever creates an organisation
+// or a project: neither is an entry of its own.
+
+// note adds entries to the change that t makes.
+func (t *txn) note(entries ...activity.Entry) { t.entries = append(t.entries, entries...) }
+
+// record writes the entries noted. Nothing comes after it in the transaction:
+// it leaves another scope set.
+func (t *txn) record() error {
+	ctx := t.ctx
+	if t.by != nil {
+		ctx = activity.WithActor(ctx, *t.by)
+	}
+	return activity.RecordScoped(ctx, t.Tx, t.entries...)
+}
+
+func roleNow(role string) activity.Role { return activity.Role{Role: role} }
+
+// noteOrgRole notes that a person's role in org went from was to now.
+func (t *txn) noteOrgRole(org, person uuid.UUID, was, now OrgRole) {
+	switch was {
+	case now:
+	case OrgNone:
+		t.note(activity.OrgMemberAdded.In(org, person, roleNow(now.String())))
+	default:
+		t.note(activity.OrgMemberRoleChanged.In(org, person, roleNow(now.String())))
+	}
+}
+
+// noteProjectRole notes that a person's role in a project went from was, nil for
+// none, to now.
+func (t *txn) noteProjectRole(project, person uuid.UUID, was *string, now string) {
+	switch {
+	case was == nil:
+		t.note(activity.MemberAdded.In(project, person, roleNow(now)))
+	case *was != now:
+		t.note(activity.MemberRoleChanged.In(project, person, roleNow(now)))
+	}
+}
+
+// noteProjectLeft notes that person has no role in a project any more, by their
+// own doing or not.
+func (t *txn) noteProjectLeft(project, person uuid.UUID, themselves bool) {
+	a := activity.MemberRemoved
+	if themselves {
+		a = activity.MemberLeft
+	}
+	t.note(a.In(project, person, activity.None{}))
+}
+
+// noteStatus notes that a person was disabled or enabled in place.
+func (t *txn) noteStatus(disabled, enabled activity.Nameless[activity.None], place, person uuid.UUID, status string) {
+	a := enabled
+	if status == memberStatus(true) {
+		a = disabled
+	}
+	t.note(a.In(place, person, activity.None{}))
+}
+
+// noteInvited notes a new invitation, in the organisation and in each project it
+// gives a role in. One that takes the place of old is the same invitation sent
+// again: a project hears only of a role that old did not give.
+func (t *txn) noteInvited(in Invitation, old *Invitation) {
+	had := map[uuid.UUID]string{}
+	if old == nil {
+		t.note(activity.InvitationCreated.In(in.OrgID, in.ID, roleNow(in.OrgRole)))
+	} else {
+		t.note(activity.InvitationRenewed.In(in.OrgID, in.ID, activity.None{}))
+		for _, g := range old.Grants {
+			had[g.ProjectID] = g.Role
+		}
+	}
+	for _, g := range in.Grants {
+		if had[g.ProjectID] != g.Role {
+			t.note(activity.MemberInvited.In(g.ProjectID, in.ID, roleNow(g.Role)))
+		}
+	}
+}
+
+func (t *txn) noteProject(a activity.Named[activity.None], org, project uuid.UUID, name string) {
+	t.note(a.In(org, project, name, activity.None{}))
+}
+
+func (t *txn) noteOrganisation(a activity.Named[activity.None], org uuid.UUID, name string) {
+	t.note(a.In(org, org, name, activity.None{}))
+}
+
+// noteOrganisationChange notes a new name and a new address of org.
+func (t *txn) noteOrganisationChange(org uuid.UUID, oldName, oldSlug, name, slug string) {
+	if name != oldName {
+		t.noteOrganisation(activity.OrganisationRenamed, org, name)
+	}
+	if slug != oldSlug {
+		t.noteOrganisation(activity.OrganisationSlugChanged, org, name)
+	}
+}
+
+// noteProjectChange notes what a save of the project was changed: once in the
+// project, and a new name in its organisation too, where projects are listed.
+func (t *txn) noteProjectChange(was projectAccess, now Project) {
+	var changed []string
+	if now.Name != was.name {
+		changed = append(changed, "name")
+		t.noteProject(activity.ProjectRenamed, was.org, now.ID, now.Name)
+	}
+	if now.Slug != was.slug {
+		changed = append(changed, "slug")
+	}
+	if len(changed) > 0 {
+		t.note(activity.ProjectUpdated.In(now.ID, now.ID, now.Name, activity.Changed{Fields: changed}))
+	}
+}

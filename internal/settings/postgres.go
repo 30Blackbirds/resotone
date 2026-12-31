@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // PostgresStore is the persistent, RLS-backed Store. Same transaction+GUC
@@ -62,24 +64,36 @@ type column struct {
 	value any
 }
 
-// write stores columns of the tenant's row, making the row if needed.
-func (s *PostgresStore) write(ctx context.Context, tenantID uuid.UUID, columns ...column) error {
+// write stores columns of the tenant's row, making the row if needed. When that
+// changed any, it writes the entry about it, which is given the project's name
+// and the columns that changed.
+func (s *PostgresStore) write(ctx context.Context, tenantID uuid.UUID, about func(name string, changed []string) activity.Entry, columns ...column) error {
 	args := []any{tenantID}
-	var names, params, sets []string
+	var names, sets, changes []string
 	for _, c := range columns {
 		args = append(args, c.value)
 		names = append(names, c.name)
-		params = append(params, fmt.Sprintf("$%d", len(args)))
-		sets = append(sets, c.name+" = excluded."+c.name)
+		sets = append(sets, fmt.Sprintf("%s = $%d", c.name, len(args)))
+		changes = append(changes, fmt.Sprintf("case when t.%s is distinct from was.%s then '%s' end", c.name, c.name, c.name))
 	}
+	list := strings.Join(names, ", ")
 	return s.inTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx,
-			`insert into resonans_app.tenant_settings (tenant_id, `+strings.Join(names, ", ")+`, updated_at)
-			 values ($1, `+strings.Join(params, ", ")+`, now())
-			 on conflict (tenant_id) do update set `+strings.Join(sets, ", ")+`, updated_at = now()`, args...); err != nil {
-			return fmt.Errorf("settings: write %s: %w", strings.Join(names, ", "), err)
+		if _, err := tx.Exec(ctx, `insert into resonans_app.tenant_settings (tenant_id) values ($1) on conflict do nothing`, tenantID); err != nil {
+			return fmt.Errorf("settings: make the row: %w", err)
 		}
-		return nil
+		var name string
+		var changed []string
+		if err := tx.QueryRow(ctx, `update resonans_app.tenant_settings t set `+strings.Join(sets, ", ")+`, updated_at = now()
+			from (select `+list+` from resonans_app.tenant_settings where tenant_id = $1 for update) was
+			where t.tenant_id = $1
+			returning coalesce((select name from resonans_app.projects where id = $1), ''),
+			          array_remove(array[`+strings.Join(changes, ", ")+`], null)`, args...).Scan(&name, &changed); err != nil {
+			return fmt.Errorf("settings: write %s: %w", list, err)
+		}
+		if len(changed) == 0 {
+			return nil
+		}
+		return activity.Record(ctx, tx, about(name, changed))
 	})
 }
 
@@ -100,7 +114,8 @@ func (s *PostgresStore) EnabledTypes(ctx context.Context, tenantID uuid.UUID) ([
 
 // SetEnabledTypes implements Store.
 func (s *PostgresStore) SetEnabledTypes(ctx context.Context, tenantID uuid.UUID, types []string) error {
-	return s.write(ctx, tenantID, column{"enabled_types", list(types)})
+	return s.write(ctx, tenantID, func(name string, _ []string) activity.Entry { return updated(tenantID, name, "enabledTypes") },
+		column{"enabled_types", list(types)})
 }
 
 // PreviewAddresses implements Store. The first is in a column of its own, which
@@ -122,7 +137,8 @@ func (s *PostgresStore) SetPreviewAddresses(ctx context.Context, tenantID uuid.U
 	if len(all) > 0 {
 		first, more = all[0], append(more, all[1:]...)
 	}
-	return s.write(ctx, tenantID, column{"preview_name", first.Name}, column{"preview_url", first.URL}, column{"more_previews", more})
+	return s.write(ctx, tenantID, func(name string, _ []string) activity.Entry { return previewAddressesSet(tenantID, name, len(all)) },
+		column{"preview_name", first.Name}, column{"preview_url", first.URL}, column{"more_previews", more})
 }
 
 // LanguageChoice implements Store.
@@ -134,7 +150,8 @@ func (s *PostgresStore) LanguageChoice(ctx context.Context, tenantID uuid.UUID) 
 
 // SetLanguageChoice implements Store.
 func (s *PostgresStore) SetLanguageChoice(ctx context.Context, tenantID uuid.UUID, c LanguageChoice) error {
-	return s.write(ctx, tenantID, column{"locales", list(c.Locales)}, column{"default_locale", c.Default}, column{"language_fallback", c.Fallback})
+	return s.write(ctx, tenantID, func(name string, _ []string) activity.Entry { return languagesChanged(tenantID, name, len(c.Locales)) },
+		column{"locales", list(c.Locales)}, column{"default_locale", c.Default}, column{"language_fallback", c.Fallback})
 }
 
 // Documents implements Store.
@@ -146,7 +163,13 @@ func (s *PostgresStore) Documents(ctx context.Context, tenantID uuid.UUID) (Docu
 
 // SetDocuments implements Store.
 func (s *PostgresStore) SetDocuments(ctx context.Context, tenantID uuid.UUID, d Documents) error {
-	return s.write(ctx, tenantID, column{"default_type", d.DefaultType}, column{"special_slugs", d.SpecialSlugs})
+	return s.write(ctx, tenantID, func(name string, changed []string) activity.Entry {
+		fields := map[string]string{"default_type": "defaultType", "special_slugs": "specialSlugs"}
+		for i, c := range changed {
+			changed[i] = fields[c]
+		}
+		return updated(tenantID, name, changed...)
+	}, column{"default_type", d.DefaultType}, column{"special_slugs", d.SpecialSlugs})
 }
 
 // MediaRules implements Store.
@@ -158,7 +181,8 @@ func (s *PostgresStore) MediaRules(ctx context.Context, tenantID uuid.UUID) (Med
 
 // SetMediaRules implements Store.
 func (s *PostgresStore) SetMediaRules(ctx context.Context, tenantID uuid.UUID, r MediaRules) error {
-	return s.write(ctx, tenantID, column{"max_upload_bytes", r.MaxBytes}, column{"upload_types", list(r.AllowedTypes)}, column{"require_alt", r.RequireAlt})
+	return s.write(ctx, tenantID, func(name string, _ []string) activity.Entry { return mediaRulesChanged(tenantID, name) },
+		column{"max_upload_bytes", r.MaxBytes}, column{"upload_types", list(r.AllowedTypes)}, column{"require_alt", r.RequireAlt})
 }
 
 // HomePage implements Store.
@@ -176,7 +200,8 @@ func (s *PostgresStore) SetHomePage(ctx context.Context, tenantID, document uuid
 	if document != uuid.Nil {
 		id = &document
 	}
-	return s.write(ctx, tenantID, column{"home_document_id", id})
+	return s.write(ctx, tenantID, func(name string, _ []string) activity.Entry { return updated(tenantID, name, "homePage") },
+		column{"home_document_id", id})
 }
 
 // ApprovalRequired implements Store.
@@ -188,7 +213,8 @@ func (s *PostgresStore) ApprovalRequired(ctx context.Context, tenantID uuid.UUID
 
 // SetApprovalRequired implements Store.
 func (s *PostgresStore) SetApprovalRequired(ctx context.Context, tenantID uuid.UUID, on bool) error {
-	return s.write(ctx, tenantID, column{"approval_required", on})
+	return s.write(ctx, tenantID, func(name string, _ []string) activity.Entry { return approvalRequiredSet(tenantID, name, on) },
+		column{"approval_required", on})
 }
 
 // TimeZone implements Store.
@@ -200,5 +226,6 @@ func (s *PostgresStore) TimeZone(ctx context.Context, tenantID uuid.UUID) (strin
 
 // SetTimeZone implements Store.
 func (s *PostgresStore) SetTimeZone(ctx context.Context, tenantID uuid.UUID, name string) error {
-	return s.write(ctx, tenantID, column{"time_zone", name})
+	return s.write(ctx, tenantID, func(name string, _ []string) activity.Entry { return updated(tenantID, name, "timeZone") },
+		column{"time_zone", name})
 }

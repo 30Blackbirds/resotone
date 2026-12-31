@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/google/uuid"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/rls"
 )
 
@@ -69,15 +71,16 @@ func scanList(r pgx.Row) (List, error) {
 // so a role that bypasses it (a superuser in development) still cannot mix
 // two projects' lists of the same name.
 
-// lock locks a list's row for a change to its entries and returns its id.
-func lock(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, name string) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := tx.QueryRow(ctx, `select id from resonans_app.lists where tenant_id = $1 and name = $2 for update`,
-		tenant, name).Scan(&id)
+// lock locks a list's row for a change to it or its entries, and returns its id
+// and names.
+func lock(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, name string) (List, error) {
+	l := List{Name: name}
+	err := tx.QueryRow(ctx, `select id, label from resonans_app.lists where tenant_id = $1 and name = $2 for update`,
+		tenant, name).Scan(&l.ID, &l.Label)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, ErrNotFound
+		return List{}, ErrNotFound
 	}
-	return id, err
+	return l, err
 }
 
 // listID is a list's id without a lock, for reads.
@@ -134,7 +137,10 @@ func (s *PostgresStore) Create(ctx context.Context, tenant uuid.UUID, in NewList
 		var err error
 		l, err = scanList(tx.QueryRow(ctx, `insert into resonans_app.lists as l (tenant_id, name, label)
 			values ($1, $2, $3) returning `+listColumns, tenant, in.Name, in.Label))
-		return err
+		if err != nil {
+			return err
+		}
+		return activity.Record(ctx, tx, entry(activity.ListCreated, tenant, l))
 	})
 	return l, err
 }
@@ -142,22 +148,31 @@ func (s *PostgresStore) Create(ctx context.Context, tenant uuid.UUID, in NewList
 func (s *PostgresStore) Update(ctx context.Context, tenant uuid.UUID, name string, p Patch) (List, error) {
 	var l List
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		var err error
+		was, err := lock(ctx, tx, tenant, name)
+		if err != nil {
+			return err
+		}
 		l, err = scanList(tx.QueryRow(ctx, `update resonans_app.lists as l set
 			  name = coalesce($2, name), label = coalesce($3, label), updated_at = now()
 			where l.tenant_id = $4 and l.name = $1 returning `+listColumns, name, p.Name, p.Label, tenant))
-		return err
+		if err != nil || (l.Name == was.Name && l.Label == was.Label) {
+			return err
+		}
+		return activity.Record(ctx, tx, entry(activity.ListRenamed, tenant, l))
 	})
 	return l, err
 }
 
 func (s *PostgresStore) Delete(ctx context.Context, tenant uuid.UUID, name string) error {
 	return s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `delete from resonans_app.lists where tenant_id = $1 and name = $2`, tenant, name)
-		if err == nil && tag.RowsAffected() == 0 {
-			return ErrNotFound
+		l, err := lock(ctx, tx, tenant, name)
+		if err != nil {
+			return err
 		}
-		return err
+		if _, err := tx.Exec(ctx, `delete from resonans_app.lists where id = $1`, l.ID); err != nil {
+			return err
+		}
+		return activity.Record(ctx, tx, entry(activity.ListDeleted, tenant, l))
 	})
 }
 
@@ -240,10 +255,11 @@ func insert(ctx context.Context, tx pgx.Tx, tenant, id uuid.UUID, e Entry, pos i
 func (s *PostgresStore) AddEntries(ctx context.Context, tenant uuid.UUID, list string, in []Entry) ([]Entry, error) {
 	out := make([]Entry, 0, len(in))
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		id, err := lock(ctx, tx, tenant, list)
+		l, err := lock(ctx, tx, tenant, list)
 		if err != nil {
 			return err
 		}
+		id := l.ID
 		pos, n, err := next(ctx, tx, id)
 		if err != nil {
 			return err
@@ -253,6 +269,9 @@ func (s *PostgresStore) AddEntries(ctx context.Context, tenant uuid.UUID, list s
 				return err
 			}
 			out = append(out, cloneEntry(e, n+i))
+		}
+		if err := activity.Record(ctx, tx, counted(activity.ListEntriesAdded, tenant, l, len(in))); err != nil {
+			return err
 		}
 		return touch(ctx, tx, id)
 	})
@@ -287,7 +306,12 @@ func (s *PostgresStore) Entry(ctx context.Context, tenant uuid.UUID, list, value
 func (s *PostgresStore) UpdateEntry(ctx context.Context, tenant uuid.UUID, list, value string, p EntryPatch) (Entry, error) {
 	var e Entry
 	err := s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		id, err := lock(ctx, tx, tenant, list)
+		l, err := lock(ctx, tx, tenant, list)
+		if err != nil {
+			return err
+		}
+		id := l.ID
+		was, err := oneEntry(ctx, tx, id, value)
 		if err != nil {
 			return err
 		}
@@ -295,14 +319,10 @@ func (s *PostgresStore) UpdateEntry(ctx context.Context, tenant uuid.UUID, list,
 		if p.Names != nil {
 			names = *p.Names
 		}
-		tag, err := tx.Exec(ctx, `update resonans_app.list_entries set
+		if _, err := tx.Exec(ctx, `update resonans_app.list_entries set
 			  value = coalesce($3, value), names = coalesce($4::jsonb, names), updated_at = now()
-			where list_id = $1 and value = $2`, id, value, p.Value, names)
-		if err != nil {
+			where list_id = $1 and value = $2`, id, value, p.Value, names); err != nil {
 			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
 		}
 		v := value
 		if p.Value != nil {
@@ -311,6 +331,11 @@ func (s *PostgresStore) UpdateEntry(ctx context.Context, tenant uuid.UUID, list,
 		if e, err = oneEntry(ctx, tx, id, v); err != nil {
 			return err
 		}
+		if e.Value != was.Value || !maps.Equal(e.Names, was.Names) {
+			if err := activity.Record(ctx, tx, entry(activity.ListEntryUpdated, tenant, l)); err != nil {
+				return err
+			}
+		}
 		return touch(ctx, tx, id)
 	})
 	return e, err
@@ -318,10 +343,11 @@ func (s *PostgresStore) UpdateEntry(ctx context.Context, tenant uuid.UUID, list,
 
 func (s *PostgresStore) MoveEntry(ctx context.Context, tenant uuid.UUID, list, value string, to int) error {
 	return s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		id, err := lock(ctx, tx, tenant, list)
+		l, err := lock(ctx, tx, tenant, list)
 		if err != nil {
 			return err
 		}
+		id := l.ID
 		all, err := allEntries(ctx, tx, id)
 		if err != nil {
 			return err
@@ -338,6 +364,9 @@ func (s *PostgresStore) MoveEntry(ctx context.Context, tenant uuid.UUID, list, v
 			return ErrNotFound
 		}
 		values = moved(values, from, to)
+		if values[from] == value {
+			return nil
+		}
 		positions := make([]int32, len(values))
 		for i := range positions {
 			positions[i] = int32(i)
@@ -349,16 +378,20 @@ func (s *PostgresStore) MoveEntry(ctx context.Context, tenant uuid.UUID, list, v
 			where e.list_id = $1 and e.value = n.value and e.position <> n.pos`, id, values, positions); err != nil {
 			return fmt.Errorf("lists: move: %w", err)
 		}
+		if err := activity.Record(ctx, tx, entry(activity.ListEntryMoved, tenant, l)); err != nil {
+			return err
+		}
 		return touch(ctx, tx, id)
 	})
 }
 
 func (s *PostgresStore) DeleteEntry(ctx context.Context, tenant uuid.UUID, list, value string) error {
 	return s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		id, err := lock(ctx, tx, tenant, list)
+		l, err := lock(ctx, tx, tenant, list)
 		if err != nil {
 			return err
 		}
+		id := l.ID
 		tag, err := tx.Exec(ctx, `delete from resonans_app.list_entries where list_id = $1 and value = $2`, id, value)
 		if err != nil {
 			return err
@@ -366,16 +399,20 @@ func (s *PostgresStore) DeleteEntry(ctx context.Context, tenant uuid.UUID, list,
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
+		if err := activity.Record(ctx, tx, entry(activity.ListEntryDeleted, tenant, l)); err != nil {
+			return err
+		}
 		return touch(ctx, tx, id)
 	})
 }
 
 func (s *PostgresStore) Put(ctx context.Context, tenant uuid.UUID, list string, plan func([]Entry) ([]Entry, error)) error {
 	return s.inTx(ctx, tenant, func(tx pgx.Tx) error {
-		id, err := lock(ctx, tx, tenant, list)
+		l, err := lock(ctx, tx, tenant, list)
 		if err != nil {
 			return err
 		}
+		id := l.ID
 		have, err := allEntries(ctx, tx, id)
 		if err != nil {
 			return err
@@ -401,6 +438,9 @@ func (s *PostgresStore) Put(ctx context.Context, tenant uuid.UUID, list string, 
 			on conflict (tenant_id, list_id, value) do update set names = excluded.names, updated_at = now()`,
 			tenant, id, values, names); err != nil {
 			return fmt.Errorf("lists: import: %w", err)
+		}
+		if err := activity.Record(ctx, tx, counted(activity.ListImported, tenant, l, len(put))); err != nil {
+			return err
 		}
 		return touch(ctx, tx, id)
 	})

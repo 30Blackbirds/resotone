@@ -7,6 +7,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // documentTables hold a document's other rows by document_id: its versions,
@@ -67,14 +69,36 @@ func PurgeType(ctx context.Context, tx pgx.Tx, o Outbox, docType string) error {
 }
 
 // purgeTx deletes the documents that where, a condition of this file's own
-// over $1, selects, and everything that belongs to them. It reports how many
-// went.
+// over $1, selects, and everything that belongs to them, with an entry for each.
+// It reports how many went.
 func purgeTx(ctx context.Context, tx pgx.Tx, where string, arg any) (int, error) {
 	ids, err := lockToPurge(ctx, tx, where, arg)
 	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	return purgeLocked(ctx, tx, ids)
+	gone, err := purgedEntries(ctx, tx, ids)
+	if err != nil {
+		return 0, err
+	}
+	n, err := purgeLocked(ctx, tx, ids)
+	if err != nil {
+		return 0, err
+	}
+	return n, activity.Record(ctx, tx, gone...)
+}
+
+// purgedEntries is the entries of documents that are about to go: afterwards
+// nothing tells what they were called.
+func purgedEntries(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) ([]activity.Entry, error) {
+	docs, err := editedTx(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]activity.Entry, len(docs))
+	for i, d := range docs {
+		out[i] = entry(ctx, activity.DocumentPurged, d)
+	}
+	return out, nil
 }
 
 // lockToPurge finds and locks the documents that where selects.

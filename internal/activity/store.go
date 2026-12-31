@@ -71,18 +71,18 @@ func NewMemoryStore() *MemoryStore { return &MemoryStore{now: time.Now} }
 
 // Record is the package's Record for a memory store. Call it when the change is
 // made: there is no transaction to roll back.
-func (m *MemoryStore) Record(ctx context.Context, e Entry) {
+func (m *MemoryStore) Record(ctx context.Context, entries ...Entry) {
 	if m == nil {
-		return
-	}
-	r, ok := e.row(ctx)
-	if !ok {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r.ID, r.At = uuid.New(), m.now().UTC()
-	m.rows = append(m.rows, r)
+	for _, e := range entries {
+		if r, ok := e.row(ctx); ok {
+			r.ID, r.At = uuid.New(), m.now().UTC()
+			m.rows = append(m.rows, r)
+		}
+	}
 }
 
 // Rows are the entries of the project or organisation place, oldest first.

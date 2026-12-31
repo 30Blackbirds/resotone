@@ -310,14 +310,24 @@ func TestWithoutTheContent(t *testing.T) {
 	if n := r.count(`list_entries e join resonans_app.lists l on l.id = e.list_id where l.tenant_id = $1 and l.name = 'genres' and e.value = 'rock'`, to); n != 1 {
 		t.Error("the list has no entry")
 	}
-	r.unchanged(s.id, before)
+	r.unchanged(s.id, before, 1)
 }
 
-func (r *rig) unchanged(p uuid.UUID, before map[string]string) {
+// unchanged compares the source with what it was. Only its jobs differ, and its
+// Activity, which has an entry for each copy that was finished.
+func (r *rig) unchanged(p uuid.UUID, before map[string]string, copies int) {
 	r.t.Helper()
+	if n := r.count(`activity where tenant_id = $1 and action = 'project.duplicated'`, p); n != copies {
+		r.t.Errorf("the source has %d entries about a copy, want %d", n, copies)
+	}
+	if n := r.count(`activity where tenant_id = $1 and action <> 'project.duplicated'`, p); n != 1 {
+		r.t.Errorf("the source has %d other entries, want the one it had", n)
+	}
 	after := r.dump(p)
-	delete(after, "project_jobs")
-	delete(before, "project_jobs")
+	for _, table := range []string{"project_jobs", "activity"} {
+		delete(after, table)
+		delete(before, table)
+	}
 	if !maps.Equal(after, before) {
 		r.t.Errorf("the source was changed:\n%v\nwas\n%v", after, before)
 	}
@@ -331,7 +341,7 @@ func TestWithTheContent(t *testing.T) {
 	before := r.dump(s.id)
 	to := r.copy(s.id, true)
 	r.noTrace(s.id, to)
-	r.unchanged(s.id, before)
+	r.unchanged(s.id, before, 1)
 
 	if n := r.count(`documents where tenant_id = $1 and status = 'draft' and published_at is null and deleted_at is null and version = 1 and changed_by = $2`, to, r.ada.String()); n != 4 {
 		t.Errorf("%d documents are drafts of the person who asked, want 4", n)
@@ -455,7 +465,7 @@ func TestAFailureLeavesNothing(t *testing.T) {
 		t.Fatal("no file was begun")
 	}
 	r.nothingLeft(to, r.files, keys)
-	r.unchanged(s.id, before)
+	r.unchanged(s.id, before, 0)
 	r.copier.Files = r.files
 	r.noTrace(s.id, r.copy(s.id, true))
 

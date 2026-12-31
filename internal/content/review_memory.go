@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/schema"
 )
 
@@ -103,6 +104,7 @@ func (s *MemoryStore) SendForReview(ctx context.Context, tenantID, id uuid.UUID,
 			return ErrNothingToReview
 		}
 		s.reviews[id] = Review{State: ReviewWaiting, SentBy: in.By, SentAt: s.now().UTC(), Asked: in.Asked, Message: in.Message}
+		s.mrecord(ctx, st.edited(), activity.ReviewSent)
 		return nil
 	})
 }
@@ -129,6 +131,7 @@ func (s *MemoryStore) AnswerReview(ctx context.Context, tenantID, id uuid.UUID, 
 		}
 		r.CommentID = comment
 		s.reviews[id] = r
+		s.mrecord(ctx, st.edited(), in.answers())
 		return nil
 	})
 }

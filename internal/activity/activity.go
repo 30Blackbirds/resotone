@@ -25,11 +25,14 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/30blackbirds/resotone/internal/rls"
 )
 
 // The longest title and text of a detail, in characters, and the most texts in
@@ -84,6 +87,9 @@ func (e Entry) row(ctx context.Context) (Row, bool) {
 		slog.ErrorContext(ctx, "activity_entry_without_action")
 		return Row{}, false
 	}
+	if ctx.Value(quietKey{}) != nil {
+		return Row{}, false
+	}
 	who := actorOf(ctx)
 	r := Row{
 		Person: who.Person, Actor: who.Kind, Action: e.def.Name, Kind: e.def.Kind,
@@ -102,20 +108,70 @@ type Execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-// Record writes e in the caller's transaction, whose row security scope must be
-// e's project or organisation (rls.Set).
-func Record(ctx context.Context, tx Execer, e Entry) error {
-	r, ok := e.row(ctx)
-	if !ok {
+// Record writes the entries of one change, in their order and in one statement,
+// in the caller's transaction, whose row security scope must be the entries'
+// project or organisation (rls.Set).
+func Record(ctx context.Context, tx Execer, entries ...Entry) error {
+	var projects, orgs, people []*uuid.UUID
+	var targets []uuid.UUID
+	var actors, actions, kinds, types, titles, details []string
+	for _, e := range entries {
+		r, ok := e.row(ctx)
+		if !ok {
+			continue
+		}
+		projects, orgs, people = append(projects, orNull(r.Project)), append(orgs, orNull(r.Org)), append(people, orNull(r.Person))
+		actors, actions, kinds = append(actors, string(r.Actor)), append(actions, r.Action), append(kinds, string(r.Kind))
+		types, targets = append(types, r.TargetType), append(targets, r.Target)
+		titles, details = append(titles, r.Title), append(details, string(r.Details))
+	}
+	if len(actions) == 0 {
 		return nil
 	}
+	// Two rows can be written within one tick of the clock, so each is placed
+	// after the one before it.
 	if _, err := tx.Exec(ctx, `insert into resonans_app.activity
-		(tenant_id, org_id, person_id, actor, action, kind, target_type, target_id, title, details)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		orNull(r.Project), orNull(r.Org), orNull(r.Person), r.Actor, r.Action, r.Kind, r.TargetType, r.Target, r.Title, r.Details); err != nil {
-		return fmt.Errorf("activity: record %s: %w", r.Action, err)
+		(at, tenant_id, org_id, person_id, actor, action, kind, target_type, target_id, title, details)
+		select clock_timestamp() + n * interval '1 microsecond', p, o, w, a, c, k, y, g, t, d::jsonb
+		from unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::uuid[], $9::text[], $10::text[])
+			with ordinality as e(p, o, w, a, c, k, y, g, t, d, n) order by n`,
+		projects, orgs, people, actors, actions, kinds, types, targets, titles, details); err != nil {
+		return fmt.Errorf("activity: record %s: %w", strings.Join(slices.Compact(actions), ", "), err)
 	}
 	return nil
+}
+
+// RecordScoped is Record for a change in several projects and organisations. It
+// writes the entries of each in the scope of that one alone, and leaves the last
+// one's scope set, so it is the last thing a transaction does.
+func RecordScoped(ctx context.Context, tx Execer, entries ...Entry) error {
+	for len(entries) > 0 {
+		first := entries[0]
+		var here, rest []Entry
+		for _, e := range entries {
+			if e.scope() == first.scope() && e.place == first.place {
+				here = append(here, e)
+			} else {
+				rest = append(rest, e)
+			}
+		}
+		if err := rls.Set(ctx, tx, first.scope(), first.place.String()); err != nil {
+			return err
+		}
+		if err := Record(ctx, tx, here...); err != nil {
+			return err
+		}
+		entries = rest
+	}
+	return nil
+}
+
+// scope is the row security setting that names the place of e.
+func (e Entry) scope() string {
+	if e.def != nil && e.def.Scope == InOrganisation {
+		return "app.org_id"
+	}
+	return "app.tenant_id"
 }
 
 func orNull(id uuid.UUID) *uuid.UUID {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/settings"
@@ -158,8 +159,10 @@ func (s *Service) Create(ctx context.Context, project uuid.UUID, name string, ki
 		if nameUsed(all, name, uuid.Nil) {
 			return ErrNameTaken
 		}
-		out, err = tx.Insert(c)
-		return err
+		if out, err = tx.Insert(c); err != nil {
+			return err
+		}
+		return tx.Record(created(project, out))
 	})
 	return out, err
 }
@@ -226,8 +229,10 @@ func (s *Service) Rename(ctx context.Context, project, id uuid.UUID, name string
 		// A component may name itself (a section that holds sections).
 		c.Fields, _ = renameRefs(c.Fields, c.Kind, old, name)
 		c.Name = name
-		out, err = tx.Update(c, c.Version)
-		return err
+		if out, err = tx.Update(c, c.Version); err != nil {
+			return err
+		}
+		return tx.Record(renamedTo(project, out))
 	})
 	return out, err
 }
@@ -404,7 +409,10 @@ func (s *Service) Delete(ctx context.Context, project, id uuid.UUID) error {
 		if !u.Unused {
 			return &InUseError{Usage: u}
 		}
-		return tx.Delete(id)
+		if err := tx.Delete(id); err != nil {
+			return err
+		}
+		return tx.Record(deleted(project, c))
 	})
 }
 
@@ -430,7 +438,10 @@ func (s *Service) RemoveNavigation(ctx context.Context, project, id uuid.UUID) e
 		if err := tx.Delete(id); err != nil {
 			return err
 		}
-		return tx.PurgeType(c.Name)
+		if err := tx.PurgeType(c.Name); err != nil {
+			return err
+		}
+		return tx.Record(deleted(project, c))
 	})
 }
 
@@ -522,8 +533,10 @@ func (s *Service) Save(ctx context.Context, project, id uuid.UUID, in SaveInput)
 				return err
 			}
 		}
-		out, err = tx.Update(c, in.Version)
-		return err
+		if out, err = tx.Update(c, in.Version); err != nil {
+			return err
+		}
+		return tx.Record(saved(project, old, out, renames)...)
 	})
 	return out, err
 }
@@ -810,8 +823,14 @@ func (s *Service) toggleField(ctx context.Context, project, id uuid.UUID, field 
 				return err
 			}
 		}
-		out, err = tx.Update(c, c.Version)
-		return err
+		if out, err = tx.Update(c, c.Version); err != nil {
+			return err
+		}
+		a := activity.FieldRestored
+		if remove {
+			a = activity.FieldDeleted
+		}
+		return tx.Record(fieldEntry(a, project, out, field))
 	})
 	return out, held, err
 }

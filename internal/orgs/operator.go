@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/users"
 )
@@ -89,6 +90,7 @@ func (t *txn) ensureOrg(slug, name string) (uuid.UUID, bool, error) {
 		}
 		return uuid.Nil, false, err
 	}
+	t.noteOrganisation(activity.OrganisationCreated, id, name)
 	return id, true, nil
 }
 
@@ -162,10 +164,18 @@ func (t *txn) makeOwner(org uuid.UUID, id auth.Identity) error {
 	if err := t.scope("app.org_id", org.String()); err != nil {
 		return err
 	}
+	had, status, err := t.target(org, pid)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
 	_, err = t.Exec(t.ctx, `insert into resonans_app.org_members (org_id, person_id, role, source) values ($1, $2, 'owner', 'operator')
 		on conflict (org_id, person_id) do update set role = 'owner', status = 'active', updated_at = now()`, org, pid)
 	if err != nil {
 		return fmt.Errorf("orgs: make owner: %w", err)
+	}
+	t.noteOrgRole(org, pid, had, OrgOwner)
+	if status == memberStatus(true) {
+		t.noteStatus(activity.OrgMemberDisabled, activity.OrgMemberEnabled, org, pid, memberStatus(false))
 	}
 	_, err = t.withdrawInvitations(org, pid)
 	return err
@@ -212,6 +222,10 @@ func (s *Store) OperatorRenameOrg(ctx context.Context, org uuid.UUID, name, slug
 		if _, err := t.Exec(t.ctx, `update resonans_app.organisations set name = $2, version = version + 1, updated_at = now() where id = $1`, org, name); err != nil {
 			return fmt.Errorf("orgs: rename: %w", err)
 		}
+		if slug == "" {
+			slug = oldSlug
+		}
+		t.noteOrganisationChange(org, oldName, oldSlug, name, slug)
 		return nil
 	})
 	return changed && err == nil, err
@@ -229,8 +243,13 @@ func (s *Store) OperatorRestoreOrg(ctx context.Context, org uuid.UUID) (bool, er
 		if deleted, err = t.orgDeleted(org); err != nil || !deleted {
 			return err
 		}
-		_, err = t.Exec(t.ctx, `update resonans_app.organisations set deleted_at = null, version = version + 1, updated_at = now() where id = $1`, org)
-		return err
+		var name string
+		if err := t.QueryRow(t.ctx, `update resonans_app.organisations set deleted_at = null, version = version + 1, updated_at = now()
+			where id = $1 returning name`, org).Scan(&name); err != nil {
+			return fmt.Errorf("orgs: restore: %w", err)
+		}
+		t.noteOrganisation(activity.OrganisationRestored, org, name)
+		return nil
 	})
 	return deleted && err == nil, err
 }
@@ -238,6 +257,7 @@ func (s *Store) OperatorRestoreOrg(ctx context.Context, org uuid.UUID) (bool, er
 // projectRow is a project as it is stored, whoever asks.
 type projectRow struct {
 	org     uuid.UUID
+	name    string
 	slug    string
 	deleted bool
 	copying bool
@@ -253,8 +273,8 @@ func (t *txn) readProject(project uuid.UUID, lock bool, also ...uuid.UUID) (proj
 		if err := t.scope("app.tenant_id", project.String()); err != nil {
 			return err
 		}
-		err := t.QueryRow(t.ctx, `select org_id, slug, deleted_at is not null, copying_from is not null from resonans_app.projects where id = $1`, project).
-			Scan(&p.org, &p.slug, &p.deleted, &p.copying)
+		err := t.QueryRow(t.ctx, `select org_id, name, slug, deleted_at is not null, copying_from is not null from resonans_app.projects where id = $1`, project).
+			Scan(&p.org, &p.name, &p.slug, &p.deleted, &p.copying)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -397,6 +417,7 @@ func (s *Store) OperatorCreateProject(ctx context.Context, org uuid.UUID, id uui
 			return err
 		}
 		created = true
+		t.noteProject(activity.ProjectCreated, org, id, name)
 		return t.insertSettings(id, siteSettings{})
 	})
 	if err == nil && created {
@@ -518,7 +539,7 @@ func (s *Store) OperatorErasePerson(ctx context.Context, issuer, sub string, las
 			} else if err != nil && !errors.Is(err, ErrNotFound) {
 				return err // not found: they left while this waited for the lock
 			}
-			if err := t.dropMember(o, pid, &Removal{}); err != nil {
+			if err := t.dropMember(o, pid, false, &Removal{}); err != nil {
 				return err
 			}
 		}
@@ -571,7 +592,7 @@ func (s *Store) OperatorRemoveMember(ctx context.Context, org uuid.UUID, issuer,
 		if err := t.guardActiveOwner(org, pid); err != nil && (!lastOwner || !errors.Is(err, errLastOwner)) {
 			return err
 		}
-		return t.dropMember(org, pid, &Removal{})
+		return t.dropMember(org, pid, false, &Removal{})
 	})
 }
 
@@ -612,11 +633,15 @@ func (s *Store) OperatorGrant(ctx context.Context, project uuid.UUID, id auth.Id
 		if err := t.addMember(org, pid, newMember{role: OrgMember, source: "operator"}); err != nil {
 			return err
 		}
-		if _, err := t.Exec(t.ctx, `insert into resonans_app.project_members (project_id, org_id, person_id, role, source)
+		var was *string
+		if err := t.QueryRow(t.ctx, `with old as (select role from resonans_app.project_members where project_id = $1 and person_id = $3)
+			insert into resonans_app.project_members (project_id, org_id, person_id, role, source)
 			values ($1, $2, $3, 'admin', 'operator')
-			on conflict (project_id, person_id) do update set role = 'admin', updated_at = now()`, project, org, pid); err != nil {
+			on conflict (project_id, person_id) do update set role = 'admin', updated_at = now()
+			returning (select role from old)`, project, org, pid).Scan(&was); err != nil {
 			return fmt.Errorf("orgs: grant: %w", err)
 		}
+		t.noteProjectRole(project, pid, was, auth.RoleAdmin.String())
 		var omStatus, pmStatus string
 		if err := t.QueryRow(t.ctx, `select (select status from resonans_app.org_members where org_id = $1 and person_id = $3),
 			(select status from resonans_app.project_members where project_id = $2 and person_id = $3)`,

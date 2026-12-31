@@ -12,9 +12,10 @@ type (
 	Count struct {
 		Count int `json:"count"`
 	}
-	// Changed is the technical names of what changed.
+	// Changed is the technical names of what changed, or none when it has no
+	// name, such as an order.
 	Changed struct {
-		Fields []string `json:"fields"`
+		Fields []string `json:"fields,omitempty"`
 	}
 	// Role is the role somebody has now.
 	Role struct {
@@ -33,7 +34,7 @@ type (
 		From string `json:"from"`
 		To   string `json:"to"`
 	}
-	// File is what kind of file it is: image, video or file.
+	// File is what kind of file it is: image, video, audio or document.
 	File struct {
 		Type string `json:"type"`
 	}
@@ -127,17 +128,14 @@ func file(name string) Definition {
 // Components, with their fields, and lists and tags. A field's entry has the
 // component as its target.
 var (
-	ComponentCreated     = named[None](component("component.created"))
-	ComponentUpdated     = named[Changed](component("component.updated"))
-	ComponentRenamed     = named[None](component("component.renamed"))
-	ComponentKindChanged = named[None](component("component.kind_changed"))
-	ComponentDeleted     = named[None](component("component.deleted"))
+	ComponentCreated = named[None](component("component.created"))
+	ComponentUpdated = named[Changed](component("component.updated"))
+	ComponentRenamed = named[None](component("component.renamed"))
+	ComponentDeleted = named[None](component("component.deleted"))
 
 	FieldAdded       = named[Field](component("field.added"))
-	FieldUpdated     = named[Field](component("field.updated"))
 	FieldRenamedTo   = named[FieldRenamed](component("field.renamed"))
 	FieldTypeChanged = named[Field](component("field.type_changed"))
-	FieldReordered   = named[None](component("field.reordered"))
 	FieldDeleted     = named[Field](component("field.deleted"))
 	FieldRestored    = named[Field](component("field.restored"))
 

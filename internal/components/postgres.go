@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/content"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/rls"
@@ -109,6 +110,11 @@ func (t *pgTx) Lock() error { return content.LockModel(t.ctx, t.tx, t.project, t
 
 // Lists implements Tx.
 func (t *pgTx) Lists() lists.Store { return lists.InTx(t.tx) }
+
+// Record implements Tx.
+func (t *pgTx) Record(entries ...activity.Entry) error {
+	return activity.Record(t.ctx, t.tx, entries...)
+}
 
 func (t *pgTx) Components() ([]schema.Component, error) {
 	rows, err := t.tx.Query(t.ctx, `select `+componentColumns+` from resonans_app.components order by created_at, name`)

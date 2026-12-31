@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 var _ Editorial = (*PostgresStore)(nil)
@@ -238,6 +240,7 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, i
 		if err := checkBase(ctx, tx, st, in.BaseVersion); err != nil {
 			return err
 		}
+		was := st.edited()
 		title, slug, body := st.current()
 		if in.Title != nil {
 			title = *in.Title
@@ -262,6 +265,10 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, tenantID, id uuid.UUID, i
 			}
 		}
 		if err := s.writeDraft(ctx, tx, st, title, slug, body, ActionSaved); err != nil {
+			return err
+		}
+		now := draftSaved(st.doc, title, slug, body)
+		if err := record(ctx, tx, now, saved(in.saves(), was, now)...); err != nil {
 			return err
 		}
 		out, err = s.editorTx(ctx, tx, id)
@@ -364,6 +371,9 @@ func (s *PostgresStore) publishTx(ctx context.Context, tx pgx.Tx, st editState, 
 	if err := keepAddress(ctx, tx, was, d); err != nil {
 		return Document{}, err
 	}
+	if err := record(ctx, tx, d, activity.DocumentPublished); err != nil {
+		return Document{}, err
+	}
 	return d, s.emit(ctx, tx, EventPublished, st.doc, d)
 }
 
@@ -397,6 +407,9 @@ func (s *PostgresStore) unpublishTx(ctx context.Context, tx pgx.Tx, st editState
 	d, err := toDraftTx(ctx, tx, st, slug, ActionUnpublished)
 	if err != nil || st.doc.Status != StatusPublished {
 		return d, err
+	}
+	if err := record(ctx, tx, d, activity.DocumentUnpublished); err != nil {
+		return Document{}, err
 	}
 	return d, s.emit(ctx, tx, EventUnpublished, st.doc, d)
 }
@@ -496,6 +509,9 @@ func (s *PostgresStore) Discard(ctx context.Context, tenantID, id uuid.UUID, bas
 		if err := recordHistory(ctx, tx, d, ActionDiscarded, st.draft.Title, st.draft.Slug, st.draft.Body, StatusChanged); err != nil {
 			return err
 		}
+		if err := record(ctx, tx, st.doc, activity.DocumentChangesDiscarded); err != nil {
+			return err
+		}
 		out, err = s.editorTx(ctx, tx, id)
 		return err
 	})
@@ -532,6 +548,10 @@ func (s *PostgresStore) RestoreVersion(ctx context.Context, tenantID, id uuid.UU
 		// The current slug stays: an old one may belong to another page now (C50).
 		_, slug, _ := st.current()
 		if err := s.writeDraft(ctx, tx, st, title, slug, body, ActionRestored); err != nil {
+			return err
+		}
+		now := draftSaved(st.doc, title, slug, body)
+		if err := record(ctx, tx, now, saved(activity.DocumentVersionRestored, st.edited(), now)...); err != nil {
 			return err
 		}
 		out, err = s.editorTx(ctx, tx, id)
@@ -682,7 +702,7 @@ func (s *PostgresStore) SetSchedule(ctx context.Context, tenantID, id uuid.UUID,
 				return err
 			}
 		}
-		return tx.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `
 			insert into resonans_app.document_schedules (tenant_id, document_id, publish_at, editor)
 			values ($1, $2, $3, $4)
 			on conflict (tenant_id, document_id) do update set
@@ -690,7 +710,10 @@ func (s *PostgresStore) SetSchedule(ctx context.Context, tenantID, id uuid.UUID,
 			  last_error = '', failed_at = null
 			returning publish_at, editor, created_at, last_error, failed_at`,
 			tenantID, id, at.UTC(), changeFrom(ctx).Editor).
-			Scan(&sc.PublishAt, &sc.Editor, &sc.CreatedAt, &sc.LastError, &sc.FailedAt)
+			Scan(&sc.PublishAt, &sc.Editor, &sc.CreatedAt, &sc.LastError, &sc.FailedAt); err != nil {
+			return fmt.Errorf("content: schedule: %w", err)
+		}
+		return record(ctx, tx, st.edited(), activity.DocumentScheduled)
 	})
 	return sc, err
 }
@@ -722,7 +745,11 @@ func (s *PostgresStore) CancelSchedule(ctx context.Context, tenantID, id uuid.UU
 		if tag.RowsAffected() == 0 {
 			return ErrNoSchedule
 		}
-		return nil
+		st, err := readState(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return record(ctx, tx, st.edited(), activity.DocumentScheduleCancelled)
 	})
 }
 
@@ -789,15 +816,27 @@ func (s *PostgresStore) runSchedule(ctx context.Context, tenant, id uuid.UUID, n
 	outcome := outcomeSkipped
 	err := s.inWriteTx(ctx, tenant, func(tx pgx.Tx) error {
 		var editor string
-		err := tx.QueryRow(ctx, `select editor from resonans_app.document_schedules
-			where document_id = $1 and failed_at is null and publish_at <= $2 for update skip locked`, id, now).Scan(&editor)
+		var planner *uuid.UUID
+		err := tx.QueryRow(ctx, `select s.editor, coalesce(
+			  (select l.person_id from resonans_app.person_legacy_users l
+			    where l.tenant_id = s.tenant_id and l.legacy_user_id::text = s.editor),
+			  (select k.created_by from resonans_app.api_keys k
+			    where k.tenant_id = s.tenant_id and 'apikey:' || k.id::text = s.editor))
+			from resonans_app.document_schedules s
+			where s.document_id = $1 and s.failed_at is null and s.publish_at <= $2 for update skip locked`, id, now).Scan(&editor, &planner)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // another process has it, or it was canceled
 		}
 		if err != nil {
 			return err
 		}
-		ctx := WithChange(ctx, Change{Editor: editor, Locales: changeFrom(ctx).Locales})
+		if planner == nil {
+			// Not an earlier user id, nor a key: it is the person's own.
+			if person, err := uuid.Parse(editor); err == nil {
+				planner = &person
+			}
+		}
+		ctx := scheduled(ctx, editor, planner)
 		st, err := loadState(ctx, tx, id)
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrDeleted) {
 			_, err = tx.Exec(ctx, `delete from resonans_app.document_schedules where document_id = $1`, id)

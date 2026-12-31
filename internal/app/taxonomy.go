@@ -41,8 +41,10 @@ func taxonomy(pool *pgxpool.Pool, docs content.Store, files media.Store, comps *
 	}
 	tagStore.SetActivity(log)
 	listStore := lists.NewMemoryStore()
+	listStore.SetActivity(log)
 	if mem, ok := comps.Store.(*components.MemoryStore); ok {
 		mem.SetLists(listStore)
+		mem.SetActivity(log)
 	}
 	return &lists.Service{Store: listStore, Usage: components.ListUsage{Service: comps}, Logger: logger},
 		&tags.Service{Store: tagStore, Logger: logger}

@@ -7,6 +7,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // A change of folders takes the project's model lock alone, and a write of a
@@ -136,8 +138,10 @@ func (s *PostgresStore) CreateFolder(ctx context.Context, tenantID uuid.UUID, na
 			values ($1, $2, $3, $4) returning id`, tenantID, parent, name, path).Scan(&id); err != nil {
 			return fmt.Errorf("content: create folder: %w", err)
 		}
-		out, err = readFolder(ctx, tx, id)
-		return err
+		if out, err = readFolder(ctx, tx, id); err != nil {
+			return err
+		}
+		return activity.Record(ctx, tx, folderEntry(activity.FolderCreated, tenantID, out))
 	})
 	return out, err
 }
@@ -150,10 +154,11 @@ func (s *PostgresStore) RenameFolder(ctx context.Context, tenantID, id uuid.UUID
 	}
 	var out Folder
 	err = s.inFolderTx(ctx, tenantID, func(tx pgx.Tx) error {
-		old, err := s.folders(ctx, tx).byID(id)
+		was, err := readFolder(ctx, tx, id)
 		if err != nil {
 			return err
 		}
+		old := was.Path
 		above, _ := SplitSlug(old)
 		path := joinSlug(above, part)
 		if err := pathFree(ctx, tx, id, path); err != nil {
@@ -178,8 +183,10 @@ func (s *PostgresStore) RenameFolder(ctx context.Context, tenantID, id uuid.UUID
 				return err
 			}
 		}
-		out, err = readFolder(ctx, tx, id)
-		return err
+		if out, err = readFolder(ctx, tx, id); err != nil || out.Name == was.Name {
+			return err
+		}
+		return activity.Record(ctx, tx, folderEntry(activity.FolderRenamed, tenantID, out))
 	})
 	return out, mapSlugViolation(err)
 }
@@ -281,7 +288,7 @@ func (s *PostgresStore) DeleteFolder(ctx context.Context, tenantID, id uuid.UUID
 		if _, err := tx.Exec(ctx, `delete from resonans_app.document_folders where id = $1`, id); err != nil {
 			return fmt.Errorf("content: delete folder: %w", err)
 		}
-		return nil
+		return activity.Record(ctx, tx, folderEntry(activity.FolderDeleted, tenantID, f))
 	})
 }
 

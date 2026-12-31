@@ -3,6 +3,7 @@ package tags
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -21,7 +22,7 @@ func activityContract(t *testing.T, s *Service, docs content.Store, rows func(pr
 	seen := 0
 	expect := func(what string, want ...activity.Row) {
 		t.Helper()
-		got := rows(project)
+		got := slices.DeleteFunc(rows(project), func(r activity.Row) bool { return r.TargetType != "tag" })
 		if len(got) != seen+len(want) {
 			t.Fatalf("%s: %d new entries, want %d (%+v)", what, len(got)-seen, len(want), got[seen:])
 		}

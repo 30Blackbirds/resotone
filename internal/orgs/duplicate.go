@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/jobs"
 )
@@ -185,19 +186,33 @@ func (t *txn) copyingProgress(ps ...*Project) error {
 }
 
 // FinishCopy opens the new project of a copy that is done (jobs.Handler.Finish).
+// Only now is it told of in Activity, by whoever asked for it: a copy that
+// fails leaves no project.
 func (s *Store) FinishCopy(ctx context.Context, tx pgx.Tx, j jobs.Job) error {
 	t := &txn{Tx: tx, ctx: ctx}
 	if err := t.scope("app.tenant_id", j.TargetID.String()); err != nil {
 		return err
 	}
-	tag, err := t.Exec(ctx, `update resonans_app.projects set copying_from = null, updated_at = now() where id = $1 and copying_from = $2`, j.TargetID, j.TenantID)
+	var org uuid.UUID
+	var name, source string
+	err := t.QueryRow(ctx, `update resonans_app.projects set copying_from = null, updated_at = now()
+		where id = $1 and copying_from = $2 returning org_id, name`, j.TargetID, j.TenantID).Scan(&org, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("orgs: open the copy: %w", ErrNotFound)
+	}
 	if err != nil {
 		return fmt.Errorf("orgs: open the copy: %w", err)
 	}
-	if tag.RowsAffected() != 1 {
-		return fmt.Errorf("orgs: open the copy: %w", ErrNotFound)
+	if err := t.scope("app.tenant_id", j.TenantID.String()); err != nil {
+		return err
 	}
-	return nil
+	if err := t.QueryRow(ctx, `select name from resonans_app.projects where id = $1`, j.TenantID).Scan(&source); err != nil {
+		return fmt.Errorf("orgs: read the project that was copied: %w", err)
+	}
+	t.by = &activity.Actor{Kind: activity.ByPerson, Person: j.RequestedBy}
+	t.note(activity.ProjectDuplicated.In(j.TenantID, j.TenantID, source, activity.None{}))
+	t.noteProject(activity.ProjectCreated, org, *j.TargetID, name)
+	return t.record()
 }
 
 // UndoCopy takes away what an attempt at a copy made (jobs.Handler.Undo): the

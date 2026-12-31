@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/30blackbirds/resotone/internal/activity"
 	"github.com/30blackbirds/resotone/internal/query"
 )
 
@@ -32,6 +33,7 @@ type MemoryStore struct {
 	now       func() time.Time
 	newUUID   func() uuid.UUID
 	outbox    func(context.Context, Event) // nil = changes are not reported
+	log       *activity.MemoryStore        // nil = changes write no entry
 	// knownTag answers whether a tenant has a tag: the memory twin of the
 	// Postgres trigger. nil accepts every well-formed tag.
 	knownTag func(tenantID uuid.UUID, name string) bool
@@ -273,6 +275,7 @@ func (s *MemoryStore) Create(ctx context.Context, tenantID uuid.UUID, in CreateI
 	}
 	s.byID[d.ID] = d
 	s.mhistory(ctx, d, ActionCreated, d.Title, d.Slug, d.Body, d.Status)
+	s.mrecord(ctx, d, in.created())
 	if in.SavedDraft {
 		s.emit(ctx, EventDraftSaved, d, d)
 	}
@@ -319,6 +322,7 @@ func (s *MemoryStore) Update(ctx context.Context, tenantID, id uuid.UUID, in Upd
 	d.Version++
 	d.UpdatedAt = s.now().UTC()
 	s.byID[id] = d
+	s.mrecord(ctx, d, in.updated(was, d)...)
 	if d.Status == StatusPublished {
 		s.mhistory(ctx, d, ActionPublished, d.Title, d.Slug, d.Body, d.Status)
 		s.emit(ctx, EventPublished, was, d)
@@ -405,6 +409,7 @@ func (s *MemoryStore) softDelete(ctx context.Context, tenantID, id uuid.UUID, dr
 	d.DeletedAt = &now
 	d.UpdatedAt = now
 	s.byID[id] = d
+	s.mrecord(ctx, s.saved(ctx, d), activity.DocumentDeleted)
 	if d.Status == StatusPublished {
 		s.emit(ctx, EventDeleted, d, d)
 	}
@@ -454,12 +459,13 @@ func (s *MemoryStore) Restore(ctx context.Context, tenantID, id uuid.UUID, slug 
 		s.byID[id] = st.doc
 	}
 	delete(s.schedules, id)
+	s.mrecord(ctx, st.doc, activity.DocumentRestored)
 	return readDoc(ctx, st.doc), nil
 }
 
 // Purge implements Store. Comments live in a store of their own here, reached
 // only through a document that exists.
-func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) error {
+func (s *MemoryStore) Purge(ctx context.Context, tenantID, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, ok := s.byID[id]
@@ -469,6 +475,7 @@ func (s *MemoryStore) Purge(_ context.Context, tenantID, id uuid.UUID) error {
 	if d.DeletedAt == nil {
 		return ErrNotDeleted
 	}
+	s.mrecord(ctx, s.saved(ctx, d), activity.DocumentPurged)
 	s.mpurge(id)
 	return nil
 }

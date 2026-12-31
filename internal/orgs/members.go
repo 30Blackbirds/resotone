@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // Member is one member of an organisation, as an admin sees them.
@@ -258,6 +260,7 @@ func (t *txn) addMember(org, person uuid.UUID, m newMember) error {
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
+	t.noteOrgRole(org, person, OrgNone, m.role)
 	_, err = t.withdrawInvitations(org, person)
 	return err
 }
@@ -343,6 +346,7 @@ func (s *Store) SetMemberRole(ctx context.Context, caller, org, person uuid.UUID
 				where org_id = $1 and person_id = $2`, org, person, r.String(), caller); err != nil {
 				return fmt.Errorf("orgs: set role: %w", err)
 			}
+			t.noteOrgRole(org, person, cur, r)
 		}
 		out, err = t.member(org, person)
 		return err
@@ -378,6 +382,7 @@ func (s *Store) SetMemberDisabled(ctx context.Context, caller, org, person uuid.
 				where org_id = $1 and person_id = $2`, org, person, want, caller); err != nil {
 				return fmt.Errorf("orgs: set status: %w", err)
 			}
+			t.noteStatus(activity.OrgMemberDisabled, activity.OrgMemberEnabled, org, person, want)
 		}
 		out, err = t.member(org, person)
 		return err
@@ -397,22 +402,35 @@ type Removal struct {
 }
 
 // dropMember removes a person from an organisation, whose lock and scope the
-// caller holds, and withdraws its open invitations to them. The project
-// memberships go with the organisation membership: the foreign key cascades, so
-// no project role can outlive it.
-func (t *txn) dropMember(org, person uuid.UUID, out *Removal) error {
-	if err := t.QueryRow(t.ctx, `select count(*) from resonans_app.project_members where org_id = $1 and person_id = $2`,
-		org, person).Scan(&out.ProjectsRemoved); err != nil {
-		return fmt.Errorf("orgs: count project roles: %w", err)
+// caller holds, and withdraws its open invitations to them; themselves is
+// whether they leave of their own accord. The project memberships go with the
+// organisation membership: the foreign key cascades, so no project role can
+// outlive it.
+func (t *txn) dropMember(org, person uuid.UUID, themselves bool, out *Removal) error {
+	projects, err := t.idsWhere(`select project_id from resonans_app.project_members where org_id = $1 and person_id = $2 order by project_id`, org, person)
+	if err != nil {
+		return err
 	}
-	var err error
+	out.ProjectsRemoved = len(projects)
 	if out.InvitationsWithdrawn, err = t.withdrawInvitations(org, person); err != nil {
 		return err
 	}
-	if _, err := t.Exec(t.ctx, `delete from resonans_app.org_members where org_id = $1 and person_id = $2`, org, person); err != nil {
+	tag, err := t.Exec(t.ctx, `delete from resonans_app.org_members where org_id = $1 and person_id = $2`, org, person)
+	if err != nil {
 		return fmt.Errorf("orgs: remove member: %w", err)
 	}
 	out.MembershipRemoved = true
+	if tag.RowsAffected() == 0 {
+		return nil // they left while this waited for the lock
+	}
+	a := activity.OrgMemberRemoved
+	if themselves {
+		a = activity.OrgMemberLeft
+	}
+	t.note(a.In(org, person, activity.None{}))
+	for _, p := range projects {
+		t.noteProjectLeft(p, person, themselves)
+	}
 	return nil
 }
 
@@ -490,7 +508,7 @@ func (s *Store) RemoveMember(ctx context.Context, caller, org, person uuid.UUID,
 				return err
 			}
 		}
-		if err := t.dropMember(org, person, &out); err != nil {
+		if err := t.dropMember(org, person, caller == person, &out); err != nil {
 			return err
 		}
 		if erase {

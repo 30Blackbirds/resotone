@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // pageStateTx reads what decides whether d may be published. types are the
@@ -70,14 +72,16 @@ func (s *PostgresStore) SendForReview(ctx context.Context, tenantID, id uuid.UUI
 		if !st.pending() {
 			return ErrNothingToReview
 		}
-		_, err := tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			insert into resonans_app.document_reviews (tenant_id, document_id, state, sent_by, asked, message)
 			values ($1, $2, 'in_review', $3, $4, $5)
 			on conflict (tenant_id, document_id) do update set
 			  state = excluded.state, sent_by = excluded.sent_by, sent_at = now(), asked = excluded.asked,
 			  message = excluded.message, revision = null, answered_by = null, answered_at = null, comment_id = null`,
-			tenantID, id, in.By, in.Asked, in.Message)
-		return err
+			tenantID, id, in.By, in.Asked, in.Message); err != nil {
+			return err
+		}
+		return record(ctx, tx, st.edited(), activity.ReviewSent)
 	})
 }
 
@@ -99,11 +103,13 @@ func (s *PostgresStore) AnswerReview(ctx context.Context, tenantID, id uuid.UUID
 			}
 			r.CommentID = &comment
 		}
-		_, err = tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			update resonans_app.document_reviews set
 			  state = $2, revision = $3, answered_by = $4, answered_at = now(), comment_id = $5
-			where document_id = $1`, id, r.State, r.revision, r.AnsweredBy, r.CommentID)
-		return err
+			where document_id = $1`, id, r.State, r.revision, r.AnsweredBy, r.CommentID); err != nil {
+			return err
+		}
+		return record(ctx, tx, st.edited(), in.answers())
 	})
 }
 

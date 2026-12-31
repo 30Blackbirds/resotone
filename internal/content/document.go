@@ -302,6 +302,9 @@ type CreateInput struct {
 	// global's is (US-R155): that is a saved draft, and is reported as one. It
 	// is the caller's, never input.
 	SavedDraft bool `json:"-"`
+	// Copy says the document is a copy of another. It is the caller's, never
+	// input.
+	Copy bool `json:"-"`
 }
 
 // Validate checks required fields and normalises the body to non-nil JSON.

@@ -28,7 +28,7 @@ func TestNewWebhookService(t *testing.T) {
 	withSecret := webhooks.Input{Name: "n", URL: "https://hooks.example.org/x", Events: []string{webhooks.EventPublished}, Secret: &secret}
 
 	t.Run("without a key a secret is refused, not stored readable", func(t *testing.T) {
-		svc, _, err := newWebhookService("", nil, content.NewMemoryStore(), nil, schema.Static{R: registry}, logger)
+		svc, _, err := newWebhookService("", nil, content.NewMemoryStore(), nil, schema.Static{R: registry}, nil, logger)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,7 +41,7 @@ func TestNewWebhookService(t *testing.T) {
 	})
 
 	t.Run("with a key a secret is stored, and content types come from the registry", func(t *testing.T) {
-		svc, _, err := newWebhookService(strings.Repeat("k", webhooks.MinKeyLen), nil, content.NewMemoryStore(), nil, schema.Static{R: registry}, logger)
+		svc, _, err := newWebhookService(strings.Repeat("k", webhooks.MinKeyLen), nil, content.NewMemoryStore(), nil, schema.Static{R: registry}, nil, logger)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +62,7 @@ func TestNewWebhookService(t *testing.T) {
 	})
 
 	t.Run("a short key is an error naming the variable, not the value", func(t *testing.T) {
-		_, _, err := newWebhookService("too-short-key", nil, content.NewMemoryStore(), nil, schema.Static{R: registry}, logger)
+		_, _, err := newWebhookService("too-short-key", nil, content.NewMemoryStore(), nil, schema.Static{R: registry}, nil, logger)
 		if err == nil || !strings.Contains(err.Error(), "RESONANS_WEBHOOK_KEY") || strings.Contains(err.Error(), "too-short-key") {
 			t.Fatalf("err = %v", err)
 		}
@@ -70,7 +70,7 @@ func TestNewWebhookService(t *testing.T) {
 
 	t.Run("the content store reports its changes to the queue", func(t *testing.T) {
 		docs := content.NewMemoryStore()
-		svc, _, err := newWebhookService("", nil, docs, nil, schema.Static{R: registry}, logger)
+		svc, _, err := newWebhookService("", nil, docs, nil, schema.Static{R: registry}, nil, logger)
 		if err != nil {
 			t.Fatal(err)
 		}

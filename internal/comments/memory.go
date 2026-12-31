@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/30blackbirds/resotone/internal/activity"
 )
 
 // MemoryStore is the in-memory Store for tests and dev.
@@ -17,6 +19,8 @@ type MemoryStore struct {
 	seq    int
 	now    func() time.Time
 	binned func(ctx context.Context, tenant, documentID uuid.UUID) bool
+	log    *activity.MemoryStore // nil = changes write no entry
+	title  func(ctx context.Context, tenant, documentID uuid.UUID) string
 }
 
 type memRow struct {
@@ -76,7 +80,16 @@ func (m *MemoryStore) Get(_ context.Context, tenant, id uuid.UUID) (Comment, err
 }
 
 // Add implements Store.
-func (m *MemoryStore) Add(_ context.Context, tenant uuid.UUID, in New) (Comment, error) {
+func (m *MemoryStore) Add(ctx context.Context, tenant uuid.UUID, in New) (Comment, error) {
+	c, err := m.AddTx(ctx, nil, tenant, in)
+	if err == nil {
+		m.record(ctx, tenant, added(c), c.DocumentID, c.ID)
+	}
+	return c, err
+}
+
+// AddTx implements Store: there is no transaction to share.
+func (m *MemoryStore) AddTx(_ context.Context, _ pgx.Tx, tenant uuid.UUID, in New) (Comment, error) {
 	var err error
 	if in.Text, in.Mentions, err = normalize(in.Text, in.Mentions); err != nil {
 		return Comment{}, err
@@ -104,30 +117,29 @@ func (m *MemoryStore) Add(_ context.Context, tenant uuid.UUID, in New) (Comment,
 	return clone(c), nil
 }
 
-// AddTx implements Store: there is no transaction to share.
-func (m *MemoryStore) AddTx(ctx context.Context, _ pgx.Tx, tenant uuid.UUID, in New) (Comment, error) {
-	return m.Add(ctx, tenant, in)
-}
-
 // SetResolved implements Store.
-func (m *MemoryStore) SetResolved(_ context.Context, tenant, id uuid.UUID, resolved bool, by string) (Comment, error) {
+func (m *MemoryStore) SetResolved(ctx context.Context, tenant, id uuid.UUID, resolved bool, by string) (Comment, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.get(tenant, id)
 	if !ok {
 		return Comment{}, ErrNotFound
 	}
+	was := r.ResolvedAt != nil
 	r.ResolvedAt, r.ResolvedBy = nil, ""
 	if resolved {
 		t := m.now().UTC()
 		r.ResolvedAt, r.ResolvedBy = &t, by
 	}
 	m.rows[id] = r
+	if was != resolved {
+		m.record(ctx, tenant, resolves(resolved), r.DocumentID, id)
+	}
 	return clone(r.Comment), nil
 }
 
 // Edit implements Store.
-func (m *MemoryStore) Edit(_ context.Context, tenant, id uuid.UUID, in Edit) (Comment, error) {
+func (m *MemoryStore) Edit(ctx context.Context, tenant, id uuid.UUID, in Edit) (Comment, error) {
 	text, mentions, err := normalize(in.Text, in.Mentions)
 	if err != nil {
 		return Comment{}, err
@@ -142,19 +154,24 @@ func (m *MemoryStore) Edit(_ context.Context, tenant, id uuid.UUID, in Edit) (Co
 		t := m.now().UTC()
 		r.EditedAt = &t
 	}
+	same := r.Text == text && slices.Equal(r.Mentions, mentions)
 	r.Text, r.Mentions = text, mentions
 	m.rows[id] = r
+	if !same {
+		m.record(ctx, tenant, activity.CommentEdited, r.DocumentID, id)
+	}
 	return clone(r.Comment), nil
 }
 
 // Delete implements Store.
-func (m *MemoryStore) Delete(_ context.Context, tenant, id uuid.UUID) error {
+func (m *MemoryStore) Delete(ctx context.Context, tenant, id uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.get(tenant, id)
 	if !ok || r.DeletedAt != nil {
 		return ErrNotFound
 	}
+	defer m.record(ctx, tenant, activity.CommentDeleted, r.DocumentID, id)
 	if m.hasReplies(id) {
 		t := m.now().UTC()
 		r.Text, r.Author, r.Mentions, r.ResolvedBy, r.DeletedAt = "", "", nil, "", &t
