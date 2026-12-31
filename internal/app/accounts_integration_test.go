@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/30blackbirds/resotone/internal/accounts"
 	"github.com/30blackbirds/resotone/internal/config"
 	"github.com/30blackbirds/resotone/internal/e2efake"
 	"github.com/30blackbirds/resotone/internal/mail"
@@ -72,11 +76,14 @@ func TestRunWithAccountsOnly(t *testing.T) {
 
 // Without a mail server the accounts still work for invitations by link, and
 // the config says mail is off, and that only the operator makes organisations.
+// An account signs in with its password as ever (US-R381 AC-1).
 func TestRunWithAccountsWithoutMail(t *testing.T) {
 	ctx := context.Background()
 	base, _ := devEnv(t)
-	_, scopedDSN := testpg.PoolDSN(t)
+	pool, scopedDSN := testpg.PoolDSN(t)
 	t.Setenv("DATABASE_URL", scopedDSN)
+	t.Setenv("RESONANS_DEV_AUTH", "")
+	t.Setenv("RESONANS_SMTP_HOST", "")
 	t.Setenv("PUBLIC_URL", base)
 	t.Setenv("RESONANS_ORG_CREATION", "operator")
 	stop := start(t, ctx, base)
@@ -86,9 +93,42 @@ func TestRunWithAccountsWithoutMail(t *testing.T) {
 		!strings.Contains(body, `"organisationCreation":false`) {
 		t.Errorf("config = %d %s", code, body)
 	}
+
+	const password = "correct horse battery"
+	now := time.Now()
+	if err := accounts.NewPostgresStore(pool).CreateAccount(ctx, accounts.Account{
+		ID: uuid.New(), Name: majaPerson.Name, Email: majaPerson.Email, PasswordHash: accounts.HashPassword(password), ConfirmedAt: &now,
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	signIn := func(password string) (int, string) {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{"email": majaPerson.Email, "password": password})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.Post(base+"/api/v1/auth/sign-in", "application/json", bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out struct{ Token string }
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out.Token
+	}
+	if code, token := signIn("another long password"); code != http.StatusUnauthorized || token != "" {
+		t.Errorf("a wrong password = %d", code)
+	}
+	code, token := signIn(password)
+	if code != http.StatusOK || token == "" {
+		t.Fatalf("sign in = %d", code)
+	}
+	if code, body := fetch(t, http.MethodGet, base+"/api/v1/me", map[string]string{"Authorization": "Bearer " + token}); code != http.StatusOK || !strings.Contains(body, majaPerson.Name) {
+		t.Errorf("signed in, me = %d %s", code, body)
+	}
 }
 
-// US-R380 AC-3 and US-R381 AC-1: the start says whether mail can be sent and
+// US-R380 AC-3 and US-R381 AC-6: the start says whether mail can be sent and
 // through which server, and never the user or the password.
 func TestTheStartSaysWhetherMailIsOn(t *testing.T) {
 	ctx := context.Background()
