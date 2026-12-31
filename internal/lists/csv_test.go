@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/30blackbirds/resotone/internal/csvfile"
 )
 
 func TestParseCSV(t *testing.T) {
@@ -112,7 +114,7 @@ func TestWriteCSVEscapesFormulasAndRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
-	if lines[0] != byteOrderMark+"value,da,en" || len(lines) != 5 {
+	if lines[0] != csvfile.ByteOrderMark+"value,da,en" || len(lines) != 5 {
 		t.Fatalf("csv = %q", buf.String())
 	}
 	for _, l := range lines[1:] {
@@ -132,7 +134,7 @@ func TestWriteCSVEscapesFormulasAndRoundTrips(t *testing.T) {
 	}
 	// An empty list is only the header.
 	buf.Reset()
-	if err := WriteCSV(&buf, nil, []string{"da"}); err != nil || buf.String() != byteOrderMark+"value,da\n" {
+	if err := WriteCSV(&buf, nil, []string{"da"}); err != nil || buf.String() != csvfile.ByteOrderMark+"value,da\n" {
 		t.Fatalf("empty export = %q, %v", buf.String(), err)
 	}
 }
