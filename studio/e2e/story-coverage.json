@@ -24,6 +24,7 @@
       "US-R367 @AC-1", "US-R367 @AC-4", "US-R367 @AC-7", "US-R367 @AC-8", "US-R375 @AC-5"
     ],
     "Comments": ["US-R128 @AC-1", "US-R128 @AC-3", "US-R128 @AC-5", "US-R128 @AC-6", "US-R128 @AC-13"],
+    "Activity": ["US-R340 @AC-1", "US-R340 @AC-3", "US-R342 @AC-1", "US-R342 @AC-3", "US-R342 @AC-7", "US-R343 @AC-1", "US-R344 @AC-1", "US-R344 @AC-2", "US-R344 @AC-3", "US-R344 @AC-7"],
     "Review and approval": ["US-R165 @AC-2", "US-R165 @AC-3", "US-R165 @AC-4", "US-R166 @AC-4", "US-R168 @AC-3", "US-R168 @AC-5"],
     "Folders and addresses": ["US-R110 @AC-3", "US-R110 @AC-12", "US-R110 @AC-13", "US-R123 @AC-10", "US-R126 @AC-2", "US-R126 @AC-3"],
     "Uploading a file": [
@@ -31,7 +32,7 @@
       "US-R273 @AC-7", "US-R275 @AC-1", "US-R275 @AC-2", "US-R276 @AC-2", "US-R276 @AC-3", "US-R290 @AC-2", "US-R290 @AC-4"
     ],
     "Roles and access": [
-      "US-R008..US-R009", "US-R035 @AC-1", "US-R035 @AC-9", "US-R031 @AC-5", "US-R031 @AC-7", "US-R043 @AC-13", "US-R130 @AC-9", "US-R131 @AC-6", "US-R134 @AC-7",
+      "US-R008..US-R009", "US-R035 @AC-1", "US-R035 @AC-9", "US-R031 @AC-5", "US-R031 @AC-7", "US-R043 @AC-12", "US-R130 @AC-9", "US-R131 @AC-6", "US-R134 @AC-7",
       "US-R150 @AC-9", "US-R155 @AC-3", "US-R289 @AC-5", "US-R292 @AC-1", "US-R292 @AC-2"
     ],
     "Keys for the delivery API": [

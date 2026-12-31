@@ -118,6 +118,14 @@ describe('browsing (US-R250, US-R258)', () => {
     w.unmount()
   })
 
+  it('opens the list it was given, or the first when that one is gone (US-R343 AC-2)', async () => {
+    for (const [first, label] of [[other.name, other.label], ['gone', list.label]] as const) {
+      const w = await show({ first })
+      expect(w.get('.lo__item--on').text()).toContain(label)
+      w.unmount()
+    }
+  })
+
   it('US-R250 AC-4: has the button for a new value under the table, for those who may use it', async () => {
     const w = await show()
     expect(buttons(document, 'Add value')).toHaveLength(1)

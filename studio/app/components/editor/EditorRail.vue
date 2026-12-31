@@ -24,6 +24,8 @@ const props = defineProps<{
   commentRights: CommentRights
   /** The comment the page was opened for. */
   showComment?: { id: string }
+  /** The time the page was opened for, from Activity. */
+  showVersion?: { at: string }
   /** The version the page is compared with now. */
   compared?: number
 }>()
@@ -59,7 +61,7 @@ const heading = computed(() => {
         <EditorCommentsPanel v-if="tab === 'comments'" :document-id="doc.id" :component-key="componentKey" :component-name="componentName" :rights="commentRights" :show="showComment" :sent-back="doc.review?.commentId" />
       </GTTabPanel>
       <GTTabPanel id="history">
-        <EditorHistoryPanel v-if="tab === 'history'" :document-id="doc.id" :version="doc.version" :status="doc.status" :can-edit="canEdit" :members="members" comparable :compared="compared" @restore="(v: number) => emit('restore', v)" @compare="(v: number) => emit('compare', v)" />
+        <EditorHistoryPanel v-if="tab === 'history'" :document-id="doc.id" :version="doc.version" :status="doc.status" :can-edit="canEdit" :members="members" comparable :compared="compared" :shown="showVersion" @restore="(v: number) => emit('restore', v)" @compare="(v: number) => emit('compare', v)" />
       </GTTabPanel>
       <GTTabPanel v-if="!reviewer" id="json">
         <EditorJsonPanel v-if="tab === 'json'" :document-id="doc.id" :slug="doc.slug" :locale="locale" :version="doc.version" />

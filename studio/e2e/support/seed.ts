@@ -129,7 +129,9 @@ export const seed = {
     call<{ token: string }>(inst, 'POST', 'preview-token', { type, slug: pageSlug }, s, p),
 
   buildHook: (inst: Installation, s: Session, p: Project, name: string, url: string) =>
-    call(inst, 'POST', 'webhooks', { name, url, enabled: true, events: ['published'], contentTypes: [], bodyMode: 'empty' }, s, p),
+    call<{ id: string }>(inst, 'POST', 'webhooks', { name, url, enabled: true, events: ['published'], contentTypes: [], bodyMode: 'empty' }, s, p),
+
+  runWebhook: (inst: Installation, s: Session, p: Project, id: string) => call(inst, 'POST', `webhooks/${id}/run`, {}, s, p),
 
   /** The addresses the editor can show the site from. */
   previewAddresses: (inst: Installation, s: Session, p: Project, addresses: { name: string; url: string }[]) =>

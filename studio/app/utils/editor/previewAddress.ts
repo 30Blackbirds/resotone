@@ -42,6 +42,13 @@ export function fillAddress(url: string, v: { path: string; type: string; slug: 
     .replaceAll('{token}', encodeURIComponent(v.token))
 }
 
+/** The site an address is of, without the page and the token: its front page,
+ *  as visitors see it. Nothing when the address is no web address. */
+export function siteOf(url?: string): { host: string; href: string } | null {
+  const site = URL.parse(url ?? '')
+  return site && /^https?:$/.test(site.protocol) ? { host: site.host, href: `${site.origin}/` } : null
+}
+
 /** Whether the address can show one page and not another. */
 export const namesPage = (url: string) => /\{(path|slug)\}/.test(url)
 

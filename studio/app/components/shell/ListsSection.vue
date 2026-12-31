@@ -6,11 +6,12 @@
 import ListsOverlay from '~/components/taxonomy/ListsOverlay.vue'
 import { atLeast } from '~/utils/workspace'
 
+const route = useRoute()
 const ws = useWorkspace()
 const { locale } = useT()
 const canEdit = computed(() => !ws.role.value || atLeast(ws.role.value, 'admin'))
 </script>
 
 <template>
-  <ListsOverlay :can-edit="canEdit" :heading="false" :locale="locale" />
+  <ListsOverlay :can-edit="canEdit" :heading="false" :locale="locale" :first="String(route.query.tab ?? '')" />
 </template>

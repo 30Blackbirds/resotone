@@ -1181,7 +1181,7 @@ Scenario: Draft is saved, publish is blocked
 
 ### US-R250 - Browse the project's lists
 As a developer, I want to see all the project's lists and their entries, so that I know what editors can pick.
-- Menu bar › **Lists** opens an overlay; it is also reachable from ⌘K (Unit). From Activity it comes with Activity (M11).
+- Menu bar › **Lists** opens an overlay; it is also reachable from ⌘K and from Activity › This project (Unit).
 - The left side shows each list's label with its number of values (Unit).
 - Selecting one shows its label and technical name, **Import CSV** and **Export CSV**, and a table with **Value** and **Name (<language>)** for each language of the project (Unit). A missing name says "No name". Names in a language the project no longer has are kept and not shown. Decided.
 - Under the table: **Add value** and "Used by" with a line for each field (US-R258) (Unit).

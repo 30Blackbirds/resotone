@@ -501,7 +501,7 @@ Scenario: Already a member
 As a project Admin, I want to export everything in the project, so that I have my own copy.
 - Project settings > Danger zone > **Export** says "All documents, components, lists and media as one archive" (Unit). Decided: seen and used by the Admins of the project only.
 - Pressing **Export** says "Export started"; the work runs in the background, and a progress line shows it, also to the person who comes back later (Unit, Integration, E2E).
-- When ready, the Admin gets a download of the archive in Studio, with its size and the day it is deleted (Unit, E2E). Decided: no mail is sent. The download in Activity waits for M11.
+- When ready, the Admin gets a download of the archive in Studio, with its size and the day it is deleted (Unit, E2E). Decided: no mail is sent. The row in Activity opens this page, where the download is.
 - The archive holds documents with their draft and all versions, components, lists, tags, folders, global settings, navigations, languages and media with their details and files (Integration). Decided: one zip of JSON files in a documented form with a version (`docs/project-export.md`). It cannot be imported yet; import is M13.
 - The archive contains no API keys, webhooks, preview addresses, secrets or password data, and no comments, names, email addresses or ids of people (Unit, Integration). Decided: every field in it is chosen by name.
 - A media file that the storage does not have is listed in the archive and does not stop the export (Integration). Decided.
@@ -783,8 +783,8 @@ Scenario: Service is down
 
 ### US-R334 - Handle a failed webhook
 As an Admin or developer, I want to see a failed call and retry it, so that the site does not stay out of date unnoticed.
-- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (E2E, Integration). Built in the API: the row has the status for Developers and Admins, and the pages the call told of, at most 20, with how many there were. The row in Studio comes with the Activity screen.
-- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (E2E). Built in the API; until the screen has it **Retry** is under **More** on the webhook.
+- A failed call (any non-2xx answer, timeout or connection error) writes an Activity row "Build hook <name> failed with <status> after publishing <page>" with a coral alert; a click opens Project settings > Webhooks (Unit, Integration). The row has the status for Developers and Admins, and the pages the call told of, at most 20, with how many there were.
+- Activity > Waiting shows "Build hook failed" with service, status, time and **Retry** (Unit, Integration, and E2E with US-R344). **Retry** is also under **More** on the webhook.
 - **Retry** sends the last call again, with the same id, and says "Build hook sent again" (Unit, API).
 - A successful retry clears the item in Waiting and turns the Last call lamp green (Integration). Built in the API. **Run now**, disabling, deleting and a new address clear it too.
 - A retry that fails again adds a new row to the feed and keeps the item in Waiting (Integration). Built in the API.
@@ -906,11 +906,11 @@ Scenario: Revoke
 ### US-R340 - Read what happened in the project
 As a project member, I want a feed of what changed and who did it, so that I know the state of the project.
 - Menu bar > **Activity** (and ⌘K > Activity) opens the overlay on **What happened** (E2E).
-- The header shows "Activity", the project name and domain, and **Open site** (E2E). [CLARIFY: target of **Open site**; assumed the production site address. Where is it stored (project settings has no site address; New project has Site URL)?]
-- Events are grouped by day, newest first. Each shows who (initials), what, the thing, the page's status lamp where there is one, and the time (E2E).
-- Event texts: "published", "changed the hero on", "commented on", "uploaded 4 images to", "added the field genre to", "added 2 entries to the list", "invited", "created the API key", "added the webhook", "changed the role of ... to" (E2E).
-- A failed webhook shows with a coral alert instead of initials (E2E).
-- Nothing matching shows "Nothing here" (E2E).
+- The header shows "Activity", the project's name, the domain of its first preview address, and **Open site**, which opens the front page of that address in a new tab. Without a preview address there is neither (Unit). Decided.
+- Events are grouped by day, newest first. Each shows who (initials), what, the thing in bold, the page's status lamp when the row is about the page, and the time on the clock of the project's time zone, or of one's own when the project has none (E2E, Unit).
+- Event texts: "published", "changed the hero on", "commented on", "uploaded 4 images to", "added the field genre to", "added 2 entries to the list", "invited", "created the API key", "added the webhook", "changed the role of ... to". Every action the server writes has a sentence in English and in Danish (Unit).
+- A failed webhook shows with a coral alert instead of initials (Unit).
+- Nothing matching shows "Nothing here" (Unit).
 - Every role in the project can read Activity, and a row follows its page: whoever may not open the page a row is about does not get the row, in the feed, the filters and the counts (API). Decided: pages, comments, media, components, lists, tags and the settings everyone may read are for every role; API keys and webhooks are for Developers and Admins; members, roles, export and duplicate are for Admins. A Publisher sees that a webhook was run or failed, and not its status number.
 - The feed shows events of this project only (API, RLS).
 - One person's saves of a page in a row are one row with a number, and so are files uploaded within ten minutes of each other (Unit, Integration, API). Two such rows can meet where one page of the feed ends.
@@ -923,7 +923,7 @@ As a project member, I want a feed of what changed and who did it, so that I kno
 Scenario: See a publish
   Given Agnes Hedegaard published "Midnat Havn" a minute ago
   When I open Activity
-  Then the top row under "Today" reads "Agnes Hedegaard published Midnat Havn" with a green lamp and "1 min ago"
+  Then the top row under "Today" reads "Agnes Hedegaard published Midnat Havn" with a green lamp and the time, such as "14:12"
 
 Scenario: Failed webhook
   Given the build hook "Vercel build" failed with 502
@@ -976,13 +976,13 @@ Scenario: Old entries expire
 ### US-R342 - Filter the activity
 As a project member, I want to filter the feed, so that I only see what I care about.
 - Tabs **Everyone**, **Mine**, **Mentions** (E2E).
-- A member menu with **All members** or one member (E2E).
-- A kind menu: All kinds, Pages, Comments, Media, Components and lists, Webhooks, People and roles, Settings and keys (E2E).
+- A member menu with **All members** or one member, in **Everyone** only (Unit).
+- A kind menu: All kinds, Pages, Comments, Media, Components and lists, Webhooks, People and roles, Settings and keys. It has only the kinds the role may see (E2E, Unit).
 - Filters combine; the result is fetched by the server so older pages respect them (API). A kind the role may not see gives an empty list, not an error.
 - The member menu has the members everyone in the project can mention, by name only (API).
-- **Mentions** shows only comments that mention me (E2E). Built with US-R128, next to a list of the pages that changed last; the API has the filters, and the other tabs and the menus are not built.
+- **Mentions** shows only comments that mention me, and has no menus (E2E, with US-R128).
 - No match shows "Nothing here" (E2E).
-- The choice is kept while the overlay is open and reset when it is closed (E2E). Decided.
+- The choice is kept while the overlay is open, also from one tab to another, and reset when it is closed (Unit). Decided.
 
 ```gherkin
 Scenario: Only webhooks
@@ -1007,32 +1007,29 @@ Scenario: Mine
 
 ### US-R343 - Open what an activity row is about
 As a project member, I want a click on a row to take me to the thing, so that I can look at it.
-- A page event opens the page in the editor with **History** in the right panel (E2E).
-- A comment event opens the page with **Comments** (E2E).
-- A media event opens Media; a component change opens Components on that component; a list change opens Lists on that list (E2E). [CLARIFY: the prototype's list row opens Lists without picking the list; the list should be picked.]
-- A webhook or API key event opens Project settings on that section; a role change opens Members and roles (E2E).
-- An invitation opens the organisation members page (E2E).
-- A scheduled-publish row opens the page with History (E2E). [CLARIFY: the prototype opens it without History.]
-- A row whose thing no longer exists shows "This no longer exists" and stays in the feed (E2E, API). [CLARIFY: assumed in the use case.]
-- A row for something the person may not open (role too low) says "You do not have access" (E2E, API).
-- The row does not open the page at that version (E2E). [CLARIFY: the use case wants "at that version"; the prototype does not.]
+- A page event, a planned publish too, opens the page in the editor with **History** in the right panel, at the version the page had after that change: it is marked and in view, however far back it is (E2E, Unit). Decided.
+- A comment event opens the page with **Comments** at that comment (Unit). When the comment is deleted it opens the page as for a page event.
+- A media event opens Media on the file or the folder; a change of a component or one of its fields opens Components there; a list change opens Lists on that list (Unit).
+- A webhook, API key or settings event opens Project settings on that section; a member, a role or an invitation to the project opens Members and roles (Unit).
+- A row whose thing no longer exists is text and no link, and stays in the feed (Unit, API). Decided.
+- A row for something the role may not open is text and no link (Unit, API). Decided.
+- A folder of pages has no place of its own, so its row is text (Unit).
 
 ```gherkin
 Scenario: Open a publish
   Given the feed shows "Agnes Hedegaard published Midnat Havn"
   When I click the row
-  Then the editor opens "Midnat Havn" with History showing
+  Then the editor opens "Midnat Havn" with History showing, at the version that was published
 
 Scenario: Deleted page
   Given the page "Old news" was deleted for good
-  When I click its row
-  Then I see "This no longer exists"
+  Then its row is text, and there is nothing to click
 ```
 
 **Operations** (rules in `platform-standards.md`)
 - Role: Viewer (the target enforces its own role).
 - API: the row carries the target's type and id and whether it `exists`; the target's own GET returns 404 or 403.
-- User feedback: navigation is immediate; the "no longer exists" message appears in place.
+- User feedback: navigation is immediate; Back returns to Activity.
 - Activity: none.
 - Telemetry and errors: `activity.row_opened` (target type). Sentry only for unexpected errors.
 - Background work: no.
@@ -1040,12 +1037,12 @@ Scenario: Deleted page
 
 ### US-R344 - Act on what is waiting
 As a project member, I want a list of what needs someone now, so that open work gets done.
-- The right column **Waiting** lists: "Build hook failed" (coral, with service, status, time) with **Retry**; "<n> page(s) have unpublished changes" with **Review**; "<n> page(s) scheduled" with **Open**; "<n> comment(s) for you" with **Reply**; "<n> page(s) to review" and "<n> page(s) sent back to you", which open the page (US-R167) (E2E).
+- The right column **Waiting** lists: "Build hook failed" (coral, with service, status, time) with **Retry**, or **Run now** for a Publisher, who sees no status; "<n> page(s) have unpublished changes" with **Review changes**; "<n> page(s) scheduled" with **Open**; "<n> comment(s) for you" with **Reply**; "<n> page(s) to review" and "<n> page(s) sent back to you", which open the page (US-R167) (E2E).
 - **Retry** works as in US-R334 (E2E).
-- With one page, **Review** opens it; with several, **Review** opens a list of those pages (E2E). [CLARIFY: where **Review** and **Open** go with several items; not stated.]
-- **Reply** opens the page with Comments at the comment that has waited longest (E2E). A comment is "for you" when it mentions you, until you have replied or it is resolved (US-R128). The lines for comments and reviews are built; the others are not.
+- With one page, **Review changes** and **Open** open it. With several they open the first of them, and the page tree shows only those pages: its menu **Review** has **Unpublished changes** and **Scheduled** (E2E, Unit). Decided.
+- **Reply** opens the page with Comments at the comment that has waited longest (E2E). A comment is "for you" when it mentions you, until you have replied or it is resolved (US-R128).
 - Items only show for people who may act on them (API). Decided: **Retry** for Developer and Admin, **Run now** for Publisher, pages with unpublished changes and scheduled pages for Editor and above. A page that is both changed and scheduled is in both.
-- Nothing waiting shows "Nothing waiting" (E2E).
+- Nothing waiting shows "Nothing waiting" (Unit).
 - The numbers update when the overlay is opened and when an item is dealt with (E2E).
 
 ```gherkin
@@ -1056,7 +1053,7 @@ Scenario: Nothing waiting
 
 Scenario: Review a changed page
   Given one page has unpublished changes
-  When I press "Review" in Waiting
+  When I press "Review changes" in Waiting
   Then that page opens in the editor
 ```
 
@@ -1071,12 +1068,12 @@ Scenario: Review a changed page
 
 ### US-R345 - See publishing over time and the project's counts
 As a project member, I want a short picture of how active the project is, so that I can see its pulse.
-- **Published** shows the number of publishes in 4 weeks, the change against the 4 weeks before, and a bar chart per day with today in gold (E2E).
-- Hovering a bar shows the day and its number (E2E).
-- **This project** shows Documents, Media, Components, Lists and Members with their counts (E2E).
-- A click on a count opens that place: Documents opens the editor, Media opens Media, Components opens Components, Lists opens Lists, Members opens Project settings on Members and roles (E2E). [CLARIFY: the prototype opens Project settings on its first section for Members; Members and roles is assumed.]
-- With no publishes the chart is empty and says "No publishes yet" (E2E).
-- A change with no earlier period shows no percentage (Unit). The API answers no number for the 4 weeks before when the installation keeps entries for fewer than 8 weeks (Unit).
+- **Published** shows the number of publishes in 4 weeks, the change against the 4 weeks before, and a bar chart per day with today in gold (Unit).
+- Hovering a bar shows the day and its number (Unit).
+- **This project** shows Documents, Media, Components, Lists and Members with their counts (Unit).
+- A click on a count opens that place: Documents opens Content, Media opens Media, Components opens Components, Lists opens Lists, Members opens Project settings on Members and roles. Members is text for whoever may not open that page (Unit). Decided.
+- With no publishes it says "No publishes yet" in place of the chart (Unit).
+- The comparison is a number, such as "6 more than the 4 weeks before". Without an earlier period there is none (Unit). The API answers no number for the 4 weeks before when the installation keeps entries for fewer than 8 weeks (Unit).
 - Counts only include things the person may see (API). Decided: each is what its own place shows, which is the same for every role; global settings are not documents.
 - The numbers come from the same data as the audit table and the project, not from a separate counter that can drift (Integration).
 - A day is the day in the project's time zone, and in UTC when it has none (Unit, Integration). Decided.
@@ -1103,8 +1100,8 @@ Scenario: New project
 
 ### US-R346 - Load older activity and export it
 As a project member, I want to read further back and keep a file, so that I can check what happened earlier.
-- **Load older** adds the week before the oldest week shown (E2E). In the API a week with nothing is skipped, and a week with more than 500 entries goes on in the next page with nothing lost or shown twice (Unit, Integration).
-- At the 90-day limit the button is gone and the feed says "That is all we keep" (E2E). [CLARIFY: wording.]
+- **Load older** adds the week before the oldest week shown (Unit). In the API a week with nothing is skipped, and a week with more than 500 entries goes on in the next page with nothing lost or shown twice (Unit, Integration).
+- With nothing older the button is gone and the feed says "That is all we keep", or "That is everything" on an installation that keeps every row. Under the feed stands for how many days rows are kept (Unit).
 - **Export** downloads `activity.csv` (E2E).
 - The export follows the active filters and covers the 90 days, not only the loaded rows (API). [CLARIFY: assumed in the use case.]
 - Export is allowed for Admin only (API). [CLARIFY: use case says "Assumed: Admin for export".]
@@ -2188,12 +2185,12 @@ Webhooks and keys
 28. Answered in US-R336 and US-R337: the dialog asks for a name, an access and an optional end date; the row of a revoked key goes; keys that write are the `rsk_` keys.
 
 Activity and usage
-29. Target of **Open site** and where the site address is stored. (US-R340)
+29. Target of **Open site** and where the site address is stored. (US-R340) Decided, see the story.
 30. System actors in the feed; labels after a person is removed; is the 90 days configurable. (US-R341) Decided, see the story.
 31. Are filters kept. (US-R342) Decided, see the story.
-32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343)
-33. Where Review and Open go with several items. (US-R344) Who sees which Waiting items is decided, see the story.
-34. Members count target. (US-R345) The time zone of daily buckets and the permission filtering of counts are decided, see the story.
+32. Row targets: the list to pick, scheduled rows with History, open at that version. (US-R343) Decided, see the story.
+33. Where Review and Open go with several items, and who sees which Waiting items. (US-R344) Decided, see the story.
+34. Members count target, the time zone of daily buckets and the permission filtering of counts. (US-R345) Decided, see the story.
 35. Export: Admin only, columns, size limit and job. (US-R346)
 36. Usage: what counts (failed calls, preview calls, CDN traffic), the period menu behaviour, who may read it. (US-R347)
 

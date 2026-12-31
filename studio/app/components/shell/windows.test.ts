@@ -23,7 +23,7 @@ vi.mock('~/components/shell/MediaSection.vue', () => ({ __esModule: true, defaul
 vi.mock('~/components/shell/ComponentsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'blocks') }) }))
 vi.mock('~/components/shell/ListsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'lists') }) }))
 vi.mock('~/components/shell/TagsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'tags') }) }))
-vi.mock('~/pages/dashboard.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'activity') }) }))
+vi.mock('~/components/shell/ActivitySection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'activity') }) }))
 vi.mock('~/components/shell/GlobalSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'global') }) }))
 vi.mock('~/components/shell/SettingsSection.vue', () => ({ __esModule: true, default: defineComponent({ render: () => h('p', { class: 'body' }, 'settings') }) }))
 

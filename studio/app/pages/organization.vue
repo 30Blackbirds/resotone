@@ -155,7 +155,7 @@ function ask(m: OrgMember) {
         <GTTable v-if="list.members?.length" class="mem__gap" :columns="columns" :rows="rows" :caption="t('Members')">
           <template #cell-name="{ row }">
             <span class="mem__who" :class="{ 'mem__who--invited': invited(row) }">
-              <GTAvatar v-bind="invited(row) ? { initials: '?' } : { name: (row as Row).name }" size="xs" decorative />
+              <GTAvatar class="rz-initials" v-bind="invited(row) ? { initials: '?' } : { name: (row as Row).name }" size="xs" decorative />
               {{ (row as Row).name }}
               <span v-if="(row as Row).disabled" class="mem__off">{{ t('Disabled') }}</span>
             </span>
@@ -227,15 +227,10 @@ function ask(m: OrgMember) {
   align-items: center;
   gap: 8px;
 }
-/* The design's outlined circle; dashed while someone is only invited. */
-.mem__who :deep(.gt-avatar) {
-  background: var(--rz-surface);
-  border: 1px solid var(--rz-ink);
-  font: 600 10px var(--rz-font-mono);
-}
 .mem__who--invited {
   color: var(--rz-text-muted);
 }
+/* Dashed while someone is only invited. */
 .mem__who--invited :deep(.gt-avatar) {
   border-style: dashed;
 }

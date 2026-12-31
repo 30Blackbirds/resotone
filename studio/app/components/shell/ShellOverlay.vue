@@ -27,7 +27,7 @@ const BODIES: Record<SectionId, Component> = {
   components: defineAsyncComponent(() => import('~/components/shell/ComponentsSection.vue')),
   lists: defineAsyncComponent(() => import('~/components/shell/ListsSection.vue')),
   tags: defineAsyncComponent(() => import('~/components/shell/TagsSection.vue')),
-  activity: defineAsyncComponent(() => import('~/pages/dashboard.vue')),
+  activity: defineAsyncComponent(() => import('~/components/shell/ActivitySection.vue')),
   settings: defineAsyncComponent(() => import('~/components/shell/SettingsSection.vue')),
 }
 
@@ -60,7 +60,7 @@ watch(shell.overlay, (id) => {
 /** What the page under the overlay is called. */
 const under = computed(() => shell.pageTitle.value || routeTitle(route.path))
 function routeTitle(path: string): string {
-  if (path === '/content' || path === '/dashboard') return t('Content')
+  if (path === '/content') return t('Content')
   return t('this page')
 }
 

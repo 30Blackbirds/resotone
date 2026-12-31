@@ -21,6 +21,8 @@ const props = defineProps<{
   comparable?: boolean
   /** The version it is compared with now. */
   compared?: number
+  /** A time in Activity: the version that was the newest then is marked. */
+  shown?: { at: string }
 }>()
 const emit = defineEmits<{ restore: [version: number]; compare: [version: number] }>()
 const { t, ago } = useT()
@@ -48,16 +50,34 @@ async function load(before?: number) {
 }
 watch(() => [props.documentId, props.version], () => load(), { immediate: true })
 
+const root = useTemplateRef<HTMLElement>('root')
+const marked = ref<number>()
+/** Reads back to the time, and scrolls to the version of it. */
+watch(() => [props.shown, loading.value], async () => {
+  if (!props.shown || loading.value || failed.value) return
+  const at = Date.parse(props.shown.at)
+  const version = entries.value.find((e) => Date.parse(e.createdAt) <= at)?.version
+  if (!version) return more.value ? load(more.value) : undefined
+  if (version === marked.value) return
+  marked.value = version
+  await nextTick()
+  const row = root.value?.querySelector<HTMLElement>(`[data-version="${version}"]`)
+  row?.scrollIntoView({ block: 'center' })
+  row?.focus({ preventScroll: true })
+}, { immediate: true })
+/** What it is compared with, or else what Activity led to. */
+const current = computed(() => props.compared ?? marked.value)
+
 const newest = computed(() => entries.value[0]?.version ?? 0)
 const who = (id?: string) => props.members.find((m) => m.id === id)?.name || t('Someone')
 </script>
 
 <template>
-  <section class="hp" :aria-label="t('History')">
+  <section ref="root" class="hp" :aria-label="t('History')">
     <p v-if="failed" class="hp__empty">{{ t('Could not load the history') }}</p>
     <p v-else-if="!loading && !entries.length" class="hp__empty">{{ t('No history yet') }}</p>
     <ol v-if="entries.length" class="hp__list">
-      <li v-for="e in entries" :key="e.version" class="hp__row" :class="{ 'hp__row--on': e.version === compared }" :aria-current="e.version === compared || undefined">
+      <li v-for="e in entries" :key="e.version" class="hp__row" :class="{ 'hp__row--on': e.version === current }" :aria-current="e.version === current || undefined" :data-version="e.version" tabindex="-1">
         <div class="hp__entry">
           <p class="hp__what"><strong>{{ actionLabel(t, e.action) }}</strong> · {{ who(e.editor) }}</p>
           <p class="hp__when"><time :datetime="e.createdAt">{{ ago(e.createdAt) }}</time> · {{ t('Version {n}', { n: e.version }) }}</p>

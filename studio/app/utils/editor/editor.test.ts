@@ -8,7 +8,7 @@ import { toInstant, scheduleProblem, partsOf } from './schedule'
 import { actionLabel, canRestore, nextBefore } from './history'
 import { fileName, ordered, pretty } from './json'
 import { isDirty, draftPatch, stable } from './dirty'
-import { addressProblems, chosenAddress, chooseAddress, fillAddress, namesPage, sitePath } from './previewAddress'
+import { addressProblems, chosenAddress, chooseAddress, fillAddress, namesPage, siteOf, sitePath } from './previewAddress'
 import type { Comment, HistoryEntry } from './types'
 import { person } from '../../../test/fake'
 import { t } from '../../test/nuxt'
@@ -182,6 +182,16 @@ describe('preview address', () => {
     const at = (url: string) => fillAddress(url, { ...page, path: sitePath('home', true) })
     expect(at('https://s.example/{path}?t=1')).toBe('https://s.example/?t=1')
     expect(at('https://s.example/p?path={path}')).toBe('https://s.example/p?path=%2F')
+  })
+
+  it.each([
+    ['https://s.example/{path}?token={token}', { host: 's.example', href: 'https://s.example/' }],
+    ['http://localhost:4000/p?path={path}', { host: 'localhost:4000', href: 'http://localhost:4000/' }],
+    ['javascript:alert(1)', null],
+    ['', null],
+    [undefined, null],
+  ])('has the front page of %s as the site (US-R340 AC-6)', (url, site) => {
+    expect(siteOf(url)).toEqual(site)
   })
 
   it.each([['?path={path}', true], ['/{slug}', true], ['/{type}', false], ['/', false]])('knows whether %s names the page (US-R311)', (rest, names) => {

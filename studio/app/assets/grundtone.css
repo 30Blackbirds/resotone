@@ -323,3 +323,11 @@ body:has(.rz-mbar__error) .gt-modal:has(.rz-overlay) {
   min-height: 40px;
   font-size: inherit;
 }
+
+/* The design's outlined circle with initials. */
+.rz-initials.gt-avatar {
+  background: var(--rz-surface);
+  border: 1px solid var(--rz-ink);
+  color: var(--rz-text);
+  font: 600 10px var(--rz-font-mono);
+}

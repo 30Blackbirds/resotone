@@ -4,13 +4,13 @@ import { text } from '../../test/fake'
 import { Then, When } from '../support/fixtures'
 import { mailsTo, SUBJECTS } from '../support/mail'
 import { signInInBrowser } from './accounts'
+import { activity } from './activity'
 
 const COMMENT = text(3)
 const REPLY = text(4)
 
 const panel = (page: Page) => page.getByRole('tabpanel', { name: 'Comments', exact: true })
 const comment = (page: Page, words: string) => panel(page).getByRole('article').filter({ hasText: words })
-const activity = (page: Page) => page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Activity' }) })
 
 async function openActivity(page: Page) {
   if (!(await activity(page).isVisible())) await page.getByRole('banner').getByRole('button', { name: 'Activity', exact: true }).click()

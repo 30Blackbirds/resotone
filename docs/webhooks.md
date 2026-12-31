@@ -409,7 +409,8 @@ address rules as any other.
 | **Send a test** | `POST /api/v1/webhooks/{id}/test` | Queues an event of type `test`, whether the target is enabled or not and whatever it subscribes to, with the usual retries. While one is waiting the next is refused with `409`. |
 
 A call that failed for good is in [Activity](../README.md#activity) as `webhook.failed`, with the
-pages it told of. A build hook then waits in `GET /api/v1/activity/waiting` until a later call
+pages it told of. A build hook then waits under **Waiting** in Studio's Activity, and in
+`GET /api/v1/activity/waiting`, until a later call
 succeeds or somebody retries it, runs it, disables it, deletes it or gives it another address. A
 failed test does not wait.
 

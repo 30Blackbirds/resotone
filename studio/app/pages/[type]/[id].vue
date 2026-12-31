@@ -290,6 +290,17 @@ watch(() => (doc.value?.id === id.value ? route.query.comment : undefined), asyn
   await router.replace({ query })
 }, { immediate: true })
 
+// Activity leads to the page as it was after a change: History is open there.
+const showVersion = ref<{ at: string }>()
+watch(() => (doc.value?.id === id.value ? route.query.history : undefined), async (at) => {
+  if (typeof at !== 'string') return
+  const { history: _h, ...query } = route.query
+  fullscreen.value = false
+  rail.value = 'history'
+  showVersion.value = { at }
+  await router.replace({ query })
+}, { immediate: true })
+
 /** Selects what is on a path and gives its field the cursor. */
 const work = useTemplateRef<HTMLElement>('work')
 async function select(at: string) {
@@ -462,6 +473,7 @@ function onPreviewText(envPath: string, value: string) {
         :members="members"
         :comment-rights="commentRights"
         :show-comment="showComment"
+        :show-version="showVersion"
         @update:title="(v: string) => ed.setMeta('title', v)"
         @update:slug="(v: string) => ed.setMeta('slug', v)"
         @tags="setTags"

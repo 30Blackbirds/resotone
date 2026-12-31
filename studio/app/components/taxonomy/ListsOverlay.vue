@@ -35,7 +35,7 @@ import { tabLabel } from '~/utils/names'
 
 const props = withDefaults(
   // heading: false when the host's frame already titles it (the shell's overlay).
-  defineProps<{ canEdit?: boolean; locale?: string; heading?: boolean }>(),
+  defineProps<{ canEdit?: boolean; locale?: string; heading?: boolean; /** The name of the list to open first. */ first?: string }>(),
   { canEdit: true, locale: 'en', heading: true },
 )
 
@@ -62,7 +62,8 @@ async function loadLists() {
   try {
     lists.value = await api.lists()
     // A list is always open beside the names.
-    if (!current.value && lists.value[0]) void open(lists.value[0])
+    const first = lists.value.find((l) => l.name === props.first) ?? lists.value[0]
+    if (!current.value && first) void open(first)
   } catch (e) {
     loadError.value = refusal(e)
   } finally {

@@ -23,6 +23,7 @@ const folders: MediaFolder[] = [{ id: 'f1', name: album(1).title, count: 0 }]
 const rules = { maxBytes: 1024 * 1024, allowedTypes: [], requireAlt: false }
 
 const api = {
+  getAsset: vi.fn(async (id: string) => asset(Number(id.slice(1)), { folderId: 'f1' })),
   assetPreview: vi.fn(async (_id: string) => new Blob(['picture'])),
   listFolders: vi.fn(async () => folders),
   listAssets: vi.fn(async (_q?: ListQuery) => ({ assets: [asset(0, { focus: { x: 0.72, y: 0.35 } }), asset(1), pdf], total: 3, nextCursor: null, rules })),
@@ -104,6 +105,20 @@ describe('the grid', () => {
     await w.findAll('.gt-media-tile')[1]!.trigger('click')
     expect(w.find('.details').text()).toBe(asset(1).filename)
     w.unmount()
+  })
+
+  it('opens the file it was given, in its folder; says when it is gone (US-R343 AC-2)', async () => {
+    const w = make({ file: 'a1' })
+    await flushPromises()
+    expect(w.get('.details').text()).toBe(asset(1).filename)
+    expect(api.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ folder: 'f1' }))
+    w.unmount()
+    api.getAsset.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 404 }))
+    const other = make({ file: 'a1' })
+    await flushPromises()
+    expect(other.find('.details').exists()).toBe(false)
+    expect(other.find('[role="alert"]').exists()).toBe(true)
+    other.unmount()
   })
 
   it('says how many files there are, and what each is', async () => {
