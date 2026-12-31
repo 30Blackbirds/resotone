@@ -12,6 +12,7 @@ import (
 
 	"github.com/30blackbirds/resotone/internal/auth"
 	"github.com/30blackbirds/resotone/internal/content"
+	"github.com/30blackbirds/resotone/internal/gettingstarted"
 	"github.com/30blackbirds/resotone/internal/media"
 	"github.com/30blackbirds/resotone/internal/settings"
 	"github.com/30blackbirds/resotone/internal/webhooks"
@@ -21,7 +22,7 @@ import (
 // A new route without a deliberate role fails here.
 func TestEveryRouteHasARole(t *testing.T) {
 	routes := (&Handlers{}).Routes()
-	if len(routes) != 154 {
+	if len(routes) != 158 {
 		t.Fatalf("route table has %d routes; update this count when you add one, after choosing its role", len(routes))
 	}
 	seen := map[string]bool{}
@@ -67,7 +68,9 @@ func TestEveryRouteHasARole(t *testing.T) {
 		// write nothing.
 		isComment := strings.Contains(rt.Pattern, "/comments")
 		isPreview := rt.Pattern == "POST /api/v1/preview-token" || rt.Pattern == "POST /api/v1/preview/envelope"
-		if !isRead && !isComment && !isPreview && rt.MinRole == auth.RoleViewer {
+		// What is in a person's own menu bar is theirs.
+		isOwn := rt.Pattern == "PUT /api/v1/getting-started/dismissed"
+		if !isRead && !isComment && !isPreview && !isOwn && rt.MinRole == auth.RoleViewer {
 			t.Errorf("%s writes but is open to viewer", rt.Pattern)
 		}
 	}
@@ -252,14 +255,15 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 		{"non-UUID org", "MICf4sccklrys2eMgfww7XVOoA3uQqQL", `{"error":"invalid tenant"}`},
 	} {
 		h := NewRouter(Deps{
-			Store:     content.NewMemoryStore(),
-			Schemas:   schema.Static{R: mustRegistry(t)},
-			Media:     mediaSvc,
-			Video:     media.NewVimeoProvider(),
-			Settings:  settings.NewMemoryStore(),
-			UserAdmin: failingUsers{},
-			Webhooks:  webhooks.NewService(webhooks.NewMemoryStore(), nil),
-			Verifier:  fixedVerifier{auth.Actor{Sub: "u", Tenant: tc.tenant, Role: auth.RoleAdmin}},
+			Store:          content.NewMemoryStore(),
+			Schemas:        schema.Static{R: mustRegistry(t)},
+			Media:          mediaSvc,
+			Video:          media.NewVimeoProvider(),
+			Settings:       settings.NewMemoryStore(),
+			UserAdmin:      failingUsers{},
+			GettingStarted: gettingstarted.NewMemoryStore(),
+			Webhooks:       webhooks.NewService(webhooks.NewMemoryStore(), nil),
+			Verifier:       fixedVerifier{auth.Actor{Sub: "u", Tenant: tc.tenant, Role: auth.RoleAdmin}},
 		})
 		checked := 0
 		for _, rt := range (&Handlers{}).Routes() {
@@ -280,10 +284,10 @@ func TestNoRouteServesATenantlessActor(t *testing.T) {
 				}
 			})
 		}
-		// The route table has 154 routes (TestEveryRouteHasARole); 4 are
+		// The route table has 158 routes (TestEveryRouteHasARole); 4 are
 		// tenant-free. A cell that walked none would pass on nothing.
-		if checked != 150 {
-			t.Fatalf("%s: checked %d routes, want 150", tc.name, checked)
+		if checked != 154 {
+			t.Fatalf("%s: checked %d routes, want 154", tc.name, checked)
 		}
 	}
 }

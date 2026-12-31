@@ -45,8 +45,14 @@ func TestPurgeProjectRemovesEveryRowAndItsFiles(t *testing.T) {
 	if _, err := svc.CreateFolder(e.ctx, gone.ID, "Press"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.admin.Exec(e.ctx, `insert into resonans_app.documents (tenant_id, type, slug, title) values ($1, 'page', 'home', 'Home')`, gone.ID); err != nil {
-		t.Fatal(err)
+	for _, q := range []string{
+		`insert into resonans_app.documents (tenant_id, type, slug, title) values ($1, 'page', 'home', 'Home')`,
+		`insert into resonans_app.getting_started (tenant_id, done) values ($1, '{page}')`,
+		`insert into resonans_app.getting_started_dismissed (tenant_id, person_id) values ($1, gen_random_uuid())`,
+	} {
+		if _, err := e.admin.Exec(e.ctx, q, gone.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if _, err := e.store.OperatorPurgeProject(e.ctx, gone.ID); !errors.Is(err, orgs.ErrConflict) {

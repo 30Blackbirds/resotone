@@ -450,6 +450,41 @@ components:
               type: string
             slug:
               type: string
+    PageRef:
+      type: object
+      required: [id, type, title, slug]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        title:
+          type: string
+        slug:
+          type: string
+    GettingStartedStep:
+      type: string
+      enum: [components, page, app, content, preview, rebuild, team, images, publish]
+    GettingStarted:
+      type: object
+      required: [done, source, framework, dismissed]
+      properties:
+        done:
+          type: array
+          description: The steps marked as done, by name.
+          items:
+            $ref: '#/components/schemas/GettingStartedStep'
+        source:
+          type: string
+          enum: ['', new, existing]
+          description: Empty until someone chose.
+        framework:
+          type: string
+          enum: ['', nuxt, next, astro, sveltekit, other]
+          description: Empty until someone chose.
+        dismissed:
+          type: boolean
     ComponentField:
       type: object
       description: A field and its settings. Which settings apply depends on the type; see
@@ -1949,7 +1984,7 @@ paths:
   /api/v1/installation:
     get:
       summary: 'About this installation'
-      description: 'For any signed-in caller, whatever their role: the installation name, the running server''s version, its public address and default content language, the Help links (`documentation`, `changelog`, `reportProblem`; a missing one is hidden), the support address (absent when none is set), `binRetentionDays` (how many days what is deleted can be restored; 0 is until the operator removes it), `features` (whether `email`, `singleSignOn` and `supportAddress` are on, and never how they are set up) and the color theme. Read only: settings are changed where the server runs, and take a restart. Holds no secret.'
+      description: 'For any signed-in caller, whatever their role: the installation name, the running server''s version, its public address and default content language, the Help links (`documentation`, `changelog`, `reportProblem`; a missing one is hidden), where the source of the running version is (`links.sourceCode`), the support address (absent when none is set), `binRetentionDays` (how many days what is deleted can be restored; 0 is until the operator removes it), `features` (whether `email`, `singleSignOn` and `supportAddress` are on, and never how they are set up) and the color theme. Read only: settings are changed where the server runs, and take a restart. Holds no secret.'
       security:
       - editorJWT: []
       responses:
@@ -6713,6 +6748,124 @@ paths:
                     type: boolean
         '400':
           description: Bad body
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+  /api/v1/getting-started:
+    get:
+      summary: How far the project is with Getting started
+      description: "Viewer and up. The steps marked as done and the kind of site are the project's, the same for everyone in it. `dismissed` is the signed-in person's own: whether they took the guide out of their menu bar."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GettingStarted'
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+    patch:
+      summary: Mark steps, or choose the kind of site
+      description: "Editor and up. What is left out stays as it is, and each step is changed by itself, so two people can mark different steps at the same time. A mark is what a person says; nothing checks it."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                done:
+                  type: object
+                  description: The steps to change, by name; true marks a step as done.
+                  propertyNames:
+                    $ref: '#/components/schemas/GettingStartedStep'
+                  additionalProperties:
+                    type: boolean
+                source:
+                  type: string
+                  enum: [new, existing]
+                framework:
+                  type: string
+                  enum: [nuxt, next, astro, sveltekit, other]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GettingStarted'
+        '400':
+          description: Bad body, or a name that does not exist
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+  /api/v1/getting-started/dismissed:
+    put:
+      summary: Take Getting started out of the menu bar, or put it back
+      description: "Viewer and up, for the signed-in person in this project alone."
+      security:
+      - editorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dismissed]
+              properties:
+                dismissed:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GettingStarted'
+        '400':
+          description: Bad body
+        '401':
+          description: No or invalid credentials
+        '403':
+          description: Below the role this route needs
+        '501':
+          description: Not wired on this server
+  /api/v1/example-page:
+    get:
+      summary: The page an example call to the delivery API asks for
+      description: "Viewer and up. `page` is the project's home page while it is published; without that, the page that was published first; null when no page is published. `locale` is the project's default language."
+      security:
+      - editorJWT: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [page, locale]
+                properties:
+                  page:
+                    oneOf:
+                    - $ref: '#/components/schemas/PageRef'
+                    - type: 'null'
+                  locale:
+                    type: string
         '401':
           description: No or invalid credentials
         '403':

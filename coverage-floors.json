@@ -83,6 +83,10 @@
       "The archive is read from Postgres in one snapshot, so only a database can reach it:",
       "coverage-floors-integration.json holds the real floor."
     ],
+    "github.com/30blackbirds/resotone/internal/gettingstarted": [
+      "Not a zero: 64% is the names, the changes and the memory store. The Postgres store needs a",
+      "database: coverage-floors-integration.json holds the real floor."
+    ],
     "github.com/30blackbirds/resotone/internal/duplicate": [
       "The rules for what points where in the copy are tested here; the copy itself is read from and written to Postgres:",
       "coverage-floors-integration.json holds the real floor."
@@ -117,6 +121,7 @@
     "github.com/30blackbirds/resotone/internal/duplicate": 38,
     "github.com/30blackbirds/resotone/internal/e2efake": 82,
     "github.com/30blackbirds/resotone/internal/export": 21,
+    "github.com/30blackbirds/resotone/internal/gettingstarted": 64,
     "github.com/30blackbirds/resotone/internal/httpapi": 95,
     "github.com/30blackbirds/resotone/internal/imagevariant": 96,
     "github.com/30blackbirds/resotone/internal/installation": 98,

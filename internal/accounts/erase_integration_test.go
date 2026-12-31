@@ -75,6 +75,7 @@ func TestEraseLeavesNoPersonalDataInAnyTable(t *testing.T) {
 			`insert into resonans_app.invitations (tenant_id, email, role, expires_at) values ($1, lower($2), 'viewer', now() + interval '1 day')`,
 			[]any{project, erasedPerson.Email},
 		},
+		{`insert into resonans_app.getting_started_dismissed (tenant_id, person_id) values ($1, $2)`, []any{project, personID}},
 	}
 	for _, a := range arrange {
 		if _, err := e.admin.Exec(e.ctx, a.q, a.args...); err != nil {
@@ -95,7 +96,7 @@ func TestEraseLeavesNoPersonalDataInAnyTable(t *testing.T) {
 		}
 	}
 
-	own := []string{"accounts", "auth_links", "auth_sessions", "auth_challenges", "account_apps", "account_app_setups", "account_recovery_codes"}
+	own := []string{"accounts", "auth_links", "auth_sessions", "auth_challenges", "account_apps", "account_app_setups", "account_recovery_codes", "getting_started_dismissed"}
 	for _, table := range own {
 		if n := e.count(`select count(*) from resonans_app.`+table+` where person_id = $1`, personID); n == 0 {
 			t.Fatalf("arrangement: no row in %s before the erase", table)

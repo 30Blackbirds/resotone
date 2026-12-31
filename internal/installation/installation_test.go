@@ -89,6 +89,7 @@ func TestLoadLinksFromAGitHubSource(t *testing.T) {
 		Documentation: "https://github.com/example/resotone#readme",
 		Changelog:     "https://github.com/example/resotone/blob/main/CHANGELOG.md",
 		ReportProblem: "https://github.com/example/resotone/issues/new",
+		SourceCode:    "https://github.com/example/resotone",
 	}
 	if got != want || len(warnings) != 0 {
 		t.Fatalf("links = %+v, %v; want %+v", got, warnings, want)
@@ -97,7 +98,7 @@ func TestLoadLinksFromAGitHubSource(t *testing.T) {
 
 func TestLoadLinksElsewhereHasNoDefault(t *testing.T) {
 	got, _ := LoadLinks(env(nil), "https://git.example.org/team/resotone")
-	if got != (Links{}) {
+	if got != (Links{SourceCode: "https://git.example.org/team/resotone"}) {
 		t.Fatalf("links = %+v, a source outside GitHub must not guess an address", got)
 	}
 }

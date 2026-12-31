@@ -28,6 +28,7 @@ import (
 //	org_invitations      address replaced, open ones revoked
 //	users (per project)  name, address and identity replaced, roles deleted
 //	invitations (same)   address replaced, open ones revoked
+//	getting_started_dismissed  deleted (which guides the person put away)
 //
 // org_members and project_members rows are already gone when this runs.
 
@@ -75,7 +76,7 @@ func (t *txn) eraseIfAlone(person uuid.UUID) (bool, error) {
 	if err := t.eraseOrgInvitations(person, addrs); err != nil {
 		return false, err
 	}
-	if err := t.eraseLegacy(person, issuer, sub, addrs); err != nil {
+	if err := t.eraseInProjects(person, issuer, sub, addrs); err != nil {
 		return false, err
 	}
 	if err := t.scope("app.person_id", person.String()); err != nil {
@@ -147,11 +148,12 @@ func (t *txn) eraseOrgInvitations(person uuid.UUID, addrs []string) error {
 	return nil
 }
 
-// eraseLegacy erases the person from the per-project user and invitation
+// eraseInProjects erases the person from the per-project user and invitation
 // tables of earlier releases, which are kept read-only: the user rows that
 // became this person, or carry their identity or an address of theirs, and the
-// invitations sent to their addresses or accepted by them.
-func (t *txn) eraseLegacy(person uuid.UUID, issuer, sub string, addrs []string) error {
+// invitations sent to their addresses or accepted by them. What a project keeps
+// about their own menu bar goes too.
+func (t *txn) eraseInProjects(person uuid.UUID, issuer, sub string, addrs []string) error {
 	projects, err := t.operatorIDs(`select id from resonans_app.projects order by id`)
 	if err != nil {
 		return err
@@ -179,6 +181,9 @@ func (t *txn) eraseLegacy(person uuid.UUID, issuer, sub string, addrs []string) 
 			where tenant_id = $1 and (email = any($2) or accepted_by = $3 or accepted_by = any($4))`,
 			p, addrs, person, ids); err != nil {
 			return fmt.Errorf("orgs: erase project invitations: %w", err)
+		}
+		if _, err := t.Exec(t.ctx, `delete from resonans_app.getting_started_dismissed where tenant_id = $1 and person_id = $2`, p, person); err != nil {
+			return fmt.Errorf("orgs: erase put away guides: %w", err)
 		}
 	}
 	return nil

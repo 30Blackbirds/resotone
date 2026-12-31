@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/30blackbirds/resotone/internal/gettingstarted"
 	"github.com/30blackbirds/resotone/internal/lists"
 	"github.com/30blackbirds/resotone/internal/schema"
 	"github.com/30blackbirds/resotone/internal/tags"
@@ -34,6 +35,20 @@ import (
 var errStoreDown = errors.New("pq: connection to 10.0.0.7 refused")
 
 type failingContent struct{}
+
+type failingGuide struct{}
+
+func (failingGuide) Get(context.Context, uuid.UUID, uuid.UUID) (gettingstarted.State, error) {
+	return gettingstarted.State{}, errStoreDown
+}
+
+func (failingGuide) Update(context.Context, uuid.UUID, gettingstarted.Change) error {
+	return errStoreDown
+}
+
+func (failingGuide) SetDismissed(context.Context, uuid.UUID, uuid.UUID, bool) error {
+	return errStoreDown
+}
 
 func (failingContent) List(context.Context, uuid.UUID, content.ListFilter) ([]content.Document, error) {
 	return nil, errStoreDown
@@ -439,23 +454,24 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 	}
 	var logBuf bytes.Buffer
 	h := NewRouter(Deps{
-		Store:         failingContent{},
-		Schemas:       schema.Static{R: mustRegistry(t)},
-		Media:         media.NewService(failingMedia{}, media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"), media.WithRules(media.ChosenRules{Store: failingSettings{}})),
-		Video:         fakeVideo{},
-		Settings:      failingSettings{},
-		UserAdmin:     failingUsers{},
-		Comments:      failingComments{},
-		Keys:          failingKeys{},
-		Invitations:   failingInvitations{},
-		Webhooks:      webhooks.NewService(failingWebhooks{}, nil),
-		Exports:       &Exports{Jobs: failingExports{}, Files: media.NewMemoryBackend()},
-		Lists:         &lists.Service{Store: failingLists{}},
-		Tags:          &tags.Service{Store: failingTags{}},
-		Components:    &components.Service{Store: failingComponents{}},
-		PreviewSecret: previewSecret,
-		Logger:        slog.New(slog.NewTextHandler(&logBuf, nil)),
-		Verifier:      fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin, UserID: admin}},
+		Store:          failingContent{},
+		Schemas:        schema.Static{R: mustRegistry(t)},
+		Media:          media.NewService(failingMedia{}, media.NewMemoryBackend(), media.NewURLBuilder("https://cdn.test"), media.WithRules(media.ChosenRules{Store: failingSettings{}})),
+		Video:          fakeVideo{},
+		Settings:       failingSettings{},
+		UserAdmin:      failingUsers{},
+		Comments:       failingComments{},
+		GettingStarted: failingGuide{},
+		Keys:           failingKeys{},
+		Invitations:    failingInvitations{},
+		Webhooks:       webhooks.NewService(failingWebhooks{}, nil),
+		Exports:        &Exports{Jobs: failingExports{}, Files: media.NewMemoryBackend()},
+		Lists:          &lists.Service{Store: failingLists{}},
+		Tags:           &tags.Service{Store: failingTags{}},
+		Components:     &components.Service{Store: failingComponents{}},
+		PreviewSecret:  previewSecret,
+		Logger:         slog.New(slog.NewTextHandler(&logBuf, nil)),
+		Verifier:       fixedVerifier{auth.Actor{Sub: "u", Tenant: tenantA, Role: auth.RoleAdmin, UserID: admin}},
 	})
 	// The smallest body each write needs to get past validation to its store.
 	bodies := map[string]string{
@@ -468,6 +484,7 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 		"PUT /api/v1/settings/languages":                 `{"locales":["en"],"defaultLocale":"en"}`,
 		"PUT /api/v1/settings/media":                     `{"maxBytes":1,"allowedTypes":["image/png"]}`,
 		"PUT /api/v1/settings/time-zone":                 `{"timeZone":"Europe/Copenhagen"}`,
+		"PATCH /api/v1/getting-started":                  `{"source":"new"}`,
 		"PUT /api/v1/settings/approval":                  `{"required":true}`,
 		"POST /api/v1/documents":                         `{"type":"post","slug":"x","title":"x","body":{}}`,
 		"PUT /api/v1/documents/{id}":                     `{"title":"x"}`,
@@ -542,8 +559,8 @@ func TestEveryStoreFailureIsA500WithoutDetail(t *testing.T) {
 			t.Errorf("%s answered 500 without logging the cause", rt.Pattern)
 		}
 	}
-	if checked != 148 {
-		t.Fatalf("checked %d store routes, want 148 (154 routes, 6 not walked here)", checked)
+	if checked != 152 {
+		t.Fatalf("checked %d store routes, want 152 (158 routes, 6 not walked here)", checked)
 	}
 }
 
