@@ -861,17 +861,17 @@ func (h *Handlers) previewDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	claims, err := preview.Verify(h.previewSecret, r.URL.Query().Get("token"), time.Now())
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, errBody("invalid or expired preview token"))
+		refusePreviewToken(w, http.StatusUnauthorized, "invalid or expired preview token")
 		return
 	}
 	typ, slug := r.PathValue("type"), askedSlug(r)
 	if claims.Type != typ || claims.Slug != slug {
-		writeJSON(w, http.StatusForbidden, errBody("token scope mismatch"))
+		refusePreviewToken(w, http.StatusForbidden, "token scope mismatch")
 		return
 	}
 	tid, err := uuid.Parse(claims.Tenant)
 	if err != nil {
-		writeJSON(w, http.StatusForbidden, errBody("invalid tenant in token"))
+		refusePreviewToken(w, http.StatusForbidden, "invalid tenant in token")
 		return
 	}
 	if actor, _ := auth.ActorFromContext(r.Context()); actor.Delivery != "" && (!mayPreview(r) || actor.Tenant != tid.String()) {
@@ -927,6 +927,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// refusePreviewToken says that the token, and not the site's key, is what does
+// not open the draft. A site answers the first as a page that is not there.
+func refusePreviewToken(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": "invalid_preview_token"})
 }
 
 func errBody(msg string) map[string]string { return map[string]string{"error": msg} }
