@@ -94,3 +94,7 @@ export function connect(bridge: { src: string; studioOrigin: string }, draw: (pa
 Use `attrs` on the preview page only, so the published pages load nothing from Resotone.
 
 More: [the guide](https://github.com/30blackbirds/resotone/blob/main/docs/client.md).
+
+## Licence
+
+MIT, so a site that uses it can have any licence. Resotone itself is AGPL-3.0.

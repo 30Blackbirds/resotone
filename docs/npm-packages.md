@@ -37,7 +37,8 @@ All of it is in `.github/workflows/semantic-release.yml`, and `scripts/npm-packa
 - A package has changed when its packed files differ from the newest version on npm. The code of
   `@resotone/client` is built into `@resotone/nuxt`, so a change there can count for both.
 - The version comes from the tag. It is `0.0.0` in the repository, and stays so.
-- A package without a licence, or with `"private": true`, is refused before npm gets anything.
+- Both packages are MIT, unlike the rest of this repository. `packages/LICENSE` goes into them, and a package
+  without a licence is refused before npm gets anything.
 
 ## Try it without publishing
 
@@ -48,8 +49,7 @@ cd packages && pnpm install --frozen-lockfile && cd ..
 node scripts/npm-packages.mjs dry-run
 ```
 
-It builds and packs both, checks the files and the metadata, and lists what npm would get. `not ready
-to publish` names what is still to be chosen.
+It builds and packs both, checks the files and the metadata, and lists what npm would get.
 
 ## Turn it on
 
@@ -60,14 +60,8 @@ publisher that has not published within 48 hours after it was made.
    people install. On [npmjs.com](https://www.npmjs.com), sign in with an account that has
    two-factor authentication. Choose your picture, **Add an Organization**, the name `resotone`, and
    **Unlimited public packages**, which is free.
-2. **Choose the licence**, in a pull request that is not merged yet:
-   - add its text as `packages/LICENSE`, which goes into both packages;
-   - in `packages/client/package.json` and `packages/nuxt/package.json`, replace `"private": true` with
-     `"license": "…"`, the licence's [SPDX name](https://spdx.org/licenses/);
-   - change the texts that say the packages are not on npm. This finds them:
-     `git grep -nE "not on npm yet|It is not published yet" -- README.md docs ':!docs/npm-packages.md'`.
-
-   Its commit must be a `feat` or a `fix`, or step 6 makes no release.
+2. **Have the pull request ready**, with every check green, and do not merge it yet. Its title must begin with
+   `feat` or `fix`, or step 6 makes no release.
 3. **Publish a first version by hand**, as npm lets you choose a trusted publisher only for a package that
    exists. In a checkout of that pull request, after the install above:
 

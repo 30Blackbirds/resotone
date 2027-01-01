@@ -1,7 +1,7 @@
 {
   "name": "@resotone/client",
   "version": "0.0.0",
-  "private": true,
+  "license": "MIT",
   "description": "Reads pages from a Resotone installation, and shows drafts beside the editor.",
   "repository": {
     "type": "git",

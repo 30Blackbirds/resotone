@@ -13,7 +13,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -50,8 +50,8 @@ export function pack(name, version, dir) {
   try {
     const manifest = manifestOf(name)
     for (const path of [...manifest.files, 'README.md']) cpSync(join(from, path), join(copy, path), { recursive: true })
-    // One licence text for all the packages.
-    if (existsSync(join(ROOT, 'LICENSE'))) cpSync(join(ROOT, 'LICENSE'), join(copy, 'LICENSE'))
+    // Theirs, and not the one of the repository.
+    cpSync(join(ROOT, 'LICENSE'), join(copy, 'LICENSE'))
     writeFileSync(join(copy, 'package.json'), `${JSON.stringify({ ...manifest, version }, null, 2)}\n`)
     mkdirSync(dir, { recursive: true })
     execFileSync('npm', ['pack', '--ignore-scripts', '--silent', '--pack-destination', resolve(dir)], { cwd: copy, stdio: ['ignore', 'ignore', 'inherit'] })
@@ -77,13 +77,9 @@ function read(file) {
 const targets = (/** @type {unknown} */ entry) =>
   typeof entry === 'string' ? [entry.replace(/^\.\//, '')] : Object.values(entry ?? {}).flatMap(targets)
 
-/**
- * `faults`: the packed file is wrong. `missing`: a choice the owner has not made yet, which stops
- * publishing but not a dry run.
- */
+/** What is wrong with a packed file, in words. */
 export function check({ manifest, files }, name, version) {
   const faults = []
-  const missing = []
   const same = (what, is, expected) => is === expected || faults.push(`${what} is ${JSON.stringify(is)}, expected ${JSON.stringify(expected)}`)
   same('name', manifest.name, `@resotone/${name}`)
   same('version', manifest.version, version)
@@ -93,26 +89,24 @@ export function check({ manifest, files }, name, version) {
   const entries = targets(manifest.exports)
   if (!entries.length) faults.push('exports names no file')
   for (const f of entries) if (!files.includes(f)) faults.push(`${f} is in exports and not in the package`)
-  if (!files.includes('README.md')) faults.push('README.md is not in the package')
+  for (const f of ['README.md', 'LICENSE']) if (!files.includes(f)) faults.push(`${f} is not in the package`)
   for (const f of files) {
     if (!/^(dist\/.+\.(js|d\.ts)|README\.md|LICENSE|package\.json)$/.test(f) || f.includes('.test.')) faults.push(`${f} does not belong in the package`)
   }
-  if (manifest.private) missing.push(`"private" is set in packages/${name}/package.json`)
-  if (!manifest.license) missing.push(`"license" is not set in packages/${name}/package.json`)
-  if (!files.includes('LICENSE')) missing.push('packages/LICENSE, the text of the licence, does not exist')
-  return { faults, missing }
+  if (manifest.private) faults.push('"private" is set')
+  if (!manifest.license) faults.push('"license" is not set')
+  return faults
 }
 
 /** Checks the packed files of all the packages, and throws before anything is published. */
-function checkAll(version, dir, { dryRun = false, sourceOf = manifestOf } = {}) {
+function checkAll(version, dir, { sourceOf = manifestOf } = {}) {
   const wrong = []
   for (const name of NAMES) {
     const packed = read(fileOf(name, version, dir))
-    const { faults, missing } = check(packed, name, version)
+    const faults = check(packed, name, version)
     if (!isDeepStrictEqual(packed.manifest, { ...sourceOf(name), version })) faults.push(`package.json is not the one in packages/${name}`)
     console.log(`@resotone/${name}@${version}: ${packed.files.length} files`)
-    wrong.push(...(dryRun ? faults : [...faults, ...missing]).map((w) => `@resotone/${name}: ${w}`))
-    if (dryRun) for (const m of missing) console.log(`  not ready to publish: ${m}`)
+    wrong.push(...faults.map((w) => `@resotone/${name}: ${w}`))
   }
   if (wrong.length) throw new Error(`Nothing is published (docs/npm-packages.md):\n${wrong.map((w) => `  ${w}`).join('\n')}`)
 }
@@ -206,7 +200,7 @@ function dryRun() {
   const dir = mkdtempSync(join(tmpdir(), 'resotone-npm-'))
   try {
     for (const name of NAMES) pack(name, DRY_RUN_VERSION, dir)
-    checkAll(DRY_RUN_VERSION, dir, { dryRun: true })
+    checkAll(DRY_RUN_VERSION, dir)
     for (const name of NAMES) npmPublish(fileOf(name, DRY_RUN_VERSION, dir), '--dry-run')
   } finally {
     rmSync(dir, { recursive: true, force: true })

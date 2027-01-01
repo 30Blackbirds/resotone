@@ -203,14 +203,15 @@ behaviour is loud instead of invisible.
 
 Resotone is [AGPL-3.0](LICENSE); the copyright is held by the authors of the work, not by
 the company that publishes it — [NOTICE](NOTICE) explains why. Everything published here is,
-and stays, AGPL-3.0; that is not what the paragraph below is about.
+and stays, AGPL-3.0, except the npm packages in `packages/`, which are
+[MIT](packages/LICENSE); that is not what the paragraph below is about.
 
 **Outside contributions need a signed contributor licence agreement.** The agreement is
 [legal/individual-cla.md](legal/individual-cla.md) (version `cla-2.0`). **No lawyer has
 reviewed it** — we decided not to pay for one, and we would rather say that than imply
 a review that has not happened. Read it before you sign; it is one page.
 
-**What it changes.** Everything published here stays AGPL-3.0. The agreement adds two things,
+**What it changes.** Everything published here keeps its licence. The agreement adds two things,
 and the second one is easy to leave out: 30blackbirds may additionally grant your contribution
 under other terms, including proprietary ones, **and may transfer those rights onward to
 another legal entity** — a group company, or a company in the same ownership — without asking

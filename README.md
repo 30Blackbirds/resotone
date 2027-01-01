@@ -120,7 +120,7 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
 - **A client for sites.** [`@resotone/client`](docs/client.md) reads pages and drafts with types
   and no dependencies, in any JavaScript framework. For Nuxt, [`@resotone/nuxt`](docs/nuxt.md)
   also makes the routes and the preview page. **Getting started** in Studio shows the files of a
-  site in Nuxt, Next.js, Astro and SvelteKit that uses them. They are not on npm yet.
+  site in Nuxt, Next.js, Astro and SvelteKit that uses them.
 - **Multi-tenant from the first commit**, enforced by Postgres row level security rather
   than by remembering a `where` clause ([tenant isolation](#tenant-isolation)).
 - **Its own accounts, with optional OpenID Connect single sign-on**, six roles and a
@@ -2127,7 +2127,8 @@ Please do not open a public issue for a vulnerability. Use GitHub's
 Copyright (C) 2026 The Resonans Authors. Published by **30blackbirds**, the trading name of
 Asp Productions ApS (CVR 36708077, Denmark). Licensed under the
 [GNU AGPL-3.0](LICENSE) — [NOTICE](NOTICE) says why the holder is the authors and not the
-company.
+company. The npm packages in
+[`packages/`](packages) are the exception: they are [MIT](packages/LICENSE).
 
 If you modify Resotone and offer it to users over a network, §13 says those users are
 entitled to your source. Set `RESONANS_SOURCE_URL` to your repository and `/healthz` will

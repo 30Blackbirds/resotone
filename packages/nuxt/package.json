@@ -1,7 +1,7 @@
 {
   "name": "@resotone/nuxt",
   "version": "0.0.0",
-  "private": true,
+  "license": "MIT",
   "description": "Shows the pages of a Resotone installation in a Nuxt site, and drafts beside the editor.",
   "repository": {
     "type": "git",

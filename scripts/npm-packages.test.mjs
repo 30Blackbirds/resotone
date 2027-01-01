@@ -23,10 +23,9 @@ const manifestOf = (name, more = {}) => ({
 })
 
 describe('check', () => {
-  const none = { faults: [], missing: [] }
   const checked = (more, files = FILES) => check({ manifest: manifestOf('client', more), files }, 'client', VERSION)
 
-  it('passes a package that is ready', () => assert.deepEqual(checked({}), none))
+  it('passes a package that is ready', () => assert.deepEqual(checked({}), []))
 
   for (const [what, more, files, expected] of [
     ['another name', { name: '@resotone/other' }, FILES, /^name is/],
@@ -37,28 +36,17 @@ describe('check', () => {
     ['no exports', { exports: undefined }, FILES, /^exports names no file/],
     ['an entry that was not built', {}, FILES.filter((f) => f !== 'dist/index.js'), /^dist\/index\.js is in exports/],
     ['no README', {}, FILES.filter((f) => f !== 'README.md'), /^README\.md is not/],
+    ['no licence', { license: undefined }, FILES, /^"license" is not set$/],
+    ['no text of the licence', {}, FILES.filter((f) => f !== 'LICENSE'), /^LICENSE is not/],
+    ['a private package', { private: true }, FILES, /^"private" is set$/],
     ['a source file', {}, [...FILES, 'src/index.ts'], /^src\/index\.ts does not belong/],
     ['a settings file', {}, [...FILES, '.env'], /^\.env does not belong/],
     ['a test', {}, [...FILES, 'dist/client.test.js'], /^dist\/client\.test\.js does not belong/],
   ]) {
     it(`finds ${what}`, () => {
-      const { faults, missing } = checked(more, files)
+      const faults = checked(more, files)
       assert.equal(faults.length, 1, faults.join())
       assert.match(faults[0], expected)
-      assert.deepEqual(missing, [])
-    })
-  }
-
-  for (const [what, more, files, expected] of [
-    ['private', { private: true }, FILES, /"private" is set/],
-    ['no licence', { license: undefined }, FILES, /"license" is not set/],
-    ['no text of the licence', {}, FILES.filter((f) => f !== 'LICENSE'), /packages\/LICENSE/],
-  ]) {
-    it(`says what the owner has not chosen: ${what}`, () => {
-      const { faults, missing } = checked(more, files)
-      assert.deepEqual(faults, [])
-      assert.equal(missing.length, 1)
-      assert.match(missing[0], expected)
     })
   }
 })

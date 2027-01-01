@@ -76,3 +76,7 @@ a draft to those who have a token for it. If the site shows other types too, nam
 visitor must not see, such as the answers of a quiz.
 
 More: [the guide](https://github.com/30blackbirds/resotone/blob/main/docs/nuxt.md).
+
+## Licence
+
+MIT, so a site that uses it can have any licence. Resotone itself is AGPL-3.0.

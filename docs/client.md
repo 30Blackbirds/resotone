@@ -23,16 +23,13 @@ and SvelteKit, filled in for your project.
 
 ## Install it
 
-The package is not on npm yet. Until then, build the file in a checkout of this repository and
-install it from there. You need Node.js 22 or later and pnpm:
+You need Node.js 22 or later:
 
 ```bash
-cd packages
-pnpm install --frozen-lockfile
-pnpm build
-cd client && pnpm pack                          # writes resotone-client-0.0.0.tgz
-cd /path/to/your/site && npm install /path/to/resotone-client-0.0.0.tgz
+npm install @resotone/client
 ```
+
+Its licence is [MIT](../packages/LICENSE), so your site can have any licence. Resotone itself is AGPL-3.0.
 
 The site needs these settings. Getting started in Studio makes the two keys and shows all of them:
 
