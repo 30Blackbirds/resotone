@@ -2,12 +2,13 @@
 
 /** An address, or its parts, without what is only its spelling: `/releases/caf%C3%A9/` is `releases/café`. */
 export function slugOf(address: string | readonly string[]): string {
-  const path = [address].flat().join('/').split('/').filter(Boolean).join('/')
+  let path = [address].flat().join('/')
   try {
-    return decodeURIComponent(path)
+    path = decodeURIComponent(path)
   } catch {
-    return path // No page has a "%" in its address.
+    // No page has a "%" in its address.
   }
+  return path.split('/').filter(Boolean).join('/')
 }
 
 /** A slug as it is written in an address. */

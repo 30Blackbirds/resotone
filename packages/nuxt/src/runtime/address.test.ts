@@ -33,6 +33,7 @@ describe('movedTo', () => {
     ['/releases/old', 'releases/old', 'old', '/old'],
     ['/gammel-bl%C3%A5', 'gammel-blå', 'ny-blå', '/ny-bl%C3%A5'],
     ['//other.example/old', 'old', 'new', '/other.example/new'],
+    ['/%2Fother.example/old', 'old', 'new', '/other.example/new'],
   ])('sends %s on', (address, asked, slug, target) => expect(movedTo(address, asked, slug)).toBe(target))
 
   it.each([
