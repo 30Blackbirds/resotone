@@ -117,6 +117,10 @@ RESONANS_TEST_DB_URL='postgres://postgres:ci@127.0.0.1:5499/postgres?sslmode=dis
 The `ts` and `vue` examples in the README of each package, `docs/client.md` and `docs/nuxt.md` are
 part of that test: the first line of each names its file.
 
+`node scripts/npm-packages.mjs dry-run` shows what a release would publish to npm, and needs no login
+([how publishing works](docs/npm-packages.md)). `node --test scripts/npm-packages.test.mjs` tests what
+it refuses.
+
 **Getting started** in Studio shows how to make a site in Nuxt, Next.js, Astro and SvelteKit
 (`studio/app/utils/siteSnippets.ts`). `pnpm test:starters` makes each of them with the commands and
 the files shown there, builds it for production and uses it against the real server. It needs the

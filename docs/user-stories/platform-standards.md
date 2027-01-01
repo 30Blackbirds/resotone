@@ -156,6 +156,8 @@ The delivery API is read-only and serves published documents. A preview key also
 
 **Rule: the Nuxt module.** `@resotone/nuxt` (`packages/nuxt`, guide in `docs/nuxt.md`) is how a Nuxt site does the same. The client's code is compiled into it from `packages/client/src`, so there is one source. Its public parts are `useResotonePage`, `resotoneAttrs` and the option `resotone.types`, the content types a visitor may read. A draft is never stored, and no answer holds a key or an address of the installation but the bridge script's. It is not published yet.
 
+**Rule: publishing the packages.** Each release publishes both packages to npm with the server's version, after the release itself and only when the repository variable `NPM_PUBLISH` is `true`. There is no npm token, and a package without a licence is refused ([how](../npm-packages.md)).
+
 **Rule: versioning.**
 - The URL carries the major version: `/api/v1`, `/delivery/v1`, `/docs/v1`, `/bridge/v2`. The bridge's v1 is served as long as sites use it. A breaking change gets a new major path; additive changes (new fields, new optional parameters, new error `code`) stay in v1. The OpenAPI document's `info.version` is `'1'`.
 - The software is versioned by semantic-release from conventional commits (`release.config.*`, `CHANGELOG.md`). A breaking change needs a `BREAKING CHANGES` footer; an operator action needs an `ACTION REQUIRED:` footer (`CONTRIBUTING.md`, `scripts/release_notes_guard.mjs`).
@@ -330,7 +332,7 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 - A story that changes a package must not lower its floor, and should raise the floor when it raises coverage (a ratchet by hand).
 - Studio and `packages/` have a coverage command (`pnpm test:coverage`, Vitest v8, lcov for SonarQube) but no floor.
 
-**Other gates (measured, `.github/workflows/ci-go.yml`, `ci-studio.yml`).** `gofumpt`, `golangci-lint`, `gosec` (with a check that it scanned something), `govulncheck`, `go mod tidy` verified, `go test -race`, gitleaks, secret-hygiene, commitlint (conventional commits, header at most 100 characters), actionlint, release-notes guard, CLA check, Sonar (`sonar.yml`, `sonar-project.properties`). Studio: frozen lockfile install, typecheck, unit tests, build, and a check that the build produced an artefact. Packages (`ci-packages.yml`): frozen lockfile install, typecheck, unit tests, and the packed package against the real server. Every night, and not on a pull request: the full browser set (`ci-e2e.yml`) and the starter sites (`starter-sites.yml`). A night that does not pass opens an issue (`report-night.yml`).
+**Other gates (measured, `.github/workflows/ci-go.yml`, `ci-studio.yml`).** `gofumpt`, `golangci-lint`, `gosec` (with a check that it scanned something), `govulncheck`, `go mod tidy` verified, `go test -race`, gitleaks, secret-hygiene, commitlint (conventional commits, header at most 100 characters), actionlint, release-notes guard, CLA check, Sonar (`sonar.yml`, `sonar-project.properties`). Studio: frozen lockfile install, typecheck, unit tests, build, and a check that the build produced an artefact. Packages (`ci-packages.yml`): frozen lockfile install, typecheck, unit tests, a dry run of publishing to npm, and the packed package against the real server. Every night, and not on a pull request: the full browser set (`ci-e2e.yml`) and the starter sites (`starter-sites.yml`). A night that does not pass opens an issue (`report-night.yml`).
 
 ---
 
