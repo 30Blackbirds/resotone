@@ -72,7 +72,12 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
-      - name: The packed package against the real server
+      # For the preview page of the Nuxt site. `--only-shell` leaves out the
+      # browser with a window, which no test uses.
+      - name: Install Chromium
+        run: pnpm exec playwright-core install --with-deps --only-shell chromium
+
+      - name: The packed packages against the real server
         env:
           GOTOOLCHAIN: local
           RESONANS_TEST_DB_URL: postgres://ci:ci@localhost:5432/ci?sslmode=disable
