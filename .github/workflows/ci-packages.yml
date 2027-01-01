@@ -17,8 +17,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request stops the older run. On main each commit keeps
+# its own, as the release of its packages waits for it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
