@@ -106,7 +106,7 @@ As a developer, I want to say whether the site is new, existing or coming from S
 - The link "<framework> guide" opens the framework's own documentation (Unit). Guides of our own come with the packages in M12.
 - (M13) **Moving from Storyblok** replaces the steps with the view in US-R305 (E2E).
 - The choice belongs to the project, is kept for the next visit and is shared by the views Step by step and With an agent (Integration, Unit). Decided. A Viewer and a Reviewer can look at another framework, which is not saved.
-- (M12) The packages `@resotone/client` and `@resotone/nuxt` are built in the same pull request as the snippets that use them (Integration). `@resotone/client` is built: packed and installed in a site, it reads a published page, a draft, a moved page, a page in a folder, another language and the global settings from the real server.
+- (M12) The packages `@resotone/client` and `@resotone/nuxt` are built in the same pull request as the snippets that use them (Integration). `@resotone/client` is built: packed and installed in a site, it reads a published page, a draft, a moved page, a page in a folder, another language and the global settings from the real server. `@resotone/nuxt` is built: packed and installed in a Nuxt site that is built for production, it shows the same pages but for the global settings, answers 404 and 503, and sends the visitor of a moved page on.
 
 ```gherkin
 Scenario: Nuxt, new site
@@ -1717,7 +1717,7 @@ As an editor, I want to click a component on the site to select it in the editor
 - Without the bridge, the site shows but clicks do not select; the editor says "The site has no bridge, click selection is off" (E2E). Decided: it is said when the page is shown, the site answers and the bridge has been silent for 10 seconds. It is taken back if the bridge answers later. The generic preview and a site that does not answer have texts of their own.
 - The bridge identifies components by `_key`, so the same page can have two components of the same type (Unit, E2E). Decided: the site marks the element of a component with `data-resotone-key` and `data-resotone-component`, and a value with `data-resotone-path`. `ResotoneBridge.attrs()` spells them.
 - The bridge works for nested components and for several instances (E2E).
-- (M12, the packages) The bridge package is built in the same pull request as the snippets (Integration). Decided: it is the part `@resotone/client/bridge` of the client. It loads the script from the installation, and holds no key.
+- (M12, the packages) The bridge package is built in the same pull request as the snippets (Integration). Decided: it is the part `@resotone/client/bridge` of the client. It loads the script from the installation, and holds no key. `@resotone/nuxt` starts it on `/preview/<type>/<slug>` and stops it when the page is left; a browser test shows a change from Studio's side there, and that a visitor loads no code for it.
 
 ```gherkin
 Scenario: Click selects

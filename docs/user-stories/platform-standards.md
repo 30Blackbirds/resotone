@@ -154,6 +154,8 @@ The delivery API is read-only and serves published documents. A preview key also
 
 **Rule: the client package.** `@resotone/client` (`packages/client`, guide in `docs/client.md`) is how a site's server reads the delivery API, and `@resotone/client/bridge` is what its preview page runs in the browser. Keys exist only in the first, which does not load in a browser. Its types are compared with `openapi.yaml` and with answers from the real server in CI, so a change to the delivery API's shape changes the package in the same pull request. It is not published yet.
 
+**Rule: the Nuxt module.** `@resotone/nuxt` (`packages/nuxt`, guide in `docs/nuxt.md`) is how a Nuxt site does the same. The client's code is compiled into it from `packages/client/src`, so there is one source. Its public parts are `useResotonePage`, `resotoneAttrs` and the option `resotone.types`, the content types a visitor may read. A draft is never stored, and no answer holds a key or an address of the installation but the bridge script's. It is not published yet.
+
 **Rule: versioning.**
 - The URL carries the major version: `/api/v1`, `/delivery/v1`, `/docs/v1`, `/bridge/v2`. The bridge's v1 is served as long as sites use it. A breaking change gets a new major path; additive changes (new fields, new optional parameters, new error `code`) stay in v1. The OpenAPI document's `info.version` is `'1'`.
 - The software is versioned by semantic-release from conventional commits (`release.config.*`, `CHANGELOG.md`). A breaking change needs a `BREAKING CHANGES` footer; an operator action needs an `ACTION REQUIRED:` footer (`CONTRIBUTING.md`, `scripts/release_notes_guard.mjs`).
@@ -302,7 +304,7 @@ Every acceptance criterion in a story ends with its layer in brackets: **Unit**,
 | Unit | Go `*_test.go` files beside the code, run with `go test -race ./...`, using in-memory stores (`internal/content/memory.go`, `internal/users/memory_test.go`, `internal/media/memory.go`). Studio: Vitest + jsdom, `*.test.ts` files in `app`, `server`, `test` and `e2e` (`studio/vitest.config.ts`). | CI job `Lint + Test` (Go), `Studio typecheck + build` (Studio, `pnpm test`) |
 | Integration | Go tests with `//go:build integration` against a real Postgres, in the packages listed in `coverage-floors-integration.json`. Each cell gets its own database from `internal/testpg/testpg.go`, cluster from `RESONANS_TEST_DB_URL`. | CI job `Tenant isolation`; `go test -tags=integration -count=1 ...` |
 | API | Go tests that call the HTTP handlers (`internal/httpapi/*_test.go`, `internal/delivery/*_test.go`, `internal/app/routes_test.go`) and the contract tests in `internal/apidocs` (route drift, OpenAPI validity, delivery response shapes). | `Lint + Test` |
-| Packages | `packages/`: Vitest unit tests beside the code (`pnpm test`), and the packed package installed in a site of its own and used against the real server and Postgres (`pnpm test:packed`). They prove criteria marked Unit and Integration. | CI job `Packages` |
+| Packages | `packages/`: Vitest unit tests beside the code (`pnpm test`), and each packed package installed in a site of its own and used against the real server and Postgres (`pnpm test:packed`), for Nuxt also in Chromium. They prove criteria marked Unit and Integration. | CI job `Packages` |
 | E2E | Playwright with playwright-bdd: `studio/e2e/features/**/*.feature`, run with `pnpm e2e` in `studio/` against the stack `scripts/e2e-stack.sh` starts. | CI job `E2E (Playwright)` |
 
 **Rule: E2E (decided 2026-12-21, changed 2026-12-23).**

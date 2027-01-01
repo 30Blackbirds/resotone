@@ -3,6 +3,7 @@
 `@resotone/client` is the npm package a site uses to read its pages from Resotone and to show
 drafts beside the editor. It does what a site would otherwise write itself with `fetch`, and it
 works with Nuxt, Next.js, Astro, SvelteKit and anything else that runs JavaScript on a server.
+For Nuxt there is [a module](nuxt.md) that also makes the routes and the preview page.
 
 Its [README](../packages/client/README.md) shows each call with an example. This page is about
 putting it into a site.

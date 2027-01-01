@@ -102,19 +102,20 @@ not in the file: add its criteria in the pull request that adds their scenarios.
 
 `packages/` holds the npm packages for sites, in a pnpm workspace with its own lockfile. The unit
 tests need nothing else. `pnpm test:packed` packs each package, installs the file in a new site and
-uses it against the real server, so it also needs Go, `psql` and a Postgres whose user may create
-databases and roles. It makes one of each and drops them again:
+uses it against the real server, so it also needs Go, `psql`, Chromium and a Postgres whose user may
+create databases and roles. It makes one of each and drops them again:
 
 ```bash
 docker run -d --name resotone-packages -p 127.0.0.1:5499:5432 -e POSTGRES_PASSWORD=ci postgres:16-alpine
 cd packages
 pnpm install --frozen-lockfile
 pnpm typecheck && pnpm test
+pnpm exec playwright-core install --only-shell chromium
 RESONANS_TEST_DB_URL='postgres://postgres:ci@127.0.0.1:5499/postgres?sslmode=disable' pnpm test:packed
 ```
 
-The `ts` examples in `packages/client/README.md` and `docs/client.md` are part of that test: the
-first line of each names its file.
+The `ts` and `vue` examples in the README of each package, `docs/client.md` and `docs/nuxt.md` are
+part of that test: the first line of each names its file.
 
 ## The one rule that is really ours
 

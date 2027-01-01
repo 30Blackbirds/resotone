@@ -1,0 +1,10 @@
+{
+  "extends": "../client/tsconfig.build.json",
+  "compilerOptions": {
+    // The client is compiled into this package too, so both folders are under dist.
+    "rootDir": "..",
+    "outDir": "dist"
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

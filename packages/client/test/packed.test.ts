@@ -11,14 +11,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { album, richText, text } from '../../../studio/test/fake.ts'
 import { png } from '../../../studio/test/png.ts'
 import type { Page } from '../src/types.ts'
+import { pack, packageManager, writeExamples } from './package.ts'
 import { REPO, startServer } from './server.ts'
 import { surprises, typeNamed } from './shape.ts'
 
-const PACKAGE = join(REPO, 'packages/client')
 const dir = mkdtempSync(join(tmpdir(), 'resotone-client-'))
 const site = join(dir, 'site')
 let server: Awaited<ReturnType<typeof startServer>>
 let files: string[]
+let examples: string[]
 let env: Record<string, string>
 
 const title = album(0).title
@@ -47,36 +48,19 @@ interface Seen {
   body: string
 }
 
-/** Makes a page and publishes it. */
-async function page(slug: string, body: object, folderId?: string): Promise<string> {
-  const { id } = await server.edit<{ id: string }>('POST', 'documents', { type: 'page', title: slug, slug, body, ...(folderId && { folderId }) })
-  await server.edit('POST', `documents/${id}/publish`, {})
-  return id
-}
-
-/** Changes the draft of a page. */
-async function change(id: string, what: object) {
-  const { version } = await server.edit<{ version: number }>('GET', `documents/${id}/draft`)
-  await server.edit('PUT', `documents/${id}/draft`, { ...what, baseVersion: version })
-}
-
 beforeAll(async () => {
   // The site: the package from its file, and the files of the README.
-  execFileSync('pnpm', ['build'], { cwd: PACKAGE, stdio: 'pipe' })
-  const packed = JSON.parse(execFileSync('pnpm', ['pack', '--json', '--pack-destination', dir], { cwd: PACKAGE, encoding: 'utf8' })) as { filename: string }
-  files = execFileSync('tar', ['-tzf', packed.filename], { encoding: 'utf8' }).trim().split('\n').sort()
+  const packed = pack('client', dir)
+  files = packed.files
   mkdirSync(site)
-  const { packageManager } = JSON.parse(readFileSync(join(REPO, 'packages/package.json'), 'utf8')) as { packageManager: string }
-  const dependencies = { '@resotone/client': `file:${packed.filename}` }
+  const dependencies = { '@resotone/client': `file:${packed.file}` }
   writeFileSync(join(site, 'package.json'), JSON.stringify({ private: true, type: 'module', packageManager, dependencies }))
   execFileSync('pnpm', ['install', '--offline', '--ignore-workspace'], { cwd: site, stdio: 'pipe' })
-  for (const guide of [join(PACKAGE, 'README.md'), join(REPO, 'docs/client.md')]) {
-    for (const [, name, code] of readFileSync(guide, 'utf8').matchAll(/```ts\n\/\/ (\S+)\n(.*?)```/gs)) writeFileSync(join(site, name!), code!)
-  }
+  examples = writeExamples(site, 'packages/client/README.md', 'docs/client.md')
 
   // The project: what an editor and a developer would have made.
   server = await startServer(dir)
-  const { edit } = server
+  const { edit, publish } = server
   await edit('PUT', 'settings/languages', { locales: ['en', 'da'], defaultLocale: 'en', fallback: true })
   const { components } = await edit<{ components: { id: string; name: string; kind: string }[] }>('GET', 'components')
   const pages = components.find((c) => c.name === 'page' && c.kind === 'content_type')!
@@ -93,18 +77,16 @@ beforeAll(async () => {
   await edit('PATCH', `assets/${cover.id}`, { alt: title })
 
   const folder = await edit<{ id: string }>('POST', 'document-folders', { name: 'releases' })
-  const inFolder = await page('inside', { title: { en: title } }, folder.id)
-  const live = await page('live', {
+  const inFolder = await publish('inside', { title: { en: title } }, { folderId: folder.id })
+  const live = await publish('live', {
     title: { en: title, da: `${title} (da)` },
     cover: cover.id,
     next: { kind: 'page', target: inFolder, newTab: false },
     words: richText(words),
     body: [{ _type: 'hero', _key: 'hero1', heading: { en: title } }],
   })
-  await change(live, { body: { title: { en: draftTitle } } })
-  const moved = await page('old', { title: { en: title } })
-  await change(moved, { slug: 'new' })
-  await edit('POST', `documents/${moved}/publish`, {})
+  await server.change(live, { body: { title: { en: draftTitle } } })
+  await server.move('old', 'new', { title: { en: title } })
 
   const header = await edit<{ id: string }>('POST', 'components', { name: 'Header', kind: 'global' })
   await edit('POST', `components/${header.id}/fields`, { name: 'tagline', type: 'string', label: 'Tagline' })
@@ -112,25 +94,16 @@ beforeAll(async () => {
   await edit('PUT', 'globals/Header/draft', { body: { tagline: words }, baseVersion: document.version })
   await edit('POST', 'globals/Header/publish', {})
 
-  const key = async (access: string) => (await edit<{ key: string }>('POST', 'api-keys', { name: access, access })).key
-  env = {
-    PATH: process.env.PATH!,
-    RESOTONE_URL: server.url,
-    RESOTONE_TOKEN: await key('published'),
-    RESOTONE_PREVIEW_TOKEN: await key('preview'),
-    RESOTONE_STUDIO: 'https://studio.example.com',
-  }
+  env = await server.settings('https://studio.example.com')
 })
 afterAll(() => {
   server?.stop()
   rmSync(dir, { recursive: true, force: true })
 })
 
-const token = async (slug: string) => (await server.edit<{ token: string }>('POST', 'preview-token', { type: 'page', slug })).token
-
 describe('the package', () => {
   it('holds the built files and nothing else', () => {
-    const built = ['bridge', 'client', 'index', 'server-only', 'server-only-message', 'types'].flatMap((f) => [`dist/${f}.d.ts`, `dist/${f}.js`])
+    const built = ['attrs', 'bridge', 'client', 'index', 'server-only', 'server-only-message', 'types'].flatMap((f) => [`dist/${f}.d.ts`, `dist/${f}.js`])
     expect(files).toEqual([...built, 'README.md', 'package.json'].map((f) => `package/${f}`).sort())
   })
 
@@ -142,7 +115,6 @@ describe('the package', () => {
 
   it('has types that the examples of the README and the guide fit', () => {
     const options = ['--noEmit', '--strict', '--module', 'nodenext', '--target', 'es2023', '--allowImportingTsExtensions', '--types', 'node', '--typeRoots', join(REPO, 'packages/node_modules/@types')]
-    const examples = readdirSync(site).filter((f) => f.endsWith('.ts'))
     expect(examples).toHaveLength(7)
     execFileSync(process.execPath, [join(REPO, 'packages/node_modules/typescript/bin/tsc'), ...options, ...examples], { cwd: site, stdio: 'inherit' })
   })
@@ -164,16 +136,16 @@ describe('a site on the real server', () => {
 
   it('reads a draft with a token that is for it', async () => {
     const draft = (t: string, more = '') => `resotone.draft({ type: 'page', slug: 'live', token: ${JSON.stringify(t)} ${more} })`
-    const good = await token('live')
+    const good = await server.token('live')
     const page = (await inSite(draft(good)))!
     expect(page).toMatchObject({ status: 'changed', data: { title: draftTitle } })
     expect(surprises(page, typeNamed('Page'), 'page')).toEqual([])
     expect(await inSite(draft('made-up'))).toBeNull()
-    expect(await inSite(draft(await token('new')))).toBeNull()
+    expect(await inSite(draft(await server.token('new')))).toBeNull()
   })
 
   it('is told when a key is wrong, and not that there is no page', async () => {
-    const good = JSON.stringify(await token('live'))
+    const good = JSON.stringify(await server.token('live'))
     const status = (call: string) => `${call}.then(() => 'an answer', (e) => e.status)`
     const wrong = { RESOTONE_TOKEN: 'rk_pub_wrong', RESOTONE_PREVIEW_TOKEN: 'rk_prv_wrong' }
     const draft = status(`resotone.draft({ type: 'page', slug: 'live', token: ${good} })`)
@@ -217,7 +189,7 @@ describe('a site on the real server', () => {
     expect((await inSite<Seen>("seen(await show('nowhere'))")).status).toBe(404)
 
     const preview = (t: string) => inSite<Seen>(`seen(await preview('page', 'live', new URLSearchParams({ token: ${JSON.stringify(t)} })))`)
-    const opened = await preview(await token('live'))
+    const opened = await preview(await server.token('live'))
     expect(opened).toMatchObject({ status: 200, headers: { 'content-security-policy': 'frame-ancestors https://studio.example.com', 'cache-control': 'no-store' } })
     const { page, bridge } = JSON.parse(opened.body) as { page: Page; bridge: { src: string } }
     expect(page.data.title).toBe(draftTitle)

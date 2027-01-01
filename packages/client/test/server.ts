@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 export const REPO = join(import.meta.dirname, '../../..')
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   const probe = createServer()
   await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done))
   const { port } = probe.address() as AddressInfo
@@ -76,5 +76,34 @@ export async function startServer(dir: string) {
     if (!answer.ok) throw new Error(`${method} ${path} answered ${answer.status}: ${text}`)
     return (text ? JSON.parse(text) : {}) as T
   }
-  return { url, edit, stop }
+
+  /** Makes a page, or an entry of another type, and publishes it. */
+  async function publish(slug: string, body: object, { type = 'page', folderId }: { type?: string; folderId?: string } = {}): Promise<string> {
+    const { id } = await edit<{ id: string }>('POST', 'documents', { type, title: slug, slug, body, ...(folderId && { folderId }) })
+    await edit('POST', `documents/${id}/publish`, {})
+    return id
+  }
+
+  /** Changes the draft of a page. */
+  async function change(id: string, what: object) {
+    const { version } = await edit<{ version: number }>('GET', `documents/${id}/draft`)
+    await edit('PUT', `documents/${id}/draft`, { ...what, baseVersion: version })
+  }
+
+  /** Publishes a page, and then again at another address. */
+  async function move(from: string, to: string, body: object, of?: { type?: string }) {
+    const id = await publish(from, body, of)
+    await change(id, { slug: to })
+    await edit('POST', `documents/${id}/publish`, {})
+  }
+
+  /** The preview token Studio makes for a page. */
+  const token = async (slug: string) => (await edit<{ token: string }>('POST', 'preview-token', { type: 'page', slug })).token
+
+  /** What a site is started with: new keys, and the two addresses. */
+  async function settings(studio: string) {
+    const key = async (access: string) => (await edit<{ key: string }>('POST', 'api-keys', { name: access, access })).key
+    return { PATH: process.env.PATH!, RESOTONE_URL: url, RESOTONE_TOKEN: await key('published'), RESOTONE_PREVIEW_TOKEN: await key('preview'), RESOTONE_STUDIO: studio }
+  }
+  return { url, edit, publish, change, move, token, settings, stop }
 }

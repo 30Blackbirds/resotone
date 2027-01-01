@@ -118,7 +118,8 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
   REST editor API and a read-only delivery API for your own front-ends, with locales, ETags
   and preview. OpenAPI reference at `/docs/v1/`.
 - **A client for sites.** [`@resotone/client`](docs/client.md) reads pages and drafts with types
-  and no dependencies, in any JavaScript framework. It is not on npm yet.
+  and no dependencies, in any JavaScript framework. For Nuxt, [`@resotone/nuxt`](docs/nuxt.md)
+  also makes the routes and the preview page. They are not on npm yet.
 - **Multi-tenant from the first commit**, enforced by Postgres row level security rather
   than by remembering a `where` clause ([tenant isolation](#tenant-isolation)).
 - **Its own accounts, with optional OpenID Connect single sign-on**, six roles and a
@@ -1801,7 +1802,7 @@ handlers' responses against them; the editor API's response bodies are not descr
 
 **Unauthenticated** — `/healthz`, `/readyz`, the API reference under `/docs/v1/`, the
 visual-editing script at `/bridge/v2/resotone-bridge.js` (how a site uses it:
-[with the client](docs/client.md#the-preview-page), or
+[with the client](docs/client.md#the-preview-page), [in Nuxt](docs/nuxt.md#the-preview-page), or
 [by itself](examples/visual-editing/README.md); v1 is still served to sites
 that use it), and `/_assets/{key}` when
 Resotone serves asset bytes itself.
@@ -1837,7 +1838,7 @@ if (page.slug !== slug) return redirect(302, `/${page.slug}`)
 ```
 
 [`@resotone/client`](docs/client.md) does this reading for you, and keeps `page.slug` for the
-redirect.
+redirect. In a Nuxt site [`@resotone/nuxt`](docs/nuxt.md) redirects by itself.
 
 A site that is built from [webhooks](docs/webhooks.md) reads `previousSlug` there and
 refreshes both addresses.
