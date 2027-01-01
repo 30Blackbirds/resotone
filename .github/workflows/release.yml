@@ -215,8 +215,7 @@ jobs:
           # enumerate the WHOLE path to the point of consumption, not just the
           # step that produces the value.
           annotations: ${{ steps.meta.outputs.annotations }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # No build cache: any workflow on main can write one, and these images are signed.
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
             REVISION=${{ steps.rev.outputs.sha }}
@@ -511,8 +510,7 @@ jobs:
           # enumerate the WHOLE path to the point of consumption, not just the
           # step that produces the value.
           annotations: ${{ steps.meta.outputs.annotations }}
-          cache-from: type=gha,scope=studio
-          cache-to: type=gha,mode=max,scope=studio
+          # No build cache, as for the server's image.
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
             REVISION=${{ steps.rev.outputs.sha }}

@@ -50,7 +50,8 @@ to publish` names what is still to be chosen.
 Do the steps in this order. **Steps 4 to 6 must be done within 48 hours**: npm drops a trusted
 publisher that has not published within 48 hours after it was made.
 
-1. **Make the organisation.** On [npmjs.com](https://www.npmjs.com), sign in with an account that has
+1. **Make the organisation**, before the names of the packages are public: whoever has it decides what
+   people install. On [npmjs.com](https://www.npmjs.com), sign in with an account that has
    two-factor authentication. Choose your picture, **Add an Organization**, the name `resotone`, and
    **Unlimited public packages**, which is free.
 2. **Choose the licence**, in a pull request that is not merged yet:
@@ -106,6 +107,7 @@ and read the error.
 | `ENEEDAUTH`, or `This command requires you to be logged in` | npm does not trust the run. Compare the fields in step 4. If more than 48 hours went by before the first release, delete the trusted publisher and make it again. Then run the job again. |
 | `You cannot publish over the previously published versions` | npm got it a moment ago. Run the job again, and it is skipped. |
 | `Cannot implicitly apply the "latest" tag` | A newer version is on npm already. Leave it. |
+| `'Packages' concluded` or `no check-run named 'Packages'` | The tests of the packages did not pass on the commit that was merged. Run that check again if it was the network, and then the job. If not, correct the fault. |
 | The job **Pack the npm packages** fails | If it was the network, run that job again. If not, correct the fault. The next release publishes. |
 
 To run a job again, point at **that job** in the list and choose the arrows beside it. **Re-run all jobs** does not

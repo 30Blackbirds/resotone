@@ -6,7 +6,8 @@
 //   node scripts/npm-packages.mjs publish 1.2.3 <dir>     # checks the packed files again, and publishes them
 //
 // semantic-release.yml runs `pack` and `publish` in two jobs, because `pack` runs the build tools and
-// `publish` can publish. So `publish` uses only Node.js and npm, and trusts nothing but the files.
+// `publish` can publish. So `publish` uses only Node.js and npm, and compares each package.json with
+// the one in the checkout: a build tool could have added a script that runs where it is installed.
 // How to turn publishing on, and what to do when it fails: docs/npm-packages.md.
 
 import { execFileSync } from 'node:child_process'
@@ -15,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 const ROOT = fileURLToPath(new URL('../packages', import.meta.url))
 const NAMES = ['client', 'nuxt']
@@ -23,6 +25,9 @@ const REGISTRY = 'https://registry.npmjs.org'
 const REPOSITORY = 'git+https://github.com/30Blackbirds/resotone.git'
 // Higher than any real version, as npm refuses one that is there or is lower than the newest.
 const DRY_RUN_VERSION = '999.0.0'
+
+/** @param {string} name */
+const manifestOf = (name) => JSON.parse(readFileSync(join(ROOT, name, 'package.json'), 'utf8'))
 
 /**
  * The file `packages/<name>` is packed into.
@@ -41,7 +46,7 @@ export function pack(name, version, dir) {
   execFileSync('pnpm', ['build'], { cwd: from, stdio: ['ignore', 'ignore', 'inherit'] })
   const copy = mkdtempSync(join(tmpdir(), 'resotone-pack-'))
   try {
-    const manifest = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'))
+    const manifest = manifestOf(name)
     for (const path of [...manifest.files, 'README.md']) cpSync(join(from, path), join(copy, path), { recursive: true })
     // One licence text for all the packages.
     if (existsSync(join(ROOT, 'LICENSE'))) cpSync(join(ROOT, 'LICENSE'), join(copy, 'LICENSE'))
@@ -97,11 +102,12 @@ export function check({ manifest, files }, name, version) {
 }
 
 /** Checks the packed files of all the packages, and throws before anything is published. */
-function checkAll(version, dir, { dryRun = false } = {}) {
+function checkAll(version, dir, { dryRun = false, sourceOf = manifestOf } = {}) {
   const wrong = []
   for (const name of NAMES) {
     const packed = read(fileOf(name, version, dir))
     const { faults, missing } = check(packed, name, version)
+    if (!isDeepStrictEqual(packed.manifest, { ...sourceOf(name), version })) faults.push(`package.json is not the one in packages/${name}`)
     console.log(`@resotone/${name}@${version}: ${packed.files.length} files`)
     wrong.push(...(dryRun ? faults : [...faults, ...missing]).map((w) => `@resotone/${name}: ${w}`))
     if (dryRun) for (const m of missing) console.log(`  not ready to publish: ${m}`)
@@ -123,8 +129,8 @@ const npmPublish = (/** @type {string} */ file, /** @type {string[]} */ ...more)
   execFileSync('npm', ['publish', file, '--ignore-scripts', `--registry=${REGISTRY}`, ...more], { stdio: 'inherit' })
 
 /** Publishes what npm does not have, so a run that stopped half way can run again. */
-export async function publish(version, dir, { get = fetch, put = npmPublish } = {}) {
-  checkAll(version, dir)
+export async function publish(version, dir, { get = fetch, put = npmPublish, sourceOf = manifestOf } = {}) {
+  checkAll(version, dir, { sourceOf })
   for (const name of NAMES) {
     if (await isPublished(name, version, get)) console.log(`@resotone/${name}@${version} is on npm already: skipped`)
     else put(fileOf(name, version, dir))

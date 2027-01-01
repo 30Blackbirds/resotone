@@ -47,8 +47,9 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
-    # This job runs code that came to npm today. So it has no secret, leaves no
-    # token in the checkout, and saves no cache that another job would read.
+    # This job runs code that came to npm today. So it has no secret and leaves
+    # no token in the checkout. Such code could still write a cache on main, so
+    # the workflows that make a release read none.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

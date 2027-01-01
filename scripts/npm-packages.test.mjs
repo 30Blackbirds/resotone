@@ -64,12 +64,14 @@ describe('check', () => {
 
 describe('publish', () => {
   let dir
-  /** A packed file, as `pack` leaves it. */
-  const packed = (name, more) => {
+  const sources = {}
+  /** A packed file, as `pack` leaves it. `added` is what the package.json in the checkout does not have. */
+  const packed = (name, more, added) => {
+    sources[name] = { ...manifestOf(name, more), version: '0.0.0' }
     const from = join(dir, name)
     for (const f of FILES) {
       mkdirSync(dirname(join(from, 'package', f)), { recursive: true })
-      writeFileSync(join(from, 'package', f), f === 'package.json' ? JSON.stringify(manifestOf(name, more)) : '')
+      writeFileSync(join(from, 'package', f), f === 'package.json' ? JSON.stringify(manifestOf(name, { ...more, ...added })) : '')
     }
     execFileSync('tar', ['-czf', join(dir, `resotone-${name}-${VERSION}.tgz`), '-C', from, ...FILES.map((f) => `package/${f}`)])
   }
@@ -77,6 +79,7 @@ describe('publish', () => {
   const run = async (statuses, { failing } = {}) => {
     const put = []
     const error = await publish(VERSION, dir, {
+      sourceOf: (name) => sources[name],
       get: async (url) => {
         const status = statuses[url.includes('%2fclient/') ? 'client' : 'nuxt']
         if (!status) throw new TypeError('fetch failed')
@@ -123,6 +126,15 @@ describe('publish', () => {
     assert.deepEqual(put, [])
     assert.match(error, /@resotone\/nuxt: "private" is set[^]*@resotone\/nuxt: "license" is not set/)
   })
+
+  for (const added of [{ scripts: { postinstall: 'node x.js' } }, { dependencies: { other: '1.0.0' } }, { bin: './dist/index.js' }]) {
+    it(`publishes neither when a build tool has added ${Object.keys(added)}`, async () => {
+      packed('nuxt', {}, added)
+      const { put, error } = await run({ client: 404, nuxt: 404 })
+      assert.deepEqual(put, [])
+      assert.match(error, /@resotone\/nuxt: package\.json is not the one in packages\/nuxt$/)
+    })
+  }
 
   it('ends the process with an error, in one line that Actions can show', () => {
     packed('client', { license: undefined })
