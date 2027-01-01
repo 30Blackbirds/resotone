@@ -1,12 +1,13 @@
 // What npm-packages.mjs lets through and what it stops, with packed files made here, and a stand-in for npm.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { check, publish } from './npm-packages.mjs'
+import { check, publish, stage } from './npm-packages.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./npm-packages.mjs', import.meta.url))
 const VERSION = '1.2.3'
@@ -144,8 +145,94 @@ describe('publish', () => {
   })
 })
 
+describe('stage', () => {
+  let dir
+  const packed = (version, { changed, added } = {}) => {
+    const from = join(dir, version)
+    for (const f of FILES) {
+      mkdirSync(dirname(join(from, 'package', f)), { recursive: true })
+      const text = f === 'package.json' ? JSON.stringify(manifestOf('client', { version, ...added })) : f === changed ? 'changed' : ''
+      writeFileSync(join(from, 'package', f), text)
+    }
+    const file = join(dir, `resotone-client-${version}.tgz`)
+    execFileSync('tar', ['-czf', file, '-C', from, ...FILES.map((f) => `package/${f}`)])
+    return file
+  }
+  /** Runs stage for VERSION against an npm whose newest version is `latest`, and collects what it got. */
+  const run = async (latest, { npm = '11.15.0', published = false, refuses = false } = {}) => {
+    // `stage` checks every package, so the other one must be there.
+    const from = join(dir, 'nuxt')
+    for (const f of FILES) {
+      mkdirSync(dirname(join(from, 'package', f)), { recursive: true })
+      writeFileSync(join(from, 'package', f), f === 'package.json' ? JSON.stringify(manifestOf('nuxt')) : '')
+    }
+    execFileSync('tar', ['-czf', join(dir, `resotone-nuxt-${VERSION}.tgz`), '-C', from, ...FILES.map((f) => `package/${f}`)])
+    const put = []
+    const said = []
+    const error = await stage(VERSION, dir, 'client', {
+      npm: () => npm,
+      sourceOf: (name) => manifestOf(name),
+      say: (line) => said.push(line),
+      get: async (url) => {
+        if (url.endsWith(`/${VERSION}`)) return { status: published ? 200 : 404 }
+        if (url.endsWith('/latest')) return latest ? { status: 200, json: async () => ({ version: latest, dist: { tarball: 'the file' } }) } : { status: 404 }
+        assert.equal(url, 'the file')
+        return { status: 200, arrayBuffer: async () => readFileSync(join(dir, `resotone-client-${latest}.tgz`)) }
+      },
+      put: (file) => {
+        if (refuses) throw new Error('npm stage failed')
+        put.push(file)
+      },
+    }).then(() => undefined, (e) => e.message)
+    return { put, said: said.join(), error }
+  }
+
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'npm-packages-')) })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  for (const [what, change] of [['a file', { changed: 'dist/index.js' }], ['the README', { changed: 'README.md' }], ['package.json', { added: { keywords: ['cms'] } }]]) {
+    it(`gives npm a version when ${what} has changed, and says what to compare`, async () => {
+      const file = packed(VERSION)
+      packed('1.2.2', change)
+      const { put, said, error } = await run('1.2.2')
+      assert.equal(error, undefined)
+      assert.deepEqual(put, [file])
+      assert.ok(said.includes(createHash('sha1').update(readFileSync(file)).digest('hex')), said)
+    })
+  }
+
+  it('leaves out a version that holds the same as the newest', async () => {
+    packed(VERSION)
+    packed('1.2.2')
+    assert.deepEqual(await run('1.2.2'), { put: [], said: '@resotone/client has not changed since 1.2.2. There is nothing to approve.', error: undefined })
+  })
+
+  it('gives npm the first version after the one made by hand, also when nothing has changed', async () => {
+    const file = packed(VERSION)
+    packed('0.0.1')
+    assert.deepEqual((await run('0.0.1')).put, [file])
+  })
+
+  it('leaves out a version that npm has', async () => {
+    packed(VERSION)
+    assert.deepEqual((await run('1.2.2', { published: true })).put, [])
+  })
+
+  it('says that a version may wait already when npm refuses it', async () => {
+    packed(VERSION)
+    packed('1.2.2', { changed: 'dist/index.js' })
+    assert.match((await run('1.2.2', { refuses: true })).error, /^npm did not take @resotone\/client@1\.2\.3;.* may wait for approval already/)
+  })
+
+  it('stops when npm is too old or has no first version', async () => {
+    packed(VERSION)
+    assert.match((await run('1.2.2', { npm: '11.14.9' })).error, /needs 11\.15\.0 or later/)
+    assert.match((await run(undefined, { npm: '12.0.0' })).error, /Publish the first version by hand/)
+  })
+})
+
 describe('the command', () => {
-  for (const args of [[], ['publish'], ['publish', 'v1.2.3', 'd'], ['publish', '', 'd'], ['pack', '1.2.3'], ['dry-run', '1.2.3']]) {
+  for (const args of [['stage', '1.2.3', 'd'], ['stage', '1.2.3', 'd', 'other'], ['publish', '1.2.3', 'd', 'client'], [], ['publish'], ['publish', 'v1.2.3', 'd'], ['publish', '', 'd'], ['pack', '1.2.3'], ['dry-run', '1.2.3']]) {
     it(`refuses "${args.join(' ')}"`, () => {
       const { status, stderr } = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } })
       assert.equal(status, 1)

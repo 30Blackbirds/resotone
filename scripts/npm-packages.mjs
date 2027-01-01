@@ -1,17 +1,19 @@
 #!/usr/bin/env node
-// npm-packages.mjs — packs the npm packages in packages/, checks the packed files and publishes them.
+// npm-packages.mjs — packs the npm packages in packages/, checks the packed files and hands them to npm.
 //
 //   node scripts/npm-packages.mjs dry-run                 # anybody, without a login; publishes nothing
 //   node scripts/npm-packages.mjs pack 1.2.3 <dir>        # builds, packs and checks
-//   node scripts/npm-packages.mjs publish 1.2.3 <dir>     # checks the packed files again, and publishes them
+//   node scripts/npm-packages.mjs stage 1.2.3 <dir> client # checks again; npm keeps it until a person approves
+//   node scripts/npm-packages.mjs publish 1.2.3 <dir>     # checks again, and publishes both, by hand
 //
-// semantic-release.yml runs `pack` and `publish` in two jobs, because `pack` runs the build tools and
-// `publish` can publish. So `publish` uses only Node.js and npm, and compares each package.json with
+// semantic-release.yml runs `pack` and `stage` in separate jobs, because `pack` runs the build tools and
+// `stage` has access to npm. So `stage` uses only Node.js and npm, and compares each package.json with
 // the one in the checkout: a build tool could have added a script that runs where it is installed.
 // How to turn publishing on, and what to do when it fails: docs/npm-packages.md.
 
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -115,14 +117,45 @@ function checkAll(version, dir, { dryRun = false, sourceOf = manifestOf } = {}) 
   if (wrong.length) throw new Error(`Nothing is published (docs/npm-packages.md):\n${wrong.map((w) => `  ${w}`).join('\n')}`)
 }
 
-/** Whether npm has this version. An answer that is neither yes nor no is an error. */
-async function isPublished(name, version, get) {
-  const { status } = await get(`${REGISTRY}/@resotone%2f${name}/${version}`, { signal: AbortSignal.timeout(30_000) }).catch((cause) => {
+/** Asks npm. `undefined` is npm's "there is none"; an answer that is neither yes nor no is an error. */
+async function ask(url, what, get) {
+  const answer = await get(url, { signal: AbortSignal.timeout(30_000) }).catch((cause) => {
     throw new Error(`npm does not answer: ${cause.message}`, { cause })
   })
-  if (status === 200) return true
-  if (status === 404) return false
-  throw new Error(`npm answered ${status} when asked for @resotone/${name}@${version}`)
+  if (answer.status === 200) return answer
+  if (answer.status === 404) return undefined
+  throw new Error(`npm answered ${answer.status} when asked for ${what}`)
+}
+
+/** Whether npm has this version. One that waits for approval does not count, and npm does not tell of it. */
+const isPublished = async (name, version, get) =>
+  Boolean(await ask(`${REGISTRY}/@resotone%2f${name}/${version}`, `@resotone/${name}@${version}`, get))
+
+/** What a packed file holds, without its version. */
+function contentOf(file) {
+  const { manifest, files } = read(file)
+  const hash = (f) => createHash('sha256').update(execFileSync('tar', ['-xOzf', file, `package/${f}`])).digest('hex')
+  return { manifest: { ...manifest, version: '' }, files: Object.fromEntries(files.filter((f) => f !== 'package.json').map((f) => [f, hash(f)])) }
+}
+
+/** The newest version on npm, if it holds the same as this file. */
+async function sameOnNpm(name, file, get) {
+  const what = `the newest @resotone/${name}`
+  const answer = await ask(`${REGISTRY}/@resotone%2f${name}/latest`, what, get)
+  if (!answer) throw new Error(`npm has no @resotone/${name}. Publish the first version by hand.`)
+  const { version, dist } = await answer.json()
+  // A version made by hand. npm must hear from the workflow within 48 hours after it was chosen.
+  if (version.startsWith('0.')) return undefined
+  const packed = await ask(dist.tarball, what, get)
+  if (!packed) throw new Error(`npm does not have the file of ${what}`)
+  const dir = mkdtempSync(join(tmpdir(), 'resotone-latest-'))
+  try {
+    const latest = join(dir, 'latest.tgz')
+    writeFileSync(latest, Buffer.from(await packed.arrayBuffer()))
+    return isDeepStrictEqual(contentOf(latest), contentOf(file)) ? version : undefined
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 const npmPublish = (/** @type {string} */ file, /** @type {string[]} */ ...more) =>
@@ -137,6 +170,38 @@ export async function publish(version, dir, { get = fetch, put = npmPublish, sou
   }
 }
 
+const npmStage = (/** @type {string} */ file, /** @type {string[]} */ ...more) =>
+  execFileSync('npm', ['stage', 'publish', file, `--registry=${REGISTRY}`, ...more], { stdio: 'inherit' })
+
+const npmVersion = () => execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()
+
+/**
+ * Gives one package to npm, which keeps it until a person approves it. Nothing is done when the newest
+ * version on npm holds the same, so that each approval is about a change.
+ */
+export async function stage(version, dir, name, { get = fetch, put = npmStage, npm = npmVersion, sourceOf = manifestOf, say = summary } = {}) {
+  checkAll(version, dir, { sourceOf })
+  const [major, minor] = npm().split('.').map(Number)
+  if (major < 11 || (major === 11 && minor < 15)) throw new Error(`npm ${npm()} cannot do this. It needs 11.15.0 or later.`)
+  const id = `@resotone/${name}@${version}`
+  if (await isPublished(name, version, get)) return say(`${id} is on npm already.`)
+  const file = fileOf(name, version, dir)
+  const same = await sameOnNpm(name, file, get)
+  if (same) return say(`@resotone/${name} has not changed since ${same}. There is nothing to approve.`)
+  try {
+    put(file)
+  } catch (cause) {
+    throw new Error(`npm did not take ${id}; its own words are above. If this job ran before, ${id} may wait for approval already: look there first (docs/npm-packages.md).`, { cause })
+  }
+  say(`**${id} waits for approval** on npmjs.com, under Staged Packages. Approve it only if the SHASUM there is \`${createHash('sha1').update(readFileSync(file)).digest('hex')}\`.`)
+}
+
+/** On the page of the run, and in the log. */
+function summary(/** @type {string} */ line) {
+  console.log(line)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`)
+}
+
 function dryRun() {
   const dir = mkdtempSync(join(tmpdir(), 'resotone-npm-'))
   try {
@@ -148,11 +213,13 @@ function dryRun() {
   }
 }
 
-async function main([command, version, dir, ...rest]) {
+async function main([command, version, dir, name, ...rest]) {
   if (command === 'dry-run' && version === undefined) return dryRun()
-  if (!['pack', 'publish'].includes(command) || !/^\d+\.\d+\.\d+$/.test(version ?? '') || !dir || rest.length) {
-    throw new Error('usage: npm-packages.mjs dry-run | pack <version> <dir> | publish <version> <dir>')
+  const named = command === 'stage' ? NAMES.includes(name) : name === undefined
+  if (!['pack', 'stage', 'publish'].includes(command) || !/^\d+\.\d+\.\d+$/.test(version ?? '') || !dir || !named || rest.length) {
+    throw new Error(`usage: npm-packages.mjs dry-run | pack <version> <dir> | stage <version> <dir> <${NAMES.join('|')}> | publish <version> <dir>`)
   }
+  if (command === 'stage') return stage(version, dir, name)
   if (command === 'publish') return publish(version, dir)
   for (const name of NAMES) pack(name, version, dir)
   checkAll(version, dir)
