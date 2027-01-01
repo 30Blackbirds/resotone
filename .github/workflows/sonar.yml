@@ -105,7 +105,9 @@ jobs:
         with:
           node-version: '24'
           cache: pnpm
-          cache-dependency-path: studio/pnpm-lock.yaml
+          cache-dependency-path: |
+            studio/pnpm-lock.yaml
+            packages/pnpm-lock.yaml
 
       - name: Studio install
         working-directory: studio
@@ -123,18 +125,28 @@ jobs:
         working-directory: studio
         run: pnpm test:coverage
 
-      # vitest writes paths relative to studio/; the scanner resolves them from
-      # the repository root. Made absolute here, then checked below.
-      - name: Make the Studio lcov paths absolute
-        run: sed -i "s#^SF:#SF:${GITHUB_WORKSPACE}/studio/#" studio/coverage/lcov.info
+      # ── The npm packages: vitest with lcov ──────────────────────────────
+      - name: Packages tests with coverage
+        working-directory: packages
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test:coverage
 
-      # 🔴 Both reports must exist, be non-empty and name real files BEFORE the
+      # vitest writes paths relative to its own directory; the scanner resolves
+      # them from the repository root. Made absolute here, then checked below.
+      - name: Make the lcov paths absolute
+        run: |
+          for d in studio packages; do
+            sed -i "s#^SF:#SF:${GITHUB_WORKSPACE}/$d/#" "$d/coverage/lcov.info"
+          done
+
+      # 🔴 The reports must exist, be non-empty and name real files BEFORE the
       # scanner runs. Otherwise Sonar reports 0 % — read as a regression, not
       # as a missing report — or silently ignores a path it cannot resolve.
       - name: Confirm the coverage reports
         run: |
           set -euo pipefail
-          for f in coverage.out go-test-report.json studio/coverage/lcov.info; do
+          for f in coverage.out go-test-report.json studio/coverage/lcov.info packages/coverage/lcov.info; do
             if [ ! -s "$f" ]; then
               echo "::error::$f is missing or empty — Sonar would report 0 % without cause"
               exit 1
@@ -142,13 +154,14 @@ jobs:
           done
           gofiles=$(tail -n +2 coverage.out | cut -d: -f1 | sort -u | wc -l)
           sf=$(grep -c '^SF:' studio/coverage/lcov.info)
-          missing=$(grep '^SF:' studio/coverage/lcov.info | cut -c4- | while read -r p; do [ -f "$p" ] || echo "$p"; done)
+          pf=$(grep -c '^SF:' packages/coverage/lcov.info)
+          missing=$(grep -h '^SF:' studio/coverage/lcov.info packages/coverage/lcov.info | cut -c4- | while read -r p; do [ -f "$p" ] || echo "$p"; done)
           if [ -n "$missing" ]; then
             echo "::error::lcov names files that do not exist (the scanner would drop them):"
             echo "$missing"
             exit 1
           fi
-          echo "go: $gofiles files in coverage.out · studio: $sf files in lcov.info, all resolvable"
+          echo "go: $gofiles files in coverage.out · studio: $sf · packages: $pf files in lcov.info, all resolvable"
 
       # 🔴 Step-skip, never job-skip, when the secrets are absent (a PR from a
       # fork, or Dependabot, whose runs read a different secret scope): a
