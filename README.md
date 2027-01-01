@@ -117,6 +117,8 @@ It is for development only, and `RESONANS_DEV_AUTH=1` together with
   choose on the page or in a tree, draft, preview, publish, history, rollback and a bin; a
   REST editor API and a read-only delivery API for your own front-ends, with locales, ETags
   and preview. OpenAPI reference at `/docs/v1/`.
+- **A client for sites.** [`@resotone/client`](docs/client.md) reads pages and drafts with types
+  and no dependencies, in any JavaScript framework. It is not on npm yet.
 - **Multi-tenant from the first commit**, enforced by Postgres row level security rather
   than by remembering a `where` clause ([tenant isolation](#tenant-isolation)).
 - **Its own accounts, with optional OpenID Connect single sign-on**, six roles and a
@@ -1799,7 +1801,8 @@ handlers' responses against them; the editor API's response bodies are not descr
 
 **Unauthenticated** — `/healthz`, `/readyz`, the API reference under `/docs/v1/`, the
 visual-editing script at `/bridge/v2/resotone-bridge.js` (how a site uses it:
-[examples/visual-editing](examples/visual-editing/README.md); v1 is still served to sites
+[with the client](docs/client.md#the-preview-page), or
+[by itself](examples/visual-editing/README.md); v1 is still served to sites
 that use it), and `/_assets/{key}` when
 Resotone serves asset bytes itself.
 
@@ -1832,6 +1835,9 @@ if (res.status === 404) return notFound()
 const page = await res.json()
 if (page.slug !== slug) return redirect(302, `/${page.slug}`)
 ```
+
+[`@resotone/client`](docs/client.md) does this reading for you, and keeps `page.slug` for the
+redirect.
 
 A site that is built from [webhooks](docs/webhooks.md) reads `previousSlug` there and
 refreshes both addresses.
@@ -2038,6 +2044,9 @@ metadata over public endpoints, with no token.
 `golangci-lint` does not include `gosec`, so running only the former is a green about a
 different set of tools than CI's.
 
+The npm packages for sites are in `packages/`, a pnpm workspace of its own
+([how to test them](CONTRIBUTING.md#the-packages)).
+
 With [Tilt](https://tilt.dev), `tilt up` runs the same stack as [Try it](#try-it), built
 from your checkout. If ports 8080 and 3000 are taken, use
 `STUDIO_PORT=3010 API_PORT=3015 tilt up`. `tilt up -- --dev` runs the development
@@ -2083,7 +2092,8 @@ Danish. Their people, band and venue are invented, and a test keeps it that way.
 **Test data.** Every test takes its fake people, organisations, bands, albums, venues, tours,
 tags and short texts from rockfaker too, with seed 42, through one committed file:
 `internal/testfake/rockfaker.seed-42.json`. Go tests read it with `internal/testfake`
-(`testfake.Person(0).Email`), Studio tests with `studio/test/fake.ts` (`person(0).email`), so
+(`testfake.Person(0).Email`), Studio tests and the tests of `packages/` with
+`studio/test/fake.ts` (`person(0).email`), so
 neither CI nor a contributor needs a rockfaker checkout. rockfaker is MIT-licensed
 ([30Blackbirds/rockfaker](https://github.com/30Blackbirds/rockfaker)); its output is generated
 and names no real person. Regenerate, or check that the file still matches rockfaker, with:

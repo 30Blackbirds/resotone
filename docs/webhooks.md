@@ -435,8 +435,8 @@ mechanism that already exists, and a site opts into it by itself:
 2. The site reads the draft with it:
    `GET /delivery/v1/preview/{type}/{slug}?token=<token>`, sent with a delivery key with
    access **Preview**. The answer has the same shape as a published document and is
-   `no-store`.
-3. A wrong document or a changed token is refused.
+   `no-store`. [`@resotone/client`](client.md#the-preview-page) does this for a site.
+3. A wrong document or a changed token is refused, with the code `invalid_preview_token`.
 
 The Studio does this for you when a preview address is set under **Project settings > Preview**:
 it opens the site's preview page with `{token}` filled in. The server needs `RESONANS_PREVIEW_SECRET`. A preview
