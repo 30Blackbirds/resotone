@@ -135,15 +135,15 @@ describe('publish', () => {
 
 describe('stage', () => {
   let dir
-  const packed = (version, { changed, added } = {}) => {
+  const packed = (version, { changed, added, files = FILES } = {}) => {
     const from = join(dir, version)
-    for (const f of FILES) {
+    for (const f of files) {
       mkdirSync(dirname(join(from, 'package', f)), { recursive: true })
       const text = f === 'package.json' ? JSON.stringify(manifestOf('client', { version, ...added })) : f === changed ? 'changed' : ''
       writeFileSync(join(from, 'package', f), text)
     }
     const file = join(dir, `resotone-client-${version}.tgz`)
-    execFileSync('tar', ['-czf', file, '-C', from, ...FILES.map((f) => `package/${f}`)])
+    execFileSync('tar', ['-czf', file, '-C', from, ...files.map((f) => `package/${f}`)])
     return file
   }
   /** Runs stage for VERSION against an npm whose newest version is `latest`, and collects what it got. */
@@ -188,6 +188,13 @@ describe('stage', () => {
       assert.ok(said.includes(createHash('sha1').update(readFileSync(file)).digest('hex')), said)
     })
   }
+
+  it('lists the files that are new, changed and removed', async () => {
+    packed(VERSION, { files: [...FILES, 'dist/a`b<i>.js'] })
+    packed('1.2.2', { changed: 'dist/index.js', files: [...FILES, 'dist/old.js'] })
+    const { said } = await run('1.2.2')
+    assert.deepEqual(said.match(/^- .*$/gm), ['- new: `dist/a?b?i?.js`', '- changed: `dist/index.js`', '- removed: `dist/old.js`'])
+  })
 
   it('leaves out a version that holds the same as the newest', async () => {
     packed(VERSION)

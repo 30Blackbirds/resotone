@@ -125,28 +125,36 @@ async function ask(url, what, get) {
 const isPublished = async (name, version, get) =>
   Boolean(await ask(`${REGISTRY}/@resotone%2f${name}/${version}`, `@resotone/${name}@${version}`, get))
 
-/** What a packed file holds, without its version. */
+/** What a packed file holds, without its version: each file with something that changes when it does. */
 function contentOf(file) {
   const { manifest, files } = read(file)
   const hash = (f) => createHash('sha256').update(execFileSync('tar', ['-xOzf', file, `package/${f}`])).digest('hex')
-  return { manifest: { ...manifest, version: '' }, files: Object.fromEntries(files.filter((f) => f !== 'package.json').map((f) => [f, hash(f)])) }
+  return new Map(files.map((f) => [f, f === 'package.json' ? { ...manifest, version: '' } : hash(f)]))
 }
 
-/** The newest version on npm, if it holds the same as this file. */
-async function sameOnNpm(name, file, get) {
+/** The files that are not the same in two packed files, one line for each. */
+function changesBetween(before, after) {
+  const [old, now] = [contentOf(before), contentOf(after)]
+  return [...new Set([...now.keys(), ...old.keys()])].sort().flatMap((f) => {
+    if (isDeepStrictEqual(old.get(f), now.get(f))) return []
+    // The page of the run is Markdown, and a name could be written to look like something else there.
+    return `${!old.has(f) ? 'new' : !now.has(f) ? 'removed' : 'changed'}: \`${f.replace(/[^\w./-]/g, '?')}\``
+  })
+}
+
+/** The newest version on npm, and what this file changes in it. */
+async function newestOnNpm(name, file, get) {
   const what = `the newest @resotone/${name}`
   const answer = await ask(`${REGISTRY}/@resotone%2f${name}/latest`, what, get)
   if (!answer) throw new Error(`npm has no @resotone/${name}. Publish the first version by hand.`)
   const { version, dist } = await answer.json()
-  // A version made by hand. npm must hear from the workflow within 48 hours after it was chosen.
-  if (version.startsWith('0.')) return undefined
   const packed = await ask(dist.tarball, what, get)
   if (!packed) throw new Error(`npm does not have the file of ${what}`)
   const dir = mkdtempSync(join(tmpdir(), 'resotone-latest-'))
   try {
     const latest = join(dir, 'latest.tgz')
     writeFileSync(latest, Buffer.from(await packed.arrayBuffer()))
-    return isDeepStrictEqual(contentOf(latest), contentOf(file)) ? version : undefined
+    return { version, changes: changesBetween(latest, file) }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -180,14 +188,15 @@ export async function stage(version, dir, name, { get = fetch, put = npmStage, n
   const id = `@resotone/${name}@${version}`
   if (await isPublished(name, version, get)) return say(`${id} is on npm already.`)
   const file = fileOf(name, version, dir)
-  const same = await sameOnNpm(name, file, get)
-  if (same) return say(`@resotone/${name} has not changed since ${same}. There is nothing to approve.`)
+  const newest = await newestOnNpm(name, file, get)
+  // After a version made by hand (0.x) it goes on: npm must hear from the workflow within 48 hours.
+  if (!newest.changes.length && !newest.version.startsWith('0.')) return say(`@resotone/${name} has not changed since ${newest.version}. There is nothing to approve.`)
   try {
     put(file)
   } catch (cause) {
     throw new Error(`npm did not take ${id}; its own words are above. If this job ran before, ${id} may wait for approval already: look there first (docs/npm-packages.md).`, { cause })
   }
-  say(`**${id} waits for approval** on npmjs.com, under Staged Packages. Approve it only if the SHASUM there is \`${createHash('sha1').update(readFileSync(file)).digest('hex')}\`.`)
+  say(`**${id} waits for approval** on npmjs.com, under Staged Packages. Approve it only if the SHASUM there is \`${createHash('sha1').update(readFileSync(file)).digest('hex')}\`, and these files fit what was merged since ${newest.version}:\n\n${newest.changes.map((c) => `- ${c}`).join('\n') || '- none'}\n`)
 }
 
 /** On the page of the run, and in the log. */

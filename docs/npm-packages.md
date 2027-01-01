@@ -102,11 +102,20 @@ move the last job to another file, without a new trusted publisher.
 npm may not tell you that a version waits, so look after each release that changed a package.
 
 1. On GitHub, open **Actions**, **Semantic Release** and the run of the release. Its page says which versions
-   wait, and the SHASUM of each.
-2. On npmjs.com, open your account's **Staged Packages**. Compare the name, the version and the SHASUM.
-3. Are all three the same, and did you expect that release? Approve it, with your two-factor code.
-4. If not, **reject it**. A version that no release of ours made means that somebody else can hand over
+   wait, the SHASUM of each, and the files that are new, changed or removed since the newest version on npm.
+2. **Do those files fit what we merged?** A file nobody can explain is a reason to stop.
+3. On npmjs.com, open your account's **Staged Packages**. Compare the name, the version and the SHASUM.
+4. Does all of it fit, and did you expect that release? Approve it, with your two-factor code.
+5. If not, **reject it**. A version that no release of ours made means that somebody else can hand over
    versions: turn `NPM_PUBLISH` off, delete the trusted publisher, and find out how.
+
+**The same SHASUM does not mean that the code is good.** It means that npm has the file our workflow made. If you
+are in doubt, read the waiting version before you approve it. `npm stage list` shows its id:
+
+```bash
+npm stage list @resotone/client
+npm stage download <stage-id>
+```
 
 If several versions of a package wait, approve the newest and reject the others.
 
